@@ -1,5 +1,5 @@
 ---
-description: 5ilence là harness cá nhân chỉ cộng thêm trên Claude CLI để thay hẳn Claude desktop app; mục đích, hoà giải nguyên tắc cũ, tám trụ, lõi TS ở khay, Agent SDK, Tailscale.
+description: 5ilence là giao diện kèm harness cá nhân quanh Claude CLI (đồng bộ, dùng thứ CLI đã có), thay hẳn Claude desktop app; mục đích, hoà giải nguyên tắc cũ, tám trụ, lõi TS ở khay, Agent SDK, Tailscale.
 type: adr
 status: draft
 code:
@@ -10,14 +10,14 @@ code:
 ---
 # ADR 0004 — Harness chuyên môn hoá trên các app AI coding có sẵn
 
-**Status:** Proposed · **Date:** 2026-11-19 · **Sửa:** 2026-11-28 (mục đích, hoà giải, Decision 6 — T-038)
+**Status:** Proposed · **Date:** 2026-11-19 · **Sửa:** 2026-11-28 (mục đích, hoà giải, Decision 6 — T-038; mục đích ba tầng, luật dùng sẵn của CLI — T-006)
 **Spec:** [../adapters/protocol.md](../adapters/protocol.md) (API lõi và adapter), [../adapters/claude-sdk.md](../adapters/claude-sdk.md) (adapter Claude, backend sau), [../adapters/migration.md](../adapters/migration.md) (lộ trình).
 **Thay thế:** phần Engine Rust của [ADR 0001](0001-architecture.md) và vòng agent tự viết của [ADR 0002](0002-harness-architecture.md).
 
 ## Context
 
 - Claude Code, Codex, Cursor phục vụ mọi người nên chọn mức trung bình: prompt chung, quy trình chung, trí nhớ nông, quyền ở mức an toàn chung.
-- 5ilence là **harness cá nhân**: một người dùng, lĩnh vực lập trình, không thương mại. Mục đích là **chuyên môn hoá** các app đó cho riêng người dùng, không làm lại vòng agent.
+- 5ilence là **harness cá nhân**: một người dùng, lĩnh vực lập trình, không thương mại. Mục đích là **giao diện hoá** Claude CLI và cộng thêm harness cho riêng người dùng, không làm lại vòng agent (xem **Mục đích**).
 - Hiện trạng: Engine Rust (khoảng 28k dòng) tự viết vòng agent, tool, router, gateway, compact, sandbox Windows, eval. Đường chat duy nhất chạy `claude -p --tools ""` qua MCP bridge, nên mất phần tốt nhất của Claude Code.
 - Tài khoản: gói **Claude Pro**, không API key; quota là giới hạn thật. Không cần gọi API model trực tiếp. Sau này có thể thêm Codex CLI, Antigravity CLI.
 - Một máy; Windows/PowerShell là chính, có thể macOS/Linux. Trả lời theo ngôn ngữ người hỏi.
@@ -26,9 +26,13 @@ code:
 
 ## Mục đích
 
-1. **Bù chỗ CLI yếu hơn desktop app.** Người dùng dùng Claude CLI qua 5ilence; cái gì app làm tốt hơn terminal thì 5ilence làm.
-2. **Bám Claude CLI, harness chỉ cộng thêm.** Vòng agent, tool, system prompt là của Claude Code (qua Agent SDK). 5ilence không thay, không bớt, không làm sai lệch cách Claude suy luận và chạy flow; Claude trong 5ilence chạy như Claude trong terminal, cộng thêm phần của 5ilence.
-3. **Ngang tính năng desktop app.** Desktop app có gì thì 5ilence có bản tương đương, làm theo thứ tự ưu tiên trong [danh mục clone](../adapters/desktop-parity.md); thêm chỗ app còn thiếu (Risk Engine, kiểm chứng, vòng học, số liệu).
+**5ilence là giao diện kèm một lớp harness quanh Claude CLI, làm riêng cho một người dùng.** Gõ lệnh trong terminal thì chậm và nhàm; 5ilence cho click, bấm nút, xem và thao tác với project như Claude desktop app, còn bên dưới vẫn là Claude CLI thật. Ba tầng, quan trọng nhất trước (chốt 2026-11-28, T-006):
+
+1. **Giao diện hoá Claude CLI** (trọng tâm). Phiên, lịch sử, tên chat, model, checkpoint là của Claude CLI và **đồng bộ hai chiều**: chat mở trong 5ilence hay trong terminal (`claude --resume`) là cùng một phiên, cùng file `~/.claude/projects/`.
+2. **Bù chỗ CLI yếu so với desktop app.** Desktop app có gì thì 5ilence có bản tương đương (cây file, terminal trong app, tab song song, thẻ diff, theo dõi PR, điện thoại…), theo thứ tự ưu tiên trong [danh mục clone](../adapters/desktop-parity.md).
+3. **Tinh chỉnh theo ý người dùng** (harness cá nhân): Risk Engine, kiểm chứng, vòng học, số liệu và quota, hồ sơ.
+
+**Luật chung cho mọi tính năng:** Claude CLI/Agent SDK đã có thì dùng và đồng bộ, không làm lại. Chưa có thì mới tự làm, theo **thứ tự cơ chế** dưới đây. Vòng agent, tool, system prompt là của Claude Code; 5ilence không thay, không bớt, không làm sai lệch cách Claude suy luận và chạy flow — Claude trong 5ilence chạy như Claude trong terminal, cộng thêm phần của 5ilence. Mỗi tính năng tự làm ghi lý do "CLI chưa có / yếu ở đâu".
 
 ### Hoà giải với nguyên tắc cũ
 

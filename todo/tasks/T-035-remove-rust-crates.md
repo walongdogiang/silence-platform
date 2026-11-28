@@ -20,7 +20,7 @@ Repo không còn Rust. Xong thì T-007/T-008 và giai đoạn 3 mở được.
 
 ## Phạm vi
 
-**Làm:** xoá `crates/`, `Cargo.*`, `scripts/cargo-msvc.bat`, `config/models.yaml`, `templates/silence/`, `evals/`, job Rust trong `ci.yml`; viết lại `scripts/studio-watch.mjs`; sửa codemap, ADR 0001/0002, threat model, `AGENTS.md`, `CLAUDE.md`. Chạm `.github/workflows`, `AGENTS.md`, `CLAUDE.md` → hỏi user ở cổng duyệt.
+**Làm:** xoá `crates/`, `Cargo.*`, `scripts/cargo-msvc.bat`, `config/models.yaml`, `templates/silence/`, `evals/`, job Rust trong `ci.yml`; viết lại `scripts/studio-watch.mjs`; bỏ kết nối Engine trong main (`auth.hello`, `startRuntime`, `rpc` TCP); sửa codemap, ADR 0001/0002, threat model, `AGENTS.md`, `CLAUDE.md`. Chạm `.github/workflows`, `AGENTS.md`, `CLAUDE.md` → hỏi user ở cổng duyệt.
 
 ## Bối cảnh
 

@@ -11,7 +11,7 @@ depends: [T-033]
 branch:
 pr:
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 ## Mục tiêu
@@ -20,8 +20,16 @@ Bỏ phần UI và kiểu protocol chỉ phục vụ Engine: Evals, Auto, nguồ
 
 ## Phạm vi
 
-**Làm:** xoá theo bảng kiểm kê của T-006; sửa `packages/protocol` và spec `docs/frontend/` + rule `.claude/rules/frontend-*.md`. **Không làm:** xoá `crates/` (T-035).
+Theo [bảng kiểm kê T-006](archive/T-006-remove-rust-engine.md#thiết-kế).
+
+**Làm:**
+- Bỏ UI + lệnh: Evals (`eval.*`), Auto (`auto.set_config`), nguồn model và API key (`providers.*`), sandbox (`sandbox.*`), quyền/mạng kiểu cũ (`permissions.list/revoke`, `network.*`), tiến trình nền (`proc.*`), tổng chi phí (`cost.summary` → dùng `metrics.summary`), nút hoàn tác từng file trong thẻ diff (`diff.apply` hoàn tác, `diff.reject`).
+- Bộ chọn model: lõi trả danh sách từ `supportedModels()` của SDK; bỏ trang Models và `models.list` của Engine.
+- Dọn `NOOP_ON_CORE`, `toEngineMode` (nếu T-033 chưa dọn).
+- Sửa `packages/protocol`, spec `docs/frontend/` + rule `.claude/rules/frontend-*.md`.
+
+**Không làm:** xoá `crates/` (T-035).
 
 ## Bối cảnh
 
-Một phần của 2.1 trong [lộ trình](../../docs/adapters/migration.md); việc gốc T-006 cỡ L đã tách. Phạm vi chi tiết chốt sau T-006 (kiểm kê RPC).
+Một phần của 2.1 trong [lộ trình](../../docs/adapters/migration.md); việc gốc T-006 cỡ L đã tách.
