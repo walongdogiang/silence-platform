@@ -120,8 +120,9 @@ Danh sách tool thật lấy từ `system/init.tools` mỗi session. Spike thấ
 
 ## Diff, snapshot, sandbox
 
-- **Diff:** với `write`/`edit`, lõi đọc file hiện tại và áp `old`→`new` ngay trong `decide` để có thẻ diff trước khi ghi. Chế độ Ask/Allowlist: thẻ diff là câu hỏi. Chế độ Cân bằng: tự chạy, thẻ có `applied: true` và nút Undo.
-- **Snapshot:** dùng snapshot git theo lượt của lõi (`refs/silence/snap/…`), trung lập với backend. Option `enableFileCheckpointing` + `rewindFiles()` của SDK là phương án phụ.
+- **Diff:** với `write`/`edit`, lõi đọc file hiện tại và áp `old`→`new` ngay trong `decide` để có thẻ diff trước khi ghi. Chế độ Ask/Allowlist: thẻ diff là câu hỏi. Chế độ Cân bằng: tự chạy, thẻ có `applied: true`, không có nút hoàn tác từng file (CLI cũng không có); muốn quay lại thì dùng rewind.
+- **Rewind, fork (chốt 2026-11-28, T-006):** dùng checkpoint của Claude: `enableFileCheckpointing: true`, `rewindFiles(userMessageId)` cho code, `resumeSessionAt` / `forkSession` cho hội thoại — như `/rewind` của CLI. Snapshot git theo lượt của lõi (`refs/silence/snap/…`) chỉ **bổ sung** chỗ checkpoint không bắt: file đổi qua lệnh shell (CLI ghi rõ checkpoint không theo dõi thay đổi do Bash).
+- **Tên chat, model, ngữ cảnh:** lấy của Claude — tên từ `listSessions()` (`summary`: tên tự đặt, tên Claude tự sinh, hoặc câu đầu), đổi tên bằng `renameSession()`; danh sách model từ `supportedModels()`; không tự gọi model để đặt tên, không giữ danh sách model riêng.
 - **Sandbox (không tự dựng):** khi tương tác, bật option `sandbox` của SDK với `failIfUnavailable: true` trên macOS/Linux/WSL2. Theo tài liệu sandboxing, Claude Code **không** có sandbox trên Windows native: ở đó dựa vào Risk Engine cộng snapshot. Sandbox của Claude chỉ bọc Bash, không bọc Edit/Write. Việc không người trông chạy trong container (giai đoạn 3), không dùng `silence-sbx`.
 
 ## Xác thực, usage, quota
