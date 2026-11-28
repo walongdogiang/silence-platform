@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-006]
 branch: feat/T-031-core-fs-terminal
-pr:
+pr: 114
 created: 2026-11-26
 updated: 2026-11-28
 ---
