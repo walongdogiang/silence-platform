@@ -22,8 +22,6 @@ Mã tiếp theo: T-078
 
 <!-- Tối đa 2 việc đang làm, mỗi việc do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-074 Adapter Claude chạy như Claude trong terminal (4 chỗ lệch) · [chi tiết](tasks/T-074-adapter-cli-parity.md)
-
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->

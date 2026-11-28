@@ -10,7 +10,7 @@ model: opus
 model-build: opus
 depends: [T-038]
 branch: feat/T-074-adapter-cli-parity
-pr:
+pr: 115
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -44,8 +44,8 @@ Sửa code adapter Claude (`packages/core/src/backends/claude/`) theo 4 quyết 
 
 ## Bối cảnh
 
-- Quyết định gốc: [ADR 0004](../../docs/adr/0004-backend-adapters.md) Decision 6–7; đích chi tiết: [claude-sdk.md](../../docs/adapters/claude-sdk.md) → "Cấu hình như terminal"; luật quyền: [permissions.md](../../docs/security/permissions.md) → "Luật allow / ask / deny" (bảng claude-user / claude-local).
-- Dòng `AskUserQuestion` trong [desktop-parity.md](../../docs/adapters/desktop-parity.md); mốc 2.1x trong [migration.md](../../docs/adapters/migration.md).
+- Quyết định gốc: [ADR 0004](../../../docs/adr/0004-backend-adapters.md) Decision 6–7; đích chi tiết: [claude-sdk.md](../../../docs/adapters/claude-sdk.md) → "Cấu hình như terminal"; luật quyền: [permissions.md](../../../docs/security/permissions.md) → "Luật allow / ask / deny" (bảng claude-user / claude-local).
+- Dòng `AskUserQuestion` trong [desktop-parity.md](../../../docs/adapters/desktop-parity.md); mốc 2.1x trong [migration.md](../../../docs/adapters/migration.md).
 - Phát hiện lúc design (2026-11-28): chạy trong Claude desktop app, môi trường có ~35 biến của app chủ: `CLAUDECODE`, `CLAUDE_CODE_*` (vd `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SIMPLE`, `CLAUDE_CODE_DISABLE_CRON`, `CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_USER_EMAIL`…), `CLAUDE_AGENT_SDK_*`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `CLAUDE_PREVIEW_*`, `MCP_*`, `ANTHROPIC_BASE_URL`. Danh sách bỏ phải theo **tiền tố**, không theo tên rời. `CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL` gợi ý headless có thể cần bật `AskUserQuestion` bằng biến này → spike.
 
 ## Thiết kế
