@@ -152,8 +152,12 @@ export function hashItems(items: RepoItem[]): string {
 export async function scanRepoConfig(workspace: string): Promise<RepoReview> {
   const ws = path.resolve(workspace);
   const items: RepoItem[] = [];
-  const settings = await readText(path.join(ws, ".claude", "settings.json"));
-  if (settings !== null) items.push(...settingsItems(".claude/settings.json", settings));
+  // `.claude/settings.local.json` is loaded too (settingSources `local`, like a terminal): it may
+  // come with the repo or from another tool, so what it would run is reviewed the same way.
+  for (const name of ["settings.json", "settings.local.json"]) {
+    const text = await readText(path.join(ws, ".claude", name));
+    if (text !== null) items.push(...settingsItems(`.claude/${name}`, text));
+  }
   const mcp = await readText(path.join(ws, ".mcp.json"));
   if (mcp !== null) items.push(...mcpItems(".mcp.json", mcp));
   items.push(...(await shellCommandItems(ws, "commands")), ...(await shellCommandItems(ws, "skills")));

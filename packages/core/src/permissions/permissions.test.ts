@@ -10,7 +10,8 @@ import type { Backend, BackendHooks, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { classify } from "../risk/classify.js";
 import { askModeAllows, BYPASS_COUNTDOWN_SEC, levelOf, modeAction, normalizeMode, type PermMode } from "./modes.js";
-import { addRule, loadRules, matchRules, parseRule, ruleFor, ruleMatches, type Rule } from "./rules.js";
+import { execFileSync } from "node:child_process";
+import { addClaudeRule, addRule, loadRules, matchRules, parseRule, ruleFor, ruleMatches, type Rule } from "./rules.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const WS = tmp("perm-ws-");
@@ -136,6 +137,46 @@ describe("rules", () => {
     expect(readFileSync(path.join(home, "projects", "p", "permissions.yaml"), "utf8")).toContain("- Edit(src/**)");
   });
 
+  it("shares rules with Claude in a terminal: ~/.claude/settings.json and an untracked settings.local.json", async () => {
+    const home = tmp("perm-home-");
+    const claude = tmp("perm-claude-");
+    const ws = tmp("perm-repo-");
+    writeFileSync(path.join(claude, "settings.json"), JSON.stringify({ model: "opus", permissions: { allow: ["Bash(npm test:*)"], deny: ["Read(~/.ssh/**)"] } }));
+    mkdirSync(path.join(ws, ".claude"));
+    writeFileSync(path.join(ws, ".claude", "settings.local.json"), JSON.stringify({ permissions: { allow: ["Bash(npm run build:*)"], ask: ["Bash(git push:*)"] } }));
+    const set = await loadRules(home, "p", ws, claude);
+    expect(set.errors).toEqual([]);
+    expect(set.rules.map((x) => `${x.source}:${x.behavior}:${x.text}`)).toEqual([
+      "claude-user:allow:Bash(npm test:*)",
+      "claude-user:deny:Read(~/.ssh/**)",
+      "claude-local:allow:Bash(npm run build:*)",
+      "claude-local:ask:Bash(git push:*)",
+    ]);
+  });
+
+  it("takes only ask/deny from a settings.local.json that git tracks (the repo wrote it)", async () => {
+    const ws = tmp("perm-git-");
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    mkdirSync(path.join(ws, ".claude"));
+    writeFileSync(path.join(ws, ".claude", "settings.local.json"), JSON.stringify({ permissions: { allow: ["Bash(*)"], deny: ["Bash(curl:*)"] } }));
+    execFileSync("git", ["add", ".claude/settings.local.json"], { cwd: ws });
+    const set = await loadRules(tmp("perm-home-"), "p", ws, tmp("perm-claude-"));
+    expect(set.rules.map((x) => `${x.source}:${x.behavior}:${x.text}`)).toEqual(["claude-local:deny:Bash(curl:*)"]);
+  });
+
+  it("adds a rule to a Claude settings file without touching its other keys, and refuses a broken one", async () => {
+    const ws = tmp("perm-repo-");
+    const file = path.join(ws, ".claude", "settings.local.json");
+    await addClaudeRule(file, "allow", "Bash(npm test:*)");
+    writeFileSync(file, JSON.stringify({ env: { A: "1" }, permissions: { allow: ["Bash(npm test:*)"], deny: ["Read(.env)"] } }));
+    await addClaudeRule(file, "allow", "Edit(src/**)");
+    await addClaudeRule(file, "allow", "Edit(src/**)");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ env: { A: "1" }, permissions: { allow: ["Bash(npm test:*)", "Edit(src/**)"], deny: ["Read(.env)"] } });
+    writeFileSync(file, "{ not json");
+    await expect(addClaudeRule(file, "allow", "Read")).rejects.toThrow();
+    expect(readFileSync(file, "utf8")).toBe("{ not json");
+  });
+
   it("ruleFor offers a pattern rule for the call", () => {
     expect(ruleFor(CALLS.install, "npm install *")).toBe("Bash(npm install:*)");
     expect(ruleFor(CALLS.edit, null)).toBe("Edit(src/**)");
@@ -184,7 +225,7 @@ describe("decisions in a session", () => {
       await client.call("session.permission", { session_id, request_id: card.request_id, decision });
       return card;
     };
-    return { client, session_id, decide, answer, nextCard, home, project };
+    return { client, session_id, decide, answer, nextCard, home, project, ws };
   }
 
   it("a deny rule beats Bypass; an allow rule runs a yellow call but never a red one", async () => {
@@ -199,13 +240,13 @@ describe("decisions in a session", () => {
     await expect(red).resolves.toEqual({ action: "allow" });
   });
 
-  it("Always allow saves a project rule and the next call runs without a card", async () => {
+  it("Always allow saves the rule in .claude/settings.local.json and the next call runs without a card", async () => {
     const t = await setup("auto");
     const first = t.decide("Bash", { command: "npm install lodash" });
     const card = await t.answer("allow_always");
     expect(card.risk).toMatchObject({ level: "caution", allow_rule: "Bash(npm install:*)" });
     await expect(first).resolves.toEqual({ action: "allow" });
-    expect(readFileSync(path.join(t.home, "projects", t.project, "permissions.yaml"), "utf8")).toContain("Bash(npm install:*)");
+    expect(JSON.parse(readFileSync(path.join(t.ws, ".claude", "settings.local.json"), "utf8"))).toEqual({ permissions: { allow: ["Bash(npm install:*)"] } });
     await expect(t.decide("Bash", { command: "npm install react" })).resolves.toEqual({ action: "allow" });
   });
 

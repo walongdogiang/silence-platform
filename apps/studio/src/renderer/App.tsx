@@ -18,6 +18,7 @@ import {
   titleLocked,
 } from "./components/ChatHistoryPanel";
 import { ChatPane } from "./components/ChatPane";
+import type { QuestionReq } from "./components/QuestionCard";
 import { ChatTabBar } from "./components/ChatTabBar";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
 import { Composer } from "./components/Composer";
@@ -421,6 +422,19 @@ export function App() {
       }
       return { ...all, [sid]: p };
     });
+  /** Pending question card per session (`AskUserQuestion`, TS core). */
+  const [questions, setQuestions] = useState<Record<string, QuestionReq>>({});
+  const setQuestionFor = (sid: string, q: QuestionReq | null) =>
+    setQuestions((all) => {
+      if (!q) {
+        if (!(sid in all)) return all;
+        const { [sid]: _gone, ...rest } = all;
+        return rest;
+      }
+      return { ...all, [sid]: q };
+    });
+  const [questionBusy, setQuestionBusy] = useState(false);
+  const [questionError, setQuestionError] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
   const [permError, setPermError] = useState(false);
   const [cost, setCost] = useState({ usd: 0, input_tokens: 0, output_tokens: 0, events: 0 });
@@ -489,6 +503,7 @@ export function App() {
   const anyBusy = Object.keys(runs).length > 0;
   const run: RunMeter | null = runs[sessionId] ?? null;
   const perm: Perm | null = perms[sessionId] ?? null;
+  const question: QuestionReq | null = questions[sessionId] ?? null;
   /** Start / update / end the run pulse of one session. */
   const startRunFor = (sid: string, at: number) => setRuns((all) => ({ ...all, [sid]: startRun(at) }));
   const updateRunFor = (sid: string, fn: (m: RunMeter | null) => RunMeter | null) =>
@@ -950,6 +965,18 @@ export function App() {
         tr.files = [...tr.files.filter((f) => f.path !== ev.path), fileDiff];
         // Thread nền: file vẫn vào checkpoint của lượt (track của session đó); không bật diff lên thread đang xem.
         if (here) setDiff(fileDiff);
+      } else if (ev.type === "question") {
+        const qsid = sid || sessionIdRef.current;
+        if (here) setQuestionError(false);
+        setQuestionFor(qsid, { session_id: qsid, request_id: ev.request_id, questions: ev.questions });
+        flagBg();
+        const np = prefsRef.current;
+        if (np.notifyPermission || np.flashTaskbar) {
+          void window.silence.notifyPermission?.(ev.questions[0]?.question ?? "", { notify: np.notifyPermission, flash: np.flashTaskbar }).catch(() => undefined);
+        }
+      } else if (ev.type === "mode_changed") {
+        // Claude switched itself (EnterPlanMode, plan approved): the mode menu follows the open thread.
+        if (here && (ev.mode === "plan" || ev.mode === "agent")) setMode(ev.mode);
       } else if (ev.type === "permission") {
         if (here) setPermError(false);
         setPermFor(sid || sessionIdRef.current, {
@@ -1045,6 +1072,7 @@ export function App() {
         });
         endRunFor(sid);
         setPermFor(sid, null);
+        setQuestionFor(sid, null);
         if (!here) flagBg();
         void refreshCost();
         // Chỉ gửi tên chat, không gửi nội dung trả lời (thông báo hiện cả trên màn hình khoá).
@@ -2106,6 +2134,25 @@ export function App() {
     await window.silence.rpc("session.abort", { session_id: p.session_id }).catch(() => undefined);
   }
 
+  /** Answer (or skip, `null`) the open question card; the turn's log gets a receipt step. */
+  async function answerQuestion(answers: Record<string, string> | null) {
+    const q = question;
+    if (!q || questionBusy) return;
+    setQuestionBusy(true);
+    setQuestionError(false);
+    try {
+      await window.silence.rpc("session.answer", answers ? { session_id: q.session_id, request_id: q.request_id, answers } : { session_id: q.session_id, request_id: q.request_id, cancel: true });
+      setQuestionFor(q.session_id, null);
+      const first = answers ? Object.values(answers)[0] ?? "" : "";
+      const detail = first.length > 72 ? `${first.slice(0, 71)}…` : first;
+      linesFor(q.session_id, (xs) => [...xs, answers ? { kind: "narrate", verb: t("question.receipt"), detail } : { kind: "narrate", verb: t("question.receiptSkip"), detail: q.questions[0]?.header ?? "" }]);
+    } catch {
+      setQuestionError(true);
+    } finally {
+      setQuestionBusy(false);
+    }
+  }
+
   async function answerPerm(allow: boolean, scope: PermScope) {
     if (!perm || permBusy) return;
     setPermBusy(true);
@@ -2353,6 +2400,10 @@ export function App() {
           lines={lines}
           plan={plan}
           perm={permHere}
+          question={question}
+          questionBusy={questionBusy}
+          questionError={questionError}
+          onAnswerQuestion={(a) => void answerQuestion(a)}
           onOpenPermissions={() => openSettings("permissions")}
           diff={diff}
           sessionId={sessionId}

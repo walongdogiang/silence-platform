@@ -19,7 +19,7 @@ const NOOP_ON_CORE = new Set([
   "session.approve_plan",
 ]);
 
-const FORWARD = new Set(["session.prompt", "session.abort", "session.permission", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
+const FORWARD = new Set(["session.prompt", "session.abort", "session.permission", "session.answer", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
 
 /**
  * Studio model id → Claude Code model. Catalog ids (`claude-opus`, `claude-opus@cli`, `claude-opus@api`)

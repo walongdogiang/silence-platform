@@ -14,7 +14,7 @@ import {
 import type { Backend, BackendEvent, BackendHooks, Capabilities, Decision, Effort, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
-import { CLAUDE_TOOLS, isUntrustedOutput, toToolCall } from "./toolMap.js";
+import { DISALLOWED, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -77,6 +77,7 @@ class ClaudeSession implements SessionHandle {
     private readonly hooks: BackendHooks,
     private readonly opts: ClaudeBackendOptions,
   ) {
+    this.sdkMode = toSdkMode(start.mode) ?? "default";
     const queryFn = opts.queryFn ?? (sdkQuery as unknown as QueryFn);
     this.q = queryFn({ prompt: this.input, options: this.options() });
   }
@@ -89,13 +90,15 @@ class ClaudeSession implements SessionHandle {
       hooks: [
         async (input) => {
           if (input.hook_event_name !== "PreToolUse") return {};
-          const d = await this.decide(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, input.tool_use_id, input.agent_id, input.mcp_server);
+          const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
+          const d = await this.decide(input.tool_name, toolInput, input.tool_use_id, input.agent_id, input.mcp_server);
+          const updated = updatedInput(d, toolInput);
           return {
             hookSpecificOutput: {
               hookEventName: "PreToolUse",
               permissionDecision: d.action === "deny" ? "deny" : "allow",
               permissionDecisionReason: d.action === "deny" ? d.reason : "approved by 5ilence",
-              ...(d.action === "modify" ? { updatedInput: d.input } : {}),
+              ...(updated ? { updatedInput: updated } : {}),
             },
           };
         },
@@ -104,14 +107,16 @@ class ClaudeSession implements SessionHandle {
     const canUseTool: CanUseTool = async (toolName, input, o): Promise<PermissionResult> => {
       const d = this.decided.get(o.toolUseID) ?? (await this.decide(toolName, input, o.toolUseID, o.agentID));
       if (d.action === "deny") return { behavior: "deny", message: d.reason, ...(d.interrupt ? { interrupt: true } : {}) };
-      return { behavior: "allow", updatedInput: d.action === "modify" ? d.input : input };
+      return { behavior: "allow", updatedInput: updatedInput(d, input) ?? input };
     };
     return {
       cwd: s.cwd,
       env: claudeEnv(this.opts.env),
-      settingSources: s.projectConfig === false ? [] : ["project"],
+      // Like `claude` in a terminal; a repo config the user did not approve leaves only their own.
+      settingSources: s.projectConfig === false ? ["user"] : ["user", "project", "local"],
       permissionMode: toSdkMode(s.mode),
-      tools: [...CLAUDE_TOOLS],
+      tools: { type: "preset", preset: "claude_code" },
+      disallowedTools: Object.keys(DISALLOWED),
       systemPrompt: { type: "preset", preset: "claude_code", ...(s.systemAppend ? { append: s.systemAppend } : {}) },
       includePartialMessages: true,
       hooks: { PreToolUse: [preToolUse] },
@@ -129,6 +134,12 @@ class ClaudeSession implements SessionHandle {
   private async decide(toolName: string, input: Record<string, unknown>, toolUseId: string, agentId?: string, mcpServer?: { name: string; source: string }): Promise<Decision> {
     const cached = this.decided.get(toolUseId);
     if (cached) return cached;
+    const off = disallowedReason(toolName);
+    if (off) {
+      const d: Decision = { action: "deny", reason: `${toolName} is turned off in 5ilence: ${off}` };
+      this.decided.set(toolUseId, d);
+      return d;
+    }
     const call = toToolCall({ toolName, input, toolUseId, cwd: this.start.cwd, ...(agentId ? { agentId } : {}), ...(mcpServer ? { mcpServer } : {}) });
     let d: Decision;
     try {
@@ -169,6 +180,7 @@ class ClaudeSession implements SessionHandle {
     switch (any.type) {
       case "system":
         if (any.subtype === "init") this.onInit(any);
+        else if (any.subtype === "status" && typeof any.permissionMode === "string") this.onSdkMode(any.permissionMode);
         else if (any.subtype === "compact_boundary") {
           const meta = (any.compact_metadata ?? {}) as { trigger?: "auto" | "manual"; pre_tokens?: number };
           this.emit({ type: "compacted", trigger: meta.trigger ?? "auto", preTokens: meta.pre_tokens ?? 0 });
@@ -224,6 +236,14 @@ class ClaudeSession implements SessionHandle {
     }
   }
 
+  /** `EnterPlanMode` / an approved plan switch the SDK's mode: tell the core so the UI follows. */
+  private onSdkMode(sdkMode: string): void {
+    if (sdkMode === this.sdkMode) return;
+    this.sdkMode = sdkMode;
+    if (sdkMode === "plan") this.emit({ type: "mode", mode: "plan" });
+    else if (sdkMode === "default") this.emit({ type: "mode", mode: "agent" });
+  }
+
   private onRateLimit(info: Record<string, unknown> | undefined): void {
     if (!info) return;
     const windows = (info.unifiedWindows ?? {}) as Record<string, { utilization?: number; resetsAt?: number; status?: string }>;
@@ -267,6 +287,8 @@ class ClaudeSession implements SessionHandle {
   }
 
   private interrupting = false;
+  /** Last permission mode sent to or reported by the SDK. */
+  private sdkMode = "default";
 
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();
@@ -282,7 +304,8 @@ class ClaudeSession implements SessionHandle {
   }
 
   async setMode(mode: Mode): Promise<void> {
-    await this.q.setPermissionMode(toSdkMode(mode)!);
+    this.sdkMode = toSdkMode(mode)!;
+    await this.q.setPermissionMode(this.sdkMode as NonNullable<Options["permissionMode"]>);
   }
 
   async setModel(model?: string, _effort?: Effort): Promise<void> {
@@ -295,6 +318,13 @@ class ClaudeSession implements SessionHandle {
     this.input.close();
     this.q.close();
   }
+}
+
+/** Input the tool runs with: the core's rewrite, or the question plus the user's answers. */
+function updatedInput(d: Decision, input: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (d.action === "modify") return d.input;
+  if (d.action === "answer") return { ...input, answers: d.answers };
+  return undefined;
 }
 
 function resultText(content: unknown): string {

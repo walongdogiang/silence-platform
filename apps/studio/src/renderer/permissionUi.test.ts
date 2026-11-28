@@ -119,9 +119,9 @@ describe("permission card helpers", () => {
 
   it("scope hint: a repo verify command is approved as that command, not saved as a rule", () => {
     const en = translator("en");
-    expect(scopeHint({ source: "agent", allow_rule: "Bash(npm test:*)" }, en)).toBe("Saves the rule Bash(npm test:*) in this project's permissions.yaml");
+    expect(scopeHint({ source: "agent", allow_rule: "Bash(npm test:*)" }, en)).toBe("Saves the rule Bash(npm test:*) in .claude/settings.local.json, so Claude in a terminal uses it too");
     expect(scopeHint({ source: "verify", allow_rule: "python -m compileall -q ." }, en)).toBe("Approves exactly this command for this repo's checks; no permission rule is saved");
-    expect(scopeHint({ source: "verify", allow_rule: "x" }, translator("vi"))).not.toContain("permissions.yaml");
+    expect(scopeHint({ source: "verify", allow_rule: "x" }, translator("vi"))).not.toContain("settings.local.json");
   });
 
   it("names the target for the receipt line", () => {

@@ -180,6 +180,19 @@ describe("classify", () => {
     expect(shell("curl $u", dir).netUnknown).toBe(true);
   });
 
+  it("Claude settings files with shared permission rules are policy files; the repo's settings.json is not", () => {
+    const dir = ws();
+    const c = ctx(dir);
+    const home = path.join(os.homedir(), ".claude", "settings.json");
+    for (const p of [".claude/settings.local.json", `${dir}/.claude/settings.local.json`, "~/.claude/settings.json", "%USERPROFILE%\\.claude\\settings.json", home]) {
+      expect(classify("edit", { path: p }, c).primary(), p).toBe("POLICY_TAMPER");
+    }
+    expect(classify("read", { path: "~/.claude/settings.json" }, c).primary()).not.toBe("POLICY_TAMPER");
+    expect(classify("edit", { path: ".claude/settings.json" }, c).primary()).toBe("WRITE_WS");
+    expect(shell("echo {} > .claude/settings.local.json", dir).tier).toBe("block");
+    expect(shell("Set-Content -Path $HOME/.claude/settings.json -Value '{}'", dir).tier).toBe("block");
+  });
+
   it("the network policy file is engine-only", () => {
     const dir = ws();
     expect(shell("echo '{\"allow\":[\"evil.io\"]}' > .silence/network.json", dir).tier).toBe("block");

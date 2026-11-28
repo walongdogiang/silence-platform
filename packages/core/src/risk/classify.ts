@@ -3,6 +3,7 @@
 // docs/security/risk-catalog.md). Rules only ever raise a tier; anything unknown is at least `ask`.
 // Pure apart from reading `.git` files to tell whether a push lands on the default branch.
 import { existsSync, readFileSync, statSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
@@ -135,6 +136,15 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "proc_logs":
     case "proc_list":
     case "proc_stop":
+    // Claude Code tools that only talk to the session itself (docs/adapters/claude-sdk.md).
+    case "ask_user":
+    case "enter_plan":
+    case "tool_search":
+    case "list_agents":
+    case "send_message":
+    case "report_findings":
+    case "schedule_wakeup":
+    case "code_intel":
       v.add("INTERNAL");
       break;
     default:
@@ -172,7 +182,7 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict): void {
   // Per-project permission rules live in ~/.silence/projects/<repo>/permissions.yaml (TS core).
   // and the trusted verify commands in ~/.silence/projects/<repo>/verify.yaml (they run without asking).
   const projectRules = norm.includes(".silence/projects/") && (norm.endsWith("/permissions.yaml") || norm.endsWith("/verify.yaml"));
-  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)))) {
+  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws))) {
     v.add("POLICY_TAMPER");
     return;
   }
@@ -183,6 +193,22 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict): void {
     if (typeof how === "object" && how.delete.recursive && abs === root) v.add("FS_DELETE");
   } else if (typeof how === "object" && how.delete.recursive) v.add("FS_DELETE_SYSTEM");
   else v.add("FS_OUTSIDE_WS");
+}
+
+/**
+ * Claude settings files whose permission rules the Risk Engine shares (ADR 0004 Decision 6): any
+ * `.claude/settings.local.json`, and the user's `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`).
+ * A repo's own `.claude/settings.json` is not one: it can only tighten, and editing it stays allowed.
+ */
+function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
+  if (norm === ".claude/settings.local.json" || norm.endsWith("/.claude/settings.local.json")) return true;
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  const abs = resolvePath(raw, ws);
+  if (configDir && abs !== null && abs === normalize(path.join(configDir, "settings.json"))) return true;
+  if (!norm.endsWith(".claude/settings.json")) return false;
+  // `~/.claude/settings.json`, `$HOME/…`, `%USERPROFILE%\…`: home is unknowable here, so outside the workspace.
+  if (abs === null) return true;
+  return abs === normalize(path.join(os.homedir(), ".claude", "settings.json")) || !withinDir(abs, normalize(ws));
 }
 
 /** Lexically resolve a command-line path against the workspace. `null` = unknowable (home, env vars). */
