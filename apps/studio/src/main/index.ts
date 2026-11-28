@@ -452,10 +452,10 @@ app.whenReady().then(async () => {
     new Notification({ title: text(title) || "5ilence", body: text(body) }).show();
     return true;
   });
-  // Settings → Dữ liệu → Mở thư mục: main hỏi Engine đường dẫn rồi mở Explorer. Renderer không
-  // truyền đường dẫn (openPath với file .exe sẽ chạy nó).
+  // Settings → Dữ liệu → Mở thư mục: main hỏi đường dẫn (lõi khi bật, không thì Engine) rồi mở
+  // Explorer. Renderer không truyền đường dẫn (openPath với file .exe sẽ chạy nó).
   ipcMain.handle("silence-open-data-dir", async () => {
-    const r = (await rpc("engine.data_dir")) as { path?: unknown };
+    const r = (await routedRpc("engine.data_dir")) as { path?: unknown };
     const dir = typeof r?.path === "string" ? r.path : "";
     if (!dir || !existsSync(dir)) return false;
     return (await shell.openPath(dir)) === "";

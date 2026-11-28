@@ -1,6 +1,7 @@
 // Roadmap 1.5c: with `SILENCE_CORE=1`, chat sessions run on the TS core (Claude through the Agent SDK)
 // instead of the Rust Engine. The renderer is unchanged: main routes each `silence-rpc` call here.
-// Everything that is not a chat session (fs, terminal, evals, providers, history list) stays on the Engine.
+// File tree/viewer/images, the data folder and core chats' terminals go to the core too (2.1b);
+// everything else that is not a chat session (evals, providers, history list) stays on the Engine.
 
 export type Route =
   /** `params` set when main rewrote them for the Engine (permission mode names). */
@@ -19,7 +20,10 @@ const NOOP_ON_CORE = new Set([
   "session.approve_plan",
 ]);
 
-const FORWARD = new Set(["session.prompt", "session.abort", "session.permission", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
+/** Workspace file reads (2.1b): not tied to a session, served by the core when it runs. */
+const FS_ON_CORE = new Set(["fs.tree", "fs.read", "fs.read_image"]);
+
+const FORWARD = new Set(["terminal.start", "terminal.write", "session.prompt", "session.abort", "session.permission", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
 
 /**
  * Studio model id → Claude Code model. Catalog ids (`claude-opus`, `claude-opus@cli`, `claude-opus@api`)
@@ -79,6 +83,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   }
   if (!coreOn) return toEngine(method, params);
   const p = record(params);
+  if (FS_ON_CORE.has(method)) return { to: "core", method, params: p };
+  if (method === "engine.data_dir") return { to: "core", method: "core.data_dir", params: {} };
   if (method === "session.create") {
     const model = toCoreModel(p.model);
     return {

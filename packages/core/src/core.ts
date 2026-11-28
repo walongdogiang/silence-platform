@@ -7,6 +7,9 @@ import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
 import { coreDataDir, silenceHome } from "./sessions/personal.js";
+import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
+import * as wsFs from "./fs/workspaceFs.js";
+import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -18,7 +21,9 @@ export interface CoreOptions {
   /** `~/.silence` (default `silenceHome()`). */
   home?: string;
   /** Overrides for tests: backends, external session listing, snapshots, ids. */
-  sessions?: Partial<Omit<SessionManagerOptions, "log" | "audit" | "home" | "approvals" | "verifyApprovals">>;
+  sessions?: Partial<Omit<SessionManagerOptions, "log" | "audit" | "home" | "approvals" | "verifyApprovals" | "onClosed">>;
+  /** Pty for the terminal pane (tests); default node-pty. */
+  spawnPty?: SpawnPty;
 }
 
 export interface Core {
@@ -38,6 +43,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const startedAt = Date.now();
   const server = new RpcServer();
   const dataDir = opts.dataDir ?? coreDataDir();
+  const terminals = new Terminals(opts.spawnPty);
   const sessions = new SessionManager({
     backends: opts.sessions?.backends ?? { claude: new ClaudeBackend() },
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
@@ -46,6 +52,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     audit: new AuditLog(dataDir),
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),
+    onClosed: (id) => terminals.stop(id),
     verifyApprovals: new VerifyApprovals(dataDir),
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
@@ -87,5 +94,44 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.external", (p) => sessions.externalSessions(p));
   server.register("session.external_messages", (p) => sessions.externalMessages(p));
   server.register("lesson.apply", (p) => sessions.lessonApply(p));
+  // Studio panes Claude Code has no RPC for (roadmap 2.1b): file tree, file viewer, images, terminal.
+  server.register("fs.tree", async (p) => {
+    const q = params(p);
+    const max = typeof q.max_entries === "number" && q.max_entries > 0 ? Math.floor(q.max_entries) : wsFs.TREE_MAX_DEFAULT;
+    return { tree: await wsFs.tree(text(q.workspace, "workspace"), max) };
+  });
+  server.register("fs.read", async (p) => {
+    const q = params(p);
+    return { text: await wsFs.read(text(q.workspace, "workspace"), text(q.path, "path")) };
+  });
+  server.register("fs.read_image", async (p) => {
+    const q = params(p);
+    return wsFs.readImage(text(q.workspace, "workspace"), text(q.path, "path"));
+  });
+  server.register("terminal.start", (p, ctx) => {
+    const q = params(p);
+    const sid = text(q.session_id, "session_id");
+    const size = (v: unknown, d: number) => (typeof v === "number" && v > 0 ? Math.floor(v) : d);
+    terminals.start(sid, { cwd: sessions.cwdOf(sid), cols: size(q.cols, 80), rows: size(q.rows, 24) }, (id, data) =>
+      ctx.notify("session.event", { session_id: id, event: { type: "terminal", data } }),
+    );
+    return { ok: true };
+  });
+  server.register("terminal.write", (p) => {
+    const q = params(p);
+    terminals.write(text(q.session_id, "session_id"), typeof q.data === "string" ? q.data : "");
+    return { ok: true };
+  });
+  // Settings → Data → Open folder.
+  server.register("core.data_dir", () => ({ path: dataDir }));
   return { server, sessions };
+}
+
+function params(p: unknown): Record<string, unknown> {
+  return typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
+}
+
+function text(v: unknown, name: string): string {
+  if (typeof v !== "string" || !v) throw new RpcFailure(ErrorCodes.InvalidParams, `${name} is required`);
+  return v;
 }
