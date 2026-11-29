@@ -22,6 +22,7 @@ updated: 2026-11-28
 - 👤 **Yêu cầu:** câu trả lời của agent có cấu trúc, chia phần, thân thiện, không hàn lâm, không dài dòng, ít icon, ít chi tiết kỹ thuật — để mình chịu đọc và không sót ý quan trọng
 - 🤖 **Đề xuất:** làm ngay phần không bị khoá (mẫu task, memory); phần sửa kit để sau đóng băng; ngoặc kép chỉ cho câu nguyên văn
 - 👤 **Chọn:** dòng ➡️ **Tiếp:** luôn hiện sau 🏁, kể cả khi bước tiếp chỉ là việc kế trong danh sách
+- 👤 **Chọn:** "Sửa ngay bây giờ" phần dòng ➡️, không chờ hết đóng băng; dòng đó "giống như thông báo đã kết thúc task và có thể mở chat mới" · 2026-11-29 → đã làm ở PR `chore/next-line-always`
 - Nguồn: chat «Ngữ cảnh task trong todo» (`local_8bcbb06a`) · 2026-11-28
 
 ## Mục tiêu
@@ -33,7 +34,7 @@ Phần sửa kit còn lại sau PR #109, #110 (kit đóng băng tới khi T-033 
 **Làm:**
 - Skill `todo` → **Thêm việc**: bắt điền mục "Ý bạn" (mẫu đã có); việc chỉ một dòng thêm đuôi `· ý: …`.
 - Đưa **Nguyên tắc viết** của `.claude/skills/todo/cards.md` thành luật chung cho mọi câu trả lời; gom luật viết đang rải ở `CLAUDE.md` / `cards.md` / `phan-bien` về một chỗ; rút gọn đầu ra của `phan-bien`. Sau đó gỡ memory `reply-readability` (đã thành luật).
-- `CLAUDE.md` → **Kết thúc lượt** và `cards.md` → 5: dòng `➡️ **Tiếp:**` luôn có sau `🏁`, không chỉ khi khác mặc định.
+- ~~`CLAUDE.md` → **Kết thúc lượt** và `cards.md` → 5: dòng `➡️ **Tiếp:**` luôn có sau `🏁`, không chỉ khi khác mặc định.~~ Đã làm sớm 2026-11-29 (PR `chore/next-line-always`).
 
 **Không làm:** điền lại "Ý bạn" cho việc cũ (tốn usage; chỉ làm khi user nhờ từng việc).
 
