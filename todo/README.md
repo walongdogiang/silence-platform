@@ -53,16 +53,16 @@ Mã tiếp theo: T-091
 - T-034 2.1e Xoá UI chỉ phục vụ Engine cũ · [chi tiết](tasks/T-034-remove-engine-ui.md) · blocked-by: T-033
 - T-035 2.1f Xoá crates/, Cargo, job Rust trong CI, sửa docs · [chi tiết](tasks/T-035-remove-rust-crates.md) · blocked-by: T-034
 - T-005 Ngôn ngữ đợt 3: phần còn lại của `docs/` sang tiếng Anh, một PR · blocked-by: T-004, T-035
-- T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn) · blocked-by: T-035
+- T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); CLI có agent view chạy nền, tra trước ([đối chiếu](../docs/adapters/desktop-parity.md)) · blocked-by: T-035
 - T-008 2.3 Hàng đợi theo quota, dừng việc nền khi gần hết quota (giới hạn + hàng đợi cơ bản đã có ở 1.11) · blocked-by: T-035
 - T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md))
 - T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức
 - T-011 3.3 Container cho job không người trông
-- T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR)
-- T-013 3.5 Đổi model theo bước, cảnh báo quota
+- T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR); CLI có workflows, tra trước ([đối chiếu](../docs/adapters/desktop-parity.md))
+- T-013 3.5 Đổi model theo bước, cảnh báo quota; CLI có `opusplan` và model theo subagent, có thể chỉ còn cảnh báo quota ([đối chiếu](../docs/adapters/desktop-parity.md))
 - T-014 4.1 Kênh WebSocket của API lõi (loopback + token)
 - T-015 4.2 Renderer chạy trên web, PWA cho điện thoại
-- T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa
+- T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo trên máy dùng hook `Notification` của Claude ([đối chiếu](../docs/adapters/desktop-parity.md))
 - T-017 4.4 Hướng dẫn `tailscale serve`
 - T-019 Bảng "Việc" trong Studio đọc `todo/` (Now/Next, tiến độ tiêu chí, PR/CI) — thay bảng chữ của `/todo` · [chi tiết](tasks/T-019-studio-task-board.md)
 - T-024 [kit] Lời báo hook chủ worktree: chat chủ đang làm T-xxx nào + tên chat dễ nhận ra · [chi tiết](tasks/T-024-owner-msg-context.md)
