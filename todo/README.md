@@ -72,8 +72,6 @@ Mã tiếp theo: T-089
 - T-028 Bật Dependabot alerts (báo lỗ hổng thư viện npm/cargo; user bật trong Settings → Advanced Security)
 - T-029 Ghim GitHub Actions theo SHA thay vì tag (`actions/checkout@v4`, `dorny/paths-filter@v3`, `dtolnay/rust-toolchain@stable`, `Swatinem/rust-cache@v2`) — repo public dễ bị nhắm; bỏ qua `dtolnay/rust-toolchain`, `Swatinem/rust-cache` nếu T-035 (xoá Rust) làm trước
 - T-030 `cache-cleanup.yml` bỏ qua PR từ fork (token chỉ đọc nên job đỏ)
-- T-078 Ánh xạ tool `Workflow` của Claude cho Risk Engine (`packages/core/src/backends/claude/toolMap.ts`); giờ rơi vào hỏi. Chỉ thấy khi thư mục cấu hình Claude rỗng (T-074, 2026-11-28)
-- T-079 Chuyển một lần luật cũ trong `~/.silence/projects/<repo>/permissions.yaml` sang `.claude/settings.local.json` để Claude trong terminal cũng dùng (T-074 đã đổi nơi ghi "Luôn cho phép")
 
 ## Ideas
 
