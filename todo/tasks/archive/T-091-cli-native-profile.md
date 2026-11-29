@@ -2,7 +2,7 @@
 id: T-091
 title: Hồ sơ và skill cá nhân nạp qua cơ chế gốc của Claude CLI
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [core, studio, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: chore/T-091-cli-native-profile
-pr:
+pr: 129
 created: 2026-11-30
 updated: 2026-11-30
 ---

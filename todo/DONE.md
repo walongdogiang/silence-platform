@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-11-30 · T-091 Hồ sơ và skill cá nhân nạp qua cơ chế gốc của Claude CLI · PR #129 · [chi tiết](tasks/archive/T-091-cli-native-profile.md)
 2026-11-30 · T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · PR #125 · [chi tiết](tasks/T-032-core-history-context/T-032.2-resume-after-restart.md)
 2026-11-30 · T-079 Chuyển luật quyền cũ sang `.claude/settings.local.json` · bỏ: máy duy nhất không có `permissions.yaml` cũ nào; lõi vẫn đọc file cũ nếu có
 2026-11-30 · T-078 Ánh xạ tool `Workflow` cho Risk Engine · bỏ: chỉ xuất hiện khi thư mục cấu hình Claude rỗng, không có trong cấu hình thật; gặp thì vẫn hỏi (`UNKNOWN_TOOL`)

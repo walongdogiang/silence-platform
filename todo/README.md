@@ -22,7 +22,6 @@ Mã tiếp theo: T-092
 
 <!-- Tối đa 2 việc đang làm, mỗi việc do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-091 Hồ sơ và skill cá nhân nạp qua cơ chế gốc của Claude CLI · [chi tiết](tasks/T-091-cli-native-profile.md)
 
 ## Next
 
