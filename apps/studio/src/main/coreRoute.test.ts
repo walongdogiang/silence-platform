@@ -111,6 +111,25 @@ describe("toCoreModel", () => {
   });
 });
 
+describe("chat list, titles and renames (T-032.1)", () => {
+  it("read Claude's sessions on the core; the Engine keeps its own while the core is off", () => {
+    expect(routeRpc("session.list", {}, true, ids)).toEqual({ to: "core", method: "session.list", params: {} });
+    expect(routeRpc("session.list", {}, false, ids)).toEqual({ to: "engine" });
+    const title = { session_id: "core-1", user_text: "hi", reply_text: "hello" };
+    expect(routeRpc("chat.title", title, true, ids)).toEqual({ to: "core", method: "session.title", params: { session_id: "core-1" } });
+    expect(routeRpc("chat.title", { ...title, session_id: "old-engine" }, true, ids)).toEqual({ to: "engine" });
+    expect(routeRpc("chat.title", title, false, ids)).toEqual({ to: "engine" });
+  });
+
+  it("rename a core chat on the core and answer locally for anything else", () => {
+    const p = { session_id: "core-1", title: "Tên mới" };
+    expect(routeRpc("session.rename", p, true, ids)).toEqual({ to: "core", method: "session.rename", params: p });
+    const local = { to: "local", result: { ok: true, synced: false } };
+    expect(routeRpc("session.rename", { ...p, session_id: "old-engine" }, true, ids)).toEqual(local);
+    expect(routeRpc("session.rename", p, false, ids)).toEqual(local);
+  });
+});
+
 describe("splitDelete", () => {
   it("splits ids between the core and the Engine", () => {
     expect(splitDelete({ session_ids: ["core-1", "e-2", 3] }, ids)).toEqual({ core: ["core-1"], engine: ["e-2"] });

@@ -1,4 +1,4 @@
-import { getSessionMessages, listSessions } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionInfo, getSessionMessages, listSessions, renameSession } from "@anthropic-ai/claude-agent-sdk";
 import { RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { AuditLog } from "./store/audit.js";
@@ -47,6 +47,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const sessions = new SessionManager({
     backends: opts.sessions?.backends ?? { claude: new ClaudeBackend() },
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
+    sessionInfo: opts.sessions?.sessionInfo ?? ((id, dir) => getSessionInfo(id, dir ? { dir } : {})),
+    renameBackend: opts.sessions?.renameBackend ?? ((id, title, dir) => renameSession(id, title, dir ? { dir } : {})),
+    ...(opts.sessions?.titleRetry ? { titleRetry: opts.sessions.titleRetry } : {}),
     externalMessages: opts.sessions?.externalMessages ?? (async (id, dir) => (await getSessionMessages(id, dir ? { dir } : {})) as never),
     log: new EventLog(dataDir),
     audit: new AuditLog(dataDir),
@@ -82,6 +85,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.set_permission", (p) => sessions.setPermission(p));
   server.register("session.close", (p) => sessions.close(p));
   server.register("session.list", (p) => sessions.list(p));
+  server.register("session.title", (p) => sessions.title(p));
+  server.register("session.rename", (p) => sessions.rename(p));
   server.register("repo_config.review", (p) => sessions.reviewRepoConfig(p));
   server.register("repo_config.approve", (p) => sessions.approveRepoConfig(p));
   server.register("profile.status", (p) => sessions.profileStatus(p));

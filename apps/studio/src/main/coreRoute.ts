@@ -1,7 +1,8 @@
 // Roadmap 1.5c: with `SILENCE_CORE=1`, chat sessions run on the TS core (Claude through the Agent SDK)
 // instead of the Rust Engine. The renderer is unchanged: main routes each `silence-rpc` call here.
 // File tree/viewer/images, the data folder and core chats' terminals go to the core too (2.1b);
-// everything else that is not a chat session (evals, providers, history list) stays on the Engine.
+// chat list, titles and renames go to the core, which reads Claude's own sessions (2.1c); everything
+// else that is not a chat session (evals, providers) stays on the Engine.
 
 export type Route =
   /** `params` set when main rewrote them for the Engine (permission mode names). */
@@ -81,8 +82,15 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   if (method === "lesson.propose" || method === "lesson.apply") {
     return coreOn ? { to: "core", method, params: record(params) } : { to: "error", message: "lessons need the new core (start Studio with SILENCE_CORE=1)" };
   }
-  if (!coreOn) return toEngine(method, params);
   const p = record(params);
+  const sid = typeof p.session_id === "string" ? p.session_id : "";
+  // Renaming reaches Claude's own session (`claude --resume` shows the name); the Engine has no rename.
+  if (method === "session.rename") {
+    return coreOn && coreSessions.has(sid) ? { to: "core", method, params: p } : { to: "local", result: { ok: true, synced: false } };
+  }
+  if (!coreOn) return toEngine(method, params);
+  // Chats live in Claude's store: the core lists them with the names Claude gave them (T-032.1).
+  if (method === "session.list") return { to: "core", method, params: p };
   if (FS_ON_CORE.has(method)) return { to: "core", method, params: p };
   if (method === "engine.data_dir") return { to: "core", method: "core.data_dir", params: {} };
   if (method === "session.create") {
@@ -103,11 +111,12 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
       },
     };
   }
-  const sid = typeof p.session_id === "string" ? p.session_id : "";
   if (!sid || !coreSessions.has(sid)) return toEngine(method, params);
   if (FORWARD.has(method)) return { to: "core", method, params: p };
   if (method === "session.set_model") return { to: "core", method, params: { session_id: sid, model: toCoreModel(p.model) ?? "" } };
   if (NOOP_ON_CORE.has(method)) return { to: "local", result: {} };
+  // Claude names every session itself: read that name instead of calling a model (T-032.1).
+  if (method === "chat.title") return { to: "core", method: "session.title", params: { session_id: sid } };
   return { to: "error", message: `${method} is not available on core sessions yet` };
 }
 

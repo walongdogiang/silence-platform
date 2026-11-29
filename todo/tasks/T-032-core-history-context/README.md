@@ -2,7 +2,7 @@
 id: T-032
 title: 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork
 type: feature
-status: in-progress
+status: todo
 area: [core, studio]
 size: L
 model: opus
@@ -48,7 +48,7 @@ Hiện trạng (đọc code 2026-11-29):
 
 ## Việc con
 
-- [ ] T-032.1 Tên chat và danh sách lấy của Claude · [chi tiết](T-032.1-titles-list.md)
+- [x] T-032.1 Tên chat và danh sách lấy của Claude · [chi tiết](T-032.1-titles-list.md)
 - [ ] T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · [chi tiết](T-032.2-resume-after-restart.md) · blocked-by: T-032.1
 - [ ] T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · [chi tiết](T-032.3-rewind-fork.md) · blocked-by: T-032.1
 - [ ] T-032.4 Ô ngữ cảnh của chat lõi (`session.context`) · [chi tiết](T-032.4-context.md)

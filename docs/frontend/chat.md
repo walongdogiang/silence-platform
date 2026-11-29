@@ -72,11 +72,12 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 - Chat chưa gửi tin nào chỉ hiện ở tab, chưa vào lịch sử. New Agent khi đang ở chat trống thì dùng lại chat đó.
 - Tiêu đề tạm (`titleSource: "auto"`): 48 ký tự đầu của tin user (`titleFrom`), **viết hoa chữ đầu** (cả chữ có dấu: "sửa" → "Sửa"), phần còn lại giữ nguyên.
 - Chat chưa có tin nào: không vào lịch sử/Search (`ChatHistoryPanel` lọc `lines.length > 0`), chỉ hiện ở tab. Tạo thread mới thì bỏ các thread trống cũ.
-- Sau lượt đầu có trả lời, renderer gọi `chat.title` một lần (`firstExchange` → Engine, model tier `fast`, `max_tokens` 48, đã `redact`). Kết quả 3–6 từ, cùng ngôn ngữ với user → `titleSource: "ai"`, không tính lại nữa. Lỗi/không key: giữ tiêu đề tạm, ghi `[warn]` vào Output, không retry.
-- Đổi tên tay: double-click tiêu đề trong lịch sử → Enter lưu, Esc huỷ → `titleSource: "user"`; AI không ghi đè.
+- **Chat trên lõi TS** (T-032.1): Claude tự đặt tên mọi phiên (như trong terminal), nên `chat.title` của chat lõi được main chuyển thành `session.title` — lõi đọc tên Claude (`getSessionInfo`: `customTitle`, hoặc `summary` khi khác câu đầu), không gọi model, hỏi lại tối đa 3 lần cách 3 s; chưa có tên → `{ title: "" }`, giữ tên tạm. Chat lõi luôn lấy tên này, không theo công tắc Settings → Tự đặt tên chat.
+- Chat Engine: sau lượt đầu có trả lời, renderer gọi `chat.title` một lần (`firstExchange` → Engine, model tier `fast`, `max_tokens` 48, đã `redact`). Kết quả 3–6 từ, cùng ngôn ngữ với user → `titleSource: "ai"`, không tính lại nữa. Lỗi/không key: giữ tiêu đề tạm, ghi `[warn]` vào Output, không retry.
+- Đổi tên tay: double-click tiêu đề trong lịch sử → Enter lưu, Esc huỷ → `titleSource: "user"`; AI không ghi đè. Chat lõi: renderer gọi thêm `session.rename` → lõi `renameSession` của Claude (cùng tên trong `claude --resume`); chat chưa có lượt nào hoặc chat Engine → `{ synced: false }`, chỉ đổi trong Studio; lỗi → `[warn]` Output.
 - Fork: giữ tiền tố `Fork · `; cha đã có tiêu đề chốt thì fork dùng lại, không gọi `chat.title`.
 - Hết credit/token: nếu lượt đầu lỗi thì chưa có trả lời → không gọi `chat.title`, tên tạm giữ nguyên. Nếu chỉ lệnh `chat.title` lỗi thì cũng giữ tên tạm. Hạn chế đã biết: mở lại app sẽ thử sinh lại cho thread còn ở tên tạm. Việc chưa làm: lược bớt từ đệm ("giúp tôi", "please") ở tên tạm; thử model miễn phí khi tier `fast` lỗi credit; chỉ thử lại khi mở thread.
-- Protocol: `chat.title` (`ChatTitleParams` → `{ title }`), `PROTOCOL_VERSION` 0.1.4; Engine ở `crates/runtime/src/title.rs`.
+- Protocol: `chat.title` (`ChatTitleParams` → `{ title }`), `PROTOCOL_VERSION` 0.1.4; Engine ở `crates/runtime/src/title.rs`. Lõi: `session.title`, `session.rename` (`SessionRenameParams`) trong `packages/core/src/sessions/manager.ts`; định tuyến ở `apps/studio/src/main/coreRoute.ts`.
 
 ## Fork Chat
 
