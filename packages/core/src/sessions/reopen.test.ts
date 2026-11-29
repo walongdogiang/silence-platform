@@ -1,0 +1,140 @@
+// Reopening a chat after the app restarted (T-032.2): the core starts again on the same data folder,
+// the renderer still holds the chat's old id, and Claude must continue the same conversation.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { RpcClient } from "../api/jsonrpc.js";
+import { memoryPair } from "../api/transport.js";
+import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
+import { createCoreWithSessions } from "../core.js";
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+function repo(): string {
+  const root = path.join(tmp("reopen-parent-"), "shop");
+  mkdirSync(root);
+  sh(root, "init", "-q", "-b", "main");
+  sh(root, "config", "user.name", "t");
+  sh(root, "config", "user.email", "t@t");
+  sh(root, "commit", "-q", "--allow-empty", "-m", "init");
+  return root;
+}
+
+type Created = { session_id: string; worktree: { path: string } | null; reopened?: boolean; shared_with_running?: boolean };
+
+/** One run of the core on `dataDir` (a new run = the app restarted). Fake backend: Claude id `b-<n>`. */
+function run(dataDir: string, prefix: string, renamed: Array<[string, string, string | undefined]> = []) {
+  const started: StartOptions[] = [];
+  const hooks: BackendHooks[] = [];
+  const fake: Backend = {
+    info: { id: "fake", version: "0", capabilities: {} as never },
+    start: async (o, h) => {
+      started.push(o);
+      hooks.push(h);
+      return { send: async () => {}, interrupt: async () => {}, close: async () => {} };
+    },
+  };
+  let n = 0;
+  const core = createCoreWithSessions({
+    host: "test",
+    dataDir,
+    home: tmp("reopen-home-"),
+    sessions: {
+      backends: { claude: fake },
+      listExternal: async () => [],
+      renameBackend: async (id, title, dir) => void renamed.push([id, title, dir]),
+      snapshot: async () => null,
+      worktreeBase: tmp("reopen-wt-"),
+      newId: () => `${prefix}-${++n}`,
+    },
+  });
+  const [a, b] = memoryPair();
+  core.server.attach(a);
+  const client = new RpcClient(b);
+  /** Claude reports its session id, as the SDK does at the start of the first turn. */
+  const ready = async (i: number, backendSessionId: string) => {
+    hooks[i]!.emit({ type: "ready", backendSessionId, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  return { client, started, ready, renamed };
+}
+
+describe("reopen a chat after a restart", () => {
+  it("keeps the id, resumes the same Claude session in the old folder, one chat in the list", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: ws });
+    await first.ready(0, "claude-1");
+
+    const second = run(dataDir, "b");
+    const r = await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old });
+    expect(r).toMatchObject({ session_id: old, reopened: true });
+    expect(second.started[0]).toMatchObject({ cwd: path.resolve(ws), resume: { backendSessionId: "claude-1", fork: false } });
+    const list = await second.client.call<{ sessions: Array<{ session_id: string }> }>("session.list", { external: false });
+    expect(list.sessions.map((s) => s.session_id)).toEqual([old]);
+    // The reopened chat is live again: a turn can be sent with the old id.
+    await expect(second.client.call("session.prompt", { session_id: old, text: "câu trước mình nói gì?" })).resolves.toMatchObject({ ok: true });
+  });
+
+  it("asking twice in the same run returns the live chat, not a second one", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: ws });
+    const again = await first.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old });
+    expect(again).toMatchObject({ session_id: old, reopened: true });
+    expect(first.started).toHaveLength(1);
+  });
+
+  it("a chat that never sent a turn reopens without resume", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const { session_id: old } = await run(dataDir, "a").client.call<Created>("session.create", { workspace: ws });
+    const second = run(dataDir, "b");
+    expect(await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old })).toMatchObject({ session_id: old, reopened: true });
+    expect(second.started[0]!.resume).toBeUndefined();
+  });
+
+  it("an unknown id (an Engine chat) or a folder that is gone starts a new chat, reopened false", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const gone = tmp("reopen-gone-");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: gone });
+    await first.ready(0, "claude-1");
+    rmSync(gone, { recursive: true, force: true });
+
+    const second = run(dataDir, "b");
+    const lost = await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old });
+    expect(lost).toMatchObject({ session_id: "b-1", reopened: false });
+    expect(second.started[0]).toMatchObject({ cwd: path.resolve(ws) });
+    expect(second.started[0]!.resume).toBeUndefined();
+    const engine = await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: "engine-42" });
+    expect(engine).toMatchObject({ session_id: "b-2", reopened: false });
+  });
+
+  it("another chat running in the same checkout: reopens there anyway (no worktree), says so", async () => {
+    const root = repo();
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: root });
+    await first.ready(0, "claude-1");
+
+    const second = run(dataDir, "b");
+    const other = await second.client.call<Created>("session.create", { workspace: root });
+    await second.client.call("session.prompt", { session_id: other.session_id, text: "chạy đi" });
+    const r = await second.client.call<Created>("session.create", { workspace: root, reopen_session_id: old });
+    expect(r).toMatchObject({ session_id: old, reopened: true, shared_with_running: true, worktree: null });
+    expect(second.started[1]).toMatchObject({ cwd: path.resolve(root), resume: { backendSessionId: "claude-1" } });
+  });
+
+  it("renaming an id the core never saw reports not synced instead of failing", async () => {
+    const t = run(tmp("reopen-data-"), "a");
+    expect(await t.client.call("session.rename", { session_id: "engine-42", title: "Tên" })).toEqual({ ok: true, synced: false });
+    expect(t.renamed).toEqual([]);
+  });
+});

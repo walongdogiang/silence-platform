@@ -49,7 +49,7 @@ Hiện trạng (đọc code 2026-11-29):
 ## Việc con
 
 - [x] T-032.1 Tên chat và danh sách lấy của Claude · [chi tiết](T-032.1-titles-list.md)
-- [ ] T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · [chi tiết](T-032.2-resume-after-restart.md) · blocked-by: T-032.1
+- [x] T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · [chi tiết](T-032.2-resume-after-restart.md) · blocked-by: T-032.1
 - [ ] T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · [chi tiết](T-032.3-rewind-fork.md) · blocked-by: T-032.1
 - [ ] T-032.4 Ô ngữ cảnh của chat lõi (`session.context`) · [chi tiết](T-032.4-context.md)
 - [ ] T-032.5 Lưu trữ, xoá và dọn chat cũ trên lõi (theo Claude) · [chi tiết](T-032.5-delete-prune.md) · blocked-by: T-032.1

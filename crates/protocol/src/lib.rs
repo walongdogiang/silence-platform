@@ -89,6 +89,9 @@ pub struct SessionCreateParams {
     /// Answer style: `default` (or absent) adds nothing; see [`RESPONSE_STYLES`].
     #[serde(default)]
     pub style: Option<String>,
+    /// Core only (T-032.2): reopen this chat of an earlier run. Studio drops it before the Engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reopen_session_id: Option<String>,
 }
 
 /// Answer styles the UI can pick (Settings → Chat). `default` = the plain system prompt.

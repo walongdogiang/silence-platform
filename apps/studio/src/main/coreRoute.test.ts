@@ -121,12 +121,20 @@ describe("chat list, titles and renames (T-032.1)", () => {
     expect(routeRpc("chat.title", title, false, ids)).toEqual({ to: "engine" });
   });
 
-  it("rename a core chat on the core and answer locally for anything else", () => {
+  it("rename on the core whenever it runs (a chat of an earlier run too) and answer locally without it", () => {
     const p = { session_id: "core-1", title: "Tên mới" };
     expect(routeRpc("session.rename", p, true, ids)).toEqual({ to: "core", method: "session.rename", params: p });
-    const local = { to: "local", result: { ok: true, synced: false } };
-    expect(routeRpc("session.rename", { ...p, session_id: "old-engine" }, true, ids)).toEqual(local);
-    expect(routeRpc("session.rename", p, false, ids)).toEqual(local);
+    // Not created in this run (app restarted, or an Engine chat): the core reads its event log.
+    const earlier = { ...p, session_id: "earlier-run" };
+    expect(routeRpc("session.rename", earlier, true, ids)).toEqual({ to: "core", method: "session.rename", params: earlier });
+    expect(routeRpc("session.rename", p, false, ids)).toEqual({ to: "local", result: { ok: true, synced: false } });
+  });
+
+  it("reopen_session_id reaches the core, and is dropped before the Engine", () => {
+    const p = { workspace: "D:/w", permission: "auto", reopen_session_id: "core-7" };
+    expect(routeRpc("session.create", p, true, ids)).toMatchObject({ to: "core", method: "session.create", params: { workspace: "D:/w", reopen_session_id: "core-7" } });
+    expect(routeRpc("session.create", p, false, ids)).toEqual({ to: "engine", params: { workspace: "D:/w", permission: "balanced" } });
+    expect(routeRpc("session.create", { workspace: "D:/w", reopen_session_id: "x" }, false, ids)).toEqual({ to: "engine", params: { workspace: "D:/w" } });
   });
 });
 

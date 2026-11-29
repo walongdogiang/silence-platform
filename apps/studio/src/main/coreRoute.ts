@@ -1,7 +1,8 @@
 // Roadmap 1.5c: with `SILENCE_CORE=1`, chat sessions run on the TS core (Claude through the Agent SDK)
 // instead of the Rust Engine. The renderer is unchanged: main routes each `silence-rpc` call here.
 // File tree/viewer/images, the data folder and core chats' terminals go to the core too (2.1b);
-// chat list, titles and renames go to the core, which reads Claude's own sessions (2.1c); everything
+// chat list, titles and renames go to the core, which reads Claude's own sessions, and a chat of an
+// earlier run is reopened there with its Claude session resumed (2.1c); everything
 // else that is not a chat session (evals, providers) stays on the Engine.
 
 export type Route =
@@ -63,6 +64,12 @@ export function toEngineMode(mode: unknown): unknown {
 
 function toEngine(method: string, params: unknown): Route {
   const p = record(params);
+  if (method === "session.create" && "reopen_session_id" in p) {
+    // Core only: the Engine cannot reopen a chat of an earlier run.
+    const { reopen_session_id: _core, ...rest } = p;
+    const r = toEngine(method, rest);
+    return r.to === "engine" && !r.params ? { to: "engine", params: rest } : r;
+  }
   if ((method === "session.create" || method === "session.set_permission") && "permission" in p) {
     return { to: "engine", params: { ...p, permission: toEngineMode(p.permission) } };
   }
@@ -85,8 +92,10 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   const p = record(params);
   const sid = typeof p.session_id === "string" ? p.session_id : "";
   // Renaming reaches Claude's own session (`claude --resume` shows the name); the Engine has no rename.
+  // With the core on it goes there even for a chat of an earlier run (the core reads its event log;
+  // an Engine chat → `synced: false`).
   if (method === "session.rename") {
-    return coreOn && coreSessions.has(sid) ? { to: "core", method, params: p } : { to: "local", result: { ok: true, synced: false } };
+    return coreOn ? { to: "core", method, params: p } : { to: "local", result: { ok: true, synced: false } };
   }
   if (!coreOn) return toEngine(method, params);
   // Chats live in Claude's store: the core lists them with the names Claude gave them (T-032.1).
@@ -108,6 +117,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
         ...(p.worktree === "on" || p.worktree === "off" || p.worktree === "auto" ? { worktree: p.worktree } : {}),
         // Continue a Claude desktop / terminal session in 5ilence (roadmap 1.10).
         ...(typeof p.resume_backend_session === "string" ? { resume_backend_session: p.resume_backend_session } : {}),
+        // Reopen a chat of an earlier run: same id, its Claude session resumed (T-032.2).
+        ...(typeof p.reopen_session_id === "string" ? { reopen_session_id: p.reopen_session_id } : {}),
       },
     };
   }

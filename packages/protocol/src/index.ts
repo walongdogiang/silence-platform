@@ -64,6 +64,12 @@ export type SessionCreateParams = {
   /** `auto` (default) or one of low | medium | high | xhigh | max. */
   effort?: string;
   style?: ResponseStyle;
+  /**
+   * Core only (T-032.2): reopen this chat of an earlier run (same id, same folder, its Claude session
+   * resumed). The result then has `reopened` (false = not found, a new chat was made) and
+   * `shared_with_running: true` when another chat is running in the same checkout.
+   */
+  reopen_session_id?: string;
 };
 /** Params of `session.prune`: delete chats whose last event is older than `older_than_days`. `keep` = ids never deleted (pinned). */
 /**
