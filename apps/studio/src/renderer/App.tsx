@@ -6,6 +6,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSPropertie
 import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel, type PanelTab } from "./components/SidePanel";
 import { PreviewPane } from "./components/PreviewPane";
+import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
+import { languageFor } from "./syntax";
 import { loadPaneWidth } from "./paneLayout";
 import {
   ChatHistoryPanel,
@@ -336,6 +338,16 @@ export function App() {
   /** Pane column width in px (`silence.shell.paneWidth`); maximize hides the Chat Workspace for a while. */
   const [paneWidth, setPaneWidth] = useState(() => loadPaneWidth(localStorage.getItem("silence.shell.paneWidth"), window.innerWidth));
   const [paneMax, setPaneMax] = useState(false);
+  /** Left Explorer column (Ctrl+B): open state `silence.shell.explorer` (default open), width `silence.shell.explorerWidth`. */
+  const [explorerOpen, setExplorerOpen] = useState(() => localStorage.getItem("silence.shell.explorer") !== "0");
+  const [explorerWidth, setExplorerWidth] = useState(() => {
+    const raw = localStorage.getItem("silence.shell.explorerWidth");
+    return clampExplorerWidth(raw ? Number(raw) : EXPLORER_DEFAULT);
+  });
+  /** Explorer tree (`fs.tree`, up to 5000 entries): `null` while loading. Separate from `tree` (composer @-mentions). */
+  const [explorerPaths, setExplorerPaths] = useState<string[] | null>(null);
+  const [explorerError, setExplorerError] = useState<string | undefined>();
+  const [explorerReload, setExplorerReload] = useState(0);
   /** URL to open in the Preview tab (chat link, Ports); `n` makes repeats count. */
   const [previewReq, setPreviewReq] = useState<{ url: string; n: number } | null>(null);
   const paneNow = useRef({ open: panelOpen, tab: panelTab });
@@ -732,6 +744,42 @@ export function App() {
     const id = window.setTimeout(() => localStorage.setItem("silence.shell.paneWidth", String(paneWidth)), 200);
     return () => window.clearTimeout(id);
   }, [paneWidth]);
+
+  useEffect(() => {
+    localStorage.setItem("silence.shell.explorer", explorerOpen ? "1" : "0");
+  }, [explorerOpen]);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => localStorage.setItem("silence.shell.explorerWidth", String(explorerWidth)), 200);
+    return () => window.clearTimeout(id);
+  }, [explorerWidth]);
+
+  // Explorer tree: load when the workspace changes or on Refresh; one retry while the Engine/core is still starting.
+  useEffect(() => {
+    if (!workspace || !explorerOpen) return;
+    let stop = false;
+    let retry: number | undefined;
+    setExplorerError(undefined);
+    const load = async (attempt: number) => {
+      try {
+        const r = (await window.silence.rpc("fs.tree", { workspace, max_entries: 5000 })) as { tree: string };
+        if (!stop) setExplorerPaths(r.tree.split("\n").filter(Boolean));
+      } catch (e) {
+        if (stop) return;
+        if (attempt === 0) retry = window.setTimeout(() => void load(1), 1500);
+        else setExplorerError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    void load(0);
+    return () => {
+      stop = true;
+      window.clearTimeout(retry);
+    };
+  }, [workspace, explorerOpen, explorerReload]);
+
+  useEffect(() => {
+    setExplorerPaths(null);
+  }, [workspace]);
 
   // App shortcuts pressed while the Preview page had focus come back from main: replay them here.
   useEffect(
@@ -1297,6 +1345,14 @@ export function App() {
       if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyJ") {
         e.preventDefault();
         setPanelOpen((v) => !v);
+        return;
+      }
+      // Ctrl+B: Explorer. Not while typing in the terminal (shells use Ctrl+B).
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB") {
+        const el = e.target instanceof Element ? e.target : null;
+        if (el?.closest(".xterm")) return;
+        e.preventDefault();
+        setExplorerOpen((v) => !v);
         return;
       }
       if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyB") {
@@ -2219,15 +2275,12 @@ export function App() {
     return null;
   }
 
-  const editorLang = useMemo(() => {
-    const f = file ?? "";
-    if (f.endsWith(".ts") || f.endsWith(".tsx")) return "typescript";
-    if (f.endsWith(".py")) return "python";
-    if (f.endsWith(".rs")) return "rust";
-    if (f.endsWith(".json")) return "json";
-    if (f.endsWith(".md")) return "markdown";
-    return "plaintext";
-  }, [file]);
+  const editorLang = useMemo(() => languageFor(file ?? undefined), [file]);
+  /** Explorer badges: the open chat's diff (`A` when the file is new). */
+  const explorerBadges = useMemo<Record<string, ExplorerBadge>>(
+    () => (diff ? { [diff.path]: diff.before === "" ? "A" : "M" } : {}),
+    [diff],
+  );
 
   const wsName = (workspace || threads.find((t) => t.workspace)?.workspace || "")
     .replace(/\\/g, "/")
@@ -2501,7 +2554,6 @@ export function App() {
           diff={diff}
           language={editorLang}
           onOpenFile={(p) => void openFile(p)}
-          onChange={setFileText}
           onApply={() => void applyDiff()}
           onReject={() => void rejectDiff()}
           onClose={() => {
@@ -2547,6 +2599,8 @@ export function App() {
         wsName={wsName}
         chatHidden={chatHidden}
         panelOpen={panelOpen}
+        explorerOpen={explorerOpen}
+        onToggleExplorer={() => setExplorerOpen((v) => !v)}
         historyHidden={historyHidden}
         canBack={threadIdx >= 0 && threadIdx < openTabs.length - 1}
         canForward={threadIdx > 0}
@@ -2597,6 +2651,22 @@ export function App() {
         onOpenWorkspace={() => void openWorkspace()}
         onQuit={() => void window.silence?.window.close()}
       />
+      <div className="shell-row">
+      {explorerOpen ? (
+        <Explorer
+          workspace={workspace}
+          wsName={wsName}
+          paths={explorerPaths}
+          error={explorerError}
+          activePath={reviewOpen ? file : null}
+          badges={explorerBadges}
+          width={explorerWidth}
+          onResize={setExplorerWidth}
+          onOpen={(p) => void openFile(p)}
+          onRefresh={() => setExplorerReload((n) => n + 1)}
+          onOpenWorkspace={() => void openWorkspace()}
+        />
+      ) : null}
       <div className="shell">
         <main className="workspace">
           {!chatHidden ? (
@@ -2713,6 +2783,7 @@ export function App() {
           }}
           preview={<PreviewPane active={panelOpen && panelTab === "preview"} workspace={workspace} request={previewReq} />}
         />
+      </div>
       </div>
       {lessonFor ? (
         <LessonDialog workspace={workspace} user={lessonFor.user} answer={lessonFor.answer} onClose={() => setLessonFor(null)} />

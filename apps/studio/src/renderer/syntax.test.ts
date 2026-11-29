@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { languageFor, tokenClass } from "./syntax";
 
 describe("languageFor", () => {
+  it("covers the files the Explorer opens (VS Code parity)", () => {
+    expect(languageFor("legacy/index.html")).toBe("html");
+    expect(languageFor("src/styles.css")).toBe("css");
+    expect(languageFor("postcss.config.js")).toBe("javascript");
+    expect(languageFor(".github/workflows/ci.yml")).toBe("yaml");
+    expect(languageFor("Dockerfile")).toBe("dockerfile");
+    expect(languageFor("Dockerfile.dev")).toBe("dockerfile");
+    expect(languageFor(".gitignore")).toBe("ignore");
+    expect(languageFor("app/.dockerignore")).toBe("ignore");
+    expect(languageFor(".env")).toBe("ini");
+    expect(languageFor(".env.example")).toBe("ini");
+    expect(languageFor("gitignore")).toBe("ignore");
+    expect(languageFor("Makefile")).toBe("plaintext");
+  });
+
   it("nhận tên fence và đuôi file", () => {
     expect(languageFor("python")).toBe("python");
     expect(languageFor("calculator.py")).toBe("python");

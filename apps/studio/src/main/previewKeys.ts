@@ -6,6 +6,7 @@ export function forwardedShortcut(input: KeyInput): boolean {
   if (input.type !== "keyDown" || input.meta) return false;
   const { control: c, shift: s, alt: a, code } = input;
   if (c && !s && !a && code === "KeyJ") return true; // toggle pane column
+  if (c && !s && !a && code === "KeyB") return true; // Explorer column
   if (c && s && !a && code === "KeyB") return true; // Preview tab
   if (c && !s && a && code === "KeyU") return true; // history rail
   return false;

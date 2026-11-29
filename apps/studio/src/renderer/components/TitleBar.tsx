@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, FlaskConical, Globe, MessageSquare, Minus, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
+import { ArrowLeft, ArrowRight, FlaskConical, Globe, MessageSquare, Minus, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
 import { useT, type MsgKey } from "../i18n";
@@ -20,6 +20,8 @@ export function TitleBar(props: {
   wsName: string;
   chatHidden: boolean;
   panelOpen: boolean;
+  explorerOpen: boolean;
+  onToggleExplorer: () => void;
   historyHidden: boolean;
   canBack: boolean;
   canForward: boolean;
@@ -60,6 +62,7 @@ export function TitleBar(props: {
     }
     if (id === "view") {
       return [
+        { label: t("shell.toggleExplorer"), run: props.onToggleExplorer },
         { label: "Chat Workspace", run: props.onToggleChatWorkspace },
         { label: props.historyHidden ? t("shell.showAgents") : t("shell.hideAgents"), run: props.onToggleHistory, off: !chat },
         { label: t("shell.togglePanel"), run: props.onTogglePanel },
@@ -137,6 +140,15 @@ export function TitleBar(props: {
       <div className="chrome-title">{props.wsName}</div>
 
       <div className="chrome-right no-drag">
+        <button
+          type="button"
+          className={`chrome-icon ${props.explorerOpen ? "on" : ""}`}
+          aria-pressed={props.explorerOpen}
+          title={t("shell.toggleExplorerKey")}
+          onClick={props.onToggleExplorer}
+        >
+          <PanelLeft size={15} />
+        </button>
         <button
           type="button"
           className={`chrome-icon ${props.panelOpen ? "on" : ""}`}

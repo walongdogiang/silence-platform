@@ -20,6 +20,20 @@ import tsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker"
 
 loader.config({ monaco });
 
+// `.gitignore` / `.dockerignore` … : comments, `!` negation, globs (Monaco has no built-in grammar for them).
+monaco.languages.register({ id: "ignore" });
+monaco.languages.setMonarchTokensProvider("ignore", {
+  tokenizer: {
+    root: [
+      [/^\s*#.*$/, "comment"],
+      [/^!/, "keyword"],
+      [/\*\*|[*?]/, "keyword"],
+      [/\[[^\]]*\]/, "regexp"],
+      [/\//, "delimiter"],
+    ],
+  },
+});
+
 // ---- Theme Monaco lấy màu từ token CSS của app (dark/light, đổi palette thì đổi theo) ----
 
 export type SilenceTheme = "silence-dark" | "silence-light";
@@ -59,17 +73,31 @@ export function defineSilenceThemes(m: typeof monaco = monaco) {
   const name: SilenceTheme = mode === "light" ? "silence-light" : "silence-dark";
   // Cùng màu với bảng diff trong chat (token --diff-*), giữ alpha của rgba().
   const keep = (name: string) => hex(v(name), alphaOf(v(name)));
+  // Token colours = the chat's code blocks (`--syn-*`, `syntax.ts → tokenClass`), so a file looks the same in both.
+  const fg = (name: string) => hex(v(name)).slice(1, 7);
+  const syn: [string[], string, string?][] = [
+    [["comment"], "--syn-comment", "italic"],
+    [["string", "attribute.value"], "--syn-string"],
+    [["keyword", "storage"], "--syn-keyword"],
+    [["number", "constant"], "--syn-number"],
+    [["type", "annotation", "predefined"], "--syn-type"],
+    [["regexp"], "--syn-regexp"],
+    [["tag", "metatag"], "--syn-tag"],
+    [["attribute.name", "variable"], "--syn-attr"],
+    [["delimiter", "operator"], "--syn-punct"],
+  ];
+  const rules = syn.flatMap(([tokens, token, fontStyle]) => tokens.map((t) => ({ token: t, foreground: fg(token), ...(fontStyle ? { fontStyle } : {}) })));
   m.editor.defineTheme(name, {
     base: mode === "light" ? "vs" : "vs-dark",
     inherit: true,
-    rules: [],
+    rules,
     colors: {
       "editor.background": hex(v("--workspace")),
       "editorGutter.background": hex(v("--workspace")),
       "editor.foreground": hex(v("--text-primary")),
       "editorLineNumber.foreground": hex(v("--text-muted"), 0.7),
       "editorLineNumber.activeForeground": hex(v("--text-secondary")),
-      "editor.lineHighlightBackground": "#00000000",
+      "editor.lineHighlightBackground": hex(v("--text-primary"), 0.045),
       "editor.lineHighlightBorder": "#00000000",
       "editorIndentGuide.background1": hex(v("--border-subtle")),
       "editorWidget.background": hex(v("--surface-2")),

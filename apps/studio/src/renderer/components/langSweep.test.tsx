@@ -10,6 +10,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { UndoToast } from "./UndoToast";
 import { TitleBar } from "./TitleBar";
+import { Explorer } from "./Explorer";
 
 /** Vietnamese letters with diacritics: none may show in the English UI (user/agent text aside). */
 const VI = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
@@ -96,6 +97,8 @@ const titleBar = (
     wsName="demo"
     chatHidden={false}
     panelOpen={false}
+    explorerOpen
+    onToggleExplorer={noop}
     historyHidden={false}
     canBack={false}
     canForward={false}
@@ -117,6 +120,11 @@ const confirmDialog = (
   <ConfirmDialog title="Rewind?" body="Body" confirmLabel="Rewind" danger onResult={noop} />
 );
 const deleteDialog = <DeleteChatDialog title="My chat" turns={3} onCancel={noop} onDelete={noop} onArchive={noop} />;
+const explorerProps = { wsName: "demo", width: 240, onResize: noop, onOpen: noop, onRefresh: noop, onOpenWorkspace: noop };
+const explorer = (
+  <Explorer {...explorerProps} workspace="D:/demo" paths={["src", "src/App.tsx", "README.md", "...truncated..."]} badges={{ "README.md": "M" }} />
+);
+const explorerNoWs = <Explorer {...explorerProps} workspace="" paths={null} />;
 const undoToast = <UndoToast title="My chat" onUndo={noop} onDismiss={noop} />;
 
 describe("UI language sweep", () => {
@@ -128,6 +136,8 @@ describe("UI language sweep", () => {
     ["ConfirmDialog", confirmDialog],
     ["DeleteChatDialog", deleteDialog],
     ["UndoToast", undoToast],
+    ["Explorer", explorer],
+    ["Explorer (no workspace)", explorerNoWs],
   ])("%s in English has no Vietnamese text", (_, node) => {
     const out = inLang("en", node);
     const at = out.search(VI);
@@ -152,6 +162,15 @@ describe("UI language sweep", () => {
     expect(inLang("en", undoToast)).toContain("Undo");
     expect(inLang("en", undoToast)).toContain("8s");
     expect(inLang("vi", undoToast)).toContain("Hoàn tác");
+  });
+
+  it("Explorer lists folders first, shows badges and switches language", () => {
+    const out = inLang("en", explorer);
+    expect(out.indexOf(">src<")).toBeLessThan(out.indexOf(">README.md<"));
+    expect(out).toContain("explorer-badge");
+    expect(out).toContain("Showing the first 3 entries only.");
+    expect(inLang("vi", explorer)).toContain("Lọc file");
+    expect(inLang("vi", explorerNoWs)).toContain("Mở workspace");
   });
 
   it("English is the default language", () => {

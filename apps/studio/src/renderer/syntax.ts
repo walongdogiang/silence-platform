@@ -23,6 +23,7 @@ const LANG: Record<string, string> = {
   bat: "bat", cmd: "bat",
   yaml: "yaml", yml: "yaml",
   toml: "ini", ini: "ini", cfg: "ini", conf: "ini", env: "ini",
+  gitignore: "ignore", ignore: "ignore", dockerignore: "ignore", npmignore: "ignore", prettierignore: "ignore", eslintignore: "ignore",
   sql: "sql", dockerfile: "dockerfile", graphql: "graphql", gql: "graphql",
   lua: "lua", r: "r", dart: "dart", scala: "scala",
 };
@@ -33,7 +34,10 @@ export function languageFor(hint: string | undefined): string {
   const h = hint.trim().toLowerCase();
   if (LANG[h]) return LANG[h];
   const base = h.split(/[\\/]/).pop() ?? h;
-  if (base === "dockerfile") return "dockerfile";
+  if (base === "dockerfile" || base.startsWith("dockerfile.")) return "dockerfile";
+  // Dotfiles: `.gitignore`-style lists and `.env*` (VS Code colours their `#` comments).
+  if (/^\.[a-z]*ignore$/.test(base)) return "ignore";
+  if (/^\.env(\..+)?$/.test(base)) return "ini";
   const ext = base.includes(".") ? base.slice(base.lastIndexOf(".") + 1) : "";
   return LANG[ext] ?? "plaintext";
 }
