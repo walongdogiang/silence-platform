@@ -142,10 +142,10 @@ Một dòng ở cuối tin; tin có dòng ❓ **Bạn chọn** thì đặt dòng
 
 ```
 🏁 Đã xong T-072: PR #97 đã merge.
-➡️ **Tiếp:** (chat mới) T-039, chọn `/model opus` trước (việc thiết kế).
+➡️ **Tiếp (chat mới, Opus):** gõ `/todo` → T-039: đánh mã việc con, cần `/model opus` vì là việc thiết kế.
 ⏳ Đang dở T-072: 2/3 tiêu chí · bước kế: chờ CI của PR #97 rồi merge.
 ⛔ Chờ bạn T-072: duyệt merge PR #97 (đụng CLAUDE.md)?
 ```
 
-- Dòng `➡️ **Tiếp:**` luôn tách riêng, ngay sau 🏁, chỉ có khi mang thông tin (`CLAUDE.md` → **Kết thúc lượt**), và luôn ghi nơi làm: `(chat này)` hoặc `(chat mới)`.
+- Dòng `➡️ **Tiếp:**` luôn có sau 🏁, tách riêng, kể cả khi bước kế chỉ là `/todo` mở việc mới (`CLAUDE.md` → **Kết thúc lượt**); nơi làm (và model khi cần) nằm trong nhãn in đậm: `(chat này)` hoặc `(chat mới, Opus)`.
 - `n/m` đếm ô đã tick trong **Tiêu chí xong** của file việc, không ước lượng.
