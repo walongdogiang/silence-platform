@@ -28,7 +28,7 @@ Chat mới không bao giờ làm chồng lên phần sửa dở của một chat
 
 ## Phạm vi
 
-1. **Nghiên cứu (nhỏ):** Agent SDK có tuỳ chọn tạo worktree như `claude -w` không; resume có tự về đúng worktree không (SDK có lỗi khởi động `worktree_resume_refused` / `worktree_unverified` → Claude nhớ worktree của phiên). Có → để Claude tạo và nhớ worktree; lõi giữ phần quyết định tách và thẻ gộp/bỏ. Không → giữ `packages/core/src/worktrees/worktrees.ts`.
+1. **Nghiên cứu (nhỏ):** Agent SDK có tuỳ chọn tạo worktree như `claude -w` không; resume có tự về đúng worktree không (SDK có lỗi khởi động `worktree_resume_refused` / `worktree_unverified` → Claude nhớ worktree của phiên). Có → để Claude tạo và nhớ worktree; lõi giữ phần quyết định tách và thẻ gộp/bỏ. Không → giữ `packages/core/src/worktrees/worktrees.ts`. Đã tra sẵn 2026-11-30: CLI có `--worktree`, tool `EnterWorktree` có trong SDK nhưng adapter đang chặn ([đối chiếu](../../docs/adapters/desktop-parity.md)).
 2. **Vá lỗ hổng:** `SessionManager.create` (`packages/core/src/sessions/manager.ts`, đoạn `sharing`) chỉ xét `this.sessions` đang sống. Hướng chọn ở design:
    - Lõi nhớ chat cũ (event log) còn sửa dở chưa commit trong cùng thư mục khi quyết định tách.
    - Hoặc theo desktop/CLI: mọi chat luôn có worktree riêng, hoặc người dùng chọn lúc tạo.
