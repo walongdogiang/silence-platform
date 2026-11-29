@@ -440,6 +440,17 @@ test("strayLine: một dòng nhắc dọn (tự xoá cái đạt, hỏi cái kh�
   assert.match(strayLine([{ path: "D:/h/old", why: "không còn là worktree" }]), /old \(không còn là worktree\).*Tự xoá cái sạch.*chỉ hỏi user cái không đạt/);
 });
 
+import { pickBoard, behindLine } from "./todo-brief.mjs";
+
+test("pickBoard: thư mục chỉ chậm origin/main thì đọc origin/main; có commit riêng hoặc đã kịp thì đọc thư mục", () => {
+  assert.equal(pickBoard({ behind: 3, ahead: 0 }), "origin");
+  assert.equal(pickBoard({ behind: 0, ahead: 0 }), "local");
+  assert.equal(pickBoard({ behind: 3, ahead: 2 }), "local");
+  assert.equal(pickBoard({ behind: 0, ahead: 1 }), "local");
+  assert.equal(pickBoard(), "local");
+  assert.match(behindLine(4), /chậm 4 commit.*đọc từ origin\/main.*git pull --ff-only/);
+});
+
 test("holdingLine: nhắc việc phiên đang giữ kèm tên từ mục lục; không giữ việc thì null", () => {
   const book = emptyBook();
   assert.equal(holdingLine(book, "s1", ""), null);
