@@ -23,7 +23,7 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.01, duration_ms: 10, stop_reason: "end_turn" };
 const text = (t: string) => ({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } });
 
-function setup(script: Script, opts: { unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }> } = {}) {
+function setup(script: Script, opts: { unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
   const home = tmp("core-home-");
   writeFileSync(path.join(home, "profile.md"), "Tôi là một lập trình viên.\n");
   mkdirSync(path.join(home, "plugin", ".claude-plugin"), { recursive: true });
@@ -31,7 +31,7 @@ function setup(script: Script, opts: { unattended?: boolean; mode?: string; exte
   const ws = tmp("core-ws-");
   writeFileSync(path.join(ws, "a.txt"), "hello world\n");
   const dataDir = tmp("core-data-");
-  const calls = { interrupt: 0, close: 0, snapshots: [] as number[], modes: [] as string[], models: [] as Array<string | undefined> };
+  const calls = { interrupt: 0, close: 0, snapshots: [] as number[], modes: [] as string[], models: [] as Array<string | undefined>, renamed: [] as Array<[string, string, string | undefined]>, infoCalls: 0 };
   let seen: Options | undefined;
   const queryFn: QueryFn = ({ prompt, options }) => {
     seen = options;
@@ -54,6 +54,12 @@ function setup(script: Script, opts: { unattended?: boolean; mode?: string; exte
     sessions: {
       backends: { claude: new ClaudeBackend({ queryFn, env: {} }) },
       listExternal: async () => opts.external ?? [],
+      sessionInfo: async (id, dir) => {
+        calls.infoCalls++;
+        return opts.info ? opts.info(id, dir) : undefined;
+      },
+      renameBackend: async (id, title, dir) => void calls.renamed.push([id, title, dir]),
+      titleRetry: { tries: 3, delayMs: 1 },
       snapshot: async (_root, _s, turn) => {
         calls.snapshots.push(turn);
         return `refs/silence/snap/x/${turn}`;
@@ -230,11 +236,73 @@ describe("SessionManager", () => {
     await t.client.call("session.prompt", { session_id: sid, text: "x" });
     await t.next((e) => e.type === "done");
     const res = await t.client.call<{ sessions: Array<{ session_id: string; live: boolean; backend_session_id?: string }>; external: Array<{ backend_session_id: string; title: string }> }>("session.list", {});
-    expect(res.sessions).toEqual([expect.objectContaining({ session_id: sid, live: true, backend_session_id: "b-1" })]);
+    expect(res.sessions).toEqual([expect.objectContaining({ session_id: sid, live: true, backend_session_id: "b-1", title: "known" })]);
     expect(res.external).toEqual([expect.objectContaining({ backend_session_id: "ext-9", title: "from terminal", workspace: "D:/x" })]);
     await t.client.call("session.close", { session_id: sid });
     expect(t.calls.close).toBe(1);
     await expect(t.client.call("session.prompt", { session_id: sid, text: "x" })).rejects.toThrow(/unknown session/);
+  });
+
+  it("session.title reads the name Claude gave the chat, asking again while it is not named", async () => {
+    const turn: Script = async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    };
+    // Named at once (customTitle).
+    let t = setup(turn, { info: async () => ({ sessionId: "b-1", summary: "Sửa lỗi đăng nhập", customTitle: "Sửa lỗi đăng nhập", firstPrompt: "sửa lỗi", lastModified: 1 }) });
+    let sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "sửa lỗi" });
+    await t.next((e) => e.type === "done");
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Sửa lỗi đăng nhập" });
+
+    // Only the first prompt on the first ask, named on the second.
+    let asks = 0;
+    t = setup(turn, {
+      info: async (id, dir) => {
+        expect([id, dir]).toEqual(["b-1", t.ws]);
+        return ++asks < 2 ? { sessionId: id, summary: "sửa lỗi", firstPrompt: "sửa lỗi", lastModified: 1 } : { sessionId: id, summary: "Lỗi đăng nhập", firstPrompt: "sửa lỗi", lastModified: 2 };
+      },
+    });
+    sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "sửa lỗi" });
+    await t.next((e) => e.type === "done");
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Lỗi đăng nhập" });
+    expect(asks).toBe(2);
+
+    // Never named: "" after the tries, the UI keeps its temporary title.
+    t = setup(turn, { info: async (id) => ({ sessionId: id, summary: "sửa lỗi", firstPrompt: "sửa lỗi", lastModified: 1 }) });
+    sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "sửa lỗi" });
+    await t.next((e) => e.type === "done");
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "" });
+    expect(t.calls.infoCalls).toBe(3);
+
+    // No turn yet: no Claude session to ask.
+    t = setup(turn);
+    sid = await t.start();
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "" });
+    expect(t.calls.infoCalls).toBe(0);
+    await expect(t.client.call("session.title", { session_id: "nope" })).rejects.toThrow(/unknown session/);
+  });
+
+  it("session.rename renames the Claude session in its folder; before the first turn it only reports not synced", async () => {
+    const t = setup(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    });
+    const sid = await t.start();
+    expect(await t.client.call("session.rename", { session_id: sid, title: "Tên mới" })).toEqual({ ok: true, synced: false });
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(await t.client.call("session.rename", { session_id: sid, title: "  Tên mới  " })).toEqual({ ok: true, synced: true });
+    expect(t.calls.renamed).toEqual([["b-1", "Tên mới", t.ws]]);
+    // A closed chat (still in the event log) can be renamed too.
+    await t.client.call("session.close", { session_id: sid });
+    await t.client.call("session.rename", { session_id: sid, title: "Sau khi đóng" });
+    expect(t.calls.renamed.at(-1)).toEqual(["b-1", "Sau khi đóng", t.ws]);
+    await expect(t.client.call("session.rename", { session_id: sid, title: " " })).rejects.toThrow(/title is required/);
   });
 
   it("set_mode reaches the backend and switches ask-mode enforcement; set_model too", async () => {

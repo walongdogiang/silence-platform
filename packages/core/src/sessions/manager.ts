@@ -80,6 +80,12 @@ export interface SessionManagerOptions {
   worktreeBase?: string;
   /** Turns running at once across sessions (roadmap 1.11, default 2); more are queued. */
   maxConcurrent?: number;
+  /** One backend session by id (Claude: SDK `getSessionInfo`): its title for `session.title`. */
+  sessionInfo?: (sessionId: string, dir?: string) => Promise<ExternalSession | undefined>;
+  /** Renames a backend session (Claude: SDK `renameSession`), so the terminal's `claude --resume` shows it. */
+  renameBackend?: (sessionId: string, title: string, dir?: string) => Promise<void>;
+  /** How long `session.title` waits for the backend to name a new chat. Tests shorten it. */
+  titleRetry?: { tries: number; delayMs: number };
   /** Messages of an outside session (Claude: SDK `getSessionMessages`). */
   externalMessages?: (sessionId: string, dir?: string) => Promise<TranscriptMessage[]>;
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
@@ -174,8 +180,18 @@ function toMode(m: unknown): Mode {
   return m === "plan" || m === "ask" ? m : "agent";
 }
 
+/** Same rule as the event log's file names. */
+const SAFE_SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/;
+
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v ? v : undefined;
+}
+
+/** The name the backend gave a session; "" while it only has the first prompt (not named yet). */
+export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" | "firstPrompt">): string {
+  if (x.customTitle?.trim()) return x.customTitle.trim();
+  const summary = x.summary?.trim() ?? "";
+  return summary && summary !== x.firstPrompt?.trim() ? summary : "";
 }
 
 function obj(params: unknown): Record<string, unknown> {
@@ -597,13 +613,14 @@ export class SessionManager {
     await this.settle();
     const ours = await this.o.log.list();
     const live = new Set(this.sessions.keys());
+    const titles = await this.backendTitles(ours.map((r) => r.backendSessionId).filter((x): x is string => Boolean(x)));
     const sessions = ours
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
       .map((r) => ({
         session_id: r.id,
         workspace: r.cwd,
         backend: r.backend,
-        title: r.title ?? "",
+        title: (r.backendSessionId && titles.get(r.backendSessionId)) || r.title || "",
         created_at: r.startedAt,
         updated_at: r.updatedAt,
         live: live.has(r.id),
@@ -630,6 +647,68 @@ export class SessionManager {
       }
     }
     return { sessions, external };
+  }
+
+  /** Names the backend gave these sessions (one `listSessions` call); empty when it cannot list. */
+  private async backendTitles(ids: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!ids.length || !this.o.listExternal) return out;
+    const want = new Set(ids);
+    try {
+      for (const x of await this.o.listExternal({ limit: 1000 })) {
+        const t = want.has(x.sessionId) ? backendTitle(x) : "";
+        if (t) out.set(x.sessionId, t);
+      }
+    } catch {
+      /* the backend's own store is optional */
+    }
+    return out;
+  }
+
+  /** Folder and backend session id of a 5ilence chat, live or from its event log. */
+  private async backendOf(params: unknown): Promise<{ cwd: string; backendSessionId?: string }> {
+    const sid = str(obj(params).session_id);
+    if (!sid || !SAFE_SESSION_ID.test(sid)) throw new RpcFailure(ErrorCodes.InvalidParams, "session_id is required");
+    await this.settle();
+    const recs = await this.o.log.read(sid);
+    const start = recs.find((r) => r.body.type === "session.start");
+    if (!start || start.body.type !== "session.start") throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${sid}`);
+    const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
+    return { cwd: start.body.cwd, ...(b?.body.type === "session.backend" ? { backendSessionId: b.body.backendSessionId } : {}) };
+  }
+
+  /**
+   * `session.title`: the name Claude gave the chat (it names every session itself, as in the terminal),
+   * so 5ilence never calls a model for it. Claude may name it a moment after the first turn: ask again a
+   * few times. `""` = not named (yet): the UI keeps its temporary title.
+   */
+  async title(params: unknown): Promise<{ title: string }> {
+    const { cwd, backendSessionId } = await this.backendOf(params);
+    const info = this.o.sessionInfo;
+    if (!backendSessionId || !info) return { title: "" };
+    const { tries, delayMs } = this.o.titleRetry ?? { tries: 3, delayMs: 3000 };
+    for (let i = 0; i < tries; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, delayMs));
+      try {
+        const x = await info(backendSessionId, cwd);
+        const t = x ? backendTitle(x) : "";
+        if (t) return { title: t };
+      } catch {
+        /* transcript not written yet: try again */
+      }
+    }
+    return { title: "" };
+  }
+
+  /** `session.rename`: rename the Claude session too, so `claude --resume` shows the same name. */
+  async rename(params: unknown): Promise<{ ok: true; synced: boolean }> {
+    const title = str(obj(params).title)?.trim();
+    if (!title) throw new RpcFailure(ErrorCodes.InvalidParams, "title is required");
+    const { cwd, backendSessionId } = await this.backendOf(params);
+    // No turn yet: Claude has no session to rename; the UI title is all there is.
+    if (!backendSessionId || !this.o.renameBackend) return { ok: true, synced: false };
+    await this.o.renameBackend(backendSessionId, title, cwd);
+    return { ok: true, synced: true };
   }
 
   /**

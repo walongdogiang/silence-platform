@@ -877,8 +877,9 @@ export function App() {
   }, [lines, sessionId, activeThreadId]);
 
   // Tiêu đề AI (như ChatGPT/Claude): một lần, sau khi lượt đầu có câu trả lời. Lỗi thì giữ tiêu đề tạm.
+  // Lõi chạy: chat lấy tên Claude tự đặt (`chat.title` → `session.title`, không gọi model) nên không theo công tắc.
   useEffect(() => {
-    if (busy || !activeThreadId || !prefs.autoTitle) return;
+    if (busy || !activeThreadId || (!prefs.autoTitle && !coreOn)) return;
     const t = threads.find((x) => x.id === activeThreadId);
     if (!t || t.titleSource === "ai" || t.titleSource === "user") return;
     if (titleRequestedRef.current.has(t.id)) return;
@@ -886,7 +887,7 @@ export function App() {
     if (!ex) return;
     titleRequestedRef.current.add(t.id);
     void requestTitle(t.id, sessionId, ex.user, ex.reply);
-  }, [busy, activeThreadId, lines, threads, sessionId, prefs.autoTitle]);
+  }, [busy, activeThreadId, lines, threads, sessionId, prefs.autoTitle, coreOn]);
 
   useEffect(() => {
     if (activeThreadId) return;
@@ -1613,6 +1614,14 @@ export function App() {
     const t = title.trim().replace(/\s+/g, " ");
     if (!t) return;
     setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, title: t, titleSource: "user" } : x)));
+    // Chat lõi: đổi cả tên phiên Claude để `claude --resume` thấy cùng tên. Main trả `{}` cho chat Engine.
+    const sid = id === activeThreadId ? sessionId : (threads.find((x) => x.id === id)?.sessionId ?? "");
+    if (sid) {
+      void window.silence.rpc("session.rename", { session_id: sid, title: t }).catch((e: unknown) => {
+        const message = e instanceof Error ? e.message : String(e);
+        setOutputLog((xs) => [...xs.slice(-199), `[warn] ${message}`]);
+      });
+    }
   }
 
   function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread">>) {

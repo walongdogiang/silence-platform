@@ -29,6 +29,11 @@ export type FsReadImageResult = { path: string; mime: string; bytes: number; dat
 /** Params of `chat.title`: first user message + first assistant reply. Result: `ChatTitleResult`. */
 export type ChatTitleParams = { session_id?: string; user_text: string; reply_text?: string };
 export type ChatTitleResult = { title: string };
+/**
+ * Params of `session.rename` (core only, T-032.1): also renames the Claude session so `claude --resume`
+ * shows the same name. Result `{ ok: true, synced }`; `synced: false` = no Claude session yet (no turn) or an Engine chat.
+ */
+export type SessionRenameParams = { session_id: string; title: string };
 /** Params of `session.context`. `mode` / `model` preview the UI's pick before it is synced to the session. */
 export type SessionContextParams = { session_id: string; mode?: SessionMode; model?: string };
 /** Result of `session.context`: what the next request of the session sends. */

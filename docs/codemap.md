@@ -44,7 +44,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Ước lượng token, compact | `runtime/src/compact.rs` (ngưỡng trễ 70% → 50%); số liệu cho UI: `agent/usage.rs::context_usage` |
 | Tóm tắt lượt bị bỏ khi compact | `compact.rs::compact_with_summary` + `summarize_span` (slot Small, như tiêu đề; note `<compacted_history>`; lỗi thì bỏ như cũ); gọi từ `agent/mod.rs::run_turn` ngoài khoá session |
 | Prompt cache (bố cục prefix, breakpoint) | system tĩnh + lịch sử giữ nguyên; mode/style/env đi trong message `<turn_context>` ở cuối, không lưu: `agent/env.rs::turn_context`, `with_turn_context`; breakpoint lịch sử đặt trước nó (`gateway::is_turn_context`, `claude_api.rs::mark_history_end`); breakpoint Claude API `gateway/claude_api.rs::build_request`, OpenRouter `anthropic/*` `gateway/mod.rs::with_cache_breakpoints`; đọc `cached_tokens` ở `gateway/mod.rs::ingest`; tool MCP sắp xếp ở `mcp/src/lib.rs::all_tools` |
-| Tiêu đề chat do AI sinh | `runtime/src/title.rs` |
+| Tiêu đề chat do AI sinh | Engine: `runtime/src/title.rs`; lõi TS (tên Claude tự đặt, đổi tên đồng bộ Claude): `packages/core/src/sessions/manager.ts` (`title`, `rename`, `backendTitle`), định tuyến `apps/studio/src/main/coreRoute.ts` |
 | Danh sách RPC method (`session.*`, `diff.*`, `fs.*`, `mcp.*`, `terminal.*`…) | `runtime/src/rpc.rs::handle` |
 | Audit log | `runtime/src/audit.rs` |
 | Event log từng session (`events.jsonl`), list, replay | `runtime/src/session/log.rs` (`SessionStore`, `replay_messages`, `summarize`); kiểu dòng log: `LogRecord` / `LogBody` trong protocol |

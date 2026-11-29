@@ -770,6 +770,14 @@ pub struct ChatTitleParams {
     pub reply_text: String,
 }
 
+/// Params of `session.rename` (served by the TS core only, T-032.1): also renames the Claude
+/// session so `claude --resume` shows the same name. Result: `{ "ok": true, "synced": bool }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionRenameParams {
+    pub session_id: String,
+    pub title: String,
+}
+
 /// Result of `session.context` (`{ session_id, mode?, model? }`): what the next request of the
 /// session sends. `mode` / `model` preview the UI's pick before it is synced to the session.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
