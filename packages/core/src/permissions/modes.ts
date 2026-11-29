@@ -50,6 +50,7 @@ export function askModeAllows(call: ToolCall, v: Verdict): boolean {
     case "search":
     case "internal":
     case "plan":
+    case "question":
     case "agent":
       return true;
     case "shell":

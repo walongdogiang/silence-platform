@@ -50,6 +50,9 @@ export type NetworkList = { defaults: string[]; allow: string[] };
 /** File change a write/edit would make (TS core permission card). */
 export type FilePreview = { path: string; before: string; after: string };
 
+/** One question of a `question` event (protocol 0.1.22), shape of Claude's `AskUserQuestion`. */
+export type Question = { question: string; header: string; options: Array<{ label: string; description: string }>; multiSelect: boolean };
+
 export type SessionEvent =
   | { type: "token"; text: string }
   | { type: "thinking"; text: string }
@@ -58,6 +61,10 @@ export type SessionEvent =
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview }
   | { type: "plan"; markdown: string }
   | { type: "mode_suggestion"; mode: string; reason: string }
+  /** TS core (0.1.22): the agent asks the user; answer with `session.answer`. */
+  | { type: "question"; request_id: string; questions: Question[] }
+  /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`). */
+  | { type: "mode_changed"; mode: string }
   /** `applied`: already written (Balanced) — UI offers Undo instead of Apply/Reject. */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }

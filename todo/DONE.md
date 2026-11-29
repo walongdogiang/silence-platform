@@ -3,7 +3,8 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-11-28 · T-031 2.1b Lõi nhận fs.* và terminal (node-pty) · PR #114 · [chi tiết](tasks/archive/T-031-core-fs-terminal.md)
+2026-11-29 · T-031 2.1b Lõi nhận fs.* và terminal (node-pty) · PR #114 · [chi tiết](tasks/archive/T-031-core-fs-terminal.md)
+2026-11-28 · T-074 Adapter Claude chạy như Claude trong terminal (4 chỗ lệch) · PR #115 · [chi tiết](tasks/archive/T-074-adapter-cli-parity.md)
 2026-11-28 · T-006 2.1a Kiểm kê RPC còn qua Engine Rust; chốt mục đích "giao diện hoá Claude CLI" vào ADR 0004 · PR #113 · [chi tiết](tasks/archive/T-006-remove-rust-engine.md)
 2026-11-28 · T-075 [kit] Dòng `➡️ **Tiếp:**` luôn ghi nơi làm `(chat này)` / `(chat mới)` (gom vào PR kit-safe-ops) · PR #107
 2026-11-28 · T-038 Harness chỉ cộng thêm trên Claude CLI, mục đích clone desktop app (sửa ADR 0004) · PR #104 · [chi tiết](tasks/archive/T-038-additive-harness.md)

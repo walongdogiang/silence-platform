@@ -4,7 +4,7 @@ import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
 import { ClaudeBackend, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
-import { toToolCall } from "./toolMap.js";
+import { DISALLOWED, KNOWN_TOOLS, disallowedReason, toToolCall } from "./toolMap.js";
 
 type Script = (ctx: { options: Options; input: AsyncIterator<SDKUserMessage>; hook: (name: string, input: Record<string, unknown>, id: string) => Promise<unknown> }) => AsyncGenerator<Record<string, unknown>>;
 
@@ -48,13 +48,14 @@ describe("ClaudeBackend options", () => {
       await input.next();
       yield init;
       yield result;
-    }, async () => ({ action: "allow" }), { PATH: "/bin", ANTHROPIC_API_KEY: "sk-x", SOME_HOST_VAR: "1" });
+    }, async () => ({ action: "allow" }), { PATH: "/bin", ANTHROPIC_API_KEY: "sk-x", CLAUDECODE: "1", USER_VAR: "1" });
     const o = options();
-    expect(o.settingSources).toEqual(["project"]);
+    expect(o.settingSources).toEqual(["user", "project", "local"]);
     expect(o.permissionMode).toBe("default");
-    expect(o.env).toEqual({ PATH: "/bin" });
-    expect(o.tools).toContain("Bash");
-    expect(o.tools).not.toContain("CronCreate");
+    expect(o.env).toEqual({ PATH: "/bin", USER_VAR: "1" });
+    expect(o.tools).toEqual({ type: "preset", preset: "claude_code" });
+    expect(o.disallowedTools).toEqual(Object.keys(DISALLOWED));
+    expect(o.disallowedTools).toContain("CronCreate");
     expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "PROFILE" });
     expect(o.plugins).toEqual([{ type: "local", path: "C:/p" }]);
     const m = o.hooks!.PreToolUse![0]!;
@@ -109,6 +110,55 @@ describe("ClaudeBackend decisions", () => {
   });
 });
 
+describe("ClaudeBackend questions, plan mode and turned-off tools", () => {
+  it("answers AskUserQuestion in the hook with the user's answers (spike 2026-11-28: canUseTool is not called)", async () => {
+    const questions = [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }], multiSelect: false }];
+    const outs: unknown[] = [];
+    const seen: ToolCall[] = [];
+    await run(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      outs.push(await hook("AskUserQuestion", { questions }, "q1"));
+      yield result;
+    }, async (c) => {
+      seen.push(c);
+      return { action: "answer", answers: { "Which color?": "Blue" } };
+    });
+    expect(seen[0]).toMatchObject({ kind: "question", name: "ask_user" });
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow", updatedInput: { questions, answers: { "Which color?": "Blue" } } } });
+  });
+
+  it("refuses a turned-off tool without asking the core", async () => {
+    const outs: unknown[] = [];
+    let asked = 0;
+    await run(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      outs.push(await hook("RemoteTrigger", {}, "r1"));
+      outs.push(await hook("mcp__claude_ai_Gmail__send", {}, "r2"));
+      yield result;
+    }, async () => {
+      asked++;
+      return { action: "allow" };
+    });
+    expect(asked).toBe(0);
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("turned off in 5ilence") } });
+    expect(outs[1]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  });
+
+  it("reports the SDK switching to plan mode and back (system/status)", async () => {
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield { type: "system", subtype: "status", status: null, permissionMode: "plan" };
+      yield { type: "system", subtype: "status", status: null, permissionMode: "plan" };
+      yield { type: "system", subtype: "status", status: null, permissionMode: "default" };
+      yield result;
+    }, async () => ({ action: "allow" }));
+    expect(events.filter((e) => e.type === "mode")).toEqual([{ type: "mode", mode: "plan" }, { type: "mode", mode: "agent" }]);
+  });
+});
+
 describe("ClaudeBackend events", () => {
   it("maps init, text, quota, usage and turn end", async () => {
     const { events } = await run(async function* ({ input }) {
@@ -158,13 +208,44 @@ describe("helpers", () => {
     for (const k of AUTH_VARS) expect(env[k]).toBeUndefined();
   });
 
+  it("keeps the whole environment like a terminal, minus a host app's own variables", () => {
+    // Names seen in a Claude desktop child session (2026-11-28), plus Electron's.
+    const host = [
+      "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_PREVIEW_CLASSIFIER_FLOOR", "CLAUDE_AGENT_SDK_VERSION", "CLAUDE_AGENT_SDK_MCP_NO_PREFIX",
+      "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_DISABLE_CRON", "CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL", "CLAUDE_CODE_MESSAGING_SOCKET",
+      "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_USER_EMAIL", "CLAUDE_CODE_ACCOUNT_UUID",
+      "CLAUDE_CODE_DESKTOP_APP_VERSION", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_TERMINAL_MCP_TOOLS", "MCP_CONNECTION_NONBLOCKING", "MCP_SERVER_CONNECTION_BATCH_SIZE",
+      "ELECTRON_RUN_AS_NODE", "ANTHROPIC_BASE_URL",
+    ];
+    const user = { PATH: "p", Path: "p", HOME: "h", JAVA_HOME: "j", GOPATH: "g", NODE_OPTIONS: "--max-old-space-size=4096", CLAUDE_CODE_GIT_BASH_PATH: "C:/git/bash.exe", CLAUDE_CONFIG_DIR: "C:/c", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "64000" };
+    const env = claudeEnv({ ...user, ...Object.fromEntries(host.map((k) => [k, "1"])), claudecode: "1" });
+    expect(env).toEqual(user);
+  });
+
+  it("knows every tool of the claude_code preset seen in the spike (mapped or turned off)", () => {
+    // `system/init.tools`, Claude Code 2.1.327, Windows, SDK + clean env (docs/adapters/claude-sdk.md).
+    const preset = [
+      "Task", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
+      "Glob", "Grep", "ListAgents", "NotebookEdit", "PowerShell", "PushNotification", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup",
+      "SendMessage", "SendToProject", "SendToProjectContext", "Skill", "TaskStop", "ToolSearch", "WebSearch", "Write",
+      // Present on other platforms / versions.
+      "Bash", "WebFetch", "TodoWrite", "Agent", "Monitor", "LSP",
+    ];
+    expect(preset.filter((t) => !KNOWN_TOOLS().includes(t))).toEqual([]);
+    for (const [name, why] of Object.entries(DISALLOWED)) expect(why.length, name).toBeGreaterThan(10);
+    expect(disallowedReason("mcp__claude_ai_Claude_Docs__read")).toMatch(/cloud/);
+    expect(disallowedReason("mcp__github__create_issue")).toBeNull();
+  });
+
   it("maps Claude tools to neutral names", () => {
     const t = (toolName: string, input: Record<string, unknown>, agentId?: string) => toToolCall({ toolName, input, toolUseId: "id", cwd: "D:/ws", ...(agentId ? { agentId } : {}) });
     expect(t("PowerShell", { command: "Get-ChildItem" })).toMatchObject({ kind: "shell", name: "shell", args: { command: "Get-ChildItem" } });
     expect(t("Edit", { file_path: "a.ts", old_string: "x", new_string: "y" })).toMatchObject({ kind: "edit", name: "edit", args: { path: "a.ts", old: "x", new: "y" } });
     expect(t("Read", { file_path: ".env" }, "agent-1")).toMatchObject({ name: "read", args: { path: ".env" }, parentCallId: "agent-1" });
     expect(t("mcp__github__create_issue", { title: "x" })).toMatchObject({ kind: "mcp", name: "mcp__github__create_issue", mcp: { server: "github", tool: "create_issue" } });
-    expect(t("CronCreate", {})).toMatchObject({ kind: "other", name: "CronCreate" });
+    expect(t("SomeNewTool", {})).toMatchObject({ kind: "other", name: "SomeNewTool" });
+    expect(t("EnterPlanMode", {})).toMatchObject({ kind: "plan", name: "enter_plan" });
+    expect(t("AskUserQuestion", { questions: [{ question: "q" }] })).toMatchObject({ kind: "question", name: "ask_user", args: { questions: [{ question: "q" }] } });
   });
 });
 
@@ -172,6 +253,6 @@ describe("ClaudeBackend repo config", () => {
   it("skips project settings when the core did not approve the repo config", async () => {
     const fq = fakeQuery(async function* () {});
     await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent", projectConfig: false }, { decide: async () => ({ action: "allow" }), emit: () => {} });
-    expect(fq.options().settingSources).toEqual([]);
+    expect(fq.options().settingSources).toEqual(["user"]);
   });
 });

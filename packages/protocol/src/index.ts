@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.21";
+export const PROTOCOL_VERSION = "0.1.22";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -126,6 +126,9 @@ export interface FilePreview {
 }
 
 export type CorePermissionMode = "auto" | "manual" | "accept_edits" | "bypass";
+/** One question of a `question` event (0.1.22), shape of Claude's `AskUserQuestion`. */
+export type Question = { question: string; header: string; options: Array<{ label: string; description: string }>; multiSelect: boolean };
+
 /** One check of a `verify` event (0.1.21). `skipped` = not run (refused). */
 export type VerifyCheck = { command: string; ok: boolean; skipped?: string; exit_code?: number | null; ms: number; output: string };
 /** Display level on the permission card: none, yellow, red, refused outright. */
@@ -183,6 +186,10 @@ export type SessionEvent =
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview }
   | { type: "plan"; markdown: string }
   | { type: "mode_suggestion"; mode: SessionMode; reason: string }
+  /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
+  | { type: "question"; request_id: string; questions: Question[] }
+  /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */
+  | { type: "mode_changed"; mode: SessionMode }
   /** `applied`: already written (Balanced/Autonomous) — UI offers Undo instead of Apply/Reject. */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }

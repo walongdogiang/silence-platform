@@ -20,7 +20,7 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 | Tính năng desktop app | Bản 5ilence | Hiện trạng | Ưu tiên | Việc |
 | --- | --- | --- | --- | --- |
 | Nạp cấu hình user/project/local, đủ tool của Claude Code, môi trường đầy đủ | Adapter theo ADR 0004 Decision 6 | một phần: chỉ `project`, 15 tool, env rút gọn | Now | T-074 |
-| Câu hỏi có lựa chọn (`AskUserQuestion`) | Thẻ hỏi trong chat, trả lời qua hook | chưa | Now | T-074 |
+| Câu hỏi có lựa chọn (`AskUserQuestion`) | Thẻ hỏi trong chat, trả lời qua hook | có | Now | T-074 |
 | Plan mode, duyệt plan | Chế độ plan + duyệt plan 4 nút | có | — | — |
 
 ## Session

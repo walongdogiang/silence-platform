@@ -23,7 +23,7 @@ const NOOP_ON_CORE = new Set([
 /** Workspace file reads (2.1b): not tied to a session, served by the core when it runs. */
 const FS_ON_CORE = new Set(["fs.tree", "fs.read", "fs.read_image"]);
 
-const FORWARD = new Set(["terminal.start", "terminal.write", "session.prompt", "session.abort", "session.permission", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
+const FORWARD = new Set(["terminal.start", "terminal.write", "session.prompt", "session.abort", "session.permission", "session.answer", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
 
 /**
  * Studio model id → Claude Code model. Catalog ids (`claude-opus`, `claude-opus@cli`, `claude-opus@api`)

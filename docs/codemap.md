@@ -128,6 +128,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Pane Xem trước (trang localhost cạnh chat) | main `main/preview.ts` (`installPreview`: `WebContentsView`, IPC `silence-preview-*`), `main/safeUrl.ts` (`isLoopbackUrl`, `previewNavDecision`), `main/previewKeys.ts`; renderer `components/PreviewPane.tsx`, `renderer/previewState.ts`; link chat `MarkdownMessage.tsx` (`linkTarget`) |
 | Quyền (Settings): 4 chế độ, công tắc Bypass, luật quyền | `renderer/components/PermissionsSection.tsx`; logic chế độ phía UI `renderer/permissionUi.ts` (`normalizePermMode`, `permModeAvailable`, `effectivePermMode`) |
 | Thẻ hỏi quyền (lõi TS + Engine Rust), menu chế độ cạnh ô chat, lời giải thích theo mã | `renderer/components/PermissionCard.tsx`, `PermModeMenu.tsx`; `riskText` trong `renderer/i18n.ts` |
+| Thẻ câu hỏi của Claude (`AskUserQuestion`) | `renderer/components/QuestionCard.tsx`; `answerQuestion` trong `App.tsx`; lõi `SessionManager.answer` / `askQuestion` (`packages/core/src/sessions/manager.ts`) |
 | Hồ sơ `~/.silence` (Settings, chỉ đọc) | `renderer/components/settings/ProfileSection.tsx` (`ProfileView`, `fileText`); RPC `profile.status` đi lõi qua `main/coreRoute.ts` |
 | Thông báo lỗi cho user | `renderer/errorCopy.ts`, `components/ErrorCard.tsx` |
 | Theme, token màu | `renderer/theme/tokens.css`, `theme/appearance.ts`; spec: `docs/frontend/tokens.md` |

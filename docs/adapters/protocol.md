@@ -59,7 +59,7 @@ Adapter gọi **trước khi** backend chạy tool và giữ tool call tới khi
 | Trường `ToolCall` | Ý nghĩa |
 | --- | --- |
 | `callId` | id của backend (Claude: `tool_use_id`) |
-| `kind` | `read` · `search` · `write` · `edit` · `shell` · `fetch` · `mcp` · `agent` · `plan` · `internal` · `other` |
+| `kind` | `read` · `search` · `write` · `edit` · `shell` · `fetch` · `mcp` · `agent` · `plan` · `question` · `internal` · `other` |
 | `name` | tên trung lập cho Risk Engine (`read`, `write`, `edit`, `shell`, `glob`, `grep`, `web_fetch`, `mcp__<server>__<tool>`…) |
 | `args` | đối số chuẩn hoá (`path`, `content`, `old`/`new`, `command`, `url`…) |
 | `raw` | `{ tool, input }` nguyên bản, để audit và `modify` |
@@ -72,8 +72,9 @@ Adapter gọi **trước khi** backend chạy tool và giữ tool call tới khi
 | `allow` | — | chạy với input gốc |
 | `deny` | `reason` (gửi model), `interrupt?` | chặn; `interrupt` thì dừng cả lượt |
 | `modify` | `input` | chạy với input mới |
+| `answer` | `answers` (câu hỏi → nhãn đã chọn, nhiều nhãn nối `, `) | chỉ cho `kind: question`: chạy tool với câu trả lời của người dùng (Claude: `updatedInput: { questions, answers }`) |
 
-Lõi tự hỏi người dùng khi Risk Engine xếp `ask`, rồi mới trả `allow`/`deny`. Adapter không bao giờ nhận `ask`.
+Lõi tự hỏi người dùng khi Risk Engine xếp `ask`, rồi mới trả `allow`/`deny`. Adapter không bao giờ nhận `ask`. Với `kind: question` (Claude `AskUserQuestion`), lõi phát sự kiện `question` cho client, chờ `session.answer` rồi trả `answer`; người dùng bỏ qua, Stop hay không người trông thì `deny`.
 
 Lỗi hoặc huỷ khi đang chờ `decide` → adapter coi là `deny` với lý do `harness unavailable`. Không bao giờ mặc định cho phép.
 
@@ -90,12 +91,13 @@ Lỗi hoặc huỷ khi đang chờ `decide` → adapter coi là `deny` với lý
 | `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?` | dừng việc nền |
 | `compacted` | `trigger`, `preTokens` | |
 | `subagent` | `callId`, `state`, `summary?` | |
+| `mode` | `mode` (`agent`/`plan`) | backend tự đổi chế độ (Claude `EnterPlanMode`, duyệt plan; SDK báo `system/status.permissionMode`). Lõi đổi `mode` của session (giữ `ask`) và phát `mode_changed` |
 | `turn.end` | `stop` (`completed`/`interrupted`/`max_turns`/`budget`/`quota`/`error`), `backendStop?`, `durationMs` | mỗi `send` kết thúc bằng đúng một `turn.end` |
 | `error` | `code`, `message`, `retryable`, `retryAfterMs?` | |
 
 Mã lỗi: `auth_required`, `quota_exhausted`, `rate_limited`, `overloaded`, `backend_crashed`, `backend_not_found`, `unsupported`, `internal`.
 
-Lõi đổi các sự kiện này thành `SessionEvent` hiện có cho client (`Token`, `Thinking`, `ToolStart`, `ToolEnd`, `Permission`, `Diff`, `Cost`, `Done`, `Error`), thêm `Quota`. Tới khi `Quota` vào protocol, `quota`, `compacted`, `subagent`, `ready` đi qua `trace` (`event` = tên sự kiện).
+Lõi đổi các sự kiện này thành `SessionEvent` hiện có cho client (`Token`, `Thinking`, `ToolStart`, `ToolEnd`, `Permission`, `Diff`, `Cost`, `Done`, `Error`), thêm `Quota`. Protocol 0.1.22 thêm `question { request_id, questions[] }` (trả lời bằng RPC `session.answer { session_id, request_id, answers }` hoặc `{ …, cancel: true }`) và `mode_changed { mode }`. Tới khi `Quota` vào protocol, `quota`, `compacted`, `subagent`, `ready` đi qua `trace` (`event` = tên sự kiện).
 
 ## Vòng đời session
 

@@ -16,7 +16,7 @@ import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { classify, shellPattern, type Verdict } from "../risk/classify.js";
 import { askModeAllows, ASK_MODE_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { addRule, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
+import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import type { EventLog } from "../store/eventLog.js";
 import { loadPersonal, projectName, type Personal } from "./personal.js";
@@ -36,6 +36,10 @@ export type ClientEvent =
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview }
   | { type: "plan"; markdown: string }
+  /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
+  | { type: "question"; request_id: string; questions: Question[] }
+  /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
+  | { type: "mode_changed"; mode: Mode }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; cache_read_tokens?: number; cache_write_tokens?: number }
@@ -64,6 +68,8 @@ export interface SessionManagerOptions {
   audit: AuditLog;
   /** `~/.silence`: profile and plugin. */
   home: string;
+  /** Claude Code config folder (`~/.claude`): its `settings.json` permission rules apply too. Tests set it. */
+  claudeDir?: string;
   /** Lists the backend's own sessions (Claude: SDK `listSessions`). */
   listExternal?: (opts: { dir?: string; limit?: number }) => Promise<ExternalSession[]>;
   /** Approved repo-config hashes (roadmap 1.6). */
@@ -91,6 +97,17 @@ interface Pending {
   callId: string;
 }
 
+/** One question of a `question` event (shape of Claude's `AskUserQuestion`). */
+export interface Question {
+  question: string;
+  header: string;
+  options: Array<{ label: string; description: string }>;
+  multiSelect: boolean;
+}
+
+/** Waiting `question` event: answers by question text, or null when the user skipped it. */
+type PendingQuestion = (answers: Record<string, string> | null) => void;
+
 interface Session {
   id: string;
   cwd: string;
@@ -102,6 +119,7 @@ interface Session {
   handle: SessionHandle;
   clients: Set<CallContext>;
   pending: Map<string, Pending>;
+  questions: Map<string, PendingQuestion>;
   toolNames: Map<string, string>;
   turn: number;
   running: boolean;
@@ -238,6 +256,7 @@ export class SessionManager {
       configHash: projectConfig ? review.hash : "",
       clients: new Set<CallContext>(ctx ? [ctx] : []),
       pending: new Map(),
+      questions: new Map(),
       toolNames: new Map(),
       turn: 0,
       running: false,
@@ -251,7 +270,7 @@ export class SessionManager {
       editedPaths: new Set<string>(),
       verifyFiles: [],
     } as Omit<Session, "handle"> as Session;
-    s.rules = await loadRules(this.o.home, s.project, s.cwd);
+    s.rules = await this.rulesFor(s.project, s.cwd);
     this.sessions.set(id, s);
     await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
     if (review.hash) {
@@ -305,7 +324,7 @@ export class SessionManager {
         s.configHash = review.hash;
       }
     }
-    s.rules = await loadRules(this.o.home, s.project, s.cwd);
+    s.rules = await this.rulesFor(s.project, s.cwd);
     // Count before marking this session as running, or it would take its own slot.
     const full = this.activeCount() >= this.maxConcurrent;
     s.running = true;
@@ -448,15 +467,15 @@ export class SessionManager {
   }
 
   /** Rules that apply in `workspace` (user, project, repo ask/deny), and where to edit them. */
-  async listRules(params: unknown): Promise<{ rules: Array<{ behavior: string; text: string; source: string }>; errors: string[]; files: { user: string; project: string }; project: string }> {
+  async listRules(params: unknown): Promise<{ rules: Array<{ behavior: string; text: string; source: string }>; errors: string[]; files: { user: string; project: string; claude_user: string; claude_local: string }; project: string }> {
     const ws = str(obj(params).workspace);
     if (!ws) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
     const project = await projectName(ws);
-    const set = await loadRules(this.o.home, project, ws);
+    const set = await this.rulesFor(project, ws);
     return {
       rules: set.rules.map((r) => ({ behavior: r.behavior, text: r.text, source: r.source })),
       errors: set.errors,
-      files: { user: userRulesFile(this.o.home), project: projectRulesFile(this.o.home, project) },
+      files: { user: userRulesFile(this.o.home), project: projectRulesFile(this.o.home, project), claude_user: claudeUserSettings(this.o.claudeDir ?? defaultClaudeDir()), claude_local: claudeLocalSettings(ws) },
       project,
     };
   }
@@ -547,6 +566,23 @@ export class SessionManager {
     if (!pending) return { ok: false };
     s.pending.delete(rid);
     pending.resolve(toAnswer(p));
+    return { ok: true };
+  }
+
+  /** Answer a `question` event; `cancel: true` (or no answers) skips it and the agent is told so. */
+  answer(params: unknown): { ok: boolean } {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    const rid = str(p.request_id) ?? "";
+    const pending = s.questions.get(rid);
+    if (!pending) return { ok: false };
+    s.questions.delete(rid);
+    const raw = p.cancel === true ? null : p.answers;
+    const answers: Record<string, string> = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === "string" && v.trim()) answers[k] = v;
+    }
+    pending(Object.keys(answers).length ? answers : null);
     return { ok: true };
   }
 
@@ -733,9 +769,27 @@ export class SessionManager {
     }
     await this.record(s, call, v, level, "allow", by, rule && by === "remembered" ? { rule: rule.text } : {});
 
+    if (call.kind === "question") {
+      const questions = toQuestions(call.args.questions);
+      if (!questions.length) return { action: "deny", reason: "the question had no valid options" };
+      if (s.unattended) return { action: "deny", reason: "nobody is watching to answer. Decide yourself and say what you assumed." };
+      const answers = await this.askQuestion(s, questions);
+      if (!answers) return { action: "deny", reason: "the user skipped the question. Continue with your best judgement, or ask in plain text." };
+      return { action: "answer", answers };
+    }
+
     if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.emit(s, { type: "plan", markdown: call.args.markdown });
     if (call.kind === "write" || call.kind === "edit") await this.emitDiff(s, call);
     return { action: "allow" };
+  }
+
+  /** Show a question card and wait for `session.answer` (null: skipped, aborted or closed). */
+  private askQuestion(s: Session, questions: Question[]): Promise<Record<string, string> | null> {
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      s.questions.set(requestId, resolve);
+      this.emit(s, { type: "question", request_id: requestId, questions });
+    });
   }
 
   /** Show a permission card and wait. Red calls never offer "Always allow"; a countdown ends in a refusal. */
@@ -790,9 +844,10 @@ export class SessionManager {
     // Save the rule the card offered; "Always allow" is ignored where it was not offered (red calls).
     const save = isVerify ? null : answer === "allow_always" ? always : answer === "deny_always" ? denyRule : null;
     if (save) {
-      const file = projectRulesFile(this.o.home, s.project);
-      await addRule(file, answer === "allow_always" ? "allow" : "deny", save);
-      s.rules = await loadRules(this.o.home, s.project, s.cwd);
+      // Saved where Claude in a terminal reads it too (ADR 0004 Decision 6).
+      const file = claudeLocalSettings(s.cwd);
+      await addClaudeRule(file, answer === "allow_always" ? "allow" : "deny", save);
+      s.rules = await this.rulesFor(s.project, s.cwd);
       await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior: answer === "allow_always" ? "allow" : "deny", rule: save } });
     }
     return answer === "allow_always" && !always ? "allow_once" : answer;
@@ -899,6 +954,8 @@ export class SessionManager {
   private denyPending(s: Session): void {
     for (const p of s.pending.values()) p.resolve("deny");
     s.pending.clear();
+    for (const q of s.questions.values()) q(null);
+    s.questions.clear();
   }
 
   private async record(s: Session, call: ToolCall, v: Verdict | null, level: Level | "error", action: "allow" | "deny", by: DecisionBy, extra: Record<string, unknown> = {}): Promise<void> {
@@ -995,6 +1052,12 @@ export class SessionManager {
         const { type, ...detail } = ev;
         return { type: "trace", event: type, detail };
       }
+      case "mode":
+        // Ask is the core's own mode: the backend reporting "agent" (its default) does not end it.
+        if (ev.mode === s.mode || (s.mode === "ask" && ev.mode === "agent")) return null;
+        s.mode = ev.mode;
+        this.track(this.o.audit.append({ session: s.id, kind: "mode", detail: { to: ev.mode, by: "backend" } }));
+        return { type: "mode_changed", mode: ev.mode };
       case "message":
         return null;
     }
@@ -1015,6 +1078,10 @@ export class SessionManager {
   /** Working folder of a live chat (its worktree when split off); throws for unknown ids. */
   cwdOf(id: unknown): string {
     return this.get(id).cwd;
+  }
+
+  private rulesFor(project: string, cwd: string): Promise<RuleSet> {
+    return loadRules(this.o.home, project, cwd, this.o.claudeDir ?? defaultClaudeDir());
   }
 
   private get(id: unknown): Session {
@@ -1061,6 +1128,23 @@ function clampLimit(n: number): number {
 function samePath(a: string, b: string): boolean {
   const n = (x: string) => path.resolve(x).toLowerCase();
   return n(a) === n(b);
+}
+
+/** Questions from a backend call, keeping only well-formed ones (text + at least one labelled option). */
+export function toQuestions(raw: unknown): Question[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Question[] = [];
+  for (const q of raw) {
+    if (!q || typeof q !== "object") continue;
+    const r = q as Record<string, unknown>;
+    if (typeof r.question !== "string" || !r.question.trim() || !Array.isArray(r.options)) continue;
+    const options = r.options
+      .filter((o): o is Record<string, unknown> => !!o && typeof o === "object" && typeof (o as Record<string, unknown>).label === "string")
+      .map((o) => ({ label: String(o.label), description: typeof o.description === "string" ? o.description : "" }));
+    if (!options.length) continue;
+    out.push({ question: r.question, header: typeof r.header === "string" ? r.header : "", options, multiSelect: r.multiSelect === true });
+  }
+  return out;
 }
 
 /** `session.permission` params -> answer. Legacy `{allow, scope|remember}` still works. */

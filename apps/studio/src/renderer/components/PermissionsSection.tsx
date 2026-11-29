@@ -113,7 +113,18 @@ function RulesList(props: { workspace: string }) {
   if (err) return <p className="perm-error" role="alert">{err}</p>;
   if (!list) return <p className="muted">{t("common.loading")}</p>;
   if (list.available === false) return <p className="muted">{t("perms.rules.coreOff")}</p>;
-  const sourceLabel = (s: string) => t(s === "repo" ? "perms.rules.source.repo" : s === "project" ? "perms.rules.source.project" : "perms.rules.source.user");
+  const sourceLabel = (s: string) =>
+    t(
+      s === "repo"
+        ? "perms.rules.source.repo"
+        : s === "project"
+          ? "perms.rules.source.project"
+          : s === "claude-user"
+            ? "perms.rules.source.claudeUser"
+            : s === "claude-local"
+              ? "perms.rules.source.claudeLocal"
+              : "perms.rules.source.user",
+    );
   return (
     <>
       {list.rules?.length ? (

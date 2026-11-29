@@ -36,16 +36,16 @@ Không bao giờ dùng `acceptEdits`, `bypassPermissions`, `dontAsk`, `auto`: c�
 
 ## Cấu hình như terminal (đích, ADR 0004 Decision 6)
 
-Quyết định 2026-11-28 (T-038): Claude trong 5ilence chạy như Claude trong terminal, harness chỉ cộng thêm. **Code chưa đổi**: adapter hiện vẫn dùng `settingSources: ['project']`, danh sách 15 tool (`toolMap.ts`) và `env` theo danh sách giữ (`env.ts`); sửa ở T-074.
+Quyết định 2026-11-28 (T-038): Claude trong 5ilence chạy như Claude trong terminal, harness chỉ cộng thêm. Đã làm ở T-074 (`backends/claude/index.ts`, `env.ts`, `toolMap.ts`; luật quyền `permissions/rules.ts`).
 
 | Chỗ | Đích | Ràng buộc |
 | --- | --- | --- |
 | `settingSources` | `['user', 'project', 'local']`; từ chối duyệt cấu hình repo → `['user']` | Duyệt cấu hình repo giữ nguyên cho `project`, `local`, `.mcp.json`. Kiểm `apiKeySource` giữ nguyên (chặn `apiKeyHelper` ở bất kỳ file nào) |
 | Luật quyền | Risk Engine đọc thêm luật trong file settings của Claude ([permissions.md](../security/permissions.md)) | Luật allow của Claude bỏ qua `canUseTool` nhưng không bỏ qua hook, nên Risk Engine vẫn quyết mọi lệnh gọi |
-| `tools` | preset `claude_code`; `disallowedTools` chỉ cho tool đi vòng qua harness hoặc cần cloud (vd `RemoteTrigger`, `PushNotification`, tool `Artifact…`, connector `mcp__claude_ai_*`), mỗi tên một lý do trong `toolMap.ts` | Bộ đủ tốn thêm token tạo cache mỗi session (spike: ~40k với bộ rút gọn); đo lại ở T-074. Tool lạ vẫn qua hook → `ask` |
-| `env` | giữ toàn bộ `process.env`, bỏ `AUTH_VARS` và biến của app chủ (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT`, `ELECTRON_*`…; danh sách chốt bằng test) | Lệnh shell của agent cần đủ biến như terminal. Test: `system/init.tools` không có tool của app chủ |
+| `tools` | preset `claude_code`; `disallowedTools` = bảng `DISALLOWED` trong `toolMap.ts` (Cron*, `RemoteTrigger`, `PushNotification`, `SendToProject*`, `DesignSync`, `Artifact*`, `EnterWorktree`/`ExitWorktree`), mỗi tên một lý do; connector `mcp__claude_ai_*` bị hook từ chối theo tiền tố (`disallowedReason`) | Token tạo cache (Haiku, lượt "ok"): preset 29.0k so với 25.7k của 15 tool cũ. Tool lạ vẫn qua hook → `ask`. Mọi tool của preset có dòng trong `MAP` hoặc `DISALLOWED` (test) |
+| `env` | giữ toàn bộ `process.env`, bỏ `AUTH_VARS`, tiền tố `CLAUDE_CODE_`, `CLAUDE_AGENT_SDK_`, `CLAUDE_PREVIEW_`, `ELECTRON_`, `MCP_` và tên `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`; giữ `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (`env.ts`) | Chạy trong Claude desktop có ~35 biến của app chủ nên bỏ theo tiền tố. Test bảng biến + test sống: `init.tools` không có tool của app chủ |
 
-`AskUserQuestion` tới host qua `canUseTool`, host trả `{ behavior: 'allow', updatedInput: { questions, answers } }` (trang user-input). Spike #6: hook trả `allow` thì **không** gọi `canUseTool`. Vì vậy với `AskUserQuestion`, hook phải chờ câu trả lời của người dùng rồi trả `allow` kèm `updatedInput` có `answers` **[chưa xác minh, spike ở T-074]**. `EnterPlanMode` đi đường nào: chưa xác minh.
+`AskUserQuestion`: hook chờ câu trả lời của người dùng (sự kiện `question` → `session.answer`) rồi trả `allow` + `updatedInput: { questions, answers }`; `canUseTool` không được gọi (spike 2026-11-28 #13). Không cần biến bật tool. `EnterPlanMode` chỉ qua hook (`kind: plan`, Risk Engine cho phép); SDK báo `system/status { permissionMode: "plan" }`, adapter phát `mode` (#14).
 
 ## Duyệt tool call
 
@@ -89,15 +89,27 @@ SDK `0.3.327` (kèm Claude Code `2.1.327`), Windows 10, phiên đăng nhập Cla
 
 Test còn lại (4, 7, và chờ 5 phút) làm trong PR adapter thật.
 
+### Spike 2026-11-28 (T-074)
+
+SDK `0.3.327` / Claude Code `2.1.327`, Windows 10, Pro, Haiku. Lặp lại bằng `SILENCE_LIVE_CLAUDE=1 npx vitest run claude.live` (`packages/core/src/backends/claude/claude.live.test.ts`, mặc định skip).
+
+| # | Câu hỏi | Kết quả |
+| --- | --- | --- |
+| 11 | `init.tools` của preset khi chạy trong Claude desktop, env kế thừa | Có `Artifact`, `ArtifactComments`, `ArtifactData` của app chủ. Bỏ biến app chủ thì hết |
+| 12 | Preset trong 5ilence so với `claude -p` trong terminal | Giống nhau trừ: `-p` không có `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode` (headless), có connector `mcp__claude_ai_*`. Preset (Windows): `Task AskUserQuestion Cron* DesignSync Edit EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents NotebookEdit PowerShell PushNotification Read RemoteTrigger ReportFindings ScheduleWakeup SendMessage SendToProject SendToProjectContext Skill TaskStop ToolSearch WebSearch Write` |
+| 13 | `AskUserQuestion` trả lời thế nào | Hook trả `allow` + `updatedInput { questions, answers: { "<câu hỏi>": "<nhãn>" } }` → tool trả "Your questions have been answered…", model dùng đúng câu trả lời. `canUseTool` không được gọi |
+| 14 | `EnterPlanMode` đi đường nào | Qua hook (input `{}`), không qua `canUseTool`; sau đó `system/status { permissionMode: "plan" }` |
+| 15 | Token tạo cache | Preset 29.0k, 15 tool cũ 25.7k (lượt "ok", Haiku) |
+
 ## Duyệt cấu hình repo
 
 Hook dạng lệnh trong `.claude/settings.json` và server trong `.mcp.json` chạy tiến trình **ngoài** tool call, nên hook `PreToolUse` không thấy. Spike cho thấy hook dạng lệnh của project **không** chạy khi headless trong thư mục chưa trust; `.mcp.json` và `env` chưa thử, nên vẫn duyệt. Trước `start`, lõi đọc các file này (kể cả `env`, `apiKeyHelper` trong settings và lệnh slash của project). Nếu có hook hoặc MCP server chưa duyệt (so theo hash nội dung), lõi hỏi người dùng. Từ chối thì không mở session với `settingSources: ['project']`.
 
 Đã làm ở 1.6 (`packages/core/src/repoConfig/review.ts`):
 
-- **Mục được liệt kê:** trong `.claude/settings.json` có `hooks` (từng lệnh/URL), từng biến `env`, `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`, `statusLine`, `fileSuggestion`, `enabledPlugins`, `extraKnownMarketplaces`, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `mcpServers`. Trong `.mcp.json` có từng server (lệnh + tên biến env). Trong `.claude/commands/**/*.md` và `.claude/skills/**/*.md` có mỗi `` !`lệnh` ``. File JSON hỏng được liệt kê dạng `invalid`.
+- **Mục được liệt kê:** trong `.claude/settings.json` và `.claude/settings.local.json` (nạp qua `local`, T-074) có `hooks` (từng lệnh/URL), từng biến `env`, `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`, `statusLine`, `fileSuggestion`, `enabledPlugins`, `extraKnownMarketplaces`, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `mcpServers`. Trong `.mcp.json` có từng server (lệnh + tên biến env). Trong `.claude/commands/**/*.md` và `.claude/skills/**/*.md` có mỗi `` !`lệnh` ``. File JSON hỏng được liệt kê dạng `invalid`.
 - **Hash:** sha256 của danh sách mục, nên sửa vô hại (quyền, model, định dạng) không làm hỏi lại. Bản duyệt lưu theo workspace ở `<dataDir>/repo-config-approvals.jsonl`; `repo_config.approve` chỉ nhận hash khớp với nội dung trên đĩa lúc đó.
-- **`session.create`:** chưa duyệt thì trả lỗi JSON-RPC `-32010` (`REPO_CONFIG_REVIEW`) kèm `data.review`. Client duyệt (`repo_config.approve`) rồi gọi lại, hoặc gọi lại với `repo_config: "ignore"`: khi đó adapter dùng `settingSources: []` (đích: `['user']`, T-074), không nạp `CLAUDE.md`, skill, hook, MCP của repo. Không người trông thì tự chạy kiểu `ignore` và ghi audit.
+- **`session.create`:** chưa duyệt thì trả lỗi JSON-RPC `-32010` (`REPO_CONFIG_REVIEW`) kèm `data.review`. Client duyệt (`repo_config.approve`) rồi gọi lại, hoặc gọi lại với `repo_config: "ignore"`: khi đó adapter dùng `settingSources: ['user']`, không nạp `CLAUDE.md`, skill, hook, MCP, `.claude/settings.local.json` của repo. Không người trông thì tự chạy kiểu `ignore` và ghi audit.
 - **Mỗi lượt:** lõi quét lại; cấu hình đổi sang nội dung chưa duyệt thì `session.prompt` trả `-32010`, lượt không chạy.
 - **Studio:** main hiện hộp thoại native liệt kê các mục (`apps/studio/src/main/repoReview.ts`) với Cho phép / Chạy không dùng cấu hình repo / Huỷ; giữa session chỉ có Cho phép / Huỷ.
 

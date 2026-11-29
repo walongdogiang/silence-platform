@@ -5,6 +5,11 @@
 //   user     ~/.silence/permissions.yaml                    allow / ask / deny
 //   project  ~/.silence/projects/<repo>/permissions.yaml     allow / ask / deny ("Always allow" writes here)
 //   repo     <workspace>/.claude/settings.json permissions   ask / deny only: a repo may tighten, never loosen
+// Shared with Claude in a terminal (ADR 0004 Decision 6):
+//   claude-user   ~/.claude/settings.json permissions                  allow / ask / deny
+//   claude-local  <workspace>/.claude/settings.local.json permissions  allow / ask / deny; ask / deny only
+//                 when git tracks the file (then the repo wrote it). "Always allow" writes here.
+import { execFile } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -13,7 +18,7 @@ import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand } from "../risk/command.js";
 
 export type RuleBehavior = "allow" | "ask" | "deny";
-export type RuleSource = "user" | "project" | "repo";
+export type RuleSource = "user" | "project" | "repo" | "claude-user" | "claude-local";
 
 export interface Rule {
   behavior: RuleBehavior;
@@ -187,8 +192,38 @@ export function projectRulesFile(home: string, project: string): string {
   return path.join(home, "projects", project, "permissions.yaml");
 }
 
+/** Claude Code's own config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`). */
+export function defaultClaudeDir(): string {
+  return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+}
+
+export function claudeUserSettings(claudeDir: string): string {
+  return path.join(claudeDir, "settings.json");
+}
+
+/** Where "Always allow" saves rules: the workspace's `.claude/settings.local.json`, shared with the terminal. */
+export function claudeLocalSettings(workspace: string): string {
+  return path.join(workspace, ".claude", "settings.local.json");
+}
+
+/** Whether git tracks `file` (then the repo, not the user, wrote it). False outside git or without git. */
+export function gitTracks(file: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile("git", ["ls-files", "--error-unmatch", "--", path.basename(file)], { cwd: path.dirname(file), timeout: 10_000, windowsHide: true }, (err) => resolve(!err));
+  });
+}
+
+function readSettingsRules(text: string, file: string, source: RuleSource, behaviors: RuleBehavior[], rules: Rule[], errors: string[]): void {
+  try {
+    const perms = (JSON.parse(text.replace(/^﻿/, "")) as { permissions?: RuleFile }).permissions;
+    collect(perms, source, behaviors, rules, errors, file);
+  } catch {
+    errors.push(`${file}: not valid JSON; its rules are not applied`);
+  }
+}
+
 /** Load every rule that applies to a session in `workspace` of `project`. */
-export async function loadRules(home: string, project: string, workspace: string): Promise<RuleSet> {
+export async function loadRules(home: string, project: string, workspace: string, claudeDir: string = defaultClaudeDir()): Promise<RuleSet> {
   const rules: Rule[] = [];
   const errors: string[] = [];
   for (const [file, source] of [
@@ -205,13 +240,16 @@ export async function loadRules(home: string, project: string, workspace: string
   }
   const settings = path.join(workspace, ".claude", "settings.json");
   const text = await readMaybe(settings);
-  if (text !== null) {
-    try {
-      const perms = (JSON.parse(text.replace(/^﻿/, "")) as { permissions?: RuleFile }).permissions;
-      collect(perms, "repo", ["ask", "deny"], rules, errors, settings); // a repo's `allow` is ignored on purpose
-    } catch {
-      errors.push(`${settings}: not valid JSON; its ask/deny rules are not applied`);
-    }
+  // A repo's `allow` is ignored on purpose: a repo may tighten, never loosen.
+  if (text !== null) readSettingsRules(text, settings, "repo", ["ask", "deny"], rules, errors);
+  const userFile = claudeUserSettings(claudeDir);
+  const userText = await readMaybe(userFile);
+  if (userText !== null) readSettingsRules(userText, userFile, "claude-user", ["allow", "ask", "deny"], rules, errors);
+  const localFile = claudeLocalSettings(workspace);
+  const localText = await readMaybe(localFile);
+  if (localText !== null) {
+    const tracked = await gitTracks(localFile);
+    readSettingsRules(localText, localFile, "claude-local", tracked ? ["ask", "deny"] : ["allow", "ask", "deny"], rules, errors);
   }
   return { rules, errors };
 }
@@ -226,6 +264,27 @@ export async function addRule(file: string, behavior: RuleBehavior, text: string
   await mkdir(path.dirname(file), { recursive: true });
   const header = cur ? "" : "# 5ilence permission rules (allow / ask / deny), Claude Code syntax. Edit freely.\n";
   await writeFile(file, header + stringifyYaml(doc), "utf8");
+}
+
+/**
+ * Add a rule to a Claude settings file (`permissions.allow|deny`), keeping every other key. Refuses
+ * a file that is not valid JSON rather than overwrite it.
+ */
+export async function addClaudeRule(file: string, behavior: RuleBehavior, text: string): Promise<void> {
+  const cur = await readMaybe(file);
+  let doc: Record<string, unknown> = {};
+  if (cur !== null && cur.trim()) {
+    const parsed = JSON.parse(cur.replace(/^﻿/, "")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${file} is not a JSON object`);
+    doc = parsed as Record<string, unknown>;
+  }
+  const perms = doc.permissions && typeof doc.permissions === "object" && !Array.isArray(doc.permissions) ? (doc.permissions as Record<string, unknown>) : {};
+  const list = Array.isArray(perms[behavior]) ? (perms[behavior] as unknown[]) : [];
+  if (list.includes(text)) return;
+  doc.permissions = { ...perms, [behavior]: [...list, text] };
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, `${JSON.stringify(doc, null, 2)}
+`, "utf8");
 }
 
 /**
