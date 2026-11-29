@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now tối đa 2 việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-091
+Mã tiếp theo: T-093
 
 ## Now
 
@@ -48,6 +48,7 @@ Mã tiếp theo: T-091
 - T-073 [kit] Làm gọn kit sau đóng băng: tách `todo/SKILL.md` thành lõi + file tham chiếu, chuyển phần CI/git của `AGENTS.md` sang skill `task-git`; đo trước bằng `/context`
 - T-076 [kit] Hook chặn git trong worktree của chat khác cần đường hợp lệ khi user xác nhận chat kia đã đóng (như `claim --force`), vd `todo-claims.mjs worktree-release <thư mục> --force`; giờ chỉ có đợi 2 giờ hoặc user tự chạy lệnh (2026-11-28, dọn `kit-freeze`)
 - T-077 [kit] Ghi ý user cho mọi việc, gộp luật viết câu trả lời, luôn hiện dòng ➡️ Tiếp · [chi tiết](tasks/T-077-intent-reply-style.md) · blocked-by: T-033
+- T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì xem mục đối chiếu Claude CLI trong [danh mục clone](../docs/adapters/desktop-parity.md) và tra `/search-claude` trước khi đưa phương án, để không làm lại thứ Claude đã có (2026-11-30)
 - T-004 Ngôn ngữ đợt 2: file agent đọc mỗi phiên sang tiếng Anh · [chi tiết](tasks/T-004-lang-batch-2.md)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
 - T-034 2.1e Xoá UI chỉ phục vụ Engine cũ · [chi tiết](tasks/T-034-remove-engine-ui.md) · blocked-by: T-033
@@ -55,8 +56,8 @@ Mã tiếp theo: T-091
 - T-005 Ngôn ngữ đợt 3: phần còn lại của `docs/` sang tiếng Anh, một PR · blocked-by: T-004, T-035
 - T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); CLI có agent view chạy nền, tra trước ([đối chiếu](../docs/adapters/desktop-parity.md)) · blocked-by: T-035
 - T-008 2.3 Hàng đợi theo quota, dừng việc nền khi gần hết quota (giới hạn + hàng đợi cơ bản đã có ở 1.11) · blocked-by: T-035
-- T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md))
-- T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức
+- T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md)); CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native ([đối chiếu](../docs/adapters/desktop-parity.md))
+- T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức; `/loop` của CLI không chạy bù, lịch cục bộ chỉ có trong desktop app ([đối chiếu](../docs/adapters/desktop-parity.md))
 - T-011 3.3 Container cho job không người trông
 - T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR); CLI có workflows, tra trước ([đối chiếu](../docs/adapters/desktop-parity.md))
 - T-013 3.5 Đổi model theo bước, cảnh báo quota; CLI có `opusplan` và model theo subagent, có thể chỉ còn cảnh báo quota ([đối chiếu](../docs/adapters/desktop-parity.md))
