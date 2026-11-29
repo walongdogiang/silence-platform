@@ -62,6 +62,8 @@ export interface ExternalSession {
 
 export interface SessionManagerOptions {
   backends: Record<string, Backend>;
+  /** Called after a chat is closed (any reason), e.g. to stop its terminal (roadmap 2.1b). */
+  onClosed?: (sessionId: string) => void;
   log: EventLog;
   audit: AuditLog;
   /** `~/.silence`: profile and plugin. */
@@ -1073,6 +1075,11 @@ export class SessionManager {
 
   // ---- helpers -----------------------------------------------------------------------------
 
+  /** Working folder of a live chat (its worktree when split off); throws for unknown ids. */
+  cwdOf(id: unknown): string {
+    return this.get(id).cwd;
+  }
+
   private rulesFor(project: string, cwd: string): Promise<RuleSet> {
     return loadRules(this.o.home, project, cwd, this.o.claudeDir ?? defaultClaudeDir());
   }
@@ -1093,6 +1100,7 @@ export class SessionManager {
     } finally {
       await this.settle();
       await this.o.log.append(s.id, { type: "session.end", reason });
+      this.o.onClosed?.(s.id);
     }
   }
 }

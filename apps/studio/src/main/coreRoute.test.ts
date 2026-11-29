@@ -23,13 +23,33 @@ describe("routeRpc", () => {
     expect(routeRpc("session.permission", perm, true, ids)).toEqual({ to: "core", method: "session.permission", params: perm });
     expect(routeRpc("session.set_model", { session_id: "core-1", model: "gpt-x" }, true, ids)).toEqual({ to: "core", method: "session.set_model", params: { session_id: "core-1", model: "" } });
     expect(routeRpc("session.prompt", { session_id: "old-engine", text: "x" }, true, ids)).toEqual({ to: "engine" });
-    expect(routeRpc("fs.tree", { workspace: "D:/w" }, true, ids)).toEqual({ to: "engine" });
+    expect(routeRpc("models.list", {}, true, ids)).toEqual({ to: "engine" });
   });
 
   it("answers Engine-only settings locally and refuses what the core cannot do yet", () => {
     expect(routeRpc("session.set_effort", { session_id: "core-1", effort: "high" }, true, ids)).toEqual({ to: "local", result: {} });
     expect(routeRpc("session.rewind", { session_id: "core-1", keep_user_turns: 1 }, true, ids)).toMatchObject({ to: "error" });
     expect(routeRpc("session.context", { session_id: "core-1" }, true, ids)).toMatchObject({ to: "error" });
+  });
+});
+
+describe("files, terminal and data folder (2.1b)", () => {
+  it("go to the core when it runs, and to the Engine otherwise", () => {
+    for (const m of ["fs.tree", "fs.read", "fs.read_image"]) {
+      const p = { workspace: "D:/w", path: "a.txt" };
+      expect(routeRpc(m, p, true, ids)).toEqual({ to: "core", method: m, params: p });
+      expect(routeRpc(m, p, false, ids)).toEqual({ to: "engine" });
+    }
+    expect(routeRpc("engine.data_dir", undefined, true, ids)).toEqual({ to: "core", method: "core.data_dir", params: {} });
+    expect(routeRpc("engine.data_dir", undefined, false, ids)).toEqual({ to: "engine" });
+  });
+
+  it("send a core chat's terminal to the core and an Engine chat's to the Engine", () => {
+    const start = { session_id: "core-1", cols: 100, rows: 16 };
+    expect(routeRpc("terminal.start", start, true, ids)).toEqual({ to: "core", method: "terminal.start", params: start });
+    expect(routeRpc("terminal.write", { session_id: "core-1", data: "x" }, true, ids)).toEqual({ to: "core", method: "terminal.write", params: { session_id: "core-1", data: "x" } });
+    expect(routeRpc("terminal.start", { session_id: "old-engine" }, true, ids)).toEqual({ to: "engine" });
+    expect(routeRpc("terminal.write", { session_id: "core-1", data: "x" }, false, ids)).toEqual({ to: "engine" });
   });
 });
 
