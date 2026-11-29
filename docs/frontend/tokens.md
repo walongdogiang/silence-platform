@@ -51,6 +51,6 @@ Viết nhãn như cũ bằng `title={t(...)}`. Đuôi `(Ctrl+J)` trong chuỗi i
 | --- | --- |
 | `--link` / `--link-hover` | Link http(s) và đường dẫn file trong câu trả lời |
 | `--diff-add` `--diff-del` `--diff-*-bg` `--diff-*-chg` | Màu diff (vạch, nền dòng, phần chữ đổi) kiểu GitHub/Claude, dùng cho bảng diff và Monaco; tách khỏi `--success`/`--error` của UI |
-| `--syn-keyword` `--syn-string` `--syn-comment` `--syn-number` `--syn-type` `--syn-tag` `--syn-attr` `--syn-regexp` `--syn-punct` | Màu syntax trong code block và diff (`.tk-*`) |
+| `--syn-keyword` `--syn-string` `--syn-comment` `--syn-number` `--syn-type` `--syn-tag` `--syn-attr` `--syn-regexp` `--syn-punct` | Màu syntax trong code block và diff (`.tk-*`) và trong Monaco (luật `rules` của theme ở `monaco.ts`), để một file trông giống nhau ở mọi chỗ |
 
 Cả hai nhóm có bản dark (`:root`) và light (`[data-theme="light"]`) trong `theme/tokens.css`. Number và tag dùng tông copper cho hợp palette.

@@ -27,6 +27,19 @@ const baseOptions = {
   padding: { top: 8, bottom: 8 },
   overviewRulerBorder: false,
   scrollbar: { verticalScrollbarSize: 6, horizontalScrollbarSize: 6, useShadows: false },
+  bracketPairColorization: { enabled: true },
+};
+
+/** Viewing a file (not a diff): like VS Code — current line, folding, bracket guides, sticky scroll. Read-only: there is no save yet. */
+const fileViewOptions = {
+  readOnly: true,
+  domReadOnly: true,
+  folding: true,
+  showFoldingControls: "mouseover" as const,
+  renderLineHighlight: "line" as const,
+  guides: { bracketPairs: "active" as const, indentation: true },
+  stickyScroll: { enabled: true },
+  smoothScrolling: true,
 };
 
 type ReviewTab = "changes" | "tests" | "logs";
@@ -38,7 +51,6 @@ export function DiffPane(props: {
   diff: Diff | null;
   language: string;
   onOpenFile: (path: string) => void;
-  onChange: (text: string) => void;
   onApply?: () => void;
   onReject?: () => void;
   /** Đóng panel (nếu đang có diff chờ duyệt thì chỉ ẩn, thẻ Diff trong chat vẫn còn). */
@@ -184,8 +196,7 @@ export function DiffPane(props: {
                   language={props.language}
                   value={props.fileText}
                   loading={loadingEl}
-                  onChange={(v) => props.onChange(v ?? "")}
-                  options={options}
+                  options={{ ...options, ...fileViewOptions }}
                 />
               ) : (
                 <div className="placeholder compact">{t("review.pickFile")}</div>

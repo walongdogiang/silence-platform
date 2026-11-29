@@ -125,6 +125,8 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Diff | `renderer/components/DiffPane.tsx`, `DiffCard.tsx`, `renderer/unifiedDiff.ts`, `renderer/diffSummary.ts` |
 | Lịch sử chat, tab | `renderer/components/ChatHistoryPanel.tsx`, `ChatTabBar.tsx` |
 | Khung cửa sổ | `renderer/components/TitleBar.tsx`, `Sidebar.tsx`, `SidePanel.tsx` (cột pane phải), `renderer/paneLayout.ts` |
+| Cây thư mục (Explorer, Ctrl+B), icon file | `renderer/components/Explorer.tsx`, `renderer/fileTree.ts`, `renderer/fileIcons.ts` + `assets/file-icons/` |
+| Màu code / ngôn ngữ của file trong Monaco | `renderer/monaco.ts` → `defineSilenceThemes`, ngôn ngữ `ignore`; `renderer/syntax.ts` → `languageFor` |
 | Pane Xem trước (trang localhost cạnh chat) | main `main/preview.ts` (`installPreview`: `WebContentsView`, IPC `silence-preview-*`), `main/safeUrl.ts` (`isLoopbackUrl`, `previewNavDecision`), `main/previewKeys.ts`; renderer `components/PreviewPane.tsx`, `renderer/previewState.ts`; link chat `MarkdownMessage.tsx` (`linkTarget`) |
 | Quyền (Settings): 4 chế độ, công tắc Bypass, luật quyền | `renderer/components/PermissionsSection.tsx`; logic chế độ phía UI `renderer/permissionUi.ts` (`normalizePermMode`, `permModeAvailable`, `effectivePermMode`) |
 | Thẻ hỏi quyền (lõi TS + Engine Rust), menu chế độ cạnh ô chat, lời giải thích theo mã | `renderer/components/PermissionCard.tsx`, `PermModeMenu.tsx`; `riskText` trong `renderer/i18n.ts` |
