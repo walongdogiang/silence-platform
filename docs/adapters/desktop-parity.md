@@ -1,5 +1,5 @@
 ---
-description: Danh mục clone Claude desktop app (tab Code) sang 5ilence — tính năng app, bản 5ilence, hiện trạng, ưu tiên, mã việc; nguồn để chọn việc ngang tính năng.
+description: Danh mục clone Claude desktop app (tab Code) sang 5ilence — tính năng app, bản 5ilence, hiện trạng, ưu tiên, mã việc, đối chiếu với Claude CLI; nguồn để chọn việc ngang tính năng.
 type: roadmap
 status: draft
 ---
@@ -85,3 +85,33 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 ## Chỉ 5ilence có (không phải clone)
 
 Risk Engine và audit, kiểm chứng theo phạm vi file, vòng học, hồ sơ cá nhân, số liệu so với Claude trần: xem tám trụ trong ADR 0004.
+
+## Đối chiếu với Claude CLI (2026-11-30)
+
+Tra tài liệu chính thức: tính năng 5ilence tự làm hay định làm mà Claude đã có. Tài liệu là của CLI mới nhất; binary đi kèm SDK đi sau CLI nên "CLI có" chưa chắc dùng được qua SDK. Làm việc nào trong bảng thì tra lại trước.
+
+**Tự làm, có lý do:**
+
+| Việc 5ilence | Claude có | Vì sao tự làm |
+| --- | --- | --- |
+| T-009 theo dõi PR | `/ship`, `/steward` trong CLI; Auto-fix trên cloud | Windows native không bắt đầu theo dõi ([ship-command](https://code.claude.com/docs/en/ship-command#prerequisites-for-ship-and-steward)); Auto-fix cần cloud + GitHub App ([web](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests)) |
+| T-010 việc theo lịch | `/loop` chỉ chạy khi phiên mở, không chạy bù ([scheduled-tasks](https://code.claude.com/docs/en/scheduled-tasks#limitations)); lịch cục bộ chỉ desktop app, routines trên cloud ([so sánh](https://code.claude.com/docs/en/desktop-scheduled-tasks#compare-scheduling-options)) | CLI thiếu đúng phần chạy bù, không cần mở phiên |
+| Risk Engine | Auto mode: model thứ hai duyệt lệnh ([permission-modes](https://code.claude.com/docs/en/permission-modes#choose-a-permission-mode)) | Luật riêng, tô đoạn nguy hiểm, audit (ADR 0004) |
+| 1.6 duyệt cấu hình repo | Workspace trust; thư mục chưa tin không tự duyệt MCP của project ([mcp](https://code.claude.com/docs/en/mcp#project-server-approvals-and-workspace-trust)) | Trùng một phần; `.mcp.json`, `env` khi headless chưa thử ([claude-sdk.md](claude-sdk.md)) |
+| T-014, T-015, T-017 điện thoại | Remote Control, có trên Pro ([remote-control](https://code.claude.com/docs/en/remote-control#requirements)) | Đi vòng qua harness (ADR 0004) |
+| Pane: cây file, terminal, diff, xem trước | Chỉ desktop app ([desktop](https://code.claude.com/docs/en/desktop)) | Tầng 2 của mục đích |
+| Computer use, Chrome | Computer use trong CLI chỉ macOS, desktop app có Windows ([computer-use](https://code.claude.com/docs/en/computer-use)); CLI có `claude --chrome` ([chrome](https://code.claude.com/docs/en/chrome#get-started-in-the-cli)) | Chrome sau này xét dùng `--chrome` |
+
+**Trùng, xem lại trước khi làm:**
+
+| Việc 5ilence | Claude có | Đề xuất |
+| --- | --- | --- |
+| T-012 quy trình khai báo | Workflows: Claude viết, chạy, lưu kịch bản điều phối subagent; phát hành qua plugin ([workflows](https://code.claude.com/docs/en/workflows)) | Tra SDK có chạy workflow không |
+| T-013 đổi model theo bước | `opusplan` ([model-config](https://code.claude.com/docs/en/model-config#opusplan-model-setting)); `model` riêng mỗi subagent ([sub-agents](https://code.claude.com/docs/en/sub-agents#which-version-a-model-alias-selects)) | Thu lại còn cảnh báo quota |
+| T-016 thông báo | Hook `Notification` khi chờ trả lời hoặc chờ duyệt ([hooks-guide](https://code.claude.com/docs/en/hooks-guide#get-notified-when-claude-needs-input)) | Thông báo trên máy qua hook; đẩy lên điện thoại tự làm |
+| 1.8 kiểm chứng | Hook `Stop` loại `agent` chạy test trước khi dừng ([hooks-guide](https://code.claude.com/docs/en/hooks-guide#agent-based-hooks)) | Hook đứng trước app trong thứ tự cơ chế: ghi lý do giữ, hoặc chuyển sang hook |
+| T-007 lõi ở khay, chat song song | Agent view + background service: phiên chạy tiếp sau khi đóng terminal ([agent-view](https://code.claude.com/docs/en/agent-view#the-supervisor-process)) | Tài liệu không nói phiên SDK dùng được, không nói rõ Windows native; tra thêm |
+| 1.9 vòng học, hồ sơ | Auto memory theo repo ([memory](https://code.claude.com/docs/en/memory)); vẫn nạp trong SDK bất kể `settingSources` ([hosting](https://code.claude.com/docs/en/agent-sdk/hosting#multi-tenant-isolation)) | Giữ (hồ sơ không thuộc hãng); biết là có hai nguồn trí nhớ cùng lúc |
+| T-089 worktree | `--worktree`, tool `EnterWorktree` có trong SDK ([worktrees](https://code.claude.com/docs/en/worktrees), [SDK](https://code.claude.com/docs/en/agent-sdk/typescript#enterworktree)) | Adapter đang chặn `EnterWorktree`; T-089 xét |
+
+Chưa tra: T-008 (tài liệu chỉ có số liệu giới hạn 5 giờ / 7 ngày, [statusline](https://code.claude.com/docs/en/statusline#rate-limit-usage), không nhắc hàng đợi), T-019, việc `[kit]`.
