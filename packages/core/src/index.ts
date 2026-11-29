@@ -13,7 +13,7 @@ export { claudeEnv, keepVar, AUTH_VARS } from "./backends/claude/env.js";
 export { toToolCall, DISALLOWED, disallowedReason } from "./backends/claude/toolMap.js";
 export { createCoreWithSessions, type Core } from "./core.js";
 export { SessionManager, REPO_CONFIG_REVIEW, type PersonalSummary, type PermAnswer, type PublicWorktree, applyEdit, parseImages, type ClientEvent, type ExternalSession, type SessionManagerOptions } from "./sessions/manager.js";
-export { loadPersonal, silenceHome, coreDataDir, projectName, looksLikeSecret, PROFILE_MAX_LINES, type Personal, type ProfileFile, type PluginInfo } from "./sessions/personal.js";
+export { loadPersonal, linkPersonalToCli, profileImportLine, silenceHome, coreDataDir, projectName, looksLikeSecret, PROFILE_MAX_LINES, type Personal, type ProfileFile, type CliLink, type SkillLink } from "./sessions/personal.js";
 export { scanRepoConfig, hashItems, RepoApprovals, type RepoItem, type RepoItemKind, type RepoReview } from "./repoConfig/review.js";
 export { normalizeMode, levelOf, modeAction, askModeAllows, impactOf, PERM_MODES, DEFAULT_MODE, BYPASS_COUNTDOWN_SEC, ASK_MODE_REASON, type PermMode, type Level, type ModeAction, type Impact } from "./permissions/modes.js";
 export { parseRule, ruleMatches, matchRules, loadRules, addRule, ruleFor, shellSegments, userRulesFile, projectRulesFile, shellMatches as ruleShellMatches, type Rule, type RuleBehavior, type RuleSource, type RuleSet } from "./permissions/rules.js";

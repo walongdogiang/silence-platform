@@ -19,7 +19,7 @@ import { askModeAllows, ASK_MODE_REASON, impactOf, levelOf, modeAction, normaliz
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import type { EventLog } from "../store/eventLog.js";
-import { loadPersonal, projectName, type Personal } from "./personal.js";
+import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
@@ -237,7 +237,7 @@ export class SessionManager {
       const live = this.sessions.get(reopenId);
       if (live) {
         if (ctx) live.clients.add(ctx);
-        const personal = await loadPersonal(this.o.home, live.cwd);
+        const personal = await loadPersonal(this.o.home, live.cwd, this.cliDir());
         return { session_id: live.id, personal: personalSummary(personal), worktree: live.worktree ? publicWorktree(live.worktree) : null, reopened: true };
       }
       reopen = await this.reopenable(reopenId);
@@ -248,8 +248,9 @@ export class SessionManager {
     const mode = p.permission === "ask" ? "ask" : toMode(p.mode);
     const model = str(p.model);
     const effort = str(p.effort) as Effort | undefined;
-    // Read fresh each session: editing ~/.silence applies to the next chat without restarting.
-    const personal = await loadPersonal(this.o.home, cwd);
+    // Read fresh each session: a skill added to ~/.silence is linked into ~/.claude before the next chat.
+    await this.linkCli();
+    const personal = await loadPersonal(this.o.home, cwd, this.cliDir());
     const resume = reopen ? reopen.backendSessionId : str(p.resume_backend_session);
     const unattended = p.unattended === true;
     const review = await scanRepoConfig(cwd);
@@ -321,8 +322,6 @@ export class SessionManager {
           mode,
           ...(model ? { model } : {}),
           ...(effort && effort !== ("auto" as string) ? { effort } : {}),
-          ...(personal.systemAppend ? { systemAppend: personal.systemAppend } : {}),
-          ...(personal.plugins.length ? { plugins: personal.plugins } : {}),
           ...(resume ? { resume: { backendSessionId: resume, fork: p.fork === true } } : {}),
           ...(projectConfig ? {} : { projectConfig: false }),
         },
@@ -357,10 +356,30 @@ export class SessionManager {
     return { id: sid, cwd, ...(b?.body.type === "session.backend" ? { backendSessionId: b.body.backendSessionId } : {}) };
   }
 
-  /** What `~/.silence` gives a session in `workspace` (profile, project profile, plugin, warnings). */
+  /** What `~/.silence` gives a session in `workspace` (profile, skills, link to Claude CLI, warnings). */
   async profileStatus(params: unknown): Promise<PersonalSummary> {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
-    return personalSummary(await loadPersonal(this.o.home, str(p.workspace)));
+    return personalSummary(await loadPersonal(this.o.home, str(p.workspace), this.cliDir()));
+  }
+
+  /**
+   * Claude config folder that `~/.silence` is linked into (T-091): `claudeDir` when given, else the
+   * real `~/.claude` only for the real `~/.silence` (a test home never touches the user's Claude).
+   */
+  private cliDir(): string | null {
+    if (this.o.claudeDir) return this.o.claudeDir;
+    return path.resolve(this.o.home) === path.resolve(silenceHome()) ? defaultClaudeDir() : null;
+  }
+
+  /** Link `~/.silence` into Claude CLI; a failure is logged, never blocks a chat. */
+  private async linkCli(): Promise<void> {
+    const dir = this.cliDir();
+    if (!dir) return;
+    try {
+      await linkPersonalToCli(this.o.home, dir);
+    } catch (e) {
+      console.warn(`[core] could not link ~/.silence into ${dir}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async prompt(params: unknown, ctx?: CallContext): Promise<{ ok: true; turn: number; queued?: boolean }> {
@@ -579,6 +598,7 @@ export class SessionManager {
       throw new RpcFailure(ErrorCodes.InvalidRequest, e instanceof Error ? e.message : String(e));
     }
     this.lessons.delete(id);
+    await this.linkCli(); // a new skill reaches the terminal too
     await this.o.audit.append({ session: "", kind: "lesson.apply", detail: { written: res.written, lessonFile: res.lessonFile, commit: res.commit, pushed: res.pushed, note: res.note } });
     return res;
   }
@@ -1231,10 +1251,10 @@ export class SessionManager {
 }
 
 /** RPC shape of the personal layer (no profile text: it may be long and is the user's own file). */
-export type PersonalSummary = Omit<Personal, "systemAppend" | "plugins">;
+export type PersonalSummary = Personal;
 
 function personalSummary(p: Personal): PersonalSummary {
-  return { home: p.home, profile: p.profile, project: p.project, ...(p.projectName ? { projectName: p.projectName } : {}), plugin: p.plugin, warnings: p.warnings };
+  return { home: p.home, profile: p.profile, ...(p.projectName ? { projectName: p.projectName } : {}), skills: p.skills, cli: p.cli, warnings: p.warnings };
 }
 
 type DecisionBy = "policy" | "user" | "remembered" | "unattended";

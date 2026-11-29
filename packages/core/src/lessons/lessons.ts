@@ -12,7 +12,7 @@ import { looksLikeSecret } from "../sessions/personal.js";
 export interface LessonTarget {
   /** Path relative to ~/.silence, `/` separated. */
   file: string;
-  kind: "profile" | "project_profile" | "verify" | "skill";
+  kind: "profile" | "verify" | "skill";
   /** Current content ("" when the file does not exist yet). */
   content: string;
   exists: boolean;
@@ -60,7 +60,6 @@ async function readMaybe(file: string): Promise<string | null> {
 export function targetKind(file: string, project: string): LessonTarget["kind"] | null {
   const f = file.replace(/\\/g, "/").replace(/^\.?\//, "");
   if (f === "profile.md") return "profile";
-  if (f === `projects/${project}/profile.md`) return "project_profile";
   if (f === `projects/${project}/verify.yaml`) return "verify";
   if (SKILL_RE.test(f)) return "skill";
   return null;
@@ -74,7 +73,6 @@ export async function lessonTargets(home: string, project: string): Promise<Less
     out.push({ file, kind, content: text ?? "", exists: text !== null });
   };
   await add("profile.md", "profile");
-  await add(`projects/${project}/profile.md`, "project_profile");
   await add(`projects/${project}/verify.yaml`, "verify");
   try {
     for (const e of (await readdir(path.join(home, "plugin", "skills"), { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
@@ -91,7 +89,6 @@ export const LESSON_SYSTEM = `You maintain a developer's personal coding-agent s
 
 Editable files (paths relative to ~/.silence):
 - profile.md: short working profile for every project (keep it under 60 lines).
-- projects/<project>/profile.md: conventions for this project only.
 - projects/<project>/verify.yaml: checks run after each turn ("rules: [{when: [globs], run: command}]", "pairs").
 - plugin/skills/<name>/SKILL.md: a skill with YAML front matter (name, description) and instructions. A new skill is allowed when the lesson is a reusable procedure.
 

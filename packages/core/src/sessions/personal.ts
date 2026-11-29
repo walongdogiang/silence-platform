@@ -1,8 +1,10 @@
-// Personal layer from `~/.silence` (private repo `silence-home`, ADR 0004 pillars 1 and 3): the profile,
-// a per-project profile and the local plugin, read fresh for every backend session.
+// Personal layer from `~/.silence` (private repo `silence-home`, ADR 0004 pillars 1 and 3): the profile
+// and personal skills. Claude CLI loads them itself (T-091): `~/.claude/CLAUDE.md` imports the profile
+// and each skill is a junction in `~/.claude/skills/`, so a chat in the terminal and in 5ilence get the
+// same thing, once. The core only links them (`linkPersonalToCli`) and reports their state.
 import { execFile } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { lstat, mkdir, readdir, readFile, readlink, realpath, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,7 +24,7 @@ export function coreDataDir(env: NodeJS.ProcessEnv = process.env): string {
 export const PROFILE_MAX_LINES = 60;
 const MAX_PROFILE_BYTES = 64 * 1024;
 
-/** Secrets never go into a system prompt. Stricter than log redaction: no false alarm on "bearer token". */
+/** Secrets never go into a prompt. Stricter than log redaction: no false alarm on "bearer token". */
 const SECRET_PATTERNS = [
   /(api[_-]?key|secret|token|password)\s*[:=]\s*["']?[A-Za-z0-9_\-./+=]{16,}/i,
   /\bsk-[A-Za-z0-9_-]{16,}/,
@@ -38,29 +40,35 @@ export function looksLikeSecret(text: string): boolean {
 export interface ProfileFile {
   path: string;
   lines: number;
-  /** Appended to the system prompt (false when missing, empty or refused). */
+  /** Non-empty and free of secrets (false when empty or refused). */
   loaded: boolean;
 }
 
-export interface PluginInfo {
-  path: string;
-  name?: string;
-  skills: string[];
-  loaded: boolean;
+export interface SkillLink {
+  name: string;
+  /** `linked`: `~/.claude/skills/<name>` is this skill. `missing`: not linked yet. `conflict`: another folder has the name. */
+  state: "linked" | "missing" | "conflict";
+}
+
+/** How `~/.silence` reaches Claude CLI. */
+export interface CliLink {
+  claudeMd: string;
+  /** The line `~/.claude/CLAUDE.md` needs, e.g. `@~/.silence/profile.md`. */
+  importLine: string;
+  profileImported: boolean;
+  skillsDir: string;
+  skills: SkillLink[];
 }
 
 export interface Personal {
   home: string;
-  /** Text appended to the backend's system prompt: profile, then the project profile. */
-  systemAppend?: string;
   profile: ProfileFile | null;
-  /** `~/.silence/projects/<repo>/profile.md` for the session's repo. */
-  project: (ProfileFile & { name: string }) | null;
-  /** Project name for the workspace (set whenever a workspace was given), so the UI can say where to create its profile. */
+  /** Project name for the workspace (set whenever a workspace was given). */
   projectName?: string;
-  plugin: PluginInfo | null;
-  /** Local plugin directories passed to the backend. */
-  plugins: string[];
+  /** Skills in `~/.silence/plugin/skills/` (folders with a SKILL.md). */
+  skills: string[];
+  /** Null when no Claude config folder was given. */
+  cli: CliLink | null;
   /** Vietnamese, for the user (UI / trace). */
   warnings: string[];
 }
@@ -72,8 +80,8 @@ function git(cwd: string, args: string[]): Promise<string | null> {
 }
 
 /**
- * Name of the project under `~/.silence/projects/`: the main checkout's folder name, so every git
- * worktree of a repo shares one profile. Outside git, the workspace folder name.
+ * Name of the project for a workspace: the main checkout's folder name, so every git worktree of a
+ * repo shares it. Outside git, the workspace folder name.
  */
 export async function projectName(workspace: string): Promise<string> {
   const common = await git(workspace, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
@@ -85,82 +93,137 @@ export async function projectName(workspace: string): Promise<string> {
   return path.basename(path.resolve(workspace));
 }
 
-async function readProfile(file: string, label: string, warnings: string[]): Promise<{ info: ProfileFile; text?: string } | null> {
+async function readProfile(file: string, label: string, warnings: string[]): Promise<ProfileFile | null> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
   } catch {
     return null;
   }
-  text = text.replace(/^﻿/, "");
-  if (text.length > MAX_PROFILE_BYTES) {
-    text = text.slice(0, MAX_PROFILE_BYTES);
-    warnings.push(`${label} quá 64 KB, chỉ nạp phần đầu.`);
-  }
-  const body = text.trim();
+  const body = text.replace(/^﻿/, "").slice(0, MAX_PROFILE_BYTES).trim();
   const lines = body ? body.split(/\r?\n/).length : 0;
-  if (!body) return { info: { path: file, lines: 0, loaded: false } };
+  if (!body) return { path: file, lines: 0, loaded: false };
   if (looksLikeSecret(body)) {
-    warnings.push(`${label} có thứ trông như secret (key/token/mật khẩu), nên không nạp. Xoá secret khỏi file rồi mở chat mới.`);
-    return { info: { path: file, lines, loaded: false } };
+    warnings.push(`${label} có thứ trông như secret (key/token/mật khẩu). 5ilence không nối file này vào Claude CLI; nếu đã nối thì Claude vẫn đọc nó, hãy xoá secret ngay.`);
+    return { path: file, lines, loaded: false };
   }
   if (lines > PROFILE_MAX_LINES) warnings.push(`${label} dài ${lines} dòng (nên dưới ${PROFILE_MAX_LINES}): hồ sơ dài tốn context mỗi lượt.`);
-  return { info: { path: file, lines, loaded: true }, text: body };
+  return { path: file, lines, loaded: true };
 }
 
-async function readPlugin(dir: string, warnings: string[]): Promise<PluginInfo | null> {
+const norm = (p: string) => path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "");
+function samePath(a: string, b: string): boolean {
+  return process.platform === "win32" ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+}
+
+/** `@~/.silence/profile.md` for the default home, else an absolute path. */
+export function profileImportLine(home: string): string {
+  if (samePath(home, path.join(os.homedir(), ".silence"))) return "@~/.silence/profile.md";
+  return `@${path.join(home, "profile.md").replace(/\\/g, "/")}`;
+}
+
+function hasImport(claudeMd: string, home: string): boolean {
+  const target = path.join(home, "profile.md");
+  return claudeMd.split(/\r?\n/).some((l) => {
+    const t = l.trim();
+    if (!t.startsWith("@")) return false;
+    const p = t.slice(1);
+    return samePath(p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p, target);
+  });
+}
+
+async function personalSkills(home: string): Promise<string[]> {
+  const dir = path.join(home, "plugin", "skills");
   try {
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) return null;
-  } catch {
-    return null;
-  }
-  const info: PluginInfo = { path: dir, skills: [], loaded: false };
-  try {
-    const manifest = JSON.parse((await readFile(path.join(dir, ".claude-plugin", "plugin.json"), "utf8")).replace(/^﻿/, "")) as { name?: unknown };
-    if (typeof manifest.name !== "string" || !manifest.name) throw new Error("no name");
-    info.name = manifest.name;
-  } catch {
-    warnings.push(`Plugin ${dir} thiếu hoặc hỏng .claude-plugin/plugin.json (cần trường "name"), nên không nạp.`);
-    return info;
-  }
-  try {
-    for (const e of await readdir(path.join(dir, "skills"), { withFileTypes: true })) {
-      if (e.isDirectory() && existsSync(path.join(dir, "skills", e.name, "SKILL.md"))) info.skills.push(e.name);
+    const out: string[] = [];
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (e.isDirectory() && existsSync(path.join(dir, e.name, "SKILL.md"))) out.push(e.name);
     }
+    return out.sort();
   } catch {
-    /* a plugin without skills (only agents/commands) is fine */
+    return [];
   }
-  info.skills.sort();
-  info.loaded = true;
-  return info;
 }
 
-/** Read the personal layer for one session in `workspace`. Missing files are simply left out. */
-export async function loadPersonal(home: string, workspace?: string): Promise<Personal> {
+async function skillState(src: string, dst: string): Promise<SkillLink["state"]> {
+  try {
+    await lstat(dst);
+  } catch {
+    return "missing";
+  }
+  try {
+    if (samePath(await realpath(dst), await realpath(src))) return "linked";
+  } catch {
+    /* dangling link or unreadable: not ours to judge */
+  }
+  return "conflict";
+}
+
+async function cliStatus(home: string, claudeDir: string, skills: string[]): Promise<CliLink> {
+  const claudeMd = path.join(claudeDir, "CLAUDE.md");
+  const skillsDir = path.join(claudeDir, "skills");
+  const text = await readFile(claudeMd, "utf8").catch(() => "");
+  const links: SkillLink[] = [];
+  for (const name of skills) links.push({ name, state: await skillState(path.join(home, "plugin", "skills", name), path.join(skillsDir, name)) });
+  return { claudeMd, importLine: profileImportLine(home), profileImported: hasImport(text, home), skillsDir, skills: links };
+}
+
+/**
+ * Make Claude CLI load `~/.silence` (T-091): add the profile import to `~/.claude/CLAUDE.md` (append
+ * only, never rewrite the user's text) and a junction per personal skill in `~/.claude/skills/`.
+ * Never replaces a folder that is not ours; removes only our junctions whose skill is gone.
+ * Idempotent. Returns what it did (empty when nothing changed).
+ */
+export async function linkPersonalToCli(home: string, claudeDir: string): Promise<string[]> {
+  const done: string[] = [];
+  const profileText = await readFile(path.join(home, "profile.md"), "utf8").catch(() => null);
+  if (profileText !== null && profileText.trim() && !looksLikeSecret(profileText)) {
+    const claudeMd = path.join(claudeDir, "CLAUDE.md");
+    const cur = await readFile(claudeMd, "utf8").catch(() => null);
+    if (cur === null || !hasImport(cur, home)) {
+      await mkdir(claudeDir, { recursive: true });
+      const sep = cur && !cur.endsWith("\n") ? "\n" : "";
+      await writeFile(claudeMd, `${cur ?? ""}${sep}${profileImportLine(home)}\n`, "utf8");
+      done.push(`import → ${claudeMd}`);
+    }
+  }
+  const skillsSrc = path.join(home, "plugin", "skills");
+  const skillsDir = path.join(claudeDir, "skills");
+  for (const name of await personalSkills(home)) {
+    const dst = path.join(skillsDir, name);
+    if ((await skillState(path.join(skillsSrc, name), dst)) !== "missing") continue;
+    await mkdir(skillsDir, { recursive: true });
+    await symlink(path.join(skillsSrc, name), dst, "junction");
+    done.push(`skill ${name}`);
+  }
+  // Our junctions left behind by a deleted skill (never a real folder, never someone else's link).
+  for (const e of await readdir(skillsDir, { withFileTypes: true }).catch(() => [])) {
+    const dst = path.join(skillsDir, e.name);
+    try {
+      if (!(await lstat(dst)).isSymbolicLink()) continue;
+      const to = await readlink(dst);
+      if (!samePath(path.dirname(to), skillsSrc) || existsSync(to)) continue;
+      await unlink(dst);
+      done.push(`removed ${e.name}`);
+    } catch {
+      /* leave it */
+    }
+  }
+  return done;
+}
+
+/** Read the personal layer (for a session in `workspace`) and, given `claudeDir`, how it reaches Claude CLI. */
+export async function loadPersonal(home: string, workspace?: string, claudeDir?: string | null): Promise<Personal> {
   const warnings: string[] = [];
-  const out: Personal = { home, profile: null, project: null, plugin: null, plugins: [], warnings };
-  const parts: string[] = [];
-
-  const main = await readProfile(path.join(home, "profile.md"), "profile.md", warnings);
-  if (main) {
-    out.profile = main.info;
-    if (main.text) parts.push(main.text);
-  }
-  if (workspace) {
-    const name = await projectName(workspace);
-    out.projectName = name;
-    const proj = await readProfile(path.join(home, "projects", name, "profile.md"), `projects/${name}/profile.md`, warnings);
-    if (proj) {
-      out.project = { ...proj.info, name };
-      if (proj.text) parts.push(`## Project: ${name}\n\n${proj.text}`);
+  const profile = await readProfile(path.join(home, "profile.md"), "profile.md", warnings);
+  const out: Personal = { home, profile, skills: await personalSkills(home), cli: null, warnings };
+  if (workspace) out.projectName = await projectName(workspace);
+  if (claudeDir) {
+    out.cli = await cliStatus(home, claudeDir, out.skills);
+    if (profile?.loaded && !out.cli.profileImported) warnings.push(`Claude CLI chưa nạp hồ sơ: ${out.cli.claudeMd} thiếu dòng ${out.cli.importLine}.`);
+    for (const s of out.cli.skills) {
+      if (s.state === "conflict") warnings.push(`${path.join(out.cli.skillsDir, s.name)} là thư mục khác cùng tên, nên skill ${s.name} trong ~/.silence không được nối.`);
     }
-  }
-  if (parts.length) out.systemAppend = parts.join("\n\n");
-
-  const plugin = await readPlugin(path.join(home, "plugin"), warnings);
-  if (plugin) {
-    out.plugin = plugin;
-    if (plugin.loaded) out.plugins.push(plugin.path);
   }
   return out;
 }

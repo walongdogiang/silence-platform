@@ -16,11 +16,13 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now tối đa 2 việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-091
+Mã tiếp theo: T-092
 
 ## Now
 
 <!-- Tối đa 2 việc đang làm, mỗi việc do đúng một chat giữ (scripts/todo-claims.mjs). -->
+
+- T-091 Hồ sơ và skill cá nhân nạp qua cơ chế gốc của Claude CLI · [chi tiết](tasks/T-091-cli-native-profile.md)
 
 ## Next
 
