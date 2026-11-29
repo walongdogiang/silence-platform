@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now tối đa 2 việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-085
+Mã tiếp theo: T-089
 
 ## Now
 
@@ -34,6 +34,10 @@ Mã tiếp theo: T-085
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
+- T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list` lười) để repo hơn 5000 mục không bị cắt; kèm phân biệt thư mục rỗng với file (phát sinh T-084)
+- T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
+- T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
+- T-088 Bỏ danh sách 40 file phẳng trong khung diff vì trùng Explorer (phát sinh T-084)
 - T-080 Terminal đổi cỡ theo khung: thêm `terminal.resize` (lõi `Terminals`, renderer gửi cỡ sau `fit()`); hôm nay pty giữ 100×16 lúc tạo (phát sinh T-031, suy từ code, chưa thử trên app)
 - T-081 Mở lại chat cũ từ lịch sử thì có terminal (renderer chỉ gọi `terminal.start` khi tạo/tách chat; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
