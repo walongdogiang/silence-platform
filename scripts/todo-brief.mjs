@@ -33,6 +33,34 @@ function findStrays(book) {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const todoDir = path.join(root, "todo");
 
+/**
+ * Đọc todo/ từ đâu. Thư mục chỉ chậm hơn origin/main (không có commit riêng) → đọc origin/main đã fetch sẵn
+ * (pr-merge.mjs fetch sau mỗi merge), khỏi báo việc đã xong là chưa làm. Có commit riêng (nhánh việc) → đọc file
+ * trong thư mục, vì nhánh mang trạng thái của chính việc đó.
+ */
+export function pickBoard({ behind = 0, ahead = 0 } = {}) {
+  return behind > 0 && ahead === 0 ? "origin" : "local";
+}
+
+/** Dòng nhắc khi bảng việc đọc từ origin/main vì thư mục đang chậm. */
+export function behindLine(behind) {
+  return `[todo] Thư mục này chậm ${behind} commit so với origin/main: bảng trên đọc từ origin/main. File task đọc bằng \`git show origin/main:todo/…\`, hoặc pull (\`git pull --ff-only\`) trước khi sửa/chạy ở đây.`;
+}
+
+function aheadBehind() {
+  const out = execFileSync("git", ["rev-list", "--left-right", "--count", "origin/main...HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const [behind, ahead] = out.trim().split(/\s+/).map(Number);
+  return { behind, ahead };
+}
+
+function gitShow(rel) {
+  try {
+    return execFileSync("git", ["show", `origin/main:todo/${rel.replace(/\\/g, "/")}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return null;
+  }
+}
+
 /** Tách README thành các nhóm `## Tên` → danh sách dòng việc `- T-xxx …`. */
 export function sections(md) {
   const out = {};
@@ -159,11 +187,20 @@ export function brief(md, readTask = () => null, { session = null, book = null, 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const readme = path.join(todoDir, "README.md");
-    if (existsSync(readme)) {
-      const readTask = (rel) => {
-        const p = path.join(todoDir, rel);
-        return existsSync(p) ? readFileSync(p, "utf8") : null;
-      };
+    let ab = { behind: 0, ahead: 0 };
+    try {
+      ab = aheadBehind();
+    } catch {
+      // chưa có origin/main thì đọc thư mục
+    }
+    const fromOrigin = pickBoard(ab) === "origin" && gitShow("README.md") !== null;
+    if (fromOrigin || existsSync(readme)) {
+      const readTask = fromOrigin
+        ? (rel) => gitShow(rel)
+        : (rel) => {
+            const p = path.join(todoDir, rel);
+            return existsSync(p) ? readFileSync(p, "utf8") : null;
+          };
       const input = readHookInput();
       const file = claimsPath(root);
       const book = file ? load(file) : null;
@@ -181,7 +218,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         events = pullEvents(book, readEvents(eventsPathFor(file)), input.session_id);
         save(file, book);
       }
-      console.log(brief(readFileSync(readme, "utf8"), readTask, { session: input.session_id ?? null, book, events, notes }));
+      if (fromOrigin) notes.push(behindLine(ab.behind));
+      const md = fromOrigin ? gitShow("README.md") : readFileSync(readme, "utf8");
+      console.log(brief(md, readTask, { session: input.session_id ?? null, book, events, notes }));
     }
   } catch {
     // Hook đầu phiên không được làm hỏng phiên.

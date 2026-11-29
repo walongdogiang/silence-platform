@@ -85,6 +85,12 @@ function main() {
   } catch (e) {
     console.error(`Không ghi được sự kiện merged: ${e?.message ?? e}`);
   }
+  // Tải origin/main mới về ngay (ref dùng chung mọi worktree): hook đầu phiên đọc todo/ từ đó, không cần mạng hay pull.
+  try {
+    execFileSync("git", ["fetch", "--quiet", "origin", "main"], { cwd: root, stdio: "ignore", timeout: 30000 });
+  } catch {
+    console.error("Không tải được origin/main sau merge; phiên sau có thể thấy bảng việc cũ tới lần fetch kế.");
+  }
 }
 
 /** Sự kiện `merged` cho sổ chung (ADR 0006): mã việc lấy từ tên nhánh, không có thì từ tiêu đề. */
