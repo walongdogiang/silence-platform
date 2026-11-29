@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-084-explorer
-pr:
+pr: 120
 created: 2026-11-29
 updated: 2026-11-29
 ---
