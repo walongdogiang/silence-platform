@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now tối đa 2 việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-080
+Mã tiếp theo: T-084
 
 ## Now
 
@@ -34,6 +34,10 @@ Mã tiếp theo: T-080
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
+- T-080 Terminal đổi cỡ theo khung: thêm `terminal.resize` (lõi `Terminals`, renderer gửi cỡ sau `fit()`); hôm nay pty giữ 100×16 lúc tạo (phát sinh T-031, suy từ code, chưa thử trên app)
+- T-081 Mở lại chat cũ từ lịch sử thì có terminal (renderer chỉ gọi `terminal.start` khi tạo/tách chat; phát sinh T-031, suy từ code, chưa thử trên app)
+- T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
+- T-083 Test lõi `worktrees.test.ts` "splits when the first chat left uncommitted changes…" đôi khi quá 5 s khi chạy cả bộ (chạy riêng xanh): nới timeout hoặc làm nhẹ (phát sinh T-031)
 - T-023 [kit] Chống các chat đụng nhau (phần 2): nhật ký sửa file, hỏi khi sửa trùng file · [chi tiết](tasks/T-023-file-activity-warn.md)
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)
 - T-073 [kit] Làm gọn kit sau đóng băng: tách `todo/SKILL.md` thành lõi + file tham chiếu, chuyển phần CI/git của `AGENTS.md` sang skill `task-git`; đo trước bằng `/context`
