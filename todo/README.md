@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now tối đa 2 việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-089
+Mã tiếp theo: T-090
 
 ## Now
 
@@ -33,6 +33,7 @@ Mã tiếp theo: T-089
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
+- T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; xét dùng worktree của Claude (SDK) · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list` lười) để repo hơn 5000 mục không bị cắt; kèm phân biệt thư mục rỗng với file (phát sinh T-084)
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
