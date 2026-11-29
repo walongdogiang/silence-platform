@@ -103,6 +103,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Studio khởi động lõi, IPC `silence-core` | `apps/studio/src/main/core.ts` (`startCore`, `coreEnabled`); `main/index.ts::connectCore` |
 | Duyệt cấu hình repo (hook, MCP, env, helper trong `.claude/settings.json`, `.mcp.json`, `` !`lệnh` `` trong command/skill) theo hash | `packages/core/src/repoConfig/review.ts` (`scanRepoConfig`, `RepoApprovals`); chặn ở `sessions/manager.ts::create`/`prompt` (`REPO_CONFIG_REVIEW` = -32010); hộp thoại Studio `apps/studio/src/main/repoReview.ts` + `main/index.ts::callCoreReviewed` |
 | Chat chạy trên lõi khi `SILENCE_CORE=1` (method nào sang lõi, method nào ở Engine, đổi id model) | `apps/studio/src/main/coreRoute.ts` (`routeRpc`, `toCoreModel`, `splitDelete`); dùng ở `main/index.ts::routedRpc` |
+| Mở lại chat lõi sau khi tắt app (cùng id, resume phiên Claude) | lõi `packages/core/src/sessions/manager.ts` (`create` với `reopen_session_id`, `reopenable`); renderer `App.tsx` nhánh `unknown session` trong `send`, `createLiveSession` |
 
 ## Protocol (đổi cả hai)
 

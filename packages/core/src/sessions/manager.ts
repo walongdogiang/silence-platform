@@ -3,7 +3,7 @@
 // trail and per-turn git snapshots, and turns backend events into `session.event` for clients.
 // Spec: docs/adapters/protocol.md, docs/security/permissions.md.
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
@@ -217,23 +217,40 @@ export class SessionManager {
 
   // ---- RPC ---------------------------------------------------------------------------------
 
-  async create(params: unknown, ctx?: CallContext): Promise<{ session_id: string; personal: PersonalSummary; worktree: PublicWorktree | null }> {
+  async create(
+    params: unknown,
+    ctx?: CallContext,
+  ): Promise<{ session_id: string; personal: PersonalSummary; worktree: PublicWorktree | null; reopened?: boolean; shared_with_running?: boolean }> {
     const p = obj(params);
-    const cwd = str(p.workspace);
+    let cwd = str(p.workspace);
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
     const permMode = normalizeMode(p.permission);
     if (!permMode) throw new RpcFailure(ErrorCodes.InvalidParams, "permission yolo is not allowed over RPC");
     const backendId = str(p.backend) ?? "claude";
     const backend = this.o.backends[backendId];
     if (!backend) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${backendId}`);
-    const id = (this.o.newId ?? randomUUID)();
+    // Reopen a chat after the app restarted (T-032.2): same id, same folder (Claude keeps sessions per
+    // folder), resume its Claude session. Not found → a new chat, as before.
+    const reopenId = str(p.reopen_session_id);
+    let reopen: { id: string; cwd: string; backendSessionId?: string } | null = null;
+    if (reopenId) {
+      const live = this.sessions.get(reopenId);
+      if (live) {
+        if (ctx) live.clients.add(ctx);
+        const personal = await loadPersonal(this.o.home, live.cwd);
+        return { session_id: live.id, personal: personalSummary(personal), worktree: live.worktree ? publicWorktree(live.worktree) : null, reopened: true };
+      }
+      reopen = await this.reopenable(reopenId);
+      if (reopen) cwd = reopen.cwd;
+    }
+    const id = reopen?.id ?? (this.o.newId ?? randomUUID)();
     // The old read-only `ask` permission mode is the Ask work mode now.
     const mode = p.permission === "ask" ? "ask" : toMode(p.mode);
     const model = str(p.model);
     const effort = str(p.effort) as Effort | undefined;
     // Read fresh each session: editing ~/.silence applies to the next chat without restarting.
     const personal = await loadPersonal(this.o.home, cwd);
-    const resume = str(p.resume_backend_session);
+    const resume = reopen ? reopen.backendSessionId : str(p.resume_backend_session);
     const unattended = p.unattended === true;
     const review = await scanRepoConfig(cwd);
     let projectConfig = true;
@@ -248,7 +265,10 @@ export class SessionManager {
     const want = p.worktree === "on" || p.worktree === "off" ? p.worktree : "auto";
     const root = await repoRoot(cwd);
     let worktree: WorktreeInfo | undefined;
-    if (root && want !== "off") {
+    // A reopened chat stays in its folder even when another chat runs there (as Claude Code desktop:
+    // the folder is fixed when the chat is made); the UI is told so.
+    const sharedWithRunning = Boolean(reopen && root && [...this.sessions.values()].some((x) => x.running && x.root && !x.worktree && samePath(x.root, root)));
+    if (root && want !== "off" && !reopen) {
       let reason: WorktreeReason | null = want === "on" ? "forced" : null;
       if (!reason) {
         const sharing = [...this.sessions.values()].filter((x) => x.root && !x.worktree && samePath(x.root, root));
@@ -288,7 +308,8 @@ export class SessionManager {
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     this.sessions.set(id, s);
-    await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
+    // A reopened chat keeps its first `session.start` (folder, backend); `session.backend` follows on ready.
+    if (!reopen) await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
     if (review.hash) {
       this.track(this.o.audit.append({ session: id, kind: "repo_config", detail: { hash: review.hash, items: review.items.length, loaded: projectConfig, by: p.repo_config === "ignore" ? "user" : projectConfig ? "approved" : "unattended" } }));
     }
@@ -314,7 +335,26 @@ export class SessionManager {
     }
     this.track(this.o.audit.append({ session: id, kind: "personal", detail: { ...personalSummary(personal) } }));
     if (worktree) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
-    return { session_id: id, personal: personalSummary(personal), worktree: worktree ? publicWorktree(worktree) : null };
+    return {
+      session_id: id,
+      personal: personalSummary(personal),
+      worktree: worktree ? publicWorktree(worktree) : null,
+      ...(reopenId ? { reopened: Boolean(reopen) } : {}),
+      ...(sharedWithRunning ? { shared_with_running: true } : {}),
+    };
+  }
+
+  /** A chat of an earlier run that can be reopened: its event log, its folder still there, its backend id. */
+  private async reopenable(sid: string): Promise<{ id: string; cwd: string; backendSessionId?: string } | null> {
+    if (!SAFE_SESSION_ID.test(sid)) return null;
+    await this.settle();
+    const recs = await this.o.log.read(sid).catch(() => []);
+    const start = recs.find((r) => r.body.type === "session.start");
+    if (!start || start.body.type !== "session.start") return null;
+    const cwd = start.body.cwd;
+    if (!(await stat(cwd).then((x) => x.isDirectory()).catch(() => false))) return null;
+    const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
+    return { id: sid, cwd, ...(b?.body.type === "session.backend" ? { backendSessionId: b.body.backendSessionId } : {}) };
   }
 
   /** What `~/.silence` gives a session in `workspace` (profile, project profile, plugin, warnings). */
@@ -704,7 +744,13 @@ export class SessionManager {
   async rename(params: unknown): Promise<{ ok: true; synced: boolean }> {
     const title = str(obj(params).title)?.trim();
     if (!title) throw new RpcFailure(ErrorCodes.InvalidParams, "title is required");
-    const { cwd, backendSessionId } = await this.backendOf(params);
+    // A chat the core never ran (an Engine chat, or one with no log): only the UI title changes.
+    const known = await this.backendOf(params).catch((e: unknown) => {
+      if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
+      throw e;
+    });
+    if (!known) return { ok: true, synced: false };
+    const { cwd, backendSessionId } = known;
     // No turn yet: Claude has no session to rename; the UI title is all there is.
     if (!backendSessionId || !this.o.renameBackend) return { ok: true, synced: false };
     await this.o.renameBackend(backendSessionId, title, cwd);

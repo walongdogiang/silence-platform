@@ -1385,8 +1385,9 @@ export function App() {
     // Cân bằng (mặc định): tầng 0–1 tự chạy có hiển thị, tầng 2 hỏi, tầng 3 chặn — docs/security/permissions.md.
     // Chọn mode trong Settings là B4. Engine cũ (protocol < 0.1.9) chưa biết `balanced` → lùi về `ask`.
     const create = (permission: string) =>
-      window.silence.rpc("session.create", { workspace: dir, model, mode, permission, ...extra }) as Promise<{ session_id: string; worktree?: WorktreeView | null }>;
-    let created: { session_id: string; worktree?: WorktreeView | null };
+      window.silence.rpc("session.create", { workspace: dir, model, mode, permission, ...extra }) as Promise<Created>;
+    type Created = { session_id: string; worktree?: WorktreeView | null; reopened?: boolean; shared_with_running?: boolean };
+    let created: Created;
     try {
       created = await create(permEff);
     } catch (e) {
@@ -1394,6 +1395,9 @@ export function App() {
       setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.oldEngineBalanced")}`]);
       created = await create("ask");
     }
+    // Reopening a chat of an earlier run (core, T-032.2): say when Claude starts over or shares the folder.
+    if (extra.reopen_session_id && created.reopened === false) setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.reopenLost")}`]);
+    if (created.shared_with_running) setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.reopenShared")}`]);
     if (created.worktree) {
       const w = created.worktree;
       setWorktrees((all) => ({ ...all, [created.session_id]: w }));
@@ -1882,7 +1886,8 @@ export function App() {
         // Engine đã restart nên session cũ (lưu trong lịch sử) không còn: tạo session mới, giữ lịch sử hiển thị.
         if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
         const old = sid;
-        sid = await createLiveSession(workspace);
+        // Lõi: mở lại đúng chat cũ (cùng id, Claude nối tiếp phiên cũ); không được thì là phiên mới.
+        sid = await createLiveSession(workspace, coreOn ? { reopen_session_id: old } : {});
         // User có thể đã đổi tab trong lúc chờ: gắn session mới vào đúng thread đã gửi, không kéo khung chat theo.
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));
