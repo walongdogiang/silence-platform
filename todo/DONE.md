@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-11-30 · T-032.1 Tên chat và danh sách lấy của Claude · PR #122 · [chi tiết](tasks/T-032-core-history-context/T-032.1-titles-list.md)
 2026-11-29 · T-084 Explorer cột trái (Ctrl+B) và xem code kiểu VS Code · PR #120 · [chi tiết](tasks/archive/T-084-explorer.md)
 2026-11-29 · T-031 2.1b Lõi nhận fs.* và terminal (node-pty) · PR #114 · [chi tiết](tasks/archive/T-031-core-fs-terminal.md)
 2026-11-28 · T-074 Adapter Claude chạy như Claude trong terminal (4 chỗ lệch) · PR #115 · [chi tiết](tasks/archive/T-074-adapter-cli-parity.md)
