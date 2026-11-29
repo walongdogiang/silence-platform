@@ -49,6 +49,7 @@ import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from ".
 import type { PermScope } from "../permissionUi";
 import type { PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
+import { QuestionCard, type QuestionReq } from "./QuestionCard";
 import { VerifyCard, type VerifyLine } from "./VerifyCard";
 import { DiffCard } from "./DiffCard";
 import { ErrorCard } from "./ErrorCard";
@@ -662,6 +663,11 @@ export function ChatPane(props: {
   lines: ChatLine[];
   plan: string | null;
   perm: Perm | null;
+  /** Câu hỏi agent đang chờ (`AskUserQuestion`, lõi TS); hiện ở dock khi không có thẻ quyền. */
+  question?: QuestionReq | null;
+  questionBusy?: boolean;
+  questionError?: boolean;
+  onAnswerQuestion?: (answers: Record<string, string> | null) => void;
   /** Tự chủ đang chạy như Cân bằng vì sandbox không Ready (dòng giải thích, `null` = không có gì). */
   sandboxNote?: string | null;
   onOpenPermissions?: () => void;
@@ -1035,7 +1041,7 @@ export function ChatPane(props: {
                   turn={turn}
                   view={props.transcript ?? "compact"}
                   run={props.run}
-                  awaitingPermission={Boolean(props.perm)}
+                  awaitingPermission={Boolean(props.perm || props.question)}
                   onRestoreCheckpoint={props.onRestoreCheckpoint}
                 />
               ) : null}
@@ -1184,6 +1190,16 @@ export function ChatPane(props: {
             onDenyNote={props.onDenyNote}
             onAllow={props.onAllow}
             onDeny={props.onDeny}
+          />
+        </div>
+      ) : props.question ? (
+        <div className="perm-dock">
+          <QuestionCard
+            req={props.question}
+            busy={Boolean(props.questionBusy)}
+            error={Boolean(props.questionError)}
+            onSend={(a) => props.onAnswerQuestion?.(a)}
+            onSkip={() => props.onAnswerQuestion?.(null)}
           />
         </div>
       ) : null}

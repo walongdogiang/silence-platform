@@ -82,7 +82,7 @@ Studio (Electron: main + renderer)          Điện thoại (PWA)
 3. **Adapter là module TS trong lõi** cài interface `Backend` ([protocol.md](../adapters/protocol.md)). Adapter tự khởi chạy tiến trình của hãng. Không còn sidecar hay giao thức stdio riêng giữa lõi và adapter.
 4. **Backend đầu tiên: Claude Code qua Claude Agent SDK.** Không gọi thẳng `claude -p`. SDK chạy binary Claude Code kèm theo, **không có** `ANTHROPIC_API_KEY` hay biến xác thực khác, dùng phiên đăng nhập Pro.
 5. **Duyệt từng tool call:** cổng Risk Engine ở hook `PreToolUse` (theo tài liệu SDK, hook chạy trước mọi permission rule); `canUseTool` là lưới an toàn; `permissionMode` luôn `default`.
-6. **Cấu hình Claude như terminal** (đích; code ở T-074, chi tiết [claude-sdk.md](../adapters/claude-sdk.md)):
+6. **Cấu hình Claude như terminal** (đã làm ở T-074, chi tiết [claude-sdk.md](../adapters/claude-sdk.md)):
    - `settingSources: ['user', 'project', 'local']` như CLI. Từ chối duyệt cấu hình repo (mục 7) thì chỉ `['user']`. `~/.claude/settings.json` là của người dùng, tin như terminal.
    - Luật quyền: Risk Engine đọc thêm luật trong file settings của Claude; "Luôn cho phép" ghi vào `.claude/settings.local.json` để terminal cũng dùng được; kho `~/.silence/*permissions.yaml` giữ cho luật riêng 5ilence ([permissions.md](../security/permissions.md)).
    - Tool: `tools` preset `claude_code`; `disallowedTools` chỉ cho tool đi vòng qua harness hoặc cần cloud, mỗi tên một lý do.

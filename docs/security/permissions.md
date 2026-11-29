@@ -44,10 +44,10 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 | Nguồn | File | Được dùng |
 | --- | --- | --- |
 | user | `~/.silence/permissions.yaml` | allow, ask, deny |
-| project | `~/.silence/projects/<repo>/permissions.yaml` (thẻ hỏi lưu vào đây) | allow, ask, deny |
+| project | `~/.silence/projects/<repo>/permissions.yaml` (chỉ đọc từ T-074; luật mới lưu vào `.claude/settings.local.json`) | allow, ask, deny |
 | repo | `.claude/settings.json` → `permissions` | **chỉ ask, deny** (repo chỉ được thắt chặt) |
 
-**Đích (ADR 0004 Decision 6, quyết định 2026-11-28; code ở T-074, chưa đổi):** dùng chung luật với Claude trong terminal. Risk Engine đọc thêm hai nguồn:
+**Dùng chung luật với Claude trong terminal** (ADR 0004 Decision 6, làm ở T-074, `permissions/rules.ts`). Risk Engine đọc thêm hai nguồn (`~/.claude` theo `CLAUDE_CONFIG_DIR` nếu có):
 
 | Nguồn | File | Được dùng |
 | --- | --- | --- |
@@ -56,13 +56,13 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 
 - "Luôn cho phép" ghi vào `.claude/settings.local.json` thay cho `~/.silence/projects/<repo>/permissions.yaml`, để terminal cũng dùng được. Kho `~/.silence/*permissions.yaml` vẫn đọc, cho luật riêng 5ilence.
 - Chặn cứng vẫn thắng mọi luật allow, từ nguồn nào cũng vậy. Luật allow của Claude không cho phép được mức đỏ.
-- Hai file trên thêm vào mục tiêu `POLICY_TAMPER`: agent không được sửa; chỉ lõi ghi khi người dùng bấm "Luôn cho phép".
+- Hai file trên thêm vào mục tiêu `POLICY_TAMPER` (`risk/classify.ts::isClaudeRulesFile`: mọi `.claude/settings.local.json`, và `.claude/settings.json` ở `~` hay ngoài workspace): agent không được sửa, bằng tool ghi file hay lệnh shell; chỉ lõi ghi khi người dùng bấm "Luôn cho phép". `.claude/settings.json` của repo vẫn sửa được như file thường (repo chỉ thắt chặt được).
 
 Thứ tự: luật deny → (work mode Ask chặn tool không phải đọc) → chặn cứng / ngoại lệ Bypass → luật ask → luật allow (không áp cho đỏ) → chế độ. Deny thắng tất cả, kể cả Bypass. Với lệnh shell ghép, allow cần **mọi** đoạn khớp; ask/deny chỉ cần một đoạn. Không người trông: cái gì cần hỏi thì từ chối. Luật được đọc lại mỗi lượt. File luật là mục tiêu `POLICY_TAMPER`.
 
 ### Thẻ hỏi
 
-`session.event` `permission` mang `risk` (protocol 0.1.20): `level`, `codes`, `segments` (từng đoạn của lệnh ghép), `impact` (`network`, `outside_workspace`, `deletes`, `admin`, `undoable`), `source`, `tainted`, `mode`, `allow_rule` (không có với lệnh đỏ), `deny_rule`, `countdown_s`; ghi/sửa file còn có `preview { path, before, after }` (ngoài `risk`) để thẻ hiện diff thay input thô. Trả lời bằng `session.permission { decision: allow_once | allow_always | deny | deny_always }` (vẫn gửi `allow`/`scope` cho Engine Rust). `*_always` thêm luật vào file project. Studio chỉ đưa nút `allow_always` (lời thường, luật ở tooltip); `deny_always` vẫn được lõi nhận nhưng không còn nút. UI dịch mã sang lời giải thích theo ngôn ngữ giao diện.
+`session.event` `permission` mang `risk` (protocol 0.1.20): `level`, `codes`, `segments` (từng đoạn của lệnh ghép), `impact` (`network`, `outside_workspace`, `deletes`, `admin`, `undoable`), `source`, `tainted`, `mode`, `allow_rule` (không có với lệnh đỏ), `deny_rule`, `countdown_s`; ghi/sửa file còn có `preview { path, before, after }` (ngoài `risk`) để thẻ hiện diff thay input thô. Trả lời bằng `session.permission { decision: allow_once | allow_always | deny | deny_always }` (vẫn gửi `allow`/`scope` cho Engine Rust). `*_always` thêm luật vào `.claude/settings.local.json` của workspace (`addClaudeRule`, giữ nguyên các khoá khác; file JSON hỏng thì không ghi). Studio chỉ đưa nút `allow_always` (lời thường, luật ở tooltip); `deny_always` vẫn được lõi nhận nhưng không còn nút. UI dịch mã sang lời giải thích theo ngôn ngữ giao diện.
 
 Bypass: bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Mọi bước vẫn hiện trong chat và ghi audit ở mọi chế độ.
 

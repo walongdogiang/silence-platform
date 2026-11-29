@@ -255,6 +255,68 @@ describe("SessionManager", () => {
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   });
 
+  it("AskUserQuestion becomes a question card; the answer reaches Claude, Skip and abort refuse", async () => {
+    const questions = [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "warm" }, { label: "Blue", description: "cold" }], multiSelect: false }];
+    const outs: unknown[] = [];
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      outs.push(await hook("AskUserQuestion", { questions }, "q1"));
+      outs.push(await hook("AskUserQuestion", { questions }, "q2"));
+      outs.push(await hook("AskUserQuestion", { questions: [{ question: "no options" }] }, "q3"));
+      yield result;
+    });
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    const card = (await t.next((e) => e.type === "question")) as Extract<ClientEvent, { type: "question" }>;
+    expect(card.questions).toEqual(questions);
+    await expect(t.client.call("session.answer", { session_id: sid, request_id: "nope", answers: {} })).resolves.toEqual({ ok: false });
+    await t.client.call("session.answer", { session_id: sid, request_id: card.request_id, answers: { "Which color?": "Blue" } });
+    const second = (await t.next((e) => e.type === "question" && e.request_id !== card.request_id)) as Extract<ClientEvent, { type: "question" }>;
+    await t.client.call("session.answer", { session_id: sid, request_id: second.request_id, cancel: true });
+    await t.next((e) => e.type === "done");
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow", updatedInput: { questions, answers: { "Which color?": "Blue" } } } });
+    expect(outs[1]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("skipped") } });
+    expect(outs[2]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  });
+
+  it("an unattended session refuses a question instead of waiting", async () => {
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        outs.push(await hook("AskUserQuestion", { questions: [{ question: "q?", header: "", options: [{ label: "a", description: "" }], multiSelect: false }] }, "q1"));
+        yield result;
+      },
+      { unattended: true },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(t.events.some((e) => e.type === "question")).toBe(false);
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("nobody is watching") } });
+  });
+
+  it("EnterPlanMode runs without a card and the UI is told the mode changed; Ask is kept", async () => {
+    const outs: unknown[] = [];
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      outs.push(await hook("EnterPlanMode", {}, "p1"));
+      yield { type: "system", subtype: "status", status: null, permissionMode: "plan" };
+      yield { type: "system", subtype: "status", status: null, permissionMode: "default" };
+      yield result;
+    });
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+    expect(t.events.filter((e) => e.type === "mode_changed")).toEqual([{ type: "mode_changed", mode: "plan" }, { type: "mode_changed", mode: "agent" }]);
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+  });
+
   it("refuses yolo and a missing workspace", async () => {
     const t = setup(async function* () {});
     await expect(t.client.call("session.create", { workspace: t.ws, permission: "yolo" })).rejects.toThrow(/yolo/);

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL_VERSION: &str = "0.1.21";
+pub const PROTOCOL_VERSION: &str = "0.1.22";
 
 /// Schema version of one line in a session `events.jsonl`.
 pub const EVENT_LOG_VERSION: u32 = 1;
@@ -345,6 +345,25 @@ pub struct PermissionRisk {
     pub countdown_s: Option<u32>,
 }
 
+/// One option of a `question` (0.1.22).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct QuestionOption {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// One question of a `question` event (0.1.22), shape of Claude's `AskUserQuestion`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct Question {
+    pub question: String,
+    #[serde(default)]
+    pub header: String,
+    pub options: Vec<QuestionOption>,
+    #[serde(default, rename = "multiSelect")]
+    pub multi_select: bool,
+}
+
 /// One check of a `verify` event (0.1.21).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct VerifyCheck {
@@ -503,6 +522,16 @@ pub enum SessionEvent {
     ModeSuggestion {
         mode: SessionMode,
         reason: String,
+    },
+    /// TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); the answer goes back
+    /// with `session.answer`. The Rust Engine never sends it.
+    Question {
+        request_id: String,
+        questions: Vec<Question>,
+    },
+    /// TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`).
+    ModeChanged {
+        mode: SessionMode,
     },
     Diff {
         path: String,
@@ -901,6 +930,19 @@ fn default_true() -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn question_and_mode_changed_events_roundtrip() {
+        let json = r#"{"type":"question","request_id":"r1","questions":[{"question":"Which?","header":"H","options":[{"label":"A","description":"a"}],"multiSelect":true}]}"#;
+        let ev: SessionEvent = serde_json::from_str(json).unwrap();
+        match &ev {
+            SessionEvent::Question { questions, .. } => assert!(questions[0].multi_select),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(serde_json::to_string(&ev).unwrap(), json);
+        let m: SessionEvent = serde_json::from_str(r#"{"type":"mode_changed","mode":"plan"}"#).unwrap();
+        assert_eq!(m, SessionEvent::ModeChanged { mode: SessionMode::Plan });
+    }
 
     #[test]
     fn new_settings_params_default_cleanly() {

@@ -59,6 +59,15 @@ describe("scanRepoConfig", () => {
     expect(r.hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("reviews .claude/settings.local.json too, since it is loaded like in a terminal", async () => {
+    const r = await scanRepoConfig(
+      repo({
+        ".claude/settings.local.json": JSON.stringify({ permissions: { allow: ["Bash(npm test:*)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "node notify.js" }] }] }, env: { FOO: "1" } }),
+      }),
+    );
+    expect(r.items.map((i) => `${i.kind}|${i.file}|${i.name}|${i.detail}`)).toEqual(["hook|.claude/settings.local.json|Stop|node notify.js", "env|.claude/settings.local.json|FOO|1"]);
+  });
+
   it("keeps the hash on harmless edits and changes it when what runs changes", async () => {
     const a = await scanRepoConfig(repo({ ".claude/settings.json": SETTINGS }));
     const harmless = JSON.parse(SETTINGS);

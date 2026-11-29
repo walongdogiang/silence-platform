@@ -2,24 +2,39 @@
 // "Ánh xạ tool Claude → tên trung lập"). Names follow Claude Code 2.1.327 as seen in the spike.
 import type { ToolCall, ToolKind } from "../types.js";
 
-/** Tools the adapter passes in `options.tools`. Everything else (account tools, Cron, RemoteTrigger…) stays off. */
-export const CLAUDE_TOOLS = [
-  "Read",
-  "Write",
-  "Edit",
-  "NotebookEdit",
-  "Glob",
-  "Grep",
-  "Bash",
-  "PowerShell",
-  "WebSearch",
-  "WebFetch",
-  "Task",
-  "Agent",
-  "Skill",
-  "TodoWrite",
-  "ExitPlanMode",
-] as const;
+/**
+ * Tools of the `claude_code` preset the adapter turns off (`disallowedTools`), each with its reason.
+ * Rule (ADR 0004 Decision 6): only tools that go around the harness or need the cloud / a host app.
+ * Everything else of the preset stays, as in a terminal, and goes through the hook like any call.
+ * Preset seen in Claude Code 2.1.327 on Windows (spike 2026-11-28, docs/adapters/claude-sdk.md).
+ */
+export const DISALLOWED: Readonly<Record<string, string>> = {
+  CronCreate: "schedules belong to the core (ADR 0004 Decision 9), not to one Claude session",
+  CronDelete: "schedules belong to the core (ADR 0004 Decision 9)",
+  CronList: "schedules belong to the core (ADR 0004 Decision 9)",
+  RemoteTrigger: "runs agents in the cloud",
+  PushNotification: "goes through the Claude desktop / mobile app",
+  SendToProject: "Claude desktop project feature",
+  SendToProjectContext: "Claude desktop project feature",
+  DesignSync: "claude.ai design feature (cloud)",
+  Artifact: "Claude desktop host tool (artifacts are published to claude.ai)",
+  ArtifactComments: "Claude desktop host tool",
+  ArtifactData: "Claude desktop host tool",
+  EnterWorktree: "the core manages worktrees; the Risk Engine judges paths against the session's cwd",
+  ExitWorktree: "the core manages worktrees",
+};
+
+/** Tool-name prefixes refused in the hook (wildcards are not `disallowedTools` syntax). */
+export const DISALLOWED_PREFIXES: Readonly<Record<string, string>> = {
+  mcp__claude_ai_: "claude.ai connectors run in the cloud with the account's access",
+};
+
+/** Why a tool is off, or null when it may run (the Risk Engine still decides). */
+export function disallowedReason(toolName: string): string | null {
+  if (Object.prototype.hasOwnProperty.call(DISALLOWED, toolName)) return DISALLOWED[toolName]!;
+  for (const [p, why] of Object.entries(DISALLOWED_PREFIXES)) if (toolName.startsWith(p)) return why;
+  return null;
+}
 
 type Mapped = Pick<ToolCall, "kind" | "name" | "args">;
 
@@ -50,7 +65,30 @@ const MAP: Record<string, (i: Record<string, unknown>) => Mapped> = {
   Skill: (i) => ({ kind: "internal", name: "skill", args: pick(i, { skill: "name" }) }),
   TodoWrite: () => ({ kind: "internal", name: "update_todos", args: {} }),
   ExitPlanMode: (i) => ({ kind: "plan", name: "submit_plan", args: pick(i, { plan: "markdown" }) }),
+  // Plan mode only narrows what Claude may do; the SDK reports the switch as `system/status`.
+  EnterPlanMode: () => ({ kind: "plan", name: "enter_plan", args: {} }),
+  // Answered by the user through the core (`question` event); never runs anything.
+  AskUserQuestion: (i) => ({ kind: "question", name: "ask_user", args: { questions: i.questions } }),
+  NotebookRead: (i) => ({ kind: "read", name: "read", args: pick(i, { notebook_path: "path" }) }),
+  Monitor: (i) => ({ kind: "shell", name: "shell", args: { command: str(i.command) ?? "" } }),
+  BashOutput: (i) => ({ kind: "internal", name: "proc_logs", args: pick(i, { bash_id: "id" }) }),
+  TaskOutput: (i) => ({ kind: "internal", name: "proc_logs", args: pick(i, { task_id: "id" }) }),
+  KillShell: (i) => ({ kind: "internal", name: "proc_stop", args: pick(i, { shell_id: "id" }) }),
+  TaskStop: (i) => ({ kind: "internal", name: "proc_stop", args: pick(i, { task_id: "id" }) }),
+  TaskCreate: () => ({ kind: "internal", name: "update_todos", args: {} }),
+  TaskUpdate: () => ({ kind: "internal", name: "update_todos", args: {} }),
+  TaskList: () => ({ kind: "internal", name: "update_todos", args: {} }),
+  TaskGet: () => ({ kind: "internal", name: "update_todos", args: {} }),
+  ToolSearch: (i) => ({ kind: "internal", name: "tool_search", args: pick(i, { query: "query" }) }),
+  ListAgents: () => ({ kind: "internal", name: "list_agents", args: {} }),
+  SendMessage: (i) => ({ kind: "agent", name: "send_message", args: pick(i, { to: "to" }) }),
+  ReportFindings: () => ({ kind: "internal", name: "report_findings", args: {} }),
+  ScheduleWakeup: (i) => ({ kind: "internal", name: "schedule_wakeup", args: pick(i, { delaySeconds: "delaySeconds" }) }),
+  LSP: () => ({ kind: "internal", name: "code_intel", args: {} }),
 };
+
+/** Every tool name the adapter knows: mapped for the Risk Engine, or turned off. */
+export const KNOWN_TOOLS = (): string[] => [...Object.keys(MAP), ...Object.keys(DISALLOWED)];
 
 export interface RawCall {
   toolName: string;

@@ -48,7 +48,7 @@ export interface StartOptions {
   projectConfig?: boolean;
 }
 
-export type ToolKind = "read" | "search" | "write" | "edit" | "shell" | "fetch" | "mcp" | "agent" | "plan" | "internal" | "other";
+export type ToolKind = "read" | "search" | "write" | "edit" | "shell" | "fetch" | "mcp" | "agent" | "plan" | "question" | "internal" | "other";
 
 export interface ToolCall {
   callId: string;
@@ -70,7 +70,9 @@ export interface ToolCall {
 export type Decision =
   | { action: "allow" }
   | { action: "deny"; reason: string; interrupt?: boolean }
-  | { action: "modify"; input: Record<string, unknown> };
+  | { action: "modify"; input: Record<string, unknown> }
+  /** A `question` call answered by the user: question text → chosen label(s) ("a, b" when several). */
+  | { action: "answer"; answers: Record<string, string> };
 
 export interface UserMessage {
   text: string;
@@ -100,6 +102,8 @@ export type BackendEvent =
   | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string }
   | { type: "compacted"; trigger: "auto" | "manual"; preTokens: number }
   | { type: "subagent"; callId: string; state: "start" | "end"; summary?: string }
+  /** The backend changed its own work mode (Claude: `EnterPlanMode`, plan approved). */
+  | { type: "mode"; mode: Mode }
   | { type: "turn.end"; stop: StopReason; backendStop?: string; durationMs: number }
   | { type: "error"; code: BackendErrorCode; message: string; retryable: boolean; retryAfterMs?: number };
 

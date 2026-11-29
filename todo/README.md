@@ -28,7 +28,6 @@ Mã tiếp theo: T-078
 
 - T-031 2.1b Lõi nhận fs.* và terminal (node-pty) · [chi tiết](tasks/T-031-core-fs-terminal.md)
 - T-032 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork · [chi tiết](tasks/T-032-core-history-context.md)
-- T-074 Adapter Claude chạy như Claude trong terminal (4 chỗ lệch) · [chi tiết](tasks/T-074-adapter-cli-parity.md) · blocked-by: T-038
 - T-033 2.1d Bật lõi mặc định, bỏ công tắc SILENCE_CORE, dùng thử · [chi tiết](tasks/T-033-core-default-on.md) · blocked-by: T-031, T-032, T-038, T-074
 
 ## Later
