@@ -1,5 +1,6 @@
 // Session metrics (roadmap 1.10, ADR 0004 pillar 7): turns, false "done", fix rounds, repeats,
-// tokens / estimated cost and quota, from the core's event log; the same counts that exist for
+// tokens / estimated cost and quota, from Claude's transcript plus what the core logs (checks, quota)
+// and audits (cost); the same counts that exist for
 // sessions made in Claude desktop / terminal (read from ~/.claude through the SDK), to compare
 // 5ilence with bare Claude.
 import path from "node:path";
@@ -49,10 +50,42 @@ export function localDay(iso: string | number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Metrics of one core session from its event log. */
-export function coreSessionMetrics(id: string, recs: LogRecord[]): SessionMetrics | null {
+/** True when the log holds a copy of the chat (written before T-032.6). */
+export const isLegacyLog = (recs: LogRecord[]) => recs.some((r) => r.body.type === "user" || r.body.type === "event");
+
+/**
+ * Metrics of one core session. Logs since T-032.6 keep only what 5ilence adds: turns, repeats and
+ * tokens come from Claude's transcript (`messages`), the cost estimate from the audit log (`usd`).
+ * Older logs carry a copy of the chat and are counted from it alone.
+ */
+export function coreSessionMetrics(id: string, recs: LogRecord[], from: { messages?: TranscriptMessage[]; usd?: number } = {}): SessionMetrics | null {
   const start = recs.find((r) => r.body.type === "session.start");
   if (!start || start.body.type !== "session.start") return null;
+  if (isLegacyLog(recs)) return legacyCoreMetrics(id, start.body.cwd, start.ts, recs);
+  const t = { ...(from.messages ? transcriptTotals(from.messages) : emptyTotals()), sessions: 1, usd: from.usd ?? 0 };
+  let quota: SessionMetrics["quota"];
+  for (const r of recs) {
+    const b = r.body;
+    if (b.type === "verify") {
+      if (!b.round) {
+        t.verifiedTurns++;
+        if (!b.ok) t.falseDone++;
+      } else t.fixRounds++;
+    } else if (b.type === "quota") {
+      quota = {
+        status: b.status,
+        ...(b.utilization !== undefined ? { utilization: b.utilization } : {}),
+        ...(b.window !== undefined ? { window: b.window } : {}),
+        ...(b.resetsAt !== undefined ? { resetsAt: b.resetsAt } : {}),
+        at: r.ts,
+      };
+    }
+  }
+  return { id, project: path.basename(start.body.cwd), day: localDay(start.ts), totals: t, ...(quota ? { quota } : {}) };
+}
+
+/** A log written before T-032.6: turns from its `user` records, verify grouped by the turn before it. */
+function legacyCoreMetrics(id: string, cwd: string, startedAt: string, recs: LogRecord[]): SessionMetrics {
   const t = { ...emptyTotals(), sessions: 1 };
   let lastUser = "";
   let verifyInTurn = 0;
@@ -88,7 +121,7 @@ export function coreSessionMetrics(id: string, recs: LogRecord[]): SessionMetric
       }
     }
   }
-  return { id, project: path.basename(start.body.cwd), day: localDay(start.ts), totals: t, ...(quota ? { quota } : {}) };
+  return { id, project: path.basename(cwd), day: localDay(startedAt), totals: t, ...(quota ? { quota } : {}) };
 }
 
 /** A message of a Claude Code transcript (SDK `getSessionMessages`). */
@@ -125,7 +158,12 @@ const INJECTED = /^<(command-|local-command|system-reminder|bash-|user-memory)/;
 
 /** Metrics of a session made outside 5ilence. Only what bare Claude has: turns, repeats, tokens. */
 export function externalSessionMetrics(id: string, cwd: string, startedAt: number, messages: TranscriptMessage[]): SessionMetrics {
-  const t = { ...emptyTotals(), sessions: 1 };
+  return { id, project: path.basename(cwd || "unknown"), day: localDay(startedAt), totals: { ...transcriptTotals(messages), sessions: 1 } };
+}
+
+/** Turns, repeats and tokens of a Claude transcript (`sessions` stays 0). */
+function transcriptTotals(messages: TranscriptMessage[]): Totals {
+  const t = emptyTotals();
   let lastUser = "";
   const seen = new Set<string>();
   for (const m of messages) {
@@ -146,7 +184,7 @@ export function externalSessionMetrics(id: string, cwd: string, startedAt: numbe
       t.cacheReadTokens += msg.usage.cache_read_input_tokens ?? 0;
     }
   }
-  return { id, project: path.basename(cwd || "unknown"), day: localDay(startedAt), totals: t };
+  return t;
 }
 
 export interface MetricsSummary {
