@@ -367,6 +367,24 @@ body.soft-scroll-dragging {
   font-size: var(--font-size-sm);
 }
 .chat-tab.active .chat-tab-open { color: var(--text-primary); }
+.chat-tab-rename {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+}
+.chat-tab-rename input {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-xs);
+  padding: 1px 4px;
+  outline: none;
+}
 .chat-tab-open svg { flex: none; color: var(--text-muted); }
 .chat-tab.active .chat-tab-open svg { color: var(--text-secondary); }
 .chat-tab-open span {

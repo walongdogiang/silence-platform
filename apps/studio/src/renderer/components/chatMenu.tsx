@@ -1,0 +1,169 @@
+import { Archive, ArchiveRestore, FileText, GitFork, Hash, Pencil, Pin, PinOff } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { T } from "../i18n";
+import type { ChatThread } from "../models";
+
+/** Menu shared by the history list (⋯) and the chat tabs (right-click). */
+export type MenuItem =
+  | "divider"
+  | {
+      id: string;
+      label: string;
+      icon: ReactNode;
+      kbd?: string;
+      danger?: boolean;
+      disabled?: boolean;
+      run: () => void;
+    };
+
+/** A button's rect (menu hangs under it, right-aligned) or a pointer position (menu opens at the point). */
+export type MenuAnchor = DOMRect | { x: number; y: number };
+
+function isRect(a: MenuAnchor): a is DOMRect {
+  return "bottom" in a;
+}
+
+/** Fixed position next to the anchor (never clipped by a scroller); flips up / left near the window edge. */
+export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose: (refocus: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({ position: "fixed", top: 0, left: 0, visibility: "hidden" });
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    const w = el.offsetWidth;
+    const a = props.anchor;
+    if (isRect(a)) {
+      const right = Math.max(8, window.innerWidth - a.right);
+      const below = a.bottom + 4 + h <= window.innerHeight - 8;
+      setPos(
+        below
+          ? { position: "fixed", top: a.bottom + 4, right }
+          : { position: "fixed", top: Math.max(8, a.top - 4 - h), right },
+      );
+    } else {
+      setPos({
+        position: "fixed",
+        top: Math.max(8, Math.min(a.y, window.innerHeight - 8 - h)),
+        left: Math.max(8, Math.min(a.x, window.innerWidth - 8 - w)),
+      });
+    }
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [props.anchor]);
+
+  useEffect(() => {
+    function onDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) props.onClose(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        props.onClose(true);
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const btns = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+        if (!btns.length) return;
+        const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+        const next = e.key === "ArrowDown" ? (i + 1) % btns.length : (i - 1 + btns.length) % btns.length;
+        btns[next]?.focus();
+        return;
+      }
+      const key = e.key.toUpperCase();
+      const hit = props.items.find((x) => x !== "divider" && x.kbd === key && !x.disabled);
+      if (hit && hit !== "divider") {
+        e.preventDefault();
+        hit.run();
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [props]);
+
+  return (
+    <div ref={ref} className="history-menu" role="menu" style={pos}>
+      {props.items.map((x, i) =>
+        x === "divider" ? (
+          <hr key={`d${i}`} className="history-menu-sep" />
+        ) : (
+          <button
+            key={x.id}
+            type="button"
+            role="menuitem"
+            className={`history-menu-item${x.danger ? " danger" : ""}`}
+            disabled={x.disabled}
+            onClick={x.run}
+          >
+            {x.icon}
+            <span>{x.label}</span>
+            {x.kbd ? <kbd>{x.kbd}</kbd> : <i />}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+// Item builders: one chat action each, so the history ⋯ menu and the tab menu stay identical and
+// only differ in order and extras. `run` is already wrapped by the caller (closes the menu first).
+
+export function pinItem(t: Pick<ChatThread, "pinned">, tr: T, run: () => void): MenuItem {
+  return {
+    id: "pin",
+    label: tr(t.pinned ? "history.unpin" : "history.pin"),
+    icon: t.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+    kbd: "P",
+    run,
+  };
+}
+
+export function renameItem(tr: T, run: () => void): MenuItem {
+  return { id: "rename", label: tr("history.renameShort"), icon: <Pencil size={14} />, kbd: "R", run };
+}
+
+export function forkItem(tr: T, disabled: boolean | undefined, run: () => void): MenuItem {
+  return { id: "fork", label: tr("history.fork"), icon: <GitFork size={14} />, kbd: "F", disabled, run };
+}
+
+export function copyMarkdownItem(tr: T, run: () => void): MenuItem {
+  return { id: "md", label: tr("history.copyMarkdown"), icon: <FileText size={14} />, run };
+}
+
+export function copySessionIdItem(t: Pick<ChatThread, "sessionId">, tr: T, run: () => void): MenuItem {
+  return { id: "sid", label: tr("history.copySessionId"), icon: <Hash size={14} />, disabled: !t.sessionId, run };
+}
+
+export function archiveItem(t: Pick<ChatThread, "archived">, tr: T, run: () => void): MenuItem {
+  return {
+    id: "archive",
+    label: tr(t.archived ? "history.unarchive" : "history.archive"),
+    icon: t.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />,
+    kbd: "A",
+    run,
+  };
+}
+
+export type CloseMode = "self" | "others" | "right" | "all";
+
+/** Tab ids to close for a tab-menu "Close…" entry; `tabIds` is the tab order left → right. */
+export function closeTargets(tabIds: string[], id: string, mode: CloseMode): string[] {
+  const i = tabIds.indexOf(id);
+  if (i < 0) return [];
+  switch (mode) {
+    case "self":
+      return [id];
+    case "others":
+      return tabIds.filter((x) => x !== id);
+    case "right":
+      return tabIds.slice(i + 1);
+    case "all":
+      return [...tabIds];
+  }
+}

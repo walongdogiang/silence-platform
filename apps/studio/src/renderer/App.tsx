@@ -1737,10 +1737,17 @@ export function App() {
   }
 
   function closeTab(id: string) {
-    if (id === activeThreadId) snapshotActive();
-    const nextIds = openTabIds.filter((x) => x !== id);
+    closeTabs([id]);
+  }
+
+  /** Close several tabs at once (tab menu: others / right / all); history keeps every chat. */
+  function closeTabs(ids: string[]) {
+    const gone = new Set(ids);
+    if (!gone.size) return;
+    if (gone.has(activeThreadId)) snapshotActive();
+    const nextIds = openTabIds.filter((x) => !gone.has(x));
     setOpenTabIds(nextIds);
-    if (activeThreadId !== id) return;
+    if (!gone.has(activeThreadId)) return;
     const next = nextIds.map((x) => threads.find((t) => t.id === x)).find((t) => t && t.workspace === workspace);
     if (next) {
       showThread(next);
@@ -2726,6 +2733,12 @@ export function App() {
               onNew={() => void newChat()}
               onSelect={selectThread}
               onClose={closeTab}
+              onCloseMany={closeTabs}
+              onRename={renameThread}
+              onPin={(id, pinned) => patchThread(id, { pinned })}
+              onArchive={archiveThread}
+              onFork={(id) => void forkThread(id)}
+              forkDisabled={busy}
               historyHidden={historyHidden}
               onToggleHistory={toggleHistory}
             />
