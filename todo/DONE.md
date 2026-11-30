@@ -5,6 +5,7 @@ Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra 
 
 2026-11-30 · T-095 Menu chuột phải trên tab chat · PR #139 · [chi tiết](tasks/archive/T-095-chat-tab-menu.md)
 2026-11-30 · T-032.6 Bỏ chép trùng nội dung chat vào event log lõi; Số liệu đọc transcript Claude · PR #138 · [chi tiết](tasks/T-032-core-history-context/T-032.6-eventlog-dedupe.md)
+2026-11-30 · T-032.4 Ô ngữ cảnh của chat lõi (session.context) · PR #140 · [chi tiết](tasks/T-032-core-history-context/T-032.4-context.md)
 2026-11-30 · T-093 Kiểu trả lời dễ hiểu (output style Readable) cho terminal, desktop app và 5ilence · PR #136 · [chi tiết](tasks/archive/T-093-reply-output-style.md)
 2026-11-30 · T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · PR #135 · [chi tiết](tasks/T-032-core-history-context/T-032.3-rewind-fork.md)
 2026-11-30 · T-090 Lệnh /search-claude tra tài liệu chính thức của Claude · PR #132 · [chi tiết](tasks/archive/T-090-claude-docs-lookup.md)

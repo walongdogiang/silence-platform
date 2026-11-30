@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
+import type { Backend, BackendEvent, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, takeSnapshot } from "../git/snapshot.js";
 import { cutPoint } from "./rewind.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
@@ -369,6 +369,21 @@ export class SessionManager {
     const point = cutPoint(await this.o.externalMessages(bid, s.cwd), keep, text);
     if (!point) throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the Claude session (the chat and Claude disagree)");
     return point;
+  }
+
+  /**
+   * `session.context` (T-032.4): how full Claude's context window is, like `/context`. Before the first
+   * turn there is nothing to measure: an empty, valid answer (window 0, not measured).
+   */
+  async context(params: unknown): Promise<ContextSnapshot & { measured: boolean }> {
+    const s = this.get(obj(params).session_id);
+    const empty = { used: 0, window: 0, model: "", measured: false, parts: { system: 0, rules: 0, tools: 0, mcp_tools: 0, summarized: 0, conversation: 0 } };
+    if (!s.handle.contextUsage || (s.turn === 0 && !s.backendSessionId)) return empty;
+    try {
+      return { ...(await s.handle.contextUsage()), measured: true };
+    } catch {
+      return empty;
+    }
   }
 
   /**

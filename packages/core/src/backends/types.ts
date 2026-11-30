@@ -113,6 +113,13 @@ export interface BackendHooks {
   emit(event: BackendEvent): void;
 }
 
+export interface ContextSnapshot {
+  used: number;
+  window: number;
+  model: string;
+  parts: { system: number; rules: number; tools: number; mcp_tools: number; summarized: number; conversation: number };
+}
+
 export interface SessionHandle {
   send(msg: UserMessage): Promise<void>;
   interrupt(): Promise<void>;
@@ -124,6 +131,8 @@ export interface SessionHandle {
    * shell commands are not covered.
    */
   rewindFiles?(userMessageId: string): Promise<void>;
+  /** What the next request fills of the context window (Claude: `Query.getContextUsage`, like `/context`). */
+  contextUsage?(): Promise<ContextSnapshot>;
   close(): Promise<void>;
 }
 

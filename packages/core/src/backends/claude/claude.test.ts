@@ -8,8 +8,27 @@ import { DISALLOWED, KNOWN_TOOLS, disallowedReason, toToolCall } from "./toolMap
 
 type Script = (ctx: { options: Options; input: AsyncIterator<SDKUserMessage>; hook: (name: string, input: Record<string, unknown>, id: string) => Promise<unknown> }) => AsyncGenerator<Record<string, unknown>>;
 
+/** What `/context` answers, trimmed to the rows the mapping reads. */
+const CTX = {
+  categories: [
+    { id: "system_prompt", name: "System prompt", tokens: 3000, color: "", kind: "used" },
+    { id: "system_tools", name: "System tools", tokens: 12000, color: "", kind: "used" },
+    { id: "mcp_tools", name: "MCP tools", tokens: 500, color: "", kind: "used" },
+    { id: "memory_files", name: "Memory files", tokens: 800, color: "", kind: "used" },
+    { id: "skills", name: "Skills", tokens: 200, color: "", kind: "used" },
+    { id: "messages", name: "Messages", tokens: 4000, color: "", kind: "used" },
+    { id: "system_tools_deferred", name: "Deferred", tokens: 9000, color: "", kind: "deferred" },
+    { id: "autocompact_buffer", name: "Buffer", tokens: 33000, color: "", kind: "buffer" },
+    { id: "free_space", name: "Free", tokens: 100000, color: "", kind: "free" },
+  ],
+  totalTokens: 20500,
+  maxTokens: 167000,
+  rawMaxTokens: 200000,
+  model: "claude-sonnet-5-5",
+} as never;
+
 function fakeQuery(script: Script) {
-  const calls = { interrupt: 0, close: 0, modes: [] as string[], rewound: [] as string[] };
+  const calls = { interrupt: 0, close: 0, modes: [] as string[], rewound: [] as string[], ctx: [] as string[] };
   let seenOptions: Options | undefined;
   const fn: QueryFn = ({ prompt, options }) => {
     seenOptions = options;
@@ -22,6 +41,10 @@ function fakeQuery(script: Script) {
       close: () => void calls.close++,
       setPermissionMode: async (m: string) => void calls.modes.push(m),
       setModel: async () => {},
+      getContextUsage: async (o?: { detail?: string }) => {
+        calls.ctx.push(o?.detail ?? "");
+        return CTX;
+      },
       rewindFiles: async (id: string) => {
         calls.rewound.push(id);
         return { canRewind: true };
@@ -272,5 +295,21 @@ describe("ClaudeBackend repo config", () => {
     const fq = fakeQuery(async function* () {});
     await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent", projectConfig: false }, { decide: async () => ({ action: "allow" }), emit: () => {} });
     expect(fq.options().settingSources).toEqual(["user"]);
+  });
+
+  it("maps /context (summary detail) to the context box numbers", async () => {
+    const fq = fakeQuery(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    });
+    const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "core-1", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: () => {} });
+    expect(await h.contextUsage!()).toEqual({
+      used: 20500,
+      window: 200000,
+      model: "claude-sonnet-5-5",
+      parts: { system: 3200, rules: 800, tools: 12000, mcp_tools: 500, summarized: 0, conversation: 4000 },
+    });
+    expect(fq.calls.ctx).toEqual(["summary"]);
   });
 });
