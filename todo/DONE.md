@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-11-30 · T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list`), phân biệt thư mục rỗng với file · PR #PRNUM · [chi tiết](tasks/archive/T-085-explorer-lazy-tree.md)
 2026-11-30 · T-099 Terminal và cột pane theo từng chat như Claude desktop · PR #141 · [chi tiết](tasks/archive/T-099-terminal-per-chat.md)
 2026-11-30 · T-080 Terminal đổi cỡ theo khung (`terminal.resize`) · gộp vào T-099 · PR #141
 2026-11-30 · T-081 Chat mở lại từ lịch sử có terminal · gộp vào T-099 · PR #141

@@ -831,6 +831,28 @@ pub struct FsTreeParams {
     pub max_entries: Option<usize>,
 }
 
+/// Params of `fs.list` (T-085): one folder of the workspace, one level. `path` is
+/// workspace-relative (`""` = root).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FsListParams {
+    pub workspace: String,
+    #[serde(default)]
+    pub path: String,
+}
+
+/// One entry of `fs.list`; `dir: true` also for an empty folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FsListEntry {
+    pub name: String,
+    pub dir: bool,
+}
+
+/// Result of `fs.list`: folders first, then files, each by name. Gitignored entries and `.git` are left out.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FsListResult {
+    pub entries: Vec<FsListEntry>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiffApplyParams {
     pub session_id: String,
