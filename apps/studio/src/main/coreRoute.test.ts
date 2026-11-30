@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeRpc, splitDelete, toCoreModel } from "./coreRoute";
+import { idList, routeRpc, toCoreModel } from "./coreRoute";
 
 const ids = new Set(["core-1"]);
 
@@ -165,8 +165,34 @@ describe("chat list, titles and renames (T-032.1)", () => {
   });
 });
 
-describe("splitDelete", () => {
-  it("splits ids between the core and the Engine", () => {
-    expect(splitDelete({ session_ids: ["core-1", "e-2", 3] }, ids)).toEqual({ core: ["core-1"], engine: ["e-2"] });
+describe("archive, delete and prune (T-032.5)", () => {
+  it("delete and prune go to the core for every id (earlier runs too); the Engine keeps them while the core is off", () => {
+    const del = { session_ids: ["core-1", "earlier-run", "e-2"] };
+    expect(routeRpc("session.delete", del, true, ids)).toEqual({ to: "core", method: "session.delete", params: del });
+    expect(routeRpc("session.delete", del, false, ids)).toEqual({ to: "engine" });
+    const prune = { older_than_days: 30, keep: ["core-1"] };
+    expect(routeRpc("session.prune", prune, true, ids)).toEqual({ to: "core", method: "session.prune", params: prune });
+    expect(routeRpc("session.prune", prune, false, ids)).toEqual({ to: "engine" });
+  });
+
+  it("archive on the core whenever it runs and answer locally without it", () => {
+    const p = { session_id: "earlier-run", archived: true };
+    expect(routeRpc("session.archive", p, true, ids)).toEqual({ to: "core", method: "session.archive", params: p });
+    expect(routeRpc("session.archive", p, false, ids)).toEqual({ to: "local", result: { ok: true, synced: false } });
+  });
+
+  it("no chat command of a core session falls into 'not available on core sessions yet' (T-032)", () => {
+    const sid = { session_id: "core-1" };
+    for (const m of ["session.list", "session.context", "session.rewind", "session.fork", "session.delete", "session.prune", "session.rename", "session.archive"]) {
+      expect(routeRpc(m, sid, true, ids).to, m).toBe("core");
+    }
+  });
+
+  it("idList reads the id lists of a delete result", () => {
+    const out = { deleted: ["a", 3], unknown: ["e-2"] };
+    expect(idList(out, "deleted")).toEqual(["a"]);
+    expect(idList(out, "unknown")).toEqual(["e-2"]);
+    expect(idList(out, "failed")).toEqual([]);
+    expect(idList(null, "deleted")).toEqual([]);
   });
 });

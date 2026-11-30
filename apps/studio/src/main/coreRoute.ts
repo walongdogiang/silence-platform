@@ -2,7 +2,8 @@
 // instead of the Rust Engine. The renderer is unchanged: main routes each `silence-rpc` call here.
 // File tree/viewer/images, the data folder and core chats' terminals go to the core too (2.1b);
 // chat list, titles and renames go to the core, which reads Claude's own sessions, a chat of an
-// earlier run is reopened there with its Claude session resumed, and rewind / fork use Claude's (2.1c); everything
+// earlier run is reopened there with its Claude session resumed, rewind / fork use Claude's, and archive /
+// delete / prune reach Claude's sessions too (2.1c); everything
 // else that is not a chat session (evals, providers) stays on the Engine.
 
 export type Route =
@@ -104,9 +105,16 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   if (method === "session.rename") {
     return coreOn ? { to: "core", method, params: p } : { to: "local", result: { ok: true, synced: false } };
   }
+  // Archive reaches Claude's own session too (T-032.5); the Engine has no archive.
+  if (method === "session.archive") {
+    return coreOn ? { to: "core", method, params: p } : { to: "local", result: { ok: true, synced: false } };
+  }
   if (!coreOn) return toEngine(method, params);
   // Chats live in Claude's store: the core lists them with the names Claude gave them (T-032.1).
   if (method === "session.list") return { to: "core", method, params: p };
+  // Delete / prune: the core takes every id (chats of earlier runs too) and deletes the Claude session
+  // as well; main sends what the core does not know on to the Engine (T-032.5).
+  if (method === "session.delete" || method === "session.prune") return { to: "core", method, params: p };
   if (FS_ON_CORE.has(method)) return { to: "core", method, params: p };
   if (method === "engine.data_dir") return { to: "core", method: "core.data_dir", params: {} };
   if (method === "session.create") {
@@ -140,9 +148,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   return { to: "error", message: `${method} is not available on core sessions yet` };
 }
 
-/** `session.delete` lists several ids: core ones are closed on the core, the rest go to the Engine. */
-export function splitDelete(params: unknown, coreSessions: ReadonlySet<string>): { core: string[]; engine: string[] } {
-  const ids = record(params).session_ids;
-  const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
-  return { core: list.filter((x) => coreSessions.has(x)), engine: list.filter((x) => !coreSessions.has(x)) };
+/** An id list of a `session.delete` / `session.prune` result; `[]` when the shape is unexpected. */
+export function idList(result: unknown, key: "deleted" | "unknown" | "failed"): string[] {
+  const v = record(result)[key];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }

@@ -85,6 +85,10 @@ export interface SessionManagerOptions {
   sessionInfo?: (sessionId: string, dir?: string) => Promise<ExternalSession | undefined>;
   /** Renames a backend session (Claude: SDK `renameSession`), so the terminal's `claude --resume` shows it. */
   renameBackend?: (sessionId: string, title: string, dir?: string) => Promise<void>;
+  /** Deletes a backend session for good (Claude: SDK `deleteSession`). Throws "not found" when it is already gone. */
+  deleteBackend?: (sessionId: string) => Promise<void>;
+  /** Archives / unarchives a backend session (Claude: SDK `archiveSession` / `unarchiveSession`). */
+  archiveBackend?: (sessionId: string, archived: boolean) => Promise<void>;
   /** How long `session.title` waits for the backend to name a new chat. Tests shorten it. */
   titleRetry?: { tries: number; delayMs: number };
   /** Messages of an outside session (Claude: SDK `getSessionMessages`). */
@@ -884,6 +888,81 @@ export class SessionManager {
     if (!backendSessionId || !this.o.renameBackend) return { ok: true, synced: false };
     await this.o.renameBackend(backendSessionId, title, cwd);
     return { ok: true, synced: true };
+  }
+
+  /** `session.archive`: archive / unarchive the Claude session too (Studio's Archive, T-032.5). */
+  async archive(params: unknown): Promise<{ ok: true; synced: boolean }> {
+    const archived = obj(params).archived !== false;
+    const known = await this.backendOf(params).catch((e: unknown) => {
+      if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
+      throw e;
+    });
+    if (!known?.backendSessionId || !this.o.archiveBackend) return { ok: true, synced: false };
+    await this.o.archiveBackend(known.backendSessionId, archived);
+    return { ok: true, synced: true };
+  }
+
+  /**
+   * `session.delete`: delete 5ilence chats for good, their Claude session included (T-032.5). Claude
+   * first, log second: the log is the only link to the Claude session, so it stays when Claude fails
+   * (try again later). `unknown` = ids the core has no log for (Engine chats); the audit log is kept.
+   */
+  async delete(params: unknown): Promise<{ deleted: string[]; unknown: string[]; failed: string[] }> {
+    const raw = obj(params).session_ids;
+    const ids = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x !== "") : [];
+    const out = { deleted: [] as string[], unknown: [] as string[], failed: [] as string[] };
+    for (const id of new Set(ids)) {
+      if (!SAFE_SESSION_ID.test(id)) {
+        out.unknown.push(id);
+        continue;
+      }
+      const r = await this.deleteOne(id);
+      out[r].push(id);
+    }
+    return out;
+  }
+
+  private async deleteOne(id: string): Promise<"deleted" | "unknown" | "failed"> {
+    const live = this.sessions.get(id);
+    if (live) await this.closeSession(live, "deleted");
+    const known = await this.backendOf({ session_id: id }).catch(() => null);
+    if (!known) return "unknown";
+    if (known.backendSessionId && this.o.deleteBackend) {
+      try {
+        await this.o.deleteBackend(known.backendSessionId);
+      } catch (e) {
+        // Already gone (deleted in the terminal, or by Claude itself): nothing left to delete there.
+        if (!/not found/i.test(e instanceof Error ? e.message : String(e))) return "failed";
+      }
+    }
+    await this.o.log.remove(id);
+    return "deleted";
+  }
+
+  /**
+   * `session.prune`: delete 5ilence chats not used for `older_than_days` (Settings → Data). Last use =
+   * the later of the log's last record and the Claude transcript's last change: the log no longer holds
+   * the messages (T-032.6). Never prunes `keep` (pinned) or a chat open now; sessions made outside
+   * 5ilence are never touched (the core only walks its own logs).
+   */
+  async prune(params: unknown): Promise<{ deleted: string[] }> {
+    const p = obj(params);
+    const days = typeof p.older_than_days === "number" ? p.older_than_days : 0;
+    if (!(days > 0)) return { deleted: [] };
+    const keep = new Set(Array.isArray(p.keep) ? p.keep.filter((x): x is string => typeof x === "string") : []);
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    await this.settle();
+    const deleted: string[] = [];
+    for (const r of await this.o.log.list()) {
+      if (keep.has(r.id) || this.sessions.has(r.id) || Date.parse(r.updatedAt) >= cutoff) continue;
+      if (r.backendSessionId && this.o.sessionInfo) {
+        // No folder: search every project, since the chat's worktree may be gone already.
+        const info = await this.o.sessionInfo(r.backendSessionId).catch(() => undefined);
+        if (info && info.lastModified >= cutoff) continue;
+      }
+      if ((await this.deleteOne(r.id)) === "deleted") deleted.push(r.id);
+    }
+    return { deleted };
   }
 
   /**

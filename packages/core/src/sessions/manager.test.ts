@@ -1,6 +1,6 @@
 // Session manager end to end over JSON-RPC, with ClaudeBackend driven by a scripted fake `query`
 // (no model call, no quota): Risk Engine decisions, permission round trip, logs, snapshots, list.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -23,15 +23,15 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.01, duration_ms: 10, stop_reason: "end_turn" };
 const text = (t: string) => ({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } });
 
-function setup(script: Script, opts: { unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
+function setup(script: Script, opts: { deleteError?: Error; unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
   const home = tmp("core-home-");
-  writeFileSync(path.join(home, "profile.md"), "Tôi là một lập trình viên.\n");
+  writeFileSync(path.join(home, "profile.md"), "TÃ´i lÃ  má»™t láº­p trÃ¬nh viÃªn.\n");
   mkdirSync(path.join(home, "plugin", ".claude-plugin"), { recursive: true });
   writeFileSync(path.join(home, "plugin", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "me" }));
   const ws = tmp("core-ws-");
   writeFileSync(path.join(ws, "a.txt"), "hello world\n");
   const dataDir = tmp("core-data-");
-  const calls = { interrupt: 0, close: 0, snapshots: [] as number[], modes: [] as string[], models: [] as Array<string | undefined>, renamed: [] as Array<[string, string, string | undefined]>, infoCalls: 0 };
+  const calls = { interrupt: 0, close: 0, snapshots: [] as number[], modes: [] as string[], models: [] as Array<string | undefined>, renamed: [] as Array<[string, string, string | undefined]>, infoCalls: 0, deleted: [] as string[], archived: [] as Array<[string, boolean]> };
   let seen: Options | undefined;
   const queryFn: QueryFn = ({ prompt, options }) => {
     seen = options;
@@ -59,6 +59,11 @@ function setup(script: Script, opts: { unattended?: boolean; mode?: string; exte
         return opts.info ? opts.info(id, dir) : undefined;
       },
       renameBackend: async (id, title, dir) => void calls.renamed.push([id, title, dir]),
+      deleteBackend: async (id) => {
+        if (opts.deleteError) throw opts.deleteError;
+        calls.deleted.push(id);
+      },
+      archiveBackend: async (id, archived) => void calls.archived.push([id, archived]),
       titleRetry: { tries: 3, delayMs: 1 },
       snapshot: async (_root, _s, turn) => {
         calls.snapshots.push(turn);
@@ -103,7 +108,7 @@ describe("SessionManager", () => {
       outs.push(await hook("Bash", { command: "npm install lodash" }, "t3"));
       outs.push(await hook("Edit", { file_path: "a.txt", old_string: "world", new_string: "5ilence" }, "t4"));
       yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "hello world" }] } };
-      yield text("chào");
+      yield text("chÃ o");
       yield { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 0.92, resetsAt: 200, status: "allowed_warning" } } } };
       yield result;
     });
@@ -114,7 +119,7 @@ describe("SessionManager", () => {
     expect(o.plugins).toBeUndefined();
     expect(o.cwd).toBe(path.resolve(t.ws));
 
-    await t.client.call("session.prompt", { session_id: sid, text: "làm đi" });
+    await t.client.call("session.prompt", { session_id: sid, text: "lÃ m Ä‘i" });
     const perm = await t.next((e) => e.type === "permission");
     if (perm.type !== "permission") throw new Error("unreachable");
     expect(perm.name).toBe("Bash");
@@ -148,7 +153,7 @@ describe("SessionManager", () => {
     expect(recs.some((r) => r.body.type === "session.backend" && r.body.backendSessionId === "b-1")).toBe(true);
     // The chat itself stays in Claude's transcript (T-032.6): no prompt, reply or event copies.
     expect(recs.filter((r) => r.body.type === "user" || r.body.type === "event")).toEqual([]);
-    expect(JSON.stringify(recs)).not.toContain("làm đi");
+    expect(JSON.stringify(recs)).not.toContain("lÃ m Ä‘i");
     expect(recs.find((r) => r.body.type === "quota")?.body).toEqual({ type: "quota", status: "warning", utilization: 0.92, window: "seven_day", resetsAt: 200_000 });
     const audit = await new AuditLog(t.dataDir).query(sid);
     expect(audit.filter((e) => e.kind === "decision")).toHaveLength(4);
@@ -254,30 +259,30 @@ describe("SessionManager", () => {
       yield result;
     };
     // Named at once (customTitle).
-    let t = setup(turn, { info: async () => ({ sessionId: "b-1", summary: "Sửa lỗi đăng nhập", customTitle: "Sửa lỗi đăng nhập", firstPrompt: "sửa lỗi", lastModified: 1 }) });
+    let t = setup(turn, { info: async () => ({ sessionId: "b-1", summary: "Sá»­a lá»—i Ä‘Äƒng nháº­p", customTitle: "Sá»­a lá»—i Ä‘Äƒng nháº­p", firstPrompt: "sá»­a lá»—i", lastModified: 1 }) });
     let sid = await t.start();
-    await t.client.call("session.prompt", { session_id: sid, text: "sửa lỗi" });
+    await t.client.call("session.prompt", { session_id: sid, text: "sá»­a lá»—i" });
     await t.next((e) => e.type === "done");
-    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Sửa lỗi đăng nhập" });
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Sá»­a lá»—i Ä‘Äƒng nháº­p" });
 
     // Only the first prompt on the first ask, named on the second.
     let asks = 0;
     t = setup(turn, {
       info: async (id, dir) => {
         expect([id, dir]).toEqual(["b-1", t.ws]);
-        return ++asks < 2 ? { sessionId: id, summary: "sửa lỗi", firstPrompt: "sửa lỗi", lastModified: 1 } : { sessionId: id, summary: "Lỗi đăng nhập", firstPrompt: "sửa lỗi", lastModified: 2 };
+        return ++asks < 2 ? { sessionId: id, summary: "sá»­a lá»—i", firstPrompt: "sá»­a lá»—i", lastModified: 1 } : { sessionId: id, summary: "Lá»—i Ä‘Äƒng nháº­p", firstPrompt: "sá»­a lá»—i", lastModified: 2 };
       },
     });
     sid = await t.start();
-    await t.client.call("session.prompt", { session_id: sid, text: "sửa lỗi" });
+    await t.client.call("session.prompt", { session_id: sid, text: "sá»­a lá»—i" });
     await t.next((e) => e.type === "done");
-    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Lỗi đăng nhập" });
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Lá»—i Ä‘Äƒng nháº­p" });
     expect(asks).toBe(2);
 
     // Never named: "" after the tries, the UI keeps its temporary title.
-    t = setup(turn, { info: async (id) => ({ sessionId: id, summary: "sửa lỗi", firstPrompt: "sửa lỗi", lastModified: 1 }) });
+    t = setup(turn, { info: async (id) => ({ sessionId: id, summary: "sá»­a lá»—i", firstPrompt: "sá»­a lá»—i", lastModified: 1 }) });
     sid = await t.start();
-    await t.client.call("session.prompt", { session_id: sid, text: "sửa lỗi" });
+    await t.client.call("session.prompt", { session_id: sid, text: "sá»­a lá»—i" });
     await t.next((e) => e.type === "done");
     expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "" });
     expect(t.calls.infoCalls).toBe(3);
@@ -297,16 +302,107 @@ describe("SessionManager", () => {
       yield result;
     });
     const sid = await t.start();
-    expect(await t.client.call("session.rename", { session_id: sid, title: "Tên mới" })).toEqual({ ok: true, synced: false });
+    expect(await t.client.call("session.rename", { session_id: sid, title: "TÃªn má»›i" })).toEqual({ ok: true, synced: false });
     await t.client.call("session.prompt", { session_id: sid, text: "x" });
     await t.next((e) => e.type === "done");
-    expect(await t.client.call("session.rename", { session_id: sid, title: "  Tên mới  " })).toEqual({ ok: true, synced: true });
-    expect(t.calls.renamed).toEqual([["b-1", "Tên mới", t.ws]]);
+    expect(await t.client.call("session.rename", { session_id: sid, title: "  TÃªn má»›i  " })).toEqual({ ok: true, synced: true });
+    expect(t.calls.renamed).toEqual([["b-1", "TÃªn má»›i", t.ws]]);
     // A closed chat (still in the event log) can be renamed too.
     await t.client.call("session.close", { session_id: sid });
-    await t.client.call("session.rename", { session_id: sid, title: "Sau khi đóng" });
-    expect(t.calls.renamed.at(-1)).toEqual(["b-1", "Sau khi đóng", t.ws]);
+    await t.client.call("session.rename", { session_id: sid, title: "Sau khi Ä‘Ã³ng" });
+    expect(t.calls.renamed.at(-1)).toEqual(["b-1", "Sau khi Ä‘Ã³ng", t.ws]);
     await expect(t.client.call("session.rename", { session_id: sid, title: " " })).rejects.toThrow(/title is required/);
+  });
+
+  it("session.archive archives and unarchives the Claude session; before the first turn it only reports not synced", async () => {
+    const t = setup(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    });
+    const sid = await t.start();
+    expect(await t.client.call("session.archive", { session_id: sid, archived: true })).toEqual({ ok: true, synced: false });
+    expect(await t.client.call("session.archive", { session_id: "engine-chat", archived: true })).toEqual({ ok: true, synced: false });
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(await t.client.call("session.archive", { session_id: sid, archived: true })).toEqual({ ok: true, synced: true });
+    expect(await t.client.call("session.archive", { session_id: sid, archived: false })).toEqual({ ok: true, synced: true });
+    expect(t.calls.archived).toEqual([["b-1", true], ["b-1", false]]);
+  });
+
+  it("session.delete closes a running chat, deletes its Claude session, then its log; unknown ids are handed back", async () => {
+    const t = setup(async function* ({ input }) {
+      if ((await input.next()).done) return; // closed before any prompt: Claude never started
+      yield init;
+      yield result;
+    });
+    const sid = await t.start();
+    const empty = await t.start(); // no turn yet: no Claude session to delete
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    const r = await t.client.call("session.delete", { session_ids: [sid, empty, "engine-chat", "../evil", 3] });
+    expect(r).toEqual({ deleted: [sid, empty], unknown: ["engine-chat", "../evil"], failed: [] });
+    expect(t.calls.deleted).toEqual(["b-1"]);
+    expect(t.calls.close).toBeGreaterThan(0);
+    expect(existsSync(path.join(t.dataDir, "sessions", sid))).toBe(false);
+    const list = await t.client.call<{ sessions: unknown[] }>("session.list", { external: false });
+    expect(list.sessions).toEqual([]);
+    await expect(t.client.call("session.prompt", { session_id: sid, text: "y" })).rejects.toThrow(/unknown session/);
+  }, 20_000);
+
+  it("session.delete keeps the log when Claude fails, and counts Claude's 'not found' as deleted", async () => {
+    const script: Script = async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    };
+    const failing = setup(script, { deleteError: new Error("EBUSY: file is locked") });
+    const a = await failing.start();
+    await failing.client.call("session.prompt", { session_id: a, text: "x" });
+    await failing.next((e) => e.type === "done");
+    expect(await failing.client.call("session.delete", { session_ids: [a] })).toEqual({ deleted: [], unknown: [], failed: [a] });
+    expect(existsSync(path.join(failing.dataDir, "sessions", a))).toBe(true);
+
+    const gone = setup(script, { deleteError: new Error("Session b-1 not found") });
+    const b = await gone.start();
+    await gone.client.call("session.prompt", { session_id: b, text: "x" });
+    await gone.next((e) => e.type === "done");
+    expect(await gone.client.call("session.delete", { session_ids: [b] })).toEqual({ deleted: [b], unknown: [], failed: [] });
+    expect(existsSync(path.join(gone.dataDir, "sessions", b))).toBe(false);
+  }, 20_000);
+
+  it("session.prune deletes chats unused for N days by log and Claude transcript; keeps pinned, open and recent ones", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const t = setup(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    }, {
+      // Claude transcript of "recent" changed yesterday although its log is old (T-032.6: the log has no messages).
+      info: async (id) => (id === "b-recent" ? { sessionId: id, summary: "s", lastModified: now - day } : { sessionId: id, summary: "s", lastModified: now - 90 * day }),
+    });
+    const old = new Date(now - 60 * day).toISOString();
+    const write = (id: string, backend?: string) => {
+      const dir = path.join(t.dataDir, "sessions", id);
+      mkdirSync(dir, { recursive: true });
+      const recs = [
+        { v: 1, seq: 1, ts: old, session: id, body: { type: "session.start", cwd: t.ws, backend: "claude", mode: "agent" } },
+        ...(backend ? [{ v: 1, seq: 2, ts: old, session: id, body: { type: "session.backend", backendSessionId: backend } }] : []),
+      ];
+      writeFileSync(path.join(dir, "events.jsonl"), recs.map((x) => JSON.stringify(x)).join("\n") + "\n");
+    };
+    write("old-1", "b-old");
+    write("old-empty");
+    write("recent", "b-recent");
+    write("pinned", "b-pinned");
+    const open = await t.start(); // new log, open now
+    expect(await t.client.call("session.prune", { older_than_days: 0 })).toEqual({ deleted: [] });
+    const r = await t.client.call<{ deleted: string[] }>("session.prune", { older_than_days: 30, keep: ["pinned"] });
+    expect(r.deleted.sort()).toEqual(["old-1", "old-empty"]);
+    expect(t.calls.deleted).toEqual(["b-old"]);
+    const left = await t.client.call<{ sessions: Array<{ session_id: string }> }>("session.list", { external: false });
+    expect(left.sessions.map((s) => s.session_id).sort()).toEqual([open, "pinned", "recent"].sort());
   });
 
   it("set_mode reaches the backend and switches ask-mode enforcement; set_model too", async () => {

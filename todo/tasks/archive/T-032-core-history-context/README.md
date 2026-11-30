@@ -2,7 +2,7 @@
 id: T-032
 title: 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork
 type: feature
-status: todo
+status: done
 area: [core, studio]
 size: L
 model: opus
@@ -24,13 +24,13 @@ Lấp các chỗ lõi còn thiếu so với Engine (migration.md mục 1.5c) đ�
 
 ## Phạm vi
 
-Theo [bảng kiểm kê T-006](../archive/T-006-remove-rust-engine.md#thiết-kế). Luật: Claude CLI/SDK đã có thì dùng và đồng bộ (ADR 0004 → Mục đích); lõi không tự giữ lịch sử chat song song. Chia theo **Việc con**.
+Theo [bảng kiểm kê T-006](../T-006-remove-rust-engine.md#thiết-kế). Luật: Claude CLI/SDK đã có thì dùng và đồng bộ (ADR 0004 → Mục đích); lõi không tự giữ lịch sử chat song song. Chia theo **Việc con**.
 
 **Không làm:** eval, nút hoàn tác từng file (bỏ ở T-034), bỏ công tắc `SILENCE_CORE` (T-033).
 
 ## Bối cảnh
 
-Một phần của 2.1 trong [lộ trình](../../../docs/adapters/migration.md); việc gốc T-006 cỡ L đã tách.
+Một phần của 2.1 trong [lộ trình](../../../../docs/adapters/migration.md); việc gốc T-006 cỡ L đã tách.
 
 Hiện trạng (đọc code 2026-11-29):
 - Danh sách chat và nội dung hiển thị nằm ở **localStorage của renderer** (`loadThreads`, `HISTORY_KEY` trong `App.tsx`); `session.list` chỉ được gọi khi "Xoá toàn bộ". Lõi đã có `session.list` (đọc event log) nhưng `coreRoute.ts` chưa route.
@@ -52,13 +52,13 @@ Hiện trạng (đọc code 2026-11-29):
 - [x] T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · [chi tiết](T-032.2-resume-after-restart.md) · blocked-by: T-032.1
 - [x] T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · [chi tiết](T-032.3-rewind-fork.md) · blocked-by: T-032.1
 - [x] T-032.4 Ô ngữ cảnh của chat lõi (`session.context`) · [chi tiết](T-032.4-context.md)
-- [ ] T-032.5 Lưu trữ, xoá và dọn chat cũ trên lõi (theo Claude) · [chi tiết](T-032.5-delete-prune.md) · blocked-by: T-032.1
+- [x] T-032.5 Lưu trữ, xoá và dọn chat cũ trên lõi (theo Claude) · [chi tiết](T-032.5-delete-prune.md) · blocked-by: T-032.1
 - [x] T-032.6 Bỏ chép trùng nội dung chat vào event log lõi; Số liệu đọc transcript Claude · [chi tiết](T-032.6-eventlog-dedupe.md)
 
 ## Tiêu chí xong
 
-- [ ] Không còn lệnh chat nào trên phiên lõi rơi vào nhánh lỗi "not available on core sessions yet" — kiểm: test `coreRoute.test.ts` liệt kê `session.list`, `session.context`, `session.rewind`, `session.fork`, `session.delete`, `session.prune`, `session.rename` đều route sang lõi
-- [ ] Event log lõi không còn bản ghi `user` / `event` — kiểm: `rg '"type": ?"(user|event)"' packages/core/src/store/eventLog.ts` rỗng và test store xanh
+- [x] Không còn lệnh chat nào trên phiên lõi rơi vào nhánh lỗi "not available on core sessions yet" — kiểm: test `coreRoute.test.ts` liệt kê `session.list`, `session.context`, `session.rewind`, `session.fork`, `session.delete`, `session.prune`, `session.rename` đều route sang lõi → test "no chat command of a core session falls into…" xanh (22/22, 2026-11-30, T-032.5)
+- [x] Event log lõi không còn bản ghi `user` / `event` — kiểm: `rg '"type": ?"(user|event)"' packages/core/src/store/eventLog.ts` rỗng và test store xanh → 0 kết quả, `store.test.ts` 7/7 (2026-11-30)
 - [ ] (user) Trên Studio với `SILENCE_CORE=1`: tạo chat, đặt tên, tách, quay lại, mở lại sau khi tắt app, xoá — đều chạy; chat thấy trong `claude --resume` cùng tên
 
 ## Nhật ký

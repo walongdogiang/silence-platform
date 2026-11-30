@@ -11,7 +11,7 @@ import { isAppNavigation, isSafeExternalUrl } from "./safeUrl";
 import { installPreview } from "./preview";
 import { isPngBytes } from "./clipboardImage";
 import { coreEnabled, startCore, type CoreHandle } from "./core";
-import { routeRpc, splitDelete } from "./coreRoute";
+import { idList, routeRpc } from "./coreRoute";
 import { REVIEW_CANCELLED, reviewDialog, reviewFromError } from "./repoReview";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -521,16 +521,18 @@ const coreSessions = new Set<string>();
 
 async function routedRpc(method: string, params?: unknown): Promise<unknown> {
   const c = core;
-  if (c && method === "session.delete") {
-    const { core: ours, engine } = splitDelete(params, coreSessions);
-    for (const id of ours) {
-      coreSessions.delete(id);
-      await c.client.call("session.close", { session_id: id }).catch(() => undefined);
-    }
-    if (!engine.length) return {};
-    return rpc(method, { ...(params as object), session_ids: engine });
-  }
   const r = routeRpc(method, params, c !== null, coreSessions);
+  // Delete / prune on the core first (Claude sessions too, T-032.5), then the Engine for its own chats.
+  if (c && r.to === "core" && (r.method === "session.delete" || r.method === "session.prune")) {
+    const out = await c.client.call(r.method, r.params);
+    const deleted = idList(out, "deleted");
+    for (const id of deleted) coreSessions.delete(id);
+    const failed = idList(out, "failed");
+    const rest = r.method === "session.delete" ? idList(out, "unknown") : null;
+    if (rest?.length === 0) return { deleted, failed };
+    const engine = await rpc(r.method, rest ? { ...r.params, session_ids: rest } : r.params).catch(() => ({ deleted: [] }));
+    return { deleted: [...deleted, ...idList(engine, "deleted")], failed };
+  }
   switch (r.to) {
     case "engine":
       return rpc(method, r.params ?? params);
