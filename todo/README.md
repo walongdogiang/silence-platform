@@ -22,8 +22,6 @@ Mã tiếp theo: T-100
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-099 Terminal theo từng chat như Claude desktop: nội dung riêng, không mất output chat nền, cột pane nhớ theo chat · [chi tiết](tasks/T-099-terminal-per-chat.md)
-
 
 ## Next
 
@@ -44,8 +42,6 @@ Mã tiếp theo: T-100
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
 - T-088 Bỏ danh sách 40 file phẳng trong khung diff vì trùng Explorer (phát sinh T-084)
-- T-080 Terminal đổi cỡ theo khung: thêm `terminal.resize` (lõi `Terminals`, renderer gửi cỡ sau `fit()`); hôm nay pty giữ 100×16 lúc tạo (phát sinh T-031, suy từ code, chưa thử trên app)
-- T-081 Mở lại chat cũ từ lịch sử thì có terminal (renderer chỉ gọi `terminal.start` khi tạo/tách chat; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-083 Test lõi `worktrees.test.ts` "splits when the first chat left uncommitted changes…" đôi khi quá 5 s khi chạy cả bộ (chạy riêng xanh): nới timeout hoặc làm nhẹ (phát sinh T-031)
 - T-023 [kit] Chống các chat đụng nhau (phần 2): nhật ký sửa file, hỏi khi sửa trùng file · [chi tiết](tasks/T-023-file-activity-warn.md)

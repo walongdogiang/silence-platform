@@ -3,6 +3,9 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-11-30 · T-099 Terminal và cột pane theo từng chat như Claude desktop · PR #141 · [chi tiết](tasks/archive/T-099-terminal-per-chat.md)
+2026-11-30 · T-080 Terminal đổi cỡ theo khung (`terminal.resize`) · gộp vào T-099 · PR #141
+2026-11-30 · T-081 Chat mở lại từ lịch sử có terminal · gộp vào T-099 · PR #141
 2026-11-30 · T-095 Menu chuột phải trên tab chat · PR #139 · [chi tiết](tasks/archive/T-095-chat-tab-menu.md)
 2026-11-30 · T-032.6 Bỏ chép trùng nội dung chat vào event log lõi; Số liệu đọc transcript Claude · PR #138 · [chi tiết](tasks/T-032-core-history-context/T-032.6-eventlog-dedupe.md)
 2026-11-30 · T-032.4 Ô ngữ cảnh của chat lõi (session.context) · PR #140 · [chi tiết](tasks/T-032-core-history-context/T-032.4-context.md)

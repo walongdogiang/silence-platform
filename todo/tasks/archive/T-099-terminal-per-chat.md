@@ -2,15 +2,15 @@
 id: T-099
 title: Terminal theo từng chat, giống Claude desktop
 type: feature
-status: in-progress
-phase: plan
+status: done
+phase: verify
 area: [studio, core]
 size: M
 model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-099-terminal-per-chat
-pr:
+pr: 141
 created: 2026-11-30
 updated: 2026-11-30
 ---
@@ -79,13 +79,21 @@ Nguồn: https://code.claude.com/docs/en/desktop#run-commands-in-the-terminal, h
 
 ## Tiêu chí xong
 
-- [ ] Lõi đổi cỡ pty và không khởi động lại pty khi `if_missing` — kiểm: `npm test --workspace @silence/core` (test mới trong `terminals.test.ts`, `rpc.test.ts`)
-- [ ] Bộ đệm Terminal theo chat: lưu output chat nền, cắt khi quá giới hạn, mỗi chat riêng — kiểm: `npm test --workspace @silence/studio` (`terminalBuffers.test.ts`)
-- [ ] Cột pane nhớ mở/đóng và tab theo chat, chat mới cột đóng, giữ tối đa 200 chat — kiểm: `npm test --workspace @silence/studio` (`paneByChat.test.ts`)
-- [ ] Kiểu và test toàn Studio + lõi xanh — kiểm: `npx tsc --noEmit -p apps/studio`, `npm run typecheck --workspace @silence/core`, `npm test --workspace @silence/studio`
-- [ ] Spec, rule, codemap khớp hành vi mới — kiểm: `npm run check:docs`, `npm run check:rules`
+- [x] Lõi đổi cỡ pty và không khởi động lại pty khi `if_missing` — kiểm: `npm test --workspace @silence/core` (test mới trong `terminals.test.ts`, `rpc.test.ts`) → máy: `src/terminal` + `src/api` 20 pass; cả bộ xanh trên CI PR #141 (job studio)
+- [x] Bộ đệm Terminal theo chat: lưu output chat nền, cắt khi quá giới hạn, mỗi chat riêng — kiểm: `npm test --workspace @silence/studio` (`terminalBuffers.test.ts`) → 4 pass
+- [x] Cột pane nhớ mở/đóng và tab theo chat, chat mới cột đóng, giữ tối đa 200 chat — kiểm: `npm test --workspace @silence/studio` (`paneByChat.test.ts`) → 5 pass
+- [x] Kiểu và test toàn Studio + lõi xanh — kiểm: `npx tsc --noEmit -p apps/studio` sạch, `npm run typecheck --workspace @silence/core` sạch, `npm test --workspace @silence/studio` → 65 file, 434 pass (có `coreRoute.test.ts` mới)
+- [x] Spec, rule, codemap khớp hành vi mới — kiểm: `npm run check:docs` → OK 27 file, `npm run check:rules` → OK 6 rule
 - [ ] (user) Trên Studio với lõi: gõ `dir` ở chat A, đổi sang chat B thấy khung trống/riêng, chạy lệnh dài ở A rồi đổi sang B và quay lại A thấy đủ output; kéo rộng cột thì `dir` dàn theo bề rộng mới; tắt mở Studio, mở chat cũ thấy dòng gợi ý, gửi một tin thì gõ được; đóng cột ở chat A, mở ở chat B, đổi qua lại cột theo từng chat.
 
-## Câu hỏi mở
+## Phát sinh
 
-Không còn; các lựa chọn (gộp T-080/T-081, bỏ tự mở cột) đưa ra ở cổng duyệt.
+- Bộ test lõi đầy đủ chạy trên máy khi nhiều chat cùng chạy test: các test dùng git/shell thật (`worktrees`, `store`, `reopen`, node-pty thật) quá thời gian chờ; chạy riêng thì xanh. Cùng gốc với T-083.
+
+## Nhật ký
+
+### 2026-11-30 17:40 · build xong · Opus
+- Quyết định: user duyệt gộp T-080/T-081, bỏ tự mở cột khi có output.
+- Quyết định: không đọc khoá cũ `silence.shell.panel` làm mặc định (chỉ xoá); chat đang mở lúc nâng cấp thấy cột đóng một lần.
+- Quyết định: main trả lời tại chỗ `terminal.start {if_missing}` khi lõi tắt và `terminal.resize` cho chat Engine (Engine sẽ khởi động lại shell / không có resize).
+- Phát hiện: `jsonrpc.test.ts` liệt kê mọi method của lõi, phải thêm `terminal.resize`.
