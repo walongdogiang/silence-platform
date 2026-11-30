@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brief, suggestModel, modelFor, modelHint } from "./todo-brief.mjs";
-import { emptyBook, touchSession, claim, release, doctor, transcriptTail, isStale, holdingLine, MAX_NOW } from "./todo-claims.mjs";
+import { emptyBook, touchSession, claim, release, doctor, transcriptTail, isStale, holdingLine } from "./todo-claims.mjs";
 
 const t0 = new Date("2026-11-25T10:00:00Z");
 const hours = (h) => new Date(t0.getTime() + h * 36e5);
@@ -32,15 +32,14 @@ test("field model/model-build ghi đè gợi ý theo type, tách pha suy nghĩ v
   assert.equal(modelHint(task("type: feature\nmodel-build:")), "Opus");
 });
 
-test("claim: mỗi phiên một việc, tối đa MAX_NOW, không lấy việc của phiên khác", () => {
+test("claim: mỗi phiên một việc, không giới hạn số việc, không lấy việc của phiên khác", () => {
   const b = emptyBook();
   assert.equal(claim(b, "T-001", "s1", { now: t0 }).ok, true);
   assert.equal(claim(b, "T-001", "s1", { now: t0 }).ok, true, "nhận lại việc của mình thì không sao");
   assert.match(claim(b, "T-002", "s1", { now: t0 }).msg, /đang giữ T-001/);
   assert.match(claim(b, "T-001", "s2", { now: t0 }).msg, /todo resume T-001/);
   assert.equal(claim(b, "T-002", "s2", { now: t0 }).ok, true);
-  assert.equal(MAX_NOW, 2);
-  assert.match(claim(b, "T-003", "s3", { now: t0 }).msg, /Đã có 2 việc/);
+  assert.equal(claim(b, "T-003", "s3", { now: t0 }).ok, true, "không giới hạn số việc đang làm");
   assert.equal(claim(b, "T-003", "", { now: t0 }).ok, false);
   assert.equal(claim(b, "x", "s3", { now: t0 }).ok, false);
 });

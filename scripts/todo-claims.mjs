@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Sổ giữ việc của todo/: chat (phiên Claude Code) nào đang giữ việc T-xxx nào.
-// Một phiên giữ tối đa 1 việc; tối đa MAX_NOW việc được giữ cùng lúc. Không bao giờ tự lấy việc của phiên khác.
+// Một phiên giữ tối đa 1 việc; số việc đang làm cùng lúc không giới hạn. Không bao giờ tự lấy việc của phiên khác.
 // Sổ nằm ở thư mục git chung (`git rev-parse --git-common-dir`) nên mọi worktree thấy cùng một sổ; không commit.
 //
 // Lệnh (agent chạy bằng Bash; skill todo):
@@ -45,7 +45,6 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const MAX_NOW = 2;
 /** Im hơn số giờ này thì coi là có thể đã bỏ dở (chỉ để báo; không tự lấy). */
 export const STALE_HOURS = 48;
 export const SESSION_TTL_DAYS = 14;
@@ -121,8 +120,7 @@ export function holdingLine(book, session, readme = "", readTask = () => null) {
 }
 
 /**
- * Nhận việc. Trả { ok, msg }. Từ chối khi: việc do phiên khác giữ (trừ takeover), phiên này đang giữ việc khác,
- * hoặc đã đủ MAX_NOW việc.
+ * Nhận việc. Trả { ok, msg }. Từ chối khi: việc do phiên khác giữ (trừ takeover), hoặc phiên này đang giữ việc khác.
  */
 export function claim(book, task, session, { takeover = false, force = false, worktree = null, branch = null, areas = null, now = new Date() } = {}) {
   if (!TASK_ID_FULL.test(task ?? "")) return { ok: false, msg: `Mã việc không hợp lệ: ${task} (dạng T-070 hoặc T-070.2)` };
@@ -147,8 +145,6 @@ export function claim(book, task, session, { takeover = false, force = false, wo
       ok: false,
       msg: `${task}: chat giữ việc (phiên ${short(cur.session)}) còn hoạt động ${ago(cur.lastSeen, now)}. Nhờ user đóng chat đó; user xác nhận đã đóng thì chạy lại với --takeover --force.`,
     };
-  if (!cur && Object.keys(book.claims).length >= MAX_NOW)
-    return { ok: false, msg: `Đã có ${MAX_NOW} việc đang làm (${Object.keys(book.claims).join(", ")}). Làm xong hoặc release một việc trước.` };
   const sess = book.sessions[session] ?? {};
   if (cur && !sameChat) book.moved[cur.session] = { task, to: session, at: now.toISOString() };
   book.claims[task] = {
@@ -358,7 +354,6 @@ export function doctor(readme, book, readTask, now = new Date(), listDir = () =>
       if (name !== "Now" && status === "in-progress") issues.push(`${id} status: in-progress nhưng nằm ở ${name}.`);
     }
   const now_ = sec.Now ?? [];
-  if (now_.length > MAX_NOW) issues.push(`Now có ${now_.length} việc (tối đa ${MAX_NOW}).`);
   const max = Math.max(0, ...[...ids.keys()].map((i) => Number(parentOf(i).slice(2))));
   const next = Number(readme.match(/Mã tiếp theo:\s*T-(\d+)/)?.[1] ?? 0);
   if (next && next <= max) issues.push(`Mã tiếp theo T-${String(next).padStart(3, "0")} không lớn hơn mã lớn nhất T-${String(max).padStart(3, "0")}.`);
