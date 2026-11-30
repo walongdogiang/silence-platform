@@ -121,15 +121,22 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("terminal.start", (p, ctx) => {
     const q = params(p);
     const sid = text(q.session_id, "session_id");
-    const size = (v: unknown, d: number) => (typeof v === "number" && v > 0 ? Math.floor(v) : d);
-    terminals.start(sid, { cwd: sessions.cwdOf(sid), cols: size(q.cols, 80), rows: size(q.rows, 24) }, (id, data) =>
-      ctx.notify("session.event", { session_id: id, event: { type: "terminal", data } }),
+    const started = terminals.start(
+      sid,
+      { cwd: sessions.cwdOf(sid), cols: termSize(q.cols, 80), rows: termSize(q.rows, 24) },
+      (id, data) => ctx.notify("session.event", { session_id: id, event: { type: "terminal", data } }),
+      q.if_missing === true,
     );
-    return { ok: true };
+    return { ok: true, started };
   });
   server.register("terminal.write", (p) => {
     const q = params(p);
     terminals.write(text(q.session_id, "session_id"), typeof q.data === "string" ? q.data : "");
+    return { ok: true };
+  });
+  server.register("terminal.resize", (p) => {
+    const q = params(p);
+    terminals.resize(text(q.session_id, "session_id"), termSize(q.cols, 80), termSize(q.rows, 24));
     return { ok: true };
   });
   // Settings → Data → Open folder.
@@ -139,6 +146,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
 
 function params(p: unknown): Record<string, unknown> {
   return typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
+}
+
+/** Terminal columns/rows: a positive number (capped so a bad value cannot ask node-pty for a huge grid). */
+function termSize(v: unknown, fallback: number): number {
+  return typeof v === "number" && v > 0 ? Math.min(Math.floor(v), 1000) : fallback;
 }
 
 function text(v: unknown, name: string): string {

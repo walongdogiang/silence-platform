@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 
 export interface Pty {
   write(data: string): void;
+  resize(cols: number, rows: number): void;
   kill(): void;
   onData(cb: (data: string) => void): void;
 }
@@ -37,6 +38,13 @@ export const nodePtySpawn: SpawnPty = (opts) => {
   });
   return {
     write: (d) => p.write(d),
+    resize: (cols, rows) => {
+      try {
+        p.resize(cols, rows);
+      } catch {
+        // exited: nothing to resize
+      }
+    },
     kill: () => {
       try {
         p.kill();
@@ -65,20 +73,34 @@ export class Terminals {
     private readonly spawn: SpawnPty = nodePtySpawn,
   ) {}
 
-  /** Start (or restart) the chat's terminal. */
-  start(sessionId: string, opts: PtyOptions, sink: TerminalSink): void {
+  /**
+   * Start (or restart) the chat's terminal. With `ifMissing`, a running terminal is kept (a chat
+   * the renderer opens again, T-081). Returns whether a new shell was started.
+   */
+  start(sessionId: string, opts: PtyOptions, sink: TerminalSink, ifMissing = false): boolean {
+    if (ifMissing && this.byChat.has(sessionId)) return false;
     this.stop(sessionId);
     const p = this.spawn(opts);
     this.byChat.set(sessionId, p);
     p.onData((data) => {
       if (this.byChat.get(sessionId) === p) sink(sessionId, data);
     });
+    return true;
   }
 
   write(sessionId: string, data: string): void {
+    this.get(sessionId).write(data);
+  }
+
+  /** Follow the pane's size so output wraps at its width (T-080). */
+  resize(sessionId: string, cols: number, rows: number): void {
+    this.get(sessionId).resize(cols, rows);
+  }
+
+  private get(sessionId: string): Pty {
     const p = this.byChat.get(sessionId);
     if (!p) throw new Error("no terminal");
-    p.write(data);
+    return p;
   }
 
   has(sessionId: string): boolean {

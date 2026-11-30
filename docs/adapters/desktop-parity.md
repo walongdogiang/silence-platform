@@ -50,7 +50,7 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 | Tính năng desktop app | Bản 5ilence | Hiện trạng | Ưu tiên | Việc |
 | --- | --- | --- | --- | --- |
 | Diff của session | DiffPane | có; chưa nằm trong cột pane phải | Later | đề xuất |
-| Terminal | Pane Terminal (`node-pty` trên lõi) | đường cũ | Now | T-031 |
+| Terminal | Pane Terminal (`node-pty` trên lõi), nội dung và cột pane theo từng chat như desktop (T-099) | đường cũ | Now | T-031, T-099 |
 | Xem file | Đọc file qua `fs.*` | đường cũ | Now | T-031 |
 | Browser preview dev server | Tab Xem trước | có (T-003) | — | — |
 | Thẻ dev server (chạy/dừng, mở vào Xem trước) | Quản lý tiến trình trên lõi | chưa | Later | đề xuất (sau T-034) |
