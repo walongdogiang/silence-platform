@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-085-explorer-lazy-tree
-pr:
+pr: 143
 created: 2026-11-30
 updated: 2026-11-30
 ---
