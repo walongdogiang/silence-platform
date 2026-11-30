@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_IMAGE_FILE_BYTES, read, readImage, resolveInside, tree, TREE_TRUNCATED, workspaceRoot } from "./workspaceFs.js";
+import { list, MAX_IMAGE_FILE_BYTES, read, readImage, resolveInside, tree, TREE_TRUNCATED, workspaceRoot } from "./workspaceFs.js";
 
 let base: string;
 let ws: string;
@@ -76,6 +76,37 @@ describe("tree", () => {
     const lines = (await tree(ws, 2)).split("\n");
     expect(lines).toHaveLength(3);
     expect(lines[2]).toBe(TREE_TRUNCATED);
+  });
+});
+
+describe("list", () => {
+  it("lists one level, folders first, empty folder as a folder, outside git skipping .git and node_modules", async () => {
+    await mkdir(path.join(ws, "empty"));
+    await mkdir(path.join(ws, "node_modules", "x"), { recursive: true });
+    await mkdir(path.join(ws, ".git"));
+    expect(await list(ws, "")).toEqual([
+      { name: "empty", dir: true },
+      { name: "src", dir: true },
+      { name: "a.txt", dir: false },
+    ]);
+    expect(await list(ws, "src")).toEqual([{ name: "b.ts", dir: false }]);
+    expect(await list(ws, "empty")).toEqual([]);
+  });
+
+  it("follows .gitignore in a repo, in subfolders too, and hides .git", async () => {
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    await writeFile(path.join(ws, ".gitignore"), "build/\n*.log\n");
+    await mkdir(path.join(ws, "build"));
+    await writeFile(path.join(ws, "src", "debug.log"), "");
+    await writeFile(path.join(ws, ".env.example"), "");
+    const names = (await list(ws, "")).map((e) => e.name);
+    expect(names).toEqual(["src", ".env.example", ".gitignore", "a.txt"]);
+    expect((await list(ws, "src")).map((e) => e.name)).toEqual(["b.ts"]);
+  });
+
+  it("refuses folders outside the workspace", async () => {
+    await expect(list(ws, "../outside")).rejects.toThrow(/escapes workspace/);
+    await expect(list(ws, outside)).rejects.toThrow(/escapes workspace/);
   });
 });
 

@@ -130,6 +130,59 @@ export async function tree(workspace: string, max = TREE_MAX_DEFAULT): Promise<s
   return [...all.slice(0, max), TREE_TRUNCATED].join("\n");
 }
 
+/** Paths of `rels` (relative to `root`, folders ending in `/`) that git ignores; null outside a repo. */
+function gitIgnored(root: string, rels: string[]): Promise<Set<string> | null> {
+  return new Promise((resolve) => {
+    if (rels.length === 0) return resolve(new Set());
+    const child = execFile(
+      "git",
+      ["-c", "core.quotepath=off", "check-ignore", "-z", "--stdin"],
+      { cwd: root, timeout: 30_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout) => {
+        // Exit 1 = nothing ignored; 128 = not a repo (or git failed).
+        const code = err ? (err as { code?: unknown }).code : 0;
+        if (code !== 0 && code !== 1) return resolve(null);
+        resolve(new Set(String(stdout).split("\0").filter(Boolean)));
+      },
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(rels.join("\0") + "\0");
+  });
+}
+
+export type ListEntry = { name: string; dir: boolean };
+
+const listCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * One folder of the workspace, one level (`fs.list`, T-085): folders first, then files, by name.
+ * Inside a git repo, gitignored entries and `.git` are left out; outside one, `.git` and
+ * `node_modules` (like `tree`). A symlink counts as a folder when it points at one; listing a
+ * folder outside the workspace (by `..`, an absolute path or a symlink) is an error.
+ */
+export async function list(workspace: string, rel: string): Promise<ListEntry[]> {
+  const root = await workspaceRoot(workspace);
+  const dir = await resolveInside(root, rel || ".");
+  const dirents = await readdir(dir, { withFileTypes: true });
+  const entries: ListEntry[] = [];
+  for (const d of dirents) {
+    if (d.name === ".git") continue;
+    let isDir = d.isDirectory();
+    if (d.isSymbolicLink()) {
+      try {
+        isDir = (await stat(path.join(dir, d.name))).isDirectory();
+      } catch {
+        isDir = false; // broken link
+      }
+    }
+    entries.push({ name: d.name, dir: isDir });
+  }
+  const relOf = (e: ListEntry) => toRel(root, path.join(dir, e.name)) + (e.dir ? "/" : "");
+  const ignored = await gitIgnored(root, entries.map(relOf));
+  const kept = ignored ? entries.filter((e) => !ignored.has(relOf(e))) : entries.filter((e) => !WALK_SKIP.has(e.name));
+  return kept.sort((a, b) => (a.dir === b.dir ? listCollator.compare(a.name, b.name) : a.dir ? -1 : 1));
+}
+
 export async function read(workspace: string, rel: string): Promise<string> {
   const root = await workspaceRoot(workspace);
   return readFile(await resolveInside(root, rel), "utf8");

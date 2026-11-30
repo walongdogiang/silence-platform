@@ -358,6 +358,15 @@ async fn handle(state: Arc<RpcState>, writer: SharedWriter, req: RpcRequest) -> 
             let tree = silence_tools::tree(&ws, p.max_entries.unwrap_or(400)).await?;
             Ok(json!({"tree": tree}))
         }
+        "fs.list" => {
+            let p: silence_protocol::FsListParams = serde_json::from_value(req.params)?;
+            let ws = Workspace::new(&p.workspace)?;
+            let entries = silence_tools::list_dir(&ws, &p.path)?
+                .into_iter()
+                .map(|(name, dir)| silence_protocol::FsListEntry { name, dir })
+                .collect();
+            Ok(serde_json::to_value(silence_protocol::FsListResult { entries })?)
+        }
         "fs.read" => {
             let p: FsReadParams = serde_json::from_value(req.params)?;
             let ws = Workspace::new(&p.workspace)?;

@@ -1,4 +1,7 @@
-/** Cây file của Explorer, dựng từ danh sách đường dẫn của `fs.tree` (mỗi dòng một đường dẫn, `/`). */
+/**
+ * Cây file của Explorer. Bình thường dựng từ các thư mục đã đọc bằng `fs.list` (T-085, `treeFromDirs`);
+ * khi lọc thì dựng từ danh sách đường dẫn của `fs.tree` (mỗi dòng một đường dẫn, `/`; `buildTree`).
+ */
 
 export type TreeNode = { name: string; path: string; dir: boolean; children: TreeNode[] };
 export type TreeRow = { node: TreeNode; depth: number };
@@ -45,6 +48,34 @@ export function buildTree(paths: string[]): { root: TreeNode; truncated: boolean
   }
   sortNodes(root.children);
   return { root, truncated };
+}
+
+/** Một mục của `fs.list`; `dir: true` cả khi thư mục rỗng. */
+export type DirEntry = { name: string; dir: boolean };
+/** Trạng thái một thư mục trong Explorer: đang đọc, đã đọc, hay lỗi. Chưa có trong map = chưa đọc. */
+export type DirState = { status: "loading" } | { status: "ok"; entries: DirEntry[] } | { status: "error"; message: string };
+
+/** Đường dẫn con: `joinPath("", "a") = "a"`, `joinPath("a", "b") = "a/b"`. */
+export function joinPath(parent: string, name: string): string {
+  return parent ? `${parent}/${name}` : name;
+}
+
+/**
+ * Dựng cây từ các thư mục đã đọc (khoá `""` = gốc). Thư mục chưa đọc, đang đọc hay lỗi
+ * vẫn là thư mục (`dir: true`) nhưng chưa có con.
+ */
+export function treeFromDirs(dirs: ReadonlyMap<string, DirState>): TreeNode {
+  const build = (path: string): TreeNode[] => {
+    const st = dirs.get(path);
+    if (st?.status !== "ok") return [];
+    const kids = st.entries.map((e) => {
+      const p = joinPath(path, e.name);
+      return { name: e.name, path: p, dir: e.dir, children: e.dir ? build(p) : [] };
+    });
+    kids.sort((a, b) => (a.dir === b.dir ? collator.compare(a.name, b.name) : a.dir ? -1 : 1));
+    return kids;
+  };
+  return { name: "", path: "", dir: true, children: build("") };
 }
 
 /**

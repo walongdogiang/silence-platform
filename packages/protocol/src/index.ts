@@ -26,6 +26,15 @@ export type PromptParams = { session_id: string; text: string; context?: string;
 export type FsReadImageParams = { workspace: string; path: string };
 /** Result of `fs.read_image`. `data_url` = `data:<mime>;base64,...`. */
 export type FsReadImageResult = { path: string; mime: string; bytes: number; data_url: string };
+/**
+ * Params of `fs.list` (T-085): one folder of `workspace`, one level. `path` is workspace-relative
+ * (`""` = root). Gitignored entries and `.git` are left out; a path outside the workspace is an error.
+ */
+export type FsListParams = { workspace: string; path: string };
+/** One entry of `fs.list`. `dir: true` also for an empty folder. */
+export type FsListEntry = { name: string; dir: boolean };
+/** Result of `fs.list`: folders first, then files, each by name. */
+export type FsListResult = { entries: FsListEntry[] };
 /** Params of `chat.title`: first user message + first assistant reply. Result: `ChatTitleResult`. */
 export type ChatTitleParams = { session_id?: string; user_text: string; reply_text?: string };
 export type ChatTitleResult = { title: string };

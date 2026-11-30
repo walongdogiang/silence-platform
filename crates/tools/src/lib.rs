@@ -1330,6 +1330,31 @@ pub async fn tree(ws: &Workspace, max_entries: usize) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// One folder of the workspace, one level (`fs.list`, T-085): `(name, is_dir)`, folders first,
+/// then files, by name ignoring case. Follows `.gitignore` (also from parent folders) and leaves
+/// out `.git`; a symlink counts as a folder when it points at one. `rel` outside the workspace is an error.
+pub fn list_dir(ws: &Workspace, rel: &str) -> Result<Vec<(String, bool)>> {
+    let dir = ws.resolve(if rel.is_empty() { "." } else { rel })?;
+    if !dir.is_dir() {
+        return Err(anyhow!("not a folder: {rel}"));
+    }
+    let walker = ignore::WalkBuilder::new(&dir)
+        .hidden(false)
+        .git_ignore(true)
+        .max_depth(Some(1))
+        .build();
+    let mut out = Vec::new();
+    for entry in walker.flatten() {
+        if entry.depth() == 0 || entry.file_name() == ".git" {
+            continue;
+        }
+        let is_dir = std::fs::metadata(entry.path()).map(|m| m.is_dir()).unwrap_or(false);
+        out.push((entry.file_name().to_string_lossy().into_owned(), is_dir));
+    }
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    Ok(out)
+}
+
 pub async fn read_raw(ws: &Workspace, rel: &str) -> Result<String> {
     let path = ws.resolve(rel)?;
     Ok(std::fs::read_to_string(path)?)
@@ -1353,6 +1378,37 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), "hello world\nhello rust\n").unwrap();
         let ws = Workspace::new(dir.path()).unwrap();
         (dir, ws)
+    }
+
+    #[test]
+    fn list_dir_one_level_empty_folder_gitignore_and_escape() {
+        let (d, ws) = tmp_ws();
+        let p = d.path();
+        std::fs::create_dir_all(p.join(".git")).unwrap();
+        std::fs::create_dir_all(p.join("src/inner")).unwrap();
+        std::fs::create_dir_all(p.join("empty")).unwrap();
+        std::fs::create_dir_all(p.join("build")).unwrap();
+        std::fs::write(p.join(".gitignore"), "build/\n*.log\n").unwrap();
+        std::fs::write(p.join("src/b.ts"), "").unwrap();
+        std::fs::write(p.join("src/debug.log"), "").unwrap();
+        std::fs::write(p.join("B.md"), "").unwrap();
+        assert_eq!(
+            list_dir(&ws, "").unwrap(),
+            vec![
+                ("empty".to_string(), true),
+                ("src".to_string(), true),
+                (".gitignore".to_string(), false),
+                ("a.txt".to_string(), false),
+                ("B.md".to_string(), false),
+            ]
+        );
+        assert_eq!(
+            list_dir(&ws, "src").unwrap(),
+            vec![("inner".to_string(), true), ("b.ts".to_string(), false)]
+        );
+        assert!(list_dir(&ws, "empty").unwrap().is_empty());
+        assert!(list_dir(&ws, "../").is_err());
+        assert!(list_dir(&ws, "a.txt").is_err());
     }
 
     #[test]

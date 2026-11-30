@@ -120,11 +120,16 @@ const confirmDialog = (
   <ConfirmDialog title="Rewind?" body="Body" confirmLabel="Rewind" danger onResult={noop} />
 );
 const deleteDialog = <DeleteChatDialog title="My chat" turns={3} onCancel={noop} onDelete={noop} onArchive={noop} />;
-const explorerProps = { wsName: "demo", width: 240, onResize: noop, onOpen: noop, onRefresh: noop, onOpenWorkspace: noop };
+const explorerProps = { wsName: "demo", width: 240, onResize: noop, onOpen: noop, onOpenWorkspace: noop };
 const explorer = (
-  <Explorer {...explorerProps} workspace="D:/demo" paths={["src", "src/App.tsx", "README.md", "...truncated..."]} badges={{ "README.md": "M" }} />
+  <Explorer
+    {...explorerProps}
+    workspace="D:/demo"
+    badges={{ "README.md": "M" }}
+    initialDirs={new Map([["", { status: "ok", entries: [{ name: "README.md", dir: false }, { name: "src", dir: true }] }]])}
+  />
 );
-const explorerNoWs = <Explorer {...explorerProps} workspace="" paths={null} />;
+const explorerNoWs = <Explorer {...explorerProps} workspace="" />;
 const undoToast = <UndoToast title="My chat" onUndo={noop} onDismiss={noop} />;
 
 describe("UI language sweep", () => {
@@ -168,7 +173,7 @@ describe("UI language sweep", () => {
     const out = inLang("en", explorer);
     expect(out.indexOf(">src<")).toBeLessThan(out.indexOf(">README.md<"));
     expect(out).toContain("explorer-badge");
-    expect(out).toContain("Showing the first 3 entries only.");
+    expect(inLang("en", <Explorer {...explorerProps} workspace="D:/demo" />)).toContain("Loading files…");
     expect(inLang("vi", explorer)).toContain("Lọc file");
     expect(inLang("vi", explorerNoWs)).toContain("Mở workspace");
   });

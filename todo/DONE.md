@@ -5,6 +5,7 @@ Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra 
 
 2026-11-30 · T-032 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork · PR #142 · [chi tiết](tasks/archive/T-032-core-history-context/README.md)
 2026-11-30 · T-032.5 Lưu trữ, xoá và dọn chat cũ trên lõi (theo Claude) · PR #142 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.5-delete-prune.md)
+2026-11-30 · T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list`), phân biệt thư mục rỗng với file · PR #143 · [chi tiết](tasks/archive/T-085-explorer-lazy-tree.md)
 2026-11-30 · T-099 Terminal và cột pane theo từng chat như Claude desktop · PR #141 · [chi tiết](tasks/archive/T-099-terminal-per-chat.md)
 2026-11-30 · T-080 Terminal đổi cỡ theo khung (`terminal.resize`) · gộp vào T-099 · PR #141
 2026-11-30 · T-081 Chat mở lại từ lịch sử có terminal · gộp vào T-099 · PR #141

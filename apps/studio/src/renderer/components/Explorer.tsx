@@ -1,7 +1,7 @@
 import { ChevronRight, ChevronsDownUp, FolderOpen, RefreshCw, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { iconUrl } from "../fileIcons";
-import { ancestors, buildTree, filterTree, parentPath, visibleRows, type TreeNode } from "../fileTree";
+import { ancestors, buildTree, filterTree, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
 import { useT } from "../i18n";
 
 export const EXPLORER_DEFAULT = 240;
@@ -16,24 +16,30 @@ export function clampExplorerWidth(w: number): number {
 /** `M` = file changed by the open chat's diff, `A` = file the diff adds. */
 export type ExplorerBadge = "M" | "A";
 
+/** Entries read once for the filter box (`fs.tree`), like before T-085. */
+const FILTER_MAX = 5000;
+
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 /**
- * Left Explorer column (docs/frontend/layout.md → Explorer): workspace tree from `fs.tree`,
- * filter, collapse, refresh, keyboard, resize from the right edge. Opening a file goes
- * through `onOpen` (App → `openFile` → DiffPane).
+ * Left Explorer column (docs/frontend/layout.md → Explorer): reads one folder at a time with
+ * `fs.list` when it is opened (T-085); the filter box reads `fs.tree` once. Collapse, refresh,
+ * keyboard, resize from the right edge. Opening a file goes through `onOpen` (App → `openFile`
+ * → DiffPane). App mounts it with `key={workspace}`, so a new workspace starts fresh.
  */
 export function Explorer(props: {
   workspace: string;
   wsName: string;
-  /** Lines of `fs.tree`; `null` while loading. */
-  paths: string[] | null;
-  error?: string;
   activePath?: string | null;
   badges?: Record<string, ExplorerBadge>;
   width: number;
   onResize: (width: number) => void;
   onOpen: (path: string) => void;
-  onRefresh: () => void;
   onOpenWorkspace: () => void;
+  /** Folders already read (tests render without running effects). */
+  initialDirs?: ReadonlyMap<string, DirState>;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -43,10 +49,79 @@ export function Explorer(props: {
   const listRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
 
-  const { root, truncated } = useMemo(() => buildTree(props.paths ?? []), [props.paths]);
-  const shown = useMemo(() => filterTree(root, query), [root, query]);
+  /** Folders read so far (`""` = root); missing = not read yet. */
+  const [dirs, setDirs] = useState<Map<string, DirState>>(() => new Map(props.initialDirs));
+  /** Bumped by Refresh: answers of older reads are dropped. */
+  const gen = useRef(0);
+  /** Whole list for the filter box (`fs.tree`); `null` until the first filter. */
+  const [allPaths, setAllPaths] = useState<string[] | null>(null);
+  const [allError, setAllError] = useState<string | undefined>();
+  const workspace = props.workspace;
+
+  const load = useCallback(
+    (path: string, attempt = 0) => {
+      const g = gen.current;
+      // Keep what is shown while it is read again (Refresh).
+      setDirs((prev) => (prev.get(path)?.status === "ok" ? prev : new Map(prev).set(path, { status: "loading" })));
+      void (async () => {
+        try {
+          const r = (await window.silence.rpc("fs.list", { workspace, path })) as { entries: DirEntry[] };
+          if (g === gen.current) setDirs((prev) => new Map(prev).set(path, { status: "ok", entries: r.entries }));
+        } catch (e) {
+          if (g !== gen.current) return;
+          // The Engine/core may still be starting: retry the root once.
+          if (path === "" && attempt === 0) window.setTimeout(() => g === gen.current && load("", 1), 1500);
+          else setDirs((prev) => new Map(prev).set(path, { status: "error", message: errText(e) }));
+        }
+      })();
+    },
+    [workspace],
+  );
+
+  // Read the root and every open folder not read yet (click, →, reveal of the file open in the code view).
+  useEffect(() => {
+    if (!workspace) return;
+    for (const p of ["", ...expanded]) if (!dirs.has(p)) load(p);
+  }, [workspace, expanded, dirs, load]);
+
   const filtering = query.trim() !== "";
+  useEffect(() => {
+    if (!workspace || !filtering || allPaths || allError) return;
+    let stop = false;
+    window.silence
+      .rpc("fs.tree", { workspace, max_entries: FILTER_MAX })
+      .then((r) => {
+        if (!stop) setAllPaths((r as { tree: string }).tree.split("\n").filter(Boolean));
+      })
+      .catch((e) => {
+        if (!stop) setAllError(errText(e));
+      });
+    return () => {
+      stop = true;
+    };
+  }, [workspace, filtering, allPaths, allError]);
+
+  function refresh() {
+    gen.current++;
+    setAllPaths(null);
+    setAllError(undefined);
+    const keep = ["", ...expanded];
+    setDirs((prev) => {
+      const next = new Map<string, DirState>();
+      for (const p of keep) {
+        const st = prev.get(p);
+        if (st?.status === "ok") next.set(p, st);
+      }
+      return next;
+    });
+    for (const p of keep) load(p);
+  }
+
+  const lazyRoot = useMemo(() => treeFromDirs(dirs), [dirs]);
+  const full = useMemo(() => (allPaths ? buildTree(allPaths) : null), [allPaths]);
+  const shown = useMemo(() => (filtering ? (full ? filterTree(full.root, query) : null) : lazyRoot), [filtering, full, query, lazyRoot]);
   const rows = useMemo(() => (shown ? visibleRows(shown, expanded, filtering) : []), [shown, expanded, filtering]);
+  const rootState = dirs.get("");
 
   // Folders that hold a badged file get a dot, like VS Code's git decorations.
   const badgedDirs = useMemo(() => {
@@ -54,13 +129,6 @@ export function Explorer(props: {
     for (const [p, b] of Object.entries(props.badges ?? {})) for (const a of ancestors(p)) if (!out.has(a)) out.set(a, b);
     return out;
   }, [props.badges]);
-
-  // New workspace: start collapsed, no filter.
-  useEffect(() => {
-    setExpanded(new Set());
-    setQuery("");
-    setCursor(null);
-  }, [props.workspace]);
 
   // Reveal the file open in the code view.
   useEffect(() => {
@@ -164,11 +232,13 @@ export function Explorer(props: {
         </button>
       </div>
     );
-  } else if (props.error) {
-    body = <p className="explorer-note error">{t("explorer.loadFailed", { message: props.error })}</p>;
-  } else if (props.paths === null) {
+  } else if (rootState?.status === "error") {
+    body = <p className="explorer-note error">{t("explorer.loadFailed", { message: rootState.message })}</p>;
+  } else if (filtering && allError) {
+    body = <p className="explorer-note error">{t("explorer.loadFailed", { message: allError })}</p>;
+  } else if (rootState?.status !== "ok" || (filtering && !full)) {
     body = <p className="explorer-note">{t("explorer.loading")}</p>;
-  } else if (root.children.length === 0) {
+  } else if (lazyRoot.children.length === 0) {
     body = <p className="explorer-note">{t("explorer.empty")}</p>;
   } else if (rows.length === 0) {
     body = <p className="explorer-note">{t("explorer.noMatch")}</p>;
@@ -183,8 +253,21 @@ export function Explorer(props: {
         onKeyDown={onKey}
         aria-activedescendant={cursor ? `ex-${cursor}` : undefined}
       >
-        {rows.map(({ node, depth }) => {
+        {rows.flatMap(({ node, depth }) => {
           const open = node.dir && (filtering || expanded.has(node.path));
+          // Open folder still being read, or that could not be read: one note row under it.
+          const st = open && !filtering ? dirs.get(node.path) : undefined;
+          const pending =
+            st && st.status !== "ok" ? (
+              <div
+                key={`${node.path}\u0000pending`}
+                className={`explorer-row explorer-pending${st.status === "error" ? " error" : ""}`}
+                style={{ paddingLeft: 8 + (depth + 1) * 12 + 18 }}
+                title={st.status === "error" ? st.message : undefined}
+              >
+                {st.status === "error" ? t("explorer.loadFailed", { message: st.message }) : t("explorer.loading")}
+              </div>
+            ) : null;
           const badge = node.dir ? badgedDirs.get(node.path) : props.badges?.[node.path];
           const cls = [
             "explorer-row",
@@ -194,7 +277,7 @@ export function Explorer(props: {
           ]
             .filter(Boolean)
             .join(" ");
-          return (
+          const row = (
             <div
               key={node.path}
               id={`ex-${node.path}`}
@@ -225,8 +308,9 @@ export function Explorer(props: {
               ) : null}
             </div>
           );
+          return pending ? [row, pending] : [row];
         })}
-        {truncated ? <p className="explorer-note">{t("explorer.truncated", { n: String((props.paths?.length ?? 1) - 1) })}</p> : null}
+        {filtering && full?.truncated ? <p className="explorer-note">{t("explorer.truncated", { n: String((allPaths?.length ?? 1) - 1) })}</p> : null}
       </div>
     );
   }
@@ -242,7 +326,7 @@ export function Explorer(props: {
             <button type="button" className="icon-btn" title={t("explorer.collapseAll")} aria-label={t("explorer.collapseAll")} onClick={() => setExpanded(new Set())}>
               <ChevronsDownUp size={14} />
             </button>
-            <button type="button" className="icon-btn" title={t("explorer.refresh")} aria-label={t("explorer.refresh")} onClick={props.onRefresh}>
+            <button type="button" className="icon-btn" title={t("explorer.refresh")} aria-label={t("explorer.refresh")} onClick={refresh}>
               <RefreshCw size={14} />
             </button>
           </>
