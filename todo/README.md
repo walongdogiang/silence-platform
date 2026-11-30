@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now tối đa 2 việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-093
+Mã tiếp theo: T-096
 
 ## Now
 
@@ -27,6 +27,8 @@ Mã tiếp theo: T-093
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
+- T-093 Kiểu trả lời dễ hiểu (output style của Claude) cho terminal và 5ilence · [chi tiết](tasks/T-093-reply-output-style.md)
+- T-095 Menu chuột phải trên tab chat: đổi tên, fork, ghim, copy, nhóm đóng tab, lưu trữ · [chi tiết](tasks/T-095-chat-tab-menu.md)
 - T-032 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork · [chi tiết](tasks/T-032-core-history-context/README.md)
 - T-033 2.1d Bật lõi mặc định, bỏ công tắc SILENCE_CORE, dùng thử · [chi tiết](tasks/T-033-core-default-on.md) · blocked-by: T-032, T-038, T-074
 
@@ -34,7 +36,6 @@ Mã tiếp theo: T-093
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
-- T-090 Bộ tra cứu tài liệu Claude Code / Agent SDK cho agent (tra đúng đoạn, không đọc cả trang) · [chi tiết](tasks/T-090-claude-docs-lookup.md)
 - T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; xét dùng worktree của Claude (SDK) · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list` lười) để repo hơn 5000 mục không bị cắt; kèm phân biệt thư mục rỗng với file (phát sinh T-084)
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)

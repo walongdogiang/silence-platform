@@ -150,6 +150,16 @@ Danh sách tool thật lấy từ `system/init.tools` mỗi session. Spike thấ
 - `quota`: từ `rate_limit_event.rate_limit_info` và `SDKAssistantMessage.error` (`rate_limit`, `billing_error`, `overloaded`, `authentication_failed`). Hình dạng thấy trong spike: `{ status: "allowed" | "allowed_warning" | "rejected", resetsAt (giây epoch), rateLimitType: "five_hour" | "seven_day", utilization (0–1), surpassedThreshold, unifiedWindows: { five_hour: { utilization, resetsAt, status }, seven_day: { … } }, overageStatus, isUsingOverage }`. Lõi lấy cửa sổ có `utilization` cao nhất làm trạng thái quota. `SDKAPIRetryMessage` chưa gặp.
 - `turn.end`: từ `result.subtype` (`success`, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`) và `stop_reason`.
 
+## Tra tài liệu Claude (T-090)
+
+Muốn tính năng 5ilence chạy đúng như Claude thì đối chiếu với tài liệu chính thức ([code.claude.com/docs](https://code.claude.com/docs/llms.txt)), không đoán theo trí nhớ.
+
+- Lệnh `/search-claude <câu hỏi>`: skill ở phạm vi user (`~/.claude/skills/search-claude/`, ngoài repo). Script trong skill gọi máy chủ MCP tài liệu chính thức (`https://code.claude.com/docs/mcp`, công khai, không cần đăng nhập) và trả về các mục khớp, đã cắt gọn, kèm link. Có thêm lệnh `page <trang> [chữ]` để đọc nguyên một mục.
+- **Khoá cứng** (`disable-model-invocation: true`): chỉ chạy khi lệnh nằm **đầu tin**. Agent không thấy và không tự gọi được skill; viết `/search-claude` giữa câu thì không có tác dụng. Thiếu dữ kiện thì agent đề xuất lệnh cho user gõ.
+- Không cài MCP vào Claude Code: cài rồi thì agent tự tra lúc nào cũng được, user không kiểm soát được. Không có `.mcp.json` trong repo, và không commit nội dung tài liệu của Anthropic, chỉ link.
+- Agent trong 5ilence nạp skill `~/.claude/skills/` vì `settingSources` có `user`.
+- Kết quả tra: chép khối "Claude làm gì + Nguồn" vào mục Đọc trước của file việc; link gắn vào [desktop-parity.md](desktop-parity.md).
+
 ## Backend sau (chưa làm)
 
 | Backend | Đường điều khiển | Duyệt tool call | Ghi chú |

@@ -51,7 +51,8 @@ Vì sao làm, xong thì cái gì đúng (1–3 câu).
 
 ## Đọc trước
 
-<!-- Điểm vào cụ thể: file → hàm, mục spec, rule. Để phiên sau khỏi phải tìm lại. -->
+<!-- Điểm vào cụ thể: file → hàm, mục spec, rule. Để phiên sau khỏi phải tìm lại.
+Tính năng giống Claude (rewind, fork, session…): dán khối "Claude làm gì + Nguồn" từ `/search-claude` (user gõ). Chưa tra thì ghi lệnh nên gõ, không đoán. -->
 
 ## Bối cảnh
 
