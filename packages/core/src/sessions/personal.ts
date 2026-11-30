@@ -58,6 +58,9 @@ export interface CliLink {
   profileImported: boolean;
   skillsDir: string;
   skills: SkillLink[];
+  /** `~/.claude/output-styles`, a junction to `~/.silence/plugin/output-styles` (T-093). `none`: no personal styles. */
+  outputStylesDir: string;
+  outputStyles: SkillLink["state"] | "none";
 }
 
 export interface Personal {
@@ -165,7 +168,10 @@ async function cliStatus(home: string, claudeDir: string, skills: string[]): Pro
   const text = await readFile(claudeMd, "utf8").catch(() => "");
   const links: SkillLink[] = [];
   for (const name of skills) links.push({ name, state: await skillState(path.join(home, "plugin", "skills", name), path.join(skillsDir, name)) });
-  return { claudeMd, importLine: profileImportLine(home), profileImported: hasImport(text, home), skillsDir, skills: links };
+  const stylesSrc = path.join(home, "plugin", "output-styles");
+  const outputStylesDir = path.join(claudeDir, "output-styles");
+  const outputStyles = existsSync(stylesSrc) ? await skillState(stylesSrc, outputStylesDir) : "none";
+  return { claudeMd, importLine: profileImportLine(home), profileImported: hasImport(text, home), skillsDir, skills: links, outputStylesDir, outputStyles };
 }
 
 /**
@@ -196,6 +202,15 @@ export async function linkPersonalToCli(home: string, claudeDir: string): Promis
     await symlink(path.join(skillsSrc, name), dst, "junction");
     done.push(`skill ${name}`);
   }
+  // Output styles (T-093): one junction for the whole folder, since a file link on Windows needs admin
+  // or Developer Mode. Claude reads `~/.claude/output-styles`; an existing folder there is the user's.
+  const stylesSrc = path.join(home, "plugin", "output-styles");
+  const stylesDst = path.join(claudeDir, "output-styles");
+  if (existsSync(stylesSrc) && (await skillState(stylesSrc, stylesDst)) === "missing") {
+    await mkdir(claudeDir, { recursive: true });
+    await symlink(stylesSrc, stylesDst, "junction");
+    done.push("output-styles");
+  }
   // Our junctions left behind by a deleted skill (never a real folder, never someone else's link).
   for (const e of await readdir(skillsDir, { withFileTypes: true }).catch(() => [])) {
     const dst = path.join(skillsDir, e.name);
@@ -224,6 +239,7 @@ export async function loadPersonal(home: string, workspace?: string, claudeDir?:
     for (const s of out.cli.skills) {
       if (s.state === "conflict") warnings.push(`${path.join(out.cli.skillsDir, s.name)} là thư mục khác cùng tên, nên skill ${s.name} trong ~/.silence không được nối.`);
     }
+    if (out.cli.outputStyles === "conflict") warnings.push(`${out.cli.outputStylesDir} là thư mục khác, nên kiểu trả lời trong ~/.silence/plugin/output-styles không được nối. Chuyển file trong đó sang ~/.silence rồi xoá thư mục để 5ilence nối lại.`);
   }
   return out;
 }

@@ -106,6 +106,32 @@ describe("linkPersonalToCli", () => {
     expect(readdirSync(path.join(claude, "skills"))).toEqual([]);
   });
 
+  it("links the output-styles folder once, and never replaces the user's own folder", async () => {
+    const h = home({ "plugin/output-styles/readable.md": "---\nname: Readable\n---\nBe clear." });
+    const claude = tmp("claude-dir-");
+    expect((await loadPersonal(h, undefined, claude)).cli?.outputStyles).toBe("missing");
+    expect(await linkPersonalToCli(h, claude)).toEqual(["output-styles"]);
+    expect(readFileSync(path.join(claude, "output-styles", "readable.md"), "utf8")).toContain("Be clear.");
+    expect(await linkPersonalToCli(h, claude)).toEqual([]);
+    expect((await loadPersonal(h, undefined, claude)).cli?.outputStyles).toBe("linked");
+
+    const other = tmp("claude-dir-");
+    mkdirSync(path.join(other, "output-styles"));
+    writeFileSync(path.join(other, "output-styles", "mine.md"), "mine");
+    expect(await linkPersonalToCli(h, other)).toEqual([]);
+    expect(readdirSync(path.join(other, "output-styles"))).toEqual(["mine.md"]);
+    const p = await loadPersonal(h, undefined, other);
+    expect(p.cli?.outputStyles).toBe("conflict");
+    expect(p.warnings).toEqual([expect.stringContaining("kiểu trả lời")]);
+  });
+
+  it("creates no output-styles link without personal styles", async () => {
+    const claude = tmp("claude-dir-");
+    expect(await linkPersonalToCli(home(PLUGIN), claude)).not.toContain("output-styles");
+    expect(existsSync(path.join(claude, "output-styles"))).toBe(false);
+    expect((await loadPersonal(home(PLUGIN), undefined, claude)).cli?.outputStyles).toBe("none");
+  });
+
   it("writes ~ in the import for the default home", () => {
     expect(profileImportLine(path.join(os.homedir(), ".silence"))).toBe("@~/.silence/profile.md");
   });

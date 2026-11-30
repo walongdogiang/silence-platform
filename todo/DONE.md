@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-11-30 · T-093 Kiểu trả lời dễ hiểu (output style Readable) cho terminal, desktop app và 5ilence · PR #136 · [chi tiết](tasks/archive/T-093-reply-output-style.md)
 2026-11-30 · T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · PR #135 · [chi tiết](tasks/T-032-core-history-context/T-032.3-rewind-fork.md)
 2026-11-30 · T-090 Lệnh /search-claude tra tài liệu chính thức của Claude · PR #132 · [chi tiết](tasks/archive/T-090-claude-docs-lookup.md)
 2026-11-30 · T-091 Hồ sơ và skill cá nhân nạp qua cơ chế gốc của Claude CLI · PR #129 · [chi tiết](tasks/archive/T-091-cli-native-profile.md)
