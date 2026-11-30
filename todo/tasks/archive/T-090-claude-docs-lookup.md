@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: docs/T-090-claude-docs-lookup
-pr:
+pr: 132
 created: 2026-11-30
 updated: 2026-11-30
 ---
