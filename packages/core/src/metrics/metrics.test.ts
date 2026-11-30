@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
+import { AuditLog } from "../store/audit.js";
 import { EventLog, type LogRecord } from "../store/eventLog.js";
+import { appendJsonl } from "../store/jsonl.js";
 import { coreSessionMetrics, externalSessionMetrics, localDay, summarize, transcriptLines, type TranscriptMessage } from "./metrics.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -14,7 +16,33 @@ const rec = (body: LogRecord["body"], ts = "2026-11-20T10:00:00.000Z"): LogRecor
 const usage = (i: number, o: number, usd = 0.01) => rec({ type: "event", event: { type: "usage", inputTokens: i, outputTokens: o, cacheRead: 5, cacheWrite: 0, usd, usdKind: "estimate", model: "" } });
 
 describe("coreSessionMetrics", () => {
-  it("counts turns, false done, fix rounds, repeats, tokens and the last quota", () => {
+  it("counts a chat from Claude's transcript, checks by round, cost from the audit and the last quota", () => {
+    const recs = [
+      rec({ type: "session.start", cwd: "D:/w/shop", backend: "claude", mode: "agent" }),
+      rec({ type: "session.backend", backendSessionId: "b-1" }),
+      rec({ type: "verify", ok: false, round: 0, commands: ["npm test"] }),
+      rec({ type: "verify", ok: false, round: 1, commands: ["npm test"] }),
+      rec({ type: "verify", ok: true, round: 2, commands: ["npm test"] }),
+      rec({ type: "verify", ok: true, round: 0, commands: ["npm test"] }),
+      rec({ type: "quota", status: "ok" }),
+      rec({ type: "quota", status: "warning", utilization: 0.8, window: "five_hour" }, "2026-11-20T11:00:00.000Z"),
+    ];
+    const messages: TranscriptMessage[] = [
+      { type: "user", message: { content: "Add a test" } },
+      { type: "assistant", message: { id: "a1", usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5 }, content: [] } },
+      { type: "user", message: { content: "add a test " } },
+      { type: "assistant", message: { id: "a2", usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 5 }, content: [] } },
+      { type: "user", message: { content: "Now docs" } },
+    ];
+    const m = coreSessionMetrics("s1", recs, { messages, usd: 0.02 })!;
+    expect(m.project).toBe("shop");
+    expect(m.totals).toMatchObject({ sessions: 1, turns: 3, verifiedTurns: 2, falseDone: 1, fixRounds: 2, repeats: 1, inputTokens: 11, outputTokens: 22, cacheReadTokens: 10, usd: 0.02 });
+    expect(m.quota).toMatchObject({ status: "warning", utilization: 0.8, window: "five_hour", at: "2026-11-20T11:00:00.000Z" });
+    // Transcript unreadable: the chat still counts, with what 5ilence logged.
+    expect(coreSessionMetrics("s1", recs)!.totals).toMatchObject({ sessions: 1, turns: 0, verifiedTurns: 2, falseDone: 1, usd: 0 });
+  });
+
+  it("counts a log written before T-032.6 (copy of the chat) from the log alone", () => {
     const recs = [
       rec({ type: "session.start", cwd: "D:/w/shop", backend: "claude", mode: "agent" }),
       rec({ type: "user", text: "Add a test" }),
@@ -92,7 +120,12 @@ describe("metrics RPC", () => {
     const now = new Date().toISOString();
     await log.append("c1", { type: "session.start", cwd: "D:/w/shop", backend: "claude", mode: "agent" });
     await log.append("c1", { type: "session.backend", backendSessionId: "b-own" });
-    await log.append("c1", { type: "user", text: "hi" });
+    await new AuditLog(dataDir).append({ session: "c1", kind: "usage", inputTokens: 1, outputTokens: 1, usd: 0.25 });
+    // A chat logged before T-032.6: counted from its own copy, its transcript is not read.
+    const old = (body: unknown) => appendJsonl(log.file("c0"), { v: 1, seq: 1, ts: now, session: "c0", body });
+    await old({ type: "session.start", cwd: "D:/w/shop", backend: "claude", mode: "agent" });
+    await old({ type: "session.backend", backendSessionId: "b-old" });
+    await old({ type: "user", text: "hi" });
     const read: string[] = [];
     const modified = Date.now() - 60_000;
     const core = createCoreWithSessions({
@@ -117,12 +150,13 @@ describe("metrics RPC", () => {
     const client = new RpcClient(b);
     const ext = await client.call<{ sessions: Array<{ backend_session_id: string }> }>("session.external", {});
     expect(ext.sessions.map((s) => s.backend_session_id)).toEqual(["ext-1234"]);
-    const sum = await client.call<{ core: { turns: number }; external: { turns: number }; byDay: Array<{ day: string }> }>("metrics.summary", { days: 7 });
-    expect(sum.core.turns).toBe(1);
+    const sum = await client.call<{ core: { turns: number; sessions: number; usd: number }; external: { turns: number }; byDay: Array<{ day: string }> }>("metrics.summary", { days: 7 });
+    expect(sum.core).toMatchObject({ sessions: 2, turns: 2, usd: 0.25 }); // c1 from its transcript, c0 from its old log
     expect(sum.external.turns).toBe(1);
     expect(sum.byDay[0]!.day).toBe(localDay(now));
     await client.call("metrics.summary", { days: 7 });
-    expect(read).toEqual(["ext-1234"]); // cached until the transcript changes
+    expect(read.filter((x) => x === "ext-1234")).toEqual(["ext-1234"]); // cached until the transcript changes
+    expect(read.filter((x) => x !== "ext-1234")).toEqual(["b-own", "b-own"]); // a core chat's transcript is read, never b-old
     await expect(client.call("session.external_messages", { backend_session_id: "ext-1234" })).resolves.toEqual({ lines: [{ role: "user", text: "do it" }] });
     await expect(client.call("session.external_messages", { backend_session_id: "../x" })).rejects.toThrow(/required/);
   });

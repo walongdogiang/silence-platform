@@ -26,7 +26,7 @@ describe("EventLog", () => {
     const dir = tmp();
     const log = new EventLog(dir);
     await log.append("s1", { type: "session.start", cwd: "D:/x", backend: "claude", mode: "agent" });
-    await Promise.all([log.append("s1", { type: "user", text: "hello" }), log.append("s1", { type: "user", text: "password=supersecret99" })]);
+    await Promise.all([log.append("s1", { type: "lesson", text: "hello" }), log.append("s1", { type: "lesson", text: "password=supersecret99" })]);
     const again = new EventLog(dir);
     await again.append("s1", { type: "session.backend", backendSessionId: "b-1" });
     const recs = await again.read("s1");
@@ -39,7 +39,7 @@ describe("EventLog", () => {
   it("skips a torn last line and rejects unsafe session ids", async () => {
     const dir = tmp();
     const log = new EventLog(dir);
-    await log.append("s2", { type: "user", text: "a" });
+    await log.append("s2", { type: "lesson", text: "a" });
     appendFileSync(log.file("s2"), '{"v":1,"seq":2,');
     expect((await readJsonl(log.file("s2"))).length).toBe(1);
     expect(() => log.file("../evil")).toThrow(/invalid session id/);

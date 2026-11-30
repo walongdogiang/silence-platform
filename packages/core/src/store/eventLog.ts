@@ -1,6 +1,7 @@
-// Per-session event log (`<dataDir>/sessions/<id>/events.jsonl`): the source of truth for the UI,
-// audit and metrics (ADR 0004 §11). The backend's own transcript (e.g. ~/.claude/projects) is only
-// used to resume. One writer: the core.
+// Per-session event log (`<dataDir>/sessions/<id>/events.jsonl`): only what 5ilence adds to a chat
+// (its folder and Claude session id, permission decisions, checks, quota reports, lessons). The chat
+// itself (prompts, replies, tool calls, token usage) lives in the backend's transcript
+// (~/.claude/projects), read through the SDK when needed (T-032.6). One writer: the core.
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl } from "./jsonl.js";
@@ -8,22 +9,27 @@ import { redactValue } from "./redact.js";
 
 export const LOG_VERSION = 1;
 
+/** What the core writes now. */
 export type LogBody =
   | { type: "session.start"; cwd: string; backend: string; model?: string; mode: string; title?: string }
   | { type: "session.backend"; backendSessionId: string }
-  | { type: "user"; text: string }
-  | { type: "event"; event: Record<string, unknown> }
   | { type: "decision"; callId: string; tool: string; tier: string; codes: string[]; action: string; by: "policy" | "user" | "remembered" | "unattended" }
-  | { type: "verify"; ok: boolean; commands: string[]; output?: string }
+  /** `round` 0 = first check of a turn, then one per fix round (absent in logs before T-032.6). */
+  | { type: "verify"; ok: boolean; commands: string[]; output?: string; round?: number }
+  /** Quota report of the backend: not in Claude's transcript. */
+  | { type: "quota"; status: string; utilization?: number; window?: string; resetsAt?: number }
   | { type: "lesson"; text: string }
   | { type: "session.end"; reason: string };
+
+/** Records of logs written before T-032.6 (a copy of the chat): still read, never written. */
+export type LegacyBody = { type: "user"; text: string } | { type: "event"; event: Record<string, unknown> };
 
 export interface LogRecord {
   v: number;
   seq: number;
   ts: string;
   session: string;
-  body: LogBody;
+  body: LogBody | LegacyBody;
 }
 
 export interface SessionSummary {
