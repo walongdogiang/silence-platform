@@ -35,7 +35,6 @@ Mã tiếp theo: T-094
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
-- T-090 Bộ tra cứu tài liệu Claude Code / Agent SDK cho agent (tra đúng đoạn, không đọc cả trang) · [chi tiết](tasks/T-090-claude-docs-lookup.md)
 - T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; xét dùng worktree của Claude (SDK) · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list` lười) để repo hơn 5000 mục không bị cắt; kèm phân biệt thư mục rỗng với file (phát sinh T-084)
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
