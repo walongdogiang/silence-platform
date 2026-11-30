@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-101
+Mã tiếp theo: T-102
 
 ## Now
 
@@ -36,6 +36,7 @@ Mã tiếp theo: T-101
 - T-096 Rewind thêm "chỉ trả code" và "tóm tắt từ đây / tới đây" như `/rewind` của CLI (phát sinh T-032.3)
 - T-097 Kiểm Claude desktop (Code tab) có rewind/checkpoint không, ghi vào [đối chiếu](../docs/adapters/desktop-parity.md); VS Code và web đã có (phát sinh T-032.3)
 - T-098 Chat mở lại sau restart: lõi đếm lượt lại từ 0 nên `not_restored` của Checkpoint Restore có thể so nhầm snapshot git của lượt khác (chỉ sai danh sách cảnh báo; phát sinh T-032.3)
+- T-101 Huy hiệu PR (mở / xung đột / merge, số PR) gắn vào từng chat ở thanh bên, như Claude desktop · [chi tiết](tasks/T-101-chat-pr-badge.md)
 - T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; xét dùng worktree của Claude (SDK) · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
