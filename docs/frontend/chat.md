@@ -84,9 +84,9 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 - Nút Fork cạnh Copy trên tin AI đã xong (`!live`); disable khi `busy`.
 - Tạo thread mới: `lines` cắt từ đầu → hết turn đó; title `Fork · …`; `forkedFromId` = thread gốc.
-- Session mới tạo bằng `session.fork` (protocol 0.1.16): Engine chép lịch sử model của session gốc, cắt đúng chỗ UI cắt, nên model thấy hội thoại trước đó. Session gốc không còn trong bộ nhớ (Engine restart) thì Engine đọc từ log. Engine cũ / lỗi → session trống như trước, ghi cảnh báo ở Output.
+- Session mới tạo bằng `session.fork` (protocol 0.1.16): Engine chép lịch sử model của session gốc, cắt đúng chỗ UI cắt, nên model thấy hội thoại trước đó. Session gốc không còn trong bộ nhớ (Engine restart) thì Engine đọc từ log. Engine cũ / lỗi → session trống như trước, ghi cảnh báo ở Output. Chat lõi (`SILENCE_CORE=1`): lõi fork phiên Claude (`forkSession`), xem `docs/adapters/claude-sdk.md` → Rewind, fork.
 - Thread gốc không đổi; không revert file workspace (khác Checkpoint Restore).
-- Checkpoint Restore giờ cắt cả lịch sử model (`session.rewind`), không chỉ dòng UI.
+- Checkpoint Restore giờ cắt cả lịch sử model (`session.rewind`), không chỉ dòng UI. UI gửi `session.rewind` kèm `restore_files: true` **trước**: chat lõi trả `files_restored: true` (Claude trả file nó sửa bằng checkpoint của nó) → UI không tự ghi file, đọc lại file đang mở; có `not_restored` (file đổi qua shell / sửa tay, lõi để nguyên) → cảnh báo `app.restoreNotRestored` ở Output và hộp thoại. Engine bỏ qua `restore_files` → UI ghi file bằng `diff.apply` như cũ, không cắt lịch sử lần hai. Cắt bị từ chối → không đổi file, không cắt UI, báo lỗi.
 
 ## Menu chuột phải trên tin nhắn
 

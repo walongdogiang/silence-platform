@@ -720,6 +720,9 @@ pub struct SessionRewindParams {
     pub keep_user_turns: u32,
     #[serde(default)]
     pub text: Option<String>,
+    /// Core only (T-032.3): also restore files through Claude's checkpoint. The Engine ignores it.
+    #[serde(default)]
+    pub restore_files: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

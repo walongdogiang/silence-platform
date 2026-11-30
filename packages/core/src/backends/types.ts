@@ -118,6 +118,12 @@ export interface SessionHandle {
   interrupt(): Promise<void>;
   setMode?(mode: Mode): Promise<void>;
   setModel?(model?: string, effort?: Effort): Promise<void>;
+  /**
+   * Put files the backend edited back as they were when `userMessageId` (a prompt's uuid in the
+   * backend's transcript) was sent. Claude: `Query.rewindFiles` (file checkpointing). Changes made by
+   * shell commands are not covered.
+   */
+  rewindFiles?(userMessageId: string): Promise<void>;
   close(): Promise<void>;
 }
 

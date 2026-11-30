@@ -255,8 +255,21 @@ export type SessionResumeParams = { session_id: string };
  * (memory + log). `keep_user_turns` = user messages kept before it; `text` = that message, to
  * find it if counts drifted. Workspace files are not touched.
  */
-export type SessionRewindParams = { session_id: string; keep_user_turns: number; text?: string };
-export type SessionRewindResult = { dropped: number };
+export type SessionRewindParams = {
+  session_id: string;
+  keep_user_turns: number;
+  text?: string;
+  /**
+   * Core only (T-032.3, Checkpoint Restore): also put back the files Claude edited since that message
+   * (Claude's file checkpoint). The Engine ignores it and the UI writes the files itself.
+   */
+  restore_files?: boolean;
+};
+/**
+ * Engine: `dropped`. Core: `ok`; with `restore_files`, `files_restored: true` and `not_restored` =
+ * files that still differ from that turn's start (changed by a shell command or by hand), left as they are.
+ */
+export type SessionRewindResult = { dropped?: number; ok?: boolean; files_restored?: boolean; not_restored?: string[] };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind. Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

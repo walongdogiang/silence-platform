@@ -1,8 +1,8 @@
 // Roadmap 1.5c: with `SILENCE_CORE=1`, chat sessions run on the TS core (Claude through the Agent SDK)
 // instead of the Rust Engine. The renderer is unchanged: main routes each `silence-rpc` call here.
 // File tree/viewer/images, the data folder and core chats' terminals go to the core too (2.1b);
-// chat list, titles and renames go to the core, which reads Claude's own sessions, and a chat of an
-// earlier run is reopened there with its Claude session resumed (2.1c); everything
+// chat list, titles and renames go to the core, which reads Claude's own sessions, a chat of an
+// earlier run is reopened there with its Claude session resumed, and rewind / fork use Claude's (2.1c); everything
 // else that is not a chat session (evals, providers) stays on the Engine.
 
 export type Route =
@@ -128,6 +128,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   if (NOOP_ON_CORE.has(method)) return { to: "local", result: {} };
   // Claude names every session itself: read that name instead of calling a model (T-032.1).
   if (method === "chat.title") return { to: "core", method: "session.title", params: { session_id: sid } };
+  // Rewind / fork through Claude's own session and file checkpoints, like the CLI's `/rewind` (T-032.3).
+  if (method === "session.rewind" || method === "session.fork") return { to: "core", method, params: p };
   return { to: "error", message: `${method} is not available on core sessions yet` };
 }
 

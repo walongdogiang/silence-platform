@@ -9,7 +9,7 @@ import { DISALLOWED, KNOWN_TOOLS, disallowedReason, toToolCall } from "./toolMap
 type Script = (ctx: { options: Options; input: AsyncIterator<SDKUserMessage>; hook: (name: string, input: Record<string, unknown>, id: string) => Promise<unknown> }) => AsyncGenerator<Record<string, unknown>>;
 
 function fakeQuery(script: Script) {
-  const calls = { interrupt: 0, close: 0, modes: [] as string[] };
+  const calls = { interrupt: 0, close: 0, modes: [] as string[], rewound: [] as string[] };
   let seenOptions: Options | undefined;
   const fn: QueryFn = ({ prompt, options }) => {
     seenOptions = options;
@@ -22,6 +22,10 @@ function fakeQuery(script: Script) {
       close: () => void calls.close++,
       setPermissionMode: async (m: string) => void calls.modes.push(m),
       setModel: async () => {},
+      rewindFiles: async (id: string) => {
+        calls.rewound.push(id);
+        return { canRewind: true };
+      },
     }) as unknown as Query;
   };
   return { fn, calls, options: () => seenOptions! };
@@ -58,6 +62,9 @@ describe("ClaudeBackend options", () => {
     expect(o.disallowedTools).toContain("CronCreate");
     expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "PROFILE" });
     expect(o.plugins).toEqual([{ type: "local", path: "C:/p" }]);
+    // Rewind like the CLI (T-032.3): file checkpoints on, prompts carry their uuid.
+    expect(o.enableFileCheckpointing).toBe(true);
+    expect(o.extraArgs).toEqual({ "replay-user-messages": null });
     const m = o.hooks!.PreToolUse![0]!;
     expect(m.onFailure).toBe("block");
     expect(m.timeout).toBeGreaterThanOrEqual(600);
@@ -93,6 +100,17 @@ describe("ClaudeBackend decisions", () => {
     expect(seen).toHaveLength(3); // canUseTool did not ask again
     expect(events.filter((e) => e.type === "tool.start").map((e) => (e as { callId: string }).callId)).toEqual(["t1", "t3"]);
     expect(events.find((e) => e.type === "tool.end")).toMatchObject({ callId: "t1", ok: true, output: "safe", untrusted: false });
+  });
+
+  it("restores files through the SDK's file checkpoint", async () => {
+    const fq = fakeQuery(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+    });
+    const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "core-1", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: () => {} });
+    await h.rewindFiles!("u-2");
+    expect(fq.calls.rewound).toEqual(["u-2"]);
   });
 
   it("turns a failing decide into a deny, never an allow", async () => {

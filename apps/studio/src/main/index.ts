@@ -540,7 +540,7 @@ async function routedRpc(method: string, params?: unknown): Promise<unknown> {
       throw new Error(r.message);
     case "core": {
       const out = await callCoreReviewed(c!, r.method, r.params);
-      if (r.method === "session.create") coreSessions.add((out as { session_id: string }).session_id);
+      if (r.method === "session.create" || r.method === "session.fork") coreSessions.add((out as { session_id: string }).session_id);
       return out;
     }
   }

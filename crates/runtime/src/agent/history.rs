@@ -215,7 +215,7 @@ mod tests {
         let id = seeded(&c, ws.path()).await;
         let r = rewind_session(
             &c,
-            &SessionRewindParams { session_id: id.clone(), keep_user_turns: 1, text: Some("two".into()) },
+            &SessionRewindParams { session_id: id.clone(), keep_user_turns: 1, text: Some("two".into()), restore_files: false },
         )
         .await
         .unwrap();
@@ -237,7 +237,7 @@ mod tests {
     async fn rewind_unknown_session_errors() {
         let data = tempfile::tempdir().unwrap();
         let c = ctx(data.path());
-        let p = SessionRewindParams { session_id: "nope".into(), keep_user_turns: 0, text: None };
+        let p = SessionRewindParams { session_id: "nope".into(), keep_user_turns: 0, text: None, restore_files: false };
         assert!(rewind_session(&c, &p).await.is_err());
     }
 

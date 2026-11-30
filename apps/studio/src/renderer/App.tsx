@@ -2026,7 +2026,43 @@ export function App() {
     });
     if (!ok) return;
 
-    const toWrite = filesToRestore(checkpoints, id);
+    const idx = lines.findIndex((l) => l.kind === "checkpoint" && l.id === id);
+    // Core chat: Claude's file checkpoint puts the files back and cuts the history in one call (T-032.3).
+    const cut = idx >= 0 ? cutParams(lines, idx + 1) : {};
+    let coreDone = false;
+    // History cut once here, for the Engine too (it ignores `restore_files`; the UI then writes the files).
+    let historyCut = false;
+    if (sessionId && cut.keep_user_turns !== undefined) {
+      try {
+        const r = (await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, restore_files: true })) as {
+          files_restored?: boolean;
+          not_restored?: string[];
+        };
+        historyCut = true;
+        if (r.files_restored) {
+          coreDone = true;
+          if (r.not_restored?.length) {
+            const line = t("app.restoreNotRestored", { files: r.not_restored.join(", ") });
+            setOutputLog((xs) => [...xs.slice(-199), `[warn] ${line}`]);
+            window.alert(line);
+          }
+          if (file) {
+            const fr = (await window.silence.rpc("fs.read", { workspace, path: file }).catch(() => null)) as { text?: string } | null;
+            if (typeof fr?.text === "string") setFileText(fr.text);
+          }
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        if (!/unknown session/i.test(message)) {
+          const line = t("app.rewindFailed", { message });
+          setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+          window.alert(line);
+          return;
+        }
+      }
+    }
+
+    const toWrite = coreDone ? [] : filesToRestore(checkpoints, id);
     for (const f of toWrite) {
       if (!sessionId) break;
       try {
@@ -2041,11 +2077,10 @@ export function App() {
       }
     }
 
-    const idx = lines.findIndex((l) => l.kind === "checkpoint" && l.id === id);
     if (idx >= 0) {
       // Model history follows the cut too (before 0.1.16 only the UI was cut). Files are already
       // restored, so a refusal here only leaves the model seeing the later turns.
-      if (userTurnsBefore(lines, lines.length) > userTurnsBefore(lines, idx + 1)) {
+      if (!historyCut && userTurnsBefore(lines, lines.length) > userTurnsBefore(lines, idx + 1)) {
         await cutEngineHistory(lines, idx + 1);
       }
       setLines(lines.slice(0, idx + 1));

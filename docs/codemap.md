@@ -49,7 +49,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Audit log | `runtime/src/audit.rs` |
 | Event log từng session (`events.jsonl`), list, replay | `runtime/src/session/log.rs` (`SessionStore`, `replay_messages`, `summarize`); kiểu dòng log: `LogRecord` / `LogBody` trong protocol |
 | Mở lại session cũ (`session.resume`), ghi message/event vào log | `agent/resume.rs::resume_session`; `agent/mod.rs::persist_messages`, `subscribe` |
-| Cắt lịch sử (`session.rewind`), nhân bản session (`session.fork`) | `agent/history.rs::rewind_session`, `fork_session`, `cut_index`; UI: `renderer/messageMenu.ts`, `components/MessageMenu.tsx` |
+| Cắt lịch sử (`session.rewind`), nhân bản session (`session.fork`) | Engine: `agent/history.rs::rewind_session`, `fork_session`, `cut_index`; lõi: `packages/core/src/sessions/manager.ts` → `rewind`, `fork`, `sessions/rewind.ts` → `cutPoint`, `backends/claude/index.ts` → `rewindFiles`; UI: `renderer/messageMenu.ts`, `components/MessageMenu.tsx`, `App.tsx` → `restoreCheckpoint` |
 | Chỉ dẫn workspace (AGENTS.md gốc + `.silence/AGENTS.md`, CLAUDE.md khi không có AGENTS.md), skill, hook | `runtime/src/org.rs` (`load`, `system_append`: system tĩnh chỉ liệt kê tên + mô tả skill); thân skill qua tool `skill` (`org::skill_text`, `agent/mod.rs::session_tools`, `skill_spec`; risk `READ_WS`); AGENTS.md/CLAUDE.md của thư mục con nối vào kết quả `read`/`outline`/`write`/`edit` đầu tiên trong thư mục đó (`OrgContext::nested_for`, `agent/mod.rs::nested_note`) |
 | Terminal (ConPTY) | `runtime/src/pty.rs` |
 | Chỉ bind loopback | `runtime/src/bind_policy.rs` |
