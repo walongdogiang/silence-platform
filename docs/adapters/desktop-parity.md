@@ -12,6 +12,7 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 - **Hiện trạng:** `có`, `một phần` (thiếu gì ghi ở ghi chú), `đường cũ` (có trong Studio nhưng còn chạy qua Engine Rust), `chưa`.
 - **Ưu tiên:** `Now` (cần để thay app hằng ngày), `Next` (dùng hằng tuần), `Later` (chưa dùng hoặc hiếm).
 - **Việc:** mã trong `todo/`, hoặc `đề xuất` (chưa có việc; người dùng chọn rồi mới thêm vào `todo/`).
+- **Tài liệu Claude:** dòng nào đã tra thì gắn link mục tài liệu chính thức ngay ở cột tính năng (tra bằng `/search-claude`, T-090). Điền khi có việc chạm dòng đó, không tra cả bảng một lần.
 
 Ưu tiên lấy từ những thứ người dùng dùng hằng tuần ghi trong ADR (session song song, theo dõi PR/Auto-fix, việc theo lịch, browser preview) cộng điều khiển từ điện thoại. Gặp điểm bất tiện mới thì sửa cột ưu tiên ở đây.
 
@@ -30,7 +31,7 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 | Nhiều session song song | Chat song song, giới hạn + hàng đợi | có (1.11) | — | — |
 | Worktree riêng cho session | Tự tách worktree khi trùng thư mục | có (1.11) | — | — |
 | Lịch sử, tiếp tục session của terminal/app | Lịch sử + session ngoài (`listSessions`) | đường cũ | Now | T-032 |
-| Rewind, fork | `session.rewind` / `fork` trên lõi | đường cũ | Now | T-032 |
+| Rewind, fork — CLI [`/rewind`](https://code.claude.com/docs/en/checkpointing#rewind-and-summarize); VS Code [3 nút fork/rewind](https://code.claude.com/docs/en/vs-code#rewind-with-checkpoints); web ["Rewind to here"](https://code.claude.com/docs/en/claude-code-on-the-web#cant-rewind-to-this-message); SDK [sessions](https://code.claude.com/docs/en/agent-sdk/sessions), [file-checkpointing](https://code.claude.com/docs/en/agent-sdk/file-checkpointing) | `session.rewind` / `fork` trên lõi | đường cũ | Now | T-032 |
 | Tách việc sang session mới (thẻ "New task") | MCP của lõi cho agent đề xuất session, thẻ trong chat | chưa | Next | đề xuất |
 | Chapter, mục lục transcript | MCP của lõi đánh dấu chapter, thanh mục lục | chưa | Later | đề xuất |
 | Tìm trong transcript các session | Tìm trên event log | chưa | Later | đề xuất |
