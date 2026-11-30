@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-099
+Mã tiếp theo: T-100
 
 ## Now
 
@@ -35,6 +35,7 @@ Mã tiếp theo: T-099
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
+- T-099 Terminal theo từng chat như Claude desktop: nội dung riêng, không mất output chat nền, cột pane nhớ theo chat · [chi tiết](tasks/T-099-terminal-per-chat.md)
 - T-096 Rewind thêm "chỉ trả code" và "tóm tắt từ đây / tới đây" như `/rewind` của CLI (phát sinh T-032.3)
 - T-097 Kiểm Claude desktop (Code tab) có rewind/checkpoint không, ghi vào [đối chiếu](../docs/adapters/desktop-parity.md); VS Code và web đã có (phát sinh T-032.3)
 - T-098 Chat mở lại sau restart: lõi đếm lượt lại từ 0 nên `not_restored` của Checkpoint Restore có thể so nhầm snapshot git của lượt khác (chỉ sai danh sách cảnh báo; phát sinh T-032.3)
