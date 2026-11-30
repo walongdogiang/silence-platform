@@ -2,7 +2,7 @@
 // (its folder and Claude session id, permission decisions, checks, quota reports, lessons). The chat
 // itself (prompts, replies, tool calls, token usage) lives in the backend's transcript
 // (~/.claude/projects), read through the SDK when needed (T-032.6). One writer: the core.
-import { readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
@@ -68,6 +68,13 @@ export class EventLog {
 
   read(session: string): Promise<LogRecord[]> {
     return readJsonl<LogRecord>(this.file(session));
+  }
+
+  /** Delete one chat's log folder (chat deleted or pruned, T-032.5). Missing = nothing to do. */
+  async remove(session: string): Promise<void> {
+    const dir = path.dirname(this.file(session));
+    this.seqs.delete(session);
+    await rm(dir, { recursive: true, force: true });
   }
 
   async list(): Promise<SessionSummary[]> {

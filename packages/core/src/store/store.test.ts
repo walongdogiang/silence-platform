@@ -44,6 +44,19 @@ describe("EventLog", () => {
     expect((await readJsonl(log.file("s2"))).length).toBe(1);
     expect(() => log.file("../evil")).toThrow(/invalid session id/);
   });
+
+  it("removes one chat's log and starts its seq again", async () => {
+    const dir = tmp();
+    const log = new EventLog(dir);
+    await log.append("s3", { type: "session.start", cwd: "D:/x", backend: "claude", mode: "agent" });
+    await log.append("s4", { type: "session.start", cwd: "D:/y", backend: "claude", mode: "agent" });
+    await log.remove("s3");
+    await log.remove("s3"); // already gone: no error
+    expect((await log.list()).map((s) => s.id)).toEqual(["s4"]);
+    expect(await log.read("s3")).toEqual([]);
+    expect((await log.append("s3", { type: "lesson", text: "x" })).seq).toBe(1);
+    await expect(log.remove("../evil")).rejects.toThrow(/invalid session id/);
+  });
 });
 
 describe("AuditLog", () => {

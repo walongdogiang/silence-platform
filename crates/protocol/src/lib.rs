@@ -698,10 +698,22 @@ pub struct SessionPruneParams {
     pub keep: Vec<String>,
 }
 
-/// Params of `session.delete`. The audit log is kept. Result: `{deleted}`.
+/// Params of `session.delete`. The audit log is kept. Result: [`SessionDeleteResult`].
+/// On the TS core (T-032.5) a chat's Claude session is deleted too.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDeleteParams {
     pub session_ids: Vec<String>,
+}
+
+/// Result of `session.delete`. TS core only: `unknown` = ids it has no log for (Engine chats),
+/// `failed` = Claude could not delete the session (its log is kept).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SessionDeleteResult {
+    pub deleted: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
 }
 
 /// Params of `session.resume`. Result: [`SessionResumeResult`].
@@ -782,6 +794,15 @@ pub struct ChatTitleParams {
 pub struct SessionRenameParams {
     pub session_id: String,
     pub title: String,
+}
+
+/// Params of `session.archive` (served by the TS core only, T-032.5): Studio's Archive / Unarchive
+/// also archives the Claude session. Result: `{ "ok": true, "synced": bool }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionArchiveParams {
+    pub session_id: String,
+    #[serde(default = "default_true")]
+    pub archived: bool,
 }
 
 /// Result of `session.context` (`{ session_id, mode?, model? }`): what the next request of the
@@ -966,6 +987,10 @@ mod tests {
         assert_eq!(p.style.as_deref(), Some("concise"));
         let p: SessionPruneParams = serde_json::from_value(json!({"older_than_days": 30})).unwrap();
         assert!(p.keep.is_empty());
+        let a: SessionArchiveParams = serde_json::from_value(json!({"session_id": "s"})).unwrap();
+        assert!(a.archived);
+        let d = SessionDeleteResult { deleted: vec!["s".into()], ..Default::default() };
+        assert_eq!(serde_json::to_value(&d).unwrap(), json!({"deleted": ["s"]}));
     }
 
     #[test]

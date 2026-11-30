@@ -34,6 +34,11 @@ export type ChatTitleResult = { title: string };
  * shows the same name. Result `{ ok: true, synced }`; `synced: false` = no Claude session yet (no turn) or an Engine chat.
  */
 export type SessionRenameParams = { session_id: string; title: string };
+/**
+ * Params of `session.archive` (core only, T-032.5): Studio's Archive / Unarchive also archives the Claude
+ * session (`archived` defaults to true). Result `{ ok: true, synced }`, as `session.rename`.
+ */
+export type SessionArchiveParams = { session_id: string; archived?: boolean };
 /** Params of `session.context`. `mode` / `model` preview the UI's pick before it is synced to the session. */
 export type SessionContextParams = { session_id: string; mode?: SessionMode; model?: string };
 /** Result of `session.context`: what the next request of the session sends. */
@@ -78,9 +83,17 @@ export type SessionCreateParams = {
  */
 export type AuthHelloParams = { token: string };
 export type SessionPruneParams = { older_than_days: number; keep?: string[] };
-/** Params of `session.delete`. Audit log is kept. */
+/**
+ * Params of `session.delete`. Audit log is kept. On the core (T-032.5) a chat's Claude session is deleted
+ * too, and prune counts the Claude transcript's last change as use.
+ */
 export type SessionDeleteParams = { session_ids: string[] };
 export type SessionPruneResult = { deleted: string[] };
+/**
+ * Result of `session.delete`. Core only: `unknown` = ids it has no log for (Engine chats, sent on to the
+ * Engine), `failed` = Claude could not delete the session (its log is kept, try again).
+ */
+export type SessionDeleteResult = { deleted: string[]; unknown?: string[]; failed?: string[] };
 
 /** One MCP server in `.silence/mcp.json`. `env` values may use `${VAR}` (read from the Engine's environment). */
 export type McpServerConfig = {

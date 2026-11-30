@@ -1684,6 +1684,9 @@ export function App() {
   }
 
   function archiveThread(id: string, archived: boolean) {
+    // Lõi bật: lưu trữ / bỏ lưu trữ cả phiên Claude (T-032.5); lõi tắt thì main trả lời tại chỗ.
+    const sid = threads.find((t) => t.id === id)?.sessionId;
+    if (sid) void window.silence?.rpc("session.archive", { session_id: sid, archived }).catch(logRpcError);
     if (archived) {
       // Lưu trữ thì rời khỏi tab (như đóng tab), thread vẫn còn trong lịch sử.
       const wasActive = id === activeThreadId;
@@ -1828,8 +1831,24 @@ export function App() {
     return r.deleted.length;
   }
 
+  function logRpcError(e: unknown) {
+    setOutputLog((xs) => [...xs.slice(-199), `[error] ${e instanceof Error ? e.message : String(e)}`]);
+  }
+
+  /** Hết thời gian hoàn tác (toast đóng, hoặc một lần xoá khác thay toast): xoá thật ở lõi, cả phiên Claude (T-032.5). */
+  function commitDelete(u: { thread: ChatThread } | null) {
+    const sid = u?.thread.sessionId;
+    if (sid) void window.silence?.rpc("session.delete", { session_ids: [sid] }).catch(logRpcError);
+  }
+
+  function dismissUndo() {
+    commitDelete(undoDel);
+    setUndoDel(null);
+  }
+
   function deleteThread(id: string) {
     const index = threads.findIndex((t) => t.id === id);
+    commitDelete(undoDel);
     if (index >= 0) {
       const old = threads[index];
       // Chat đang mở: `lines` mới nhất nằm ở state, không phải bản trong `threads`.
@@ -2835,7 +2854,7 @@ export function App() {
             key={undoDel.thread.id}
             title={shownTitle(undoDel.thread.title, t)}
             onUndo={undoDelete}
-            onDismiss={() => setUndoDel(null)}
+            onDismiss={dismissUndo}
           />
         ) : null}
         {showHistory ? (

@@ -7,16 +7,16 @@ Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra 
 2026-11-30 · T-080 Terminal đổi cỡ theo khung (`terminal.resize`) · gộp vào T-099 · PR #141
 2026-11-30 · T-081 Chat mở lại từ lịch sử có terminal · gộp vào T-099 · PR #141
 2026-11-30 · T-095 Menu chuột phải trên tab chat · PR #139 · [chi tiết](tasks/archive/T-095-chat-tab-menu.md)
-2026-11-30 · T-032.6 Bỏ chép trùng nội dung chat vào event log lõi; Số liệu đọc transcript Claude · PR #138 · [chi tiết](tasks/T-032-core-history-context/T-032.6-eventlog-dedupe.md)
-2026-11-30 · T-032.4 Ô ngữ cảnh của chat lõi (session.context) · PR #140 · [chi tiết](tasks/T-032-core-history-context/T-032.4-context.md)
+2026-11-30 · T-032.6 Bỏ chép trùng nội dung chat vào event log lõi; Số liệu đọc transcript Claude · PR #138 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.6-eventlog-dedupe.md)
+2026-11-30 · T-032.4 Ô ngữ cảnh của chat lõi (session.context) · PR #140 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.4-context.md)
 2026-11-30 · T-093 Kiểu trả lời dễ hiểu (output style Readable) cho terminal, desktop app và 5ilence · PR #136 · [chi tiết](tasks/archive/T-093-reply-output-style.md)
-2026-11-30 · T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · PR #135 · [chi tiết](tasks/T-032-core-history-context/T-032.3-rewind-fork.md)
+2026-11-30 · T-032.3 Quay lại và tách chat từ một tin (rewind, fork) · PR #135 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.3-rewind-fork.md)
 2026-11-30 · T-090 Lệnh /search-claude tra tài liệu chính thức của Claude · PR #132 · [chi tiết](tasks/archive/T-090-claude-docs-lookup.md)
 2026-11-30 · T-091 Hồ sơ và skill cá nhân nạp qua cơ chế gốc của Claude CLI · PR #129 · [chi tiết](tasks/archive/T-091-cli-native-profile.md)
-2026-11-30 · T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · PR #125 · [chi tiết](tasks/T-032-core-history-context/T-032.2-resume-after-restart.md)
+2026-11-30 · T-032.2 Mở lại chat sau khi khởi động lại app thì nối tiếp đúng phiên Claude · PR #125 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.2-resume-after-restart.md)
 2026-11-30 · T-079 Chuyển luật quyền cũ sang `.claude/settings.local.json` · bỏ: máy duy nhất không có `permissions.yaml` cũ nào; lõi vẫn đọc file cũ nếu có
 2026-11-30 · T-078 Ánh xạ tool `Workflow` cho Risk Engine · bỏ: chỉ xuất hiện khi thư mục cấu hình Claude rỗng, không có trong cấu hình thật; gặp thì vẫn hỏi (`UNKNOWN_TOOL`)
-2026-11-30 · T-032.1 Tên chat và danh sách lấy của Claude · PR #122 · [chi tiết](tasks/T-032-core-history-context/T-032.1-titles-list.md)
+2026-11-30 · T-032.1 Tên chat và danh sách lấy của Claude · PR #122 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.1-titles-list.md)
 2026-11-29 · T-084 Explorer cột trái (Ctrl+B) và xem code kiểu VS Code · PR #120 · [chi tiết](tasks/archive/T-084-explorer.md)
 2026-11-29 · T-031 2.1b Lõi nhận fs.* và terminal (node-pty) · PR #114 · [chi tiết](tasks/archive/T-031-core-fs-terminal.md)
 2026-11-28 · T-074 Adapter Claude chạy như Claude trong terminal (4 chỗ lệch) · PR #115 · [chi tiết](tasks/archive/T-074-adapter-cli-parity.md)

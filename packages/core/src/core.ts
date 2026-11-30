@@ -1,4 +1,4 @@
-import { getSessionInfo, getSessionMessages, listSessions, renameSession } from "@anthropic-ai/claude-agent-sdk";
+import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { AuditLog } from "./store/audit.js";
@@ -49,6 +49,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
     sessionInfo: opts.sessions?.sessionInfo ?? ((id, dir) => getSessionInfo(id, dir ? { dir } : {})),
     renameBackend: opts.sessions?.renameBackend ?? ((id, title, dir) => renameSession(id, title, dir ? { dir } : {})),
+    // No folder: the SDK searches every project (a chat's worktree may be gone already).
+    deleteBackend: opts.sessions?.deleteBackend ?? ((id) => deleteSession(id)),
+    archiveBackend: opts.sessions?.archiveBackend ?? ((id, archived) => (archived ? archiveSession(id) : unarchiveSession(id))),
     ...(opts.sessions?.titleRetry ? { titleRetry: opts.sessions.titleRetry } : {}),
     externalMessages: opts.sessions?.externalMessages ?? (async (id, dir) => (await getSessionMessages(id, dir ? { dir } : {})) as never),
     log: new EventLog(dataDir),
@@ -88,6 +91,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.list", (p) => sessions.list(p));
   server.register("session.title", (p) => sessions.title(p));
   server.register("session.rename", (p) => sessions.rename(p));
+  server.register("session.archive", (p) => sessions.archive(p));
+  server.register("session.delete", (p) => sessions.delete(p));
+  server.register("session.prune", (p) => sessions.prune(p));
   server.register("session.context", (p) => sessions.context(p));
   server.register("session.rewind", (p) => sessions.rewind(p));
   server.register("session.fork", (p, ctx) => sessions.fork(p, ctx));
