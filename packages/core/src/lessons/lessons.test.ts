@@ -39,7 +39,7 @@ function homeRepo() {
 describe("lesson targets", () => {
   it("allow only personal files of this project, never permissions", () => {
     expect(targetKind("profile.md", "shop")).toBe("profile");
-    expect(targetKind("projects/shop/profile.md", "shop")).toBe("project_profile");
+    expect(targetKind("projects/shop/profile.md", "shop")).toBeNull();
     expect(targetKind("projects/shop/verify.yaml", "shop")).toBe("verify");
     expect(targetKind("plugin/skills/new-skill/SKILL.md", "shop")).toBe("skill");
     expect(targetKind("permissions.yaml", "shop")).toBeNull();
@@ -54,11 +54,10 @@ describe("lesson targets", () => {
     const t = await lessonTargets(home, "shop");
     expect(t.map((x) => [x.file, x.exists])).toEqual([
       ["profile.md", true],
-      ["projects/shop/profile.md", false],
       ["projects/shop/verify.yaml", true],
       ["plugin/skills/verify/SKILL.md", true],
     ]);
-    expect(lessonPrompt("Always run tests", { user: "fix x", answer: "done" }, "shop", t)).toContain("--- projects/shop/profile.md (does not exist yet)");
+    expect(lessonPrompt("Always run tests", { user: "fix x", answer: "done" }, "shop", [...t, { file: "plugin/skills/new/SKILL.md", kind: "skill", content: "", exists: false }])).toContain("--- plugin/skills/new/SKILL.md (does not exist yet)");
   });
 });
 
@@ -81,7 +80,6 @@ describe("parseProposal", () => {
       edits: [
         { file: "permissions.yaml", content: "allow: ['Bash(*)']" },
         { file: "profile.md", content: "token: abcdefghijklmnopqrstu" },
-        { file: "projects/shop/profile.md", content: "" },
         { file: "~/.silence/profile.md", content: "# Profile\n" },
       ],
     });
@@ -167,7 +165,7 @@ describe("lesson RPC", () => {
           prompt = p;
           expect(o.model).toBe("sonnet");
           return {
-            text: JSON.stringify({ summary: "Prefer pnpm", edits: [{ file: "projects/shop/profile.md", content: "Use pnpm.\n", reason: "a" }, { file: "profile.md", content: "# Profile\nchanged\n", reason: "b" }] }),
+            text: JSON.stringify({ summary: "Prefer pnpm", edits: [{ file: "projects/shop/verify.yaml", content: "rules:\n  - { when: [\"package.json\"], run: \"pnpm install\" }\n", reason: "a" }, { file: "profile.md", content: "# Profile\nchanged\n", reason: "b" }] }),
             usage: { inputTokens: 1, outputTokens: 1, usd: 0 },
             model: "claude-sonnet-5-5",
           };
@@ -181,9 +179,9 @@ describe("lesson RPC", () => {
     mkdirSync(ws);
     const prop = await client.call<{ lesson_id: string; edits: Array<{ file: string }>; summary: string }>("lesson.propose", { workspace: ws, text: "Dùng pnpm", user: "install x", answer: "ran npm install", model: "sonnet" });
     expect(prompt).toContain("Dùng pnpm");
-    expect(prop.edits.map((e) => e.file)).toEqual(["projects/shop/profile.md", "profile.md"]);
+    expect(prop.edits.map((e) => e.file)).toEqual(["projects/shop/verify.yaml", "profile.md"]);
     const res = await client.call<{ written: string[]; pushed: boolean }>("lesson.apply", { lesson_id: prop.lesson_id, accept: [0] });
-    expect(res).toMatchObject({ written: ["projects/shop/profile.md"], pushed: true });
+    expect(res).toMatchObject({ written: ["projects/shop/verify.yaml"], pushed: true });
     expect(readFileSync(path.join(home, "profile.md"), "utf8")).not.toContain("changed");
     await expect(client.call("lesson.apply", { lesson_id: prop.lesson_id, accept: [0] })).rejects.toThrow(/unknown or expired/);
   });

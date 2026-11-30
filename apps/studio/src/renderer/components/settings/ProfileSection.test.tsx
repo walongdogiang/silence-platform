@@ -5,36 +5,52 @@ import { searchSettings } from "../../settingsIndex";
 import { fileText, ProfileView, type ProfileStatus } from "./ProfileSection";
 
 const vi = translator("vi");
-const html = (status: ProfileStatus, workspace = "D:/w/shop") =>
+const html = (status: ProfileStatus) =>
   renderToStaticMarkup(
     <LangContext.Provider value="vi">
-      <ProfileView load={{ state: "ok", status }} workspace={workspace} />
+      <ProfileView load={{ state: "ok", status }} />
     </LangContext.Provider>,
   );
 
 const full: ProfileStatus = {
-  home: "C:\\Users\\me\\.silence",
-  profile: { path: "C:\\Users\\me\\.silence\\profile.md", lines: 28, loaded: true },
-  project: null,
+  home: "C:/Users/me/.silence",
+  profile: { path: "C:/Users/me/.silence/profile.md", lines: 28, loaded: true },
   projectName: "shop",
-  plugin: { path: "C:\\Users\\me\\.silence\\plugin", name: "silence-personal", skills: ["pr-flow", "verify"], loaded: true },
+  skills: ["pr-flow", "verify"],
+  cli: {
+    claudeMd: "C:/Users/me/.claude/CLAUDE.md",
+    importLine: "@~/.silence/profile.md",
+    profileImported: true,
+    skillsDir: "C:/Users/me/.claude/skills",
+    skills: [
+      { name: "pr-flow", state: "linked" },
+      { name: "verify", state: "linked" },
+    ],
+  },
   warnings: [],
 };
 
 describe("ProfileView", () => {
-  it("shows the profile, where to create the project profile, and the plugin skills", () => {
+  it("shows the profile and skills that Claude CLI loads", () => {
     const out = html(full);
-    expect(out).toContain("profile.md · 28 dòng · gửi kèm mọi chat");
-    expect(out).toContain("Hồ sơ project (shop)");
-    expect(out).toContain("Chưa có file: C:\\Users\\me\\.silence\\projects\\shop\\profile.md");
-    expect(out).toContain("silence-personal · skill: pr-flow, verify");
+    expect(out).toContain("profile.md · 28 dòng · Claude CLI nạp ở mọi chat");
+    expect(out).toContain("pr-flow, verify · đã nối vào ~/.claude/skills");
+    expect(out).not.toContain("Hồ sơ project");
     expect(out).not.toContain("Cảnh báo");
   });
 
-  it("lists warnings and marks files that were not loaded", () => {
-    const out = html({ ...full, profile: { ...full.profile!, loaded: false }, warnings: ["profile.md có thứ trông như secret"] });
+  it("says what Claude CLI does not get yet, with the warnings", () => {
+    const cli = { ...full.cli!, profileImported: false, skills: [{ name: "pr-flow", state: "linked" as const }, { name: "verify", state: "conflict" as const }] };
+    const out = html({ ...full, cli, warnings: ["Claude CLI chưa nạp hồ sơ"] });
+    expect(out).toContain("Claude CLI chưa nạp (xem Cảnh báo)");
+    expect(out).toContain("chưa nối: verify");
+    expect(out).toContain("<li>Claude CLI chưa nạp hồ sơ</li>");
+  });
+
+  it("marks a refused profile and an empty skills folder", () => {
+    const out = html({ ...full, profile: { ...full.profile!, loaded: false }, skills: [], warnings: ["profile.md có thứ trông như secret"] });
     expect(out).toContain("không nạp (xem Cảnh báo)");
-    expect(out).toContain("<li>profile.md có thứ trông như secret</li>");
+    expect(out).toContain("Chưa có skill: C:/Users/me/.silence/plugin/skills");
   });
 
   it("says the core is needed when it is off", () => {
@@ -50,6 +66,6 @@ describe("profile settings", () => {
 
   it("is reachable from the settings search", () => {
     expect(searchSettings("hồ sơ", vi).some((e) => e.section === "profile")).toBe(true);
-    expect(searchSettings("skill", vi).some((e) => e.id === "profile-plugin")).toBe(true);
+    expect(searchSettings("skill", vi).some((e) => e.id === "profile-skills")).toBe(true);
   });
 });

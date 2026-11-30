@@ -61,6 +61,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
     ...(opts.sessions?.worktreeBase ? { worktreeBase: opts.sessions.worktreeBase } : {}),
+    ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
     ...(opts.sessions?.maxConcurrent ? { maxConcurrent: opts.sessions.maxConcurrent } : {}),
   });
   server.register("core.ping", () => "pong");

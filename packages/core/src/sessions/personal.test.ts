@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import type { Backend, StartOptions } from "../backends/types.js";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
-import { loadPersonal, looksLikeSecret, projectName, PROFILE_MAX_LINES } from "./personal.js";
+import { linkPersonalToCli, loadPersonal, looksLikeSecret, profileImportLine, projectName, PROFILE_MAX_LINES } from "./personal.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -52,43 +52,67 @@ describe("projectName", () => {
   });
 });
 
+
 describe("loadPersonal", () => {
-  it("joins the profile and the project profile and loads a valid plugin", async () => {
+  it("reads the profile and skills, and reports what Claude CLI already has", async () => {
     const ws = gitRepo("shop");
-    const h = home({ "profile.md": "Nói tiếng Việt.\n", "projects/shop/profile.md": "Dùng pnpm.", ...PLUGIN });
-    const p = await loadPersonal(h, ws);
-    expect(p.systemAppend).toBe("Nói tiếng Việt.\n\n## Project: shop\n\nDùng pnpm.");
-    expect(p.project).toMatchObject({ name: "shop", lines: 1, loaded: true });
+    const h = home({ "profile.md": "Nói tiếng Việt.\n", ...PLUGIN });
+    const claude = tmp("claude-dir-");
+    const p = await loadPersonal(h, ws, claude);
+    expect(p.profile).toMatchObject({ lines: 1, loaded: true });
     expect(p.projectName).toBe("shop");
-    expect(p.plugin).toMatchObject({ name: "me", skills: ["pr-flow", "verify"], loaded: true });
-    expect(p.plugins).toEqual([path.join(h, "plugin")]);
-    expect(p.warnings).toEqual([]);
+    expect(p.skills).toEqual(["pr-flow", "verify"]);
+    expect(p.cli).toMatchObject({ profileImported: false, skills: [{ name: "pr-flow", state: "missing" }, { name: "verify", state: "missing" }] });
+    expect(p.warnings).toEqual([expect.stringContaining("Claude CLI chưa nạp hồ sơ")]);
+    expect((await loadPersonal(h, ws)).cli).toBeNull();
   });
 
-  it("refuses a profile holding a secret, warns on a long one, and skips a plugin without manifest", async () => {
+  it("refuses a profile holding a secret and warns on a long one", async () => {
     const long = Array.from({ length: PROFILE_MAX_LINES + 5 }, (_, i) => `- quy ước ${i}`).join("\n");
-    const h = home({ "profile.md": `token: abcdefghijklmnopqrstu\n`, "projects/x/profile.md": long, "plugin/skills/a/SKILL.md": "x" });
-    const ws = path.join(tmp("core-p-"), "x");
-    mkdirSync(ws);
-    const p = await loadPersonal(h, ws);
-    expect(p.profile).toMatchObject({ loaded: false });
-    expect(p.project).toMatchObject({ loaded: true, lines: PROFILE_MAX_LINES + 5 });
-    expect(p.systemAppend).toContain("## Project: x");
-    expect(p.systemAppend).not.toContain("token");
-    expect(p.plugins).toEqual([]);
-    expect(p.warnings).toHaveLength(3);
-    expect(p.warnings.join("\n")).toMatch(/secret[\s\S]*dòng[\s\S]*plugin\.json/);
+    expect((await loadPersonal(home({ "profile.md": `token: abcdefghijklmnopqrstu\n` }))).profile).toMatchObject({ loaded: false });
+    const p = await loadPersonal(home({ "profile.md": long }));
+    expect(p.profile).toMatchObject({ loaded: true, lines: PROFILE_MAX_LINES + 5 });
+    expect(p.warnings.join("\n")).toMatch(/dòng/);
   });
 
   it("is empty without ~/.silence", async () => {
     const p = await loadPersonal(path.join(tmp("none-"), "missing"));
-    expect(p).toMatchObject({ profile: null, project: null, plugin: null, plugins: [], warnings: [] });
-    expect(p.systemAppend).toBeUndefined();
+    expect(p).toMatchObject({ profile: null, skills: [], cli: null, warnings: [] });
+  });
+});
+
+describe("linkPersonalToCli", () => {
+  it("adds the import once, links each skill, keeps the user's text and other folders", async () => {
+    const h = home({ "profile.md": "Nói tiếng Việt.\n", ...PLUGIN });
+    const claude = tmp("claude-dir-");
+    writeFileSync(path.join(claude, "CLAUDE.md"), "# Của tôi\n- giữ nguyên");
+    mkdirSync(path.join(claude, "skills", "verify"), { recursive: true }); // someone else's skill named verify
+    expect(await linkPersonalToCli(h, claude)).toEqual([expect.stringContaining("import"), "skill pr-flow"]);
+    expect(readFileSync(path.join(claude, "CLAUDE.md"), "utf8")).toBe(`# Của tôi\n- giữ nguyên\n${profileImportLine(h)}\n`);
+    expect(readFileSync(path.join(claude, "skills", "pr-flow", "SKILL.md"), "utf8")).toBe("x");
+    expect(await linkPersonalToCli(h, claude)).toEqual([]);
+    const p = await loadPersonal(h, undefined, claude);
+    expect(p.cli).toMatchObject({ profileImported: true, skills: [{ name: "pr-flow", state: "linked" }, { name: "verify", state: "conflict" }] });
+    expect(p.warnings).toEqual([expect.stringContaining("skill verify")]);
+  });
+
+  it("does not import a profile holding a secret, and removes the link of a deleted skill", async () => {
+    const h = home({ "profile.md": "password = abcdefghijklmnopqrstu\n", "plugin/skills/gone/SKILL.md": "x" });
+    const claude = tmp("claude-dir-");
+    expect(await linkPersonalToCli(h, claude)).toEqual(["skill gone"]);
+    expect(existsSync(path.join(claude, "CLAUDE.md"))).toBe(false);
+    rmSync(path.join(h, "plugin", "skills", "gone"), { recursive: true });
+    expect(await linkPersonalToCli(h, claude)).toEqual(["removed gone"]);
+    expect(readdirSync(path.join(claude, "skills"))).toEqual([]);
+  });
+
+  it("writes ~ in the import for the default home", () => {
+    expect(profileImportLine(path.join(os.homedir(), ".silence"))).toBe("@~/.silence/profile.md");
   });
 });
 
 describe("personal layer in sessions", () => {
-  it("reads ~/.silence fresh for each session and reports it through profile.status", async () => {
+  it("links ~/.silence into Claude before each session, never appends it to the prompt, and reports it", async () => {
     const started: StartOptions[] = [];
     const fake: Backend = {
       info: { id: "fake", version: "0", capabilities: {} as never },
@@ -98,16 +122,28 @@ describe("personal layer in sessions", () => {
       },
     };
     const h = home({ "profile.md": "v1", ...PLUGIN });
-    const core = createCoreWithSessions({ host: "test", dataDir: tmp("core-data-"), home: h, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
+    const claude = tmp("claude-dir-");
+    const core = createCoreWithSessions({ host: "test", dataDir: tmp("core-data-"), home: h, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null, claudeDir: claude } });
     const [a, b] = memoryPair();
     core.server.attach(a);
     const client = new RpcClient(b);
     const ws = tmp("core-ws-");
-    const first = await client.call<{ personal: { profile: { loaded: boolean } } }>("session.create", { workspace: ws });
-    expect(first.personal.profile.loaded).toBe(true);
-    writeFileSync(path.join(h, "profile.md"), "v2");
-    await client.call("session.create", { workspace: ws });
-    expect(started.map((s) => s.systemAppend)).toEqual(["v1", "v2"]);
-    await expect(client.call("profile.status", { workspace: ws })).resolves.toMatchObject({ home: h, project: null, projectName: path.basename(ws), plugin: { skills: ["pr-flow", "verify"] }, warnings: [] });
+    const first = await client.call<{ personal: { profile: { loaded: boolean }; cli: { profileImported: boolean } } }>("session.create", { workspace: ws });
+    expect(first.personal).toMatchObject({ profile: { loaded: true }, cli: { profileImported: true } });
+    expect(started.map((s) => [s.systemAppend, s.plugins])).toEqual([[undefined, undefined]]);
+    await expect(client.call("profile.status", { workspace: ws })).resolves.toMatchObject({ home: h, projectName: path.basename(ws), skills: ["pr-flow", "verify"], cli: { skills: [{ state: "linked" }, { state: "linked" }] }, warnings: [] });
+  });
+
+  it("never touches the real ~/.claude for a home that is not the real ~/.silence", async () => {
+    const fake: Backend = {
+      info: { id: "fake", version: "0", capabilities: {} as never },
+      start: async () => ({ send: async () => {}, interrupt: async () => {}, close: async () => {} }),
+    };
+    const h = home({ "profile.md": "v1" });
+    const core = createCoreWithSessions({ host: "test", dataDir: tmp("core-data-"), home: h, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
+    const [a, b] = memoryPair();
+    core.server.attach(a);
+    const res = await new RpcClient(b).call<{ personal: { cli: unknown } }>("session.create", { workspace: tmp("core-ws-") });
+    expect(res.personal.cli).toBeNull();
   });
 });

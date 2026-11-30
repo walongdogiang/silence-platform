@@ -34,9 +34,9 @@ export interface StartOptions {
   model?: string;
   effort?: Effort;
   mode: Mode;
-  /** Personal profile appended to the backend's system prompt. */
+  /** Text appended to the backend's system prompt (not the personal profile: Claude CLI loads that itself, T-091). */
   systemAppend?: string;
-  /** Local plugin directories with the user's skills/subagents. */
+  /** Local plugin directories (personal skills reach Claude through `~/.claude/skills/`, T-091). */
   plugins?: string[];
   resume?: { backendSessionId: string; fork: boolean; atMessageId?: string };
   limits?: { maxTurns?: number; maxUsd?: number };

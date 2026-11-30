@@ -53,7 +53,7 @@ code:
 | --- | --- | --- | --- |
 | 1 | Hồ sơ cá nhân | Quy ước, sở thích, môi trường; ngắn (dưới 60 dòng) | `~/.silence/profile.md` |
 | 2 | Tri thức project | Kiến trúc, codemap, quyết định | Trong repo (`CLAUDE.md`, `AGENTS.md`, `docs/`), do chủ repo quyết định |
-| 3 | Kỹ năng | Skill, subagent, lệnh của người dùng | `~/.silence/plugin/` (plugin cục bộ) |
+| 3 | Kỹ năng | Skill của người dùng | `~/.silence/plugin/skills/` (nối vào `~/.claude/skills/`, T-091) |
 | 4 | Quy trình | Plan → làm → kiểm → PR; bước tất định xen bước agent | `~/.silence/workflows/` |
 | 5 | Kiểm chứng | "Định nghĩa xong" theo phạm vi file đổi; fail thì trả lỗi cho agent, tối đa 2 lần | `~/.silence/projects/<repo>/verify.yaml`, hoặc `.silence/verify.yaml` trong repo |
 | 6 | Vòng học | Bắt đầu thủ công: nút "ghi bài học" → agent đề xuất sửa trụ 1, 3, 4, 5 → người dùng duyệt | `~/.silence/lessons/` |
@@ -62,7 +62,7 @@ code:
 
 `~/.silence/` là một repo git, push lên **GitHub (private)** để không mất. Không bao giờ chứa secret; lõi chặn ghi secret vào đó.
 
-Trụ 1, 3, 4, 5, 6 là **của người dùng, không thuộc hãng nào và không ghi vào repo của người khác**. Với Claude, lõi nạp chúng qua `systemPrompt.append` và option `plugins` của SDK. Đổi hãng thì viết bộ chuyển cho hãng đó.
+Trụ 1, 3, 4, 5, 6 là **của người dùng, không thuộc hãng nào và không ghi vào repo của người khác**. Với Claude, Claude CLI tự nạp hồ sơ và skill (sửa ở T-091, 2026-11-30): `~/.claude/CLAUDE.md` có dòng `@~/.silence/profile.md`, mỗi skill là một junction trong `~/.claude/skills/`; lõi chỉ nối và báo trạng thái. Lý do: chat trong terminal và trong 5ilence phải giống nhau, còn cách cũ (`systemPrompt.append` + option `plugins`) chỉ có trong 5ilence. Hồ sơ theo project bỏ (chưa dùng; CLI không có chỗ đặt ngoài repo).
 
 ### Kiến trúc
 
@@ -87,7 +87,7 @@ Studio (Electron: main + renderer)          Điện thoại (PWA)
    - Luật quyền: Risk Engine đọc thêm luật trong file settings của Claude; "Luôn cho phép" ghi vào `.claude/settings.local.json` để terminal cũng dùng được; kho `~/.silence/*permissions.yaml` giữ cho luật riêng 5ilence ([permissions.md](../security/permissions.md)).
    - Tool: `tools` preset `claude_code`; `disallowedTools` chỉ cho tool đi vòng qua harness hoặc cần cloud, mỗi tên một lý do.
    - `env`: giữ toàn bộ môi trường, chỉ bỏ biến khoá API/nhà cung cấp và biến của app chủ.
-   - Hồ sơ qua `systemPrompt.append`; skill/subagent/lệnh cá nhân qua `plugins: [{ type: 'local', path: '~/.silence/plugin' }]`.
+   - Hồ sơ và skill cá nhân: Claude CLI tự nạp qua `~/.claude` (lõi nối, `sessions/personal.ts::linkPersonalToCli`, T-091); lõi không truyền `systemPrompt.append` hay `plugins` cá nhân.
 7. **Duyệt cấu hình repo:** hook, `env`, `apiKeyHelper` trong `.claude/settings.json`, server trong `.mcp.json`, lệnh slash của project chạy ngoài tool call hoặc đổi môi trường. Lõi đọc trước khi mở session và hỏi người dùng một lần cho mỗi nội dung (theo hash).
 8. **Không tự dựng sandbox.** Tương tác: Risk Engine + sandbox của hãng khi có (Claude: option `sandbox`, `failIfUnavailable: true`, chỉ macOS/Linux/WSL2) + snapshot git theo lượt. Không người trông: mỗi job một **container** (mẫu Dev Container + firewall), dùng chung cho mọi backend. Hệ quả: trên Windows native, khi tương tác **không có sandbox**.
 9. **Chạy nền:** lịch và theo dõi PR chạy khi lõi đang chạy (máy thức). Lượt lỡ do máy ngủ thì **chạy bù một lần** khi thức dậy. Máy tắt thì không chạy; trạng thái trên GitHub vẫn đúng ([ADR 0003](0003-pr-watch.md)). Không có runner trên cloud.

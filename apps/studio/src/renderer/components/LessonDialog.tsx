@@ -6,7 +6,7 @@ import { DiffTable } from "./CodeView";
 import { DiffStat } from "./DiffCard";
 
 /** `lesson.propose` result (TS core, roadmap 1.9). */
-export type LessonEdit = { file: string; kind: "profile" | "project_profile" | "verify" | "skill"; before: string; after: string; reason: string; isNew: boolean };
+export type LessonEdit = { file: string; kind: "profile" | "verify" | "skill"; before: string; after: string; reason: string; isNew: boolean };
 export type LessonProposal = { lesson_id: string; project: string; model: string; summary: string; edits: LessonEdit[]; warnings: string[] };
 /** `lesson.apply` result. */
 export type LessonApplied = { written: string[]; lessonFile: string; commit: string | null; pushed: boolean; note?: string };

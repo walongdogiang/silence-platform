@@ -92,7 +92,7 @@ function setup(script: Script, opts: { unattended?: boolean; mode?: string; exte
 }
 
 describe("SessionManager", () => {
-  it("runs a turn: profile/plugin in options, Risk Engine decides, user answers an ask, logs and snapshot", async () => {
+  it("runs a turn: profile stays out of the prompt (Claude CLI loads it, T-091), Risk Engine decides, user answers an ask, logs and snapshot", async () => {
     const outs: unknown[] = [];
     const t = setup(async function* ({ input, hook }) {
       await input.next();
@@ -109,8 +109,8 @@ describe("SessionManager", () => {
     const sid = await t.start();
     expect(sid).toBe("core-1");
     const o = t.options();
-    expect(o.systemPrompt).toMatchObject({ append: "Tôi là một lập trình viên." });
-    expect(o.plugins).toEqual([{ type: "local", path: path.join(t.home, "plugin") }]);
+    expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
+    expect(o.plugins).toBeUndefined();
     expect(o.cwd).toBe(path.resolve(t.ws));
 
     await t.client.call("session.prompt", { session_id: sid, text: "làm đi" });

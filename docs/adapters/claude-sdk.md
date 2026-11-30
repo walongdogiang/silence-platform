@@ -23,7 +23,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | Interface `Backend` | Agent SDK |
 | --- | --- |
 | `start` | `query({ prompt: AsyncIterable<SDKUserMessage>, options })`, **streaming input** (bắt buộc cho `interrupt`, `setPermissionMode`, `setModel`) |
-| `options` cố định | `settingSources: ['user', 'project', 'local']` · `permissionMode: 'default'` · `tools: { type: 'preset', preset: 'claude_code' }` + `disallowedTools` (mục Cấu hình như terminal) · `systemPrompt: { type: 'preset', preset: 'claude_code', append: <hồ sơ cá nhân> }` · `plugins: [{ type: 'local', path: '~/.silence/plugin' }]` · `includePartialMessages: true` · `hooks.PreToolUse` · `canUseTool` · `cwd` · `env` (mục Xác thực) |
+| `options` cố định | `settingSources: ['user', 'project', 'local']` · `permissionMode: 'default'` · `tools: { type: 'preset', preset: 'claude_code' }` + `disallowedTools` (mục Cấu hình như terminal) · `systemPrompt: { type: 'preset', preset: 'claude_code' }` (hồ sơ và skill cá nhân Claude CLI tự nạp qua `~/.claude`, T-091) · `includePartialMessages: true` · `hooks.PreToolUse` · `canUseTool` · `cwd` · `env` (mục Xác thực) |
 | `resume` / `fork` | `resume: backendSessionId`, `forkSession: true`, `resumeSessionAt: atMessageId` |
 | `limits` | `maxTurns`, `maxBudgetUsd` (chi phí do client ước tính) |
 | `send` | đẩy `SDKUserMessage` vào hàng đợi input của `query` |
