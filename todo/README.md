@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-100
+Mã tiếp theo: T-101
 
 ## Now
 
@@ -41,6 +41,7 @@ Mã tiếp theo: T-100
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
 - T-088 Bỏ danh sách 40 file phẳng trong khung diff vì trùng Explorer (phát sinh T-084)
+- T-100 Studio chạy từ worktree (`npm run studio` trong `.claude/worktrees/…`) nạp `@silence/core` từ `node_modules` của thư mục chính, tức lõi cũ của `main` đang checkout, nên thử tính năng lõi trên worktree cho kết quả sai (vd T-099: shell khởi động lại mỗi lần đổi chat). Hướng: main ưu tiên lõi của chính checkout, hoặc cảnh báo khi phiên bản lõi khác renderer (phát sinh T-099, đã thấy trên app)
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-083 Test lõi `worktrees.test.ts` "splits when the first chat left uncommitted changes…" đôi khi quá 5 s khi chạy cả bộ (chạy riêng xanh): nới timeout hoặc làm nhẹ (phát sinh T-031)
 - T-023 [kit] Chống các chat đụng nhau (phần 2): nhật ký sửa file, hỏi khi sửa trùng file · [chi tiết](tasks/T-023-file-activity-warn.md)
