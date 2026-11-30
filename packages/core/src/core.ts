@@ -88,6 +88,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.list", (p) => sessions.list(p));
   server.register("session.title", (p) => sessions.title(p));
   server.register("session.rename", (p) => sessions.rename(p));
+  server.register("session.context", (p) => sessions.context(p));
   server.register("session.rewind", (p) => sessions.rewind(p));
   server.register("session.fork", (p, ctx) => sessions.fork(p, ctx));
   server.register("repo_config.review", (p) => sessions.reviewRepoConfig(p));

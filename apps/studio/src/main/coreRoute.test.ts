@@ -28,7 +28,6 @@ describe("routeRpc", () => {
 
   it("answers Engine-only settings locally and refuses what the core cannot do yet", () => {
     expect(routeRpc("session.set_effort", { session_id: "core-1", effort: "high" }, true, ids)).toEqual({ to: "local", result: {} });
-    expect(routeRpc("session.context", { session_id: "core-1" }, true, ids)).toMatchObject({ to: "error" });
   });
 });
 
@@ -40,6 +39,14 @@ describe("rewind and fork (T-032.3)", () => {
       expect(routeRpc(m, { session_id: "old-engine", keep_user_turns: 1 }, true, ids)).toEqual({ to: "engine" });
       expect(routeRpc(m, p, false, ids)).toEqual({ to: "engine" });
     }
+  });
+});
+
+describe("session.context (T-032.4)", () => {
+  it("goes to the core for core chats, to the Engine for the others", () => {
+    const p = { session_id: "core-1", mode: "agent", model: "sonnet" };
+    expect(routeRpc("session.context", p, true, ids)).toEqual({ to: "core", method: "session.context", params: p });
+    expect(routeRpc("session.context", { session_id: "old-engine" }, true, ids)).toEqual({ to: "engine" });
   });
 });
 

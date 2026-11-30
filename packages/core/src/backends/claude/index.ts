@@ -11,10 +11,11 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { Backend, BackendEvent, BackendHooks, Capabilities, Decision, Effort, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import type { Backend, BackendEvent, BackendHooks, Capabilities, ContextSnapshot, Decision, Effort, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
+import { toContextSnapshot } from "./context.js";
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -318,6 +319,10 @@ class ClaudeSession implements SessionHandle {
 
   async rewindFiles(userMessageId: string): Promise<void> {
     await this.q.rewindFiles(userMessageId);
+  }
+
+  async contextUsage(): Promise<ContextSnapshot> {
+    return toContextSnapshot(await this.q.getContextUsage({ detail: "summary" }));
   }
 
   async close(): Promise<void> {

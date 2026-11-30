@@ -129,7 +129,7 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   // Claude names every session itself: read that name instead of calling a model (T-032.1).
   if (method === "chat.title") return { to: "core", method: "session.title", params: { session_id: sid } };
   // Rewind / fork through Claude's own session and file checkpoints, like the CLI's `/rewind` (T-032.3).
-  if (method === "session.rewind" || method === "session.fork") return { to: "core", method, params: p };
+  if (method === "session.rewind" || method === "session.fork" || method === "session.context") return { to: "core", method, params: p };
   return { to: "error", message: `${method} is not available on core sessions yet` };
 }
 
