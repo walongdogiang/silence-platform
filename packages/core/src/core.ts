@@ -110,6 +110,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const max = typeof q.max_entries === "number" && q.max_entries > 0 ? Math.floor(q.max_entries) : wsFs.TREE_MAX_DEFAULT;
     return { tree: await wsFs.tree(text(q.workspace, "workspace"), max) };
   });
+  server.register("fs.list", async (p) => {
+    const q = params(p);
+    return { entries: await wsFs.list(text(q.workspace, "workspace"), typeof q.path === "string" ? q.path : "") };
+  });
   server.register("fs.read", async (p) => {
     const q = params(p);
     return { text: await wsFs.read(text(q.workspace, "workspace"), text(q.path, "path")) };

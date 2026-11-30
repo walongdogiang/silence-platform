@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ancestors, buildTree, filterTree, parentPath, visibleRows, TREE_TRUNCATED } from "./fileTree";
+import { ancestors, buildTree, filterTree, joinPath, parentPath, treeFromDirs, visibleRows, TREE_TRUNCATED, type DirState } from "./fileTree";
 
 const PATHS = ["src", "src/b.ts", "src/A.tsx", "src/lib", "src/lib/x.ts", "README.md", "a.json", "file10.txt", "file2.txt"];
 
@@ -73,5 +73,37 @@ describe("ancestors / parentPath", () => {
     expect(ancestors("c.ts")).toEqual([]);
     expect(parentPath("a/b/c.ts")).toBe("a/b");
     expect(parentPath("c.ts")).toBe("");
+  });
+});
+
+describe("treeFromDirs", () => {
+  const ok = (entries: { name: string; dir: boolean }[]): DirState => ({ status: "ok", entries });
+
+  it("keeps an empty folder a folder and leaves unread folders without children", () => {
+    const dirs = new Map<string, DirState>([
+      ["", ok([{ name: "b.txt", dir: false }, { name: "empty", dir: true }, { name: "src", dir: true }, { name: "lib", dir: true }])],
+      ["empty", ok([])],
+      ["src", ok([{ name: "x.ts", dir: false }, { name: "deep", dir: true }])],
+      ["lib", { status: "loading" }],
+    ]);
+    const root = treeFromDirs(dirs);
+    expect(root.children.map((n) => [n.name, n.dir])).toEqual([["empty", true], ["lib", true], ["src", true], ["b.txt", false]]);
+    expect(root.children[0].children).toEqual([]);
+    expect(root.children[1].children).toEqual([]);
+    const src = root.children[2];
+    expect(src.children.map((n) => n.path)).toEqual(["src/deep", "src/x.ts"]);
+    expect(src.children[0]).toMatchObject({ dir: true, children: [] });
+  });
+
+  it("is empty before the root is read, and shows open folders through visibleRows", () => {
+    expect(treeFromDirs(new Map()).children).toEqual([]);
+    const root = treeFromDirs(new Map([["", ok([{ name: "a", dir: true }])], ["a", ok([{ name: "f", dir: false }])]]));
+    expect(names(visibleRows(root, new Set()))).toEqual(["a"]);
+    expect(names(visibleRows(root, new Set(["a"])))).toEqual(["a", "f"]);
+  });
+
+  it("joins paths from the root", () => {
+    expect(joinPath("", "a")).toBe("a");
+    expect(joinPath("a/b", "c")).toBe("a/b/c");
   });
 });

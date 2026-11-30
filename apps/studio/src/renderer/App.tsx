@@ -354,10 +354,6 @@ export function App() {
     const raw = localStorage.getItem("silence.shell.explorerWidth");
     return clampExplorerWidth(raw ? Number(raw) : EXPLORER_DEFAULT);
   });
-  /** Explorer tree (`fs.tree`, up to 5000 entries): `null` while loading. Separate from `tree` (composer @-mentions). */
-  const [explorerPaths, setExplorerPaths] = useState<string[] | null>(null);
-  const [explorerError, setExplorerError] = useState<string | undefined>();
-  const [explorerReload, setExplorerReload] = useState(0);
   /** URL to open in the Preview tab (chat link, Ports); `n` makes repeats count. */
   const [previewReq, setPreviewReq] = useState<{ url: string; n: number } | null>(null);
   const paneNow = useRef({ open: panelOpen, tab: panelTab });
@@ -769,33 +765,6 @@ export function App() {
     const id = window.setTimeout(() => localStorage.setItem("silence.shell.explorerWidth", String(explorerWidth)), 200);
     return () => window.clearTimeout(id);
   }, [explorerWidth]);
-
-  // Explorer tree: load when the workspace changes or on Refresh; one retry while the Engine/core is still starting.
-  useEffect(() => {
-    if (!workspace || !explorerOpen) return;
-    let stop = false;
-    let retry: number | undefined;
-    setExplorerError(undefined);
-    const load = async (attempt: number) => {
-      try {
-        const r = (await window.silence.rpc("fs.tree", { workspace, max_entries: 5000 })) as { tree: string };
-        if (!stop) setExplorerPaths(r.tree.split("\n").filter(Boolean));
-      } catch (e) {
-        if (stop) return;
-        if (attempt === 0) retry = window.setTimeout(() => void load(1), 1500);
-        else setExplorerError(e instanceof Error ? e.message : String(e));
-      }
-    };
-    void load(0);
-    return () => {
-      stop = true;
-      window.clearTimeout(retry);
-    };
-  }, [workspace, explorerOpen, explorerReload]);
-
-  useEffect(() => {
-    setExplorerPaths(null);
-  }, [workspace]);
 
   // App shortcuts pressed while the Preview page had focus come back from main: replay them here.
   useEffect(
@@ -2761,16 +2730,14 @@ export function App() {
       <div className="shell-row">
       {explorerOpen ? (
         <Explorer
+          key={workspace}
           workspace={workspace}
           wsName={wsName}
-          paths={explorerPaths}
-          error={explorerError}
           activePath={reviewOpen ? file : null}
           badges={explorerBadges}
           width={explorerWidth}
           onResize={setExplorerWidth}
           onOpen={(p) => void openFile(p)}
-          onRefresh={() => setExplorerReload((n) => n + 1)}
           onOpenWorkspace={() => void openWorkspace()}
         />
       ) : null}

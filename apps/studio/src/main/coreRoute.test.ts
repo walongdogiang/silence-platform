@@ -52,7 +52,7 @@ describe("session.context (T-032.4)", () => {
 
 describe("files, terminal and data folder (2.1b)", () => {
   it("go to the core when it runs, and to the Engine otherwise", () => {
-    for (const m of ["fs.tree", "fs.read", "fs.read_image"]) {
+    for (const m of ["fs.tree", "fs.list", "fs.read", "fs.read_image"]) {
       const p = { workspace: "D:/w", path: "a.txt" };
       expect(routeRpc(m, p, true, ids)).toEqual({ to: "core", method: m, params: p });
       expect(routeRpc(m, p, false, ids)).toEqual({ to: "engine" });

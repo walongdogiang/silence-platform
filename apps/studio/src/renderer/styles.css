@@ -4607,6 +4607,8 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .explorer-row.badge-add .explorer-dot { background: var(--success); }
 .explorer-note { margin: 6px 12px; font-size: 12px; color: var(--text-muted); }
 .explorer-note.error { color: var(--error); }
+.explorer-pending { cursor: default; color: var(--text-muted); font-size: 12px; }
+.explorer-pending.error { color: var(--error); }
 .explorer-empty { padding: 12px; display: flex; flex-direction: column; gap: 10px; color: var(--text-muted); font-size: 12px; }
 .explorer-empty p { margin: 0; }
 .explorer-open-ws {
