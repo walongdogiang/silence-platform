@@ -104,6 +104,7 @@ describe("SessionManager", () => {
       outs.push(await hook("Edit", { file_path: "a.txt", old_string: "world", new_string: "5ilence" }, "t4"));
       yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "hello world" }] } };
       yield text("chào");
+      yield { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 0.92, resetsAt: 200, status: "allowed_warning" } } } };
       yield result;
     });
     const sid = await t.start();
@@ -145,7 +146,10 @@ describe("SessionManager", () => {
       ["Edit", "allow", "policy"],
     ]);
     expect(recs.some((r) => r.body.type === "session.backend" && r.body.backendSessionId === "b-1")).toBe(true);
-    expect(recs.some((r) => r.body.type === "event" && (r.body.event as { type: string }).type === "text.delta")).toBe(false);
+    // The chat itself stays in Claude's transcript (T-032.6): no prompt, reply or event copies.
+    expect(recs.filter((r) => r.body.type === "user" || r.body.type === "event")).toEqual([]);
+    expect(JSON.stringify(recs)).not.toContain("làm đi");
+    expect(recs.find((r) => r.body.type === "quota")?.body).toEqual({ type: "quota", status: "warning", utilization: 0.92, window: "seven_day", resetsAt: 200_000 });
     const audit = await new AuditLog(t.dataDir).query(sid);
     expect(audit.filter((e) => e.kind === "decision")).toHaveLength(4);
     expect(audit.some((e) => e.kind === "usage" && e.usd === 0.01)).toBe(true);

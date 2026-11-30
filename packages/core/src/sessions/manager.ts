@@ -11,7 +11,7 @@ import { changedSince, takeSnapshot } from "../git/snapshot.js";
 import { cutPoint } from "./rewind.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
-import { coreSessionMetrics, externalSessionMetrics, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
+import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
 import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
@@ -542,7 +542,6 @@ export class SessionManager {
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
     s.tainted = false;
-    await this.o.log.append(s.id, { type: "user", text });
     try {
       const ref = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, s.turn);
       if (ref) {
@@ -914,46 +913,65 @@ export class SessionManager {
     return { lines: transcriptLines(await this.o.externalMessages(id, str(p.workspace))) };
   }
 
-  /** Roadmap 1.10: 5ilence sessions (event log) next to outside Claude sessions, last `days` days. */
+  /** Roadmap 1.10: 5ilence sessions (event log + their Claude transcript) next to outside Claude sessions, last `days` days. */
   async metricsSummary(params: unknown): Promise<MetricsSummary> {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     const days = typeof p.days === "number" && p.days >= 1 ? Math.min(Math.floor(p.days), 365) : 30;
     await this.settle();
+    const cutoff = Date.now() - days * 86_400_000;
+    const read = this.o.externalMessages;
+    // Transcript reads, a few at a time: reading hundreds one by one took ~10s on a cold cache.
+    const jobs: Array<() => Promise<void>> = [];
     const core: SessionMetrics[] = [];
+    // Since T-032.6 a core chat's cost estimate is only in the audit log.
+    const usd = new Map<string, number>();
+    for (const e of await this.o.audit.query(undefined, Number.MAX_SAFE_INTEGER).catch(() => [])) {
+      if (e.kind === "usage" && e.session) usd.set(e.session, (usd.get(e.session) ?? 0) + (Number(e.usd) || 0));
+    }
     for (const s of await this.o.log.list()) {
-      const m = coreSessionMetrics(s.id, await this.o.log.read(s.id));
-      if (m) core.push(m);
+      const recs = await this.o.log.read(s.id);
+      const own = { usd: usd.get(s.id) ?? 0 };
+      // Chat content is in Claude's transcript; read it only for chats the summary can show.
+      if (read && s.backendSessionId && !isLegacyLog(recs) && localDay(s.startedAt) >= localDay(cutoff)) {
+        const bid = s.backendSessionId;
+        jobs.push(async () => {
+          const messages = await read(bid, s.cwd).catch(() => undefined);
+          const m = coreSessionMetrics(s.id, recs, { ...own, ...(messages ? { messages } : {}) });
+          if (m) core.push(m);
+        });
+      } else {
+        const m = coreSessionMetrics(s.id, recs, own);
+        if (m) core.push(m);
+      }
     }
     const external: SessionMetrics[] = [];
-    if (this.o.externalMessages) {
-      const cutoff = Date.now() - days * 86_400_000;
+    if (read) {
       const { sessions } = await this.externalSessions({ limit: 500 });
-      const read = this.o.externalMessages;
-      const pending: typeof sessions = [];
       for (const x of sessions) {
         const modified = Date.parse(x.updated_at);
         if (modified < cutoff) continue;
         const hit = this.externalCache.get(x.backend_session_id);
-        if (hit && hit.key === modified) external.push(hit.m);
-        else pending.push(x);
-      }
-      // Cold cache: reading hundreds of transcripts one by one took ~10s, so read a few at a time.
-      let next = 0;
-      const worker = async (): Promise<void> => {
-        while (next < pending.length) {
-          const x = pending[next++]!;
+        if (hit && hit.key === modified) {
+          external.push(hit.m);
+          continue;
+        }
+        jobs.push(async () => {
           try {
             const msgs = await read(x.backend_session_id, x.workspace || undefined);
             const m = externalSessionMetrics(x.backend_session_id, x.workspace, Date.parse(x.created_at ?? x.updated_at), msgs);
-            this.externalCache.set(x.backend_session_id, { key: Date.parse(x.updated_at), m });
+            this.externalCache.set(x.backend_session_id, { key: modified, m });
             external.push(m);
           } catch {
             /* unreadable transcript: leave it out */
           }
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(EXTERNAL_READ_CONCURRENCY, pending.length) }, worker));
+        });
+      }
     }
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < jobs.length) await jobs[next++]!();
+    };
+    await Promise.all(Array.from({ length: Math.min(EXTERNAL_READ_CONCURRENCY, jobs.length) }, worker));
     return summarize(core, external, days);
   }
 
@@ -1138,7 +1156,7 @@ export class SessionManager {
       const ok = failed.length === 0;
       const round = s.verifyRound;
       const retry = !ok && round < MAX_FIX_ROUNDS && s.running;
-      await this.o.log.append(s.id, { type: "verify", ok, commands: checks.map((r) => r.command), ...(ok ? {} : { output: failed.map((r) => `$ ${r.command}\n${r.output}`).join("\n\n").slice(0, 8000) }) });
+      await this.o.log.append(s.id, { type: "verify", ok, round, commands: checks.map((r) => r.command), ...(ok ? {} : { output: failed.map((r) => `$ ${r.command}\n${r.output}`).join("\n\n").slice(0, 8000) }) });
       this.track(this.o.audit.append({ session: s.id, kind: "verify", detail: { ok, round, source: cfg.source, changed: changed.length, checks: checks.map((r) => ({ command: r.command, ok: r.ok, skipped: r.skipped, ms: r.ms })) } }));
       this.emit(s, { type: "verify", ok, round, final: !retry, source: cfg.source, changed: changed.length, checks });
       if (retry) {
@@ -1235,7 +1253,7 @@ export class SessionManager {
     const out = this.toClient(s, ev);
     if (out) this.emit(s, out);
     if (ev.type === "ready") s.backendSessionId = ev.backendSessionId;
-    if (ev.type !== "text.delta" && ev.type !== "thinking.delta") this.track(this.log(s, ev));
+    if (ev.type === "ready" || ev.type === "quota") this.track(this.log(s, ev));
     if (ev.type === "usage") {
       this.track(this.o.audit.append({ session: s.id, kind: "usage", inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, usd: ev.usd, detail: { usdKind: ev.usdKind, cacheRead: ev.cacheRead, cacheWrite: ev.cacheWrite } }));
     }
@@ -1251,10 +1269,19 @@ export class SessionManager {
     while (this.inflight.size) await Promise.all([...this.inflight]);
   }
 
+  /** Only what Claude's transcript lacks: the chat's Claude session id and quota reports (T-032.6). */
   private async log(s: Session, ev: BackendEvent): Promise<void> {
     try {
       if (ev.type === "ready") await this.o.log.append(s.id, { type: "session.backend", backendSessionId: ev.backendSessionId });
-      await this.o.log.append(s.id, { type: "event", event: ev as unknown as Record<string, unknown> });
+      else if (ev.type === "quota") {
+        await this.o.log.append(s.id, {
+          type: "quota",
+          status: ev.status,
+          ...(typeof ev.utilization === "number" ? { utilization: ev.utilization } : {}),
+          ...(typeof ev.window === "string" ? { window: ev.window } : {}),
+          ...(typeof ev.resetsAt === "number" ? { resetsAt: ev.resetsAt } : {}),
+        });
+      }
     } catch {
       /* logging must not break the turn */
     }

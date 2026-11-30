@@ -84,11 +84,11 @@ Lỗi hoặc huỷ khi đang chờ `decide` → adapter coi là `deny` với lý
 | --- | --- | --- |
 | `ready` | `backendSessionId`, `model`, `tools[]`, `backendVersion`, `auth` = `{ source, account? }` | Lõi kiểm `auth.source`; sai nguồn thì đóng session |
 | `text.delta` / `thinking.delta` | `text` | stream |
-| `message` | `role`, `content`, `messageId` | ghi event log |
+| `message` | `role`, `content`, `messageId` | không ghi event log: nội dung chat chỉ nằm trong transcript Claude (T-032.6) |
 | `tool.start` | `callId`, `name`, `args` | sau khi đã `allow` |
 | `tool.end` | `callId`, `ok`, `output` (đã cắt), `files?`, `untrusted` | `untrusted` = output từ nguồn ngoài (web, MCP chưa tin cậy) → lõi bật taint, Risk Engine siết lại |
 | `usage` | `inputTokens`, `outputTokens`, `cacheRead`, `cacheWrite`, `usd`, `usdKind`, `model` | cộng dồn theo lượt |
-| `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?` | dừng việc nền |
+| `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?` | dừng việc nền; ghi event log (`quota`, cho trang Số liệu) |
 | `compacted` | `trigger`, `preTokens` | |
 | `subagent` | `callId`, `state`, `summary?` | |
 | `mode` | `mode` (`agent`/`plan`) | backend tự đổi chế độ (Claude `EnterPlanMode`, duyệt plan; SDK báo `system/status.permissionMode`). Lõi đổi `mode` của session (giữ `ask`) và phát `mode_changed` |
@@ -107,7 +107,7 @@ start ──ready──► idle ──send──► running ──turn.end──
                    └── resume / fork                │ quota ──► paused (lõi giữ việc)
 ```
 
-- **Resume:** lõi lưu `sessionId ↔ backendSessionId` trong `events.jsonl`.
+- **Resume:** lõi lưu `sessionId ↔ backendSessionId` trong `events.jsonl`. Log này chỉ giữ phần 5ilence thêm (`session.start/backend/end`, `decision`, `verify` có `round`, `quota`, `lesson`); log trước T-032.6 còn bản ghi `user`/`event` vẫn đọc được.
 - **Fork:** `resume.fork`; backend không hỗ trợ → lõi phát lại lịch sử dạng chữ vào session mới.
 - **Tiến trình của hãng chết:** session thành `error{backend_crashed}`; chỉ resume khi người dùng gửi tiếp; không tự chạy lại lượt dở.
 - **Lõi tắt hay khởi động lại:** mọi `decide` đang chờ thành `deny`; session đang chạy kết thúc.
