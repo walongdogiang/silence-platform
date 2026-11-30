@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: feat/T-093-reply-output-style
-pr:
+pr: 136
 created: 2026-11-30
 updated: 2026-11-30
 ---
