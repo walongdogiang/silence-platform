@@ -124,7 +124,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Ảnh ở UI: dán/kéo-thả/thu nhỏ, lightbox, IndexedDB, ảnh workspace trong câu trả lời | `renderer/pastedImages.ts`, `imageStore.ts`, `workspaceImages.ts`, `components/ImageLightbox.tsx`, `components/WorkspaceImage.tsx`, `components/VisualBlock.tsx` (khối ```svg), `components/ImageFrame.tsx` (hover Tải/Copy/Chỉnh sửa), `components/ImageEditor.tsx` + `imageEdit.ts` (trình đánh dấu, undo/redo, prompt), `imageActions.ts` (tải/copy/ghép PNG) |
 | Ô nhập, mode, model | `renderer/components/Composer.tsx`, `renderer/modes.ts`, `renderer/models.ts` |
 | Diff | `renderer/components/DiffPane.tsx`, `DiffCard.tsx`, `renderer/unifiedDiff.ts`, `renderer/diffSummary.ts` |
-| Lịch sử chat, tab | `renderer/components/ChatHistoryPanel.tsx`, `ChatTabBar.tsx` |
+| Lịch sử chat, tab | `renderer/components/ChatHistoryPanel.tsx`, `ChatTabBar.tsx`; menu chung của lịch sử ⋯ và chuột phải tab: `chatMenu.tsx` (`ChatMenu`, `closeTargets`) |
 | Khung cửa sổ | `renderer/components/TitleBar.tsx`, `Sidebar.tsx`, `SidePanel.tsx` (cột pane phải), `renderer/paneLayout.ts` |
 | Cây thư mục (Explorer, Ctrl+B), icon file | `renderer/components/Explorer.tsx`, `renderer/fileTree.ts`, `renderer/fileIcons.ts` + `assets/file-icons/` |
 | Màu code / ngôn ngữ của file trong Monaco | `renderer/monaco.ts` → `defineSilenceThemes`, ngôn ngữ `ignore`; `renderer/syntax.ts` → `languageFor` |

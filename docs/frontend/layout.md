@@ -6,6 +6,7 @@ code:
   - apps/studio/src/renderer/components/TitleBar.tsx
   - apps/studio/src/renderer/components/ChatTabBar.tsx
   - apps/studio/src/renderer/components/ChatHistoryPanel.tsx
+  - apps/studio/src/renderer/components/chatMenu.tsx
   - apps/studio/src/renderer/components/DiffPane.tsx
   - apps/studio/src/renderer/components/Explorer.tsx
   - apps/studio/src/renderer/fileTree.ts
@@ -53,7 +54,7 @@ flowchart LR
 - **Chat Workspace** (khi hiện): hàng tab ngang trên khung chat + hội thoại giữa + lịch sử phải. Tab không đè panel lịch sử.
 - **Thanh Agents** (panel lịch sử phải): nút góc trên phải ẩn/hiện panel — tooltip `Toggle Agents Side Bar (Ctrl+Alt+U)`. Khi ẩn, nút hiện lại ở cuối hàng tab. Không xóa lịch sử.
 - **Ẩn Chat Workspace:** titlebar còn; vùng giữa trống. Bấm icon Chat lại để hiện cả khối.
-- **Tab ngang** (`ChatTabBar.tsx`): icon bong bóng + tiêu đề + nút đóng; nút + = New Agent. Đóng tab không xóa lịch sử. Click lịch sử → mở/focus tab.
+- **Tab ngang** (`ChatTabBar.tsx`): icon bong bóng + tiêu đề + nút đóng; nút + = New Agent. Đóng tab không xóa lịch sử. Click lịch sử → mở/focus tab. **Menu chuột phải** (cũng Shift+F10 / phím Menu) trên tab, cùng kiểu và cùng mục dựng chung với menu ⋯ ở lịch sử (`chatMenu.tsx`): Đổi tên (R) · Fork (F) · Ghim (P) | Copy dạng Markdown · Copy session ID | Đóng tab · Đóng các tab khác · Đóng các tab bên phải · Đóng tất cả tab | Lưu trữ (A). Ghim theo nghĩa lịch sử (đưa lên nhóm Đã ghim), không phải ghim tab. Không có Xoá ở menu tab. **Đổi tên tại chỗ:** double-click tab hoặc mục Đổi tên → ô nhập trên tab (Enter lưu, Esc huỷ, mất focus = lưu), cùng đường `renameThread` như lịch sử. **Chuột giữa** trên tab = đóng tab. Hàm `closeTargets` (`chatMenu.tsx`) tính tab cần đóng; `closeTabs` ở `App.tsx` chọn tab kế khi tab đang mở bị đóng.
 - **Settings** (`settings/SettingsDialog.tsx`): nút Settings trên TitleBar (và Customize ở lịch sử, chip "More") mở **hộp lớn giữa màn hình** (~980×700, nền mờ; Esc / × / bấm nền để đóng; Tab không thoát ra ngoài hộp). Cột trái: ô **Tìm cài đặt**, rồi Chung · Giao diện · Trò chuyện · Hồ sơ · Thông báo · Quyền · Model · Công cụ (MCP) · Dữ liệu, ngăn cách, Phím tắt · Giới thiệu; mục cuối nhớ ở `silence.settings.section`. Bên phải: các hàng `SettingRow` (nhãn + mô tả bên trái, điều khiển bên phải). Tìm kiếm khớp nhãn/mô tả theo ngôn ngữ UI và từ khoá hai thứ tiếng, không phân biệt dấu (`settingsIndex.ts`); bấm kết quả → mở mục, cuộn tới hàng và nháy. Giao diện / ngôn ngữ / quyền áp dụng ngay. Tuỳ chọn không thuộc giao diện nằm ở `prefs.ts` (`silence.prefs.v1`):
   - **Chung:** Mở lại các tab chat lần trước (tắt = mở với chat trống).
   - **Giao diện → Code & terminal:** font, cỡ chữ (12–15), minimap cho editor/diff và terminal; terminal lấy màu từ token theme.

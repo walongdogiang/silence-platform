@@ -1,17 +1,9 @@
 import {
-  Archive,
-  ArchiveRestore,
   ChevronRight,
   CircleDot,
-  FileText,
-  GitFork,
-  Hash,
   MoreHorizontal,
   PanelRight,
   PanelTop,
-  Pencil,
-  Pin,
-  PinOff,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -19,12 +11,9 @@ import {
   Workflow, TerminalSquare } from "lucide-react";
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type ReactNode,
 } from "react";
 import { translate, useT, type MsgKey, type T } from "../i18n";
 import type { ExternalItem } from "./ExternalSessionView";
@@ -32,6 +21,16 @@ import type { ChatLine, ChatThread } from "../models";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
+import {
+  archiveItem,
+  ChatMenu,
+  copyMarkdownItem,
+  copySessionIdItem,
+  forkItem,
+  pinItem,
+  renameItem,
+  type MenuItem,
+} from "./chatMenu";
 
 export const HISTORY_KEY = "silence.chat.history";
 
@@ -217,105 +216,6 @@ export function groupThreads(
   };
 }
 
-type MenuItem =
-  | "divider"
-  | {
-      id: string;
-      label: string;
-      icon: ReactNode;
-      kbd?: string;
-      danger?: boolean;
-      disabled?: boolean;
-      run: () => void;
-    };
-
-/** Menu ⋯ của một chat: vị trí fixed theo nút (không bị SoftScroll cắt), lật lên khi sát đáy. */
-function HistoryItemMenu(props: {
-  anchor: DOMRect;
-  items: MenuItem[];
-  onClose: (refocus: boolean) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<CSSProperties>(() => ({
-    position: "fixed",
-    top: props.anchor.bottom + 4,
-    right: Math.max(8, window.innerWidth - props.anchor.right),
-    visibility: "hidden",
-  }));
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const h = el.offsetHeight;
-    const right = Math.max(8, window.innerWidth - props.anchor.right);
-    const below = props.anchor.bottom + 4 + h <= window.innerHeight - 8;
-    setPos(
-      below
-        ? { position: "fixed", top: props.anchor.bottom + 4, right }
-        : { position: "fixed", top: Math.max(8, props.anchor.top - 4 - h), right },
-    );
-    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [props.anchor]);
-
-  useEffect(() => {
-    function onDown(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) props.onClose(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        props.onClose(true);
-        return;
-      }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const btns = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
-        if (!btns.length) return;
-        const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-        const next = e.key === "ArrowDown" ? (i + 1) % btns.length : (i - 1 + btns.length) % btns.length;
-        btns[next]?.focus();
-        return;
-      }
-      const key = e.key.toUpperCase();
-      const hit = props.items.find((x) => x !== "divider" && x.kbd === key && !x.disabled);
-      if (hit && hit !== "divider") {
-        e.preventDefault();
-        hit.run();
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [props]);
-
-  return (
-    <div ref={ref} className="history-menu" role="menu" style={pos}>
-      {props.items.map((x, i) =>
-        x === "divider" ? (
-          <hr key={`d${i}`} className="history-menu-sep" />
-        ) : (
-          <button
-            key={x.id}
-            type="button"
-            role="menuitem"
-            className={`history-menu-item${x.danger ? " danger" : ""}`}
-            disabled={x.disabled}
-            onClick={x.run}
-          >
-            {x.icon}
-            <span>{x.label}</span>
-            {x.kbd ? <kbd>{x.kbd}</kbd> : <i />}
-          </button>
-        ),
-      )}
-    </div>
-  );
-}
-
 /** "Claude desktop / terminal" group: outside sessions, newest first, filtered by the search box. */
 function ExternalGroup(props: { external: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void }; open: boolean; onToggle: () => void; q: string }) {
   const tr = useT();
@@ -417,13 +317,7 @@ export function ChatHistoryPanel(props: {
         "divider",
       );
     if (props.onPin && !t.archived)
-      items.push({
-        id: "pin",
-        label: tr(t.pinned ? "history.unpin" : "history.pin"),
-        icon: t.pinned ? <PinOff size={14} /> : <Pin size={14} />,
-        kbd: "P",
-        run: done(() => props.onPin?.(t.id, !t.pinned)),
-      });
+      items.push(pinItem(t, tr, done(() => props.onPin?.(t.id, !t.pinned))));
     if (props.onMarkUnread)
       items.push({
         id: "unread",
@@ -432,47 +326,15 @@ export function ChatHistoryPanel(props: {
         kbd: "U",
         run: done(() => props.onMarkUnread?.(t.id, !t.unread)),
       });
-    items.push({
-      id: "rename",
-      label: tr("history.renameShort"),
-      icon: <Pencil size={14} />,
-      kbd: "R",
-      run: done(() => startRename(t)),
-    });
-    if (props.onFork)
-      items.push({
-        id: "fork",
-        label: tr("history.fork"),
-        icon: <GitFork size={14} />,
-        kbd: "F",
-        disabled: props.forkDisabled,
-        run: done(() => props.onFork?.(t.id)),
-      });
+    items.push(renameItem(tr, done(() => startRename(t))));
+    if (props.onFork) items.push(forkItem(tr, props.forkDisabled, done(() => props.onFork?.(t.id))));
     items.push(
       "divider",
-      {
-        id: "md",
-        label: tr("history.copyMarkdown"),
-        icon: <FileText size={14} />,
-        run: done(() => copy(t.id, threadMarkdown({ title: shownTitle(t.title, tr), lines: t.lines }))),
-      },
-      {
-        id: "sid",
-        label: tr("history.copySessionId"),
-        icon: <Hash size={14} />,
-        disabled: !t.sessionId,
-        run: done(() => copy(t.id, t.sessionId)),
-      },
+      copyMarkdownItem(tr, done(() => copy(t.id, threadMarkdown({ title: shownTitle(t.title, tr), lines: t.lines })))),
+      copySessionIdItem(t, tr, done(() => copy(t.id, t.sessionId))),
       "divider",
     );
-    if (props.onArchive)
-      items.push({
-        id: "archive",
-        label: tr(t.archived ? "history.unarchive" : "history.archive"),
-        icon: t.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />,
-        kbd: "A",
-        run: done(() => props.onArchive?.(t.id, !t.archived)),
-      });
+    if (props.onArchive) items.push(archiveItem(t, tr, done(() => props.onArchive?.(t.id, !t.archived))));
     items.push({
       id: "delete",
       label: `${tr("history.deleteShort")}…`,
@@ -708,7 +570,7 @@ export function ChatHistoryPanel(props: {
         )}
       </SoftScroll>
       {menu && menuThread && (
-        <HistoryItemMenu anchor={menu.anchor} items={menuItems(menuThread)} onClose={closeMenu} />
+        <ChatMenu anchor={menu.anchor} items={menuItems(menuThread)} onClose={closeMenu} />
       )}
       {delTarget && delThread && (
         <DeleteChatDialog

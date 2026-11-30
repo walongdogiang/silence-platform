@@ -27,7 +27,6 @@ Mã tiếp theo: T-100
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-095 Menu chuột phải trên tab chat: đổi tên, fork, ghim, copy, nhóm đóng tab, lưu trữ · [chi tiết](tasks/T-095-chat-tab-menu.md)
 - T-032 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork · [chi tiết](tasks/T-032-core-history-context/README.md)
 - T-033 2.1d Bật lõi mặc định, bỏ công tắc SILENCE_CORE, dùng thử · [chi tiết](tasks/T-033-core-default-on.md) · blocked-by: T-032, T-038, T-074
 
