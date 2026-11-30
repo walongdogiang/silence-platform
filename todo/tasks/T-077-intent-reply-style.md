@@ -33,7 +33,7 @@ Phần sửa kit còn lại sau PR #109, #110 (kit đóng băng tới khi T-033 
 
 **Làm:**
 - Skill `todo` → **Thêm việc**: bắt điền mục "Ý bạn" (mẫu đã có); việc chỉ một dòng thêm đuôi `· ý: …`.
-- Đưa **Nguyên tắc viết** của `.claude/skills/todo/cards.md` thành luật chung cho mọi câu trả lời; gom luật viết đang rải ở `CLAUDE.md` / `cards.md` / `phan-bien` về một chỗ; rút gọn đầu ra của `phan-bien`. Sau đó gỡ memory `reply-readability` (đã thành luật).
+- Luật viết chung cho mọi câu trả lời đã chuyển sang output style `Readable` (T-093, `~/.silence/plugin/output-styles/readable.md`); memory `reply-readability` đã gỡ. Phần còn lại ở đây chỉ là của repo: bỏ khỏi `cards.md` → **Nguyên tắc viết**, `CLAUDE.md` và `phan-bien` những dòng trùng với style (giữ khung thẻ, icon chú ý, dòng trạng thái); rút gọn đầu ra của `phan-bien`.
 - ~~`CLAUDE.md` → **Kết thúc lượt** và `cards.md` → 5: dòng `➡️ **Tiếp:**` luôn có sau `🏁`, không chỉ khi khác mặc định.~~ Đã làm sớm 2026-11-29 (PR `chore/next-line-always`).
 
 **Không làm:** điền lại "Ý bạn" cho việc cũ (tốn usage; chỉ làm khi user nhờ từng việc).

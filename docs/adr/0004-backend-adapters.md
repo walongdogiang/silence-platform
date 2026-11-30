@@ -62,7 +62,7 @@ code:
 
 `~/.silence/` là một repo git, push lên **GitHub (private)** để không mất. Không bao giờ chứa secret; lõi chặn ghi secret vào đó.
 
-Trụ 1, 3, 4, 5, 6 là **của người dùng, không thuộc hãng nào và không ghi vào repo của người khác**. Với Claude, Claude CLI tự nạp hồ sơ và skill (sửa ở T-091, 2026-11-30): `~/.claude/CLAUDE.md` có dòng `@~/.silence/profile.md`, mỗi skill là một junction trong `~/.claude/skills/`; lõi chỉ nối và báo trạng thái. Lý do: chat trong terminal và trong 5ilence phải giống nhau, còn cách cũ (`systemPrompt.append` + option `plugins`) chỉ có trong 5ilence. Hồ sơ theo project bỏ (chưa dùng; CLI không có chỗ đặt ngoài repo).
+Trụ 1, 3, 4, 5, 6 là **của người dùng, không thuộc hãng nào và không ghi vào repo của người khác**. Với Claude, Claude CLI tự nạp hồ sơ và skill (sửa ở T-091, 2026-11-30): `~/.claude/CLAUDE.md` có dòng `@~/.silence/profile.md`, mỗi skill là một junction trong `~/.claude/skills/`; lõi chỉ nối và báo trạng thái. Lý do: chat trong terminal và trong 5ilence phải giống nhau, còn cách cũ (`systemPrompt.append` + option `plugins`) chỉ có trong 5ilence. Hồ sơ theo project bỏ (chưa dùng; CLI không có chỗ đặt ngoài repo). Kiểu trả lời (output style) đi cùng đường (T-093): `~/.claude/output-styles` là junction tới `~/.silence/plugin/output-styles`, bật bằng `outputStyle` trong `~/.claude/settings.json` (một key cho terminal, desktop app và 5ilence).
 
 ### Kiến trúc
 
