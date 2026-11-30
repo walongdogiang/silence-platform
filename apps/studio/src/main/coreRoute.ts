@@ -25,7 +25,7 @@ const NOOP_ON_CORE = new Set([
 /** Workspace file reads (2.1b): not tied to a session, served by the core when it runs. */
 const FS_ON_CORE = new Set(["fs.tree", "fs.read", "fs.read_image"]);
 
-const FORWARD = new Set(["terminal.start", "terminal.write", "session.prompt", "session.abort", "session.permission", "session.answer", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
+const FORWARD = new Set(["terminal.start", "terminal.write", "terminal.resize", "session.prompt", "session.abort", "session.permission", "session.answer", "session.set_mode", "session.set_permission", "worktree.status", "worktree.merge", "worktree.discard"]);
 
 /**
  * Studio model id → Claude Code model. Catalog ids (`claude-opus`, `claude-opus@cli`, `claude-opus@api`)
@@ -91,6 +91,13 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   }
   const p = record(params);
   const sid = typeof p.session_id === "string" ? p.session_id : "";
+  // Opening a chat again (T-081): only the core keeps a running shell (the Engine would restart it).
+  // With the core on, a chat it does not know is one of an earlier run: the core says so.
+  if (method === "terminal.start" && p.if_missing === true) {
+    return coreOn ? { to: "core", method, params: p } : { to: "local", result: { ok: true, started: false } };
+  }
+  // Pane size (T-080): the Engine has no resize, so its chats keep their size.
+  if (method === "terminal.resize" && !(coreOn && coreSessions.has(sid))) return { to: "local", result: { ok: true } };
   // Renaming reaches Claude's own session (`claude --resume` shows the name); the Engine has no rename.
   // With the core on it goes there even for a chat of an earlier run (the core reads its event log;
   // an Engine chat → `synced: false`).

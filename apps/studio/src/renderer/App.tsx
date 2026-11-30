@@ -9,6 +9,8 @@ import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
 import { languageFor } from "./syntax";
 import { loadPaneWidth } from "./paneLayout";
+import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
+import { TerminalBuffers } from "./terminalBuffers";
 import {
   ChatHistoryPanel,
   HISTORY_KEY,
@@ -331,10 +333,18 @@ export function App() {
   const toggleEvals = () => (showEvals && shellView === "chat" ? setShowEvals(false) : openEvals());
   /** Model row to scroll to + highlight when Settings → Models opens from the picker's Enable. */
   const [focusModel, setFocusModel] = useState<{ id: string; n: number } | null>(null);
-  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem("silence.shell.panel") === "1");
-  const [panelTab, setPanelTab] = useState<PanelTab>(() =>
-    localStorage.getItem("silence.shell.panelTab") === "preview" ? "preview" : "terminal",
-  );
+  const [activeThreadId, setActiveThreadId] = useState("");
+  /** Pane column open/closed and tab per chat (T-099, `silence.shell.paneByChat`); "" = no chat open. */
+  const [paneChats, setPaneChats] = useState(() => loadPaneByChat(localStorage.getItem(PANE_BY_CHAT_KEY)));
+  const { open: panelOpen, tab: panelTab } = paneFor(paneChats, activeThreadId);
+  /** Chat whose pane the setters change: a ref, so handlers registered once never write to a chat left behind. */
+  const paneChatRef = useRef(activeThreadId);
+  paneChatRef.current = activeThreadId;
+  const updatePane = (fn: (s: PaneState) => PaneState) =>
+    setPaneChats((m) => setPaneFor(m, paneChatRef.current, fn(paneFor(m, paneChatRef.current))));
+  const setPanelOpen = (v: boolean | ((open: boolean) => boolean)) =>
+    updatePane((s) => ({ ...s, open: typeof v === "function" ? v(s.open) : v }));
+  const setPanelTab = (tab: PanelTab) => updatePane((s) => ({ ...s, tab }));
   /** Pane column width in px (`silence.shell.paneWidth`); maximize hides the Chat Workspace for a while. */
   const [paneWidth, setPaneWidth] = useState(() => loadPaneWidth(localStorage.getItem("silence.shell.paneWidth"), window.innerWidth));
   const [paneMax, setPaneMax] = useState(false);
@@ -491,6 +501,10 @@ export function App() {
   const termRef = useRef<HTMLDivElement | null>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
+  /** Terminal output per chat (T-099), replayed into the one xterm when a chat becomes active. */
+  const termBufs = useRef(new TerminalBuffers());
+  /** Size of the pane's xterm for a new shell (T-080); 100×16 before the terminal exists. */
+  const termSize = () => ({ cols: term.current?.cols || 100, rows: term.current?.rows || 16 });
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   /** Đổi session đang xem và cập nhật ref ngay — sự kiện tới trước lần render kế tiếp không rơi nhầm thread. */
@@ -590,7 +604,6 @@ export function App() {
   };
   /** Hoàn tác chat đang mở: chờ `threads` có lại thread rồi mới mở nó. */
   const reopenRef = useRef("");
-  const [activeThreadId, setActiveThreadId] = useState("");
   activeThreadRef.current = activeThreadId;
   /** Title of the open chat, for the "agent finished" notice. */
   const threadTitleRef = useRef("");
@@ -732,13 +745,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("silence.shell.panel", panelOpen ? "1" : "0");
     if (!panelOpen) setPaneMax(false);
   }, [panelOpen]);
 
   useEffect(() => {
-    localStorage.setItem("silence.shell.panelTab", panelTab);
-  }, [panelTab]);
+    localStorage.setItem(PANE_BY_CHAT_KEY, savePaneByChat(paneChats));
+  }, [paneChats]);
+
+  useEffect(() => {
+    for (const k of LEGACY_PANE_KEYS) localStorage.removeItem(k);
+  }, []);
 
   useEffect(() => {
     const id = window.setTimeout(() => localStorage.setItem("silence.shell.paneWidth", String(paneWidth)), 200);
@@ -909,6 +925,14 @@ export function App() {
       const p = payload as { session_id?: string; event?: SessionEvent };
       const ev = p.event;
       if (!ev) return;
+      // Terminal output is kept per chat, background chats included (T-099); only the open chat's is drawn.
+      if (ev.type === "terminal") {
+        if (!p.session_id) return;
+        const data = ev.data.replace(/\n/g, "\r\n");
+        termBufs.current.append(p.session_id, data);
+        if (p.session_id === sessionIdRef.current) term.current?.write(data);
+        return;
+      }
       // Lỗi cấp Engine/Sidecar không có session_id: gán cho lượt đang chạy duy nhất, không thì tab đang mở.
       const running = Object.keys(runsRef.current);
       const sid = p.session_id || (running.length === 1 ? running[0]! : "") || sessionIdRef.current || "";
@@ -1071,8 +1095,8 @@ export function App() {
             return next;
           });
         }
-      } else if (!here && (ev.type === "browser" || ev.type === "proc" || ev.type === "terminal")) {
-        // Browser/Ports/Terminal hiển thị theo session đang mở; session nền tự tải lại khi mở thread.
+      } else if (!here && (ev.type === "browser" || ev.type === "proc")) {
+        // Browser/Ports hiển thị theo session đang mở; session nền tự tải lại khi mở thread.
       } else if (ev.type === "browser") {
         setBrowserView((prev) => applyBrowser(prev, ev));
       } else if (ev.type === "proc") {
@@ -1082,8 +1106,6 @@ export function App() {
           t("ports.outputLine", { id: ev.id, status: ev.status, command: ev.command }) +
             (ev.urls.length ? ` · ${ev.urls.join(" ")}` : ""),
         ]);
-      } else if (ev.type === "terminal") {
-        term.current?.write(ev.data.replace(/\n/g, "\r\n"));
       } else if (ev.type === "error") {
         const { files, thoughtAt: thoughtStart, startedAt: turnStart, prompt: last } = tr;
         setLines((xs) => {
@@ -1302,6 +1324,12 @@ export function App() {
       if (!id) return;
       void window.silence.rpc("terminal.write", { session_id: id, data });
     });
+    // The shell follows the pane's size (T-080); the Engine has no resize, main answers it locally.
+    t.onResize(({ cols, rows }) => {
+      const id = sessionIdRef.current;
+      if (!id) return;
+      void window.silence.rpc("terminal.resize", { session_id: id, cols, rows }).catch(() => undefined);
+    });
     term.current = t;
     fit.current = f;
     termRef.current = termEl;
@@ -1330,6 +1358,29 @@ export function App() {
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
   }, [panelOpen, panelTab, reviewSub, paneWidth, paneMax, shellView, historyHidden]);
+
+  // Another chat became active (T-099): show its own terminal output, make sure its shell runs
+  // (a chat opened again from history, T-081) and give that shell the pane's size (T-080).
+  useEffect(() => {
+    const x = term.current;
+    if (!x) return;
+    x.reset();
+    const sid = sessionId;
+    const kept = termBufs.current.get(sid);
+    if (kept) x.write(kept);
+    if (!sid) return;
+    void window.silence
+      .rpc("terminal.start", { session_id: sid, if_missing: true, ...termSize() })
+      .then(() => window.silence.rpc("terminal.resize", { session_id: sid, ...termSize() }).catch(() => undefined))
+      .catch((e: unknown) => {
+        // A chat of an earlier run: its shell starts with the chat, on the next message.
+        if (sessionIdRef.current !== sid || termBufs.current.get(sid)) return;
+        if (/unknown session/i.test(e instanceof Error ? e.message : String(e))) {
+          term.current?.write(`\x1b[2m${t("terminal.startsWithChat")}\x1b[0m\r\n`);
+        }
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, termEl]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -1403,7 +1454,7 @@ export function App() {
       setWorktrees((all) => ({ ...all, [created.session_id]: w }));
       setOutputLog((xs) => [...xs.slice(-199), `[info] ${t("wt.log", { branch: w.branch, path: w.path })}`]);
     }
-    await window.silence.rpc("terminal.start", { session_id: created.session_id, cols: 100, rows: 16 }).catch(() => undefined);
+    await window.silence.rpc("terminal.start", { session_id: created.session_id, ...termSize() }).catch(() => undefined);
     return created.session_id;
   }
 
@@ -1482,7 +1533,7 @@ export function App() {
     if (parentSid) {
       try {
         const r = (await window.silence.rpc("session.fork", { session_id: parentSid, ...cut })) as { session_id: string };
-        await window.silence.rpc("terminal.start", { session_id: r.session_id, cols: 100, rows: 16 });
+        await window.silence.rpc("terminal.start", { session_id: r.session_id, ...termSize() });
         return r.session_id;
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);

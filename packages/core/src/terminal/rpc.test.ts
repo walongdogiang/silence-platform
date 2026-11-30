@@ -15,7 +15,7 @@ function setup() {
   const ws = tmp("rpc-ws-");
   writeFileSync(path.join(ws, "a.txt"), "hi");
   const dataDir = tmp("rpc-data-");
-  const ptys: Array<{ opts: PtyOptions; written: string[]; killed: boolean; emit: (d: string) => void }> = [];
+  const ptys: Array<{ opts: PtyOptions; written: string[]; sizes: number[][]; killed: boolean; emit: (d: string) => void }> = [];
   const fake: Backend = {
     info: { id: "fake", version: "0", capabilities: {} as never },
     start: async () => ({ send: async () => {}, interrupt: async () => {}, close: async () => {} }),
@@ -27,9 +27,14 @@ function setup() {
     sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null, worktreeBase: tmp("rpc-wt-") },
     spawnPty: (opts): Pty => {
       let cb: (d: string) => void = () => undefined;
-      const rec = { opts, written: [] as string[], killed: false, emit: (d: string) => cb(d) };
+      const rec = { opts, written: [] as string[], sizes: [] as number[][], killed: false, emit: (d: string) => cb(d) };
       ptys.push(rec);
-      return { write: (d) => rec.written.push(d), kill: () => (rec.killed = true), onData: (c) => (cb = c) };
+      return {
+        write: (d) => rec.written.push(d),
+        resize: (c, r) => rec.sizes.push([c, r]),
+        kill: () => (rec.killed = true),
+        onData: (c) => (cb = c),
+      };
     },
   });
   const [a, b] = memoryPair();
@@ -69,6 +74,18 @@ describe("core terminal.* RPC", () => {
     await t.client.call("session.close", { session_id });
     expect(t.ptys[0]!.killed).toBe(true);
     await expect(t.client.call("terminal.write", { session_id, data: "x" })).rejects.toThrow(/no terminal/);
+  });
+
+  it("if_missing keeps the running shell; resize follows the pane (T-080, T-081)", async () => {
+    const t = setup();
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await expect(t.client.call("terminal.start", { session_id, cols: 120, rows: 30, if_missing: true })).resolves.toEqual({ ok: true, started: true });
+    await expect(t.client.call("terminal.start", { session_id, cols: 120, rows: 30, if_missing: true })).resolves.toEqual({ ok: true, started: false });
+    expect(t.ptys).toHaveLength(1);
+    expect(t.ptys[0]!.killed).toBe(false);
+    await t.client.call("terminal.resize", { session_id, cols: 90, rows: 20 });
+    expect(t.ptys[0]!.sizes).toEqual([[90, 20]]);
+    await expect(t.client.call("terminal.start", { session_id: "gone", if_missing: true })).rejects.toThrow(/unknown session/);
   });
 
   it("refuses a chat the core does not know", async () => {

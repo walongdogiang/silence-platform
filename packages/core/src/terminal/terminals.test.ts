@@ -6,11 +6,15 @@ import { defaultShell, Terminals, type Pty, type PtyOptions } from "./terminals.
 
 class FakePty implements Pty {
   written: string[] = [];
+  sizes: [number, number][] = [];
   killed = false;
   private cb: ((d: string) => void) | undefined;
   constructor(readonly opts: PtyOptions) {}
   write(d: string) {
     this.written.push(d);
+  }
+  resize(cols: number, rows: number) {
+    this.sizes.push([cols, rows]);
   }
   kill() {
     this.killed = true;
@@ -54,6 +58,25 @@ describe("Terminals (fake pty)", () => {
     made[0]!.emit("old");
     made[1]!.emit("new");
     expect(out).toEqual(["new"]);
+  });
+
+  it("ifMissing keeps a running terminal and its output; starts one when there is none", () => {
+    const { t, made } = fake();
+    const out: string[] = [];
+    expect(t.start("s1", { cwd: "/w", cols: 80, rows: 24 }, (_id, d) => out.push(d), true)).toBe(true);
+    expect(t.start("s1", { cwd: "/w", cols: 80, rows: 24 }, (_id, d) => out.push(d), true)).toBe(false);
+    expect(made).toHaveLength(1);
+    expect(made[0]!.killed).toBe(false);
+    made[0]!.emit("still here");
+    expect(out).toEqual(["still here"]);
+  });
+
+  it("resize follows the pane; no terminal fails", () => {
+    const { t, made } = fake();
+    t.start("s1", { cwd: "/w", cols: 100, rows: 16 }, () => undefined);
+    t.resize("s1", 140, 40);
+    expect(made[0]!.sizes).toEqual([[140, 40]]);
+    expect(() => t.resize("nope", 80, 24)).toThrow(/no terminal/);
   });
 
   it("stop kills it; writing afterwards fails", () => {

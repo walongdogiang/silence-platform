@@ -68,6 +68,16 @@ describe("files, terminal and data folder (2.1b)", () => {
     expect(routeRpc("terminal.start", { session_id: "old-engine" }, true, ids)).toEqual({ to: "engine" });
     expect(routeRpc("terminal.write", { session_id: "core-1", data: "x" }, false, ids)).toEqual({ to: "engine" });
   });
+
+  it("keep a running shell only on the core, and resize only core chats (T-080, T-081)", () => {
+    const keep = { session_id: "old-run", if_missing: true };
+    expect(routeRpc("terminal.start", keep, true, ids)).toEqual({ to: "core", method: "terminal.start", params: keep });
+    expect(routeRpc("terminal.start", keep, false, ids)).toEqual({ to: "local", result: { ok: true, started: false } });
+    const size = { session_id: "core-1", cols: 120, rows: 30 };
+    expect(routeRpc("terminal.resize", size, true, ids)).toEqual({ to: "core", method: "terminal.resize", params: size });
+    expect(routeRpc("terminal.resize", { ...size, session_id: "old-engine" }, true, ids)).toEqual({ to: "local", result: { ok: true } });
+    expect(routeRpc("terminal.resize", size, false, ids)).toEqual({ to: "local", result: { ok: true } });
+  });
 });
 
 describe("permission modes", () => {
