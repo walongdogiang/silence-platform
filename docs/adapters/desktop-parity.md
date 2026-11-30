@@ -30,7 +30,7 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 | Nhiều session song song | Chat song song, giới hạn + hàng đợi | có (1.11) | — | — |
 | Worktree riêng cho session | Tự tách worktree khi trùng thư mục | có (1.11) | — | — |
 | Lịch sử, tiếp tục session của terminal/app | Lịch sử + session ngoài (`listSessions`) | đường cũ | Now | T-032 |
-| Rewind, fork | `session.rewind` / `fork` trên lõi | đường cũ | Now | T-032 |
+| Rewind, fork | `session.rewind` / `fork` trên lõi (checkpoint của Claude) | có (T-032.3) | — | — |
 | Tách việc sang session mới (thẻ "New task") | MCP của lõi cho agent đề xuất session, thẻ trong chat | chưa | Next | đề xuất |
 | Chapter, mục lục transcript | MCP của lõi đánh dấu chapter, thanh mục lục | chưa | Later | đề xuất |
 | Tìm trong transcript các session | Tìm trên event log | chưa | Later | đề xuất |

@@ -8,6 +8,7 @@ import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, takeSnapshot } from "../git/snapshot.js";
+import { cutPoint } from "./rewind.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
@@ -120,6 +121,9 @@ interface Session {
   backend: string;
   mode: Mode;
   model?: string;
+  effort?: Effort;
+  /** The backend's own session id (Claude), from its `ready` event. */
+  backendSessionId?: string;
   /** No one is watching: `ask` becomes `deny` (job queue, schedules). */
   unattended: boolean;
   handle: SessionHandle;
@@ -288,6 +292,7 @@ export class SessionManager {
       backend: backendId,
       mode,
       ...(model ? { model } : {}),
+      ...(effort && effort !== ("auto" as string) ? { effort } : {}),
       unattended,
       projectConfig,
       configHash: projectConfig ? review.hash : "",
@@ -315,18 +320,8 @@ export class SessionManager {
       this.track(this.o.audit.append({ session: id, kind: "repo_config", detail: { hash: review.hash, items: review.items.length, loaded: projectConfig, by: p.repo_config === "ignore" ? "user" : projectConfig ? "approved" : "unattended" } }));
     }
     try {
-      s.handle = await backend.start(
-        {
-          sessionId: id,
-          cwd: s.cwd,
-          mode,
-          ...(model ? { model } : {}),
-          ...(effort && effort !== ("auto" as string) ? { effort } : {}),
-          ...(resume ? { resume: { backendSessionId: resume, fork: p.fork === true } } : {}),
-          ...(projectConfig ? {} : { projectConfig: false }),
-        },
-        { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
-      );
+      const at = str(p.at_message_id);
+      s.handle = await this.startHandle(s, resume ? { backendSessionId: resume, fork: p.fork === true, ...(at ? { atMessageId: at } : {}) } : undefined);
     } catch (e) {
       this.sessions.delete(id);
       await this.o.log.append(id, { type: "session.end", reason: `start failed: ${e instanceof Error ? e.message : String(e)}` });
@@ -341,6 +336,106 @@ export class SessionManager {
       ...(reopenId ? { reopened: Boolean(reopen) } : {}),
       ...(sharedWithRunning ? { shared_with_running: true } : {}),
     };
+  }
+
+  /** Start (or restart, after a rewind) the backend session of `s`. */
+  private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
+    return this.o.backends[s.backend]!.start(
+      {
+        sessionId: s.id,
+        cwd: s.cwd,
+        mode: s.mode,
+        ...(s.model ? { model: s.model } : {}),
+        ...(s.effort ? { effort: s.effort } : {}),
+        ...(resume ? { resume } : {}),
+        ...(s.projectConfig ? {} : { projectConfig: false }),
+      },
+      { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
+    );
+  }
+
+  /** Backend session id of a live chat; read from the event log when no `ready` came this run yet. */
+  private async backendIdOf(s: Session): Promise<string | undefined> {
+    if (s.backendSessionId) return s.backendSessionId;
+    await this.settle();
+    const recs = await this.o.log.read(s.id).catch(() => []);
+    const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
+    return b?.body.type === "session.backend" ? b.body.backendSessionId : undefined;
+  }
+
+  /** Cut point in the chat's Claude transcript before prompt `keep`; throws when it cannot be found. */
+  private async cutFor(s: Session, bid: string, keep: number, text: string | undefined) {
+    if (!this.o.externalMessages) throw new RpcFailure(ErrorCodes.InvalidRequest, "this backend cannot read its transcript");
+    const point = cutPoint(await this.o.externalMessages(bid, s.cwd), keep, text);
+    if (!point) throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the Claude session (the chat and Claude disagree)");
+    return point;
+  }
+
+  /**
+   * `session.rewind` (T-032.3): drop user message `keep_user_turns` and everything after it, like the
+   * CLI's `/rewind`. The Claude session is resumed at the entry just before it (cut before the first
+   * message: a new Claude session). `restore_files` also puts back the files Claude edited since then
+   * (Claude's file checkpoint); files that still differ from that turn's git snapshot (changed by a
+   * shell command, or by hand) are listed in `not_restored`, not overwritten.
+   */
+  async rewind(params: unknown): Promise<{ ok: true; files_restored?: boolean; not_restored?: string[] }> {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    const keep = p.keep_user_turns;
+    if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
+    const bid = await this.backendIdOf(s);
+    // No Claude session yet (nothing was sent): nothing to cut.
+    if (!bid) return { ok: true, ...(p.restore_files === true ? { files_restored: false, not_restored: [] } : {}) };
+    const point = await this.cutFor(s, bid, keep, str(p.text));
+    let notRestored: string[] | undefined;
+    if (p.restore_files === true) {
+      if (!s.handle.rewindFiles) throw new RpcFailure(ErrorCodes.InvalidRequest, "this backend cannot restore files");
+      await s.handle.rewindFiles(point.userUuid);
+      notRestored = (await changedSince(s.cwd, s.id, keep + 1).catch(() => null)) ?? [];
+    }
+    this.denyPending(s);
+    await s.handle.close();
+    s.backendSessionId = undefined;
+    s.handle = await this.startHandle(s, point.beforeUuid ? { backendSessionId: bid, fork: false, atMessageId: point.beforeUuid } : undefined);
+    s.turn = keep;
+    this.track(this.o.audit.append({ session: s.id, kind: "session.rewind", detail: { keep_user_turns: keep, restore_files: p.restore_files === true, ...(notRestored ? { not_restored: notRestored.length } : {}) } }));
+    return { ok: true, ...(notRestored ? { files_restored: true, not_restored: notRestored } : {}) };
+  }
+
+  /**
+   * `session.fork` (T-032.3): a new chat in the same folder that continues a copy of this chat's
+   * Claude session (Claude `forkSession`), cut before `keep_user_turns` when given. The source is unchanged.
+   */
+  async fork(params: unknown, ctx?: CallContext): Promise<{ session_id: string }> {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    const keep = p.keep_user_turns;
+    if (keep !== undefined && (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
+    const bid = await this.backendIdOf(s);
+    let at: string | undefined;
+    let copy = Boolean(bid);
+    if (bid && typeof keep === "number") {
+      const point = await this.cutFor(s, bid, keep, str(p.text));
+      at = point.beforeUuid;
+      copy = Boolean(at); // cut before the first message: an empty chat
+    }
+    const r = await this.create(
+      {
+        workspace: s.cwd,
+        mode: s.mode,
+        permission: s.permMode,
+        worktree: "off",
+        ...(s.model ? { model: s.model } : {}),
+        ...(s.effort ? { effort: s.effort } : {}),
+        ...(s.projectConfig ? {} : { repo_config: "ignore" }),
+        ...(s.unattended ? { unattended: true } : {}),
+        ...(copy && bid ? { resume_backend_session: bid, fork: true, ...(at ? { at_message_id: at } : {}) } : {}),
+      },
+      ctx,
+    );
+    this.track(this.o.audit.append({ session: r.session_id, kind: "session.fork", detail: { from: s.id, ...(typeof keep === "number" ? { keep_user_turns: keep } : {}) } }));
+    return { session_id: r.session_id };
   }
 
   /** A chat of an earlier run that can be reopened: its event log, its folder still there, its backend id. */
@@ -1139,6 +1234,7 @@ export class SessionManager {
   private onEvent(s: Session, ev: BackendEvent): void {
     const out = this.toClient(s, ev);
     if (out) this.emit(s, out);
+    if (ev.type === "ready") s.backendSessionId = ev.backendSessionId;
     if (ev.type !== "text.delta" && ev.type !== "thinking.delta") this.track(this.log(s, ev));
     if (ev.type === "usage") {
       this.track(this.o.audit.append({ session: s.id, kind: "usage", inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, usd: ev.usd, detail: { usdKind: ev.usdKind, cacheRead: ev.cacheRead, cacheWrite: ev.cacheWrite } }));

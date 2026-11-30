@@ -119,6 +119,10 @@ class ClaudeSession implements SessionHandle {
       disallowedTools: Object.keys(DISALLOWED),
       systemPrompt: { type: "preset", preset: "claude_code", ...(s.systemAppend ? { append: s.systemAppend } : {}) },
       includePartialMessages: true,
+      // Rewind like the CLI's `/rewind` (T-032.3): Claude keeps a checkpoint of the files it edits per
+      // prompt; `replay-user-messages` gives the prompts their uuids in the stream.
+      enableFileCheckpointing: true,
+      extraArgs: { "replay-user-messages": null },
       hooks: { PreToolUse: [preToolUse] },
       canUseTool,
       ...(s.plugins?.length ? { plugins: s.plugins.map((path) => ({ type: "local" as const, path })) } : {}),
@@ -310,6 +314,10 @@ class ClaudeSession implements SessionHandle {
 
   async setModel(model?: string, _effort?: Effort): Promise<void> {
     await this.q.setModel(model);
+  }
+
+  async rewindFiles(userMessageId: string): Promise<void> {
+    await this.q.rewindFiles(userMessageId);
   }
 
   async close(): Promise<void> {

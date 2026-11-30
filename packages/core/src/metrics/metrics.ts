@@ -96,6 +96,15 @@ export interface TranscriptMessage {
   type: string;
   message: unknown;
   parent_tool_use_id?: string | null;
+  /** Id of this transcript entry (rewind / fork points, T-032.3). */
+  uuid?: string;
+}
+
+/** Text of a prompt the user typed (top level, not a tool result or harness injection), or null. */
+export function typedPrompt(m: TranscriptMessage): string | null {
+  if (m.parent_tool_use_id || m.type !== "user") return null;
+  const text = typedText(m.message);
+  return text && !INJECTED.test(text.trim()) ? text : null;
 }
 
 /** Text a user typed (not a tool result), or null. */
