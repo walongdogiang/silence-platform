@@ -6,7 +6,7 @@ argument-hint: "[add <mô tả> | done | log | resume T-xxx | release | doctor]"
 
 # Danh sách việc (todo/)
 
-- `todo/README.md` — mục lục, nhóm **Now** (≤2 việc đang làm) / **Next** (có thứ tự, 3–7) / **Later** / **Ideas**, mỗi việc một dòng. Dòng `Mã tiếp theo: T-xxx` là bộ đếm mã.
+- `todo/README.md` — mục lục, nhóm **Now** (việc đang làm, không giới hạn số lượng) / **Next** (có thứ tự, 3–7) / **Later** / **Ideas**, mỗi việc một dòng. Dòng `Mã tiếp theo: T-xxx` là bộ đếm mã.
 - `todo/tasks/T-xxx-slug.md` — chi tiết việc (mẫu: `todo/tasks/_template.md`). Việc ở Later/Next cần hơn ~5 dòng mô tả mới có file; việc vào **Now** thì luôn có file.
 - `todo/tasks/T-xxx-slug/` — thư mục **việc cha**: `README.md` (mẫu `_template-parent.md`) và các file việc con `T-xxx.k-slug.md`. Xem **Việc cha / việc con**.
 - `todo/DONE.md` — nhật ký việc đã xong, mới nhất ở trên. `todo/tasks/archive/` — file của việc đã xong.
@@ -71,7 +71,7 @@ LATER 13 việc · IDEAS 1
 
 1. Phiên này đang giữ một việc (hook ghi "phiên này đang giữ") → đó là việc đang dở: mở file, đọc **Nhật ký** (mục mới nhất trước), **Kế hoạch**, **Tiêu chí xong**; nói đang ở đâu và bước kế, rồi làm tiếp.
 2. Việc ở Now do phiên khác giữ → chỉ báo (chat nào, hoạt động lúc nào), không đụng.
-3. Còn chỗ ở Now → việc **đầu tiên trong Next** không bị `blocked-by` mã còn mở (dòng còn trong mục lục; mã con: dòng con chưa tick). Việc đó là việc cha → việc con kế tiếp (hook in sẵn `con k/n · tiếp: T-xxx.k`). Trình bày bằng **Thẻ việc** (`cards.md` → 1) rồi hỏi user có bắt đầu không; chưa có "bắt đầu" thì không làm.
+3. Việc **đầu tiên trong Next** không bị `blocked-by` mã còn mở (dòng còn trong mục lục; mã con: dòng con chưa tick). Việc đó là việc cha → việc con kế tiếp (hook in sẵn `con k/n · tiếp: T-xxx.k`). Trình bày bằng **Thẻ việc** (`cards.md` → 1) rồi hỏi user có bắt đầu không; chưa có "bắt đầu" thì không làm.
 4. Next trống → đề xuất 1–3 việc từ Later kèm lý do; không tự chuyển.
 
 ## Bắt đầu việc
