@@ -164,12 +164,12 @@ Muốn tính năng 5ilence chạy đúng như Claude thì đối chiếu với t
 
 ## Backend khác (chưa làm)
 
-Thiết kế chung: [ADR 0007](../adr/0007-multi-ai-orchestration.md). Kiểm thật trên Windows: T-102; kết quả cập nhật bảng này.
+Thiết kế chung: [ADR 0007](../adr/0007-multi-ai-orchestration.md). Kiểm thật trên Windows 2026-12-04 (T-102, script `scripts/probes/`); chi tiết từng câu ở ADR 0007 → **Đã kiểm**.
 
 | Backend | Đường điều khiển | Duyệt tool call | Ghi chú |
 | --- | --- | --- | --- |
-| **Codex CLI** | `codex app-server` (JSON-RPC 2.0 qua stdio, sinh được JSON Schema → kiểu TS) | server gửi request xin duyệt lệnh và patch **[chưa xác minh tên method]** | Đăng nhập ChatGPT; sandbox Windows của Codex **[chưa xác minh]** |
-| **Antigravity CLI (`agy`)** | ACP | `session/request_permission` → `decide` **[chưa xác minh có phủ mọi lệnh sửa/chạy]** | Thay Gemini CLI |
+| **Codex CLI** (0.173.0) | `codex app-server` (JSON-RPC qua stdio; `generate-json-schema` / `generate-ts` sinh kiểu) | **Đạt.** `approvalPolicy: "untrusted"`: lệnh → `item/commandExecution/requestApproval`, sửa file → `item/fileChange/requestApproval`, trả `decline` thì chặn thật. MCP không chỉ đọc → `mcpServer/elicitation/request` | Đăng nhập ChatGPT chạy được; `thread/resume` sau khi tắt tiến trình nhớ đúng; `delegate` làm được bằng `dynamicTools` (`initialize` cần `capabilities.experimentalApi`); MCP truyền qua `config` của `thread/start` |
+| **Antigravity CLI (`agy`)** (1.5.23) | `agy acp` (ACP qua stdio) | **Đạt khi chạy `--gemini-dir <thư mục lõi>` với `settings.json` `{"toolPermission":"strict"}`:** đọc, sửa file, shell, MCP → `session/request_permission`, `reject_once` chặn thật. Mặc định (`request-review`) đọc/sửa file trong workspace không hỏi, luật `ask`/`deny` bị bỏ qua | `session/load` nhớ đúng; chạy không cần terminal trên Windows; mode ACP: `default`, `accept-edits`, `plan` |
 
 CLI không gửi được yêu cầu duyệt sang lõi vẫn dùng được, theo chế độ người dùng chọn (ADR 0007 Decision 1).
 
