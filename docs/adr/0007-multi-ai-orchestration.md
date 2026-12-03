@@ -7,7 +7,7 @@ code:
 ---
 # ADR 0007 — 5ilence điều phối nhiều AI coding qua CLI
 
-**Status:** Proposed — chuyển Accepted sau khi T-102 có kết quả (sửa ADR theo kết quả trước) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
+**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
 **Thay thế:** phần **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone Claude desktop app) của [ADR 0004](0004-backend-adapters.md). Giữ nguyên phần còn lại của ADR 0004: lõi TS ở khay, Claude qua Agent SDK, Risk Engine, Tailscale, `~/.silence`.
 
 ## Context
@@ -54,7 +54,8 @@ code:
 
 ### 4. Giao việc
 
-- Lõi cung cấp công cụ MCP `delegate` cho mọi CLI. Tham số bắt buộc: mục tiêu, phạm vi được đụng (đường dẫn), cách biết là xong, quyền (`read` | `edit` | `shell`), CLI hoặc vai trò.
+- Lõi cung cấp công cụ `delegate` cho mọi CLI: MCP do lõi chạy, hoặc công cụ khai thẳng khi CLI cho (Codex `dynamicTools`, xem **Đã kiểm**). Tham số bắt buộc: mục tiêu, phạm vi được đụng (đường dẫn), cách biết là xong, quyền (`read` | `edit` | `shell`), CLI hoặc vai trò.
+- **Cổng kiểm:** "cách biết là xong" phải là **lệnh chạy được** (vd `npm test`). Con báo xong thì lõi tự chạy lại lệnh đó; hỏng thì trả về con, tối đa 2 lần thử lại, rồi báo user phần chưa kiểm được. Lý do: MAST xếp "không kiểm / kiểm sai / dừng sớm" là một trong ba nhóm lỗi chính.
 - Mô hình **cha → con** (RPC tree), **một tầng**: con không gọi `delegate`.
 - Con **chỉ đọc** (review, tìm hiểu, kế hoạch test) chạy song song, tối đa 3. Con **được sửa** chạy từng con một trong thư mục chat; song song chỉ khi việc độc lập, mỗi con một worktree.
 - Cha chờ con theo mặc định; kết quả trả về như kết quả công cụ. Con cần hỏi thì trả câu hỏi về cha như một kết quả.
@@ -86,8 +87,10 @@ Luật ở mọi chế độ:
 
 ### 7. Phản biện chéo
 
-- Người review luôn chạy **phiên mới**. Review khác hãng là lớp thêm, không thay. Không có luật cứng "review luôn là Codex".
-- Ghi kết quả từng lần review (chiều review, có bắt được lỗi thật không) để biết chiều nào có ích.
+- Người review luôn chạy **phiên mới**, ngữ cảnh sạch: chỉ diff + mục tiêu việc, không thấy lập luận của người viết. Mặc định review cùng model; review khác hãng (model mạnh) là lớp thêm, không thay. **Không chốt cứng chiều** ("Claude viết, Codex review").
+- Kết quả review chỉ là **gợi ý**: người viết lọc (quyết định áp dụng gì), test là trọng tài cuối. Người review không sửa file.
+- Ghi kết quả từng lần review: chiều review, lỗi thật bắt được, và lần gợi ý biến code đúng thành sai. Không làm benchmark riêng; đo khi dùng thật.
+- Bằng chứng (đọc 2026-12-04): Claude review Codex 71,6% → 89,7%, Codex review Claude 91,4% → 82,8% (11,2% đổi đúng thành sai), khác biệt giữa hai chiều chưa có ý nghĩa thống kê sau hiệu chỉnh; review khác hãng mạnh 32,3% so với cùng model phiên mới 28,6% (không có ý nghĩa), một lần cùng model + một lần khác hãng 56,7% so với hai lần cùng model 42,7%; Cognition: ghi một luồng, reviewer ngữ cảnh sạch, người viết lọc gợi ý.
 
 ### 8. Quota và vai trò
 
@@ -102,8 +105,10 @@ Một nguồn, nhiều bản chiếu: hồ sơ, skill, `mcp.json`, `team.yaml` �
 
 Hai đợt, đợt sau chỉ bắt đầu khi đợt trước dùng được hằng ngày:
 
-1. **Review khác hãng, chỉ đọc.** Claude viết; Codex (hoặc agy) review ở **phiên mới** qua `delegate` quyền `read`. Đủ để đo chiều review nào có ích (Decision 7) mà không có rủi ro hai AI cùng ghi.
-2. **Giao việc được sửa file** (`edit`, `shell`), từng con một rồi mới song song theo worktree (Decision 4).
+1. **Review ở phiên mới, chỉ đọc.** Một AI viết; AI khác (cùng model mặc định, khác hãng là lớp thêm) review qua `delegate` quyền `read`, theo Decision 7. Đủ để đo chiều review nào có ích mà không có rủi ro hai AI cùng ghi.
+2. **Giao việc được sửa file** (`edit`, `shell`), từng con một rồi mới song song theo worktree (Decision 4). Ứng viên đầu tiên: **Codex viết, Claude review** (chiều có bằng chứng tốt nhất, tiết kiệm quota Claude Pro); chỉ thử khi đợt 1 đã có số liệu.
+
+Giữ nguyên ở mọi đợt: một bên ghi tại một thời điểm, giao việc một tầng, chỉ user duyệt, quyền theo từng lần giao, worktree không phải lớp an toàn, không mặc định bỏ qua quyền. Khác Orca (mặc định bỏ qua quyền mọi CLI, điều khiển qua terminal giả, không có quyền theo lần giao): đó là chỗ cổng quyền từng lệnh của 5ilence lấp vào.
 
 ### 11. Giữ / mất khi bỏ kho chat của Claude
 
@@ -124,14 +129,42 @@ Lõi thôi coi kho chat của Claude (`~/.claude/projects/`) là sự thật; `c
 - **Xấu:** ba adapter phải bảo trì theo CLI của ba hãng; đổi hãng giữa chừng vẫn mất bớt ngữ cảnh; tốn quota hơn khi AI tự giao việc.
 - **Việc đổi hướng:** tiêu đề chat, xoá, rewind, đếm context (T-032.x) đang đọc file chat của Claude phải chuyển sang `chat.jsonl`. [Danh mục clone desktop](../adapters/desktop-parity.md) không còn là lộ trình. Ý tưởng T-018 (backend thứ hai) được thay bằng T-103.
 
-## Chưa kiểm (T-102)
+## Đã kiểm (T-102, 2026-12-04)
 
-- Codex `app-server`: tên request xin duyệt (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval` mới thấy ở PR và SDK bên thứ ba); lệnh chỉ đọc có bỏ qua bước duyệt không; `decline` có chặn thật không; `thread/resume` sau khi khởi động lại; gọi được công cụ MCP của lõi.
-- `agy` qua ACP: `session/request_permission` có phủ mọi lệnh sửa/chạy không; chạy ổn trên Windows không có terminal; mở lại phiên.
-- Đăng nhập bằng gói thuê bao khi app khác điều khiển CLI, và điều khoản của từng hãng (phần Claude: user tra `/search-claude`).
+Chạy thật trên Windows 10 bằng `scripts/probes/codex-app-server.mjs` và `scripts/probes/agy-acp.mjs` (mỗi kịch bản một repo tạm, lõi giả trả lời yêu cầu duyệt).
+
+**Codex 0.173.0 (`codex app-server`) — qua cổng vào của Decision 1.**
+- Tên request xin duyệt đúng như đoán: `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`; thêm `item/permissions/requestApproval`, `mcpServer/elicitation/request` (MCP), `item/tool/call` (công cụ do client cung cấp). Schema sinh bằng `codex app-server generate-json-schema`.
+- `approvalPolicy: "untrusted"`: lệnh ghi file và sửa file đều hỏi; trả `decline` → mục chuyển `declined`, file không được tạo.
+- Lệnh chỉ đọc (`Get-ChildItem`) **vẫn hỏi** trên Windows ở `untrusted`, nên lõi thấy mọi lệnh; Risk Engine tự duyệt lệnh an toàn.
+- `on-request` + `workspace-write` trên Windows vẫn hỏi lệnh ghi file (sandbox Windows chưa bật). Trên macOS/Linux chưa kiểm; adapter dùng `untrusted` cho Manual/Auto để không phụ thuộc nền tảng.
+- `thread/resume` ở tiến trình mới sau khi tắt tiến trình cũ: nhớ đúng mã đã dặn.
+- MCP do lõi cung cấp (qua `config.mcp_servers` của `thread/start`): gọi được. Công cụ có `readOnlyHint` chạy không hỏi; công cụ không chỉ đọc hỏi qua `mcpServer/elicitation/request` (`_meta.codex_approval_kind: "mcp_tool_call"`).
+- `dynamicTools` (cần `capabilities.experimentalApi` khi `initialize`): Codex gọi `item/tool/call` về client, nhận kết quả. `delegate` cho Codex làm được bằng cách này, không cần MCP server riêng.
+- Đăng nhập ChatGPT (`codex login status`) dùng được khi app khác điều khiển. Notification `account/rateLimits/updated` báo % quota đã dùng (dùng cho Decision 8).
+
+**agy 1.5.23 (`agy acp`) — qua, khi chạy `toolPermission: "strict"` trong thư mục cài đặt riêng.**
+- Lệnh shell (kể cả chỉ đọc) và mọi lệnh MCP → `session/request_permission` (lựa chọn `allow_once`, `reject_once`); `reject_once` chặn thật, agy dừng lượt.
+- Mặc định (`toolPermission: "request-review"`) **đọc và sửa file trong workspace không hỏi**. Đây là thiết kế được ghi trong tài liệu ("Workspace files: reading and writing … allowed without prompting"), không phải lỗi. Client khai `fs.writeTextFile` cũng không đổi gì: agy không gọi `fs/write_text_file`.
+- Luật trong `settings.json` **không có tác dụng** với sửa file trong workspace: cả `permissions.ask: ["write_file(*)"]` lẫn `permissions.deny: ["write_file(*)"]` đều bị bỏ qua (khớp báo lỗi cộng đồng tháng 6/2026, chưa có trả lời của Google).
+- **`toolPermission: "strict"` đạt:** đọc file và sửa file đều → `session/request_permission`; `reject_once` → file không được tạo; `allow_once` → file được ghi. Giống Codex `untrusted`: lõi thấy mọi lệnh, Risk Engine tự duyệt lệnh đọc.
+- **Không đụng cài đặt của user:** `agy acp --gemini-dir <thư mục của lõi>` đọc `<thư mục>/antigravity-cli/settings.json` riêng; đăng nhập Google vẫn dùng được (đã chạy thật). Hệ quả: lịch sử phiên, MCP, skill của agy cũng nằm ở thư mục đó, không thấy cấu hình agy của user (hợp với Decision 9: lõi chiếu tài nguyên chung).
+- `session/load` ở tiến trình mới: nhớ đúng. agent khai `loadSession`, `resume`, `fork`, `list`.
+- Chạy ổn khi spawn không cửa sổ (`windowsHide`) trên Windows.
+- MCP truyền trong `session/new` (`mcpServers`): gọi được, luôn hỏi (kể cả công cụ `readOnlyHint`).
+- Mode ACP: `default`, `accept-edits`, `plan`. Đăng nhập Google sẵn trên máy dùng được.
+
+**Hệ quả cho Decision 1:** cả Codex (`approvalPolicy: "untrusted"`) và agy (`--gemini-dir` riêng + `toolPermission: "strict"`) thuộc nhóm "gửi được yêu cầu duyệt": dùng đủ mọi chế độ, chặn cứng có hiệu lực. Adapter agy **phải** kiểm lúc khởi động là `strict` đang áp (log hoặc một lệnh thử); không áp được thì rơi về nhóm "không gửi được".
+
+## Chưa kiểm
+
+- agy: `strict` có giữ sau khi agy tự cập nhật bản mới; cờ `--gemini-dir` có trong `agy acp --help` nhưng tài liệu web không nhắc.
+- Codex: `on-request` trên macOS/Linux; `decline` cho `mcpServer/elicitation/request`.
+- Điều khoản dùng gói thuê bao khi app khác điều khiển CLI (phần Claude: user tra `/search-claude`).
 
 ## Nguồn
 
 - T3 Code: [release v0.1.0](https://newreleases.io/project/github/pingdotgg/t3code/release/v0.1.0), [deep dive](https://flaviocopes.com/t3-code). Orca: [README](https://github.com/stablyai/orca). Conductor: [git worktrees](https://conductor.build/docs/concepts/git-worktrees).
+- agy: [Agent permissions](https://antigravity.google/docs/permissions), [báo lỗi sửa file không hỏi](https://discuss.ai.google.dev/t/agy-cli-edits-without-review-ignoring-require-review-config-option/169250).
 - Codex: [App Server](https://developers.openai.com/codex/app-server), [Subagents](https://developers.openai.com/codex/subagents), [PR #12560](https://github.com/openai/codex/pull/12560).
-- [Cognition: Don't build multi-agents](https://cognition.ai/blog/dont-build-multi-agents), [MAST](https://arxiv.org/abs/2503.13657v2), [Cross-model review Claude ↔ Codex](https://arxiv.org/html/2607.21656v1), [When does a second model help?](https://arxiv.org/html/2610.01471v2), [From Approval to Abuse](https://arxiv.org/pdf/2610.22987).
+- [Cognition: Don't build multi-agents](https://cognition.ai/blog/dont-build-multi-agents), [Cognition: Multi-Agents: What's Actually Working](https://cognition.ai/blog/multi-agents-working), [Orca issue #12360](https://github.com/stablyai/orca/issues/12360), [MAST](https://arxiv.org/abs/2503.13657v2), [Cross-model review Claude ↔ Codex](https://arxiv.org/html/2607.21656v1), [When does a second model help?](https://arxiv.org/html/2610.01471v2), [From Approval to Abuse](https://arxiv.org/pdf/2610.22987).
