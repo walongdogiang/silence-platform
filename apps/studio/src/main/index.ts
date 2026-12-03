@@ -568,7 +568,7 @@ async function callCoreReviewed(c: CoreHandle, method: string, params: Record<st
 }
 
 ipcMain.handle("silence-core", async (_e, method: string, params?: unknown) => {
-  if (!core) return { error: "core is not running (set SILENCE_CORE=1)" };
+  if (!core) return { error: "core is not running (see Output; SILENCE_CORE=0 turns it off)" };
   try {
     return { result: await core.client.call(method, params) };
   } catch (err) {

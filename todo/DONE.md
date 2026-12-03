@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-03 · T-033 2.1d Bật lõi mặc định, bỏ công tắc SILENCE_CORE, dùng thử · PR #147 · [chi tiết](tasks/archive/T-033-core-default-on.md)
 2026-12-03 · T-097 Kiểm Claude desktop có rewind/checkpoint không · bỏ: app desktop ra khỏi phạm vi theo ADR 0007
 2026-12-03 · T-096 Rewind "chỉ trả code" và "tóm tắt" như `/rewind` của Claude CLI · gộp vào T-103 (rewind chuyển sang `chat.jsonl`, ADR 0007)
 2026-12-03 · T-098 Đếm lượt sau restart làm Checkpoint Restore so nhầm snapshot · gộp vào T-103 (rewind chuyển sang `chat.jsonl`, ADR 0007)
