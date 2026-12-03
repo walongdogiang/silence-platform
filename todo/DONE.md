@@ -3,6 +3,10 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-03 · T-097 Kiểm Claude desktop có rewind/checkpoint không · bỏ: app desktop ra khỏi phạm vi theo ADR 0007
+2026-12-03 · T-096 Rewind "chỉ trả code" và "tóm tắt" như `/rewind` của Claude CLI · gộp vào T-103 (rewind chuyển sang `chat.jsonl`, ADR 0007)
+2026-12-03 · T-098 Đếm lượt sau restart làm Checkpoint Restore so nhầm snapshot · gộp vào T-103 (rewind chuyển sang `chat.jsonl`, ADR 0007)
+2026-12-03 · T-013 3.5 Đổi model theo bước, cảnh báo quota · gộp vào T-103 (vai trò → CLI·model trong `team.yaml`, ADR 0007 Decision 8)
 2026-11-30 · T-032 2.1c Lõi nhận lịch sử chat, session.context, rewind, fork · PR #142 · [chi tiết](tasks/archive/T-032-core-history-context/README.md)
 2026-11-30 · T-032.5 Lưu trữ, xoá và dọn chat cũ trên lõi (theo Claude) · PR #142 · [chi tiết](tasks/archive/T-032-core-history-context/T-032.5-delete-prune.md)
 2026-11-30 · T-085 Explorer đọc cây theo từng thư mục khi mở (`fs.list`), phân biệt thư mục rỗng với file · PR #143 · [chi tiết](tasks/archive/T-085-explorer-lazy-tree.md)

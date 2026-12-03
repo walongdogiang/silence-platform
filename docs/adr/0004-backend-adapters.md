@@ -13,6 +13,7 @@ code:
 **Status:** Proposed · **Date:** 2026-11-19 · **Sửa:** 2026-11-28 (mục đích, hoà giải, Decision 6 — T-038; mục đích ba tầng, luật dùng sẵn của CLI — T-006)
 **Spec:** [../adapters/protocol.md](../adapters/protocol.md) (API lõi và adapter), [../adapters/claude-sdk.md](../adapters/claude-sdk.md) (adapter Claude, backend sau), [../adapters/migration.md](../adapters/migration.md) (lộ trình).
 **Thay thế:** phần Engine Rust của [ADR 0001](0001-architecture.md) và vòng agent tự viết của [ADR 0002](0002-harness-architecture.md).
+**Bị thay một phần (2026-12-03):** mục **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone desktop app) được thay bởi [ADR 0007](0007-multi-ai-orchestration.md) — 5ilence điều phối nhiều AI coding qua CLI. Các Decision còn lại vẫn hiệu lực.
 
 ## Context
 

@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-102
+Mã tiếp theo: T-104
 
 ## Now
 
@@ -28,16 +28,17 @@ Mã tiếp theo: T-102
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-033 2.1d Bật lõi mặc định, bỏ công tắc SILENCE_CORE, dùng thử · [chi tiết](tasks/T-033-core-default-on.md) · blocked-by: T-038, T-074
+- T-102 Kiểm Codex app-server và agy ACP trước khi làm đa AI (chạy song song với T-033 được) · [chi tiết](tasks/T-102-verify-codex-agy.md)
+- T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md) · blocked-by: T-033, T-102
+- T-034 2.1e Xoá UI chỉ phục vụ Engine cũ · [chi tiết](tasks/T-034-remove-engine-ui.md) · blocked-by: T-033
+- T-035 2.1f Xoá crates/, Cargo, job Rust trong CI, sửa docs · [chi tiết](tasks/T-035-remove-rust-crates.md) · blocked-by: T-034
 
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. -->
 
-- T-096 Rewind thêm "chỉ trả code" và "tóm tắt từ đây / tới đây" như `/rewind` của CLI (phát sinh T-032.3)
-- T-097 Kiểm Claude desktop (Code tab) có rewind/checkpoint không, ghi vào [đối chiếu](../docs/adapters/desktop-parity.md); VS Code và web đã có (phát sinh T-032.3)
-- T-098 Chat mở lại sau restart: lõi đếm lượt lại từ 0 nên `not_restored` của Checkpoint Restore có thể so nhầm snapshot git của lượt khác (chỉ sai danh sách cảnh báo; phát sinh T-032.3)
 - T-101 Huy hiệu PR (mở / xung đột / merge, số PR) gắn vào từng chat ở thanh bên, như Claude desktop · [chi tiết](tasks/T-101-chat-pr-badge.md)
-- T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; xét dùng worktree của Claude (SDK) · [chi tiết](tasks/T-089-worktree-split-gap.md)
+- T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; worktree do lõi quản lý cho mọi CLI, không dùng worktree riêng của Claude SDK (ADR 0007) · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer như VS Code, không chỉ file của diff chat đang mở (phát sinh T-084)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
 - T-088 Bỏ danh sách 40 file phẳng trong khung diff vì trùng Explorer (phát sinh T-084)
@@ -49,22 +50,19 @@ Mã tiếp theo: T-102
 - T-073 [kit] Làm gọn kit sau đóng băng: tách `todo/SKILL.md` thành lõi + file tham chiếu, chuyển phần CI/git của `AGENTS.md` sang skill `task-git`; đo trước bằng `/context`
 - T-076 [kit] Hook chặn git trong worktree của chat khác cần đường hợp lệ khi user xác nhận chat kia đã đóng (như `claim --force`), vd `todo-claims.mjs worktree-release <thư mục> --force`; giờ chỉ có đợi 2 giờ hoặc user tự chạy lệnh (2026-11-28, dọn `kit-freeze`)
 - T-077 [kit] Ghi ý user cho mọi việc, gộp luật viết câu trả lời, luôn hiện dòng ➡️ Tiếp · [chi tiết](tasks/T-077-intent-reply-style.md) · blocked-by: T-033
-- T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì xem mục đối chiếu Claude CLI trong [danh mục clone](../docs/adapters/desktop-parity.md) và tra `/search-claude` trước khi đưa phương án, để không làm lại thứ Claude đã có (2026-11-30)
+- T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì tra công cụ đa AI có sẵn (T3 Code, Orca…) và CLI của cả ba hãng (Claude qua `/search-claude`, Codex, agy) trước khi đưa phương án, để không làm lại thứ đã có ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md); viết lại 2026-12-03, trước đây đối chiếu danh mục clone desktop)
 - T-004 Ngôn ngữ đợt 2: file agent đọc mỗi phiên sang tiếng Anh · [chi tiết](tasks/T-004-lang-batch-2.md)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
-- T-034 2.1e Xoá UI chỉ phục vụ Engine cũ · [chi tiết](tasks/T-034-remove-engine-ui.md) · blocked-by: T-033
-- T-035 2.1f Xoá crates/, Cargo, job Rust trong CI, sửa docs · [chi tiết](tasks/T-035-remove-rust-crates.md) · blocked-by: T-034
 - T-005 Ngôn ngữ đợt 3: phần còn lại của `docs/` sang tiếng Anh, một PR · blocked-by: T-004, T-035
-- T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); CLI có agent view chạy nền, tra trước ([đối chiếu](../docs/adapters/desktop-parity.md)) · blocked-by: T-035
+- T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); việc của mọi CLI (Claude, Codex, agy) chạy nền tiếp khi đóng cửa sổ · blocked-by: T-035
 - T-008 2.3 Hàng đợi theo quota, dừng việc nền khi gần hết quota (giới hạn + hàng đợi cơ bản đã có ở 1.11) · blocked-by: T-035
-- T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md)); CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native ([đối chiếu](../docs/adapters/desktop-parity.md))
-- T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức; `/loop` của CLI không chạy bù, lịch cục bộ chỉ có trong desktop app ([đối chiếu](../docs/adapters/desktop-parity.md))
+- T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md)); việc sửa giao được cho CLI bất kỳ qua `delegate` ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native
+- T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù
 - T-011 3.3 Container cho job không người trông
-- T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR); CLI có workflows, tra trước ([đối chiếu](../docs/adapters/desktop-parity.md))
-- T-013 3.5 Đổi model theo bước, cảnh báo quota; CLI có `opusplan` và model theo subagent, có thể chỉ còn cảnh báo quota ([đối chiếu](../docs/adapters/desktop-parity.md))
+- T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR), mỗi bước giao được cho một vai trò/CLI ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có workflows, tra trước
 - T-014 4.1 Kênh WebSocket của API lõi (loopback + token)
 - T-015 4.2 Renderer chạy trên web, PWA cho điện thoại
-- T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo trên máy dùng hook `Notification` của Claude ([đối chiếu](../docs/adapters/desktop-parity.md))
+- T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude
 - T-017 4.4 Hướng dẫn `tailscale serve`
 - T-019 Bảng "Việc" trong Studio đọc `todo/` (Now/Next, tiến độ tiêu chí, PR/CI) — thay bảng chữ của `/todo` · [chi tiết](tasks/T-019-studio-task-board.md)
 - T-024 [kit] Lời báo hook chủ worktree: chat chủ đang làm T-xxx nào + tên chat dễ nhận ra · [chi tiết](tasks/T-024-owner-msg-context.md)
@@ -80,4 +78,3 @@ Mã tiếp theo: T-102
 <!-- Chưa chắc có làm. -->
 
 - Hook Stop chặn khi tin cuối thiếu dòng 🏁/⏳/⛔ hoặc báo 🏁 mà tiêu chí chưa tick / PR chưa merge (bỏ khỏi T-072 vì tốn usage; đọc `last_assistant_message`, chống lặp bằng `stop_hook_active`)
-- T-018 Giai đoạn 5: backend thứ hai (Codex `app-server` hoặc ACP) kèm bộ chuyển hồ sơ/skill
