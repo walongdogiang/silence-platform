@@ -22,7 +22,6 @@ Mã tiếp theo: T-105
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-104 Rà docs theo mục đích đa AI (PRD, ADR cũ, lộ trình, claude-sdk), sửa ADR 0007 theo review · [chi tiết](tasks/T-104-docs-multi-ai-realign.md)
 
 ## Next
 

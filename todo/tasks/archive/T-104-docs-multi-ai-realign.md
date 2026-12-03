@@ -2,7 +2,7 @@
 id: T-104
 title: Rà docs theo mục đích đa AI, sửa ADR 0007
 type: docs
-status: in-progress
+status: done
 phase: verify
 area: [docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: docs/T-104-docs-multi-ai-realign
-pr:
+pr: 149
 created: 2026-12-03
 updated: 2026-12-03
 ---
