@@ -7,7 +7,7 @@ status: superseded
 
 > **Đã bị thay (2026-12-03):** [ADR 0007](../adr/0007-multi-ai-orchestration.md) đưa app desktop ra khỏi phạm vi; 5ilence giờ điều phối nhiều AI coding qua CLI. Bảng dưới chỉ còn để tra lịch sử và tra Claude CLI đã có gì, không còn là lộ trình.
 
-Mục đích 3 của [ADR 0004](../adr/0004-backend-adapters.md): desktop app có gì thì 5ilence có bản tương đương, làm theo thứ tự ưu tiên. Cách làm theo **Hoà giải với nguyên tắc cũ** và **thứ tự cơ chế** trong ADR (CLAUDE.md → skill → hook → MCP của lõi → app).
+Lập theo mục đích tầng 2 cũ của [ADR 0004](../adr/0004-backend-adapters.md) (desktop app có gì thì 5ilence có bản tương đương), nay đã bị ADR 0007 thay. Cách làm theo **Hoà giải với nguyên tắc cũ** và **thứ tự cơ chế** trong ADR (CLAUDE.md → skill → hook → MCP của lõi → app).
 
 Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 

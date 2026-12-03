@@ -1,5 +1,5 @@
 ---
-description: 5ilence là lớp điều phối nhiều AI coding qua CLI của hãng (Claude, Codex, agy) - AI tự giao việc cho nhau; lưu chat do lõi giữ, giao việc, mã giao việc, quyền theo chế độ, phản biện chéo.
+description: 5ilence điều phối nhiều AI coding qua CLI (Claude, Codex, agy), AI tự giao việc; lưu chat do lõi giữ, giao việc, quyền do user chọn, phản biện chéo, thứ tự làm.
 type: adr
 status: draft
 code:
@@ -7,7 +7,7 @@ code:
 ---
 # ADR 0007 — 5ilence điều phối nhiều AI coding qua CLI
 
-**Status:** Proposed · **Date:** 2026-12-03 · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
+**Status:** Proposed — chuyển Accepted sau khi T-102 có kết quả (sửa ADR theo kết quả trước) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
 **Thay thế:** phần **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone Claude desktop app) của [ADR 0004](0004-backend-adapters.md). Giữ nguyên phần còn lại của ADR 0004: lõi TS ở khay, Claude qua Agent SDK, Risk Engine, Tailscale, `~/.silence`.
 
 ## Context
@@ -35,11 +35,14 @@ code:
 ### 1. Vai trò và adapter
 
 - Mỗi CLI một adapter theo interface hiện có (`packages/core/src/backends/types.ts`): Claude qua Agent SDK (đã có), Codex qua `codex app-server` (JSON-RPC qua stdio), `agy` qua ACP.
-- **Cổng vào** cho mọi adapter: lõi chặn được từng lệnh **sửa file** và **chạy lệnh** của CLI đó (trả `deny` thật). Không đạt thì không thêm CLI. Việc chỉ đọc mà CLI không cho chặn thì chạy trong sandbox chỉ-đọc của CLI.
+- **Quyền do user chọn, user chịu trách nhiệm** (user chốt 2026-12-03). Không loại CLI nào; mỗi chế độ của 5ilence (Manual, Accept edits, Auto, Bypass; work mode chỉ đọc Ask/Plan) ánh xạ sang chế độ tương đương của CLI đó.
+  - CLI **gửi được yêu cầu duyệt sang lõi** (lõi trả `deny` thật cho từng lệnh sửa file và chạy lệnh; Claude qua Agent SDK đã đạt, Codex và agy chờ T-102): dùng đủ mọi chế độ, chặn cứng có hiệu lực.
+  - CLI **không gửi được**: Manual và Auto mờ trong menu của CLI đó, kèm lý do ("CLI này không gửi yêu cầu duyệt sang 5ilence"), vì hai chế độ này cần hỏi từng lệnh. Work mode chỉ đọc (sandbox chỉ đọc của CLI), Accept edits và Bypass vẫn chọn được.
+  - **Cảnh báo trước chế độ rủi ro cao**, như Bypass hôm nay ([permissions.md](../security/permissions.md)): người dùng xác nhận rồi mới chạy. Với CLI không gửi được yêu cầu duyệt, cảnh báo nói rõ **chặn cứng không áp được** (`FS_DELETE_SYSTEM`, `DISK_DESTROY`, `POLICY_TAMPER`, `SECRET_EXFIL`) vì lõi chỉ thấy lệnh sau khi đã chạy. Mọi bước vẫn hiện trong chat và ghi audit.
 
 ### 2. Lưu chat
 
-- Mỗi chat một thư mục do lõi giữ: `%LOCALAPPDATA%\silence\core\chats\<chat-id>\`. `chat.jsonl` là **nguồn đúng duy nhất**, định dạng trung lập, **lõi là bên ghi duy nhất**, chỉ nối thêm (rewind = cắt đuôi).
+- Mỗi chat một thư mục do lõi giữ: `<thư mục dữ liệu lõi>/chats/<chat-id>/`. Thư mục dữ liệu lõi theo `coreDataDir()` (`packages/core/src/sessions/personal.ts`): Windows `%LOCALAPPDATA%\silence\core`, macOS/Linux `~/.local/share/silence/core`, ghi đè bằng biến `SILENCE_CORE_DATA`. `chat.jsonl` là **nguồn đúng duy nhất**, định dạng trung lập, **lõi là bên ghi duy nhất**, chỉ nối thêm (rewind = cắt đuôi).
 - File chat riêng của từng CLI chỉ là bản nháp/cache, không đọc như sự thật.
 - Mỗi CLI gắn với chat bằng một bản ghi `{"type":"link","cli":"codex","session":"…"}`. Mở lại phiên cũ của CLI khi được; không thì phiên mới + chuyển giao (mục 3). Rewind cắt qua lượt CLI đã thấy thì CLI đó mất link.
 - Lệnh gọi công cụ lưu một dòng tóm tắt ("sửa src/x.ts +48 −2"), không lưu toàn bộ output; che bí mật trước khi ghi.
@@ -77,6 +80,7 @@ code:
 Luật ở mọi chế độ:
 - Con **thừa hưởng** chế độ và phạm vi của cha, không bao giờ cao hơn. Mỗi lệnh của con vẫn qua `decide` của lõi.
 - **Chỉ user duyệt.** Không AI nào duyệt thay AI khác; yêu cầu quyền của con đi lên user.
+- Giao `edit`/`shell` cho CLI không gửi được yêu cầu duyệt (Decision 1) chỉ khi chế độ đang là Accept edits hoặc Bypass; ở Manual/Auto thì `delegate` trả lỗi kèm lý do, cha chọn CLI khác hoặc chỉ giao `read`.
 - AI không đề xuất luật "luôn cho phép"; chỉ user tự tạo. Chặn cứng hiện có (`POLICY_TAMPER`…) giữ nguyên.
 - Kết quả của con là dữ liệu chưa tin. Worktree chỉ để đỡ đụng file, không phải lớp an toàn.
 
@@ -93,6 +97,26 @@ Luật ở mọi chế độ:
 ### 9. Tài nguyên chung (sau)
 
 Một nguồn, nhiều bản chiếu: hồ sơ, skill, `mcp.json`, `team.yaml` ở `~/.silence`; `AGENTS.md` là nguồn của project. Lõi tạo/nối file gốc của từng CLI và báo lệch. Không chia sẻ đăng nhập; chat không bao giờ vào `~/.silence`.
+
+### 10. Thứ tự làm
+
+Hai đợt, đợt sau chỉ bắt đầu khi đợt trước dùng được hằng ngày:
+
+1. **Review khác hãng, chỉ đọc.** Claude viết; Codex (hoặc agy) review ở **phiên mới** qua `delegate` quyền `read`. Đủ để đo chiều review nào có ích (Decision 7) mà không có rủi ro hai AI cùng ghi.
+2. **Giao việc được sửa file** (`edit`, `shell`), từng con một rồi mới song song theo worktree (Decision 4).
+
+### 11. Giữ / mất khi bỏ kho chat của Claude
+
+Lõi thôi coi kho chat của Claude (`~/.claude/projects/`) là sự thật; `chat.jsonl` thay. Những gì đang đọc kho của Claude:
+
+| Tính năng | Hôm nay | Sau ADR này |
+| --- | --- | --- |
+| Danh sách, tên chat | `listSessions`, `renameSession` của Agent SDK (`packages/core/src/core.ts`) | Từ `chat.jsonl`; tên chat là bản ghi của lõi |
+| Xoá, lưu trữ chat | `deleteSession`, `archiveSession` của Agent SDK | Lõi xoá/đánh dấu thư mục chat; phiên của từng CLI xoá theo nếu CLI cho, không thì để lại |
+| Rewind | file checkpoint của Claude (`rewindFiles`) + bản chụp git của lõi cho file đổi ngoài Claude | Chỉ bản chụp git của lõi (`packages/core/src/git/snapshot.ts`), dùng chung mọi CLI; hội thoại rewind = cắt đuôi `chat.jsonl` |
+| Đếm context | `getContextUsage` của Claude (`backends/claude/context.ts`) | Giữ trong adapter Claude; CLI khác báo được thì hiện, không thì ước lượng hoặc ẩn |
+| Phiên mở từ terminal (`claude --resume`) | hiện trong lịch sử, tiếp tục được | **Mất** đồng bộ hai chiều; nhập một phiên ngoài vào chat của lõi là việc riêng nếu cần |
+| Luật quyền đọc từ `~/.claude/settings.json` | áp cho chat Claude | Giữ cho adapter Claude; luật chung của 5ilence ở `~/.silence` (Decision 9) |
 
 ## Consequences
 

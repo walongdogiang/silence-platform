@@ -44,7 +44,7 @@ Monorepo **`5ilence`**. Bốn tên dưới đây là bề mặt sản phẩm / t
 | **5ilence Studio** | Desktop GUI (editor, chat, terminal, Git) | `apps/studio` (package `@silence/studio`) |
 | **5ilence Engine** | Runtime, harness, session, tool execution | `crates/runtime` (binary / crate `silence-engine`) + `tools`, `mcp`, `router`, `sandbox` |
 | **5ilence Agent** | Vòng agent / plan / tool calls | Module trong Engine (`crates/runtime/src/agent/`) — chưa tách process |
-| **5ilence CLI** | Agent trong terminal | **Chưa có** (backlog PRD năm 1); sẽ dùng chung Engine |
+| **5ilence CLI** | Agent trong terminal | **Không làm**: 5ilence điều khiển CLI của hãng (Claude, Codex, agy), không viết CLI riêng ([ADR 0007](adr/0007-multi-ai-orchestration.md)) |
 
 Họ crate phụ vẫn `silence-*` (protocol, tools, …). Không đổi sang tên bắt đầu bằng số `5…` — identifier Rust không hợp lệ.
 
@@ -52,17 +52,17 @@ Họ crate phụ vẫn `silence-*` (protocol, tools, …). Không đổi sang t�
 
 | File | Mục đích | Khi nào đọc |
 | --- | --- | --- |
-| [PRD.md](PRD.md) | Yêu cầu năm 1, persona, 6 job lõi, backlog | Lập kế hoạch, đổi phạm vi sản phẩm |
-| [adr/0001-architecture.md](adr/0001-architecture.md) | Quyết định Electron + Rust sidecar, JSON-RPC, Monaco | Đổi kiến trúc / IPC / editor |
-| [adr/0002-harness-architecture.md](adr/0002-harness-architecture.md) | Kiến trúc đích harness — event log, kernel, tool registry, store task, lộ trình | Đổi agent loop, session, tool, hook, lưu trữ |
+| [PRD.md](PRD.md) | Yêu cầu sản phẩm: điều phối nhiều AI coding qua CLI cho một người dùng; việc cần làm, không làm, yêu cầu nền, số đo | Lập kế hoạch, đổi phạm vi sản phẩm |
+| [adr/0001-architecture.md](adr/0001-architecture.md) | **Đã bị thay** (ADR 0004): Electron + Rust sidecar, JSON-RPC, Monaco | Chỉ khi tra lịch sử |
+| [adr/0002-harness-architecture.md](adr/0002-harness-architecture.md) | **Đã bị thay** (ADR 0004, 0007): harness Rust — event log, kernel, tool registry | Chỉ khi tra lịch sử |
 | [adr/0003-pr-watch.md](adr/0003-pr-watch.md) | Quyết định theo dõi PR / Auto-fix: chủ là PR, local + khay, hợp đồng sẵn cho cloud, 4 lớp bảo vệ main, lộ trình PR | Trước khi làm bất kỳ phần theo dõi PR, lease, bảo vệ main |
-| [adr/0004-backend-adapters.md](adr/0004-backend-adapters.md) | Quyết định harness cá nhân: tám trụ, lõi TS chạy ở khay thay Engine Rust, Claude qua Agent SDK, điều khiển từ xa qua Tailscale | **Đọc trước mọi việc lớn**: hướng sản phẩm và kiến trúc hiện hành |
+| [adr/0004-backend-adapters.md](adr/0004-backend-adapters.md) | Quyết định harness cá nhân: tám trụ, lõi TS chạy ở khay thay Engine Rust, Claude qua Agent SDK, điều khiển từ xa qua Tailscale; mục đích tầng 1–2 bị ADR 0007 thay | **Đọc trước mọi việc lớn** cùng ADR 0007: kiến trúc hiện hành |
 | [adr/0005-skill-architecture.md](adr/0005-skill-architecture.md) | Kiến trúc skill cá nhân: 4 tầng theo cách nạp, mdm/skm, vòng đời có cổng duyệt, global qua plugin, ánh xạ sơ đồ Trang-3 | Thêm hoặc sắp xếp skill, rule, subagent, hook |
 | [adr/0006-session-coordination.md](adr/0006-session-coordination.md) | Điều phối nhiều phiên: sổ sự kiện chung, schema, vùng file, hộp thư, master tuỳ chọn | Sửa `scripts/todo-*.mjs`, phối hợp nhiều chat/phiên |
-| [adr/0007-multi-ai-orchestration.md](adr/0007-multi-ai-orchestration.md) | Mục đích mới: điều phối nhiều AI coding qua CLI (Claude, Codex, agy), AI tự giao việc; lưu chat do lõi giữ, giao việc, quyền theo chế độ, phản biện chéo | **Đọc trước mọi việc lớn** cùng ADR 0004; mọi việc về backend thứ hai, giao việc, lưu chat |
+| [adr/0007-multi-ai-orchestration.md](adr/0007-multi-ai-orchestration.md) | Mục đích mới: điều phối nhiều AI coding qua CLI (Claude, Codex, agy), AI tự giao việc; lưu chat do lõi giữ, giao việc, quyền do user chọn, phản biện chéo, giữ/mất khi bỏ kho chat Claude | **Đọc trước mọi việc lớn** cùng ADR 0004; mọi việc về backend thứ hai, giao việc, lưu chat |
 | [adapters/protocol.md](adapters/protocol.md) | API lõi (MessagePort/WebSocket) và interface Backend: ToolCall, decide, sự kiện, vòng đời, kiểm chứng, hàng đợi, quota | Code `packages/core`, adapter, hàng đợi job |
-| [adapters/claude-sdk.md](adapters/claude-sdk.md) | Adapter Claude ánh xạ sang Agent SDK, thứ tự hook/permission, test cần xác minh; ánh xạ Codex/Cursor/agy/ACP | Code adapter Claude hoặc thêm backend mới |
-| [adapters/migration.md](adapters/migration.md) | Mang gì từ Rust sang TS, xoá gì và khi nào, lộ trình 6 giai đoạn | Chọn việc tiếp theo, chia PR |
+| [adapters/claude-sdk.md](adapters/claude-sdk.md) | Adapter Claude ánh xạ sang Agent SDK, thứ tự hook/permission, test cần xác minh; adapter riêng của Claude; bảng Codex/agy | Code adapter Claude hoặc thêm backend mới |
+| [adapters/migration.md](adapters/migration.md) | Mang gì từ Rust sang TS, xoá gì và khi nào, lộ trình 6 giai đoạn (giai đoạn 5 là đa AI) | Chọn việc tiếp theo, chia PR |
 | [adapters/desktop-parity.md](adapters/desktop-parity.md) | Danh mục clone Claude desktop app: tính năng → bản 5ilence → hiện trạng → ưu tiên → việc; đối chiếu việc nào Claude CLI đã có. **Đã bị thay bởi ADR 0007**, không còn là lộ trình | Chỉ khi cần tra Claude CLI đã có tính năng gì |
 | [pr-watch.md](pr-watch.md) | Spec Watch/Incident/Run/Lease, vòng đời, monitor `gh`, lượt sửa, commit status, RPC `watch.*`, UX Đang chạy | Khi code Engine/protocol/Studio cho theo dõi PR |
 | [threat-model.md](threat-model.md) | Tài sản, trust boundary, giảm thiểu đe dọa local agent | Đổi permission, sandbox, MCP, mạng |

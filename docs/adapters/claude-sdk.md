@@ -1,11 +1,13 @@
 ---
-description: Adapter Claude trong lõi TS ánh xạ interface Backend sang Agent SDK (query, PreToolUse, canUseTool, settingSources, plugins), test cần xác minh, và ánh xạ backend sau.
+description: Adapter riêng của Claude trong lõi TS — ánh xạ Backend sang Agent SDK (query, PreToolUse, canUseTool, settingSources), test cần xác minh; bảng backend khác (Codex, agy).
 type: spec
 status: draft
 ---
 # Adapter Claude và các backend sau
 
-Interface `Backend`: [protocol.md](protocol.md). Quyết định: [ADR 0004](../adr/0004-backend-adapters.md).
+Interface `Backend`: [protocol.md](protocol.md). Quyết định: [ADR 0004](../adr/0004-backend-adapters.md), [ADR 0007](../adr/0007-multi-ai-orchestration.md).
+
+Agent SDK là **adapter riêng của Claude**, một trong nhiều adapter của lõi (ADR 0007): những gì chỉ Claude có (kho chat của Claude, `rewindFiles`, `getContextUsage`, `~/.claude/settings.json`) nằm trong adapter này, không thành sự thật chung của lõi.
 
 Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-sdk/` (overview, permissions, hooks, typescript, sessions, cost-tracking), đọc ngày 2026-11-18. Ô ghi **[chưa xác minh]** là chưa thấy trong tài liệu hoặc cần test thật trên Windows.
 
@@ -160,13 +162,15 @@ Muốn tính năng 5ilence chạy đúng như Claude thì đối chiếu với t
 - Agent trong 5ilence nạp skill `~/.claude/skills/` vì `settingSources` có `user`.
 - Kết quả tra: chép khối "Claude làm gì + Nguồn" vào mục Đọc trước của file việc; link gắn vào [desktop-parity.md](desktop-parity.md).
 
-## Backend sau (chưa làm)
+## Backend khác (chưa làm)
+
+Thiết kế chung: [ADR 0007](../adr/0007-multi-ai-orchestration.md). Kiểm thật trên Windows: T-102; kết quả cập nhật bảng này.
 
 | Backend | Đường điều khiển | Duyệt tool call | Ghi chú |
 | --- | --- | --- | --- |
 | **Codex CLI** | `codex app-server` (JSON-RPC 2.0 qua stdio, sinh được JSON Schema → kiểu TS) | server gửi request xin duyệt lệnh và patch **[chưa xác minh tên method]** | Đăng nhập ChatGPT; sandbox Windows của Codex **[chưa xác minh]** |
-| **Cursor CLI** | chế độ headless, output stream-json **[chưa xác minh]** | không có callback → **dự phòng MCP**: tắt tool ghi/shell, dùng tool MCP của harness | Quyền khai báo bằng file cấu hình |
-| **Antigravity CLI (`agy`)** | headless, output máy đọc được; có SDK **[chưa xác minh khả năng điều khiển quyền]** | dự phòng MCP cho tới khi xác minh | Thay Gemini CLI |
-| **ACP chung** | client ACP; `session/request_permission` → `decide` | callback | Phủ được nhiều agent cùng lúc; mỗi agent có mức hỗ trợ ACP khác nhau |
+| **Antigravity CLI (`agy`)** | ACP | `session/request_permission` → `decide` **[chưa xác minh có phủ mọi lệnh sửa/chạy]** | Thay Gemini CLI |
 
-**Dự phòng MCP:** lõi mở một MCP server cục bộ (có token, mỗi lượt) phát tool `read`/`write`/`edit`/`shell`, mọi lệnh gọi đi qua `decide`. Backend chạy với tool có sẵn bị tắt và chỉ được dùng server này. Ý tưởng lấy từ MCP bridge cũ (`crates/runtime/src/agent/cli.rs`, `serve_bridge`), viết lại bằng TS khi có backend thật sự cần.
+CLI không gửi được yêu cầu duyệt sang lõi vẫn dùng được, theo chế độ người dùng chọn (ADR 0007 Decision 1).
+
+**Dự phòng MCP** (Later, chỉ làm khi cần): lõi mở một MCP server cục bộ (có token, mỗi lượt) phát tool `read`/`write`/`edit`/`shell`, mọi lệnh gọi đi qua `decide`; backend chạy với tool có sẵn bị tắt và chỉ được dùng server này. Ý tưởng lấy từ MCP bridge cũ (`serve_bridge` trong Engine Rust), viết lại bằng TS khi có backend thật sự cần.

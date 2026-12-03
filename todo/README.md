@@ -27,7 +27,6 @@ Mã tiếp theo: T-105
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-104 Rà docs theo mục đích đa AI (PRD, ADR cũ, lộ trình, claude-sdk), sửa ADR 0007 theo review · [chi tiết](tasks/T-104-docs-multi-ai-realign.md)
 - T-102 Kiểm Codex app-server và agy ACP trước khi làm đa AI (chạy song song với T-033 được) · [chi tiết](tasks/T-102-verify-codex-agy.md)
 - T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md) · blocked-by: T-033, T-102
 - T-034 2.1e Xoá UI chỉ phục vụ Engine cũ · [chi tiết](tasks/T-034-remove-engine-ui.md) · blocked-by: T-033

@@ -1,6 +1,7 @@
 ---
 description: Quyết định kiến trúc — Electron Studio + Rust sidecar silence-engine, JSON-RPC loopback hoặc named pipe, Monaco, không fork VS Code.
 type: adr
+status: superseded
 code:
   - apps/studio
   - crates/runtime
@@ -9,7 +10,8 @@ code:
 ---
 # ADR 0001 — Desktop Electron + Rust sidecar, không fork VS Code
 
-**Status:** Accepted  
+**Status:** Superseded  
+**Bị thay:** [ADR 0004](0004-backend-adapters.md) thay Engine Rust bằng lõi TS (Node); Rust bị xoá ở T-035. Mục đích hiện hành: [ADR 0007](0007-multi-ai-orchestration.md). Giữ file để tra lịch sử.  
 **Date:** 2026-10-23  
 **Cập nhật 2026-11-09:** nguồn model đổi từ "chỉ model công ty" thành "model do người vận hành đưa vào, cloud hoặc local" cho khớp PRD. Các quyết định khác giữ nguyên.
 

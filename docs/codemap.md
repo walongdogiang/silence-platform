@@ -12,7 +12,7 @@ code:
 
 TL;DR: câu hỏi "X nằm ở đâu?" → file và hàm. Hàm ghi theo tên để grep, không ghi số dòng. Chỉ trỏ path, không chép code. Đổi tên hoặc chuyển file thì cập nhật bảng này.
 
-Kiến trúc đích và layout module sắp tới: [adr/0002-harness-architecture.md](adr/0002-harness-architecture.md). Bảng dưới là vị trí **hiện tại**.
+Kiến trúc hiện hành: [ADR 0004](adr/0004-backend-adapters.md) (lõi TS), [ADR 0007](adr/0007-multi-ai-orchestration.md) (đa AI). Bảng dưới là vị trí **hiện tại**.
 
 ## Luồng một lượt chat
 

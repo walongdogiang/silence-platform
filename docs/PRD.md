@@ -1,75 +1,55 @@
 ---
-description: Yêu cầu sản phẩm 5ilence — mục đích harness cá nhân chuyên môn hoá (đã cập nhật theo ADR 0004); persona, job, non-goals, NFR là bản cũ chờ viết lại.
+description: Yêu cầu sản phẩm 5ilence — điều phối nhiều AI coding qua CLI của hãng (Claude, Codex, agy) cho một người dùng; mục đích, người dùng, việc cần làm, không làm, yêu cầu nền, số đo.
 type: prd
 ---
-# PRD — 5ilence AI Engineer Platform
+# PRD — 5ilence
 
-**Status:** Đổi hướng theo [ADR 0004](adr/0004-backend-adapters.md) (2026-11-18). Mục Mục đích dưới đây đã cập nhật; các mục còn lại là bản cũ, sẽ viết lại theo [lộ trình](adapters/migration.md).  
-**Audience:** một người dùng (cá nhân, không thương mại); Windows là chính, có thể macOS/Linux  
-**Success:** agent làm đúng theo cách của người dùng ngay lần đầu, tự kiểm chứng trước khi báo xong, không làm điều nguy hiểm; đo được là tốt hơn dùng Claude Code trần; người dùng bỏ được app Claude desktop.
+**Status:** viết lại 2026-12-03 (T-104) theo [ADR 0007](adr/0007-multi-ai-orchestration.md). Bản trước (Engine Rust, gateway model, clone Claude desktop) đã bị thay; tra lịch sử bằng git.
+**Người dùng:** một người (cá nhân, không thương mại). Có thể chia sẻ cho team nhỏ (≤4–5 người) sau này, nhưng chưa thiết kế cho việc đó. Windows là chính, có thể macOS/Linux.
+**Thành công:** làm việc lập trình hằng ngày trong 5ilence với nhiều AI cùng lúc, mỗi AI chạy bằng CLI thật của hãng; AI làm đúng cách của người dùng ngay lần đầu, tự kiểm trước khi báo xong, không làm điều nguy hiểm mà người dùng chưa cho.
 
 ## Mục đích
 
-5ilence là **harness cá nhân cho lĩnh vực lập trình** (code, database, app, website, hệ thống). Các app AI coding có sẵn (Claude Code, Codex, Cursor…) phục vụ mọi người nên phải "cân bằng". 5ilence **chuyên môn hoá** chúng cho riêng người dùng qua tám trụ: hồ sơ cá nhân, tri thức project, kỹ năng, quy trình, kiểm chứng, vòng học, đo lường, kiểm soát và kinh tế quota.
+5ilence là **lớp điều phối nhiều AI coding qua CLI của hãng** (Claude, Codex, Antigravity `agy`): các AI tự giao việc cho nhau, review chéo, san quota ([ADR 0007](adr/0007-multi-ai-orchestration.md)). Vòng agent, tool, system prompt là của từng hãng; 5ilence không làm lại và không làm sai lệch chúng.
 
-Hướng bắc ([ADR 0004 → Mục đích](adr/0004-backend-adapters.md)): **bám Claude CLI, harness chỉ cộng thêm, thay hẳn Claude desktop app.** Vòng agent, tool, system prompt là của Claude Code (qua Agent SDK); 5ilence không làm sai lệch cách Claude chạy. 5ilence bù chỗ CLI yếu hơn desktop app, có bản tương đương cho tính năng của app theo thứ tự ưu tiên ([danh mục clone](adapters/desktop-parity.md)), và giữ phần làm nên khác biệt: Risk Engine, audit, hồ sơ và skill của người dùng, kiểm chứng, số liệu, và Studio làm nơi làm việc hằng ngày. Không fork VS Code; 5ilence Studio (Electron) + 5ilence Engine (sidecar Rust).
+Phần 5ilence tự làm là phần chung cho mọi AI: lưu chat do lõi giữ, giao việc giữa các AI, cổng quyền và Risk Engine, diff + audit, hồ sơ và skill của người dùng (`~/.silence`), kiểm chứng, số liệu, và Studio làm nơi làm việc. Tám trụ của harness cá nhân vẫn giữ ([ADR 0004](adr/0004-backend-adapters.md)).
 
-## Persona
+Kiến trúc: Studio (Electron) + lõi TypeScript (Node, tiến trình riêng). Mỗi CLI một adapter trong lõi; Claude qua Agent SDK là adapter riêng của Claude. Không fork VS Code.
 
-- **Dev:** sửa bug, thêm feature, đọc codebase lạ, viết test, đụng DB/schema, dựng app/website. Windows, PowerShell, repo Git.
-- **Tech lead:** audit tool call, kiểm soát model/cost, ép convention qua skills/hooks/rules.
-- **Không phải:** designer hay sales thuần; không thay VS Code như IDE đầy đủ năm 1 (editor đủ dùng: Monaco + terminal + diff).
+## Việc cần làm
 
-## Jobs to be done (lõi năm 1 — đã chốt)
+1. Mở workspace → chat với một AI (Claude, Codex hoặc agy) → AI đọc/sửa file, chạy lệnh → xem diff, audit.
+2. Chọn chế độ quyền (Auto, Manual, Accept edits, Bypass) và người dùng tự chịu trách nhiệm; chế độ rủi ro cao có cảnh báo trước ([permissions.md](security/permissions.md), ADR 0007 Decision 1).
+3. AI giao việc cho AI khác (`delegate`): review khác hãng, tìm hiểu, làm phần việc riêng; kết quả quay về chat.
+4. Chạy nhiều chat song song, mỗi chat một worktree khi cần.
+5. Kiểm chứng theo phạm vi file đổi; ghi bài học vào hồ sơ.
+6. Xem số liệu phiên, quota từng hãng; chuyển việc sang CLI khác khi hết quota.
+7. Sau: việc nền ở khay, theo dõi PR, việc theo lịch, điều khiển từ điện thoại ([lộ trình](adapters/migration.md)).
 
-1. Mở workspace → prompt AI → agent đọc/grep/sửa file / chạy shell → xem diff → apply/reject.
-2. Plan mode: agent lập kế hoạch, người Approve, rồi mới edit.
-3. Gắn **model cloud hoặc local** (khai báo provider trong `config/models.yaml`) và/hoặc Auto (harness route fast/mid/strong).
-4. Bật MCP stdio (Git, ticket, CI, DB tools, …) theo allowlist workspace.
-5. Ủy thác explore / implement / review cho sub-agent, nhận summary.
-6. Xem cost/token và audit trail của session.
+## Không làm
 
-## Hướng phát triển (sau lõi — backlog, chưa khóa năm 1)
+- Làm lại vòng agent, tool hay system prompt của hãng.
+- Gọi API model trực tiếp, gateway model, khai báo provider (`config/models.yaml` đã bỏ).
+- Clone Claude desktop app như mục tiêu (danh mục cũ: [desktop-parity.md](adapters/desktop-parity.md), chỉ để tra).
+- Fork VS Code; marketplace extension; nhiều người dùng / đa tenant; agent trên cloud VM.
 
-Đã chốt: năm 1 không ôm tab/index/CLI/marketplace. Bổ sung khi lõi ổn. Thứ tự đề xuất:
+## Yêu cầu nền
 
-| Nhóm | Ví dụ |
+- Windows hạng 1: ConPTY + PowerShell, path dài, tiếng Việt không vỡ mã hoá.
+- Lõi chạy tiến trình riêng; renderer không gọi model, không fs/shell trực tiếp; UI hỏng không giết việc đang chạy.
+- Kênh Studio ↔ lõi chỉ loopback, có token; không bind LAN.
+- Che bí mật trước khi ghi log và trước khi gửi ngữ cảnh sang AI khác.
+- Đăng nhập bằng gói thuê bao của từng hãng; không lưu hay chia sẻ đăng nhập giữa các CLI.
+
+## Số đo
+
+| Số đo | Lấy từ |
 | --- | --- |
-| Context & convention | `@` file/folder, `/` skills, `AGENTS.md` / rules theo path, hooks |
-| Modes | Ask, Plan, Agent chạy được; Debug và Review hiện mờ trong menu, chưa làm; bỏ MultiTask (xem `docs/frontend/composer.md`) |
-| Git & session | commit khi user hỏi, worktree, resume thread (event log — ADR 0002) |
-| Task & bối cảnh | project / task / decisions trong `.silence/`, agent nạp vào context (ADR 0002) |
-| CLI | 5ilence CLI kiểu Claude Code, cùng harness với Studio |
-| Index codebase | grep/ripgrep trước; embedding/RAG nếu cần sau |
-| Editor phụ | Tab autocomplete, LSP đầy đủ — sau năm 1 trừ khi chốt sớm |
+| Báo xong sai, vòng sửa, nhắc lại | event log của lõi (trang Số liệu) |
+| Review khác hãng bắt được lỗi thật | kết quả từng lần review (ADR 0007 Decision 7) |
+| Token, chi phí, quota theo hãng | báo cáo của từng CLI |
+| Ngày không phải mở app AI khác | người dùng tự ghi |
 
-Phần này **chưa khóa năm 1**. Có thể thêm/bớt.
+## Nguyên tắc
 
-## Non-goals (năm 1)
-
-- Fork VS Code; marketplace extension; fleet agent trên cloud VM.
-- Control plane đa tenant / session từ xa (chỉ sau khi local ổn).
-- Nhồi BMAD/GSD/ECC **nguyên bản vào UI** (các bộ công cụ build ngoài không ship vào app).
-
-Tab autocomplete, RAG mặc định, CLI: **không cấm** — để backlog, không phải job lõi Phase 0.
-
-## NFR Windows (hạng 1)
-
-- ConPTY + PowerShell mặc định; path dài; UTF-16/UTF-8 không vỡ tiếng Việt.
-- Sidecar Rust tách process; UI crash không giết agent.
-- Permission mặc định = **Cân bằng**: tự chạy hành động an toàn hoặc đảo ngược được (luôn hiển thị + audit); rủi ro thì `ask` kèm giải thích; nguy hiểm thì chặn. Nhớ quyền theo workspace và theo mẫu lệnh. Không silent YOLO. Spec: `docs/security/permissions.md`.
-- Secret redaction trước khi gửi model.
-- Named pipe local-only; không bind LAN.
-
-## Success metrics
-
-| Metric | Mục tiêu Phase 1 | Mục tiêu năm 1 |
-| --- | --- | --- |
-| Eval pass rate (22 task v0) | ≥ 40% trên 1 model cloud mạnh | ≥ 70% với Auto |
-| Latency time-to-first-token | < 2s khi mạng cloud ổn (model local: tuỳ phần cứng, không đặt mục tiêu) | < 1.5s |
-| Cost/task (median) | đo được, log 100% | Auto rẻ hơn strong-only ≥ 30% |
-| Tool reliability Windows | edit/grep không lỗi encoding | shell/ConPTY ổn định |
-
-## Principles
-
-UI không gọi model. Mọi sửa file đi qua tool runtime (diff + audit). Mỗi thay đổi harness kèm eval, không “feel better”. Model = do người vận hành cung cấp, cloud hoặc local, qua gateway OpenAI-compatible; Engine không gắn cứng nhà cung cấp nào.
+UI không gọi model. Mọi lệnh sửa file và chạy lệnh của AI đi qua cổng quyền của lõi khi CLI cho phép, luôn hiện trong chat và ghi audit. Người dùng quyết chế độ quyền. Thay đổi lớn ghi ADR.

@@ -1,5 +1,5 @@
 ---
-description: Lộ trình chuyển 5ilence từ Engine Rust sang lõi TS và adapter Claude — giữ/mang sang/xoá, các giai đoạn tới khi ngang tính năng Claude desktop app (danh mục clone) và điều khiển từ điện thoại.
+description: Lộ trình 5ilence — chuyển từ Engine Rust sang lõi TS (giữ/mang sang/xoá), việc nền và quy trình, điều khiển từ điện thoại, đa AI qua CLI (ADR 0007).
 type: roadmap
 status: draft
 code:
@@ -11,7 +11,7 @@ code:
 ---
 # Lộ trình chuyển sang harness
 
-Quyết định: [ADR 0004](../adr/0004-backend-adapters.md). API lõi: [protocol.md](protocol.md). Adapter Claude: [claude-sdk.md](claude-sdk.md). Tính năng desktop app cần có: [desktop-parity.md](desktop-parity.md).
+Quyết định: [ADR 0004](../adr/0004-backend-adapters.md) (lõi TS thay Engine Rust), [ADR 0007](../adr/0007-multi-ai-orchestration.md) (mục đích hiện hành: điều phối nhiều AI coding qua CLI). API lõi: [protocol.md](protocol.md). Adapter Claude: [claude-sdk.md](claude-sdk.md). Danh mục clone desktop app cũ: [desktop-parity.md](desktop-parity.md), chỉ để tra, không còn là lộ trình.
 
 Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc một PR nhỏ từ `origin/main`. Engine Rust đóng băng: chỉ sửa lỗi chặn việc dùng hằng ngày, không thêm tính năng, không dọn từng phần.
 
@@ -79,7 +79,7 @@ Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc 
 
 **Xong khi:** repo không còn Rust, CI xanh, đóng cửa sổ thì việc vẫn chạy.
 
-## Giai đoạn 3 — Ngang tính năng Claude desktop app
+## Giai đoạn 3 — Việc nền và quy trình
 
 | # | Nhánh | Nội dung |
 | --- | --- | --- |
@@ -89,9 +89,9 @@ Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc 
 | 3.4 | `feat/workflows` | Quy trình khai báo (plan → làm → kiểm → PR) |
 | 3.5 | `feat/model-per-step` | `setModel` theo bước, cảnh báo quota |
 
-Các mục trên là phần lớn của dòng `Next` trong [danh mục clone](desktop-parity.md); dòng `Next` khác của danh mục (tách session, câu hỏi cuối có nút…) thành việc riêng khi người dùng chọn.
+Mỗi mục chạy được trên CLI bất kỳ (Claude, Codex, agy), không chỉ Claude; CLI đã có tính năng tương đương thì dùng, không làm lại.
 
-**Xong khi:** mọi dòng `Now` và `Next` của danh mục clone là `có`, và 2 tuần không mở Claude desktop app.
+**Xong khi:** PR được theo dõi và tự sửa, việc theo lịch chạy bù được, quy trình plan → làm → kiểm → PR chạy hết mà không phải mở app AI khác.
 
 ## Giai đoạn 4 — Điều khiển từ điện thoại
 
@@ -104,13 +104,12 @@ Các mục trên là phần lớn của dòng `Next` trong [danh mục clone](de
 
 **Xong khi:** từ điện thoại xem session, gửi prompt, duyệt lệnh, nhận thông báo.
 
-## Giai đoạn 5 — Backend thứ hai
+## Giai đoạn 5 — Đa AI
 
-Khi cần: adapter Codex (`app-server`) hoặc ACP, kèm bộ chuyển hồ sơ/skill sang định dạng của hãng đó.
+Theo [ADR 0007](../adr/0007-multi-ai-orchestration.md): adapter Codex (`app-server`) và `agy` (ACP), lưu chat do lõi giữ, giao việc giữa các AI (`delegate`), review khác hãng. Kiểm CLI trước: T-102; làm: T-103 (chạy được song song với giai đoạn 2–4 khi T-102 xong).
 
 ## Docs cần sửa theo
 
 - `docs/codemap.md`: viết lại khi có `packages/core`.
-- `docs/adr/0001`, `0002`: đánh dấu phần bị thay thế khi xoá Rust.
 - `docs/threat-model.md`, `docs/security/*`: Windows không sandbox khi tương tác, duyệt cấu hình repo, điều khiển từ xa.
 - `AGENTS.md`, `CLAUDE.md`: stack, lệnh, test theo phạm vi khi Rust bị xoá.
