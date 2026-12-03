@@ -8,6 +8,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
 import { linkPersonalToCli, loadPersonal, looksLikeSecret, profileImportLine, projectName, PROFILE_MAX_LINES } from "./personal.js";
+import { DELEGATE_HINT } from "../delegate/delegate.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -156,7 +157,8 @@ describe("personal layer in sessions", () => {
     const ws = tmp("core-ws-");
     const first = await client.call<{ personal: { profile: { loaded: boolean }; cli: { profileImported: boolean } } }>("session.create", { workspace: ws });
     expect(first.personal).toMatchObject({ profile: { loaded: true }, cli: { profileImported: true } });
-    expect(started.map((s) => [s.systemAppend, s.plugins])).toEqual([[undefined, undefined]]);
+    // The profile is never appended; only the delegate hint (ADR 0007).
+    expect(started.map((s) => [s.systemAppend, s.plugins])).toEqual([[DELEGATE_HINT, undefined]]);
     await expect(client.call("profile.status", { workspace: ws })).resolves.toMatchObject({ home: h, projectName: path.basename(ws), skills: ["pr-flow", "verify"], cli: { skills: [{ state: "linked" }, { state: "linked" }] }, warnings: [] });
   });
 

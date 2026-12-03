@@ -159,6 +159,7 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 | Running | Ran | |
 | Testing | Tested | Heuristic lệnh test |
 | Exploring | Explored | `task` / codebase rộng |
+| Requesting review | Requested review | `delegate` (ADR 0007): "Claude (new session) · <mục tiêu>"; góp ý là output của tool |
 | Writing plan | Wrote plan | `submit_plan` |
 | Using tool | Used tool | MCP / tool khác |
 
@@ -226,7 +227,7 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - **Hai dạng** (`permLayout` trong `permissionUi.ts`):
   - **C (một dòng)** khi đủ cả: mức không phải đỏ · có `allow_rule` · lệnh shell một dòng ≤ 80 ký tự · tối đa 1 lý do · không có `hosts` · không ghi file (`preview`) · không đếm ngược. Dòng gồm: icon · lệnh mono cắt bằng `…` (tooltip là lệnh đầy đủ, vẫn tô đoạn nguy hiểm) · lý do ngắn màu muted (ẩn khi hẹp) · **Cho phép ▾** · **Từ chối** (ghost) · nút **⌃** mở ra dạng B (B không thu về C). Menu ▾ ở dạng này mở từ mép phải nút.
   - **B (đầy đủ)** cho mọi trường hợp còn lại.
-- **B, đầu thẻ** (nền `--surface-2`, kẻ dưới): icon theo loại việc (tạo file, sửa file, lệnh, mạng, MCP, tool khác; màu theo mức) · tiêu đề = câu hỏi lời thường khi ghi file (`permHead`: "Cho phép tạo hello.py?"), còn lại = tiêu đề của mã đầu tiên (`riskText`, vd. "Push thẳng vào nhánh chính"), không có thì câu hỏi lời thường · **nhãn mức có nền** (màu mức pha 14%, bo `--radius-xs`: **An toàn** xanh, **Cần chú ý** vàng, **Nguy hiểm** / **Bị chặn** đỏ) · tên tool mono muted (kèm nguồn khi không phải agent: subagent / verify / hook).
+- **B, đầu thẻ** (nền `--surface-2`, kẻ dưới): icon theo loại việc (tạo file, sửa file, lệnh, mạng, MCP, tool khác; màu theo mức) · tiêu đề = câu hỏi lời thường khi ghi file (`permHead`: "Cho phép tạo hello.py?"), còn lại = tiêu đề của mã đầu tiên (`riskText`, vd. "Push thẳng vào nhánh chính"), không có thì câu hỏi lời thường · **nhãn mức có nền** (màu mức pha 14%, bo `--radius-xs`: **An toàn** xanh, **Cần chú ý** vàng, **Nguy hiểm** / **Bị chặn** đỏ) · tên tool mono muted (kèm nguồn khi không phải agent: subagent / AI review phiên mới (`delegate`) / verify / hook).
 - **B, thân:**
   - Khung nội dung (bo 8px, nền `--workspace`): ghi/sửa file mà lõi gửi `preview` (`{ path, before, after }`) thì hiện đường dẫn + nhãn **File mới** (khi `before` rỗng) + `+N −M` rồi diff (`PermPreview`, 12 dòng rồi "Xem thêm"). Lệnh shell nguyên văn (duyệt dựa trên lệnh thật), dấu `$` mờ, tô màu cú pháp PowerShell/shell, tối đa 6 dòng rồi **Hiện hết (N dòng)**. Tool MCP: bảng key → value của tham số cấp 1, mỗi giá trị một dòng có `…`; nút **JSON** ở chân chuyển sang JSON gốc (và **Bảng** để quay lại). Tool khác: JSON.
   - **Tô đoạn nguy hiểm** (`permMarks`): chỉ theo dữ liệu lõi gửi, client không tự đoán. `risk.segments` không phải `safe` được tìm **nguyên văn, theo thứ tự** (mỗi lần tìm từ sau đoạn trước); không thấy thì bỏ qua. `caution` tô vàng, `danger`/`hard_block` tô đỏ; host trong `risk.hosts` tô `--info`. Một đoạn phủ cả lệnh thì không tô (nhãn mức đã nói). Đoạn chồng nhau giữ đoạn trước. `<mark class="perm-mark perm-mark-…">` nằm trong token cú pháp, tooltip = tiêu đề lý do của `codes`. Lệnh vẫn hiện nguyên văn.

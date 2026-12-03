@@ -7,7 +7,7 @@ code:
 ---
 # ADR 0007 — 5ilence điều phối nhiều AI coding qua CLI
 
-**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
+**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`); 2026-12-04 (T-103.1: lõi cưỡng chế một bên ghi, tối đa 2 vòng review, ai kích hoạt review) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
 **Thay thế:** phần **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone Claude desktop app) của [ADR 0004](0004-backend-adapters.md). Giữ nguyên phần còn lại của ADR 0004: lõi TS ở khay, Claude qua Agent SDK, Risk Engine, Tailscale, `~/.silence`.
 
 ## Context
@@ -60,6 +60,8 @@ code:
 - Con **chỉ đọc** (review, tìm hiểu, kế hoạch test) chạy song song, tối đa 3. Con **được sửa** chạy từng con một trong thư mục chat; song song chỉ khi việc độc lập, mỗi con một worktree.
 - Cha chờ con theo mặc định; kết quả trả về như kết quả công cụ. Con cần hỏi thì trả câu hỏi về cha như một kết quả.
 - **Chưa làm hộp thư** (mailbox). Làm khi log cho thấy hỏi qua lại nhiều.
+- **Một bên ghi do lõi cưỡng chế** (sửa 2026-12-04): không trông AI tự giác. Đợt 1 con chạy `mode: "ask"` nên không sửa được file; đợt 2 (T-103.6) lõi khoá ghi theo chat. Lý do: Cognition (2025, 2026) thấy nhiều agent cùng ghi thì quyết định ngầm mâu thuẫn; Google Research (2025–2026) thấy đa agent kém hơn một agent ở việc tuần tự và ở SWE-bench, Terminal-Bench.
+- Hiện thực đợt 1 (T-103.1): `delegate` là **công cụ của lõi** (`StartOptions.coreTools`, [protocol.md](../adapters/protocol.md) → Công cụ của lõi); Claude thấy nó qua MCP trong tiến trình `silence`.
 
 ### 5. Mã giao việc và chịu lỗi
 
@@ -89,6 +91,8 @@ Luật ở mọi chế độ:
 
 - Người review luôn chạy **phiên mới**, ngữ cảnh sạch: chỉ diff + mục tiêu việc, không thấy lập luận của người viết. Mặc định review cùng model; review khác hãng (model mạnh) là lớp thêm, không thay. **Không chốt cứng chiều** ("Claude viết, Codex review").
 - Kết quả review chỉ là **gợi ý**: người viết lọc (quyết định áp dụng gì), test là trọng tài cuối. Người review không sửa file.
+- **Tối đa 2 vòng review** cho một lượt của user (lõi từ chối lần thứ 3), để người viết và người review không sửa qua sửa lại mãi (Cognition: cần khâu lọc góp ý theo ý user để tránh lặp và nới phạm vi).
+- **Ai kích hoạt** (user chốt 2026-12-04): review chạy khi user nhờ (T-103.1); review tự động ở **mốc do lõi quyết** (vd lượt sửa nhiều file, có cài đặt và giới hạn quota) là T-103.8. Không để AI viết tự quyết khi nào cần review: đó là tự chấm bài mình (Huang et al., ICLR 2024). Công cụ cùng loại (Codex, Copilot, Cursor Bugbot, Devin Review, CodeRabbit) đều review tự động theo sự kiện + gọi tay + giới hạn chi phí.
 - Ghi kết quả từng lần review: chiều review, lỗi thật bắt được, và lần gợi ý biến code đúng thành sai. Không làm benchmark riêng; đo khi dùng thật.
 - Bằng chứng (đọc 2026-12-04): Claude review Codex 71,6% → 89,7%, Codex review Claude 91,4% → 82,8% (11,2% đổi đúng thành sai), khác biệt giữa hai chiều chưa có ý nghĩa thống kê sau hiệu chỉnh; review khác hãng mạnh 32,3% so với cùng model phiên mới 28,6% (không có ý nghĩa), một lần cùng model + một lần khác hãng 56,7% so với hai lần cùng model 42,7%; Cognition: ghi một luồng, reviewer ngữ cảnh sạch, người viết lọc gợi ý.
 
@@ -168,3 +172,4 @@ Chạy thật trên Windows 10 bằng `scripts/probes/codex-app-server.mjs` và 
 - agy: [Agent permissions](https://antigravity.google/docs/permissions), [báo lỗi sửa file không hỏi](https://discuss.ai.google.dev/t/agy-cli-edits-without-review-ignoring-require-review-config-option/169250).
 - Codex: [App Server](https://developers.openai.com/codex/app-server), [Subagents](https://developers.openai.com/codex/subagents), [PR #12560](https://github.com/openai/codex/pull/12560).
 - [Cognition: Don't build multi-agents](https://cognition.ai/blog/dont-build-multi-agents), [Cognition: Multi-Agents: What's Actually Working](https://cognition.ai/blog/multi-agents-working), [Orca issue #12360](https://github.com/stablyai/orca/issues/12360), [MAST](https://arxiv.org/abs/2503.13657v2), [Cross-model review Claude ↔ Codex](https://arxiv.org/html/2607.21656v1), [When does a second model help?](https://arxiv.org/html/2610.01471v2), [From Approval to Abuse](https://arxiv.org/pdf/2610.22987).
+- [Google Research: Towards a science of scaling agent systems](https://arxiv.org/abs/2512.08296), [LLMs Cannot Self-Correct Reasoning Yet](https://arxiv.org/abs/2310.01798), [Devin Review](https://docs.devin.ai/work-with-devin/devin-review), [Codex code review](https://developers.openai.com/codex/integrations/github), [Copilot automatic review](https://docs.github.com/en/copilot/how-tos/copilot-on-github/set-up-copilot/configure-automatic-review), [Cursor Bugbot](https://cursor.com/docs/bugbot).

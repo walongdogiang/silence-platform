@@ -4,7 +4,7 @@ import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
 import { ClaudeBackend, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
-import { DISALLOWED, KNOWN_TOOLS, disallowedReason, toToolCall } from "./toolMap.js";
+import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
 
 type Script = (ctx: { options: Options; input: AsyncIterator<SDKUserMessage>; hook: (name: string, input: Record<string, unknown>, id: string) => Promise<unknown> }) => AsyncGenerator<Record<string, unknown>>;
 
@@ -311,5 +311,23 @@ describe("ClaudeBackend repo config", () => {
       parts: { system: 3200, rules: 800, tools: 12000, mcp_tools: 500, summarized: 0, conversation: 4000 },
     });
     expect(fq.calls.ctx).toEqual(["summary"]);
+  });
+});
+
+describe("core tools (ADR 0007, T-103.1)", () => {
+  it("judges mcp__silence__* as the core's own agent tool, other MCP servers as MCP", () => {
+    const c = toToolCall({ toolName: "mcp__silence__delegate", input: { goal: "review" }, toolUseId: "id", cwd: "D:/ws" });
+    expect(c).toMatchObject({ kind: "agent", name: "delegate", args: { goal: "review" } });
+    expect(c.mcp).toBeUndefined();
+    expect(toToolCall({ toolName: "mcp__other__delegate", input: {}, toolUseId: "id", cwd: "D:/ws" }).kind).toBe("mcp");
+    // Another AI wrote the answer: untrusted data, the turn is tainted.
+    expect(isUntrustedOutput("mcp__silence__delegate")).toBe(true);
+  });
+
+  it("exposes core tools as an in-process MCP server and runs them", async () => {
+    const { coreToolServer } = await import("./coreTools.js");
+    expect(coreToolServer(undefined)).toBeNull();
+    const server = coreToolServer([{ name: "delegate", description: "d", params: { goal: { type: "string", required: true, description: "g" } }, run: async (a) => ({ text: `got ${String(a.goal)}` }) }]);
+    expect(server).toMatchObject({ type: "sdk", name: "silence" });
   });
 });

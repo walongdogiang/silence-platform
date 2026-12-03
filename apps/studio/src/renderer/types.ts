@@ -25,7 +25,7 @@ export type PermissionRisk = {
   codes?: string[];
   segments?: { text: string; level: RiskLevel; codes: string[] }[];
   impact?: { network: boolean; outside_workspace: boolean; deletes: boolean; admin: boolean; undoable: boolean };
-  source?: "agent" | "subagent" | "verify" | "hook";
+  source?: "agent" | "subagent" | "delegate" | "verify" | "hook";
   tainted?: boolean;
   mode?: string;
   /** Rule "Always allow" saves; absent for red calls. */

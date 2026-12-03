@@ -22,6 +22,7 @@ import type { AuditLog } from "../store/audit.js";
 import type { EventLog } from "../store/eventLog.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
+import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
 export const REPO_CONFIG_REVIEW = -32010;
@@ -166,7 +167,16 @@ interface Session {
   projectConfig: boolean;
   /** Hash of the repo config the session started with (empty when none). */
   configHash: string;
+  /** `delegate` calls in this user turn (ADR 0007: at most MAX_DELEGATES_PER_TURN). */
+  delegates: number;
+  /** Child sessions running for this chat's `delegate` calls (stopped with the chat's turn). */
+  children: Set<SessionHandle>;
+  /** Set on the view of a child session: its dispatch id (permission cards show the source). */
+  delegateOf?: string;
 }
+
+/** Turns a child session may take (it answers once; this only stops a runaway). */
+const CHILD_MAX_TURNS = 40;
 
 const DIFF_MAX_BYTES = 512 * 1024;
 
@@ -315,6 +325,8 @@ export class SessionManager {
       verifyRound: 0,
       editedPaths: new Set<string>(),
       verifyFiles: [],
+      delegates: 0,
+      children: new Set<SessionHandle>(),
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     this.sessions.set(id, s);
@@ -353,6 +365,8 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(s.projectConfig ? {} : { projectConfig: false }),
+        coreTools: [delegateTool((args) => this.runDelegate(s, args))],
+        systemAppend: DELEGATE_HINT,
       },
       { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
     );
@@ -557,6 +571,7 @@ export class SessionManager {
     s.queued = false;
     s.turn += 1;
     s.verifyRound = 0;
+    s.delegates = 0;
     s.editedPaths.clear();
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
@@ -589,6 +604,7 @@ export class SessionManager {
       return { ok: true };
     }
     this.denyPending(s);
+    for (const c of s.children) void c.interrupt().catch(() => {});
     if (s.running) await s.handle.interrupt();
     return { ok: true };
   }
@@ -1111,6 +1127,8 @@ export class SessionManager {
       action = { kind: "allow" };
       by = "remembered";
     } else action = modeAction(s.permMode, call, v);
+    // ADR 0007 Decision 6: Manual asks before every `delegate`, even a read-only one.
+    if (call.kind === "agent" && call.name === "delegate" && s.permMode === "manual" && action.kind === "allow" && by === "policy") action = { kind: "ask" };
 
     if (action.kind === "deny") return deny(action.reason, "policy");
     if (action.kind === "ask") {
@@ -1172,7 +1190,7 @@ export class SessionManager {
           }
         : {}),
       impact: impactOf(v, call, s.snapshotTurn === s.turn),
-      source: call.origin ?? (call.parentCallId ? "subagent" : "agent"),
+      source: call.origin ?? (s.delegateOf ? "delegate" : call.parentCallId ? "subagent" : "agent"),
       tainted: s.tainted,
       mode: s.permMode,
       ...(always ? { allow_rule: always } : {}),
@@ -1203,6 +1221,99 @@ export class SessionManager {
       await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior: answer === "allow_always" ? "allow" : "deny", rule: save } });
     }
     return answer === "allow_always" && !always ? "allow_once" : answer;
+  }
+
+  // ---- delegate (ADR 0007, T-103.1) ---------------------------------------------------------
+
+  /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
+  private async runDelegate(s: Session, raw: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
+    const a = parseDelegateArgs(raw);
+    if ("error" in a) return { text: a.error, isError: true };
+    if (s.delegates >= MAX_DELEGATES_PER_TURN) {
+      return {
+        text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
+        isError: true,
+      };
+    }
+    s.delegates += 1;
+    const id = randomUUID().slice(0, 8);
+    const started = Date.now();
+    await this.o.log.append(s.id, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: a.goal.slice(0, 500) });
+    this.track(this.o.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope } }));
+    let answer: string;
+    let ok = false;
+    try {
+      answer = await this.runChild(s, a, id);
+      ok = true;
+    } catch (e) {
+      answer = e instanceof Error ? e.message : String(e);
+    }
+    const ms = Date.now() - started;
+    await this.o.log.append(s.id, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300) });
+    this.track(this.o.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms } }));
+    return ok ? { text: wrapResult(a.cli, id, answer) } : { text: `delegate ${id} failed: ${answer}`, isError: true };
+  }
+
+  /**
+   * Start a new backend session for one dispatch (Ask mode, no core tools, no questions to the user)
+   * and resolve with its last answer. Its tool calls go through `decide` as the parent chat (same id,
+   * permission mode, rules and clients), so its permission cards appear in the parent's chat.
+   */
+  private async runChild(s: Session, a: DelegateArgs, id: string): Promise<string> {
+    const backend = this.o.backends[a.cli];
+    if (!backend) throw new Error(`backend ${a.cli} is not available`);
+    const prompt = childPrompt(a, await workspaceDiff(s.cwd, a.scope));
+    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    return new Promise<string>((resolve, reject) => {
+      let last = "";
+      let failure = "";
+      let handle: SessionHandle | undefined;
+      let settled = false;
+      const end = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        if (handle) {
+          s.children.delete(handle);
+          void handle.close().catch(() => {});
+        }
+        if (err) reject(err);
+        else resolve(last);
+      };
+      backend
+        .start(
+          {
+            sessionId: `${s.id}~${id}`,
+            cwd: s.cwd,
+            mode: "ask",
+            ...(s.model ? { model: s.model } : {}),
+            systemAppend: CHILD_SYSTEM,
+            limits: { maxTurns: CHILD_MAX_TURNS },
+            ...(s.projectConfig ? {} : { projectConfig: false }),
+          },
+          {
+            decide: (call) =>
+              call.kind === "question"
+                ? Promise.resolve<Decision>({ action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." })
+                : call.kind === "agent" && call.name === "delegate"
+                  ? Promise.resolve<Decision>({ action: "deny", reason: "delegated work cannot delegate again (one level only)." })
+                  : this.decide(view, call),
+            emit: (ev) => {
+              if (ev.type === "message" && ev.role === "assistant") {
+                const t = assistantText(ev.content);
+                if (t) last = t;
+              } else if (ev.type === "error") failure = ev.message;
+              else if (ev.type === "turn.end") end(ev.stop === "completed" ? undefined : new Error(failure || `the other AI stopped (${ev.stop})`));
+            },
+          },
+        )
+        .then(async (h) => {
+          handle = h;
+          if (settled) return void h.close().catch(() => {});
+          s.children.add(h);
+          await h.send({ text: prompt });
+        })
+        .catch((e) => end(e instanceof Error ? e : new Error(String(e))));
+    });
   }
 
   // ---- verification (roadmap 1.8) -----------------------------------------------------------
@@ -1457,6 +1568,8 @@ export class SessionManager {
     if (qi >= 0) this.queue.splice(qi, 1);
     this.denyPending(s);
     this.sessions.delete(s.id);
+    for (const c of s.children) void c.close().catch(() => {});
+    s.children.clear();
     try {
       await s.handle.close();
     } finally {
@@ -1543,6 +1656,16 @@ export function applyEdit(call: ToolCall, before: string): string | null {
 }
 
 /** `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4) → backend images. */
+/** Text blocks of an assistant message (Claude content blocks, or a plain string). */
+function assistantText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((b) => (b && typeof b === "object" && (b as { type?: unknown }).type === "text" ? String((b as { text?: unknown }).text ?? "") : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function parseImages(v: unknown): Array<{ mediaType: string; data: string }> {
   if (!Array.isArray(v)) return [];
   const out: Array<{ mediaType: string; data: string }> = [];

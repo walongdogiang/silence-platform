@@ -11,7 +11,8 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { Backend, BackendEvent, BackendHooks, Capabilities, ContextSnapshot, Decision, Effort, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type Capabilities, type ContextSnapshot, type Decision, type Effort, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
+import { coreToolServer } from "./coreTools.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
@@ -110,6 +111,7 @@ class ClaudeSession implements SessionHandle {
       if (d.action === "deny") return { behavior: "deny", message: d.reason, ...(d.interrupt ? { interrupt: true } : {}) };
       return { behavior: "allow", updatedInput: updatedInput(d, input) ?? input };
     };
+    const coreTools = coreToolServer(s.coreTools);
     return {
       cwd: s.cwd,
       env: claudeEnv(this.opts.env),
@@ -126,6 +128,7 @@ class ClaudeSession implements SessionHandle {
       extraArgs: { "replay-user-messages": null },
       hooks: { PreToolUse: [preToolUse] },
       canUseTool,
+      ...(coreTools ? { mcpServers: { [CORE_TOOL_SERVER]: coreTools } } : {}),
       ...(s.plugins?.length ? { plugins: s.plugins.map((path) => ({ type: "local" as const, path })) } : {}),
       ...(s.model ? { model: s.model } : {}),
       ...(s.effort ? { effort: s.effort } : {}),

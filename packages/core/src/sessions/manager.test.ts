@@ -13,6 +13,7 @@ import { createCoreWithSessions } from "../core.js";
 import { AuditLog } from "../store/audit.js";
 import { EventLog } from "../store/eventLog.js";
 import { applyEdit, parseImages, type ClientEvent } from "./manager.js";
+import { DELEGATE_HINT } from "../delegate/delegate.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -115,7 +116,9 @@ describe("SessionManager", () => {
     const sid = await t.start();
     expect(sid).toBe("core-1");
     const o = t.options();
-    expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
+    // Only the delegate hint (ADR 0007), never the profile; the core tool server is offered.
+    expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: DELEGATE_HINT });
+    expect(Object.keys(o.mcpServers ?? {})).toEqual(["silence"]);
     expect(o.plugins).toBeUndefined();
     expect(o.cwd).toBe(path.resolve(t.ws));
 

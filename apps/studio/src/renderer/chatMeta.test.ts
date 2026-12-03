@@ -97,3 +97,12 @@ describe("narration of verification tools", () => {
     expect(narrateToPast(narrateToolLive("browser_export_test", {})).verb).toBe("Wrote test");
   });
 });
+
+describe("delegate step (ADR 0007, T-103.1)", () => {
+  it("names the AI and the goal, and turns past tense", () => {
+    const live = narrateToolLive("delegate", { goal: "Review the login fix", cli: "claude" });
+    expect(live).toEqual({ verb: "Requesting review", detail: "Claude (new session) · Review the login fix" });
+    expect(narrateToPast(live).verb).toBe("Requested review");
+    expect(narrateToolLive("delegate", {}).detail).toBe("Claude (new session)");
+  });
+});

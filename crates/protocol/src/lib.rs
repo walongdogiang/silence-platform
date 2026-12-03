@@ -328,7 +328,7 @@ pub struct PermissionRisk {
     pub segments: Vec<RiskSegment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impact: Option<RiskImpact>,
-    /// `agent` | `subagent` (later: `verify`, `hook`).
+    /// `agent` | `subagent` | `delegate` (later: `verify`, `hook`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// The turn already took in outside content (web, MCP).
