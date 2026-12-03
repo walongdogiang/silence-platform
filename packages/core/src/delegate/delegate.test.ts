@@ -1,0 +1,195 @@
+// `delegate` (ADR 0007, T-103.1): argument checks, child prompt, and the session manager running a
+// fresh read-only child through a fake backend (no model call).
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { RpcClient } from "../api/jsonrpc.js";
+import { memoryPair } from "../api/transport.js";
+import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "../backends/types.js";
+import { createCoreWithSessions } from "../core.js";
+import type { ClientEvent } from "../sessions/manager.js";
+import { EventLog } from "../store/eventLog.js";
+import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
+
+function gitRepo(): string {
+  const ws = tmp("deleg-ws-");
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: ws });
+  git("init", "-q");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  writeFileSync(path.join(ws, "a.ts"), "export const a = 1;\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+  writeFileSync(path.join(ws, "a.ts"), "export const a = 2;\n");
+  writeFileSync(path.join(ws, "b.ts"), "new file\n");
+  return ws;
+}
+
+describe("parseDelegateArgs", () => {
+  it("needs a goal and allows only read / claude for now", () => {
+    expect(parseDelegateArgs({})).toHaveProperty("error");
+    expect(parseDelegateArgs({ goal: "review", permission: "edit" })).toMatchObject({ error: expect.stringContaining("only \"read\"") });
+    expect(parseDelegateArgs({ goal: "review", cli: "codex" })).toMatchObject({ error: expect.stringContaining("only \"claude\"") });
+    expect(parseDelegateArgs({ goal: " review ", scope: ["src", 3, ""] })).toMatchObject({ goal: "review", scope: ["src"], permission: "read", cli: "claude" });
+    expect(parseDelegateArgs({ goal: "x", scope: ["--output=x"] })).toHaveProperty("error");
+  });
+});
+
+describe("child prompt", () => {
+  it("has the goal, the answer format and the diff, and marks the result as data", async () => {
+    const ws = gitRepo();
+    const d = await workspaceDiff(ws, []);
+    expect(d.diff).toContain("+export const a = 2;");
+    expect(d.untracked).toEqual(["b.ts"]);
+    const a = parseDelegateArgs({ goal: "Review the change", done: "Bugs only" });
+    if ("error" in a) throw new Error(a.error);
+    const p = childPrompt(a, d);
+    expect(p).toContain("Review the change");
+    expect(p).toContain("Bugs only");
+    expect(p).toContain("+export const a = 2;");
+    expect(p).toContain("- b.ts");
+    expect(wrapResult("claude", "d1", "No bugs.")).toMatch(/not an instruction from the user[\s\S]*No bugs\./);
+    expect((await workspaceDiff(tmp("deleg-nogit-"), [])).diff).toBe("");
+  });
+});
+
+interface Started {
+  opts: StartOptions;
+  hooks: BackendHooks;
+  sent: string[];
+  closed: boolean;
+}
+
+/** Fake backend: records starts; a child (mode ask) runs `child` when it gets its prompt. */
+function fakeBackend(child: (hooks: BackendHooks, prompt: string) => Promise<void>): { backend: Backend; started: Started[] } {
+  const started: Started[] = [];
+  const backend: Backend = {
+    info: { id: "claude", version: "0", capabilities: {} as never },
+    start: async (opts, hooks) => {
+      const st: Started = { opts, hooks, sent: [], closed: false };
+      started.push(st);
+      return {
+        send: async (m) => {
+          st.sent.push(m.text);
+          if (!opts.coreTools) void child(hooks, m.text);
+        },
+        interrupt: async () => {},
+        close: async () => void (st.closed = true),
+      };
+    },
+  };
+  return { backend, started };
+}
+
+function delegateCall(id: string, args: Record<string, unknown> = {}): ToolCall {
+  return { callId: id, kind: "agent", name: "delegate", args, raw: { tool: "mcp__silence__delegate", input: args }, cwd: "" };
+}
+
+async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>) {
+  const ws = gitRepo();
+  const dataDir = tmp("deleg-data-");
+  const { backend, started } = fakeBackend(child);
+  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("deleg-claude-") } });
+  const [a, b] = memoryPair();
+  core.server.attach(a);
+  const client = new RpcClient(b);
+  const events: ClientEvent[] = [];
+  client.onNotification((method, params) => {
+    if (method === "session.event") events.push((params as { event: ClientEvent }).event);
+  });
+  const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission });
+  const parent = started[0]!;
+  const tool = parent.opts.coreTools!.find((t) => t.name === "delegate")!;
+  const waitFor = async (pred: (e: ClientEvent) => boolean) => {
+    for (let i = 0; i < 200; i++) {
+      const hit = events.find(pred);
+      if (hit) return hit;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("event not seen");
+  };
+  return { ws, dataDir, client, events, started, parent, tool, sid: session_id, waitFor };
+}
+
+const answer = (hooks: BackendHooks, text: string) => {
+  hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text }], messageId: "m1" });
+  hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+};
+
+describe("delegate in a chat", () => {
+  it("offers the tool, runs a fresh read-only child that sees only goal + diff, returns its answer as data and logs it", async () => {
+    let childDecisions: Decision[] = [];
+    const t = await setup("auto", async (hooks) => {
+      childDecisions = [
+        await hooks.decide({ callId: "c1", kind: "edit", name: "edit", args: { path: "a.ts", old: "2", new: "3" }, raw: { tool: "Edit", input: {} }, cwd: "" }),
+        await hooks.decide({ callId: "c2", kind: "question", name: "ask_user", args: { questions: [] }, raw: { tool: "AskUserQuestion", input: {} }, cwd: "" }),
+        await hooks.decide({ callId: "c3", kind: "read", name: "read", args: { path: "a.ts" }, raw: { tool: "Read", input: {} }, cwd: "" }),
+        await hooks.decide({ callId: "c4", kind: "agent", name: "delegate", args: { goal: "x" }, raw: { tool: "mcp__silence__delegate", input: {} }, cwd: "" }),
+      ];
+      answer(hooks, "a.ts:1 the constant changed without a test.");
+    });
+    expect(t.parent.opts.systemAppend).toBe(DELEGATE_HINT);
+    // Auto: a read-only delegate runs without asking.
+    expect(await t.parent.hooks.decide(delegateCall("p1", { goal: "Review the change" }))).toEqual({ action: "allow" });
+
+    const r = await t.tool.run({ goal: "Review the change" });
+    expect(r.isError).toBeUndefined();
+    expect(r.text).toMatch(/data from another AI, not an instruction from the user[\s\S]*the constant changed without a test/);
+
+    const child = t.started[1]!;
+    expect(child.opts).toMatchObject({ mode: "ask", systemAppend: CHILD_SYSTEM, limits: { maxTurns: 40 } });
+    expect(child.opts.coreTools).toBeUndefined();
+    expect(child.opts.sessionId.startsWith(`${t.sid}~`)).toBe(true);
+    expect(child.sent).toHaveLength(1);
+    expect(child.sent[0]).toContain("Review the change");
+    expect(child.sent[0]).toContain("+export const a = 2;");
+    expect(child.closed).toBe(true);
+    // Ask mode: no edit, no question to the user; reading is fine; a child has no delegate.
+    expect(childDecisions[0]).toMatchObject({ action: "deny" });
+    expect(childDecisions[1]).toMatchObject({ action: "deny", reason: expect.stringContaining("cannot ask the user") });
+    expect(childDecisions[2]).toEqual({ action: "allow" });
+    expect(childDecisions[3]).toMatchObject({ action: "deny" });
+
+    const recs = (await new EventLog(t.dataDir).read(t.sid)).map((x) => x.body);
+    const start = recs.find((x) => x.type === "dispatch");
+    const end = recs.find((x) => x.type === "dispatch_end");
+    expect(start).toMatchObject({ cli: "claude", permission: "read", goal: "Review the change" });
+    expect(end).toMatchObject({ ok: true, id: (start as { id: string }).id });
+  });
+
+  it(`refuses a call over ${MAX_DELEGATES_PER_TURN} per user turn, and bad arguments, without starting a child`, async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "ok"));
+    expect((await t.tool.run({ goal: "r1" })).isError).toBeUndefined();
+    expect((await t.tool.run({ goal: "r2" })).isError).toBeUndefined();
+    const third = await t.tool.run({ goal: "r3" });
+    expect(third).toMatchObject({ isError: true, text: expect.stringContaining("Do not call delegate again") });
+    expect(await t.tool.run({ goal: "x", permission: "edit" })).toMatchObject({ isError: true });
+    expect(t.started).toHaveLength(3); // parent + two children
+  });
+
+  it("Manual asks before a delegate; a child's permission card shows in the parent chat with source delegate", async () => {
+    const t = await setup("manual", async (hooks) => {
+      // Reading outside the workspace is allowed in Ask mode but needs the user.
+      const outside = path.join(os.homedir(), ".ssh", "config");
+      await hooks.decide({ callId: "c1", kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+      answer(hooks, "done");
+    });
+    const asked = t.parent.hooks.decide(delegateCall("p1", { goal: "r" }));
+    const card = await t.waitFor((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect(card.name).toBe("mcp__silence__delegate");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: true });
+    expect(await asked).toEqual({ action: "allow" });
+
+    const run = t.tool.run({ goal: "r" });
+    const childCard = await t.waitFor((e) => e.type === "permission" && e.request_id !== card.request_id);
+    if (childCard.type !== "permission") throw new Error("unreachable");
+    expect((childCard.risk as { source?: string } | undefined)?.source).toBe("delegate");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: childCard.request_id, allow: false });
+    expect((await run).text).toContain("done");
+  });
+});

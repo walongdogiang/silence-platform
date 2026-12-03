@@ -187,7 +187,7 @@ export type PermissionRisk = {
   codes?: string[];
   segments?: RiskSegment[];
   impact?: RiskImpact;
-  source?: "agent" | "subagent" | "verify" | "hook";
+  source?: "agent" | "subagent" | "delegate" | "verify" | "hook";
   tainted?: boolean;
   mode?: CorePermissionMode;
   allow_rule?: string;

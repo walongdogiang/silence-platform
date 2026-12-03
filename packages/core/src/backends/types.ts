@@ -42,13 +42,39 @@ export interface StartOptions {
   limits?: { maxTurns?: number; maxUsd?: number };
   sandbox?: SandboxRequest;
   /**
+   * Tools the core itself provides (ADR 0007 Decision 4: `delegate`). The adapter exposes them to the
+   * model in its own way (Claude: an in-process MCP server `silence`); calls still go through `decide`.
+   */
+  coreTools?: CoreTool[];
+  /**
    * Load the repo's own config (CLAUDE.md, skills, settings hooks, MCP servers). Default true.
    * The core sets false when the user did not approve the repo config (docs/adapters/claude-sdk.md).
    */
   projectConfig?: boolean;
 }
 
-export type ToolKind = "read" | "search" | "write" | "edit" | "shell" | "fetch" | "mcp" | "agent" | "plan" | "question" | "internal" | "other";
+/** One parameter of a core tool (kept simple so every adapter can map it: zod, JSON Schema…). */
+export interface CoreToolParam {
+  type: "string" | "string[]";
+  description: string;
+  required?: boolean;
+  /** Allowed values (strings only). */
+  enum?: string[];
+}
+
+/** A tool the core runs itself (not the backend). Its neutral name in `ToolCall.name` is `name`. */
+export interface CoreTool {
+  name: string;
+  description: string;
+  params: Record<string, CoreToolParam>;
+  /** Tool output text; `isError` reports a failure to the model without throwing. */
+  run(args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }>;
+}
+
+/** MCP server name core tools appear under (Claude sees `mcp__silence__<name>`). */
+export const CORE_TOOL_SERVER = "silence";
+
+export type ToolKind ="read" | "search" | "write" | "edit" | "shell" | "fetch" | "mcp" | "agent" | "plan" | "question" | "internal" | "other";
 
 export interface ToolCall {
   callId: string;

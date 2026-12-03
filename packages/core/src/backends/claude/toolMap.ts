@@ -1,6 +1,6 @@
 // Claude Code tool call → neutral ToolCall for the Risk Engine (docs/adapters/claude-sdk.md,
 // "Ánh xạ tool Claude → tên trung lập"). Names follow Claude Code 2.1.327 as seen in the spike.
-import type { ToolCall, ToolKind } from "../types.js";
+import { CORE_TOOL_SERVER, type ToolCall, type ToolKind } from "../types.js";
 
 /**
  * Tools of the `claude_code` preset the adapter turns off (`disallowedTools`), each with its reason.
@@ -103,6 +103,8 @@ export interface RawCall {
 export function toToolCall(c: RawCall): ToolCall {
   const base = { callId: c.toolUseId, raw: { tool: c.toolName, input: c.input }, cwd: c.cwd, ...(c.agentId ? { parentCallId: c.agentId } : {}) };
   const m = c.toolName.match(/^mcp__(.+?)__(.+)$/);
+  // The core's own tools (`delegate`): judged under their neutral name, not as an outside MCP call.
+  if (m && m[1] === CORE_TOOL_SERVER) return { ...base, kind: "agent", name: m[2]!, args: c.input };
   if (m) {
     return { ...base, kind: "mcp", name: c.toolName, args: c.input, mcp: { server: m[1]!, tool: m[2]!, readOnly: false } };
   }

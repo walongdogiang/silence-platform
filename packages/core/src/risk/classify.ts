@@ -132,6 +132,8 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "submit_plan":
     case "suggest_mode":
     case "task":
+    // Core `delegate` (ADR 0007): the child's own calls are judged one by one; the manager asks in Manual.
+    case "delegate":
     case "update_todos":
     case "proc_logs":
     case "proc_list":

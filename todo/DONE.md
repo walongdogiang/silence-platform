@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-04 · T-103.1 Công cụ delegate chỉ đọc, Claude giao Claude review ở phiên mới · PR #152 · [chi tiết](tasks/T-103-multi-ai/T-103.1-delegate-review.md)
 2026-12-04 · T-102 Kiểm Codex app-server và agy ACP trước khi làm đa AI · PR #151 · [chi tiết](tasks/archive/T-102-verify-codex-agy.md)
 2026-12-03 · T-104 Rà docs theo mục đích đa AI, sửa ADR 0007 · PR #149 · [chi tiết](tasks/archive/T-104-docs-multi-ai-realign.md)
 2026-12-03 · T-033 2.1d Bật lõi mặc định, bỏ công tắc SILENCE_CORE, dùng thử · PR #147 · [chi tiết](tasks/archive/T-033-core-default-on.md)
