@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: [T-031, T-032, T-038, T-074]
 branch: feat/T-033-core-default-on
-pr:
+pr: 147
 created: 2026-11-26
 updated: 2026-12-03
 ---
