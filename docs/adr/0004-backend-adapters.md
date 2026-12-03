@@ -1,5 +1,5 @@
 ---
-description: 5ilence là giao diện kèm harness cá nhân quanh Claude CLI (đồng bộ, dùng thứ CLI đã có), thay hẳn Claude desktop app; mục đích, hoà giải nguyên tắc cũ, tám trụ, lõi TS ở khay, Agent SDK, Tailscale.
+description: Harness cá nhân trên app AI coding có sẵn — tám trụ, lõi TS ở khay thay Engine Rust, Agent SDK, Risk Engine, Tailscale; mục đích tầng 1–2 đã bị ADR 0007 thay.
 type: adr
 status: draft
 code:
@@ -26,6 +26,8 @@ code:
 - Người dùng không còn dùng Cursor.
 
 ## Mục đích
+
+> **Bị thay một phần (2026-12-03):** tầng 1 và 2 dưới đây được thay bởi [ADR 0007](0007-multi-ai-orchestration.md) (điều phối nhiều AI coding qua CLI). Tầng 3 (tinh chỉnh theo ý người dùng) và luật "CLI đã có thì dùng" vẫn hiệu lực, áp cho mọi CLI chứ không riêng Claude.
 
 **5ilence là giao diện kèm một lớp harness quanh Claude CLI, làm riêng cho một người dùng.** Gõ lệnh trong terminal thì chậm và nhàm; 5ilence cho click, bấm nút, xem và thao tác với project như Claude desktop app, còn bên dưới vẫn là Claude CLI thật. Ba tầng, quan trọng nhất trước (chốt 2026-11-28, T-006):
 

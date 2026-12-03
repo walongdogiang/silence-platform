@@ -1,7 +1,7 @@
 ---
 description: Kiến trúc đích của harness trong Engine — event log làm nguồn sự thật, kernel nhỏ, 13 thành phần, layout module, store task/decisions, lộ trình tách.
 type: adr
-status: draft
+status: superseded
 code:
   - crates/runtime/src/agent/mod.rs
   - crates/runtime/src/rpc.rs
@@ -12,7 +12,8 @@ code:
 ---
 # ADR 0002 — Kiến trúc harness: event log, kernel nhỏ, tool registry
 
-**Status:** Proposed
+**Status:** Superseded
+**Bị thay:** [ADR 0004](0004-backend-adapters.md) bỏ vòng agent tự viết (dùng harness của hãng); lưu chat do lõi TS giữ theo [ADR 0007](0007-multi-ai-orchestration.md) Decision 2. Code Rust bị xoá ở T-035. Giữ file để tra lịch sử.
 **Date:** 2026-11-09
 **Liên quan:** [ADR 0001](0001-architecture.md) (Engine sở hữu harness), [threat-model.md](../threat-model.md).
 
