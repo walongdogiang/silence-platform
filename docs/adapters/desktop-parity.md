@@ -1,9 +1,11 @@
 ---
 description: Danh mục clone Claude desktop app (tab Code) sang 5ilence — tính năng app, bản 5ilence, hiện trạng, ưu tiên, mã việc, đối chiếu với Claude CLI; nguồn để chọn việc ngang tính năng.
 type: roadmap
-status: draft
+status: superseded
 ---
 # Danh mục clone Claude desktop app
+
+> **Đã bị thay (2026-12-03):** [ADR 0007](../adr/0007-multi-ai-orchestration.md) đưa app desktop ra khỏi phạm vi; 5ilence giờ điều phối nhiều AI coding qua CLI. Bảng dưới chỉ còn để tra lịch sử và tra Claude CLI đã có gì, không còn là lộ trình.
 
 Mục đích 3 của [ADR 0004](../adr/0004-backend-adapters.md): desktop app có gì thì 5ilence có bản tương đương, làm theo thứ tự ưu tiên. Cách làm theo **Hoà giải với nguyên tắc cũ** và **thứ tự cơ chế** trong ADR (CLAUDE.md → skill → hook → MCP của lõi → app).
 

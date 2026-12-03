@@ -26,7 +26,7 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 ## Phạm vi
 
 **Làm** (danh sách con sơ bộ, tách chính thức ở pha design của việc cha):
-- Lưu chat ở `chat.jsonl` do lõi giữ; chuyển tiêu đề, xoá, rewind, đếm context (T-032.x) khỏi file chat của Claude.
+- Lưu chat ở `chat.jsonl` do lõi giữ; chuyển tiêu đề, xoá, rewind, đếm context (T-032.x) khỏi file chat của Claude. Gộp vào đây: T-096 (rewind "chỉ trả code", "tóm tắt từ đây / tới đây"), T-098 (đếm lượt sau restart làm Checkpoint Restore so nhầm snapshot).
 - Công cụ `delegate` + mã giao việc + luật quyền theo chế độ, chạy trước với Claude → Claude.
 - Adapter Codex (`app-server`).
 - Adapter `agy` (ACP); làm song song với adapter Codex.
@@ -34,4 +34,4 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 - Review ở phiên mới + review khác hãng, ghi kết quả từng lần.
 - Hết quota: trạng thái "hết lượt", đề xuất giao cho CLI khác.
 
-**Không làm (để sau):** `team.yaml` theo vai trò, chiếu skill/hồ sơ/MCP sang CLI khác, hộp thư giữa các agent, SessionStore của Agent SDK.
+**Không làm (để sau):** `team.yaml` theo vai trò (gộp T-013 đổi model theo bước, cảnh báo quota), chiếu skill/hồ sơ/MCP sang CLI khác, hộp thư giữa các agent, SessionStore của Agent SDK.
