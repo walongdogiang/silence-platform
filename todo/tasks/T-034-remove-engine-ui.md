@@ -11,7 +11,7 @@ depends: [T-033]
 branch:
 pr:
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-12-03
 ---
 
 ## Mục tiêu
@@ -25,10 +25,12 @@ Theo [bảng kiểm kê T-006](archive/T-006-remove-rust-engine.md#thiết-kế)
 **Làm:**
 - Bỏ UI + lệnh: Evals (`eval.*`), Auto (`auto.set_config`), nguồn model và API key (`providers.*`), sandbox (`sandbox.*`), quyền/mạng kiểu cũ (`permissions.list/revoke`, `network.*`), tiến trình nền (`proc.*`), tổng chi phí (`cost.summary` → dùng `metrics.summary`), nút hoàn tác từng file trong thẻ diff (`diff.apply` hoàn tác, `diff.reject`).
 - Bộ chọn model: lõi trả danh sách từ `supportedModels()` của SDK; bỏ trang Models và `models.list` của Engine.
-- Dọn `NOOP_ON_CORE`, `toEngineMode` (nếu T-033 chưa dọn).
+- Dọn `NOOP_ON_CORE`, `toEngineMode`, đường lui `SILENCE_CORE=0` (`coreEnabled` trong `main/core.ts`) và các nhánh `coreOn=false` chỉ phục vụ nó (T-033 giữ lại cho dùng thử).
 - Sửa `packages/protocol`, spec `docs/frontend/` + rule `.claude/rules/frontend-*.md`.
 
 **Không làm:** xoá `crates/` (T-035).
+
+**Cổng (dời từ T-033):** điều kiện "Xong khi" giai đoạn 1 của [lộ trình](../../docs/adapters/migration.md) phải đạt trước khi bắt đầu xoá, thành tiêu chí `(user, chặn)`: user dùng Studio (lõi mặc định từ T-033) 2 tuần cho mọi việc trừ theo dõi PR và việc theo lịch; số liệu trên trang Số liệu so với Claude trần không xấu hơn.
 
 ## Bối cảnh
 

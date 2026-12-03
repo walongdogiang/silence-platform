@@ -5,10 +5,10 @@ vi.mock("electron", () => ({ MessageChannelMain: class {}, utilityProcess: { for
 const { coreEnabled, coreEntry } = await import("./core");
 
 describe("core switch", () => {
-  it("is on only for SILENCE_CORE=1", () => {
+  it("is on by default and off only for SILENCE_CORE=0", () => {
+    expect(coreEnabled({})).toBe(true);
     expect(coreEnabled({ SILENCE_CORE: "1" })).toBe(true);
     expect(coreEnabled({ SILENCE_CORE: "0" })).toBe(false);
-    expect(coreEnabled({})).toBe(false);
   });
 
   it("resolves the built utility entry of @silence/core", () => {

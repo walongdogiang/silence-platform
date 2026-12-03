@@ -1,4 +1,4 @@
-// Roadmap 1.5c: with `SILENCE_CORE=1`, chat sessions run on the TS core (Claude through the Agent SDK)
+// Roadmap 1.5c (default since T-033, off with `SILENCE_CORE=0`): chat sessions run on the TS core (Claude through the Agent SDK)
 // instead of the Rust Engine. The renderer is unchanged: main routes each `silence-rpc` call here.
 // File tree/viewer/images, the data folder and core chats' terminals go to the core too (2.1b);
 // chat list, titles and renames go to the core, which reads Claude's own sessions, a chat of an
@@ -88,7 +88,7 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean, coreS
   }
   // Lesson loop (roadmap 1.9) lives in the core only.
   if (method === "lesson.propose" || method === "lesson.apply") {
-    return coreOn ? { to: "core", method, params: record(params) } : { to: "error", message: "lessons need the new core (start Studio with SILENCE_CORE=1)" };
+    return coreOn ? { to: "core", method, params: record(params) } : { to: "error", message: "lessons need the core, which is not running (see Output; SILENCE_CORE=0 turns it off)" };
   }
   const p = record(params);
   const sid = typeof p.session_id === "string" ? p.session_id : "";

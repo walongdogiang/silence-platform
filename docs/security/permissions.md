@@ -15,7 +15,7 @@ code:
 
 ## Lõi TS: 4 chế độ quyền (2026-11)
 
-Áp dụng cho session của lõi TS (`packages/core`, `SILENCE_CORE=1`). Phần từ mục "Nguyên tắc" trở xuống mô tả Engine Rust (đóng băng); Risk Engine và bảng mã vẫn dùng chung ý tưởng.
+Áp dụng cho session của lõi TS (`packages/core`, Studio bật mặc định). Phần từ mục "Nguyên tắc" trở xuống mô tả Engine Rust (đóng băng); Risk Engine và bảng mã vẫn dùng chung ý tưởng.
 
 Risk Engine gắn **mức** cho mỗi tool call (`permissions/modes.ts::levelOf`):
 

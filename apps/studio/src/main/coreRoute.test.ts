@@ -116,7 +116,7 @@ describe("metrics and outside sessions", () => {
 describe("lessons", () => {
   it("go to the core, and fail clearly without it", () => {
     expect(routeRpc("lesson.propose", { text: "x" }, true, ids)).toEqual({ to: "core", method: "lesson.propose", params: { text: "x" } });
-    expect(routeRpc("lesson.apply", { lesson_id: "l" }, false, ids)).toMatchObject({ to: "error", message: expect.stringContaining("SILENCE_CORE=1") });
+    expect(routeRpc("lesson.apply", { lesson_id: "l" }, false, ids)).toMatchObject({ to: "error", message: expect.stringContaining("SILENCE_CORE=0") });
   });
 });
 

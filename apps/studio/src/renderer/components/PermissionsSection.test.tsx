@@ -43,7 +43,7 @@ describe("PermissionsSection modes", () => {
     expect(r[0]).not.toContain("disabled");
     expect(r[1]).not.toContain("disabled");
     expect(r[3]).toContain("disabled");
-    expect(html(null, { coreOn: false })).toContain("SILENCE_CORE=1");
+    expect(html(null, { coreOn: false })).toContain("SILENCE_CORE=0");
   });
 });
 

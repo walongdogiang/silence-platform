@@ -55,7 +55,7 @@ Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc 
 | 1.4 | `feat/core-log` | Event log, audit, redact, snapshot |
 | 1.5a | `feat/adapter-claude` | Interface `Backend`, adapter Claude (hook `PreToolUse` → `decide`), env chỉ đăng nhập gói, phát hiện đăng nhập, quota; test record/replay |
 | 1.5b | `feat/core-sessions` | Session manager: Risk Engine → Cân bằng (`ask` hỏi qua `session.event`, không người trông thì `deny`, lỗi thì `deny`), diff trước khi ghi, taint, event log/audit/snapshot, `session.create/prompt/abort/permission/close/list` (gồm session ngoài), nạp hồ sơ + plugin `~/.silence` |
-| 1.5c | `feat/studio-core-chat` | Studio dùng lõi cho chat khi `SILENCE_CORE=1`: main định tuyến `session.create` và các method lượt (`prompt`/`abort`/`permission`/`set_mode`/`set_model`) của session lõi sang lõi; renderer không đổi; còn lại (fs, terminal, lịch sử, eval) ở Engine. Chưa có trên lõi: lịch sử chat (`session.context` đã có từ T-032.4) |
+| 1.5c | `feat/studio-core-chat` | Studio dùng lõi cho chat (mặc định từ 2.1d; `SILENCE_CORE=0` tắt lõi): main định tuyến `session.create` và các method lượt (`prompt`/`abort`/`permission`/`set_mode`/`set_model`) của session lõi sang lõi; renderer không đổi; còn lại (fs, terminal, lịch sử, eval) ở Engine. Chưa có trên lõi: lịch sử chat (`session.context` đã có từ T-032.4) |
 | 1.6 | `feat/repo-config-review` | Duyệt cấu hình repo theo hash: lõi liệt kê hook, MCP, env, lệnh trợ giúp, plugin, `` !`lệnh` `` trong slash command/skill; chưa duyệt thì hỏi (Studio: hộp thoại native) hoặc chạy không nạp cấu hình repo |
 | 1.7 | `feat/personal-profile` | Hồ sơ cá nhân: đọc lại `~/.silence` mỗi session; hồ sơ theo project `~/.silence/projects/<repo>/profile.md` (tên = thư mục checkout chính, worktree dùng chung); cảnh báo khi quá 60 dòng; có secret thì không nạp; plugin phải có `.claude-plugin/plugin.json`; RPC `profile.status`; mục **Hồ sơ** trong Settings của Studio (chỉ đọc) |
 | 1.8 | `feat/verify` | Kiểm chứng theo phạm vi file đổi, trả lỗi cho agent tối đa 2 lần; lệnh của repo duyệt theo nội dung (4d); thẻ "Kiểm chứng" trong chat |
@@ -73,6 +73,7 @@ Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc 
 | 2.1 | `chore/remove-rust-engine` (có thể chia) | Theo dòng "Giai đoạn 2" ở bảng Xoá |
 | 2.1b | `feat/T-031-core-fs-terminal` | Lõi phục vụ `fs.tree`/`fs.read`/`fs.read_image` (chặn đọc ngoài workspace), terminal mỗi chat lõi bằng `node-pty` ở thư mục của chat (đóng chat thì tắt), `core.data_dir` cho Settings → Dữ liệu; main định tuyến khi bật lõi |
 | 2.1x | `feat/T-074-adapter-cli-parity` | Adapter Claude chạy như terminal (ADR 0004 Decision 6): `settingSources` đủ ba nguồn, luật quyền chung với Claude, tool preset, env đầy đủ, thẻ `AskUserQuestion`. Làm trước 2.1d (bật lõi mặc định) |
+| 2.1d | `feat/T-033-core-default-on` | Lõi bật mặc định; `SILENCE_CORE=0` là đường lui về chỉ Engine trong lúc dùng thử. Cổng "Xong khi" của giai đoạn 1 (dùng thử 2 tuần) kiểm trước 2.1e (xoá UI Engine), không chặn 2.1d |
 | 2.2 | `feat/tray` | Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn) |
 | 2.3 | `feat/job-queue` | Hàng đợi, giới hạn chạy cùng lúc theo quota, dừng việc nền khi gần hết quota |
 

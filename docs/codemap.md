@@ -81,7 +81,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 
 ## Lõi TS (`packages/core`, ADR 0004)
 
-Đang xây để thay Engine Rust; bật trong Studio bằng `SILENCE_CORE=1`. Không import Electron.
+Đang xây để thay Engine Rust; Studio bật mặc định (`SILENCE_CORE=0` tắt, chỉ trong lúc dùng thử tới T-034). Không import Electron.
 
 | Câu hỏi | Ở đâu |
 | --- | --- |
@@ -104,7 +104,7 @@ Renderer `window.silence.rpc` (`apps/studio/src/preload/index.ts`) → main (`ap
 | Session của lõi: quyết định tool call (Risk Engine → Cân bằng → hỏi user), `session.*` RPC, `session.event`, diff trước khi ghi, taint, log/audit/snapshot | `packages/core/src/sessions/manager.ts` (`SessionManager.decide`, `toClient`), đăng ký method ở `core.ts::createCoreWithSessions`; hồ sơ cá nhân + skill `~/.silence` nối vào `~/.claude` trước mỗi session và sau bài học (`CLAUDE.md` import + junction skill + junction thư mục `output-styles` (T-093), chặn secret, cảnh báo quá 60 dòng, `profile.status`; `SessionManager.cliDir` chỉ đụng `~/.claude` thật khi home là `~/.silence` thật) và thư mục dữ liệu lõi ở `sessions/personal.ts` (`linkPersonalToCli`, `loadPersonal`, `projectName`, `looksLikeSecret`, `silenceHome`, `coreDataDir`); test `sessions/personal.test.ts`, `sessions/manager.test.ts` |
 | Studio khởi động lõi, IPC `silence-core` | `apps/studio/src/main/core.ts` (`startCore`, `coreEnabled`); `main/index.ts::connectCore` |
 | Duyệt cấu hình repo (hook, MCP, env, helper trong `.claude/settings.json`, `.mcp.json`, `` !`lệnh` `` trong command/skill) theo hash | `packages/core/src/repoConfig/review.ts` (`scanRepoConfig`, `RepoApprovals`); chặn ở `sessions/manager.ts::create`/`prompt` (`REPO_CONFIG_REVIEW` = -32010); hộp thoại Studio `apps/studio/src/main/repoReview.ts` + `main/index.ts::callCoreReviewed` |
-| Chat chạy trên lõi khi `SILENCE_CORE=1` (method nào sang lõi, method nào ở Engine, đổi id model) | `apps/studio/src/main/coreRoute.ts` (`routeRpc`, `toCoreModel`, `splitDelete`); dùng ở `main/index.ts::routedRpc` |
+| Chat chạy trên lõi (mặc định; `SILENCE_CORE=0` tắt) (method nào sang lõi, method nào ở Engine, đổi id model) | `apps/studio/src/main/coreRoute.ts` (`routeRpc`, `toCoreModel`, `splitDelete`); dùng ở `main/index.ts::routedRpc` |
 | Mở lại chat lõi sau khi tắt app (cùng id, resume phiên Claude) | lõi `packages/core/src/sessions/manager.ts` (`create` với `reopen_session_id`, `reopenable`); renderer `App.tsx` nhánh `unknown session` trong `send`, `createLiveSession` |
 
 ## Protocol (đổi cả hai)

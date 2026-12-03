@@ -462,7 +462,7 @@ export function App() {
   const [permMode, setPermMode] = useState<UiPermMode>(() => loadPermMode());
   /** Settings → Permissions → "Allow Bypass permissions mode" (off by default). */
   const [bypassEnabled, setBypassEnabled] = useState<boolean>(() => loadBypassEnabled());
-  /** The TS core runs chat sessions (`SILENCE_CORE=1`); Ask, Bypass and rules need it. */
+  /** The TS core runs chat sessions (on by default, off with `SILENCE_CORE=0`); Ask, Bypass and rules need it. */
   const [coreOn, setCoreOn] = useState(false);
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
   const [worktrees, setWorktrees] = useState<Record<string, WorktreeView>>({});
