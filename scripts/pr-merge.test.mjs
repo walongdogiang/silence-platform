@@ -64,8 +64,6 @@ test("đường dẫn rủi ro cao phải hỏi user, kể cả khi diff nhỏ",
     ".claude/skills/task-git/SKILL.md",
     "scripts/pr-merge.mjs",
     "package-lock.json",
-    "Cargo.lock",
-    "crates/sandbox/src/lib.rs",
   ]) {
     const r = evaluate(okPr({ files: [{ path: p }] }), policy);
     assert.equal(r.needsUser.length, 1, `${p} phải bị coi là rủi ro cao`);
@@ -74,7 +72,7 @@ test("đường dẫn rủi ro cao phải hỏi user, kể cả khi diff nhỏ",
 });
 
 test("file thường không bị coi là rủi ro (kể cả tên gần giống)", () => {
-  for (const p of ["docs/security-notes.md", "crates/runtime/src/lib.rs", "README.md", "apps/studio/AGENTS.mdx"]) {
+  for (const p of ["docs/security-notes.md", "packages/core/src/core.ts", "README.md", "apps/studio/AGENTS.mdx"]) {
     assert.equal(evaluate(okPr({ files: [{ path: p }] }), policy).needsUser.length, 0, p);
   }
 });

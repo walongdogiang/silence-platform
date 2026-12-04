@@ -3,8 +3,6 @@ description: Spec theo dõi PR và tự sửa — mô hình Watch/Incident/Run/L
 type: spec
 status: draft
 code:
-  - crates/runtime/src/rpc.rs
-  - crates/runtime/src/risk/default_policy.yaml
   - apps/studio/src/main/index.ts
 ---
 # Theo dõi PR và tự sửa (spec nháp)
@@ -95,7 +93,7 @@ Engine gia hạn "giữ đến" vài phút một lần. Engine crash thì mốc 
 - Notification `watch.event {id, kind: updated | incident | run_started | run_finished | attention, watch}`.
 - Chat liên kết nhận một sự kiện `watch.notice` trong log của nó, hiện thành card trong timeline.
 - Tool `watch` cho agent (op `create` / `list` / `stop`). Tạo Watch có `autofix` thì đi qua card cấp lease.
-- Đổi cả `crates/protocol` và `packages/protocol`.
+- Đổi `packages/protocol` (bản Rust đã xoá ở T-035).
 
 ## UX
 

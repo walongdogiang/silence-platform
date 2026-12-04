@@ -1,6 +1,0 @@
-{
-  "name": "web-app-fixture",
-  "private": true,
-  "scripts": { "test:e2e": "playwright test" },
-  "devDependencies": { "@playwright/test": "^1.56.0" }
-}

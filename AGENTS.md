@@ -1,20 +1,18 @@
 # 5ilence — hướng dẫn cho agent (Claude Code) khi build repo này
 
-Repo monorepo xây nền tảng 5ilence (Electron Studio + Rust Engine).
+Repo monorepo xây nền tảng 5ilence (Electron Studio + lõi TS `packages/core`). Engine Rust đã xoá ở T-035.
 
 Danh mục tài liệu: [`docs/README.md`](docs/README.md) — đọc mục lục đó rồi mới mở file docs cần thiết. Brand ↔ code: mục **Tên sản phẩm** trong file đó.
 
 Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) trước khi grep rộng.
 
-Kit agent trong app: `templates/silence/` (copy thành `.silence/`). Không sửa trừ khi task yêu cầu rõ.
-
 ## Stack và lệnh
 
-- Studio (UI): `apps/studio` — renderer chỉ `window.silence.rpc` → main → TCP JSON-RPC `127.0.0.1` → Engine (`silence-engine`).
-- Engine / harness: `crates/{runtime,tools,mcp,router,sandbox,protocol}` — binary `silence-engine`; Agent loop nằm trong `runtime`.
-- Protocol: `packages/protocol` (TS) và `crates/protocol` (Rust) — đổi cả hai.
-- Shell: PowerShell. Rust khi thiếu SDK: `.\scripts\cargo-msvc.bat <cargo-args>`.
-- Chạy UI: `npm install` rồi `npm run studio` (`npm run desktop` vẫn alias). Live watch (UI HMR + Engine tự build/restart khi sửa `crates/`): `npm run studio:watch` (README → Live watch). Engine CLI: `npm run runtime`.
+- Studio (UI): `apps/studio` — renderer chỉ `window.silence.rpc` → main → lõi TS (`packages/core`, chạy trong utility process, JSON-RPC qua MessagePort).
+- Lõi / harness: `packages/core` — Risk Engine, chế độ quyền, nhật ký sự kiện, adapter từng CLI (Claude qua Agent SDK, Codex `app-server`, agy ACP).
+- Protocol: `packages/protocol` (TS). Lệnh RPC đăng ký ở `packages/core/src/core.ts`.
+- Shell: PowerShell.
+- Chạy UI: `npm install` rồi `npm run studio` (`npm run desktop` vẫn alias). Live watch (UI HMR; sửa `packages/core` thì build lại lõi và mở lại Studio): `npm run studio:watch` (README → Live watch).
 
 ## Ràng buộc
 
@@ -25,18 +23,17 @@ Kit agent trong app: `templates/silence/` (copy thành `.silence/`). Không sử
 
 ## Sửa X thì đụng đâu
 
-- Harness / agent loop: thêm hoặc sửa eval task; chạy eval nếu có key, không thì ghi rõ chưa chạy. Không full 20 eval cho mọi PR.
+- Lõi / adapter: thêm hoặc sửa test lõi (`npm test --workspace @silence/core`); test chạy CLI thật (`*.live.test.ts`) chỉ chạy tay khi đổi adapter.
 - UI: đọc spec `docs/frontend/` và rule `.claude/rules/frontend-*.md` trước khi sửa; đổi hành vi thì cập nhật spec + rule.
-- Câu trả lời agent trong app (Markdown user-facing): sửa `SYSTEM` trong `crates/runtime/src/agent/modes.rs`; hợp đồng UI/Copy: `docs/frontend/chat.md`; việc chưa làm: `docs/frontend/chat-markdown-roadmap.md`.
+- Câu trả lời agent trong app (Markdown user-facing): dùng system prompt có sẵn của từng CLI, phần 5ilence nối thêm ở `packages/core/src/delegate/delegate.ts` (`DELEGATE_HINT`, `CHILD_SYSTEM`); hợp đồng UI/Copy: `docs/frontend/chat.md`; việc chưa làm: `docs/frontend/chat-markdown-roadmap.md`.
 - Rule agent: `.claude/rules/*.md` (frontmatter `paths:`) — sửa xong chạy `npm run check:rules`.
 - Docs: mỗi file trong `docs/` có `description` ở frontmatter; sửa docs thì `npm run check:docs`.
 
 ## Test theo phạm vi
 
-- `crates/**`: `cargo test -p <crate>` liên quan (hoặc qua `cargo-msvc.bat`). Chỉ chạy cả workspace khi đổi nhiều crate.
-- `apps/studio/**`: `npx tsc --noEmit -p apps/studio` và `npm test --workspace @silence/studio` (vitest). UI thuần không bắt eval; kiểm theo spec frontend.
+- `packages/core/**`: `npm run typecheck --workspace @silence/core` và `npm test --workspace @silence/core`.
+- `apps/studio/**`: `npx tsc --noEmit -p apps/studio` và `npm test --workspace @silence/studio` (vitest). UI thuần kiểm theo spec frontend.
 - `docs/**`, rule: `npm run check:docs` / `npm run check:rules`.
-- `evals/**` hoặc vòng agent: `npm run evals` khi có key (`SILENCE_API_BASE` / `SILENCE_API_KEY`). Ngoài trường hợp này không chạy eval (tốn API).
 
 ## Tự chủ
 
@@ -60,9 +57,9 @@ Kit agent trong app: `templates/silence/` (copy thành `.silence/`). Không sử
 - Không push thẳng `main`. Mỗi việc một nhánh ngắn từ `origin/main`: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Hook `.githooks/pre-push` từ chối push vào `main` (bật tự động khi `npm install`); agent trong 5ilence bị Risk Engine chặn (`GIT_PUSH_DEFAULT`, `GIT_NO_VERIFY`).
 - Commit theo Conventional Commits. Xong việc thì mở PR vào `main`, đợi CI xanh, **squash merge**, xoá nhánh.
 - CI chạy trên mọi PR, base là `main` hay nhánh khác (PR xếp chồng cũng có CI):
-  - `ci.yml` chạy trên **mọi** PR, kể cả PR chỉ đổi `docs/` hay `*.md`, để luôn có `ci-ok` (cổng merge `scripts/pr-merge.mjs` cần nó). `tsc` và `vitest` của lõi + Studio (job `studio`) chạy khi có file ngoài `docs/` và `*.md` (bộ lọc `code`) hoặc đụng file docs mà test TS đọc (bộ lọc `studio_docs`, hiện là `docs/security/risk-catalog.md`), còn lại là skipped; `cargo test --workspace` (job `engine`) **chỉ** khi thay đổi đụng `crates/`, `Cargo.*`, `config/`, `evals/`, `docs/security/risk-catalog.md` hoặc `ci.yml` (job `changes`), còn lại là skipped. Check tổng `ci-ok` đỏ khi có job hỏng hoặc bị huỷ. Thêm file ngoài `crates/` mà test Rust đọc thì thêm vào bộ lọc `rust`; file trong `docs/` hoặc `*.md` mà test TS đọc thì thêm vào `studio_docs`.
+  - `ci.yml` chạy trên **mọi** PR, kể cả PR chỉ đổi `docs/` hay `*.md`, để luôn có `ci-ok` (cổng merge `scripts/pr-merge.mjs` cần nó). `tsc` và `vitest` của lõi + Studio (job `studio`) chạy khi có file ngoài `docs/` và `*.md` (bộ lọc `code`) hoặc đụng file docs mà test TS đọc (bộ lọc `studio_docs`, hiện là `docs/security/risk-catalog.md`), còn lại là skipped. Check tổng `ci-ok` đỏ khi có job hỏng hoặc bị huỷ. File trong `docs/` hoặc `*.md` mà test TS đọc thì thêm vào `studio_docs`.
   - `cache-cleanup.yml`: PR đóng thì xoá cache của PR đó.
   - `docs-check.yml`: rule `.claude/rules` hợp lệ, frontmatter docs hợp lệ.
-  - Không còn workflow eval trên CI (ADR 0004).
+  - Không có workflow eval trên CI (ADR 0004).
   - `main-guard.yml` chạy sau mỗi lần push `main`: commit không đi qua PR đã merge với CI xanh (hoặc force-push) thì mở issue nhãn `main-guard` và job đỏ. Repo public có ruleset cho `main` (bắt PR, bắt check `ci-ok`, chặn force-push và xoá, không ai bypass) nên GitHub chặn ở phía server; `main-guard` là lưới phát hiện khi ruleset bị tắt hoặc bị vượt.
-- Test RED chờ plan sau phải có `#[ignore = "RED until Plan …"]` kèm lý do; bỏ `#[ignore]` khi làm plan đó. Không để CI đỏ kéo dài.
+- Test RED chờ việc sau phải có `it.skip` kèm lý do và mã việc; bỏ skip khi làm việc đó. Không để CI đỏ kéo dài.

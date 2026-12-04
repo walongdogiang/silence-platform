@@ -1,5 +1,5 @@
 // Risk Engine: classifies a tool call into a tier with reason codes.
-// Port of crates/runtime/src/risk/mod.rs (spec docs/security/permissions.md, codes in
+// Ported from the Rust Engine, removed in T-035 (spec docs/security/permissions.md, codes in
 // docs/security/risk-catalog.md). Rules only ever raise a tier; anything unknown is at least `ask`.
 // Pure apart from reading `.git` files to tell whether a push lands on the default branch.
 import { existsSync, readFileSync, statSync } from "node:fs";

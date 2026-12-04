@@ -1,5 +1,5 @@
 // Conservative shell command splitter for risk classification (PowerShell + POSIX subset).
-// Port of crates/runtime/src/risk/command.rs. It never tries to fully understand a shell: it splits a
+// Ported from the Rust Engine (removed in T-035). It never tries to fully understand a shell: it splits a
 // command line into segments (`|`, `;`, `&&`, `||`, `&`, newline, `(`, `)`, `{`, `}`), keeps quoted
 // text together and flags constructs it cannot see through (`$(…)`, backtick subshells, process
 // substitution). Anything flagged is classified at least `ask` by the caller.

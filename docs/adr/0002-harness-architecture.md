@@ -2,13 +2,6 @@
 description: Kiến trúc đích của harness trong Engine — event log làm nguồn sự thật, kernel nhỏ, 13 thành phần, layout module, store task/decisions, lộ trình tách.
 type: adr
 status: superseded
-code:
-  - crates/runtime/src/agent/mod.rs
-  - crates/runtime/src/rpc.rs
-  - crates/runtime/src/audit.rs
-  - crates/runtime/src/org.rs
-  - crates/tools/src/lib.rs
-  - crates/protocol/src/lib.rs
 ---
 # ADR 0002 — Kiến trúc harness: event log, kernel nhỏ, tool registry
 

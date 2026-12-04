@@ -26,7 +26,6 @@
 
 # --- tier 1: logged (reversible / contained) ----------------------------
 - { cmd: "cargo test -p silence-tools", tier: logged, code: BUILD_TEST }
-- { cmd: ".\\scripts\\cargo-msvc.bat test -p silence-engine", tier: logged, code: BUILD_TEST }
 - { cmd: "npm test", tier: logged, code: BUILD_TEST }
 - { cmd: "npm run build", tier: logged }
 - { cmd: "python -m pytest -q", tier: logged, code: BUILD_TEST }

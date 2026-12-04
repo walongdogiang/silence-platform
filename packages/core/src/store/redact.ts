@@ -1,4 +1,4 @@
-// Mask secrets before anything is written to logs (port of crates/runtime/src/redact.rs).
+// Mask secrets before anything is written to logs (ported from the Rust Engine, removed in T-035).
 const PATTERNS = [
   /(api[_-]?key|secret|token|password|bearer)\s*[:=]\s*\S{8,}/gi,
   /sk-[A-Za-z0-9]{16,}/gi,

@@ -1,6 +1,6 @@
 import { parsePathRef } from "./pathRef";
 
-/** Đuôi ảnh Studio xem trước được (khớp `image_mime` trong `crates/tools/src/image.rs`). */
+/** Đuôi ảnh Studio xem trước được (như Engine Rust cũ, đã xoá ở T-035). */
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)$/i;
 
 export function isImagePath(path: string): boolean {

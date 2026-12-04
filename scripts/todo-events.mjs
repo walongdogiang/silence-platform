@@ -185,7 +185,6 @@ export function matchArea(file, areas) {
  */
 export const CONTRACT_PATHS = [
   "packages/protocol/",
-  "crates/protocol/",
   "AGENTS.md",
   "CLAUDE.md",
   ".claude/skills/",

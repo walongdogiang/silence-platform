@@ -3,17 +3,6 @@ export const PROTOCOL_VERSION = "0.1.22";
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
 
-export type DiffApplyParams = {
-  session_id: string;
-  path: string;
-  after: string;
-};
-
-export type DiffRejectParams = {
-  session_id: string;
-  path: string;
-};
-
 export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multitask";
 
 /**
@@ -86,11 +75,6 @@ export type SessionCreateParams = {
   reopen_session_id?: string;
 };
 /** Params of `session.prune`: delete chats whose last event is older than `older_than_days`. `keep` = ids never deleted (pinned). */
-/**
- * Params of `auth.hello`: the first request on every connection. `token` = the
- * `SILENCE_RPC_TOKEN` Studio gave the Engine at spawn. Wrong/missing → error -32001, connection closed.
- */
-export type AuthHelloParams = { token: string };
 export type SessionPruneParams = { older_than_days: number; keep?: string[] };
 /**
  * Params of `session.delete`. Audit log is kept. On the core (T-032.5) a chat's Claude session is deleted
@@ -357,177 +341,7 @@ export type ModelInfo = {
 };
 
 export type ProviderKind = "openai_compat" | "claude_api" | "claude_cli";
-/** Row of `providers.status` (`{ providers: ProviderStatus[], preferred: string }`). */
-export type ProviderStatus = {
-  id: string;
-  label: string;
-  kind: ProviderKind;
-  /** Keyed providers: a key is set (env or Settings). The key itself is never returned. */
-  has_key: boolean;
-  /** Needs a key at all (`api_key_env` set). */
-  needs_key: boolean;
-  /** CLI providers: `claude --version` output; "" when not found. */
-  cli_version?: string;
-  available: boolean;
-  unavailable_reason: string;
-};
-/** Result of `providers.cli_info` (Settings → Model sources → Claude CLI). Local only. */
-export type CliInfo = {
-  provider: string;
-  installed: boolean;
-  program: string;
-  version: string;
-  /** null when `claude auth status` failed or timed out. */
-  account: CliAccount | null;
-  usage: CliUsage;
-  /** `[meaning, flag]` pairs 5ilence always applies. */
-  safeguards: [string, string][];
-  /** `[label, CLI model id]`. */
-  models: [string, string][];
-};
-export type CliAccount = {
-  logged_in: boolean;
-  email: string;
-  org_name: string;
-  plan: string;
-  auth_method: string;
-  api_provider: string;
-  login_expires_at: string;
-  config_dir: string;
-};
-/** CLI-reported cost of 5ilence's CLI turns (audit log). Subscription quota is not readable. */
-export type CliUsage = { turns_today: number; usd_today: number; turns_total: number; usd_total: number };
-/** `providers.set_credential` — sent by the main process only, never by the renderer. */
-export type SetCredentialParams = { provider: string; key: string };
 /** Auto slot, weakest first. Auto picks it from the mode and the purpose of the call. */
 export type AutoSlot = "small" | "strong" | "frontier";
-export type AutoPreset = "balanced" | "economy" | "max" | "custom";
-/** Auto settings of one source. `slots` is read only for `custom`; empty id = balanced default. */
-export type AutoConfig = {
-  preset: AutoPreset;
-  slots?: { frontier?: string; strong?: string; small?: string };
-  /** Model ids Auto may use; empty = every non-opt-in model of the source. */
-  pool?: string[];
-  /** Spend cap per session (USD). */
-  budget_usd?: number;
-  /** Main-turn slot per mode; missing = default (Plan/Review → frontier, the rest → strong). */
-  mode_slots?: Partial<Record<SessionMode, AutoSlot>>;
-};
-/** `auto.set_config`. */
-export type SetAutoConfigParams = { provider: string; config: AutoConfig };
-/** `session.carry_spend {session_id, usd}` raises the session's spend to the chat's (never lowers it).
- * `session.budget_continue {session_id}` lets the next turn run past the Auto spend cap once.
- * `session.spend {session_id}` returns this. A turn stopped by the cap ends with `done{stop:"budget"}`. */
-export type SessionSpendResult = { spent_usd: number; budget_usd: number | null };
 /** `session.set_model` — `source`: provider Auto routes within (needed for the Claude CLI). */
 export type SetModelParams = { session_id: string; model: string; source?: string };
-/** `providers.set_preferred` — `""` = catalog order. CLI providers are refused. */
-export type SetPreferredParams = { provider: string };
-
-/* ── Evals from Studio (`eval.*` RPC, `eval.progress` notifications) ── */
-export type EvalStatus = "PASS" | "FAIL" | "ERROR" | "SKIP";
-/** `eval.estimate` / `eval.start`. No permission field: eval sessions are created by the Engine. */
-export type EvalConfig = {
-  suite: string;
-  tasks: string[];
-  /** Provider id; omitted = each task's own model. */
-  source?: string;
-  /** Catalog id or `auto`; omitted = per task (pin / manifest). */
-  model?: string;
-  effort?: string;
-  repeat: number;
-  retry_failed: boolean;
-  max_cost?: number;
-  history: boolean;
-};
-export type EvalTaskInfo = {
-  id: string;
-  kind: string;
-  mode: string;
-  manifest_model?: string | null;
-  pinned?: string | null;
-  effort?: string | null;
-  missing_env?: string | null;
-  last?: { run_id: string; status: EvalStatus; model: string; cost_usd: number } | null;
-};
-/** `eval.catalog`. `sources` = rows of `providers.status`. */
-export type EvalCatalog = {
-  available: boolean;
-  suites: { name: string; error?: string; tasks: EvalTaskInfo[] }[];
-  sources: { id: string; label: string; kind: string; available: boolean; unavailable_reason: string }[];
-  running: boolean;
-};
-export type EvalEstimate = {
-  estimate: { tasks: { id: string; model: string; usd: number | null }[]; total_usd: number; unknown: number };
-  skipped: { id: string; reason: string }[];
-};
-export type EvalTaskMetrics = {
-  id: string;
-  kind: string;
-  status: EvalStatus;
-  model: string;
-  effort: string;
-  attempts: number;
-  passes: number;
-  errors: number;
-  flaky: boolean;
-  duration_secs: number;
-  cost_usd: number;
-  model_calls: number;
-  input_tokens: number;
-  output_tokens: number;
-  tool_calls: number;
-  error?: string;
-  error_code?: string;
-  slots?: string[];
-  escalated?: boolean;
-};
-export type EvalRunSummary = {
-  run_id: string;
-  suite: string;
-  profile: string;
-  started_at: string;
-  stopped?: string | null;
-  counts: { pass: number; fail: number; error: number; skip: number };
-  total_cost_usd: number;
-  tasks: EvalTaskMetrics[];
-};
-/** Row of `eval.runs` (`{ runs }`). */
-export type EvalRun = EvalRunSummary & { failed: string[] };
-export type EvalProgress =
-  | { type: "started"; run_id: string; suite: string; tasks: string[] }
-  | { type: "task_started"; id: string; model: string; attempt: number }
-  | { type: "skipped"; id: string; model: string; reason: string }
-  | { type: "task_done"; task: EvalTaskMetrics }
-  | { type: "finished"; summary: EvalRunSummary }
-  | { type: "failed"; message: string };
-/** `eval.status`: every progress event of the current (or last) run, to replay after a reload. */
-export type EvalLiveStatus = { running: boolean; events: EvalProgress[] };
-/** `eval.task {suite, task_id, attempt?}`. */
-export type EvalTaskDetail = {
-  suite: string;
-  task_id: string;
-  attempt: number;
-  attempts: number[];
-  workspace: string;
-  report: string;
-  audit: string[];
-  files: { path: string; status: "added" | "modified" | "deleted"; before: string; after: string; binary: boolean }[];
-  /** `checks.json`: one row per `pass_if` check; null for attempts from before it existed. */
-  checks?: EvalCheck[] | null;
-  /** `trace.jsonl`: session events of the attempt (capped, redacted); empty for old attempts. */
-  trace?: EvalTraceLine[];
-};
-
-/** `sandbox.status` / `sandbox.setup` result (Engine `silence_sandbox::SandboxStatus`). Autonomous mode works only when `ready`. */
-export type SandboxStatus =
-  | { state: "unsupported" | "not_installed" | "ready" }
-  | { state: "degraded"; reason: string };
-/** `network.list`: built-in registries and the hosts the user added for the workspace. */
-export type NetworkList = { defaults: string[]; allow: string[] };
-/** `snapshot.list`: turns whose workspace snapshot can be restored with `snapshot.restore`. */
-export type SnapshotList = { turns: number[] };
-/** One `pass_if` check of an attempt and why it failed. */
-export type EvalCheck = { kind: string; target: string; ok: boolean; detail?: string };
-/** One line of `trace.jsonl`: a `SessionEvent` (`type` tag) plus `t_ms`; tokens merged into `text`. */
-export type EvalTraceLine = { type: string; t_ms: number; [field: string]: unknown };

@@ -18,7 +18,7 @@ Khi sửa giao diện: đọc file tương ứng dưới đây, rồi `.claude/r
 | [tokens.md](tokens.md) | Token màu, appearance, localStorage |
 | [status.md](status.md) | Chỉ báo phiên: run pulse, session rail, task list, background; lộ trình S0–S5 |
 
-**Ranh giới:** UI không gọi model. Mọi fs/shell/MCP qua `silence-engine` (JSON-RPC). Không bịa backend (mic, upload, automations = “chưa gắn”).
+**Ranh giới:** UI không gọi model. Mọi fs/shell/MCP/session qua `window.silence.rpc` → main → lõi TS `packages/core` (JSON-RPC qua MessagePort). Không bịa backend (mic, upload, automations = “chưa gắn”).
 
 **Lịch sử:** spec Axiom Studio / Agents Window cũ đã xoá (còn trong tag `archive/pre-harness-pivot`). Đã bỏ project header (Chat/Plan/Tasks…) khỏi khung chat. Explorer là cột trái riêng (Ctrl+B), không nằm trong Chat Workspace. Icon Chat trên titlebar (giữa panel và Settings) bật/tắt cả Chat Workspace.
 

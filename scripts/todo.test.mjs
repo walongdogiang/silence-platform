@@ -168,7 +168,7 @@ test("makeEvent: từ chối kind lạ, trường lạ, thiếu trường, mã s
 test("areasOverlap / matchArea: theo tiền tố tĩnh và glob", () => {
   assert.ok(areasOverlap("packages/protocol/**", "packages/**"));
   assert.ok(areasOverlap(["scripts/todo-claims.mjs"], "scripts/*.mjs"));
-  assert.ok(!areasOverlap("apps/studio/**", "crates/**"));
+  assert.ok(!areasOverlap("apps/studio/**", "packages/core/**"));
   assert.ok(matchArea("packages/protocol/src/a.ts", ["packages/protocol/**"]));
   assert.ok(matchArea("scripts/x.mjs", ["scripts/*.mjs"]));
   assert.ok(!matchArea("scripts/sub/x.mjs", ["scripts/*.mjs"]));
