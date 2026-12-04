@@ -31,6 +31,7 @@ code:
 | Dùng nhiều hãng để làm gì | Cả ba: phản biện chéo, san quota, thế mạnh riêng |
 | 5ilence có phải app duy nhất | Có. T3 Code, Orca chỉ để học |
 | CLI nào | Claude, Codex, Antigravity (`agy`) cùng một đợt |
+| CLI thiếu hoặc kém một chức năng (chốt 2026-12-04) | Lõi tự bù để mọi AI trong 5ilence có cùng chức năng và chất lượng; "CLI không có" không phải giới hạn. Thiết kế: xét từng CLI qua đường 5ilence điều khiển (không phải giao diện riêng của CLI), lõi làm bản chung, chỉ dùng phần riêng của CLI khi nó khớp vào bản chung (vd rewind: lõi trả code cho mọi CLI, hội thoại cắt bằng lệnh của từng CLI) |
 
 ## Decision
 
@@ -124,7 +125,7 @@ Lõi thôi coi kho chat của Claude (`~/.claude/projects/`) là sự thật; `c
 | --- | --- | --- |
 | Danh sách, tên chat | `listSessions`, `renameSession` của Agent SDK (`packages/core/src/core.ts`) | Từ `chat.jsonl`; tên chat là bản ghi của lõi |
 | Xoá, lưu trữ chat | `deleteSession`, `archiveSession` của Agent SDK | Lõi xoá/đánh dấu thư mục chat; phiên của từng CLI xoá theo nếu CLI cho, không thì để lại |
-| Rewind | file checkpoint của Claude (`rewindFiles`) + bản chụp git của lõi cho file đổi ngoài Claude | Chỉ bản chụp git của lõi (`packages/core/src/git/snapshot.ts`), dùng chung mọi CLI; hội thoại rewind = cắt đuôi `chat.jsonl` |
+| Rewind | file checkpoint của Claude (`rewindFiles`) + bản chụp git của lõi cho file đổi ngoài Claude | Sổ thay đổi theo lượt của lõi dựa trên bản chụp git (`packages/core/src/git/snapshot.ts`), dùng chung mọi CLI, chỉ trả file các lượt bị bỏ đã đổi, không ghi đè sửa tay khi chưa hỏi; hội thoại rewind = cắt đuôi `chat.jsonl` + lệnh cắt của từng CLI. Thiết kế: T-103.11 |
 | Đếm context | `getContextUsage` của Claude (`backends/claude/context.ts`) | Giữ trong adapter Claude; CLI khác báo được thì hiện, không thì ước lượng hoặc ẩn |
 | Phiên mở từ terminal (`claude --resume`) | hiện trong lịch sử, tiếp tục được | **Mất** đồng bộ hai chiều; nhập một phiên ngoài vào chat của lõi là việc riêng nếu cần |
 | Luật quyền đọc từ `~/.claude/settings.json` | áp cho chat Claude | Giữ cho adapter Claude; luật chung của 5ilence ở `~/.silence` (Decision 9) |
