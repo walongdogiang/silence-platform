@@ -146,6 +146,12 @@ export interface ContextSnapshot {
   parts: { system: number; rules: number; tools: number; mcp_tools: number; summarized: number; conversation: number };
 }
 
+export interface BackendModel {
+  /** Value `setModel` takes (Claude: `opus`, `sonnet[1m]`, `default`…). */
+  id: string;
+  label: string;
+}
+
 export interface SessionHandle {
   send(msg: UserMessage): Promise<void>;
   interrupt(): Promise<void>;
@@ -159,6 +165,8 @@ export interface SessionHandle {
   rewindFiles?(userMessageId: string): Promise<void>;
   /** What the next request fills of the context window (Claude: `Query.getContextUsage`, like `/context`). */
   contextUsage?(): Promise<ContextSnapshot>;
+  /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
+  models?(): Promise<BackendModel[]>;
   close(): Promise<void>;
 }
 

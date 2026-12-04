@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, takeSnapshot } from "../git/snapshot.js";
 import { cutPoint } from "./rewind.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
@@ -23,6 +23,7 @@ import type { EventLog } from "../store/eventLog.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
+import { catalog, FALLBACK_MODELS, type CatalogModel } from "../models/catalog.js";
 
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
 export const REPO_CONFIG_REVIEW = -32010;
@@ -387,6 +388,29 @@ export class SessionManager {
     const point = cutPoint(await this.o.externalMessages(bid, s.cwd), keep, text);
     if (!point) throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the Claude session (the chat and Claude disagree)");
     return point;
+  }
+
+  /** Last list a backend reported (T-034); `null` until a session could answer. */
+  private modelList: BackendModel[] | null = null;
+
+  /**
+   * `models.list` (T-034): the picker's models. Asks a live session that already talked to Claude
+   * (`supportedModels` needs a started query) once; none yet → Claude's aliases.
+   */
+  async models(): Promise<{ models: CatalogModel[]; source: "backend" | "fallback" }> {
+    for (const s of this.modelList ? [] : this.sessions.values()) {
+      if (!s.handle.models || !s.backendSessionId) continue;
+      try {
+        const got = await s.handle.models();
+        if (got.length) {
+          this.modelList = got;
+          break;
+        }
+      } catch {
+        // A session that cannot answer (closed, older CLI): try the next one.
+      }
+    }
+    return this.modelList ? { models: catalog(this.modelList), source: "backend" } : { models: catalog(FALLBACK_MODELS), source: "fallback" };
   }
 
   /**

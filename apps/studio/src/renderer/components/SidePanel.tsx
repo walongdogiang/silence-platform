@@ -1,24 +1,23 @@
-import { AlertTriangle, ExternalLink, Maximize2, Minimize2, Plus, Square, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, Maximize2, Minimize2, Plus, X } from "lucide-react";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { useT, type MsgKey } from "../i18n";
 import { SoftScroll } from "./SoftScroll";
-import { isLocalUrl, procState, sortProcs, type ProcRow } from "../procs";
+import { isLocalUrl } from "../procs";
 import { shortUrl, type BrowserView } from "../browserView";
 import { clampPaneWidth } from "../paneLayout";
 
-export type PanelTab = "terminal" | "output" | "problems" | "debug" | "ports" | "preview" | "browser";
+export type PanelTab = "terminal" | "output" | "problems" | "debug" | "preview" | "browser";
 
 const TABS: { id: PanelTab; label: MsgKey; live?: boolean }[] = [
   { id: "terminal", label: "panel.terminal", live: true },
   { id: "output", label: "panel.output", live: true },
-  { id: "ports", label: "panel.ports", live: true },
   { id: "preview", label: "panel.preview", live: true },
   { id: "browser", label: "panel.browser", live: true },
   { id: "problems", label: "panel.problems" },
   { id: "debug", label: "panel.debug" },
 ];
 
-/** Pane column: outermost right column of the shell (Terminal, Output, Ports, Preview, …). */
+/** Pane column: outermost right column of the shell (Terminal, Output, Preview, …). */
 export function SidePanel(props: {
   open: boolean;
   tab: PanelTab;
@@ -30,9 +29,6 @@ export function SidePanel(props: {
   onResize: (width: number) => void;
   termRef: Ref<HTMLDivElement>;
   output: string[];
-  /** Background processes of the open chat (`proc` events / `proc.list`). */
-  procs?: ProcRow[];
-  onStopProc?: (id: string) => void;
   onOpenUrl?: (url: string) => void;
   /** What the agent's headless browser shows (`browser` events). */
   browser?: BrowserView | null;
@@ -120,60 +116,11 @@ export function SidePanel(props: {
           </SoftScroll>
         ) : null}
         {props.tab === "browser" ? <BrowserPane view={props.browser ?? null} onOpen={props.onOpenUrl} /> : null}
-        {props.tab === "ports" ? <PortsList procs={props.procs ?? []} onStop={props.onStopProc} onOpen={props.onOpenUrl} /> : null}
         {props.tab === "problems" || props.tab === "debug" ? (
           <p className="hint">{tr("panel.notWired", { tab: tr(TABS.find((t) => t.id === props.tab)?.label ?? "panel.problems") })}</p>
         ) : null}
       </div>
     </section>
-  );
-}
-
-/** Ports tab: one row per background process — status, command, localhost URLs, Stop. */
-function PortsList(props: { procs: ProcRow[]; onStop?: (id: string) => void; onOpen?: (url: string) => void }) {
-  const tr = useT();
-  if (props.procs.length === 0) return <p className="hint">{tr("ports.empty")}</p>;
-  return (
-    <SoftScroll className="side-output-scroll" deps={[props.procs]}>
-      <ul className="ports-list">
-        {sortProcs(props.procs).map((p) => {
-          const state = procState(p.status);
-          return (
-            <li key={p.id} className={`ports-row ${state}`}>
-              <span className={`ports-dot ${state}`} aria-hidden />
-              <span className="ports-status" title={p.status}>
-                {tr(`ports.status.${state}`)}
-                {state === "exited" && p.status !== "exited" ? ` (${p.status.replace(/^exited /, "")})` : ""}
-              </span>
-              <code className="ports-cmd" title={p.command}>
-                {p.command}
-              </code>
-              <span className="ports-urls">
-                {p.urls.filter(isLocalUrl).map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    className="ports-url"
-                    title={tr("md.openPreview")}
-                    onClick={() => props.onOpen?.(u)}
-                  >
-                    {u.replace(/^https?:\/\//, "")}
-                    <ExternalLink size={12} aria-hidden />
-                  </button>
-                ))}
-              </span>
-              {state === "running" && props.onStop ? (
-                <button type="button" className="ports-stop" title={tr("ports.stopTip")} onClick={() => props.onStop?.(p.id)}>
-                  <Square size={11} aria-hidden /> {tr("ports.stop")}
-                </button>
-              ) : (
-                <i />
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </SoftScroll>
   );
 }
 

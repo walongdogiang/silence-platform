@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   effortOptions,
-  modelForSource,
-  modelSources,
   normalizeEffort,
   placeSubmenu,
   recommendedEffort,
-  resolveSource,
 } from "./effort";
 import type { ModelInfo } from "./types";
 
@@ -43,57 +40,6 @@ describe("effort", () => {
     expect(recommendedEffort("free", models)).toBeNull();
     const same = [m("a", ALL, "medium"), m("b", ["low", "medium"], "medium"), m("free"), m("untuned", ALL)];
     expect(recommendedEffort("auto", same)).toBe("medium");
-  });
-
-  describe("model sources", () => {
-    const src = (id: string, provider: string, kind: string, tier: string, available = true): ModelInfo => ({
-      ...m(id),
-      tier,
-      provider,
-      provider_label: provider.toUpperCase(),
-      provider_kind: kind as ModelInfo["provider_kind"],
-      available,
-      unavailable_reason: available ? "" : "No key",
-    });
-    const cat = [
-      src("or-sonnet", "or", "openai_compat", "mid"),
-      src("api-sonnet", "api", "claude_api", "mid", false),
-      src("cli-haiku", "cli", "claude_cli", "fast"),
-      src("cli-sonnet", "cli", "claude_cli", "mid"),
-    ];
-
-    it("lists sources in catalog order with availability", () => {
-      const s = modelSources(cat);
-      expect(s.map((x) => [x.id, x.available])).toEqual([
-        ["or", true],
-        ["api", false],
-        ["cli", true],
-      ]);
-      expect(s[1].reason).toBe("No key");
-    });
-
-    it("keeps the current source, else the user's default, else the Claude CLI", () => {
-      const s = modelSources(cat);
-      expect(resolveSource("or", s)).toBe("or");
-      expect(resolveSource("", s)).toBe("cli");
-      expect(resolveSource("gone", s)).toBe("cli");
-      expect(resolveSource("", s, "api")).toBe("api");
-      expect(resolveSource("", s, "gone")).toBe("cli");
-    });
-
-    it("never switches away from an unusable source", () => {
-      const s = modelSources(cat).map((x) => (x.id === "cli" ? { ...x, available: false } : x));
-      expect(resolveSource("", s)).toBe("cli");
-      expect(resolveSource("api", s)).toBe("api");
-    });
-
-    it("keeps the model or resets to Auto on switch, the CLI included", () => {
-      expect(modelForSource("or-sonnet", "or", cat)).toBe("or-sonnet");
-      expect(modelForSource("or-sonnet", "api", cat)).toBe("auto");
-      expect(modelForSource("auto", "cli", cat)).toBe("auto");
-      expect(modelForSource("or-sonnet", "cli", cat)).toBe("auto");
-      expect(modelForSource("cli-haiku", "cli", cat)).toBe("cli-haiku");
-    });
   });
 
   describe("submenu placement", () => {

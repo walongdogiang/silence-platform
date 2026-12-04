@@ -1,13 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SandboxStatus } from "../types";
 import type { UiPermMode } from "../permissionUi";
-import { PermissionsSection, sandboxStateText } from "./PermissionsSection";
-import { translator } from "../i18n";
+import { PermissionsSection } from "./PermissionsSection";
 
-const noop = async () => {};
-
-const html = (sandbox: SandboxStatus | null, opts: { mode?: UiPermMode; coreOn?: boolean; bypass?: boolean } = {}) =>
+const html = (_unused: null, opts: { mode?: UiPermMode; coreOn?: boolean; bypass?: boolean } = {}) =>
   renderToStaticMarkup(
     <PermissionsSection
       workspace=""
@@ -16,9 +12,6 @@ const html = (sandbox: SandboxStatus | null, opts: { mode?: UiPermMode; coreOn?:
       coreOn={opts.coreOn ?? true}
       bypassEnabled={opts.bypass ?? false}
       onBypassEnabled={() => {}}
-      sandbox={sandbox}
-      onRefreshSandbox={noop}
-      onSetupSandbox={noop}
     />,
   );
 
@@ -43,26 +36,6 @@ describe("PermissionsSection modes", () => {
     expect(r[0]).not.toContain("disabled");
     expect(r[1]).not.toContain("disabled");
     expect(r[3]).toContain("disabled");
-    expect(html(null, { coreOn: false })).toContain("SILENCE_CORE=0");
-  });
-});
-
-describe("PermissionsSection sandbox", () => {
-  it("offers install when missing, repair when degraded, nothing when ready", () => {
-    expect(html({ state: "not_installed" })).toContain("Install sandbox (UAC)");
-    const degraded = html({ state: "degraded", reason: "firewall rule missing" });
-    expect(degraded).toContain("Repair (UAC)");
-    expect(degraded).toContain("firewall rule missing");
-    const ready = html({ state: "ready" });
-    expect(ready).not.toContain("(UAC)");
-    expect(ready).toContain("Ready");
-    expect(html({ state: "unsupported" })).not.toContain("(UAC)");
-  });
-
-  it("states read the same in English", () => {
-    const en = translator("en");
-    expect(sandboxStateText(null, en)).toBe("Checking…");
-    expect(sandboxStateText({ state: "ready" }, en)).toBe("Ready");
-    expect(sandboxStateText({ state: "degraded", reason: "r" }, en)).toBe("Needs repair: r");
+    expect(html(null, { coreOn: false })).toContain("not running");
   });
 });

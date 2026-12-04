@@ -1,6 +1,5 @@
 // Start the TS harness core (packages/core, ADR 0004) in an Electron utility process and talk to it
-// over a MessagePort. On by default (T-033); `SILENCE_CORE=0` falls back to the Rust Engine alone
-// while the core is on trial, until T-034 removes the Engine UI.
+// over a MessagePort. The only backend of the Studio since T-034 (the Rust Engine is gone).
 import { MessageChannelMain, utilityProcess, type UtilityProcess } from "electron";
 import { createRequire } from "node:module";
 import { RpcClient, portTransport, type PortLike } from "@silence/core";
@@ -8,11 +7,6 @@ import { RpcClient, portTransport, type PortLike } from "@silence/core";
 export interface CoreHandle {
   client: RpcClient;
   stop(): void;
-}
-
-/** The core runs unless `SILENCE_CORE=0` (the fallback to the Engine alone while the core is on trial). */
-export function coreEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.SILENCE_CORE !== "0";
 }
 
 /** Path of the built utility entry (`packages/core/dist/host/utility.js`). */

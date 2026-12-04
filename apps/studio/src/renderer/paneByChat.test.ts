@@ -15,7 +15,7 @@ describe("paneByChat", () => {
   });
 
   it("round-trips through storage and ignores bad data", () => {
-    const m = setPaneFor({}, "a", { open: true, tab: "ports" }, 5);
+    const m = setPaneFor({}, "a", { open: true, tab: "preview" }, 5);
     expect(loadPaneByChat(savePaneByChat(m))).toEqual(m);
     expect(loadPaneByChat("not json")).toEqual({});
     expect(loadPaneByChat("[1]")).toEqual({});
