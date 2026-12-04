@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-086-explorer-git-badges
-pr:
+pr: 163
 created: 2026-11-30
 updated: 2026-12-04
 ---

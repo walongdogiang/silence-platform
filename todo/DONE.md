@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-04 · T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer · PR #PRNUM · [chi tiết](tasks/archive/T-086-explorer-git-badges.md)
+2026-12-04 · T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer · PR #163 · [chi tiết](tasks/archive/T-086-explorer-git-badges.md)
 2026-12-04 · T-103.4 Lõi tự lưu chat (`chat.jsonl`): kho, ghi từng lượt, `link`, chuyển `dispatch`, đếm lượt liên tục (gộp T-098) · PR #161 · [chi tiết](tasks/T-103-multi-ai/T-103.4-chat-store.md)
 2026-12-04 · T-035 2.1f Xoá Rust: crates/, Cargo, job engine trong CI, kiểu protocol và chuỗi UI chỉ Engine dùng, sửa docs · PR #160 · [chi tiết](tasks/archive/T-035-remove-rust-crates.md)
 2026-12-04 · T-106 Bảng Tên sản phẩm trong `docs/README.md` không còn tả Engine Rust (làm cùng T-035) · PR #160
