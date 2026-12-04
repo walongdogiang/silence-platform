@@ -2,7 +2,7 @@
 id: T-103
 title: Đa AI - các AI tự giao việc cho nhau (Claude, Codex, agy)
 type: feature
-status: in-progress
+status: todo
 area: [core, studio, docs]
 size: L
 model: opus
@@ -48,7 +48,7 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 ## Việc con
 
 - [x] T-103.1 Công cụ `delegate` chỉ đọc, Claude giao Claude review ở phiên mới; thẻ giao việc trong Studio; sửa ADR · [chi tiết](T-103.1-delegate-review.md)
-- [ ] T-103.2 Adapter Codex (`app-server`), Codex nhận việc review · [chi tiết](T-103.2-codex-adapter.md) · blocked-by: T-103.1
+- [x] T-103.2 Adapter Codex (`app-server`), Codex nhận việc review · [chi tiết](T-103.2-codex-adapter.md) · blocked-by: T-103.1
 - [ ] T-103.3 Adapter agy (ACP, `strict`), agy nhận việc review · [chi tiết](T-103.3-agy-adapter.md) · blocked-by: T-103.1
 - [ ] T-103.4 Lõi tự lưu chat (`chat.jsonl`), chuyển tên/xoá/rewind sang, gộp T-096, T-098 · [chi tiết](T-103.4-chat-store.md)
 - [ ] T-103.5 Chọn AI cho chat/lượt, chuyển ngữ cảnh khi đổi AI · [chi tiết](T-103.5-switch-cli.md) · blocked-by: T-103.2, T-103.4
