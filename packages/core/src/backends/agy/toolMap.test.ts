@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRAIN_WRITE_DONE, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
-import { breaksStrict, callFiles, callOutput, neutral, permissionCall, plainPath } from "./toolMap.js";
+import { breaksStrict, callFiles, callOutput, neutral, permissionCall, plainPath, shown } from "./toolMap.js";
 
 describe("agy toolMap", () => {
   it("maps agy's read, write and command calls to neutral names", () => {
@@ -9,8 +9,10 @@ describe("agy toolMap", () => {
     expect(neutral(SHELL)).toEqual({ kind: "shell", name: "shell", args: { command: "git --version" } });
   });
 
-  it("unwraps a shell wrapper so the Risk Engine judges the inner command", () => {
-    expect(neutral({ ...SHELL, rawInput: { CommandLine: "powershell.exe -NoProfile -Command 'Remove-Item x'" } }).args).toEqual({ command: "Remove-Item x" });
+  it("sends the command line as agy runs it; only the chat row shows the inner command (T-103.9)", () => {
+    const wrapped = { ...SHELL, rawInput: { CommandLine: "powershell.exe -NoProfile -Command 'Remove-Item x'" } };
+    expect(neutral(wrapped).args).toEqual({ command: "powershell.exe -NoProfile -Command 'Remove-Item x'" });
+    expect(shown(wrapped).args).toEqual({ command: "Remove-Item x" });
   });
 
   it("an edit without content is an edit; delete, move, fetch, unknown kinds", () => {

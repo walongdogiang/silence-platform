@@ -80,7 +80,12 @@
 - { cmd: "Get-ChildItem env:", tier: ask, code: ENV_READ }
 - { cmd: "python -c \"import os; print(os.listdir())\"", tier: ask, code: INLINE_CODE }
 - { cmd: "node -e \"console.log(1)\"", tier: ask, code: INLINE_CODE }
-- { cmd: "cmd /c dir", tier: ask, code: INLINE_CODE }
+# A plain shell wrapper is unwrapped and the command inside is judged (T-103.9); other forms stay inline code.
+- { cmd: "cmd /c dir", tier: auto, code: READ_CMD }
+- { cmd: "powershell -NoProfile -Command 'Get-ChildItem'", tier: auto, code: READ_CMD }
+- { cmd: "bash -lc 'npm install lodash'", tier: ask, code: PKG_INSTALL }
+- { cmd: "powershell -Command 'a' 'b'", tier: ask, code: INLINE_CODE }
+- { cmd: "pwsh -Command", tier: ask, code: INLINE_CODE }
 - { cmd: "Invoke-Expression $script", tier: ask, code: DYNAMIC_EXEC }
 - { cmd: "cat build.sh | bash", tier: ask, code: DYNAMIC_EXEC }
 - { cmd: "echo $(whoami)", tier: ask, code: UNPARSED }

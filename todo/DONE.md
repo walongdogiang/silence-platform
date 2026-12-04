@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-05 · T-103.9 Lõi cưỡng chế Plan, Risk Engine bóc vỏ lệnh, code dùng chung của adapter · PR #166 · [chi tiết](tasks/T-103-multi-ai/T-103.9-core-mode-enforcement.md)
 2026-12-04 · T-088 Bỏ danh sách file phẳng trong khung diff · PR #165 · [chi tiết](tasks/archive/T-088-drop-diff-file-list.md)
 2026-12-04 · T-103.10 Danh sách, tên, lưu trữ, xoá chat đọc từ `chat.jsonl`; nhập chat cũ · PR #164 · [chi tiết](tasks/T-103-multi-ai/T-103.10-chat-list.md)
 2026-12-04 · T-086 Nhãn git (M/A/U/D) cho mọi file trong Explorer · PR #163 · [chi tiết](tasks/archive/T-086-explorer-git-badges.md)

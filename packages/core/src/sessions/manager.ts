@@ -16,7 +16,8 @@ import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal,
 import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { classify, shellPattern, type Verdict } from "../risk/classify.js";
-import { askModeAllows, ASK_MODE_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
+import { unwrapShell } from "../risk/unwrap.js";
+import { askModeAllows, ASK_MODE_REASON, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import type { EventLog } from "../store/eventLog.js";
@@ -183,6 +184,10 @@ interface Session {
   children: Set<SessionHandle>;
   /** Set on the view of a child session: its dispatch id (permission cards show the source). */
   delegateOf?: string;
+  /** A plan was handed in (`submit_plan`) this turn. */
+  planSubmitted: boolean;
+  /** Last assistant answer of this turn: the plan of a Plan turn when the backend has no plan tool. */
+  lastAnswer: string;
 }
 
 /** Turns a child session may take (it answers once; this only stops a runaway). */
@@ -340,6 +345,8 @@ export class SessionManager {
       verifyFiles: [],
       delegates: 0,
       children: new Set<SessionHandle>(),
+      planSubmitted: false,
+      lastAnswer: "",
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     if (reopen) {
@@ -621,6 +628,8 @@ export class SessionManager {
     this.chat(s, { type: "user", turn: s.turn, text, ...(images.length ? { images: images.length } : {}), ...(context ? { context_chars: context.length } : {}) });
     s.verifyRound = 0;
     s.delegates = 0;
+    s.planSubmitted = false;
+    s.lastAnswer = "";
     s.editedPaths.clear();
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
@@ -1222,8 +1231,10 @@ export class SessionManager {
 
     // 1. A deny rule wins over everything, Bypass included.
     if (rule?.behavior === "deny") return deny(`denied by the user's rule ${rule.text}. Do not retry it.`, "remembered", { rule: rule.text });
-    // 2. The Ask work mode only offers reading; nothing (not even an allow rule or Bypass) widens it.
+    // 2. The Ask and Plan work modes only offer reading; nothing (not even an allow rule or Bypass)
+    //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
+    if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
 
     // 3. Hard blocks and Bypass exceptions come from the mode; otherwise ask/allow rules, then the mode.
     const special = s.permMode === "bypass" ? modeAction("bypass", call, v).kind === "ask" : level === "hard_block";
@@ -1256,7 +1267,15 @@ export class SessionManager {
       return { action: "answer", answers };
     }
 
-    if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.emit(s, { type: "plan", markdown: call.args.markdown });
+    if (call.name === "submit_plan" && typeof call.args.markdown === "string") {
+      this.emit(s, { type: "plan", markdown: call.args.markdown });
+      // In Plan the plan goes to the user, who leaves Plan (Studio "Approve plan"); the agent does
+      // not leave it on its own (Claude would otherwise switch to default and edit in the same turn).
+      if (s.mode === "plan") {
+        s.planSubmitted = true;
+        return { action: "deny", reason: PLAN_SUBMITTED_REASON };
+      }
+    }
     if (call.kind === "write" || call.kind === "edit") await this.emitDiff(s, call);
     return { action: "allow" };
   }
@@ -1279,7 +1298,8 @@ export class SessionManager {
     // could reuse); no deny rule is offered, since it would also bind the agent.
     const isVerify = call.origin === "verify";
     const always = level === "safe" || level === "caution" ? (isVerify ? (cmd?.trim() ?? null) : ruleFor(call, pattern)) : null;
-    const denyRule = isVerify ? null : (ruleFor(call, pattern) ?? (cmd ? `${call.raw.tool}(${cmd.trim()})` : null));
+    // Rules match the command inside a shell wrapper (T-103.9), so a whole-line deny rule saves that.
+    const denyRule = isVerify ? null : (ruleFor(call, pattern) ?? (cmd ? `${call.raw.tool}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
     const ctx = { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false };
     // The card shows the file and its diff instead of the raw tool input.
@@ -1593,6 +1613,7 @@ export class SessionManager {
       this.chat(s, { type: "tool", turn, cli: s.backend, name: s.toolNames.get(ev.callId) ?? summary.split(" ")[0]!, summary, ok: ev.ok });
     } else if (ev.type === "message" && ev.role === "assistant") {
       const text = assistantText(ev.content);
+      if (text) s.lastAnswer = text;
       if (text) this.chat(s, { type: "assistant", turn, cli: s.backend, text, ...(ev.messageId ? { ref: ev.messageId } : {}) });
     }
   }
@@ -1655,6 +1676,11 @@ export class SessionManager {
       case "usage":
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };
       case "turn.end":
+        // A Plan turn of a backend without a plan tool: its last answer is the plan (T-103.9).
+        if (ev.stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.o.backends[s.backend]?.info.capabilities.planTool) {
+          s.planSubmitted = true;
+          this.emit(s, { type: "plan", markdown: s.lastAnswer });
+        }
         // A completed turn that edited files is checked first; `done` is sent once checks finish.
         if (ev.stop === "completed" && s.mode !== "ask") {
           void this.afterTurn(s, ev.stop);
@@ -1673,8 +1699,14 @@ export class SessionManager {
         return { type: "trace", event: type, detail };
       }
       case "mode":
-        // Ask is the core's own mode: the backend reporting "agent" (its default) does not end it.
+        // A backend may narrow the mode (Claude `EnterPlanMode`), never widen it: Ask and Plan end only
+        // through `session.set_mode` (the user). Claude is put back in plan mode (second wall).
         if (ev.mode === s.mode || (s.mode === "ask" && ev.mode === "agent")) return null;
+        if (s.mode === "plan" && ev.mode === "agent") {
+          this.track(this.o.audit.append({ session: s.id, kind: "mode_ignored", detail: { to: ev.mode, by: "backend", kept: s.mode } }));
+          void s.handle.setMode?.("plan")?.catch(() => undefined);
+          return null;
+        }
         s.mode = ev.mode;
         this.track(this.o.audit.append({ session: s.id, kind: "mode", detail: { to: ev.mode, by: "backend" } }));
         return { type: "mode_changed", mode: ev.mode };

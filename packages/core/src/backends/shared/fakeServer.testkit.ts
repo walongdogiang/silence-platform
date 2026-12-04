@@ -1,8 +1,8 @@
-// Test kit: an in-memory `codex app-server` (no process, no model, no quota). Tests script how it
+// Test kit: an in-memory JSON-RPC CLI (`codex app-server`, `agy acp`; no process, no model, no quota). Tests script how it
 // answers client requests and push notifications / server requests at the adapter.
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import type { RpcProcess } from "./rpc.js";
+import type { RpcProcess } from "./jsonRpc.js";
 
 type Msg = Record<string, unknown>;
 

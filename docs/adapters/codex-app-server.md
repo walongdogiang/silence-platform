@@ -44,7 +44,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 `decide` ném lỗi = từ chối.
 
-**Bóc vỏ lệnh.** Codex trên Windows gửi `"C:\…\powershell.exe" -Command 'Get-Content -Raw math.ts'` (thấy khi chạy thật). Adapter bóc `powershell|pwsh [-NoProfile…] -Command|-c '<lệnh>'`, `bash|sh|zsh -c|-lc '<lệnh>'`, `cmd /c <lệnh>` để Risk Engine chấm lệnh bên trong; nhờ vậy Ask mode cho đọc file, chặn sửa. Vỏ lạ (`-EncodedCommand`, `-File`, nhiều đối số) giữ nguyên, Risk Engine chấm cả dòng.
+**Bóc vỏ lệnh.** Codex trên Windows gửi `"C:\…\powershell.exe" -Command 'Get-Content -Raw math.ts'` (thấy khi chạy thật). Adapter gửi nguyên dòng lệnh; Risk Engine tự bóc `powershell|pwsh [-NoProfile…] -Command|-c '<lệnh>'`, `bash|sh|zsh -c|-lc '<lệnh>'`, `cmd /c <lệnh>` và chấm lệnh bên trong (`risk/unwrap.ts`, T-103.9; luật và mẫu "Luôn cho phép" cũng vậy); nhờ vậy Ask/Plan cho đọc file, chặn sửa. Vỏ lạ (`-EncodedCommand`, `-File`, nhiều đối số) giữ nguyên, Risk Engine chấm cả dòng. Dòng tool trong chat (`tool.start`) hiện lệnh đã bóc cho dễ đọc. Chế độ: Agent → sandbox `workspace-write`, Plan/Ask → `read-only` (tường thứ hai, lõi cưỡng chế ở `decide`).
 
 ## Sự kiện
 
@@ -69,5 +69,5 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 ## Kiểm
 
-- `codex.test.ts`, `rpc.test.ts`, `toolMap.test.ts`: app-server giả trong bộ nhớ, không tốn quota.
+- `codex.test.ts`, `toolMap.test.ts`, `../shared/jsonRpc.test.ts`: app-server giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`), không tốn quota. JSON-RPC dùng chung với agy: `backends/shared/jsonRpc.ts`.
 - `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi.

@@ -13,8 +13,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, Decision, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
-import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../codex/rpc.js";
-import { breaksStrict, callFiles, callOutput, neutral, permissionCall, type AcpToolCall } from "./toolMap.js";
+import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
+import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
+import { breaksStrict, callFiles, callOutput, permissionCall, shown } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
@@ -42,6 +43,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   images: false,
   sandbox: [],
   externalSessions: false,
+  planTool: false,
 };
 
 /** agy version the payloads were checked against (ADR 0007 → Đã kiểm; docs/adapters/agy-acp.md). */
@@ -61,11 +63,7 @@ const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with
  */
 export const MAX_DENIED_CONTINUES = 3;
 
-const INIT_PARAMS = {
-  protocolVersion: 1,
-  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-  clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" },
-};
+const INIT_PARAMS = initializeParams({ name: "silence", title: "5ilence", version: "0.1.0" });
 
 function defaultSpawn(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcProcess {
   // `agy` is a real executable (agy.exe on Windows): no shell, fixed arguments.
@@ -107,13 +105,6 @@ function errorCode(message: string): BackendErrorCode {
   if (/unauthori[sz]ed|unauthenticated|log ?in|auth/i.test(message)) return "auth_required";
   if (/overloaded|\b503\b|unavailable/i.test(message)) return "overloaded";
   return "internal";
-}
-
-function stopOf(reason: string, interrupting: boolean): StopReason {
-  if (interrupting || reason === "cancelled") return "interrupted";
-  if (reason === "end_turn") return "completed";
-  if (reason === "max_turn_requests" || reason === "max_tokens") return "max_turns";
-  return "error";
 }
 
 export class AgyBackend implements Backend {
@@ -178,8 +169,7 @@ export class AgyBackend implements Backend {
           onRequest: async (method, p) => {
             if (method !== "session/request_permission") throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
             settle(true, "asked");
-            const reject = ((p as { options?: Array<{ optionId?: string; kind?: string }> }).options ?? []).find((o) => o.kind === "reject_once")?.optionId;
-            return reject ? { outcome: { outcome: "selected", optionId: reject } } : { outcome: { outcome: "cancelled" } };
+            return selectOption((p as { options?: AcpPermissionOption[] }).options ?? [], "reject_once");
           },
           onNotify: (method, p) => {
             const u = ((p as { update?: unknown } | undefined)?.update ?? {}) as AcpToolCall & { sessionUpdate?: string };
@@ -214,13 +204,6 @@ export class AgyBackend implements Backend {
       }
     }
   }
-}
-
-interface Usage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheRead: number;
-  cacheWrite: number;
 }
 
 class AgySession implements SessionHandle {
@@ -322,24 +305,19 @@ class AgySession implements SessionHandle {
 
   private async onRequest(method: string, p: Record<string, unknown>): Promise<unknown> {
     if (method !== "session/request_permission") throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
-    const options = (p.options as Array<{ optionId?: string; kind?: string }> | undefined) ?? [];
-    const pickOpt = (kind: string) => options.find((o) => o.kind === kind)?.optionId;
-    const reject = () => {
-      const id = pickOpt("reject_once");
-      return id ? { outcome: { outcome: "selected", optionId: id } } : { outcome: { outcome: "cancelled" } };
-    };
-    if (str(p.sessionId) !== this.sessionId || this.interrupting || this.closed) return { outcome: { outcome: "cancelled" } };
+    const options = (p.options as AcpPermissionOption[] | undefined) ?? [];
+    if (str(p.sessionId) !== this.sessionId || this.interrupting || this.closed) return CANCELLED;
     const t = (p.toolCall ?? {}) as AcpToolCall;
     const id = str(t.toolCallId);
     if (id) this.asked.add(id);
     const call = permissionCall(t, this.start.cwd);
     const d = await this.decide(call);
-    const allow = pickOpt("allow_once");
     // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
-    if (d.action === "allow" && allow) return { outcome: { outcome: "selected", optionId: allow } };
+    // `allow_always` is never chosen: every call comes back to the core.
+    if (d.action === "allow" && options.some((o) => o.kind === "allow_once")) return selectOption(options, "allow_once");
     const why = d.action === "deny" ? d.reason : "5ilence could not apply this call as asked";
     this.denied.push(`${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`);
-    return reject();
+    return selectOption(options, "reject_once");
   }
 
   // ---- notifications ---------------------------------------------------------------------------
@@ -377,7 +355,7 @@ class AgySession implements SessionHandle {
     if (!this.started.has(id) && t.kind) {
       this.flushMessage();
       this.started.add(id);
-      const n = neutral(t);
+      const n = shown(t);
       this.emit({ type: "tool.start", callId: id, name: n.name, args: n.args });
     }
     if ((t.status === "completed" || t.status === "failed") && !this.ended.has(id)) {
@@ -427,11 +405,7 @@ class AgySession implements SessionHandle {
   private onPromptDone(res: Record<string, unknown> | undefined): void {
     if (!this.running) return;
     this.flushMessage();
-    const u = res?.usage as { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number } | undefined;
-    if (u) {
-      const b = this.usage ?? { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0 };
-      this.usage = { inputTokens: b.inputTokens + (u.inputTokens ?? 0), outputTokens: b.outputTokens + (u.outputTokens ?? 0), cacheRead: b.cacheRead + (u.cachedReadTokens ?? 0), cacheWrite: b.cacheWrite + (u.cachedWriteTokens ?? 0) };
-    }
+    this.usage = addUsage(this.usage, res?.usage);
     const reason = str(res?.stopReason);
     if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < MAX_DENIED_CONTINUES) {
       this.continues++;

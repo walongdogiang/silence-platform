@@ -2,35 +2,11 @@ import { describe, expect, it } from "vitest";
 import { askModeAllows } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
 import type { ToolCall } from "../types.js";
-import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, unwrapShell } from "./toolMap.js";
+import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall } from "./toolMap.js";
 
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
 const verdict = (c: ToolCall) => classify(c.name, c.args, { workspace: c.cwd, tainted: false, mcpReadOnly: false });
 const PSH = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
-
-describe("unwrapShell", () => {
-  it.each([
-    [`${PSH} -Command 'Get-Content README.md'`, "Get-Content README.md"],
-    [`powershell.exe -NoProfile -Command "Get-ChildItem -Force"`, "Get-ChildItem -Force"],
-    [`pwsh -c 'rg -n "foo" src'`, 'rg -n "foo" src'],
-    [`powershell -Command 'Write-Output ''it''''s'''`, "Write-Output 'it''s'"],
-    [`bash -lc 'cat src/a.ts'`, "cat src/a.ts"],
-    [`/bin/bash -c "ls -la"`, "ls -la"],
-    [`cmd.exe /c dir`, "dir"],
-  ])("%s → inner command", (outer, inner) => {
-    expect(unwrapShell(outer)).toBe(inner);
-  });
-
-  it.each([
-    "git status",
-    "powershell -EncodedCommand SQBFAFgA",
-    "powershell -File x.ps1",
-    "bash script.sh",
-    "powershell -Command 'a' 'b'",
-  ])("keeps %s unchanged", (cmd) => {
-    expect(unwrapShell(cmd)).toBe(cmd);
-  });
-});
 
 describe("Codex calls in Ask mode (Risk Engine judges the inner command)", () => {
   const call = (command: string) => commandCall({ itemId: "i1", command }, WS);
@@ -51,10 +27,11 @@ describe("Codex calls in Ask mode (Risk Engine judges the inner command)", () =>
     },
   );
 
-  it("keeps the original command for audit", () => {
+  it("sends the command as Codex runs it; the chat row shows the inner command (T-103.9)", () => {
     const c = call(`${PSH} -Command 'Get-Content a'`);
     expect(c.raw.input.command).toContain("powershell.exe");
-    expect(c.args.command).toBe("Get-Content a");
+    expect(c.args.command).toBe(`${PSH} -Command 'Get-Content a'`);
+    expect(itemStart({ type: "commandExecution", id: "c1", command: `${PSH} -Command 'Get-Content a'` })?.args).toEqual({ command: "Get-Content a" });
   });
 
   it("file changes are writes/edits, refused in Ask mode", () => {

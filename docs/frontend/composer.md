@@ -40,7 +40,7 @@ Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`
 | Mode | `mode` | Hành vi |
 | --- | --- | --- |
 | Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`); Engine Rust ép bằng `SessionMode::read_only`. Gõ yêu cầu sửa thì hiện gợi ý **Gửi bằng Agent**. |
-| Plan | `plan` | Chỉ đọc + `submit_plan`. Banner: **Duyệt plan** (chuyển Agent và gửi tin "Duyệt plan — implement."; Claude đã tự thoát plan mode khi nộp plan) và **Góp ý / sửa** (giữ Plan, model nộp lại plan). |
+| Plan | `plan` | Chỉ đọc + `submit_plan`. Lõi cưỡng chế ở mọi CLI (T-103.9). Nộp plan dừng lượt, chat vẫn ở Plan (Claude không còn tự thoát plan mode); Codex/agy không có công cụ nộp plan nên câu trả lời cuối của lượt là plan. Banner: **Duyệt plan** (chuyển Agent và gửi tin "Duyệt plan — implement.") và **Góp ý / sửa** (giữ Plan, model nộp lại plan). |
 | Agent / Code | `agent` | Đủ tool; ghi qua permission + diff. |
 | Debug, Review | không có | Chưa làm (mục mờ). |
 

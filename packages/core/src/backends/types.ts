@@ -19,6 +19,9 @@ export interface Capabilities {
   sandbox: Array<"windows" | "macos" | "linux">;
   /** Can list sessions created outside 5ilence (e.g. Claude desktop, terminal). */
   externalSessions: boolean;
+  /** Has a tool to hand in a plan (Claude `ExitPlanMode` → `submit_plan`). Without one, the core takes
+   *  the last answer of a Plan turn as the plan (T-103.9). */
+  planTool: boolean;
 }
 
 export interface SandboxRequest {

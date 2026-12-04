@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js";
-import { FakeServer } from "../codex/fakeServer.testkit.js";
+import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { OPTIONS, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { AgyBackend, STRICT_CHECK_FILE, ensureStrictSettings } from "./index.js";
 
@@ -130,6 +130,15 @@ describe("AgyBackend start", () => {
     expect(srv.sent("session/load")[0]!.params).toMatchObject({ sessionId: "old1", cwd: "C:/repo", mcpServers: [] });
     expect(events.some((e) => e.type === "text.delta")).toBe(false);
     expect(events[0]).toMatchObject({ type: "ready", backendSessionId: "old1" });
+  });
+  it("never turns on agy's own modes: Plan and Ask are enforced by the core (T-103.9)", async () => {
+    const { h, srv } = await open(fakeAgy(), { mode: "plan" });
+    const before = (srv as unknown as { received: unknown[] }).received.length;
+    await h.setMode!("plan");
+    await h.setMode!("agent");
+    await tick();
+    expect((srv as unknown as { received: unknown[] }).received.length).toBe(before);
+    expect(srv.sent("session/set_mode")).toHaveLength(0);
   });
 });
 

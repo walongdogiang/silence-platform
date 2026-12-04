@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
-import { ClaudeBackend, type QueryFn } from "./index.js";
+import { ClaudeBackend, toSdkMode, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
 import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
 
@@ -70,6 +70,12 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 40000 }, total_cost_usd: 0.009, duration_ms: 1234, stop_reason: "end_turn" };
 
 describe("ClaudeBackend options", () => {
+  it("maps work modes only to SDK modes as strict as the core (T-103.9)", () => {
+    expect(toSdkMode("agent")).toBe("default");
+    expect(toSdkMode("plan")).toBe("plan");
+    expect(toSdkMode("ask")).toBe("default");
+  });
+
   it("locks down permissions, env, tools and loads the profile and plugin", async () => {
     const { options } = await run(async function* ({ input }) {
       await input.next();

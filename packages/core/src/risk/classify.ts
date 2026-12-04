@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
+import { unwrapShell } from "./unwrap.js";
 
 export interface RiskCtx {
   workspace: string;
@@ -95,7 +96,8 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
   switch (tool) {
     case "shell":
     case "proc_start":
-      classifyCommand(str("command"), ctx.workspace, v);
+      // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged.
+      classifyCommand(unwrapShell(str("command")), ctx.workspace, v);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     case "read":
@@ -636,7 +638,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict): void {
 
 /** Words of a single plain shell command used for "remember"; null for pipelines, chains, redirects, dynamic syntax. */
 function shellWords(cmd: string): string[] | null {
-  const parsed = parse(cmd);
+  const parsed = parse(unwrapShell(cmd));
   if (parsed.dynamic || parsed.redirects.length || parsed.segments.length !== 1) return null;
   const toks = parsed.segments[0]!.tokens;
   const first = toks[0];

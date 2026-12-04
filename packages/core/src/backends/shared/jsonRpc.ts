@@ -1,5 +1,5 @@
-// Minimal JSON-RPC 2.0 peer over a child process's stdio, one JSON message per line (NDJSON), as
-// `codex app-server` speaks it (docs/adapters/codex-app-server.md). Requests from the server go to
+// Minimal JSON-RPC 2.0 peer over a child process's stdio, one JSON message per line (NDJSON), shared
+// by the adapters whose CLI speaks it: `codex app-server` and `agy acp` (docs/adapters/). Requests from the server go to
 // `onRequest`; a handler that throws answers with a JSON-RPC error, never with a made-up result.
 
 /** The parts of a child process the peer uses (a fake in tests). */

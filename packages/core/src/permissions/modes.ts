@@ -1,7 +1,8 @@
 // Permission modes (docs/security/permissions.md): Auto (default) · Manual · Accept edits · Bypass
 // permissions. The Risk Engine labels a call (level + reason codes); the mode turns that label into
 // allow / ask / deny. User rules (permissions/rules.ts) are applied before the mode by the caller.
-// Read-only "Ask" is a work mode (session `mode: "ask"`), enforced with `askModeAllows`.
+// Read-only "Ask" and "Plan" are work modes (session `mode`), both enforced by the core with
+// `askModeAllows`, whatever the CLI does on its side (T-103.9).
 import type { ToolCall } from "../backends/types.js";
 import type { Verdict } from "../risk/classify.js";
 import { policy, TIER_ORDER } from "../risk/policy.js";
@@ -43,7 +44,13 @@ export const BYPASS_COUNTDOWN_SEC = 30;
 export const ASK_MODE_REASON =
   "Ask mode is read-only: only reading, searching and read-only shell commands are available. Do not retry; answer from what you can read, and tell the user to switch to Agent if a change is needed.";
 
-/** In Ask mode: reading, searching, read-only shell, and the agent's own bookkeeping. */
+export const PLAN_MODE_REASON =
+  "Plan mode is read-only: only reading, searching and read-only shell commands are available. Do not retry; finish the plan (submit it with your plan tool if you have one, otherwise write it as your answer) and the user will switch to Agent to apply it.";
+
+export const PLAN_SUBMITTED_REASON =
+  "The plan was sent to the user for review. Stay in Plan mode and end your turn now without further tool calls; the user will approve it (switching to Agent) or ask for changes.";
+
+/** In Ask and Plan modes: reading, searching, read-only shell, and the agent's own bookkeeping. */
 export function askModeAllows(call: ToolCall, v: Verdict): boolean {
   switch (call.kind) {
     case "read":

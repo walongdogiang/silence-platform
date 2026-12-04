@@ -44,6 +44,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   images: true,
   sandbox: ["macos", "linux"],
   externalSessions: true,
+  planTool: true,
 };
 
 const SDK_VERSION = "0.3.327";
@@ -60,7 +61,8 @@ export class ClaudeBackend implements Backend {
   }
 }
 
-function toSdkMode(mode: Mode): Options["permissionMode"] {
+/** SDK permission mode for a work mode: only ever as strict as the core or stricter (never `acceptEdits` / `bypassPermissions`). */
+export function toSdkMode(mode: Mode): Options["permissionMode"] {
   return mode === "plan" ? "plan" : "default";
 }
 
