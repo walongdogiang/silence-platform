@@ -1,8 +1,8 @@
 // Adapter tests against an in-memory app-server (no Codex process, no model, no quota).
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, CoreTool, Decision, StartOptions, ToolCall } from "../types.js";
-import { FakeServer } from "./fakeServer.testkit.js";
-import { CodexBackend } from "./index.js";
+import { FakeServer } from "../shared/fakeServer.testkit.js";
+import { CodexBackend, sandboxOf, sandboxPolicyOf } from "./index.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
@@ -27,6 +27,11 @@ async function open(opts: Partial<StartOptions> = {}, decide: (c: ToolCall) => P
 }
 
 describe("CodexBackend start", () => {
+  it("Plan and Ask run in the read-only sandbox, only Agent writes (T-103.9)", () => {
+    expect([sandboxOf("agent"), sandboxOf("plan"), sandboxOf("ask")]).toEqual(["workspace-write", "read-only", "read-only"]);
+    expect([sandboxPolicyOf("plan"), sandboxPolicyOf("ask")]).toEqual([{ type: "readOnly" }, { type: "readOnly" }]);
+  });
+
   it("starts an untrusted, read-only thread in Ask mode and reports ready", async () => {
     const { srv, events } = await open({ systemAppend: "be brief", projectConfig: false });
     const init = srv.sent("initialize")[0]!;
@@ -70,7 +75,7 @@ describe("CodexBackend approvals go through decide", () => {
     expect((await srv.request("item/commandExecution/requestApproval", cmd)).result).toEqual({ decision: "accept" });
     expect((await srv.request("item/commandExecution/requestApproval", cmd)).result).toEqual({ decision: "decline" });
     expect((await srv.request("item/commandExecution/requestApproval", cmd)).result).toEqual({ decision: "cancel" });
-    expect(seen[0]).toMatchObject({ kind: "shell", name: "shell", args: { command: "Get-Content a" } });
+    expect(seen[0]).toMatchObject({ kind: "shell", name: "shell", args: { command: cmd.command } });
   });
 
   it("a decide failure is a decline, never an accept", async () => {

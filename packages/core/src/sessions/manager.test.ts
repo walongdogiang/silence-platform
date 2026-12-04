@@ -15,6 +15,7 @@ import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { applyEdit, parseImages, type ClientEvent } from "./manager.js";
 import { DELEGATE_HINT } from "../delegate/delegate.js";
+import { PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../permissions/modes.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -248,6 +249,99 @@ describe("SessionManager", () => {
     await t.client.call("session.prompt", { session_id: sid, text: "x" });
     await t.next((e) => e.type === "done");
     expect(outs.map((x) => (x as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision)).toEqual(["deny", "allow"]);
+  });
+
+  it("plan mode is enforced by the core: writes and non-read-only shell refused even in Bypass (T-103.9)", async () => {
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        outs.push(await hook("Write", { file_path: "b.txt", content: "x" }, "t1"));
+        outs.push(await hook("Bash", { command: "npm install lodash" }, "t2"));
+        outs.push(await hook("Read", { file_path: "a.txt" }, "t3"));
+        outs.push(await hook("Bash", { command: "git status" }, "t4"));
+        yield result;
+      },
+      { mode: "plan" },
+    );
+    const sid = await t.start();
+    expect(t.options().permissionMode).toBe("plan");
+    await t.client.call("session.set_permission", { session_id: sid, permission: "bypass" });
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    const d = outs.map((x) => (x as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } }).hookSpecificOutput);
+    expect(d.map((x) => x.permissionDecision)).toEqual(["deny", "deny", "allow", "allow"]);
+    expect(d[0]!.permissionDecisionReason).toBe(PLAN_MODE_REASON);
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+  });
+
+  it("plan mode: handing in the plan shows it and keeps Plan; the backend cannot switch to Agent on its own (T-103.9)", async () => {
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        outs.push(await hook("ExitPlanMode", { plan: "1. sửa a.txt" }, "p1"));
+        yield { type: "system", subtype: "status", status: null, permissionMode: "default" };
+        outs.push(await hook("Write", { file_path: "b.txt", content: "x" }, "t1"));
+        yield result;
+      },
+      { mode: "plan" },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(t.events).toContainEqual({ type: "plan", markdown: "1. sửa a.txt" });
+    const d = outs.map((x) => (x as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } }).hookSpecificOutput);
+    expect(d[0]).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: PLAN_SUBMITTED_REASON });
+    expect(d[1]).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: PLAN_MODE_REASON });
+    expect(t.events.some((e) => e.type === "mode_changed")).toBe(false);
+    expect(t.calls.modes).toEqual(["plan"]); // Claude put back in plan mode
+    // The user leaves Plan.
+    await t.client.call("session.set_mode", { session_id: sid, mode: "agent" });
+    expect(t.calls.modes).toEqual(["plan", "default"]);
+  });
+
+  it("plan mode with a backend without a plan tool: the last answer of the turn is the plan (T-103.9)", async () => {
+    let hooks: BackendHooks | undefined;
+    const decisions: string[] = [];
+    const fake: Backend = {
+      info: { id: "fake", version: "0", capabilities: { planTool: false } as never },
+      start: async (_o, h) => {
+        hooks = h;
+        return {
+          send: async () => {
+            const call = (name: string, kind: ToolCall["kind"], args: Record<string, unknown>) => ({ callId: name, kind, name, args, raw: { tool: name, input: args }, cwd: "." }) as ToolCall;
+            decisions.push((await h.decide(call("write", "write", { path: "b.txt", content: "x" }))).action);
+            decisions.push((await h.decide(call("shell", "shell", { command: "powershell.exe -NoProfile -Command 'npm install lodash'" }))).action);
+            h.emit({ type: "message", role: "assistant", content: [{ type: "text", text: "Kế hoạch: 1. sửa b.txt" }], messageId: "m1" });
+            h.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+          },
+          interrupt: async () => {},
+          close: async () => {},
+        };
+      },
+    };
+    const core = createCoreWithSessions({ host: "test", dataDir: tmp("core-data-"), home: tmp("core-home-"), sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
+    const [a, b] = memoryPair();
+    core.server.attach(a);
+    const client = new RpcClient(b);
+    const events: ClientEvent[] = [];
+    const done = new Promise<void>((resolve) =>
+      client.onNotification((method, params) => {
+        if (method !== "session.event") return;
+        const ev = (params as { event: ClientEvent }).event;
+        events.push(ev);
+        if (ev.type === "done") resolve();
+      }),
+    );
+    const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: tmp("core-ws-"), mode: "plan" });
+    expect(hooks).toBeDefined();
+    await client.call("session.prompt", { session_id, text: "x" });
+    await done;
+    expect(decisions).toEqual(["deny", "deny"]);
+    expect(events).toContainEqual({ type: "plan", markdown: "Kế hoạch: 1. sửa b.txt" });
   });
 
   it("abort while a permission is pending denies it and interrupts the backend", async () => {
@@ -623,7 +717,7 @@ describe("SessionManager", () => {
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("nobody is watching") } });
   });
 
-  it("EnterPlanMode runs without a card and the UI is told the mode changed; Ask is kept", async () => {
+  it("EnterPlanMode runs without a card and the UI is told the mode changed; the backend cannot leave Plan", async () => {
     const outs: unknown[] = [];
     const t = setup(async function* ({ input, hook }) {
       await input.next();
@@ -637,7 +731,7 @@ describe("SessionManager", () => {
     await t.client.call("session.prompt", { session_id: sid, text: "x" });
     await t.next((e) => e.type === "done");
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
-    expect(t.events.filter((e) => e.type === "mode_changed")).toEqual([{ type: "mode_changed", mode: "plan" }, { type: "mode_changed", mode: "agent" }]);
+    expect(t.events.filter((e) => e.type === "mode_changed")).toEqual([{ type: "mode_changed", mode: "plan" }]);
     expect(t.events.some((e) => e.type === "permission")).toBe(false);
   });
 

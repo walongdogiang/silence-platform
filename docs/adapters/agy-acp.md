@@ -35,7 +35,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | `edit` có `Content` hoặc `Overwrite` (`write_file`) | `write`, `args.path`, `args.content` |
 | `edit` khác | `edit`, `args.path` |
 | `delete`, `move` | `edit` kèm `delete: true` / `moveTo` |
-| `execute` (`run_command`) | `shell`, `args.command` = `rawInput.CommandLine` đã bóc vỏ (`unwrapShell` của adapter Codex) |
+| `execute` (`run_command`) | `shell`, `args.command` = `rawInput.CommandLine` nguyên dòng (Risk Engine tự bóc vỏ, `risk/unwrap.ts`); dòng tool trong chat hiện lệnh đã bóc (`shown`) |
 | `fetch` | `web_fetch`, `args.url` |
 | khác (think, MCP…) | `kind: "other"`, tên agy; Risk Engine coi là công cụ lạ |
 
@@ -68,5 +68,6 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 
 ## Kiểm
 
-- `toolMap.test.ts`, `agy.test.ts`: agy giả trong bộ nhớ (`../codex/fakeServer.testkit.ts`, mẫu payload thật `fixtures.testkit.ts`), không tốn quota.
+- `toolMap.test.ts`, `agy.test.ts`: agy giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`, mẫu payload thật `fixtures.testkit.ts`), không tốn quota.
+- Tầng: `acp.ts` = phần giao thức ACP không riêng agy (`initializeParams`, `AcpToolCall`, `selectOption`, `stopOf`, `addUsage`); `index.ts` = luật riêng agy (`strict`, `--gemini-dir`, gửi lý do từ chối); `toolMap.ts` = tên tool của agy. JSON-RPC: `../shared/jsonRpc.ts`. Chưa dùng `@agentclientprotocol/sdk` (T-103.9). Mode `plan` của agy không bật: lõi cưỡng chế Plan/Ask ở `decide`; agy không có công cụ nộp plan nên câu trả lời cuối của lượt Plan là plan.
 - `agy.live.test.ts`: chạy thật khi `SILENCE_LIVE_AGY=1` (lệnh thử `strict` + hai lượt ngắn, tốn ít quota Gemini). Kết quả 2026-12-04: `strict` đạt, đọc `math.ts` được cho, câu trả lời chỉ ra `add` trừ thay vì cộng; tạo `fix.txt` bị từ chối, file không được tạo, agy trả lời tiếp sau khi nhận lý do.

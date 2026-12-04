@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeServer } from "./fakeServer.testkit.js";
-import { METHOD_NOT_FOUND, RpcError, RpcPeer } from "./rpc.js";
+import { METHOD_NOT_FOUND, RpcError, RpcPeer } from "./jsonRpc.js";
 
 function peer(srv: FakeServer, onRequest: (m: string, p: unknown) => Promise<unknown> = async () => ({})) {
   const notes: Array<{ method: string; params: unknown }> = [];

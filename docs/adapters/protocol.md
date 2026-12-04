@@ -50,7 +50,7 @@ interface SessionHandle {
 
 `sandbox.required` mà backend không bật được sandbox trên nền tảng này → lỗi `unsupported`. Lõi quyết chạy không sandbox (tương tác) hay từ chối (không người trông).
 
-`Capabilities`: `interrupt`, `resume`, `fork`, `setMode`, `setModel`, `partialText`, `cost` (`exact`/`estimate`/`none`), `quotaEvents`, `decide` (`callback`/`mcpOnly`), `images`, `sandbox` (nền tảng backend tự sandbox được), `externalSessions` (liệt kê được session tạo ngoài 5ilence).
+`Capabilities`: `interrupt`, `resume`, `fork`, `setMode`, `setModel`, `partialText`, `cost` (`exact`/`estimate`/`none`), `quotaEvents`, `decide` (`callback`/`mcpOnly`), `images`, `sandbox` (nền tảng backend tự sandbox được), `externalSessions` (liệt kê được session tạo ngoài 5ilence), `planTool` (có công cụ nộp plan; không có thì lõi lấy câu trả lời cuối của lượt Plan làm plan).
 
 ## `decide(ToolCall) → Decision`
 
@@ -91,7 +91,7 @@ Lỗi hoặc huỷ khi đang chờ `decide` → adapter coi là `deny` với lý
 | `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?` | dừng việc nền; ghi event log (`quota`, cho trang Số liệu) |
 | `compacted` | `trigger`, `preTokens` | |
 | `subagent` | `callId`, `state`, `summary?` | |
-| `mode` | `mode` (`agent`/`plan`) | backend tự đổi chế độ (Claude `EnterPlanMode`, duyệt plan; SDK báo `system/status.permissionMode`). Lõi đổi `mode` của session (giữ `ask`) và phát `mode_changed` |
+| `mode` | `mode` (`agent`/`plan`) | backend tự đổi chế độ (Claude `EnterPlanMode`; SDK báo `system/status.permissionMode`). Lõi chỉ nhận khi **thu hẹp** (Agent → Plan): đổi `mode` của session và phát `mode_changed`; giữ `ask`; Plan → Agent do backend báo thì bỏ qua (audit `mode_ignored`, gọi lại `setMode("plan")`). Ask và Plan do lõi cưỡng chế ở `decide` (T-103.9), lớp chặn của CLI chỉ là tường thứ hai, không bao giờ lỏng hơn lõi |
 | `turn.end` | `stop` (`completed`/`interrupted`/`max_turns`/`budget`/`quota`/`error`), `backendStop?`, `durationMs` | mỗi `send` kết thúc bằng đúng một `turn.end` |
 | `error` | `code`, `message`, `retryable`, `retryAfterMs?` | |
 

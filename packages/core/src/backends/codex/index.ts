@@ -4,7 +4,7 @@
 // an unknown request is a JSON-RPC error, never an approval.
 import { spawn } from "node:child_process";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, CoreTool, Decision, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
-import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "./rpc.js";
+import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, type CodexFileChange } from "./toolMap.js";
 
 export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
@@ -29,6 +29,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   images: false,
   sandbox: ["macos", "linux"],
   externalSessions: false,
+  planTool: false,
 };
 
 /** Codex version the request/notification names were checked against (ADR 0007 → Đã kiểm). */
@@ -55,8 +56,8 @@ export class CodexBackend implements Backend {
 }
 
 /** Codex sandbox for a 5ilence work mode (the core enforces Ask/Plan too; this is the second wall). */
-const sandboxOf = (mode: Mode) => (mode === "agent" ? "workspace-write" : "read-only");
-const sandboxPolicyOf = (mode: Mode) => (mode === "agent" ? { type: "workspaceWrite" } : { type: "readOnly" });
+export const sandboxOf = (mode: Mode) => (mode === "agent" ? "workspace-write" : "read-only");
+export const sandboxPolicyOf = (mode: Mode) => (mode === "agent" ? { type: "workspaceWrite" } : { type: "readOnly" });
 
 /** JSON Schema for a core tool's simple params (Codex `dynamicTools`). */
 function inputSchema(t: CoreTool): Record<string, unknown> {

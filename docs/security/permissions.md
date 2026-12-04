@@ -32,7 +32,11 @@ Chế độ quyết định theo mức (`modeAction`):
 | `accept_edits` | chạy | chạy | hỏi | hỏi | hỏi | từ chối |
 | `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`: hỏi; `POLICY_TAMPER`: chạy |
 
-**Ask là work mode, không phải chế độ quyền** (session `mode: "ask"`, menu cách làm việc trong Composer). Ở Ask chỉ có đọc, tìm kiếm, shell chỉ đọc (`READ_CMD`, `GIT_READ`, `VERSION`) và tool nội bộ (`askModeAllows`); mọi tool khác (sửa file, MCP, mạng) bị từ chối kèm lời nhắc chuyển sang Agent (`ASK_MODE_REASON`), ở **mọi** chế độ quyền, kể cả Bypass, và allow rule cũng không mở rộng được. Lượt Ask không chạy kiểm chứng. Giá trị đã lưu: `balanced`/`autonomous` → `auto`, `allowlist` → `manual`, `ask` (chế độ quyền chỉ đọc cũ) → `auto` + work mode Ask (lõi: `session.create`/`session.set_permission`; Studio: `takeLegacyAskMode`). `yolo` bị từ chối qua RPC.
+**Ask là work mode, không phải chế độ quyền** (session `mode: "ask"`, menu cách làm việc trong Composer). Ở Ask chỉ có đọc, tìm kiếm, shell chỉ đọc (`READ_CMD`, `GIT_READ`, `VERSION`) và tool nội bộ (`askModeAllows`); mọi tool khác (sửa file, MCP, mạng) bị từ chối kèm lời nhắc chuyển sang Agent (`ASK_MODE_REASON`), ở **mọi** chế độ quyền, kể cả Bypass, và allow rule cũng không mở rộng được. Lượt Ask không chạy kiểm chứng.
+
+**Plan cũng do lõi cưỡng chế** (T-103.9), cùng tập được phép như Ask (`askModeAllows`), lý do `PLAN_MODE_REASON`, ở mọi chế độ quyền kể cả Bypass, allow rule không mở rộng được; không trông vào plan mode của CLI. Nộp plan (`submit_plan`, Claude `ExitPlanMode`) ở Plan: lõi phát sự kiện `plan` cho UI rồi trả từ chối kèm `PLAN_SUBMITTED_REASON` (model dừng lượt, vẫn ở Plan); chỉ user rời Plan (`session.set_mode`, nút **Duyệt plan**). Backend chỉ được **thu hẹp** chế độ (Claude `EnterPlanMode`: Agent → Plan); backend báo Plan → Agent thì lõi bỏ qua, ghi audit `mode_ignored` và đưa CLI về plan. CLI không có công cụ nộp plan (`Capabilities.planTool = false`: Codex, agy): câu trả lời cuối của lượt Plan là plan. Lớp chặn của CLI chỉ là tường thứ hai và chỉ bật khi chặt bằng hoặc hơn lõi: Claude `permissionMode: "plan"` ở Plan, `"default"` ở Agent/Ask; Codex sandbox `read-only` ở Plan/Ask; agy không bật mode của nó. Không bao giờ ánh xạ sang chế độ lỏng hơn (`acceptEdits`, `bypassPermissions`).
+
+Giá trị đã lưu: `balanced`/`autonomous` → `auto`, `allowlist` → `manual`, `ask` (chế độ quyền chỉ đọc cũ) → `auto` + work mode Ask (lõi: `session.create`/`session.set_permission`; Studio: `takeLegacyAskMode`). `yolo` bị từ chối qua RPC.
 
 ### Luật allow / ask / deny
 
@@ -55,7 +59,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - Chặn cứng vẫn thắng mọi luật allow, từ nguồn nào cũng vậy. Luật allow của Claude không cho phép được mức đỏ.
 - Hai file trên thêm vào mục tiêu `POLICY_TAMPER` (`risk/classify.ts::isClaudeRulesFile`: mọi `.claude/settings.local.json`, và `.claude/settings.json` ở `~` hay ngoài workspace): agent không được sửa, bằng tool ghi file hay lệnh shell; chỉ lõi ghi khi người dùng bấm "Luôn cho phép". `.claude/settings.json` của repo vẫn sửa được như file thường (repo chỉ thắt chặt được).
 
-Thứ tự: luật deny → (work mode Ask chặn tool không phải đọc) → chặn cứng / ngoại lệ Bypass → luật ask → luật allow (không áp cho đỏ) → chế độ. Deny thắng tất cả, kể cả Bypass. Với lệnh shell ghép, allow cần **mọi** đoạn khớp; ask/deny chỉ cần một đoạn. Không người trông: cái gì cần hỏi thì từ chối. Luật được đọc lại mỗi lượt. File luật là mục tiêu `POLICY_TAMPER`.
+Thứ tự: luật deny → (work mode Ask/Plan chặn tool không phải đọc) → chặn cứng / ngoại lệ Bypass → luật ask → luật allow (không áp cho đỏ) → chế độ. Deny thắng tất cả, kể cả Bypass. Với lệnh shell ghép, allow cần **mọi** đoạn khớp; ask/deny chỉ cần một đoạn. **Lệnh gói** (`powershell -Command '…'`, `bash -lc '…'`, `cmd /c …`, một đối số): Risk Engine, luật và mẫu "Luôn cho phép" xét lệnh bên trong (`risk/unwrap.ts`, T-103.9); adapter gửi nguyên dòng lệnh, thẻ quyền hiện nguyên dòng (thứ thật sự chạy). Dạng gói khác (`-EncodedCommand`, nhiều đối số, `-File`) giữ nguyên và bị xét cả dòng. Không người trông: cái gì cần hỏi thì từ chối. Luật được đọc lại mỗi lượt. File luật là mục tiêu `POLICY_TAMPER`.
 
 ### Thẻ hỏi
 

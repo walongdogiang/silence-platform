@@ -2,7 +2,7 @@
 id: T-103
 title: Đa AI - các AI tự giao việc cho nhau (Claude, Codex, agy)
 type: feature
-status: in-progress
+status: todo
 area: [core, studio, docs]
 size: L
 model: opus
@@ -55,7 +55,7 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 - [ ] T-103.11 Rewind trên `chat.jsonl` + bản chụp git, thêm "chỉ trả code" (T-096 phần 1) · [chi tiết](T-103.11-rewind-chat-store.md) · blocked-by: T-103.4
 - [ ] T-103.12 Điền bù `chat.jsonl` từ lịch sử CLI sau restart giữa lượt · [chi tiết](T-103.12-chat-backfill.md) · blocked-by: T-103.4
 - [ ] T-103.13 Rewind "tóm tắt từ đây / tới đây" (T-096 phần 2) · [chi tiết](T-103.13-rewind-summarize.md) · blocked-by: T-103.11, T-103.5
-- [ ] T-103.9 Lõi cưỡng chế Plan, Risk Engine bóc vỏ lệnh, code dùng chung của adapter · [chi tiết](T-103.9-core-mode-enforcement.md)
+- [x] T-103.9 Lõi cưỡng chế Plan, Risk Engine bóc vỏ lệnh, code dùng chung của adapter · [chi tiết](T-103.9-core-mode-enforcement.md)
 - [ ] T-103.5 Chọn AI cho chat/lượt, chuyển ngữ cảnh khi đổi AI · [chi tiết](T-103.5-switch-cli.md) · blocked-by: T-103.2, T-103.4, T-103.9
 - [ ] T-103.6 Giao việc được sửa file, lõi chạy lại lệnh kiểm · [chi tiết](T-103.6-delegate-edit.md) · blocked-by: T-103.1, T-103.2
 - [ ] T-103.7 Hết quota: "hết lượt", đề xuất giao AI khác · [chi tiết](T-103.7-quota-handoff.md) · blocked-by: T-103.2

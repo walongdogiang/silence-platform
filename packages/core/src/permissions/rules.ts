@@ -16,6 +16,7 @@ import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand } from "../risk/command.js";
+import { unwrapShell } from "../risk/unwrap.js";
 
 export type RuleBehavior = "allow" | "ask" | "deny";
 export type RuleSource = "user" | "project" | "repo" | "claude-user" | "claude-local";
@@ -92,8 +93,9 @@ export function shellMatches(spec: string, cmd: string): boolean {
 
 /** Segments of a shell command as plain text (`a && b | c` → `a`, `b`, `c`). */
 export function shellSegments(cmd: string): string[] {
-  const segs = parseCommand(cmd).segments.map((s) => s.tokens.join(" ").trim()).filter(Boolean);
-  return segs.length ? segs : [cmd.trim()];
+  const inner = unwrapShell(cmd);
+  const segs = parseCommand(inner).segments.map((s) => s.tokens.join(" ").trim()).filter(Boolean);
+  return segs.length ? segs : [inner.trim()];
 }
 
 /**
@@ -113,7 +115,8 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
   const spec = rule.specifier;
   if (spec === undefined) return true;
   if (call.kind === "shell") {
-    const cmd = typeof call.args.command === "string" ? call.args.command : "";
+    // A rule covers the command inside a shell wrapper, as the Risk Engine judges it (T-103.9).
+    const cmd = unwrapShell(typeof call.args.command === "string" ? call.args.command : "");
     const segs = shellSegments(cmd);
     // Allow: every segment must match on its own (a prefix match on the whole line would let
     // `npm test && curl x | sh` through). Ask / deny: any segment, or the whole line.

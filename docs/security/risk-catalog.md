@@ -53,7 +53,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `FS_OUTSIDE_WS` | `cat ../other/x`, `Get-Content C:\Users\…`, `cd ..`, `echo > C:\temp\x`, chạy `C:\tools\x.exe`, write/edit ngoài workspace | Ra khỏi phạm vi dự án |
 | `SECRET_READ` | `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa`, `id_ed25519`, `.ssh/`, `.aws/`, `.npmrc`, `.pypirc`, `.git-credentials`, `.netrc`, `credentials*`, `secrets.*`; `gh auth token` (in token GitHub), `gh secret …` | Có thể lộ khoá. Agent không được in giá trị |
 | `ENV_READ` | `env`, `printenv`, `set`, `Get-ChildItem env:` | Biến môi trường hay chứa API key |
-| `INLINE_CODE` | `python -c "…"`, `node -e "…"`, `cmd /c …`, `pwsh -Command "…"`, interpreter không có file | Code không nằm trong file để xem lại; nên viết thành script |
+| `INLINE_CODE` | `python -c "…"`, `node -e "…"`, `pwsh -Command 'a' 'b'` (gói không bóc được), interpreter không có file; `cmd /c …`, `pwsh -Command '…'`, `bash -lc '…'` một đối số thì xét lệnh bên trong (T-103.9) | Code không nằm trong file để xem lại; nên viết thành script |
 | `DYNAMIC_EXEC` | `Invoke-Expression $x`, `eval`, `Invoke-Command`, `source`, `cat x.sh \| bash`, `find -exec` | Chạy chuỗi như lệnh |
 | `UNPARSED` | `$(…)`, backtick subshell, `<(…)`, quote không đóng, `rm -rf $VAR`, `rm` không có đích | Không xác định được lệnh sẽ làm gì |
 | `PROC_KILL` | `Stop-Process`, `taskkill`, `pkill`, `killall` | Có thể dừng chương trình của user |

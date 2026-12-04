@@ -3,20 +3,10 @@
 // (`read_file`, `write_file`, `run_command`…), `rawInput` its arguments (`Path`, `Content`, `CommandLine`).
 import path from "node:path";
 import type { ToolCall } from "../types.js";
-import { unwrapShell } from "../codex/toolMap.js";
+import type { AcpToolCall } from "./acp.js";
 
-/** ACP `ToolCall` / `ToolCallUpdate` as agy sends it (only the fields the adapter reads). */
-export interface AcpToolCall {
-  toolCallId?: string;
-  name?: string;
-  kind?: string;
-  title?: string;
-  status?: string;
-  rawInput?: Record<string, unknown>;
-  locations?: Array<{ path?: string }>;
-  content?: Array<{ type?: string; content?: { type?: string; text?: string }; path?: string; newText?: string }>;
-  rawOutput?: unknown;
-}
+export type { AcpToolCall };
+import { unwrapShell } from "../../risk/unwrap.js";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -58,13 +48,20 @@ export function neutral(t: AcpToolCall): { kind: ToolCall["kind"]; name: string;
     case "move":
       return { kind: "edit", name: "edit", args: { path: p, moveTo: pick(input, "Destination", "NewPath", "To") } };
     case "execute":
-      return { kind: "shell", name: "shell", args: { command: unwrapShell(pick(input, "CommandLine", "Command")) } };
+      // The command line as agy runs it; the Risk Engine judges the command inside a wrapper.
+      return { kind: "shell", name: "shell", args: { command: pick(input, "CommandLine", "Command") } };
     case "fetch":
       return { kind: "fetch", name: "web_fetch", args: { url: pick(input, "Url", "URL") } };
     default:
       // think, switch_mode, other, MCP: agy's own name; the Risk Engine treats unknown names as unknown.
       return { kind: "other", name: str(t.name) || str(t.kind) || "unknown", args: input };
   }
+}
+
+/** Name + arguments for a chat row: a shell call shows the command inside its wrapper (display only). */
+export function shown(t: AcpToolCall): { name: string; args: Record<string, unknown> } {
+  const n = neutral(t);
+  return n.kind === "shell" ? { name: n.name, args: { command: unwrapShell(str(n.args.command)) } } : { name: n.name, args: n.args };
 }
 
 /** `session/request_permission` → ToolCall for `decide`. */
