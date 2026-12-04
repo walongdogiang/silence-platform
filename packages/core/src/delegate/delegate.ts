@@ -1,5 +1,5 @@
 // `delegate` (ADR 0007 Decision 4, first wave: read only): the chat's AI hands a task to a NEW session
-// of an AI (Claude or Codex; agy: T-103.3) that sees the goal and the diff, not the parent's reasoning, and
+// of an AI (Claude, Codex or agy) that sees the goal and the diff, not the parent's reasoning, and
 // answers once. The result goes back as data, never as the user's instruction. The session manager
 // runs the child; this file checks arguments and builds the texts.
 import { execFile } from "node:child_process";
@@ -12,8 +12,8 @@ const run = promisify(execFile);
 export const MAX_DELEGATES_PER_TURN = 2;
 /** Diff sent to the child (~8k tokens). */
 export const DIFF_MAX_CHARS = 32_000;
-/** CLIs a child may run on now (agy: T-103.3). */
-export const DELEGATE_CLIS = ["claude", "codex"] as const;
+/** CLIs a child may run on (ADR 0007 first wave). */
+export const DELEGATE_CLIS = ["claude", "codex", "agy"] as const;
 export type DelegateCli = (typeof DELEGATE_CLIS)[number];
 /** Permissions a child may get now (`edit`, `shell`: T-103.6). */
 export const DELEGATE_PERMISSIONS = ["read"] as const;
@@ -57,7 +57,7 @@ export function delegateTool(runIt: CoreTool["run"]): CoreTool {
       cli: {
         type: "string",
         enum: [...DELEGATE_CLIS],
-        description: "Which AI (default \"claude\", a fresh session of the same family). Pick \"codex\" only when the user asks for Codex or for a second opinion from another AI.",
+        description: "Which AI (default \"claude\", a fresh session of the same family). Pick \"codex\" (OpenAI Codex) or \"agy\" (Google Antigravity) only when the user asks for that AI or for a second opinion from another AI.",
       },
     },
     run: runIt,

@@ -1,7 +1,9 @@
+import { join } from "node:path";
 import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { CodexBackend } from "./backends/codex/index.js";
+import { AgyBackend } from "./backends/agy/index.js";
 import { AuditLog } from "./store/audit.js";
 import { EventLog } from "./store/eventLog.js";
 import { RepoApprovals } from "./repoConfig/review.js";
@@ -46,7 +48,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const dataDir = opts.dataDir ?? coreDataDir();
   const terminals = new Terminals(opts.spawnPty);
   const sessions = new SessionManager({
-    backends: opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend() },
+    backends: opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend(), agy: new AgyBackend({ dataDir: join(dataDir, "agy") }) },
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
     sessionInfo: opts.sessions?.sessionInfo ?? ((id, dir) => getSessionInfo(id, dir ? { dir } : {})),
     renameBackend: opts.sessions?.renameBackend ?? ((id, title, dir) => renameSession(id, title, dir ? { dir } : {})),

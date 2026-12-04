@@ -30,11 +30,12 @@ function gitRepo(): string {
 }
 
 describe("parseDelegateArgs", () => {
-  it("needs a goal and allows only read, on claude or codex", () => {
+  it("needs a goal and allows only read, on claude, codex or agy", () => {
     expect(parseDelegateArgs({})).toHaveProperty("error");
     expect(parseDelegateArgs({ goal: "review", permission: "edit" })).toMatchObject({ error: expect.stringContaining("only \"read\"") });
     expect(parseDelegateArgs({ goal: "review", cli: "gemini" })).toMatchObject({ error: expect.stringContaining("claude, codex") });
     expect(parseDelegateArgs({ goal: "review", cli: "codex" })).toMatchObject({ cli: "codex" });
+    expect(parseDelegateArgs({ goal: "review", cli: "agy" })).toMatchObject({ cli: "agy" });
     expect(parseDelegateArgs({ goal: " review ", scope: ["src", 3, ""] })).toMatchObject({ goal: "review", scope: ["src"], permission: "read", cli: "claude" });
     expect(parseDelegateArgs({ goal: "x", scope: ["--output=x"] })).toHaveProperty("error");
   });
@@ -209,5 +210,18 @@ describe("delegate in a chat", () => {
     const missing: Backend = { info: { id: "codex", version: "0", capabilities: {} as never }, start: async () => { throw new Error("Codex CLI not found: install it"); } };
     const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing });
     expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex CLI not found") });
+  });
+
+  it("runs an agy child on cli agy in Ask mode without the chat's model; agy blocked for strict is a clear tool error", async () => {
+    const agy = fakeBackend(async (hooks) => answer(hooks, "agy says fine"));
+    const t = await setup("auto", async (hooks) => answer(hooks, "claude"), { agy: agy.backend }, { model: "opus" });
+    const r = await t.tool.run({ goal: "Second opinion", cli: "agy" });
+    expect(r.text).toMatch(/Answer of agy[\s\S]*agy says fine/);
+    expect(agy.started[0]!.opts).toMatchObject({ mode: "ask", systemAppend: CHILD_SYSTEM });
+    expect(agy.started[0]!.opts.model).toBeUndefined();
+
+    const blocked: Backend = { info: { id: "agy", version: "0", capabilities: {} as never }, start: async () => { throw new Error('agy does not apply toolPermission "strict"'); } };
+    const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { agy: blocked });
+    expect(await t2.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("strict") });
   });
 });

@@ -5,10 +5,11 @@ status: draft
 code:
   - packages/core/src/backends/types.ts
   - packages/core/src/backends/codex/index.ts
+  - packages/core/src/backends/agy/index.ts
 ---
 # ADR 0007 — 5ilence điều phối nhiều AI coding qua CLI
 
-**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`); 2026-12-04 (T-103.1: lõi cưỡng chế một bên ghi, tối đa 2 vòng review, ai kích hoạt review) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
+**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`); 2026-12-04 (T-103.1: lõi cưỡng chế một bên ghi, tối đa 2 vòng review, ai kích hoạt review); 2026-12-04 (T-103.3: adapter agy, kiểm `strict`) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
 **Thay thế:** phần **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone Claude desktop app) của [ADR 0004](0004-backend-adapters.md). Giữ nguyên phần còn lại của ADR 0004: lõi TS ở khay, Claude qua Agent SDK, Risk Engine, Tailscale, `~/.silence`.
 
 ## Context
@@ -62,7 +63,7 @@ code:
 - Cha chờ con theo mặc định; kết quả trả về như kết quả công cụ. Con cần hỏi thì trả câu hỏi về cha như một kết quả.
 - **Chưa làm hộp thư** (mailbox). Làm khi log cho thấy hỏi qua lại nhiều.
 - **Một bên ghi do lõi cưỡng chế** (sửa 2026-12-04): không trông AI tự giác. Đợt 1 con chạy `mode: "ask"` nên không sửa được file; đợt 2 (T-103.6) lõi khoá ghi theo chat. Lý do: Cognition (2025, 2026) thấy nhiều agent cùng ghi thì quyết định ngầm mâu thuẫn; Google Research (2025–2026) thấy đa agent kém hơn một agent ở việc tuần tự và ở SWE-bench, Terminal-Bench.
-- Hiện thực đợt 1 (T-103.1, T-103.2): đích `claude` hoặc `codex` ([codex-app-server.md](../adapters/codex-app-server.md)); `delegate` là **công cụ của lõi** (`StartOptions.coreTools`, [protocol.md](../adapters/protocol.md) → Công cụ của lõi); Claude thấy nó qua MCP trong tiến trình `silence`.
+- Hiện thực đợt 1 (T-103.1, T-103.2, T-103.3): đích `claude`, `codex` ([codex-app-server.md](../adapters/codex-app-server.md)) hoặc `agy` ([agy-acp.md](../adapters/agy-acp.md)); `delegate` là **công cụ của lõi** (`StartOptions.coreTools`, [protocol.md](../adapters/protocol.md) → Công cụ của lõi); Claude thấy nó qua MCP trong tiến trình `silence`.
 
 ### 5. Mã giao việc và chịu lỗi
 
@@ -158,6 +159,8 @@ Chạy thật trên Windows 10 bằng `scripts/probes/codex-app-server.mjs` và 
 - Chạy ổn khi spawn không cửa sổ (`windowsHide`) trên Windows.
 - MCP truyền trong `session/new` (`mcpServers`): gọi được, luôn hỏi (kể cả công cụ `readOnlyHint`).
 - Mode ACP: `default`, `accept-edits`, `plan`. Đăng nhập Google sẵn trên máy dùng được.
+
+**Adapter agy (T-103.3):** kiểm `strict` bằng lệnh thử một lần mỗi phiên bản agy + canh lúc chạy; không đạt thì chặn agy ở mọi chế độ (chặt hơn Decision 1, vì con review phải chỉ đọc). Chạy thật thấy thêm: agy coi thư mục khởi động tiến trình là workspace, và dừng lượt ngay khi bị từ chối (adapter gửi lý do ở prompt kế) — [agy-acp.md](../adapters/agy-acp.md).
 
 **Hệ quả cho Decision 1:** cả Codex (`approvalPolicy: "untrusted"`) và agy (`--gemini-dir` riêng + `toolPermission: "strict"`) thuộc nhóm "gửi được yêu cầu duyệt": dùng đủ mọi chế độ, chặn cứng có hiệu lực. Adapter agy **phải** kiểm lúc khởi động là `strict` đang áp (log hoặc một lệnh thử); không áp được thì rơi về nhóm "không gửi được".
 
