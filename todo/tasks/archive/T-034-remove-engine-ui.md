@@ -9,7 +9,7 @@ size: M
 model: opus
 depends: [T-033]
 branch: chore/T-034-remove-engine-ui
-pr:
+pr: 159
 created: 2026-11-26
 updated: 2026-12-04
 ---
