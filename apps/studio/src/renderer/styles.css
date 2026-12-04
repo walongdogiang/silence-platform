@@ -3989,6 +3989,10 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .explorer-row.badge-add .explorer-badge { color: var(--success); }
 .explorer-dot { margin-left: auto; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warning); }
 .explorer-row.badge-add .explorer-dot { background: var(--success); }
+.explorer-row.badge-untracked .explorer-name, .explorer-row.badge-untracked .explorer-badge { color: var(--success); }
+.explorer-row.badge-untracked .explorer-dot { background: var(--success); }
+.explorer-row.badge-del .explorer-name, .explorer-row.badge-del .explorer-badge { color: var(--error); }
+.explorer-row.badge-del .explorer-dot { background: var(--error); }
 .explorer-note { margin: 6px 12px; font-size: 12px; color: var(--text-muted); }
 .explorer-note.error { color: var(--error); }
 .explorer-pending { cursor: default; color: var(--text-muted); font-size: 12px; }

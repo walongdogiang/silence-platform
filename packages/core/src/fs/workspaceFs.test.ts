@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { list, MAX_IMAGE_FILE_BYTES, read, readImage, resolveInside, tree, TREE_TRUNCATED, workspaceRoot } from "./workspaceFs.js";
+import { gitLetter, gitStatus, list, MAX_IMAGE_FILE_BYTES, read, readImage, resolveInside, tree, TREE_TRUNCATED, workspaceRoot } from "./workspaceFs.js";
 
 let base: string;
 let ws: string;
@@ -76,6 +76,57 @@ describe("tree", () => {
     const lines = (await tree(ws, 2)).split("\n");
     expect(lines).toHaveLength(3);
     expect(lines[2]).toBe(TREE_TRUNCATED);
+  });
+});
+
+describe("gitStatus", () => {
+  const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  const repo = async () => {
+    g(ws, "init", "-q");
+    g(ws, "config", "user.email", "t@example.com");
+    g(ws, "config", "user.name", "t");
+    g(ws, "config", "commit.gpgsign", "false");
+    await writeFile(path.join(ws, "gone.txt"), "x\n");
+    await writeFile(path.join(ws, "old.txt"), "rename me\n");
+    g(ws, "add", "-A");
+    g(ws, "commit", "-q", "--no-verify", "-m", "init");
+  };
+  const sorted = (xs: { path: string; status: string }[]) => [...xs].sort((a, b) => a.path.localeCompare(b.path));
+
+  it("labels modified, staged-added, untracked, deleted and renamed files", async () => {
+    await repo();
+    await writeFile(path.join(ws, "a.txt"), "changed\n");
+    await writeFile(path.join(ws, "src", "staged.ts"), "");
+    g(ws, "add", "src/staged.ts");
+    await mkdir(path.join(ws, "src", "deep"), { recursive: true });
+    await writeFile(path.join(ws, "src", "deep", "new file.ts"), "");
+    await rm(path.join(ws, "gone.txt"));
+    g(ws, "mv", "old.txt", "renamed.txt");
+    expect(sorted(await gitStatus(ws))).toEqual([
+      { path: "a.txt", status: "M" },
+      { path: "gone.txt", status: "D" },
+      { path: "renamed.txt", status: "A" },
+      { path: "src/deep/new file.ts", status: "U" },
+      { path: "src/staged.ts", status: "A" },
+    ]);
+  });
+
+  it("gives paths from the workspace when it is a subfolder of the repo, leaving out the rest", async () => {
+    await repo();
+    await writeFile(path.join(ws, "a.txt"), "changed\n");
+    await writeFile(path.join(ws, "src", "b.ts"), "changed\n");
+    expect(await gitStatus(path.join(ws, "src"))).toEqual([{ path: "b.ts", status: "M" }]);
+  });
+
+  it("is empty outside a git repo", async () => {
+    expect(await gitStatus(outside)).toEqual([]);
+  });
+
+  it("maps conflicts to M", () => {
+    for (const xy of ["UU", "AA", "DD", "AU", "UD"]) expect(gitLetter(xy)).toBe("M");
+    expect(gitLetter(" M")).toBe("M");
+    expect(gitLetter("AM")).toBe("A");
+    expect(gitLetter(" D")).toBe("D");
   });
 });
 

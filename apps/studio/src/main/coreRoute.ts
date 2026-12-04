@@ -16,6 +16,7 @@ const PASS = new Set([
   "core.set_limit",
   "fs.tree",
   "fs.list",
+  "fs.git_status",
   "fs.read",
   "fs.read_image",
   "lesson.propose",

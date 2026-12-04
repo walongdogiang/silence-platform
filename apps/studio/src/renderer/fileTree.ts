@@ -119,3 +119,28 @@ export function parentPath(path: string): string {
   const i = path.lastIndexOf("/");
   return i < 0 ? "" : path.slice(0, i);
 }
+
+/** Nhãn của Explorer như VS Code: Sửa, Thêm, Chưa theo dõi, Đã xoá (T-086). */
+export type Badge = "M" | "A" | "U" | "D";
+
+/** Nhãn git của cả workspace (`fs.git_status`), rồi nhãn diff của chat đang mở đè lên đúng file đó. */
+export function mergeBadges(git: readonly { path: string; status: Badge }[], diff: Readonly<Record<string, Badge>> = {}): Record<string, Badge> {
+  const out: Record<string, Badge> = {};
+  for (const f of git) out[f.path] = f.status;
+  return { ...out, ...diff };
+}
+
+/** Ưu tiên màu chấm của thư mục: Sửa > Đã xoá > Thêm / Chưa theo dõi. */
+const DIR_RANK: Record<Badge, number> = { M: 3, D: 2, A: 1, U: 1 };
+
+/** Mỗi thư mục chứa file có nhãn → nhãn quyết định màu chấm của nó. */
+export function folderBadges(badges: Readonly<Record<string, Badge>>): Map<string, Badge> {
+  const out = new Map<string, Badge>();
+  for (const [p, b] of Object.entries(badges)) {
+    for (const a of ancestors(p)) {
+      const cur = out.get(a);
+      if (!cur || DIR_RANK[b] > DIR_RANK[cur]) out.set(a, b);
+    }
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 import { ChevronRight, ChevronsDownUp, FolderOpen, RefreshCw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { iconUrl } from "../fileIcons";
-import { ancestors, buildTree, filterTree, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
+import { ancestors, buildTree, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
 import { useT } from "../i18n";
 
 export const EXPLORER_DEFAULT = 240;
@@ -14,7 +14,10 @@ export function clampExplorerWidth(w: number): number {
 }
 
 /** `M` = file changed by the open chat's diff, `A` = file the diff adds. */
-export type ExplorerBadge = "M" | "A";
+export type ExplorerBadge = Badge;
+
+const BADGE_CLASS: Record<Badge, string> = { M: "mod", A: "add", U: "untracked", D: "del" };
+const BADGE_LABEL = { M: "explorer.modified", A: "explorer.added", U: "explorer.untracked", D: "explorer.deleted" } as const;
 
 /** Entries read once for the filter box (`fs.tree`), like before T-085. */
 const FILTER_MAX = 5000;
@@ -33,7 +36,10 @@ export function Explorer(props: {
   workspace: string;
   wsName: string;
   activePath?: string | null;
+  /** Labels of the open chat's diff; they win over git for the same file. */
   badges?: Record<string, ExplorerBadge>;
+  /** Bumped by App when files may have changed (end of a chat turn, window focus): git labels are read again. */
+  gitTick?: number;
   width: number;
   onResize: (width: number) => void;
   onOpen: (path: string) => void;
@@ -103,6 +109,7 @@ export function Explorer(props: {
 
   function refresh() {
     gen.current++;
+    setGitReload((n) => n + 1);
     setAllPaths(null);
     setAllError(undefined);
     const keep = ["", ...expanded];
@@ -124,11 +131,28 @@ export function Explorer(props: {
   const rootState = dirs.get("");
 
   // Folders that hold a badged file get a dot, like VS Code's git decorations.
-  const badgedDirs = useMemo(() => {
-    const out = new Map<string, ExplorerBadge>();
-    for (const [p, b] of Object.entries(props.badges ?? {})) for (const a of ancestors(p)) if (!out.has(a)) out.set(a, b);
-    return out;
-  }, [props.badges]);
+  // Git labels of the whole workspace (T-086), read on open, Refresh, and when App bumps `gitTick`
+  // (end of a chat turn, window focus). A failure just means no git labels.
+  const [gitFiles, setGitFiles] = useState<{ path: string; status: Badge }[]>([]);
+  const [gitReload, setGitReload] = useState(0);
+  useEffect(() => {
+    if (!workspace) return;
+    let stop = false;
+    window.silence
+      .rpc("fs.git_status", { workspace })
+      .then((r) => {
+        if (!stop) setGitFiles((r as { files: { path: string; status: Badge }[] }).files);
+      })
+      .catch(() => {
+        if (!stop) setGitFiles([]);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [workspace, props.gitTick, gitReload]);
+  const badges = useMemo(() => mergeBadges(gitFiles, props.badges), [gitFiles, props.badges]);
+  // Folders that hold a labelled file get a dot, like VS Code's git decorations.
+  const badgedDirs = useMemo(() => folderBadges(badges), [badges]);
 
   // Reveal the file open in the code view.
   useEffect(() => {
@@ -268,12 +292,12 @@ export function Explorer(props: {
                 {st.status === "error" ? t("explorer.loadFailed", { message: st.message }) : t("explorer.loading")}
               </div>
             ) : null;
-          const badge = node.dir ? badgedDirs.get(node.path) : props.badges?.[node.path];
+          const badge = node.dir ? badgedDirs.get(node.path) : badges[node.path];
           const cls = [
             "explorer-row",
             node.path === props.activePath ? "active" : "",
             node.path === cursor ? "cursor" : "",
-            badge ? `badge-${badge === "A" ? "add" : "mod"}` : "",
+            badge ? `badge-${BADGE_CLASS[badge]}` : "",
           ]
             .filter(Boolean)
             .join(" ");
@@ -301,7 +325,7 @@ export function Explorer(props: {
                 node.dir ? (
                   <span className="explorer-dot" />
                 ) : (
-                  <span className="explorer-badge" title={t(badge === "A" ? "explorer.added" : "explorer.modified")}>
+                  <span className="explorer-badge" title={t(BADGE_LABEL[badge])}>
                     {badge}
                   </span>
                 )

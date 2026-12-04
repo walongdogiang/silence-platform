@@ -290,6 +290,8 @@ export function App() {
   const [paneMax, setPaneMax] = useState(false);
   /** Left Explorer column (Ctrl+B): open state `silence.shell.explorer` (default open), width `silence.shell.explorerWidth`. */
   const [explorerOpen, setExplorerOpen] = useState(() => localStorage.getItem("silence.shell.explorer") !== "0");
+  /** Bumped when files may have changed (end of a chat turn, window focus): the Explorer reads git labels again (T-086). */
+  const [gitTick, setGitTick] = useState(0);
   const [explorerWidth, setExplorerWidth] = useState(() => {
     const raw = localStorage.getItem("silence.shell.explorerWidth");
     return clampExplorerWidth(raw ? Number(raw) : EXPLORER_DEFAULT);
@@ -651,6 +653,13 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [explorerWidth]);
 
+  // Back from another app (an editor, a terminal): files may have changed, read git labels again.
+  useEffect(() => {
+    const onFocus = () => setGitTick((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
   // App shortcuts pressed while the Preview page had focus come back from main: replay them here.
   useEffect(
     () =>
@@ -965,6 +974,7 @@ export function App() {
         ]);
         if (ev.final && !ev.ok && !here) flagBg();
       } else if (ev.type === "done") {
+        setGitTick((n) => n + 1);
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
           const sealed = thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs;
@@ -2305,6 +2315,7 @@ export function App() {
           wsName={wsName}
           activePath={reviewOpen ? file : null}
           badges={explorerBadges}
+          gitTick={gitTick}
           width={explorerWidth}
           onResize={setExplorerWidth}
           onOpen={(p) => void openFile(p)}
