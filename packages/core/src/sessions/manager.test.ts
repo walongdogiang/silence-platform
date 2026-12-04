@@ -26,7 +26,7 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.01, duration_ms: 10, stop_reason: "end_turn" };
 const text = (t: string) => ({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } });
 
-function setup(script: Script, opts: { deleteError?: Error; unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
+function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
   const home = tmp("core-home-");
   writeFileSync(path.join(home, "profile.md"), "TÃ´i lÃ  má»™t láº­p trÃ¬nh viÃªn.\n");
   mkdirSync(path.join(home, "plugin", ".claude-plugin"), { recursive: true });
@@ -73,6 +73,7 @@ function setup(script: Script, opts: { deleteError?: Error; unattended?: boolean
         return `refs/silence/snap/x/${turn}`;
       },
       newId: () => `core-${++n}`,
+      ...(opts.claudeDir ? { claudeDir: opts.claudeDir } : {}),
     },
   });
   const [a, b] = memoryPair();
@@ -301,6 +302,58 @@ describe("SessionManager", () => {
     // The user leaves Plan.
     await t.client.call("session.set_mode", { session_id: sid, mode: "agent" });
     expect(t.calls.modes).toEqual(["plan", "default"]);
+  });
+
+  it("plan mode: Claude writes its plan file, then submits an empty ExitPlanMode → plan shown from the file, turn stops (T-115)", async () => {
+    const claudeDir = tmp("core-claude-");
+    const planFile = path.join(claudeDir, "plans", "p.md");
+    const PLAN = "# Plan\n1. sửa a.txt\n";
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        outs.push(await hook("Write", { file_path: planFile, content: PLAN }, "w1"));
+        // The hook allowed it: Claude writes the file itself.
+        mkdirSync(path.dirname(planFile), { recursive: true });
+        writeFileSync(planFile, PLAN);
+        outs.push(await hook("ExitPlanMode", {}, "p1"));
+        outs.push(await hook("Write", { file_path: path.join(claudeDir, "plans", "x.txt"), content: "x" }, "w2"));
+        outs.push(await hook("Write", { file_path: path.join(claudeDir, "settings.json"), content: "{}" }, "w3"));
+        yield result;
+      },
+      { mode: "plan", claudeDir },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    const d = outs.map((x) => (x as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason?: string } }).hookSpecificOutput);
+    expect(d[0]!.permissionDecision).toBe("allow");
+    expect(d[1]).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: PLAN_SUBMITTED_REASON });
+    expect(t.events).toContainEqual({ type: "plan", markdown: PLAN });
+    // Only a Markdown file directly in the plans folder is Claude's plan; anything else stays read-only.
+    expect(d[2]).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: PLAN_MODE_REASON });
+    expect(d[3]).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: PLAN_MODE_REASON });
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+  });
+
+  it("plan mode: an empty ExitPlanMode without a plan file takes the turn's answer as the plan (T-115)", async () => {
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        yield { type: "assistant", message: { id: "m1", role: "assistant", content: [{ type: "text", text: "Kế hoạch: 1. sửa a.txt" }] }, parent_tool_use_id: null, session_id: "b-1" } as never;
+        outs.push(await hook("ExitPlanMode", {}, "p1"));
+        yield result;
+      },
+      { mode: "plan" },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect((outs[0] as { hookSpecificOutput: unknown }).hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: PLAN_SUBMITTED_REASON });
+    expect(t.events).toContainEqual({ type: "plan", markdown: "Kế hoạch: 1. sửa a.txt" });
   });
 
   it("plan mode with a backend without a plan tool: the last answer of the turn is the plan (T-103.9)", async () => {
