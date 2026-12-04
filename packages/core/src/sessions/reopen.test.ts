@@ -50,7 +50,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
       listExternal: async () => [],
       renameBackend: async (id, title, dir) => void renamed.push([id, title, dir]),
       snapshot: async (_root, _id, turn) => {
-        snaps.push(turn);
+        if (typeof turn === "number") snaps.push(turn);
         return null;
       },
       worktreeBase: tmp("reopen-wt-"),

@@ -124,9 +124,8 @@ class ClaudeSession implements SessionHandle {
       disallowedTools: Object.keys(DISALLOWED),
       systemPrompt: { type: "preset", preset: "claude_code", ...(s.systemAppend ? { append: s.systemAppend } : {}) },
       includePartialMessages: true,
-      // Rewind like the CLI's `/rewind` (T-032.3): Claude keeps a checkpoint of the files it edits per
-      // prompt; `replay-user-messages` gives the prompts their uuids in the stream.
-      enableFileCheckpointing: true,
+      // Prompts get their uuids in the stream (rewind cuts the transcript at them, T-032.3). Files are
+      // rewound by the core for every CLI (T-103.11), not by Claude's file checkpoint.
       extraArgs: { "replay-user-messages": null },
       hooks: { PreToolUse: [preToolUse] },
       canUseTool,
@@ -320,10 +319,6 @@ class ClaudeSession implements SessionHandle {
 
   async setModel(model?: string, _effort?: Effort): Promise<void> {
     await this.q.setModel(model);
-  }
-
-  async rewindFiles(userMessageId: string): Promise<void> {
-    await this.q.rewindFiles(userMessageId);
   }
 
   async contextUsage(): Promise<ContextSnapshot> {

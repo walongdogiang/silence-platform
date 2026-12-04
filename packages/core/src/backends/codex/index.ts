@@ -330,6 +330,7 @@ class CodexSession implements SessionHandle {
     const status = str(turn.status);
     const err = turn.error as { codexErrorInfo?: unknown } | null | undefined;
     const stop = this.interrupting || status === "interrupted" ? "interrupted" : status === "completed" ? "completed" : errorCode(err?.codexErrorInfo) === "quota_exhausted" ? "quota" : "error";
+    if (str(turn.id)) this.turnId = str(turn.id);
     this.endTurn(stop, typeof turn.durationMs === "number" ? turn.durationMs : undefined);
   }
 
@@ -337,8 +338,9 @@ class CodexSession implements SessionHandle {
     if (!this.running) return;
     this.running = false;
     this.interrupting = false;
+    const ref = this.turnId;
     this.turnId = "";
-    this.emit({ type: "turn.end", stop, durationMs: durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt : 0) });
+    this.emit({ type: "turn.end", stop, durationMs: durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt : 0), ...(ref ? { ref } : {}) });
   }
 
   private onExit(reason: string): void {
@@ -375,6 +377,12 @@ class CodexSession implements SessionHandle {
     if (!this.running || !this.turnId) return;
     this.interrupting = true;
     await this.rpc.request("turn/interrupt", { threadId: this.threadId, turnId: this.turnId }).catch(() => {});
+  }
+
+  /** Cut the thread's history before turn `beforeTurnRef` (T-103.11). Files are left alone: the core rewinds them. */
+  async revertTo(beforeTurnRef: string): Promise<void> {
+    if (this.running) throw new Error("a turn is running");
+    await this.rpc.request("thread/revert", { threadId: this.threadId, beforeTurnId: beforeTurnRef });
   }
 
   async setMode(mode: Mode): Promise<void> {

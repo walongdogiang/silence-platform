@@ -7,8 +7,9 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { changedSince, listSnapshots, takeSnapshot } from "../git/snapshot.js";
+import { changedSince, diffFiles, listSnapshots, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
 import { cutPoint } from "./rewind.js";
+import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
@@ -102,7 +103,7 @@ export interface SessionManagerOptions {
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
   /** Injected in tests; default `takeSnapshot`. */
-  snapshot?: (root: string, session: string, turn: number) => Promise<string | null>;
+  snapshot?: (root: string, session: string, name: SnapshotName) => Promise<string | null>;
   newId?: () => string;
 }
 
@@ -147,6 +148,10 @@ interface Session {
   linked?: string;
   /** User turn started and not yet closed by a `turn_end` record. */
   openTurn?: number;
+  /** The CLI's id of the turn now ending (from `turn.end`). */
+  turnRef?: string;
+  /** End snapshot + `turn_files` + `turn_end` of the last turn, still being written (T-103.11). */
+  closing?: Promise<void>;
   turn: number;
   running: boolean;
   /** This turn already took in outside content (web, MCP): the Risk Engine tightens shell calls. */
@@ -460,41 +465,117 @@ export class SessionManager {
     }
   }
 
+  /** Turn number of `keep_user_turns` (user messages kept): the first turn a rewind drops is `keep + 1`. */
+  private keepOf(p: Record<string, unknown>): number {
+    const keep = p.keep_user_turns;
+    if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
+    return keep;
+  }
+
+  /** `chat.jsonl` of a chat once the last turn's end is written. */
+  private async chatRecords(s: Session) {
+    await s.closing?.catch(() => {});
+    await this.settle();
+    return this.o.chats.read(s.id).catch(() => []);
+  }
+
   /**
-   * `session.rewind` (T-032.3): drop user message `keep_user_turns` and everything after it, like the
-   * CLI's `/rewind`. The Claude session is resumed at the entry just before it (cut before the first
-   * message: a new Claude session). `restore_files` also puts back the files Claude edited since then
-   * (Claude's file checkpoint); files that still differ from that turn's git snapshot (changed by a
-   * shell command, or by hand) are listed in `not_restored`, not overwritten.
+   * `session.rewind_preview` (T-103.11): what a code rewind to before user message `keep_user_turns`
+   * would do: files put back, removed, in conflict (changed after the AI), changed only by commands.
    */
-  async rewind(params: unknown): Promise<{ ok: true; files_restored?: boolean; not_restored?: string[] }> {
+  async rewindPreview(params: unknown): Promise<RewindPreview> {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    const keep = this.keepOf(p);
+    return previewRewind(s.cwd, s.id, keep + 1, await this.chatRecords(s));
+  }
+
+  /**
+   * `session.rewind` (T-032.3, T-103.11): go back to before user message `keep_user_turns`.
+   * `conversation` (default true): cut `chat.jsonl` there and the CLI's own history (Claude: reopen at
+   * the entry before it; Codex: `thread/revert`; others: a new session). `code`: put back the files
+   * turns from then on changed (core change record, every CLI), `files` = the paths picked (default:
+   * all but conflicts). `restore_files` (Studio before T-103.14) = code + conversation; `not_restored`
+   * = files left as they are.
+   */
+  async rewind(params: unknown): Promise<{ ok: true; files_restored?: boolean; not_restored?: string[]; restored?: number; removed?: number; skipped?: string[] }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const keep = p.keep_user_turns;
-    if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
+    const keep = this.keepOf(p);
+    const legacy = p.restore_files === true;
+    const code = legacy || p.code === true;
+    const conversation = p.conversation !== false;
+    if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
+    const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
+    const records = await this.chatRecords(s);
     const bid = await this.backendIdOf(s);
-    // No Claude session yet (nothing was sent): nothing to cut.
-    if (!bid) return { ok: true, ...(p.restore_files === true ? { files_restored: false, not_restored: [] } : {}) };
-    const point = await this.cutFor(s, bid, keep, str(p.text));
-    let notRestored: string[] | undefined;
-    if (p.restore_files === true) {
-      if (!s.handle.rewindFiles) throw new RpcFailure(ErrorCodes.InvalidRequest, "this backend cannot restore files");
-      await s.handle.rewindFiles(point.userUuid);
-      notRestored = (await changedSince(s.cwd, s.id, keep + 1).catch(() => null)) ?? [];
+
+    // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
+    const point = conversation && bid && s.backend === "claude" && keep > 0 ? await this.cutFor(s, bid, keep, str(p.text)) : null;
+    // Code next: a refusal leaves the conversation as it was.
+    let applied: RewindApplied | null = null;
+    let preview: RewindPreview | null = null;
+    if (code) {
+      preview = await previewRewind(s.cwd, s.id, keep + 1, records);
+      if (preview.unavailable && !legacy) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
+      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, keep + 1, preview, files);
     }
-    this.denyPending(s);
-    await s.handle.close();
-    s.backendSessionId = undefined;
-    s.handle = await this.startHandle(s, point.beforeUuid ? { backendSessionId: bid, fork: false, atMessageId: point.beforeUuid } : undefined);
-    s.turn = keep;
-    this.track(this.o.audit.append({ session: s.id, kind: "session.rewind", detail: { keep_user_turns: keep, restore_files: p.restore_files === true, ...(notRestored ? { not_restored: notRestored.length } : {}) } }));
-    return { ok: true, ...(notRestored ? { files_restored: true, not_restored: notRestored } : {}) };
+    const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
+    const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
+
+    if (conversation) {
+      // Codex id of the first turn dropped, read before the cut.
+      const ref = records.find((r) => r.type === "turn_end" && r.turn === keep + 1 && r.ref);
+      if (records.some((r) => r.type === "chat.start")) await this.o.chats.truncate(s.id, keep + 1);
+      if (bid) {
+        this.denyPending(s);
+        if (s.handle.revertTo && keep > 0 && ref?.type === "turn_end" && ref.ref) {
+          await s.handle.revertTo(ref.ref);
+        } else {
+          await s.handle.close();
+          s.backendSessionId = undefined;
+          s.handle = await this.startHandle(s, point?.beforeUuid ? { backendSessionId: bid, fork: false, atMessageId: point.beforeUuid } : undefined);
+        }
+      }
+      s.turn = keep;
+    }
+    const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};
+    await this.chatNow(s, {
+      type: "rewind",
+      to_turn: keep + 1,
+      code: Boolean(applied),
+      conversation,
+      ...(applied ? { snap: applied.snap, files: applied.files, ...counts } : {}),
+      ...(code ? { skipped: skipped.length } : {}),
+    });
+    this.track(
+      this.o.audit.append({
+        session: s.id,
+        kind: "session.rewind",
+        detail: { keep_user_turns: keep, conversation, code, ...counts, ...(code ? { skipped: skipped.length, ...(preview?.unavailable ? { unavailable: preview.unavailable } : {}) } : {}) },
+      }),
+    );
+    if (legacy) return { ok: true, files_restored: !preview?.unavailable, not_restored: preview?.unavailable ? [] : skipped };
+    return { ok: true, ...(code ? { ...counts, restored: applied?.restored ?? 0, removed: applied?.removed ?? 0, skipped } : {}) };
+  }
+
+  /** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it. */
+  async rewindUndo(params: unknown): Promise<{ ok: true; restored: number; removed: number }> {
+    const s = this.get(obj(params).session_id);
+    if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    const last = lastUndoable(await this.chatRecords(s));
+    if (!last) throw new RpcFailure(ErrorCodes.InvalidRequest, "no code rewind to undo (a turn ran since, or it was undone)");
+    const r = await undoRewind(s.cwd, s.id, last.snap, last.files);
+    await this.chatNow(s, { type: "rewind_undo", snap: last.snap });
+    this.track(this.o.audit.append({ session: s.id, kind: "session.rewind_undo", detail: { snap: last.snap, ...r } }));
+    return { ok: true, ...r };
   }
 
   /**
    * `session.fork` (T-032.3): a new chat in the same folder that continues a copy of this chat's
-   * Claude session (Claude `forkSession`), cut before `keep_user_turns` when given. The source is unchanged.
+   * Claude session (Claude `forkSession`), cut before `keep_user_turns` when given. `chat.jsonl` is
+   * copied up to the cut (T-103.11; code rewind in the new chat covers only its own turns). The source is unchanged.
    */
   async fork(params: unknown, ctx?: CallContext): Promise<{ session_id: string }> {
     const p = obj(params);
@@ -523,6 +604,12 @@ export class SessionManager {
       },
       ctx,
     );
+    // The new chat's conversation, up to the cut (T-103.11); its turns go on from there.
+    await s.closing?.catch(() => {});
+    await this.settle();
+    const copied = await this.o.chats.copyConversation(s.id, r.session_id, typeof keep === "number" ? keep + 1 : undefined).catch(() => 0);
+    const forked = this.sessions.get(r.session_id);
+    if (forked) forked.turn = copied;
     this.track(this.o.audit.append({ session: r.session_id, kind: "session.fork", detail: { from: s.id, ...(typeof keep === "number" ? { keep_user_turns: keep } : {}) } }));
     return { session_id: r.session_id };
   }
@@ -625,6 +712,8 @@ export class SessionManager {
 
   private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>): Promise<void> {
     s.queued = false;
+    // The last turn's end snapshot must not see this turn's edits.
+    await s.closing?.catch(() => {});
     s.turn += 1;
     s.openTurn = s.turn;
     this.chat(s, { type: "user", turn: s.turn, text, ...(images.length ? { images: images.length } : {}), ...(context ? { context_chars: context.length } : {}) });
@@ -1479,8 +1568,14 @@ export class SessionManager {
 
   private finishTurn(s: Session, stop: string): ClientEvent {
     if (s.openTurn !== undefined) {
-      this.chat(s, { type: "turn_end", turn: s.openTurn, stop });
+      const turn = s.openTurn;
+      const ref = s.turnRef;
       s.openTurn = undefined;
+      s.turnRef = undefined;
+      const edited = [...s.editedPaths].map((p) => path.resolve(s.cwd, p));
+      const closing = this.closeTurn(s, turn, stop, ref, s.snapshotTurn === turn, edited);
+      s.closing = closing;
+      this.track(closing);
     }
     s.running = false;
     s.verifyRound = 0;
@@ -1488,6 +1583,30 @@ export class SessionManager {
     this.denyPending(s);
     queueMicrotask(() => this.pump());
     return { type: "done", stop };
+  }
+
+  /**
+   * End of a turn in `chat.jsonl` (T-103.11): end snapshot, `turn_files` (start vs end, `by: tool` when
+   * the AI wrote the path with a write/edit tool this turn), then `turn_end`. Without git (no start
+   * snapshot) only `turn_end`. Never throws: a failed snapshot only loses the code rewind of this turn.
+   */
+  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, hasStart: boolean, edited: string[]): Promise<void> {
+    if (hasStart) {
+      try {
+        const end = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, `${turn}-end`);
+        const diff = end ? await diffFiles(s.cwd, s.id, turn, `${turn}-end`) : null;
+        const top = diff ? await repoTop(s.cwd) : null;
+        if (diff && top) {
+          const key = (p: string) => (process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p));
+          const byTool = new Set(edited.map(key));
+          const files = diff.map((f) => ({ ...f, by: byTool.has(key(path.resolve(top, f.path))) ? ("tool" as const) : ("other" as const) }));
+          await this.chatNow(s, { type: "turn_files", turn, files });
+        }
+      } catch {
+        /* no turn_files: this turn cannot be rewound for code */
+      }
+    }
+    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}) });
   }
 
   /** Files changed this turn: snapshot diff, or the paths the agent wrote/edited when there is no git. */
@@ -1706,6 +1825,7 @@ export class SessionManager {
       case "usage":
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };
       case "turn.end":
+        s.turnRef = ev.ref;
         // A Plan turn of a backend without a plan tool: its last answer is the plan (T-103.9).
         if (ev.stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.o.backends[s.backend]?.info.capabilities.planTool) {
           s.planSubmitted = true;

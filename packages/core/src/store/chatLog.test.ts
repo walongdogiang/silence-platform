@@ -83,3 +83,52 @@ describe("toolSummary", () => {
     expect(toolSummary("shell", { command: "x".repeat(500) })).toHaveLength(TOOL_SUMMARY_MAX);
   });
 });
+
+describe("ChatLog rewind and fork (T-103.11)", () => {
+  async function twoTurns(log: ChatLog, chat: string) {
+    await log.append(chat, { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
+    await log.append(chat, { type: "link", cli: "claude", session: "cs1" });
+    for (const turn of [1, 2]) {
+      await log.append(chat, { type: "user", turn, text: `q${turn}` });
+      await log.append(chat, { type: "assistant", turn, cli: "claude", text: `a${turn}` });
+      await log.append(chat, { type: "turn_files", turn, files: [{ path: `f${turn}.txt`, change: "added", by: "tool" }] });
+      await log.append(chat, { type: "turn_end", turn, stop: "completed" });
+    }
+  }
+
+  it("cuts before a turn, keeps name and archive flag, and seq goes on", async () => {
+    const log = new ChatLog(tmp());
+    await twoTurns(log, "c");
+    await log.append("c", { type: "title", text: "Tên", by: "user" });
+    const kept = await log.truncate("c", 2);
+    expect(kept.map((r) => r.type)).toEqual(["chat.start", "link", "user", "assistant", "turn_files", "turn_end", "title"]);
+    const rec = await log.append("c", { type: "rewind", to_turn: 2, code: false, conversation: true });
+    expect(rec.seq).toBe(Math.max(...kept.map((r) => r.seq)) + 1);
+    const st = await log.state("c");
+    expect(st.turns).toBe(1);
+    expect(st.title).toBe("Tên");
+  });
+
+  it("cut before the first turn keeps only the chat start; an append started together still lands after it", async () => {
+    const log = new ChatLog(tmp());
+    await twoTurns(log, "c");
+    const [kept] = await Promise.all([log.truncate("c", 1), log.append("c", { type: "rewind", to_turn: 1, code: false, conversation: true })]);
+    expect(kept.map((r) => r.type)).toEqual(["chat.start", "link"]);
+    const all = await log.read("c");
+    expect(all.map((r) => r.type)).toEqual(["chat.start", "link", "rewind"]);
+    expect(new Set(all.map((r) => r.seq)).size).toBe(3);
+  });
+
+  it("fork copies the conversation up to the cut, the source is unchanged", async () => {
+    const log = new ChatLog(tmp());
+    await twoTurns(log, "src");
+    const before = await log.read("src");
+    await log.append("dst", { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
+    expect(await log.copyConversation("src", "dst", 2)).toBe(1);
+    const dst = await log.read("dst");
+    expect(dst.map((r) => r.type)).toEqual(["chat.start", "user", "assistant", "turn_files", "turn_end"]);
+    expect(dst.map((r) => r.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(await log.read("src")).toEqual(before);
+    expect(await log.copyConversation("src", "all")).toBe(2);
+  });
+});

@@ -263,27 +263,44 @@ export type SessionSummary = {
 export type SessionResumeParams = { session_id: string };
 
 /**
- * `session.rewind` (0.1.16): drop a user message and everything after it from a live session
- * (memory + log). `keep_user_turns` = user messages kept before it; `text` = that message, to
- * find it if counts drifted. Workspace files are not touched.
+ * `session.rewind` (0.1.16, T-103.11): go back to before a user message. `keep_user_turns` = user
+ * messages kept before it; `text` = that message, to find it in Claude's session if counts drifted.
+ * `conversation` (default true): cut the chat's history (the core's `chat.jsonl` and the CLI's own).
+ * `code`: put back the files changed since then, from the core's per-turn git snapshots (every CLI,
+ * shell commands included); `files` = the paths picked from `session.rewind_preview` (default: all
+ * but `conflict`). Fails when the code cannot be rewound (`unavailable`).
  */
 export type SessionRewindParams = {
   session_id: string;
   keep_user_turns: number;
   text?: string;
-  /**
-   * Core only (T-032.3, Checkpoint Restore): also put back the files Claude edited since that message
-   * (Claude's file checkpoint). The Engine ignores it and the UI writes the files itself.
-   */
+  conversation?: boolean;
+  code?: boolean;
+  files?: string[];
+  /** Before T-103.14: code + conversation; unavailable code is reported as `files_restored: false`. */
   restore_files?: boolean;
 };
 /**
- * Engine: `dropped`. Core: `ok`; with `restore_files`, `files_restored: true` and `not_restored` =
- * files that still differ from that turn's start (changed by a shell command or by hand), left as they are.
+ * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are.
+ * With `restore_files`: `files_restored` and `not_restored` (= `skipped`).
  */
-export type SessionRewindResult = { dropped?: number; ok?: boolean; files_restored?: boolean; not_restored?: string[] };
+export type SessionRewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[]; files_restored?: boolean; not_restored?: string[] };
 
-/** `session.fork` (0.1.16): new live session with the source's history cut like rewind. Result `{ session_id }`. */
+/** `session.rewind_preview` (T-103.11): what a code rewind to before user message `keep_user_turns` would do. */
+export type SessionRewindPreviewParams = { session_id: string; keep_user_turns: number };
+/**
+ * `restore`: changed by the AI's write/edit tools, put back. `remove`: made by the AI since then, deleted.
+ * `conflict`: changed again after the AI (by hand, another chat): left alone unless picked.
+ * `other`: changed only by commands (shell) or outside the AI's tools: put back by default.
+ * `unavailable`: why the code cannot be rewound (not a git repo, snapshot pruned, turn older than T-103.11).
+ */
+export type SessionRewindPreviewResult = { restore: string[]; remove: string[]; conflict: string[]; other: string[]; unavailable?: string };
+
+/** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it (only until the next turn). */
+export type SessionRewindUndoParams = { session_id: string };
+export type SessionRewindUndoResult = { ok: true; restored: number; removed: number };
+
+/** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };
 
 /** `records` omit `messages_replaced`. Pending permissions and staged diffs are not restored. */
