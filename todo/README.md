@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-118
+Mã tiếp theo: T-119
 
 ## Now
 
@@ -33,6 +33,7 @@ Mã tiếp theo: T-118
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md)
+- T-118 File JSONL của lõi hỏng vĩnh viễn sau một dòng ghi dở (cúp điện, app bị tắt): cắt dòng cuối hỏng trước lần ghi đầu · [chi tiết](tasks/T-118-jsonl-torn-tail.md)
 
 
 ## Later
