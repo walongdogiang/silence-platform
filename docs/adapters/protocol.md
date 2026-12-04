@@ -138,6 +138,11 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |
 | `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước) |
 | `dispatch`, `dispatch_end` | như `delegate` | Giao việc và khi xong/hỏng |
+| `title` | `text`, `by` (`user` \| `cli`) | `session.rename` (`user`); `session.title` lấy được tên Claude tự đặt (`cli`, một lần). Tên `user` thắng `cli`, bản ghi sau thắng bản ghi trước |
+| `archived` | `value` | `session.archive` |
+| `imported` | `from: "events"` | Chat tạo trước `chat.jsonl`: lần đầu lõi ghi vào nó (đổi tên, lưu trữ, mở lại) thì chép `chat.start` + `link` từ `events.jsonl` rồi ghi dòng này; không chép tin nhắn cũ |
+
+Danh sách, tên, lưu trữ, xoá (T-103.10): `session.list` lấy tên và `archived` từ `chat.jsonl`, chỉ hỏi Claude tên cho chat chưa có `title` (chat cũ); đọc không bao giờ ghi. `session.rename`/`archive` ghi bản ghi trước rồi mới đẩy sang Claude (`synced`). `session.delete` xoá phiên Claude, rồi `sessions/<id>` và `chats/<id>`; CLI khác trong `link` không có lệnh xoá nên phiên của chúng còn lại. `session.prune` lấy lần dùng cuối từ `chat.jsonl` khi chat có lượt trong đó, không thì như trước (log + file chat của Claude).
 
 Ghi `chat.jsonl` lỗi không làm hỏng lượt: client nhận `trace` `chat_log_error`. Lời nhắc sửa lỗi do lõi gửi sau kiểm (`fixPrompt`) không ghi thành `user`; câu trả lời của nó nằm cùng lượt.
 

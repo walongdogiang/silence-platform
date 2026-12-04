@@ -398,6 +398,7 @@ describe("SessionManager", () => {
     expect(t.calls.deleted).toEqual(["b-1"]);
     expect(t.calls.close).toBeGreaterThan(0);
     expect(existsSync(path.join(t.dataDir, "sessions", sid))).toBe(false);
+    expect(existsSync(path.join(t.dataDir, "chats", sid))).toBe(false);
     const list = await t.client.call<{ sessions: unknown[] }>("session.list", { external: false });
     expect(list.sessions).toEqual([]);
     await expect(t.client.call("session.prompt", { session_id: sid, text: "y" })).rejects.toThrow(/unknown session/);
@@ -456,6 +457,108 @@ describe("SessionManager", () => {
     expect(t.calls.deleted).toEqual(["b-old"]);
     const left = await t.client.call<{ sessions: Array<{ session_id: string }> }>("session.list", { external: false });
     expect(left.sessions.map((s) => s.session_id).sort()).toEqual([open, "pinned", "recent"].sort());
+  });
+
+  it("name and archive flag live in chat.jsonl: Claude's name kept once, a user name wins, list asks Claude nothing (T-103.10)", async () => {
+    const t = setup(
+      async function* ({ input }) {
+        await input.next();
+        yield init;
+        yield result;
+      },
+      { info: async (id) => ({ sessionId: id, summary: "Tên Claude", lastModified: 1 }), external: [{ sessionId: "b-1", summary: "Tên khác trong kho Claude", lastModified: 1 }] },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Tên Claude" });
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Tên Claude" });
+    expect(t.calls.infoCalls).toBe(1); // kept in chat.jsonl after the first ask
+    type Row = { session_id: string; title: string; archived: boolean };
+    let list = await t.client.call<{ sessions: Row[] }>("session.list", { external: false });
+    expect(list.sessions).toEqual([expect.objectContaining({ session_id: sid, title: "Tên Claude", archived: false })]);
+    await t.client.call("session.rename", { session_id: sid, title: "Sửa login" });
+    await t.client.call("session.archive", { session_id: sid, archived: true });
+    list = await t.client.call<{ sessions: Row[] }>("session.list", { external: false });
+    expect(list.sessions).toEqual([expect.objectContaining({ title: "Sửa login", archived: true })]);
+    expect(await t.client.call("session.title", { session_id: sid })).toEqual({ title: "Sửa login" });
+    const recs = await new ChatLog(t.dataDir).read(sid);
+    expect(recs.filter((r) => r.type === "title" || r.type === "archived").map((r) => r.type === "title" ? [r.type, r.text, r.by] : [r.type, r.value])).toEqual([
+      ["title", "Tên Claude", "cli"],
+      ["title", "Sửa login", "user"],
+      ["archived", true],
+    ]);
+    expect(recs.some((r) => r.type === "imported")).toBe(false);
+
+    // Named before the first turn: kept although Claude has no session yet.
+    const fresh = await t.start();
+    expect(await t.client.call("session.rename", { session_id: fresh, title: "Chưa chạy" })).toEqual({ ok: true, synced: false });
+    expect(await t.client.call("session.title", { session_id: fresh })).toEqual({ title: "Chưa chạy" });
+  });
+
+  it("a chat older than chat.jsonl is listed from its event log without writing; the first write imports its start (T-103.10)", async () => {
+    const t = setup(async function* () {}, { external: [{ sessionId: "b-old", summary: "Tên cũ", lastModified: 1 }] });
+    const dir = path.join(t.dataDir, "sessions", "old-1");
+    mkdirSync(dir, { recursive: true });
+    const ts = new Date(Date.now() - 1000).toISOString();
+    writeFileSync(
+      path.join(dir, "events.jsonl"),
+      [
+        { v: 1, seq: 1, ts, session: "old-1", body: { type: "session.start", cwd: t.ws, backend: "claude", mode: "agent" } },
+        { v: 1, seq: 2, ts, session: "old-1", body: { type: "session.backend", backendSessionId: "b-old" } },
+      ].map((x) => JSON.stringify(x)).join("\n") + "\n",
+    );
+    const list = await t.client.call<{ sessions: Array<{ session_id: string; title: string; archived: boolean }> }>("session.list", { external: false });
+    expect(list.sessions).toEqual([expect.objectContaining({ session_id: "old-1", title: "Tên cũ", archived: false })]);
+    const chatDir = path.join(t.dataDir, "chats", "old-1");
+    expect(existsSync(chatDir)).toBe(false); // reads never import
+    await Promise.all([
+      t.client.call("session.rename", { session_id: "old-1", title: "Tên mới" }),
+      t.client.call("session.archive", { session_id: "old-1", archived: true }),
+    ]);
+    const recs = await new ChatLog(t.dataDir).read("old-1");
+    expect(recs.slice(0, 3)).toEqual([
+      expect.objectContaining({ type: "chat.start", cwd: t.ws, backend: "claude", mode: "agent" }),
+      expect.objectContaining({ type: "link", cli: "claude", session: "b-old" }),
+      expect.objectContaining({ type: "imported", from: "events" }),
+    ]);
+    expect(recs.filter((r) => r.type === "chat.start")).toHaveLength(1); // two writes together import once
+    expect(recs.slice(3).map((r) => r.type).sort()).toEqual(["archived", "title"]);
+    expect(t.calls.renamed).toEqual([["b-old", "Tên mới", t.ws]]);
+  });
+
+  it("session.prune takes the last use from chat.jsonl when the turns are there, without asking Claude (T-103.10)", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const t = setup(async function* () {}, { info: async (id) => ({ sessionId: id, summary: "s", lastModified: now }) });
+    const old = new Date(now - 60 * day).toISOString();
+    const write = (id: string, chatTs: string) => {
+      const dir = path.join(t.dataDir, "sessions", id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        path.join(dir, "events.jsonl"),
+        [
+          { v: 1, seq: 1, ts: old, session: id, body: { type: "session.start", cwd: t.ws, backend: "claude", mode: "agent" } },
+          { v: 1, seq: 2, ts: old, session: id, body: { type: "session.backend", backendSessionId: `b-${id}` } },
+        ].map((x) => JSON.stringify(x)).join("\n") + "\n",
+      );
+      const cdir = path.join(t.dataDir, "chats", id);
+      mkdirSync(cdir, { recursive: true });
+      writeFileSync(
+        path.join(cdir, "chat.jsonl"),
+        [
+          { v: 1, seq: 1, ts: old, type: "chat.start", cwd: t.ws, backend: "claude", mode: "agent" },
+          { v: 1, seq: 2, ts: chatTs, type: "user", turn: 1, text: "x" },
+        ].map((x) => JSON.stringify(x)).join("\n") + "\n",
+      );
+    };
+    write("stale", old);
+    write("used", new Date(now - day).toISOString());
+    const r = await t.client.call<{ deleted: string[] }>("session.prune", { older_than_days: 30 });
+    expect(r.deleted).toEqual(["stale"]);
+    expect(t.calls.infoCalls).toBe(0); // the Claude transcript is not read for these chats
+    expect(existsSync(path.join(t.dataDir, "chats", "stale"))).toBe(false);
+    expect(existsSync(path.join(t.dataDir, "chats", "used"))).toBe(true);
   });
 
   it("set_mode reaches the backend and switches ask-mode enforcement; set_model too", async () => {

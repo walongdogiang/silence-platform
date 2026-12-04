@@ -9,6 +9,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { ChatLog } from "../store/chatLog.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -166,6 +167,10 @@ describe("reopen a chat after a restart", () => {
     await fourth.client.call<Created>("session.create", { workspace: root, reopen_session_id: legacy });
     expect(await fourth.client.call("session.prompt", { session_id: legacy, text: "next" })).toMatchObject({ turn: 5 });
     expect(fourth.snaps).toEqual([5]);
+    // Reopening imported its start before the new turn (T-103.10).
+    const types = (await new ChatLog(dataDir).read(legacy)).map((r) => r.type);
+    expect(types.slice(0, 2)).toEqual(["chat.start", "imported"]);
+    expect(types.indexOf("user")).toBeGreaterThan(1);
   });
 
   it("renaming an id the core never saw reports not synced instead of failing", async () => {

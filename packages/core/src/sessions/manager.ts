@@ -20,7 +20,7 @@ import { askModeAllows, ASK_MODE_REASON, impactOf, levelOf, modeAction, normaliz
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import type { EventLog } from "../store/eventLog.js";
-import { toolSummary, type ChatBody, type ChatLog } from "../store/chatLog.js";
+import { toolSummary, type ChatBody, type ChatLog, type ChatState } from "../store/chatLog.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
@@ -238,6 +238,8 @@ export class SessionManager {
   private maxConcurrent: number;
   /** Lesson proposals waiting for review (roadmap 1.9), by id. */
   private readonly lessons = new Map<string, { lesson: string; ctx: LessonContext; proposal: LessonProposal; at: number }>();
+  /** Older chats being given a `chat.start` (T-103.10), so two writes started together import once. */
+  private readonly importing = new Map<string, Promise<void>>();
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
@@ -341,6 +343,8 @@ export class SessionManager {
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     if (reopen) {
+      // A chat older than `chat.jsonl` gets its start there before its new turns (T-103.10).
+      await this.ensureChatStart(id).catch(() => undefined);
       // Turn numbers go on from the last run (T-098): `chat.jsonl`, else the chat's git snapshots.
       const st = await this.o.chats.state(id).catch(() => null);
       s.turn = st?.turns || Math.max(0, ...(await listSnapshots(s.cwd, id).catch(() => [])));
@@ -842,24 +846,66 @@ export class SessionManager {
     return { ok: true };
   }
 
+  /** `chat.jsonl` state of a chat; `null` when it cannot be read (a broken file must not hide the chat). */
+  private chatState(id: string): Promise<ChatState | null> {
+    return this.o.chats.state(id).catch(() => null);
+  }
+
+  /**
+   * Make sure a chat's `chat.jsonl` starts with `chat.start` before the core writes to it (T-103.10). A chat
+   * made before `chat.jsonl` gets its start and CLI link copied from `events.jsonl`, then `imported`.
+   * Its old messages are not copied: the UI keeps its own copy, and the CLI's transcript is reachable
+   * through the link. Reads never import; only the first write does ("lazy").
+   */
+  private ensureChatStart(id: string): Promise<void> {
+    const running = this.importing.get(id);
+    if (running) return running;
+    const job = (async () => {
+      if ((await this.o.chats.state(id)).started) return;
+      const recs = await this.o.log.read(id);
+      const start = recs.find((r) => r.body.type === "session.start");
+      if (!start || start.body.type !== "session.start") return;
+      const { cwd, backend, mode, model } = start.body;
+      const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
+      await this.o.chats.append(id, { type: "chat.start", cwd, backend, mode, ...(model ? { model } : {}) });
+      if (b?.body.type === "session.backend") await this.o.chats.append(id, { type: "link", cli: backend, session: b.body.backendSessionId });
+      await this.o.chats.append(id, { type: "imported", from: "events" });
+    })().finally(() => this.importing.delete(id));
+    this.importing.set(id, job);
+    return job;
+  }
+
+  /** Append one chat-level record (name, archive flag), importing an older chat first. */
+  private async chatRecord(id: string, body: ChatBody): Promise<void> {
+    await this.ensureChatStart(id);
+    await this.o.chats.append(id, body);
+  }
+
   async list(params: unknown): Promise<{ sessions: unknown[]; external: unknown[] }> {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     await this.settle();
     const ours = await this.o.log.list();
     const live = new Set(this.sessions.keys());
-    const titles = await this.backendTitles(ours.map((r) => r.backendSessionId).filter((x): x is string => Boolean(x)));
+    const states = new Map(await Promise.all(ours.map(async (r) => [r.id, await this.chatState(r.id)] as const)));
+    // The name lives in `chat.jsonl`; ask Claude only for chats that have none there yet (older chats).
+    const titles = await this.backendTitles(ours.filter((r) => !states.get(r.id)?.title).map((r) => r.backendSessionId).filter((x): x is string => Boolean(x)));
     const sessions = ours
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
-      .map((r) => ({
-        session_id: r.id,
-        workspace: r.cwd,
-        backend: r.backend,
-        title: (r.backendSessionId && titles.get(r.backendSessionId)) || r.title || "",
-        created_at: r.startedAt,
-        updated_at: r.updatedAt,
-        live: live.has(r.id),
-        ...(r.backendSessionId ? { backend_session_id: r.backendSessionId } : {}),
-      }));
+      .map((r) => {
+        const st = states.get(r.id);
+        const updated = st?.updatedAt && st.updatedAt > r.updatedAt ? st.updatedAt : r.updatedAt;
+        return {
+          session_id: r.id,
+          workspace: r.cwd,
+          backend: r.backend,
+          title: st?.title || (r.backendSessionId && titles.get(r.backendSessionId)) || r.title || "",
+          created_at: r.startedAt,
+          updated_at: updated,
+          archived: st?.archived ?? false,
+          live: live.has(r.id),
+          ...(r.backendSessionId ? { backend_session_id: r.backendSessionId } : {}),
+        };
+      })
+      .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
     let external: unknown[] = [];
     if (this.o.listExternal && p.external !== false) {
       const known = new Set(ours.map((r) => r.backendSessionId).filter(Boolean));
@@ -918,6 +964,10 @@ export class SessionManager {
    */
   async title(params: unknown): Promise<{ title: string }> {
     const { cwd, backendSessionId } = await this.backendOf(params);
+    const id = str(obj(params).session_id)!;
+    // Named already (by the user, or by Claude on an earlier ask): `chat.jsonl` is the source (T-103.10).
+    const known = (await this.chatState(id))?.title;
+    if (known) return { title: known };
     const info = this.o.sessionInfo;
     if (!backendSessionId || !info) return { title: "" };
     const { tries, delayMs } = this.o.titleRetry ?? { tries: 3, delayMs: 3000 };
@@ -926,7 +976,11 @@ export class SessionManager {
       try {
         const x = await info(backendSessionId, cwd);
         const t = x ? backendTitle(x) : "";
-        if (t) return { title: t };
+        if (t) {
+          // Kept once; a failed write only means Claude is asked again next time.
+          await this.chatRecord(id, { type: "title", text: t, by: "cli" }).catch(() => undefined);
+          return { title: t };
+        }
       } catch {
         /* transcript not written yet: try again */
       }
@@ -945,7 +999,9 @@ export class SessionManager {
     });
     if (!known) return { ok: true, synced: false };
     const { cwd, backendSessionId } = known;
-    // No turn yet: Claude has no session to rename; the UI title is all there is.
+    // The core keeps the name (T-103.10), then pushes it to Claude one way.
+    await this.chatRecord(str(obj(params).session_id)!, { type: "title", text: title, by: "user" });
+    // No turn yet: Claude has no session to rename.
     if (!backendSessionId || !this.o.renameBackend) return { ok: true, synced: false };
     await this.o.renameBackend(backendSessionId, title, cwd);
     return { ok: true, synced: true };
@@ -958,6 +1014,7 @@ export class SessionManager {
       if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
       throw e;
     });
+    if (known) await this.chatRecord(str(obj(params).session_id)!, { type: "archived", value: archived });
     if (!known?.backendSessionId || !this.o.archiveBackend) return { ok: true, synced: false };
     await this.o.archiveBackend(known.backendSessionId, archived);
     return { ok: true, synced: true };
@@ -996,7 +1053,9 @@ export class SessionManager {
         if (!/not found/i.test(e instanceof Error ? e.message : String(e))) return "failed";
       }
     }
+    // Other CLIs in the chat's links (Codex, agy, after T-103.5) have no delete call: their sessions stay.
     await this.o.log.remove(id);
+    await this.o.chats.remove(id);
     return "deleted";
   }
 
@@ -1016,7 +1075,11 @@ export class SessionManager {
     const deleted: string[] = [];
     for (const r of await this.o.log.list()) {
       if (keep.has(r.id) || this.sessions.has(r.id) || Date.parse(r.updatedAt) >= cutoff) continue;
-      if (r.backendSessionId && this.o.sessionInfo) {
+      const st = await this.chatState(r.id);
+      if (st?.turns) {
+        // The turns are in `chat.jsonl` (T-103.4): its last record is the last use, no need to ask Claude.
+        if (st.updatedAt && Date.parse(st.updatedAt) >= cutoff) continue;
+      } else if (r.backendSessionId && this.o.sessionInfo) {
         // No folder: search every project, since the chat's worktree may be gone already.
         const info = await this.o.sessionInfo(r.backendSessionId).catch(() => undefined);
         if (info && info.lastModified >= cutoff) continue;

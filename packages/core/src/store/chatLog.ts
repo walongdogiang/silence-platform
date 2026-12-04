@@ -3,6 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
@@ -22,7 +23,12 @@ export type ChatBody =
   | { type: "link"; cli: string; session: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
-  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string };
+  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string }
+  /** Chat name (T-103.10). `user` (renamed) wins over `cli` (the name the CLI gave it); later wins within a kind. */
+  | { type: "title"; text: string; by: "user" | "cli" }
+  | { type: "archived"; value: boolean }
+  /** The chat was made before `chat.jsonl` and its start was copied from `from` on the first write (T-103.10). */
+  | { type: "imported"; from: "events" };
 
 export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;
 
@@ -33,6 +39,12 @@ export interface ChatState {
   turns: number;
   /** Latest session per CLI. */
   links: Map<string, string>;
+  /** Has a `chat.start` record (false: a chat made before `chat.jsonl`, or none at all). */
+  started: boolean;
+  title?: string;
+  titleBy?: "user" | "cli";
+  archived: boolean;
+  startedAt?: string;
   updatedAt?: string;
 }
 
@@ -69,18 +81,31 @@ export class ChatLog {
     return readJsonl<ChatRecord>(this.file(chat));
   }
 
-  /** Folder, backend, turn count and CLI links of a chat; `turns: 0` and no links when it has no file. */
+  /** Folder, backend, turn count, CLI links, name and archive flag of a chat; empty state when it has no file. */
   async state(chat: string): Promise<ChatState> {
-    const out: ChatState = { turns: 0, links: new Map() };
+    const out: ChatState = { turns: 0, links: new Map(), started: false, archived: false };
     for (const r of await this.read(chat)) {
       out.updatedAt = r.ts;
       if (r.type === "chat.start") {
+        out.started = true;
+        out.startedAt = r.ts;
         out.cwd = r.cwd;
         out.backend = r.backend;
       } else if (r.type === "user" && r.turn > out.turns) out.turns = r.turn;
       else if (r.type === "link") out.links.set(r.cli, r.session);
+      else if (r.type === "title" && r.text && (r.by === "user" || out.titleBy !== "user")) {
+        out.title = r.text;
+        out.titleBy = r.by;
+      } else if (r.type === "archived") out.archived = r.value;
     }
     return out;
+  }
+
+  /** Delete a chat's folder (chat deleted or pruned). Missing = nothing to do. */
+  async remove(chat: string): Promise<void> {
+    const file = this.file(chat);
+    this.seqs.delete(chat);
+    await rm(path.dirname(file), { recursive: true, force: true });
   }
 }
 
