@@ -49,7 +49,7 @@ Kiểm kê 2026-12-04 (rg trên `origin/main` sau PR #159): Studio main và `pac
 - [x] Không còn chỗ dùng (khác chú thích lịch sử) trỏ tới Rust — kiểm: `rg -i "crates/|cargo|silence-engine|build:engine" --glob '!todo/**' --glob '!docs/adr/**'` → còn: luật rủi ro `cargo …` cho dự án Rust của user (policy, corpus, risk-catalog, chatMeta), dữ liệu test (`verify.test.ts`, `risk.test.ts`, `syntax.test.ts`, `fileIcons.ts`), docs ghi lịch sử (phần Engine của `permissions.md` đã đánh dấu, `pr-watch.md`, `migration.md`, `codemap.md`, `docs/README.md`)
 - [x] TS xanh → tsc core + Studio OK; vitest core 281 pass / 6 skip, Studio 371 pass — kiểm: `npx tsc --noEmit -p apps/studio`, `npm run typecheck --workspace @silence/core`, `npm test --workspace @silence/studio`, `npm test --workspace @silence/core`
 - [x] Kit xanh → test:todo 42 pass, test:pr-merge 8 pass, check:rules OK, check:docs OK — kiểm: `npm run test:todo`, `npm run test:pr-merge`, `npm run check:rules`, `npm run check:docs`
-- [ ] CI chỉ còn `changes`, `studio`, `ci-ok` và `ci-ok` xanh trên PR — kiểm: `gh pr checks`
+- [x] CI chỉ còn `changes`, `studio`, `ci-ok` và `ci-ok` xanh trên PR → PR #160: changes, studio, ci-ok, docs-check pass — kiểm: `gh pr checks`
 - [x] `npm run studio` khởi động không build Engine — kiểm: chuỗi script `studio` → `dev` (`predev` chỉ build `@silence/core`), không còn `prestudio`; `npx electron-vite build` của Studio xanh. Chưa mở cửa sổ app thật (nằm trong dòng `(user)`)
 - [ ] (user) Mở Studio thật, gửi một lượt chat, xem diff và terminal vẫn chạy
 
