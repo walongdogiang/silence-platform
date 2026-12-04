@@ -2,7 +2,7 @@
 id: T-103
 title: Đa AI - các AI tự giao việc cho nhau (Claude, Codex, agy)
 type: feature
-status: todo
+status: in-progress
 area: [core, studio, docs]
 size: L
 model: opus
@@ -51,7 +51,7 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 - [x] T-103.2 Adapter Codex (`app-server`), Codex nhận việc review · [chi tiết](T-103.2-codex-adapter.md) · blocked-by: T-103.1
 - [x] T-103.3 Adapter agy (ACP, `strict`), agy nhận việc review · [chi tiết](T-103.3-agy-adapter.md) · blocked-by: T-103.1
 - [x] T-103.4 Lõi tự lưu chat (`chat.jsonl`): kho, ghi từng lượt, `link`, chuyển `dispatch`, đếm lượt liên tục (gộp T-098) · [chi tiết](T-103.4-chat-store.md)
-- [ ] T-103.10 Danh sách, tên, lưu trữ, xoá chat đọc từ `chat.jsonl`; nhập chat cũ · [chi tiết](T-103.10-chat-list.md) · blocked-by: T-103.4
+- [x] T-103.10 Danh sách, tên, lưu trữ, xoá chat đọc từ `chat.jsonl`; nhập chat cũ · [chi tiết](T-103.10-chat-list.md) · blocked-by: T-103.4
 - [ ] T-103.11 Rewind trên `chat.jsonl` + bản chụp git, thêm "chỉ trả code" (T-096 phần 1) · [chi tiết](T-103.11-rewind-chat-store.md) · blocked-by: T-103.4
 - [ ] T-103.12 Điền bù `chat.jsonl` từ lịch sử CLI sau restart giữa lượt · [chi tiết](T-103.12-chat-backfill.md) · blocked-by: T-103.4
 - [ ] T-103.13 Rewind "tóm tắt từ đây / tới đây" (T-096 phần 2) · [chi tiết](T-103.13-rewind-summarize.md) · blocked-by: T-103.11, T-103.5

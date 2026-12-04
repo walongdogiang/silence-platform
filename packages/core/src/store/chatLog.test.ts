@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -41,7 +41,7 @@ describe("ChatLog", () => {
 
   it("state: folder, last turn, latest link per CLI", async () => {
     const log = new ChatLog(tmp());
-    expect(await log.state("c1")).toEqual({ turns: 0, links: new Map() });
+    expect(await log.state("c1")).toEqual({ turns: 0, links: new Map(), started: false, archived: false });
     await log.append("c1", { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
     await log.append("c1", { type: "link", cli: "claude", session: "b-1" });
     await log.append("c1", { type: "user", turn: 1, text: "a" });
@@ -54,6 +54,23 @@ describe("ChatLog", () => {
       ["claude", "b-2"],
       ["codex", "t-1"],
     ]);
+  });
+
+  it("state: a user title wins over a later CLI title; the last archived record counts; remove deletes the folder", async () => {
+    const log = new ChatLog(tmp());
+    await log.append("c1", { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
+    await log.append("c1", { type: "title", text: "Tên Claude", by: "cli" });
+    expect(await log.state("c1")).toMatchObject({ started: true, title: "Tên Claude", titleBy: "cli", archived: false, startedAt: expect.any(String) });
+    await log.append("c1", { type: "title", text: "Sửa login", by: "user" });
+    await log.append("c1", { type: "title", text: "Tên khác", by: "cli" });
+    await log.append("c1", { type: "archived", value: true });
+    expect(await log.state("c1")).toMatchObject({ title: "Sửa login", titleBy: "user", archived: true });
+    await log.append("c1", { type: "archived", value: false });
+    await log.append("c1", { type: "title", text: "Đổi lần hai", by: "user" });
+    expect(await log.state("c1")).toMatchObject({ title: "Đổi lần hai", archived: false });
+    await log.remove("c1");
+    expect(existsSync(path.dirname(log.file("c1")))).toBe(false);
+    await log.remove("c1"); // missing: no error
   });
 });
 
