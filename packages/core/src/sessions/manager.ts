@@ -1285,7 +1285,8 @@ export class SessionManager {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
             mode: "ask",
-            ...(s.model ? { model: s.model } : {}),
+            // The chat's model names a model of its own backend; another CLI uses its own default.
+            ...(s.model && a.cli === s.backend ? { model: s.model } : {}),
             systemAppend: CHILD_SYSTEM,
             limits: { maxTurns: CHILD_MAX_TURNS },
             ...(s.projectConfig ? {} : { projectConfig: false }),

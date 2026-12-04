@@ -1,0 +1,390 @@
+// Codex CLI backend through `codex app-server` (JSON-RPC over stdio; ADR 0007, docs/adapters/codex-app-server.md).
+// The core decides every tool call: Codex runs with `approvalPolicy: "untrusted"`, so every command and
+// file change is a server → client approval request that waits for `hooks.decide`. A failure is a decline,
+// an unknown request is a JSON-RPC error, never an approval.
+import { spawn } from "node:child_process";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, CoreTool, Decision, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "./rpc.js";
+import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, type CodexFileChange } from "./toolMap.js";
+
+export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
+
+export interface CodexBackendOptions {
+  /** Injected in tests (fake app-server); defaults to spawning `codex app-server`. */
+  spawnFn?: SpawnFn;
+  /** Environment for the child (default `process.env`; Codex reads its own login from `~/.codex`). */
+  env?: NodeJS.ProcessEnv;
+}
+
+export const CODEX_CAPABILITIES: Capabilities = {
+  interrupt: true,
+  resume: true,
+  fork: false,
+  setMode: true,
+  setModel: false,
+  partialText: true,
+  cost: "none",
+  quotaEvents: true,
+  decide: "callback",
+  images: false,
+  sandbox: ["macos", "linux"],
+  externalSessions: false,
+};
+
+/** Codex version the request/notification names were checked against (ADR 0007 → Đã kiểm). */
+const CHECKED_VERSION = "0.173.0";
+
+const NOT_FOUND_HINT = "Codex CLI not found: install it (`npm i -g @openai/codex`) and run `codex login`.";
+
+function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
+  const win = process.platform === "win32";
+  // On Windows `codex` is an npm `.cmd` shim, which needs a shell; the arguments are fixed, nothing from the user.
+  return spawn(win ? "codex.cmd" : "codex", ["app-server"], { stdio: ["pipe", "pipe", "pipe"], shell: win, windowsHide: true, env });
+}
+
+export class CodexBackend implements Backend {
+  readonly info = { id: "codex", version: CHECKED_VERSION, capabilities: CODEX_CAPABILITIES };
+
+  constructor(private readonly opts: CodexBackendOptions = {}) {}
+
+  async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
+    const s = new CodexSession(start, hooks, this.opts);
+    await s.open();
+    return s;
+  }
+}
+
+/** Codex sandbox for a 5ilence work mode (the core enforces Ask/Plan too; this is the second wall). */
+const sandboxOf = (mode: Mode) => (mode === "agent" ? "workspace-write" : "read-only");
+const sandboxPolicyOf = (mode: Mode) => (mode === "agent" ? { type: "workspaceWrite" } : { type: "readOnly" });
+
+/** JSON Schema for a core tool's simple params (Codex `dynamicTools`). */
+function inputSchema(t: CoreTool): Record<string, unknown> {
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const [name, p] of Object.entries(t.params)) {
+    properties[name] = p.type === "string[]" ? { type: "array", items: { type: "string" }, description: p.description } : { type: "string", description: p.description, ...(p.enum ? { enum: p.enum } : {}) };
+    if (p.required) required.push(name);
+  }
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+function errorCode(info: unknown): BackendErrorCode {
+  switch (typeof info === "string" ? info : "") {
+    case "usageLimitExceeded":
+      return "quota_exhausted";
+    case "rateLimitExceeded":
+      return "rate_limited";
+    case "serverOverloaded":
+      return "overloaded";
+    case "unauthorized":
+      return "auth_required";
+    default:
+      return "internal";
+  }
+}
+
+interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+  cacheWriteInputTokens?: number;
+}
+
+class CodexSession implements SessionHandle {
+  private readonly rpc: RpcPeer;
+  private threadId = "";
+  private turnId = "";
+  private model = "";
+  private mode: Mode;
+  /** Sandbox to send with the next `turn/start` after `setMode`. */
+  private modeChanged = false;
+  private turnStartedAt = 0;
+  private running = false;
+  private closed = false;
+  private interrupting = false;
+  /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
+  private readonly items = new Map<string, Record<string, unknown>>();
+  private usageTotal: Usage | undefined;
+  private usageAtTurnStart: Usage | undefined;
+  private version = "";
+
+  constructor(
+    private readonly start: StartOptions,
+    private readonly hooks: BackendHooks,
+    opts: CodexBackendOptions,
+  ) {
+    this.mode = start.mode;
+    let proc: RpcProcess;
+    const spawnFn = opts.spawnFn ?? defaultSpawn;
+    try {
+      proc = spawnFn(opts.env ?? process.env);
+    } catch (e) {
+      throw new Error(`${NOT_FOUND_HINT} (${e instanceof Error ? e.message : String(e)})`);
+    }
+    this.rpc = new RpcPeer(proc, {
+      onRequest: (m, p) => this.onRequest(m, (p ?? {}) as Record<string, unknown>),
+      onNotify: (m, p) => this.onNotify(m, (p ?? {}) as Record<string, unknown>),
+      onExit: (reason) => this.onExit(reason),
+    });
+  }
+
+  /** initialize → thread/start (or thread/resume); emits `ready`. Throws with a clear reason. */
+  async open(): Promise<void> {
+    const s = this.start;
+    try {
+      const init = await this.rpc.request<Record<string, unknown>>("initialize", {
+        clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" },
+        capabilities: { experimentalApi: Boolean(s.coreTools?.length) },
+      });
+      this.version = str(init?.userAgent);
+      this.rpc.notify("initialized");
+      const common = {
+        cwd: s.cwd,
+        approvalPolicy: "untrusted",
+        sandbox: sandboxOf(s.mode),
+        ...(s.model ? { model: s.model } : {}),
+        ...(s.systemAppend ? { developerInstructions: s.systemAppend } : {}),
+        // A repo config the user did not approve: do not load its AGENTS.md (docs/adapters/codex-app-server.md).
+        ...(s.projectConfig === false ? { config: { project_doc_max_bytes: 0 } } : {}),
+      };
+      const tools = s.coreTools?.length ? { dynamicTools: s.coreTools.map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: inputSchema(t) })) } : {};
+      const res = s.resume
+        ? await this.rpc.request<Record<string, unknown>>("thread/resume", { threadId: s.resume.backendSessionId, ...common })
+        : await this.rpc.request<Record<string, unknown>>("thread/start", { ...common, ...tools });
+      const thread = (res?.thread ?? {}) as Record<string, unknown>;
+      this.threadId = str(thread.id) || s.resume?.backendSessionId || "";
+      this.model = str(res?.model);
+    } catch (e) {
+      this.rpc.close();
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new Error(/ENOENT|is not recognized|command not found/i.test(msg) ? `${NOT_FOUND_HINT} (${msg})` : `Codex could not start: ${msg}`);
+    }
+    this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: this.version, auth: { source: "codex" } });
+  }
+
+  private emit(e: BackendEvent): void {
+    try {
+      this.hooks.emit(e);
+    } catch {
+      /* a listener error must not break the stream */
+    }
+  }
+
+  /** Ask the core; a failure is a deny, never an allow. */
+  private async decide(call: ToolCall): Promise<Decision> {
+    try {
+      return await this.hooks.decide(call);
+    } catch (e) {
+      return { action: "deny", reason: `harness unavailable: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
+  // ---- server → client requests --------------------------------------------------------------
+
+  private async onRequest(method: string, p: Record<string, unknown>): Promise<unknown> {
+    switch (method) {
+      case "item/commandExecution/requestApproval": {
+        const d = await this.decide(commandCall(p, this.start.cwd));
+        return { decision: d.action === "deny" ? (d.interrupt ? "cancel" : "decline") : "accept" };
+      }
+      case "item/fileChange/requestApproval": {
+        const itemId = str(p.itemId);
+        const changes = (this.items.get(itemId)?.changes as CodexFileChange[] | undefined) ?? [];
+        // No item seen: nothing to judge, so no approval.
+        if (!changes.length) return { decision: "decline" };
+        for (const call of fileChangeCalls(itemId, changes, this.start.cwd)) {
+          const d = await this.decide(call);
+          if (d.action === "deny") return { decision: d.interrupt ? "cancel" : "decline" };
+        }
+        return { decision: "accept" };
+      }
+      case "item/permissions/requestApproval":
+        // 5ilence does not widen Codex's sandbox mid-turn: grant nothing.
+        return { permissions: {}, scope: "turn" };
+      case "mcpServer/elicitation/request": {
+        const call = mcpCall(p, this.start.cwd, `elicit-${Date.now()}`);
+        if (!call) return { action: "decline" };
+        const d = await this.decide(call);
+        return { action: d.action === "deny" ? "decline" : "accept", content: {} };
+      }
+      case "item/tool/call":
+        return this.runCoreTool(p);
+      case "item/tool/requestUserInput":
+        // Questions to the user from Codex: not wired yet (T-103.5, Codex as the chat's AI).
+        return { answers: {} };
+      default:
+        throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
+    }
+  }
+
+  /** A core tool (`delegate`) Codex called through `dynamicTools`: decide, run, answer. */
+  private async runCoreTool(p: Record<string, unknown>): Promise<unknown> {
+    const call = coreToolCall(p, this.start.cwd);
+    const tool = this.start.coreTools?.find((t) => t.name === call.name);
+    const reply = (text: string, success: boolean) => ({ success, contentItems: [{ type: "inputText", text }] });
+    if (!tool) return reply(`unknown tool ${call.name}`, false);
+    const d = await this.decide(call);
+    if (d.action === "deny") return reply(`denied by 5ilence: ${d.reason}`, false);
+    this.emit({ type: "tool.start", callId: call.callId, name: call.name, args: call.args });
+    let out: { text: string; isError?: boolean };
+    try {
+      out = await tool.run(d.action === "modify" ? d.input : call.args);
+    } catch (e) {
+      out = { text: e instanceof Error ? e.message : String(e), isError: true };
+    }
+    this.emit({ type: "tool.end", callId: call.callId, ok: !out.isError, output: out.text.slice(0, 8000), untrusted: false });
+    return reply(out.text, !out.isError);
+  }
+
+  // ---- notifications ---------------------------------------------------------------------------
+
+  private onNotify(method: string, p: Record<string, unknown>): void {
+    switch (method) {
+      case "item/agentMessage/delta":
+        if (p.delta) this.emit({ type: "text.delta", text: str(p.delta) });
+        return;
+      case "item/reasoning/summaryTextDelta":
+      case "item/reasoning/textDelta":
+        if (p.delta) this.emit({ type: "thinking.delta", text: str(p.delta) });
+        return;
+      case "item/started": {
+        const item = (p.item ?? {}) as Record<string, unknown>;
+        this.items.set(str(item.id), item);
+        const s = itemStart(item);
+        if (s) this.emit({ type: "tool.start", ...s });
+        return;
+      }
+      case "item/completed": {
+        const item = (p.item ?? {}) as Record<string, unknown>;
+        this.items.delete(str(item.id));
+        if (item.type === "agentMessage") {
+          this.emit({ type: "message", role: "assistant", content: [{ type: "text", text: str(item.text) }], messageId: str(item.id) });
+          return;
+        }
+        const e = itemEnd(item);
+        if (e) this.emit({ type: "tool.end", ...e });
+        return;
+      }
+      case "thread/tokenUsage/updated": {
+        const u = (p.tokenUsage as { total?: Usage } | undefined)?.total;
+        if (u) this.usageTotal = u;
+        return;
+      }
+      case "account/rateLimits/updated":
+        this.onRateLimits((p.rateLimits ?? {}) as Record<string, unknown>);
+        return;
+      case "thread/compacted":
+        this.emit({ type: "compacted", trigger: "auto", preTokens: 0 });
+        return;
+      case "error": {
+        if (p.willRetry === true) return;
+        const err = (p.error ?? {}) as { message?: string; codexErrorInfo?: unknown };
+        const code = errorCode(err.codexErrorInfo);
+        this.emit({ type: "error", code, message: code === "auth_required" ? "Codex login required: run `codex login`" : str(err.message) || "Codex error", retryable: code === "rate_limited" || code === "overloaded" });
+        return;
+      }
+      case "turn/completed":
+        this.onTurnCompleted((p.turn ?? {}) as Record<string, unknown>);
+        return;
+      default:
+        return; // other notifications (realtime, hooks, fs…) are not used
+    }
+  }
+
+  private onRateLimits(r: Record<string, unknown>): void {
+    type W = { usedPercent?: number; resetsAt?: number | null; windowDurationMins?: number | null };
+    const windows = [r.primary, r.secondary].filter((w): w is W => !!w && typeof (w as W).usedPercent === "number");
+    const worst = windows.sort((a, b) => (b.usedPercent ?? 0) - (a.usedPercent ?? 0))[0];
+    const reached = typeof r.rateLimitReachedType === "string";
+    const used = worst?.usedPercent;
+    const mins = worst?.windowDurationMins ?? undefined;
+    this.emit({
+      type: "quota",
+      status: reached || (used ?? 0) >= 100 ? "exhausted" : (used ?? 0) >= 80 ? "warning" : "ok",
+      ...(used !== undefined ? { utilization: used / 100 } : {}),
+      ...(worst?.resetsAt ? { resetsAt: worst.resetsAt * 1000 } : {}),
+      ...(mins ? { window: mins % 1440 === 0 ? `${mins / 1440}d` : mins % 60 === 0 ? `${mins / 60}h` : `${mins}m` } : {}),
+    });
+  }
+
+  private onTurnCompleted(turn: Record<string, unknown>): void {
+    const t = this.usageTotal;
+    const b = this.usageAtTurnStart;
+    if (t) {
+      const cacheRead = t.cachedInputTokens - (b?.cachedInputTokens ?? 0);
+      this.emit({
+        type: "usage",
+        inputTokens: t.inputTokens - (b?.inputTokens ?? 0) - cacheRead,
+        outputTokens: t.outputTokens - (b?.outputTokens ?? 0),
+        cacheRead,
+        cacheWrite: (t.cacheWriteInputTokens ?? 0) - (b?.cacheWriteInputTokens ?? 0),
+        usd: 0,
+        usdKind: "none",
+        model: this.model,
+      });
+    }
+    const status = str(turn.status);
+    const err = turn.error as { codexErrorInfo?: unknown } | null | undefined;
+    const stop = this.interrupting || status === "interrupted" ? "interrupted" : status === "completed" ? "completed" : errorCode(err?.codexErrorInfo) === "quota_exhausted" ? "quota" : "error";
+    this.endTurn(stop, typeof turn.durationMs === "number" ? turn.durationMs : undefined);
+  }
+
+  private endTurn(stop: "completed" | "interrupted" | "quota" | "error", durationMs?: number): void {
+    if (!this.running) return;
+    this.running = false;
+    this.interrupting = false;
+    this.turnId = "";
+    this.emit({ type: "turn.end", stop, durationMs: durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt : 0) });
+  }
+
+  private onExit(reason: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.running) {
+      this.emit({ type: "error", code: "backend_crashed", message: `codex app-server ${reason}`, retryable: true });
+      this.endTurn("error");
+    }
+  }
+
+  // ---- SessionHandle ---------------------------------------------------------------------------
+
+  async send(msg: UserMessage): Promise<void> {
+    this.turnStartedAt = Date.now();
+    this.running = true;
+    this.usageAtTurnStart = this.usageTotal;
+    const params = {
+      threadId: this.threadId,
+      input: [{ type: "text", text: msg.text }],
+      ...(this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
+    };
+    this.modeChanged = false;
+    try {
+      const res = await this.rpc.request<{ turn?: { id?: string } }>("turn/start", params);
+      this.turnId = str(res?.turn?.id);
+    } catch (e) {
+      this.emit({ type: "error", code: this.closed ? "backend_crashed" : "internal", message: e instanceof Error ? e.message : String(e), retryable: true });
+      this.endTurn("error");
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    if (!this.running || !this.turnId) return;
+    this.interrupting = true;
+    await this.rpc.request("turn/interrupt", { threadId: this.threadId, turnId: this.turnId }).catch(() => {});
+  }
+
+  async setMode(mode: Mode): Promise<void> {
+    if (mode === this.mode) return;
+    if (sandboxOf(mode) !== sandboxOf(this.mode)) this.modeChanged = true;
+    this.mode = mode;
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.rpc.close();
+  }
+}

@@ -1,0 +1,73 @@
+---
+description: Adapter Codex trong lõi TS — ánh xạ Backend sang codex app-server (JSON-RPC stdio), duyệt từng lệnh qua decide, bóc vỏ lệnh shell, sự kiện, quota; giới hạn hiện tại.
+type: spec
+status: draft
+---
+# Adapter Codex (`codex app-server`)
+
+Interface `Backend`: [protocol.md](protocol.md). Quyết định: [ADR 0007](../adr/0007-multi-ai-orchestration.md) (Decision 1, 4, 6; kết quả kiểm ở **Đã kiểm**). Code: `packages/core/src/backends/codex/`.
+
+Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `codex app-server generate-json-schema`.
+
+## Tiến trình
+
+- Mỗi phiên một tiến trình `codex app-server` (NDJSON JSON-RPC qua stdio, `windowsHide`). Windows chạy `codex.cmd` qua shell với tham số cố định `app-server`.
+- Mở phiên: `initialize` (`capabilities.experimentalApi` chỉ khi có `coreTools`), `initialized`, rồi `thread/start` hoặc `thread/resume` (`StartOptions.resume`). `ready.backendSessionId` = `thread.id`.
+- Không thấy `codex` → `start` ném lỗi "Codex CLI not found: install it … and run `codex login`"; `delegate` trả lỗi đó cho AI cha.
+- Đăng nhập: Codex tự đọc `~/.codex` (ChatGPT). Lỗi `unauthorized` → `error auth_required` ("chạy `codex login`").
+
+## Tham số phiên
+
+| 5ilence | Codex |
+| --- | --- |
+| Mọi chế độ quyền | `approvalPolicy: "untrusted"`: mọi lệnh và mọi sửa file xin duyệt (trên Windows cả lệnh chỉ đọc) |
+| `mode` `ask` / `plan` | `sandbox: "read-only"` |
+| `mode` `agent` | `sandbox: "workspace-write"` |
+| `setMode` | `sandboxPolicy` ở `turn/start` kế tiếp |
+| `systemAppend` | `developerInstructions` |
+| `projectConfig: false` | `config.project_doc_max_bytes = 0` (không nạp `AGENTS.md` của repo) |
+| `model` | `model` (khi có); `delegate` sang Codex không gửi model của chat Claude |
+| `coreTools` | `dynamicTools` (`type: "function"`, JSON Schema từ `params`) |
+| `limits.maxTurns` | không có tương đương, bỏ qua |
+
+## Duyệt (request từ server → `decide`)
+
+| Request | `ToolCall` | Trả lời |
+| --- | --- | --- |
+| `item/commandExecution/requestApproval` | `kind: "shell"`, `args.command` = lệnh **đã bóc vỏ**; lệnh gốc ở `raw.input.command` | allow → `accept`; deny → `decline` (`cancel` khi `interrupt`) |
+| `item/fileChange/requestApproval` | Request chỉ có `itemId`: adapter lấy `changes` từ `item/started`; mỗi file một call (`add` → `write`, còn lại `edit`; `delete: true`) | Mọi file allow → `accept`; một deny → `decline`. Không thấy item → `decline`, không hỏi |
+| `mcpServer/elicitation/request` có `_meta.codex_approval_kind: "mcp_tool_call"` | `kind: "mcp"`, `mcp__<server>__<tool>` | `accept` / `decline`; elicitation khác → `decline` |
+| `item/tool/call` (công cụ lõi) | `kind: "agent"`, tên trung lập (`delegate`) | allow → chạy `CoreTool.run`, trả `contentItems`; deny → `success: false` |
+| `item/permissions/requestApproval` | không hỏi | `{ permissions: {}, scope: "turn" }`: không nới sandbox giữa lượt |
+| `item/tool/requestUserInput` | chưa nối (T-103.5) | `{ answers: {} }` |
+| Request khác (`execCommandApproval`…) | — | lỗi JSON-RPC `-32601`, không bao giờ tự duyệt |
+
+`decide` ném lỗi = từ chối.
+
+**Bóc vỏ lệnh.** Codex trên Windows gửi `"C:\…\powershell.exe" -Command 'Get-Content -Raw math.ts'` (thấy khi chạy thật). Adapter bóc `powershell|pwsh [-NoProfile…] -Command|-c '<lệnh>'`, `bash|sh|zsh -c|-lc '<lệnh>'`, `cmd /c <lệnh>` để Risk Engine chấm lệnh bên trong; nhờ vậy Ask mode cho đọc file, chặn sửa. Vỏ lạ (`-EncodedCommand`, `-File`, nhiều đối số) giữ nguyên, Risk Engine chấm cả dòng.
+
+## Sự kiện
+
+| Codex | `BackendEvent` |
+| --- | --- |
+| `item/agentMessage/delta` | `text.delta` |
+| `item/reasoning/summaryTextDelta`, `textDelta` | `thinking.delta` |
+| `item/started` (`commandExecution`, `fileChange`, `mcpToolCall`) | `tool.start` |
+| `item/completed` `agentMessage` | `message` (`[{ type: "text", text }]`) |
+| `item/completed` (lệnh, sửa file, MCP) | `tool.end` (MCP: `untrusted`) |
+| `thread/tokenUsage/updated` | gộp, phát `usage` (chênh lệch `total` trong lượt, `usdKind: "none"`) khi lượt xong |
+| `account/rateLimits/updated` | `quota`: cửa sổ dùng nhiều nhất, `utilization` = `usedPercent / 100`, `≥ 80%` warning, `rateLimitReachedType` hoặc 100% exhausted |
+| `error` (`willRetry: false`) | `error` (`usageLimitExceeded` → `quota_exhausted`, `rateLimitExceeded` → `rate_limited`, `serverOverloaded` → `overloaded`, `unauthorized` → `auth_required`) |
+| `turn/completed` | `turn.end` (`completed` / `interrupted` / `quota` / `error`) |
+| Tiến trình thoát giữa lượt | `error backend_crashed` + `turn.end error` |
+
+## Giới hạn hiện tại
+
+- Không có `rewindFiles`, `contextUsage`, `setModel`, fork, ảnh (`capabilities`).
+- Codex chỉ làm **phiên con review** của `delegate` (T-103.2). Làm AI chính của chat (chọn CLI, câu hỏi cho user): T-103.5. Giao Codex sửa file: T-103.6.
+- macOS/Linux: `untrusted` cho lệnh chỉ đọc "an toàn" chạy không hỏi (theo tài liệu Codex), lõi chỉ thấy qua `item/started`; sandbox `read-only` vẫn giữ. Chưa chạy thật trên hai nền tảng này.
+
+## Kiểm
+
+- `codex.test.ts`, `rpc.test.ts`, `toolMap.test.ts`: app-server giả trong bộ nhớ, không tốn quota.
+- `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi.

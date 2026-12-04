@@ -4,6 +4,7 @@ type: adr
 status: draft
 code:
   - packages/core/src/backends/types.ts
+  - packages/core/src/backends/codex/index.ts
 ---
 # ADR 0007 — 5ilence điều phối nhiều AI coding qua CLI
 
@@ -61,7 +62,7 @@ code:
 - Cha chờ con theo mặc định; kết quả trả về như kết quả công cụ. Con cần hỏi thì trả câu hỏi về cha như một kết quả.
 - **Chưa làm hộp thư** (mailbox). Làm khi log cho thấy hỏi qua lại nhiều.
 - **Một bên ghi do lõi cưỡng chế** (sửa 2026-12-04): không trông AI tự giác. Đợt 1 con chạy `mode: "ask"` nên không sửa được file; đợt 2 (T-103.6) lõi khoá ghi theo chat. Lý do: Cognition (2025, 2026) thấy nhiều agent cùng ghi thì quyết định ngầm mâu thuẫn; Google Research (2025–2026) thấy đa agent kém hơn một agent ở việc tuần tự và ở SWE-bench, Terminal-Bench.
-- Hiện thực đợt 1 (T-103.1): `delegate` là **công cụ của lõi** (`StartOptions.coreTools`, [protocol.md](../adapters/protocol.md) → Công cụ của lõi); Claude thấy nó qua MCP trong tiến trình `silence`.
+- Hiện thực đợt 1 (T-103.1, T-103.2): đích `claude` hoặc `codex` ([codex-app-server.md](../adapters/codex-app-server.md)); `delegate` là **công cụ của lõi** (`StartOptions.coreTools`, [protocol.md](../adapters/protocol.md) → Công cụ của lõi); Claude thấy nó qua MCP trong tiến trình `silence`.
 
 ### 5. Mã giao việc và chịu lỗi
 

@@ -1,0 +1,188 @@
+// Adapter tests against an in-memory app-server (no Codex process, no model, no quota).
+import { describe, expect, it } from "vitest";
+import type { BackendEvent, CoreTool, Decision, StartOptions, ToolCall } from "../types.js";
+import { FakeServer } from "./fakeServer.testkit.js";
+import { CodexBackend } from "./index.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 10));
+
+async function open(opts: Partial<StartOptions> = {}, decide: (c: ToolCall) => Promise<Decision> = async () => ({ action: "allow" }), srv = new FakeServer()) {
+  srv.handlers.set("initialize", () => ({ userAgent: "codex/0.173.0" }));
+  if (!srv.handlers.has("thread/start")) srv.handlers.set("thread/start", () => ({ thread: { id: "th1" }, model: "gpt-5.5-codex" }));
+  if (!srv.handlers.has("thread/resume")) srv.handlers.set("thread/resume", (p) => ({ thread: { id: p.threadId }, model: "gpt-5.5-codex" }));
+  srv.handlers.set("turn/start", () => ({ turn: { id: "tu1", items: [], status: "inProgress" } }));
+  const events: BackendEvent[] = [];
+  const seen: ToolCall[] = [];
+  const h = await new CodexBackend({ spawnFn: () => srv.proc() }).start(
+    { sessionId: "s1", cwd: "/repo", mode: "ask", ...opts },
+    {
+      decide: async (c) => {
+        seen.push(c);
+        return decide(c);
+      },
+      emit: (e) => events.push(e),
+    },
+  );
+  return { h, srv, events, seen };
+}
+
+describe("CodexBackend start", () => {
+  it("starts an untrusted, read-only thread in Ask mode and reports ready", async () => {
+    const { srv, events } = await open({ systemAppend: "be brief", projectConfig: false });
+    const init = srv.sent("initialize")[0]!;
+    expect(init.params).toMatchObject({ capabilities: { experimentalApi: false } });
+    expect(srv.sent("initialized")).toHaveLength(1);
+    expect(srv.sent("thread/start")[0]!.params).toMatchObject({ cwd: "/repo", approvalPolicy: "untrusted", sandbox: "read-only", developerInstructions: "be brief", config: { project_doc_max_bytes: 0 } });
+    expect(events[0]).toMatchObject({ type: "ready", backendSessionId: "th1", model: "gpt-5.5-codex", backendVersion: "codex/0.173.0" });
+  });
+
+  it("agent mode writes in the workspace; resume uses thread/resume", async () => {
+    const { srv } = await open({ mode: "agent", resume: { backendSessionId: "old", fork: false } });
+    expect(srv.sent("thread/start")).toHaveLength(0);
+    expect(srv.sent("thread/resume")[0]!.params).toMatchObject({ threadId: "old", approvalPolicy: "untrusted", sandbox: "workspace-write" });
+  });
+
+  it("a missing codex binary fails start with an install hint", async () => {
+    const srv = new FakeServer();
+    srv.handlers.set("initialize", () => new Promise(() => {}));
+    const started = new CodexBackend({ spawnFn: () => srv.proc() }).start({ sessionId: "s", cwd: "/r", mode: "ask" }, { decide: async () => ({ action: "allow" }), emit: () => {} });
+    srv.stderr.write("'codex.cmd' is not recognized as an internal or external command\n");
+    await tick();
+    srv.exit(1);
+    await expect(started).rejects.toThrow(/Codex CLI not found/);
+  });
+
+  it("core tools become dynamicTools (experimental API on)", async () => {
+    const tool: CoreTool = { name: "delegate", description: "d", params: { goal: { type: "string", required: true, description: "g" }, scope: { type: "string[]", description: "s" } }, run: async () => ({ text: "ok" }) };
+    const { srv } = await open({ coreTools: [tool] });
+    expect(srv.sent("initialize")[0]!.params).toMatchObject({ capabilities: { experimentalApi: true } });
+    expect(srv.sent("thread/start")[0]!.params).toMatchObject({
+      dynamicTools: [{ type: "function", name: "delegate", inputSchema: { type: "object", required: ["goal"], properties: { scope: { type: "array" } } } }],
+    });
+  });
+});
+
+describe("CodexBackend approvals go through decide", () => {
+  it("command: allow → accept, deny → decline, deny+interrupt → cancel", async () => {
+    const answers: Decision[] = [{ action: "allow" }, { action: "deny", reason: "no" }, { action: "deny", reason: "stop", interrupt: true }];
+    const { srv, seen } = await open({}, async () => answers.shift()!);
+    const cmd = { itemId: "c1", threadId: "th1", turnId: "tu1", startedAtMs: 0, command: "\"C:\\\\WINDOWS\\\\powershell.exe\" -Command 'Get-Content a'" };
+    expect((await srv.request("item/commandExecution/requestApproval", cmd)).result).toEqual({ decision: "accept" });
+    expect((await srv.request("item/commandExecution/requestApproval", cmd)).result).toEqual({ decision: "decline" });
+    expect((await srv.request("item/commandExecution/requestApproval", cmd)).result).toEqual({ decision: "cancel" });
+    expect(seen[0]).toMatchObject({ kind: "shell", name: "shell", args: { command: "Get-Content a" } });
+  });
+
+  it("a decide failure is a decline, never an accept", async () => {
+    const { srv } = await open({}, async () => {
+      throw new Error("core gone");
+    });
+    expect((await srv.request("item/commandExecution/requestApproval", { itemId: "c1", command: "ls" })).result).toEqual({ decision: "decline" });
+  });
+
+  it("file change: judged per file from the started item; one deny declines all", async () => {
+    const { srv, seen } = await open({}, async (c) => (c.args.path === "b.ts" ? { action: "deny", reason: "no" } : { action: "allow" }));
+    srv.notify("item/started", { item: { type: "fileChange", id: "f1", status: "inProgress", changes: [{ path: "a.ts", kind: { type: "update" }, diff: "" }, { path: "b.ts", kind: { type: "add" }, diff: "" }] } });
+    await tick();
+    expect((await srv.request("item/fileChange/requestApproval", { itemId: "f1" })).result).toEqual({ decision: "decline" });
+    expect(seen.map((c) => [c.kind, c.args.path])).toEqual([["edit", "a.ts"], ["write", "b.ts"]]);
+    // Unknown item: nothing to judge → decline without asking.
+    expect((await srv.request("item/fileChange/requestApproval", { itemId: "zz" })).result).toEqual({ decision: "decline" });
+    expect(seen).toHaveLength(2);
+  });
+
+  it("sandbox widening is never granted; unknown requests get a JSON-RPC error", async () => {
+    const { srv, seen } = await open();
+    expect((await srv.request("item/permissions/requestApproval", { itemId: "p", permissions: { network: { enabled: true } } })).result).toEqual({ permissions: {}, scope: "turn" });
+    expect((await srv.request("execCommandApproval", { command: ["rm"] })).error).toMatchObject({ code: -32601 });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("mcp tool approvals ask the core; other elicitations are declined", async () => {
+    const { srv, seen } = await open({}, async () => ({ action: "deny", reason: "no" }));
+    expect((await srv.request("mcpServer/elicitation/request", { serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "search" } })).result).toMatchObject({ action: "decline" });
+    expect((await srv.request("mcpServer/elicitation/request", { serverName: "docs", mode: "form", message: "name?" })).result).toEqual({ action: "decline" });
+    expect(seen.map((c) => c.name)).toEqual(["mcp__docs__search"]);
+  });
+
+  it("core tool calls are decided, run and answered", async () => {
+    const runs: unknown[] = [];
+    const tool: CoreTool = { name: "delegate", description: "d", params: {}, run: async (a) => (runs.push(a), { text: "review done" }) };
+    const answers: Decision[] = [{ action: "allow" }, { action: "deny", reason: "manual" }];
+    const { srv, seen, events } = await open({ coreTools: [tool] }, async () => answers.shift()!);
+    expect((await srv.request("item/tool/call", { callId: "d1", tool: "delegate", arguments: { goal: "x" } })).result).toEqual({ success: true, contentItems: [{ type: "inputText", text: "review done" }] });
+    expect((await srv.request("item/tool/call", { callId: "d2", tool: "delegate", arguments: { goal: "y" } })).result).toMatchObject({ success: false });
+    expect(runs).toEqual([{ goal: "x" }]);
+    expect(seen[0]).toMatchObject({ kind: "agent", name: "delegate" });
+    expect(events.filter((e) => e.type === "tool.end")).toHaveLength(1);
+  });
+});
+
+describe("CodexBackend events", () => {
+  it("maps a turn: text, items, usage, turn.end", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "review" });
+    expect(srv.sent("turn/start")[0]!.params).toMatchObject({ threadId: "th1", input: [{ type: "text", text: "review" }] });
+    srv.notify("item/agentMessage/delta", { delta: "Lo" });
+    srv.notify("item/started", { item: { type: "commandExecution", id: "c1", command: "bash -lc 'cat a'", status: "inProgress" } });
+    srv.notify("item/completed", { item: { type: "commandExecution", id: "c1", command: "bash -lc 'cat a'", status: "completed", exitCode: 0, aggregatedOutput: "x" } });
+    srv.notify("item/completed", { item: { type: "agentMessage", id: "m1", text: "Looks fine." } });
+    srv.notify("thread/tokenUsage/updated", { tokenUsage: { total: { inputTokens: 100, cachedInputTokens: 40, outputTokens: 20, reasoningOutputTokens: 5, totalTokens: 120 }, last: {} } });
+    srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "completed", items: [], durationMs: 1234 } });
+    await tick();
+    const types = events.map((e) => e.type);
+    expect(types).toEqual(["ready", "text.delta", "tool.start", "tool.end", "message", "usage", "turn.end"]);
+    expect(events.find((e) => e.type === "message")).toMatchObject({ content: [{ type: "text", text: "Looks fine." }] });
+    expect(events.find((e) => e.type === "usage")).toMatchObject({ inputTokens: 60, cacheRead: 40, outputTokens: 20, usdKind: "none" });
+    expect(events.at(-1)).toEqual({ type: "turn.end", stop: "completed", durationMs: 1234 });
+  });
+
+  it("quota from account/rateLimits/updated", async () => {
+    const { srv, events } = await open();
+    srv.notify("account/rateLimits/updated", { rateLimits: { primary: { usedPercent: 85, resetsAt: 1_800_000_000, windowDurationMins: 300 }, secondary: { usedPercent: 10, windowDurationMins: 10080 } } });
+    srv.notify("account/rateLimits/updated", { rateLimits: { primary: { usedPercent: 100 }, rateLimitReachedType: "rate_limit_reached" } });
+    await tick();
+    expect(events.filter((e) => e.type === "quota")).toEqual([
+      { type: "quota", status: "warning", utilization: 0.85, resetsAt: 1_800_000_000_000, window: "5h" },
+      { type: "quota", status: "exhausted", utilization: 1 },
+    ]);
+  });
+
+  it("errors: retried ones are quiet, auth asks for codex login, quota stops the turn", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "x" });
+    srv.notify("error", { error: { message: "blip" }, willRetry: true });
+    srv.notify("error", { error: { message: "401", codexErrorInfo: "unauthorized" }, willRetry: false });
+    srv.notify("turn/completed", { turn: { id: "tu1", status: "failed", items: [], error: { message: "limit", codexErrorInfo: "usageLimitExceeded" } } });
+    await tick();
+    expect(events.filter((e) => e.type === "error")).toEqual([{ type: "error", code: "auth_required", message: "Codex login required: run `codex login`", retryable: false }]);
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "quota" });
+  });
+
+  it("interrupt sends turn/interrupt; setMode changes the sandbox of the next turn", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "x" });
+    await h.interrupt();
+    expect(srv.sent("turn/interrupt")[0]!.params).toEqual({ threadId: "th1", turnId: "tu1" });
+    srv.notify("turn/completed", { turn: { id: "tu1", status: "interrupted", items: [] } });
+    await tick();
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" });
+    await h.setMode!("agent");
+    await h.send({ text: "y" });
+    expect(srv.sent("turn/start")[1]!.params).toMatchObject({ sandboxPolicy: { type: "workspaceWrite" } });
+  });
+
+  it("a crash mid-turn reports backend_crashed and ends the turn", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "x" });
+    srv.exit(2);
+    await tick();
+    expect(events.slice(-2)).toMatchObject([{ type: "error", code: "backend_crashed" }, { type: "turn.end", stop: "error" }]);
+  });
+
+  it("close kills the process", async () => {
+    const { h, srv } = await open();
+    await h.close();
+    expect(srv.killed).toBe(true);
+  });
+});

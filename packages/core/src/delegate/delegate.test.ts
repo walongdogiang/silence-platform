@@ -30,10 +30,11 @@ function gitRepo(): string {
 }
 
 describe("parseDelegateArgs", () => {
-  it("needs a goal and allows only read / claude for now", () => {
+  it("needs a goal and allows only read, on claude or codex", () => {
     expect(parseDelegateArgs({})).toHaveProperty("error");
     expect(parseDelegateArgs({ goal: "review", permission: "edit" })).toMatchObject({ error: expect.stringContaining("only \"read\"") });
-    expect(parseDelegateArgs({ goal: "review", cli: "codex" })).toMatchObject({ error: expect.stringContaining("only \"claude\"") });
+    expect(parseDelegateArgs({ goal: "review", cli: "gemini" })).toMatchObject({ error: expect.stringContaining("claude, codex") });
+    expect(parseDelegateArgs({ goal: "review", cli: "codex" })).toMatchObject({ cli: "codex" });
     expect(parseDelegateArgs({ goal: " review ", scope: ["src", 3, ""] })).toMatchObject({ goal: "review", scope: ["src"], permission: "read", cli: "claude" });
     expect(parseDelegateArgs({ goal: "x", scope: ["--output=x"] })).toHaveProperty("error");
   });
@@ -89,11 +90,11 @@ function delegateCall(id: string, args: Record<string, unknown> = {}): ToolCall 
   return { callId: id, kind: "agent", name: "delegate", args, raw: { tool: "mcp__silence__delegate", input: args }, cwd: "" };
 }
 
-async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>) {
+async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}) {
   const ws = gitRepo();
   const dataDir = tmp("deleg-data-");
   const { backend, started } = fakeBackend(child);
-  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("deleg-claude-") } });
+  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend, ...extra }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("deleg-claude-") } });
   const [a, b] = memoryPair();
   core.server.attach(a);
   const client = new RpcClient(b);
@@ -101,7 +102,7 @@ async function setup(permission: string, child: (hooks: BackendHooks, prompt: st
   client.onNotification((method, params) => {
     if (method === "session.event") events.push((params as { event: ClientEvent }).event);
   });
-  const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission });
+  const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, ...create });
   const parent = started[0]!;
   const tool = parent.opts.coreTools!.find((t) => t.name === "delegate")!;
   const waitFor = async (pred: (e: ClientEvent) => boolean) => {
@@ -191,5 +192,22 @@ describe("delegate in a chat", () => {
     expect((childCard.risk as { source?: string } | undefined)?.source).toBe("delegate");
     await t.client.call("session.permission", { session_id: t.sid, request_id: childCard.request_id, allow: false });
     expect((await run).text).toContain("done");
+  });
+
+  it("runs a Codex child on cli codex without the chat's Claude model; a missing Codex is a clear tool error", async () => {
+    const codex = fakeBackend(async (hooks) => answer(hooks, "codex says fine"));
+    const t = await setup("auto", async (hooks) => answer(hooks, "claude"), { codex: codex.backend }, { model: "opus" });
+    const r = await t.tool.run({ goal: "Second opinion", cli: "codex" });
+    expect(r.text).toMatch(/Answer of codex[\s\S]*codex says fine/);
+    expect(codex.started).toHaveLength(1);
+    expect(codex.started[0]!.opts).toMatchObject({ mode: "ask", systemAppend: CHILD_SYSTEM });
+    expect(codex.started[0]!.opts.model).toBeUndefined();
+    // Same backend as the chat: the chat's model goes along.
+    await t.tool.run({ goal: "Same family" });
+    expect(t.started[1]!.opts.model).toBe("opus");
+
+    const missing: Backend = { info: { id: "codex", version: "0", capabilities: {} as never }, start: async () => { throw new Error("Codex CLI not found: install it"); } };
+    const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing });
+    expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex CLI not found") });
   });
 });
