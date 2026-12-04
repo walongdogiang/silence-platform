@@ -22,6 +22,7 @@ Mã tiếp theo: T-110
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-088 Bỏ danh sách file phẳng trong khung diff · [chi tiết](tasks/T-088-drop-diff-file-list.md)
 - T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md)
 
 
@@ -41,7 +42,6 @@ Mã tiếp theo: T-110
 - T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; worktree do lõi quản lý cho mọi CLI, không dùng worktree riêng của Claude SDK (ADR 0007) · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-109 Explorer tự cập nhật cây và nhãn git khi file đổi (theo dõi thư mục như VS Code); thay phần đọc lại ở các mốc của T-086 (phát sinh T-085/T-086)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
-- T-088 Bỏ danh sách 40 file phẳng trong khung diff vì trùng Explorer (phát sinh T-084)
 - T-100 Studio chạy từ worktree (`npm run studio` trong `.claude/worktrees/…`) nạp `@silence/core` từ `node_modules` của thư mục chính, tức lõi cũ của `main` đang checkout, nên thử tính năng lõi trên worktree cho kết quả sai (vd T-099: shell khởi động lại mỗi lần đổi chat). Hướng: main ưu tiên lõi của chính checkout, hoặc cảnh báo khi phiên bản lõi khác renderer (phát sinh T-099, đã thấy trên app)
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-083 Test lõi `worktrees.test.ts` "splits when the first chat left uncommitted changes…" đôi khi quá 5 s khi chạy cả bộ (chạy riêng xanh): nới timeout hoặc làm nhẹ (phát sinh T-031)

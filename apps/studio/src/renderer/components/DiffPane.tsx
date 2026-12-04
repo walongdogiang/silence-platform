@@ -5,7 +5,7 @@ import { summarizeDiff } from "../diffSummary";
 import { useT, type MsgKey } from "../i18n";
 import { useMonacoTheme } from "../monaco";
 import type { Diff } from "../models";
-import { DiffStat, splitPath } from "./DiffCard";
+import { DiffStat, shownPath, splitPath } from "./DiffCard";
 import { PlaceholderView } from "./PlaceholderView";
 
 const TAB_LABEL: Record<"changes" | "tests" | "logs", MsgKey> = {
@@ -45,12 +45,12 @@ const fileViewOptions = {
 type ReviewTab = "changes" | "tests" | "logs";
 
 export function DiffPane(props: {
-  tree: string[];
   file: string | null;
   fileText: string;
   diff: Diff | null;
+  /** Worktree and workspace folders: the header shows the path inside them. */
+  roots?: (string | undefined)[];
   language: string;
-  onOpenFile: (path: string) => void;
   onApply?: () => void;
   onReject?: () => void;
   /** Đóng panel (nếu đang có diff chờ duyệt thì chỉ ẩn, thẻ Diff trong chat vẫn còn). */
@@ -90,8 +90,8 @@ export function DiffPane(props: {
     props.onReviewTab?.(t);
   }
 
-  const files = props.diff ? [props.diff.path] : props.tree.slice(0, 40);
-  const head = shown ? splitPath(shown) : null;
+  const head = shown ? splitPath(shownPath(shown, props.roots ?? [])) : null;
+  const isNew = props.diff?.before === "";
 
   return (
     <div className="diff-pane">
@@ -117,31 +117,6 @@ export function DiffPane(props: {
 
       {sub === "changes" && (
         <div className="diff-body">
-          <div className="diff-files">
-            {files.map((p) => {
-              const { dir, name } = splitPath(p);
-              const isDiff = props.diff && p === props.diff.path;
-              const isNew = isDiff && props.diff!.before === "";
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  className={shown === p ? "active" : ""}
-                  onClick={() => props.onOpenFile(p)}
-                  title={p}
-                >
-                  <span className="diff-file-name">
-                    <span className="name">{name}</span>
-                    {dir && <span className="dir">{dir.replace(/\/$/, "")}</span>}
-                  </span>
-                  {isDiff && sum && <DiffStat added={sum.added} removed={sum.removed} />}
-                  {isDiff && <i className={`diff-badge ${isNew ? "new" : "mod"}`}>{isNew ? "A" : "M"}</i>}
-                </button>
-              );
-            })}
-            {props.tree.length === 0 && !props.diff && <p className="hint">{t("review.noChanges")}</p>}
-          </div>
-
           <div className="diff-main">
             {head && (
               <div className="diff-filehead">
@@ -150,6 +125,7 @@ export function DiffPane(props: {
                   {head.dir && <span className="dir">{head.dir}</span>}
                   <span className="name">{head.name}</span>
                 </span>
+                {props.diff && <i className={`diff-badge ${isNew ? "new" : "mod"}`}>{isNew ? "A" : "M"}</i>}
                 {sum && <DiffStat added={sum.added} removed={sum.removed} />}
                 {props.diff && (props.onApply || props.onReject) && (
                   <span className="diff-filehead-actions">

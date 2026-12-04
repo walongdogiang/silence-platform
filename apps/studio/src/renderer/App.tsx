@@ -7,6 +7,7 @@ import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel, type PanelTab } from "./components/SidePanel";
 import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
+import { visibleDiff } from "./components/DiffCard";
 import { languageFor } from "./syntax";
 import { loadPaneWidth } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
@@ -2012,7 +2013,24 @@ export function App() {
     return null;
   }
 
-  const editorLang = useMemo(() => languageFor(file ?? undefined), [file]);
+  const diffRoots = [worktrees[sessionId]?.path, workspace || undefined];
+  const paneDiff = visibleDiff(diff, file, diffRoots);
+  const paneLang = languageFor(paneDiff?.path ?? file ?? undefined);
+  // A file view stays put when a diff arrives, so read it again: the agent may just have written it.
+  useEffect(() => {
+    if (!file || !workspace) return;
+    let stale = false;
+    void window.silence
+      .rpc("fs.read", { workspace, path: file })
+      .then((r) => {
+        if (!stale) setFileText((r as { text: string }).text);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diff]);
   /** Explorer badges: the open chat's diff (`A` when the file is new). */
   const explorerBadges = useMemo<Record<string, ExplorerBadge>>(
     () => (diff ? { [diff.path]: diff.before === "" ? "A" : "M" } : {}),
@@ -2171,6 +2189,7 @@ export function App() {
           }
           onLesson={coreOn ? (user, answer) => setLessonFor({ user, answer }) : undefined}
           onShowDiff={() => {
+            setFile(null);
             setReviewOpen(true);
             setShowChangesSignal((n) => n + 1);
           }}
@@ -2220,12 +2239,11 @@ export function App() {
       {showReview ? (
         <Suspense fallback={null}>
         <DiffPane
-          tree={tree}
           file={file}
           fileText={fileText}
-          diff={diff}
-          language={editorLang}
-          onOpenFile={(p) => void openFile(p)}
+          diff={paneDiff}
+          roots={diffRoots}
+          language={paneLang}
           onClose={() => {
             setReviewOpen(false);
             if (!diff) setFile(null);
