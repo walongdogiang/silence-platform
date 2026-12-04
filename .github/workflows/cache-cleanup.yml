@@ -14,6 +14,8 @@ permissions:
 jobs:
   cleanup:
     name: cache-cleanup
+    # PR từ fork nhận token chỉ đọc nên không xoá được cache (job sẽ đỏ); bỏ qua.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Delete this PR's caches

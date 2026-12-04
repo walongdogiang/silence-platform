@@ -11,7 +11,7 @@ depends: [T-033]
 branch:
 pr:
 created: 2026-11-26
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## Mục tiêu
@@ -30,7 +30,7 @@ Theo [bảng kiểm kê T-006](archive/T-006-remove-rust-engine.md#thiết-kế)
 
 **Không làm:** xoá `crates/` (T-035).
 
-**Cổng (dời từ T-033):** điều kiện "Xong khi" giai đoạn 1 của [lộ trình](../../docs/adapters/migration.md) phải đạt trước khi bắt đầu xoá, thành tiêu chí `(user, chặn)`: user dùng Studio (lõi mặc định từ T-033) 2 tuần cho mọi việc trừ theo dõi PR và việc theo lịch; số liệu trên trang Số liệu so với Claude trần không xấu hơn.
+**Cổng 2 tuần dùng thử: bỏ** (user chốt 2026-12-04: dọn Rust càng sớm càng tốt khi không ảnh hưởng mục đích và kế hoạch; mất đường lui `SILENCE_CORE=0` là chấp nhận được).
 
 ## Bối cảnh
 
