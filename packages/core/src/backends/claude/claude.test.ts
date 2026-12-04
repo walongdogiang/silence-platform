@@ -92,7 +92,7 @@ describe("ClaudeBackend options", () => {
     expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "PROFILE" });
     expect(o.plugins).toEqual([{ type: "local", path: "C:/p" }]);
     // Rewind like the CLI (T-032.3): file checkpoints on, prompts carry their uuid.
-    expect(o.enableFileCheckpointing).toBe(true);
+    expect(o.enableFileCheckpointing).toBeUndefined();
     expect(o.extraArgs).toEqual({ "replay-user-messages": null });
     const m = o.hooks!.PreToolUse![0]!;
     expect(m.onFailure).toBe("block");
@@ -129,17 +129,6 @@ describe("ClaudeBackend decisions", () => {
     expect(seen).toHaveLength(3); // canUseTool did not ask again
     expect(events.filter((e) => e.type === "tool.start").map((e) => (e as { callId: string }).callId)).toEqual(["t1", "t3"]);
     expect(events.find((e) => e.type === "tool.end")).toMatchObject({ callId: "t1", ok: true, output: "safe", untrusted: false });
-  });
-
-  it("restores files through the SDK's file checkpoint", async () => {
-    const fq = fakeQuery(async function* ({ input }) {
-      await input.next();
-      yield init;
-      yield result;
-    });
-    const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "core-1", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: () => {} });
-    await h.rewindFiles!("u-2");
-    expect(fq.calls.rewound).toEqual(["u-2"]);
   });
 
   it("turns a failing decide into a deny, never an allow", async () => {

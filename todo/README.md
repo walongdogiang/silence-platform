@@ -33,6 +33,7 @@ Mã tiếp theo: T-117
 
 - T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md)
 
+
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->

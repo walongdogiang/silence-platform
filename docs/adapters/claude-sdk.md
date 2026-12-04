@@ -7,7 +7,7 @@ status: draft
 
 Interface `Backend`: [protocol.md](protocol.md). Quyết định: [ADR 0004](../adr/0004-backend-adapters.md), [ADR 0007](../adr/0007-multi-ai-orchestration.md).
 
-Agent SDK là **adapter riêng của Claude**, một trong nhiều adapter của lõi (ADR 0007): những gì chỉ Claude có (kho chat của Claude, `rewindFiles`, `getContextUsage`, `~/.claude/settings.json`) nằm trong adapter này, không thành sự thật chung của lõi.
+Agent SDK là **adapter riêng của Claude**, một trong nhiều adapter của lõi (ADR 0007): những gì chỉ Claude có (kho chat của Claude, `getContextUsage`, `~/.claude/settings.json`) nằm trong adapter này, không thành sự thật chung của lõi.
 
 Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-sdk/` (overview, permissions, hooks, typescript, sessions, cost-tracking), đọc ngày 2026-11-18. Ô ghi **[chưa xác minh]** là chưa thấy trong tài liệu hoặc cần test thật trên Windows.
 
@@ -135,11 +135,11 @@ Danh sách tool thật lấy từ `system/init.tools` mỗi session. Spike thấ
 ## Diff, snapshot, sandbox
 
 - **Diff:** với `write`/`edit`, lõi đọc file hiện tại và áp `old`→`new` ngay trong `decide` để có thẻ diff trước khi ghi. Chế độ Ask/Allowlist: thẻ diff là câu hỏi. Chế độ Cân bằng: tự chạy, thẻ có `applied: true`, không có nút hoàn tác từng file (CLI cũng không có); muốn quay lại thì dùng rewind.
-- **Rewind, fork (chốt 2026-11-28, T-006; làm ở T-032.3):** dùng checkpoint của Claude, như `/rewind` của CLI. Adapter bật `enableFileCheckpointing: true` và `extraArgs: { "replay-user-messages": null }`.
+- **Rewind, fork (chốt 2026-11-28, T-006; làm ở T-032.3; trả file chuyển sang lõi ở T-103.11):** cắt hội thoại trong phiên Claude, như `/rewind` của CLI. Adapter bật `extraArgs: { "replay-user-messages": null }`; **không** bật `enableFileCheckpointing` nữa: file do lõi trả cho mọi CLI (`sessions/rewindCode.ts`, bản chụp git đầu/cuối lượt + bản ghi `turn_files` trong `chat.jsonl`).
   - Điểm cắt: lõi đọc transcript (`getSessionMessages`), lấy tin user gõ thứ `keep_user_turns` (bỏ tin chỉ có tool_result và tin harness chèn), so `text` với đầu tin (lõi có thể nối thêm ngữ cảnh); `sessions/rewind.ts` → `cutPoint`. Không khớp → từ chối, không cắt nhầm.
   - `session.rewind`: đóng query, mở lại với `resume` + `resumeSessionAt` = uuid mục ngay trước tin bị bỏ (cắt ở tin đầu → phiên Claude mới). Live test 2026-11-30: sau đó `getSessionMessages` chỉ còn các tin trước điểm cắt và tin mới; Claude không nhớ lượt bị bỏ.
-  - `restore_files` (Checkpoint Restore): `rewindFiles(uuid tin bị bỏ)` trên query đang mở, rồi so snapshot git của lượt đó (`changedSince`) → `not_restored` = file vẫn khác lúc đầu lượt (đổi qua shell hoặc sửa tay). Lõi **không** ghi đè các file này, chỉ báo (cổng duyệt T-032.3, phương án a).
-  - `session.fork`: chat lõi mới cùng thư mục/mode/model/quyền (không tách worktree), `resume` + `forkSession: true` (+ `resumeSessionAt` khi cắt). Fork không mang checkpoint file của phiên gốc (tài liệu SDK).
+  - Trả code (`code: true`, hoặc `restore_files: true` cũ của Studio): lõi làm, không qua Claude; file sửa lại sau AI (xung đột) không bị ghi khi user chưa chọn (T-103.11).
+  - `session.fork`: chat lõi mới cùng thư mục/mode/model/quyền (không tách worktree), `resume` + `forkSession: true` (+ `resumeSessionAt` khi cắt). Lõi chép `chat.jsonl` tới điểm cắt sang chat mới (T-103.11).
   - Chưa có so với CLI: "Restore code" (chỉ code), "Summarize from here / up to here".
 - **Tên chat, model, ngữ cảnh:** lấy của Claude — tên từ `listSessions()` (`summary`: tên tự đặt, tên Claude tự sinh, hoặc câu đầu), đổi tên bằng `renameSession()`; danh sách model từ `supportedModels()`; không tự gọi model để đặt tên, không giữ danh sách model riêng.
 - **Sandbox (không tự dựng):** khi tương tác, bật option `sandbox` của SDK với `failIfUnavailable: true` trên macOS/Linux/WSL2. Theo tài liệu sandboxing, Claude Code **không** có sandbox trên Windows native: ở đó dựa vào Risk Engine cộng snapshot. Sandbox của Claude chỉ bọc Bash, không bọc Edit/Write. Việc không người trông chạy trong container (giai đoạn 3), không dùng `silence-sbx`.

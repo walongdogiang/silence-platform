@@ -63,7 +63,8 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 ## Giới hạn hiện tại
 
-- Không có `rewindFiles`, `contextUsage`, `setModel`, fork, ảnh (`capabilities`).
+- Không có `contextUsage`, `setModel`, fork, ảnh (`capabilities`).
+- Rewind hội thoại (T-103.11): `revertTo(turnId)` → `thread/revert {threadId, beforeTurnId}` (chỉ cắt lịch sử, không trả file); id lượt lấy từ `turn.end.ref` lưu trong `chat.jsonl`. File do lõi trả.
 - Codex chỉ làm **phiên con review** của `delegate` (T-103.2). Làm AI chính của chat (chọn CLI, câu hỏi cho user): T-103.5. Giao Codex sửa file: T-103.6.
 - macOS/Linux: `untrusted` cho lệnh chỉ đọc "an toàn" chạy không hỏi (theo tài liệu Codex), lõi chỉ thấy qua `item/started`; sandbox `read-only` vẫn giữ. Chưa chạy thật trên hai nền tảng này.
 

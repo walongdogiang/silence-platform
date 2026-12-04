@@ -133,7 +133,8 @@ export type BackendEvent =
   | { type: "subagent"; callId: string; state: "start" | "end"; summary?: string }
   /** The backend changed its own work mode (Claude: `EnterPlanMode`, plan approved). */
   | { type: "mode"; mode: Mode }
-  | { type: "turn.end"; stop: StopReason; backendStop?: string; durationMs: number }
+  /** `ref` = the CLI's own id of the turn (Codex), kept in `chat.jsonl` to cut its thread on rewind. */
+  | { type: "turn.end"; stop: StopReason; backendStop?: string; durationMs: number; ref?: string }
   | { type: "error"; code: BackendErrorCode; message: string; retryable: boolean; retryAfterMs?: number };
 
 export interface BackendHooks {
@@ -161,11 +162,10 @@ export interface SessionHandle {
   setMode?(mode: Mode): Promise<void>;
   setModel?(model?: string, effort?: Effort): Promise<void>;
   /**
-   * Put files the backend edited back as they were when `userMessageId` (a prompt's uuid in the
-   * backend's transcript) was sent. Claude: `Query.rewindFiles` (file checkpointing). Changes made by
-   * shell commands are not covered.
+   * Cut the CLI's own history before the turn whose id is `beforeTurnRef` (`turn.end.ref`), keeping
+   * the session (T-103.11). Codex: `thread/revert`. Files are not touched: the core rewinds code itself.
    */
-  rewindFiles?(userMessageId: string): Promise<void>;
+  revertTo?(beforeTurnRef: string): Promise<void>;
   /** What the next request fills of the context window (Claude: `Query.getContextUsage`, like `/context`). */
   contextUsage?(): Promise<ContextSnapshot>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */

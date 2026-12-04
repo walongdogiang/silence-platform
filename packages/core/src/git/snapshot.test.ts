@@ -1,0 +1,103 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { blobsAt, diffFiles, hasSnapshot, KEEP_REWIND_SNAPSHOTS, KEEP_SNAPSHOTS, listRewindSnapshots, listSnapshots, restorePaths, snapshotRef, takeSnapshot } from "./snapshot.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
+const read = (f: string) => readFileSync(f, "utf8").replace(/\r\n/g, "\n");
+
+function repo(): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), "core-snap-"));
+  git(root, "init", "-q");
+  git(root, "config", "core.autocrlf", "false");
+  writeFileSync(path.join(root, "a.txt"), "one\n");
+  writeFileSync(path.join(root, "b.txt"), "bee\n");
+  git(root, "add", "-A");
+  git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init");
+  return root;
+}
+
+describe("named snapshots (T-103.11)", () => {
+  it("rejects names that could leave the snapshot folder", () => {
+    expect(() => snapshotRef("s", "../x" as never)).toThrow();
+    expect(() => snapshotRef("a/b", 1)).toThrow();
+    expect(snapshotRef("s", "3-end")).toBe("refs/silence/snap/s/3-end");
+    expect(snapshotRef("s", "rewind-2")).toBe("refs/silence/snap/s/rewind-2");
+  });
+
+  it("diffs start and end of a turn, with added / modified / deleted", async () => {
+    const root = repo();
+    await takeSnapshot(root, "s", 1);
+    writeFileSync(path.join(root, "a.txt"), "two\n");
+    writeFileSync(path.join(root, "new.txt"), "n\n");
+    execFileSync(process.platform === "win32" ? "cmd" : "rm", process.platform === "win32" ? ["/c", "del", "b.txt"] : ["b.txt"], { cwd: root });
+    await takeSnapshot(root, "s", "1-end");
+    const d = await diffFiles(root, "s", 1, "1-end");
+    expect(d?.sort((x, y) => x.path.localeCompare(y.path))).toEqual([
+      { path: "a.txt", change: "modified" },
+      { path: "b.txt", change: "deleted" },
+      { path: "new.txt", change: "added" },
+    ]);
+    expect(await diffFiles(root, "s", "1-end")).toEqual([]);
+    expect(await diffFiles(root, "s", 7)).toBeNull();
+  });
+
+  it("restores and removes only the listed paths, without touching HEAD or the index", async () => {
+    const root = repo();
+    mkdirSync(path.join(root, "sub"));
+    await takeSnapshot(root, "s", 1);
+    writeFileSync(path.join(root, "a.txt"), "two\n");
+    writeFileSync(path.join(root, "b.txt"), "user edit\n");
+    writeFileSync(path.join(root, "sub", "made.txt"), "ai\n");
+    git(root, "add", "b.txt");
+    const head = git(root, "rev-parse", "HEAD");
+    const staged = git(root, "diff", "--cached", "--name-only");
+    const r = await restorePaths(root, "s", 1, ["a.txt", "sub/made.txt"]);
+    expect(r).toEqual({ restored: ["a.txt"], removed: ["sub/made.txt"] });
+    expect(read(path.join(root, "a.txt"))).toBe("one\n");
+    expect(existsSync(path.join(root, "sub", "made.txt"))).toBe(false);
+    expect(read(path.join(root, "b.txt"))).toBe("user edit\n");
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(git(root, "diff", "--cached", "--name-only")).toBe(staged);
+  });
+
+  it("works from a chat folder inside the repo (paths are repo-relative)", async () => {
+    const root = repo();
+    mkdirSync(path.join(root, "pkg"));
+    writeFileSync(path.join(root, "pkg", "x.txt"), "x1\n");
+    await takeSnapshot(path.join(root, "pkg"), "s", 1);
+    writeFileSync(path.join(root, "pkg", "x.txt"), "x2\n");
+    const d = await diffFiles(path.join(root, "pkg"), "s", 1);
+    expect(d).toEqual([{ path: "pkg/x.txt", change: "modified" }]);
+    await restorePaths(path.join(root, "pkg"), "s", 1, ["pkg/x.txt"]);
+    expect(read(path.join(root, "pkg", "x.txt"))).toBe("x1\n");
+  });
+
+  it("reads blob ids of a snapshot and of the workspace now", async () => {
+    const root = repo();
+    await takeSnapshot(root, "s", 1);
+    const then = await blobsAt(root, "s", ["a.txt", "zzz.txt"], 1);
+    expect(then?.has("a.txt")).toBe(true);
+    expect(then?.has("zzz.txt")).toBe(false);
+    writeFileSync(path.join(root, "a.txt"), "changed\n");
+    const now = await blobsAt(root, "s", ["a.txt"]);
+    expect(now?.get("a.txt")).not.toBe(then?.get("a.txt"));
+  });
+
+  it("prunes start and end of a turn together, and keeps a few rewind snapshots", async () => {
+    const root = repo();
+    for (let t = 1; t <= KEEP_SNAPSHOTS + 1; t++) {
+      await takeSnapshot(root, "s", t);
+      await takeSnapshot(root, "s", `${t}-end`);
+    }
+    const turns = await listSnapshots(root, "s");
+    expect(turns.length).toBe(KEEP_SNAPSHOTS);
+    expect(turns[0]).toBe(2);
+    expect(await hasSnapshot(root, "s", "1-end")).toBe(false);
+    expect(await hasSnapshot(root, "s", "2-end")).toBe(true);
+    for (let n = 1; n <= KEEP_REWIND_SNAPSHOTS + 2; n++) await takeSnapshot(root, "s", `rewind-${n}`);
+    expect(await listRewindSnapshots(root, "s")).toEqual([3, 4, 5, 6, 7]);
+  }, 120_000);
+});
