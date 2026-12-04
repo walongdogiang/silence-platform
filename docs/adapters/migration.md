@@ -73,7 +73,7 @@ Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc 
 | 2.1 | `chore/remove-rust-engine` (có thể chia) | Theo dòng "Giai đoạn 2" ở bảng Xoá |
 | 2.1b | `feat/T-031-core-fs-terminal` | Lõi phục vụ `fs.tree`/`fs.read`/`fs.read_image` (chặn đọc ngoài workspace), terminal mỗi chat lõi bằng `node-pty` ở thư mục của chat (đóng chat thì tắt), `core.data_dir` cho Settings → Dữ liệu; main định tuyến khi bật lõi |
 | 2.1x | `feat/T-074-adapter-cli-parity` | Adapter Claude chạy như terminal (ADR 0004 Decision 6): `settingSources` đủ ba nguồn, luật quyền chung với Claude, tool preset, env đầy đủ, thẻ `AskUserQuestion`. Làm trước 2.1d (bật lõi mặc định) |
-| 2.1d | `feat/T-033-core-default-on` | Lõi bật mặc định; `SILENCE_CORE=0` là đường lui về chỉ Engine trong lúc dùng thử. Cổng "Xong khi" của giai đoạn 1 (dùng thử 2 tuần) kiểm trước 2.1e (xoá UI Engine), không chặn 2.1d |
+| 2.1d | `feat/T-033-core-default-on` | Lõi bật mặc định; `SILENCE_CORE=0` là đường lui về chỉ Engine trong lúc dùng thử. Cổng dùng thử 2 tuần trước 2.1e đã bỏ (user chốt 2026-12-04): xoá Rust làm ngay sau 2.1d |
 | 2.2 | `feat/tray` | Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn) |
 | 2.3 | `feat/job-queue` | Hàng đợi, giới hạn chạy cùng lúc theo quota, dừng việc nền khi gần hết quota |
 
