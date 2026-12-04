@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-034]
 branch: chore/T-035-remove-rust
-pr:
+pr: 160
 created: 2026-11-26
 updated: 2026-12-04
 ---

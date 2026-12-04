@@ -3,8 +3,8 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-04 · T-035 2.1f Xoá Rust: crates/, Cargo, job engine trong CI, kiểu protocol và chuỗi UI chỉ Engine dùng, sửa docs · PR #PRNUM · [chi tiết](tasks/archive/T-035-remove-rust-crates.md)
-2026-12-04 · T-106 Bảng Tên sản phẩm trong `docs/README.md` không còn tả Engine Rust (làm cùng T-035) · PR #PRNUM
+2026-12-04 · T-035 2.1f Xoá Rust: crates/, Cargo, job engine trong CI, kiểu protocol và chuỗi UI chỉ Engine dùng, sửa docs · PR #160 · [chi tiết](tasks/archive/T-035-remove-rust-crates.md)
+2026-12-04 · T-106 Bảng Tên sản phẩm trong `docs/README.md` không còn tả Engine Rust (làm cùng T-035) · PR #160
 2026-12-04 · T-034 2.1e Xoá UI chỉ phục vụ Engine cũ, Studio chỉ nói với lõi · PR #159 · [chi tiết](tasks/archive/T-034-remove-engine-ui.md)
 2026-12-04 · T-030 `cache-cleanup.yml` bỏ qua PR từ fork · PR #158
 2026-12-04 · T-029 Ghim GitHub Actions theo SHA · PR #158
