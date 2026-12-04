@@ -2,14 +2,14 @@
 id: T-088
 title: Bỏ danh sách file phẳng trong khung diff
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [studio]
 size: S
 model: sonnet
 depends: []
 branch: feat/T-088-drop-diff-file-list
-pr:
+pr: 165
 created: 2026-12-04
 updated: 2026-12-04
 ---
@@ -47,10 +47,10 @@ Khung diff/xem file không còn cột danh sách bên trái; bấm file nào th�
 
 ## Tiêu chí xong
 
-- [ ] Khung không còn cột danh sách; đầu file có nhãn `A`/`M` và `+N −M` khi là diff — kiểm: test `DiffPane`
-- [ ] Đang giữ diff của file A, mở file B thì hiện B; mở A hoặc bấm thẻ diff thì hiện diff — kiểm: test
-- [ ] Kiểu và test Studio xanh — kiểm: `npx tsc --noEmit -p apps/studio`, `npm test --workspace @silence/studio`
-- [ ] Spec và rule khớp hành vi — kiểm: `npm run check:docs`, `npm run check:rules`
+- [x] Khung không còn cột danh sách; đầu file có nhãn `A`/`M` và `+N −M` khi là diff — kiểm: test `DiffPane` → `DiffPane.test.tsx` pass
+- [x] Đang giữ diff của file A, mở file B thì hiện B; mở A hoặc bấm thẻ diff thì hiện diff — kiểm: test → test `visibleDiff` pass; phần bấm thẻ diff (`setFile(null)` trong `App.tsx`) chỉ đọc code, chưa có test
+- [x] Kiểu và test Studio xanh — kiểm: `npx tsc --noEmit -p apps/studio`, `npm test --workspace @silence/studio` → tsc 0 lỗi; vitest 377/377
+- [x] Spec và rule khớp hành vi — kiểm: `npm run check:docs`, `npm run check:rules` → cả hai OK
 - [ ] (user) Trên Studio thật: bấm thẻ diff, rồi bấm file khác trong Explorer, rồi bấm lại thẻ diff
 
 ## Phát sinh

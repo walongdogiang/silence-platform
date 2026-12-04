@@ -22,7 +22,6 @@ Mã tiếp theo: T-110
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-088 Bỏ danh sách file phẳng trong khung diff · [chi tiết](tasks/T-088-drop-diff-file-list.md)
 - T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md)
 
 
