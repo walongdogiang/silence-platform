@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-112
+Mã tiếp theo: T-115
 
 ## Now
 
@@ -35,6 +35,9 @@ Mã tiếp theo: T-112
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 
+- T-112 Adapter Claude bỏ mất `Decision.interrupt` khi từ chối qua hook PreToolUse (chỉ `canUseTool` mang cờ này), nên "từ chối và dừng lượt" không dừng được Claude; hướng: hook trả `continue: false`, chạy thử thật trước (phát sinh T-103.9)
+- T-113 Cho Codex công cụ `submit_plan` của lõi qua `dynamicTools`, thay cho lấy câu trả lời cuối của lượt Plan làm plan (phát sinh T-103.9)
+- T-114 `reopen.test.ts`, `worktrees.test.ts` (lõi, chạy git thật) quá hạn 5 giây khi máy tải nặng, chạy riêng thì xanh: nới `timeout` cho hai file (phát sinh T-103.9)
 - T-110 Nút Dừng không dừng ngay: bấm lúc Claude vừa khởi động thì lượt treo "Stopping…" hơn 1 phút, agent vẫn xin quyền tiếp; lượt chỉ hết (`interrupted`) sau khi từ chối các thẻ quyền. Chưa rõ nguyên nhân (thấy khi thử T-103.10 trên Studio thật, 2026-12-05)
 - T-111 `chat.jsonl` ghi lệnh bị từ chối thành `tool {name: "tool", summary: "tool"}`, mất tên lệnh (vd `shell git status`); sửa `toChat`/`toolSummary` cho nhánh deny (phát sinh T-103.10, lỗi của T-103.4)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
