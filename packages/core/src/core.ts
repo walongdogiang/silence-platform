@@ -6,6 +6,7 @@ import { CodexBackend } from "./backends/codex/index.js";
 import { AgyBackend } from "./backends/agy/index.js";
 import { AuditLog } from "./store/audit.js";
 import { EventLog } from "./store/eventLog.js";
+import { ChatLog } from "./store/chatLog.js";
 import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
@@ -58,6 +59,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.titleRetry ? { titleRetry: opts.sessions.titleRetry } : {}),
     externalMessages: opts.sessions?.externalMessages ?? (async (id, dir) => (await getSessionMessages(id, dir ? { dir } : {})) as never),
     log: new EventLog(dataDir),
+    chats: new ChatLog(dataDir),
     audit: new AuditLog(dataDir),
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),

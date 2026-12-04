@@ -28,6 +28,8 @@ type Created = { session_id: string; worktree: { path: string } | null; reopened
 /** One run of the core on `dataDir` (a new run = the app restarted). Fake backend: Claude id `b-<n>`. */
 function run(dataDir: string, prefix: string, renamed: Array<[string, string, string | undefined]> = []) {
   const started: StartOptions[] = [];
+  /** Turn numbers the core took a git snapshot for. */
+  const snaps: number[] = [];
   const hooks: BackendHooks[] = [];
   const fake: Backend = {
     info: { id: "fake", version: "0", capabilities: {} as never },
@@ -46,7 +48,10 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
       backends: { claude: fake },
       listExternal: async () => [],
       renameBackend: async (id, title, dir) => void renamed.push([id, title, dir]),
-      snapshot: async () => null,
+      snapshot: async (_root, _id, turn) => {
+        snaps.push(turn);
+        return null;
+      },
       worktreeBase: tmp("reopen-wt-"),
       newId: () => `${prefix}-${++n}`,
     },
@@ -59,7 +64,12 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
     hooks[i]!.emit({ type: "ready", backendSessionId, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
     await new Promise((r) => setTimeout(r, 20));
   };
-  return { client, started, ready, renamed };
+  /** The backend of session `i` ends its turn. */
+  const end = async (i: number) => {
+    hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  return { client, started, ready, renamed, snaps, end };
 }
 
 describe("reopen a chat after a restart", () => {
@@ -130,6 +140,32 @@ describe("reopen a chat after a restart", () => {
     const r = await second.client.call<Created>("session.create", { workspace: root, reopen_session_id: old });
     expect(r).toMatchObject({ session_id: old, reopened: true, shared_with_running: true, worktree: null });
     expect(second.started[1]).toMatchObject({ cwd: path.resolve(root), resume: { backendSessionId: "claude-1" } });
+  });
+
+  it("turn numbers go on after a restart, from chat.jsonl or, for an older chat, its git snapshots (T-098)", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: ws });
+    for (const i of [1, 2]) {
+      expect(await first.client.call("session.prompt", { session_id: old, text: `turn ${i}` })).toMatchObject({ turn: i });
+      await first.end(0);
+    }
+    const second = run(dataDir, "b");
+    await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old });
+    expect(await second.client.call("session.prompt", { session_id: old, text: "turn 3" })).toMatchObject({ turn: 3 });
+    expect([...first.snaps, ...second.snaps]).toEqual([1, 2, 3]);
+
+    // A chat from before chat.jsonl: its snapshot refs say how far it got.
+    const root = repo();
+    const third = run(dataDir, "c");
+    const { session_id: legacy } = await third.client.call<Created>("session.create", { workspace: root });
+    rmSync(path.join(dataDir, "chats", legacy), { recursive: true, force: true });
+    for (const n of [1, 2, 3, 4]) sh(root, "update-ref", `refs/silence/snap/${legacy}/${n}`, "HEAD");
+    const fourth = run(dataDir, "d");
+    await fourth.client.call<Created>("session.create", { workspace: root, reopen_session_id: legacy });
+    expect(await fourth.client.call("session.prompt", { session_id: legacy, text: "next" })).toMatchObject({ turn: 5 });
+    expect(fourth.snaps).toEqual([5]);
   });
 
   it("renaming an id the core never saw reports not synced instead of failing", async () => {

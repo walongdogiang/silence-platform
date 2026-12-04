@@ -102,7 +102,7 @@ Lõi đổi các sự kiện này thành `SessionEvent` hiện có cho client (`
 ## Công cụ của lõi (`coreTools`, ADR 0007)
 
 - `StartOptions.coreTools`: công cụ lõi tự chạy (`CoreTool`: `name`, `description`, `params` dạng đơn giản, `run`). Adapter tự chiếu sang cách của CLI: Claude thấy `mcp__silence__<name>` qua MCP trong tiến trình (`backends/claude/coreTools.ts`); Codex qua `dynamicTools` (`backends/codex/index.ts`, [codex-app-server.md](codex-app-server.md)); agy chưa nhận `coreTools` (chỉ làm phiên con, [agy-acp.md](agy-acp.md)). Lệnh gọi vẫn qua `decide` với `kind: "agent"`, `name` trung lập.
-- **`delegate`** (T-103.1, T-103.2, T-103.3; chỉ `read`, đích `claude`, `codex` hoặc `agy`; phiên con khác hãng không nhận `model` của chat): lõi mở một session **mới** (`mode: "ask"`, không `coreTools`, không hỏi user, `limits.maxTurns` 40), gửi mục tiêu + `git diff HEAD` (≤ 32k ký tự) + tên file mới, không gửi hội thoại của cha. Lệnh của con qua `decide` như chat cha (cùng chế độ quyền, luật, client); thẻ quyền có `risk.source = "delegate"`. Câu trả lời cuối của con là kết quả công cụ, gắn nhãn "dữ liệu từ AI khác" (`untrusted`). Tối đa 2 lần mỗi lượt user; Manual hỏi trước mỗi lần. Ghi `dispatch` / `dispatch_end` vào `events.jsonl` và audit.
+- **`delegate`** (T-103.1, T-103.2, T-103.3; chỉ `read`, đích `claude`, `codex` hoặc `agy`; phiên con khác hãng không nhận `model` của chat): lõi mở một session **mới** (`mode: "ask"`, không `coreTools`, không hỏi user, `limits.maxTurns` 40), gửi mục tiêu + `git diff HEAD` (≤ 32k ký tự) + tên file mới, không gửi hội thoại của cha. Lệnh của con qua `decide` như chat cha (cùng chế độ quyền, luật, client); thẻ quyền có `risk.source = "delegate"`. Câu trả lời cuối của con là kết quả công cụ, gắn nhãn "dữ liệu từ AI khác" (`untrusted`). Tối đa 2 lần mỗi lượt user; Manual hỏi trước mỗi lần. Ghi `dispatch` / `dispatch_end` vào `chat.jsonl` (từ T-103.4) và audit.
 
 ## Vòng đời session
 
@@ -112,10 +112,34 @@ start ──ready──► idle ──send──► running ──turn.end──
                    └── resume / fork                │ quota ──► paused (lõi giữ việc)
 ```
 
-- **Resume:** lõi lưu `sessionId ↔ backendSessionId` trong `events.jsonl`. Log này chỉ giữ phần 5ilence thêm (`session.start/backend/end`, `decision`, `verify` có `round`, `quota`, `lesson`, `dispatch`/`dispatch_end` của `delegate`); log trước T-032.6 còn bản ghi `user`/`event` vẫn đọc được.
+- **Resume:** lõi lưu `sessionId ↔ backendSessionId` trong `events.jsonl` (`session.backend`) và `chat.jsonl` (`link`). Xem **Lưu chat** dưới đây.
+- **Mở lại sau restart:** số lượt đi tiếp từ lượt cuối trong `chat.jsonl`; chat cũ chưa có file này lấy số lớn nhất trong bản chụp git `refs/silence/snap/<chat>/<turn>` (T-098), nên bản chụp của lượt cũ không bị ghi đè.
 - **Fork:** `resume.fork`; backend không hỗ trợ → lõi phát lại lịch sử dạng chữ vào session mới.
 - **Tiến trình của hãng chết:** session thành `error{backend_crashed}`; chỉ resume khi người dùng gửi tiếp; không tự chạy lại lượt dở.
 - **Lõi tắt hay khởi động lại:** mọi `decide` đang chờ thành `deny`; session đang chạy kết thúc.
+
+## Lưu chat (ADR 0007 Decision 2, T-103.4)
+
+Hai file mỗi chat trong thư mục dữ liệu lõi (`coreDataDir()`), lõi là bên ghi duy nhất, mọi chuỗi qua `redactValue`:
+
+| File | Chứa | Code |
+| --- | --- | --- |
+| `chats/<id>/chat.jsonl` | Hội thoại trung lập, nguồn đúng của chat; rewind (T-103.11) cắt đuôi file này | `store/chatLog.ts` (`ChatLog`) |
+| `sessions/<id>/events.jsonl` | Việc lõi làm quanh chat: `session.start/backend/end`, `decision`, `verify` (có `round`), `quota`, `lesson`; log trước T-032.6 còn `user`/`event`, vẫn đọc được | `store/eventLog.ts` (`EventLog`) |
+
+Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
+
+| `type` | Trường | Khi nào |
+| --- | --- | --- |
+| `chat.start` | `cwd`, `backend`, `mode`, `model?` | Tạo chat (không ghi lại khi mở lại) |
+| `user` | `turn`, `text` (như user gõ), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm) | Bắt đầu lượt |
+| `tool` | `turn`, `cli`, `name`, `summary` (một dòng ≤200 ký tự, vd `edit src/x.ts`), `ok` | Công cụ kết thúc; không lưu output |
+| `assistant` | `turn`, `cli`, `text`, `ref?` (mã tin của CLI) | Mỗi tin trả lời có chữ |
+| `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |
+| `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước) |
+| `dispatch`, `dispatch_end` | như `delegate` | Giao việc và khi xong/hỏng |
+
+Ghi `chat.jsonl` lỗi không làm hỏng lượt: client nhận `trace` `chat_log_error`. Lời nhắc sửa lỗi do lõi gửi sau kiểm (`fixPrompt`) không ghi thành `user`; câu trả lời của nó nằm cùng lượt.
 
 ## Sau mỗi lượt: kiểm chứng
 

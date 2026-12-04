@@ -15,9 +15,11 @@ export function appendJsonl(file: string, record: unknown): Promise<void> {
       await appendFile(file, line, "utf8");
     });
   queues.set(file, next);
-  void next.finally(() => {
+  // Cleanup on both outcomes; the caller handles the error (a bare `finally` would re-reject unhandled).
+  const done = () => {
     if (queues.get(file) === next) queues.delete(file);
-  });
+  };
+  next.then(done, done);
   return next;
 }
 

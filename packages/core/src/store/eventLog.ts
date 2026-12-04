@@ -1,7 +1,7 @@
-// Per-session event log (`<dataDir>/sessions/<id>/events.jsonl`): only what 5ilence adds to a chat
+// Per-session event log (`<dataDir>/sessions/<id>/events.jsonl`): what the core does around a chat
 // (its folder and Claude session id, permission decisions, checks, quota reports, lessons). The chat
-// itself (prompts, replies, tool calls, token usage) lives in the backend's transcript
-// (~/.claude/projects), read through the SDK when needed (T-032.6). One writer: the core.
+// itself (prompts, replies, one line per tool call, CLI links, dispatches) is `chats/<id>/chat.jsonl`
+// (`chatLog.ts`, T-103.4); a rewind cuts that file, never this one. One writer: the core.
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl } from "./jsonl.js";
@@ -19,9 +19,6 @@ export type LogBody =
   /** Quota report of the backend: not in Claude's transcript. */
   | { type: "quota"; status: string; utilization?: number; window?: string; resetsAt?: number }
   | { type: "lesson"; text: string }
-  /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
-  | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
-  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string }
   | { type: "session.end"; reason: string };
 
 /** Records of logs written before T-032.6 (a copy of the chat): still read, never written. */

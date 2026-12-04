@@ -11,6 +11,7 @@ import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
 import type { Backend, BackendHooks, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { AuditLog } from "../store/audit.js";
+import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { applyEdit, parseImages, type ClientEvent } from "./manager.js";
 import { DELEGATE_HINT } from "../delegate/delegate.js";
@@ -162,6 +163,55 @@ describe("SessionManager", () => {
     expect(audit.filter((e) => e.kind === "decision")).toHaveLength(4);
     expect(audit.some((e) => e.kind === "usage" && e.usd === 0.01)).toBe(true);
     expect(audit.some((e) => e.kind === "snapshot")).toBe(true);
+  });
+
+  it("writes the chat to chat.jsonl: start, user, one line per tool, reply, turn end, one link per CLI session (T-103.4)", async () => {
+    const t = setup(async function* ({ input, hook }) {
+      for (let turn = 1; turn <= 2; turn++) {
+        await input.next();
+        yield init;
+        await hook("Read", { file_path: "a.txt" }, `r${turn}`);
+        yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: `r${turn}`, content: "hello world" }] } };
+        yield { type: "assistant", parent_tool_use_id: null, message: { id: `msg-${turn}`, content: [{ type: "text", text: `answer ${turn} token: abcdefgh12345678` }] } };
+        yield result;
+      }
+    });
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "read a.txt", context: "attached file" });
+    await t.next((e) => e.type === "done");
+    t.events.length = 0;
+    await t.client.call("session.prompt", { session_id: sid, text: "again" });
+    await t.next((e) => e.type === "done");
+    await t.core.sessions.settle();
+    const recs = await new ChatLog(t.dataDir).read(sid);
+    const strip = recs.map(({ v: _v, seq: _s, ts: _t, ...body }) => body);
+    expect(strip).toEqual([
+      { type: "chat.start", cwd: path.resolve(t.ws), backend: "claude", mode: "agent" },
+      { type: "user", turn: 1, text: "read a.txt", context_chars: "attached file".length },
+      { type: "link", cli: "claude", session: "b-1" },
+      { type: "tool", turn: 1, cli: "claude", name: "read", summary: "read a.txt", ok: true },
+      { type: "assistant", turn: 1, cli: "claude", text: "answer 1 [REDACTED]", ref: "msg-1" },
+      { type: "turn_end", turn: 1, stop: "completed" },
+      { type: "user", turn: 2, text: "again" },
+      { type: "tool", turn: 2, cli: "claude", name: "read", summary: "read a.txt", ok: true },
+      { type: "assistant", turn: 2, cli: "claude", text: "answer 2 [REDACTED]", ref: "msg-2" },
+      { type: "turn_end", turn: 2, stop: "completed" },
+    ]);
+    expect(recs.map((r) => r.seq)).toEqual(recs.map((_, i) => i + 1));
+  });
+
+  it("a chat.jsonl that cannot be written is reported, and the turn still runs (T-103.4)", async () => {
+    const t = setup(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield text("ok");
+      yield result;
+    });
+    writeFileSync(path.join(t.dataDir, "chats"), "not a folder");
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "hi" });
+    await expect(t.next((e) => e.type === "done")).resolves.toMatchObject({ stop: "completed" });
+    expect(t.events.find((e) => e.type === "trace" && e.event === "chat_log_error")).toBeTruthy();
   });
 
   it("denies an ask without a permission card when unattended", async () => {

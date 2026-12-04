@@ -7,7 +7,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { changedSince, takeSnapshot } from "../git/snapshot.js";
+import { changedSince, listSnapshots, takeSnapshot } from "../git/snapshot.js";
 import { cutPoint } from "./rewind.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
@@ -20,6 +20,7 @@ import { askModeAllows, ASK_MODE_REASON, impactOf, levelOf, modeAction, normaliz
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import type { EventLog } from "../store/eventLog.js";
+import { toolSummary, type ChatBody, type ChatLog } from "../store/chatLog.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
@@ -68,6 +69,8 @@ export interface SessionManagerOptions {
   /** Called after a chat is closed (any reason), e.g. to stop its terminal (roadmap 2.1b). */
   onClosed?: (sessionId: string) => void;
   log: EventLog;
+  /** The chat itself (`chat.jsonl`, ADR 0007 Decision 2). */
+  chats: ChatLog;
   audit: AuditLog;
   /** `~/.silence`: profile and plugin. */
   home: string;
@@ -137,6 +140,12 @@ interface Session {
   pending: Map<string, Pending>;
   questions: Map<string, PendingQuestion>;
   toolNames: Map<string, string>;
+  /** One-line summary of each running tool call, written to `chat.jsonl` when it ends. */
+  toolSummaries: Map<string, string>;
+  /** Latest session id recorded in a `link` record of `chat.jsonl` for this chat's backend. */
+  linked?: string;
+  /** User turn started and not yet closed by a `turn_end` record. */
+  openTurn?: number;
   turn: number;
   running: boolean;
   /** This turn already took in outside content (web, MCP): the Risk Engine tightens shell calls. */
@@ -315,6 +324,7 @@ export class SessionManager {
       pending: new Map(),
       questions: new Map(),
       toolNames: new Map(),
+      toolSummaries: new Map(),
       turn: 0,
       running: false,
       tainted: false,
@@ -330,9 +340,18 @@ export class SessionManager {
       children: new Set<SessionHandle>(),
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
+    if (reopen) {
+      // Turn numbers go on from the last run (T-098): `chat.jsonl`, else the chat's git snapshots.
+      const st = await this.o.chats.state(id).catch(() => null);
+      s.turn = st?.turns || Math.max(0, ...(await listSnapshots(s.cwd, id).catch(() => [])));
+      s.linked = st?.links.get(backendId);
+    }
     this.sessions.set(id, s);
     // A reopened chat keeps its first `session.start` (folder, backend); `session.backend` follows on ready.
-    if (!reopen) await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
+    if (!reopen) {
+      await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
+      await this.chatNow(s, { type: "chat.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
+    }
     if (review.hash) {
       this.track(this.o.audit.append({ session: id, kind: "repo_config", detail: { hash: review.hash, items: review.items.length, loaded: projectConfig, by: p.repo_config === "ignore" ? "user" : projectConfig ? "approved" : "unattended" } }));
     }
@@ -594,6 +613,8 @@ export class SessionManager {
   private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>): Promise<void> {
     s.queued = false;
     s.turn += 1;
+    s.openTurn = s.turn;
+    this.chat(s, { type: "user", turn: s.turn, text, ...(images.length ? { images: images.length } : {}), ...(context ? { context_chars: context.length } : {}) });
     s.verifyRound = 0;
     s.delegates = 0;
     s.editedPaths.clear();
@@ -1262,7 +1283,7 @@ export class SessionManager {
     s.delegates += 1;
     const id = randomUUID().slice(0, 8);
     const started = Date.now();
-    await this.o.log.append(s.id, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: a.goal.slice(0, 500) });
+    await this.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: a.goal.slice(0, 500) });
     this.track(this.o.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope } }));
     let answer: string;
     let ok = false;
@@ -1273,7 +1294,7 @@ export class SessionManager {
       answer = e instanceof Error ? e.message : String(e);
     }
     const ms = Date.now() - started;
-    await this.o.log.append(s.id, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300) });
+    await this.chatNow(s, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300) });
     this.track(this.o.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms } }));
     return ok ? { text: wrapResult(a.cli, id, answer) } : { text: `delegate ${id} failed: ${answer}`, isError: true };
   }
@@ -1344,6 +1365,10 @@ export class SessionManager {
   // ---- verification (roadmap 1.8) -----------------------------------------------------------
 
   private finishTurn(s: Session, stop: string): ClientEvent {
+    if (s.openTurn !== undefined) {
+      this.chat(s, { type: "turn_end", turn: s.openTurn, stop });
+      s.openTurn = undefined;
+    }
     s.running = false;
     s.verifyRound = 0;
     s.verifyFiles = [];
@@ -1480,6 +1505,7 @@ export class SessionManager {
   // ---- events ------------------------------------------------------------------------------
 
   private onEvent(s: Session, ev: BackendEvent): void {
+    this.toChat(s, ev);
     const out = this.toClient(s, ev);
     if (out) this.emit(s, out);
     if (ev.type === "ready") s.backendSessionId = ev.backendSessionId;
@@ -1487,6 +1513,39 @@ export class SessionManager {
     if (ev.type === "usage") {
       this.track(this.o.audit.append({ session: s.id, kind: "usage", inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, usd: ev.usd, detail: { usdKind: ev.usdKind, cacheRead: ev.cacheRead, cacheWrite: ev.cacheWrite } }));
     }
+  }
+
+  /** The conversation part of a backend event, to `chat.jsonl` (runs before `toClient`, which may end the turn). */
+  private toChat(s: Session, ev: BackendEvent): void {
+    const turn = s.openTurn ?? s.turn;
+    if (ev.type === "ready") {
+      if (ev.backendSessionId && ev.backendSessionId !== s.linked) {
+        s.linked = ev.backendSessionId;
+        this.chat(s, { type: "link", cli: s.backend, session: ev.backendSessionId });
+      }
+    } else if (ev.type === "tool.start") s.toolSummaries.set(ev.callId, toolSummary(ev.name, ev.args));
+    else if (ev.type === "tool.end") {
+      const summary = s.toolSummaries.get(ev.callId) ?? s.toolNames.get(ev.callId) ?? "tool";
+      s.toolSummaries.delete(ev.callId);
+      this.chat(s, { type: "tool", turn, cli: s.backend, name: s.toolNames.get(ev.callId) ?? summary.split(" ")[0]!, summary, ok: ev.ok });
+    } else if (ev.type === "message" && ev.role === "assistant") {
+      const text = assistantText(ev.content);
+      if (text) this.chat(s, { type: "assistant", turn, cli: s.backend, text, ...(ev.messageId ? { ref: ev.messageId } : {}) });
+    }
+  }
+
+  /** Write one `chat.jsonl` record now; a failed write is reported as a trace and never breaks the turn. */
+  private async chatNow(s: Session, body: ChatBody): Promise<void> {
+    try {
+      await this.o.chats.append(s.id, body);
+    } catch (e) {
+      this.emit(s, { type: "trace", event: "chat_log_error", detail: { record: body.type, message: e instanceof Error ? e.message : String(e) } });
+    }
+  }
+
+  /** `chatNow` without waiting (records keep call order; `settle` waits for them). */
+  private chat(s: Session, body: ChatBody): void {
+    this.track(this.chatNow(s, body));
   }
 
   private track(p: Promise<unknown>): void {

@@ -44,7 +44,7 @@ code:
 
 ### 2. Lưu chat
 
-- Mỗi chat một thư mục do lõi giữ: `<thư mục dữ liệu lõi>/chats/<chat-id>/`. Thư mục dữ liệu lõi theo `coreDataDir()` (`packages/core/src/sessions/personal.ts`): Windows `%LOCALAPPDATA%\silence\core`, macOS/Linux `~/.local/share/silence/core`, ghi đè bằng biến `SILENCE_CORE_DATA`. `chat.jsonl` là **nguồn đúng duy nhất**, định dạng trung lập, **lõi là bên ghi duy nhất**, chỉ nối thêm (rewind = cắt đuôi).
+- Mỗi chat một thư mục do lõi giữ: `<thư mục dữ liệu lõi>/chats/<chat-id>/`. Thư mục dữ liệu lõi theo `coreDataDir()` (`packages/core/src/sessions/personal.ts`): Windows `%LOCALAPPDATA%\silence\core`, macOS/Linux `~/.local/share/silence/core`, ghi đè bằng biến `SILENCE_CORE_DATA`. `chat.jsonl` là **nguồn đúng duy nhất**, định dạng trung lập, **lõi là bên ghi duy nhất**, chỉ nối thêm (rewind = cắt đuôi). Bản ghi: [protocol.md → Lưu chat](../adapters/protocol.md#lưu-chat-adr-0007-decision-2-t-1034).
 - File chat riêng của từng CLI chỉ là bản nháp/cache, không đọc như sự thật.
 - Mỗi CLI gắn với chat bằng một bản ghi `{"type":"link","cli":"codex","session":"…"}`. Mở lại phiên cũ của CLI khi được; không thì phiên mới + chuyển giao (mục 3). Rewind cắt qua lượt CLI đã thấy thì CLI đó mất link.
 - Lệnh gọi công cụ lưu một dòng tóm tắt ("sửa src/x.ts +48 −2"), không lưu toàn bộ output; che bí mật trước khi ghi.

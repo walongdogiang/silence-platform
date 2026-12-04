@@ -10,6 +10,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
+import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
 
@@ -156,9 +157,11 @@ describe("delegate in a chat", () => {
     expect(childDecisions[2]).toEqual({ action: "allow" });
     expect(childDecisions[3]).toMatchObject({ action: "deny" });
 
-    const recs = (await new EventLog(t.dataDir).read(t.sid)).map((x) => x.body);
+    // Dispatches are part of the chat (T-103.4): in chat.jsonl, no longer in events.jsonl.
+    const recs = await new ChatLog(t.dataDir).read(t.sid);
     const start = recs.find((x) => x.type === "dispatch");
     const end = recs.find((x) => x.type === "dispatch_end");
+    expect(JSON.stringify(await new EventLog(t.dataDir).read(t.sid))).not.toContain("dispatch");
     expect(start).toMatchObject({ cli: "claude", permission: "read", goal: "Review the change" });
     expect(end).toMatchObject({ ok: true, id: (start as { id: string }).id });
   });
