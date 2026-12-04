@@ -188,6 +188,8 @@ interface Session {
   planSubmitted: boolean;
   /** Last assistant answer of this turn: the plan of a Plan turn when the backend has no plan tool. */
   lastAnswer: string;
+  /** Claude's own plan file written in Plan (`~/.claude/plans/*.md`): the plan when `ExitPlanMode` comes empty (T-115). */
+  planFile?: string;
 }
 
 /** Turns a child session may take (it answers once; this only stops a runaway). */
@@ -1231,6 +1233,14 @@ export class SessionManager {
 
     // 1. A deny rule wins over everything, Bypass included.
     if (rule?.behavior === "deny") return deny(`denied by the user's rule ${rule.text}. Do not retry it.`, "remembered", { rule: rule.text });
+    // In Plan, Claude writes its plan to its own plan file before `ExitPlanMode` (T-115): only a
+    // Markdown file directly in `<claudeDir>/plans/`, nothing else of `~/.claude`.
+    const planFile = s.mode === "plan" && s.backend === "claude" ? this.claudePlanFile(s, call) : null;
+    if (planFile) {
+      s.planFile = planFile;
+      await this.record(s, call, v, level, "allow", "policy", { plan_file: true });
+      return { action: "allow" };
+    }
     // 2. The Ask and Plan work modes only offer reading; nothing (not even an allow rule or Bypass)
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
@@ -1267,17 +1277,37 @@ export class SessionManager {
       return { action: "answer", answers };
     }
 
-    if (call.name === "submit_plan" && typeof call.args.markdown === "string") {
-      this.emit(s, { type: "plan", markdown: call.args.markdown });
+    if (call.name === "submit_plan" && s.mode === "plan") {
       // In Plan the plan goes to the user, who leaves Plan (Studio "Approve plan"); the agent does
       // not leave it on its own (Claude would otherwise switch to default and edit in the same turn).
-      if (s.mode === "plan") {
-        s.planSubmitted = true;
-        return { action: "deny", reason: PLAN_SUBMITTED_REASON };
-      }
+      // Claude Code may hand in an empty input with the plan in its plan file (T-115).
+      this.emit(s, { type: "plan", markdown: await this.submittedPlan(s, call) });
+      s.planSubmitted = true;
+      return { action: "deny", reason: PLAN_SUBMITTED_REASON };
     }
+    if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.emit(s, { type: "plan", markdown: call.args.markdown });
     if (call.kind === "write" || call.kind === "edit") await this.emitDiff(s, call);
     return { action: "allow" };
+  }
+
+  /** The absolute path when `call` writes or edits a `.md` file directly in Claude's plans folder. */
+  private claudePlanFile(s: Session, call: ToolCall): string | null {
+    if ((call.kind !== "write" && call.kind !== "edit") || typeof call.args.path !== "string") return null;
+    const file = path.resolve(s.cwd, call.args.path);
+    const plans = path.resolve(this.o.claudeDir ?? defaultClaudeDir(), "plans");
+    const same = (a: string, b: string) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+    return same(path.dirname(file), plans) && path.extname(file).toLowerCase() === ".md" ? file : null;
+  }
+
+  /** Text of a plan handed in: the tool input, else Claude's plan file, else the turn's last answer. */
+  private async submittedPlan(s: Session, call: ToolCall): Promise<string> {
+    const given = call.args.markdown;
+    if (typeof given === "string" && given.trim()) return given;
+    if (s.planFile) {
+      const text = await readFile(s.planFile, "utf8").catch(() => "");
+      if (text.trim()) return text;
+    }
+    return s.lastAnswer.trim() ? s.lastAnswer : "_(Plan được nộp nhưng không kèm nội dung.)_";
   }
 
   /** Show a question card and wait for `session.answer` (null: skipped, aborted or closed). */
