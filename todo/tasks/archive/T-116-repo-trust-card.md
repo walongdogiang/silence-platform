@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-116-repo-trust-card
-pr:
+pr: 171
 created: 2026-12-05
 updated: 2026-12-05
 ---
