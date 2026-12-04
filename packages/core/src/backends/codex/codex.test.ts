@@ -139,7 +139,13 @@ describe("CodexBackend events", () => {
     expect(types).toEqual(["ready", "text.delta", "tool.start", "tool.end", "message", "usage", "turn.end"]);
     expect(events.find((e) => e.type === "message")).toMatchObject({ content: [{ type: "text", text: "Looks fine." }] });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ inputTokens: 60, cacheRead: 40, outputTokens: 20, usdKind: "none" });
-    expect(events.at(-1)).toEqual({ type: "turn.end", stop: "completed", durationMs: 1234 });
+    expect(events.at(-1)).toEqual({ type: "turn.end", stop: "completed", durationMs: 1234, ref: "tu1" });
+  });
+
+  it("revertTo cuts the thread before a turn with thread/revert (T-103.11)", async () => {
+    const { h, srv } = await open();
+    await h.revertTo!("tu7");
+    expect(srv.sent("thread/revert")[0]!.params).toEqual({ threadId: "th1", beforeTurnId: "tu7" });
   });
 
   it("quota from account/rateLimits/updated", async () => {

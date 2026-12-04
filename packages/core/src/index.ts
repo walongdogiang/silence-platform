@@ -9,6 +9,7 @@ export { ChatLog, CHAT_VERSION, toolSummary, type ChatBody, type ChatRecord, typ
 export { AuditLog, type AuditEvent } from "./store/audit.js";
 export { redact, redactValue } from "./store/redact.js";
 export { takeSnapshot, listSnapshots, restoreSnapshot, KEEP_SNAPSHOTS } from "./git/snapshot.js";
+export { previewRewind, type RewindPreview } from "./sessions/rewindCode.js";
 export { ClaudeBackend, CLAUDE_CAPABILITIES, type ClaudeBackendOptions, type QueryFn } from "./backends/claude/index.js";
 export { CodexBackend, CODEX_CAPABILITIES, type CodexBackendOptions, type SpawnFn as CodexSpawnFn } from "./backends/codex/index.js";
 export { AgyBackend, AGY_CAPABILITIES, type AgyBackendOptions, type AgySpawnFn } from "./backends/agy/index.js";

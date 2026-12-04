@@ -5,7 +5,7 @@
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { appendJsonl, readJsonl } from "./jsonl.js";
+import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
 
 export const CHAT_VERSION = 1;
@@ -18,7 +18,21 @@ export type ChatBody =
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */
   | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean }
-  | { type: "turn_end"; turn: number; stop: string }
+  /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind). */
+  | { type: "turn_end"; turn: number; stop: string; ref?: string }
+  /**
+   * Files that changed during the turn (start vs end git snapshot, T-103.11). `by: tool` = the AI
+   * wrote it with a write/edit tool this turn; `other` = shell command, another chat, or a hand edit.
+   */
+  | { type: "turn_files"; turn: number; files: TurnFile[] }
+  /**
+   * A rewind to before turn `to_turn`. `conversation` = records from that turn on were cut;
+   * `code` = files were put back (`snap` = snapshot taken just before, `files` = paths written or
+   * removed, so `rewind_undo` can put them back).
+   */
+  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number }
+  /** The files of the last code rewind were put back as they were before it. */
+  | { type: "rewind_undo"; snap: string }
   /** The chat's session in one CLI (ADR 0007 Decision 2); a later link of the same CLI replaces it. */
   | { type: "link"; cli: string; session: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
@@ -29,6 +43,12 @@ export type ChatBody =
   | { type: "archived"; value: boolean }
   /** The chat was made before `chat.jsonl` and its start was copied from `from` on the first write (T-103.10). */
   | { type: "imported"; from: "events" };
+
+export interface TurnFile {
+  path: string;
+  change: "added" | "modified" | "deleted";
+  by: "tool" | "other";
+}
 
 export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;
 
@@ -99,6 +119,46 @@ export class ChatLog {
       } else if (r.type === "archived") out.archived = r.value;
     }
     return out;
+  }
+
+  /**
+   * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
+   * turn and every record after it, except chat name and archive flag. Returns the records kept.
+   * Seq goes on from the highest kept one.
+   */
+  async truncate(chat: string, turn: number): Promise<ChatRecord[]> {
+    const file = this.file(chat);
+    await this.seqs.get(chat)?.catch(() => 0);
+    const kept = rewriteJsonl<ChatRecord>(file, (recs) => {
+      const cut = recs.findIndex((r) => r.type === "user" && r.turn >= turn);
+      if (cut < 0) return recs;
+      return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+    });
+    this.seqs.set(
+      chat,
+      kept.then((r) => Math.max(0, ...r.map((x) => x.seq))),
+    );
+    return kept;
+  }
+
+  /**
+   * Copy the conversation of `from` (before user turn `beforeTurn`, or all of it) to the end of `to`
+   * (fork, T-103.11). Chat start, CLI links, name, archive flag and rewind records stay with `from`.
+   * Returns the last turn copied (0 = none).
+   */
+  async copyConversation(from: string, to: string, beforeTurn?: number): Promise<number> {
+    const recs = await this.read(from);
+    const cut = beforeTurn === undefined ? -1 : recs.findIndex((r) => r.type === "user" && r.turn >= beforeTurn);
+    const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
+      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end"].includes(r.type),
+    );
+    let last = 0;
+    for (const r of keep) {
+      const { v: _v, seq: _s, ts: _t, ...body } = r;
+      await this.append(to, body as ChatBody);
+      if (r.type === "user") last = Math.max(last, r.turn);
+    }
+    return last;
   }
 
   /** Delete a chat's folder (chat deleted or pruned). Missing = nothing to do. */

@@ -1,16 +1,17 @@
-// Rewind and fork on core chats (T-032.3): the cut is found in Claude's transcript, the Claude session
-// is resumed at the entry before it, files come back through Claude's checkpoint, and what a shell
-// command changed is listed (git snapshot), not overwritten.
+// Rewind and fork on core chats (T-032.3, T-103.11): the conversation is cut in `chat.jsonl` and in
+// the CLI (Claude: resumed at the entry before the cut; Codex: `thread/revert`; others: a new
+// session); files come back from the core's per-turn git snapshots, whatever CLI or command changed them.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
+import type { Backend, BackendHooks, SessionHandle, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
+import { ChatLog } from "../store/chatLog.js";
 import { cutPoint } from "./rewind.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -63,33 +64,25 @@ function repo(): string {
 function run(opts: { gitSnapshots?: boolean } = {}) {
   const started: StartOptions[] = [];
   const hooks: BackendHooks[] = [];
-  const rewound: string[] = [];
   const closed: number[] = [];
-  let onRewind: (uuid: string) => void = () => {};
-  const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: {} as never },
+  const reverted: string[] = [];
+  const fake = (id: string, extra: Partial<SessionHandle> = {}): Backend => ({
+    info: { id, version: "0", capabilities: {} as never },
     start: async (o, h) => {
       const i = started.length;
       started.push(o);
       hooks.push(h);
-      return {
-        send: async () => {},
-        interrupt: async () => {},
-        rewindFiles: async (uuid) => {
-          rewound.push(uuid);
-          onRewind(uuid);
-        },
-        close: async () => void closed.push(i),
-      };
+      return { send: async () => {}, interrupt: async () => {}, close: async () => void closed.push(i), ...extra };
     },
-  };
+  });
   let n = 0;
+  const dataDir = tmp("rewind-data-");
   const core = createCoreWithSessions({
     host: "test",
-    dataDir: tmp("rewind-data-"),
+    dataDir,
     home: tmp("rewind-home-"),
     sessions: {
-      backends: { claude: fake },
+      backends: { claude: fake("claude"), codex: fake("codex", { revertTo: async (ref) => void reverted.push(ref) }), agy: fake("agy") },
       listExternal: async () => [],
       externalMessages: async () => TRANSCRIPT,
       ...(opts.gitSnapshots ? {} : { snapshot: async () => null }),
@@ -105,8 +98,8 @@ function run(opts: { gitSnapshots?: boolean } = {}) {
     hooks[i]!.emit({ type: "ready", backendSessionId, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
     await settle();
   };
-  /** One finished turn on handle `i`. */
-  const turn = async (sid: string, i: number, text: string) => {
+  /** One finished turn on handle `i`; `work` runs inside the turn (edits files, emits tool calls). */
+  const turn = async (sid: string, i: number, text: string, work?: (h: BackendHooks) => void, ref?: string) => {
     await client.call("session.prompt", { session_id: sid, text });
     const done = new Promise<void>((resolve) => {
       const off = client.onNotification((_m, p) => {
@@ -116,15 +109,28 @@ function run(opts: { gitSnapshots?: boolean } = {}) {
         }
       });
     });
-    hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    work?.(hooks[i]!);
+    hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1, ...(ref ? { ref } : {}) });
     await done;
     await settle();
   };
-  return { client, started, ready, turn, rewound, closed, setOnRewind: (f: (uuid: string) => void) => (onRewind = f), core };
+  /** The chat's `chat.jsonl` records once every write landed. */
+  const chat = async (sid: string) => {
+    await core.sessions.settle();
+    return new ChatLog(dataDir).read(sid);
+  };
+  return { client, started, ready, turn, closed, reverted, chat, core };
 }
 
+/** An edit by the AI's tool: a `tool.start` for `write` and the file written. */
+const toolWrite = (ws: string, file: string, text: string) => (h: BackendHooks) => {
+  h.emit({ type: "tool.start", callId: `w-${file}`, name: "write", args: { path: file } });
+  writeFileSync(path.join(ws, file), text);
+};
+const read = (ws: string, f: string) => readFileSync(path.join(ws, f), "utf8").replace(/\r\n/g, "\n");
+
 describe("session.rewind on a core chat", () => {
-  it("resumes the same Claude session at the entry before the dropped message", async () => {
+  it("resumes the same Claude session at the entry before the dropped message, and cuts chat.jsonl", async () => {
     const t = run();
     const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("rewind-plain-") });
     await t.ready(0, "claude-1");
@@ -134,7 +140,9 @@ describe("session.rewind on a core chat", () => {
     expect(r).toEqual({ ok: true });
     expect(t.closed).toEqual([0]);
     expect(t.started[1]).toMatchObject({ sessionId: session_id, resume: { backendSessionId: "claude-1", fork: false, atMessageId: "a1b" } });
-    expect(t.rewound).toEqual([]); // Rewind / Retry leave files alone
+    const recs = await t.chat(session_id);
+    expect(recs.filter((x) => x.type === "user").map((x) => (x as { text: string }).text)).toEqual(["one"]);
+    expect(recs.at(-1)).toMatchObject({ type: "rewind", to_turn: 2, code: false, conversation: true });
     // The chat goes on with the same id.
     await expect(t.client.call("session.prompt", { session_id, text: "two again" })).resolves.toMatchObject({ ok: true, turn: 2 });
   });
@@ -148,6 +156,25 @@ describe("session.rewind on a core chat", () => {
     expect(t.started[1]!.resume).toBeUndefined();
   });
 
+  it("Codex: thread/revert before the dropped turn, same session; agy: a new session", async () => {
+    const t = run();
+    const c = (await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("rewind-plain-"), backend: "codex" })).session_id;
+    await t.ready(0, "thread-1");
+    await t.turn(c, 0, "one", undefined, "turn-a");
+    await t.turn(c, 0, "two", undefined, "turn-b");
+    await t.client.call("session.rewind", { session_id: c, keep_user_turns: 1 });
+    expect(t.reverted).toEqual(["turn-b"]);
+    expect(t.closed).toEqual([]);
+    expect((await t.chat(c)).find((x) => x.type === "turn_end")).toMatchObject({ turn: 1, ref: "turn-a" });
+    const g = (await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("rewind-plain-"), backend: "agy" })).session_id;
+    await t.ready(1, "agy-1");
+    await t.turn(g, 1, "one");
+    await t.turn(g, 1, "two");
+    await t.client.call("session.rewind", { session_id: g, keep_user_turns: 1 });
+    expect(t.closed).toEqual([1]);
+    expect(t.started[2]!.resume).toBeUndefined();
+  });
+
   it("refuses while a turn runs, or when the message is not in Claude's session", async () => {
     const t = run();
     const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("rewind-plain-") });
@@ -158,38 +185,112 @@ describe("session.rewind on a core chat", () => {
     const s2 = (await u.client.call<{ session_id: string }>("session.create", { workspace: tmp("rewind-plain-") })).session_id;
     await u.ready(0, "claude-2");
     await u.turn(s2, 0, "one");
-    await expect(u.client.call("session.rewind", { session_id: s2, keep_user_turns: 1, text: "something else" })).rejects.toThrow(/not found/);
+    await u.turn(s2, 0, "two");
+    await expect(u.client.call("session.rewind", { session_id: s2, keep_user_turns: 1, text: "something else", restore_files: true })).rejects.toThrow(/not found/);
+    expect((await u.chat(s2)).some((x) => x.type === "rewind")).toBe(false); // no file was touched either
     expect(u.started).toHaveLength(1); // nothing was restarted
+    expect((await u.chat(s2)).filter((x) => x.type === "user")).toHaveLength(2); // nor cut
   });
+});
 
-  it("restore_files: Claude's checkpoint puts edits back; a file changed by a shell command is listed, not overwritten", async () => {
+describe("code rewind from the core's change record (T-103.11)", () => {
+  async function twoTurns() {
     const t = run({ gitSnapshots: true });
     const ws = repo();
     const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: ws });
     await t.ready(0, "claude-1");
-    await t.turn(session_id, 0, "one");
-    await t.turn(session_id, 0, "two"); // snapshot of turn 2 is taken before this turn runs
-    writeFileSync(path.join(ws, "edited.txt"), "v2 by Edit\n");
-    writeFileSync(path.join(ws, "shell.txt"), "v2 by sed\n");
-    t.setOnRewind(() => writeFileSync(path.join(ws, "edited.txt"), "v1\n")); // what Claude's checkpoint does
+    await t.turn(session_id, 0, "one", toolWrite(ws, "edited.txt", "v2 by Edit\n"));
+    await t.turn(session_id, 0, "two", (h) => {
+      toolWrite(ws, "made.txt", "new by Write\n")(h);
+      writeFileSync(path.join(ws, "shell.txt"), "v2 by sed\n");
+    });
+    return { t, ws, session_id };
+  }
+
+  it("records which files each turn changed, and by whom", async () => {
+    const { t, session_id } = await twoTurns();
+    const files = (await t.chat(session_id)).filter((x) => x.type === "turn_files");
+    expect(files).toEqual([
+      expect.objectContaining({ turn: 1, files: [{ path: "edited.txt", change: "modified", by: "tool" }] }),
+      expect.objectContaining({
+        turn: 2,
+        files: expect.arrayContaining([
+          { path: "made.txt", change: "added", by: "tool" },
+          { path: "shell.txt", change: "modified", by: "other" },
+        ]),
+      }),
+    ]);
+  }, 60_000);
+
+  it("preview sorts the files; a hand edit after the AI is a conflict and is left alone", async () => {
+    const { t, ws, session_id } = await twoTurns();
+    expect(await t.client.call("session.rewind_preview", { session_id, keep_user_turns: 0 })).toEqual({ restore: ["edited.txt"], remove: ["made.txt"], conflict: [], other: ["shell.txt"] });
+    writeFileSync(path.join(ws, "edited.txt"), "hand edit\n");
+    const p = await t.client.call<{ conflict: string[] }>("session.rewind_preview", { session_id, keep_user_turns: 0 });
+    expect(p.conflict).toEqual(["edited.txt"]);
+    const head = sh(ws, "rev-parse", "HEAD");
+    const r = await t.client.call("session.rewind", { session_id, keep_user_turns: 0, code: true, conversation: false });
+    expect(r).toEqual({ ok: true, restored: 1, removed: 1, skipped: ["edited.txt"] });
+    expect(read(ws, "edited.txt")).toBe("hand edit\n");
+    expect(read(ws, "shell.txt")).toBe("v1\n");
+    expect(existsSync(path.join(ws, "made.txt"))).toBe(false);
+    expect(sh(ws, "rev-parse", "HEAD")).toBe(head);
+    expect(sh(ws, "diff", "--cached", "--name-only")).toBe("");
+    // Code only: the conversation is kept.
+    const recs = await t.chat(session_id);
+    expect(recs.filter((x) => x.type === "user")).toHaveLength(2);
+    expect(recs.at(-1)).toMatchObject({ type: "rewind", code: true, conversation: false, restored: 1, removed: 1, skipped: 1 });
+  }, 60_000);
+
+  it("picked files only, conflicts included when picked; undo puts the files back", async () => {
+    const { t, ws, session_id } = await twoTurns();
+    writeFileSync(path.join(ws, "edited.txt"), "hand edit\n");
+    await t.client.call("session.rewind", { session_id, keep_user_turns: 0, code: true, conversation: false, files: ["edited.txt"] });
+    expect(read(ws, "edited.txt")).toBe("v1\n");
+    expect(read(ws, "shell.txt")).toBe("v2 by sed\n");
+    expect(await t.client.call("session.rewind_undo", { session_id })).toEqual({ ok: true, restored: 1, removed: 0 });
+    expect(read(ws, "edited.txt")).toBe("hand edit\n");
+    await expect(t.client.call("session.rewind_undo", { session_id })).rejects.toThrow(/no code rewind to undo/);
+  }, 60_000);
+
+  it("code + conversation rewinds one turn; restore_files (Studio today) still works", async () => {
+    const { t, ws, session_id } = await twoTurns();
     const r = await t.client.call("session.rewind", { session_id, keep_user_turns: 1, text: "two", restore_files: true });
-    expect(t.rewound).toEqual(["u2"]);
-    expect(r).toEqual({ ok: true, files_restored: true, not_restored: ["shell.txt"] });
-    expect(readFileSync(path.join(ws, "shell.txt"), "utf8")).toBe("v2 by sed\n");
-  }, 20_000); // real git snapshots: slow on Windows
+    expect(r).toEqual({ ok: true, files_restored: true, not_restored: [] });
+    expect(read(ws, "edited.txt")).toBe("v2 by Edit\n"); // turn 1 is kept
+    expect(read(ws, "shell.txt")).toBe("v1\n");
+    expect(existsSync(path.join(ws, "made.txt"))).toBe(false);
+    expect((await t.chat(session_id)).filter((x) => x.type === "user")).toHaveLength(1);
+  }, 60_000);
+
+  it("not available outside git", async () => {
+    const t = run();
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("rewind-plain-") });
+    await t.ready(0, "claude-1");
+    await t.turn(session_id, 0, "one");
+    const p = await t.client.call<{ unavailable?: string }>("session.rewind_preview", { session_id, keep_user_turns: 0 });
+    expect(p.unavailable).toMatch(/no file record/);
+    await expect(t.client.call("session.rewind", { session_id, keep_user_turns: 0, code: true })).rejects.toThrow(/cannot rewind the code/);
+  });
 });
 
 describe("session.fork on a core chat", () => {
-  it("a new chat in the same folder forks the Claude session at the cut; the source is untouched", async () => {
+  it("a new chat in the same folder forks the Claude session at the cut and copies chat.jsonl; the source is untouched", async () => {
     const t = run();
     const ws = tmp("fork-ws-");
     const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: ws, model: "opus", permission: "manual" });
     await t.ready(0, "claude-1");
     await t.turn(session_id, 0, "one");
-    const r = await t.client.call<{ session_id: string }>("session.fork", { session_id, keep_user_turns: 2, text: "three" });
+    await t.turn(session_id, 0, "two");
+    const before = await t.chat(session_id);
+    const r = await t.client.call<{ session_id: string }>("session.fork", { session_id, keep_user_turns: 1, text: "two" });
     expect(r.session_id).toBe("c-2");
-    expect(t.started[1]).toMatchObject({ sessionId: "c-2", cwd: path.resolve(ws), model: "opus", resume: { backendSessionId: "claude-1", fork: true, atMessageId: "a2" } });
+    expect(t.started[1]).toMatchObject({ sessionId: "c-2", cwd: path.resolve(ws), model: "opus", resume: { backendSessionId: "claude-1", fork: true, atMessageId: "a1b" } });
     expect(t.closed).toEqual([]);
+    const copy = await t.chat("c-2");
+    expect(copy.filter((x) => x.type === "user").map((x) => (x as { text: string }).text)).toEqual(["one"]);
+    expect(await t.chat(session_id)).toEqual(before);
+    await expect(t.client.call("session.prompt", { session_id: "c-2", text: "next" })).resolves.toMatchObject({ ok: true, turn: 2 });
     await expect(t.client.call("session.prompt", { session_id, text: "source still works" })).resolves.toMatchObject({ ok: true });
   });
 
@@ -200,7 +301,9 @@ describe("session.fork on a core chat", () => {
     await t.turn(session_id, 0, "one");
     await t.client.call("session.fork", { session_id });
     expect(t.started[1]!.resume).toEqual({ backendSessionId: "claude-1", fork: true });
+    expect((await t.chat("c-2")).filter((x) => x.type === "user")).toHaveLength(1);
     await t.client.call("session.fork", { session_id, keep_user_turns: 0, text: "one" });
     expect(t.started[2]!.resume).toBeUndefined();
+    expect((await t.chat("c-3")).filter((x) => x.type === "user")).toHaveLength(0);
   });
 });

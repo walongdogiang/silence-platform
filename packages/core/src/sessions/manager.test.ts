@@ -69,7 +69,7 @@ function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; 
       archiveBackend: async (id, archived) => void calls.archived.push([id, archived]),
       titleRetry: { tries: 3, delayMs: 1 },
       snapshot: async (_root, _s, turn) => {
-        calls.snapshots.push(turn);
+        if (typeof turn === "number") calls.snapshots.push(turn);
         return `refs/silence/snap/x/${turn}`;
       },
       newId: () => `core-${++n}`,

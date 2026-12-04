@@ -8,7 +8,7 @@ size: L
 model: opus
 depends: [T-033, T-102]
 created: 2026-12-03
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 ## Ý bạn
@@ -52,7 +52,8 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 - [x] T-103.3 Adapter agy (ACP, `strict`), agy nhận việc review · [chi tiết](T-103.3-agy-adapter.md) · blocked-by: T-103.1
 - [x] T-103.4 Lõi tự lưu chat (`chat.jsonl`): kho, ghi từng lượt, `link`, chuyển `dispatch`, đếm lượt liên tục (gộp T-098) · [chi tiết](T-103.4-chat-store.md)
 - [x] T-103.10 Danh sách, tên, lưu trữ, xoá chat đọc từ `chat.jsonl`; nhập chat cũ · [chi tiết](T-103.10-chat-list.md) · blocked-by: T-103.4
-- [ ] T-103.11 Rewind trên `chat.jsonl` + bản chụp git, thêm "chỉ trả code" (T-096 phần 1) · [chi tiết](T-103.11-rewind-chat-store.md) · blocked-by: T-103.4
+- [x] T-103.11 Rewind trên `chat.jsonl` + bản chụp git, thêm "chỉ trả code" (T-096 phần 1) · [chi tiết](T-103.11-rewind-chat-store.md) · blocked-by: T-103.4
+- [ ] T-103.14 Studio cho rewind: menu "chỉ trả code", hộp danh sách khi có xung đột, "Hoàn tác rewind" · [chi tiết](T-103.14-rewind-studio.md) · blocked-by: T-103.11
 - [ ] T-103.12 Điền bù `chat.jsonl` từ lịch sử CLI sau restart giữa lượt · [chi tiết](T-103.12-chat-backfill.md) · blocked-by: T-103.4
 - [ ] T-103.13 Rewind "tóm tắt từ đây / tới đây" (T-096 phần 2) · [chi tiết](T-103.13-rewind-summarize.md) · blocked-by: T-103.11, T-103.5
 - [x] T-103.9 Lõi cưỡng chế Plan, Risk Engine bóc vỏ lệnh, code dùng chung của adapter · [chi tiết](T-103.9-core-mode-enforcement.md)
