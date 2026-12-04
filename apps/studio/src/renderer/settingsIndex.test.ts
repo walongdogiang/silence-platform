@@ -18,7 +18,7 @@ describe("settings search", () => {
 
   it("matches keywords in either language and needs every word", () => {
     expect(searchSettings("hình nền", en).map((e) => e.id)).toEqual(["background"]);
-    expect(searchSettings("api key", en).map((e) => e.id)).toEqual(["models-sources"]);
+    expect(searchSettings("api key", en)).toEqual([]);
     expect(searchSettings("theme zzz", en)).toEqual([]);
   });
 

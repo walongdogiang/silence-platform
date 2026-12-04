@@ -11,7 +11,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type Capabilities, type ContextSnapshot, type Decision, type Effort, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
+import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type ContextSnapshot, type Decision, type Effort, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
 import { coreToolServer } from "./coreTools.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
@@ -326,6 +326,10 @@ class ClaudeSession implements SessionHandle {
 
   async contextUsage(): Promise<ContextSnapshot> {
     return toContextSnapshot(await this.q.getContextUsage({ detail: "summary" }));
+  }
+
+  async models(): Promise<BackendModel[]> {
+    return (await this.q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName }));
   }
 
   async close(): Promise<void> {

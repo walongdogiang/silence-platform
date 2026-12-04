@@ -54,7 +54,7 @@ describe("ProfileView", () => {
   });
 
   it("says the core is needed when it is off", () => {
-    expect(html({ available: false })).toContain("SILENCE_CORE=0");
+    expect(html({ available: false })).toContain("lõi đang không chạy");
   });
 });
 

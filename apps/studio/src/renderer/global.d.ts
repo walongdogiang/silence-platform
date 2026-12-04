@@ -32,21 +32,9 @@ declare global {
       notifyTest?: (title: string, body: string) => Promise<boolean>;
       /** Giữ máy không ngủ trong lúc agent chạy (powerSaveBlocker ở main). */
       keepAwake?: (on: boolean) => Promise<boolean>;
-      /** Mở thư mục dữ liệu của Engine trong Explorer (main tự lấy đường dẫn). */
+      /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
-      /** API key provider: lưu mã hoá ở main (safeStorage). Không bao giờ trả key về renderer. */
-      credentials?: {
-        status: () => Promise<Array<{ provider: string; has_key: boolean; last4: string }>>;
-        set: (
-          provider: string,
-          key: string,
-        ) => Promise<Array<{ provider: string; has_key: boolean; last4: string }>>;
-      };
       onEvent: (cb: (payload: unknown) => void) => () => void;
-      /** `eval.progress` of a Studio eval run. */
-      onEval?: (cb: (payload: unknown) => void) => () => void;
-      /** Show an eval result folder (main allows `evals/results` only). */
-      revealEval?: (target: string) => Promise<boolean>;
       /** Pane Xem trước: main giữ WebContentsView và tự kiểm lại URL (chỉ loopback). */
       preview?: {
         open: (url: string) => Promise<boolean>;

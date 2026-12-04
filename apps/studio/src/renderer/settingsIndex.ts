@@ -1,5 +1,4 @@
 import type { MsgKey, T } from "./i18n";
-import type { NetworkTab } from "./networkTabs";
 
 /** Left-column sections of the Settings dialog. */
 export type SettingsSection =
@@ -9,8 +8,6 @@ export type SettingsSection =
   | "profile"
   | "notifications"
   | "permissions"
-  | "models"
-  | "tools"
   | "data"
   | "shortcuts"
   | "about";
@@ -22,8 +19,6 @@ export const SECTIONS: { id: SettingsSection; label: MsgKey }[] = [
   { id: "profile", label: "settings.profile" },
   { id: "notifications", label: "settings.notifications" },
   { id: "permissions", label: "settings.permissions" },
-  { id: "models", label: "settings.models" },
-  { id: "tools", label: "settings.tools" },
   { id: "data", label: "settings.data" },
   { id: "shortcuts", label: "settings.shortcuts" },
   { id: "about", label: "settings.about" },
@@ -53,7 +48,7 @@ export function saveSettingsSection(s: SettingsSection) {
 }
 
 /**
- * One searchable setting. `id` matches `data-setting` on its row; `tab` opens that Models tab.
+ * One searchable setting. `id` matches `data-setting` on its row.
  * `keywords` are extra words in both languages (searched as-is, whatever the UI language).
  */
 export type SettingEntry = {
@@ -61,13 +56,11 @@ export type SettingEntry = {
   section: SettingsSection;
   label: MsgKey;
   desc?: MsgKey;
-  tab?: NetworkTab;
   keywords?: string;
 };
 
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "lang", section: "general", label: "appear.language", desc: "set.lang.desc", keywords: "language ngôn ngữ tiếng việt english" },
-  { id: "default-source", section: "general", label: "src.default", desc: "set.defaultSource.desc", keywords: "source nguồn provider" },
   { id: "max-concurrent", section: "general", label: "gen.concurrent", desc: "gen.concurrent.desc", keywords: "parallel concurrent queue song song cùng lúc hàng đợi worktree" },
   { id: "restore-tabs", section: "general", label: "gen.restore", desc: "gen.restore.desc", keywords: "startup restore tabs khởi động mở lại tab" },
   { id: "theme", section: "appearance", label: "appear.theme", desc: "appear.theme.desc", keywords: "dark light tối sáng" },
@@ -88,7 +81,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "notif-flash", section: "notifications", label: "notif.flash", desc: "notif.flash.desc", keywords: "taskbar flash nháy" },
   { id: "notif-awake", section: "notifications", label: "notif.keepAwake", desc: "notif.keepAwake.desc", keywords: "sleep awake power ngủ thức" },
   { id: "notif-test", section: "notifications", label: "notif.test", desc: "notif.test.desc", keywords: "test notification thử thông báo" },
-  { id: "mcp-servers", section: "tools", label: "mcp.servers", desc: "mcp.servers.desc", keywords: "mcp server tool plugin công cụ" },
   { id: "data-retention", section: "data", label: "data.retention", desc: "data.retention.desc", keywords: "history retention delete days lịch sử xoá ngày" },
   { id: "data-clear", section: "data", label: "data.clear", desc: "data.clear.desc", keywords: "clear delete history privacy xoá lịch sử riêng tư" },
   { id: "data-dir", section: "data", label: "data.dir", desc: "data.dir.desc", keywords: "folder logs audit thư mục" },
@@ -98,12 +90,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "perm-mode", section: "permissions", label: "perms.mode", desc: "perms.mode.desc", keywords: "permission quyền ask manual accept edits auto bypass chế độ" },
   { id: "perm-bypass", section: "permissions", label: "perms.bypass", desc: "perms.bypass.desc", keywords: "bypass yolo skip permissions bỏ qua quyền" },
   { id: "perm-rules", section: "permissions", label: "perms.rules", desc: "perms.rules.desc", keywords: "rules allow deny ask luật cho phép từ chối" },
-  { id: "perm-sandbox", section: "permissions", label: "sandbox.title", desc: "sandbox.desc", keywords: "sandbox autonomous tự chủ cài install uac cách ly" },
-  { id: "perm-network", section: "permissions", label: "sandbox.net.title", desc: "sandbox.net.desc", keywords: "network mạng domain host allowlist registry npm" },
-  { id: "perm-remembered", section: "permissions", label: "perms.remembered", desc: "perms.remembered.desc", keywords: "allow cho phép nhớ" },
-  { id: "models-sources", section: "models", tab: "sources", label: "net.tab.sources", desc: "set.models.sources.desc", keywords: "api key openrouter claude cli" },
-  { id: "models-auto", section: "models", tab: "auto", label: "net.tab.auto", desc: "set.models.auto.desc", keywords: "auto preset slot spend cap chi phí" },
-  { id: "models-list", section: "models", tab: "models", label: "net.tab.models", desc: "set.models.list.desc", keywords: "model picker bật tắt enable" },
   { id: "shortcuts", section: "shortcuts", label: "settings.shortcuts", desc: "set.shortcuts.desc", keywords: "keyboard phím tắt hotkey" },
   { id: "about", section: "about", label: "settings.about", desc: "set.about.desc", keywords: "version phiên bản engine" },
 ];

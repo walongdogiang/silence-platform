@@ -53,8 +53,9 @@ export function DiffStat(props: { added: number; removed: number }) {
 
 export function DiffCard(props: {
   diff: Diff;
-  onApply: () => void;
-  onReject: () => void;
+  onApply?: () => void;
+  /** Undo for a written edit; left out, the card only says the edit was written (undo is Rewind). */
+  onReject?: () => void;
   onShow: () => void;
   /** Bấm ảnh xem trước (SVG) → lightbox. */
   onOpenImage?: (images: string[], index: number) => void;
@@ -147,7 +148,7 @@ export function DiffCard(props: {
       )}
 
       {diff.applied ? (
-        // Balanced: Engine đã ghi file (tầng 1). Không còn Apply/Reject; Hoàn tác ghi lại `before`.
+        // The core already wrote the file: no Apply/Reject, Undo only when the caller can write `before` back.
         <footer className="diff-card-foot">
           <span className="diff-card-applied">
             <Check size={14} aria-hidden />
@@ -155,11 +156,11 @@ export function DiffCard(props: {
           </span>
           {props.mergedInto ? (
             <span className="muted diff-card-merged">{t("diff.undoMerged", { base: props.mergedInto })}</span>
-          ) : (
+          ) : props.onReject ? (
             <button type="button" className="ghost sm" onClick={props.onReject} title={t("diff.undoTip")}>
               {t("diff.undo")}
             </button>
-          )}
+          ) : null}
         </footer>
       ) : (
         <footer className="diff-card-foot">

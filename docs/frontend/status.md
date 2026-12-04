@@ -154,8 +154,8 @@ Mẫu tham khảo: Claude Code có Reject / Revise… / Accept / Accept and use 
 | --- | --- | --- |
 | **Từ chối** | Bỏ plan, vẫn ở mode Plan, card thu gọn thành "Plan đã bị từ chối" | `session.reject_plan` (mới) hoặc chỉ xử lý ở client |
 | **Sửa…** | Mở composer, điền sẵn "Sửa plan: ", giữ plan cũ trong ngữ cảnh | Như "Góp ý / sửa" hiện tại |
-| **Duyệt** (mặc định, `Ctrl+Enter`) | Chuyển sang Agent, implement. Mọi quyền vẫn là `ask` | `session.approve_plan` (đã có) |
-| **Duyệt + tự sửa file** | Như Duyệt, và tự cho phép `write`/`edit` **trong workspace, cho lượt implement này** | `session.approve_plan {auto_edits: true}` |
+| **Duyệt** (mặc định, `Ctrl+Enter`) | Chuyển sang Agent, implement. Mọi quyền vẫn là `ask` | Hiện tại: chuyển Agent và gửi tin "Duyệt plan — implement." (`session.approve_plan` của Engine đã gỡ ở T-034) |
+| **Duyệt + tự sửa file** | Như Duyệt, và tự cho phép `write`/`edit` **trong workspace, cho lượt implement này** | Chưa có (cần cách mới trên lõi) |
 
 Quy tắc cho "Duyệt + tự sửa file":
 

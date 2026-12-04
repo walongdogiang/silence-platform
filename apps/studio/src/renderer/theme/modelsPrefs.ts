@@ -1,54 +1,5 @@
-import type { ModelInfo } from "../types";
-
-export type ModelPrefs = {
-  /** Normal models the user switched off. */
-  disabled: string[];
-  /** `opt_in` models (off by default, e.g. Fable) the user switched on. */
-  enabled: string[];
-  extras: ModelInfo[];
-};
-
-const KEY = "silence.models.prefs.v1";
-
-const EMPTY: ModelPrefs = { disabled: [], enabled: [], extras: [] };
-
-export function parseModelPrefs(raw: string | null): ModelPrefs {
-  if (!raw) return { ...EMPTY };
-  try {
-    const parsed = JSON.parse(raw) as Partial<ModelPrefs>;
-    const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-    return {
-      disabled: ids(parsed.disabled),
-      enabled: ids(parsed.enabled),
-      extras: Array.isArray(parsed.extras) ? parsed.extras : [],
-    };
-  } catch {
-    return { ...EMPTY };
-  }
-}
-
-export function loadModelPrefs(): ModelPrefs {
-  try {
-    return parseModelPrefs(localStorage.getItem(KEY));
-  } catch {
-    return { ...EMPTY };
-  }
-}
-
-/** On in the picker: `opt_in` models only when switched on, others unless switched off. */
-export function isModelOn(m: { id: string; opt_in?: boolean }, prefs: ModelPrefs): boolean {
-  return m.opt_in ? prefs.enabled.includes(m.id) : !prefs.disabled.includes(m.id);
-}
-
-/** Flip a model's switch in Settings (opt-in models use `enabled`, others `disabled`). */
-export function toggleModel(m: { id: string; opt_in?: boolean }, prefs: ModelPrefs): ModelPrefs {
-  const flip = (list: string[]) => (list.includes(m.id) ? list.filter((x) => x !== m.id) : [...list, m.id]);
-  return m.opt_in ? { ...prefs, enabled: flip(prefs.enabled) } : { ...prefs, disabled: flip(prefs.disabled) };
-}
-
-export function saveModelPrefs(p: ModelPrefs) {
-  localStorage.setItem(KEY, JSON.stringify(p));
-}
+// Display names and picker rows for the model list (`models.list`). The per-model on/off switches
+// went with Settings → Models (T-034): the picker shows the list Claude reports.
 
 const KNOWN_NAMES: Record<string, string> = {
   "claude-haiku": "Claude Haiku 5.5",
@@ -95,14 +46,4 @@ export function pickerRows<T extends { id: string; label?: string; api_model?: s
 /** Display name only. The tier (`fast`/`mid`/`strong`/`free`) is Auto's routing hint, not shown. */
 export function modelTitle(m: { id: string; label?: string; api_model?: string; tier?: string }) {
   return modelName(m);
-}
-
-/** `opt_in` models still switched off: listed in the picker as locked, with an Enable button. */
-export function lockedModels(catalog: ModelInfo[], prefs: ModelPrefs): ModelInfo[] {
-  return catalog.filter((m) => m.opt_in && !isModelOn(m, prefs));
-}
-
-export function visibleModels(catalog: ModelInfo[], prefs: ModelPrefs): ModelInfo[] {
-  const extra = prefs.extras.filter((e) => !catalog.some((c) => c.id === e.id));
-  return [...catalog, ...extra].filter((m) => isModelOn(m, prefs));
 }

@@ -15,7 +15,7 @@ export interface PaneState {
 
 export type PaneByChat = Record<string, PaneState & { at: number }>;
 
-const TABS: readonly PanelTab[] = ["terminal", "output", "problems", "debug", "ports", "preview", "browser"];
+const TABS: readonly PanelTab[] = ["terminal", "output", "problems", "debug", "preview", "browser"];
 
 /** A chat with nothing saved (a new chat): pane closed, on Terminal. */
 export const PANE_DEFAULT_STATE: PaneState = { open: false, tab: "terminal" };

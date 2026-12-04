@@ -32,21 +32,7 @@ import { UndoToast } from "./components/UndoToast";
 import { isImagePath, readWorkspaceImage } from "./workspaceImages";
 import { MODE_LABEL, routeText, type SessionMode } from "./modes";
 import { LangContext, translator } from "./i18n";
-import {
-  addSpend,
-  autoFor,
-  autoModelLabel,
-  engineConfig,
-  EMPTY_SPEND,
-  fmtUsd,
-  isSideRoute,
-  loadAuto,
-  loadSpend,
-  saveAuto,
-  saveSpend,
-  type AutoConfig,
-  type SlotSpend,
-} from "./autoConfig";
+import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
 import { imagesFromFiles, supportsImages, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
@@ -59,17 +45,7 @@ import { WorktreeBanner, WorktreeCard, WorktreeMenu, type MergeOutcome, type Wor
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
-import { liveProgress, useEvalLive } from "./evalLive";
-import {
-  loadDefaultSource,
-  loadPick,
-  modelForSource,
-  modelSources,
-  normalizeEffort,
-  resolveSource,
-  savePick,
-  type Effort,
-} from "./effort";
+import { loadPick, normalizeEffort, savePick, type Effort } from "./effort";
 import { TitleBar } from "./components/TitleBar";
 import {
   briefFromNarrations,
@@ -86,7 +62,7 @@ import {
   type NarrateStep,
 } from "./chatMeta";
 import { attachToPrompt, cutParams, rewindImages, rewindPrompt, userTurnsBefore } from "./messageMenu";
-import { applyProc, isLocalUrl, type ProcRow } from "./procs";
+import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
 import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm, ShellView } from "./models";
 import {
@@ -95,8 +71,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import { loadModelPrefs, lockedModels, saveModelPrefs, visibleModels } from "./theme/modelsPrefs";
-import type { CliInfo, ContextUsage, ModelInfo, SandboxStatus, SessionEvent } from "./types";
+import type { ContextUsage, ModelInfo, SessionEvent } from "./types";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
@@ -115,7 +90,6 @@ function flushHistory(pending: { current: ChatThread[] | null }) {
 
 // Monaco (~10 MB, 100+ modules in dev) loads only when the diff/editor pane or the Evals page opens.
 const DiffPane = lazy(() => import("./components/DiffPane").then((m) => ({ default: m.DiffPane })));
-const EvalsPage = lazy(() => import("./components/EvalsPage").then((m) => ({ default: m.EvalsPage })));
 
 /** xterm colours from the theme tokens, so the light theme gets a light terminal. */
 function terminalTheme() {
@@ -296,41 +270,7 @@ export function App() {
   const [shellView, setShellView] = useState<ShellView>(() => loadShellView());
   /** Settings dialog: open on `section`; `n` changes on every request so it can re-target. */
   const [settings, setSettings] = useState<{ section: SettingsSection; n: number } | null>(null);
-  async function refreshSandbox() {
-    if (!window.silence) return;
-    try {
-      setSandbox((await window.silence.rpc("sandbox.status", { refresh: true })) as SandboxStatus);
-    } catch {
-      // Engine cũ (protocol < 0.1.15) chưa có RPC này: coi như chưa biết, Tự chủ không chọn được.
-      setSandbox(null);
-    }
-  }
-  /** Cài / sửa sandbox: Windows hiện một hộp UAC; RPC trả về khi xong hoặc khi bị từ chối. */
-  async function setupSandbox() {
-    setSandbox((await window.silence.rpc("sandbox.setup", {})) as SandboxStatus);
-  }
   const openSettings = (section: SettingsSection = loadSettingsSection()) => setSettings({ section, n: Date.now() });
-  /** Evals full page (TitleBar button, View → Evals, Ctrl+Shift+E, Settings → Giới thiệu). Dev only:
-   *  shown when the Engine sees an `evals/` folder. */
-  const [showEvals, setShowEvals] = useState(false);
-  const [evalsAvailable, setEvalsAvailable] = useState(false);
-  // Run state lives here, not in the page: closing the page or reloading keeps the progress.
-  const evals = useEvalLive((live) => {
-    const np = prefsRef.current;
-    if (!np.notifyDone && !np.flashTaskbar) return;
-    const c = live.summary?.counts;
-    const result = c
-      ? t("evals.total", { pass: c.pass, fail: c.fail, error: c.error, skip: c.skip, usd: fmtUsd(live.summary!.total_cost_usd) })
-      : t("evals.failed", { message: live.failed ?? "" });
-    void window.silence
-      .notifyDone?.(t("evals.notifyTitle", { suite: live.suite, result }), { notify: np.notifyDone, flash: np.flashTaskbar })
-      .catch(() => undefined);
-  });
-  const openEvals = () => {
-    setShowEvals(true);
-    setShellView("chat");
-  };
-  const toggleEvals = () => (showEvals && shellView === "chat" ? setShowEvals(false) : openEvals());
   /** Model row to scroll to + highlight when Settings → Models opens from the picker's Enable. */
   const [focusModel, setFocusModel] = useState<{ id: string; n: number } | null>(null);
   const [activeThreadId, setActiveThreadId] = useState("");
@@ -375,8 +315,6 @@ export function App() {
     setPanelOpen(true);
   }
   const [outputLog, setOutputLog] = useState<string[]>([]);
-  /** Background processes of the open chat's session (Ports tab). */
-  const [procs, setProcs] = useState<ProcRow[]>([]);
   /** What the agent's headless browser shows (Browser tab); null = none open. */
   const [browserView, setBrowserView] = useState<BrowserView | null>(null);
   const [historyHidden, setHistoryHidden] = useState(() => localStorage.getItem("silence.shell.history") === "1");
@@ -385,35 +323,11 @@ export function App() {
   const [sessionId, setSessionId] = useState("");
   const [model, setModel] = useState(() => loadPick().model);
   const [effort, setEffort] = useState<Effort>(() => loadPick().effort);
-  /** Model source the picker shows (provider id); also the provider Auto prefers. */
-  // Starts on the default from Settings → Model sources (the Claude CLI when unset); the
-  // composer's Source row switches for this run only.
-  const [source, setSource] = useState(() => loadDefaultSource());
   const [models, setModels] = useState<ModelInfo[]>([]);
-  /** Auto settings per source (`silence.auto.v1`), pushed to the Engine with `auto.set_config`. */
-  const [autoCfgs, setAutoCfgs] = useState<Record<string, AutoConfig>>(() => loadAuto());
-  /** Model Auto used last in a main turn ("Sonnet"), shown on the picker as "Auto · Sonnet". */
-  const [autoModel, setAutoModel] = useState("");
   /** Spend per chat thread split by Auto slot (`cost` events); survives Engine restarts. */
   const [spendByThread, setSpendByThread] = useState<Record<string, SlotSpend>>(() => loadSpend());
   const activeThreadRef = useRef("");
-  /** The turn stopped at the Auto spend cap (`done` with stop `budget`). */
-  const [budgetHit, setBudgetHit] = useState(false);
-  /** Settings → Models → Auto tab (`NetworkPanel.focusAuto`). */
-  const [focusAuto, setFocusAuto] = useState(0);
-  /** Picker → Add models → Settings → Model → Models tab with the add form open. */
-  const [focusAdd, setFocusAdd] = useState(0);
-  /** Picker → Source → Set up → Settings → Model → Sources tab. */
-  const [focusSources, setFocusSources] = useState(0);
-  // The Evals entry only shows when the Engine finds `evals/` (dev checkout).
-  useEffect(() => {
-    void window.silence
-      ?.rpc("eval.catalog")
-      .then((r) => setEvalsAvailable(Boolean((r as { available?: boolean }).available)))
-      .catch(() => setEvalsAvailable(false));
-  }, []);
   const modelsRef = useRef<ModelInfo[]>([]);
-  const [modelPrefs, setModelPrefs] = useState(() => loadModelPrefs());
   // A stored legacy "Ask" permission mode becomes the Ask work mode (with Auto permissions).
   const [mode, setMode] = useState<SessionMode>(() => (takeLegacyAskMode() ? "ask" : "agent"));
   const [tree, setTree] = useState<string[]>([]);
@@ -455,14 +369,13 @@ export function App() {
   const [questionError, setQuestionError] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
   const [permError, setPermError] = useState(false);
-  const [cost, setCost] = useState({ usd: 0, input_tokens: 0, output_tokens: 0, events: 0 });
   /** Run pulse per running session (roadmap 1.11: several turns can run at once; the core queues). */
   const [runs, setRuns] = useState<Record<string, RunMeter>>({});
   /** Permission mode the user picked (Auto by default); sent with every turn. docs/security/permissions.md */
   const [permMode, setPermMode] = useState<UiPermMode>(() => loadPermMode());
   /** Settings → Permissions → "Allow Bypass permissions mode" (off by default). */
   const [bypassEnabled, setBypassEnabled] = useState<boolean>(() => loadBypassEnabled());
-  /** The TS core runs chat sessions (on by default, off with `SILENCE_CORE=0`); Ask, Bypass and rules need it. */
+  /** The TS core answers (`core.status`); every chat needs it, Bypass and rules say so when it is down. */
   const [coreOn, setCoreOn] = useState(false);
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
   const [worktrees, setWorktrees] = useState<Record<string, WorktreeView>>({});
@@ -490,9 +403,6 @@ export function App() {
   const [noteFor, setNoteFor] = useState<string | null>(null);
   /** Note to send as the next message once the denied turn has stopped. */
   const pendingNoteRef = useRef<{ sid: string; text: string } | null>(null);
-  /** Sandbox lệnh (`sandbox.status`, Engine cache 30 s). `null` = chưa biết / Engine cũ. */
-  const [sandbox, setSandbox] = useState<SandboxStatus | null>(null);
-  /** Run pulse của lượt đang chạy: giờ bắt đầu, token/USD cộng từ `cost`, cờ Stop (`docs/frontend/status.md`). */
 
   const termRef = useRef<HTMLDivElement | null>(null);
   const term = useRef<Terminal | null>(null);
@@ -605,7 +515,7 @@ export function App() {
   const threadTitleRef = useRef("");
   threadTitleRef.current = threads.find((x) => x.id === activeThreadId)?.title ?? "";
   const spend = spendByThread[activeThreadId] ?? EMPTY_SPEND;
-  /** Context của session hiện tại (`session.context`) — khác `cost` (tổng chi phí mọi session). */
+  /** Context của session hiện tại (`session.context`). */
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
 
   // Is the TS core running? Main answers locally (`core.status`); an old main without it means no.
@@ -661,33 +571,8 @@ export function App() {
     };
   }, [coreOn, workspace]);
 
-  // Trạng thái sandbox: lúc mở app, khi đổi chế độ quyền và khi đóng Settings (có thể vừa cài xong).
-  useEffect(() => {
-    void refreshSandbox();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [permMode, settings === null]);
-  // Ports tab: the processes of this session (they outlive turns; events only carry changes).
-  useEffect(() => {
-    // The browser belongs to the session: another chat shows nothing until its agent opens a page.
-    setBrowserView(null);
-    if (!sessionId || !window.silence) {
-      setProcs([]);
-      return;
-    }
-    let stale = false;
-    window.silence
-      .rpc("proc.list", { session_id: sessionId })
-      .then((r) => {
-        if (!stale) setProcs(((r as { procs?: ProcRow[] }).procs ?? []).slice());
-      })
-      // Engine cũ (protocol < 0.1.17) chưa có proc.list.
-      .catch(() => {
-        if (!stale) setProcs([]);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [sessionId]);
+  // The browser belongs to the session: another chat shows nothing until its agent opens a page.
+  useEffect(() => setBrowserView(null), [sessionId]);
 
   // Làm mới khi đổi session / mode / model và khi lượt kết thúc (busy → false).
   useEffect(() => {
@@ -975,9 +860,7 @@ export function App() {
       } else if (ev.type === "tool_end") {
         setLines((xs) => [...xs, { kind: "tool", name: ev.name, output: ev.output }]);
       } else if (ev.type === "route") {
-        const auto = Boolean(ev.slot);
-        const label = auto ? autoModelLabel(ev.model_id, modelsRef.current) : ev.model_id;
-        if (here && auto && !isSideRoute(ev.task_class)) setAutoModel(label);
+        const label = ev.model_id;
         setLines((xs) => [
           ...xs,
           {
@@ -1038,16 +921,6 @@ export function App() {
             .notifyPermission?.(ev.risk?.reasons[0]?.title ?? ev.reason, { notify: np.notifyPermission, flash: np.flashTaskbar })
             .catch(() => undefined);
         }
-      } else if (ev.type === "trace" && ev.event === "sandbox.run") {
-        // Lệnh shell vừa bắt đầu chạy trong sandbox (Tự chủ): gắn badge lên bước đang chạy.
-        setLines((xs) => {
-          const i = xs.length - 1;
-          const last = xs[i];
-          if (last?.kind !== "narrate") return xs;
-          const next = [...xs];
-          next[i] = { ...last, sandboxed: true };
-          return next;
-        });
       } else if (ev.type === "trace" && ev.event === "queued") {
         // More turns than the limit (Settings → General): this one waits for a free slot.
         const d = (ev.detail ?? {}) as { position?: number; limit?: number };
@@ -1064,17 +937,10 @@ export function App() {
             return next;
           });
         }
-      } else if (!here && (ev.type === "browser" || ev.type === "proc")) {
-        // Browser/Ports hiển thị theo session đang mở; session nền tự tải lại khi mở thread.
+      } else if (!here && ev.type === "browser") {
+        // Browser hiển thị theo session đang mở.
       } else if (ev.type === "browser") {
         setBrowserView((prev) => applyBrowser(prev, ev));
-      } else if (ev.type === "proc") {
-        setProcs((xs) => applyProc(xs, ev));
-        setOutputLog((xs) => [
-          ...xs.slice(-199),
-          t("ports.outputLine", { id: ev.id, status: ev.status, command: ev.command }) +
-            (ev.urls.length ? ` · ${ev.urls.join(" ")}` : ""),
-        ]);
       } else if (ev.type === "error") {
         const { files, thoughtAt: thoughtStart, startedAt: turnStart, prompt: last } = tr;
         setLines((xs) => {
@@ -1099,12 +965,6 @@ export function App() {
         ]);
         if (ev.final && !ev.ok && !here) flagBg();
       } else if (ev.type === "done") {
-        if (ev.stop === "budget" && here) {
-          setBudgetHit(true);
-          // The Engine dropped the unanswered prompt: give it back to the composer.
-          const last = tr.prompt;
-          setPrompt((p) => (p.trim() ? p : last));
-        }
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
           const sealed = thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs;
@@ -1114,7 +974,8 @@ export function App() {
         setPermFor(sid, null);
         setQuestionFor(sid, null);
         if (!here) flagBg();
-        void refreshCost();
+        // Claude's own model list is known once a chat has talked to Claude (`models.list`).
+        loadModels();
         // Chỉ gửi tên chat, không gửi nội dung trả lời (thông báo hiện cả trên màn hình khoá).
         const np = prefsRef.current;
         if (np.notifyDone || np.flashTaskbar) {
@@ -1126,12 +987,6 @@ export function App() {
         updateRunFor(sid, (m) => (m ? addCost(m, ev) : m));
         const tid = here ? activeThreadRef.current : bgThread?.id;
         if (tid) setSpendByThread((all) => ({ ...all, [tid]: addSpend(all[tid] ?? EMPTY_SPEND, ev) }));
-        setCost((c) => ({
-          ...c,
-          usd: c.usd + ev.usd,
-          input_tokens: c.input_tokens + ev.input_tokens,
-          output_tokens: c.output_tokens + ev.output_tokens,
-        }));
       }
     });
   }, []);
@@ -1146,135 +1001,33 @@ export function App() {
 
   modelsRef.current = models;
   useEffect(() => {
-    setBudgetHit(false);
-    setAutoModel("");
-  }, [activeThreadId]);
-  useEffect(() => {
     saveSpend(spendByThread, [...threads].sort((a, b) => b.updatedAt - a.updatedAt).map((t) => t.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spendByThread]);
 
-  /** Send one source's Auto config (models switched off in Settings left out of the pool). */
-  function pushAuto(provider: string, cfg: AutoConfig) {
-    const config = engineConfig(cfg, provider, visibleModels(modelsRef.current, modelPrefs), modelsRef.current);
-    return window.silence?.rpc("auto.set_config", { provider, config });
-  }
-  // The Engine keeps Auto settings in memory only: push every source's once the catalog is in,
-  // and again when models are switched on/off.
+  /** The catalog (`models.list` of the core), minus models switched off in an earlier version's Settings. */
+  const allModels = models;
+
+  // The picker's list. The core answers Claude's own list once a chat has talked to Claude, its
+  // aliases before that: load at start and again after each chat is created.
   useEffect(() => {
-    for (const s of modelSources(models)) void pushAuto(s.id, autoFor(autoCfgs, s.id))?.catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, modelPrefs]);
-
-  function changeAuto(next: AutoConfig) {
-    const all = { ...autoCfgs, [source]: next };
-    setAutoCfgs(all);
-    saveAuto(all);
-    void pushAuto(source, next)?.catch((err: Error) =>
-      setLines((xs) => [...xs, { kind: "sys", text: String(err.message ?? err) }]),
-    );
-  }
-
-  /** Settings → Models edits the Auto config of any source, not only the active one. */
-  function changeAutoFor(provider: string, next: AutoConfig) {
-    const all = { ...autoCfgs, [provider]: next };
-    setAutoCfgs(all);
-    saveAuto(all);
-    void pushAuto(provider, next)?.catch(() => undefined);
-  }
-
-  /** "Tiếp tục 1 lượt" on the spend-cap banner: one turn past the cap, then resend. */
-  async function continuePastCap() {
-    setBudgetHit(false);
-    if (!sessionId) return;
-    await window.silence.rpc("session.budget_continue", { session_id: sessionId }).catch(() => undefined);
-    const text = prompt.trim() || lastPromptRef.current;
-    if (text) {
-      setPrompt("");
-      void send(text);
-    }
-  }
-
-  /** Catalog + models added in Settings, minus the ones switched off there. */
-  const allModels = useMemo(() => visibleModels(models, modelPrefs), [models, modelPrefs]);
-  const sources = useMemo(() => modelSources(models), [models]);
-  /** Tier lookups prefer the picked source; the CLI is refused there (Auto on the CLI comes
-   * from the session's `source`, sent with `session.set_model`), so the Engine gets "". */
-  const preferredFor = (src: string) =>
-    sources.find((s) => s.id === src)?.kind === "claude_cli" ? "" : src;
-
-  // Push the saved source first so `models.list` and the first turn see it. A CLI source is
-  // refused by the Engine (no Auto there), which is fine: the CLI turn never asks for Auto.
-  useEffect(() => {
-    if (!window.silence) return;
-    void window.silence
-      .rpc("providers.set_preferred", { provider: source })
-      .catch(() => undefined)
-      .finally(loadModels);
+    loadModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Which account the Claude CLI source runs as (shown next to it in the Source submenu).
-  // `claude auth status` is local and free; read once per catalog load.
-  const [cliEmail, setCliEmail] = useState("");
-  const cliReady = sources.some((s) => s.kind === "claude_cli" && s.available);
-  useEffect(() => {
-    if (!cliReady || !window.silence) {
-      setCliEmail("");
-      return;
-    }
-    let live = true;
-    void window.silence
-      .rpc("providers.cli_info")
-      .then((r) => {
-        const a = (r as CliInfo).account;
-        if (live) setCliEmail(a?.logged_in ? a.email : a ? "not signed in" : "");
-      })
-      .catch(() => live && setCliEmail(""));
-    return () => {
-      live = false;
-    };
-  }, [cliReady, models]);
-
-  /** Switch the picker's source: list only its models, keep or reset the model, tell the Engine. */
-  function chooseSource(id: string) {
-    setSource(id);
-    setModel((cur) => modelForSource(cur, id, allModels));
-    void window.silence
-      ?.rpc("providers.set_preferred", { provider: preferredFor(id) })
-      .catch((err: Error) => setLines((xs) => [...xs, { kind: "sys", text: String(err.message ?? err) }]));
-  }
-
-  useEffect(() => {
-    saveModelPrefs(modelPrefs);
-  }, [modelPrefs]);
 
   // Model + effort survive a reload. A saved model the catalog no longer has falls back to Auto.
   useEffect(() => {
     savePick({ model, effort });
   }, [model, effort]);
-  // Keep source + model consistent with the catalog: a gone source → the default (Claude CLI
-  // unless set in Settings), never switched just because it is unusable; a model that is gone
-  // or belongs to another source → Auto.
+  // A model the catalog does not have (an Engine-era pick, a model Claude dropped) → Default.
   useEffect(() => {
     if (models.length === 0) return;
-    const src = resolveSource(source, sources, loadDefaultSource());
-    if (src !== source) {
-      chooseSource(src);
-      return;
-    }
-    const fixed = modelForSource(
-      allModels.some((m) => m.id === model) ? model : "auto",
-      src,
-      allModels,
-    );
-    if (fixed !== model) {
-      setModel(fixed);
+    if (model !== "auto" && !allModels.some((m) => m.id === model)) {
+      setModel("auto");
       return;
     }
     setEffort((e) => normalizeEffort(e, model, allModels));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, model, source, allModels]);
+  }, [models, model, allModels]);
 
   useEffect(() => {
     if (!termEl) return;
@@ -1381,25 +1134,11 @@ export function App() {
         togglePreview();
         return;
       }
-      if (evalsAvailable && e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyE") {
-        e.preventDefault();
-        toggleEvals();
-      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shellView, showEvals, evalsAvailable]);
-
-  async function refreshCost() {
-    const r = (await window.silence.rpc("cost.summary")) as {
-      usd: number;
-      input_tokens: number;
-      output_tokens: number;
-      events: number;
-    };
-    setCost(r);
-  }
+  }, [shellView]);
 
   async function createLiveSession(dir: string, extra: Record<string, unknown> = {}) {
     // Cân bằng (mặc định): tầng 0–1 tự chạy có hiển thị, tầng 2 hỏi, tầng 3 chặn — docs/security/permissions.md.
@@ -1459,7 +1198,6 @@ export function App() {
     setPrompt("");
     setImages([]);
     // Lượt ở thread khác vẫn chạy song song: trạng thái chạy theo từng session nên không có gì phải dọn.
-    setShowEvals(false);
     setShellView("chat");
     setOpenTabIds((ids) => [id, ...ids.filter((x) => x !== id)]);
     setThreads((xs) => [thread, ...xs.filter((x) => x.lines.length > 0)]);
@@ -1533,7 +1271,6 @@ export function App() {
     });
     if (opts.prompt !== undefined) setPrompt(opts.prompt);
     if (opts.images?.length) setImages(opts.images);
-    await refreshCost();
   }
 
   /**
@@ -1607,7 +1344,6 @@ export function App() {
     const liveId = await createLiveSession(dir);
     const treeRes = (await window.silence.rpc("fs.tree", { workspace: dir, max_entries: 400 })) as { tree: string };
     setTree(treeRes.tree.split("\n").filter(Boolean));
-    await refreshCost();
     beginThread(dir, liveId);
   }
 
@@ -1627,7 +1363,6 @@ export function App() {
           return { ...x, title: x.forkedFromId ? `Fork · ${title}` : title, titleSource: "ai" };
         }),
       );
-      void refreshCost();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.titleFailed", { message })}`]);
@@ -1694,7 +1429,6 @@ export function App() {
     }
     const liveId = await createLiveSession(workspace);
     beginThread(workspace, liveId);
-    await refreshCost();
   }
 
   function focusComposer() {
@@ -1744,7 +1478,6 @@ export function App() {
     const t = threads.find((x) => x.id === id);
     if (!t) return;
     setShellView("chat");
-    setShowEvals(false);
     rememberThread(id);
     if (t.unread || t.archived) patchThread(id, { unread: false, archived: false });
     if (id !== activeThreadId) {
@@ -1888,7 +1621,6 @@ export function App() {
       const r = (await window.silence.rpc("fs.read", { workspace, path: rel })) as { text: string };
       setFile(rel);
       setReviewOpen(true);
-        setShowEvals(false);
       setFileText(r.text);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -1927,7 +1659,7 @@ export function App() {
     }
     try {
       try {
-        await window.silence.rpc("session.set_model", { session_id: sid, model, source });
+        await window.silence.rpc("session.set_model", { session_id: sid, model });
       } catch (e) {
         // Engine đã restart nên session cũ (lưu trong lịch sử) không còn: tạo session mới, giữ lịch sử hiển thị.
         if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
@@ -1938,34 +1670,12 @@ export function App() {
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));
         rekeyRun(old, sid);
-        await window.silence.rpc("session.set_model", { session_id: sid, model, source });
+        await window.silence.rpc("session.set_model", { session_id: sid, model });
       }
       // Mode/model chỉ được gửi lúc session.create, nên đồng bộ lại trước mỗi lượt.
       await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
-      // Engine cũ (protocol < 0.1.11) chưa có set_effort: bỏ qua, lượt vẫn chạy với mặc định model.
-      await window.silence.rpc("session.set_effort", { session_id: sid, effort }).catch(() => undefined);
-      // Settings → Trò chuyện → Phong cách trả lời: áp từ lượt này (Engine cũ không biết method thì bỏ qua).
-      await window.silence
-        .rpc("session.set_style", { session_id: sid, style: prefsRef.current.responseStyle })
-        .catch(() => undefined);
-      // Engine restart (watch mode) loses Auto settings: re-send the active source's with the turn.
-      await pushAuto(source, autoFor(autoCfgs, source))?.catch(() => undefined);
-      // A new live session for this thread (Engine restart, reopened app) starts at $0: carry the
-      // thread's spend so the Auto cap still holds. The Engine keeps the larger of the two.
-      if (spend.usd > 0) {
-        await window.silence.rpc("session.carry_spend", { session_id: sid, usd: spend.usd }).catch(() => undefined);
-      }
-      // Engine restart (watch mode) loses the Auto preference: re-send it with the turn.
-      await window.silence.rpc("providers.set_preferred", { provider: preferredFor(source) }).catch(() => undefined);
       // Session cũ (resume) giữ chế độ quyền lúc tạo: đồng bộ lại theo Settings trước mỗi lượt.
       await window.silence.rpc("session.set_permission", { session_id: sid, permission: permEff }).catch(() => undefined);
-      if (turnImages.length) {
-        // Engine build cũ (vd. chỉ UI được hot-reload) bỏ qua `images` im lặng: model không thấy ảnh.
-        const pong = (await window.silence.rpc("ping", {})) as { protocol?: unknown } | null;
-        if (!supportsImages(pong?.protocol)) {
-          throw new Error(t("app.engineNoImages", { protocol: String(pong?.protocol ?? "?") }));
-        }
-      }
       await window.silence.rpc("session.prompt", {
         session_id: sid,
         text,
@@ -2001,58 +1711,6 @@ export function App() {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("app.stopFailed", { message })}`]);
-    }
-  }
-
-  async function applyDiff() {
-    if (!sessionId || !diff) return;
-    if (diff.applied) {
-      setDiff(null);
-      return;
-    }
-    try {
-      await window.silence.rpc("diff.apply", {
-        session_id: sessionId,
-        path: diff.path,
-        after: diff.after,
-      });
-      const tr = trackOf(sessionId);
-      tr.files = [...tr.files.filter((f) => f.path !== diff.path), { path: diff.path, before: diff.before, after: diff.after }];
-      setDiff(null);
-      if (file === diff.path) setFileText(diff.after);
-    } catch {
-      setOutputLog((xs) => [
-        ...xs.slice(-199),
-        t("app.applyFailed"),
-      ]);
-    }
-  }
-
-  async function rejectDiff() {
-    if (!sessionId || !diff) return;
-    if (diff.applied) {
-      // Balanced: file đã được ghi. "Hoàn tác" = ghi lại nội dung trước khi sửa (cùng đường với Restore).
-      try {
-        await window.silence.rpc("diff.apply", { session_id: sessionId, path: diff.path, after: diff.before });
-        trackOf(sessionId).files = trackOf(sessionId).files.filter((f) => f.path !== diff.path);
-        setDiff(null);
-        if (file === diff.path) setFileText(diff.before);
-      } catch {
-        setOutputLog((xs) => [...xs.slice(-199), t("app.undoFailed", { path: diff.path })]);
-      }
-      return;
-    }
-    try {
-      await window.silence.rpc("diff.reject", {
-        session_id: sessionId,
-        path: diff.path,
-      });
-      setDiff(null);
-    } catch {
-      setOutputLog((xs) => [
-        ...xs.slice(-199),
-        t("app.rejectFailed"),
-      ]);
     }
   }
 
@@ -2108,19 +1766,9 @@ export function App() {
       }
     }
 
-    const toWrite = coreDone ? [] : filesToRestore(checkpoints, id);
-    for (const f of toWrite) {
-      if (!sessionId) break;
-      try {
-        await window.silence.rpc("diff.apply", {
-          session_id: sessionId,
-          path: f.path,
-          after: f.before,
-        });
-        if (file === f.path) setFileText(f.before);
-      } catch {
-        setOutputLog((xs) => [...xs.slice(-199), t("app.restoreFailed", { path: f.path })]);
-      }
+    // Claude's checkpoint could not put the files back: say which ones, nothing else can write them (T-034).
+    if (!coreDone) {
+      for (const f of filesToRestore(checkpoints, id)) setOutputLog((xs) => [...xs.slice(-199), t("app.restoreFailed", { path: f.path })]);
     }
 
     if (idx >= 0) {
@@ -2329,26 +1977,10 @@ export function App() {
 
   async function approvePlan() {
     if (!sessionId || busy) return;
-    // Engine lưu plan vào .silence/plans/, chuyển sang Agent và tự chạy lượt implement.
+    // Claude has left plan mode already (its ExitPlanMode is allowed): ask it to implement in Agent mode.
     setPlan(null);
     setMode("agent");
-    const startedAt = Date.now();
-    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: t("app.approvePlanMsg"), mode: "agent" });
-    const step = planningStep();
-    setLines((xs) => [
-      ...xs,
-      { kind: "user", text: t("app.approvePlanMsg"), at: Date.now() },
-      { kind: "narrate", verb: step.verb, detail: step.detail },
-    ]);
-    startRunFor(sessionId, startedAt);
-    const planSid = sessionId;
-    try {
-      await window.silence.rpc("session.approve_plan", { session_id: planSid });
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      linesFor(planSid, (xs) => [...xs, { kind: "error", message }]);
-      endRunFor(planSid);
-    }
+    void send(t("app.approvePlanMsg"), "agent");
   }
 
   function revisePlan() {
@@ -2403,9 +2035,7 @@ export function App() {
   );
   const threadIdx = openTabs.findIndex((t) => t.id === activeThreadId);
   const wp = appearance.wallpaper === "mountains" ? `url(${mountains})` : "";
-  // Locked opt-in models (e.g. Fable) stay visible in the picker but can't be picked there.
-  const locked = lockedModels(models, modelPrefs);
-  const pickerModels = locked.length ? [...allModels, ...locked] : allModels;
+  const pickerModels = allModels;
   /** Lượt đang chạy thuộc thread đang mở? Thread khác chỉ thấy composer khoá, không thấy pulse/Stop. */
   const busyHere = busy;
   /** Other chats may run at the same time (roadmap 1.11); the core queues beyond its limit. */
@@ -2473,71 +2103,15 @@ export function App() {
       onModel={setModel}
       effort={effort}
       onEffort={setEffort}
-      source={source}
-      sources={sources}
-      onSource={chooseSource}
-      sourceAccounts={cliEmail ? { "claude_cli": cliEmail } : undefined}
-      onSetupSources={() => {
-        setFocusSources(Date.now());
-        openSettings("models");
-      }}
       busy={busyHere}
       onStop={() => void stop()}
       disabled={!sessionId || busyElsewhere}
       files={tree}
       context={contextUsage}
       onOpenFile={(p) => void openFile(p)}
-      onAddModels={() => {
-        setFocusAdd(Date.now());
-        openSettings("models");
-      }}
-      lockedIds={locked.map((m) => m.id)}
-      onEnableModel={(id) => {
-        setFocusModel({ id, n: Date.now() });
-        openSettings("models");
-      }}
-      autoConfig={autoFor(autoCfgs, source)}
-      onAutoConfig={changeAuto}
-      autoModel={model === "auto" ? autoModel : undefined}
       spend={spend}
-      onAutoMore={() => {
-        setFocusAuto(Date.now());
-        openSettings("models");
-      }}
     />
   );
-
-  const capUsd = autoFor(autoCfgs, source).budget_usd;
-  const budgetBanner =
-    budgetHit && model === "auto" ? (
-      <div className="budget-banner" role="alert">
-        <span>
-          {t("budget.hit", { cap: capUsd ? ` ${fmtUsd(capUsd)}` : "", used: fmtUsd(spend.usd) })}
-        </span>
-        <button
-          type="button"
-          onClick={() => {
-            const cfg = autoFor(autoCfgs, source);
-            const base = Math.max(cfg.budget_usd ?? 0, spend.usd);
-            changeAuto({ ...cfg, budget_usd: Math.ceil(base * 1.5 * 100) / 100 || 1 });
-            setBudgetHit(false);
-          }}
-        >
-          {t("budget.raise")}
-        </button>
-        <button type="button" onClick={() => void continuePastCap()}>
-          {t("budget.once")}
-        </button>
-        <button
-          type="button"
-          className="budget-banner-close"
-          title={t("budget.close")}
-          onClick={() => setBudgetHit(false)}
-        >
-          ×
-        </button>
-      </div>
-    ) : null;
 
   const chatMain = (
     <div className={showReview ? "chat-split" : "chat-col-fill"}>
@@ -2586,8 +2160,6 @@ export function App() {
               : undefined
           }
           onLesson={coreOn ? (user, answer) => setLessonFor({ user, answer }) : undefined}
-          onApplyDiff={() => void applyDiff()}
-          onRejectDiff={() => void rejectDiff()}
           onShowDiff={() => {
             setReviewOpen(true);
             setShowChangesSignal((n) => n + 1);
@@ -2611,10 +2183,6 @@ export function App() {
           onOpenWorkspace={() => void openWorkspace()}
           onChip={onChip}
           onUsePrompt={setPrompt}
-          onSwitchModel={() => {
-            setFocusSources(Date.now());
-            openSettings("models");
-          }}
           onRetry={(text) => {
             const again = text ?? lastPromptRef.current;
             // Lỗi đã trả prompt về composer: gửi lại thì dọn đi để không gửi trùng lần nữa.
@@ -2623,7 +2191,6 @@ export function App() {
           }}
           onAttachEdited={attachEdited}
         />
-        {activeThreadId ? budgetBanner : null}
         {worktrees[sessionId] && wtStatus?.sid === sessionId && (wtStatus.files.length > 0 || wtOutcome) && wtKept[sessionId] !== wtStatus.files.map((f) => f.path).join("|") ? (
           <WorktreeCard
             w={worktrees[sessionId]!}
@@ -2649,8 +2216,6 @@ export function App() {
           diff={diff}
           language={editorLang}
           onOpenFile={(p) => void openFile(p)}
-          onApply={() => void applyDiff()}
-          onReject={() => void rejectDiff()}
           onClose={() => {
             setReviewOpen(false);
             if (!diff) setFile(null);
@@ -2717,25 +2282,11 @@ export function App() {
         onToggleChatWorkspace={() => setShellView((v) => (v === "chat" ? "hidden" : "chat"))}
         onToggleHistory={toggleHistory}
         onSettings={() => openSettings()}
-        evals={
-          evalsAvailable
-            ? (() => {
-                const p = liveProgress(evals.live);
-                return {
-                  open: showEvals && !chatHidden,
-                  running: Boolean(evals.live?.running),
-                  progress: t("evals.running", { done: p.done, total: p.total, usd: fmtUsd(p.usd) }),
-                  onToggle: toggleEvals,
-                };
-              })()
-            : undefined
-        }
         metrics={
           coreOn
             ? {
                 open: showMetrics && !chatHidden,
                 onToggle: () => {
-                  setShowEvals(false);
                   setExternalView(null);
                   setShellView("chat");
                   setShowMetrics((v) => !(v && shellView === "chat"));
@@ -2790,16 +2341,6 @@ export function App() {
                 canContinue={Boolean(workspace) && samePath(externalView.workspace, workspace)}
                 onContinue={(item, lines) => void continueExternal(item, lines)}
               />
-            ) : showEvals ? (
-              <Suspense fallback={null}>
-                <EvalsPage
-                  models={models}
-                  live={evals.live}
-                  ended={evals.ended}
-                  onStopping={evals.markStopping}
-                  onClose={() => setShowEvals(false)}
-                />
-              </Suspense>
             ) : (
               chatMain
             )}
@@ -2833,7 +2374,6 @@ export function App() {
                     openId: externalView?.backend_session_id,
                     onOpen: (item) => {
                       setShowMetrics(false);
-                      setShowEvals(false);
                       setShellView("chat");
                       setExternalView(item);
                     },
@@ -2868,15 +2408,7 @@ export function App() {
           onResize={setPaneWidth}
           termRef={setTermEl}
           output={outputLog}
-          procs={procs}
           browser={browserView}
-          onStopProc={(id) => {
-            if (!sessionId) return;
-            void window.silence.rpc("proc.stop", { session_id: sessionId, id }).catch((e: unknown) => {
-              const message = e instanceof Error ? e.message : String(e);
-              setOutputLog((xs) => [...xs.slice(-199), `[error] proc.stop ${id}: ${message}`]);
-            });
-          }}
           onOpenUrl={(url) => {
             if (isLocalUrl(url)) openPreview(url);
           }}
@@ -2897,38 +2429,12 @@ export function App() {
           onPrefs={setPrefs}
           chatCount={threads.length}
           onClearHistory={clearHistory}
-          onOpenEvals={
-            evalsAvailable
-              ? () => {
-                  openEvals();
-                  setSettings(null);
-                }
-              : undefined
-          }
           workspace={workspace}
-          sandbox={sandbox}
-          onRefreshSandbox={refreshSandbox}
-          onSetupSandbox={setupSandbox}
           permMode={permMode}
           onPermMode={changePermMode}
           coreOn={coreOn}
           bypassEnabled={bypassEnabled}
           onBypassEnabled={changeBypassEnabled}
-          models={{
-            catalog: models,
-            prefs: modelPrefs,
-            onPrefs: setModelPrefs,
-            activeModel: model,
-            onSourcesChanged: loadModels,
-            focus: focusModel,
-            autoConfigs: autoCfgs,
-            onAutoConfig: changeAutoFor,
-            activeSource: source,
-            spentUsd: spend.usd,
-            focusAuto,
-            focusAdd,
-            focusSources,
-          }}
         />
       ) : null}
     </div>

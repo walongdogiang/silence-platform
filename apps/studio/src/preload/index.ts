@@ -16,24 +16,11 @@ contextBridge.exposeInMainWorld("silence", {
   notifyTest: (title: string, body: string) => ipcRenderer.invoke("silence-notify-test", title, body) as Promise<boolean>,
   keepAwake: (on: boolean) => ipcRenderer.invoke("silence-keep-awake", on) as Promise<boolean>,
   openDataDir: () => ipcRenderer.invoke("silence-open-data-dir") as Promise<boolean>,
-  credentials: {
-    status: () => ipcRenderer.invoke("silence-credentials-status"),
-    /** `key: ""` clears. Resolves to the new status (never the key). */
-    set: (provider: string, key: string) => ipcRenderer.invoke("silence-credentials-set", provider, key),
-  },
   onEvent: (cb: (payload: unknown) => void) => {
     const listener = (_: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on("silence-event", listener);
     return () => ipcRenderer.removeListener("silence-event", listener);
   },
-  /** Eval run progress (`eval.progress` from the Engine). */
-  onEval: (cb: (payload: unknown) => void) => {
-    const listener = (_: unknown, payload: unknown) => cb(payload);
-    ipcRenderer.on("silence-eval", listener);
-    return () => ipcRenderer.removeListener("silence-eval", listener);
-  },
-  /** Show an eval result folder in the file manager (main allows evals/results only). */
-  revealEval: (target: string) => ipcRenderer.invoke("silence-reveal-eval", target) as Promise<boolean>,
   /** Preview pane (main owns the WebContentsView; it re-checks every URL). */
   preview: {
     open: (url: string) => ipcRenderer.invoke("silence-preview-open", url) as Promise<boolean>,

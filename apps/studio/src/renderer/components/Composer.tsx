@@ -14,7 +14,6 @@ import {
   Mic,
   Minus,
   Paperclip,
-  Plus,
   Search,
   Sparkles,
   Square,
@@ -38,17 +37,13 @@ import type { ContextUsage, ModelInfo } from "../types";
 import { contextLevel, contextPct, contextTip, fmtTok, usageRows as contextRows } from "../contextUsage";
 import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles } from "../pastedImages";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
-import { AutoQuickMenu, autoTip } from "./AutoSettings";
-import { AUTO_SLOTS, autoSummaryShort, fmtUsd, type AutoConfig, type SlotSpend } from "../autoConfig";
+import { AUTO_SLOTS, fmtUsd, type SlotSpend } from "../autoConfig";
 import { useT, type T } from "../i18n";
-import { shortEmail } from "../cliInfo";
 import {
   effortOptions,
   placeSubmenu,
   recommendedEffort,
-  sourceOf,
   type Effort,
-  type ModelSource,
 } from "../effort";
 
 export type { SessionMode };
@@ -69,9 +64,9 @@ export function shortModelName(name: string) {
 
 const modeLabel = (mode: SessionMode) => MODES.find((m) => m.mode === mode)?.id ?? "Agent";
 
-function modelTip(id: string, models: ModelInfo[], autoLine: string, t: T) {
+function modelTip(id: string, models: ModelInfo[], t: T) {
   if (id === "auto") {
-    return { body: autoTip(autoLine, t), kicker: "Model", name: "Auto" };
+    return { body: t("model.defaultTip"), kicker: "Claude", name: t("model.default") };
   }
   const m = models.find((x) => x.id === id);
   if (!m) return null;
@@ -127,14 +122,6 @@ export function Composer(props: {
   /** Mức suy nghĩ (`session.set_effort`). Không truyền `onEffort` thì ẩn mục Effort. */
   effort?: Effort;
   onEffort?: (e: Effort) => void;
-  /** Model source shown in the list (provider id). Không truyền `onSource` thì ẩn mục Source. */
-  source?: string;
-  sources?: ModelSource[];
-  onSource?: (id: string) => void;
-  /** Account per source kind (e.g. `{ claude_cli: "a@b.c" }`), shown short in the Source menu. */
-  sourceAccounts?: Record<string, string>;
-  /** Open Settings → Model sources (to add a key for an unavailable source). */
-  onSetupSources?: () => void;
   busy: boolean;
   /** Dừng lượt đang chạy (`session.abort`); nút Stop thay nút gửi khi `busy`. */
   onStop?: () => void;
@@ -143,31 +130,17 @@ export function Composer(props: {
   /** `session.context` của session hiện tại; null khi chưa có session. */
   context?: ContextUsage | null;
   onOpenFile?: (path: string) => void;
-  onAddModels?: () => void;
-  /** `opt_in` models still off: shown greyed with an Enable button instead of being pickable. */
-  lockedIds?: string[];
-  /** Enable button on a locked row: open Settings → Models at that model. */
-  onEnableModel?: (id: string) => void;
-  /** Auto settings of the active source. Không truyền `onAutoConfig` thì ẩn mục Tuỳ chỉnh Auto. */
-  autoConfig?: AutoConfig;
-  onAutoConfig?: (next: AutoConfig) => void;
-  /** Short name of the model Auto used last in this session ("Sonnet"), shown as "Auto · Sonnet". */
-  autoModel?: string;
   /** Spend of the current session split by Auto slot (shown in the context report). */
   spend?: SlotSpend;
-  /** "More settings…" in the Auto submenu: open Settings → Models → Auto. */
-  onAutoMore?: () => void;
 }) {
   const t = useT();
   const [modeOpen, setModeOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [modelQ, setModelQ] = useState("");
-  /** Open submenu of the model menu (Source or Effort); one at a time. */
-  const [sub, setSub] = useState<null | "effort" | "source" | "auto">(null);
+  /** Open submenu of the model menu (Effort). */
+  const [sub, setSub] = useState<null | "effort">(null);
   const [subPos, setSubPos] = useState<ReturnType<typeof placeSubmenu> | null>(null);
   const effortRowRef = useRef<HTMLButtonElement>(null);
-  const sourceRowRef = useRef<HTMLButtonElement>(null);
-  const autoRowRef = useRef<HTMLButtonElement>(null);
   const subMenuRef = useRef<HTMLDivElement>(null);
 
   // Submenus: `position: fixed` (escapes the chat pane's overflow clip), placed on the side of
@@ -178,7 +151,7 @@ export function Composer(props: {
       return;
     }
     const place = () => {
-      const row = (sub === "effort" ? effortRowRef : sub === "auto" ? autoRowRef : sourceRowRef).current;
+      const row = effortRowRef.current;
       const panel = subMenuRef.current;
       const menu = row?.closest(".model-menu");
       if (!row || !panel || !menu) return;
@@ -214,34 +187,22 @@ export function Composer(props: {
   const current = MODES.find((m) => m.id === picked) ?? MODES[1];
   const selected = props.model === "auto" ? null : props.models.find((x) => x.id === props.model);
   const selectedName = selected ? modelName(selected) : null;
-  const sources = props.sources ?? [];
-  const activeSource = sources.find((s) => s.id === props.source) ?? null;
   const modelPicker = useMemo(() => {
     const needle = modelQ.trim().toLowerCase();
     const hit = (text: string) => !needle || text.toLowerCase().includes(needle);
-    // Only the active source's models; no source picker → every model (old behaviour).
-    const inSource = props.source
-      ? props.models.filter((m) => sourceOf(m, sources) === props.source)
-      : props.models;
-    const { rows: usable, dupes } = pickerRows(inSource, props.model);
+    const { rows: usable, dupes } = pickerRows(props.models, props.model);
     const rows = usable.filter((m) => hit(`${modelTitle(m)} ${m.id}`));
-    // Auto is always the first row, on every source (the Claude CLI included).
-    return { showAuto: hit("auto"), rows, dupes };
+    // "Default" (Claude Code's own default model) is always the first row.
+    return { showAuto: hit(t("model.default")) || hit("default"), rows, dupes };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelQ, props.models, props.model, props.source, props.sources]);
+  }, [modelQ, props.models, props.model]);
   const effort = props.effort ?? "auto";
   const effortLevels = effortOptions(props.model, props.models);
   const effortRec = recommendedEffort(props.model, props.models);
   // `auto` sends nothing, so the model runs at its default: show (and check) that level.
   const effortShown: Effort | null = effort === "auto" ? effortRec : effort;
   const showEffort = Boolean(props.onEffort) && effortLevels.length > 0;
-  const showSource = Boolean(props.onSource) && sources.length > 1;
-  const showAutoCfg = Boolean(props.onAutoConfig) && Boolean(props.source);
-  const autoCfg = props.autoConfig ?? { preset: "balanced" as const };
-  const unlocked = props.models.filter((m) => !props.lockedIds?.includes(m.id));
-  const autoLine = props.source ? autoSummaryShort(autoCfg, props.source, unlocked) : "";
-  const presetLabel = t(`preset.${autoCfg.preset}`);
-  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, autoLine, t) : null;
+  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t) : null;
 
   useEffect(() => {
     setPicked(modeLabel(props.mode));
@@ -610,11 +571,7 @@ export function Composer(props: {
           >
             {/* Short name (the vendor prefix is implied by the source) + the effort in use. */}
             <span className="model-trigger-name">
-              {props.model === "auto"
-                ? props.autoModel
-                  ? `Auto · ${props.autoModel}`
-                  : "Auto"
-                : shortModelName(selectedName ?? props.model)}
+              {props.model === "auto" ? t("model.default") : shortModelName(selectedName ?? props.model)}
             </span>
             {showEffort && effortShown ? (
               <span className="model-trigger-effort">{t(`effort.${effortShown}`)}</span>
@@ -670,7 +627,7 @@ export function Composer(props: {
                     <span className="model-auto-label">
                       <span className="model-auto-name">
                         <Sparkles size={13} className="model-auto-icon" aria-hidden="true" />
-                        Auto
+                        {t("model.default")}
                       </span>
                     </span>
                     {props.model === "auto" ? <Check size={14} className="mode-check" /> : <span />}
@@ -678,30 +635,6 @@ export function Composer(props: {
                 ) : null}
                 {modelPicker.rows.map((m) => {
                   const off = m.available === false;
-                  if (props.lockedIds?.includes(m.id) && !off) {
-                    return (
-                      <div
-                        key={m.id}
-                        role="menuitem"
-                        aria-disabled="true"
-                        className="mode-item model-row model-locked"
-                        title={t("model.lockedTip")}
-                        onMouseEnter={() => setHoverModel(null)}
-                      >
-                        <span>{shortModelName(modelName(m))}</span>
-                        <button
-                          type="button"
-                          className="model-enable"
-                          onClick={() => {
-                            props.onEnableModel?.(m.id);
-                            setModelOpen(false);
-                          }}
-                        >
-                          {t("model.enable")}
-                        </button>
-                      </div>
-                    );
-                  }
                   return (
                     <button
                       key={m.id}
@@ -736,37 +669,7 @@ export function Composer(props: {
                   <p className="model-empty">{t("model.none")}</p>
                 ) : null}
               </div>
-              {showSource || showEffort || showAutoCfg ? <div className="model-sep" /> : null}
-              {showAutoCfg ? (
-                <button
-                  type="button"
-                  className={`mode-item model-row effort-row${sub === "auto" ? " open" : ""}`}
-                  aria-haspopup="menu"
-                  aria-expanded={sub === "auto"}
-                  ref={autoRowRef}
-                  onMouseEnter={() => setHoverModel(null)}
-                  onClick={() => setSub((s) => (s === "auto" ? null : "auto"))}
-                >
-                  <span>{t("model.autoSettings")}</span>
-                  <span className="effort-value">{presetLabel}</span>
-                  {sub === "auto" && subPos?.side === "left" ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
-                </button>
-              ) : null}
-              {showSource ? (
-                <button
-                  type="button"
-                  className={`mode-item model-row effort-row${sub === "source" ? " open" : ""}`}
-                  aria-haspopup="menu"
-                  aria-expanded={sub === "source"}
-                  ref={sourceRowRef}
-                  onMouseEnter={() => setHoverModel(null)}
-                  onClick={() => setSub((s) => (s === "source" ? null : "source"))}
-                >
-                  <span>{t("model.source")}</span>
-                  <span className="effort-value">{activeSource?.label ?? "—"}</span>
-                  {sub === "source" && subPos?.side === "left" ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
-                </button>
-              ) : null}
+              {showEffort ? <div className="model-sep" /> : null}
               {showEffort ? (
                 <button
                   type="button"
@@ -785,73 +688,18 @@ export function Composer(props: {
               {sub ? (
                 <div
                   ref={subMenuRef}
-                  className={`effort-menu${sub === "auto" ? " auto-menu" : ""}${subPos ? ` side-${subPos.side}` : ""}`}
+                  className={`effort-menu${subPos ? ` side-${subPos.side}` : ""}`}
                   role="menu"
-                  aria-label={t(sub === "effort" ? "model.effort" : sub === "auto" ? "model.autoSettings" : "model.source")}
+                  aria-label={t("model.effort")}
                   style={subPos ? { left: subPos.left, top: subPos.top } : { visibility: "hidden", left: 0, top: 0 }}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
                       e.stopPropagation();
-                      const row = sub === "effort" ? effortRowRef : sub === "auto" ? autoRowRef : sourceRowRef;
                       setSub(null);
-                      row.current?.focus();
+                      effortRowRef.current?.focus();
                     }
                   }}
                 >
-                  {sub === "auto" ? (
-                    <AutoQuickMenu
-                      config={autoCfg}
-                      onChange={(next) => props.onAutoConfig?.(next)}
-                      source={props.source ?? ""}
-                      models={unlocked}
-                      spentUsd={props.spend?.usd}
-                      onMore={
-                        props.onAutoMore
-                          ? () => {
-                              props.onAutoMore?.();
-                              setModelOpen(false);
-                            }
-                          : undefined
-                      }
-                    />
-                  ) : sub === "source" ? (
-                    <>
-                      <p className="effort-hint">{t("model.sourceHint")}</p>
-                      {sources.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={props.source === s.id}
-                          className={`effort-item${props.source === s.id ? " active" : ""}${s.available ? "" : " off"}`}
-                          title={s.available ? undefined : s.reason}
-                          onClick={() => {
-                            if (!s.available) {
-                              // No key / CLI missing: send the user where to fix it.
-                              props.onSetupSources?.();
-                              setModelOpen(false);
-                              return;
-                            }
-                            props.onSource?.(s.id);
-                            setSub(null);
-                          }}
-                        >
-                          <span className="effort-label" title={props.sourceAccounts?.[s.kind]}>
-                            {s.label}
-                            {s.available && props.sourceAccounts?.[s.kind] ? (
-                              <span className="source-account">
-                                {props.sourceAccounts[s.kind].includes("@")
-                                  ? shortEmail(props.sourceAccounts[s.kind])
-                                  : props.sourceAccounts[s.kind]}
-                              </span>
-                            ) : null}
-                            {!s.available ? <span className="source-setup">{t("model.setUp")}</span> : null}
-                          </span>
-                          {props.source === s.id ? <Check size={16} className="effort-check" /> : <span />}
-                        </button>
-                      ))}
-                    </>
-                  ) : (
                     <>
                       <p className="effort-hint">
                         {t("model.effortHint")}
@@ -883,24 +731,7 @@ export function Composer(props: {
                         </button>
                       ))}
                     </>
-                  )}
                 </div>
-              ) : null}
-              {props.onAddModels ? (
-                <>
-                  <div className="model-sep" />
-                  <button
-                    type="button"
-                    className="mode-item model-row model-add-row"
-                    onClick={() => {
-                      props.onAddModels?.();
-                      setModelOpen(false);
-                    }}
-                  >
-                    <Plus size={14} />
-                    <span>{t("model.add")}</span>
-                  </button>
-                </>
               ) : null}
             </div>
           ) : null}

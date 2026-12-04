@@ -7,18 +7,12 @@ Studio Electron + React/TypeScript (`apps/studio`). Lõi harness Rust (`silence-
 ## Yêu cầu
 
 - Windows 10+, Node 20+, Rust stable (MSVC), Python 3.11 (fixture evals)
-- Ít nhất một nguồn model (nhập key ở Settings → Model sources, lưu mã hoá trên máy; chọn nguồn đang dùng ở dòng Source trong menu model):
-  - **OpenRouter** / endpoint OpenAI-compatible: `SILENCE_API_BASE`, `SILENCE_API_KEY`
-  - **Claude API** trực tiếp: `ANTHROPIC_API_KEY` (tuỳ chọn `ANTHROPIC_BASE_URL`)
-  - **Claude CLI** (thử nghiệm, chỉ dùng cá nhân / nội bộ; **nguồn mặc định** của Studio): lệnh `claude` đã đăng nhập; đổi đường dẫn bằng `SILENCE_CLAUDE_CLI`. Auto ở nguồn này chọn trong các model `@cli`; tool vẫn chạy trong Engine qua MCP bridge.
-- Nguồn mặc định của Studio đặt ở Settings → Model sources → **Nguồn mặc định**. Studio không tự đổi sang nguồn khác khi nguồn mặc định không dùng được. Dòng Source trong menu model chỉ đổi cho lần chạy hiện tại.
-- Effort (Low → Max) chọn trong menu model của Composer; Chưa chọn mức nào thì Engine gửi mức Recommended của model (Medium cho mọi model Claude).
+- **Claude Code** đã đăng nhập (lệnh `claude`): mọi chat chạy trên lõi TS qua Claude Agent SDK (T-034). Menu model lấy danh sách model Claude báo; không còn nguồn OpenRouter / Claude API hay ô nhập API key.
+- Effort (Low → Max) chọn trong menu model của Composer; chưa chọn mức nào thì Claude Code dùng mức mặc định của nó.
 
 ## Chạy
 
 ```powershell
-$env:SILENCE_API_BASE="http://127.0.0.1:11434/v1"
-$env:SILENCE_API_KEY="..."
 npm install
 npm run studio
 ```

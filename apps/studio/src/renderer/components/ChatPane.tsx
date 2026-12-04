@@ -703,8 +703,9 @@ export function ChatPane(props: {
   onAnswer?: (a: PermAnswer) => void;
   /** TS core card: deny and send a note from the composer. */
   onDenyNote?: () => void;
-  onApplyDiff: () => void;
-  onRejectDiff: () => void;
+  /** Unused since T-034: the core writes every edit itself; Rewind undoes them. */
+  onApplyDiff?: () => void;
+  onRejectDiff?: () => void;
   onShowDiff: () => void;
   onRestoreCheckpoint?: (id: string) => void;
   onForkChat?: (endLineInclusive: number) => void;
