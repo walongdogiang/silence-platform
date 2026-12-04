@@ -26,6 +26,7 @@ import { ChatPane } from "./components/ChatPane";
 import type { QuestionReq } from "./components/QuestionCard";
 import { ChatTabBar } from "./components/ChatTabBar";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
+import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
@@ -2386,6 +2387,8 @@ export function App() {
             onResult={answerConfirm}
           />
         ) : null}
+        {/* Repo config review (T-116): main asks before a chat loads the repo's hooks, MCP, env. */}
+        <RepoTrustHost />
         {undoDel ? (
           <UndoToast
             key={undoDel.thread.id}

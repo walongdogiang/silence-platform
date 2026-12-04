@@ -1,6 +1,6 @@
 // Roadmap 1.6: the core refuses to load a repo's own config (hooks, MCP servers, env, auth helpers,
-// shell in slash commands) until the user approved that exact content. Main shows the list in a
-// native dialog and answers for the renderer, which stays unchanged.
+// shell in slash commands) until the user approved that exact content. Main asks the renderer to
+// show an in-app card (T-116), so the text follows the UI language in Settings, and answers the core.
 
 /** JSON-RPC error code of the core (`REPO_CONFIG_REVIEW` in packages/core). */
 export const REPO_CONFIG_REVIEW = -32010;
@@ -25,45 +25,86 @@ export function reviewFromError(err: unknown): RepoReview | null {
   return r && typeof r.hash === "string" && Array.isArray(r.items) ? r : null;
 }
 
-const KIND_VI: Record<string, string> = {
-  hook: "Hook",
-  mcp: "MCP server",
-  env: "Biến môi trường",
-  helper: "Lệnh trợ giúp",
-  plugin: "Plugin",
-  command: "Lệnh shell trong slash command/skill",
-  invalid: "File lỗi",
-};
-
-const MAX_ROWS = 20;
-
 export type ReviewChoice = "approve" | "ignore" | "cancel";
 
-/**
- * Dialog text and buttons. `atCreate`: the session can still start without the repo config; in a
- * running session the only options are approve or stop this turn.
- */
-export function reviewDialog(review: RepoReview, atCreate: boolean): { message: string; detail: string; buttons: string[]; choices: ReviewChoice[]; cancelId: number } {
-  const rows = review.items.slice(0, MAX_ROWS).map((i) => `• ${KIND_VI[i.kind] ?? i.kind} — ${i.name} (${i.file})\n    ${i.detail}`);
-  if (review.items.length > MAX_ROWS) rows.push(`… và ${review.items.length - MAX_ROWS} mục nữa`);
-  const intro = atCreate
-    ? "Cấu hình của repo này sẽ chạy các lệnh dưới đây ngoài các tool call, nên Risk Engine không duyệt từng lần được."
-    : "Cấu hình repo vừa thay đổi. Các lệnh dưới đây sẽ chạy ngoài các tool call.";
-  const detail = `${review.workspace}\n\n${intro}\n\n${rows.join("\n")}\n\nChỉ cho phép khi bạn tin repo này. Lần sau chỉ hỏi lại khi các mục này đổi.`;
-  const choices: ReviewChoice[] = atCreate ? ["approve", "ignore", "cancel"] : ["approve", "cancel"];
-  const label: Record<ReviewChoice, string> = {
-    approve: "Cho phép",
-    ignore: "Chạy không dùng cấu hình repo",
-    cancel: "Huỷ",
-  };
-  return {
-    message: atCreate ? "Duyệt cấu hình repo trước khi mở chat" : "Cấu hình repo đã thay đổi",
-    detail,
-    buttons: choices.map((c) => label[c]),
-    choices,
-    cancelId: choices.indexOf("cancel"),
-  };
+/** What the card answered. `cancelText`: the "cancelled" error in the UI language. */
+export interface ReviewAnswer {
+  choice: ReviewChoice;
+  cancelText?: string;
 }
 
-/** Error text for the renderer when the user cancels. */
-export const REVIEW_CANCELLED = "Đã huỷ: cấu hình repo chưa được duyệt.";
+/** Sent to the renderer on `silence-repo-review`. `atCreate`: "run without repo config" is offered. */
+export interface ReviewRequest {
+  id: string;
+  review: RepoReview;
+  atCreate: boolean;
+}
+
+/** Fallback when no card could answer (no window, reload); the renderer normally sends its own text. */
+export const REVIEW_CANCELLED = "Cancelled: the repo config was not approved.";
+
+/** Choices a request allows; anything else counts as cancel. */
+export function allowedChoices(atCreate: boolean): ReviewChoice[] {
+  return atCreate ? ["approve", "ignore", "cancel"] : ["approve", "cancel"];
+}
+
+/**
+ * Pending card requests. One answer per id; an answer the request does not allow is cancel;
+ * `cancelAll` (window closed or reloaded) cancels whatever is still open, so the core call never hangs.
+ */
+export class ReviewBroker {
+  private pending = new Map<string, { atCreate: boolean; resolve: (a: ReviewAnswer) => void }>();
+  private seq = 0;
+
+  /** `send` returns false when there is no window to show the card: the request is cancelled. */
+  ask(send: (req: ReviewRequest) => boolean, review: RepoReview, atCreate: boolean): Promise<ReviewAnswer> {
+    const id = `rv${++this.seq}`;
+    return new Promise((resolve) => {
+      this.pending.set(id, { atCreate, resolve });
+      if (!send({ id, review, atCreate })) this.answer(id, { choice: "cancel" });
+    });
+  }
+
+  /** True when `id` was pending. */
+  answer(id: unknown, raw: unknown): boolean {
+    if (typeof id !== "string") return false;
+    const p = this.pending.get(id);
+    if (!p) return false;
+    this.pending.delete(id);
+    const a = (raw ?? {}) as { choice?: unknown; cancelText?: unknown };
+    const choice = allowedChoices(p.atCreate).includes(a.choice as ReviewChoice) ? (a.choice as ReviewChoice) : "cancel";
+    const cancelText = typeof a.cancelText === "string" && a.cancelText.trim() ? a.cancelText.slice(0, 200) : undefined;
+    p.resolve(choice === "cancel" ? { choice, cancelText } : { choice });
+    return true;
+  }
+
+  cancelAll(): void {
+    for (const id of [...this.pending.keys()]) this.answer(id, { choice: "cancel" });
+  }
+
+  get size(): number {
+    return this.pending.size;
+  }
+}
+
+type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+
+/** Call the core; when it asks for a repo config review (1.6), ask the user and retry once. */
+export async function callReviewed(
+  call: Call,
+  ask: (review: RepoReview, atCreate: boolean) => Promise<ReviewAnswer>,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  try {
+    return await call(method, params);
+  } catch (err) {
+    const review = reviewFromError(err);
+    if (!review) throw err;
+    const answer = await ask(review, method === "session.create");
+    if (answer.choice === "cancel") throw new Error(answer.cancelText ?? REVIEW_CANCELLED);
+    if (answer.choice === "ignore") return call(method, { ...params, repo_config: "ignore" });
+    await call("repo_config.approve", { workspace: review.workspace, hash: review.hash });
+    return call(method, params);
+  }
+}

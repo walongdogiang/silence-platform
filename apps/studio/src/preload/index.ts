@@ -21,6 +21,16 @@ contextBridge.exposeInMainWorld("silence", {
     ipcRenderer.on("silence-event", listener);
     return () => ipcRenderer.removeListener("silence-event", listener);
   },
+  /** Repo config review card (T-116): main asks, the card answers the same id once. */
+  repoReview: {
+    onRequest: (cb: (req: unknown) => void) => {
+      const listener = (_: unknown, req: unknown) => cb(req);
+      ipcRenderer.on("silence-repo-review", listener);
+      return () => ipcRenderer.removeListener("silence-repo-review", listener);
+    },
+    answer: (id: string, answer: { choice: "approve" | "ignore" | "cancel"; cancelText?: string }) =>
+      ipcRenderer.invoke("silence-repo-review-answer", id, answer) as Promise<boolean>,
+  },
   /** Preview pane (main owns the WebContentsView; it re-checks every URL). */
   preview: {
     open: (url: string) => ipcRenderer.invoke("silence-preview-open", url) as Promise<boolean>,
