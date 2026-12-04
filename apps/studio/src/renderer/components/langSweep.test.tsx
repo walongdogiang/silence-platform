@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LANG, LANGS, LangContext, type Lang } from "../i18n";
+import { DEFAULT_LANG, LangContext, type Lang } from "../i18n";
 import type { ChatLine } from "../models";
 import { ChatHistoryPanel } from "./ChatHistoryPanel";
 import { ChatPane } from "./ChatPane";
@@ -81,7 +81,7 @@ const composer = (
 const history = (
   <ChatHistoryPanel
     workspace="w"
-    threads={[{ id: "1", sessionId: "s", workspace: "w", title: "Đoạn chat mới", preview: "", updatedAt: Date.now(), lines: [{ kind: "user", text: "hi" }] }]}
+    threads={[{ id: "1", sessionId: "s", workspace: "w", title: "New chat", preview: "", updatedAt: Date.now(), lines: [{ kind: "user", text: "hi" }] }]}
     activeId="1"
     onNewChat={noop}
     onSelect={noop}
@@ -150,36 +150,29 @@ describe("UI language sweep", () => {
     expect(at < 0 ? "" : out.slice(Math.max(0, at - 60), at + 20)).toBe("");
   });
 
-  it("the same views switch to Vietnamese", () => {
+  it("shows the English labels", () => {
     expect(inLang("en", pane)).toContain("Explored 1 file");
     expect(inLang("en", history)).toContain("New chat");
-    expect(inLang("vi", pane)).toContain("Đã khảo sát");
-    expect(inLang("vi", pane)).toContain("Cho phép");
-    expect(inLang("vi", composer)).toContain("Lập kế hoạch, xây dựng");
     expect(inLang("en", composer)).toContain("Plan, Build, / for skills, @ for context");
   });
 
-  it("delete dialog and undo toast switch language and show the countdown", () => {
+  it("delete dialog and undo toast show the countdown", () => {
     expect(inLang("en", deleteDialog)).toContain("Delete chat?");
     expect(inLang("en", deleteDialog)).toContain("and its 3 messages");
-    expect(inLang("vi", deleteDialog)).toContain("Xoá đoạn chat?");
-    expect(inLang("vi", deleteDialog)).toContain("cùng 3 tin nhắn");
     expect(inLang("en", undoToast)).toContain("Undo");
     expect(inLang("en", undoToast)).toContain("8s");
-    expect(inLang("vi", undoToast)).toContain("Hoàn tác");
   });
 
-  it("Explorer lists folders first, shows badges and switches language", () => {
+  it("Explorer lists folders first and shows badges", () => {
     const out = inLang("en", explorer);
     expect(out.indexOf(">src<")).toBeLessThan(out.indexOf(">README.md<"));
     expect(out).toContain("explorer-badge");
     expect(inLang("en", <Explorer {...explorerProps} workspace="D:/demo" />)).toContain("Loading files…");
-    expect(inLang("vi", explorer)).toContain("Lọc file");
-    expect(inLang("vi", explorerNoWs)).toContain("Mở workspace");
+    expect(inLang("en", explorer)).toContain("Filter files");
+    expect(inLang("en", explorerNoWs)).toContain("Open workspace");
   });
 
-  it("English is the default language", () => {
+  it("English is the only UI language", () => {
     expect(DEFAULT_LANG).toBe("en");
-    expect(LANGS[0].id).toBe("en");
   });
 });

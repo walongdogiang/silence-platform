@@ -8,50 +8,50 @@ import { WorktreeBanner, WorktreeCard, WorktreeMenu, type WorktreeView } from ".
 
 const noop = () => {};
 const w: WorktreeView = { path: "C:\\Users\\me\\AppData\\Local\\silence\\worktrees\\shop\\20261122-0905-ab12", branch: "silence/20261122-0905-ab12", base: "main", reason: "other_running" };
-const vi = (node: JSX.Element) => renderToStaticMarkup(<LangContext.Provider value="vi">{node}</LangContext.Provider>);
+const enT = (node: JSX.Element) => renderToStaticMarkup(<LangContext.Provider value="en">{node}</LangContext.Provider>);
 
 describe("worktree UI", () => {
   it("the banner is one line: branch ← base and why; the folder only in the tooltip and copy button", () => {
-    const out = vi(<WorktreeBanner w={w} />);
-    expect(out).toContain("Worktree riêng · <code>silence/20261122-0905-ab12</code> ← main");
-    expect(out).toContain("vì một chat khác đang chạy trong thư mục này");
+    const out = enT(<WorktreeBanner w={w} />);
+    expect(out).toContain("Own worktree · <code>silence/20261122-0905-ab12</code> ← main");
+    expect(out).toContain("because another chat is running in this checkout");
     expect(out).toContain('title="C:\\Users\\me\\AppData\\Local\\silence\\worktrees\\shop\\20261122-0905-ab12"');
-    expect(out).toContain('aria-label="Copy đường dẫn thư mục worktree"');
+    expect(out).toContain('aria-label="Copy the worktree folder path"');
     expect(out.split("AppData").length).toBe(2);
   });
 
   it("the merge card lists changed files and offers merge, keep and discard", () => {
-    const out = vi(<WorktreeCard w={w} files={[{ path: "src/a.ts", added: 3, removed: 1 }, { path: "new.md", added: 0, removed: 0, isNew: true }]} commits={1} onMerge={noop} onKeep={noop} onDiscard={noop} />);
-    expect(out).toContain("2 file đổi trong silence/20261122-0905-ab12");
+    const out = enT(<WorktreeCard w={w} files={[{ path: "src/a.ts", added: 3, removed: 1 }, { path: "new.md", added: 0, removed: 0, isNew: true }]} commits={1} onMerge={noop} onKeep={noop} onDiscard={noop} />);
+    expect(out).toContain("2 files changed in silence/20261122-0905-ab12");
     expect(renderToStaticMarkup(<LangContext.Provider value="en"><WorktreeCard w={w} files={[{ path: "a", added: 1, removed: 0 }]} commits={1} onMerge={noop} onKeep={noop} onDiscard={noop} /></LangContext.Provider>)).toContain("1 file changed in");
     expect(out).toContain("<code>src/a.ts</code>");
-    expect(out).toContain(">mới<");
-    expect(out).toContain("Gộp vào main");
-    expect(out).toContain("Giữ nhánh");
-    expect(out).toContain(">Bỏ<");
+    expect(out).toContain(">new<");
+    expect(out).toContain("Merge into main");
+    expect(out).toContain("Keep branch");
+    expect(out).toContain(">Discard<");
   });
 
   it("reports a conflict with the files, and a merge with its commit", () => {
     const base = { w, files: [{ path: "a.txt", added: 1, removed: 1 }], commits: 0, onMerge: noop, onKeep: noop, onDiscard: noop };
-    expect(vi(<WorktreeCard {...base} outcome={{ ok: false, conflicts: ["a.txt"] }} />)).toContain("Xung đột khi gộp");
+    expect(enT(<WorktreeCard {...base} outcome={{ ok: false, conflicts: ["a.txt"] }} />)).toContain("Merge conflict");
   });
 
   it("once merged it shows what went in, not the empty branch, and drops merge/keep/discard", () => {
     const after = { w, files: [], commits: 0, onMerge: noop, onKeep: noop, onDiscard: noop };
-    const out = vi(<WorktreeCard {...after} outcome={{ ok: true, commit: "abc1234" }} merged={[{ path: "notes.md", added: 1, removed: 0 }]} onClose={noop} />);
-    expect(out).toContain("Đã gộp 1 file vào main (abc1234)");
+    const out = enT(<WorktreeCard {...after} outcome={{ ok: true, commit: "abc1234" }} merged={[{ path: "notes.md", added: 1, removed: 0 }]} onClose={noop} />);
+    expect(out).toContain("Merged 1 file into main (abc1234)");
     expect(out).toContain("<code>notes.md</code>");
     expect(out).toContain("wt-card done");
-    expect(out).not.toContain("Gộp vào main");
-    expect(out).not.toContain("Giữ nhánh");
-    expect(out).not.toContain(">Bỏ<");
-    expect(out).toContain(">Đóng<");
+    expect(out).not.toContain("Merge into main");
+    expect(out).not.toContain("Keep branch");
+    expect(out).not.toContain(">Discard<");
+    expect(out).toContain(">Close<");
   });
 
   it("the per-chat switch shows the choice, and locks after the first message", () => {
-    expect(vi(<WorktreeMenu mode="on" onMode={noop} locked={false} active={false} />)).toContain("Worktree: luôn tách");
-    const locked = vi(<WorktreeMenu mode="auto" onMode={noop} locked active />);
-    expect(locked).toContain("Trong worktree");
+    expect(enT(<WorktreeMenu mode="on" onMode={noop} locked={false} active={false} />)).toContain("Worktree: always");
+    const locked = enT(<WorktreeMenu mode="auto" onMode={noop} locked active />);
+    expect(locked).toContain("In worktree");
     expect(locked).toMatch(/<button[^>]*disabled=""/);
   });
 });

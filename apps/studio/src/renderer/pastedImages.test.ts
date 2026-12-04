@@ -14,7 +14,7 @@ import {
 } from "./pastedImages";
 import { translator } from "./i18n";
 
-const tVi = translator("vi");
+const tVi = translator("en");
 
 const png = (bytes = 8) => new File([new Uint8Array(bytes)], "a.png", { type: "image/png" });
 
@@ -32,7 +32,7 @@ describe("imagesFromFiles", () => {
     expect((await imagesFromFiles([png(MAX_IMAGE_BYTES + 1)], 0, tVi)).error).toMatch(/MB/);
     const r = await imagesFromFiles([png(), png()], MAX_IMAGES - 1, tVi);
     expect(r.images).toHaveLength(1);
-    expect(r.error).toMatch(/Tối đa/);
+    expect(r.error).toMatch(/At most/);
   });
 });
 

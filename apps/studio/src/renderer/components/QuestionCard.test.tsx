@@ -8,7 +8,7 @@ const color: Question = { question: "Which color?", header: "Color", options: [{
 const langs: Question = { question: "Which languages?", header: "", options: [{ label: "TS", description: "" }, { label: "Rust", description: "" }], multiSelect: true };
 const noop = () => {};
 
-const card = (questions: Question[], lang: "en" | "vi" = "en", error = false) =>
+const card = (questions: Question[], lang: "en" = "en", error = false) =>
   renderToStaticMarkup(
     <LangContext.Provider value={lang}>
       <QuestionCard req={{ session_id: "s", request_id: "r", questions }} busy={false} error={error} onSend={noop} onSkip={noop} />
@@ -33,9 +33,9 @@ describe("QuestionCard", () => {
   });
 
   it("speaks Vietnamese and shows a send error", () => {
-    const out = card([color], "vi", true);
-    expect(out).toContain("Claude hỏi");
-    expect(out).toContain("Bỏ qua");
+    const out = card([color], "en", true);
+    expect(out).toContain("Claude is asking");
+    expect(out).toContain("Skip");
     expect(out).toContain('role="alert"');
   });
 });

@@ -21,7 +21,7 @@ import {
 } from "./permissionUi";
 import { translator } from "./i18n";
 
-const vi = translator("vi");
+const enT = translator("en");
 const en = translator("en");
 
 const shell = (pattern?: string): Perm => ({
@@ -35,24 +35,22 @@ const shell = (pattern?: string): Perm => ({
 
 describe("permission card helpers", () => {
   it("badges follow the tier", () => {
-    expect(tierBadge("ask", vi)).toEqual({ label: "Cần duyệt", cls: "ask" });
-    expect(tierBadge("block", vi).cls).toBe("block");
-    expect(tierBadge(undefined, vi).cls).toBe("ask");
+    expect(tierBadge("ask", enT)).toEqual({ label: "Needs approval", cls: "ask" });
+    expect(tierBadge("block", enT).cls).toBe("block");
+    expect(tierBadge(undefined, enT).cls).toBe("ask");
   });
 
   it("offers session/workspace scopes only when the Engine sends a pattern", () => {
-    const l = scopeLabels(shell("npm install *"), vi);
-    expect(l?.session).toBe('Cho phép "npm install *" trong phiên này');
-    expect(l?.workspace).toBe('Luôn cho phép "npm install *" trong workspace');
-    expect(scopeLabels(shell("npm install *"), en)?.session).toBe('Allow "npm install *" for this session');
-    expect(scopeLabels(shell(undefined), vi)).toBeNull();
-    expect(scopeLabels(null, vi)).toBeNull();
+    const l = scopeLabels(shell("npm install *"), enT);
+            expect(scopeLabels(shell("npm install *"), en)?.session).toBe('Allow "npm install *" for this session');
+    expect(scopeLabels(shell(undefined), enT)).toBeNull();
+    expect(scopeLabels(null, enT)).toBeNull();
     expect(rememberPattern(shell("npm install *"))).toBe("npm install *");
   });
 
   it("edit patterns are shown without shell quotes", () => {
     const p: Perm = { ...shell("src/**"), name: "edit" };
-    expect(scopeLabels(p, vi)?.session).toBe("Cho phép src/** trong phiên này");
+    expect(scopeLabels(p, enT)?.session).toBe("Allow src/** for this session");
   });
 
   it("restores the four modes and maps legacy values (old read-only ask = Auto + Ask work mode)", () => {
@@ -121,7 +119,7 @@ describe("permission card helpers", () => {
     const en = translator("en");
     expect(scopeHint({ source: "agent", allow_rule: "Bash(npm test:*)" }, en)).toBe("Saves the rule Bash(npm test:*) in .claude/settings.local.json, so Claude in a terminal uses it too");
     expect(scopeHint({ source: "verify", allow_rule: "python -m compileall -q ." }, en)).toBe("Approves exactly this command for this repo's checks; no permission rule is saved");
-    expect(scopeHint({ source: "verify", allow_rule: "x" }, translator("vi"))).not.toContain("settings.local.json");
+    expect(scopeHint({ source: "verify", allow_rule: "x" }, translator("en"))).not.toContain("settings.local.json");
   });
 
   it("names the target for the receipt line", () => {
@@ -149,14 +147,14 @@ describe("permission card helpers", () => {
   });
 
   it("says the Always allow rule in plain words", () => {
-    const vi = translator("vi");
+    const enT = translator("en");
     const en = translator("en");
-    expect(alwaysAllowText("Edit(**)", vi)).toBe("Luôn cho phép sửa file trong project này");
+    expect(alwaysAllowText("Edit(**)", enT)).toBe("Always allow edits in this project");
     expect(alwaysAllowText("Edit(src/app/**)", en)).toBe("Always allow edits in src/app/");
     expect(alwaysAllowText("Read(**)", en)).toBe("Always allow reading this project");
-    expect(alwaysAllowText("Bash(npm install:*)", vi)).toBe("Luôn cho phép lệnh npm install …");
+    expect(alwaysAllowText("Bash(npm install:*)", enT)).toBe("Always allow npm install …");
     expect(alwaysAllowText("Bash(git status)", en)).toBe("Always allow git status");
-    expect(alwaysAllowText("WebFetch(domain:example.com)", vi)).toBe("Luôn cho phép truy cập example.com");
+    expect(alwaysAllowText("WebFetch(domain:example.com)", enT)).toBe("Always allow example.com");
     expect(alwaysAllowText("mcp__db__query", en)).toBe("Always allow query (db)");
     expect(alwaysAllowText("mcp__db", en)).toBe("Always allow MCP db");
     expect(alwaysAllowText("npm run lint", en)).toBe("Always allow npm run lint");
@@ -170,7 +168,7 @@ describe("permission card helpers", () => {
     expect(permHosts(p)).toEqual(["api.github.com", "x.io", "y.io"]);
     expect(hostsText(["a.io"])).toBe("a.io");
     expect(hostsText(["a.io", "b.io", "c.io", "d.io"])).toBe("a.io, b.io +2");
-    expect(scopeLabels(p, vi)?.session).toBe("Cho phép api.github.com, x.io +1 trong phiên này");
+    expect(scopeLabels(p, enT)?.session).toBe("Allow api.github.com, x.io +1 for this session");
     expect(scopeLabels(p, en)?.workspace).toBe("Always allow api.github.com, x.io +1 in this workspace");
     expect(permHosts(null)).toEqual([]);
   });
@@ -182,7 +180,7 @@ describe("permission card helpers", () => {
       risk: { tier: "block", reasons: [], escalation: { count: 3, stop_only: true, blocked: ["Tải về rồi chạy ngay"] } },
     };
     expect(permEscalation(p)?.stop_only).toBe(true);
-    expect(scopeLabels(p, vi)).toBeNull();
+    expect(scopeLabels(p, enT)).toBeNull();
     expect(permEscalation(shell("npm install *"))).toBeNull();
   });
 

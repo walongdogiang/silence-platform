@@ -9,7 +9,7 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
  * Params of `session.prompt`. `context`: extra text the UI attaches (e.g. Output tail in Debug).
  * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each).
  */
-/** `ui_lang` (0.1.19): Studio UI language, the Engine's fallback for the reply language. */
+/** `ui_lang` (0.1.19): optional reply-language hint. Studio no longer sends it since its UI became English only (T-117). */
 export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en" };
 /** Params of `fs.read_image`: an image (png, jpg, gif, webp, svg; max 5 MB) inside `workspace`. */
 export type FsReadImageParams = { workspace: string; path: string };

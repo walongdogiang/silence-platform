@@ -9,12 +9,12 @@ const win = (focused: boolean, minimized = false, visible = true) => ({
 
 describe("permission notification", () => {
   it("shows only the reason, never a command", () => {
-    expect(permissionNotice("Cài package")).toEqual({ title: "5ilence cần bạn duyệt", body: "Cài package" });
+    expect(permissionNotice("Cài package")).toEqual({ title: "5ilence needs your approval", body: "Cài package" });
   });
 
   it("falls back to a generic line and clips long text", () => {
-    expect(permissionNotice(undefined).body).toBe("Agent đang chờ quyết định của bạn.");
-    expect(permissionNotice("   ").body).toBe("Agent đang chờ quyết định của bạn.");
+    expect(permissionNotice(undefined).body).toBe("The agent is waiting for your decision.");
+    expect(permissionNotice("   ").body).toBe("The agent is waiting for your decision.");
     const long = permissionNotice("x".repeat(300)).body;
     expect(long.length).toBe(90);
     expect(long.endsWith("…")).toBe(true);
@@ -32,9 +32,9 @@ describe("permission notification", () => {
 
 describe("done notification", () => {
   it("shows only the chat name, clipped", () => {
-    expect(doneNotice("Sửa lỗi build")).toEqual({ title: "5ilence đã xong", body: "Sửa lỗi build" });
-    expect(doneNotice("").body).toBe("Agent đã trả lời xong.");
-    expect(doneNotice(42).body).toBe("Agent đã trả lời xong.");
+    expect(doneNotice("Sửa lỗi build")).toEqual({ title: "5ilence is done", body: "Sửa lỗi build" });
+    expect(doneNotice("").body).toBe("The agent finished its reply.");
+    expect(doneNotice(42).body).toBe("The agent finished its reply.");
     expect(doneNotice("y".repeat(200)).body.length).toBe(90);
   });
 

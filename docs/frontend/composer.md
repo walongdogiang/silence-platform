@@ -19,7 +19,7 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 
 1. **Context Usage panel** — chỉ khi bấm vòng gauge.
 2. **Files + Review** — chỉ khi `files.length > 0` (tree workspace). Ẩn khi 0 Files.
-3. **Ảnh dán** — chỉ khi có ảnh (xem "Dán ảnh").
+3. **Ảnh dán** — chỉ khi có ảnh (xem "Paste an image").
 4. **Textarea** — placeholder theo ngôn ngữ UI (`composer.placeholder` trong `i18n.ts`): EN `Plan, Build, / for skills, @ for context`, VI `Lập kế hoạch, xây dựng, / để dùng skill, @ để thêm ngữ cảnh`.
 5. **Hàng dưới:** mode + model (trái) · tools (phải).
 
@@ -27,11 +27,11 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 
 Hai menu riêng, chọn độc lập: **cách làm việc** (mode, nút cam) và **mức quyền** (chế độ quyền, ngay sau).
 
-Thứ tự menu mode: **Ask → Agent → Plan → Debug → Review**. Icon: MessageCircle, Infinity, List, Bug, GitCompare. **Debug** và **Review** chưa làm: hiện trong menu nhưng mờ, không bấm được, tooltip "Sắp có"; không có mode id hay logic nào. Không còn MultiTask.
+Thứ tự menu mode: **Ask → Agent → Plan → Debug → Review**. Icon: MessageCircle, Infinity, List, Bug, GitCompare. **Debug** và **Review** chưa làm: hiện trong menu nhưng mờ, không bấm được, tooltip "Coming soon"; không có mode id hay logic nào. Không còn MultiTask.
 
-**Chế độ quyền** (`components/PermModeMenu.tsx`), ngay sau menu mode, trước model: **Auto · Manual · Accept edits · Bypass permissions** (Auto là mặc định nhưng không ghi chữ "mặc định"), mô tả ở tooltip. Bypass mờ khi lõi TS chưa chạy (`core.status`); Bypass còn cần công tắc trong Settings → Quyền (bấm mục mờ mở Settings). Đang ở Bypass thì nút trigger **đỏ** thường trực. Chọn ở đây hay ở Settings là cùng một giá trị (`silence.permission.mode`), áp ngay cho phiên đang mở (`session.set_permission`) và gửi lại trước mỗi lượt. Chi tiết: `docs/security/permissions.md`.
+**Permission mode** (`components/PermModeMenu.tsx`), ngay sau menu mode, trước model: **Auto · Manual · Accept edits · Bypass permissions** (Auto là mặc định nhưng không ghi chữ "mặc định"), mô tả ở tooltip. Bypass mờ khi lõi TS chưa chạy (`core.status`); Bypass còn cần công tắc trong Settings → Quyền (bấm mục mờ mở Settings). Đang ở Bypass thì nút trigger **đỏ** thường trực. Chọn ở đây hay ở Settings là cùng một giá trị (`silence.permission.mode`), áp ngay cho phiên đang mở (`session.set_permission`) và gửi lại trước mỗi lượt. Chi tiết: `docs/security/permissions.md`.
 
-**Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền: **Worktree: tự động** (mặc định; tách khi chat khác đang chạy hoặc để lại thay đổi chưa commit) · **luôn tách** · **không tách**. Chọn trước tin nhắn đầu tiên (đổi thì Studio tạo lại session còn trống); sau đó nút khoá (🔒) và ghi **Trong worktree** nếu chat đang chạy trong worktree.
+**Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền: **Worktree: auto** (mặc định; tách khi chat khác đang chạy hoặc để lại thay đổi chưa commit) · **luôn tách** · **không tách**. Chọn trước tin nhắn đầu tiên (đổi thì Studio tạo lại session còn trống); sau đó nút khoá (🔒) và ghi **Trong worktree** nếu chat đang chạy trong worktree.
 
 Nút trigger: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/icon `--on-accent` (đen trên copper). Nút model **sát phải** mode, **không viền**.
 
@@ -39,8 +39,8 @@ Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`
 
 | Mode | `mode` | Hành vi |
 | --- | --- | --- |
-| Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`); Engine Rust ép bằng `SessionMode::read_only`. Gõ yêu cầu sửa thì hiện gợi ý **Gửi bằng Agent**. |
-| Plan | `plan` | Chỉ đọc + `submit_plan`. Lõi cưỡng chế ở mọi CLI (T-103.9). Nộp plan dừng lượt, chat vẫn ở Plan (Claude không còn tự thoát plan mode); Claude nộp rỗng thì banner lấy nội dung từ file plan Claude vừa ghi (`~/.claude/plans/*.md`, lõi cho ghi riêng file này) hoặc câu trả lời cuối; Codex/agy không có công cụ nộp plan nên câu trả lời cuối của lượt là plan. Banner: **Duyệt plan** (chuyển Agent và gửi tin "Duyệt plan — implement.") và **Góp ý / sửa** (giữ Plan, model nộp lại plan). |
+| Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`); Engine Rust ép bằng `SessionMode::read_only`. Gõ yêu cầu sửa thì hiện gợi ý **Send with Agent**. |
+| Plan | `plan` | Chỉ đọc + `submit_plan`. Lõi cưỡng chế ở mọi CLI (T-103.9). Nộp plan dừng lượt, chat vẫn ở Plan (Claude không còn tự thoát plan mode); Claude nộp rỗng thì banner lấy nội dung từ file plan Claude vừa ghi (`~/.claude/plans/*.md`, lõi cho ghi riêng file này) hoặc câu trả lời cuối; Codex/agy không có công cụ nộp plan nên câu trả lời cuối của lượt là plan. Banner: **Approve plan** (chuyển Agent và gửi tin "Plan approved — implement.") và **Comment / revise** (giữ Plan, model nộp lại plan). |
 | Agent / Code | `agent` | Đủ tool; ghi qua permission + diff. |
 | Debug, Review | không có | Chưa làm (mục mờ). |
 
@@ -67,14 +67,14 @@ Từ T-034 mọi chat chạy trên lõi TS bằng Claude (Agent SDK), nên menu 
 | Có chữ (`prompt.trim()`) hoặc có ảnh dán | gauge · kẹp giấy · **mũi tên Enter** (ẩn mic + waveform) |
 
 - **Vòng gauge** = Show context usage, **không** phải Image. Tooltip CSS (không native Windows): `Context · 6.2K / 1M (1%)`.
-- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id, mode, model }` — mode/model đang chọn trên UI, vì UI chỉ đồng bộ sang session lúc gửi). **Không** dùng `cost.summary`: đó là tổng input token mọi lần gọi của mọi session (số 382K cũ là lỗi này).
+- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id, mode, model }` — mode/model đang chọn trên UI, vì UI chỉ đồng bộ sang session lúc gửi). **None** dùng `cost.summary`: đó là tổng input token mọi lần gọi của mọi session (số 382K cũ là lỗi này).
   - Các phần: System prompt (`SYSTEM` + system theo mode) · Rules (workspace, `org::system_append`) · Tool definitions (built-in + `submit_plan`/`suggest_mode`/`task`) · MCP tools · Summarized (ghi chú do `compact_if_needed` chèn) · Conversation (user/assistant/tool).
   - Mẫu số = cửa sổ context mà Claude báo trong `session.context`. Không hard-code 256K.
   - Đo vs ước lượng: sau mỗi lần gọi model, Engine lưu `input + output` provider báo về → tổng là số đo, các phần chia theo tỷ lệ ước lượng. Chưa có lượt nào → ước lượng chars/4, hiển thị `~`.
   - Chat trống = System + Rules + Tools (vài nghìn token).
   - Màu: thường < 70% · `--warning` ≥ 70% (Engine tự tóm tắt ở 70%) · `--error` ≥ 90%.
   - Làm mới khi đổi session/thread, mode, model và khi lượt kết thúc. Lỗi (session không còn sau khi Engine restart) → gauge trống đến lượt gửi kế tiếp.
-- Panel usage: tổng `used / window`, thanh màu theo phần, chỉ liệt kê phần > 0, dòng ghi chú "Số đo từ lượt gần nhất" / "Ước lượng".
+- Panel usage: tổng `used / window`, thanh màu theo phần, chỉ liệt kê phần > 0, dòng ghi chú "Measured on the last turn" / "Estimate".
 - Hạn chế đã biết: mở lại thread sau khi khởi động lại app → Engine tạo session mới chưa replay lịch sử, nên context chỉ còn phần nền (đúng với cái model thấy). Chi phí `cost.summary` vẫn là tổng toàn cục.
 - Enter xóa ô **ngay**. Nút gửi disable nếu chưa session/busy.
 - Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Dừng"`) → `session.abort`; Engine phát `done` (stop=abort) thì tắt busy. Mic/waveform ẩn trong lúc chạy.
@@ -84,12 +84,12 @@ Từ T-034 mọi chat chạy trên lõi TS bằng Claude (Agent SDK), nên menu 
 - Ba cách thêm, cùng đi qua `addFiles` → `imagesFromFiles` (`pastedImages.ts`):
   - **Ctrl+V** vào textarea. Chữ dán vẫn như cũ; clipboard có ảnh thì không dán chữ kèm.
   - **Kéo-thả** ảnh vào khung composer (viền `--accent` khi đang kéo).
-  - Menu kẹp giấy → **Thêm ảnh…** (hộp thoại chọn file, nhiều ảnh).
+  - Menu kẹp giấy → **Add images…** (hộp thoại chọn file, nhiều ảnh).
 - **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối.
 - Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khớp `crates/runtime/src/images.rs`.
 - Trước khi gửi ảnh, UI gọi `ping`: Engine protocol < `0.1.7` (build cũ, vd. chỉ renderer được hot-reload) bỏ qua `images` im lặng → báo lỗi "chưa nhận ảnh… chạy lại `npm run studio`", trả lại chữ + ảnh.
 - Gửi: `session.prompt` thêm `images: string[]` (`data:image/...;base64,...`). Chỉ có ảnh, không chữ vẫn gửi được. Xoá ảnh cùng lúc với xoá ô; RPC lỗi thì trả lại cả chữ lẫn ảnh. Retry chỉ gửi lại chữ.
-- Model không có `vision` (catalog) → hint "`<model>` không đọc được ảnh." + nút **Dùng model mặc định**, Enter/nút gửi bị chặn. Mọi model Claude trong `models.list` đều đọc được ảnh nên hiện hint này không xuất hiện.
+- Model không có `vision` (catalog) → hint "`<model>` không đọc được ảnh." + nút **Use the default model**, Enter/nút gửi bị chặn. Mọi model Claude trong `models.list` đều đọc được ảnh nên hiện hint này không xuất hiện.
 - Engine lưu tin user có ảnh dạng content parts OpenAI (`text` + `image_url`). Model không vision ở lượt sau → gateway thay ảnh bằng ghi chú chữ. Context gauge tính mỗi ảnh ~1.6K token, không tính base64.
 - Bong bóng tin user hiện ảnh (tối đa 220×160), bấm để phóng to.
 - **Lịch sử:** `silence.chat.history` (localStorage) không lưu base64, chỉ `imageIds` + `imageCount`. Ảnh nằm trong IndexedDB `silence-images` (`imageStore.ts`, key = SHA-256 của data URL). Mở lại thread → điền ảnh từ IndexedDB; không còn → "N ảnh (không lưu trong lịch sử)". Mở app → xoá ảnh không thread nào trỏ tới. Lịch sử ghi trễ (~800 ms sau lần đổi cuối, `flushHistory` trong `App.tsx`) vì `threads` đổi theo từng token khi stream; ẩn hoặc đóng cửa sổ thì ghi ngay.

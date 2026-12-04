@@ -107,10 +107,10 @@ async function readProfile(file: string, label: string, warnings: string[]): Pro
   const lines = body ? body.split(/\r?\n/).length : 0;
   if (!body) return { path: file, lines: 0, loaded: false };
   if (looksLikeSecret(body)) {
-    warnings.push(`${label} có thứ trông như secret (key/token/mật khẩu). 5ilence không nối file này vào Claude CLI; nếu đã nối thì Claude vẫn đọc nó, hãy xoá secret ngay.`);
+    warnings.push(`${label} contains something that looks like a secret (key/token/password). 5ilence does not link this file into Claude CLI; if it is already linked, Claude still reads it: remove the secret now.`);
     return { path: file, lines, loaded: false };
   }
-  if (lines > PROFILE_MAX_LINES) warnings.push(`${label} dài ${lines} dòng (nên dưới ${PROFILE_MAX_LINES}): hồ sơ dài tốn context mỗi lượt.`);
+  if (lines > PROFILE_MAX_LINES) warnings.push(`${label} is ${lines} lines long (keep it under ${PROFILE_MAX_LINES}): a long profile costs context on every turn.`);
   return { path: file, lines, loaded: true };
 }
 
@@ -235,11 +235,11 @@ export async function loadPersonal(home: string, workspace?: string, claudeDir?:
   if (workspace) out.projectName = await projectName(workspace);
   if (claudeDir) {
     out.cli = await cliStatus(home, claudeDir, out.skills);
-    if (profile?.loaded && !out.cli.profileImported) warnings.push(`Claude CLI chưa nạp hồ sơ: ${out.cli.claudeMd} thiếu dòng ${out.cli.importLine}.`);
+    if (profile?.loaded && !out.cli.profileImported) warnings.push(`Claude CLI does not load the profile: ${out.cli.claudeMd} lacks the line ${out.cli.importLine}.`);
     for (const s of out.cli.skills) {
-      if (s.state === "conflict") warnings.push(`${path.join(out.cli.skillsDir, s.name)} là thư mục khác cùng tên, nên skill ${s.name} trong ~/.silence không được nối.`);
+      if (s.state === "conflict") warnings.push(`${path.join(out.cli.skillsDir, s.name)} is another folder with the same name, so skill ${s.name} in ~/.silence is not linked.`);
     }
-    if (out.cli.outputStyles === "conflict") warnings.push(`${out.cli.outputStylesDir} là thư mục khác, nên kiểu trả lời trong ~/.silence/plugin/output-styles không được nối. Chuyển file trong đó sang ~/.silence rồi xoá thư mục để 5ilence nối lại.`);
+    if (out.cli.outputStyles === "conflict") warnings.push(`${out.cli.outputStylesDir} is another folder, so the answer styles in ~/.silence/plugin/output-styles are not linked. Move its files into ~/.silence, then delete the folder so 5ilence can link it again.`);
   }
   return out;
 }

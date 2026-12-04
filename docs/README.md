@@ -83,7 +83,7 @@ Mục lục chi tiết UI: [frontend/README.md](frontend/README.md).
 | [frontend/composer.md](frontend/composer.md) | Ô nhập, mode, Auto, tools | Sửa Composer |
 | [frontend/status.md](frontend/status.md) | Chỉ báo phiên (elapsed, token, chờ duyệt, gộp Read, duyệt plan 4 nút, description lệnh, rail, todo, background) | Sửa run pulse / bước narrate / duyệt plan / session rail / task list |
 | [frontend/tokens.md](frontend/tokens.md) | Token màu, appearance | Sửa theme / appearance |
-| [frontend/i18n.md](frontend/i18n.md) | Ngôn ngữ giao diện VI/EN, từ điển `i18n.ts`, thuật ngữ không dịch, chuỗi còn từ Engine | Thêm hoặc sửa chữ hiển thị trên UI |
+| [frontend/i18n.md](frontend/i18n.md) | Chữ giao diện chỉ tiếng Anh (T-117), bảng chữ `i18n.ts`, cách thêm chữ, tên không dịch, dữ liệu cũ tiếng Việt | Thêm hoặc sửa chữ hiển thị trên UI |
 | [frontend/chat-markdown-roadmap.md](frontend/chat-markdown-roadmap.md) | Việc Markdown chat cố ý chưa làm | Tránh làm sớm / mở lại backlog Markdown |
 
 Đổi UI: đọc spec tương ứng rồi `.claude/rules/frontend-*.md`.

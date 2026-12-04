@@ -24,11 +24,11 @@ describe("ChapterNav", () => {
   it("vẽ gạch + danh sách tên; không có chương thì không vẽ gì", () => {
     const ref = { current: null };
     const html = renderToStaticMarkup(
-      <LangContext.Provider value="vi">
-        <ChapterNav chapters={[{ turn: 0, title: "Bắt đầu phiên" }, { turn: 3, title: "Icon Fork" }]} viewport={ref} />
+      <LangContext.Provider value="en">
+        <ChapterNav chapters={[{ turn: 0, title: "Session start" }, { turn: 3, title: "Icon Fork" }]} viewport={ref} />
       </LangContext.Provider>,
     );
-    expect(html).toContain('aria-label="Mục lục chương"');
+    expect(html).toContain('aria-label="Chapters"');
     expect(html).toContain("Icon Fork");
     expect(html.match(/<span class="on"><\/span>|<span><\/span>/g)?.length).toBe(2);
     expect(renderToStaticMarkup(<ChapterNav chapters={[]} viewport={ref} />)).toBe("");

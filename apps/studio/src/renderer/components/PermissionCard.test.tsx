@@ -9,7 +9,7 @@ import { PermissionCard } from "./PermissionCard";
 import { PermModeMenu } from "./PermModeMenu";
 
 const noop = () => {};
-const card = (risk: PermissionRisk, lang: "en" | "vi" = "en", extra: Partial<Perm> = {}, detailsOpen = false, note = false) => {
+const card = (risk: PermissionRisk, lang: "en" = "en", extra: Partial<Perm> = {}, detailsOpen = false, note = false) => {
   const perm: Perm = { session_id: "s", request_id: "r", name: "Bash", input: { command: "npm test && git push origin main" }, reason: "", risk, ...extra };
   return renderToStaticMarkup(
     <LangContext.Provider value={lang}>
@@ -56,36 +56,36 @@ describe("PermissionCard (TS core)", () => {
   });
 
   it("Bypass countdown card stays full, with the scope menu trigger and the countdown", () => {
-    const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["PKG_INSTALL"], allow_rule: "Bash(npm install:*)", countdown_s: 30 }, "vi");
+    const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["PKG_INSTALL"], allow_rule: "Bash(npm install:*)", countdown_s: 30 }, "en");
     expect(out).not.toContain("perm-compact");
-    expect(out).toContain("Cần chú ý");
-    expect(out).toContain('aria-label="Chọn phạm vi cho phép"');
-    expect(out).toContain("Cho phép<kbd>Enter</kbd></button>");
-    expect(out).toContain("Từ chối<kbd>Esc</kbd></button>");
-    expect(out).toContain("Tự từ chối sau 30 giây");
+    expect(out).toContain("Needs attention");
+    expect(out).toContain('aria-label="Choose how long to allow"');
+    expect(out).toContain("Allow<kbd>Enter</kbd></button>");
+    expect(out).toContain("Deny<kbd>Esc</kbd></button>");
+    expect(out).toContain("Refuses on its own in 30s");
   });
 
   it("one line (C) for a short low-risk command with a rule; ⌃ opens the full card", () => {
-    const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["PKG_INSTALL"], allow_rule: "Bash(npm install:*)" }, "vi", { input: { command: "npm install zod@3.23.8" } });
+    const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["PKG_INSTALL"], allow_rule: "Bash(npm install:*)" }, "en", { input: { command: "npm install zod@3.23.8" } });
     expect(out).toContain("perm-card perm-compact perm-level-caution");
     expect(out).toContain('<code class="perm-cmd1" title="npm install zod@3.23.8">npm install zod@3.23.8</code>');
-    expect(out).toContain('<span class="perm-why1">Cài package</span>');
-    expect(out).toContain('aria-label="Mở thẻ đầy đủ"');
+    expect(out).toContain('<span class="perm-why1">Install a package</span>');
+    expect(out).toContain('aria-label="Show the full card"');
     expect(out).not.toContain("<h4>");
   });
 
   it("a write card shows the file and its diff, and offers Deny with a note", () => {
     const safe: PermissionRisk = { tier: "auto", reasons: [], level: "safe", codes: ["FS_WRITE_WS"], allow_rule: "Edit(**)" };
-    const out = card(safe, "vi", {
+    const out = card(safe, "en", {
       name: "Write",
       input: { file_path: "D:\\w\\hello.py", content: 'print("xin chào")\n' },
       preview: { path: "hello.py", before: "", after: 'print("xin chào")\n' },
     }, false, true);
-    expect(out).toContain("<h4>Cho phép tạo hello.py?</h4>");
-    expect(out).toContain("File mới");
+    expect(out).toContain("<h4>Allow creating hello.py?</h4>");
+    expect(out).toContain("New file");
     expect(out).toContain("diff-row add");
     expect(out).not.toContain("file_path");
-    expect(out).toContain("Từ chối kèm lời dặn");
+    expect(out).toContain("Deny with a note");
     expect(out).not.toContain("perm-compact");
   });
 
@@ -127,14 +127,12 @@ describe("PermissionCard (TS core)", () => {
 
 
 describe("risk code texts", () => {
-  it("explain every policy code in both languages", () => {
+  it("explain every policy code", () => {
     const policy = parseYaml(readFileSync(new URL("../../../../../packages/core/policy/default_policy.yaml", import.meta.url), "utf8")) as { codes: Record<string, unknown> };
     const codes = Object.keys(policy.codes).sort();
-    const { en, vi } = riskTextCodes();
-    expect([...en].sort()).toEqual(codes);
-    expect([...vi].sort()).toEqual(codes);
+    expect([...riskTextCodes()].sort()).toEqual(codes);
     expect(riskText("DISK_DESTROY", "en")?.safer).toBeTruthy();
-    expect(riskText("NOPE", "vi")).toBeNull();
+    expect(riskText("NOPE")).toBeNull();
   });
 });
 

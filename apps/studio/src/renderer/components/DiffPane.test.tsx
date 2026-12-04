@@ -11,7 +11,7 @@ vi.mock("../monaco", () => ({ useMonacoTheme: () => "silence-dark" }));
 const code = { font: "monospace", size: 13, minimap: false };
 const render = (diff: Diff | null, file: string | null) =>
   renderToStaticMarkup(
-    <LangContext.Provider value="vi">
+    <LangContext.Provider value="en">
       <DiffPane file={file} fileText="" diff={diff} roots={["D:/proj"]} language="plaintext" code={code} />
     </LangContext.Provider>,
   );

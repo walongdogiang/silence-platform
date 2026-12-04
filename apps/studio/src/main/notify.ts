@@ -9,14 +9,14 @@ const MAX_BODY = 90;
 export function permissionNotice(reason: unknown): Notice {
   const text = typeof reason === "string" ? reason.replace(/\s+/g, " ").trim() : "";
   const body = text.length > MAX_BODY ? `${text.slice(0, MAX_BODY - 1)}…` : text;
-  return { title: "5ilence cần bạn duyệt", body: body || "Agent đang chờ quyết định của bạn." };
+  return { title: "5ilence needs your approval", body: body || "The agent is waiting for your decision." };
 }
 
 /** "Agent xong": chỉ tên chat, không bao giờ nội dung trả lời (cùng lý do như trên). */
 export function doneNotice(title: unknown): Notice {
   const text = typeof title === "string" ? title.replace(/\s+/g, " ").trim() : "";
   const body = text.length > MAX_BODY ? `${text.slice(0, MAX_BODY - 1)}…` : text;
-  return { title: "5ilence đã xong", body: body || "Agent đã trả lời xong." };
+  return { title: "5ilence is done", body: body || "The agent finished its reply." };
 }
 
 /** Tuỳ chọn renderer gửi kèm (Settings → Thông báo). Thiếu hoặc sai kiểu = bật, như trước. */

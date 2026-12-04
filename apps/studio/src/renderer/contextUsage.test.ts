@@ -3,7 +3,7 @@ import { contextLevel, contextPct, contextTip, fmtTok, usageRows } from "./conte
 import type { ContextUsage } from "./types";
 import { translator } from "./i18n";
 
-const vi = translator("vi");
+const enT = translator("en");
 const en = translator("en");
 
 const usage = (used: number, window: number, measured = true): ContextUsage => ({
@@ -32,13 +32,13 @@ describe("context usage", () => {
     expect(fmtTok(6_200)).toBe("6.2K");
     expect(contextTip(usage(6_200, 1_000_000, false), en)).toBe("Context · ~6.2K / 1M (1%)");
     expect(contextTip(usage(6_200, 1_000_000), en)).toBe("Context · 6.2K / 1M (1%)");
-    expect(contextTip(null, vi)).toBe("Xem mức dùng context");
+    expect(contextTip(null, enT)).toBe("Show context usage");
   });
 
   it("rows come from engine parts", () => {
     const rows = usageRows(usage(7_000, 1_000_000), en);
     expect(rows.find((r) => r.label === "Tool definitions")?.n).toBe(4000);
     expect(rows.find((r) => r.label === "Conversation")?.n).toBe(2000);
-    expect(usageRows(null, vi).find((r) => r.id === "conversation")?.label).toBe("Hội thoại");
+    expect(usageRows(null, enT).find((r) => r.id === "conversation")?.label).toBe("Conversation");
   });
 });

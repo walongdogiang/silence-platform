@@ -1396,7 +1396,7 @@ export class SessionManager {
       const text = await readFile(s.planFile, "utf8").catch(() => "");
       if (text.trim()) return text;
     }
-    return s.lastAnswer.trim() ? s.lastAnswer : "_(Plan được nộp nhưng không kèm nội dung.)_";
+    return s.lastAnswer.trim() ? s.lastAnswer : "_(The plan was submitted without any content.)_";
   }
 
   /** Show a question card and wait for `session.answer` (null: skipped, aborted or closed). */

@@ -18,19 +18,18 @@ describe("parseKeys", () => {
 });
 
 describe("parseTip", () => {
-  const notes = [translator("en")("common.notWired"), translator("vi")("common.notWired")];
+  const notes = [translator("en")("common.notWired"), translator("en")("common.notWired")];
 
   it("pulls a trailing shortcut out of the label", () => {
     expect(parseTip("Toggle Panel (Ctrl+J)", notes)).toEqual({ label: "Toggle Panel", keys: ["Ctrl", "J"] });
-    expect(parseTip(translator("vi")("shell.togglePanelKey"), notes)).toEqual({
-      label: "Ẩn/hiện panel",
+    expect(parseTip(translator("en")("shell.togglePanelKey"), notes)).toEqual({
+      label: "Toggle Panel",
       keys: ["Ctrl", "J"],
     });
   });
 
-  it("turns the not-wired suffix into a note in both languages", () => {
+  it("turns the not-wired suffix into a note", () => {
     expect(parseTip(translator("en")("composer.voice"), notes)).toEqual({ label: "Voice", note: "not wired yet" });
-    expect(parseTip(translator("vi")("composer.voice"), notes)).toEqual({ label: "Giọng nói", note: "chưa gắn" });
   });
 
   it("handles note and shortcut together", () => {

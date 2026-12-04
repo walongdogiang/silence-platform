@@ -111,7 +111,7 @@ Theo pha (`runPhase`):
 
 Quy tắc:
 
-- Icon dùng `--info` (xanh), không dùng accent copper, để không lẫn với "chờ duyệt". Theme sáng làm đậm `--info` 28% cho đủ tương phản. Vẽ bằng SVG (không dùng ký tự ✻) để giống nhau trên mọi máy và tự theo 6 theme.
+- Icon dùng `--info` (xanh), không dùng accent copper, để không lẫn với "awaiting approval". Theme sáng làm đậm `--info` 28% cho đủ tương phản. Vẽ bằng SVG (không dùng ký tự ✻) để giống nhau trên mọi máy và tự theo 6 theme.
 - Planning là một bước như mọi bước nhưng **chỉ khi nó là việc đang làm** (narration cuối). Có bước thật thì Planning biến mất khỏi danh sách, không đứng lại in đậm. Thinking/Thought không vào danh sách bước (đã có block riêng); khi đang Thinking thì không bước nào "đang chạy". Bước cuối cũng hết "đang chạy" (thành quá khứ, mất sao) ngay khi có kết quả tool (`tool`) hoặc model bắt đầu viết câu trả lời (`token`); lúc đó chỉ sao ở tiêu đề lượt còn chạy. Planning chưa kịp có bước thật mà model đã trả lời thẳng thì cũng biến mất. Không còn dòng chữ tĩnh `msg-status-brief` lặp lại bước đang chạy.
 - Shimmer chỉ ở **một** dòng cụ thể nhất (bước đang chạy hoặc Thinking), không ở summary, để mắt có một chỗ để nhìn.
 - Shimmer làm bằng `mask-image` trên khối chữ `inline-flex` (rộng bằng chữ), nên áp đều cho động từ, chi tiết và badge mà không cắt icon.
@@ -152,9 +152,9 @@ Mẫu tham khảo: Claude Code có Reject / Revise… / Accept / Accept and use 
 
 | Nút | Hành vi | Engine |
 | --- | --- | --- |
-| **Từ chối** | Bỏ plan, vẫn ở mode Plan, card thu gọn thành "Plan đã bị từ chối" | `session.reject_plan` (mới) hoặc chỉ xử lý ở client |
-| **Sửa…** | Mở composer, điền sẵn "Sửa plan: ", giữ plan cũ trong ngữ cảnh | Như "Góp ý / sửa" hiện tại |
-| **Duyệt** (mặc định, `Ctrl+Enter`) | Chuyển sang Agent, implement. Mọi quyền vẫn là `ask` | Hiện tại: chuyển Agent và gửi tin "Duyệt plan — implement." (`session.approve_plan` của Engine đã gỡ ở T-034) |
+| **Deny** | Bỏ plan, vẫn ở mode Plan, card thu gọn thành "Plan đã bị từ chối" | `session.reject_plan` (mới) hoặc chỉ xử lý ở client |
+| **Sửa…** | Mở composer, điền sẵn "Revise the plan: ", giữ plan cũ trong ngữ cảnh | Như "Comment / revise" hiện tại |
+| **Duyệt** (mặc định, `Ctrl+Enter`) | Chuyển sang Agent, implement. Mọi quyền vẫn là `ask` | Hiện tại: chuyển Agent và gửi tin "Plan approved — implement." (`session.approve_plan` của Engine đã gỡ ở T-034) |
 | **Duyệt + tự sửa file** | Như Duyệt, và tự cho phép `write`/`edit` **trong workspace, cho lượt implement này** | Chưa có (cần cách mới trên lõi) |
 
 Quy tắc cho "Duyệt + tự sửa file":
@@ -187,7 +187,7 @@ Quy tắc cho "Duyệt + tự sửa file":
 | --- | --- | --- | --- |
 | S0 ✅ | Spec này | docs | — |
 | S1 ✅ | Run pulse + chấm lịch sử; gộp Read liên tiếp cùng file | renderer (`runStatus.ts`, `chatMeta.mergeReadSteps`) | 1 |
-| S2 | **Session rail**: tab "Phiên" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`usageRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout). TS và Rust cùng đổi | 1–2 |
+| S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`usageRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout). TS và Rust cùng đổi | 1–2 |
 | S3 | **Task list**: tool `update_todos{items:[{content,status}]}` → event `todos`. `TodoList` ghim dưới lượt cuối và trong rail. Plan card dùng `done/total` thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, runtime (`modes.rs` SYSTEM, `plan.rs`), protocol, eval mới | 2 |
 | Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, `gateway.rs` | 3 |
 | S4 | **Background tasks**: shell `run_in_background`, registry process, RPC `task.list`/`task.kill`, event `task_update`. Rail hiện lệnh đang chạy, nút ■, "N finished". Sub-agent đang chạy | tools, runtime, sandbox (Job Object) | 5 |

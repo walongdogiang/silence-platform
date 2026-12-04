@@ -264,10 +264,7 @@ export function App() {
   /** Latest prefs for the Engine event listener (registered once). */
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  /** Latest UI language for `session.prompt` (the send path can outlive a render). */
-  const langRef = useRef(appearance.lang);
-  langRef.current = appearance.lang;
-  /** UI strings in the chosen language (App sits above `LangContext`, so no `useT` here). */
+  /** UI strings (English only, T-117; App sits above `LangContext`, so no `useT` here). */
   const t = translator(appearance.lang);
   const [shellView, setShellView] = useState<ShellView>(() => loadShellView());
   /** Settings dialog: open on `section`; `n` changes on every request so it can re-target. */
@@ -1692,9 +1689,6 @@ export function App() {
         session_id: sid,
         text,
         ...(turnImages.length ? { images: turnImages } : {}),
-        // Ngôn ngữ giao diện: Engine dùng khi tin nhắn không rõ ngôn ngữ ("ok", chỉ dán log).
-        // Engine cũ (protocol < 0.1.19) bỏ qua trường này.
-        ui_lang: langRef.current,
       });
     } catch (e) {
       // RPC bị từ chối (vd. Engine chưa sẵn sàng): tắt busy, trả prompt, hiện thẻ lỗi chung.

@@ -64,7 +64,7 @@ describe("loadPersonal", () => {
     expect(p.projectName).toBe("shop");
     expect(p.skills).toEqual(["pr-flow", "verify"]);
     expect(p.cli).toMatchObject({ profileImported: false, skills: [{ name: "pr-flow", state: "missing" }, { name: "verify", state: "missing" }] });
-    expect(p.warnings).toEqual([expect.stringContaining("Claude CLI chưa nạp hồ sơ")]);
+    expect(p.warnings).toEqual([expect.stringContaining("Claude CLI does not load the profile")]);
     expect((await loadPersonal(h, ws)).cli).toBeNull();
   });
 
@@ -73,7 +73,7 @@ describe("loadPersonal", () => {
     expect((await loadPersonal(home({ "profile.md": `token: abcdefghijklmnopqrstu\n` }))).profile).toMatchObject({ loaded: false });
     const p = await loadPersonal(home({ "profile.md": long }));
     expect(p.profile).toMatchObject({ loaded: true, lines: PROFILE_MAX_LINES + 5 });
-    expect(p.warnings.join("\n")).toMatch(/dòng/);
+    expect(p.warnings.join("\n")).toMatch(/lines long/);
   });
 
   it("is empty without ~/.silence", async () => {
@@ -123,7 +123,7 @@ describe("linkPersonalToCli", () => {
     expect(readdirSync(path.join(other, "output-styles"))).toEqual(["mine.md"]);
     const p = await loadPersonal(h, undefined, other);
     expect(p.cli?.outputStyles).toBe("conflict");
-    expect(p.warnings).toEqual([expect.stringContaining("kiểu trả lời")]);
+    expect(p.warnings).toEqual([expect.stringContaining("answer styles")]);
   });
 
   it("creates no output-styles link without personal styles", async () => {

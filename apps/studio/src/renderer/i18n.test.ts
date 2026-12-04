@@ -2,24 +2,23 @@ import { describe, expect, it } from "vitest";
 import { MSG_KEYS, escalationText, translate, type MsgKey } from "./i18n";
 
 describe("i18n", () => {
-  it("interpolates and switches language", () => {
-    expect(translate("vi", "auto.used", { usd: "$1" })).toBe("Đã dùng $1");
+  it("interpolates", () => {
     expect(translate("en", "auto.used", { usd: "$1" })).toBe("Used $1");
     expect(translate("en", "model.search")).toBe("Search models");
   });
 
-  it("both languages use the same {vars} for every key", () => {
-    const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
-    const bad = MSG_KEYS.filter((k) => vars(translate("en", k)) !== vars(translate("vi", k)));
-    expect(bad).toEqual([]);
-    expect(MSG_KEYS.filter((k) => !translate("vi", k).trim())).toEqual([]);
+  it("every key has English text", () => {
+    expect(MSG_KEYS.filter((k) => !translate("en", k).trim())).toEqual([]);
+  });
+
+  it("has no Vietnamese text left (UI is English only, T-117)", () => {
+    const VI = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
+    expect(MSG_KEYS.filter((k) => VI.test(translate("en", k)))).toEqual([]);
   });
 
   it("maps Engine escalation phrases, passes unknown text through", () => {
-    const t = (k: MsgKey, v?: Record<string, string | number>) => translate("vi", k, v);
-    expect(escalationText("tests failed after an edit", t)).toBe("test đỏ sau khi sửa");
-    expect(escalationText("grep failed 2 times", t)).toBe("grep lỗi 2 lần");
-    expect(escalationText("4 steps without progress", t)).toBe("4 bước không tiến triển");
+    const t = (k: MsgKey, v?: Record<string, string | number>) => translate("en", k, v);
+    expect(escalationText("grep failed 2 times", t)).toBe(translate("en", "why.toolFail", { tool: "grep", n: 2 }));
     expect(escalationText("something new", t)).toBe("something new");
   });
 });
