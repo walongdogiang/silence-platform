@@ -101,8 +101,8 @@ Lõi đổi các sự kiện này thành `SessionEvent` hiện có cho client (`
 
 ## Công cụ của lõi (`coreTools`, ADR 0007)
 
-- `StartOptions.coreTools`: công cụ lõi tự chạy (`CoreTool`: `name`, `description`, `params` dạng đơn giản, `run`). Adapter tự chiếu sang cách của CLI: Claude thấy `mcp__silence__<name>` qua MCP trong tiến trình (`backends/claude/coreTools.ts`); Codex sau này qua `dynamicTools`. Lệnh gọi vẫn qua `decide` với `kind: "agent"`, `name` trung lập.
-- **`delegate`** (T-103.1, chỉ `read`, đích `claude`): lõi mở một session **mới** (`mode: "ask"`, không `coreTools`, không hỏi user, `limits.maxTurns` 40), gửi mục tiêu + `git diff HEAD` (≤ 32k ký tự) + tên file mới, không gửi hội thoại của cha. Lệnh của con qua `decide` như chat cha (cùng chế độ quyền, luật, client); thẻ quyền có `risk.source = "delegate"`. Câu trả lời cuối của con là kết quả công cụ, gắn nhãn "dữ liệu từ AI khác" (`untrusted`). Tối đa 2 lần mỗi lượt user; Manual hỏi trước mỗi lần. Ghi `dispatch` / `dispatch_end` vào `events.jsonl` và audit.
+- `StartOptions.coreTools`: công cụ lõi tự chạy (`CoreTool`: `name`, `description`, `params` dạng đơn giản, `run`). Adapter tự chiếu sang cách của CLI: Claude thấy `mcp__silence__<name>` qua MCP trong tiến trình (`backends/claude/coreTools.ts`); Codex qua `dynamicTools` (`backends/codex/index.ts`, [codex-app-server.md](codex-app-server.md)). Lệnh gọi vẫn qua `decide` với `kind: "agent"`, `name` trung lập.
+- **`delegate`** (T-103.1, T-103.2; chỉ `read`, đích `claude` hoặc `codex`; phiên con khác hãng không nhận `model` của chat): lõi mở một session **mới** (`mode: "ask"`, không `coreTools`, không hỏi user, `limits.maxTurns` 40), gửi mục tiêu + `git diff HEAD` (≤ 32k ký tự) + tên file mới, không gửi hội thoại của cha. Lệnh của con qua `decide` như chat cha (cùng chế độ quyền, luật, client); thẻ quyền có `risk.source = "delegate"`. Câu trả lời cuối của con là kết quả công cụ, gắn nhãn "dữ liệu từ AI khác" (`untrusted`). Tối đa 2 lần mỗi lượt user; Manual hỏi trước mỗi lần. Ghi `dispatch` / `dispatch_end` vào `events.jsonl` và audit.
 
 ## Vòng đời session
 

@@ -9,6 +9,7 @@ export { AuditLog, type AuditEvent } from "./store/audit.js";
 export { redact, redactValue } from "./store/redact.js";
 export { takeSnapshot, listSnapshots, restoreSnapshot, KEEP_SNAPSHOTS } from "./git/snapshot.js";
 export { ClaudeBackend, CLAUDE_CAPABILITIES, type ClaudeBackendOptions, type QueryFn } from "./backends/claude/index.js";
+export { CodexBackend, CODEX_CAPABILITIES, type CodexBackendOptions, type SpawnFn as CodexSpawnFn } from "./backends/codex/index.js";
 export { claudeEnv, keepVar, AUTH_VARS } from "./backends/claude/env.js";
 export { toToolCall, DISALLOWED, disallowedReason } from "./backends/claude/toolMap.js";
 export { createCoreWithSessions, type Core } from "./core.js";

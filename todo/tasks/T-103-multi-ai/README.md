@@ -2,7 +2,7 @@
 id: T-103
 title: Đa AI - các AI tự giao việc cho nhau (Claude, Codex, agy)
 type: feature
-status: todo
+status: in-progress
 area: [core, studio, docs]
 size: L
 model: opus

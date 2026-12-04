@@ -1,5 +1,5 @@
 // `delegate` (ADR 0007 Decision 4, first wave: read only): the chat's AI hands a task to a NEW session
-// of an AI (Claude only for now) that sees the goal and the diff, not the parent's reasoning, and
+// of an AI (Claude or Codex; agy: T-103.3) that sees the goal and the diff, not the parent's reasoning, and
 // answers once. The result goes back as data, never as the user's instruction. The session manager
 // runs the child; this file checks arguments and builds the texts.
 import { execFile } from "node:child_process";
@@ -12,8 +12,9 @@ const run = promisify(execFile);
 export const MAX_DELEGATES_PER_TURN = 2;
 /** Diff sent to the child (~8k tokens). */
 export const DIFF_MAX_CHARS = 32_000;
-/** CLIs a child may run on now (Codex, agy: T-103.2, T-103.3). */
-export const DELEGATE_CLIS = ["claude"] as const;
+/** CLIs a child may run on now (agy: T-103.3). */
+export const DELEGATE_CLIS = ["claude", "codex"] as const;
+export type DelegateCli = (typeof DELEGATE_CLIS)[number];
 /** Permissions a child may get now (`edit`, `shell`: T-103.6). */
 export const DELEGATE_PERMISSIONS = ["read"] as const;
 
@@ -22,7 +23,7 @@ export interface DelegateArgs {
   scope: string[];
   done: string;
   permission: "read";
-  cli: "claude";
+  cli: DelegateCli;
 }
 
 /** Valid arguments, or the reason they are not (sent back to the model as a tool error). */
@@ -32,11 +33,11 @@ export function parseDelegateArgs(raw: Record<string, unknown>): DelegateArgs | 
   const permission = raw.permission ?? "read";
   if (!DELEGATE_PERMISSIONS.includes(permission as "read")) return { error: `permission "${String(permission)}" is not available yet; only "read" (review, research) can be delegated.` };
   const cli = raw.cli ?? "claude";
-  if (!DELEGATE_CLIS.includes(cli as "claude")) return { error: `cli "${String(cli)}" is not available yet; only "claude" can take delegated work.` };
+  if (!DELEGATE_CLIS.includes(cli as DelegateCli)) return { error: `cli "${String(cli)}" is not available; use one of: ${DELEGATE_CLIS.join(", ")}.` };
   const scope = Array.isArray(raw.scope) ? raw.scope.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()) : [];
   if (scope.some((p) => p.startsWith("-"))) return { error: "scope entries must be paths." };
   const done = typeof raw.done === "string" && raw.done.trim() ? raw.done.trim() : "A list of concrete problems (file, line, why, how to fix), most severe first; say so if you found none.";
-  return { goal, scope, done, permission: "read", cli: "claude" };
+  return { goal, scope, done, permission: "read", cli: cli as DelegateCli };
 }
 
 /** The tool as the parent AI sees it; `run` is supplied by the session manager. */
@@ -53,7 +54,11 @@ export function delegateTool(runIt: CoreTool["run"]): CoreTool {
       scope: { type: "string[]", description: "Paths it should focus on (default: the whole workspace)." },
       done: { type: "string", description: "What its answer must contain." },
       permission: { type: "string", enum: [...DELEGATE_PERMISSIONS], description: "What the other AI may do. Only \"read\" for now." },
-      cli: { type: "string", enum: [...DELEGATE_CLIS], description: "Which AI. Only \"claude\" for now." },
+      cli: {
+        type: "string",
+        enum: [...DELEGATE_CLIS],
+        description: "Which AI (default \"claude\", a fresh session of the same family). Pick \"codex\" only when the user asks for Codex or for a second opinion from another AI.",
+      },
     },
     run: runIt,
   };
