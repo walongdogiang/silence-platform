@@ -1,0 +1,274 @@
+// Adapter tests against an in-memory `agy acp` (no process, no model, no quota).
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js";
+import { FakeServer } from "../codex/fakeServer.testkit.js";
+import { OPTIONS, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
+import { AgyBackend, STRICT_CHECK_FILE, ensureStrictSettings } from "./index.js";
+
+const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+const VERSION = "1.5.23";
+
+type Msg = Record<string, unknown>;
+
+/**
+ * A fake agy: the main process (`srv`) and the strict-check process (`check`, spawned in a temp
+ * folder) are separate servers. The check asks permission to read README.md (or runs it without
+ * asking when `strict` is false).
+ */
+function fakeAgy(opts: { strict?: boolean } = {}) {
+  const srv = new FakeServer();
+  const check = new FakeServer();
+  const strict = opts.strict ?? true;
+  let n = 0;
+  const prompts = new Map<string, (r: Msg) => void>();
+  for (const s of [srv, check]) s.handlers.set("initialize", () => ({ protocolVersion: 1, agentInfo: { name: "Antigravity ACP Server", version: VERSION }, agentCapabilities: { loadSession: true } }));
+  check.handlers.set("session/new", () => ({ sessionId: "check" }));
+  check.handlers.set("session/prompt", async () => {
+    if (strict) (check as unknown as { reply: Msg }).reply = await check.request("session/request_permission", { sessionId: "check", toolCall: READ, options: OPTIONS });
+    else check.notify("session/update", { sessionId: "check", update: { sessionUpdate: "tool_call_update", ...READ_DONE } });
+    return { stopReason: "end_turn" };
+  });
+  srv.handlers.set("session/new", () => ({ sessionId: `s${++n}`, models: { currentModelId: "gemini-4-hydrogen-high" } }));
+  srv.handlers.set("session/load", () => ({}));
+  srv.handlers.set("session/prompt", (p) => new Promise<Msg>((resolve) => prompts.set(String(p.sessionId), resolve)));
+  const update = (sessionId: string, u: Msg) => srv.notify("session/update", { sessionId, update: u });
+  const finish = (sessionId: string, r: Msg) => prompts.get(sessionId)?.(r);
+  const spawned: string[] = [];
+  const spawnFn = (_args: string[], _env: NodeJS.ProcessEnv, cwd: string) => {
+    spawned.push(cwd);
+    return cwd.includes("silence-agy-check-") ? check.proc() : srv.proc();
+  };
+  return { srv, check, update, finish, spawnFn, spawned };
+}
+
+function dataDir() {
+  return mkdtempSync(path.join(tmpdir(), "agy-test-"));
+}
+
+async function open(
+  f = fakeAgy(),
+  start: Partial<StartOptions> = {},
+  decide: (c: ToolCall) => Promise<Decision> = async () => ({ action: "allow" }),
+  backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() }),
+) {
+  const events: BackendEvent[] = [];
+  const seen: ToolCall[] = [];
+  const h = await backend.start(
+    { sessionId: "core1", cwd: "C:/repo", mode: "ask", ...start },
+    {
+      decide: async (c) => {
+        seen.push(c);
+        return decide(c);
+      },
+      emit: (e) => events.push(e),
+    },
+  );
+  return { h, events, seen, backend, ...f };
+}
+
+describe("AgyBackend start", () => {
+  it("writes strict settings in its own folder, passes the strict check once, then opens the session", async () => {
+    const dir = dataDir();
+    const f = fakeAgy();
+    const backend = new AgyBackend({ spawnFn: (args, env, cwd) => {
+      expect(args).toEqual(["acp", "--gemini-dir", dir]);
+      return f.spawnFn(args, env, cwd);
+    }, dataDir: dir });
+    const { srv, check, events, spawned } = await open(f, {}, undefined, backend);
+    expect(JSON.parse(readFileSync(path.join(dir, "antigravity-cli", "settings.json"), "utf8"))).toEqual({ toolPermission: "strict" });
+    // the check ran in its own process and folder, rejected agy's read, and that process was stopped
+    expect(spawned).toEqual(["C:/repo", expect.stringContaining("silence-agy-check-")]);
+    expect((check as unknown as { reply: Msg }).reply).toMatchObject({ result: { outcome: { outcome: "selected", optionId: "deny" } } });
+    expect(check.killed).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(dir, STRICT_CHECK_FILE), "utf8"))).toMatchObject({ version: VERSION, ok: true });
+    expect(srv.sent("session/new").map((m) => (m.params as Msg).cwd)).toEqual(["C:/repo"]);
+    expect(events[0]).toMatchObject({ type: "ready", backendSessionId: "s1", model: "gemini-4-hydrogen-high", backendVersion: VERSION, tools: [] });
+  });
+
+  it("skips the check when this agy version already passed", async () => {
+    const dir = dataDir();
+    writeFileSync(path.join(dir, STRICT_CHECK_FILE), JSON.stringify({ version: VERSION, ok: true }));
+    const f = fakeAgy();
+    await open(f, {}, undefined, new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir }));
+    expect(f.spawned).toEqual(["C:/repo"]);
+  });
+
+  it("a failed check blocks agy until restart: start fails, the next start fails without spawning", async () => {
+    const f = fakeAgy({ strict: false });
+    const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() });
+    await expect(open(f, {}, undefined, backend)).rejects.toThrow(/does not apply toolPermission "strict"/);
+    expect(backend.blocked).toMatch(/strict/);
+    expect(f.srv.killed).toBe(true);
+    await expect(open(f, {}, undefined, backend)).rejects.toThrow(/strict/);
+    expect(f.spawned).toHaveLength(2);
+  });
+
+  it("keeps other keys of agy's settings", () => {
+    const dir = dataDir();
+    mkdirSync(path.join(dir, "antigravity-cli"), { recursive: true });
+    writeFileSync(path.join(dir, "antigravity-cli", "settings.json"), JSON.stringify({ toolPermission: "request-review", theme: "dark" }));
+    ensureStrictSettings(dir);
+    expect(JSON.parse(readFileSync(path.join(dir, "antigravity-cli", "settings.json"), "utf8"))).toEqual({ toolPermission: "strict", theme: "dark" });
+  });
+
+  it("a missing agy fails start with an install hint", async () => {
+    const backend = new AgyBackend({ spawnFn: () => { throw new Error("spawn agy ENOENT"); }, dataDir: dataDir() });
+    await expect(backend.start({ sessionId: "s", cwd: "/r", mode: "ask" }, { decide: async () => ({ action: "allow" }), emit: () => {} })).rejects.toThrow(/agy \(Antigravity CLI\) not found/);
+  });
+
+  it("resume loads the old session and drops the replayed history", async () => {
+    const f = fakeAgy();
+    f.srv.handlers.set("session/load", async (p) => {
+      f.update(String(p.sessionId), { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old answer" } });
+      await tick();
+      return {};
+    });
+    const { srv, events } = await open(f, { resume: { backendSessionId: "old1", fork: false } });
+    expect(srv.sent("session/load")[0]!.params).toMatchObject({ sessionId: "old1", cwd: "C:/repo", mcpServers: [] });
+    expect(events.some((e) => e.type === "text.delta")).toBe(false);
+    expect(events[0]).toMatchObject({ type: "ready", backendSessionId: "old1" });
+  });
+});
+
+describe("AgyBackend permissions", () => {
+  async function ask(decision: Decision | Error, options = OPTIONS) {
+    const t = await open(fakeAgy(), {}, async () => {
+      if (decision instanceof Error) throw decision;
+      return decision;
+    });
+    await t.h.send({ text: "review" });
+    const reply = await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: WRITE, options });
+    return { ...t, reply };
+  }
+
+  it("allow → allow_once, with the neutral call the Risk Engine judges", async () => {
+    const { reply, seen } = await ask({ action: "allow" });
+    expect(reply.result).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+    expect(seen[0]).toMatchObject({ kind: "write", name: "write", args: { path: "C:\\repo\\edit.txt", content: "hello" }, cwd: "C:/repo" });
+  });
+
+  it("deny → reject_once; a decide failure is a reject; modify is not an approval", async () => {
+    expect((await ask({ action: "deny", reason: "no" })).reply.result).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+    expect((await ask(new Error("down"))).reply.result).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+    expect((await ask({ action: "modify", input: {} })).reply.result).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+  });
+
+  it("never picks allow_always even when it is the only allow", async () => {
+    const opts = [{ optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "deny", name: "Deny", kind: "reject_once" }];
+    expect((await ask({ action: "allow" }, opts)).reply.result).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+  });
+
+  it("other agent requests (fs, terminal) are JSON-RPC errors", async () => {
+    const t = await open();
+    const reply = await t.srv.request("fs/read_text_file", { sessionId: "s1", path: "C:/repo/a" });
+    expect(reply.error).toMatchObject({ code: -32601 });
+  });
+});
+
+describe("AgyBackend turn", () => {
+  it("streams text and tools, ends with message, usage and turn.end; instructions lead the first prompt only", async () => {
+    const t = await open(fakeAgy(), { systemAppend: "You are a reviewer." });
+    await t.h.send({ text: "review this" });
+    await tick();
+    const first = t.srv.sent("session/prompt").find((m) => (m.params as Msg).sessionId === "s1")!;
+    expect(((first.params as Msg).prompt as Array<{ text: string }>)[0]!.text).toMatch(/^You are a reviewer\.\n\n---\n\nreview this$/);
+    t.update("s1", { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hmm" } });
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Let me look." } });
+    t.update("s1", { sessionUpdate: "tool_call", ...SHELL, status: "in_progress" });
+    const reply = await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: SHELL, options: OPTIONS });
+    expect(reply.result).toMatchObject({ outcome: { optionId: "allow" } });
+    t.update("s1", { sessionUpdate: "tool_call_update", ...SHELL_DONE });
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "No bugs." } });
+    t.finish("s1", { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 50, cachedWriteTokens: 0 } });
+    await tick();
+    const types = t.events.map((e) => e.type);
+    expect(types).toEqual(["ready", "thinking.delta", "text.delta", "message", "tool.start", "tool.end", "text.delta", "message", "usage", "turn.end"]);
+    expect(t.events.find((e) => e.type === "tool.start")).toMatchObject({ callId: "call_shell", name: "shell", args: { command: "git --version" } });
+    expect(t.events.find((e) => e.type === "tool.end")).toMatchObject({ ok: true, output: expect.stringContaining("git version") });
+    expect(t.events.filter((e) => e.type === "message").at(-1)).toMatchObject({ content: [{ type: "text", text: "No bugs." }] });
+    expect(t.events.find((e) => e.type === "usage")).toMatchObject({ inputTokens: 100, outputTokens: 20, cacheRead: 50, usdKind: "none" });
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    // second prompt: no instructions again
+    await t.h.send({ text: "again" });
+    await tick();
+    const second = t.srv.sent("session/prompt").filter((m) => (m.params as Msg).sessionId === "s1")[1]!;
+    expect(((second.params as Msg).prompt as Array<{ text: string }>)[0]!.text).toBe("again");
+  });
+
+  it("a file call that finished without asking blocks agy and stops the turn", async () => {
+    const t = await open();
+    await t.h.send({ text: "review" });
+    t.update("s1", { sessionUpdate: "tool_call", ...READ, status: "in_progress" });
+    t.update("s1", { sessionUpdate: "tool_call_update", ...READ_DONE });
+    await tick();
+    expect(t.events).toContainEqual(expect.objectContaining({ type: "error", code: "unsupported", message: expect.stringContaining("without asking permission") }));
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
+    expect(t.srv.sent("session/cancel").at(-1)!.params).toEqual({ sessionId: "s1" });
+    expect(t.backend.blocked).toMatch(/strict/);
+  });
+
+  it("after a refused call agy gets the reason in a new prompt and goes on (at most 3 times); usage is summed", async () => {
+    const t = await open(fakeAgy(), {}, async (c) => (c.kind === "write" ? { action: "deny", reason: "read-only review" } : { action: "allow" }));
+    await t.h.send({ text: "review" });
+    await tick();
+    await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: WRITE, options: OPTIONS });
+    t.finish("s1", { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 1 } });
+    await tick();
+    const prompts = () => t.srv.sent("session/prompt").filter((m) => (m.params as Msg).sessionId === "s1");
+    expect(prompts()).toHaveLength(2);
+    expect(((prompts()[1]!.params as Msg).prompt as Array<{ text: string }>)[0]!.text).toMatch(/5ilence refused these calls:\n- write C:\\repo\\edit\.txt: read-only review/);
+    expect(t.events.some((e) => e.type === "turn.end")).toBe(false);
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Bug: add subtracts." } });
+    t.finish("s1", { stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } });
+    await tick();
+    expect(t.events.find((e) => e.type === "usage")).toMatchObject({ inputTokens: 15, outputTokens: 3 });
+    expect(t.events.at(-2)).toMatchObject({ type: "usage" });
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    expect(t.events.filter((e) => e.type === "message").at(-1)).toMatchObject({ content: [{ type: "text", text: "Bug: add subtracts." }] });
+
+    // a model that keeps trying: the turn ends after 3 continues
+    await t.h.send({ text: "again" });
+    for (let i = 0; i < 4; i++) {
+      await tick();
+      await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: WRITE, options: OPTIONS });
+      t.finish("s1", { stopReason: "end_turn" });
+    }
+    await tick();
+    expect(prompts()).toHaveLength(2 + 4);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+  });
+
+  it("interrupt sends session/cancel and ends as interrupted", async () => {
+    const t = await open();
+    await t.h.send({ text: "review" });
+    await t.h.interrupt();
+    expect(t.srv.sent("session/cancel").at(-1)!.params).toEqual({ sessionId: "s1" });
+    t.finish("s1", { stopReason: "cancelled" });
+    await tick();
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" });
+  });
+
+  it("a prompt error maps quota and login; the process dying mid-turn is backend_crashed", async () => {
+    const f = fakeAgy();
+    f.srv.handlers.set("session/prompt", () => {
+      throw new Error("RESOURCE_EXHAUSTED: quota");
+    });
+    const dir = dataDir();
+    writeFileSync(path.join(dir, STRICT_CHECK_FILE), JSON.stringify({ version: VERSION, ok: true }));
+    const t = await open(f, {}, undefined, new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir }));
+    await t.h.send({ text: "x" });
+    await tick();
+    expect(t.events).toContainEqual(expect.objectContaining({ type: "error", code: "quota_exhausted" }));
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "quota" });
+
+    const t2 = await open();
+    await t2.h.send({ text: "x" });
+    t2.srv.exit(1);
+    await tick();
+    expect(t2.events).toContainEqual(expect.objectContaining({ type: "error", code: "backend_crashed" }));
+    expect(t2.events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
+  });
+});

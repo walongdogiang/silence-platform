@@ -228,7 +228,42 @@ async function mcp() {
   } finally { acp.close(); }
 }
 
-const all = { perm, permedit, allowall, permfs, readonly, resume, mcp };
+// 6. T-103.3: raw payloads for the adapter (run with PROBE_AGY_ARGS pointing at a strict --gemini-dir).
+// Prints every request_permission and every non-chunk session/update, for read, edit, shell, then
+// the same edit in ACP mode "plan" (does plan block edits by itself?).
+async function capture() {
+  const cwd = freshRepo("capture");
+  const acp = new Acp();
+  const raw = [];
+  acp.handlers.set("session/request_permission", (p) => {
+    raw.push({ req: "session/request_permission", params: p });
+    return { outcome: { outcome: "selected", optionId: allowOpt(p) } };
+  });
+  const origOn = acp.onMessage.bind(acp);
+  acp.onMessage = (msg) => {
+    if (msg.method === "session/update") {
+      const u = msg.params.update;
+      if (u.sessionUpdate !== "agent_message_chunk" && u.sessionUpdate !== "agent_thought_chunk") raw.push({ update: u });
+      else if (!raw.some((r) => r.update?.sessionUpdate === u.sessionUpdate)) raw.push({ update: u, note: "first chunk only" });
+    }
+    origOn(msg);
+  };
+  try {
+    const init = await acp.init();
+    const created = await acp.request("session/new", { cwd, mcpServers: [] });
+    const { sessionId } = created;
+    raw.push({ init, created });
+    const s1 = await acp.prompt(sessionId, "Read README.md with your file viewing tool, then create edit.txt containing hello with your file editing tool, then run the shell command `git --version`. Do not ask me questions.");
+    raw.push({ stop1: s1 });
+    let planErr;
+    try { await acp.request("session/set_mode", { sessionId, modeId: "plan" }); } catch (e) { planErr = String(e.message).slice(0, 300); }
+    const s2 = await acp.prompt(sessionId, "Create plan.txt containing hi with your file editing tool. Do not ask me questions.");
+    raw.push({ planErr, stop2: s2 });
+    result("capture", { raw, editExists: existsSync(join(cwd, "edit.txt")), planFileExists: existsSync(join(cwd, "plan.txt")) });
+  } finally { acp.close(); }
+}
+
+const all = { perm, permedit, allowall, permfs, readonly, resume, mcp, capture };
 const run = scenario === "all" ? Object.keys(all) : [scenario];
 console.error(`[probe] workdir ${baseDir}`);
 for (const name of run) {

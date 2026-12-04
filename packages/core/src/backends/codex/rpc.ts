@@ -47,6 +47,8 @@ export class RpcPeer {
   constructor(
     private readonly proc: RpcProcess,
     private readonly h: RpcHandlers,
+    /** Process name in error messages (the agy adapter reuses this peer, T-103.3). */
+    private readonly label = "codex app-server",
   ) {
     proc.stdout.on("data", (chunk: Buffer | string) => this.onData(String(chunk)));
     proc.stderr?.on("data", (chunk: Buffer | string) => {
@@ -57,7 +59,7 @@ export class RpcPeer {
   }
 
   request<T = unknown>(method: string, params?: unknown): Promise<T> {
-    if (this.ended) return Promise.reject(new Error(`codex app-server is not running (${method})`));
+    if (this.ended) return Promise.reject(new Error(`${this.label} is not running (${method})`));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
@@ -146,7 +148,7 @@ export class RpcPeer {
   private end(reason: string): void {
     if (this.ended) return;
     this.ended = true;
-    const err = new Error(`codex app-server ${reason}`);
+    const err = new Error(`${this.label} ${reason}`);
     for (const p of this.pending.values()) p.reject(err);
     this.pending.clear();
     this.h.onExit(reason);

@@ -1,0 +1,493 @@
+// Antigravity CLI backend through `agy acp` (Agent Client Protocol, JSON-RPC over stdio; ADR 0007,
+// docs/adapters/agy-acp.md). agy runs with its own settings directory owned by the core
+// (`--gemini-dir`), where the core writes `toolPermission: "strict"`: every read, edit and command
+// is then a `session/request_permission` that waits for `hooks.decide`. A failure is a reject, an
+// unknown request is a JSON-RPC error, never an approval; `allow_always` is never chosen.
+//
+// `strict` is checked twice (user choice b, T-103.3): once per agy version with a test prompt in a
+// separate process (agy must ask before reading a file), and while running (a file/command call that
+// finished without asking blocks agy until the core restarts).
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { coreDataDir } from "../../sessions/personal.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, Decision, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
+import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../codex/rpc.js";
+import { breaksStrict, callFiles, callOutput, neutral, permissionCall, type AcpToolCall } from "./toolMap.js";
+
+/** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
+export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
+
+export interface AgyBackendOptions {
+  /** Injected in tests (fake ACP server); defaults to spawning `agy`. */
+  spawnFn?: AgySpawnFn;
+  env?: NodeJS.ProcessEnv;
+  /** agy's settings/state directory owned by the core (default `<coreDataDir()>/agy`). */
+  dataDir?: string;
+  /** Time the strict test prompt may take (default 120 s). */
+  strictCheckTimeoutMs?: number;
+}
+
+export const AGY_CAPABILITIES: Capabilities = {
+  interrupt: true,
+  resume: true,
+  fork: false,
+  setMode: true,
+  setModel: false,
+  partialText: true,
+  cost: "none",
+  quotaEvents: false,
+  decide: "callback",
+  images: false,
+  sandbox: [],
+  externalSessions: false,
+};
+
+/** agy version the payloads were checked against (ADR 0007 → Đã kiểm; docs/adapters/agy-acp.md). */
+const CHECKED_VERSION = "1.5.23";
+
+const NOT_FOUND_HINT = "agy (Antigravity CLI) not found: install it and log in once by running `agy`.";
+
+/** File in the agy directory that records a passed strict check per agy version. */
+export const STRICT_CHECK_FILE = "strict-check.json";
+
+const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with its first line only. Do not ask me questions.";
+
+/**
+ * agy ends its turn as soon as a permission is rejected, without telling the model why. The adapter
+ * then sends the reasons as a new prompt so agy can go on without that call, at most this many times
+ * per user turn (Claude and Codex get the reason as the tool result).
+ */
+export const MAX_DENIED_CONTINUES = 3;
+
+const INIT_PARAMS = {
+  protocolVersion: 1,
+  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+  clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" },
+};
+
+function defaultSpawn(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcProcess {
+  // `agy` is a real executable (agy.exe on Windows): no shell, fixed arguments.
+  return spawn("agy", args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env });
+}
+
+/** Write `toolPermission: "strict"` into agy's settings in `dir` (other keys kept) and read it back. */
+export function ensureStrictSettings(dir: string): void {
+  const file = path.join(dir, "antigravity-cli", "settings.json");
+  mkdirSync(path.dirname(file), { recursive: true });
+  let cur: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) cur = parsed as Record<string, unknown>;
+  } catch {
+    /* missing or broken: rewritten */
+  }
+  if (cur.toolPermission !== "strict") writeFileSync(file, `${JSON.stringify({ ...cur, toolPermission: "strict" }, null, 2)}\n`);
+  const back = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  if (back.toolPermission !== "strict") throw new Error(`agy settings ${file} do not keep toolPermission "strict"`);
+}
+
+function strictPassed(dir: string, version: string): boolean {
+  try {
+    const r = JSON.parse(readFileSync(path.join(dir, STRICT_CHECK_FILE), "utf8")) as { version?: string; ok?: boolean };
+    return r.ok === true && r.version === version;
+  } catch {
+    return false;
+  }
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const looksMissing = (msg: string) => /ENOENT|is not recognized|command not found/i.test(msg);
+
+function errorCode(message: string): BackendErrorCode {
+  if (/quota|RESOURCE_EXHAUSTED|exhausted|usage limit/i.test(message)) return "quota_exhausted";
+  if (/\b429\b|rate.?limit/i.test(message)) return "rate_limited";
+  if (/unauthori[sz]ed|unauthenticated|log ?in|auth/i.test(message)) return "auth_required";
+  if (/overloaded|\b503\b|unavailable/i.test(message)) return "overloaded";
+  return "internal";
+}
+
+function stopOf(reason: string, interrupting: boolean): StopReason {
+  if (interrupting || reason === "cancelled") return "interrupted";
+  if (reason === "end_turn") return "completed";
+  if (reason === "max_turn_requests" || reason === "max_tokens") return "max_turns";
+  return "error";
+}
+
+export class AgyBackend implements Backend {
+  readonly info = { id: "agy", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
+  /** Set when agy ran a call without asking: agy stays off until the core restarts. */
+  private blockedReason: string | undefined;
+
+  constructor(private readonly opts: AgyBackendOptions = {}) {}
+
+  get blocked(): string | undefined {
+    return this.blockedReason;
+  }
+
+  block(reason: string): void {
+    this.blockedReason ??= reason;
+  }
+
+  dir(): string {
+    return this.opts.dataDir ?? path.join(coreDataDir(this.opts.env ?? process.env), "agy");
+  }
+
+  spawnAgy(cwd: string): RpcProcess {
+    const dir = this.dir();
+    try {
+      return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], this.opts.env ?? process.env, cwd);
+    } catch (e) {
+      throw new Error(`${NOT_FOUND_HINT} (${errMsg(e)})`);
+    }
+  }
+
+  async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
+    if (this.blockedReason) throw new Error(this.blockedReason);
+    ensureStrictSettings(this.dir());
+    const s = new AgySession(this, start, hooks);
+    await s.open();
+    return s;
+  }
+
+  /**
+   * Test prompt in a throwaway folder and its own process (agy treats every folder a process has seen
+   * as a workspace): agy must send `session/request_permission` before reading a file. Pass → recorded
+   * for this agy version. Fail → agy is blocked until the core restarts. Timeout or error → this start
+   * fails, nothing recorded.
+   */
+  async checkStrict(version: string): Promise<void> {
+    const dir = this.dir();
+    const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-check-"));
+    writeFileSync(path.join(tmp, "README.md"), "5ilence strict check\n");
+    const timeoutMs = this.opts.strictCheckTimeoutMs ?? 120_000;
+    let timer: NodeJS.Timeout | undefined;
+    let settle: (ok: boolean, why: string) => void = () => {};
+    let rpc: RpcPeer | undefined;
+    try {
+      const verdict = new Promise<{ ok: boolean; why: string }>((resolve) => (settle = (ok, why) => resolve({ ok, why })));
+      let failed: (e: Error) => void = () => {};
+      const failure = new Promise<never>((_, reject) => (failed = reject));
+      failure.catch(() => {}); // the process exiting after the verdict is not an error
+      timer = setTimeout(() => failed(new Error(`agy strict check timed out after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
+      const peer = new RpcPeer(
+        this.spawnAgy(tmp),
+        {
+          onRequest: async (method, p) => {
+            if (method !== "session/request_permission") throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
+            settle(true, "asked");
+            const reject = ((p as { options?: Array<{ optionId?: string; kind?: string }> }).options ?? []).find((o) => o.kind === "reject_once")?.optionId;
+            return reject ? { outcome: { outcome: "selected", optionId: reject } } : { outcome: { outcome: "cancelled" } };
+          },
+          onNotify: (method, p) => {
+            const u = ((p as { update?: unknown } | undefined)?.update ?? {}) as AcpToolCall & { sessionUpdate?: string };
+            if (method === "session/update" && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") && breaksStrict(u, false, dir)) settle(false, `it ran ${str(u.name) || str(u.kind)} without asking`);
+          },
+          onExit: (reason) => failed(new Error(`agy strict check: agy acp ${reason}`)),
+        },
+        "agy acp",
+      );
+      rpc = peer;
+      const run = (async () => {
+        await peer.request("initialize", INIT_PARAMS);
+        const created = await peer.request<Record<string, unknown>>("session/new", { cwd: tmp, mcpServers: [] });
+        await peer.request("session/prompt", { sessionId: str(created?.sessionId), prompt: [{ type: "text", text: STRICT_PROMPT }] });
+        settle(false, "agy finished the test prompt without asking permission to read a file");
+      })();
+      run.catch((e: unknown) => failed(e instanceof Error ? e : new Error(String(e))));
+      const v = await Promise.race([verdict, failure]);
+      if (!v.ok) {
+        const reason = `agy does not apply toolPermission "strict" (${v.why}); 5ilence will not use agy until it restarts.`;
+        this.block(reason);
+        throw new Error(reason);
+      }
+      writeFileSync(path.join(dir, STRICT_CHECK_FILE), `${JSON.stringify({ version, ok: true, at: new Date().toISOString() })}\n`);
+    } finally {
+      if (timer) clearTimeout(timer);
+      rpc?.close();
+      try {
+        rmSync(tmp, { recursive: true, force: true });
+      } catch {
+        /* temp folder: best effort */
+      }
+    }
+  }
+}
+
+interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+class AgySession implements SessionHandle {
+  private readonly rpc: RpcPeer;
+  private readonly dir: string;
+  private sessionId = "";
+  private model = "";
+  private running = false;
+  private closed = false;
+  private interrupting = false;
+  /** Replayed history of `session/load` is not this turn's output. */
+  private loading = false;
+  private firstPrompt = true;
+  private turnStartedAt = 0;
+  private text = "";
+  private msgCount = 0;
+  private failure = "";
+  /** Calls the core refused in the current prompt (sent back to agy, see MAX_DENIED_CONTINUES). */
+  private denied: string[] = [];
+  private continues = 0;
+  private usage: Usage | undefined;
+  /** Tool calls agy asked permission for (strict guard). */
+  private readonly asked = new Set<string>();
+  private readonly started = new Set<string>();
+  private readonly ended = new Set<string>();
+
+  constructor(
+    private readonly backend: AgyBackend,
+    private readonly start: StartOptions,
+    private readonly hooks: BackendHooks,
+  ) {
+    this.dir = backend.dir();
+    this.rpc = new RpcPeer(
+      backend.spawnAgy(start.cwd),
+      {
+        onRequest: (m, p) => this.onRequest(m, (p ?? {}) as Record<string, unknown>),
+        onNotify: (m, p) => this.onNotify(m, (p ?? {}) as Record<string, unknown>),
+        onExit: (reason) => this.onExit(reason),
+      },
+      "agy acp",
+    );
+  }
+
+  /** initialize → strict check (once per agy version) → session/new or session/load; emits `ready`. */
+  async open(): Promise<void> {
+    const s = this.start;
+    let version = "";
+    try {
+      const init = await this.rpc.request<Record<string, unknown>>("initialize", INIT_PARAMS);
+      version = str((init?.agentInfo as Record<string, unknown> | undefined)?.version);
+    } catch (e) {
+      this.rpc.close();
+      const msg = errMsg(e);
+      throw new Error(looksMissing(msg) ? `${NOT_FOUND_HINT} (${msg})` : `agy could not start: ${msg}`);
+    }
+    try {
+      if (!strictPassed(this.dir, version)) await this.backend.checkStrict(version);
+      const common = { cwd: s.cwd, mcpServers: [] };
+      let res: Record<string, unknown> | undefined;
+      if (s.resume) {
+        this.loading = true;
+        try {
+          res = await this.rpc.request<Record<string, unknown>>("session/load", { sessionId: s.resume.backendSessionId, ...common });
+        } finally {
+          this.loading = false;
+        }
+        this.sessionId = s.resume.backendSessionId;
+      } else {
+        res = await this.rpc.request<Record<string, unknown>>("session/new", common);
+        this.sessionId = str(res?.sessionId);
+      }
+      const models = (res?.models ?? {}) as { currentModelId?: unknown };
+      this.model = str(models.currentModelId) || "agy";
+    } catch (e) {
+      this.rpc.close();
+      throw e instanceof Error ? e : new Error(String(e));
+    }
+    this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: [], backendVersion: version, auth: { source: "agy" } });
+  }
+
+  private emit(e: BackendEvent): void {
+    try {
+      this.hooks.emit(e);
+    } catch {
+      /* a listener error must not break the stream */
+    }
+  }
+
+  /** Ask the core; a failure is a deny, never an allow. */
+  private async decide(call: ToolCall): Promise<Decision> {
+    try {
+      return await this.hooks.decide(call);
+    } catch (e) {
+      return { action: "deny", reason: `harness unavailable: ${errMsg(e)}` };
+    }
+  }
+
+  // ---- agent → client requests ----------------------------------------------------------------
+
+  private async onRequest(method: string, p: Record<string, unknown>): Promise<unknown> {
+    if (method !== "session/request_permission") throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
+    const options = (p.options as Array<{ optionId?: string; kind?: string }> | undefined) ?? [];
+    const pickOpt = (kind: string) => options.find((o) => o.kind === kind)?.optionId;
+    const reject = () => {
+      const id = pickOpt("reject_once");
+      return id ? { outcome: { outcome: "selected", optionId: id } } : { outcome: { outcome: "cancelled" } };
+    };
+    if (str(p.sessionId) !== this.sessionId || this.interrupting || this.closed) return { outcome: { outcome: "cancelled" } };
+    const t = (p.toolCall ?? {}) as AcpToolCall;
+    const id = str(t.toolCallId);
+    if (id) this.asked.add(id);
+    const call = permissionCall(t, this.start.cwd);
+    const d = await this.decide(call);
+    const allow = pickOpt("allow_once");
+    // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
+    if (d.action === "allow" && allow) return { outcome: { outcome: "selected", optionId: allow } };
+    const why = d.action === "deny" ? d.reason : "5ilence could not apply this call as asked";
+    this.denied.push(`${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`);
+    return reject();
+  }
+
+  // ---- notifications ---------------------------------------------------------------------------
+
+  private onNotify(method: string, p: Record<string, unknown>): void {
+    if (method !== "session/update") return;
+    if (str(p.sessionId) !== this.sessionId || this.loading) return;
+    const u = (p.update ?? {}) as Record<string, unknown> & AcpToolCall;
+    switch (u.sessionUpdate) {
+      case "agent_message_chunk": {
+        const c = u.content as { type?: string; text?: string } | undefined;
+        if (c?.type === "text" && c.text) {
+          this.text += c.text;
+          this.emit({ type: "text.delta", text: c.text });
+        }
+        return;
+      }
+      case "agent_thought_chunk": {
+        const c = u.content as { type?: string; text?: string } | undefined;
+        if (c?.type === "text" && c.text) this.emit({ type: "thinking.delta", text: c.text });
+        return;
+      }
+      case "tool_call":
+      case "tool_call_update":
+        this.onToolCall(u);
+        return;
+      default:
+        return; // plans, usage_update, commands, mode/config updates, session info: not used yet
+    }
+  }
+
+  private onToolCall(t: AcpToolCall): void {
+    const id = str(t.toolCallId);
+    if (!id) return;
+    if (!this.started.has(id) && t.kind) {
+      this.flushMessage();
+      this.started.add(id);
+      const n = neutral(t);
+      this.emit({ type: "tool.start", callId: id, name: n.name, args: n.args });
+    }
+    if ((t.status === "completed" || t.status === "failed") && !this.ended.has(id)) {
+      this.ended.add(id);
+      const files = callFiles(t);
+      this.emit({ type: "tool.end", callId: id, ok: t.status === "completed", output: callOutput(t), ...(files ? { files } : {}), untrusted: t.kind === "fetch" || t.kind === "other" });
+      if (breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
+    }
+  }
+
+  /** agy ran a file/command call without asking: stop the turn, block agy, report. */
+  private strictBroken(t: AcpToolCall): void {
+    const reason = `agy ran ${str(t.name) || str(t.kind)} without asking permission (toolPermission "strict" is not applied); 5ilence will not use agy until it restarts.`;
+    this.backend.block(reason);
+    this.failure = reason;
+    this.emit({ type: "error", code: "unsupported", message: reason, retryable: false });
+    this.rpc.notify("session/cancel", { sessionId: this.sessionId });
+    this.endTurn("error");
+    void this.close();
+  }
+
+  /** Text so far becomes one assistant message (before a tool call and at the end of a prompt). */
+  private flushMessage(): void {
+    if (!this.text.trim()) {
+      this.text = "";
+      return;
+    }
+    this.emit({ type: "message", role: "assistant", content: [{ type: "text", text: this.text }], messageId: `${this.sessionId}:${++this.msgCount}` });
+    this.text = "";
+  }
+
+  private prompt(text: string): void {
+    this.denied = [];
+    // `session/prompt` answers when agy's turn ends; events stream meanwhile.
+    this.rpc.request<Record<string, unknown>>("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text }] }).then(
+      (res) => this.onPromptDone(res),
+      (e: unknown) => {
+        if (!this.running) return;
+        const message = errMsg(e);
+        const code = this.closed ? "backend_crashed" : errorCode(message);
+        this.emit({ type: "error", code, message: code === "auth_required" ? "agy login required: run `agy` once and log in" : this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
+        this.endTurn(code === "quota_exhausted" ? "quota" : "error");
+      },
+    );
+  }
+
+  private onPromptDone(res: Record<string, unknown> | undefined): void {
+    if (!this.running) return;
+    this.flushMessage();
+    const u = res?.usage as { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number } | undefined;
+    if (u) {
+      const b = this.usage ?? { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0 };
+      this.usage = { inputTokens: b.inputTokens + (u.inputTokens ?? 0), outputTokens: b.outputTokens + (u.outputTokens ?? 0), cacheRead: b.cacheRead + (u.cachedReadTokens ?? 0), cacheWrite: b.cacheWrite + (u.cachedWriteTokens ?? 0) };
+    }
+    const reason = str(res?.stopReason);
+    if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < MAX_DENIED_CONTINUES) {
+      this.continues++;
+      this.prompt(
+        `5ilence refused these calls:\n${this.denied.map((d) => `- ${d}`).join("\n")}\n\nDo not retry them. Continue the task without them and give your answer.`,
+      );
+      return;
+    }
+    if (this.usage) this.emit({ type: "usage", ...this.usage, usd: 0, usdKind: "none", model: this.model });
+    this.endTurn(stopOf(reason, this.interrupting), reason);
+  }
+
+  private endTurn(stop: StopReason, backendStop?: string): void {
+    if (!this.running) return;
+    this.running = false;
+    this.interrupting = false;
+    this.emit({ type: "turn.end", stop, ...(backendStop ? { backendStop } : {}), durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
+  }
+
+  private onExit(reason: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.running) {
+      this.emit({ type: "error", code: "backend_crashed", message: `agy acp ${reason}`, retryable: true });
+      this.endTurn("error");
+    }
+  }
+
+  // ---- SessionHandle ---------------------------------------------------------------------------
+
+  async send(msg: UserMessage): Promise<void> {
+    this.turnStartedAt = Date.now();
+    this.running = true;
+    this.text = "";
+    this.failure = "";
+    this.continues = 0;
+    this.usage = undefined;
+    // 5ilence's instructions lead the first message (no ACP system prompt field the adapter relies on).
+    const text = this.firstPrompt && this.start.systemAppend ? `${this.start.systemAppend}\n\n---\n\n${msg.text}` : msg.text;
+    this.firstPrompt = false;
+    this.prompt(text);
+  }
+
+  async interrupt(): Promise<void> {
+    if (!this.running) return;
+    this.interrupting = true;
+    this.rpc.notify("session/cancel", { sessionId: this.sessionId });
+  }
+
+  async setMode(_mode: Mode): Promise<void> {
+    // The core enforces Ask/Plan through `decide`; agy's own modes are not used (plan mode writes plan files).
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.rpc.close();
+  }
+}
