@@ -183,6 +183,47 @@ export async function list(workspace: string, rel: string): Promise<ListEntry[]>
   return kept.sort((a, b) => (a.dir === b.dir ? listCollator.compare(a.name, b.name) : a.dir ? -1 : 1));
 }
 
+export type GitFileStatus = "M" | "A" | "U" | "D";
+
+/** Two-letter porcelain code → the Explorer's one letter (VS Code style). */
+export function gitLetter(xy: string): GitFileStatus {
+  const x = xy[0];
+  const y = xy[1];
+  if (xy === "??") return "U";
+  // Unmerged: DD AU UD UA DU AA UU.
+  if (x === "U" || y === "U" || xy === "AA" || xy === "DD") return "M";
+  if (x === "D" || y === "D") return "D";
+  if (x === "A" || x === "R" || x === "C") return "A";
+  return "M";
+}
+
+/**
+ * Changed files of the workspace (`fs.git_status`, T-086): workspace-relative paths with `/` and a
+ * letter, from one `git status`. Read-only and without optional locks, so a chat running git at the
+ * same time is not blocked. Outside a git repo (or when git fails) → `[]`.
+ */
+export async function gitStatus(workspace: string): Promise<{ path: string; status: GitFileStatus }[]> {
+  const root = await workspaceRoot(workspace);
+  const prefix = await git(root, ["rev-parse", "--show-prefix"]);
+  if (prefix === null) return [];
+  const pre = prefix.trim();
+  const out = await git(root, ["--no-optional-locks", "-c", "core.quotepath=off", "status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+  if (out === null) return [];
+  const parts = out.split("\0");
+  const files: { path: string; status: GitFileStatus }[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const rec = parts[i] ?? "";
+    if (rec.length < 4) continue;
+    const xy = rec.slice(0, 2);
+    const p = rec.slice(3);
+    // A rename or copy is followed by its old path.
+    if (xy[0] === "R" || xy[0] === "C") i++;
+    if (xy === "!!" || !p.startsWith(pre)) continue;
+    files.push({ path: p.slice(pre.length), status: gitLetter(xy) });
+  }
+  return files;
+}
+
 export async function read(workspace: string, rel: string): Promise<string> {
   const root = await workspaceRoot(workspace);
   return readFile(await resolveInside(root, rel), "utf8");

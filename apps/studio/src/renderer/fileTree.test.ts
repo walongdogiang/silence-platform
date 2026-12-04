@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ancestors, buildTree, filterTree, joinPath, parentPath, treeFromDirs, visibleRows, TREE_TRUNCATED, type DirState } from "./fileTree";
+import { ancestors, buildTree, filterTree, folderBadges, joinPath, mergeBadges, parentPath, treeFromDirs, visibleRows, TREE_TRUNCATED, type DirState } from "./fileTree";
 
 const PATHS = ["src", "src/b.ts", "src/A.tsx", "src/lib", "src/lib/x.ts", "README.md", "a.json", "file10.txt", "file2.txt"];
 
@@ -105,5 +105,25 @@ describe("treeFromDirs", () => {
   it("joins paths from the root", () => {
     expect(joinPath("", "a")).toBe("a");
     expect(joinPath("a/b", "c")).toBe("a/b/c");
+  });
+});
+
+describe("git badges", () => {
+  it("lets the open diff win over git for the same file", () => {
+    const git = [
+      { path: "a.ts", status: "U" as const },
+      { path: "b.ts", status: "M" as const },
+    ];
+    expect(mergeBadges(git, { "a.ts": "A", "c.ts": "M" })).toEqual({ "a.ts": "A", "b.ts": "M", "c.ts": "M" });
+    expect(mergeBadges([])).toEqual({});
+  });
+
+  it("colours a folder by its strongest change: M over D over A/U", () => {
+    const dirs = folderBadges({ "src/new.ts": "U", "src/lib/gone.ts": "D", "src/lib/x.ts": "A", "docs/a.md": "A", "app/z.ts": "D", "app/y.ts": "M" });
+    expect(dirs.get("src")).toBe("D");
+    expect(dirs.get("src/lib")).toBe("D");
+    expect(dirs.get("docs")).toBe("A");
+    expect(dirs.get("app")).toBe("M");
+    expect(dirs.has("")).toBe(false);
   });
 });

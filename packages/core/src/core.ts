@@ -126,6 +126,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const q = params(p);
     return { entries: await wsFs.list(text(q.workspace, "workspace"), typeof q.path === "string" ? q.path : "") };
   });
+  server.register("fs.git_status", async (p) => ({ files: await wsFs.gitStatus(text(params(p).workspace, "workspace")) }));
   server.register("fs.read", async (p) => {
     const q = params(p);
     return { text: await wsFs.read(text(q.workspace, "workspace"), text(q.path, "path")) };

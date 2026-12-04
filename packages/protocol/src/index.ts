@@ -24,6 +24,12 @@ export type FsListParams = { workspace: string; path: string };
 export type FsListEntry = { name: string; dir: boolean };
 /** Result of `fs.list`: folders first, then files, each by name. */
 export type FsListResult = { entries: FsListEntry[] };
+/** Params of `fs.git_status` (T-086): git status of the whole `workspace`. */
+export type FsGitStatusParams = { workspace: string };
+/** Explorer label, as in VS Code: Modified, Added, Untracked, Deleted (rename = `A` on the new path, conflict = `M`). */
+export type GitFileStatus = "M" | "A" | "U" | "D";
+/** Result of `fs.git_status`: changed files, `path` workspace-relative with `/`; `[]` outside a git repo. */
+export type FsGitStatusResult = { files: { path: string; status: GitFileStatus }[] };
 /** Params of `chat.title`: first user message + first assistant reply. Result: `ChatTitleResult`. */
 export type ChatTitleParams = { session_id?: string; user_text: string; reply_text?: string };
 export type ChatTitleResult = { title: string };
