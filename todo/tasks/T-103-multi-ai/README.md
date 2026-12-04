@@ -51,7 +51,8 @@ Làm đúng [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md): trong 
 - [x] T-103.2 Adapter Codex (`app-server`), Codex nhận việc review · [chi tiết](T-103.2-codex-adapter.md) · blocked-by: T-103.1
 - [x] T-103.3 Adapter agy (ACP, `strict`), agy nhận việc review · [chi tiết](T-103.3-agy-adapter.md) · blocked-by: T-103.1
 - [ ] T-103.4 Lõi tự lưu chat (`chat.jsonl`), chuyển tên/xoá/rewind sang, gộp T-096, T-098 · [chi tiết](T-103.4-chat-store.md)
-- [ ] T-103.5 Chọn AI cho chat/lượt, chuyển ngữ cảnh khi đổi AI · [chi tiết](T-103.5-switch-cli.md) · blocked-by: T-103.2, T-103.4
+- [ ] T-103.9 Lõi cưỡng chế Plan, Risk Engine bóc vỏ lệnh, code dùng chung của adapter · [chi tiết](T-103.9-core-mode-enforcement.md)
+- [ ] T-103.5 Chọn AI cho chat/lượt, chuyển ngữ cảnh khi đổi AI · [chi tiết](T-103.5-switch-cli.md) · blocked-by: T-103.2, T-103.4, T-103.9
 - [ ] T-103.6 Giao việc được sửa file, lõi chạy lại lệnh kiểm · [chi tiết](T-103.6-delegate-edit.md) · blocked-by: T-103.1, T-103.2
 - [ ] T-103.7 Hết quota: "hết lượt", đề xuất giao AI khác · [chi tiết](T-103.7-quota-handoff.md) · blocked-by: T-103.2
 - [ ] T-103.8 Review tự động ở mốc do lõi quyết (sau lượt sửa nhiều file), cài đặt Tắt/Khi sửa nhiều file/Mỗi lượt sửa, dừng khi gần hết quota · [chi tiết](T-103.8-auto-review.md) · blocked-by: T-103.2
