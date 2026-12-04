@@ -2,20 +2,17 @@
 description: Spec quyền — lõi TS 4 chế độ quyền (Auto/Manual/Accept edits/Bypass) và work mode Ask chỉ đọc, mức vàng/đỏ/chặn cứng, luật allow/ask/deny, thẻ hỏi; Engine Rust (đóng băng) 4 tầng, Risk Engine, taint.
 type: spec
 code:
+  - packages/core/src/risk/classify.ts
+  - packages/core/src/risk/command.ts
   - packages/core/src/permissions/modes.ts
   - packages/core/src/permissions/rules.ts
   - packages/core/src/sessions/manager.ts
-  - crates/runtime/src/risk/mod.rs
-  - crates/runtime/src/risk/command.rs
-  - crates/runtime/src/agent/policy.rs
-  - crates/runtime/src/permissions.rs
-  - crates/runtime/src/rpc.rs
 ---
 # Quyền của agent (permissions)
 
 ## Lõi TS: 4 chế độ quyền (2026-11)
 
-Áp dụng cho session của lõi TS (`packages/core`, Studio bật mặc định). Phần từ mục "Nguyên tắc" trở xuống mô tả Engine Rust (đóng băng); Risk Engine và bảng mã vẫn dùng chung ý tưởng.
+Áp dụng cho session của lõi TS (`packages/core`, Studio bật mặc định). Phần từ mục "Nguyên tắc" trở xuống mô tả Engine Rust, đã xoá ở T-035: giữ để tra ý tưởng, không còn là hành vi của sản phẩm; viết lại theo ADR 0007 ở T-105. Risk Engine và bảng mã vẫn dùng chung ý tưởng.
 
 Risk Engine gắn **mức** cho mỗi tool call (`permissions/modes.ts::levelOf`):
 
@@ -312,7 +309,7 @@ Lựa chọn lưu ở `localStorage` (`silence.permission.mode`), gửi lúc `se
 | --- | --- | --- |
 | 1. Enforce | Engine | Risk Engine quyết định; model không vượt qua được |
 | 2. Progressive disclosure | Agent trong app | SYSTEM có mục `## Safety` ngắn, khoảng 8 dòng (B3). Khi bị `ask`/`block`, tool result trả về **mã + `hint`** đúng lúc, không nạp cả catalog vào context |
-| 3. Rule theo đường dẫn | Dev agent build repo (Claude Code, Cursor) | Rule `security-permissions` (`.claude/rules`, `paths:`) tự nạp khi sửa `crates/runtime/src/risk/**`, `permissions.rs`, `agent/policy.rs`, `crates/tools/**`, `crates/sandbox/**`, `crates/mcp/**`, `packages/protocol/**` |
+| 3. Rule theo đường dẫn | Dev agent build repo (Claude Code, Cursor) | Rule `security-permissions` (`.claude/rules`, `paths:`) tự nạp khi sửa `packages/core/src/risk/**`, `packages/core/policy/**`, `packages/core/src/permissions/**`, `packages/core/src/sessions/manager.ts`, `packages/protocol/**` |
 
 So sánh: Claude Code nạp `CLAUDE.md` luôn luôn, `.claude/rules` theo `paths`, skills theo description, và enforce bằng hook. Cursor nạp rules theo `alwaysApply`/`globs`/agent-requested. Codex dùng `AGENTS.md` theo thư mục. 5ilence lấy cách "rule theo đường dẫn" cho dev, và "enforce + gợi ý đúng lúc" cho agent trong app.
 

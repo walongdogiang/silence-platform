@@ -1,7 +1,7 @@
 import type { T } from "./i18n";
 import type { ChatThread } from "./models";
 
-/** Giới hạn khớp Engine (`crates/runtime/src/images.rs`). */
+/** Giới hạn giữ từ Engine Rust cũ (đã xoá ở T-035). */
 export const MAX_IMAGES = 4;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];

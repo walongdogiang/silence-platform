@@ -1,11 +1,6 @@
 {
   "permissions": {
     "allow": [
-      "Bash(cargo test:*)",
-      "Bash(cargo check:*)",
-      "Bash(cargo build:*)",
-      "Bash(cargo clippy:*)",
-      "Bash(cargo fmt:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git push origin:*)",
@@ -16,13 +11,6 @@
       "Bash(node scripts/pr-merge.mjs:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr checks:*)",
-      "PowerShell(cargo test:*)",
-      "PowerShell(cargo check:*)",
-      "PowerShell(cargo build:*)",
-      "PowerShell(cargo clippy:*)",
-      "PowerShell(cargo fmt:*)",
-      "PowerShell(.\\scripts\\cargo-msvc.bat:*)",
-      "Bash(./scripts/cargo-msvc.bat:*)",
       "Bash(npm run:*)",
       "PowerShell(npm run:*)",
       "Bash(git status:*)",

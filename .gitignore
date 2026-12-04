@@ -11,7 +11,6 @@ target/
 Thumbs.db
 desktop.ini
 apps/studio/out/
-evals/results/
 .silence-local/
 .link/
 link/

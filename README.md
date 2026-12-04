@@ -1,13 +1,14 @@
 # 5ilence
 
-Nền tảng lập trình AI (AI-native software development). Monorepo: **Studio** (desktop) + **Engine** (Rust sidecar) + **Agent** (trong Engine). **CLI** là backlog năm 1.
+Nền tảng lập trình AI: một app desktop (**Studio**) điều phối các AI coding qua CLI của chúng (Claude Code, Codex, Antigravity) trong cùng một chat. Mục đích và phạm vi: [docs/PRD.md](docs/PRD.md), [ADR 0007](docs/adr/0007-multi-ai-orchestration.md).
 
-Studio Electron + React/TypeScript (`apps/studio`). Lõi harness Rust (`silence-engine` = Engine): tool loop, MCP, sub-agent, auto-model, audit. Agent dùng **model cloud**.
+Monorepo TypeScript: Studio Electron + React (`apps/studio`), lõi harness (`packages/core`: Risk Engine, chế độ quyền, nhật ký sự kiện, adapter từng CLI), kiểu protocol dùng chung (`packages/protocol`). Engine Rust cũ đã xoá ở T-035.
 
 ## Yêu cầu
 
-- Windows 10+, Node 20+, Rust stable (MSVC), Python 3.11 (fixture evals)
-- **Claude Code** đã đăng nhập (lệnh `claude`): mọi chat chạy trên lõi TS qua Claude Agent SDK (T-034). Menu model lấy danh sách model Claude báo; không còn nguồn OpenRouter / Claude API hay ô nhập API key.
+- Windows 10+ (macOS/Linux chạy được nhưng ít thử), Node 20+.
+- **Claude Code** đã đăng nhập (lệnh `claude`): mọi chat chạy trên lõi TS qua Claude Agent SDK. Menu model lấy danh sách model Claude báo.
+- Tuỳ chọn: Codex CLI, Antigravity CLI (`agy`) đã đăng nhập, để giao việc review cho chúng (công cụ `delegate`).
 - Effort (Low → Max) chọn trong menu model của Composer; chưa chọn mức nào thì Claude Code dùng mức mặc định của nó.
 
 ## Chạy
@@ -17,7 +18,7 @@ npm install
 npm run studio
 ```
 
-`npm run studio` tự build Engine trước (`prestudio` → `npm run build:engine`), nên Studio luôn chạy bản Engine khớp code. Đóng Studio trước khi chạy lại, vì Engine đang chạy giữ khóa file `silence-engine.exe` và build sẽ báo "Access is denied".
+`npm run studio` build `@silence/core` trước (`predev` của Studio), nên Studio luôn chạy lõi khớp code.
 
 ### Live watch
 
@@ -26,10 +27,7 @@ npm run studio:watch
 ```
 
 - Sửa renderer (React/CSS): HMR như `npm run studio`. Sửa `apps/studio/src/main` hoặc `preload`: không tự nạp, Ctrl+C rồi chạy lại.
-- Sửa `crates/**`, `Cargo.toml`/`Cargo.lock`: `scripts/studio-watch.mjs` build lại Engine, xong thì Studio khởi động lại Engine (không đóng cửa sổ). Session đang chạy bị cắt; lượt gửi sau tự tạo session mới, lịch sử chat giữ nguyên. Build lỗi thì Engine cũ vẫn chạy.
-- Sửa `config/*.yaml`: chỉ khởi động lại Engine.
-- Watch mode chạy bản copy `target/debug/silence-engine.live.exe`, nên cargo ghi đè được exe gốc trong lúc app đang mở.
-- Lúc bật, Studio mở ngay bằng Engine build trước, còn cargo kiểm/build lại ở nền với độ ưu tiên thấp (Windows: below normal; nơi khác: `nice`) để không giành CPU của UI. Sau khi pull nhiều thay đổi Rust, lần build đầu vẫn mất vài phút, nhưng giao diện lên trước.
+- Sửa `packages/core/src/**` hoặc `packages/core/policy/**`: `scripts/studio-watch.mjs` đóng Studio, build lại lõi rồi mở lại. Lượt đang chạy bị cắt; mở lại chat thì làm tiếp được.
 
 Lệnh tắt `run studio watch` (gõ ở thư mục nào cũng được): thêm dòng sau vào `$PROFILE` (`notepad $PROFILE`):
 
@@ -37,26 +35,23 @@ Lệnh tắt `run studio watch` (gõ ở thư mục nào cũng được): thêm 
 . "<thư mục repo>\scripts\silence.ps1"
 ```
 
-`run a b c` = `npm run a:b:c` ở gốc repo, ví dụ `run studio`, `run runtime`.
+`run a b c` = `npm run a:b:c` ở gốc repo, ví dụ `run studio`, `run sw`.
 
-`scripts/cargo-msvc.bat` chạy `cargo` sau khi nạp môi trường MSVC: tìm Visual Studio/Build Tools bằng `vswhere`, rồi `vcvars64` chọn Windows SDK mới nhất. Cần workload "Desktop development with C++" và một Windows SDK đầy đủ (có `ucrt.lib`, `dbghelp.lib`). Trong Developer PowerShell thì dùng `cargo` trực tiếp.
-
-Sidecar TCP `127.0.0.1:0` khi Electron spawn; CLI:
+## Kiểm
 
 ```powershell
-cargo run -p silence-engine -- serve --tcp 127.0.0.1:7420
+npm test --workspace @silence/core
 ```
 
-Request đầu tiên trên mỗi kết nối phải là `auth.hello {"token": …}`. Chạy tay thì Engine tự sinh token và in ra stderr (`silence-engine rpc token=…`). Muốn tự chọn token thì đặt `SILENCE_RPC_TOKEN` (ít nhất 32 ký tự).
+```powershell
+npm test --workspace @silence/studio
+```
 
-Eval chạy thủ công ở local: `npm run evals` (chọn nguồn bằng `--source claude-cli|claude-api|company-gateway`, bỏ trống thì mỗi task chạy theo model ghim; `npm run evals -- --help`, chi tiết ở `evals/README.md`).
-
-Copy `templates/silence` thành `.silence/` trong repo làm việc để bật skills/hooks.
+Theo phạm vi file đã sửa: [AGENTS.md](AGENTS.md) → Test theo phạm vi.
 
 ## Tài liệu
 
 - [docs/README.md](docs/README.md) — mục lục (mục đích + khi nào đọc)
 - [AGENTS.md](AGENTS.md) — playbook cho agent khi build repo này
+- [docs/codemap.md](docs/codemap.md) — câu hỏi → file + hàm
 - [docs/frontend/README.md](docs/frontend/README.md) — spec UI chi tiết
-- [config/models.yaml](config/models.yaml)
-- [evals/v0/manifest.yaml](evals/v0/manifest.yaml)

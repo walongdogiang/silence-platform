@@ -36,17 +36,17 @@ Quy ước viết docs (để agent đọc từng phần, không đọc cả fil
 
 ## Tên sản phẩm (brand) ↔ code
 
-Monorepo **`5ilence`**. Bốn tên dưới đây là bề mặt sản phẩm / trách nhiệm — **không** phải bốn repository. Năm 1: Studio + Engine; CLI để backlog.
+Monorepo **`5ilence`**. Các tên dưới đây là bề mặt sản phẩm / trách nhiệm — **không** phải nhiều repository.
 
 | Brand | Vai trò | Path / artifact hiện tại |
 | --- | --- | --- |
 | **5ilence** | Nền tảng / tên repo | Thư mục repo (đổi từ `5ilence-planning`) |
 | **5ilence Studio** | Desktop GUI (editor, chat, terminal, Git) | `apps/studio` (package `@silence/studio`) |
-| **5ilence Engine** | Runtime, harness, session, tool execution | `crates/runtime` (binary / crate `silence-engine`) + `tools`, `mcp`, `router`, `sandbox` |
-| **5ilence Agent** | Vòng agent / plan / tool calls | Module trong Engine (`crates/runtime/src/agent/`) — chưa tách process |
+| **Lõi** (core) | Phiên chat, Risk Engine, chế độ quyền, nhật ký sự kiện, giao việc giữa các AI, adapter từng CLI | `packages/core` (package `@silence/core`), chạy trong utility process của Studio |
+| **Agent** | Vòng agent / plan / tool calls | Không tự viết: dùng harness của CLI hãng (Claude Code qua Agent SDK, Codex `app-server`, agy ACP) ([ADR 0004](adr/0004-backend-adapters.md), [ADR 0007](adr/0007-multi-ai-orchestration.md)) |
 | **5ilence CLI** | Agent trong terminal | **Không làm**: 5ilence điều khiển CLI của hãng (Claude, Codex, agy), không viết CLI riêng ([ADR 0007](adr/0007-multi-ai-orchestration.md)) |
 
-Họ crate phụ vẫn `silence-*` (protocol, tools, …). Không đổi sang tên bắt đầu bằng số `5…` — identifier Rust không hợp lệ.
+Tên package dùng `silence-*` / `@silence/*`, không bắt đầu bằng số `5…`. **5ilence Engine** (Rust, `crates/`) đã xoá ở T-035; "Risk Engine" là bộ phân loại lệnh trong lõi TS, không phải Engine cũ.
 
 ## Sản phẩm / kiến trúc
 
@@ -64,13 +64,13 @@ Họ crate phụ vẫn `silence-*` (protocol, tools, …). Không đổi sang t�
 | [adapters/claude-sdk.md](adapters/claude-sdk.md) | Adapter Claude ánh xạ sang Agent SDK, thứ tự hook/permission, test cần xác minh; adapter riêng của Claude; bảng Codex/agy | Code adapter Claude hoặc thêm backend mới |
 | [adapters/codex-app-server.md](adapters/codex-app-server.md) | Adapter Codex: `codex app-server`, duyệt từng lệnh qua `decide`, bóc vỏ lệnh shell, sự kiện, quota, giới hạn | Code adapter Codex |
 | [adapters/agy-acp.md](adapters/agy-acp.md) | Adapter agy: `agy acp`, thư mục cài đặt riêng với `strict`, kiểm `strict` theo phiên bản và lúc chạy, duyệt qua `decide`, gửi lý do từ chối, sự kiện, giới hạn | Code adapter agy |
-| [adapters/migration.md](adapters/migration.md) | Mang gì từ Rust sang TS, xoá gì và khi nào, lộ trình 6 giai đoạn (giai đoạn 5 là đa AI) | Chọn việc tiếp theo, chia PR |
+| [adapters/migration.md](adapters/migration.md) | Lộ trình 6 giai đoạn từ Engine Rust sang lõi TS (2.1 xoá Rust đã xong ở T-035; giai đoạn 5 là đa AI) | Chọn việc tiếp theo, chia PR |
 | [adapters/desktop-parity.md](adapters/desktop-parity.md) | Danh mục clone Claude desktop app: tính năng → bản 5ilence → hiện trạng → ưu tiên → việc; đối chiếu việc nào Claude CLI đã có. **Đã bị thay bởi ADR 0007**, không còn là lộ trình | Chỉ khi cần tra Claude CLI đã có tính năng gì |
-| [pr-watch.md](pr-watch.md) | Spec Watch/Incident/Run/Lease, vòng đời, monitor `gh`, lượt sửa, commit status, RPC `watch.*`, UX Đang chạy | Khi code Engine/protocol/Studio cho theo dõi PR |
+| [pr-watch.md](pr-watch.md) | Spec Watch/Incident/Run/Lease, vòng đời, monitor `gh`, lượt sửa, commit status, RPC `watch.*`, UX Đang chạy (viết thời Engine Rust; làm lại trên lõi TS ở T-009) | Khi code theo dõi PR |
 | [threat-model.md](threat-model.md) | Tài sản, trust boundary, giảm thiểu đe dọa local agent | Đổi permission, sandbox, MCP, mạng |
 | [security/permissions.md](security/permissions.md) | 4 tầng rủi ro, chế độ Thận trọng/Cân bằng/Tự chủ, Risk Engine, taint, card hỏi, nạp hướng dẫn cho AI | Đổi permission, `ask_perm`, Risk Engine, chế độ quyền |
 | [security/backlog.md](security/backlog.md) | Việc bảo mật cố ý chưa làm: duyệt trước theo plan, nhóm deploy, allowlist domain, sandbox mạng, policy workspace — kèm điều kiện để làm | Trước khi làm tiếp bảo mật/quyền; tránh làm sớm |
-| [security/risk-catalog.md](security/risk-catalog.md) | Bảng mã rủi ro: lệnh nào chặn / hỏi / tự chạy | Thêm hoặc đổi luật trong `risk/default_policy.yaml` |
+| [security/risk-catalog.md](security/risk-catalog.md) | Bảng mã rủi ro: lệnh nào chặn / hỏi / tự chạy | Thêm hoặc đổi luật trong `packages/core/policy/default_policy.yaml` |
 
 ## Giao diện
 
@@ -88,22 +88,6 @@ Mục lục chi tiết UI: [frontend/README.md](frontend/README.md).
 
 Đổi UI: đọc spec tương ứng rồi `.claude/rules/frontend-*.md`.
 
-## Cấu hình / eval (ngoài `docs/`)
-
-| File | Mục đích | Khi nào đọc |
-| --- | --- | --- |
-| [../config/models.yaml](../config/models.yaml) | Cấu hình model / route | Đổi Auto-model hoặc danh sách model |
-| [../evals/README.md](../evals/README.md) | Eval: cách chạy, ghim model, lịch sử, ngân sách; task ở `evals/*/manifest.yaml` | Đổi vòng agent / thêm eval / chạy eval |
-
-## Kit agent trong app (không phải playbook build repo)
-
-Đây là tài liệu **agent sản phẩm** (copy `templates/silence` → `.silence/`), tách khỏi mục lục build ở trên.
-
-| File | Mục đích | Khi nào đọc |
-| --- | --- | --- |
-| [../templates/silence/AGENTS.md](../templates/silence/AGENTS.md) | Luật agent trong app | Chỉ khi task đụng kit Silence / hành vi agent workspace |
-
-Không sửa `templates/silence/` trừ khi task yêu cầu rõ.
 ## Không còn đúng
 
 | File | Ghi chú |

@@ -437,7 +437,6 @@ commands:
   - { match: [cargo, clippy], code: BUILD_TEST }
   - { match: [cargo, fmt], code: BUILD_TEST }
   - { match: [cargo, run], code: BUILD_TEST }
-  - { match: [cargo-msvc], code: BUILD_TEST }
   - { match: [pytest], code: BUILD_TEST }
   - { match: [python, -m, pytest], code: BUILD_TEST }
   - { match: [python, -m, unittest], code: BUILD_TEST }

@@ -126,7 +126,7 @@ Quy tắc:
 | Tầng | Quyết định | Ví dụ ở 5ilence |
 | --- | --- | --- |
 | Model | Gọi tool nào, với tham số gì; nội dung chữ (`description`, plan, todo) | `read{path, offset, limit}`, `submit_plan{markdown}` |
-| Harness (Engine) | Có những tool nào, schema, thực thi, hỏi quyền, phát event | `crates/tools` (schema), `agent/mod.rs` (`tool_start`/`tool_end`/`permission`) |
+| Harness (lõi TS + CLI) | Có những tool nào, thực thi, hỏi quyền, phát event | tool do CLI của hãng định nghĩa; ánh xạ `packages/core/src/backends/*/toolMap.ts`, hỏi quyền `sessions/manager.ts::decide` |
 | UI (renderer) | Động từ, thì hiện tại/quá khứ, gộp nhóm, đồng hồ, `+N −M` | `chatMeta.ts`, `runStatus.ts`, `ChatPane.tsx` |
 
 Hệ quả: model không biết các dòng trạng thái tồn tại. Đổi cách hiển thị thì sửa renderer. Chỉ khi cần *dữ liệu mới* (ví dụ câu mô tả) mới phải đổi schema tool, và khi đó phải kèm eval.

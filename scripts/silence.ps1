@@ -2,8 +2,7 @@
 #   . "D:\vuhieu\5ilence\scripts\silence.ps1"
 # Then type from any directory:
 #   run s              -> npm run studio
-#   run sw             -> npm run studio:watch  (UI HMR + Engine auto build/restart)
-#   run rt             -> npm run runtime
+#   run sw             -> npm run studio:watch  (UI HMR + core rebuild/restart)
 #   run studio watch   -> npm run studio:watch  (full name still works)
 # Words are joined with ":" into an npm script name from the root package.json;
 # a first word matching $script:Aliases is expanded to its full name.
@@ -13,7 +12,6 @@ $script:SilenceRoot = Split-Path -Parent $PSScriptRoot
 $script:Aliases = @{
     s  = "studio"
     sw = "studio:watch"
-    rt = "runtime"
 }
 
 function run {

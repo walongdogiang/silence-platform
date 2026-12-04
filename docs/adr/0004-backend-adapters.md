@@ -3,9 +3,6 @@ description: Harness cá nhân trên app AI coding có sẵn — tám trụ, lõ
 type: adr
 status: draft
 code:
-  - crates/runtime/src/risk/mod.rs
-  - crates/runtime/src/agent/policy.rs
-  - crates/runtime/src/agent/cli.rs
   - apps/studio/src/main/index.ts
 ---
 # ADR 0004 — Harness chuyên môn hoá trên các app AI coding có sẵn

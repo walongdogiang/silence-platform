@@ -5,7 +5,6 @@ code:
   - apps/studio/src/renderer/components/ChatPane.tsx
   - apps/studio/src/renderer/components/MessageMenu.tsx
   - apps/studio/src/renderer/messageMenu.ts
-  - crates/runtime/src/agent/history.rs
   - apps/studio/src/renderer/components/MarkdownMessage.tsx
   - apps/studio/src/renderer/components/CodeView.tsx
   - apps/studio/src/renderer/components/DiffCard.tsx
@@ -43,7 +42,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 ## Câu trả lời AI (Markdown-first)
 
 - **Nguồn sự thật:** mọi `ChatLine` loại `token` trong lượt → `Turn.ai.text` (chuỗi gốc từ model).
-- **Quy ước format:** system prompt runtime (`crates/runtime/src/agent/modes.rs` → `SYSTEM`) bảo model viết câu trả lời user bằng Markdown.
+- **Quy ước format:** system prompt có sẵn của từng CLI (Claude Code, Codex, agy) đã bảo model viết Markdown; lõi chỉ nối thêm `DELEGATE_HINT` (`packages/core/src/delegate/delegate.ts`).
 - **Hiển thị:** `components/MarkdownMessage.tsx` (`react-markdown` + `remark-gfm`: đậm/nghiêng, danh sách, bảng, task list, code fence). Streaming: fence chưa đóng vẫn ra khối code.
 - **An toàn:** không `rehype-raw` (HTML thô hiện như chữ, không thành phần tử); `javascript:`/`data:`/`file:` không thành link; **ảnh từ xa bị chặn** (URL ảnh là kênh rò rỉ dữ liệu khi model bị prompt-injection); link `http(s)` mở trình duyệt ngoài qua `window.silence.openExternal` (main kiểm lại scheme, từ chối URL kèm user:pass). Main chặn `will-navigate`/`window.open`, link không bao giờ thay giao diện app (`src/main/safeUrl.ts`).
 - **Ảnh trong workspace:** `![alt](out/cat.png)` với đường dẫn tương đối (không `..`, không ổ đĩa) → đọc qua Engine `fs.read_image` (jail, ≤ 5 MB, png/jpg/gif/webp/svg) và hiện tại chỗ (tối đa 480×320); lỗi → `[không mở được ảnh …]`. Link `[x](path)` tương đối thành chip mở file như `` `path` ``.
@@ -78,7 +77,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 - **Mở lại chat lõi sau khi tắt app** (T-032.2): gửi tin vào chat cũ → `unknown session` → renderer gọi `session.create { reopen_session_id: <id cũ> }`. Lõi đọc event log: giữ id, chạy ở đúng thư mục cũ (Claude lưu phiên theo thư mục; worktree cũ cũng vậy, không tách worktree mới), resume phiên Claude cũ → Claude nhớ hội thoại, `claude --resume` vẫn một phiên, lịch sử vẫn một dòng. Chat khác đang chạy cùng thư mục → vẫn mở lại ở đó (như Claude Code desktop: thư mục chốt lúc tạo chat), `shared_with_running` → `[warn]` Output. Thư mục cũ đã mất hoặc chat Engine → phiên mới như trước, `reopened: false` → `[warn]` Output. Chưa có: thẻ gộp/bỏ worktree cho chat đã mở lại.
 - Fork: giữ tiền tố `Fork · `; cha đã có tiêu đề chốt thì fork dùng lại, không gọi `chat.title`.
 - Hết credit/token: nếu lượt đầu lỗi thì chưa có trả lời → không gọi `chat.title`, tên tạm giữ nguyên. Nếu chỉ lệnh `chat.title` lỗi thì cũng giữ tên tạm. Hạn chế đã biết: mở lại app sẽ thử sinh lại cho thread còn ở tên tạm. Việc chưa làm: lược bớt từ đệm ("giúp tôi", "please") ở tên tạm; thử model miễn phí khi tier `fast` lỗi credit; chỉ thử lại khi mở thread.
-- Protocol: `chat.title` (`ChatTitleParams` → `{ title }`), `PROTOCOL_VERSION` 0.1.4; Engine ở `crates/runtime/src/title.rs`. Lõi: `session.title`, `session.rename` (`SessionRenameParams`), `session.archive` (`SessionArchiveParams`, T-032.5) trong `packages/core/src/sessions/manager.ts`; định tuyến ở `apps/studio/src/main/coreRoute.ts`.
+- Protocol: `chat.title` (`ChatTitleParams` → `{ title }`), `PROTOCOL_VERSION` 0.1.4; bản Engine Rust đã xoá ở T-035. Lõi: `session.title`, `session.rename` (`SessionRenameParams`), `session.archive` (`SessionArchiveParams`, T-032.5) trong `packages/core/src/sessions/manager.ts`; định tuyến ở `apps/studio/src/main/coreRoute.ts`.
 
 ## Fork Chat
 

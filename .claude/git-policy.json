@@ -5,7 +5,6 @@
   "maxCiFixAttempts": 2,
   "highRiskPaths": [
     "docs/security/",
-    "crates/sandbox/",
     ".github/workflows/",
     ".githooks/",
     ".claude/settings",
@@ -14,8 +13,11 @@
     "scripts/pr-merge.mjs",
     "AGENTS.md",
     "CLAUDE.md",
-    "package-lock.json",
-    "Cargo.lock"
+    "package-lock.json"
   ],
-  "forbidden": ["push main", "--no-verify", "commit secrets/.env"]
+  "forbidden": [
+    "push main",
+    "--no-verify",
+    "commit secrets/.env"
+  ]
 }

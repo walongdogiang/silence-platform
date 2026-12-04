@@ -4,8 +4,6 @@ type: adr
 status: draft
 code:
   - apps/studio/src/main/index.ts
-  - crates/runtime/src/risk/default_policy.yaml
-  - crates/runtime/src/agent/policy.rs
 ---
 # ADR 0003 — Theo dõi PR và tự sửa (Auto-fix)
 

@@ -3,11 +3,10 @@ description: Backlog Markdown trong chat — việc đã làm và việc cố ý
 type: roadmap
 code:
   - apps/studio/src/renderer/components/MarkdownMessage.tsx
-  - crates/runtime/src/agent/modes.rs
 ---
 # Roadmap — Markdown chat (sau năm 1 tối thiểu)
 
-Đã làm: quy tắc user-facing GitHub-flavored Markdown trong `SYSTEM` (`crates/runtime/src/agent/modes.rs`); Copy = nguồn `ai.text`; docs hợp đồng trong `chat.md`; renderer `MarkdownMessage` (react-markdown + remark-gfm) với chặn HTML thô / `javascript:` / ảnh từ xa, link ngoài qua `openExternal`, main chặn điều hướng.
+Đã làm: quy tắc user-facing GitHub-flavored Markdown trong `SYSTEM` của Engine Rust (đã xoá ở T-035; lõi TS dùng system prompt của từng CLI); Copy = nguồn `ai.text`; docs hợp đồng trong `chat.md`; renderer `MarkdownMessage` (react-markdown + remark-gfm) với chặn HTML thô / `javascript:` / ảnh từ xa, link ngoài qua `openExternal`, main chặn điều hướng.
 
 Cố ý **chưa** làm — mở lại khi cần.
 

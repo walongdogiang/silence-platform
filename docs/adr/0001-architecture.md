@@ -4,8 +4,6 @@ type: adr
 status: superseded
 code:
   - apps/studio
-  - crates/runtime
-  - crates/protocol
   - packages/protocol
 ---
 # ADR 0001 — Desktop Electron + Rust sidecar, không fork VS Code

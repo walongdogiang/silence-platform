@@ -2,19 +2,19 @@
 description: Bảng tra mã rủi ro (RiskCode) — lệnh/hành động nào tự chạy, ghi nhận, phải hỏi hay bị chặn; ví dụ PowerShell/bash, git, package, mạng, file, secrets, hệ thống, MCP.
 type: reference
 code:
-  - crates/runtime/src/risk/default_policy.yaml
-  - crates/runtime/src/risk/corpus.yaml
-  - crates/runtime/src/risk/mod.rs
+  - packages/core/policy/default_policy.yaml
+  - packages/core/policy/corpus.yaml
+  - packages/core/src/risk/classify.ts
 ---
 # Risk catalog
 
-Bảng tra cho [permissions.md](permissions.md). **Nguồn máy** là [`default_policy.yaml`](../../crates/runtime/src/risk/default_policy.yaml); file này là bản cho người đọc. Test `catalog_lists_every_code` bắt buộc mọi mã trong YAML phải có trong file này.
+Bảng tra cho [permissions.md](permissions.md). **Nguồn máy** là [`default_policy.yaml`](../../packages/core/policy/default_policy.yaml); file này là bản cho người đọc. Test "every code is listed in docs/security/risk-catalog.md" (`packages/core/src/risk/risk.test.ts`) bắt buộc mọi mã trong YAML phải có trong file này.
 
 Khi thêm hoặc đổi luật:
 1. Sửa `default_policy.yaml`.
 2. Thêm ít nhất một dòng vào `corpus.yaml`, gồm ca an toàn và ca tấn công.
 3. Cập nhật bảng dưới đây.
-4. Chạy `cargo test -p silence-engine --lib risk`.
+4. Chạy `npm test --workspace @silence/core`.
 
 Tầng: **0 auto** tự chạy · **1 logged** tự chạy và ghi audit · **2 ask** hỏi kèm giải thích · **3 block** chặn.
 
@@ -67,7 +67,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | Mã | Ví dụ | Vì sao an toàn đủ |
 | --- | --- | --- |
 | `WRITE_WS` | `write`/`edit` trong workspace; `New-Item`, `Set-Content`, `Copy-Item`, `Move-Item`, `> file` trong workspace | Có DiffCard và checkpoint để Restore |
-| `BUILD_TEST` | `cargo test/check/build/clippy/fmt/run`, `cargo-msvc.bat`, `npm test`, `npm run …`, `pnpm test`, `pytest`, `python -m pytest`, `go test/build/vet`, `dotnet test/build`, `tsc`, `vitest`, `jest`, `eslint`, `prettier`, `ruff`, `mypy`, `make` | Lệnh của dự án, trong workspace. Sau khi có sandbox mạng sẽ chạy offline |
+| `BUILD_TEST` | `cargo test/check/build/clippy/fmt/run`, `npm test`, `npm run …`, `pnpm test`, `pytest`, `python -m pytest`, `go test/build/vet`, `dotnet test/build`, `tsc`, `vitest`, `jest`, `eslint`, `prettier`, `ruff`, `mypy`, `make` | Lệnh của dự án, trong workspace. Sau khi có sandbox mạng sẽ chạy offline |
 | `RUN_SCRIPT` | `python calc.py`, `node scripts/check.mjs`, `.\tools\x.ps1` (file trong workspace) | Script trong repo, user xem được |
 | `GIT_LOCAL` | `git add`, `git stash`, `git switch`, `git checkout -b`, `git mv` | Cục bộ, đảo ngược được |
 | `LOCAL_HTTP` | `http_check` tới `localhost`, `127.0.0.1`, `::1` (redirect ra ngoài bị chặn, không proxy) | Chỉ chạm app của chính user trên máy này; không gây taint. Ask/Review chỉ cho GET/HEAD/OPTIONS |

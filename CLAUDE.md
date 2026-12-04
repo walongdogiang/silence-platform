@@ -6,7 +6,7 @@
 - **Kit đang đóng băng tới khi T-033 xong** (user chốt 2026-11-28, để dồn sức cho sản phẩm). Không sửa `CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, `scripts/todo-*.mjs`, `scripts/pr-merge.mjs`. Ý tưởng kit mới → một dòng ở Later của `todo/` gắn `[kit]`, không làm ngay. Ngoại lệ: kit hỏng chặn việc, hoặc một lỗi lặp lần thứ hai gây tốn thật; ghi lý do trong PR. Hết hạn thì gom các mục `[kit]` vào một PR.
 - Rule theo đường dẫn nằm ở `.claude/rules/` (tự nạp khi đụng file khớp `paths:`).
 - Tìm tài liệu: đọc `docs/README.md`, rồi chỉ mở 1–2 file liên quan. Không đọc cả `docs/` nếu task không cần. `rg -m1 "^description:" docs` cho biết file nào là gì mà không phải mở.
-- File lớn như `agent/mod.rs`: grep tên hàm rồi đọc theo khoảng dòng.
+- File lớn như `packages/core/src/sessions/manager.ts`: grep tên hàm rồi đọc theo khoảng dòng.
 - Path không cần đọc đã bị chặn bằng `permissions.deny` trong `.claude/settings.json`.
 - **Kết thúc lượt.** Lượt nào có làm việc (việc trong `todo/` hoặc việc user nhờ trong chat) thì tin cuối có đúng một dòng trạng thái ở cuối, trước dòng ❓ nếu có (mẫu: `.claude/skills/todo/cards.md` → 5):
   - `🏁 Đã xong T-xxx: …` chỉ khi: việc trong `todo/` có mọi tiêu chí (trừ `(user)`) đã tick kèm kết quả kiểm và PR đã merge; việc nhờ trong chat thì đã làm hết điều user nhờ và kiểm theo phạm vi đã xanh.

@@ -35,7 +35,7 @@ Thứ tự menu mode: **Ask → Agent → Plan → Debug → Review**. Icon: Mes
 
 Nút trigger: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/icon `--on-accent` (đen trên copper). Nút model **sát phải** mode, **không viền**.
 
-Mỗi mode gửi đúng `mode` cho Engine (hồ sơ ở `profile()` trong `crates/runtime/src/agent/modes.rs`). Hover mục menu hiện mô tả.
+Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`; Ask chỉ đọc: `permissions/modes.ts::askModeAllows`). Hover mục menu hiện mô tả.
 
 | Mode | `mode` | Hành vi |
 | --- | --- | --- |

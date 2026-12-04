@@ -1,5 +1,5 @@
-// Port of crates/runtime/src/risk/tests.rs and command.rs tests. The corpus is the oracle shared
-// with the Rust Engine: both must give the same tier for every line.
+// Ported from the Rust Engine's risk tests (Engine removed in T-035). The corpus is the oracle:
+// every line must get its expected tier.
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
