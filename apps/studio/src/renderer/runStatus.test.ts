@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addCost, formatDuration, markStopping, pulseLabel, pulseTip, runPhase, startRun } from "./runStatus";
 import { translator } from "./i18n";
 
-const vi = translator("vi");
+const enT = translator("en");
 const en = translator("en");
 
 describe("run status pulse", () => {
@@ -28,8 +28,7 @@ describe("run status pulse", () => {
     const m = addCost(startRun(0), { input_tokens: 10, output_tokens: 5900, usd: 0 });
     expect(pulseLabel(m, 72_000, false, en)).toBe("Working · 1m 12s · 5.9K tokens");
     expect(pulseLabel(startRun(0), 3_000, false, en)).toBe("Working · 3s");
-    expect(pulseLabel(m, 72_000, false, vi)).toBe("Đang làm · 1m 12s · 5.9K token");
-  });
+      });
 
   it("stop beats a pending permission", () => {
     const m = startRun(0);
@@ -42,12 +41,11 @@ describe("run status pulse", () => {
 
   it("falls back when no meter exists", () => {
     expect(pulseLabel(null, 0, false, en)).toBe("Working…");
-    expect(pulseTip(null, vi)).toBe("");
+    expect(pulseTip(null, enT)).toBe("");
   });
 
   it("tooltip lists input, output and cost", () => {
     const m = addCost(startRun(0), { input_tokens: 12_000, output_tokens: 800, usd: 0.0042 });
-    expect(pulseTip(m, vi)).toBe("Lượt này: 12K input · 800 output · $0.0042");
-    expect(pulseTip(m, en)).toBe("This turn: 12K input · 800 output · $0.0042");
+        expect(pulseTip(m, en)).toBe("This turn: 12K input · 800 output · $0.0042");
   });
 });

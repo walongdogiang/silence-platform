@@ -1,10 +1,10 @@
-import { LANGS, useT, type Lang } from "../../i18n";
+import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
 import type { Prefs } from "../../prefs";
 import { Segmented, SettingRow, Switch } from "./SettingRow";
 import { MAX_CONCURRENT } from "../../prefs";
 
-/** Settings → General: language, turns at once, startup. Reset lives in Appearance. */
+/** Settings → General: turns at once, startup. Reset lives in Appearance. The UI is English only (T-117). */
 export function GeneralSection(props: {
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
@@ -12,18 +12,9 @@ export function GeneralSection(props: {
   onPrefs: (next: Prefs) => void;
 }) {
   const t = useT();
-  const a = props.appearance;
 
   return (
     <>
-      <SettingRow id="lang" label={t("appear.language")} desc={t("set.lang.desc")}>
-        <Segmented<Lang>
-          label={t("appear.language")}
-          value={a.lang}
-          onChange={(lang) => props.onAppearance({ ...a, lang })}
-          options={LANGS.map((l) => ({ id: l.id, label: l.label }))}
-        />
-      </SettingRow>
       <SettingRow id="max-concurrent" label={t("gen.concurrent")} desc={t("gen.concurrent.desc")}>
         <Segmented
           label={t("gen.concurrent")}

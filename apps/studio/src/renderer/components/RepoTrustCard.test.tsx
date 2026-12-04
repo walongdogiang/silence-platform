@@ -18,31 +18,28 @@ const render = (lang: Lang, r: RepoReviewRequest) =>
   );
 
 describe("RepoTrustCard", () => {
-  it("vi: title, one-line summary with the count, path chip, details folded, three buttons at create", () => {
-    const html = render("vi", req(true));
-    expect(html).toContain("Tin cấu hình của repo này?");
-    expect(html).toContain("Repo có 6 hook sẽ tự chạy lệnh trên máy bạn, ngoài Risk Engine.");
+  it("title, one-line summary with the count, path chip, details folded, three buttons at create", () => {
+    const html = render("en", req(true));
+    expect(html).toContain("Trust this repo&#x27;s config?");
+    expect(html).toContain("This repo has 6 hooks that run commands on your computer, outside the Risk Engine.");
     expect(html).toContain("D:\\repo");
-    expect(html).toContain("Xem 6 mục");
+    expect(html).toContain("Show 6 items");
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("node scripts/todo-hook.mjs");
     expect(html.match(/<button[^>]*class="btn-(light|solid)"/g)).toHaveLength(3);
-    expect(html).toContain("Chạy không dùng cấu hình repo");
-    expect(html).toContain("Cho phép");
+    expect(html).toContain("Run without repo config");
+    expect(html).toContain("Allow");
   });
 
-  it("en: same card in English, no Vietnamese text", () => {
+  it("has no Vietnamese text", () => {
     const html = render("en", req(true));
-    expect(html).toContain("Trust this repo&#x27;s config?");
-    expect(html).toContain("This repo has 6 hooks that run commands");
-    expect(html).toContain("Run without repo config");
     expect(html).not.toMatch(/[àáảãạăâđèéêìíòóôơùúưỳý]/i);
   });
 
   it("mid-session: changed title and only Cancel / Allow", () => {
-    const html = render("vi", req(false));
-    expect(html).toContain("Cấu hình repo vừa đổi");
-    expect(html).not.toContain("Chạy không dùng cấu hình repo");
+    const html = render("en", req(false));
+    expect(html).toContain("The repo config changed");
+    expect(html).not.toContain("Run without repo config");
     expect(html.match(/<button[^>]*class="btn-(light|solid)"/g)).toHaveLength(2);
   });
 
@@ -57,7 +54,7 @@ describe("RepoTrustCard", () => {
 describe("RepoTrustCard rows", () => {
   it("labels each row by kind without a count", () => {
     expect(translate("en", "repoTrust.row.hook")).toBe("Hook");
-    expect(translate("vi", "repoTrust.row.env")).toBe("Biến môi trường");
+    expect(translate("en", "repoTrust.row.env")).toBe("Environment variable");
   });
 });
 

@@ -58,8 +58,8 @@ export function titleFrom(lines: ChatLine[], fallback: string): string {
   return fallback;
 }
 
-/** Default titles of both languages ("Đoạn chat" = older builds), shown in the current UI language. */
-const DEFAULT_TITLES = new Set([translate("vi", "history.newChat"), translate("en", "history.newChat"), "Đoạn chat"]);
+/** Default titles: English, plus the Vietnamese ones older builds saved ("Đoạn chat mới", "Đoạn chat"); all show as "New chat". */
+const DEFAULT_TITLES = new Set([translate("en", "history.newChat"), "Đoạn chat mới", "Đoạn chat"]);
 
 /** Stored title as shown: a default "New chat" follows the UI language (also after "Fork · "). */
 export function shownTitle(title: string, t: T): string {

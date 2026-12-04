@@ -6,7 +6,7 @@ import { UserMessage } from "./UserMessage";
 import { formatAgo, formatFull } from "./MessageTime";
 
 const inVi = (node: ReactNode) =>
-  renderToStaticMarkup(<LangContext.Provider value="vi">{node}</LangContext.Provider>);
+  renderToStaticMarkup(<LangContext.Provider value="en">{node}</LangContext.Provider>);
 const noop = () => {};
 
 describe("UserMessage", () => {
@@ -24,24 +24,24 @@ describe("UserMessage", () => {
     );
     const row = html.split('class="msg-user-actions"')[1];
     expect(row).toContain("<time");
-    expect(row).toContain("8 phút trước");
-    const order = ["<time", 'aria-label="Fork từ đây"', 'aria-label="Quay lại đây"', 'aria-label="Thử lại"', 'aria-label="Copy tin nhắn"'].map(
+    expect(row).toContain("8 minutes ago");
+    const order = ["<time", 'aria-label="Fork from here"', 'aria-label="Rewind to here"', 'aria-label="Retry"', 'aria-label="Copy message"'].map(
       (s) => row.indexOf(s),
     );
     expect(order.every((n) => n >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Tooltip kiểu Claude: tiêu đề + dòng mô tả, hiện phía trên.
-    expect(row).toContain('data-tip-desc="Mở chat mới với phần trước tin này, giữ nguyên chat này"');
+    expect(row).toContain('data-tip-desc="Starts a new chat with what came before, keeps this one"');
     expect(row).toContain('data-tip-side="above"');
   });
 
   it("đang chạy, không giờ: không có hàng thao tác; bận: nút khoá vẫn rê được, mô tả là lý do", () => {
     expect(inVi(<UserMessage text="hi" live onCopy={noop} onMenu={noop} />)).not.toContain("msg-user-actions");
     const busy = inVi(<UserMessage text="hi" busy onCopy={noop} onMenu={noop} onRewind={noop} />);
-    const rewind = busy.split('aria-label="Quay lại đây"')[1].split(">")[0];
+    const rewind = busy.split('aria-label="Rewind to here"')[1].split(">")[0];
     expect(rewind).toContain('aria-disabled="true"');
     expect(rewind).not.toContain("disabled=\"\"");
-    expect(busy).toContain('data-tip-desc="Dùng được khi agent xong lượt này"');
+    expect(busy).toContain('data-tip-desc="Available once the agent finishes this turn"');
   });
 
   it("tin cũ không có thời gian thì không hiện <time>", () => {
@@ -54,13 +54,11 @@ describe("UserMessage", () => {
     expect(html).not.toContain("msg-user-tools");
   });
 
-  it("formatAgo: vừa xong, phút, giờ, ngày; quá 7 ngày thì ngày tháng", () => {
-    const vi = translator("vi");
+  it("formatAgo: just now, minutes, hours, days; past 7 days a date", () => {
     const en = translator("en");
     const now = new Date(2026, 10, 20, 15, 0).getTime();
-    expect(formatAgo(now - 10_000, now, "vi-VN", vi)).toBe("vừa xong");
+    expect(formatAgo(now - 10_000, now, "en-US", en)).toBe("just now");
     expect(formatAgo(now - 28 * 60_000, now, "en-US", en)).toBe("28 minutes ago");
-    expect(formatAgo(now - 28 * 60_000, now, "vi-VN", vi)).toBe("28 phút trước");
     expect(formatAgo(now - 3 * 3_600_000, now, "en-US", en)).toBe("3 hours ago");
     expect(formatAgo(now - 24 * 3_600_000, now, "en-US", en)).toBe("yesterday");
     expect(formatAgo(new Date(2026, 10, 2).getTime(), now, "en-US", en)).toBe("Nov 2");

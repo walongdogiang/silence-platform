@@ -8,7 +8,7 @@ paths:
 Full spec: `docs/frontend/composer.md`.
 
 - Work mode order: Ask, Agent, Plan, Debug, Review. Debug and Review are not built yet: listed but disabled ("Coming soon"), no mode id, no logic. No MultiTask. Permission mode menu (`PermModeMenu`: Auto, Manual, Accept edits, Bypass permissions; no "(default)" label) sits right after the mode menu; Bypass keeps it red. Worktree switch (`WorktreeMenu`, core only) follows it and locks after the first message. Trigger: pill, `--accent` fill, `--on-accent` text. Model button immediately to the right, no border.
-- Placeholder from `i18n.ts` (`composer.placeholder`), in the UI language: EN `Plan, Build, / for skills, @ for context`, VI `Lập kế hoạch, xây dựng, / để dùng skill, @ để thêm ngữ cảnh`.
+- Placeholder from `i18n.ts` (`composer.placeholder`): `Plan, Build, / for skills, @ for context`.
 - Files row only if `files.length > 0` (no Review shortcut).
 - Permission card docks right above the composer (`ChatPane` `.perm-dock`, outside the scroll). "Deny with a note" (or typing while a TS core card waits) puts the composer in note mode: `--warning` border, chip + Cancel (Esc), Enter denies, aborts the turn and sends the note as the next message (`App.denyWithNote`). Spec: `docs/frontend/chat.md` → "Card xin quyền".
 - Empty tools: context **gauge** (not Image), paperclip, mic stub, waveform stub.

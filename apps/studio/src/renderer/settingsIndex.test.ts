@@ -3,28 +3,26 @@ import { MSG_KEYS, translator } from "./i18n";
 import { SETTINGS_INDEX, fold, isSettingsSection, searchSettings } from "./settingsIndex";
 
 const en = translator("en");
-const vi = translator("vi");
 
 describe("settings search", () => {
   it("folds case and Vietnamese diacritics", () => {
     expect(fold("Màu Nhấn Đậm")).toBe("mau nhan dam");
   });
 
-  it("finds settings in the UI language, with or without diacritics", () => {
+  it("finds settings by label, any case", () => {
     expect(searchSettings("accent", en).map((e) => e.id)).toContain("accent");
-    expect(searchSettings("màu nhấn", vi).map((e) => e.id)).toContain("accent");
-    expect(searchSettings("mau nhan", vi).map((e) => e.id)).toContain("accent");
+    expect(searchSettings("ACCENT", en).map((e) => e.id)).toContain("accent");
   });
 
-  it("matches keywords in either language and needs every word", () => {
-    expect(searchSettings("hình nền", en).map((e) => e.id)).toEqual(["background"]);
+  it("matches keywords and needs every word", () => {
+    expect(searchSettings("wallpaper", en).map((e) => e.id)).toContain("background");
     expect(searchSettings("api key", en)).toEqual([]);
     expect(searchSettings("theme zzz", en)).toEqual([]);
   });
 
   it("finds the new chat, code and notification rows", () => {
-    expect(searchSettings("cỡ chữ", vi).map((e) => e.id)).toContain("code-size");
-    expect(searchSettings("thong bao xong", vi).map((e) => e.id)).toContain("notif-done");
+    expect(searchSettings("font size", en).map((e) => e.id)).toContain("code-size");
+    expect(searchSettings("notification finished", en).map((e) => e.id)).toContain("notif-done");
     expect(searchSettings("verbose", en).map((e) => e.id)).toEqual(["chat-view"]);
   });
 

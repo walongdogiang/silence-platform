@@ -49,7 +49,7 @@ export function saveSettingsSection(s: SettingsSection) {
 
 /**
  * One searchable setting. `id` matches `data-setting` on its row.
- * `keywords` are extra words in both languages (searched as-is, whatever the UI language).
+ * `keywords` are extra English words a user may search for (synonyms of the label).
  */
 export type SettingEntry = {
   id: string;
@@ -60,38 +60,37 @@ export type SettingEntry = {
 };
 
 export const SETTINGS_INDEX: SettingEntry[] = [
-  { id: "lang", section: "general", label: "appear.language", desc: "set.lang.desc", keywords: "language ngôn ngữ tiếng việt english" },
-  { id: "max-concurrent", section: "general", label: "gen.concurrent", desc: "gen.concurrent.desc", keywords: "parallel concurrent queue song song cùng lúc hàng đợi worktree" },
-  { id: "restore-tabs", section: "general", label: "gen.restore", desc: "gen.restore.desc", keywords: "startup restore tabs khởi động mở lại tab" },
-  { id: "theme", section: "appearance", label: "appear.theme", desc: "appear.theme.desc", keywords: "dark light tối sáng" },
-  { id: "palette", section: "appearance", label: "appear.palette", desc: "appear.palette.desc", keywords: "color màu palette" },
-  { id: "accent", section: "appearance", label: "appear.accent", desc: "appear.accent.desc", keywords: "accent màu nhấn color" },
-  { id: "density", section: "appearance", label: "appear.density", desc: "appear.density.desc", keywords: "spacing compact khoảng cách" },
-  { id: "background", section: "appearance", label: "appear.background", desc: "appear.background.desc", keywords: "wallpaper hình nền" },
-  { id: "code-font", section: "appearance", label: "code.font", desc: "code.font.desc", keywords: "font editor terminal monospace phông chữ" },
-  { id: "code-size", section: "appearance", label: "code.size", desc: "code.size.desc", keywords: "font size zoom cỡ chữ editor terminal" },
+  { id: "max-concurrent", section: "general", label: "gen.concurrent", desc: "gen.concurrent.desc", keywords: "parallel concurrent queue worktree" },
+  { id: "restore-tabs", section: "general", label: "gen.restore", desc: "gen.restore.desc", keywords: "startup restore tabs" },
+  { id: "theme", section: "appearance", label: "appear.theme", desc: "appear.theme.desc", keywords: "dark light" },
+  { id: "palette", section: "appearance", label: "appear.palette", desc: "appear.palette.desc", keywords: "color palette" },
+  { id: "accent", section: "appearance", label: "appear.accent", desc: "appear.accent.desc", keywords: "accent color" },
+  { id: "density", section: "appearance", label: "appear.density", desc: "appear.density.desc", keywords: "spacing compact" },
+  { id: "background", section: "appearance", label: "appear.background", desc: "appear.background.desc", keywords: "wallpaper" },
+  { id: "code-font", section: "appearance", label: "code.font", desc: "code.font.desc", keywords: "font editor terminal monospace" },
+  { id: "code-size", section: "appearance", label: "code.size", desc: "code.size.desc", keywords: "font size zoom editor terminal" },
   { id: "code-minimap", section: "appearance", label: "code.minimap", desc: "code.minimap.desc", keywords: "minimap editor" },
-  { id: "chat-view", section: "chat", label: "chat.view", desc: "chat.view.desc", keywords: "transcript thinking verbose suy nghĩ chi tiết tool" },
-  { id: "chat-style", section: "chat", label: "chat.style", desc: "chat.style.desc", keywords: "style concise explanatory output phong cách ngắn gọn giải thích" },
-  { id: "chat-title", section: "chat", label: "chat.autoTitle", desc: "chat.autoTitle.desc", keywords: "title rename tên chat" },
-  { id: "profile-main", section: "profile", label: "profile.main", desc: "set.profile.desc", keywords: "profile hồ sơ silence convention quy ước" },
-  { id: "profile-skills", section: "profile", label: "profile.skills", desc: "set.profile.desc", keywords: "plugin skill kỹ năng claude cli" },
-  { id: "notif-permission", section: "notifications", label: "notif.permission", desc: "notif.permission.desc", keywords: "notification approve thông báo duyệt" },
-  { id: "notif-done", section: "notifications", label: "notif.done", desc: "notif.done.desc", keywords: "notification done finished thông báo xong" },
-  { id: "notif-flash", section: "notifications", label: "notif.flash", desc: "notif.flash.desc", keywords: "taskbar flash nháy" },
-  { id: "notif-awake", section: "notifications", label: "notif.keepAwake", desc: "notif.keepAwake.desc", keywords: "sleep awake power ngủ thức" },
-  { id: "notif-test", section: "notifications", label: "notif.test", desc: "notif.test.desc", keywords: "test notification thử thông báo" },
-  { id: "data-retention", section: "data", label: "data.retention", desc: "data.retention.desc", keywords: "history retention delete days lịch sử xoá ngày" },
-  { id: "data-clear", section: "data", label: "data.clear", desc: "data.clear.desc", keywords: "clear delete history privacy xoá lịch sử riêng tư" },
-  { id: "data-dir", section: "data", label: "data.dir", desc: "data.dir.desc", keywords: "folder logs audit thư mục" },
-  { id: "appearance-reset", section: "appearance", label: "appear.reset", desc: "appear.resetDesc", keywords: "reset đặt lại default mặc định" },
-  { id: "blur", section: "appearance", label: "appear.blur", desc: "appear.blur.desc", keywords: "blur mờ" },
-  { id: "motion", section: "appearance", label: "appear.reduceMotion", desc: "appear.reduceMotion.desc", keywords: "animation hiệu ứng chuyển động" },
-  { id: "perm-mode", section: "permissions", label: "perms.mode", desc: "perms.mode.desc", keywords: "permission quyền ask manual accept edits auto bypass chế độ" },
-  { id: "perm-bypass", section: "permissions", label: "perms.bypass", desc: "perms.bypass.desc", keywords: "bypass yolo skip permissions bỏ qua quyền" },
-  { id: "perm-rules", section: "permissions", label: "perms.rules", desc: "perms.rules.desc", keywords: "rules allow deny ask luật cho phép từ chối" },
-  { id: "shortcuts", section: "shortcuts", label: "settings.shortcuts", desc: "set.shortcuts.desc", keywords: "keyboard phím tắt hotkey" },
-  { id: "about", section: "about", label: "settings.about", desc: "set.about.desc", keywords: "version phiên bản engine" },
+  { id: "chat-view", section: "chat", label: "chat.view", desc: "chat.view.desc", keywords: "transcript thinking verbose tool" },
+  { id: "chat-style", section: "chat", label: "chat.style", desc: "chat.style.desc", keywords: "style concise explanatory output" },
+  { id: "chat-title", section: "chat", label: "chat.autoTitle", desc: "chat.autoTitle.desc", keywords: "title rename chat" },
+  { id: "profile-main", section: "profile", label: "profile.main", desc: "set.profile.desc", keywords: "profile silence convention" },
+  { id: "profile-skills", section: "profile", label: "profile.skills", desc: "set.profile.desc", keywords: "plugin skill claude cli" },
+  { id: "notif-permission", section: "notifications", label: "notif.permission", desc: "notif.permission.desc", keywords: "notification approve" },
+  { id: "notif-done", section: "notifications", label: "notif.done", desc: "notif.done.desc", keywords: "notification done finished" },
+  { id: "notif-flash", section: "notifications", label: "notif.flash", desc: "notif.flash.desc", keywords: "taskbar flash" },
+  { id: "notif-awake", section: "notifications", label: "notif.keepAwake", desc: "notif.keepAwake.desc", keywords: "sleep awake power" },
+  { id: "notif-test", section: "notifications", label: "notif.test", desc: "notif.test.desc", keywords: "test notification" },
+  { id: "data-retention", section: "data", label: "data.retention", desc: "data.retention.desc", keywords: "history retention delete days" },
+  { id: "data-clear", section: "data", label: "data.clear", desc: "data.clear.desc", keywords: "clear delete history privacy" },
+  { id: "data-dir", section: "data", label: "data.dir", desc: "data.dir.desc", keywords: "folder logs audit" },
+  { id: "appearance-reset", section: "appearance", label: "appear.reset", desc: "appear.resetDesc", keywords: "reset default" },
+  { id: "blur", section: "appearance", label: "appear.blur", desc: "appear.blur.desc", keywords: "blur" },
+  { id: "motion", section: "appearance", label: "appear.reduceMotion", desc: "appear.reduceMotion.desc", keywords: "animation" },
+  { id: "perm-mode", section: "permissions", label: "perms.mode", desc: "perms.mode.desc", keywords: "permission ask manual accept edits auto bypass" },
+  { id: "perm-bypass", section: "permissions", label: "perms.bypass", desc: "perms.bypass.desc", keywords: "bypass yolo skip permissions" },
+  { id: "perm-rules", section: "permissions", label: "perms.rules", desc: "perms.rules.desc", keywords: "rules allow deny ask" },
+  { id: "shortcuts", section: "shortcuts", label: "settings.shortcuts", desc: "set.shortcuts.desc", keywords: "keyboard hotkey" },
+  { id: "about", section: "about", label: "settings.about", desc: "set.about.desc", keywords: "version engine" },
 ];
 
 /** Lower-case, no Vietnamese diacritics ("Màu nhấn" → "mau nhan"). */

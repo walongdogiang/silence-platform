@@ -6,26 +6,26 @@ import type { ChatThread } from "../models";
 
 describe("titleFrom", () => {
   it("capitalizes the first letter, including Vietnamese diacritics", () => {
-    expect(titleFrom([{ kind: "user", text: "sửa lại biến so_a" }], "Đoạn chat mới")).toBe("Sửa lại biến so_a");
-    expect(titleFrom([{ kind: "user", text: "đổi tên file" }], "Đoạn chat mới")).toBe("Đổi tên file");
+    expect(titleFrom([{ kind: "user", text: "sửa lại biến so_a" }], "New chat")).toBe("Sửa lại biến so_a");
+    expect(titleFrom([{ kind: "user", text: "đổi tên file" }], "New chat")).toBe("Đổi tên file");
   });
 
   it("keeps the rest of the text as typed and still truncates", () => {
-    expect(titleFrom([{ kind: "user", text: "fix getUserID bug" }], "Đoạn chat mới")).toBe("Fix getUserID bug");
-    const t = titleFrom([{ kind: "user", text: "a".repeat(80) }], "Đoạn chat mới");
+    expect(titleFrom([{ kind: "user", text: "fix getUserID bug" }], "New chat")).toBe("Fix getUserID bug");
+    const t = titleFrom([{ kind: "user", text: "a".repeat(80) }], "New chat");
     expect(t.length).toBe(48);
     expect(t.endsWith("…")).toBe(true);
   });
 
   it("falls back when there is no user text", () => {
-    expect(titleFrom([], "Đoạn chat mới")).toBe("Đoạn chat mới");
+    expect(titleFrom([], "New chat")).toBe("New chat");
   });
 
   it("shows a default title in the UI language, keeps real titles", () => {
     const en = translator("en");
-    expect(shownTitle("Đoạn chat mới", en)).toBe("New chat");
+    expect(shownTitle("New chat", en)).toBe("New chat");
     expect(shownTitle("Fork · Đoạn chat mới", en)).toBe("Fork · New chat");
-    expect(shownTitle("New chat", translator("vi"))).toBe("Đoạn chat mới");
+    expect(shownTitle("New chat", translator("en"))).toBe("New chat");
     expect(shownTitle("Sửa lại biến so_a", en)).toBe("Sửa lại biến so_a");
   });
 });

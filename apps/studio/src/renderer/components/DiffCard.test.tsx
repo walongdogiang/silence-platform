@@ -6,7 +6,7 @@ import { DiffCard, shownPath, visibleDiff } from "./DiffCard";
 
 const noop = () => {};
 const wt = "C:\\Users\\me\\AppData\\Local\\silence\\worktrees\\py\\20261123-1702-ce12";
-const vi = (node: JSX.Element) => renderToStaticMarkup(<LangContext.Provider value="vi">{node}</LangContext.Provider>);
+const enT = (node: JSX.Element) => renderToStaticMarkup(<LangContext.Provider value="en">{node}</LangContext.Provider>);
 
 describe("diff card path and undo", () => {
   it("shows the path relative to the worktree, else the workspace, else as is", () => {
@@ -18,14 +18,14 @@ describe("diff card path and undo", () => {
 
   it("keeps the full path in the tooltip, and drops Undo once the edit is merged", () => {
     const diff = { path: `${wt}/notes.md`, before: "", after: "x\n", applied: true } as Diff;
-    const live = vi(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} />);
+    const live = enT(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} />);
     expect(live).toContain('<span class="name">notes.md</span>');
     expect(live).not.toContain('class="dir"');
     expect(live).toContain(`title="${wt}/notes.md`);
-    expect(live).toContain(">Hoàn tác<");
-    const merged = vi(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} mergedInto="master" />);
-    expect(merged).not.toContain(">Hoàn tác<");
-    expect(merged).toContain("Đã gộp vào master");
+    expect(live).toContain(">Undo<");
+    const merged = enT(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} mergedInto="master" />);
+    expect(merged).not.toContain(">Undo<");
+    expect(merged).toContain("Already merged into master");
   });
 });
 

@@ -6,10 +6,10 @@ import { linkTarget, MarkdownMessage, parsePathRef } from "./MarkdownMessage";
 
 // These tests assert Vietnamese UI strings, so they render in "vi" explicitly (the default is English).
 const inVi = (node: ReactNode) =>
-  renderToStaticMarkup(<LangContext.Provider value="vi">{node}</LangContext.Provider>);
+  renderToStaticMarkup(<LangContext.Provider value="en">{node}</LangContext.Provider>);
 const html =(text: string, onOpenFile?: (p: string) => void) =>
   renderToStaticMarkup(
-    <LangContext.Provider value="vi">
+    <LangContext.Provider value="en">
       <MarkdownMessage text={text} onOpenFile={onOpenFile} />
     </LangContext.Provider>,
   );
@@ -48,7 +48,7 @@ describe("MarkdownMessage render", () => {
   it("code block thường: card có tên ngôn ngữ, nút Copy, không lồng <pre>", () => {
     const out = html("```python\nprint(1)\n```");
     expect(out).toContain('<span class="code-lang">python</span>');
-    expect(out).toContain('aria-label="Chép code"');
+    expect(out).toContain('aria-label="Copy code"');
     expect(out).toContain("print(1)");
     expect(out.match(/<pre/g)?.length).toBe(1);
   });
@@ -79,18 +79,18 @@ describe("MarkdownMessage render", () => {
     const out = html("![logo](https://evil.example/p.png?d=SECRET)");
     expect(out).not.toContain("<img");
     expect(out).not.toContain("evil.example");
-    expect(out).toContain("[ảnh: logo]");
+    expect(out).toContain("[image: logo]");
   });
 
   it("ảnh trỏ vào workspace hiện qua Engine; ảnh từ xa vẫn chặn khi có workspace", () => {
     const ws = (text: string) =>
       inVi(<MarkdownMessage text={text} workspace="D:/ws" onOpenImage={() => {}} />);
     // SSR không chạy effect: thấy placeholder đang tải, chưa có <img>, không lộ URL lạ.
-    expect(ws("![mèo](out/cat.png)")).toContain("đang tải ảnh out/cat.png");
-    expect(ws("![x](../secret.png)")).toContain("[ảnh: x]");
+    expect(ws("![mèo](out/cat.png)")).toContain("loading image out/cat.png");
+    expect(ws("![x](../secret.png)")).toContain("[image: x]");
     const remote = ws("![logo](https://evil.example/p.png)");
     expect(remote).not.toContain("<img");
-    expect(remote).toContain("[ảnh: logo]");
+    expect(remote).toContain("[image: logo]");
   });
 
   it("khối ```svg đủ thành hình (img data URL), đang stream thì còn là mã", () => {
@@ -110,7 +110,7 @@ describe("MarkdownMessage render", () => {
   it("khối ```svg đang stream hiện ô chờ Đang vẽ, không đổ mã", () => {
     const live = inVi(<MarkdownMessage text={'```svg\n<svg viewBox="0 0 10 10"><rect'} streaming />);
     expect(live).toContain("visual-pending");
-    expect(live).toContain("Đang vẽ…");
+    expect(live).toContain("Drawing…");
     expect(live).not.toContain("&lt;rect");
   });
 
@@ -131,17 +131,17 @@ describe("MarkdownMessage render", () => {
     // Một cụm nút duy nhất trên ảnh: Chỉnh sửa (khi có onEditImage) → Copy → Tải → ⋯. Không header, không pill đè ảnh.
     const edit = inVi(<MarkdownMessage text={scene} onEditImage={() => {}} />);
     const tools = edit.split('role="toolbar"')[1];
-    expect(tools.indexOf('aria-label="Chỉnh sửa hình ảnh"')).toBeGreaterThan(-1);
-    expect(tools.indexOf('aria-label="Chỉnh sửa hình ảnh"')).toBeLessThan(tools.indexOf('aria-label="Copy dạng ảnh"'));
-    expect(tools.indexOf('aria-label="Copy dạng ảnh"')).toBeLessThan(tools.indexOf('aria-label="Tải ảnh"'));
-    expect(tools.indexOf('aria-label="Tải ảnh"')).toBeLessThan(tools.indexOf('aria-label="Thêm"'));
+    expect(tools.indexOf('aria-label="Edit image"')).toBeGreaterThan(-1);
+    expect(tools.indexOf('aria-label="Edit image"')).toBeLessThan(tools.indexOf('aria-label="Copy as image"'));
+    expect(tools.indexOf('aria-label="Copy as image"')).toBeLessThan(tools.indexOf('aria-label="Download image"'));
+    expect(tools.indexOf('aria-label="Download image"')).toBeLessThan(tools.indexOf('aria-label="More"'));
     // Nút Copy chỉ icon: hai icon (Copy, ✓) xếp chồng để chuyển mượt khi copy xong.
     expect(edit).toContain("img-frame-swap");
     expect(edit).not.toContain("Đã copy</span>");
     expect(edit).not.toContain("code-card-head");
     const plain = html(scene);
-    expect(plain).toContain('aria-label="Tải ảnh"');
-    expect(plain).not.toContain("Chỉnh sửa");
+    expect(plain).toContain('aria-label="Download image"');
+    expect(plain).not.toContain("Edit");
   });
 
   it("SVG: mã không hiện mặc định; <title> làm caption, không có title thì không caption", () => {
@@ -155,7 +155,7 @@ describe("MarkdownMessage render", () => {
     expect(untitled).not.toContain("figcaption");
   });
 
-  it("follows the UI language from LangContext", () => {
+  it("shows English labels", () => {
     const en = renderToStaticMarkup(
       <LangContext.Provider value="en">
         <MarkdownMessage text={"```py\nx = 1\n```\n\n![logo](https://x.test/a.png)"} onEditImage={() => {}} />
@@ -163,7 +163,6 @@ describe("MarkdownMessage render", () => {
     );
     expect(en).toContain('aria-label="Copy code"');
     expect(en).toContain("[image: logo]");
-    expect(en).not.toContain("Chép");
   });
 
   it("<title> của SVG làm alt và tiêu đề card", () => {
@@ -172,7 +171,7 @@ describe("MarkdownMessage render", () => {
     );
     expect(done).toContain('alt="Mèo &amp; công viên"');
     const plain = html('```svg\n<svg viewBox="0 0 10 10"><rect/></svg>\n```');
-    expect(plain).toContain('alt="Hình minh hoạ"');
+    expect(plain).toContain('alt="Illustration"');
   });
 
   it("link tương đối tới file workspace thành chip mở file", () => {
@@ -216,8 +215,8 @@ describe("link localhost → Xem trước", () => {
   it("link localhost có gợi ý Xem trước khi chat gắn pane; link ngoài thì không", () => {
     const md = "[app](http://localhost:5173/) và [docs](https://example.com/)";
     const withPane = inVi(<MarkdownMessage text={md} onOpenPreview={() => {}} />);
-    expect(withPane).toContain('href="http://localhost:5173/" rel="noreferrer noopener" title="Mở trong Xem trước');
+    expect(withPane).toContain('href="http://localhost:5173/" rel="noreferrer noopener" title="Open in Preview');
     expect(withPane).not.toMatch(/href="https:\/\/example\.com\/"[^>]*title=/);
-    expect(inVi(<MarkdownMessage text={md} />)).not.toContain("Xem trước");
+    expect(inVi(<MarkdownMessage text={md} />)).not.toContain("Preview");
   });
 });

@@ -14,7 +14,7 @@ export type Appearance = {
   wallpaper: WallpaperId;
   blur: boolean;
   reduceMotion: boolean;
-  /** UI language (`i18n.ts`). */
+  /** UI language (`i18n.ts`); English only since T-117, an old saved "vi" reads back as "en". */
   lang: Lang;
 };
 
