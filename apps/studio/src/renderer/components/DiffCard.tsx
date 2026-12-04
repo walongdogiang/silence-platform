@@ -42,6 +42,16 @@ export function shownPath(p: string, roots: (string | undefined)[]): string {
   return norm;
 }
 
+/**
+ * The diff the side panel shows: none while the user is looking at another file.
+ * Core sends absolute paths and the Explorer relative ones, so compare them inside the workspace.
+ */
+export function visibleDiff<T extends { path: string }>(diff: T | null, file: string | null, roots: (string | undefined)[]): T | null {
+  if (!diff || !file) return diff;
+  const key = (p: string) => shownPath(p, roots).toLowerCase();
+  return key(diff.path) === key(file) ? diff : null;
+}
+
 export function DiffStat(props: { added: number; removed: number }) {
   return (
     <span className="diff-stat">

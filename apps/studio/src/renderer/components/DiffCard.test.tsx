@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext } from "../i18n";
 import type { Diff } from "../models";
-import { DiffCard, shownPath } from "./DiffCard";
+import { DiffCard, shownPath, visibleDiff } from "./DiffCard";
 
 const noop = () => {};
 const wt = "C:\\Users\\me\\AppData\\Local\\silence\\worktrees\\py\\20261123-1702-ce12";
@@ -26,5 +26,22 @@ describe("diff card path and undo", () => {
     const merged = vi(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} mergedInto="master" />);
     expect(merged).not.toContain(">Hoàn tác<");
     expect(merged).toContain("Đã gộp vào master");
+  });
+});
+
+describe("which diff the side panel shows", () => {
+  const diff = { path: `${wt}\\src\\notes.md` };
+  const roots = [wt, "D:/proj"];
+
+  it("shows it with no file picked, or when the picked file is the changed one", () => {
+    expect(visibleDiff(diff, null, roots)).toBe(diff);
+    expect(visibleDiff(diff, "src/notes.md", roots)).toBe(diff);
+    expect(visibleDiff(diff, diff.path, roots)).toBe(diff);
+  });
+
+  it("steps aside for another file", () => {
+    expect(visibleDiff(diff, "README.md", roots)).toBeNull();
+    expect(visibleDiff(diff, "notes.md", roots)).toBeNull();
+    expect(visibleDiff(null, "README.md", roots)).toBeNull();
   });
 });

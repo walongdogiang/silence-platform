@@ -664,7 +664,6 @@ body.soft-scroll-dragging {
 .ws-select span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree { overflow: auto; min-height: 0; padding-bottom: 8px; }
 .tree-empty, .hint { color: var(--text-muted); font-size: var(--font-size-sm); padding: 8px; }
-.diff-files .hint { padding: 8px 10px; }
 .tree-item { color: var(--text-secondary); }
 .tree-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-dot {
@@ -910,7 +909,7 @@ body.soft-scroll-dragging {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .log {
@@ -3274,25 +3273,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 
 /* ---- Panel Changes ---- */
-.diff-files { overflow: auto; border-right: 1px solid var(--border-subtle); background: var(--surface-1); padding: 4px 0; }
-.diff-files button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 30px;
-  text-align: left;
-  border: 0;
-  border-left: 2px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  padding: 4px 10px 4px 8px;
-}
-.diff-files button:hover { background: var(--surface-hover); color: var(--text-primary); }
-.diff-files button.active { background: var(--surface-3); color: var(--text-primary); border-left-color: var(--accent); }
-.diff-file-name { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
-.diff-file-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); }
-.diff-file-name .dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
 .diff-badge {
   flex: none;
   display: grid;
