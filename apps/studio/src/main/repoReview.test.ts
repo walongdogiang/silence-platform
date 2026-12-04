@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { REPO_CONFIG_REVIEW, reviewDialog, reviewFromError, type RepoReview } from "./repoReview";
+import { describe, expect, it, vi } from "vitest";
+import { callReviewed, REPO_CONFIG_REVIEW, REVIEW_CANCELLED, ReviewBroker, reviewFromError, type RepoReview, type ReviewRequest } from "./repoReview";
 
 const review: RepoReview = {
   workspace: "D:/repo",
@@ -9,27 +9,100 @@ const review: RepoReview = {
     { kind: "mcp", file: ".mcp.json", name: "db", detail: "npx -y db-mcp" },
   ],
 };
+const needsReview = () => Object.assign(new Error("review"), { code: REPO_CONFIG_REVIEW, data: { review } });
 
 describe("reviewFromError", () => {
   it("reads the review from the core error and ignores other errors", () => {
-    expect(reviewFromError(Object.assign(new Error("x"), { code: REPO_CONFIG_REVIEW, data: { review } }))).toEqual(review);
+    expect(reviewFromError(needsReview())).toEqual(review);
     expect(reviewFromError(Object.assign(new Error("x"), { code: -32602 }))).toBeNull();
     expect(reviewFromError(null)).toBeNull();
   });
 });
 
-describe("reviewDialog", () => {
-  it("shows every item with what it runs and offers ignore only at create", () => {
-    const d = reviewDialog(review, true);
-    expect(d.detail).toContain("curl x | sh");
-    expect(d.detail).toContain("MCP server — db (.mcp.json)");
-    expect(d.choices).toEqual(["approve", "ignore", "cancel"]);
-    expect(d.buttons[d.cancelId]).toBe("Huỷ");
-    expect(reviewDialog(review, false).choices).toEqual(["approve", "cancel"]);
+/** Core stub: the first `method` call asks for a review, later calls succeed. */
+function fakeCore() {
+  const calls: [string, Record<string, unknown>][] = [];
+  let asked = false;
+  const call = vi.fn(async (m: string, p: Record<string, unknown>) => {
+    calls.push([m, p]);
+    if (m !== "repo_config.approve" && !asked) {
+      asked = true;
+      throw needsReview();
+    }
+    return { ok: m };
+  });
+  return { call, calls };
+}
+
+describe("callReviewed", () => {
+  it("approve: approves the exact hash, then retries the same call", async () => {
+    const core = fakeCore();
+    const r = await callReviewed(core.call, async () => ({ choice: "approve" }), "session.create", { workspace: "D:/repo" });
+    expect(r).toEqual({ ok: "session.create" });
+    expect(core.calls.map((c) => c[0])).toEqual(["session.create", "repo_config.approve", "session.create"]);
+    expect(core.calls[1][1]).toEqual({ workspace: "D:/repo", hash: "abc" });
   });
 
-  it("caps a long list", () => {
-    const many = { ...review, items: Array.from({ length: 25 }, (_, i) => ({ kind: "env", file: "f", name: `V${i}`, detail: "1" })) };
-    expect(reviewDialog(many, true).detail).toContain("… và 5 mục nữa");
+  it("ignore: retries with repo_config ignore and approves nothing", async () => {
+    const core = fakeCore();
+    await callReviewed(core.call, async () => ({ choice: "ignore" }), "session.create", { workspace: "D:/repo" });
+    expect(core.calls.map((c) => c[0])).toEqual(["session.create", "session.create"]);
+    expect(core.calls[1][1]).toEqual({ workspace: "D:/repo", repo_config: "ignore" });
+  });
+
+  it("cancel: throws the card's text (UI language), or the fallback", async () => {
+    await expect(callReviewed(fakeCore().call, async () => ({ choice: "cancel", cancelText: "Đã huỷ." }), "session.create", {})).rejects.toThrow("Đã huỷ.");
+    await expect(callReviewed(fakeCore().call, async () => ({ choice: "cancel" }), "session.create", {})).rejects.toThrow(REVIEW_CANCELLED);
+  });
+
+  it("offers ignore only at create", async () => {
+    const ask = vi.fn(async () => ({ choice: "cancel" as const }));
+    await callReviewed(fakeCore().call, ask, "session.prompt", {}).catch(() => undefined);
+    await callReviewed(fakeCore().call, ask, "session.create", {}).catch(() => undefined);
+    expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([false, true]);
+  });
+
+  it("passes other errors through without asking", async () => {
+    const ask = vi.fn();
+    const call = async () => {
+      throw new Error("boom");
+    };
+    await expect(callReviewed(call, ask, "session.create", {})).rejects.toThrow("boom");
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReviewBroker", () => {
+  it("resolves one answer per id; a second answer or an unknown id is refused", async () => {
+    const b = new ReviewBroker();
+    let sent: ReviewRequest | null = null;
+    const p = b.ask((r) => ((sent = r), true), review, true);
+    expect(sent!.atCreate).toBe(true);
+    expect(b.answer(sent!.id, { choice: "approve" })).toBe(true);
+    expect(b.answer(sent!.id, { choice: "approve" })).toBe(false);
+    expect(b.answer("nope", { choice: "approve" })).toBe(false);
+    await expect(p).resolves.toEqual({ choice: "approve" });
+  });
+
+  it("turns a choice the request does not allow into cancel", async () => {
+    const b = new ReviewBroker();
+    let id = "";
+    const p = b.ask((r) => ((id = r.id), true), review, false);
+    b.answer(id, { choice: "ignore" });
+    await expect(p).resolves.toEqual({ choice: "cancel" });
+    const q = b.ask((r) => ((id = r.id), true), review, true);
+    b.answer(id, { choice: "yes please" });
+    await expect(q).resolves.toEqual({ choice: "cancel" });
+  });
+
+  it("cancels at once without a window, and cancels all on reload", async () => {
+    const b = new ReviewBroker();
+    await expect(b.ask(() => false, review, true)).resolves.toEqual({ choice: "cancel" });
+    const p1 = b.ask(() => true, review, true);
+    const p2 = b.ask(() => true, review, false);
+    expect(b.size).toBe(2);
+    b.cancelAll();
+    await expect(Promise.all([p1, p2])).resolves.toEqual([{ choice: "cancel" }, { choice: "cancel" }]);
+    expect(b.size).toBe(0);
   });
 });

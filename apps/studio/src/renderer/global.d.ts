@@ -35,6 +35,11 @@ declare global {
       /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
       onEvent: (cb: (payload: unknown) => void) => () => void;
+      /** Thẻ duyệt cấu hình repo (T-116): main hỏi, thẻ trả lời đúng id một lần. */
+      repoReview?: {
+        onRequest: (cb: (req: unknown) => void) => () => void;
+        answer: (id: string, answer: { choice: "approve" | "ignore" | "cancel"; cancelText?: string }) => Promise<boolean>;
+      };
       /** Pane Xem trước: main giữ WebContentsView và tự kiểm lại URL (chỉ loopback). */
       preview?: {
         open: (url: string) => Promise<boolean>;

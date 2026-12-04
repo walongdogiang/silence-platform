@@ -113,7 +113,7 @@ Hook dạng lệnh trong `.claude/settings.json` và server trong `.mcp.json` ch
 - **Hash:** sha256 của danh sách mục, nên sửa vô hại (quyền, model, định dạng) không làm hỏi lại. Bản duyệt lưu theo workspace ở `<dataDir>/repo-config-approvals.jsonl`; `repo_config.approve` chỉ nhận hash khớp với nội dung trên đĩa lúc đó.
 - **`session.create`:** chưa duyệt thì trả lỗi JSON-RPC `-32010` (`REPO_CONFIG_REVIEW`) kèm `data.review`. Client duyệt (`repo_config.approve`) rồi gọi lại, hoặc gọi lại với `repo_config: "ignore"`: khi đó adapter dùng `settingSources: ['user']`, không nạp `CLAUDE.md`, skill, hook, MCP, `.claude/settings.local.json` của repo. Không người trông thì tự chạy kiểu `ignore` và ghi audit.
 - **Mỗi lượt:** lõi quét lại; cấu hình đổi sang nội dung chưa duyệt thì `session.prompt` trả `-32010`, lượt không chạy.
-- **Studio:** main hiện hộp thoại native liệt kê các mục (`apps/studio/src/main/repoReview.ts`) với Cho phép / Chạy không dùng cấu hình repo / Huỷ; giữa session chỉ có Cho phép / Huỷ.
+- **Studio:** main (`apps/studio/src/main/repoReview.ts`: `callReviewed`, `ReviewBroker`) nhờ renderer hiện thẻ trong app (`RepoTrustCard.tsx`, T-116; spec `docs/frontend/layout.md` → Duyệt cấu hình repo) với Cho phép / Chạy không dùng cấu hình repo / Huỷ; giữa session chỉ có Cho phép / Huỷ. Main chỉ nhận câu trả lời từ cửa sổ chính, cho đúng id đang chờ, lựa chọn không hợp lệ tính là Huỷ; không có cửa sổ hoặc cửa sổ tải lại thì Huỷ.
 
 ## Ánh xạ tool Claude → tên trung lập
 

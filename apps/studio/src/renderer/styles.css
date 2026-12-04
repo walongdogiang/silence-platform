@@ -3504,6 +3504,23 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .delete-chat-dialog h3 svg { color: var(--error); flex: none; }
 .confirm-ico { display: inline-flex; color: var(--text-secondary); }
 .confirm-ico.danger { color: var(--error); }
+/* Repo config review card (RepoTrustCard.tsx, T-116): one line, path chip, details folded. */
+.unsaved-dialog.repo-trust { width: min(480px, 100%); max-height: calc(100vh - 48px); overflow: auto; }
+.repo-trust h3 { display: flex; align-items: center; gap: 8px; }
+.repo-trust-ico { color: var(--warning); flex: none; }
+.unsaved-dialog.repo-trust p { margin-bottom: 10px; }
+.repo-trust-path { font-family: var(--mono); font-size: var(--font-size-sm); color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 5px 10px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.repo-trust-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+.repo-trust-toggle:hover { color: var(--text-primary); }
+.repo-trust-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.repo-trust-list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); max-height: 240px; overflow: auto; font-size: var(--font-size-sm); }
+.repo-trust-list li { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-top: 1px solid var(--border-subtle); }
+.repo-trust-list li:first-child { border-top: 0; }
+.repo-trust-meta { color: var(--text-secondary); overflow-wrap: anywhere; }
+.repo-trust-list code { font-family: var(--mono); color: var(--text-primary); overflow-wrap: anywhere; white-space: pre-wrap; }
+.repo-trust-note { color: var(--text-secondary); font-style: italic; }
+.repo-trust .unsaved-actions { margin-top: 16px; flex-wrap: wrap; }
+.repo-trust-foot { margin-top: 8px; font-size: var(--font-size-xs, 11px); color: var(--text-secondary); text-align: right; }
 .delete-chat-name { color: var(--text-primary); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .delete-chat-archive { margin-right: auto; }
 .delete-chat-confirm:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 14%, var(--surface-2)); }

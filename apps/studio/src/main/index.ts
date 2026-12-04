@@ -8,13 +8,15 @@ import { installPreview } from "./preview";
 import { isPngBytes } from "./clipboardImage";
 import { startCore, type CoreHandle } from "./core";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
-import { REVIEW_CANCELLED, reviewDialog, reviewFromError } from "./repoReview";
+import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../../../");
 
 let win: BrowserWindow | null = null;
 let keepAwakeId: number | null = null;
+/** Repo config cards waiting for the user (T-116); a closed or reloaded window cancels them. */
+const reviews = new ReviewBroker();
 
 /** Báo khi người dùng không nhìn cửa sổ: thông báo desktop và/hoặc nháy taskbar. */
 function notifyAway(notice: Notice, opts: { notify: boolean; flash: boolean }): boolean {
@@ -71,7 +73,11 @@ function createWindow() {
   // Cửa sổ đã hủy thì bỏ tham chiếu, để không ai gửi IPC vào webContents đã chết.
   win.on("closed", () => {
     win = null;
+    reviews.cancelAll();
   });
+  // A reloaded or crashed page lost its cards: cancel them so the core call does not hang.
+  win.webContents.on("did-finish-load", () => reviews.cancelAll());
+  win.webContents.on("render-process-gone", () => reviews.cancelAll());
   // Người dùng quay lại cửa sổ thì thôi nháy taskbar.
   win.on("focus", () => win?.flashFrame(false));
   // Link trong câu trả lời của model không được thay giao diện app hay mở cửa sổ mới:
@@ -132,6 +138,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("win-close", () => win?.close());
   // Pane Xem trước: trang localhost trong WebContentsView riêng (sandbox, session riêng, chỉ loopback).
   installPreview(ipcMain, () => win);
+  // Answer from the repo config card; only the main window may answer, only a pending id counts.
+  ipcMain.handle("silence-repo-review-answer", (e, id: unknown, answer: unknown) => {
+    if (e.sender !== liveContents()) return false;
+    return reviews.answer(id, answer);
+  });
   // RPC errors travel as `{ error }` values, not rejections: Electron prints a stack trace for every
   // rejected handler, and expected errors (e.g. `unknown session` for a chat restored from the last
   // run) are handled by the renderer. The preload turns `{ error }` back into a thrown Error.
@@ -229,23 +240,22 @@ async function routedRpc(method: string, params?: unknown): Promise<unknown> {
   }
 }
 
-/** Call the core; when it asks for a repo config review (1.6), ask the user and retry once. */
-async function callCoreReviewed(c: CoreHandle, method: string, params: Record<string, unknown>): Promise<unknown> {
-  try {
-    return await c.client.call(method, params);
-  } catch (err) {
-    const review = reviewFromError(err);
-    if (!review) throw err;
-    const atCreate = method === "session.create";
-    const d = reviewDialog(review, atCreate);
-    const opts = { type: "warning" as const, title: "5ilence", message: d.message, detail: d.detail, buttons: d.buttons, cancelId: d.cancelId, defaultId: d.cancelId, noLink: true };
-    const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
-    const choice = d.choices[response] ?? "cancel";
-    if (choice === "cancel") throw new Error(REVIEW_CANCELLED);
-    if (choice === "ignore") return c.client.call(method, { ...params, repo_config: "ignore" });
-    await c.client.call("repo_config.approve", { workspace: review.workspace, hash: review.hash });
-    return c.client.call(method, params);
-  }
+/** Call the core; a repo config review (1.6) shows the in-app card, then retries once. */
+function callCoreReviewed(c: CoreHandle, method: string, params: Record<string, unknown>): Promise<unknown> {
+  const ask = (review: RepoReview, atCreate: boolean) =>
+    reviews.ask(
+      (req) => {
+        const wc = liveContents();
+        if (!wc) return false;
+        wc.send("silence-repo-review", req);
+        if (win?.isMinimized()) win.restore();
+        win?.focus();
+        return true;
+      },
+      review,
+      atCreate,
+    );
+  return callReviewed((m, p) => c.client.call(m, p), ask, method, params);
 }
 
 ipcMain.handle("silence-core", async (_e, method: string, params?: unknown) => {

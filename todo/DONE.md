@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-05 · T-116 Hộp duyệt cấu hình repo gọn, dạng thẻ trong app · PR #171 · [chi tiết](tasks/archive/T-116-repo-trust-card.md)
 2026-12-05 · T-103.11 Rewind trên `chat.jsonl` + bản chụp git, thêm "chỉ trả code" (phần lõi) · PR #170 · [chi tiết](tasks/T-103-multi-ai/T-103.11-rewind-chat-store.md)
 2026-12-05 · T-115 Plan mode với Claude không hiện banner "Duyệt plan" (ExitPlanMode rỗng) · PR #169 · [chi tiết](tasks/archive/T-115-plan-submit-empty.md)
 2026-12-05 · T-103.9 Lõi cưỡng chế Plan, Risk Engine bóc vỏ lệnh, code dùng chung của adapter · PR #166 · [chi tiết](tasks/T-103-multi-ai/T-103.9-core-mode-enforcement.md)
