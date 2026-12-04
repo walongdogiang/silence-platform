@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-115-plan-submit-empty
-pr:
+pr: 169
 created: 2026-12-05
 updated: 2026-12-05
 ---
