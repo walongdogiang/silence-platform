@@ -28,6 +28,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | Kênh truyền (MessagePort, cặp trong bộ nhớ cho test) | `packages/core/src/api/transport.ts` (`portTransport`, `memoryPair`) |
 | Đăng ký method của lõi | `packages/core/src/core.ts::createCore` |
 | Entry khi chạy trong `utilityProcess` | `packages/core/src/host/utility.ts` |
+| Studio nạp lõi từ đâu (ưu tiên `packages/core/dist` của chính checkout, kể cả worktree; không có thì theo `node_modules`) | `apps/studio/src/main/core.ts` (`coreDir`, `coreEntry`, `coreModuleUrl`, `startCore`) |
 | Interface `Backend`, `ToolCall`, `Decision`, sự kiện | `packages/core/src/backends/types.ts` (spec `docs/adapters/protocol.md`) |
 | Risk Engine (phân tầng rủi ro lệnh/tool) | `packages/core/src/risk/classify.ts` (`classify`, `classifyCommand`, `Verdict`, `shellPattern`); parser `risk/command.ts`; policy `packages/core/policy/default_policy.yaml` + `corpus.yaml`; spec `docs/security/` |
 | Chat của lõi (`chat.jsonl`), event log từng session, audit, ẩn secret | `packages/core/src/store/chatLog.ts` (`ChatLog`, `<dataDir>/chats/<id>/chat.jsonl`, ghi ở `SessionManager.toChat`/`chat`; tên, lưu trữ, nhập chat cũ: `SessionManager.chatRecord`/`ensureChatStart`, đọc ở `list`/`title`), `store/eventLog.ts` (`EventLog`, `<dataDir>/sessions/<id>/events.jsonl`), `store/audit.ts` (`AuditLog`), `store/redact.ts`; ghi tuần tự theo file `store/jsonl.ts` |
