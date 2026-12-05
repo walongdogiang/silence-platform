@@ -72,6 +72,8 @@ export type ChatThread = {
   archived?: boolean;
   /** Đánh dấu chưa đọc (tay); tự xoá khi mở thread. */
   unread?: boolean;
+  /** AI that answers the next turn (T-103.5); missing = Claude. */
+  cli?: "claude" | "codex" | "agy";
 };
 
 /** `applied`: Engine already wrote the file (Balanced) — card offers Undo, not Apply/Reject. */

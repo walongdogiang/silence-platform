@@ -33,7 +33,7 @@ import {
 } from "react";
 import { modelName, modelTitle, pickerRows } from "../theme/modelsPrefs";
 import { MODE_LABEL, looksLikeEditRequest, type SessionMode } from "../modes";
-import type { ContextUsage, ModelInfo } from "../types";
+import type { CliId, ContextUsage, ModelInfo } from "../types";
 import { contextLevel, contextPct, contextTip, fmtTok, usageRows as contextRows } from "../contextUsage";
 import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles } from "../pastedImages";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
@@ -101,6 +101,13 @@ function UsageRing(props: { pct: number; size?: number }) {
   );
 }
 
+/** AIs the chat can hand a turn to, in menu order (product names, not translated). */
+export const CLIS: Array<{ id: CliId; name: string }> = [
+  { id: "claude", name: "Claude" },
+  { id: "codex", name: "Codex" },
+  { id: "agy", name: "agy" },
+];
+
 export function Composer(props: {
   prompt: string;
   onPrompt: (v: string) => void;
@@ -116,6 +123,9 @@ export function Composer(props: {
   mode: SessionMode;
   /** Permission mode picker shown right after the mode menu (Ask is a permission mode now). */
   permMenu?: ReactNode;
+  /** AI of the chat (T-103.5): picker right before the model button. Not Claude → the model menu is locked to that CLI's default. */
+  cli?: CliId;
+  onCli?: (cli: CliId) => void;
   model: string;
   models: ModelInfo[];
   onModel: (id: string) => void;
@@ -136,6 +146,10 @@ export function Composer(props: {
   const t = useT();
   const [modeOpen, setModeOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [cliOpen, setCliOpen] = useState(false);
+  const cliRef = useRef<HTMLDivElement>(null);
+  /** Another AI than Claude: the model list (Claude's) does not apply. */
+  const otherCli = props.cli && props.cli !== "claude" ? CLIS.find((c) => c.id === props.cli) : undefined;
   const [modelQ, setModelQ] = useState("");
   /** Open submenu of the model menu (Effort). */
   const [sub, setSub] = useState<null | "effort">(null);
@@ -220,17 +234,19 @@ export function Composer(props: {
   }, [modelOpen]);
 
   useEffect(() => {
-    if (!modeOpen && !modelOpen && !filesOpen) return;
+    if (!modeOpen && !modelOpen && !filesOpen && !cliOpen) return;
     function onDoc(e: MouseEvent) {
       const t = e.target as Node;
       if (!modeRef.current?.contains(t)) setModeOpen(false);
       if (!modelRef.current?.contains(t)) setModelOpen(false);
+      if (!cliRef.current?.contains(t)) setCliOpen(false);
       if (!filesRef.current?.contains(t)) setFilesOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setModeOpen(false);
         setModelOpen(false);
+        setCliOpen(false);
         setFilesOpen(false);
         setShowUsage(false);
       }
@@ -241,7 +257,7 @@ export function Composer(props: {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [modeOpen, modelOpen, filesOpen]);
+  }, [modeOpen, modelOpen, filesOpen, cliOpen]);
 
   function pick(id: (typeof MODES)[number]["id"]) {
     setPicked(id);
@@ -253,7 +269,7 @@ export function Composer(props: {
   const hasText = Boolean(props.prompt.trim());
   const hasInput = hasText || images.length > 0;
   // Chỉ model trong catalog khai báo `vision`; Auto tự chọn model đọc được ảnh.
-  const noVision = images.length > 0 && Boolean(selected) && !selected?.vision;
+  const noVision = !otherCli && images.length > 0 && Boolean(selected) && !selected?.vision;
   const canSend = !props.busy && !props.disabled && hasInput && !noVision;
 
   /** Thêm ảnh từ dán / kéo-thả / chọn file: thu nhỏ, kiểm giới hạn, cộng vào danh sách. */
@@ -558,27 +574,74 @@ export function Composer(props: {
           ) : null}
         </div>
         {props.permMenu}
+        {props.cli && props.onCli ? (
+          <div className="mode-dd" ref={cliRef}>
+            <button
+              type="button"
+              className="model-trigger cli-trigger"
+              aria-haspopup="menu"
+              aria-expanded={cliOpen}
+              aria-label={t("cli.pick")}
+              title={t("cli.tip")}
+              onClick={() => {
+                setCliOpen((v) => !v);
+                setModeOpen(false);
+                setModelOpen(false);
+              }}
+            >
+              <span className="model-trigger-name">{CLIS.find((c) => c.id === props.cli)?.name ?? props.cli}</span>
+              <ChevronDown size={12} className={cliOpen ? "mode-chev open" : "mode-chev"} />
+            </button>
+            {cliOpen ? (
+              <div className="mode-menu cli-menu" role="menu" aria-label={t("cli.pick")}>
+                {CLIS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={props.cli === c.id}
+                    className={`mode-item${props.cli === c.id ? " active" : ""}`}
+                    onClick={() => {
+                      props.onCli?.(c.id);
+                      setCliOpen(false);
+                    }}
+                  >
+                    <span>{c.name}</span>
+                    {props.cli === c.id ? <Check size={13} className="mode-check" /> : <span />}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="mode-dd" ref={modelRef}>
           <button
             type="button"
             className="model-trigger"
             aria-haspopup="menu"
             aria-expanded={modelOpen}
+            disabled={Boolean(otherCli)}
+            title={otherCli ? t("cli.modelLocked", { cli: otherCli.name }) : undefined}
             onClick={() => {
               setModelOpen((v) => !v);
               setModeOpen(false);
+              setCliOpen(false);
             }}
           >
             {/* Short name (the vendor prefix is implied by the source) + the effort in use. */}
             <span className="model-trigger-name">
-              {props.model === "auto" ? t("model.default") : shortModelName(selectedName ?? props.model)}
+              {otherCli
+                ? t("cli.defaultModel", { cli: otherCli.name })
+                : props.model === "auto"
+                  ? t("model.default")
+                  : shortModelName(selectedName ?? props.model)}
             </span>
-            {showEffort && effortShown ? (
+            {showEffort && effortShown && !otherCli ? (
               <span className="model-trigger-effort">{t(`effort.${effortShown}`)}</span>
             ) : null}
             <ChevronDown size={12} className={modelOpen ? "mode-chev open" : "mode-chev"} />
           </button>
-          {modelOpen ? (
+          {modelOpen && !otherCli ? (
             <div
               className="mode-menu model-menu"
               role="menu"

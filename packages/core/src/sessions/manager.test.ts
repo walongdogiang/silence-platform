@@ -189,12 +189,12 @@ describe("SessionManager", () => {
     const strip = recs.map(({ v: _v, seq: _s, ts: _t, ...body }) => body);
     expect(strip).toEqual([
       { type: "chat.start", cwd: path.resolve(t.ws), backend: "claude", mode: "agent" },
-      { type: "user", turn: 1, text: "read a.txt", context_chars: "attached file".length },
+      { type: "user", turn: 1, text: "read a.txt", cli: "claude", context_chars: "attached file".length },
       { type: "link", cli: "claude", session: "b-1" },
       { type: "tool", turn: 1, cli: "claude", name: "read", summary: "read a.txt", ok: true },
       { type: "assistant", turn: 1, cli: "claude", text: "answer 1 [REDACTED]", ref: "msg-1" },
       { type: "turn_end", turn: 1, stop: "completed" },
-      { type: "user", turn: 2, text: "again" },
+      { type: "user", turn: 2, text: "again", cli: "claude" },
       { type: "tool", turn: 2, cli: "claude", name: "read", summary: "read a.txt", ok: true },
       { type: "assistant", turn: 2, cli: "claude", text: "answer 2 [REDACTED]", ref: "msg-2" },
       { type: "turn_end", turn: 2, stop: "completed" },

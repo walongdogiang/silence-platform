@@ -12,7 +12,8 @@ export const LOG_VERSION = 1;
 /** What the core writes now. */
 export type LogBody =
   | { type: "session.start"; cwd: string; backend: string; model?: string; mode: string; title?: string }
-  | { type: "session.backend"; backendSessionId: string }
+  /** `cli` = whose session it is (T-103.5); missing in older logs: `session.start.backend`. */
+  | { type: "session.backend"; backendSessionId: string; cli?: string }
   | { type: "decision"; callId: string; tool: string; tier: string; codes: string[]; action: string; by: "policy" | "user" | "remembered" | "unattended" }
   /** `round` 0 = first check of a turn, then one per fix round (absent in logs before T-032.6). */
   | { type: "verify"; ok: boolean; commands: string[]; output?: string; round?: number }
@@ -40,7 +41,19 @@ export interface SessionSummary {
   startedAt: string;
   updatedAt: string;
   records: number;
+  /** Claude's session of this chat (title, rename, delete, metrics read Claude's store). */
   backendSessionId?: string;
+}
+
+/** Latest session id of `cli` in a chat's event log (records without `cli` belong to the starting backend). */
+export function backendSession(recs: LogRecord[], cli: string): string | undefined {
+  const start = recs.find((r) => r.body.type === "session.start");
+  const first = start?.body.type === "session.start" ? start.body.backend : "claude";
+  for (let i = recs.length - 1; i >= 0; i--) {
+    const b = recs[i]!.body;
+    if (b.type === "session.backend" && (b.cli ?? first) === cli) return b.backendSessionId;
+  }
+  return undefined;
 }
 
 const SAFE_ID = /^[A-Za-z0-9._-]{1,128}$/;
@@ -89,7 +102,7 @@ export class EventLog {
       const recs = await this.read(id);
       const start = recs.find((r) => r.body.type === "session.start");
       if (!start || start.body.type !== "session.start") continue;
-      const backendRec = [...recs].reverse().find((r) => r.body.type === "session.backend");
+      const claude = backendSession(recs, "claude");
       out.push({
         id,
         cwd: start.body.cwd,
@@ -98,7 +111,7 @@ export class EventLog {
         startedAt: start.ts,
         updatedAt: recs.at(-1)?.ts ?? start.ts,
         records: recs.length,
-        ...(backendRec?.body.type === "session.backend" ? { backendSessionId: backendRec.body.backendSessionId } : {}),
+        ...(claude ? { backendSessionId: claude } : {}),
       });
     }
     return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
