@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-06 · T-100 Studio chạy từ worktree dùng lõi của chính worktree · PR #184 · [chi tiết](tasks/archive/T-100-core-from-checkout.md)
+2026-12-06 · T-103.13 Rewind "tóm tắt từ đây / tới đây" cho mọi CLI · PR #186 · [chi tiết](tasks/T-103-multi-ai/T-103.13-rewind-summarize.md)
 2026-12-05 · T-119 Test lõi chạy git không còn đỏ vì hạn 5 giây · PR #181 · [chi tiết](tasks/archive/T-119-git-test-timeouts.md)
 2026-12-05 · T-114 Nới hạn test lõi chạy git · bỏ: gộp vào T-119
 2026-12-05 · T-083 Test worktrees quá 5 s · bỏ: gộp vào T-119
