@@ -144,3 +144,19 @@ export function folderBadges(badges: Readonly<Record<string, Badge>>): Map<strin
   }
   return out;
 }
+
+/** `fs.changed` folder meaning "too many changes, read everything again" (T-109). */
+export const CHANGED_ALL = "*";
+
+/**
+ * What the Explorer does with one `fs.changed` (T-109): folders already read that changed are read
+ * again when they are open (the root always is), and forgotten when closed (opening reads them fresh).
+ * Folders never read are left alone. `["*"]` = every folder already read changed.
+ */
+export function dirsToReload(changed: readonly string[], dirs: ReadonlyMap<string, DirState>, expanded: ReadonlySet<string>): { reload: string[]; drop: string[] } {
+  const hit = changed.includes(CHANGED_ALL) ? [...dirs.keys()] : changed.filter((d) => dirs.has(d));
+  const reload: string[] = [];
+  const drop: string[] = [];
+  for (const d of new Set(hit)) (d === "" || expanded.has(d) ? reload : drop).push(d);
+  return { reload, drop };
+}

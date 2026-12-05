@@ -21,7 +21,7 @@ describe("routeRpc (T-034: core only)", () => {
 
   it("passes core methods through, renames the Engine-era ones", () => {
     const p = { session_id: "s", keep_user_turns: 1 };
-    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.fork", "session.context", "fs.tree", "fs.list", "fs.git_status", "terminal.start", "worktree.status", "models.list", "metrics.summary"]) {
+    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.fork", "session.context", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "metrics.summary"]) {
       expect(routeRpc(m, p, true)).toEqual({ to: "core", method: m, params: p });
     }
     expect(routeRpc("chat.title", { session_id: "s", text: "x" }, true)).toEqual({ to: "core", method: "session.title", params: { session_id: "s" } });

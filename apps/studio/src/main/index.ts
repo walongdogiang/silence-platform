@@ -217,6 +217,8 @@ async function connectCore(): Promise<void> {
     });
     core.client.onNotification((method, params) => {
       if (method === "session.event") sendToRenderer(params);
+      // Explorer auto-refresh (T-109); App ignores payloads without `event`.
+      else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
     });
     const info = await core.client.call("core.info");
     console.log("[core] ready", JSON.stringify(info));
