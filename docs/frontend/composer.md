@@ -46,9 +46,16 @@ Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`
 
 Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" trong `chat.md`; gợi ý sang mode không còn trong menu bị bỏ qua). Mode chỉ đọc (Plan/Ask): không có `write`/`edit`/`shell`/`task`, chỉ MCP tool có `readOnlyHint`; Engine từ chối tool ghi kể cả khi model tự gọi. Sub-agent ghi file luôn đi qua permission + diff như agent chính. Mode được đồng bộ bằng `session.set_mode` trước mỗi `session.prompt`.
 
+## Chọn AI (T-103.5)
+
+- Nút **Claude ▾** (`cli-trigger`, kiểu như nút model) đứng ngay trước nút model, chỉ khi lõi chạy và đã có phiên. Menu: Claude, Codex, agy (tên sản phẩm, không dịch), ✓ ở AI đang chọn. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
+- Lựa chọn là của **chat** (`ChatThread.cli`, lưu cùng lịch sử; thiếu = Claude) và áp từ tin kế: Studio gửi `cli` trên mọi `session.prompt`; lõi đổi CLI giữa hai lượt và gửi phần chuyển giao (`docs/adapters/protocol.md` → Đổi AI giữa chat). CLI chưa cài hay không mở được → thẻ lỗi trong chat, lõi giữ CLI cũ.
+- Chọn Codex hoặc agy: nút model hiện `<CLI> default model`, bị khoá (`disabled`, tooltip giải thích danh sách là của Claude), không hiện effort, không chặn gửi ảnh theo `vision`. Về Claude thì model + effort đã chọn dùng lại.
+- Chưa có: tên AI dưới mỗi câu trả lời (T-124).
+
 ## Model và Effort
 
-Từ T-034 mọi chat chạy trên lõi TS bằng Claude (Agent SDK), nên menu model chỉ còn model Claude; Auto (chọn model theo việc), nguồn model (OpenRouter / Claude API / Claude CLI), API key và trần chi phí đã gỡ cùng Engine Rust.
+Từ T-034 menu model chỉ còn model Claude (Codex/agy chạy model mặc định của chúng, xem **Chọn AI**); Auto (chọn model theo việc), nguồn model (OpenRouter / Claude API / Claude CLI), API key và trần chi phí đã gỡ cùng Engine Rust.
 
 - **Danh sách**: `models.list` của lõi (`packages/core/src/models/catalog.ts`). Có phiên Claude đang chạy thì lấy đúng danh sách Claude Code báo (`Query.supportedModels()`), chưa có thì dùng danh sách cố định Opus / Sonnet / Haiku / Fable. Studio tải lại danh sách khi mở app và sau mỗi lượt xong. Không còn công tắc bật/tắt từng model.
 - **Mặc định / Default** luôn là dòng đầu (icon ✦): không gửi model, Claude Code dùng model mặc định của user. Trong code giá trị này vẫn là `auto`.

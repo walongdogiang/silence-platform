@@ -42,3 +42,31 @@ describe("Composer Stop", () => {
     expect(out).toContain('title="Enter"');
   });
 });
+
+describe("Composer AI picker (T-103.5)", () => {
+  const render = (over: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      <LangContext.Provider value="en">
+        <Composer {...base} busy={false} {...over} />
+      </LangContext.Provider>,
+    );
+
+  it("shows the chat's AI before the model button; Claude keeps the model menu", () => {
+    const out = render({ cli: "claude", onCli: () => {} });
+    expect(out).toContain('aria-label="AI for this chat"');
+    expect(out.indexOf("cli-trigger")).toBeLessThan(out.indexOf('class="model-trigger"'));
+    expect(out).toMatch(/cli-trigger[\s\S]*?>Claude</);
+    expect(out).not.toContain("default model</span>");
+  });
+
+  it("another AI: the model button is locked to that CLI's default", () => {
+    const out = render({ cli: "codex", onCli: () => {}, model: "opus" });
+    expect(out).toMatch(/cli-trigger[\s\S]*?>Codex</);
+    expect(out).toContain("Codex default model");
+    expect(out).toMatch(/class="model-trigger"[^>]*disabled=""/);
+  });
+
+  it("no picker without a chat to switch (onCli missing)", () => {
+    expect(render({ cli: "claude" })).not.toContain("cli-trigger");
+  });
+});

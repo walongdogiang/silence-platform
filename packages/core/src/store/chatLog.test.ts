@@ -49,11 +49,21 @@ describe("ChatLog", () => {
     await log.append("c1", { type: "link", cli: "codex", session: "t-1" });
     await log.append("c1", { type: "link", cli: "claude", session: "b-2" });
     const s = await log.state("c1");
-    expect(s).toMatchObject({ cwd: "D:/x", backend: "claude", turns: 2, updatedAt: expect.any(String) });
+    expect(s).toMatchObject({ cwd: "D:/x", backend: "claude", cli: "claude", turns: 2, updatedAt: expect.any(String) });
     expect([...s.links]).toEqual([
       ["claude", "b-2"],
       ["codex", "t-1"],
     ]);
+  });
+
+  it("state: cli is the CLI of the last user turn, else the starting backend (T-103.5)", async () => {
+    const log = new ChatLog(tmp());
+    await log.append("c1", { type: "chat.start", cwd: "D:/x", backend: "codex", mode: "agent" });
+    await log.append("c1", { type: "user", turn: 1, text: "a" });
+    expect((await log.state("c1")).cli).toBe("codex");
+    await log.append("c1", { type: "user", turn: 2, text: "b", cli: "agy" });
+    await log.append("c1", { type: "user", turn: 3, text: "c", cli: "claude" });
+    expect(await log.state("c1")).toMatchObject({ backend: "codex", cli: "claude", turns: 3 });
   });
 
   it("state: a user title wins over a later CLI title; the last archived record counts; remove deletes the folder", async () => {
