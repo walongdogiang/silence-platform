@@ -79,6 +79,27 @@ export const CHILD_SYSTEM = [
   "Answer once, in the format asked, and be concrete (file, line, why).",
 ].join(" ");
 
+/** System prompt of the session that summarizes part of a chat (`session.summarize`, T-103.13). */
+export const SUMMARY_SYSTEM = [
+  "You are started by 5ilence in a fresh session to summarize part of a chat between a user and AI coding assistants.",
+  "Do not use tools and do not ask the user questions: answer once, with the summary only.",
+].join(" ");
+
+/** Longest summary kept (characters): it is sent with every later turn of the chat. */
+export const SUMMARY_MAX_CHARS = 12_000;
+
+/** First message of the summarizer: what to keep, the user's focus, the turns as data. */
+export function summaryPrompt(turns: string, instructions?: string): string {
+  const parts = [
+    "Summarize the chat turns below so an AI can continue the work from the summary alone, without them.",
+    "Keep: what the user asked for and decided, constraints and preferences they stated, files changed and why, commands and results that matter, errors and how they were solved, open questions and the next step. Drop greetings, repetition and tool chatter.",
+    "Write in the language of the chat, as plain Markdown, at most about 800 words.",
+  ];
+  if (instructions?.trim()) parts.push(`The user asks the summary to focus on: ${instructions.trim()}`);
+  parts.push(turns);
+  return parts.join("\n\n");
+}
+
 /** `git diff HEAD` of the scope (tracked changes) plus untracked files' names; "" outside git. */
 export async function workspaceDiff(cwd: string, scope: string[]): Promise<{ diff: string; untracked: string[]; cut: boolean }> {
   const paths = scope.length ? ["--", ...scope] : [];

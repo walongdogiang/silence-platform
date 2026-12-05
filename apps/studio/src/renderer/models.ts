@@ -52,7 +52,9 @@ export type ChatLine =
       /** legacy persist */ text?: string;
     }
   | { kind: "thought"; ms?: number; brief: string; body?: string }
-  | { kind: "checkpoint"; id: string; at: number; label: string; files: CheckpointFile[] };
+  | { kind: "checkpoint"; id: string; at: number; label: string; files: CheckpointFile[] }
+  /** Messages replaced by a summary (`session.summarize`, T-103.13); `turns` = user messages it stands for. */
+  | { kind: "summary"; text: string; turns: number; at: number };
 
 export type ChatThread = {
   id: string;

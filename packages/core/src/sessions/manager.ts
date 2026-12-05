@@ -25,10 +25,10 @@ import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDi
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, type EventLog } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
-import { buildDelta } from "./delta.js";
+import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
-import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
+import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 import { catalog, FALLBACK_MODELS, type CatalogModel } from "../models/catalog.js";
 
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
@@ -595,6 +595,77 @@ export class SessionManager {
     await this.chatNow(s, { type: "rewind_undo", snap: last.snap });
     this.track(this.o.audit.append({ session: s.id, kind: "session.rewind_undo", detail: { snap: last.snap, ...r } }));
     return { ok: true, ...r };
+  }
+
+  /**
+   * `session.summarize` (T-103.13, like Claude CLI's "Summarize from here / up to here"): a fresh Ask
+   * session of the chat's CLI summarizes turns `keep_user_turns + 1`… (`range: "from"`) or …`keep_user_turns`
+   * (`"upto"`), widened to whole older summaries it overlaps. `chat.jsonl` keeps the turns and gets a
+   * `summary` record; every CLI session of the chat is dropped, so the next turn starts a new one that
+   * gets the summary in place of those turns (`buildDelta`). Files are not touched. Nothing changes
+   * when the summarizer fails or is stopped.
+   */
+  async summarizeTurns(params: unknown): Promise<{ ok: true; summary: string; from_turn: number; to_turn: number }> {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    const keep = this.keepOf(p);
+    const range = p.range;
+    if (range !== "from" && range !== "upto") throw new RpcFailure(ErrorCodes.InvalidParams, 'range must be "from" or "upto"');
+    const text = str(p.text);
+    const instructions = str(p.instructions)?.slice(0, 2000);
+    const records = await this.chatRecords(s);
+    if (!records.some((r) => r.type === "chat.start")) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no conversation record to summarize");
+    const turns = records.flatMap((r) => (r.type === "user" ? [r.turn] : []));
+    const picked = records.find((r) => r.type === "user" && r.turn === keep + 1);
+    if (text && (picked?.type !== "user" || !picked.text.trim().startsWith(text.trim()))) {
+      throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
+    }
+    let from = range === "from" ? keep + 1 : 1;
+    let to = range === "from" ? Math.max(0, ...turns) : keep;
+    for (const old of activeSummaries(records)) {
+      if (old.to_turn >= from && old.from_turn <= to) {
+        from = Math.min(from, old.from_turn);
+        to = Math.max(to, old.to_turn);
+      }
+    }
+    const file = this.o.chats.file(s.id);
+    const input = from <= to ? summaryInput(records, from, to, file) : "";
+    if (!input) throw new RpcFailure(ErrorCodes.InvalidParams, "no turns to summarize there");
+
+    s.running = true;
+    let summary: string;
+    try {
+      summary = (
+        await this.runSide(s, {
+          cli: s.backend,
+          id: `sum-${randomUUID().slice(0, 8)}`,
+          prompt: summaryPrompt(input, instructions),
+          systemAppend: SUMMARY_SYSTEM,
+          maxTurns: 1,
+          decide: () => Promise.resolve<Decision>({ action: "deny", reason: "summarize from the turns in the message; do not use tools." }),
+        })
+      ).trim();
+      if (!summary) throw new Error("the AI gave no summary");
+    } catch (e) {
+      throw new RpcFailure(ErrorCodes.Internal, `summary failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      s.running = false;
+      this.pump();
+    }
+    if (summary.length > SUMMARY_MAX_CHARS) summary = `${summary.slice(0, SUMMARY_MAX_CHARS - 1)}…`;
+
+    await this.chatNow(s, { type: "summary", from_turn: from, to_turn: to, cli: s.backend, text: summary, ...(instructions ? { instructions } : {}) });
+    // Every CLI's own history still has the summarized turns: drop the sessions, the next turn starts a new one.
+    const links = (await this.o.chats.state(s.id).catch(() => null))?.links ?? new Map<string, string>();
+    for (const cli of new Set([...links.keys(), s.backend])) await this.chatNow(s, { type: "link", cli, session: "" });
+    this.denyPending(s);
+    await s.handle.close().catch(() => undefined);
+    s.backendSessionId = undefined;
+    s.linked = undefined;
+    s.handle = await this.startHandle(s);
+    this.track(this.o.audit.append({ session: s.id, kind: "session.summarize", detail: { range, from_turn: from, to_turn: to, cli: s.backend, chars: summary.length, instructions: Boolean(instructions) } }));
+    return { ok: true, summary, from_turn: from, to_turn: to };
   }
 
   /**
@@ -1601,10 +1672,31 @@ export class SessionManager {
    * permission mode, rules and clients), so its permission cards appear in the parent's chat.
    */
   private async runChild(s: Session, a: DelegateArgs, id: string): Promise<string> {
-    const backend = this.o.backends[a.cli];
-    if (!backend) throw new Error(`backend ${a.cli} is not available`);
     const prompt = childPrompt(a, await workspaceDiff(s.cwd, a.scope));
     const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    return this.runSide(s, {
+      cli: a.cli,
+      id,
+      prompt,
+      systemAppend: CHILD_SYSTEM,
+      maxTurns: CHILD_MAX_TURNS,
+      decide: (call) =>
+        call.kind === "question"
+          ? Promise.resolve<Decision>({ action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." })
+          : call.kind === "agent" && call.name === "delegate"
+            ? Promise.resolve<Decision>({ action: "deny", reason: "delegated work cannot delegate again (one level only)." })
+            : this.decide(view, call),
+    });
+  }
+
+  /**
+   * One-off session of `o.cli` beside chat `s` (Ask mode, no core tools): send `o.prompt`, resolve with
+   * its last answer when the turn completes. Used by `delegate` and by `session.summarize`.
+   */
+  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision> }): Promise<string> {
+    const backend = this.o.backends[o.cli];
+    if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
+    const { prompt, id } = o;
     return new Promise<string>((resolve, reject) => {
       let last = "";
       let failure = "";
@@ -1627,18 +1719,13 @@ export class SessionManager {
             cwd: s.cwd,
             mode: "ask",
             // The chat's model names a model of its own backend; another CLI uses its own default.
-            ...(s.model && a.cli === s.backend ? { model: s.model } : {}),
-            systemAppend: CHILD_SYSTEM,
-            limits: { maxTurns: CHILD_MAX_TURNS },
+            ...(s.model && o.cli === s.backend ? { model: s.model } : {}),
+            systemAppend: o.systemAppend,
+            limits: { maxTurns: o.maxTurns },
             ...(s.projectConfig ? {} : { projectConfig: false }),
           },
           {
-            decide: (call) =>
-              call.kind === "question"
-                ? Promise.resolve<Decision>({ action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." })
-                : call.kind === "agent" && call.name === "delegate"
-                  ? Promise.resolve<Decision>({ action: "deny", reason: "delegated work cannot delegate again (one level only)." })
-                  : this.decide(view, call),
+            decide: o.decide,
             emit: (ev) => {
               if (ev.type === "message" && ev.role === "assistant") {
                 const t = assistantText(ev.content);

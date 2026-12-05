@@ -21,6 +21,7 @@ import {
   Square,
   Volume2,
   GraduationCap,
+  ListCollapse,
 } from "lucide-react";
 import {
   useCallback,
@@ -104,6 +105,8 @@ type Turn = {
   endLine: number;
   /** Index của dòng `user` mở turn này; -1 khi turn không có tin user (Rewind / Fork from here). */
   startLine: number;
+  /** Dấu "Summarized conversation" (T-103.13): đoạn tin đã thay bằng bản tóm tắt. */
+  summary?: { text: string; turns: number };
 };
 
 function lineToStep(l: Extract<ChatLine, { kind: "narrate" }>): NarrateStep {
@@ -140,6 +143,10 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
         startLine: i,
       };
       turns.push(cur);
+    } else if (l.kind === "summary") {
+      // Một lượt riêng, không có tin user: dòng sau nó (nếu không phải tin user) thuộc về lượt mới.
+      turns.push({ user: "", traces: [], narrations: [], errors: [], endLine: i, startLine: -1, summary: { text: l.text, turns: l.turns } });
+      cur = null;
     } else if (l.kind === "worked") {
       const t = ensure(i);
       t.worked = { ms: l.ms, at: l.at };
@@ -183,13 +190,13 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
 
   // `worked` alone is not content: an orphan meta line (old history, a stray `done`) must not render
   // "Worked for —" over an empty chat.
-  const out = turns.filter((t) => t.user || t.userImages?.length || t.userImageCount || t.ai || t.narrations.length || t.thought || t.errors.length);
+  const out = turns.filter((t) => t.summary || t.user || t.userImages?.length || t.userImageCount || t.ai || t.narrations.length || t.thought || t.errors.length);
   for (const t of out) {
     if (t.ai && !t.ai.at && t.worked?.at) t.ai.at = t.worked.at;
   }
   if (busy && out.length > 0) {
     const last = out[out.length - 1];
-    if (!last.worked) last.live = true;
+    if (!last.worked && !last.summary) last.live = true;
   }
   return out;
 }
@@ -710,6 +717,8 @@ export function ChatPane(props: {
   onRewind?: (userLine: number) => void;
   /** Menu → Restore code to here (T-103.14): files back to before user line `userLine`, conversation kept. */
   onRestoreCode?: (userLine: number) => void;
+  /** Menu → Summarize from here / up to here (T-103.13): App hỏi xác nhận rồi gọi `session.summarize`. */
+  onSummarize?: (userLine: number, range: "from" | "upto") => void;
   /** Last code rewind of this chat (T-103.14): shown under the last turn; `onUndo` until the next message. */
   rewound?: { text: string; onUndo?: () => void };
   /** Menu chuột phải → Fork from here: chat mới giữ hội thoại trước dòng user `userLine`. */
@@ -877,6 +886,26 @@ export function ChatPane(props: {
         disabled: locked,
         run: done(() => props.onRestoreCode?.(turn.startLine)),
       });
+    if (on === "user" && hasUser && props.onSummarize) {
+      tail.push({
+        id: "summarize-from",
+        label: t("msgMenu.summarizeFrom"),
+        desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.summarizeFromDesc"),
+        icon: <ListCollapse size={14} />,
+        disabled: locked,
+        run: done(() => props.onSummarize?.(turn.startLine, "from")),
+      });
+      // Nothing before the first message: no "up to here".
+      if (turns.slice(0, turns.indexOf(turn)).some((x) => x.startLine >= 0 || x.summary))
+        tail.push({
+          id: "summarize-upto",
+          label: t("msgMenu.summarizeUpto"),
+          desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.summarizeUptoDesc"),
+          icon: <ListCollapse size={14} />,
+          disabled: locked,
+          run: done(() => props.onSummarize?.(turn.startLine, "upto")),
+        });
+    }
     if (on === "user" && hasUser && props.onForkFrom)
       tail.push({
         id: "fork",
@@ -999,6 +1028,18 @@ export function ChatPane(props: {
         )}
 
         {turns.map((turn, i) => {
+          if (turn.summary)
+            return (
+              <details key={i} data-turn={i} className="msg-turn msg-summary">
+                <summary>
+                  <ListCollapse size={12} aria-hidden />
+                  {t("summarize.marker")} · {t("summarize.markerTurns", { count: turn.summary.turns })}
+                </summary>
+                <div className="msg-summary-body">
+                  <MarkdownMessage text={turn.summary.text} onOpenFile={props.onOpenFile} onOpenPreview={props.onOpenPreview} workspace={props.workspace} />
+                </div>
+              </details>
+            );
           const showMeta = Boolean(
             turn.worked || turn.ai || turn.traces.length || turn.narrations.length || turn.thought || turn.live || turn.checkpoint,
           );
