@@ -9,7 +9,7 @@ size: S
 model: sonnet
 depends: []
 branch: fix/T-119-git-test-timeouts
-pr:
+pr: 181
 created: 2026-12-05
 updated: 2026-12-05
 ---
