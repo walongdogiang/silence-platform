@@ -55,7 +55,6 @@ const pane = (
     onApplyDiff={noop}
     onRejectDiff={noop}
     onShowDiff={noop}
-    onRestoreCheckpoint={noop}
     onForkChat={noop}
     onRetry={noop}
     permError

@@ -5,6 +5,8 @@ code:
   - apps/studio/src/renderer/components/ChatPane.tsx
   - apps/studio/src/renderer/components/MessageMenu.tsx
   - apps/studio/src/renderer/messageMenu.ts
+  - apps/studio/src/renderer/components/RewindDialog.tsx
+  - apps/studio/src/renderer/rewindPlan.ts
   - apps/studio/src/renderer/components/MarkdownMessage.tsx
   - apps/studio/src/renderer/components/CodeView.tsx
   - apps/studio/src/renderer/components/DiffCard.tsx
@@ -32,7 +34,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
         Explored 2 files, 4 searches ▾               ← ẩn nếu không có activity
           Reading STATE.md
         chat → claude-haiku                          ← route muted, không pill
-        Checkpoint · Restore
+        Checkpoint · 3 files                         ← chỉ thông tin, không còn nút Restore (T-103.14)
 [3] AI text
 [4] Footer: Copy · Fork Chat                         ← không hiện thời gian tin nhắn
 ```
@@ -84,8 +86,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 - Nút Fork cạnh Copy trên tin AI đã xong (`!live`); disable khi `busy`.
 - Tạo thread mới: `lines` cắt từ đầu → hết turn đó; title `Fork · …`; `forkedFromId` = thread gốc.
 - Session mới tạo bằng `session.fork` (protocol 0.1.16): Engine chép lịch sử model của session gốc, cắt đúng chỗ UI cắt, nên model thấy hội thoại trước đó. Session gốc không còn trong bộ nhớ (Engine restart) thì Engine đọc từ log. Engine cũ / lỗi → session trống như trước, ghi cảnh báo ở Output. Chat lõi (mặc định): lõi fork phiên Claude (`forkSession`), xem `docs/adapters/claude-sdk.md` → Rewind, fork.
-- Thread gốc không đổi; không revert file workspace (khác Checkpoint Restore).
-- Checkpoint Restore giờ cắt cả lịch sử model (`session.rewind`), không chỉ dòng UI. UI gửi `session.rewind` kèm `restore_files: true` **trước**: chat lõi trả `files_restored: true` (lõi trả file từ bản chụp git theo lượt, mọi CLI, T-103.11; UI cho chọn file / hoàn tác: T-103.14) → UI không tự ghi file, đọc lại file đang mở; có `not_restored` (file đổi qua shell / sửa tay, lõi để nguyên) → cảnh báo `app.restoreNotRestored` ở Output và hộp thoại. Lõi không trả được file (`files_restored` không có) → mỗi file của checkpoint ghi một dòng `app.restoreFailed` ở Output, UI không tự ghi file (T-034). Cắt bị từ chối → không đổi file, không cắt UI, báo lỗi.
+- Thread gốc không đổi; không revert file workspace (khác Rewind có trả code).
 
 ## Menu chuột phải trên tin nhắn
 
@@ -98,11 +99,12 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 | Copy message as Markdown | M | | ✓ | Nguồn gốc (như nút Copy ở chân tin AI). Tin user không có mục này (Copy đã là nguyên văn) |
 | Attach message as context | A | ✓ | ✓ | Chèn trích dẫn `> …` vào composer, dưới bản nháp đang có; không gửi |
 | Retry | T | ✓ (lượt cuối đã có trả lời / lỗi) | | Bỏ câu trả lời, gửi lại đúng tin user kèm ảnh của nó. Ảnh đã mất khỏi bộ nhớ (chỉ còn số đếm) → gửi không ảnh, mô tả phụ nói trước. Tin chỉ có ảnh vẫn Retry được |
-| Rewind to here | R | ✓ | | Mô tả phụ; hộp xác nhận `ConfirmDialog` (nêu số tin bị bỏ, focus sẵn ở Huỷ, không hoàn tác được) |
+| Rewind to here | R | ✓ | | Mô tả phụ; hộp `RewindDialog` (nêu số tin bị bỏ, ô "Also restore code", focus sẵn ở Cancel); xem **Rewind và trả code** |
+| Restore code to here | O | ✓ | | Chỉ trả file về trước tin này, hội thoại giữ nguyên (T-103.14); cùng hộp `RewindDialog` |
 | Fork from here | F | ✓ | | Mô tả phụ; tạo chat mới |
 | Fork chat | F | | ✓ | Như nút Fork ở chân tin |
 
-**Tin của user** (`UserMessage`, kiểu Claude Code): bong bóng **căn phải**, rộng theo nội dung (≤ 85%, ≤ 720px), bo 14px; ảnh dán nằm **trên** bong bóng, cũng căn phải. Tin cao quá 280px thì thu gọn (mờ dần ở đáy) với nút **Xem thêm / Thu gọn**. **Hàng ngay dưới bong bóng**, căn phải (như Claude): **giờ gửi** rồi nhóm nút. **Mặc định ẩn cả hàng** (giờ lẫn nút), rê chuột / focus vào tin mới hiện; giữ chỗ sẵn nên không nhảy layout; đang ở trạng thái "Copied" thì giữ hiện; màn hình cảm ứng luôn hiện. Chân câu trả lời AI (Copy · Fork · giờ) cũng vậy: ẩn, rê / focus vào câu trả lời mới hiện. Nút theo thứ tự **Fork from here** · **Rewind to here** (↺; hộp xác nhận rồi đưa tin về composer để sửa) · **Retry** (chỉ lượt cuối đã có trả lời hoặc lỗi) · **Copy** (icon đổi sang ✓ khoảng 1,8 giây). Tooltip kiểu Claude, hiện **phía trên** nút: tiêu đề đậm + một dòng mô tả (`data-tip-desc` của `TooltipLayer`, `data-tip-side="above"`). Fork / Quay lại / Thử lại khoá khi đang chạy bằng `aria-disabled` (không phải `disabled`) nên vẫn rê được và dòng mô tả đổi thành lý do khoá. Chân câu trả lời AI dùng cùng kiểu tooltip (Fork chat có mô tả). Không còn thanh nổi đè lên mép bong bóng.
+**Tin của user** (`UserMessage`, kiểu Claude Code): bong bóng **căn phải**, rộng theo nội dung (≤ 85%, ≤ 720px), bo 14px; ảnh dán nằm **trên** bong bóng, cũng căn phải. Tin cao quá 280px thì thu gọn (mờ dần ở đáy) với nút **Xem thêm / Thu gọn**. **Hàng ngay dưới bong bóng**, căn phải (như Claude): **giờ gửi** rồi nhóm nút. **Mặc định ẩn cả hàng** (giờ lẫn nút), rê chuột / focus vào tin mới hiện; giữ chỗ sẵn nên không nhảy layout; đang ở trạng thái "Copied" thì giữ hiện; màn hình cảm ứng luôn hiện. Chân câu trả lời AI (Copy · Fork · giờ) cũng vậy: ẩn, rê / focus vào câu trả lời mới hiện. Nút theo thứ tự **Fork from here** · **Rewind to here** (↺; hộp xác nhận rồi đưa tin về composer để sửa) · **Restore code to here** (chỉ trả file, T-103.14) · **Retry** (chỉ lượt cuối đã có trả lời hoặc lỗi) · **Copy** (icon đổi sang ✓ khoảng 1,8 giây). Tooltip kiểu Claude, hiện **phía trên** nút: tiêu đề đậm + một dòng mô tả (`data-tip-desc` của `TooltipLayer`, `data-tip-side="above"`). Fork / Quay lại / Thử lại khoá khi đang chạy bằng `aria-disabled` (không phải `disabled`) nên vẫn rê được và dòng mô tả đổi thành lý do khoá. Chân câu trả lời AI dùng cùng kiểu tooltip (Fork chat có mô tả). Không còn thanh nổi đè lên mép bong bóng.
 
 **Chân câu trả lời AI** (như Claude, thứ tự): Copy · Fork chat · **Pin as chapter** · **Read aloud** · **Record a lesson** (chỉ khi lõi TS chạy, xem mục Ghi bài học) · giờ.
 
@@ -112,9 +114,22 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 - **Chapters** (`ChapterNav`): chỉ hiện khi có ít nhất một chương. Góc trên phải khung chat: chồng gạch ngắn (mỗi chương một gạch, chương đang đọc dài và sáng hơn — chương cuối mà đầu lượt đã cuộn qua). Rê chuột / focus → danh sách tên; mục đầu luôn là **Session start** (lượt 0) nếu lượt 0 chưa ghim. Bấm → cuộn mượt tới lượt (`data-turn`).
 - **Read aloud** (`readAloud.ts`): Web Speech API của Chromium, giọng có sẵn trên máy, **chạy tại chỗ** (không gọi model, không gửi chữ đi). Đọc bản đã bỏ khối code, Markdown, URL; tiếng Việt khi có chữ có dấu, còn lại tiếng Anh; chia câu thành khúc ≤ 220 ký tự (Chromium cắt utterance dài). Nút đổi 🔊 Đọc to → ⏸ Tạm dừng → 🔊 Tiếp tục (sáng); thêm ■ **Stop reading** khi đang đọc / tạm dừng (Claude không có). Mỗi lúc một tin; đọc tin khác thì tin trước dừng; đổi phiên thì dừng. Đang đọc thì hàng chân giữ hiện. Máy không có Web Speech → không có nút.
 
-**Giờ của tin** (`MessageTime`) — cả tin user (lúc gửi, `at` trên dòng `user`; tin cũ chưa lưu `at` thì suy ra từ `worked.at − worked.ms`, vì lượt bắt đầu đúng lúc gửi; lượt chưa xong và không có `at` thì chưa có giờ) và câu trả lời AI (lúc xong lượt, `worked.at`; hiện sau Copy / Fork ở chân câu trả lời, không hiện khi đang stream). Kiểu Claude: tương đối — "just now" (< 45 giây), "28 phút trước", "3 giờ trước", "hôm qua", "2 ngày trước"; quá 7 ngày thì ngày tháng ("18 thg 11", năm khác kèm năm). Tự cập nhật bằng **một** đồng hồ chung 30 giây (dừng khi không còn tin nào). Chữ nhỏ mờ, tooltip ngày giờ đầy đủ (`Nov 20, 2026, 3:03 PM` / `20 thg 11, 2026 15:03`). Retry thuộc về tin của user (như Claude), không còn trong menu câu trả lời AI. Mục đổi hội thoại (Retry, Rewind, Fork) khoá khi đang `busy` và dòng phụ đổi thành lý do khoá. Rê chuột chọn item (một dòng sáng duy nhất), ↑↓ / Home / End di chuyển, Esc trả focus về tin nhắn. Checkpoint Restore dùng cùng `ConfirmDialog` (không còn `window.confirm`). Toast "Copied" dùng chung với nút Copy.
+**Giờ của tin** (`MessageTime`) — cả tin user (lúc gửi, `at` trên dòng `user`; tin cũ chưa lưu `at` thì suy ra từ `worked.at − worked.ms`, vì lượt bắt đầu đúng lúc gửi; lượt chưa xong và không có `at` thì chưa có giờ) và câu trả lời AI (lúc xong lượt, `worked.at`; hiện sau Copy / Fork ở chân câu trả lời, không hiện khi đang stream). Kiểu Claude: tương đối — "just now" (< 45 giây), "28 phút trước", "3 giờ trước", "hôm qua", "2 ngày trước"; quá 7 ngày thì ngày tháng ("18 thg 11", năm khác kèm năm). Tự cập nhật bằng **một** đồng hồ chung 30 giây (dừng khi không còn tin nào). Chữ nhỏ mờ, tooltip ngày giờ đầy đủ (`Nov 20, 2026, 3:03 PM` / `20 thg 11, 2026 15:03`). Retry thuộc về tin của user (như Claude), không còn trong menu câu trả lời AI. Mục đổi hội thoại (Retry, Rewind, Fork) khoá khi đang `busy` và dòng phụ đổi thành lý do khoá. Rê chuột chọn item (một dòng sáng duy nhất), ↑↓ / Home / End di chuyển, Esc trả focus về tin nhắn. Rewind dùng `RewindDialog` (không còn `window.confirm`). Toast "Copied" dùng chung với nút Copy.
 
-- **Rewind to here:** `session.rewind { session_id, keep_user_turns, text }` → Engine cắt `messages` trước tin đó, ghi `messages_replaced` vào log (bền qua restart), xoá phiên CLI, diff đang chờ, plan; audit `session.rewind`. Rồi UI cắt `lines` trước tin đó và đưa nội dung tin (và ảnh nếu còn) về composer để sửa — nháp chưa gửi giữ ở dưới, ảnh đang đính kèm trong nháp giữ lại sau ảnh của tin (`rewindImages`). **None** đụng file workspace (muốn trả file thì dùng Checkpoint → Restore). Engine từ chối (cũ, đang chờ duyệt quyền, không tìm thấy tin) → UI không cắt, báo lỗi. Session đã mất do Engine restart → chỉ cắt UI (lượt sau tạo session mới như cũ).
+- **Rewind to here:** cắt hội thoại trước tin đó (lõi cắt `chat.jsonl` và lịch sử của CLI; audit `session.rewind`), tuỳ chọn trả code. Rồi UI cắt `lines` trước tin đó, xoá diff đang chờ, plan, và đưa nội dung tin (và ảnh nếu còn) về composer để sửa — nháp chưa gửi giữ ở dưới, ảnh đang đính kèm trong nháp giữ lại sau ảnh của tin (`rewindImages`). Lõi từ chối (đang chạy lượt, không tìm thấy tin) → UI không cắt, báo lỗi. Session đã mất do lõi khởi động lại → chỉ cắt UI. Retry chỉ cắt hội thoại, không hỏi, không trả code.
+
+### Rewind và trả code (T-103.14)
+
+Lõi trả code từ bản chụp git theo lượt, mọi CLI (T-103.11). UI:
+
+1. Trước khi mở hộp, `session.rewind_preview { session_id, keep_user_turns }` → `{ restore, remove, conflict, other, unavailable? }`. Gọi lỗi → coi như `unavailable` với câu lỗi.
+2. `RewindDialog` (cùng khung, Esc / bấm nền = Cancel, focus sẵn ở Cancel, Tab vòng trong hộp):
+   - **Rewind to here:** nêu số tin bị bỏ; ô **Also restore code (n files)** tick sẵn khi có file để trả. Bỏ tick = chỉ cắt hội thoại. `unavailable` → không có ô, thêm dòng "The code can't be restored: <lý do>", vẫn cắt hội thoại được.
+   - **Restore code to here:** không có file → hộp thông báo ("No file has changed since this message" hoặc lý do `unavailable`) chỉ có nút Close.
+   - Mọi file do AI sửa / tạo (`restore`, `remove`) → dòng tóm tắt "n put back, m deleted". Có `other` (đổi qua lệnh shell) hoặc `conflict` (sửa lại sau AI: tay, chat khác) → danh sách có ô tick, nhóm theo loại; `restore`, `remove`, `other` tick sẵn, `conflict` **không** tick (nhãn cảnh báo). Không tick file nào → nút Restore code khoá; ở Rewind thì chỉ cắt hội thoại.
+3. Gọi `session.rewind { session_id, keep_user_turns, text, code: true, files }` (Rewind) hoặc thêm `conversation: false` (Restore code). `files` = các ô đang tick, luôn gửi rõ. UI không tự ghi file; xong thì đọc lại file đang mở.
+4. **Undo rewind:** sau khi trả code, dưới lượt cuối hiện dòng mờ "Code restored: n put back, m deleted · **Undo rewind**". Bấm → `session.rewind_undo`; xong thì dòng thành "Rewind undone: …", hết nút. Gửi tin mới thì dòng biến mất (lõi cũng không cho hoàn tác sau một lượt mới). Không lưu qua khi mở lại app. Hội thoại đã cắt thì không hoàn tác.
+5. Checkpoint dưới câu trả lời AI chỉ còn là thông tin ("Checkpoint · n files"); đường Restore cũ (`restore_files`) đã bỏ.
 - **Fork from here:** chat mới chứa phần **trước** tin này (UI và lịch sử model qua `session.fork`), tin này nằm sẵn trong composer của chat mới để sửa / gửi model khác. Chat cũ giữ nguyên.
 - **Ghép số tin:** UI đếm bubble user, Engine đếm tin `user` thật (bỏ tin `[view_image]`). Hai bên lệch khi một lượt lỗi ngay call đầu (Engine rollback), nên UI gửi kèm `text`: Engine tìm tin khớp gần vị trí đó (cùng vị trí, hoặc lùi về trước); tin chưa từng vào lịch sử thì không cắt gì; không thấy mà còn tin sau → từ chối thay vì cắt nhầm (`agent/history.rs` → `cut_index`).
 
@@ -195,7 +210,7 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 - Body: `DiffTable` dùng chung (xem mục dưới), 3 dòng ngữ cảnh mỗi bên. Hiện tối đa 14 hàng, có "Hiện thêm N dòng".
 - File `.svg`: header có toggle **Xem trước / Mã**, mặc định Xem trước — hình vẽ từ nội dung đề xuất (`after`, data URL trong `<img>`, nền ô caro), bấm để phóng to. Chưa Apply vẫn xem được.
 - Footer căn phải: **Reject** (ghost) rồi **Apply** (primary). Không ghi file nếu chưa Apply. Áp dụng cho mode Thận trọng (`ask`), nơi Engine stage file.
-- Lõi đã ghi file (event `diff{applied:true}`). Footer chỉ hiện "✓ Đã áp dụng"; không còn nút **Undo** từng file (T-034: `diff.apply` của Engine đã gỡ), muốn bỏ sửa đổi thì dùng Restore checkpoint (`session.rewind`). Xem `docs/security/permissions.md`. Chat trong worktree đã **Gộp vào <base>** sau sửa đổi này thì có thêm dòng mờ "Đã gộp vào <base>; muốn hoàn tác thì dùng git ở đó".
+- Lõi đã ghi file (event `diff{applied:true}`). Footer chỉ hiện "✓ Đã áp dụng"; không còn nút **Undo** từng file (T-034: `diff.apply` của Engine đã gỡ), muốn bỏ sửa đổi thì dùng Rewind / Restore code to here (`session.rewind`). Xem `docs/security/permissions.md`. Chat trong worktree đã **Gộp vào <base>** sau sửa đổi này thì có thêm dòng mờ "Đã gộp vào <base>; muốn hoàn tác thì dùng git ở đó".
 
 ## Ghi bài học
 

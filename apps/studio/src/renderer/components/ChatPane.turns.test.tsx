@@ -24,7 +24,6 @@ const render = (lines: ChatLine[], perm: Perm | null = null) =>
         onApplyDiff={noop}
         onRejectDiff={noop}
         onShowDiff={noop}
-        onRestoreCheckpoint={noop}
         onForkChat={noop}
         onRetry={noop}
       />

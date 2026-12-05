@@ -1,4 +1,4 @@
-import { Check, Copy, RefreshCw, RotateCcw } from "lucide-react";
+import { Check, Copy, FileClock, RefreshCw, RotateCcw } from "lucide-react";
 import { ForkIcon } from "./ForkIcon";
 import {
   useEffect,
@@ -44,6 +44,8 @@ export function UserMessage(props: {
   onRetry?: () => void;
   /** Quay lại đây: bỏ tin này và các tin sau, đưa tin về composer để sửa. */
   onRewind?: () => void;
+  /** Chỉ trả code về trước tin này (T-103.14), hội thoại giữ nguyên. */
+  onRestoreCode?: () => void;
   onFork?: () => void;
   onMenu: (e: ReactMouseEvent | ReactKeyboardEvent) => void;
 }) {
@@ -81,6 +83,15 @@ export function UserMessage(props: {
       icon: <RotateCcw size={14} strokeWidth={1.75} />,
       disabled: locked,
       onClick: props.onRewind,
+    });
+  if (props.onRestoreCode)
+    actions.push({
+      key: "restore-code",
+      label: t("msgMenu.restoreCode"),
+      desc: locked ? lockTip : t("msgMenu.restoreCodeDesc"),
+      icon: <FileClock size={14} strokeWidth={1.75} />,
+      disabled: locked,
+      onClick: props.onRestoreCode,
     });
   if (props.onRetry)
     actions.push({

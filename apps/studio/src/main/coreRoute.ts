@@ -40,6 +40,8 @@ const PASS = new Set([
   "session.prune",
   "session.rename",
   "session.rewind",
+  "session.rewind_preview",
+  "session.rewind_undo",
   "session.set_mode",
   "session.set_permission",
   "terminal.resize",
