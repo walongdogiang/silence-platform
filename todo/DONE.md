@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-05 · T-103.14 Studio cho rewind: "Restore code to here", hộp danh sách khi có xung đột, "Undo rewind" · PR #176 · [chi tiết](tasks/T-103-multi-ai/T-103.14-rewind-studio.md)
+2026-12-05 · T-118 Dòng ghi dở không còn làm hỏng file JSONL của lõi · PR #175 · [chi tiết](tasks/archive/T-118-jsonl-torn-tail.md)
 2026-12-05 · T-117 Giao diện Studio chỉ tiếng Anh, bỏ tiếng Việt và mục chọn ngôn ngữ · PR #172 · [chi tiết](tasks/archive/T-117-english-only-ui.md)
 2026-12-05 · T-116 Hộp duyệt cấu hình repo gọn, dạng thẻ trong app · PR #171 · [chi tiết](tasks/archive/T-116-repo-trust-card.md)
 2026-12-05 · T-103.11 Rewind trên `chat.jsonl` + bản chụp git, thêm "chỉ trả code" (phần lõi) · PR #170 · [chi tiết](tasks/T-103-multi-ai/T-103.11-rewind-chat-store.md)
