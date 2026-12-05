@@ -1,0 +1,187 @@
+// Backfill after the core died mid-turn (T-103.12): what is copied from the CLI's history, what is
+// skipped as already written, how the turn and dead hand-offs are closed, and the turn's files.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { toHistory } from "../backends/claude/history.js";
+import type { Backend, HistoryItem } from "../backends/types.js";
+import { takeSnapshot } from "../git/snapshot.js";
+import type { TranscriptMessage } from "../metrics/metrics.js";
+import { ChatLog, type ChatBody, type ChatRecord } from "../store/chatLog.js";
+import { backfill, LOST_DISPATCH, planBackfill } from "./backfill.js";
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+let seq = 0;
+const rec = (b: ChatBody): ChatRecord => ({ v: 1, seq: ++seq, ts: "t", ...b }) as ChatRecord;
+const u = (text: string, ref?: string): HistoryItem => ({ kind: "user", text, ...(ref ? { ref } : {}) });
+const a = (ref: string, text: string, stop?: string): HistoryItem => ({ kind: "assistant", ref, text, ...(stop ? { stop } : {}) });
+const t = (ref: string, name: string, p: string, ok = true): HistoryItem => ({ kind: "tool", ref, name, args: { path: p }, ok });
+
+/** Turn 1 done; turn 2 started, one answer and one tool call written before the core died. */
+const RECORDS = (): ChatRecord[] => [
+  rec({ type: "chat.start", cwd: "/w", backend: "claude", mode: "agent" }),
+  rec({ type: "user", turn: 1, text: "one" }),
+  rec({ type: "assistant", turn: 1, cli: "claude", text: "first", ref: "m1" }),
+  rec({ type: "turn_end", turn: 1, stop: "end_turn" }),
+  rec({ type: "user", turn: 2, text: "two" }),
+  rec({ type: "assistant", turn: 2, cli: "claude", text: "working", ref: "m2" }),
+  rec({ type: "tool", turn: 2, cli: "claude", name: "edit", summary: "edit a.txt", ok: true }),
+];
+
+const HISTORY: HistoryItem[] = [
+  u("one"),
+  a("m1", "first", "end_turn"),
+  u("two\n\n<context>"),
+  a("m2", "working"),
+  t("m2", "edit", "a.txt"),
+  t("m3", "write", "b.txt"),
+  a("m4", "all done", "end_turn"),
+  u("typed later in a terminal"),
+  a("m5", "not ours", "end_turn"),
+];
+
+describe("planBackfill", () => {
+  it("copies what follows the written records, up to the next typed prompt, and ends the turn", () => {
+    const p = planBackfill(RECORDS(), HISTORY, "claude");
+    expect(p.turn).toBe(2);
+    expect(p.records).toEqual([
+      { type: "tool", turn: 2, cli: "claude", name: "write", summary: "write b.txt", ok: true, backfilled: true },
+      { type: "assistant", turn: 2, cli: "claude", text: "all done", ref: "m4", backfilled: true },
+    ]);
+    expect(p.stop).toBe("end_turn");
+    expect(p.edited).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("history cut mid-turn: stop is lost", () => {
+    const p = planBackfill(RECORDS(), HISTORY.slice(0, 6), "claude");
+    expect(p.records.map((r) => r.type)).toEqual(["tool"]);
+    expect(p.stop).toBe("lost");
+  });
+
+  it("tool calls of one message finishing in another order are not written twice", () => {
+    const recs = [...RECORDS().slice(0, 6), rec({ type: "tool", turn: 2, cli: "claude", name: "edit", summary: "edit c.txt", ok: true })];
+    const hist = [u("two"), a("m2", "working"), t("m2", "edit", "a.txt"), t("m2", "edit", "c.txt")];
+    expect(planBackfill(recs, hist, "claude").records).toEqual([{ type: "tool", turn: 2, cli: "claude", name: "edit", summary: "edit a.txt", ok: true, backfilled: true }]);
+  });
+
+  it("no answer written yet: finds the turn by its prompt text", () => {
+    const recs = RECORDS().slice(0, 5);
+    const p = planBackfill(recs, [u("one"), a("m1", "first"), u("two"), a("m2", "hello", "end_turn")], "claude");
+    expect(p.records).toEqual([{ type: "assistant", turn: 2, cli: "claude", text: "hello", ref: "m2", backfilled: true }]);
+    expect(p.stop).toBe("end_turn");
+  });
+
+  it("prompt not in the history, or no history: nothing copied, the turn is lost", () => {
+    const recs = RECORDS().slice(0, 5);
+    expect(planBackfill(recs, [u("one"), a("m1", "first")], "claude")).toMatchObject({ turn: 2, records: [], stop: "lost" });
+    expect(planBackfill(RECORDS(), null, "codex")).toMatchObject({ turn: 2, records: [], stop: "lost", edited: ["a.txt"] });
+  });
+
+  it("closes hand-offs with no dispatch_end, and nothing else when every turn ended", () => {
+    const recs = [
+      ...RECORDS().slice(0, 4),
+      rec({ type: "dispatch", id: "d1", cli: "codex", permission: "read", goal: "g" }),
+      rec({ type: "dispatch", id: "d2", cli: "codex", permission: "read", goal: "g" }),
+      rec({ type: "dispatch_end", id: "d2", ok: true, ms: 5 }),
+    ];
+    const p = planBackfill(recs, null, "claude");
+    expect(p.turn).toBeUndefined();
+    expect(p.records).toEqual([{ type: "dispatch_end", id: "d1", ok: false, ms: 0, summary: LOST_DISPATCH, backfilled: true }]);
+  });
+});
+
+describe("toHistory (Claude transcript)", () => {
+  it("keeps typed prompts, answer text and tool calls; drops subagents, tool results and injected text", () => {
+    const msgs: TranscriptMessage[] = [
+      { type: "user", uuid: "u1", message: { content: "fix it" } },
+      { type: "assistant", uuid: "e1", message: { id: "msg1", content: [{ type: "text", text: "on it" }] } },
+      { type: "assistant", uuid: "e2", message: { id: "msg1", content: [{ type: "tool_use", id: "tu1", name: "Edit", input: { file_path: "C:/w/a.ts", old_string: "x", new_string: "y" } }] } },
+      { type: "assistant", uuid: "e3", parent_tool_use_id: "tu0", message: { id: "sub", content: [{ type: "text", text: "subagent" }] } },
+      { type: "user", uuid: "r1", message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: "no" }] } },
+      { type: "user", uuid: "i1", message: { content: "<system-reminder>x</system-reminder>" } },
+      { type: "assistant", uuid: "e4", message: { id: "msg2", stop_reason: "end_turn", content: [{ type: "text", text: "done" }] } },
+      { type: "assistant", uuid: "e5", message: { id: "msg3", content: [{ type: "tool_use", id: "tu2", name: "Bash", input: { command: "npm test" } }] } },
+    ];
+    expect(toHistory(msgs, "C:/w")).toEqual([
+      { kind: "user", text: "fix it", ref: "u1" },
+      { kind: "assistant", text: "on it", ref: "msg1" },
+      { kind: "tool", name: "edit", args: { path: "C:/w/a.ts", old: "x", new: "y" }, ok: false, ref: "msg1" },
+      { kind: "assistant", text: "done", ref: "msg2", stop: "end_turn" },
+      { kind: "tool", name: "shell", args: { command: "npm test" }, ok: false, ref: "msg3" },
+    ]);
+  });
+});
+
+function repo(): string {
+  const root = tmp("backfill-ws-");
+  sh(root, "init", "-q", "-b", "main");
+  sh(root, "config", "user.name", "t");
+  sh(root, "config", "user.email", "t@t");
+  writeFileSync(path.join(root, "a.txt"), "v1\n");
+  writeFileSync(path.join(root, "shell.txt"), "v1\n");
+  sh(root, "add", ".");
+  sh(root, "commit", "-q", "-m", "init");
+  return root;
+}
+
+const fakeBackend = (items: HistoryItem[] | null, calls: string[] = []): Backend => ({
+  info: { id: "claude", version: "0", capabilities: {} as never },
+  start: async () => ({}) as never,
+  ...(items ? { history: async (sid: string) => (calls.push(sid), items) } : {}),
+});
+
+async function setup(root: string, chats: ChatLog, chat: string, snap = true): Promise<void> {
+  await chats.append(chat, { type: "chat.start", cwd: root, backend: "claude", mode: "agent" });
+  await chats.append(chat, { type: "link", cli: "claude", session: "c-1" });
+  await chats.append(chat, { type: "user", turn: 1, text: "go" });
+  if (snap) await takeSnapshot(root, chat, 1);
+  await chats.append(chat, { type: "assistant", turn: 1, cli: "claude", text: "editing", ref: "m1" });
+  // The core dies here; the CLI edits b.txt (write tool) and a shell command changes shell.txt.
+  writeFileSync(path.join(root, "b.txt"), "new\n");
+  writeFileSync(path.join(root, "shell.txt"), "v2\n");
+  // After the crash the user edits a.txt by hand.
+  writeFileSync(path.join(root, "a.txt"), "hand\n");
+}
+
+const HIST: HistoryItem[] = [u("go"), a("m1", "editing"), t("m1", "write", "b.txt"), t("m2", "shell", "x"), a("m3", "done", "end_turn")];
+
+// Real git on Windows is slow under load: more than the default 5 s.
+describe("backfill", { timeout: 30_000 }, () => {
+  it("appends the missing records, the turn's files from its start snapshot, then turn_end; twice = no-op", async () => {
+    const root = repo();
+    const chats = new ChatLog(tmp("backfill-data-"));
+    await setup(root, chats, "c1");
+    const calls: string[] = [];
+    const n = await backfill({ chats, chat: "c1", cwd: root, cli: "claude", backend: fakeBackend(HIST, calls), session: "c-1" });
+    expect(calls).toEqual(["c-1"]);
+    const recs = await chats.read("c1");
+    const tail = recs.slice(-n).map(({ v: _v, seq: _s, ts: _t, ...b }) => b);
+    expect(tail.map((r) => r.type)).toEqual(["tool", "tool", "assistant", "turn_files", "turn_end"]);
+    expect(tail.every((r) => (r as { backfilled?: boolean }).backfilled)).toBe(true);
+    const files = tail.find((r) => r.type === "turn_files") as { files: Array<{ path: string; change: string; by: string }> };
+    expect(files.files.sort((x, y) => x.path.localeCompare(y.path))).toEqual([
+      { path: "a.txt", change: "modified", by: "other" },
+      { path: "b.txt", change: "added", by: "tool" },
+      { path: "shell.txt", change: "modified", by: "other" },
+    ]);
+    expect(tail.at(-1)).toEqual({ type: "turn_end", turn: 1, stop: "end_turn", backfilled: true });
+
+    expect(await backfill({ chats, chat: "c1", cwd: root, cli: "claude", backend: fakeBackend(HIST, calls), session: "c-1" })).toBe(0);
+    expect(calls).toEqual(["c-1"]); // the history is not read when no turn is open
+  });
+
+  it("no start snapshot: no turn_files; CLI without history: turn lost", async () => {
+    const root = repo();
+    const chats = new ChatLog(tmp("backfill-data-"));
+    await setup(root, chats, "c2", false);
+    await backfill({ chats, chat: "c2", cwd: root, cli: "codex", backend: fakeBackend(null), session: "c-1" });
+    const types = (await chats.read("c2")).map((r) => r.type);
+    expect(types.slice(-1)).toEqual(["turn_end"]);
+    expect(types).not.toContain("turn_files");
+    expect((await chats.read("c2")).at(-1)).toMatchObject({ stop: "lost", backfilled: true });
+  });
+});

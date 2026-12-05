@@ -15,16 +15,16 @@ export type ChatBody =
   /** A user message as typed; `images` = how many, `context_chars` = size of the attached context. */
   | { type: "user"; turn: number; text: string; images?: number; context_chars?: number }
   /** `ref` = the CLI's own id of that message. */
-  | { type: "assistant"; turn: number; cli: string; text: string; ref?: string }
+  | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */
-  | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean }
+  | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; backfilled?: boolean }
   /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind). */
-  | { type: "turn_end"; turn: number; stop: string; ref?: string }
+  | { type: "turn_end"; turn: number; stop: string; ref?: string; backfilled?: boolean }
   /**
    * Files that changed during the turn (start vs end git snapshot, T-103.11). `by: tool` = the AI
    * wrote it with a write/edit tool this turn; `other` = shell command, another chat, or a hand edit.
    */
-  | { type: "turn_files"; turn: number; files: TurnFile[] }
+  | { type: "turn_files"; turn: number; files: TurnFile[]; backfilled?: boolean }
   /**
    * A rewind to before turn `to_turn`. `conversation` = records from that turn on were cut;
    * `code` = files were put back (`snap` = snapshot taken just before, `files` = paths written or
@@ -37,12 +37,14 @@ export type ChatBody =
   | { type: "link"; cli: string; session: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
-  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string }
+  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean }
   /** Chat name (T-103.10). `user` (renamed) wins over `cli` (the name the CLI gave it); later wins within a kind. */
   | { type: "title"; text: string; by: "user" | "cli" }
   | { type: "archived"; value: boolean }
   /** The chat was made before `chat.jsonl` and its start was copied from `from` on the first write (T-103.10). */
   | { type: "imported"; from: "events" };
+// `backfilled: true` (T-103.12): written when the chat was reopened after the core died mid-turn, from
+// the CLI's own history (or, without one, only closing the turn); not seen live.
 
 export interface TurnFile {
   path: string;

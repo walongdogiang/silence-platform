@@ -7,7 +7,9 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { changedSince, diffFiles, listSnapshots, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import { changedSince, listSnapshots, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import { turnFiles } from "./turnFiles.js";
+import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
@@ -359,6 +361,8 @@ export class SessionManager {
     if (reopen) {
       // A chat older than `chat.jsonl` gets its start there before its new turns (T-103.10).
       await this.ensureChatStart(id).catch(() => undefined);
+      // The core may have died mid-turn: fill in and close that turn from the CLI's history (T-103.12).
+      await this.backfillChat(id, s.cwd, backendId, reopen.backendSessionId);
       // Turn numbers go on from the last run (T-098): `chat.jsonl`, else the chat's git snapshots.
       const st = await this.o.chats.state(id).catch(() => null);
       s.turn = st?.turns || Math.max(0, ...(await listSnapshots(s.cwd, id).catch(() => [])));
@@ -612,6 +616,17 @@ export class SessionManager {
     if (forked) forked.turn = copied;
     this.track(this.o.audit.append({ session: r.session_id, kind: "session.fork", detail: { from: s.id, ...(typeof keep === "number" ? { keep_user_turns: keep } : {}) } }));
     return { session_id: r.session_id };
+  }
+
+  /** `backfill` on reopen; a failure is audited and never stops the chat from opening. */
+  private async backfillChat(id: string, cwd: string, cli: string, fallbackSession?: string): Promise<void> {
+    try {
+      const session = (await this.o.chats.state(id)).links.get(cli) ?? fallbackSession;
+      const n = await backfill({ chats: this.o.chats, chat: id, cwd, cli, backend: this.o.backends[cli], ...(session ? { session } : {}), ...(this.o.snapshot ? { snapshot: this.o.snapshot } : {}) });
+      if (n) this.track(this.o.audit.append({ session: id, kind: "backfill", detail: { records: n } }));
+    } catch (e) {
+      this.track(this.o.audit.append({ session: id, kind: "backfill", detail: { error: e instanceof Error ? e.message : String(e) } }));
+    }
   }
 
   /** A chat of an earlier run that can be reopened: its event log, its folder still there, its backend id. */
@@ -1593,15 +1608,8 @@ export class SessionManager {
   private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, hasStart: boolean, edited: string[]): Promise<void> {
     if (hasStart) {
       try {
-        const end = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, `${turn}-end`);
-        const diff = end ? await diffFiles(s.cwd, s.id, turn, `${turn}-end`) : null;
-        const top = diff ? await repoTop(s.cwd) : null;
-        if (diff && top) {
-          const key = (p: string) => (process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p));
-          const byTool = new Set(edited.map(key));
-          const files = diff.map((f) => ({ ...f, by: byTool.has(key(path.resolve(top, f.path))) ? ("tool" as const) : ("other" as const) }));
-          await this.chatNow(s, { type: "turn_files", turn, files });
-        }
+        const files = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot);
+        if (files) await this.chatNow(s, { type: "turn_files", turn, files });
       } catch {
         /* no turn_files: this turn cannot be rewound for code */
       }

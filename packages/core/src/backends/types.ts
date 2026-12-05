@@ -173,7 +173,24 @@ export interface SessionHandle {
   close(): Promise<void>;
 }
 
+/**
+ * One entry of a CLI's own session history, in neutral form (T-103.12). `ref` is the id the live
+ * stream gives the same message (`message.messageId`), so the core can find where its record stops.
+ */
+export type HistoryItem =
+  /** A prompt the user typed (not a tool result, not text the harness injected). */
+  | { kind: "user"; text: string; ref?: string }
+  /** Answer text; `stop` = why the model stopped after it, when the history says (`end_turn`). */
+  | { kind: "assistant"; text: string; ref: string; stop?: string }
+  /** A tool call under its neutral name and arguments (as `tool.start`); `ok` false when it failed. */
+  | { kind: "tool"; name: string; args: Record<string, unknown>; ok: boolean; ref: string };
+
 export interface Backend {
   readonly info: { id: string; version: string; capabilities: Capabilities };
   start(opts: StartOptions, hooks: BackendHooks): Promise<SessionHandle>;
+  /**
+   * Read the CLI's own history of a session (T-103.12): the core fills in `chat.jsonl` after it died
+   * mid-turn. Optional: a CLI without it gets its unfinished turn closed as `lost`.
+   */
+  history?(backendSessionId: string, cwd: string): Promise<HistoryItem[]>;
 }

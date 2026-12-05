@@ -2,6 +2,7 @@
 // The core decides every tool call: the PreToolUse hook (runs before every permission rule) waits for
 // `hooks.decide`; canUseTool only reuses that decision. Hook failures block the tool (onFailure: "block").
 import {
+  getSessionMessages,
   query as sdkQuery,
   type CanUseTool,
   type HookCallbackMatcher,
@@ -11,7 +12,9 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type ContextSnapshot, type Decision, type Effort, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
+import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type ContextSnapshot, type Decision, type Effort, type HistoryItem, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
+import { toHistory } from "./history.js";
+import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
@@ -29,6 +32,8 @@ export interface ClaudeBackendOptions {
   hookTimeoutSec?: number;
   /** Reject sessions whose `apiKeySource` is not the subscription login (default true). */
   requireSubscription?: boolean;
+  /** Injected in tests; defaults to the SDK's `getSessionMessages`. */
+  sessionMessages?: (sessionId: string, dir: string) => Promise<TranscriptMessage[]>;
 }
 
 export const CLAUDE_CAPABILITIES: Capabilities = {
@@ -58,6 +63,12 @@ export class ClaudeBackend implements Backend {
     const session = new ClaudeSession(start, hooks, this.opts);
     session.run();
     return session;
+  }
+
+  /** The session's transcript as neutral items (T-103.12). */
+  async history(backendSessionId: string, cwd: string): Promise<HistoryItem[]> {
+    const read = this.opts.sessionMessages ?? (async (id: string, dir: string) => (await getSessionMessages(id, { dir })) as unknown as TranscriptMessage[]);
+    return toHistory(await read(backendSessionId, cwd), cwd);
   }
 }
 
