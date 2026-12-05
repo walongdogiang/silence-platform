@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-100-core-from-checkout
-pr:
+pr: 184
 created: 2026-12-05
 updated: 2026-12-06
 ---
