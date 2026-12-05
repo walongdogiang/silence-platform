@@ -2212,6 +2212,8 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .model-trigger:active {
   background: var(--surface-3);
 }
+/* AI picker (T-103.5): rows have no icon, so the name takes the first column. */
+.cli-menu .mode-item { grid-template-columns: minmax(0, 1fr) 14px; }
 .model-menu {
   min-width: 272px;
   max-width: 300px;
