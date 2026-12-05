@@ -12,7 +12,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 ## Tiến trình
 
 - Mỗi phiên một tiến trình `codex app-server` (NDJSON JSON-RPC qua stdio, `windowsHide`). Windows chạy `codex.cmd` qua shell với tham số cố định `app-server`.
-- Mở phiên: `initialize` (`capabilities.experimentalApi` chỉ khi có `coreTools`), `initialized`, rồi `thread/start` hoặc `thread/resume` (`StartOptions.resume`). `ready.backendSessionId` = `thread.id`.
+- Mở phiên: `initialize` (`capabilities.experimentalApi` luôn bật: `dynamicTools` cần nó), `initialized`, rồi `thread/start` hoặc `thread/resume` (`StartOptions.resume`). `ready.backendSessionId` = `thread.id`.
 - Không thấy `codex` → `start` ném lỗi "Codex CLI not found: install it … and run `codex login`"; `delegate` trả lỗi đó cho AI cha.
 - Đăng nhập: Codex tự đọc `~/.codex` (ChatGPT). Lỗi `unauthorized` → `error auth_required` ("chạy `codex login`").
 
@@ -28,6 +28,8 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `projectConfig: false` | `config.project_doc_max_bytes = 0` (không nạp `AGENTS.md` của repo) |
 | `model` | `model` (khi có); `delegate` sang Codex không gửi model của chat Claude |
 | `coreTools` | `dynamicTools` (`type: "function"`, JSON Schema từ `params`) |
+| (luôn có) | `dynamicTools` thêm `submit_plan { markdown }` của adapter (T-113). `thread/resume` không gửi lại công cụ, nhưng Codex vẫn giữ (kiểm thật 0.173.0) |
+| `mode` `plan` lúc `turn/start` | thêm một mục chữ `PLAN_TURN_NOTE` trước tin user: Plan chỉ đọc, nộp plan bằng `submit_plan` rồi dừng lượt (app-server 0.173.0 không có chế độ Plan để bật) |
 | `limits.maxTurns` | không có tương đương, bỏ qua |
 
 ## Duyệt (request từ server → `decide`)
@@ -37,6 +39,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `item/commandExecution/requestApproval` | `kind: "shell"`, `args.command` = lệnh **đã bóc vỏ**; lệnh gốc ở `raw.input.command` | allow → `accept`; deny → `decline` (`cancel` khi `interrupt`) |
 | `item/fileChange/requestApproval` | Request chỉ có `itemId`: adapter lấy `changes` từ `item/started`; mỗi file một call (`add` → `write`, còn lại `edit`; `delete: true`) | Mọi file allow → `accept`; một deny → `decline`. Không thấy item → `decline`, không hỏi |
 | `mcpServer/elicitation/request` có `_meta.codex_approval_kind: "mcp_tool_call"` | `kind: "mcp"`, `mcp__<server>__<tool>` | `accept` / `decline`; elicitation khác → `decline` |
+| `item/tool/call` `submit_plan` | `kind: "plan"`, `submit_plan { markdown }` (như `ExitPlanMode` của Claude); phát `tool.start`/`tool.end` | allow → "Plan submitted."; deny → lý do (ở Plan: `PLAN_SUBMITTED_REASON`, dừng lượt chờ user duyệt). `capabilities.planTool: true`: lõi không lấy câu trả lời cuối làm plan |
 | `item/tool/call` (công cụ lõi) | `kind: "agent"`, tên trung lập (`delegate`) | allow → chạy `CoreTool.run`, trả `contentItems`; deny → `success: false` |
 | `item/permissions/requestApproval` | không hỏi | `{ permissions: {}, scope: "turn" }`: không nới sandbox giữa lượt |
 | `item/tool/requestUserInput` | chưa nối (T-103.5) | `{ answers: {} }` |
@@ -71,4 +74,4 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 ## Kiểm
 
 - `codex.test.ts`, `toolMap.test.ts`, `../shared/jsonRpc.test.ts`: app-server giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`), không tốn quota. JSON-RPC dùng chung với agy: `backends/shared/jsonRpc.ts`.
-- `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi.
+- `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi. Ca Plan (T-113, 2026-12-05, ~1 phút): Codex nộp plan bằng `submit_plan`, và vẫn nộp được sau `thread/resume` ở tiến trình mới.
