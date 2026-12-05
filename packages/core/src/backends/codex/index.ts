@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, CoreTool, Decision, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
-import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, type CodexFileChange } from "./toolMap.js";
+import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall, type CodexFileChange } from "./toolMap.js";
 
 export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
 
@@ -29,7 +29,8 @@ export const CODEX_CAPABILITIES: Capabilities = {
   images: false,
   sandbox: ["macos", "linux"],
   externalSessions: false,
-  planTool: false,
+  // `submit_plan` through `dynamicTools`; Codex keeps it across `thread/resume` (checked live on 0.173.0, T-113).
+  planTool: true,
 };
 
 /** Codex version the request/notification names were checked against (ADR 0007 → Đã kiểm). */
@@ -69,6 +70,27 @@ function inputSchema(t: CoreTool): Record<string, unknown> {
   }
   return { type: "object", properties, required, additionalProperties: false };
 }
+
+/**
+ * The adapter's own plan tool (T-113), like Claude's `ExitPlanMode`: the core sees `submit_plan { markdown }`
+ * and shows the plan for approval. Declared on every thread, so a chat switched to Plan later has it.
+ */
+export const SUBMIT_PLAN_TOOL = {
+  type: "function",
+  name: "submit_plan",
+  description:
+    "Hand in your implementation plan for the user to review. Call it in Plan mode once the plan is ready, with the whole plan in Markdown, then end your turn. Do not call it to answer a question.",
+  inputSchema: {
+    type: "object",
+    properties: { markdown: { type: "string", description: "The whole plan, in Markdown." } },
+    required: ["markdown"],
+    additionalProperties: false,
+  },
+};
+
+/** Sent before the user's text in a Plan turn: Codex has no Plan mode of its own to tell it. */
+export const PLAN_TURN_NOTE =
+  "[5ilence] This turn runs in Plan mode: read-only (reading, searching, read-only commands). Investigate, then hand in the plan with the `submit_plan` tool and end your turn. If the user only asks a question, answer it without `submit_plan`.";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -138,7 +160,8 @@ class CodexSession implements SessionHandle {
     try {
       const init = await this.rpc.request<Record<string, unknown>>("initialize", {
         clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" },
-        capabilities: { experimentalApi: Boolean(s.coreTools?.length) },
+        // `dynamicTools` (core tools and `submit_plan`) need the experimental API.
+        capabilities: { experimentalApi: true },
       });
       this.version = str(init?.userAgent);
       this.rpc.notify("initialized");
@@ -151,7 +174,7 @@ class CodexSession implements SessionHandle {
         // A repo config the user did not approve: do not load its AGENTS.md (docs/adapters/codex-app-server.md).
         ...(s.projectConfig === false ? { config: { project_doc_max_bytes: 0 } } : {}),
       };
-      const tools = s.coreTools?.length ? { dynamicTools: s.coreTools.map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: inputSchema(t) })) } : {};
+      const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: inputSchema(t) })), SUBMIT_PLAN_TOOL] };
       const res = s.resume
         ? await this.rpc.request<Record<string, unknown>>("thread/resume", { threadId: s.resume.backendSessionId, ...common })
         : await this.rpc.request<Record<string, unknown>>("thread/start", { ...common, ...tools });
@@ -163,7 +186,7 @@ class CodexSession implements SessionHandle {
       const msg = e instanceof Error ? e.message : String(e);
       throw new Error(/ENOENT|is not recognized|command not found/i.test(msg) ? `${NOT_FOUND_HINT} (${msg})` : `Codex could not start: ${msg}`);
     }
-    this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: this.version, auth: { source: "codex" } });
+    this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), SUBMIT_PLAN_TOOL.name], backendVersion: this.version, auth: { source: "codex" } });
   }
 
   private emit(e: BackendEvent): void {
@@ -212,13 +235,23 @@ class CodexSession implements SessionHandle {
         return { action: d.action === "deny" ? "decline" : "accept", content: {} };
       }
       case "item/tool/call":
-        return this.runCoreTool(p);
+        return p.tool === SUBMIT_PLAN_TOOL.name ? this.submitPlan(p) : this.runCoreTool(p);
       case "item/tool/requestUserInput":
         // Questions to the user from Codex: not wired yet (T-103.5, Codex as the chat's AI).
         return { answers: {} };
       default:
         throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
     }
+  }
+
+  /** `submit_plan`: the core shows the plan on `decide` (in Plan it answers deny + "end your turn"). */
+  private async submitPlan(p: Record<string, unknown>): Promise<unknown> {
+    const call = planCall(p, this.start.cwd);
+    this.emit({ type: "tool.start", callId: call.callId, name: call.name, args: call.args });
+    const d = await this.decide(call);
+    const text = d.action === "deny" ? d.reason : "Plan submitted.";
+    this.emit({ type: "tool.end", callId: call.callId, ok: d.action !== "deny", output: text, untrusted: false });
+    return { success: d.action !== "deny", contentItems: [{ type: "inputText", text }] };
   }
 
   /** A core tool (`delegate`) Codex called through `dynamicTools`: decide, run, answer. */
@@ -360,7 +393,7 @@ class CodexSession implements SessionHandle {
     this.usageAtTurnStart = this.usageTotal;
     const params = {
       threadId: this.threadId,
-      input: [{ type: "text", text: msg.text }],
+      input: [...(this.mode === "plan" ? [{ type: "text", text: PLAN_TURN_NOTE }] : []), { type: "text", text: msg.text }],
       ...(this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
     };
     this.modeChanged = false;

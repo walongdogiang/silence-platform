@@ -70,6 +70,19 @@ export function coreToolCall(p: Record<string, unknown>, cwd: string): ToolCall 
   };
 }
 
+/** `item/tool/call` for the adapter's own `submit_plan` (T-113) → plan call, like Claude's `ExitPlanMode`. */
+export function planCall(p: Record<string, unknown>, cwd: string): ToolCall {
+  const args = (p.arguments ?? {}) as Record<string, unknown>;
+  return {
+    callId: str(p.callId),
+    kind: "plan",
+    name: "submit_plan",
+    args: { markdown: str(args.markdown) },
+    raw: { tool: "dynamicToolCall", input: p },
+    cwd,
+  };
+}
+
 /** Neutral `tool.start` shape for an item Codex started; null for items that are not tool calls. */
 export function itemStart(item: Record<string, unknown>): { callId: string; name: string; args: Record<string, unknown> } | null {
   const id = str(item.id);

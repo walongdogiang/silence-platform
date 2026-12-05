@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { askModeAllows } from "../../permissions/modes.js";
+import { askModeAllows, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
 import { CodexBackend } from "./index.js";
@@ -54,4 +54,48 @@ describe.skipIf(!live)("Codex app-server (live)", () => {
     console.log("[live] answer:", answer.slice(0, 400));
     expect(answer).toMatch(/-|subtract|minus|wrong|incorrect|bug/i);
   }, 240_000);
+
+  it("Plan: hands in the plan with submit_plan, also after thread/resume in a new process (T-113)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "codex-plan-"));
+    writeFileSync(path.join(ws, "math.ts"), "export const add = (a: number, b: number) => a - b;\n");
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+
+    const planTurn = async (resume?: string) => {
+      const plans: string[] = [];
+      let id = "";
+      let ended!: () => void;
+      const done = new Promise<void>((r) => (ended = r));
+      const h = await new CodexBackend().start(
+        { sessionId: "live-plan", cwd: ws, mode: "plan", ...(resume ? { resume: { backendSessionId: resume, fork: false } } : {}) },
+        {
+          decide: async (call) => {
+            if (call.name === "submit_plan") {
+              plans.push(String(call.args.markdown));
+              return { action: "deny", reason: PLAN_SUBMITTED_REASON };
+            }
+            const v = classify(call.name, call.args, { workspace: ws, tainted: false, mcpReadOnly: false });
+            return askModeAllows(call, v) ? { action: "allow" } : { action: "deny", reason: PLAN_MODE_REASON };
+          },
+          emit: (e) => {
+            if (e.type === "ready") id = e.backendSessionId;
+            if (e.type === "turn.end") ended();
+          },
+        },
+      );
+      try {
+        await h.send({ text: resume ? "Now plan adding a `sub` function to math.ts as well." : "Plan how to fix the bug in math.ts." });
+        await done;
+      } finally {
+        await h.close();
+      }
+      return { id, plans };
+    };
+
+    const first = await planTurn();
+    console.log("[live] first plan:", first.plans.map((p) => p.slice(0, 200)));
+    expect(first.plans).toHaveLength(1);
+    const resumed = await planTurn(first.id);
+    console.log("[live] plan after resume:", resumed.plans.map((p) => p.slice(0, 200)));
+    expect(resumed.plans).toHaveLength(1);
+  }, 480_000);
 });

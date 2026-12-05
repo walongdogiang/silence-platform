@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { askModeAllows } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
 import type { ToolCall } from "../types.js";
-import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall } from "./toolMap.js";
+import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall } from "./toolMap.js";
 
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
 const verdict = (c: ToolCall) => classify(c.name, c.args, { workspace: c.cwd, tainted: false, mcpReadOnly: false });
@@ -68,5 +68,14 @@ describe("other mappings", () => {
     expect(itemEnd({ type: "commandExecution", id: "a", status: "declined" })).toMatchObject({ ok: false });
     expect(itemEnd({ type: "fileChange", id: "f", status: "completed", changes: [{ path: "a.ts", kind: { type: "update" }, diff: "" }] })).toMatchObject({ ok: true, files: ["a.ts"] });
     expect(itemEnd({ type: "mcpToolCall", id: "m", status: "completed", result: { content: [{ text: "r" }] } })).toMatchObject({ ok: true, output: "r", untrusted: true });
+  });
+});
+
+describe("Codex submit_plan (T-113)", () => {
+  it("maps to a plan call the core auto-allows and Plan mode lets through", () => {
+    const c = planCall({ callId: "p1", tool: "submit_plan", arguments: { markdown: "1. sửa a.ts" } }, WS);
+    expect(c).toMatchObject({ callId: "p1", kind: "plan", name: "submit_plan", args: { markdown: "1. sửa a.ts" } });
+    expect(verdict(c).tier).toBe("auto");
+    expect(askModeAllows(c, verdict(c))).toBe(true);
   });
 });

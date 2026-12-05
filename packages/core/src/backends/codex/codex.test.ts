@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, CoreTool, Decision, StartOptions, ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
-import { CodexBackend, sandboxOf, sandboxPolicyOf } from "./index.js";
+import { CodexBackend, PLAN_TURN_NOTE, sandboxOf, sandboxPolicyOf } from "./index.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
@@ -35,7 +35,7 @@ describe("CodexBackend start", () => {
   it("starts an untrusted, read-only thread in Ask mode and reports ready", async () => {
     const { srv, events } = await open({ systemAppend: "be brief", projectConfig: false });
     const init = srv.sent("initialize")[0]!;
-    expect(init.params).toMatchObject({ capabilities: { experimentalApi: false } });
+    expect(init.params).toMatchObject({ capabilities: { experimentalApi: true } });
     expect(srv.sent("initialized")).toHaveLength(1);
     expect(srv.sent("thread/start")[0]!.params).toMatchObject({ cwd: "/repo", approvalPolicy: "untrusted", sandbox: "read-only", developerInstructions: "be brief", config: { project_doc_max_bytes: 0 } });
     expect(events[0]).toMatchObject({ type: "ready", backendSessionId: "th1", model: "gpt-5.5-codex", backendVersion: "codex/0.173.0" });
@@ -62,8 +62,43 @@ describe("CodexBackend start", () => {
     const { srv } = await open({ coreTools: [tool] });
     expect(srv.sent("initialize")[0]!.params).toMatchObject({ capabilities: { experimentalApi: true } });
     expect(srv.sent("thread/start")[0]!.params).toMatchObject({
-      dynamicTools: [{ type: "function", name: "delegate", inputSchema: { type: "object", required: ["goal"], properties: { scope: { type: "array" } } } }],
+      dynamicTools: [{ type: "function", name: "delegate", inputSchema: { type: "object", required: ["goal"], properties: { scope: { type: "array" } } } }, { name: "submit_plan" }],
     });
+  });
+
+  it("every new thread gets submit_plan, even without core tools (T-113)", async () => {
+    const { srv, events } = await open();
+    expect(srv.sent("thread/start")[0]!.params).toMatchObject({ dynamicTools: [{ type: "function", name: "submit_plan", inputSchema: { required: ["markdown"] } }] });
+    expect(events[0]).toMatchObject({ type: "ready", tools: ["submit_plan"] });
+  });
+});
+
+describe("CodexBackend submit_plan (T-113)", () => {
+  it("hands the plan to decide as a plan call; Codex gets the core's answer", async () => {
+    const answers: Decision[] = [{ action: "deny", reason: "The plan was sent to the user for review." }, { action: "allow" }];
+    const { srv, seen, events } = await open({ mode: "plan" }, async () => answers.shift()!);
+    const res = await srv.request("item/tool/call", { callId: "p1", tool: "submit_plan", arguments: { markdown: "1. sửa a.ts" } });
+    expect(res.result).toEqual({ success: false, contentItems: [{ type: "inputText", text: "The plan was sent to the user for review." }] });
+    expect(seen[0]).toMatchObject({ callId: "p1", kind: "plan", name: "submit_plan", args: { markdown: "1. sửa a.ts" } });
+    expect(events.filter((e) => e.type === "tool.start" || e.type === "tool.end")).toMatchObject([
+      { type: "tool.start", callId: "p1", name: "submit_plan" },
+      { type: "tool.end", callId: "p1", ok: false },
+    ]);
+    // Outside Plan the core allows it (and still shows the plan).
+    expect((await srv.request("item/tool/call", { callId: "p2", tool: "submit_plan", arguments: { markdown: "x" } })).result).toMatchObject({ success: true });
+  });
+
+  it("a Plan turn tells Codex to hand in the plan with submit_plan; other modes do not", async () => {
+    const { h, srv } = await open({ mode: "plan" });
+    await h.send({ text: "plan it" });
+    expect(srv.sent("turn/start")[0]!.params).toMatchObject({ input: [{ type: "text", text: PLAN_TURN_NOTE }, { type: "text", text: "plan it" }] });
+    await h.setMode!("ask");
+    await h.send({ text: "why?" });
+    expect(srv.sent("turn/start")[1]!.params).toMatchObject({ input: [{ type: "text", text: "why?" }] });
+    expect((srv.sent("turn/start")[1]!.params as { input: unknown[] }).input).toHaveLength(1);
+    await h.setMode!("plan");
+    await h.send({ text: "again" });
+    expect(srv.sent("turn/start")[2]!.params).toMatchObject({ input: [{ type: "text", text: PLAN_TURN_NOTE }, { type: "text", text: "again" }] });
   });
 });
 
