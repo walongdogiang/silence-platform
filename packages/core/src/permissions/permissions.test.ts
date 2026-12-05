@@ -217,7 +217,8 @@ describe("decisions in a session", () => {
     const project = path.basename(ws);
     const decide = (toolName: string, input: Record<string, unknown>) => hooks!.decide(call(toolName, input, ws));
     const nextCard = async () => {
-      for (let i = 0; i < 200 && !cards.length; i++) await new Promise((r) => setImmediate(r));
+      // Wait on the clock, not on a number of rounds: a loaded machine needs more of them (T-125).
+      for (const end = Date.now() + 10_000; !cards.length && Date.now() < end; ) await new Promise((r) => setImmediate(r));
       return cards.shift()!;
     };
     const answer = async (decision: string) => {

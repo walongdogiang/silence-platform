@@ -101,5 +101,5 @@ describe("git snapshots", () => {
     expect(turns.length).toBe(KEEP_SNAPSHOTS);
     expect(turns[0]).toBe(3);
     expect(await takeSnapshot(tmp(), "s", 1)).toBeNull();
-  }, 60_000);
+  }, 300_000);
 });

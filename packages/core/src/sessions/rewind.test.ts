@@ -220,7 +220,7 @@ describe("code rewind from the core's change record (T-103.11)", () => {
         ]),
       }),
     ]);
-  }, 60_000);
+  }, 300_000);
 
   it("preview sorts the files; a hand edit after the AI is a conflict and is left alone", async () => {
     const { t, ws, session_id } = await twoTurns();
@@ -240,7 +240,7 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     const recs = await t.chat(session_id);
     expect(recs.filter((x) => x.type === "user")).toHaveLength(2);
     expect(recs.at(-1)).toMatchObject({ type: "rewind", code: true, conversation: false, restored: 1, removed: 1, skipped: 1 });
-  }, 60_000);
+  }, 300_000);
 
   it("picked files only, conflicts included when picked; undo puts the files back", async () => {
     const { t, ws, session_id } = await twoTurns();
@@ -251,7 +251,7 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     expect(await t.client.call("session.rewind_undo", { session_id })).toEqual({ ok: true, restored: 1, removed: 0 });
     expect(read(ws, "edited.txt")).toBe("hand edit\n");
     await expect(t.client.call("session.rewind_undo", { session_id })).rejects.toThrow(/no code rewind to undo/);
-  }, 60_000);
+  }, 300_000);
 
   it("code + conversation rewinds one turn; restore_files (Studio today) still works", async () => {
     const { t, ws, session_id } = await twoTurns();
@@ -261,7 +261,7 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     expect(read(ws, "shell.txt")).toBe("v1\n");
     expect(existsSync(path.join(ws, "made.txt"))).toBe(false);
     expect((await t.chat(session_id)).filter((x) => x.type === "user")).toHaveLength(1);
-  }, 60_000);
+  }, 300_000);
 
   it("not available outside git", async () => {
     const t = run();

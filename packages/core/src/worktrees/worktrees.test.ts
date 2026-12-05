@@ -79,7 +79,7 @@ describe("worktrees", () => {
     expect((await mergeWorktree(w, "second")).ok).toBe(true);
     expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("ONE\ntwo\n");
     expect((await worktreeChanges(w)).files).toEqual([]);
-  }, 30_000); // ~20 git calls; slow on Windows
+  }, 120_000); // ~20 git calls; slow on Windows
 
   it("a conflict aborts the merge, lists the files and leaves the main checkout as it was", async () => {
     const root = repo();

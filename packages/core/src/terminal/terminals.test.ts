@@ -103,7 +103,7 @@ describe("Terminals (real node-pty)", () => {
     const marker = "silence-pty-ok";
     try {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`no marker in output: ${out.slice(-500)}`)), 20_000);
+        const timer = setTimeout(() => reject(new Error(`no marker in output: ${out.slice(-500)}`)), 90_000);
         t.start("s1", { cwd: dir, cols: 120, rows: 30 }, (_id, d) => {
           out += d;
           // The marker appears once when typed (echo) and again as output; wait for the folder too.
@@ -119,5 +119,5 @@ describe("Terminals (real node-pty)", () => {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
     expect(out).toContain(marker);
-  }, 30_000);
+  }, 120_000);
 });

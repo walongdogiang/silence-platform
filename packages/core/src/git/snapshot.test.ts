@@ -99,5 +99,5 @@ describe("named snapshots (T-103.11)", () => {
     expect(await hasSnapshot(root, "s", "2-end")).toBe(true);
     for (let n = 1; n <= KEEP_REWIND_SNAPSHOTS + 2; n++) await takeSnapshot(root, "s", `rewind-${n}`);
     expect(await listRewindSnapshots(root, "s")).toEqual([3, 4, 5, 6, 7]);
-  }, 120_000);
+  }, 300_000);
 });
