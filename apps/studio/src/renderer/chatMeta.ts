@@ -416,20 +416,3 @@ export function countExplored(steps: NarrateStep[]): { files: number; searches: 
 export function newCheckpointId(): string {
   return `cp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
-
-/** Khôi phục file: áp before của mọi checkpoint sau điểm chọn (ngược thời gian). */
-export function filesToRestore(
-  checkpoints: { id: string; files: CheckpointFile[] }[],
-  targetId: string,
-): CheckpointFile[] {
-  const idx = checkpoints.findIndex((c) => c.id === targetId);
-  if (idx < 0) return [];
-  const later = checkpoints.slice(idx + 1);
-  const byPath = new Map<string, CheckpointFile>();
-  for (let i = later.length - 1; i >= 0; i--) {
-    for (const f of later[i].files) {
-      if (!byPath.has(f.path)) byPath.set(f.path, f);
-    }
-  }
-  return [...byPath.values()];
-}

@@ -29,7 +29,6 @@ const render = (lines: ChatLine[], extra: { awaiting?: boolean; stopping?: boole
         onApplyDiff={noop}
         onRejectDiff={noop}
         onShowDiff={noop}
-        onRestoreCheckpoint={noop}
         onForkChat={noop}
         onRetry={noop}
       />
@@ -192,7 +191,6 @@ describe("RunIndicator", () => {
           onApplyDiff={noop}
           onRejectDiff={noop}
           onShowDiff={noop}
-          onRestoreCheckpoint={noop}
           onForkChat={noop}
           onRetry={noop}
         />

@@ -16,6 +16,7 @@ import {
   Pause,
   Pin,
   RotateCcw,
+  FileClock,
   Sparkles,
   Square,
   Volume2,
@@ -505,7 +506,6 @@ function AgentMeta(props: {
   view: TranscriptView;
   run?: RunMeter | null;
   awaitingPermission?: boolean;
-  onRestoreCheckpoint?: (id: string) => void;
 }) {
   const t = useT();
   const run = props.turn.live ? (props.run ?? null) : null;
@@ -629,17 +629,6 @@ function AgentMeta(props: {
                   ? ` · ${countText(props.turn.checkpoint.files.length, "meta.files1", "meta.files", t)}`
                   : ""}
               </span>
-              {props.onRestoreCheckpoint ? (
-                <button
-                  type="button"
-                  className="msg-checkpoint-btn"
-                  title={t("meta.restoreTip")}
-                  onClick={() => props.onRestoreCheckpoint?.(props.turn.checkpoint!.id)}
-                >
-                  <RotateCcw size={12} strokeWidth={1.75} />
-                  {t("meta.restore")}
-                </button>
-              ) : null}
             </div>
           ) : null}
 
@@ -707,7 +696,6 @@ export function ChatPane(props: {
   onApplyDiff?: () => void;
   onRejectDiff?: () => void;
   onShowDiff: () => void;
-  onRestoreCheckpoint?: (id: string) => void;
   onForkChat?: (endLineInclusive: number) => void;
   onOpenWorkspace?: () => void;
   onChip?: (chip: string) => void;
@@ -718,8 +706,12 @@ export function ChatPane(props: {
   onSwitchModel?: () => void;
   /** Menu chuột phải → Attach message as context: chèn trích dẫn vào composer. */
   onAttachMessage?: (text: string) => void;
-  /** Menu chuột phải → Rewind to here: cắt từ dòng user `userLine` (App hỏi xác nhận). */
+  /** Menu chuột phải → Rewind to here: cắt từ dòng user `userLine` (App hỏi xác nhận, có thể trả code). */
   onRewind?: (userLine: number) => void;
+  /** Menu → Restore code to here (T-103.14): files back to before user line `userLine`, conversation kept. */
+  onRestoreCode?: (userLine: number) => void;
+  /** Last code rewind of this chat (T-103.14): shown under the last turn; `onUndo` until the next message. */
+  rewound?: { text: string; onUndo?: () => void };
   /** Menu chuột phải → Fork from here: chat mới giữ hội thoại trước dòng user `userLine`. */
   onForkFrom?: (userLine: number) => void;
   /** Menu chuột phải trên câu trả lời của lượt cuối → Retry: bỏ câu trả lời, gửi lại tin user. */
@@ -874,6 +866,16 @@ export function ChatPane(props: {
         danger: true,
         disabled: locked,
         run: done(() => props.onRewind?.(turn.startLine)),
+      });
+    if (on === "user" && hasUser && props.onRestoreCode)
+      tail.push({
+        id: "restore-code",
+        label: t("msgMenu.restoreCode"),
+        desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.restoreCodeDesc"),
+        icon: <FileClock size={14} />,
+        kbd: "O",
+        disabled: locked,
+        run: done(() => props.onRestoreCode?.(turn.startLine)),
       });
     if (on === "user" && hasUser && props.onForkFrom)
       tail.push({
@@ -1034,6 +1036,7 @@ export function ChatPane(props: {
                       : undefined
                   }
                   onRewind={turn.startLine >= 0 && props.onRewind ? () => props.onRewind?.(turn.startLine) : undefined}
+                  onRestoreCode={turn.startLine >= 0 && props.onRestoreCode ? () => props.onRestoreCode?.(turn.startLine) : undefined}
                   onFork={turn.startLine >= 0 && props.onForkFrom ? () => props.onForkFrom?.(turn.startLine) : undefined}
                 />
               ) : null}
@@ -1043,7 +1046,6 @@ export function ChatPane(props: {
                   view={props.transcript ?? "compact"}
                   run={props.run}
                   awaitingPermission={Boolean(props.perm || props.question)}
-                  onRestoreCheckpoint={props.onRestoreCheckpoint}
                 />
               ) : null}
               {turn.ai ? (
@@ -1122,6 +1124,24 @@ export function ChatPane(props: {
             </div>
           );
         })}
+
+        {props.rewound ? (
+          <div className="msg-rewound" role="status">
+            <RotateCcw size={12} strokeWidth={1.75} aria-hidden />
+            <span>{props.rewound.text}</span>
+            {props.rewound.onUndo ? (
+              <button
+                type="button"
+                className="msg-checkpoint-btn"
+                title={t("rewind.undoTip")}
+                disabled={Boolean(props.busy)}
+                onClick={props.rewound.onUndo}
+              >
+                {t("rewind.undo")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {props.plan && (
           <div className="plan-card">

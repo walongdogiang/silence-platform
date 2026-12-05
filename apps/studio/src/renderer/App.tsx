@@ -1,8 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { History } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel, type PanelTab } from "./components/SidePanel";
 import { PreviewPane } from "./components/PreviewPane";
@@ -26,6 +25,8 @@ import { ChatPane } from "./components/ChatPane";
 import type { QuestionReq } from "./components/QuestionCard";
 import { ChatTabBar } from "./components/ChatTabBar";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
+import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
+import type { RewindPreview, RewindResult } from "./rewindPlan";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
@@ -51,7 +52,6 @@ import { loadPick, normalizeEffort, savePick, type Effort } from "./effort";
 import { TitleBar } from "./components/TitleBar";
 import {
   briefFromNarrations,
-  filesToRestore,
   briefFromThinkingBody,
   isPlanningVerb,
   narrateFromLine,
@@ -63,7 +63,7 @@ import {
   thinkingLiveStep,
   type NarrateStep,
 } from "./chatMeta";
-import { attachToPrompt, cutParams, rewindImages, rewindPrompt, userTurnsBefore } from "./messageMenu";
+import { attachToPrompt, cutParams, rewindImages, rewindPrompt } from "./messageMenu";
 import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
 import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm, ShellView } from "./models";
@@ -509,6 +509,21 @@ export function App() {
       return null;
     });
   };
+  /** Rewind dialog (T-103.14): `askRewind` resolves with the user's pick, `null` = cancelled. */
+  const [rewindReq, setRewindReq] = useState<(Omit<RewindDialogProps, "onResult"> & { resolve: (c: RewindChoice | null) => void }) | null>(
+    null,
+  );
+  function askRewind(req: Omit<RewindDialogProps, "onResult">): Promise<RewindChoice | null> {
+    return new Promise((resolve) => setRewindReq({ ...req, resolve }));
+  }
+  const answerRewind = useCallback((c: RewindChoice | null) => {
+    setRewindReq((r) => {
+      r?.resolve(c);
+      return null;
+    });
+  }, []);
+  /** Last code rewind of a chat: what it did, and whether "Undo rewind" still works (until the next message). */
+  const [rewound, setRewound] = useState<{ sessionId: string; text: string; undo: boolean } | null>(null);
   /** Hoàn tác chat đang mở: chờ `threads` có lại thread rồi mới mở nó. */
   const reopenRef = useRef("");
   activeThreadRef.current = activeThreadId;
@@ -1283,52 +1298,79 @@ export function App() {
   }
 
   /**
-   * Cut the Engine's history before line `idx` of `src` (Rewind, Retry, Checkpoint Restore).
-   * `true` = cut (or nothing to cut: the session is gone after an Engine restart, so the next
-   * send starts a new one). `false` = the Engine refused; the UI must not cut either.
+   * Cut the chat's history before line `idx` of `src` (Rewind, Retry); `files` = also put back these
+   * files (code rewind, T-103.14). Result = cut (`{}` when there is nothing to cut: the session is gone
+   * after a core restart, so the next send starts a new one). `null` = the core refused; the UI must not cut either.
    */
-  async function cutEngineHistory(src: ChatLine[], idx: number): Promise<boolean> {
+  async function cutEngineHistory(src: ChatLine[], idx: number, files?: string[]): Promise<RewindResult | null> {
     const cut = cutParams(src, idx);
-    if (!sessionId || cut.keep_user_turns === undefined) return true;
+    if (!sessionId || cut.keep_user_turns === undefined) return {};
     try {
-      await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut });
-      return true;
+      const code = files?.length ? { code: true, files } : {};
+      return (await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, ...code })) as RewindResult;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (/unknown session/i.test(message)) return true;
+      if (/unknown session/i.test(message)) return {};
       const line = /unknown method/i.test(message) ? t("app.rewindOldEngine") : t("app.rewindFailed", { message });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
-      return false;
+      return null;
     }
   }
 
+  /** `session.rewind_preview` before user line `userLine`; a failed call comes back as `unavailable`. */
+  async function previewRewind(userLine: number): Promise<RewindPreview> {
+    const none: RewindPreview = { restore: [], remove: [], conflict: [], other: [] };
+    const cut = cutParams(lines, userLine);
+    if (!sessionId || cut.keep_user_turns === undefined) return { ...none, unavailable: t("rewind.noSession") };
+    try {
+      const p = (await window.silence.rpc("session.rewind_preview", { session_id: sessionId, keep_user_turns: cut.keep_user_turns })) as Partial<RewindPreview>;
+      return { restore: p.restore ?? [], remove: p.remove ?? [], conflict: p.conflict ?? [], other: p.other ?? [], ...(p.unavailable ? { unavailable: p.unavailable } : {}) };
+    } catch (e) {
+      return { ...none, unavailable: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** Files on disk changed under the editor: read the open one again. */
+  async function reloadOpenFile() {
+    if (!file) return;
+    const fr = (await window.silence.rpc("fs.read", { workspace, path: file }).catch(() => null)) as { text?: string } | null;
+    if (typeof fr?.text === "string") setFileText(fr.text);
+  }
+
+  /** After a code rewind: offer "Undo rewind" until the next message; drop the stale diff. */
+  function codeRewound(r: RewindResult) {
+    setRewound({ sessionId, text: t("rewind.done", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: true });
+    setDiff(null);
+    void reloadOpenFile();
+  }
+
   /**
-   * Menu chuột phải → Rewind to here (hỏi xác nhận: không hoàn tác được) hoặc Retry (lượt cuối).
-   * Bỏ tin user `userLine` và mọi thứ sau nó ở UI và ở Engine. Rewind đưa tin về composer; Retry gửi lại.
-   * File trong workspace giữ nguyên (khác Checkpoint Restore).
+   * Menu → Rewind to here (dialog: can't be undone for the conversation; "Also restore code" ticked
+   * when the core can put files back) or Retry (last turn, conversation only).
+   * Drops user message `userLine` and everything after it, in the UI and in the core. Rewind puts the
+   * message back in the composer; Retry sends it again.
    */
   async function rewindTo(userLine: number, retry = false) {
     if (busy) return;
     const target = lines[userLine];
     if (target?.kind !== "user") return;
+    let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
-      const ok = await askConfirm({
-        title: t("app.rewindTitle"),
-        body: t(removed > 1 ? "app.rewindConfirm" : "app.rewindConfirmOne", { count: removed }),
-        confirmLabel: t("app.rewindDo"),
-        danger: true,
-        icon: <History size={16} aria-hidden />,
-      });
-      if (!ok) return;
+      const preview = await previewRewind(userLine);
+      const choice = await askRewind({ mode: "rewind", messages: removed, preview });
+      if (!choice) return;
+      files = choice.code ? choice.files : undefined;
     }
-    if (!(await cutEngineHistory(lines, userLine))) return;
+    const r = await cutEngineHistory(lines, userLine, files);
+    if (!r) return;
     setLines(lines.slice(0, userLine));
     setPlan(null);
     setDiff(null);
     setPermFor(sessionId, null);
     tracksRef.current.delete(sessionId);
+    if (files?.length) codeRewound(r);
     if (retry) {
       // Retry gửi lại cả ảnh của tin gốc (nếu còn trong bộ nhớ).
       void send(target.text, undefined, target.images);
@@ -1338,6 +1380,43 @@ export function App() {
     // Ảnh của tin về composer, không đè ảnh đang đính kèm trong bản nháp.
     if (target.images?.length) setImages((prev) => rewindImages(target.images, prev));
     focusComposer();
+  }
+
+  /** Menu → Restore code to here (T-103.14): files back to before user message `userLine`, conversation kept. */
+  async function restoreCodeTo(userLine: number) {
+    if (busy || lines[userLine]?.kind !== "user") return;
+    const preview = await previewRewind(userLine);
+    const choice = await askRewind({ mode: "code", messages: 0, preview });
+    if (!choice?.code) return;
+    try {
+      const r = (await window.silence.rpc("session.rewind", {
+        session_id: sessionId,
+        ...cutParams(lines, userLine),
+        conversation: false,
+        code: true,
+        files: choice.files,
+      })) as RewindResult;
+      codeRewound(r);
+    } catch (e) {
+      const line = t("app.rewindFailed", { message: e instanceof Error ? e.message : String(e) });
+      setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+      window.alert(line);
+    }
+  }
+
+  /** "Undo rewind": the files of the last code rewind back as they were before it (`session.rewind_undo`). */
+  async function undoRewind() {
+    if (busy || !rewound?.undo || rewound.sessionId !== sessionId) return;
+    try {
+      const r = (await window.silence.rpc("session.rewind_undo", { session_id: sessionId })) as RewindResult;
+      setRewound({ sessionId, text: t("rewind.undone", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: false });
+      void reloadOpenFile();
+    } catch (e) {
+      const line = t("rewind.undoFailed", { message: e instanceof Error ? e.message : String(e) });
+      setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+      window.alert(line);
+      setRewound(null);
+    }
   }
 
   /** Menu chuột phải → Attach message as context: trích dẫn vào composer, giữ bản nháp. */
@@ -1645,6 +1724,8 @@ export function App() {
     // `mode` là state nên không kịp cập nhật khi vừa setMode: dùng giá trị ghi đè cho lượt này.
     const turnMode = modeOverride ?? mode;
     lastPromptRef.current = text;
+    // A new turn ends "Undo rewind" (the core refuses it once a turn ran).
+    setRewound((r) => (r?.sessionId === sessionId ? null : r));
     if (retryText === undefined) {
       setPrompt("");
       setImages([]);
@@ -1718,78 +1799,6 @@ export function App() {
       const message = e instanceof Error ? e.message : String(e);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("app.stopFailed", { message })}`]);
     }
-  }
-
-  async function restoreCheckpoint(id: string) {
-    if (busy) return;
-    const checkpoints = lines.filter(
-      (l): l is Extract<ChatLine, { kind: "checkpoint" }> => l.kind === "checkpoint",
-    );
-    const target = checkpoints.find((c) => c.id === id);
-    if (!target) return;
-    const ok = await askConfirm({
-      title: t("app.restoreTitle"),
-      body: t("app.restoreConfirm"),
-      confirmLabel: t("app.restoreDo"),
-      danger: true,
-      icon: <History size={16} aria-hidden />,
-    });
-    if (!ok) return;
-
-    const idx = lines.findIndex((l) => l.kind === "checkpoint" && l.id === id);
-    // Core chat: Claude's file checkpoint puts the files back and cuts the history in one call (T-032.3).
-    const cut = idx >= 0 ? cutParams(lines, idx + 1) : {};
-    let coreDone = false;
-    // History cut once here, for the Engine too (it ignores `restore_files`; the UI then writes the files).
-    let historyCut = false;
-    if (sessionId && cut.keep_user_turns !== undefined) {
-      try {
-        const r = (await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, restore_files: true })) as {
-          files_restored?: boolean;
-          not_restored?: string[];
-        };
-        historyCut = true;
-        if (r.files_restored) {
-          coreDone = true;
-          if (r.not_restored?.length) {
-            const line = t("app.restoreNotRestored", { files: r.not_restored.join(", ") });
-            setOutputLog((xs) => [...xs.slice(-199), `[warn] ${line}`]);
-            window.alert(line);
-          }
-          if (file) {
-            const fr = (await window.silence.rpc("fs.read", { workspace, path: file }).catch(() => null)) as { text?: string } | null;
-            if (typeof fr?.text === "string") setFileText(fr.text);
-          }
-        }
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        if (!/unknown session/i.test(message)) {
-          const line = t("app.rewindFailed", { message });
-          setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
-          window.alert(line);
-          return;
-        }
-      }
-    }
-
-    // Claude's checkpoint could not put the files back: say which ones, nothing else can write them (T-034).
-    if (!coreDone) {
-      for (const f of filesToRestore(checkpoints, id)) setOutputLog((xs) => [...xs.slice(-199), t("app.restoreFailed", { path: f.path })]);
-    }
-
-    if (idx >= 0) {
-      // Model history follows the cut too (before 0.1.16 only the UI was cut). Files are already
-      // restored, so a refusal here only leaves the model seeing the later turns.
-      if (!historyCut && userTurnsBefore(lines, lines.length) > userTurnsBefore(lines, idx + 1)) {
-        await cutEngineHistory(lines, idx + 1);
-      }
-      setLines(lines.slice(0, idx + 1));
-    }
-    setDiff(null);
-    setPlan(null);
-    setPermFor(sessionId, null);
-    // Chỉ lượt của thread này; lượt ở thread khác chạy song song thì để yên.
-    endRunFor(sessionId);
   }
 
   function onChip(chip: string) {
@@ -2188,10 +2197,15 @@ export function App() {
             setReviewOpen(true);
             setShowChangesSignal((n) => n + 1);
           }}
-          onRestoreCheckpoint={(id) => void restoreCheckpoint(id)}
           onForkChat={(endLine) => void forkChat(endLine)}
           onForkFrom={(userLine) => void forkFrom(userLine)}
           onRewind={(userLine) => void rewindTo(userLine)}
+          onRestoreCode={(userLine) => void restoreCodeTo(userLine)}
+          rewound={
+            rewound && rewound.sessionId === sessionId
+              ? { text: rewound.text, onUndo: rewound.undo ? () => void undoRewind() : undefined }
+              : undefined
+          }
           onRetryTurn={(userLine) => void rewindTo(userLine, true)}
           onPinChapter={(userLine, title) =>
             setLines((xs) =>
@@ -2380,6 +2394,9 @@ export function App() {
             icon={confirmReq.icon}
             onResult={answerConfirm}
           />
+        ) : null}
+        {rewindReq ? (
+          <RewindDialog mode={rewindReq.mode} messages={rewindReq.messages} preview={rewindReq.preview} onResult={answerRewind} />
         ) : null}
         {/* Repo config review (T-116): main asks before a chat loads the repo's hooks, MCP, env. */}
         <RepoTrustHost />
