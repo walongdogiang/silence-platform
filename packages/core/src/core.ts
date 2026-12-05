@@ -13,6 +13,7 @@ import { SessionManager, type SessionManagerOptions } from "./sessions/manager.j
 import { coreDataDir, silenceHome } from "./sessions/personal.js";
 import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
+import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 
 export const CORE_VERSION = "0.1.0";
@@ -129,6 +130,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return { entries: await wsFs.list(text(q.workspace, "workspace"), typeof q.path === "string" ? q.path : "") };
   });
   server.register("fs.git_status", async (p) => ({ files: await wsFs.gitStatus(text(params(p).workspace, "workspace")) }));
+  // Explorer auto-refresh (T-109): one watched workspace; changes go out as `fs.changed`.
+  let notifyFs: ((method: string, params?: unknown) => void) | null = null;
+  const fsWatcher = new WorkspaceWatcher((change) => notifyFs?.("fs.changed", change));
+  server.register("fs.watch", async (p, ctx) => {
+    notifyFs = ctx.notify;
+    await fsWatcher.start(text(params(p).workspace, "workspace"));
+    return { ok: true };
+  });
+  server.register("fs.unwatch", (p) => {
+    fsWatcher.stop(text(params(p).workspace, "workspace"));
+    return { ok: true };
+  });
   server.register("fs.read", async (p) => {
     const q = params(p);
     return { text: await wsFs.read(text(q.workspace, "workspace"), text(q.path, "path")) };

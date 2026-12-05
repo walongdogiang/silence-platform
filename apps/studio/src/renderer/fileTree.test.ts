@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ancestors, buildTree, filterTree, folderBadges, joinPath, mergeBadges, parentPath, treeFromDirs, visibleRows, TREE_TRUNCATED, type DirState } from "./fileTree";
+import { ancestors, buildTree, CHANGED_ALL, dirsToReload, filterTree, folderBadges, joinPath, mergeBadges, parentPath, treeFromDirs, visibleRows, TREE_TRUNCATED, type DirState } from "./fileTree";
 
 const PATHS = ["src", "src/b.ts", "src/A.tsx", "src/lib", "src/lib/x.ts", "README.md", "a.json", "file10.txt", "file2.txt"];
 
@@ -125,5 +125,27 @@ describe("git badges", () => {
     expect(dirs.get("docs")).toBe("A");
     expect(dirs.get("app")).toBe("M");
     expect(dirs.has("")).toBe(false);
+  });
+});
+
+describe("dirsToReload", () => {
+  const ok: DirState = { status: "ok", entries: [] };
+  const dirs = new Map<string, DirState>([["", ok], ["src", ok], ["src/a", ok], ["docs", { status: "error", message: "x" }]]);
+  const expanded = new Set(["src", "docs"]);
+
+  it("reads open folders again, forgets closed ones, skips folders never read", () => {
+    expect(dirsToReload(["", "src", "src/a", "lib"], dirs, expanded)).toEqual({ reload: ["", "src"], drop: ["src/a"] });
+  });
+
+  it("re-reads an open folder that failed before", () => {
+    expect(dirsToReload(["docs"], dirs, expanded)).toEqual({ reload: ["docs"], drop: [] });
+  });
+
+  it("treats the all marker as every folder already read", () => {
+    expect(dirsToReload([CHANGED_ALL], dirs, expanded)).toEqual({ reload: ["", "src", "docs"], drop: ["src/a"] });
+  });
+
+  it("does nothing for a git-only change", () => {
+    expect(dirsToReload([], dirs, expanded)).toEqual({ reload: [], drop: [] });
   });
 });

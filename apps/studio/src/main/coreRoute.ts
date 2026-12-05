@@ -17,6 +17,8 @@ const PASS = new Set([
   "fs.tree",
   "fs.list",
   "fs.git_status",
+  "fs.watch",
+  "fs.unwatch",
   "fs.read",
   "fs.read_image",
   "lesson.propose",

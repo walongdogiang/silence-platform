@@ -1,7 +1,7 @@
 import { ChevronRight, ChevronsDownUp, FolderOpen, RefreshCw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { iconUrl } from "../fileIcons";
-import { ancestors, buildTree, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
+import { ancestors, buildTree, dirsToReload, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
 import { useT } from "../i18n";
 
 export const EXPLORER_DEFAULT = 240;
@@ -28,7 +28,9 @@ function errText(e: unknown): string {
 
 /**
  * Left Explorer column (docs/frontend/layout.md → Explorer): reads one folder at a time with
- * `fs.list` when it is opened (T-085); the filter box reads `fs.tree` once. Collapse, refresh,
+ * `fs.list` when it is opened (T-085); the filter box reads `fs.tree` once. The core watches the
+ * workspace (`fs.watch`, T-109): on `fs.changed` the changed folders, git labels and filter list are
+ * read again. Collapse, refresh,
  * keyboard, resize from the right edge. Opening a file goes through `onOpen` (App → `openFile`
  * → DiffPane). App mounts it with `key={workspace}`, so a new workspace starts fresh.
  */
@@ -38,7 +40,7 @@ export function Explorer(props: {
   activePath?: string | null;
   /** Labels of the open chat's diff; they win over git for the same file. */
   badges?: Record<string, ExplorerBadge>;
-  /** Bumped by App when files may have changed (end of a chat turn, window focus): git labels are read again. */
+  /** Bumped by App at the end of a chat turn and on window focus: git labels are read again (fallback for the watcher, T-109). */
   gitTick?: number;
   width: number;
   onResize: (width: number) => void;
@@ -153,6 +155,42 @@ export function Explorer(props: {
   const badges = useMemo(() => mergeBadges(gitFiles, props.badges), [gitFiles, props.badges]);
   // Folders that hold a labelled file get a dot, like VS Code's git decorations.
   const badgedDirs = useMemo(() => folderBadges(badges), [badges]);
+
+  // Files changed on disk (T-109): the core watches the workspace and sends `fs.changed`.
+  const latest = useRef({ dirs, expanded, filtering });
+  latest.current = { dirs, expanded, filtering };
+  useEffect(() => {
+    const api = window.silence;
+    if (!workspace || !api?.onEvent) return;
+    void api.rpc("fs.watch", { workspace }).catch(() => {});
+    const off = api.onEvent((payload) => {
+      const ch = (payload as { fs_changed?: { workspace?: string; dirs?: string[] } }).fs_changed;
+      if (!ch || ch.workspace !== workspace) return;
+      setGitReload((n) => n + 1);
+      const { dirs: cur, expanded: open, filtering: isFiltering } = latest.current;
+      const { reload, drop } = dirsToReload(ch.dirs ?? [], cur, open);
+      if (drop.length) {
+        setDirs((prev) => {
+          const next = new Map(prev);
+          for (const d of drop) next.delete(d);
+          return next;
+        });
+      }
+      for (const d of reload) load(d);
+      // Only git changed: the file list did not. Otherwise keep the old filter result shown until the new list arrives.
+      if (!ch.dirs?.length) return;
+      if (isFiltering) {
+        api
+          .rpc("fs.tree", { workspace, max_entries: FILTER_MAX })
+          .then((r) => setAllPaths((r as { tree: string }).tree.split("\n").filter(Boolean)))
+          .catch(() => {});
+      } else setAllPaths(null);
+    });
+    return () => {
+      off();
+      void api.rpc("fs.unwatch", { workspace }).catch(() => {});
+    };
+  }, [workspace, load]);
 
   // Reveal the file open in the code view.
   useEffect(() => {
