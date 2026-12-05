@@ -9,7 +9,7 @@ size: S
 model: sonnet
 depends: []
 branch: fix/T-125-test-load-timeouts
-pr:
+pr: 185
 created: 2026-12-06
 updated: 2026-12-06
 ---
