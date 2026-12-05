@@ -10,7 +10,7 @@ model: sonnet
 model-build:
 depends: []
 branch: fix/T-118-jsonl-torn-tail
-pr:
+pr: 175
 created: 2026-12-05
 updated: 2026-12-05
 ---
