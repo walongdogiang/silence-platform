@@ -23,8 +23,9 @@ import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
-import type { EventLog } from "../store/eventLog.js";
-import { toolSummary, type ChatBody, type ChatLog, type ChatState } from "../store/chatLog.js";
+import { backendSession, type EventLog } from "../store/eventLog.js";
+import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
+import { buildDelta } from "./delta.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
@@ -148,6 +149,8 @@ interface Session {
   toolSummaries: Map<string, string>;
   /** Latest session id recorded in a `link` record of `chat.jsonl` for this chat's backend. */
   linked?: string;
+  /** The backend session was started without resume and took no turn yet: its first turn gets the whole chat (T-103.5). */
+  fresh: boolean;
   /** User turn started and not yet closed by a `turn_end` record. */
   openTurn?: number;
   /** The CLI's id of the turn now ending (from `turn.end`). */
@@ -236,6 +239,13 @@ export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" 
   return summary && summary !== x.firstPrompt?.trim() ? summary : "";
 }
 
+/** CLIs that took the user turns of a chat from turn `from` on (records without `cli`: the starting backend). */
+function clisOf(records: ChatRecord[], from = 1): Set<string> {
+  const start = records.find((r) => r.type === "chat.start");
+  const first = start?.type === "chat.start" ? start.backend : "claude";
+  return new Set(records.flatMap((r) => (r.type === "user" && r.turn >= from ? [r.cli ?? first] : [])));
+}
+
 function obj(params: unknown): Record<string, unknown> {
   if (typeof params !== "object" || params === null) throw new RpcFailure(ErrorCodes.InvalidParams, "params must be an object");
   return params as Record<string, unknown>;
@@ -270,13 +280,12 @@ export class SessionManager {
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
     const permMode = normalizeMode(p.permission);
     if (!permMode) throw new RpcFailure(ErrorCodes.InvalidParams, "permission yolo is not allowed over RPC");
-    const backendId = str(p.backend) ?? "claude";
-    const backend = this.o.backends[backendId];
-    if (!backend) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${backendId}`);
+    let backendId = str(p.backend) ?? "claude";
+    if (!this.o.backends[backendId]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${backendId}`);
     // Reopen a chat after the app restarted (T-032.2): same id, same folder (Claude keeps sessions per
-    // folder), resume its Claude session. Not found → a new chat, as before.
+    // folder), resume the session of the CLI that took its last turn (T-103.5). Not found → a new chat, as before.
     const reopenId = str(p.reopen_session_id);
-    let reopen: { id: string; cwd: string; backendSessionId?: string } | null = null;
+    let reopen: { id: string; cwd: string; cli: string; backendSessionId?: string } | null = null;
     if (reopenId) {
       const live = this.sessions.get(reopenId);
       if (live) {
@@ -285,7 +294,10 @@ export class SessionManager {
         return { session_id: live.id, personal: personalSummary(personal), worktree: live.worktree ? publicWorktree(live.worktree) : null, reopened: true };
       }
       reopen = await this.reopenable(reopenId);
-      if (reopen) cwd = reopen.cwd;
+      if (reopen) {
+        cwd = reopen.cwd;
+        if (this.o.backends[reopen.cli]) backendId = reopen.cli;
+      }
     }
     const id = reopen?.id ?? (this.o.newId ?? randomUUID)();
     // The old read-only `ask` permission mode is the Ask work mode now.
@@ -356,6 +368,7 @@ export class SessionManager {
       children: new Set<SessionHandle>(),
       planSubmitted: false,
       lastAnswer: "",
+      fresh: true,
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     if (reopen) {
@@ -398,13 +411,16 @@ export class SessionManager {
 
   /** Start (or restart, after a rewind) the backend session of `s`. */
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
+    s.fresh = !resume;
+    // The chat's model and effort name Claude's; another CLI runs its own default (T-103.5).
+    const claude = s.backend === "claude";
     return this.o.backends[s.backend]!.start(
       {
         sessionId: s.id,
         cwd: s.cwd,
         mode: s.mode,
-        ...(s.model ? { model: s.model } : {}),
-        ...(s.effort ? { effort: s.effort } : {}),
+        ...(s.model && claude ? { model: s.model } : {}),
+        ...(s.effort && claude ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(s.projectConfig ? {} : { projectConfig: false }),
         coreTools: [delegateTool((args) => this.runDelegate(s, args))],
@@ -418,9 +434,7 @@ export class SessionManager {
   private async backendIdOf(s: Session): Promise<string | undefined> {
     if (s.backendSessionId) return s.backendSessionId;
     await this.settle();
-    const recs = await this.o.log.read(s.id).catch(() => []);
-    const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
-    return b?.body.type === "session.backend" ? b.body.backendSessionId : undefined;
+    return backendSession(await this.o.log.read(s.id).catch(() => []), s.backend);
   }
 
   /** Cut point in the chat's Claude transcript before prompt `keep`; throws when it cannot be found. */
@@ -514,9 +528,12 @@ export class SessionManager {
     const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
     const records = await this.chatRecords(s);
     const bid = await this.backendIdOf(s);
+    // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
+    // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
+    const multi = clisOf(records).size > 1;
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
-    const point = conversation && bid && s.backend === "claude" && keep > 0 ? await this.cutFor(s, bid, keep, str(p.text)) : null;
+    const point = conversation && bid && s.backend === "claude" && keep > 0 && !multi ? await this.cutFor(s, bid, keep, str(p.text)) : null;
     // Code next: a refusal leaves the conversation as it was.
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;
@@ -531,7 +548,11 @@ export class SessionManager {
     if (conversation) {
       // Codex id of the first turn dropped, read before the cut.
       const ref = records.find((r) => r.type === "turn_end" && r.turn === keep + 1 && r.ref);
-      if (records.some((r) => r.type === "chat.start")) await this.o.chats.truncate(s.id, keep + 1);
+      if (records.some((r) => r.type === "chat.start")) {
+        await this.o.chats.truncate(s.id, keep + 1);
+        // Another CLI whose session saw a dropped turn loses it: its next turn starts a new one (ADR 0007 Decision 2).
+        for (const cli of clisOf(records, keep + 1)) if (cli !== s.backend) await this.chatNow(s, { type: "link", cli, session: "" });
+      }
       if (bid) {
         this.denyPending(s);
         if (s.handle.revertTo && keep > 0 && ref?.type === "turn_end" && ref.ref) {
@@ -586,7 +607,9 @@ export class SessionManager {
     const s = this.get(p.session_id);
     const keep = p.keep_user_turns;
     if (keep !== undefined && (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
-    const bid = await this.backendIdOf(s);
+    // A chat several CLIs answered (T-103.5): the copy starts a new session and gets the copied turns as context.
+    const multi = clisOf(await this.chatRecords(s)).size > 1;
+    const bid = multi ? undefined : await this.backendIdOf(s);
     let at: string | undefined;
     let copy = Boolean(bid);
     if (bid && typeof keep === "number") {
@@ -597,6 +620,7 @@ export class SessionManager {
     const r = await this.create(
       {
         workspace: s.cwd,
+        backend: s.backend,
         mode: s.mode,
         permission: s.permMode,
         worktree: "off",
@@ -629,8 +653,11 @@ export class SessionManager {
     }
   }
 
-  /** A chat of an earlier run that can be reopened: its event log, its folder still there, its backend id. */
-  private async reopenable(sid: string): Promise<{ id: string; cwd: string; backendSessionId?: string } | null> {
+  /**
+   * A chat of an earlier run that can be reopened: its event log, its folder still there, the CLI of its
+   * last turn and that CLI's session (from `chat.jsonl` links; older chats: the event log).
+   */
+  private async reopenable(sid: string): Promise<{ id: string; cwd: string; cli: string; backendSessionId?: string } | null> {
     if (!SAFE_SESSION_ID.test(sid)) return null;
     await this.settle();
     const recs = await this.o.log.read(sid).catch(() => []);
@@ -638,8 +665,10 @@ export class SessionManager {
     if (!start || start.body.type !== "session.start") return null;
     const cwd = start.body.cwd;
     if (!(await stat(cwd).then((x) => x.isDirectory()).catch(() => false))) return null;
-    const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
-    return { id: sid, cwd, ...(b?.body.type === "session.backend" ? { backendSessionId: b.body.backendSessionId } : {}) };
+    const st = await this.o.chats.state(sid).catch(() => null);
+    const cli = st?.cli ?? start.body.backend;
+    const bid = st?.started ? st.links.get(cli) : backendSession(recs, cli);
+    return { id: sid, cwd, cli, ...(bid ? { backendSessionId: bid } : {}) };
   }
 
   /** What `~/.silence` gives a session in `workspace` (profile, skills, link to Claude CLI, warnings). */
@@ -676,6 +705,9 @@ export class SessionManager {
     const context = str(p.context);
     if (!text.trim() && !context) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
     if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
+    // The AI that takes this turn (T-103.5); missing = the chat's current one.
+    const cli = str(p.cli) ?? s.backend;
+    if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
     const images = parseImages(p.images);
     if (s.projectConfig) {
       // The repo config may have changed since the session started (the agent or a pull edited it).
@@ -692,11 +724,11 @@ export class SessionManager {
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
-      this.queue.push({ s, start: () => this.startTurn(s, text, context, images) });
+      this.queue.push({ s, start: () => this.startTurn(s, text, context, images, cli) });
       this.emit(s, { type: "trace", event: "queued", detail: { position: this.queue.length, limit: this.maxConcurrent } });
       return { ok: true, turn: s.turn + 1, queued: true };
     }
-    await this.startTurn(s, text, context, images);
+    await this.startTurn(s, text, context, images, cli);
     return { ok: true, turn: s.turn };
   }
 
@@ -725,13 +757,31 @@ export class SessionManager {
     return { max: this.maxConcurrent };
   }
 
-  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>): Promise<void> {
+  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend): Promise<void> {
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits.
     await s.closing?.catch(() => {});
+    let delta: string;
+    try {
+      if (cli !== s.backend) await this.switchCli(s, cli);
+      // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
+      delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
+    } catch (e) {
+      s.running = false;
+      this.pump();
+      throw e;
+    }
     s.turn += 1;
     s.openTurn = s.turn;
-    this.chat(s, { type: "user", turn: s.turn, text, ...(images.length ? { images: images.length } : {}), ...(context ? { context_chars: context.length } : {}) });
+    this.chat(s, {
+      type: "user",
+      turn: s.turn,
+      text,
+      cli: s.backend,
+      ...(images.length ? { images: images.length } : {}),
+      ...(context ? { context_chars: context.length } : {}),
+      ...(delta ? { delta_chars: delta.length } : {}),
+    });
     s.verifyRound = 0;
     s.delegates = 0;
     s.planSubmitted = false;
@@ -750,12 +800,40 @@ export class SessionManager {
       /* no undo point for this turn; the turn still runs */
     }
     try {
-      await s.handle.send({ text: context ? `${text}\n\n${context}` : text, ...(images.length ? { images } : {}) });
+      const body = context ? `${text}\n\n${context}` : text;
+      await s.handle.send({ text: delta ? `${delta}\n\n${body}` : body, ...(images.length ? { images } : {}) });
+      s.fresh = false;
     } catch (e) {
       s.running = false;
       this.pump();
       throw e;
     }
+  }
+
+  /**
+   * Hand the chat to another CLI between turns (T-103.5): resume its session from the chat's `link`
+   * when it has one (a new session when that fails), keep folder, work mode and permission mode, close
+   * the old session. Throws and keeps the old CLI when the new one cannot start.
+   */
+  private async switchCli(s: Session, cli: string): Promise<void> {
+    const prev = { backend: s.backend, handle: s.handle, linked: s.linked, backendSessionId: s.backendSessionId, fresh: s.fresh };
+    const link = (await this.o.chats.state(s.id).catch(() => null))?.links.get(cli);
+    s.backend = cli;
+    s.backendSessionId = undefined;
+    s.linked = link;
+    try {
+      try {
+        s.handle = await this.startHandle(s, link ? { backendSessionId: link, fork: false } : undefined);
+      } catch (e) {
+        if (!link) throw e;
+        s.handle = await this.startHandle(s);
+      }
+    } catch (e) {
+      Object.assign(s, prev);
+      throw e;
+    }
+    await prev.handle.close().catch(() => undefined);
+    this.track(this.o.audit.append({ session: s.id, kind: "cli_switch", detail: { from: prev.backend, to: cli, resumed: !s.fresh } }));
   }
 
   async abort(params: unknown): Promise<{ ok: true }> {
@@ -981,9 +1059,9 @@ export class SessionManager {
       const start = recs.find((r) => r.body.type === "session.start");
       if (!start || start.body.type !== "session.start") return;
       const { cwd, backend, mode, model } = start.body;
-      const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
+      const b = backendSession(recs, backend);
       await this.o.chats.append(id, { type: "chat.start", cwd, backend, mode, ...(model ? { model } : {}) });
-      if (b?.body.type === "session.backend") await this.o.chats.append(id, { type: "link", cli: backend, session: b.body.backendSessionId });
+      if (b) await this.o.chats.append(id, { type: "link", cli: backend, session: b });
       await this.o.chats.append(id, { type: "imported", from: "events" });
     })().finally(() => this.importing.delete(id));
     this.importing.set(id, job);
@@ -1011,7 +1089,8 @@ export class SessionManager {
         return {
           session_id: r.id,
           workspace: r.cwd,
-          backend: r.backend,
+          // The CLI of the last turn (T-103.5): the one a reopened chat goes on with.
+          backend: st?.cli ?? r.backend,
           title: st?.title || (r.backendSessionId && titles.get(r.backendSessionId)) || r.title || "",
           created_at: r.startedAt,
           updated_at: updated,
@@ -1060,7 +1139,7 @@ export class SessionManager {
     return out;
   }
 
-  /** Folder and backend session id of a 5ilence chat, live or from its event log. */
+  /** Folder and Claude session id of a 5ilence chat, from its event log (title, rename, archive, delete use Claude's store). */
   private async backendOf(params: unknown): Promise<{ cwd: string; backendSessionId?: string }> {
     const sid = str(obj(params).session_id);
     if (!sid || !SAFE_SESSION_ID.test(sid)) throw new RpcFailure(ErrorCodes.InvalidParams, "session_id is required");
@@ -1068,8 +1147,8 @@ export class SessionManager {
     const recs = await this.o.log.read(sid);
     const start = recs.find((r) => r.body.type === "session.start");
     if (!start || start.body.type !== "session.start") throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${sid}`);
-    const b = [...recs].reverse().find((r) => r.body.type === "session.backend");
-    return { cwd: start.body.cwd, ...(b?.body.type === "session.backend" ? { backendSessionId: b.body.backendSessionId } : {}) };
+    const b = backendSession(recs, "claude");
+    return { cwd: start.body.cwd, ...(b ? { backendSessionId: b } : {}) };
   }
 
   /**
@@ -1802,7 +1881,7 @@ export class SessionManager {
   /** Only what Claude's transcript lacks: the chat's Claude session id and quota reports (T-032.6). */
   private async log(s: Session, ev: BackendEvent): Promise<void> {
     try {
-      if (ev.type === "ready") await this.o.log.append(s.id, { type: "session.backend", backendSessionId: ev.backendSessionId });
+      if (ev.type === "ready") await this.o.log.append(s.id, { type: "session.backend", backendSessionId: ev.backendSessionId, cli: s.backend });
       else if (ev.type === "quota") {
         await this.o.log.append(s.id, {
           type: "quota",

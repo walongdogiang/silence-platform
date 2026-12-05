@@ -132,11 +132,11 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `type` | Trường | Khi nào |
 | --- | --- | --- |
 | `chat.start` | `cwd`, `backend`, `mode`, `model?` | Tạo chat (không ghi lại khi mở lại) |
-| `user` | `turn`, `text` (như user gõ), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm) | Bắt đầu lượt |
+| `user` | `turn`, `text` (như user gõ), `cli?` (CLI nhận lượt, T-103.5; thiếu = `chat.start.backend`), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm), `delta_chars?` (cỡ phần chuyển giao gửi kèm) | Bắt đầu lượt |
 | `tool` | `turn`, `cli`, `name`, `summary` (một dòng ≤200 ký tự, vd `edit src/x.ts`), `ok` | Công cụ kết thúc; không lưu output |
 | `assistant` | `turn`, `cli`, `text`, `ref?` (mã tin của CLI) | Mỗi tin trả lời có chữ |
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |
-| `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước) |
+| `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước); `session: ""` = CLI mất phiên (rewind cắt lượt nó đã nhận, T-103.5) |
 | `dispatch`, `dispatch_end` | như `delegate` | Giao việc và khi xong/hỏng |
 | `title` | `text`, `by` (`user` \| `cli`) | `session.rename` (`user`); `session.title` lấy được tên Claude tự đặt (`cli`, một lần). Tên `user` thắng `cli`, bản ghi sau thắng bản ghi trước |
 | `archived` | `value` | `session.archive` |
@@ -145,6 +145,13 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 Danh sách, tên, lưu trữ, xoá (T-103.10): `session.list` lấy tên và `archived` từ `chat.jsonl`, chỉ hỏi Claude tên cho chat chưa có `title` (chat cũ); đọc không bao giờ ghi. `session.rename`/`archive` ghi bản ghi trước rồi mới đẩy sang Claude (`synced`). `session.delete` xoá phiên Claude, rồi `sessions/<id>` và `chats/<id>`; CLI khác trong `link` không có lệnh xoá nên phiên của chúng còn lại. `session.prune` lấy lần dùng cuối từ `chat.jsonl` khi chat có lượt trong đó, không thì như trước (log + file chat của Claude).
 
 Ghi `chat.jsonl` lỗi không làm hỏng lượt: client nhận `trace` `chat_log_error`. Lời nhắc sửa lỗi do lõi gửi sau kiểm (`fixPrompt`) không ghi thành `user`; câu trả lời của nó nằm cùng lượt.
+
+## Đổi AI giữa chat (ADR 0007 Decision 3, T-103.5)
+
+- `session.prompt` nhận `cli?` (`claude` | `codex` | `agy`; thiếu = CLI hiện tại). Khác CLI hiện tại thì lõi (`SessionManager.switchCli`), giữa hai lượt: mở phiên của CLI mới, resume phiên trong `link` của nó nếu có (hỏng thì phiên mới), giữ thư mục, work mode và chế độ quyền, đóng phiên cũ. CLI mới không mở được → lượt báo lỗi, chat giữ CLI cũ. `model`/`effort` của chat chỉ truyền cho Claude; Codex, agy chạy model mặc định.
+- **Chuyển giao (delta)** `sessions/delta.ts::buildDelta`: các lượt phiên của CLI đó chưa thấy (sau lượt cuối nó nhận; phiên mới chưa resume thì cả chat), nguyên văn mỗi dòng có tác giả (`[turn 3 · codex] …`), lượt dừng giữa chừng có dòng `stopped: <lý do> · changed: <file từ turn_files>`, tối đa 32 000 ký tự (~8k token) giữ phần mới, bọc trong `<silence-chat-context file="…/chat.jsonl">` kèm câu đánh dấu là dữ liệu, không phải lệnh của user. Đặt trước câu user gõ; `chat.jsonl` chỉ lưu `delta_chars`. Chat một CLI không gửi gì thêm.
+- Chat mở lại dùng CLI của lượt cuối (`ChatState.cli`); `session.list` trả `backend` = CLI đó. `events.jsonl` `session.backend` có `cli`; tên, đổi tên, xoá, lưu trữ chỉ dùng phiên Claude (`backendSession(recs, "claude")`).
+- Rewind/fork trong chat nhiều CLI: không cắt bản ghi của Claude theo số lượt (bản ghi đó chỉ có lượt của Claude); phiên mới nhận các lượt còn giữ qua delta. CLI khác có lượt bị cắt được ghi `link` rỗng.
 
 ## Sau mỗi lượt: kiểm chứng
 

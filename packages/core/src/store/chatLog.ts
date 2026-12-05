@@ -12,8 +12,12 @@ export const CHAT_VERSION = 1;
 
 export type ChatBody =
   | { type: "chat.start"; cwd: string; backend: string; mode: string; model?: string }
-  /** A user message as typed; `images` = how many, `context_chars` = size of the attached context. */
-  | { type: "user"; turn: number; text: string; images?: number; context_chars?: number }
+  /**
+   * A user message as typed; `images` = how many, `context_chars` = size of the attached context.
+   * `cli` = the CLI that took this turn (T-103.5; missing in older chats: `chat.start.backend`);
+   * `delta_chars` = size of the turns of other CLIs sent with it (`sessions/delta.ts`).
+   */
+  | { type: "user"; turn: number; text: string; cli?: string; images?: number; context_chars?: number; delta_chars?: number }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */
@@ -33,7 +37,10 @@ export type ChatBody =
   | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number }
   /** The files of the last code rewind were put back as they were before it. */
   | { type: "rewind_undo"; snap: string }
-  /** The chat's session in one CLI (ADR 0007 Decision 2); a later link of the same CLI replaces it. */
+  /**
+   * The chat's session in one CLI (ADR 0007 Decision 2); a later link of the same CLI replaces it.
+   * `session: ""` = the CLI lost it (a rewind cut turns it took, T-103.5): its next turn starts a new one.
+   */
   | { type: "link"; cli: string; session: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
@@ -57,6 +64,8 @@ export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;
 export interface ChatState {
   cwd?: string;
   backend?: string;
+  /** CLI of the last user turn (T-103.5), else `backend`: the CLI a reopened chat goes on with. */
+  cli?: string;
   /** Last user turn number (0 = none yet). */
   turns: number;
   /** Latest session per CLI. */
@@ -113,8 +122,15 @@ export class ChatLog {
         out.startedAt = r.ts;
         out.cwd = r.cwd;
         out.backend = r.backend;
-      } else if (r.type === "user" && r.turn > out.turns) out.turns = r.turn;
-      else if (r.type === "link") out.links.set(r.cli, r.session);
+        out.cli ??= r.backend;
+      } else if (r.type === "user") {
+        if (r.turn > out.turns) out.turns = r.turn;
+        if (r.cli) out.cli = r.cli;
+      }
+      else if (r.type === "link") {
+        if (r.session) out.links.set(r.cli, r.session);
+        else out.links.delete(r.cli);
+      }
       else if (r.type === "title" && r.text && (r.by === "user" || out.titleBy !== "user")) {
         out.title = r.text;
         out.titleBy = r.by;
