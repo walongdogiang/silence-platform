@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-126
+Mã tiếp theo: T-127
 
 ## Now
 
@@ -37,6 +37,7 @@ Mã tiếp theo: T-126
 
 ## Later
 
+- T-126 Studio dán liền hai đoạn trả lời của AI trong một lượt, thiếu khoảng trắng/xuống dòng (vd "Now mul.Now div.", "status.The unfinished…"); gặp cả Claude lẫn Codex, thấy khi kiểm tay T-103.5 (2026-12-06)
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 
 - T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
