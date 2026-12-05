@@ -41,7 +41,6 @@ Mã tiếp theo: T-127
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 
 - T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
-- T-125 Test lõi còn đỏ khi 3–4 bộ chạy cùng lúc (CPU 100%): hạn riêng 60/120 giây ở `store`, `git/snapshot`, `sessions/rewind`; chờ marker 20 giây ở `terminal/terminals`; `permissions.test.ts` → `nextCard` chỉ chờ 200 vòng `setImmediate` (suy từ code; phát sinh T-119)
 - T-120 Bỏ cờ cũ `restore_files` của `session.rewind` ở lõi và protocol (Studio không dùng nữa từ T-103.14; phát sinh T-103.14)
 - T-121 Giữ nút "Undo rewind" khi mở lại chat: Studio đọc bản ghi `rewind` cuối trong `chat.jsonl` (lõi vẫn hoàn tác được tới lượt kế; phát sinh T-103.14)
 - T-112 Adapter Claude bỏ mất `Decision.interrupt` khi từ chối qua hook PreToolUse (chỉ `canUseTool` mang cờ này), nên "từ chối và dừng lượt" không dừng được Claude; hướng: hook trả `continue: false`, chạy thử thật trước (phát sinh T-103.9)

@@ -71,7 +71,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
     hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
     await new Promise((r) => setTimeout(r, 20));
   };
-  return { client, started, ready, renamed, snaps, end };
+  return { client, started, ready, renamed, snaps, end, core };
 }
 
 describe("reopen a chat after a restart", () => {
@@ -169,6 +169,7 @@ describe("reopen a chat after a restart", () => {
     expect(await fourth.client.call("session.prompt", { session_id: legacy, text: "next" })).toMatchObject({ turn: 5 });
     expect(fourth.snaps).toEqual([5]);
     // Reopening imported its start before the new turn (T-103.10).
+    await fourth.core.sessions.settle(); // the prompt returns before its record is on disk (T-125)
     const types = (await new ChatLog(dataDir).read(legacy)).map((r) => r.type);
     expect(types.slice(0, 2)).toEqual(["chat.start", "imported"]);
     expect(types.indexOf("user")).toBeGreaterThan(1);
