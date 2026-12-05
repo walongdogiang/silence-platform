@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-125
+Mã tiếp theo: T-126
 
 ## Now
 
@@ -37,13 +37,13 @@ Mã tiếp theo: T-125
 
 ## Later
 
-- T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 
+- T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
+- T-125 Test lõi còn đỏ khi 3–4 bộ chạy cùng lúc (CPU 100%): hạn riêng 60/120 giây ở `store`, `git/snapshot`, `sessions/rewind`; chờ marker 20 giây ở `terminal/terminals`; `permissions.test.ts` → `nextCard` chỉ chờ 200 vòng `setImmediate` (suy từ code; phát sinh T-119)
 - T-120 Bỏ cờ cũ `restore_files` của `session.rewind` ở lõi và protocol (Studio không dùng nữa từ T-103.14; phát sinh T-103.14)
 - T-121 Giữ nút "Undo rewind" khi mở lại chat: Studio đọc bản ghi `rewind` cuối trong `chat.jsonl` (lõi vẫn hoàn tác được tới lượt kế; phát sinh T-103.14)
 - T-112 Adapter Claude bỏ mất `Decision.interrupt` khi từ chối qua hook PreToolUse (chỉ `canUseTool` mang cờ này), nên "từ chối và dừng lượt" không dừng được Claude; hướng: hook trả `continue: false`, chạy thử thật trước (phát sinh T-103.9)
-- T-114 `reopen.test.ts`, `worktrees.test.ts` (lõi, chạy git thật) quá hạn 5 giây khi máy tải nặng, chạy riêng thì xanh: nới `timeout` cho hai file (phát sinh T-103.9)
 - T-110 Nút Dừng không dừng ngay: bấm lúc Claude vừa khởi động thì lượt treo "Stopping…" hơn 1 phút, agent vẫn xin quyền tiếp; lượt chỉ hết (`interrupted`) sau khi từ chối các thẻ quyền. Chưa rõ nguyên nhân (thấy khi thử T-103.10 trên Studio thật, 2026-12-05)
 - T-111 `chat.jsonl` ghi lệnh bị từ chối thành `tool {name: "tool", summary: "tool"}`, mất tên lệnh (vd `shell git status`); sửa `toChat`/`toolSummary` cho nhánh deny (phát sinh T-103.10, lỗi của T-103.4)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
@@ -53,7 +53,6 @@ Mã tiếp theo: T-125
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
 - T-100 Studio chạy từ worktree (`npm run studio` trong `.claude/worktrees/…`) nạp `@silence/core` từ `node_modules` của thư mục chính, tức lõi cũ của `main` đang checkout, nên thử tính năng lõi trên worktree cho kết quả sai (vd T-099: shell khởi động lại mỗi lần đổi chat). Hướng: main ưu tiên lõi của chính checkout, hoặc cảnh báo khi phiên bản lõi khác renderer (phát sinh T-099, đã thấy trên app)
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
-- T-083 Test lõi `worktrees.test.ts` "splits when the first chat left uncommitted changes…" đôi khi quá 5 s khi chạy cả bộ (chạy riêng xanh): nới timeout hoặc làm nhẹ (phát sinh T-031)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
 - T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); việc của mọi CLI (Claude, Codex, agy) chạy nền tiếp khi đóng cửa sổ
 
@@ -64,7 +63,6 @@ Mã tiếp theo: T-125
 - T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì tra công cụ đa AI có sẵn (T3 Code, Orca…) và CLI của cả ba hãng (Claude qua `/search-claude`, Codex, agy) trước khi đưa phương án, để không làm lại thứ đã có ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md); viết lại 2026-12-03, trước đây đối chiếu danh mục clone desktop)
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
-- T-119 Test lõi chạy git hay quá hạn 5 giây khi chạy cả bộ trên máy này (10/340 đỏ khi làm T-118; chạy riêng với hạn 60 giây thì xanh)
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-123 Điền bù `chat.jsonl` cho Codex/agy sau restart giữa lượt: cài `Backend.history` (Codex `thread/read`/`thread/resume`, agy `session/load` replay); hiện lượt dở của hai CLI này chỉ đóng `lost` (T-103.12)
 

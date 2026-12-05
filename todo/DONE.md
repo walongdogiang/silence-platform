@@ -3,6 +3,9 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-05 · T-119 Test lõi chạy git không còn đỏ vì hạn 5 giây · PR #181 · [chi tiết](tasks/archive/T-119-git-test-timeouts.md)
+2026-12-05 · T-114 Nới hạn test lõi chạy git · bỏ: gộp vào T-119
+2026-12-05 · T-083 Test worktrees quá 5 s · bỏ: gộp vào T-119
 2026-12-05 · T-113 Codex nộp plan bằng công cụ `submit_plan` (`dynamicTools`) · PR #179 · [chi tiết](tasks/archive/T-113-codex-submit-plan.md)
 2026-12-05 · T-109 Explorer tự cập nhật cây và nhãn git khi file đổi · PR #178 · [chi tiết](tasks/archive/T-109-explorer-watch.md)
 2026-12-05 · T-103.5 Chọn AI cho chat/lượt, chuyển ngữ cảnh khi đổi AI · PR #180 · [chi tiết](tasks/T-103-multi-ai/T-103.5-switch-cli.md)
