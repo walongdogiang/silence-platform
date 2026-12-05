@@ -26,6 +26,7 @@ import type { QuestionReq } from "./components/QuestionCard";
 import { ChatTabBar } from "./components/ChatTabBar";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
+import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
 import type { RewindPreview, RewindResult } from "./rewindPlan";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
@@ -63,7 +64,7 @@ import {
   thinkingLiveStep,
   type NarrateStep,
 } from "./chatMeta";
-import { attachToPrompt, cutParams, rewindImages, rewindPrompt } from "./messageMenu";
+import { attachToPrompt, cutParams, rewindImages, rewindPrompt, summarizedCount, summarizeLines } from "./messageMenu";
 import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
 import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm, ShellView } from "./models";
@@ -431,8 +432,10 @@ export function App() {
   };
   const runsRef = useRef(runs);
   runsRef.current = runs;
-  /** The open chat is running a turn; `anyBusy` = some chat is. */
-  const busy = Boolean(runs[sessionId]);
+  /** Chat whose history is being summarized (`session.summarize`, T-103.13): busy like a running turn. */
+  const [summarizing, setSummarizing] = useState<string | null>(null);
+  /** The open chat is running a turn (or a summary); `anyBusy` = some chat is. */
+  const busy = Boolean(runs[sessionId]) || summarizing === sessionId;
   const anyBusy = Object.keys(runs).length > 0;
   const run: RunMeter | null = runs[sessionId] ?? null;
   const perm: Perm | null = perms[sessionId] ?? null;
@@ -1404,6 +1407,55 @@ export function App() {
     }
   }
 
+  /** Summarize dialog (T-103.13): resolves with the optional focus, `null` = cancelled. */
+  const [summarizeReq, setSummarizeReq] = useState<(Omit<SummarizeDialogProps, "onResult"> & { resolve: (c: { instructions: string } | null) => void }) | null>(null);
+  const answerSummarize = useCallback((c: { instructions: string } | null) => {
+    setSummarizeReq((r) => {
+      r?.resolve(c);
+      return null;
+    });
+  }, []);
+
+  /**
+   * Menu → Summarize from here / up to here (T-103.13, like Claude CLI's rewind menu): the core has the
+   * chat's AI summarize those messages (`session.summarize`); the UI shows one "Summarized conversation"
+   * line in their place. `from` puts the picked message back in the composer. Refused / failed → nothing changes.
+   */
+  async function summarizeAt(userLine: number, range: "from" | "upto") {
+    const target = lines[userLine];
+    if (busy || target?.kind !== "user" || !sessionId) return;
+    const messages = summarizedCount(lines, userLine, range);
+    const choice = await new Promise<{ instructions: string } | null>((resolve) => setSummarizeReq({ range, messages, resolve }));
+    if (!choice) return;
+    const sid = sessionId;
+    const before = lines;
+    setSummarizing(sid);
+    setLines([...before, { kind: "sys", text: t("summarize.running") }]);
+    try {
+      const r = (await window.silence.rpc("session.summarize", {
+        session_id: sid,
+        ...cutParams(before, userLine),
+        range,
+        ...(choice.instructions ? { instructions: choice.instructions } : {}),
+      })) as { summary: string; from_turn: number; to_turn: number };
+      setLines(summarizeLines(before, userLine, range, r.summary, r.to_turn - r.from_turn + 1, Date.now()));
+      setPlan(null);
+      setPermFor(sid, null);
+      if (range === "from") {
+        setPrompt((p) => rewindPrompt(target.text, p));
+        if (target.images?.length) setImages((prev) => rewindImages(target.images, prev));
+        focusComposer();
+      }
+    } catch (e) {
+      setLines(before);
+      const line = t("summarize.failed", { message: e instanceof Error ? e.message : String(e) });
+      setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+      window.alert(line);
+    } finally {
+      setSummarizing((x) => (x === sid ? null : x));
+    }
+  }
+
   /** "Undo rewind": the files of the last code rewind back as they were before it (`session.rewind_undo`). */
   async function undoRewind() {
     if (busy || !rewound?.undo || rewound.sessionId !== sessionId) return;
@@ -2217,6 +2269,7 @@ export function App() {
               : undefined
           }
           onRetryTurn={(userLine) => void rewindTo(userLine, true)}
+          onSummarize={(userLine, range) => void summarizeAt(userLine, range)}
           onPinChapter={(userLine, title) =>
             setLines((xs) =>
               xs.map((l, i) => {
@@ -2405,6 +2458,7 @@ export function App() {
             onResult={answerConfirm}
           />
         ) : null}
+        {summarizeReq ? <SummarizeDialog range={summarizeReq.range} messages={summarizeReq.messages} onResult={answerSummarize} /> : null}
         {rewindReq ? (
           <RewindDialog mode={rewindReq.mode} messages={rewindReq.messages} preview={rewindReq.preview} onResult={answerRewind} />
         ) : null}

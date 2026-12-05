@@ -105,6 +105,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.rewind", (p) => sessions.rewind(p));
   server.register("session.rewind_preview", (p) => sessions.rewindPreview(p));
   server.register("session.rewind_undo", (p) => sessions.rewindUndo(p));
+  server.register("session.summarize", (p) => sessions.summarizeTurns(p));
   server.register("session.fork", (p, ctx) => sessions.fork(p, ctx));
   server.register("repo_config.review", (p) => sessions.reviewRepoConfig(p));
   server.register("repo_config.approve", (p) => sessions.approveRepoConfig(p));

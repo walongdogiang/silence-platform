@@ -35,6 +35,12 @@ export type ChatBody =
    * removed, so `rewind_undo` can put them back).
    */
   | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number }
+  /**
+   * Turns `from_turn`…`to_turn` summarized (T-103.13, like Claude CLI's "Summarize from here / up to
+   * here"): the records of those turns stay in the file, but the conversation sent to a CLI uses `text`
+   * in their place (`sessions/delta.ts`). `cli` = the CLI that wrote it; `instructions` = what the user asked it to focus on.
+   */
+  | { type: "summary"; from_turn: number; to_turn: number; cli: string; text: string; instructions?: string }
   /** The files of the last code rewind were put back as they were before it. */
   | { type: "rewind_undo"; snap: string }
   /**
@@ -161,14 +167,14 @@ export class ChatLog {
 
   /**
    * Copy the conversation of `from` (before user turn `beforeTurn`, or all of it) to the end of `to`
-   * (fork, T-103.11). Chat start, CLI links, name, archive flag and rewind records stay with `from`.
+   * (fork, T-103.11; summaries too, T-103.13). Chat start, CLI links, name, archive flag and rewind records stay with `from`.
    * Returns the last turn copied (0 = none).
    */
   async copyConversation(from: string, to: string, beforeTurn?: number): Promise<number> {
     const recs = await this.read(from);
     const cut = beforeTurn === undefined ? -1 : recs.findIndex((r) => r.type === "user" && r.turn >= beforeTurn);
     const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
-      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end"].includes(r.type),
+      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end", "summary"].includes(r.type),
     );
     let last = 0;
     for (const r of keep) {

@@ -8,6 +8,8 @@ import {
   rewindImages,
   rewindPrompt,
   stripMarkdown,
+  summarizedCount,
+  summarizeLines,
   userTurnsBefore,
 } from "./messageMenu";
 
@@ -112,5 +114,38 @@ describe("rewindPrompt", () => {
     expect(rewindPrompt("msg", "")).toBe("msg");
     expect(rewindPrompt("msg", "msg")).toBe("msg");
     expect(rewindPrompt("msg", "draft")).toBe("msg\n\ndraft");
+  });
+});
+
+describe("summarize (T-103.13)", () => {
+  const chat: ChatLine[] = [
+    { kind: "user", text: "one" },
+    { kind: "token", text: "A1" },
+    { kind: "user", text: "two" },
+    { kind: "token", text: "A2" },
+    { kind: "user", text: "three" },
+    { kind: "token", text: "A3" },
+  ];
+
+  it("up to here: one summary line in place of the messages before, later messages kept", () => {
+    expect(summarizedCount(chat, 4, "upto")).toBe(2);
+    const out = summarizeLines(chat, 4, "upto", "S", 2, 1);
+    expect(out).toEqual([{ kind: "summary", text: "S", turns: 2, at: 1 }, { kind: "user", text: "three" }, { kind: "token", text: "A3" }]);
+    // The summary stands for 2 user turns: cutting at "three" still keeps 2, as the core counts.
+    expect(cutParams(out, 1)).toEqual({ keep_user_turns: 2, text: "three" });
+  });
+
+  it("from here: the picked message and after become one summary line at the end", () => {
+    expect(summarizedCount(chat, 2, "from")).toBe(2);
+    const out = summarizeLines(chat, 2, "from", "S", 2, 1);
+    expect(out).toEqual([{ kind: "user", text: "one" }, { kind: "token", text: "A1" }, { kind: "summary", text: "S", turns: 2, at: 1 }]);
+    // The next message is turn 4 for the core.
+    expect(userTurnsBefore([...out, { kind: "user", text: "four" }], 3)).toBe(3);
+  });
+
+  it("an older summary inside the range counts the messages it stands for", () => {
+    const lines: ChatLine[] = [{ kind: "summary", text: "old", turns: 3, at: 1 }, { kind: "user", text: "four" }, { kind: "user", text: "five" }];
+    expect(summarizedCount(lines, 2, "upto")).toBe(4);
+    expect(cutParams(lines, 2)).toEqual({ keep_user_turns: 4, text: "five" });
   });
 });

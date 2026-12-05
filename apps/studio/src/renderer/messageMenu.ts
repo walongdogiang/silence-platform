@@ -86,11 +86,34 @@ export function attachToPrompt(prompt: string, text: string): string {
   return `${head ? `${head}\n\n` : ""}${quote}\n\n`;
 }
 
-/** User messages before line `idx` = how many user turns the Engine keeps when cutting there. */
+/**
+ * User messages before line `idx` = how many user turns the core keeps when cutting there. A summary
+ * line counts the messages it replaced (the core keeps their turn numbers, T-103.13).
+ */
 export function userTurnsBefore(lines: ChatLine[], idx: number): number {
   let n = 0;
-  for (let i = 0; i < Math.min(idx, lines.length); i++) if (lines[i].kind === "user") n++;
+  for (let i = 0; i < Math.min(idx, lines.length); i++) {
+    const l = lines[i];
+    if (l.kind === "user") n++;
+    else if (l.kind === "summary") n += l.turns;
+  }
   return n;
+}
+
+/** User messages a summary at user line `idx` replaces: from it to the end (`from`) or before it (`upto`). */
+export function summarizedCount(lines: ChatLine[], idx: number, range: "from" | "upto"): number {
+  const part = range === "from" ? lines.slice(idx) : lines.slice(0, idx);
+  return userTurnsBefore(part, part.length);
+}
+
+/**
+ * Lines after `session.summarize` at user line `idx` (T-103.13): the summarized part becomes one
+ * `summary` line standing for `turns` user messages; `from` drops the rest of the chat (the picked
+ * message goes back to the composer), `upto` keeps the picked message and what follows.
+ */
+export function summarizeLines(lines: ChatLine[], idx: number, range: "from" | "upto", text: string, turns: number, at: number): ChatLine[] {
+  const line: ChatLine = { kind: "summary", text, turns, at };
+  return range === "from" ? [...lines.slice(0, idx), line] : [line, ...lines.slice(idx)];
 }
 
 /** First user message at or after `idx` (the first one a cut at `idx` drops). */

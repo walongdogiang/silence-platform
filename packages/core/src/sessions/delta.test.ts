@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatBody, ChatRecord } from "../store/chatLog.js";
-import { buildDelta } from "./delta.js";
+import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
 
 const FILE = "C:/data/chats/c1/chat.jsonl";
 const recs = (...bodies: ChatBody[]): ChatRecord[] => bodies.map((b, i) => ({ v: 1, seq: i + 1, ts: "2026-12-05T00:00:00Z", ...b }) as ChatRecord);
@@ -94,5 +94,74 @@ describe("buildDelta", () => {
     const big = buildDelta(recs(start, { type: "user", turn: 1, text: "q" }, { type: "assistant", turn: 1, cli: "claude", text: `${"y".repeat(9000)}END` }), "codex", FILE, { max: 4000 });
     expect(big.length).toBeLessThanOrEqual(4000);
     expect(big).toContain("END");
+  });
+});
+
+describe("summaries (T-103.13)", () => {
+  const turn = (t: number, cli = "claude"): ChatBody[] => [
+    { type: "user", turn: t, text: `q${t}`, cli },
+    { type: "assistant", turn: t, cli, text: `A${t}` },
+    { type: "turn_end", turn: t, stop: "completed" },
+  ];
+
+  it("summary up to here: the covered turns are sent as the summary, later turns verbatim", () => {
+    const r = recs(start, ...turn(1), ...turn(2), ...turn(3), { type: "summary", from_turn: 1, to_turn: 2, cli: "claude", text: "SUM12" });
+    const d = buildDelta(r, "claude", FILE, { fresh: true });
+    expect(d).toContain("[turns 1–2 · summary by claude; the original turns are in the file above] SUM12");
+    expect(d).not.toContain("q1");
+    expect(d).not.toContain("A2");
+    expect(d).toContain("[turn 3 · user] q3");
+    expect(d.indexOf("SUM12")).toBeLessThan(d.indexOf("q3"));
+  });
+
+  it("summary from here: the tail is the summary; turns after it come after it", () => {
+    const r = recs(start, ...turn(1), ...turn(2), ...turn(3), { type: "summary", from_turn: 2, to_turn: 3, cli: "codex", text: "SUM23" }, ...turn(4));
+    const d = buildDelta(r, "codex", FILE, { fresh: true });
+    expect(d).toContain("[turn 1 · user] q1");
+    expect(d).toContain("summary by codex; the original turns are in the file above] SUM23");
+    expect(d).not.toContain("q2");
+    expect(d.indexOf("SUM23")).toBeLessThan(d.indexOf("q4"));
+  });
+
+  it("a later summary replaces an older one it covers", () => {
+    const r = recs(
+      start,
+      ...turn(1),
+      ...turn(2),
+      { type: "summary", from_turn: 1, to_turn: 2, cli: "claude", text: "OLD" },
+      ...turn(3),
+      { type: "summary", from_turn: 1, to_turn: 3, cli: "claude", text: "NEW" },
+    );
+    expect(activeSummaries(r).map((s) => s.text)).toEqual(["NEW"]);
+    const d = buildDelta(r, "claude", FILE, { fresh: true });
+    expect(d).toContain("NEW");
+    expect(d).not.toContain("OLD");
+  });
+
+  it("the summary is kept even when the budget drops older turns", () => {
+    const bodies: ChatBody[] = [start, ...turn(1), { type: "summary", from_turn: 1, to_turn: 1, cli: "claude", text: "SUMMARY" }];
+    for (let t = 2; t <= 10; t++) bodies.push({ type: "user", turn: t, text: `q${t}` }, { type: "assistant", turn: t, cli: "claude", text: `${t}:${"x".repeat(1000)}` });
+    const d = buildDelta(recs(...bodies), "codex", FILE, { max: 4000 });
+    expect(d.length).toBeLessThanOrEqual(4000);
+    expect(d).toContain("SUMMARY");
+    expect(d).toContain("[turn 10 · user] q10");
+    expect(d).toMatch(/older turns left out/);
+  });
+
+  it("a session that saw the summarized turns only gets turns after them", () => {
+    const r = recs(start, ...turn(1), ...turn(2), { type: "summary", from_turn: 1, to_turn: 1, cli: "claude", text: "S" }, ...turn(3, "codex"));
+    const d = buildDelta(r, "claude", FILE);
+    expect(d).not.toContain("summary by");
+    expect(d).toContain("[turn 3 · codex] A3");
+  });
+
+  it("summaryInput: only the chosen turns, an older summary inside them as its text", () => {
+    const r = recs(start, ...turn(1), ...turn(2), { type: "summary", from_turn: 1, to_turn: 1, cli: "claude", text: "S1" }, ...turn(3), ...turn(4));
+    const s = summaryInput(r, 1, 3, FILE);
+    expect(s).toContain("Turns 1–3 of a chat, to summarize");
+    expect(s).toContain("S1");
+    expect(s).toContain("[turn 3 · user] q3");
+    expect(s).not.toContain("q4");
+    expect(summaryInput(r, 9, 9, FILE)).toBe("");
   });
 });
