@@ -10,7 +10,12 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
  * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each).
  */
 /** `ui_lang` (0.1.19): optional reply-language hint. Studio no longer sends it since its UI became English only (T-117). */
-export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en" };
+/**
+ * `cli` (T-103.5): the AI that takes this turn; missing = the chat's current one. Another CLI than the
+ * last turn's gets the turns it has not seen (ADR 0007 Decision 3) and stays the chat's CLI after.
+ */
+export type CliId = "claude" | "codex" | "agy";
+export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId };
 /** Params of `fs.read_image`: an image (png, jpg, gif, webp, svg; max 5 MB) inside `workspace`. */
 export type FsReadImageParams = { workspace: string; path: string };
 /** Result of `fs.read_image`. `data_url` = `data:<mime>;base64,...`. */

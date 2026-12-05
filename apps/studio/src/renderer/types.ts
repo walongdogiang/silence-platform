@@ -104,6 +104,9 @@ export type ContextUsage = {
   };
 };
 
+/** The AI that takes a turn (`session.prompt` `cli`, T-103.5; copy of `@silence/protocol` `CliId`). */
+export type CliId = "claude" | "codex" | "agy";
+
 export type ModelInfo = {
   id: string;
   label?: string;

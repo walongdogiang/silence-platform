@@ -73,7 +73,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { ContextUsage, ModelInfo, SessionEvent } from "./types";
+import type { CliId, ContextUsage, ModelInfo, SessionEvent } from "./types";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
@@ -1471,8 +1471,13 @@ export function App() {
     }
   }
 
-  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread">>) {
+  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread" | "cli">>) {
     setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  }
+
+  /** AI of the open chat (T-103.5); applies from its next message. */
+  function setThreadCli(cli: CliId) {
+    if (activeThreadId) patchThread(activeThreadId, { cli });
   }
 
   function archiveThread(id: string, archived: boolean) {
@@ -1769,6 +1774,8 @@ export function App() {
       await window.silence.rpc("session.prompt", {
         session_id: sid,
         text,
+        // The chat's AI (T-103.5): the core hands the turn to it, with the turns it has not seen.
+        ...(coreOn ? { cli: activeCli } : {}),
         ...(turnImages.length ? { images: turnImages } : {}),
       });
     } catch (e) {
@@ -2069,6 +2076,8 @@ export function App() {
   const wp = appearance.wallpaper === "mountains" ? `url(${mountains})` : "";
   const pickerModels = allModels;
   /** Lượt đang chạy thuộc thread đang mở? Thread khác chỉ thấy composer khoá, không thấy pulse/Stop. */
+  /** AI of the open chat (T-103.5): Claude until the user picks another. */
+  const activeCli: CliId = threads.find((x) => x.id === activeThreadId)?.cli ?? "claude";
   const busyHere = busy;
   /** Other chats may run at the same time (roadmap 1.11); the core queues beyond its limit. */
   const busyElsewhere = false;
@@ -2130,6 +2139,7 @@ export function App() {
       }}
       onChip={onChip}
       mode={mode}
+      {...(coreOn && sessionId ? { cli: activeCli, onCli: setThreadCli } : {})}
       model={model}
       models={pickerModels}
       onModel={setModel}
