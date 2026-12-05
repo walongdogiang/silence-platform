@@ -1,0 +1,19 @@
+// Files a turn changed (T-103.11): its start snapshot `<turn>` against an end snapshot `<turn>-end`
+// taken now. `by: tool` = the AI wrote the path with a write/edit tool that turn; else `other` (shell,
+// another chat, a hand edit). Shared by the normal end of a turn and the backfill after a crash (T-103.12).
+import path from "node:path";
+import { diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import type { TurnFile } from "../store/chatLog.js";
+
+export type SnapshotFn = (root: string, session: string, name: SnapshotName) => Promise<string | null>;
+
+/** `edited` = absolute paths the AI wrote/edited. Null when there is no git or a snapshot failed. */
+export async function turnFiles(cwd: string, chat: string, turn: number, edited: string[], snapshot: SnapshotFn = takeSnapshot): Promise<TurnFile[] | null> {
+  const end = await snapshot(cwd, chat, `${turn}-end`);
+  const diff = end ? await diffFiles(cwd, chat, turn, `${turn}-end`) : null;
+  const top = diff ? await repoTop(cwd) : null;
+  if (!diff || !top) return null;
+  const key = (p: string) => (process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p));
+  const byTool = new Set(edited.map(key));
+  return diff.map((f) => ({ ...f, by: byTool.has(key(path.resolve(top, f.path))) ? ("tool" as const) : ("other" as const) }));
+}

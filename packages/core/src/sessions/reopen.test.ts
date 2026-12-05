@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
+import type { Backend, BackendHooks, HistoryItem, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 
@@ -27,7 +27,7 @@ function repo(): string {
 type Created = { session_id: string; worktree: { path: string } | null; reopened?: boolean; shared_with_running?: boolean };
 
 /** One run of the core on `dataDir` (a new run = the app restarted). Fake backend: Claude id `b-<n>`. */
-function run(dataDir: string, prefix: string, renamed: Array<[string, string, string | undefined]> = []) {
+function run(dataDir: string, prefix: string, renamed: Array<[string, string, string | undefined]> = [], history?: (sid: string) => Promise<HistoryItem[]>) {
   const started: StartOptions[] = [];
   /** Turn numbers the core took a git snapshot for. */
   const snaps: number[] = [];
@@ -39,6 +39,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
       hooks.push(h);
       return { send: async () => {}, interrupt: async () => {}, close: async () => {} };
     },
+    ...(history ? { history } : {}),
   };
   let n = 0;
   const core = createCoreWithSessions({
@@ -171,6 +172,39 @@ describe("reopen a chat after a restart", () => {
     const types = (await new ChatLog(dataDir).read(legacy)).map((r) => r.type);
     expect(types.slice(0, 2)).toEqual(["chat.start", "imported"]);
     expect(types.indexOf("user")).toBeGreaterThan(1);
+  });
+
+  it("a turn cut off by the restart is filled in from Claude's history and closed, once (T-103.12)", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: ws });
+    await first.ready(0, "claude-1");
+    await first.client.call("session.prompt", { session_id: old, text: "go" });
+    // The core dies before the turn ends; Claude wrote its answer to its own history.
+    const asked: string[] = [];
+    const hist = async (sid: string) => (asked.push(sid), [{ kind: "user", text: "go" }, { kind: "assistant", text: "done", ref: "m1", stop: "end_turn" }] as HistoryItem[]);
+    const second = run(dataDir, "b", [], hist);
+    await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old });
+    expect(asked).toEqual(["claude-1"]);
+    const recs = await new ChatLog(dataDir).read(old);
+    expect(recs.slice(-2).map(({ v: _v, seq: _s, ts: _t, ...b }) => b)).toEqual([
+      { type: "assistant", turn: 1, cli: "claude", text: "done", ref: "m1", backfilled: true },
+      { type: "turn_end", turn: 1, stop: "end_turn", backfilled: true },
+    ]);
+    expect(await second.client.call("session.prompt", { session_id: old, text: "next" })).toMatchObject({ turn: 2 });
+
+    // A history that cannot be read does not stop the chat from opening.
+    const data2 = tmp("reopen-data-");
+    const cut = run(data2, "c");
+    const { session_id: c } = await cut.client.call<Created>("session.create", { workspace: ws });
+    await cut.ready(0, "claude-2");
+    await cut.client.call("session.prompt", { session_id: c, text: "go" });
+    const broken = run(data2, "d", [], async () => {
+      throw new Error("transcript unreadable");
+    });
+    await expect(broken.client.call<Created>("session.create", { workspace: ws, reopen_session_id: c })).resolves.toMatchObject({ session_id: c, reopened: true });
+    expect(await broken.client.call("session.prompt", { session_id: c, text: "next" })).toMatchObject({ turn: 2 });
   });
 
   it("renaming an id the core never saw reports not synced instead of failing", async () => {

@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-122
+Mã tiếp theo: T-124
 
 ## Now
 
@@ -66,6 +66,8 @@ Mã tiếp theo: T-122
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
 - T-119 Test lõi chạy git hay quá hạn 5 giây khi chạy cả bộ trên máy này (10/340 đỏ khi làm T-118; chạy riêng với hạn 60 giây thì xanh)
+- T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
+- T-123 Điền bù `chat.jsonl` cho Codex/agy sau restart giữa lượt: cài `Backend.history` (Codex `thread/read`/`thread/resume`, agy `session/load` replay); hiện lượt dở của hai CLI này chỉ đóng `lost` (T-103.12)
 
 ## Ideas
 

@@ -1,0 +1,131 @@
+// Fill in `chat.jsonl` after the core died mid-turn (T-103.12, ADR 0007 Decision 5). On reopen, the
+// last turn may have no `turn_end`: the CLI went on writing its own history, the core did not. The
+// missing answers and tool calls are copied from that history (`Backend.history`), the turn's changed
+// files are worked out from its start snapshot, and the turn is closed. Handed-off work (`dispatch`)
+// with no `dispatch_end` is closed as failed. Append only; every record written here has `backfilled`.
+import path from "node:path";
+import type { Backend, HistoryItem } from "../backends/types.js";
+import { hasSnapshot } from "../git/snapshot.js";
+import { toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
+import { turnFiles, type SnapshotFn } from "./turnFiles.js";
+
+export const LOST_DISPATCH = "lost: the core restarted";
+
+export interface BackfillPlan {
+  /** The unfinished turn (none: nothing to close). */
+  turn?: number;
+  /** Answers and tool calls to append to that turn, then `dispatch_end` of dead hand-offs. */
+  records: ChatBody[];
+  /** `stop` of the `turn_end` to write. */
+  stop: string;
+  /** Paths the AI wrote/edited in that turn (from its tool records, old and new), as written. */
+  edited: string[];
+}
+
+const isEdit = (name: string) => name === "edit" || name === "write";
+
+/**
+ * What to append, from the chat's records and the CLI's history (`null` = the CLI cannot read it).
+ * Pure. Only the last user turn is looked at; an older turn with no `turn_end` is left alone.
+ */
+export function planBackfill(records: ChatRecord[], history: HistoryItem[] | null, cli: string): BackfillPlan {
+  const ended = new Set(records.filter((r) => r.type === "dispatch_end").map((r) => (r as { id: string }).id));
+  const dead: ChatBody[] = records
+    .filter((r): r is ChatRecord & { type: "dispatch" } => r.type === "dispatch" && !ended.has(r.id))
+    .map((r) => ({ type: "dispatch_end", id: r.id, ok: false, ms: 0, summary: LOST_DISPATCH, backfilled: true }));
+
+  const userRec = [...records].reverse().find((r) => r.type === "user") as (ChatRecord & { type: "user" }) | undefined;
+  const turn = userRec?.turn;
+  if (turn === undefined || records.some((r) => r.type === "turn_end" && r.turn === turn)) return { records: dead, stop: "lost", edited: [] };
+
+  const written = records.filter((r): r is ChatRecord & ({ type: "assistant" } | { type: "tool" }) => (r.type === "assistant" || r.type === "tool") && r.turn === turn);
+  const edited = written.filter((r) => r.type === "tool" && isEdit(r.name)).map((r) => (r as { summary: string }).summary.replace(/^\S+\s/, ""));
+  const items = history ? itemsOfTurn(history, written, userRec!.text) : null;
+  if (!items) return { turn, records: dead, stop: "lost", edited };
+
+  // Skip what the core already wrote: records appear in the history's order, except that tool calls
+  // of one message may finish in another order, so a tool matches any written tool of the same
+  // summary in the run of tool records at the head of what is left.
+  const left = [...written];
+  const out: ChatBody[] = [];
+  for (const it of items) {
+    if (it.kind === "assistant") {
+      const w = left[0];
+      if (w?.type === "assistant" && w.ref === it.ref) left.shift();
+      else out.push({ type: "assistant", turn, cli, text: it.text, ref: it.ref, backfilled: true });
+      continue;
+    }
+    if (it.kind !== "tool") continue;
+    const summary = toolSummary(it.name, it.args);
+    let j = 0;
+    while (j < left.length && left[j]!.type === "tool" && (left[j] as { summary: string }).summary !== summary) j++;
+    if (j < left.length && left[j]!.type === "tool") {
+      left.splice(j, 1);
+      continue;
+    }
+    out.push({ type: "tool", turn, cli, name: it.name, summary, ok: it.ok, backfilled: true });
+    if (isEdit(it.name) && typeof it.args.path === "string") edited.push(it.args.path);
+  }
+  const last = items.at(-1);
+  const stop = last?.kind === "assistant" && last.stop === "end_turn" ? "end_turn" : "lost";
+  return { turn, records: [...out, ...dead], stop, edited };
+}
+
+/**
+ * History items of the unfinished turn, after its prompt and up to the next typed prompt (a prompt
+ * typed outside 5ilence is not imported). The prompt: the one just before the first message the core
+ * already wrote, else the last whose text starts with the turn's text. Null when it cannot be found.
+ */
+function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?: string }>, text: string): HistoryItem[] | null {
+  const firstRef = written.find((r) => r.type === "assistant" && r.ref)?.ref;
+  let start = -1;
+  if (firstRef) {
+    const at = history.findIndex((h) => h.kind !== "user" && h.ref === firstRef);
+    if (at >= 0) for (let k = at - 1; k >= 0 && start < 0; k--) if (history[k]!.kind === "user") start = k;
+  } else {
+    const want = text.trim();
+    for (let k = history.length - 1; k >= 0 && start < 0; k--) {
+      const h = history[k]!;
+      if (h.kind === "user" && want && h.text.trim().startsWith(want)) start = k;
+    }
+  }
+  if (start < 0) return null;
+  const next = history.findIndex((h, k) => k > start && h.kind === "user");
+  return history.slice(start + 1, next < 0 ? undefined : next);
+}
+
+export interface BackfillOptions {
+  chats: ChatLog;
+  chat: string;
+  /** Folder the chat works in (tool paths resolve against it). */
+  cwd: string;
+  /** The chat's CLI and its session there (`link`); no session or no `history` = nothing to read. */
+  cli: string;
+  backend?: Backend;
+  session?: string;
+  snapshot?: SnapshotFn;
+}
+
+/** Fill in and close the chat's unfinished turn, close dead hand-offs. Returns the records written. */
+export async function backfill(o: BackfillOptions): Promise<number> {
+  const records = await o.chats.read(o.chat);
+  const hasOpen = (() => {
+    const u = [...records].reverse().find((r) => r.type === "user") as { turn: number } | undefined;
+    return u !== undefined && !records.some((r) => r.type === "turn_end" && r.turn === u.turn);
+  })();
+  const history = hasOpen && o.session && o.backend?.history ? await o.backend.history(o.session, o.cwd) : null;
+  const plan = planBackfill(records, history, o.cli);
+  let n = 0;
+  const put = async (b: ChatBody) => {
+    await o.chats.append(o.chat, b);
+    n++;
+  };
+  for (const r of plan.records) await put(r);
+  if (plan.turn === undefined) return n;
+  if (await hasSnapshot(o.cwd, o.chat, plan.turn)) {
+    const files = await turnFiles(o.cwd, o.chat, plan.turn, plan.edited.map((p) => path.resolve(o.cwd, p)), o.snapshot).catch(() => null);
+    if (files) await put({ type: "turn_files", turn: plan.turn, files, backfilled: true });
+  }
+  await put({ type: "turn_end", turn: plan.turn, stop: plan.stop, backfilled: true });
+  return n;
+}
