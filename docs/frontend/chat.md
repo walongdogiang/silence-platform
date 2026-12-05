@@ -6,6 +6,7 @@ code:
   - apps/studio/src/renderer/components/MessageMenu.tsx
   - apps/studio/src/renderer/messageMenu.ts
   - apps/studio/src/renderer/components/RewindDialog.tsx
+  - apps/studio/src/renderer/components/SummarizeDialog.tsx
   - apps/studio/src/renderer/rewindPlan.ts
   - apps/studio/src/renderer/components/MarkdownMessage.tsx
   - apps/studio/src/renderer/components/CodeView.tsx
@@ -101,6 +102,8 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 | Retry | T | ✓ (lượt cuối đã có trả lời / lỗi) | | Bỏ câu trả lời, gửi lại đúng tin user kèm ảnh của nó. Ảnh đã mất khỏi bộ nhớ (chỉ còn số đếm) → gửi không ảnh, mô tả phụ nói trước. Tin chỉ có ảnh vẫn Retry được |
 | Rewind to here | R | ✓ | | Mô tả phụ; hộp `RewindDialog` (nêu số tin bị bỏ, ô "Also restore code", focus sẵn ở Cancel); xem **Rewind và trả code** |
 | Restore code to here | O | ✓ | | Chỉ trả file về trước tin này, hội thoại giữ nguyên (T-103.14); cùng hộp `RewindDialog` |
+| Summarize from here | | ✓ | | Thay tin này và mọi tin sau bằng bản tóm tắt (T-103.13); hộp `SummarizeDialog`; xem **Tóm tắt từ đây / tới đây** |
+| Summarize up to here | | ✓ (không phải tin đầu) | | Thay các tin trước tin này bằng bản tóm tắt, giữ tin này và sau |
 | Fork from here | F | ✓ | | Mô tả phụ; tạo chat mới |
 | Fork chat | F | | ✓ | Như nút Fork ở chân tin |
 
@@ -130,6 +133,17 @@ Lõi trả code từ bản chụp git theo lượt, mọi CLI (T-103.11). UI:
 3. Gọi `session.rewind { session_id, keep_user_turns, text, code: true, files }` (Rewind) hoặc thêm `conversation: false` (Restore code). `files` = các ô đang tick, luôn gửi rõ. UI không tự ghi file; xong thì đọc lại file đang mở.
 4. **Undo rewind:** sau khi trả code, dưới lượt cuối hiện dòng mờ "Code restored: n put back, m deleted · **Undo rewind**". Bấm → `session.rewind_undo`; xong thì dòng thành "Rewind undone: …", hết nút. Gửi tin mới thì dòng biến mất (lõi cũng không cho hoàn tác sau một lượt mới). Không lưu qua khi mở lại app. Hội thoại đã cắt thì không hoàn tác.
 5. Checkpoint dưới câu trả lời AI chỉ còn là thông tin ("Checkpoint · n files"); đường Restore cũ (`restore_files`) đã bỏ.
+### Tóm tắt từ đây / tới đây (T-103.13)
+
+Như menu `/rewind` của Claude CLI ([checkpointing#rewind-and-summarize](https://code.claude.com/docs/en/checkpointing#rewind-and-summarize)), cho mọi CLI:
+
+1. `SummarizeDialog` (khung của `RewindDialog`, không đỏ): tiêu đề "Summarize from / up to this message?", nêu số tin bị thay (`summarizedCount`: dòng `summary` cũ tính theo số tin nó thay), ô **Add context (optional)** (focus sẵn; Ctrl/Cmd+Enter = Summarize), Esc / bấm nền = Cancel.
+2. Gọi `session.summarize { session_id, keep_user_turns, text, range: "from" | "upto", instructions? }`. Trong lúc chờ: chat `busy` (khoá gửi và các mục đổi hội thoại), dòng `sys` "Summarizing the conversation…".
+3. Xong: `summarizeLines` thay đoạn bằng **một** dòng `summary { text, turns, at }` (`from`: mọi dòng từ tin đó; `upto`: mọi dòng trước tin đó). `from` đưa tin đã chọn (và ảnh còn giữ) về composer như Rewind; `upto` để composer nguyên. Lỗi → `lines` như cũ, báo lỗi (Output + alert).
+4. Dòng `summary` vẽ thành `<details>` mờ "Summarized conversation · n messages", bấm mở xem bản tóm tắt (Markdown). Không có menu, không đổi thời gian của chat.
+5. **Đếm lượt:** lõi giữ số lượt của các tin bị tóm tắt, nên `userTurnsBefore` cộng `turns` của dòng `summary`; Rewind / Fork / Retry sau đoạn tóm tắt vẫn cắt đúng tin.
+6. Không có Undo (Claude CLI cũng không). Tin gốc còn trong `chat.jsonl` của lõi; Rewind tới một tin **trước** đoạn tóm tắt bỏ luôn bản tóm tắt.
+
 - **Fork from here:** chat mới chứa phần **trước** tin này (UI và lịch sử model qua `session.fork`), tin này nằm sẵn trong composer của chat mới để sửa / gửi model khác. Chat cũ giữ nguyên.
 - **Ghép số tin:** UI đếm bubble user, Engine đếm tin `user` thật (bỏ tin `[view_image]`). Hai bên lệch khi một lượt lỗi ngay call đầu (Engine rollback), nên UI gửi kèm `text`: Engine tìm tin khớp gần vị trí đó (cùng vị trí, hoặc lùi về trước); tin chưa từng vào lịch sử thì không cắt gì; không thấy mà còn tin sau → từ chối thay vì cắt nhầm (`agent/history.rs` → `cut_index`).
 

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.22";
+export const PROTOCOL_VERSION = "0.1.23";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -316,6 +316,18 @@ export type SessionRewindPreviewResult = { restore: string[]; remove: string[]; 
 /** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it (only until the next turn). */
 export type SessionRewindUndoParams = { session_id: string };
 export type SessionRewindUndoResult = { ok: true; restored: number; removed: number };
+
+/**
+ * `session.summarize` (0.1.23, T-103.13; like Claude CLI's rewind menu "Summarize from here / up to
+ * here"): a fresh read-only session of the chat's AI summarizes the turns from user message
+ * `keep_user_turns + 1` to the end (`range: "from"`) or before it (`"upto"`); `text` = that message.
+ * The turns stay in the core's `chat.jsonl`; the AI's next turn starts a new session that gets the
+ * summary in their place. Files are not touched. `instructions` = what the summary should focus on.
+ * Fails (nothing changed) when a turn is running, the range is empty, or the summarizer fails.
+ */
+export type SessionSummarizeParams = { session_id: string; keep_user_turns: number; text?: string; range: "from" | "upto"; instructions?: string };
+/** `from_turn`…`to_turn` = turns the summary replaces (widened to cover older summaries it overlaps). */
+export type SessionSummarizeResult = { ok: true; summary: string; from_turn: number; to_turn: number };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };
