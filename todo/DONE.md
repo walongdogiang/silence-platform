@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-05 · T-113 Codex nộp plan bằng công cụ `submit_plan` (`dynamicTools`) · PR #179 · [chi tiết](tasks/archive/T-113-codex-submit-plan.md)
+2026-12-05 · T-109 Explorer tự cập nhật cây và nhãn git khi file đổi · PR #178 · [chi tiết](tasks/archive/T-109-explorer-watch.md)
 2026-12-05 · T-103.12 Điền bù `chat.jsonl` từ lịch sử CLI sau restart giữa lượt · PR #177 · [chi tiết](tasks/T-103-multi-ai/T-103.12-chat-backfill.md)
 2026-12-05 · T-103.14 Studio cho rewind: "Restore code to here", hộp danh sách khi có xung đột, "Undo rewind" · PR #176 · [chi tiết](tasks/T-103-multi-ai/T-103.14-rewind-studio.md)
 2026-12-05 · T-118 Dòng ghi dở không còn làm hỏng file JSONL của lõi · PR #175 · [chi tiết](tasks/archive/T-118-jsonl-torn-tail.md)

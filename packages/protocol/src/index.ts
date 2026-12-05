@@ -30,6 +30,18 @@ export type FsGitStatusParams = { workspace: string };
 export type GitFileStatus = "M" | "A" | "U" | "D";
 /** Result of `fs.git_status`: changed files, `path` workspace-relative with `/`; `[]` outside a git repo. */
 export type FsGitStatusResult = { files: { path: string; status: GitFileStatus }[] };
+/**
+ * Params of `fs.watch` / `fs.unwatch` (T-109). The core watches one workspace at a time: `fs.watch`
+ * with another workspace stops the previous one; `fs.unwatch` stops only when it is that workspace.
+ * Result `{ ok: true }`.
+ */
+export type FsWatchParams = { workspace: string };
+/**
+ * Notification `fs.changed` (T-109), core → Studio main → renderer as `{ fs_changed: FsChangedEvent }`
+ * on `silence-event`. `dirs`: workspace-relative folders whose listing may have changed (`""` = root);
+ * empty = only git changed (index, HEAD, refs); `["*"]` = too many, read everything again.
+ */
+export type FsChangedEvent = { workspace: string; dirs: string[] };
 /** Params of `chat.title`: first user message + first assistant reply. Result: `ChatTitleResult`. */
 export type ChatTitleParams = { session_id?: string; user_text: string; reply_text?: string };
 export type ChatTitleResult = { title: string };
