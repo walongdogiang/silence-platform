@@ -66,8 +66,8 @@ export type SessionEvent =
   | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** TS core: checks after a turn (protocol 0.1.21). `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
-  /** TS core: automatic review of the turn (T-103.8; copy of `@silence/protocol`). */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  /** TS core: automatic review of the turn (T-103.8, T-133; copy of `@silence/protocol`). `reviewer`/`cross`/`fallback`: reviews before T-133. */
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: ErrorInfo };
 
 /** A reviewer's finding and what the writer did with it (copy of `@silence/protocol` `ReviewItem`). */
@@ -83,7 +83,15 @@ export type ReviewItem = {
   reason?: string;
   test_result?: "red" | "green" | "none";
   tampered?: boolean;
+  /** AI and model that found it (T-133); missing on older reviews. */
+  by?: { cli: string; model: string };
 };
+
+/** One reviewer's part of a review (copy of `@silence/protocol` `ReviewerState`, T-133). */
+export type ReviewerState = { cli: string; model: string; phase: "running" | "done" | "skipped" | "failed"; reason?: string; findings?: number; raw?: string };
+
+/** A reviewer the chat picked (copy of `@silence/protocol` `ReviewerPick`, T-133). */
+export type ReviewerPick = { cli: "claude" | "codex" | "agy"; model: string; effort?: "auto" | "low" | "medium" | "high" | "xhigh" | "max" };
 
 /** `review.stats` (copy of `@silence/protocol` `ReviewStats`). */
 export type ReviewStats = {

@@ -1,4 +1,6 @@
 import { DEFAULT_CHAT_PICK, normalizePick, type ChatPick } from "./chatPick";
+import { normalizeReviewers } from "./reviewers";
+import type { ReviewerPick } from "./types";
 
 /**
  * Studio preferences that are not appearance: chat view, code/terminal fonts, notifications,
@@ -8,8 +10,11 @@ export type TranscriptView = "compact" | "thinking" | "verbose";
 export type ResponseStyle = "default" | "concise" | "explanatory";
 /** Days to keep chat history; 0 = forever. */
 export type RetentionDays = 0 | 90 | 30 | 7;
-/** Automatic review after a turn's checks (T-103.8): never, turns that change a lot, every edit turn. */
-export type AutoReview = "off" | "large" | "every";
+/**
+ * When the chat's reviewers review a turn after its checks (T-103.8): turns that change a lot, or every
+ * edit turn. No "off": a chat without reviewers is not reviewed (T-133).
+ */
+export type AutoReview = "large" | "every";
 
 export type Prefs = {
   version: 1;
@@ -28,8 +33,8 @@ export type Prefs = {
   /** Turns running at once across chats (TS core, roadmap 1.11); more wait in line. */
   maxConcurrent: number;
   autoReview: AutoReview;
-  /** Per CLI: may this chat's code go to it for a review (true / false); missing = not asked yet. */
-  reviewConsent: Partial<Record<"claude" | "codex" | "agy", boolean>>;
+  /** Reviewers a new chat starts with (T-133); empty = new chats are not reviewed. */
+  newChatReviewers: ReviewerPick[];
   /** AI · model · effort a new chat starts on (T-132). */
   newChatPick: ChatPick;
 };
@@ -40,8 +45,7 @@ export const TRANSCRIPT_VIEWS: TranscriptView[] = ["compact", "thinking", "verbo
 export const RESPONSE_STYLES: ResponseStyle[] = ["default", "concise", "explanatory"];
 export const RETENTION_DAYS: RetentionDays[] = [0, 90, 30, 7];
 export const MAX_CONCURRENT = [1, 2, 3, 4] as const;
-export const AUTO_REVIEWS: AutoReview[] = ["off", "large", "every"];
-const REVIEW_CLIS = ["claude", "codex", "agy"] as const;
+export const AUTO_REVIEWS: AutoReview[] = ["large", "every"];
 
 export const DEFAULT_PREFS: Prefs = {
   version: 1,
@@ -59,7 +63,7 @@ export const DEFAULT_PREFS: Prefs = {
   retentionDays: 0,
   maxConcurrent: 2,
   autoReview: "large",
-  reviewConsent: {},
+  newChatReviewers: [],
   newChatPick: DEFAULT_CHAT_PICK,
 };
 
@@ -95,21 +99,9 @@ export function normalizePrefs(raw: unknown): Prefs {
     retentionDays: pick(p.retentionDays, RETENTION_DAYS, d.retentionDays),
     maxConcurrent: pick(p.maxConcurrent, MAX_CONCURRENT as readonly number[], d.maxConcurrent),
     autoReview: pick(p.autoReview, AUTO_REVIEWS, d.autoReview),
-    reviewConsent: consentOf(p.reviewConsent),
+    newChatReviewers: normalizeReviewers(p.newChatReviewers),
     newChatPick: p.newChatPick === undefined ? { ...d.newChatPick } : normalizePick(p.newChatPick),
   };
-}
-
-function consentOf(v: unknown): Prefs["reviewConsent"] {
-  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  const out: Prefs["reviewConsent"] = {};
-  for (const c of REVIEW_CLIS) if (typeof o[c] === "boolean") out[c] = o[c];
-  return out;
-}
-
-/** CLIs the user agreed to send code to for a review (`session.prompt` `review_consent`). */
-export function consentedClis(p: Prefs): string[] {
-  return REVIEW_CLIS.filter((c) => p.reviewConsent[c] === true);
 }
 
 export function loadPrefs(): Prefs {

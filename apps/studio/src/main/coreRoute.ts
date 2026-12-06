@@ -70,6 +70,16 @@ export function toCoreModel(model: unknown): string | undefined {
   return undefined;
 }
 
+/** `session.prompt` `reviewers` (T-133): Claude model ids mapped by `toCoreModel`, rows without a model dropped. */
+export function coreReviewers(list: unknown[]): unknown[] {
+  return list.flatMap((r) => {
+    const x = record(r);
+    if (x.cli !== "claude") return [x];
+    const model = toCoreModel(x.model);
+    return model ? [{ ...x, model }] : [];
+  });
+}
+
 function record(params: unknown): Record<string, unknown> {
   return typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
 }
@@ -99,10 +109,15 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
     };
   }
   // The chat's model per turn (T-132): Claude ids are mapped like `session.create`; Codex / agy ids pass as is.
-  if (method === "session.prompt" && typeof p.model === "string") {
-    const cli = typeof p.cli === "string" ? p.cli : "claude";
-    const model = cli === "claude" ? (toCoreModel(p.model) ?? "") : p.model === "auto" ? "" : p.model;
-    return { to: "core", method, params: { ...p, model } };
+  // Reviewers (T-133) likewise; a Claude reviewer whose model maps to none ("default") is dropped.
+  if (method === "session.prompt") {
+    const out: Record<string, unknown> = { ...p };
+    if (typeof p.model === "string") {
+      const cli = typeof p.cli === "string" ? p.cli : "claude";
+      out.model = cli === "claude" ? (toCoreModel(p.model) ?? "") : p.model === "auto" ? "" : p.model;
+    }
+    if (Array.isArray(p.reviewers)) out.reviewers = coreReviewers(p.reviewers);
+    return { to: "core", method, params: out };
   }
   if (method === "session.set_model") return { to: "core", method, params: { session_id: p.session_id, model: toCoreModel(p.model) ?? "" } };
   // Claude names every session itself: read that name instead of calling a model (T-032.1).

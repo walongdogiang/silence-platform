@@ -39,6 +39,20 @@ describe("routeRpc (T-034: core only)", () => {
     expect(routeRpc("session.prompt", base, true)).toEqual({ to: "core", method: "session.prompt", params: base });
   });
 
+  it("session.prompt: reviewers' Claude model ids mapped, a Claude reviewer without a model dropped (T-133)", () => {
+    const base = { session_id: "s", text: "x" };
+    const reviewers = [
+      { cli: "claude", model: "claude-opus@cli", effort: "high" },
+      { cli: "claude", model: "auto" },
+      { cli: "codex", model: "gpt-5.5" },
+    ];
+    expect(routeRpc("session.prompt", { ...base, reviewers }, true)).toEqual({
+      to: "core",
+      method: "session.prompt",
+      params: { ...base, reviewers: [{ cli: "claude", model: "opus", effort: "high" }, { cli: "codex", model: "gpt-5.5" }] },
+    });
+  });
+
   it("refuses the removed Engine methods", () => {
     for (const m of ["eval.start", "providers.status", "auto.set_config", "sandbox.status", "proc.list", "cost.summary", "diff.reject", "repo_config.approve"]) {
       expect(routeRpc(m, {}, true)).toEqual({ to: "error", message: `${m} is not available` });

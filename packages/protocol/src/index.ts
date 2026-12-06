@@ -16,13 +16,21 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
  */
 export type CliId = "claude" | "codex" | "agy";
 /**
- * `auto_review` (T-103.8): automatic review after this turn's checks; missing = "off". `review_consent`:
- * CLIs the user agreed to send code to for a review (another company's CLI reviews only with consent).
+ * `auto_review` (T-103.8): when to review this turn after its checks (large changes / every edit); missing = "off".
+ * `reviewers` (T-133): who reviews, the chat's own list of 0–3 AIs, each with a concrete model; empty or
+ * missing = no review. Picking an AI here is the user's consent to send it the turn's code.
  * `model` / `effort` (T-132): the chat's pick for this turn's CLI; `""` / `"auto"` = its default, both
  * missing = keep the session's. A CLI the chat switches to starts on it (or its own default).
  */
 export type AutoReviewSetting = "off" | "large" | "every";
-export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; model?: string; effort?: Effort; auto_review?: AutoReviewSetting; review_consent?: CliId[] };
+/** One reviewer of a chat (T-133): an AI and one of its models (never "" / "auto"), effort optional. */
+export type ReviewerPick = { cli: CliId; model: string; effort?: Effort };
+export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; model?: string; effort?: Effort; auto_review?: AutoReviewSetting; reviewers?: ReviewerPick[] };
+/**
+ * One reviewer's part of a review (T-133). `phase`: running → done, or skipped (quota, daily_limit,
+ * unavailable) / failed (timeout, quota, stopped, or the CLI's error text). `findings` = how many it found.
+ */
+export type ReviewerState = { cli: string; model: string; phase: "running" | "done" | "skipped" | "failed"; reason?: string; findings?: number; raw?: string };
 
 /** A reviewer's finding on the review card (T-103.8), with what the writer did with it. */
 export type ReviewItem = {
@@ -39,6 +47,8 @@ export type ReviewItem = {
   test_result?: "red" | "green" | "none";
   /** The kept test is not the reviewer's own (the core compared it with the diff). */
   tampered?: boolean;
+  /** The AI and model that found it (T-133); missing on reviews made before. */
+  by?: { cli: string; model: string };
 };
 /** `review.feedback`: the user marks finding `n` of review `review_id` right or wrong. */
 export type ReviewFeedbackParams = { session_id: string; review_id: string; n: number; verdict: "right" | "wrong" };
@@ -288,9 +298,10 @@ export type SessionEvent =
   /**
    * Automatic review (T-103.8): `running` → `fixing` (the writer handles the findings) → `done`; or
    * `skipped` / `failed` with `reason` (secret, no_git, budget, daily_limit, timeout, quota, stopped, …).
-   * `fallback`: why the writer's own CLI reviews (no_consent, unavailable, failed). `raw`: an answer without the json block.
+   * `reviewers` (T-133): each reviewer's state. `reviewer` / `cross` / `fallback`: one-reviewer reviews made
+   * before T-133 only. `raw`: an answer without the json block (one reviewer; per reviewer in `reviewers`).
    */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: ErrorInfo };
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the Engine). */

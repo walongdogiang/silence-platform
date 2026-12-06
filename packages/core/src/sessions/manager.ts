@@ -8,7 +8,7 @@ import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
-import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, parseDecisions, parseFindings, pickReviewer, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type WriterDecision } from "../review/auto.js";
+import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
@@ -59,10 +59,11 @@ export type ClientEvent =
   /** Checks after a turn (roadmap 1.8). `final` = no more fix rounds follow this one. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: CheckResult[] }
   /**
-   * Automatic review of the turn (T-103.8). `running` → `fixing` (the writer handles the findings) →
-   * `done`; or `skipped` / `failed` with `reason`. `findings` = what reaches the user's card.
+   * Automatic review of the turn (T-103.8, T-133). `running` → `fixing` (the writer handles the findings) →
+   * `done`; or `skipped` / `failed` with `reason`. `findings` = what reaches the user's card; `reviewers` =
+   * each reviewer's state (`reviewer` / `cross` / `fallback`: one-reviewer reviews before T-133).
    */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: { code: string; retryable: boolean; detail: string; cli?: string } };
 
 /** A session made outside 5ilence (Claude desktop, terminal), from the SDK's `listSessions`. */
@@ -140,10 +141,21 @@ export interface ReviewStats {
 /** One finding on the review card: the reviewer's finding, then what the writer did with it. */
 export type ReviewItem = Finding & { n: number; decision?: WriterDecision["decision"]; reason?: string; test_result?: "red" | "green" | "none"; tampered?: boolean };
 
+/** One reviewer's part of a review (`ReviewerState` of `packages/protocol`, T-133). */
+export interface ReviewerState {
+  cli: string;
+  model: string;
+  phase: "running" | "done" | "skipped" | "failed";
+  reason?: string;
+  findings?: number;
+  raw?: string;
+}
+
 /** Review sent to the writer this turn, waiting for its answer and the checks after it. */
 interface PendingReview {
   id: string;
-  reviewer: string;
+  reviewers: ReviewerState[];
+  /** All reviewers' findings, merged (`mergeFindings`), each with `by`. */
   findings: Finding[];
   /** The writer's answer to the review (its first answer after the review was sent). */
   answer?: string;
@@ -242,8 +254,8 @@ interface Session {
   planFile?: string;
   /** Automatic review setting, sent with each `session.prompt` (T-103.8); "off" when not sent. */
   autoReview: AutoReviewSetting;
-  /** CLIs the user agreed to send code to for a review (T-103.8). */
-  reviewConsent: string[];
+  /** The chat's reviewers, sent with each `session.prompt` (T-133); empty = no review. */
+  reviewers: Reviewer[];
   /** The user's text of this turn: the reviewer sees it verbatim. */
   userText: string;
   /** An automatic review already ran this turn (at most one). */
@@ -361,6 +373,8 @@ export class SessionManager {
   private readonly importing = new Map<string, Promise<void>>();
   /** Serializes `takeDailyReview` so chats ending together cannot both pass the limit. */
   private dailyReviews: Promise<unknown> = Promise.resolve();
+  /** CLIs out of quota → until when (ms): left out of automatic reviews (T-133). */
+  private quotaUntil = new Map<string, number>();
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
@@ -468,7 +482,7 @@ export class SessionManager {
       lastAnswer: "",
       fresh: true,
       autoReview: "off",
-      reviewConsent: [],
+      reviewers: [],
       userText: "",
       reviewed: false,
       aborted: false,
@@ -915,9 +929,9 @@ export class SessionManager {
     // The AI that takes this turn (T-103.5); missing = the chat's current one.
     const cli = str(p.cli) ?? s.backend;
     if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
-    // Automatic review (T-103.8): the client's setting and consent, per turn; missing = off.
+    // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
     s.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
-    s.reviewConsent = Array.isArray(p.review_consent) ? p.review_consent.filter((x): x is string => typeof x === "string") : [];
+    s.reviewers = parseReviewers(p.reviewers);
     s.userText = text;
     const pick = turnPick(p);
     const images = parseImages(p.images);
@@ -1857,7 +1871,7 @@ export class SessionManager {
    * One-off session of `o.cli` beside chat `s` (Ask mode, no core tools): send `o.prompt`, resolve with
    * its last answer when the turn completes. Used by `delegate` and by `session.summarize`.
    */
-  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; timeoutMs?: number; abortable?: boolean }): Promise<string> {
+  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; timeoutMs?: number; abortable?: boolean; model?: string; effort?: Effort }): Promise<string> {
     const backend = this.o.backends[o.cli];
     if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
     const { prompt, id } = o;
@@ -1885,8 +1899,9 @@ export class SessionManager {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
             mode: "ask",
-            // The chat's model names a model of its own backend; another CLI uses its own default.
-            ...(s.model && o.cli === s.backend ? { model: s.model } : {}),
+            // A reviewer runs the model it was picked with (T-133). Otherwise the chat's model names a
+            // model of its own backend; another CLI uses its own default.
+            ...(o.model ? { model: o.model, ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),
             systemAppend: o.systemAppend,
             limits: { maxTurns: o.maxTurns },
             ...(s.projectConfig ? {} : { projectConfig: false }),
@@ -1901,6 +1916,7 @@ export class SessionManager {
               else if (ev.type === "quota") {
                 // The Studio keeps which AI is out of quota for the whole app (T-103.7), side runs included.
                 this.emit(s, quotaEvent(o.cli, ev));
+                this.noteQuota(o.cli, ev);
                 if (ev.status === "exhausted") quota = true;
               }
               // Out of quota fails even when the CLI ends the turn as completed (its text is the quota notice).
@@ -2025,11 +2041,11 @@ export class SessionManager {
       await this.closeReview(s);
       return false;
     }
-    if (s.reviewed || s.aborted || !checksOk || s.delegateOf || s.mode !== "agent" || s.autoReview === "off") return false;
+    if (s.reviewed || s.aborted || !checksOk || s.delegateOf || s.mode !== "agent" || s.autoReview === "off" || !s.reviewers.length) return false;
     s.reviewed = true;
     const id = randomUUID().slice(0, 8);
-    const skip = (reason: string) => {
-      this.emit(s, { type: "review", id, phase: "skipped", reason });
+    const skip = (reason: string, reviewers?: ReviewerState[]) => {
+      this.emit(s, { type: "review", id, phase: "skipped", reason, ...(reviewers ? { reviewers } : {}) });
       this.track(this.o.audit.append({ session: s.id, kind: "review.skip", detail: { id, reason } }));
       return false;
     };
@@ -2040,64 +2056,102 @@ export class SessionManager {
       if (want.reason === "secret" || (want.reason === "no_git" && s.editedPaths.size)) return skip(want.reason);
       return false;
     }
-    if (s.delegates >= MAX_DELEGATES_PER_TURN) return skip("budget");
-    if (!(await this.takeDailyReview())) return skip("daily_limit");
-    s.delegates += 1;
-    let pick = pickReviewer(s.backend, Object.keys(this.o.backends), s.reviewConsent);
-    const started = Date.now();
-    const prompt = reviewPrompt(s.userText, { diff: turn!.diff, untracked: [], cut: turn!.cut });
-    const run = (cli: string) =>
-      this.runSide(s, {
-        cli,
-        id,
-        prompt,
-        systemAppend: REVIEWER_SYSTEM,
-        maxTurns: CHILD_MAX_TURNS,
-        timeoutMs: this.o.reviewTimeoutMs ?? REVIEW_TIMEOUT_MS,
-        abortable: true,
-        decide: (call) =>
-          call.kind === "question" || (call.kind === "agent" && call.name === "delegate")
-            ? Promise.resolve<Decision>({ action: "deny", reason: "a reviewer only reads files and answers once." })
-            : this.decide({ ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() }, call),
-      });
-    this.emit(s, { type: "review", id, phase: "running", reviewer: pick.cli, cross: pick.cross, ...(pick.fallback ? { fallback: pick.fallback } : {}) });
-    let answer: string;
-    try {
-      try {
-        answer = await run(pick.cli);
-      } catch (e) {
-        // Another company's CLI that cannot start or answer: a new session of the writer's CLI instead.
-        const msg = e instanceof Error ? e.message : String(e);
-        if (!pick.cross || s.aborted || msg === SIDE_TIMEOUT) throw e;
-        pick = { cli: s.backend, cross: false, fallback: "failed" };
-        this.emit(s, { type: "review", id, phase: "running", reviewer: pick.cli, cross: false, fallback: "failed" });
-        answer = await run(pick.cli);
+    // Who runs: a CLI that is not installed or is out of quota is left out before the daily limit is
+    // counted, so it costs nothing; each reviewer that runs counts once.
+    const states: ReviewerState[] = [];
+    const runs: Array<{ r: Reviewer; st: ReviewerState }> = [];
+    for (const r of s.reviewers) {
+      const base = { cli: r.cli, model: r.model };
+      let st: ReviewerState;
+      if (!this.o.backends[r.cli]) st = { ...base, phase: "skipped", reason: "unavailable" };
+      else if (this.outOfQuota(r.cli)) st = { ...base, phase: "skipped", reason: "quota" };
+      else if (!(await this.takeDailyReview())) st = { ...base, phase: "skipped", reason: "daily_limit" };
+      else {
+        st = { ...base, phase: "running" };
+        runs.push({ r, st });
       }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      const reason = s.aborted ? "stopped" : msg === SIDE_TIMEOUT ? "timeout" : msg === SIDE_QUOTA ? "quota" : "error";
-      await this.chatNow(s, { type: "review", id, turn: s.turn, writer: s.backend, reviewer: pick.cli, cross: pick.cross, setting: s.autoReview, ok: false, reason, findings: [] });
-      this.track(this.o.audit.append({ session: s.id, kind: "review", detail: { id, writer: s.backend, reviewer: pick.cli, cross: pick.cross, ok: false, reason, ms: Date.now() - started } }));
-      this.emit(s, { type: "review", id, phase: "failed", reviewer: pick.cli, cross: pick.cross, reason: reason === "error" ? msg.slice(0, 300) : reason });
-      return false;
+      states.push(st);
     }
-    const parsed = parseFindings(answer);
-    const findings = parsed.ok ? parsed.findings : [];
-    await this.chatNow(s, { type: "review", id, turn: s.turn, writer: s.backend, reviewer: pick.cli, cross: pick.cross, setting: s.autoReview, ok: parsed.ok, findings: findings.map(storedFinding), ...(parsed.ok ? {} : { raw: parsed.raw.slice(0, 2000) }) });
-    this.track(
-      this.o.audit.append({ session: s.id, kind: "review", detail: { id, writer: s.backend, reviewer: pick.cli, cross: pick.cross, ok: parsed.ok, findings: findings.map((f) => f.level), ms: Date.now() - started } }),
+    if (!runs.length) return skip(states[0]!.reason!, states);
+    const snapshot = () => states.map((x) => ({ ...x }));
+    const prompt = reviewPrompt(s.userText, { diff: turn!.diff, untracked: [], cut: turn!.cut });
+    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    this.emit(s, { type: "review", id, phase: "running", reviewers: snapshot() });
+    const parts = await Promise.all(
+      runs.map(async ({ r, st }, i) => {
+        const started = Date.now();
+        let result: { ok: boolean; findings: Finding[]; reason?: string; raw?: string };
+        try {
+          const answer = await this.runSide(s, {
+            cli: r.cli,
+            model: r.model,
+            ...(r.effort ? { effort: r.effort } : {}),
+            id: runs.length > 1 ? `${id}.${i + 1}` : id,
+            prompt,
+            systemAppend: REVIEWER_SYSTEM,
+            maxTurns: CHILD_MAX_TURNS,
+            timeoutMs: this.o.reviewTimeoutMs ?? REVIEW_TIMEOUT_MS,
+            abortable: true,
+            decide: (call) =>
+              call.kind === "question" || (call.kind === "agent" && call.name === "delegate")
+                ? Promise.resolve<Decision>({ action: "deny", reason: "a reviewer only reads files and answers once." })
+                : this.decide(view, call),
+          });
+          const parsed = parseFindings(answer);
+          // An empty answer is an answer without the json block too (not "no issues").
+          result = parsed.ok ? { ok: true, findings: parsed.findings } : { ok: false, findings: [], raw: parsed.raw || "(empty answer)" };
+          st.phase = "done";
+          st.findings = result.findings.length;
+          if (result.raw) st.raw = result.raw.slice(0, 4000);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          const reason = s.aborted ? "stopped" : msg === SIDE_TIMEOUT ? "timeout" : msg === SIDE_QUOTA ? "quota" : "error";
+          result = { ok: false, findings: [], reason };
+          st.phase = "failed";
+          st.reason = reason === "error" ? msg.slice(0, 300) : reason;
+        }
+        this.track(
+          this.o.audit.append({
+            session: s.id,
+            kind: "review",
+            detail: { id, writer: s.backend, reviewer: r.cli, model: r.model, ok: result.ok, ...(result.reason ? { reason: result.reason } : {}), findings: result.findings.map((f) => f.level), ms: Date.now() - started },
+          }),
+        );
+        // Progress on the card while the others still run.
+        if (!s.aborted && runs.some((x) => x.st.phase === "running")) this.emit(s, { type: "review", id, phase: "running", reviewers: snapshot() });
+        return { r, ...result };
+      }),
     );
-    if (!findings.length || s.aborted) {
-      this.emit(s, { type: "review", id, phase: "done", reviewer: pick.cli, cross: pick.cross, findings: [], ...(parsed.ok ? {} : { raw: parsed.raw.slice(0, 4000) }) });
+    const findings = mergeFindings(parts.filter((p) => p.ok).map((p) => ({ by: { cli: p.r.cli, model: p.r.model }, findings: p.findings })));
+    const answered = parts.some((p) => p.ok || p.raw !== undefined);
+    const firstRaw = parts.find((p) => p.raw !== undefined)?.raw;
+    const failure = parts.find((p) => p.reason)?.reason;
+    await this.chatNow(s, {
+      type: "review",
+      id,
+      turn: s.turn,
+      writer: s.backend,
+      reviewers: states.map((x) => ({ cli: x.cli, model: x.model, ok: parts.some((p) => p.ok && p.r.cli === x.cli && p.r.model === x.model), ...(x.reason ? { reason: x.reason } : {}), ...(x.raw ? { raw: x.raw.slice(0, 2000) } : {}) })),
+      setting: s.autoReview,
+      ok: parts.some((p) => p.ok),
+      ...(!answered && failure ? { reason: failure } : {}),
+      findings: findings.map(storedFinding),
+    });
+    if (!answered) {
+      this.emit(s, { type: "review", id, phase: "failed", reviewers: snapshot(), reason: states.find((x) => x.phase === "failed")?.reason ?? failure ?? "error" });
       return false;
     }
-    s.review = { id, reviewer: pick.cli, findings };
+    if (!findings.length || s.aborted) {
+      this.emit(s, { type: "review", id, phase: "done", reviewers: snapshot(), findings: [], ...(firstRaw ? { raw: firstRaw.slice(0, 4000) } : {}) });
+      return false;
+    }
+    s.review = { id, reviewers: snapshot(), findings };
     s.verifyRound = 0;
     s.verifyFiles = [];
-    this.emit(s, { type: "review", id, phase: "fixing", reviewer: pick.cli, cross: pick.cross, findings: forUser(findings).map((f) => ({ ...f, n: findings.indexOf(f) + 1 })) });
+    this.emit(s, { type: "review", id, phase: "fixing", reviewers: snapshot(), findings: forUser(findings).map((f) => ({ ...f, n: findings.indexOf(f) + 1 })) });
     // The writer's reply to the review is read from lastAnswer; an old answer must not stand in for it.
     s.lastAnswer = "";
-    await s.handle.send({ text: writerPrompt(pick.cli, id, findings) });
+    await s.handle.send({ text: writerPrompt(id, findings) });
     return true;
   }
 
@@ -2116,9 +2170,29 @@ export class SessionManager {
     for (const it of items) {
       await this.chatNow(s, { type: "review_decision", id: r.id, n: it.n, decision: it.decision ?? "unknown", ...(it.reason ? { reason: it.reason.slice(0, 500) } : {}), ...(it.test_result ? { test: it.test_result } : {}), ...(it.tampered !== undefined ? { tampered: it.tampered } : {}) });
     }
-    this.track(this.o.audit.append({ session: s.id, kind: "review.decision", detail: { id: r.id, reviewer: r.reviewer, writer: s.backend, decisions: items.map((it) => ({ n: it.n, level: it.level, decision: it.decision, test: it.test_result, tampered: it.tampered })) } }));
+    this.track(
+      this.o.audit.append({
+        session: s.id,
+        kind: "review.decision",
+        detail: { id: r.id, writer: s.backend, decisions: items.map((it) => ({ n: it.n, level: it.level, reviewer: it.by?.cli, model: it.by?.model, decision: it.decision, test: it.test_result, tampered: it.tampered })) },
+      }),
+    );
     const shown = new Set(forUser(r.findings));
-    this.emit(s, { type: "review", id: r.id, phase: "done", reviewer: r.reviewer, findings: items.filter((it) => shown.has(r.findings[it.n - 1]!)) });
+    this.emit(s, { type: "review", id: r.id, phase: "done", reviewers: r.reviewers, findings: items.filter((it) => shown.has(r.findings[it.n - 1]!)) });
+  }
+
+  /** Remembers that `cli` is out of quota (until its reset, or QUOTA_HOLD_MS) or back (T-133). */
+  private noteQuota(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): void {
+    if (ev.status === "exhausted") this.quotaUntil.set(cli, typeof ev.resetsAt === "number" && ev.resetsAt > Date.now() ? ev.resetsAt : Date.now() + QUOTA_HOLD_MS);
+    else if (ev.status === "ok") this.quotaUntil.delete(cli);
+  }
+
+  private outOfQuota(cli: string): boolean {
+    const until = this.quotaUntil.get(cli);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.quotaUntil.delete(cli);
+    return false;
   }
 
   /** `review.feedback {session_id, review_id, n, verdict}`: the user marks a finding right or wrong. */
@@ -2132,7 +2206,9 @@ export class SessionManager {
     const rec = (await this.o.chats.read(sid)).find((r) => r.type === "review" && r.id === id) as Extract<ChatBody, { type: "review" }> | undefined;
     if (!rec || n > rec.findings.length) throw new RpcFailure(ErrorCodes.InvalidParams, "no such review finding");
     await this.o.chats.append(sid, { type: "review_feedback", id, n, verdict });
-    await this.o.audit.append({ session: sid, kind: "review.feedback", detail: { id, n, verdict, writer: rec.writer, reviewer: rec.reviewer, level: rec.findings[n - 1]!.level } });
+    // The finding's own reviewer (T-133); a review made before names one reviewer for all its findings.
+    const f = rec.findings[n - 1]!;
+    await this.o.audit.append({ session: sid, kind: "review.feedback", detail: { id, n, verdict, writer: rec.writer, reviewer: f.by?.cli ?? rec.reviewer, ...(f.by ? { model: f.by.model } : {}), level: f.level } });
     return { ok: true };
   }
 
@@ -2160,7 +2236,8 @@ export class SessionManager {
         for (const x of d.decisions as Array<Record<string, unknown>>) {
           if (x.decision === "accepted") {
             out.accepted += 1;
-            dir(d).accepted += 1;
+            // Each finding's own reviewer (T-133); before, one reviewer for the whole review.
+            dir({ writer: d.writer, reviewer: x.reviewer ?? d.reviewer }).accepted += 1;
           } else if (x.decision === "rejected") out.rejected += 1;
           if (x.tampered === true) out.tampered += 1;
         }
@@ -2405,6 +2482,7 @@ export class SessionManager {
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };
       case "quota":
         if (ev.status === "exhausted" && s.running) s.quotaOut = true;
+        this.noteQuota(s.backend, ev);
         return quotaEvent(s.backend, ev);
       case "compacted":
       case "subagent": {

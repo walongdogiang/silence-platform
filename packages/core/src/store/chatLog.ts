@@ -53,11 +53,13 @@ export type ChatBody =
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
   | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean }
   /**
-   * Automatic review of turn `turn` (T-103.8): `writer` = the chat's CLI, `reviewer` = the CLI that
-   * reviewed (`cross` = another company), `setting` = the user's setting. `ok: false` = no usable
-   * answer (`reason`: stopped, timeout, quota, error) or no json block (`raw`, cut).
+   * Automatic review of turn `turn` (T-103.8, T-133): `writer` = the chat's CLI, `reviewers` = each AI +
+   * model that was asked, and how it went (`ok: false` with `reason`: unavailable, quota, daily_limit,
+   * stopped, timeout, the CLI's error; or no json block, `raw` cut); `findings` merged, each with `by`.
+   * `ok` = at least one usable answer. `setting` = the user's setting. Reviews made before T-133 have one
+   * `reviewer` (`cross` = another company) and a top-level `reason` / `raw` instead of `reviewers`.
    */
-  | { type: "review"; id: string; turn: number; writer: string; reviewer: string; cross: boolean; setting: string; ok: boolean; reason?: string; findings: ReviewFinding[]; raw?: string }
+  | { type: "review"; id: string; turn: number; writer: string; reviewers?: ReviewRun[]; reviewer?: string; cross?: boolean; setting: string; ok: boolean; reason?: string; findings: ReviewFinding[]; raw?: string }
   /** What the writer did with finding `n` (1-based); `tampered` = the kept test is not the reviewer's own. */
   | { type: "review_decision"; id: string; n: number; decision: "accepted" | "rejected" | "unknown"; reason?: string; test?: "red" | "green" | "none"; tampered?: boolean }
   /** The user marked finding `n` of review `id` right or wrong. */
@@ -70,6 +72,15 @@ export type ChatBody =
 // `backfilled: true` (T-103.12): written when the chat was reopened after the core died mid-turn, from
 // the CLI's own history (or, without one, only closing the turn); not seen live.
 
+/** One reviewer of a review (T-133). */
+export interface ReviewRun {
+  cli: string;
+  model: string;
+  ok: boolean;
+  reason?: string;
+  raw?: string;
+}
+
 /** A reviewer's finding (`review/auto.ts` `Finding`). */
 export interface ReviewFinding {
   level: "bug" | "risk";
@@ -78,6 +89,8 @@ export interface ReviewFinding {
   scenario: string;
   confidence?: string;
   test?: { file: string; code: string; command: string };
+  /** The reviewer that found it (T-133). */
+  by?: { cli: string; model: string };
 }
 
 export interface TurnFile {

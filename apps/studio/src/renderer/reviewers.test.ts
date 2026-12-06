@@ -1,0 +1,42 @@
+// The reviewers of a chat (T-133): stored list cleaned, add / change / remove rows.
+import { describe, expect, it } from "vitest";
+import { addReviewer, MAX_REVIEWERS, normalizeReviewers, removeReviewer, setReviewer, threadReviewers } from "./reviewers";
+
+const CODEX = { cli: "codex" as const, model: "gpt-5.5" };
+const AGY = { cli: "agy" as const, model: "gemini-3" };
+const CLAUDE = { cli: "claude" as const, model: "claude-opus@cli" };
+
+describe("reviewers of a chat", () => {
+  it("a stored list keeps known AIs with a concrete model, once, at most 3", () => {
+    expect(
+      normalizeReviewers([
+        { ...CODEX, effort: "high" },
+        { cli: "gemini", model: "x" },
+        { cli: "agy", model: "auto" },
+        { cli: "agy", model: "" },
+        { ...CODEX },
+        { ...AGY, effort: "turbo" },
+        CLAUDE,
+        { cli: "claude", model: "sonnet" },
+      ]),
+    ).toEqual([{ ...CODEX, effort: "high" }, AGY, CLAUDE]);
+    expect(normalizeReviewers("x")).toEqual([]);
+  });
+
+  it("a chat saved before T-133 has no reviewers", () => {
+    expect(threadReviewers({})).toEqual([]);
+    expect(threadReviewers(undefined)).toEqual([]);
+    expect(threadReviewers({ reviewers: [CODEX] })).toEqual([CODEX]);
+  });
+
+  it("add, change and remove rows; a full list or a duplicate is not added", () => {
+    let l = addReviewer([], CODEX);
+    l = addReviewer(l, AGY);
+    expect(addReviewer(l, CODEX)).toEqual([CODEX, AGY]);
+    l = addReviewer(l, CLAUDE);
+    expect(l).toHaveLength(MAX_REVIEWERS);
+    expect(addReviewer(l, { cli: "claude", model: "sonnet" })).toHaveLength(MAX_REVIEWERS);
+    expect(setReviewer(l, 1, { ...AGY, model: "gemini-flash", effort: "low" })[1]).toEqual({ ...AGY, model: "gemini-flash", effort: "low" });
+    expect(removeReviewer(l, 0)).toEqual([AGY, CLAUDE]);
+  });
+});

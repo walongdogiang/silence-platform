@@ -75,7 +75,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "chat-title", section: "chat", label: "chat.autoTitle", desc: "chat.autoTitle.desc", keywords: "title rename chat" },
   { id: "chat-new-pick", section: "chat", label: "chat.newPick", desc: "chat.newPick.desc", keywords: "default model effort thinking claude codex agy opus new chat" },
   { id: "chat-review", section: "chat", label: "chat.review", desc: "chat.review.desc", keywords: "review codex cross check bug" },
-  { id: "chat-review-consent", section: "chat", label: "chat.review.consent", desc: "chat.review.consent.desc", keywords: "review consent openai anthropic privacy" },
+  { id: "chat-new-reviewers", section: "chat", label: "chat.newReviewers", desc: "chat.newReviewers.desc", keywords: "review reviewer codex claude agy model openai anthropic google privacy" },
   { id: "chat-review-stats", section: "chat", label: "chat.review.stats", desc: "chat.review.stats.desc", keywords: "review results statistics" },
   { id: "profile-main", section: "profile", label: "profile.main", desc: "set.profile.desc", keywords: "profile silence convention" },
   { id: "profile-skills", section: "profile", label: "profile.skills", desc: "set.profile.desc", keywords: "plugin skill claude cli" },

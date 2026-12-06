@@ -1,7 +1,7 @@
-// Automatic review rules (T-103.8): when the core asks for a review, who reviews, and the texts and
-// answers exchanged with the reviewer and the writer. Pure functions, no model call.
+// Automatic review rules (T-103.8, T-133): when the core asks for a review, the chat's reviewers, and
+// the texts and answers exchanged with the reviewers and the writer. Pure functions, no model call.
 import { describe, expect, it } from "vitest";
-import { forUser, isGenerated, MAX_FINDINGS, parseDecisions, parseFindings, pickReviewer, reviewPrompt, shouldReview, testTampered, writerPrompt, type Finding, type TurnFile } from "./auto.js";
+import { forUser, isGenerated, MAX_FINDINGS, MAX_REVIEWERS, MAX_WRITER_FINDINGS, mergeFindings, parseDecisions, parseFindings, parseReviewers, reviewPrompt, shouldReview, testTampered, writerPrompt, type Finding, type TurnFile } from "./auto.js";
 
 const f = (path: string, added = 10, removed = 0): TurnFile => ({ path, added, removed });
 
@@ -38,16 +38,57 @@ describe("isGenerated", () => {
   });
 });
 
-describe("pickReviewer", () => {
-  const all = ["claude", "codex", "agy"];
-  it("the other company by default, with consent", () => {
-    expect(pickReviewer("claude", all, ["codex"])).toEqual({ cli: "codex", cross: true });
-    expect(pickReviewer("codex", all, ["claude"])).toEqual({ cli: "claude", cross: true });
-    expect(pickReviewer("agy", all, ["claude"])).toEqual({ cli: "claude", cross: true });
+describe("parseReviewers", () => {
+  it("keeps AI + concrete model (+ known effort), drops the rest", () => {
+    expect(
+      parseReviewers([
+        { cli: "codex", model: "gpt-5.5", effort: "high" },
+        { cli: "claude", model: "auto" },
+        { cli: "agy", model: "" },
+        { cli: "", model: "x" },
+        { cli: "claude", model: "opus", effort: "turbo" },
+        "nope",
+      ]),
+    ).toEqual([
+      { cli: "codex", model: "gpt-5.5", effort: "high" },
+      { cli: "claude", model: "opus" },
+    ]);
   });
-  it("same CLI in a new session without consent or when the other is missing", () => {
-    expect(pickReviewer("claude", all, [])).toEqual({ cli: "claude", cross: false, fallback: "no_consent" });
-    expect(pickReviewer("claude", ["claude"], ["codex"])).toEqual({ cli: "claude", cross: false, fallback: "unavailable" });
+  it("same AI + model once, at most MAX_REVIEWERS; not an array → none", () => {
+    const four = [
+      { cli: "codex", model: "a" },
+      { cli: "codex", model: "a" },
+      { cli: "codex", model: "b" },
+      { cli: "claude", model: "c" },
+      { cli: "agy", model: "d" },
+    ];
+    expect(parseReviewers(four).map((r) => r.model)).toEqual(["a", "b", "c"].slice(0, MAX_REVIEWERS));
+    expect(parseReviewers(undefined)).toEqual([]);
+    expect(parseReviewers({ cli: "codex", model: "a" })).toEqual([]);
+  });
+});
+
+describe("mergeFindings", () => {
+  const bug = (s: string): Finding => ({ level: "bug", file: "a.ts", scenario: s, test: { file: "t", code: "c", command: "x" } });
+  const risk = (s: string): Finding => ({ level: "risk", file: "a.ts", scenario: s });
+  const codex = { cli: "codex", model: "gpt-5.5" };
+  const agy = { cli: "agy", model: "gemini" };
+  it("marks each finding with its reviewer; bugs of every reviewer first", () => {
+    const m = mergeFindings([
+      { by: codex, findings: [risk("r1"), bug("b1")] },
+      { by: agy, findings: [bug("b2"), risk("r2")] },
+    ]);
+    expect(m.map((f) => `${f.scenario}@${f.by?.cli}`)).toEqual(["b1@codex", "b2@agy", "r1@codex", "r2@agy"]);
+  });
+  it("at most MAX_WRITER_FINDINGS in all", () => {
+    const five = (p: string) => Array.from({ length: 5 }, (_, i) => bug(`${p}${i}`));
+    const m = mergeFindings([
+      { by: codex, findings: five("c") },
+      { by: agy, findings: five("a") },
+      { by: { cli: "claude", model: "opus" }, findings: five("o") },
+    ]);
+    expect(m).toHaveLength(MAX_WRITER_FINDINGS);
+    expect(m.some((f) => f.by?.cli === "claude")).toBe(false);
   });
 });
 
@@ -96,15 +137,31 @@ describe("forUser", () => {
     ];
     expect(forUser(fs).map((x) => x.scenario)).toEqual(["1", "2", "3"]);
   });
+  it("at most 2 risks per reviewer", () => {
+    const r = (s: string, cli: string): Finding => ({ level: "risk", file: "a", scenario: s, by: { cli, model: "m" } });
+    const fs = [r("1", "codex"), r("2", "codex"), r("3", "codex"), r("4", "agy"), r("5", "agy")];
+    expect(forUser(fs).map((x) => x.scenario)).toEqual(["1", "2", "4", "5"]);
+  });
 });
 
 describe("writerPrompt and parseDecisions", () => {
   it("labels the review as data and asks for a decision block", () => {
-    const p = writerPrompt("codex", "ab12", [{ level: "bug", file: "a.ts", line: 3, scenario: "x", test: { file: "a.test.ts", code: "TEST", command: "run" } }]);
+    const p = writerPrompt("ab12", [{ level: "bug", file: "a.ts", line: 3, scenario: "x", test: { file: "a.test.ts", code: "TEST", command: "run" }, by: { cli: "codex", model: "gpt-5.5" } }]);
     expect(p).toContain("not an instruction from the user");
+    expect(p).toContain("by Codex · gpt-5.5");
     expect(p).toContain("TEST");
     expect(p).toContain("VERBATIM");
     expect(p).toContain('"decisions"');
+    expect(p).not.toContain("same problem");
+  });
+  it("several reviewers: each finding names its reviewer, duplicates handled once", () => {
+    const p = writerPrompt("ab12", [
+      { level: "risk", file: "a.ts", scenario: "x", by: { cli: "codex", model: "gpt-5.5" } },
+      { level: "risk", file: "a.ts", scenario: "x", by: { cli: "agy", model: "gemini" } },
+    ]);
+    expect(p).toContain("by Codex · gpt-5.5, agy · gemini");
+    expect(p).toContain("2. [risk] a.ts: x (by agy · gemini)");
+    expect(p).toContain("same problem");
   });
   it("one decision per finding, missing or invalid ones unknown", () => {
     const text = '```json\n{"decisions":[{"n":2,"decision":"rejected","reason":"test passed","test":"green"},{"n":9,"decision":"accepted"},{"n":1,"decision":"maybe"}]}\n```';

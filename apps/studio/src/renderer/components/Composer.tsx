@@ -31,7 +31,8 @@ import {
 } from "react";
 import { modelName, modelTitle, pickerRows } from "../theme/modelsPrefs";
 import { MODE_LABEL, looksLikeEditRequest, type SessionMode } from "../modes";
-import type { CliId, ContextUsage, ModelInfo } from "../types";
+import type { CliId, ContextUsage, ModelInfo, ReviewerPick } from "../types";
+import { ReviewersEditor } from "./ReviewersEditor";
 import { contextLevel, contextPct, contextTip, fmtTok, usageRows as contextRows } from "../contextUsage";
 import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles } from "../pastedImages";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
@@ -136,6 +137,9 @@ export function Composer(props: {
   /** Mức suy nghĩ (`session.set_effort`). Không truyền `onEffort` thì ẩn mục Effort. */
   effort?: Effort;
   onEffort?: (e: Effort) => void;
+  /** AIs that review this chat's turns (T-133). Without `onReviewers` the Review row is hidden. */
+  reviewers?: ReviewerPick[];
+  onReviewers?: (next: ReviewerPick[]) => void;
   busy: boolean;
   /** Dừng lượt đang chạy (`session.abort`); nút Stop thay nút gửi khi `busy`. */
   onStop?: () => void;
@@ -154,10 +158,11 @@ export function Composer(props: {
   /** Another AI than Claude (its "Default" row names it; images are not checked against its models). */
   const otherCli = props.cli && props.cli !== "claude" ? CLIS.find((c) => c.id === props.cli) : undefined;
   const [modelQ, setModelQ] = useState("");
-  /** Open submenu of the model menu (Effort). */
-  const [sub, setSub] = useState<null | "effort">(null);
+  /** Open submenu of the model menu (Effort, Review). */
+  const [sub, setSub] = useState<null | "effort" | "review">(null);
   const [subPos, setSubPos] = useState<ReturnType<typeof placeSubmenu> | null>(null);
   const effortRowRef = useRef<HTMLButtonElement>(null);
+  const reviewRowRef = useRef<HTMLButtonElement>(null);
   const subMenuRef = useRef<HTMLDivElement>(null);
 
   // Submenus: `position: fixed` (escapes the chat pane's overflow clip), placed on the side of
@@ -168,7 +173,7 @@ export function Composer(props: {
       return;
     }
     const place = () => {
-      const row = effortRowRef.current;
+      const row = sub === "review" ? reviewRowRef.current : effortRowRef.current;
       const panel = subMenuRef.current;
       const menu = row?.closest(".model-menu");
       if (!row || !panel || !menu) return;
@@ -220,6 +225,7 @@ export function Composer(props: {
   // `auto` sends nothing, so the model runs at its default: show (and check) that level.
   const effortShown: Effort | null = effort === "auto" ? effortRec : effort;
   const showEffort = Boolean(props.onEffort) && effortLevels.length > 0;
+  const reviewers = props.onReviewers ? (props.reviewers ?? []) : [];
   const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t, otherCli?.name) : null;
 
   useEffect(() => {
@@ -623,6 +629,7 @@ export function Composer(props: {
               {cliName ? `${cliName} · ` : ""}
               {props.model === "auto" ? defaultLabel : shortModelName(selectedName ?? props.model)}
               {showEffort && effortShown ? ` · ${t(`effort.${effortShown}`)}` : ""}
+              {reviewers.length ? ` · ${t("reviewers.short", { n: reviewers.length })}` : ""}
             </span>
             <ChevronDown size={12} className={modelOpen ? "mode-chev open" : "mode-chev"} />
           </button>
@@ -760,7 +767,44 @@ export function Composer(props: {
                   {sub === "effort" && subPos?.side === "left" ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
                 </button>
               ) : null}
-              {sub ? (
+              {props.onReviewers ? (
+                <>
+                  <div className="model-sep" />
+                  <button
+                    type="button"
+                    className={`mode-item model-row effort-row${sub === "review" ? " open" : ""}`}
+                    aria-haspopup="menu"
+                    aria-expanded={sub === "review"}
+                    ref={reviewRowRef}
+                    onMouseEnter={() => setHoverModel(null)}
+                    onClick={() => setSub((s) => (s === "review" ? null : "review"))}
+                  >
+                    <span>{t("reviewers.row")}</span>
+                    <span className="effort-value">{reviewers.length ? t("reviewers.count", { n: reviewers.length }) : t("reviewers.off")}</span>
+                    {sub === "review" && subPos?.side === "left" ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
+                  </button>
+                </>
+              ) : null}
+              {sub === "review" && props.onReviewers ? (
+                <div
+                  ref={subMenuRef}
+                  className={`effort-menu reviewers-menu${subPos ? ` side-${subPos.side}` : ""}`}
+                  role="dialog"
+                  aria-label={t("reviewers.row")}
+                  style={subPos ? { left: subPos.left, top: subPos.top } : { visibility: "hidden", left: 0, top: 0 }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setSub(null);
+                      reviewRowRef.current?.focus();
+                    }
+                  }}
+                >
+                  <p className="effort-hint">{t("reviewers.hint")}</p>
+                  <ReviewersEditor value={reviewers} onChange={props.onReviewers} writer={props.cli} />
+                </div>
+              ) : null}
+              {sub === "effort" ? (
                 <div
                   ref={subMenuRef}
                   className={`effort-menu${subPos ? ` side-${subPos.side}` : ""}`}
