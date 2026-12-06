@@ -342,6 +342,26 @@ test("setOwner: không cướp chủ khi chưa được phép; chuyển chủ th
   assert.equal(book.claims["T-1"].session, "B");
 });
 
+import { takeWorktree } from "./todo-claims.mjs";
+
+test("takeWorktree (T-130): claim --takeover chuyển cả chủ worktree; claim thường không cướp", () => {
+  const mk = () => {
+    const book = emptyBook();
+    book.sessions = { A: { chat: "c1" }, B: { chat: "c2" } };
+    book.claims["T-1"] = { session: "A", worktree: "D:\w\T-1", lastSeen: t0.toISOString() };
+    setOwner(book, { session: "A", wt: "D:/w/T-1", branch: "feat/T-1" }, t0);
+    return book;
+  };
+  const plain = mk();
+  assert.equal(takeWorktree(plain, { session: "B", wt: "D:/w/T-1", takeover: false }, hours(3)).took, false);
+  assert.equal(plain.worktrees["d:/w/t-1"].chat, "c1");
+  const taken = mk();
+  const r = takeWorktree(taken, { session: "B", wt: "D:/w/T-1", branch: "feat/T-1", takeover: true }, hours(3));
+  assert.equal(r.took, true);
+  assert.equal(taken.worktrees["d:/w/t-1"].chat, "c2");
+  assert.equal(taken.moved.A.to, "B");
+});
+
 test("strayWorktrees + worktreesHome: thư mục không còn là worktree, chủ im lâu không giữ việc", () => {
   assert.equal(worktreesHome("D:/vuhieu/5ilence"), "D:/vuhieu/5ilence-worktrees");
   const book = emptyBook();

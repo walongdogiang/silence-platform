@@ -187,6 +187,14 @@ export function pullEvents(book, events, session, now = new Date()) {
   return pushLines(r);
 }
 
+/**
+ * Ghi chat nhận việc làm chủ worktree của việc (T-130). `claim` đã qua cổng hoạt động (chat cũ im hoặc --force),
+ * nên khi --takeover thì chuyển cả chủ worktree; claim thường không cướp chủ của chat khác.
+ */
+export function takeWorktree(book, { session, wt, branch = null, takeover = false }, now = new Date()) {
+  return setOwner(book, { session, wt, branch, transfer: takeover }, now);
+}
+
 export function release(book, task, session = null) {
   const cur = book.claims[task];
   if (!cur) return { ok: true, msg: `${task} không có ai giữ.` };
@@ -608,7 +616,7 @@ function main(argv) {
       console.log(r.msg);
       if (!r.ok) return 1;
       if (inMain) console.log(`Lưu ý: đang ở thư mục chính, chưa ghi worktree. Tạo worktree cho việc: node scripts/todo-claims.mjs worktree ${task} --branch <type>/${task}-slug --session <id>, rồi chạy lại claim trong đó.`);
-      else if (!setOwner(book, { session, wt, branch }).took) console.log(`Cảnh báo: ${wt} đang thuộc một chat khác (node scripts/todo-claims.mjs list). Báo user.`);
+      else if (!takeWorktree(book, { session, wt, branch, takeover: rest.includes("--takeover") }).took) console.log(`Cảnh báo: ${wt} đang thuộc một chat khác (node scripts/todo-claims.mjs list). Báo user.`);
       for (const w of overlaps(book, task, book.claims[task].areas)) console.log(w);
       save(file, book);
       if (prev && prev.session !== session) recordEvent({ kind: "handoff", session, task }, file);
