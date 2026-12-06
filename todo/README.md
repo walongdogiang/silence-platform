@@ -22,6 +22,8 @@ Mã tiếp theo: T-143
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-142 Studio: khung diff của chat đã xoá còn hiện ở chat kế · [chi tiết](tasks/T-142-stale-diff-card.md)
+
 
 
 
@@ -71,7 +73,6 @@ Mã tiếp theo: T-143
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-123 Điền bù `chat.jsonl` cho Codex/agy sau restart giữa lượt: cài `Backend.history` (Codex `thread/read`/`thread/resume`, agy `session/load` replay); hiện lượt dở của hai CLI này chỉ đóng `lost` (T-103.12)
-- T-142 Studio: khung diff của chat cũ còn hiện ở cuối chat khác khi đổi chat (thấy khi mở lại chat "Hello.py" sau khi xoá chat thử: còn khung `c.py +1 -0`); chưa tái hiện, cần mở Studio thật xem lỗi hay chỉ là hiển thị tạm · model: sonnet
 
 ## Ideas
 
