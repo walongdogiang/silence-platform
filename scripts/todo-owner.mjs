@@ -1,6 +1,8 @@
 // Chủ worktree theo chat (T-020, ADR 0006): worktree nào đang thuộc chat nào, và có cho một lệnh git đổi trạng thái chạy không.
 // "Chat" ≠ "phiên": app mở lại chat thì tạo mã phiên mới nhưng chép lịch sử giữ nguyên `uuid` tin nhắn →
 // mã chat = uuid của dòng đầu có uuid trong transcript. Đọc không được → không biết (hỏi user, không đoán).
+// Đổi model trong app lại tạo phiên `source: fork` (chat mới); phiên đó được làm trong worktree/việc của phiên cha
+// khi phiên cha im từ lúc nó bắt đầu (`inherits`, T-036).
 // Sổ: `book.worktrees[<khoá>] = { path, chat, session, branch, lastSeen, state }` trong todo-claims.json. Thư mục chính không có chủ.
 import { existsSync, openSync, readSync, closeSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -40,18 +42,52 @@ export function readHead(file, bytes = 65536) {
 }
 
 /**
- * Gắn mã chat cho phiên (một lần). `source: fork` → chat mới (= mã phiên) dù chung lịch sử.
+ * Các phiên cha (`via: fork`) ghi trong bản ghi `derived-from` ở đầu transcript. Đổi model trong app và "Fork chat"
+ * đều ghi `via: fork` (T-036), nên chỉ biết phiên nào là cha, không biết là mở lại hay fork thật.
+ */
+export function forkParents(text) {
+  for (const line of String(text ?? "").split(/\r?\n/).slice(0, 40)) {
+    if (!line.includes('"derived-from"')) continue;
+    try {
+      const e = JSON.parse(line);
+      if (e.type === "derived-from" && Array.isArray(e.sessions))
+        return [...new Set(e.sessions.filter((x) => x?.via === "fork" && typeof x.id === "string").map((x) => x.id))];
+    } catch {
+      // dòng cắt dở: bỏ qua
+    }
+  }
+  return [];
+}
+
+/**
+ * Gắn mã chat cho phiên (một lần). `source: fork` → chat mới (= mã phiên) dù chung lịch sử, kèm `forkStarted`
+ * (lúc bắt đầu) và `forkOf` (phiên cha, đọc lại ở hook sau nếu transcript chưa kịp ghi) để `inherits` quyết.
  * readTranscript: (path) => text, để test.
  */
-export function ensureChat(book, { session, transcript, source }, readTranscript = readHead) {
+export function ensureChat(book, { session, transcript, source }, readTranscript = readHead, now = new Date()) {
   if (!session) return null;
   const s = (book.sessions[session] ??= {});
-  if (source === "fork") s.chat = session;
+  if (source === "fork") {
+    s.chat = session;
+    s.forkStarted ??= now.toISOString();
+  }
+  if (s.forkStarted && !s.forkOf?.length) s.forkOf = forkParents(readTranscript(transcript ?? s.transcript));
   if (!s.chat) s.chat = chatIdFromTranscript(readTranscript(transcript ?? s.transcript)) ?? null;
   return s.chat;
 }
 
 export const chatOf = (book, session) => book.sessions?.[session]?.chat ?? null;
+
+/**
+ * Phiên `session` là chat mở lại (vd đổi model) của `ownerSession`: là phiên cha theo `derived-from`, và phiên cha
+ * không hoạt động gì từ lúc phiên này bắt đầu. Fork thật mà cha còn chạy → false (T-036).
+ */
+export function inherits(book, session, ownerSession, ownerLastSeen = null) {
+  const s = book.sessions?.[session];
+  if (!s?.forkStarted || !ownerSession || !s.forkOf?.includes(ownerSession)) return false;
+  const seen = [ownerLastSeen, book.sessions?.[ownerSession]?.lastSeen].filter(Boolean).map((x) => new Date(x).getTime());
+  return seen.every((t) => t < new Date(s.forkStarted).getTime());
+}
 
 /** Đường dẫn chuẩn: `/`, ổ đĩa hoa, `/d/x` (git bash) → `D:/x`, bỏ `/` cuối. */
 export function normPath(p) {
@@ -210,6 +246,15 @@ export function sameOwner(book, owner, session) {
   return !!me && owner.chat === me;
 }
 
+/**
+ * Phiên này được làm trong worktree của `owner`: cùng chủ, hoặc là chat mở lại của phiên chủ (`inherits`).
+ * Chỉ dùng khi phiên thật sự đụng worktree (lệnh git, sửa file) — `touchChat` không tự nhận, để fork thật chỉ hỏi
+ * bên lề không lấy mất worktree của chat cha.
+ */
+export function mayUse(book, owner, session) {
+  return sameOwner(book, owner, session) || inherits(book, session, owner.session, owner.lastSeen);
+}
+
 export function isIdle(owner, now = new Date()) {
   return hoursSince(owner?.lastSeen, now) >= IDLE_HOURS;
 }
@@ -224,7 +269,7 @@ export function guardGit(book, { session, targets }, now = new Date()) {
   let res = { decision: "allow", reason: "" };
   for (const { op, wt } of targets ?? []) {
     const owner = wt ? book.worktrees?.[wtKey(wt)] : null;
-    if (sameOwner(book, owner, session)) continue;
+    if (mayUse(book, owner, session)) continue;
     const who = `chat ${short(owner.chat ?? owner.session)}${owner.branch ? ` (nhánh ${owner.branch})` : ""}`;
     let r;
     if (!chatOf(book, session))
@@ -260,8 +305,8 @@ export function setOwner(book, { session, wt, branch = null, transfer = false },
   book.worktrees ??= {};
   const key = wtKey(wt);
   const cur = book.worktrees[key];
-  if (cur && !sameOwner(book, cur, session) && !transfer) return { took: false };
-  const from = cur && !sameOwner(book, cur, session) ? cur : null;
+  if (cur && !mayUse(book, cur, session) && !transfer) return { took: false };
+  const from = cur && !mayUse(book, cur, session) ? cur : null;
   book.worktrees[key] = {
     path: normPath(wt),
     chat: chatOf(book, session),

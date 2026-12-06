@@ -35,7 +35,7 @@ export function handle(kind, input, book, deps = realDeps, now = new Date()) {
   const events = [];
   if (!session) return { events };
   touchSession(book, { session, transcript: input.transcript_path, cwd: input.cwd }, now);
-  ensureChat(book, { session, transcript: input.transcript_path, source: input.source });
+  ensureChat(book, { session, transcript: input.transcript_path, source: input.source }, undefined, now);
   const tool = input.tool_name;
   if (kind === "stop" || kind === "notify") {
     touchChat(book, session, "waiting", now);
