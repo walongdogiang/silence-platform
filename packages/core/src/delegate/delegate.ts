@@ -15,7 +15,7 @@ export const DIFF_MAX_CHARS = 32_000;
 /** CLIs a child may run on (ADR 0007 first wave). */
 export const DELEGATE_CLIS = ["claude", "codex", "agy"] as const;
 export type DelegateCli = (typeof DELEGATE_CLIS)[number];
-/** Permissions a child may get now (`edit`, `shell`: T-103.6). */
+/** Permissions a child may get now (`edit`, `shell`: postponed, ADR 0007 Decision 10, T-136). */
 export const DELEGATE_PERMISSIONS = ["read"] as const;
 
 export interface DelegateArgs {
