@@ -3,7 +3,7 @@
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, StartOptions, StopReason } from "../backends/types.js";
@@ -274,5 +274,58 @@ describe("models.list per CLI (T-132)", () => {
     expect(c.source).toBe("fallback");
     expect(c.models[0]!.id).toBe("claude-opus@cli");
     await expect(t.client.call("models.list", { cli: "nope" })).rejects.toThrow(/unknown backend/);
+  });
+});
+
+describe("models.list logs why a CLI gave no models (T-141)", () => {
+  type List = { models: unknown[]; source: string };
+  const warnings = () => {
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    return { spy, lines: () => spy.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("models.list")) };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a CLI that throws: one line with its name and the error; asking again within the minute adds none", async () => {
+    const w = warnings();
+    const agy = fakeCli("agy");
+    agy.backend.listModels = async () => {
+      throw new Error("agy not found");
+    };
+    const t = setup({ claude: fakeCli("claude").backend, agy: agy.backend });
+    expect(await t.client.call<List>("models.list", { cli: "agy" })).toEqual({ models: [], source: "fallback" });
+    await t.client.call<List>("models.list", { cli: "agy" });
+    expect(w.lines()).toHaveLength(1);
+    expect(w.lines()[0]).toMatch(/models\.list agy: no models/);
+    expect(w.lines()[0]).toContain("agy not found");
+  });
+
+  it("an empty list, or a backend that cannot list, says so", async () => {
+    const w = warnings();
+    const codex = fakeCli("codex");
+    codex.backend.listModels = async () => [];
+    const agy = fakeCli("agy");
+    const t = setup({ claude: fakeCli("claude").backend, codex: codex.backend, agy: agy.backend });
+    await t.client.call<List>("models.list", { cli: "codex" });
+    await t.client.call<List>("models.list", { cli: "agy" });
+    const [c, a] = w.lines();
+    expect(c).toMatch(/models\.list codex: .*listModels: returned an empty list/);
+    expect(a).toMatch(/models\.list agy: .*listModels: not supported/);
+    expect(c).toContain("live session: none");
+  });
+
+  it("a long error is cut, and a good list logs nothing", async () => {
+    const w = warnings();
+    const codex = fakeCli("codex");
+    codex.backend.listModels = async () => {
+      throw new Error("x".repeat(2000));
+    };
+    const agy = fakeCli("agy");
+    agy.backend.listModels = async () => [{ id: "a", label: "A", efforts: [], defaultEffort: undefined, isDefault: true }] as never;
+    const t = setup({ claude: fakeCli("claude").backend, codex: codex.backend, agy: agy.backend });
+    await t.client.call<List>("models.list", { cli: "agy" });
+    expect(w.lines()).toHaveLength(0);
+    await t.client.call<List>("models.list", { cli: "codex" });
+    expect(w.lines()).toHaveLength(1);
+    expect(w.lines()[0]!.length).toBeLessThan(500);
   });
 });

@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-07 · T-110 Nút Dừng không dừng ngay khi lượt vừa bắt đầu · PR #205 · [chi tiết](tasks/archive/T-110-stop-turn.md)
+2026-12-07 · T-141 Lõi ghi log khi Codex/agy không trả danh sách model · PR #204 · [chi tiết](tasks/archive/T-141-model-list-log.md)
 2026-12-07 · T-142 Khung diff của chat đã xoá còn hiện ở chat kế · PR #203 · [chi tiết](tasks/archive/T-142-stale-diff-card.md)
 2026-12-07 · T-133 AI review theo từng chat: 0–3 AI, mỗi AI kèm model · PR #200 · [chi tiết](tasks/archive/T-133-per-chat-reviewers.md)
 2026-12-07 · T-134 Mặc định review tự động thành "không", sửa ADR 0007 · bỏ: gộp vào T-133 · [chi tiết](tasks/archive/T-134-review-default-off.md)
