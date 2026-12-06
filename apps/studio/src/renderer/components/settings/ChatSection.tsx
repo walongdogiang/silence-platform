@@ -6,6 +6,7 @@ import { AUTO_REVIEWS, RESPONSE_STYLES, TRANSCRIPT_VIEWS, type Prefs } from "../
 import { cliName } from "../../reviewView";
 import type { CliId, ModelInfo, ReviewStats } from "../../types";
 import { CLIS } from "../Composer";
+import { ReviewersEditor } from "../ReviewersEditor";
 import { Segmented, SettingRow, Switch } from "./SettingRow";
 
 /** Settings → Chat: how agent turns are shown and how chats get their names. */
@@ -40,12 +41,8 @@ export function ChatSection(props: { prefs: Prefs; onPrefs: (next: Prefs) => voi
       <SettingRow id="chat-review" label={t("chat.review")} desc={t("chat.review.desc")} badge={t("set.costBadge")}>
         <Segmented label={t("chat.review")} value={p.autoReview} onChange={(autoReview) => set({ autoReview })} options={AUTO_REVIEWS.map((v) => ({ id: v, label: t(`chat.review.${v}`) }))} />
       </SettingRow>
-      <SettingRow id="chat-review-consent" label={t("chat.review.consent")} desc={t("chat.review.consent.desc")}>
-        <Switch
-          label={t("chat.review.consent")}
-          checked={p.reviewConsent.codex === true && p.reviewConsent.claude === true}
-          onChange={(on) => set({ reviewConsent: { ...p.reviewConsent, claude: on, codex: on } })}
-        />
+      <SettingRow id="chat-new-reviewers" label={t("chat.newReviewers")} desc={t("chat.newReviewers.desc")} wide>
+        <ReviewersEditor value={p.newChatReviewers} onChange={(newChatReviewers) => set({ newChatReviewers })} writer={p.newChatPick.cli} />
       </SettingRow>
       <SettingRow id="chat-review-stats" label={t("chat.review.stats")} desc={t("chat.review.stats.desc")} wide>
         <ReviewStatsView />

@@ -250,13 +250,14 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 
 `components/ReviewCard.tsx` (+ `reviewView.ts`), dưới thẻ Kiểm chứng, khi lõi gửi sự kiện `review` (T-103.8, `docs/adapters/protocol.md` → Sau kiểm chứng: review tự động). Một thẻ mỗi `id`; các pha sau giữ trường của pha trước (`mergeReview`).
 
-- Tiêu đề theo pha: **Codex is reviewing this turn's changes…** (vòng quay) · **Codex found n issue(s)** / **found no issues** · **answered without the usual format (not checked)** (có `<details>` câu trả lời thô) · skipped / failed kèm lý do dễ hiểu (vd không phải repo git, có file bí mật, quá 5 phút, hết quota).
-- Cùng CLI đứng thay (không đồng ý / không có / lỗi) thì có một dòng ghi chú, vd "A new Claude session reviewed: other companies…".
+- Tiêu đề theo pha, một AI review thì gọi tên kèm model: **Codex · gpt-5.5 is reviewing this turn's changes…** (vòng quay) · **Codex · gpt-5.5 found n issue(s)** / **found no issues** · **answered without the usual format (not checked)** · skipped / failed kèm lý do dễ hiểu (vd không phải repo git, có file bí mật, quá 5 phút, hết quota, AI chưa cài). Nhiều AI (T-133): **2 AIs are reviewing…** / **2 AIs found n issue(s)** / **No reviewer could finish the review**; AI bị bỏ qua không tính.
+- Nhiều AI: dưới tiêu đề một dòng mỗi AI (`reviewerLines`): tên · model và kết quả (**1 issue(s)**, **reviewing…**, **skipped: …**, **failed: …** màu `--error`); mỗi phát hiện ghi **by Codex · gpt-5.5**; câu trả lời thô `<details>` riêng từng AI.
+- Thẻ cũ (trước T-133) có `reviewer` + `fallback` vẫn hiện như trước, kể cả dòng "A new Claude session reviewed: …".
 - Mỗi phát hiện: mức (`bug` / `risk`), `file:line`, kịch bản lỗi; agent đã làm gì (**Fixed · the test failed before the fix**, **Rejected · the test passed**, **Not checked** cho `risk`); cảnh báo khi test giữ lại khác test của reviewer; test của reviewer trong `<details>`.
 - Nút **Right** / **Wrong** mỗi phát hiện chỉ khi pha `done` (RPC `review.feedback`).
-- Câu hỏi đồng ý gửi code, một lần, khi CLI của chat đứng thay vì chưa đồng ý: **Let Codex (OpenAI) review your code?** Allow / Not now → `prefs.reviewConsent`.
+- Không còn câu hỏi đồng ý gửi code (T-133): chọn AI làm reviewer là đồng ý.
 
-Settings → Chat: **Automatic review** (Off / Large changes / Every edit, mặc định Large changes), **Let the other company review** (công tắc, đặt đồng ý cho Claude và Codex), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
+Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review** (`docs/frontend/composer.md`). Settings → Chat: **Automatic review** (Large changes / Every edit, mặc định Large changes; không còn Off, `off` cũ đọc thành Large changes), **Reviewers for new chats** (`ReviewersEditor`, `prefs.newChatReviewers`, mặc định trống = chat mới không review), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
 
 ## Card xin quyền
 

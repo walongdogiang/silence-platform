@@ -77,8 +77,9 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { CliId, ContextUsage, ModelInfo, SessionEvent } from "./types";
-import { consentedClis, loadPrefs, savePrefs, type Prefs } from "./prefs";
+import type { CliId, ContextUsage, ModelInfo, ReviewerPick, SessionEvent } from "./types";
+import { loadPrefs, savePrefs, type Prefs } from "./prefs";
+import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
@@ -497,6 +498,13 @@ export function App() {
   function setPick(next: ChatPick) {
     if (activeThread) patchThread(activeThread.id, next);
     else setDraftPick(next);
+  }
+  /** AIs that review the open chat (T-133); with no chat open, the list a new chat will start with. */
+  const [draftReviewers, setDraftReviewers] = useState<ReviewerPick[] | null>(null);
+  const reviewers = activeThread ? threadReviewers(activeThread) : (draftReviewers ?? prefs.newChatReviewers);
+  function setReviewers(next: ReviewerPick[]) {
+    if (activeThread) patchThread(activeThread.id, { reviewers: next });
+    else setDraftReviewers(next);
   }
   function setModel(m: string) {
     setPick({ ...pick, model: m, effort: normalizeEffort(pick.effort, m, models) });
@@ -1267,8 +1275,11 @@ export function App() {
       titleSource: opts?.titleSource ?? "auto",
       // A new chat starts on the pick made with no chat open, else the Settings default (T-132).
       ...(draftPick ?? prefsRef.current.newChatPick),
+      // Reviewers likewise (T-133).
+      reviewers: draftReviewers ?? prefsRef.current.newChatReviewers,
     };
     setDraftPick(null);
+    setDraftReviewers(null);
     stashPlan();
     setActiveThreadId(id);
     switchSession(liveSessionId);
@@ -1576,7 +1587,7 @@ export function App() {
     }
   }
 
-  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread" | "cli" | "model" | "effort">>) {
+  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread" | "cli" | "model" | "effort" | "reviewers">>) {
     setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   }
 
@@ -1880,8 +1891,8 @@ export function App() {
         text,
         // The chat's AI (T-103.5) and its model + effort (T-132): the core hands the turn to it, with the turns it has not seen.
         ...(coreOn ? { cli: activeCli, ...promptPick(pick) } : {}),
-        // Automatic review (T-103.8): the setting and which companies may get the code.
-        ...(coreOn ? { auto_review: prefsRef.current.autoReview, review_consent: consentedClis(prefsRef.current) } : {}),
+        // Automatic review (T-103.8, T-133): when (Settings) and who (this chat's reviewers; none = no review).
+        ...(coreOn ? { auto_review: prefsRef.current.autoReview, reviewers } : {}),
         ...(turnImages.length ? { images: turnImages } : {}),
       });
     } catch (e) {
@@ -2246,6 +2257,7 @@ export function App() {
       onModel={setModel}
       effort={effort}
       onEffort={setEffort}
+      {...(coreOn ? { reviewers, onReviewers: setReviewers } : {})}
       busy={busyHere}
       onStop={() => void stop()}
       disabled={!sessionId || busyElsewhere}
@@ -2262,9 +2274,6 @@ export function App() {
         {worktrees[sessionId] ? <WorktreeBanner w={worktrees[sessionId]!} /> : null}
         <ChatPane
           transcript={prefs.transcript}
-          chatCli={activeCli}
-          reviewConsent={prefs.reviewConsent}
-          onReviewConsent={(cli, on) => setPrefs((p) => ({ ...p, reviewConsent: { ...p.reviewConsent, [cli]: on } }))}
           lines={lines}
           plan={plan}
           perm={permHere}

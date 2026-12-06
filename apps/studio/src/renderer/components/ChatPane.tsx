@@ -674,11 +674,6 @@ export function ChatPane(props: {
   /** Tự chủ đang chạy như Cân bằng vì sandbox không Ready (dòng giải thích, `null` = không có gì). */
   sandboxNote?: string | null;
   onOpenPermissions?: () => void;
-  /** The chat's AI (T-103.5): the writer an automatic review is about (T-103.8). */
-  chatCli?: string;
-  /** Per CLI: may it get this chat's code for a review (missing = not asked yet). */
-  reviewConsent?: Partial<Record<string, boolean>>;
-  onReviewConsent?: (cli: string, on: boolean) => void;
   diff: Diff | null;
   sessionId: string;
   hasSession: boolean;
@@ -1165,7 +1160,7 @@ export function ChatPane(props: {
               ) : null}
               {turn.verify?.length ? <VerifyCard rounds={turn.verify} /> : null}
               {turn.review?.map((r) => (
-                <ReviewCard key={r.id} line={r} sessionId={props.sessionId} cli={props.chatCli} consent={props.reviewConsent} onConsent={props.onReviewConsent} />
+                <ReviewCard key={r.id} line={r} sessionId={props.sessionId} />
               ))}
               {turn.errors.map((e, j) => (
                 <ErrorCard

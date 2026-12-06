@@ -2,18 +2,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext, translator } from "../i18n";
 import type { ChatLine } from "../models";
-import { DEFAULT_PREFS, consentedClis, normalizePrefs } from "../prefs";
-import { consentAsk, mergeReview, reviewReason, reviewTitle, type ReviewLine } from "../reviewView";
+import { DEFAULT_PREFS, normalizePrefs } from "../prefs";
+import { mergeReview, reviewerLines, reviewReason, reviewTitle, type ReviewLine } from "../reviewView";
 import { ReviewCard } from "./ReviewCard";
 
 const en = translator("en");
 const line = (o: Partial<ReviewLine> = {}): ReviewLine => ({ kind: "review", id: "r1", phase: "done", reviewer: "codex", cross: true, ...o });
-const html = (l: ReviewLine, o: { cli?: string; consent?: Record<string, boolean>; onConsent?: (c: string, on: boolean) => void } = {}) =>
+const html = (l: ReviewLine) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <ReviewCard line={l} sessionId="s1" cli={o.cli ?? "claude"} consent={o.consent ?? {}} onConsent={o.onConsent} />
+      <ReviewCard line={l} sessionId="s1" />
     </LangContext.Provider>,
   );
+const CODEX = { cli: "codex", model: "gpt-5.5" };
+const AGY = { cli: "agy", model: "gemini-3" };
+/** A card of the T-133 core: `reviewers`, no single `reviewer`. */
+const multi = (o: Partial<ReviewLine> = {}): ReviewLine => ({ kind: "review", id: "r1", phase: "done", ...o });
 
 const BUG = { n: 1, level: "bug" as const, file: "a.ts", line: 3, scenario: "mean([]) returns NaN", test: { file: "a.test.ts", code: "it('x')", command: "npx vitest run" } };
 
@@ -38,11 +42,23 @@ describe("review texts", () => {
     expect(reviewReason("timeout", en)).toContain("5 minutes");
   });
 
-  it("asks once for the other company, only when the writer's own CLI stood in for lack of consent", () => {
-    expect(consentAsk(line({ fallback: "no_consent" }), "claude", {})).toBe("codex");
-    expect(consentAsk(line({ fallback: "no_consent" }), "codex", {})).toBe("claude");
-    expect(consentAsk(line({ fallback: "no_consent" }), "claude", { codex: false })).toBeNull();
-    expect(consentAsk(line({ fallback: "unavailable" }), "claude", {})).toBeNull();
+  it("one reviewer is named with its model; several are counted, each with its own line", () => {
+    expect(reviewTitle(multi({ phase: "running", reviewers: [{ ...CODEX, phase: "running" }] }), en)).toBe("Codex · gpt-5.5 is reviewing this turn's changes…");
+    expect(reviewerLines(multi({ reviewers: [{ ...CODEX, phase: "done", findings: 1 }] }), en)).toEqual([]);
+    const two = multi({
+      findings: [BUG],
+      reviewers: [
+        { ...CODEX, phase: "done", findings: 1 },
+        { ...AGY, phase: "failed", reason: "quota" },
+      ],
+    });
+    expect(reviewTitle(two, en)).toBe("2 AIs found 1 issue(s)");
+    expect(reviewerLines(two, en).map((r) => `${r.name}: ${r.text}`)).toEqual(["Codex · gpt-5.5: 1 issue(s)", "Antigravity · gemini-3: failed: it is out of quota"]);
+    // A skipped reviewer does not count as one that reviewed.
+    const skipped = multi({ reviewers: [{ ...CODEX, phase: "done", findings: 0 }, { ...AGY, phase: "skipped", reason: "daily_limit" }] });
+    expect(reviewTitle(skipped, en)).toBe("Codex · gpt-5.5 found no issues");
+    expect(reviewerLines(skipped, en)[1]!.text).toBe("skipped: today's limit of automatic reviews is reached");
+    expect(reviewTitle(multi({ phase: "failed", reviewers: [{ ...CODEX, phase: "failed", reason: "x" }, { ...AGY, phase: "failed", reason: "y" }] }), en)).toBe("No reviewer could finish the review");
   });
 });
 
@@ -58,11 +74,27 @@ describe("ReviewCard", () => {
     expect(out).toContain('aria-label="Wrong"');
   });
 
-  it("no Right / Wrong while the agent is still fixing; the consent question names the company", () => {
+  it("no Right / Wrong while the agent is still fixing; an old card still says why the same AI reviewed", () => {
     expect(html(line({ phase: "fixing", findings: [BUG] }))).not.toContain('aria-label="Wrong"');
-    const ask = html(line({ phase: "done", reviewer: "claude", cross: false, fallback: "no_consent", findings: [] }), { onConsent: () => {} });
-    expect(ask).toContain("Let Codex (OpenAI) review your code?");
-    expect(ask).toContain("A new Claude session reviewed: other companies");
+    const old = html(line({ phase: "done", reviewer: "claude", cross: false, fallback: "no_consent", findings: [] }));
+    expect(old).toContain("A new Claude session reviewed: other companies");
+    expect(old).not.toContain("review-consent");
+  });
+
+  it("several reviewers: a line each, and each finding says who found it", () => {
+    const out = html(
+      multi({
+        findings: [{ ...BUG, by: CODEX }, { n: 2, level: "risk", file: "b.ts", scenario: "race", by: AGY }],
+        reviewers: [
+          { ...CODEX, phase: "done", findings: 1 },
+          { ...AGY, phase: "done", findings: 1, raw: "free text" },
+        ],
+      }),
+    );
+    expect(out).toContain("2 AIs found 2 issue(s)");
+    expect(out).toContain("by Codex · gpt-5.5");
+    expect(out).toContain("by Antigravity · gemini-3");
+    expect(out).toContain("Reviewer&#x27;s answer · Antigravity · gemini-3");
   });
 
   it("skipped card says why", () => {
@@ -71,9 +103,12 @@ describe("ReviewCard", () => {
 });
 
 describe("prefs for automatic review", () => {
-  it("defaults to 'large' with no consent; keeps only valid values", () => {
+  it("defaults to 'large' and no reviewers for new chats; an old 'off' reads as 'large'; the old consent is dropped", () => {
     expect(DEFAULT_PREFS.autoReview).toBe("large");
-    expect(normalizePrefs({ autoReview: "sometimes", reviewConsent: { codex: true, gemini: true, claude: "yes" } })).toMatchObject({ autoReview: "large", reviewConsent: { codex: true } });
-    expect(consentedClis(normalizePrefs({ reviewConsent: { codex: true, claude: false } }))).toEqual(["codex"]);
+    expect(DEFAULT_PREFS.newChatReviewers).toEqual([]);
+    const p = normalizePrefs({ autoReview: "off", reviewConsent: { codex: true }, newChatReviewers: [{ cli: "codex", model: "gpt-5.5" }, { cli: "codex", model: "auto" }] });
+    expect(p).toMatchObject({ autoReview: "large", newChatReviewers: [{ cli: "codex", model: "gpt-5.5" }] });
+    expect(p).not.toHaveProperty("reviewConsent");
+    expect(normalizePrefs({ autoReview: "every" }).autoReview).toBe("every");
   });
 });

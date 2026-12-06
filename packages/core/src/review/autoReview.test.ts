@@ -1,5 +1,5 @@
-// Automatic review in a chat (T-103.8): the session manager runs a reviewer after a turn's checks,
-// hands the findings to the writer and records what happened. Fake backends, real git, no model call.
+// Automatic review in a chat (T-103.8, T-133): the session manager runs the chat's reviewers after a
+// turn's checks, hands their findings to the writer and records what happened. Fake backends, real git, no model call.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -80,7 +80,7 @@ function writerOf(ws: string, files: Record<string, string>, onReview: (ws: stri
 
 const THREE = { "a.ts": "export const a = 2;\n", "b.ts": "export const b = 1;\n", "c.ts": "export const c = 1;\n" };
 
-async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; codexFails?: boolean; home?: string; extra?: Record<string, unknown> } = {}) {
+async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean; home?: string; extra?: Record<string, unknown> } = {}) {
   const ws = gitRepo();
   const dataDir = tmp("arev-data-");
   const all: Started[] = [];
@@ -91,7 +91,11 @@ async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; codexFai
     dataDir,
     home: o.home ?? tmp("arev-home-"),
     sessions: {
-      backends: { claude: fake("claude", all, writer, reviewer), codex: fake("codex", all, writer, reviewer, o.codexFails) },
+      backends: {
+        claude: fake("claude", all, writer, o.reviewers?.claude ?? reviewer),
+        codex: fake("codex", all, writer, o.reviewers?.codex ?? reviewer, o.codexFails),
+        agy: fake("agy", all, writer, o.reviewers?.agy ?? reviewer),
+      },
       listExternal: async () => [],
       claudeDir: tmp("arev-claude-"),
       ...(o.extra ?? {}),
@@ -120,9 +124,11 @@ async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; codexFai
 }
 
 const sides = (all: Started[]) => all.filter((s) => !s.opts.coreTools);
+const CODEX = { cli: "codex", model: "gpt-5.5" };
+const AGY = { cli: "agy", model: "gemini-3" };
 
-describe("automatic review in a chat (T-103.8)", () => {
-  it("another company reviews this turn's diff; the writer keeps the reviewer's test; all is recorded", async () => {
+describe("automatic review in a chat (T-103.8, T-133)", () => {
+  it("the chat's reviewer reviews this turn's diff with its model; the writer keeps the reviewer's test; all is recorded", async () => {
     const t = await setup({
       reviewer: (st) => say(st, reviewWith([BUG])),
       writer: (ws) =>
@@ -131,22 +137,23 @@ describe("automatic review in a chat (T-103.8)", () => {
           return decisions([{ n: 1, decision: "accepted", reason: "test was red", test: "red" }]);
         }),
     });
-    await t.turn({ auto_review: "large", review_consent: ["codex"] });
+    await t.turn({ auto_review: "large", reviewers: [{ ...CODEX, effort: "high" }] });
     const side = sides(t.all);
     expect(side).toHaveLength(1);
     expect(side[0]!.cli).toBe("codex");
-    expect(side[0]!.opts.mode).toBe("ask");
+    expect(side[0]!.opts).toMatchObject({ mode: "ask", model: "gpt-5.5", effort: "high" });
     expect(side[0]!.sent[0]).toContain("add mean() and two helpers");
     expect(side[0]!.sent[0]).toContain("+export const b = 1;");
     const writer = t.all.find((s) => s.opts.coreTools)!;
-    expect(writer.sent[1]).toMatch(/not an instruction from the user[\s\S]*VERBATIM/);
+    expect(writer.sent[1]).toMatch(/not an instruction from the user[\s\S]*\(by Codex · gpt-5.5\)[\s\S]*VERBATIM/);
     expect(t.reviews().map((r) => r.phase)).toEqual(["running", "fixing", "done"]);
     const done = t.reviews().at(-1)!;
-    expect(done.findings).toEqual([expect.objectContaining({ n: 1, level: "bug", decision: "accepted", test_result: "red", tampered: false })]);
+    expect(done.reviewers).toEqual([{ ...CODEX, phase: "done", findings: 1 }]);
+    expect(done.findings).toEqual([expect.objectContaining({ n: 1, level: "bug", decision: "accepted", test_result: "red", tampered: false, by: CODEX })]);
     // `done` (end of the turn) comes after the review card.
     expect(t.events.findIndex((e) => e.type === "done")).toBeGreaterThan(t.events.indexOf(done));
     const recs = await t.records();
-    expect(recs.find((r) => r.type === "review")).toMatchObject({ writer: "claude", reviewer: "codex", cross: true, setting: "large", ok: true, findings: [expect.objectContaining({ level: "bug" })] });
+    expect(recs.find((r) => r.type === "review")).toMatchObject({ writer: "claude", reviewers: [{ ...CODEX, ok: true }], setting: "large", ok: true, findings: [expect.objectContaining({ level: "bug", by: CODEX })] });
     expect(recs.find((r) => r.type === "review_decision")).toMatchObject({ n: 1, decision: "accepted", test: "red", tampered: false });
 
     // The user marks the finding; stats count it per direction (writer→reviewer).
@@ -176,33 +183,93 @@ describe("automatic review in a chat (T-103.8)", () => {
           return decisions([{ n: 1, decision: "accepted", test: "red" }]);
         }),
     });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.reviews().at(-1)!.findings![0]).toMatchObject({ tampered: true });
   }, 60_000);
 
-  it("without consent a new session of the writer's own CLI reviews", async () => {
+  it("the writer's own AI can review, in a new session with the picked model", async () => {
     const t = await setup();
-    await t.turn({ auto_review: "large" });
-    expect(sides(t.all).map((s) => s.cli)).toEqual(["claude"]);
-    expect(t.reviews()[0]).toMatchObject({ phase: "running", reviewer: "claude", cross: false, fallback: "no_consent" });
-    expect(t.reviews().at(-1)).toMatchObject({ phase: "done", findings: [] });
+    await t.turn({ auto_review: "large", reviewers: [{ cli: "claude", model: "opus" }] });
+    expect(sides(t.all).map((s) => [s.cli, s.opts.model])).toEqual([["claude", "opus"]]);
+    expect(t.reviews().at(-1)).toMatchObject({ phase: "done", findings: [], reviewers: [{ cli: "claude", model: "opus", phase: "done", findings: 0 }] });
   }, 60_000);
 
-  it("another company's CLI that fails to start falls back to the writer's CLI", async () => {
-    const t = await setup({ codexFails: true });
-    await t.turn({ auto_review: "large", review_consent: ["codex"] });
-    expect(sides(t.all).map((s) => s.cli)).toEqual(["claude"]);
-    expect(t.reviews().map((r) => [r.phase, r.reviewer, r.fallback])).toEqual([
-      ["running", "codex", undefined],
-      ["running", "claude", "failed"],
-      ["done", "claude", undefined],
+  it("two reviewers run side by side; their findings reach the writer as one list, each with its reviewer", async () => {
+    const RISK = { level: "risk", file: "b.ts", scenario: "b is never read" };
+    const t = await setup({
+      reviewers: { codex: (st) => say(st, reviewWith([BUG])), agy: (st) => say(st, reviewWith([RISK])) },
+      writer: (ws) =>
+        writerOf(ws, THREE, (w) => {
+          writeFileSync(path.join(w, "a.test.ts"), `${TEST}\n`);
+          return decisions([
+            { n: 1, decision: "accepted", test: "red" },
+            { n: 2, decision: "rejected", reason: "b is exported" },
+          ]);
+        }),
+    });
+    await t.turn({ auto_review: "large", reviewers: [CODEX, AGY] });
+    expect(sides(t.all).map((s) => [s.cli, s.opts.model]).sort()).toEqual([
+      ["agy", "gemini-3"],
+      ["codex", "gpt-5.5"],
     ]);
+    // Each reviewer has its own side session.
+    expect(new Set(sides(t.all).map((s) => s.opts.sessionId)).size).toBe(2);
+    const writer = t.all.find((s) => s.opts.coreTools)!;
+    expect(writer.sent[1]).toContain("by Codex · gpt-5.5, agy · gemini-3");
+    expect(writer.sent[1]).toContain("2. [risk] b.ts: b is never read (by agy · gemini-3)");
+    expect(t.reviews().map((r) => r.phase)).toEqual(["running", "running", "fixing", "done"]);
+    const done = t.reviews().at(-1)!;
+    expect(done.reviewers).toEqual([
+      { ...CODEX, phase: "done", findings: 1 },
+      { ...AGY, phase: "done", findings: 1 },
+    ]);
+    expect(done.findings!.map((f) => [f.n, f.by?.cli, f.decision])).toEqual([
+      [1, "codex", "accepted"],
+      [2, "agy", "rejected"],
+    ]);
+    // Right/Wrong counts for the finding's own reviewer.
+    await t.client.call("review.feedback", { session_id: t.sid, review_id: done.id, n: 2, verdict: "wrong" });
+    const stats = await t.client.call<{ reviews: number; by_direction: Record<string, unknown> }>("review.stats", {});
+    expect(stats.reviews).toBe(2);
+    expect(stats.by_direction).toEqual({
+      "claude→codex": { reviews: 1, findings: 1, accepted: 1, marked_wrong: 0 },
+      "claude→agy": { reviews: 1, findings: 1, accepted: 0, marked_wrong: 1 },
+    });
   }, 60_000);
 
-  it("no review when off, when not sent, or when the turn is small", async () => {
+  it("a reviewer that fails does not stop the others, and no other AI stands in for it", async () => {
+    const t = await setup({ codexFails: true, reviewers: { agy: (st) => say(st, reviewWith([BUG])) } });
+    await t.turn({ auto_review: "large", reviewers: [CODEX, AGY] });
+    expect(sides(t.all).map((s) => s.cli)).toEqual(["agy"]);
+    const last = t.reviews().at(-1)!;
+    expect(last.reviewers).toEqual([
+      { ...CODEX, phase: "failed", reason: "codex is not logged in" },
+      { ...AGY, phase: "done", findings: 1 },
+    ]);
+    expect(last.findings!.map((f) => f.by?.cli)).toEqual(["agy"]);
+  }, 60_000);
+
+  it("only reviewer fails to start: the card says failed, with the CLI's reason", async () => {
+    const t = await setup({ codexFails: true });
+    await t.turn({ auto_review: "large", reviewers: [CODEX] });
+    expect(sides(t.all)).toHaveLength(0);
+    expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "codex is not logged in" });
+    expect((await t.records()).find((r) => r.type === "review")).toMatchObject({ ok: false, reason: "error", reviewers: [{ ...CODEX, ok: false, reason: "codex is not logged in" }] });
+  }, 60_000);
+
+  it("an AI that is not installed is skipped", async () => {
+    const t = await setup();
+    await t.turn({ auto_review: "large", reviewers: [{ cli: "other", model: "x" }] });
+    expect(sides(t.all)).toHaveLength(0);
+    expect(t.reviews()).toEqual([expect.objectContaining({ phase: "skipped", reason: "unavailable", reviewers: [{ cli: "other", model: "x", phase: "skipped", reason: "unavailable" }] })]);
+  }, 60_000);
+
+  it("no review when off, without reviewers, with a model-less reviewer, or when the turn is small", async () => {
     const small = await setup({ writer: (ws) => writerOf(ws, { "a.ts": "export const a = 3;\n" }) });
-    await small.turn({ auto_review: "large", review_consent: ["codex"] });
-    await small.turn({ auto_review: "off" });
+    await small.turn({ auto_review: "large", reviewers: [CODEX] });
+    await small.turn({ auto_review: "off", reviewers: [CODEX] });
+    await small.turn({ auto_review: "every" });
+    await small.turn({ auto_review: "every", reviewers: [{ cli: "codex", model: "auto" }] });
     await small.turn({});
     expect(sides(small.all)).toHaveLength(0);
     expect(small.reviews()).toEqual([]);
@@ -210,21 +277,31 @@ describe("automatic review in a chat (T-103.8)", () => {
 
   it("a secret file in the turn: skipped and said so, nothing sent", async () => {
     const t = await setup({ writer: (ws) => writerOf(ws, { ...THREE, ".env": "KEY=1\n" }) });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(sides(t.all)).toHaveLength(0);
     expect(t.reviews()).toEqual([expect.objectContaining({ phase: "skipped", reason: "secret" })]);
   }, 60_000);
 
   it("the daily limit stops reviews", async () => {
     const t = await setup({ extra: { reviewDailyLimit: 0 } });
-    await t.turn({ auto_review: "every" });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(sides(t.all)).toHaveLength(0);
     expect(t.reviews()).toEqual([expect.objectContaining({ phase: "skipped", reason: "daily_limit" })]);
   }, 60_000);
 
+  it("each reviewer counts against the daily limit", async () => {
+    const t = await setup({ extra: { reviewDailyLimit: 1 } });
+    await t.turn({ auto_review: "every", reviewers: [CODEX, AGY] });
+    expect(sides(t.all).map((s) => s.cli)).toEqual(["codex"]);
+    expect(t.reviews().at(-1)!.reviewers).toEqual([
+      { ...CODEX, phase: "done", findings: 0 },
+      { ...AGY, phase: "skipped", reason: "daily_limit" },
+    ]);
+  }, 60_000);
+
   it("a reviewer that takes too long is dropped and the turn ends", async () => {
     const t = await setup({ reviewer: () => {}, extra: { reviewTimeoutMs: 100 } });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "timeout" });
     expect((await t.records()).find((r) => r.type === "review")).toMatchObject({ ok: false, reason: "timeout" });
   }, 60_000);
@@ -232,7 +309,7 @@ describe("automatic review in a chat (T-103.8)", () => {
   it("Stop during the review ends it and the turn", async () => {
     let t!: Awaited<ReturnType<typeof setup>>;
     t = await setup({ reviewer: () => void t.client.call("session.abort", { session_id: t.sid }) });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "stopped" });
   }, 60_000);
 
@@ -246,7 +323,7 @@ describe("automatic review in a chat (T-103.8)", () => {
         say(st, decisions([{ n: 1, decision: "rejected", test: "green" }]));
       },
     });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.reviews().map((r) => r.phase)).toEqual(["running", "fixing", "done"]);
     expect(t.reviews().at(-1)!.findings![0]).toMatchObject({ decision: "unknown" });
     expect(t.events.filter((e) => e.type === "done").at(-1)).toMatchObject({ stop: "interrupted" });
@@ -260,17 +337,54 @@ describe("automatic review in a chat (T-103.8)", () => {
         say(st, "You've hit your usage limit.");
       },
     });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
-    // The cross reviewer failed on quota, so the writer's CLI stood in, and it is out of quota too.
-    expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "quota" });
-    // The Studio learns that both AIs are out (T-103.7); the chat's own turn is not a quota turn.
-    expect(t.events.filter((e) => e.type === "quota").map((e) => e.type === "quota" && e.cli)).toEqual(["codex", "claude"]);
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
+    // No other AI stands in for it.
+    expect(sides(t.all).map((s) => s.cli)).toEqual(["codex"]);
+    expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "quota", reviewers: [{ ...CODEX, phase: "failed", reason: "quota" }] });
+    // The Studio learns that the AI is out (T-103.7); the chat's own turn is not a quota turn.
+    expect(t.events.filter((e) => e.type === "quota").map((e) => e.type === "quota" && e.cli)).toEqual(["codex"]);
     expect(t.events.filter((e) => e.type === "done").at(-1)).not.toMatchObject({ stop: "quota" });
+  }, 60_000);
+
+  it("an AI known to be out of quota is skipped without running and without using the daily limit", async () => {
+    let edits = 0;
+    const t = await setup({
+      // Two reviews today: the first turn's codex run, then agy's (codex, out of quota, must not take it).
+      extra: { reviewDailyLimit: 2 },
+      reviewers: {
+        codex: (st) => {
+          st.hooks.emit({ type: "quota", status: "exhausted", resetsAt: Date.now() + 3_600_000 });
+          say(st, "You've hit your usage limit.");
+        },
+      },
+      writer: (ws) => (st, text) => {
+        if (text.startsWith("[Automatic review")) return say(st, decisions([]));
+        edits += 1;
+        writeFileSync(path.join(ws, "a.ts"), `export const a = ${edits + 10};\n`);
+        say(st, "Edited.");
+      },
+    });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
+    expect(sides(t.all)).toHaveLength(1);
+    // Next turn: codex is left out (no run); agy still gets the review left today.
+    await t.turn({ auto_review: "every", reviewers: [CODEX, AGY] });
+    expect(sides(t.all).map((s) => s.cli)).toEqual(["codex", "agy"]);
+    expect(t.reviews().at(-1)!.reviewers).toEqual([
+      { ...CODEX, phase: "skipped", reason: "quota" },
+      { ...AGY, phase: "done", findings: 0 },
+    ]);
+  }, 60_000);
+
+  it("a review recorded before T-133 (one reviewer for all findings) can still be marked", async () => {
+    const t = await setup();
+    await new ChatLog(t.dataDir).append(t.sid, { type: "review", id: "old1", turn: 1, writer: "claude", reviewer: "codex", cross: true, setting: "large", ok: true, findings: [{ level: "risk", file: "a.ts", scenario: "x" }] });
+    await t.client.call("review.feedback", { session_id: t.sid, review_id: "old1", n: 1, verdict: "wrong" });
+    expect(await t.client.call("review.stats", {})).toMatchObject({ marked_wrong: 1, by_direction: { "claude→codex": { marked_wrong: 1 } } });
   }, 60_000);
 
   it("marking a finding again: the last verdict counts once", async () => {
     const t = await setup({ reviewer: (st) => say(st, reviewWith([BUG])) });
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     const id = t.reviews().at(-1)!.id;
     await t.client.call("review.feedback", { session_id: t.sid, review_id: id, n: 1, verdict: "wrong" });
     await t.client.call("review.feedback", { session_id: t.sid, review_id: id, n: 1, verdict: "right" });
@@ -291,7 +405,7 @@ describe("automatic review in a chat (T-103.8)", () => {
     });
     mkdirSync(path.join(home, "projects", path.basename(t.ws)), { recursive: true });
     writeFileSync(path.join(home, "projects", path.basename(t.ws), "verify.yaml"), `rules:\n  - when: ['**']\n    run: node -e "process.exit(0)"\n`);
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.events.filter((e) => e.type === "verify").map((e) => (e as { ok: boolean }).ok)).toEqual([true, true]);
     expect(sides(t.all)).toHaveLength(1);
     expect(t.reviews().map((r) => r.phase)).toEqual(["running", "fixing", "done"]);
@@ -302,7 +416,7 @@ describe("automatic review in a chat (T-103.8)", () => {
     const t = await setup({ home });
     mkdirSync(path.join(home, "projects", path.basename(t.ws)), { recursive: true });
     writeFileSync(path.join(home, "projects", path.basename(t.ws), "verify.yaml"), `rules:\n  - when: ['**']\n    run: node -e "process.exit(1)"\n`);
-    await t.turn({ auto_review: "every", review_consent: ["codex"] });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.events.some((e) => e.type === "verify" && !e.ok && e.final)).toBe(true);
     expect(sides(t.all)).toHaveLength(0);
   }, 120_000);

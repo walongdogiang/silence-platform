@@ -1,6 +1,6 @@
 import type { SessionMode } from "./modes";
 import type { Effort } from "./effort";
-import type { ErrorInfo, FilePreview, PermissionRisk, ReviewItem } from "./types";
+import type { ErrorInfo, FilePreview, PermissionRisk, ReviewerPick, ReviewerState, ReviewItem } from "./types";
 export type CheckpointFile = { path: string; before: string; after: string };
 
 export type ChatLine =
@@ -39,11 +39,16 @@ export type ChatLine =
       changed: number;
       checks: { command: string; ok: boolean; skipped?: string; ms: number; output: string }[];
     }
-  /** Automatic review of the turn (TS core, `review` event, T-103.8); later phases of one `id` replace earlier ones. */
+  /**
+   * Automatic review of the turn (TS core, `review` event, T-103.8); later phases of one `id` replace
+   * earlier ones. `reviewers` (T-133): each AI + model and how it went; `reviewer` / `cross` / `fallback`:
+   * one-reviewer cards saved before T-133.
+   */
   | {
       kind: "review";
       id: string;
       phase: "running" | "fixing" | "done" | "skipped" | "failed";
+      reviewers?: ReviewerState[];
       reviewer?: string;
       cross?: boolean;
       fallback?: string;
@@ -92,6 +97,8 @@ export type ChatThread = {
   /** Model and effort of this chat's AI (T-132); `auto` = the AI's default; missing = see `chatPick.ts::threadPick`. */
   model?: string;
   effort?: Effort;
+  /** AIs that review this chat's turns, each with its model (T-133); missing = none (`reviewers.ts`). */
+  reviewers?: ReviewerPick[];
 };
 
 /** `applied`: Engine already wrote the file (Balanced) — card offers Undo, not Apply/Reject. */
