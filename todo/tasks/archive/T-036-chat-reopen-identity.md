@@ -2,7 +2,7 @@
 id: T-036
 title: Chat mở lại (đổi model, mã phiên mới) vẫn được nhận là cùng chat chủ worktree
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [agent-kit]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-036-chat-reopen-identity
-pr:
+pr: 191
 created: 2026-11-26
 updated: 2026-12-06
 ---
