@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-06 · T-036 Chat mở lại (đổi model, mã phiên mới) vẫn được nhận là cùng chat chủ worktree · PR #191 · [chi tiết](tasks/archive/T-036-chat-reopen-identity.md)
+2026-12-06 · T-103.7 Hết quota: lượt dừng "quota", dải đề xuất đổi AI trên ô nhập · PR #189 · [chi tiết](tasks/T-103-multi-ai/T-103.7-quota-handoff.md)
 2026-12-06 · T-126 Studio dán liền hai đoạn trả lời của AI trong một lượt · PR #188 · [chi tiết](tasks/archive/T-126-glued-replies.md)
 2026-12-06 · T-103.8 Review tự động sau kiểm chứng, AI khác hãng review, lỗi phải kèm test · PR #187 · [chi tiết](tasks/T-103-multi-ai/T-103.8-auto-review.md)
 2026-12-06 · T-100 Studio chạy từ worktree dùng lõi của chính worktree · PR #184 · [chi tiết](tasks/archive/T-100-core-from-checkout.md)

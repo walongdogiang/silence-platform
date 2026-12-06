@@ -90,4 +90,5 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | Thẻ câu hỏi của Claude (`AskUserQuestion`) | `renderer/components/QuestionCard.tsx`; `answerQuestion` trong `App.tsx`; lõi `SessionManager.answer` / `askQuestion` (`packages/core/src/sessions/manager.ts`) |
 | Hồ sơ `~/.silence` (Settings, chỉ đọc) | `renderer/components/settings/ProfileSection.tsx` (`ProfileView`, `fileText`, `skillsText`); RPC `profile.status` đi lõi qua `main/coreRoute.ts` |
 | Thông báo lỗi cho user | `renderer/errorCopy.ts`, `components/ErrorCard.tsx` |
+| AI hết quota: dải đề xuất đổi AI (T-103.7) | Studio `renderer/quotaState.ts` (`applyQuota`, `clearOnTurn`, `outNow`), `components/QuotaBar.tsx`, `App.tsx` (state `quota`, sự kiện `quota`); lõi `sessions/manager.ts` (`quotaEvent`, `toClient` → `turn.end`), adapter Claude `backends/claude/index.ts` (`onRateLimit`, `onResult`) |
 | Theme, token màu | `renderer/theme/tokens.css`, `theme/appearance.ts`; spec: `docs/frontend/tokens.md` |

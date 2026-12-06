@@ -274,9 +274,12 @@ class ClaudeSession implements SessionHandle {
     const status = String(info.status ?? worst?.status ?? "allowed");
     const resetsAt = (worst?.resetsAt ?? (info.resetsAt as number | undefined)) as number | undefined;
     const utilization = worst?.utilization ?? (info.utilization as number | undefined);
+    // Paid extra usage keeps the turn going after the plan's limit: a warning, not out of quota (T-103.7).
+    const out = status === "rejected" && info.isUsingOverage !== true;
+    if (out) this.quotaOut = true;
     this.emit({
       type: "quota",
-      status: status === "rejected" ? "exhausted" : status === "allowed_warning" ? "warning" : "ok",
+      status: out ? "exhausted" : status === "rejected" || status === "allowed_warning" ? "warning" : "ok",
       ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}),
       ...(utilization !== undefined ? { utilization } : {}),
       ...(worst ? { window: worst.name } : info.rateLimitType ? { window: String(info.rateLimitType) } : {}),
@@ -296,7 +299,9 @@ class ClaudeSession implements SessionHandle {
       model: "",
     });
     const sub = String(m.subtype ?? "");
-    const stop = sub === "success" ? "completed" : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
+    // Out of quota, Claude still ends the turn as a success whose answer is its limit notice (T-103.7).
+    const stop = this.quotaOut ? "quota" : sub === "success" ? "completed" : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
+    this.quotaOut = false;
     this.emit({
       type: "turn.end",
       stop: this.interrupting ? "interrupted" : stop,
@@ -307,6 +312,8 @@ class ClaudeSession implements SessionHandle {
   }
 
   private interrupting = false;
+  /** A rejected limit (no extra usage) came in this turn. */
+  private quotaOut = false;
   /** Last permission mode sent to or reported by the SDK. */
   private sdkMode = "default";
 

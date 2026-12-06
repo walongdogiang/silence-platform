@@ -216,6 +216,28 @@ describe("ClaudeBackend events", () => {
     expect(events.at(-1)).toEqual({ type: "turn.end", stop: "completed", backendStop: "end_turn", durationMs: 1234 });
   });
 
+  it("a rejected limit ends the turn as quota, even though Claude calls it a success (T-103.7)", async () => {
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 300, utilization: 1 } };
+      yield result;
+    }, async () => ({ action: "allow" }));
+    expect(events.find((e) => e.type === "quota")).toEqual({ type: "quota", status: "exhausted", resetsAt: 300_000, utilization: 1, window: "five_hour" });
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "quota" });
+  });
+
+  it("paid extra usage after a rejected limit: a warning, and the turn completes (T-103.7)", async () => {
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 300, utilization: 1, isUsingOverage: true } };
+      yield result;
+    }, async () => ({ action: "allow" }));
+    expect(events.find((e) => e.type === "quota")).toEqual({ type: "quota", status: "warning", resetsAt: 300_000, utilization: 1, window: "five_hour" });
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+  });
+
   it("refuses a session that is not on the subscription login", async () => {
     const { events, calls } = await run(async function* ({ input }) {
       await input.next();

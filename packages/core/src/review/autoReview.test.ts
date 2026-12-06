@@ -263,6 +263,9 @@ describe("automatic review in a chat (T-103.8)", () => {
     await t.turn({ auto_review: "every", review_consent: ["codex"] });
     // The cross reviewer failed on quota, so the writer's CLI stood in, and it is out of quota too.
     expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "quota" });
+    // The Studio learns that both AIs are out (T-103.7); the chat's own turn is not a quota turn.
+    expect(t.events.filter((e) => e.type === "quota").map((e) => e.type === "quota" && e.cli)).toEqual(["codex", "claude"]);
+    expect(t.events.filter((e) => e.type === "done").at(-1)).not.toMatchObject({ stop: "quota" });
   }, 60_000);
 
   it("marking a finding again: the last verdict counts once", async () => {
