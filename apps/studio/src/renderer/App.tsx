@@ -52,7 +52,7 @@ import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./com
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
-import { needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { forkPick, needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { TitleBar } from "./components/TitleBar";
 import {
@@ -1272,7 +1272,7 @@ export function App() {
     dir: string,
     liveSessionId: string,
     initial: ChatLine[] = [],
-    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"] },
+    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[] },
   ) {
     const id = crypto.randomUUID();
     const baseTitle = opts?.title?.trim() || titleFrom(initial, t("history.newChat"));
@@ -1287,12 +1287,16 @@ export function App() {
       forkedFromId: opts?.forkedFromId,
       titleSource: opts?.titleSource ?? "auto",
       // A new chat starts on the pick made with no chat open, else the Settings default (T-132).
-      ...(draftPick ?? prefsRef.current.newChatPick),
+      // A fork starts on its parent's pick and reviewers instead (T-137).
+      ...(opts?.pick ?? draftPick ?? prefsRef.current.newChatPick),
       // Reviewers likewise (T-133).
-      reviewers: draftReviewers ?? prefsRef.current.newChatReviewers,
+      reviewers: opts?.reviewers ?? draftReviewers ?? prefsRef.current.newChatReviewers,
     };
-    setDraftPick(null);
-    setDraftReviewers(null);
+    // A fork is not a new chat from the empty screen: leave that screen's draft for the next new chat.
+    if (!opts?.forkedFromId) {
+      setDraftPick(null);
+      setDraftReviewers(null);
+    }
     stashPlan();
     setActiveThreadId(id);
     switchSession(liveSessionId);
@@ -1340,7 +1344,7 @@ export function App() {
    * New live session for a fork: `session.fork` copies the parent's model history (cut like the
    * UI lines). Old Engine / lost session: an empty session, as before 0.1.16 (warned in Output).
    */
-  async function forkLiveSession(dir: string, parentSid: string, cut: { keep_user_turns?: number; text?: string }) {
+  async function forkLiveSession(dir: string, parentSid: string, cut: { keep_user_turns?: number; text?: string }, pick: ChatPick) {
     if (parentSid) {
       try {
         const r = (await window.silence.rpc("session.fork", { session_id: parentSid, ...cut })) as { session_id: string };
@@ -1351,7 +1355,7 @@ export function App() {
         setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.forkHistoryFailed", { message })}`]);
       }
     }
-    return createLiveSession(dir);
+    return createLiveSession(dir, {}, pick);
   }
 
   async function forkLines(
@@ -1365,13 +1369,16 @@ export function App() {
     snapshotActive();
     const parent = threads.find((t) => t.id === parentId);
     const parentSid = parentId === activeThreadId ? sessionId : (parent?.sessionId ?? "");
-    const liveId = await forkLiveSession(workspace, parentSid, opts.cut);
+    const pick = forkPick(parent, prefsRef.current.newChatPick);
+    const liveId = await forkLiveSession(workspace, parentSid, opts.cut, pick);
     // Cha đã có tiêu đề chốt (AI / user) thì fork dùng lại, không sinh thêm.
     const parentLocked = parent?.titleSource === "ai" || parent?.titleSource === "user";
     beginThread(workspace, liveId, sliced, {
       forkedFromId: parentId,
       title: parentLocked && parent ? parent.title : titleFrom(sliced, parent?.title ?? t("history.newChat")),
       titleSource: parentLocked ? "ai" : "auto",
+      pick,
+      reviewers: parent ? threadReviewers(parent) : undefined,
     });
     if (opts.prompt !== undefined) setPrompt(opts.prompt);
     if (opts.images?.length) setImages(opts.images);
