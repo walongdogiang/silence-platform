@@ -8,7 +8,7 @@ area: [agent-kit]
 size: S
 model: sonnet
 branch: fix/T-130-takeover-owner
-pr: 
+pr: 206
 created: 2026-12-06
 updated: 2026-12-07
 ---
