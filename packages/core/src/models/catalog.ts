@@ -14,9 +14,15 @@ export interface CatalogModel {
   default_effort: string;
   provider: string;
   provider_label: string;
-  provider_kind: "claude_cli";
+  /** `cli`: a model of Codex or agy (T-132), id passed to that CLI as is. */
+  provider_kind: "claude_cli" | "cli";
   available: boolean;
+  /** The CLI's own default model (T-132). */
+  is_default?: boolean;
 }
+
+/** Display name of a CLI id. */
+export const CLI_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const ALIAS = /^(opus|sonnet|haiku|fable)$/;
@@ -39,7 +45,8 @@ export function studioId(model: string): string {
 }
 
 /** `default` is left out: the picker's first row ("Default") already means Claude Code's default model. */
-export function catalog(models: BackendModel[]): CatalogModel[] {
+export function catalog(models: BackendModel[], cli = "claude"): CatalogModel[] {
+  if (cli !== "claude") return models.map((m) => cliModel(m, cli));
   return models.filter((m) => m.id !== "default").map((m) => {
     const base = m.id.replace(/\[.*\]$/, "");
     return {
@@ -57,4 +64,23 @@ export function catalog(models: BackendModel[]): CatalogModel[] {
       available: true,
     };
   });
+}
+
+/** A Codex / agy model (T-132): the CLI's own id, efforts and default. */
+function cliModel(m: BackendModel, cli: string): CatalogModel {
+  return {
+    id: m.id,
+    label: m.label || m.id,
+    tier: "",
+    context_window: 0,
+    tools: true,
+    vision: true,
+    efforts: m.efforts ?? [],
+    default_effort: m.defaultEffort ?? "",
+    provider: cli,
+    provider_label: CLI_LABEL[cli] ?? cli,
+    provider_kind: "cli",
+    available: true,
+    ...(m.isDefault ? { is_default: true } : {}),
+  };
 }

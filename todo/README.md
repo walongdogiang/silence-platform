@@ -34,8 +34,6 @@ Mã tiếp theo: T-137
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-132 AI master + model + mức suy nghĩ theo từng chat, mặc định Claude · Opus · medium · [chi tiết](tasks/T-132-per-chat-model.md)
-
 
 ## Later
 

@@ -31,7 +31,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | `send` | đẩy `SDKUserMessage` vào hàng đợi input của `query` |
 | `interrupt` | `query.interrupt()` |
 | `setMode` | `agent` → `setPermissionMode('default')`; `plan` → `'plan'`; `ask` → giữ `'default'`, lõi trả `deny` cho mọi `write`/`edit`/`shell` có tác dụng phụ |
-| `setModel` | `query.setModel(model)`; `effort` chỉ đặt lúc start (option `effort`) |
+| `setModel` | `query.setModel(model)` + `query.applyFlagSettings({ effortLevel })` (T-132; thiếu effort = `null`, mặc định của Claude Code); lúc start là option `effort` |
 | `close` | kết thúc iterable input, rồi `query.close()` |
 
 Không bao giờ dùng `acceptEdits`, `bypassPermissions`, `dontAsk`, `auto`: các mode này cho phép ở bước 4 của thứ tự đánh giá, bỏ qua `canUseTool`.

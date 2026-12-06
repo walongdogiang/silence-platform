@@ -123,7 +123,7 @@ export function Composer(props: {
   mode: SessionMode;
   /** Permission mode picker shown right after the mode menu (Ask is a permission mode now). */
   permMenu?: ReactNode;
-  /** AI of the chat (T-103.5): picker right before the model button. Not Claude → the model menu is locked to that CLI's default. */
+  /** AI of the chat (T-103.5): picker right before the model button. `models` are that AI's (T-132). */
   cli?: CliId;
   onCli?: (cli: CliId) => void;
   model: string;
@@ -148,7 +148,7 @@ export function Composer(props: {
   const [modelOpen, setModelOpen] = useState(false);
   const [cliOpen, setCliOpen] = useState(false);
   const cliRef = useRef<HTMLDivElement>(null);
-  /** Another AI than Claude: the model list (Claude's) does not apply. */
+  /** Another AI than Claude (its "Default" row names it; images are not checked against its models). */
   const otherCli = props.cli && props.cli !== "claude" ? CLIS.find((c) => c.id === props.cli) : undefined;
   const [modelQ, setModelQ] = useState("");
   /** Open submenu of the model menu (Effort). */
@@ -210,6 +210,7 @@ export function Composer(props: {
     return { showAuto: hit(t("model.default")) || hit("default"), rows, dupes };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelQ, props.models, props.model]);
+  const defaultLabel = otherCli ? t("cli.defaultModel", { cli: otherCli.name }) : t("model.default");
   const effort = props.effort ?? "auto";
   const effortLevels = effortOptions(props.model, props.models);
   const effortRec = recommendedEffort(props.model, props.models);
@@ -620,8 +621,6 @@ export function Composer(props: {
             className="model-trigger"
             aria-haspopup="menu"
             aria-expanded={modelOpen}
-            disabled={Boolean(otherCli)}
-            title={otherCli ? t("cli.modelLocked", { cli: otherCli.name }) : undefined}
             onClick={() => {
               setModelOpen((v) => !v);
               setModeOpen(false);
@@ -630,18 +629,14 @@ export function Composer(props: {
           >
             {/* Short name (the vendor prefix is implied by the source) + the effort in use. */}
             <span className="model-trigger-name">
-              {otherCli
-                ? t("cli.defaultModel", { cli: otherCli.name })
-                : props.model === "auto"
-                  ? t("model.default")
-                  : shortModelName(selectedName ?? props.model)}
+              {props.model === "auto" ? defaultLabel : shortModelName(selectedName ?? props.model)}
             </span>
-            {showEffort && effortShown && !otherCli ? (
+            {showEffort && effortShown ? (
               <span className="model-trigger-effort">{t(`effort.${effortShown}`)}</span>
             ) : null}
             <ChevronDown size={12} className={modelOpen ? "mode-chev open" : "mode-chev"} />
           </button>
-          {modelOpen && !otherCli ? (
+          {modelOpen ? (
             <div
               className="mode-menu model-menu"
               role="menu"
@@ -690,7 +685,7 @@ export function Composer(props: {
                     <span className="model-auto-label">
                       <span className="model-auto-name">
                         <Sparkles size={13} className="model-auto-icon" aria-hidden="true" />
-                        {t("model.default")}
+                        {defaultLabel}
                       </span>
                     </span>
                     {props.model === "auto" ? <Check size={14} className="mode-check" /> : <span />}

@@ -175,7 +175,8 @@ interface Session {
   mode: Mode;
   model?: string;
   effort?: Effort;
-  /** The backend's own session id (Claude), from its `ready` event. */
+  /** Model + effort the client last picked for the current CLI (T-132); `model` above may be the one the CLI reported. */
+  pick: TurnPick;
   backendSessionId?: string;
   /** No one is watching: `ask` becomes `deny` (job queue, schedules). */
   unattended: boolean;
@@ -263,6 +264,19 @@ function storedFinding(f: Finding): Finding {
 }
 
 /** Product name of a CLI id, for messages the user reads. */
+const EFFORT_LEVELS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
+/** The chat's model pick for a turn (T-132): `""` = the CLI's default model, missing effort = its default level. */
+type TurnPick = { model?: string; effort?: Effort };
+
+/** `session.prompt` `model` / `effort`; null when the client sent neither (keep what the session has). */
+function turnPick(p: Record<string, unknown>): TurnPick | null {
+  if (!("model" in p) && !("effort" in p)) return null;
+  const model = str(p.model);
+  const effort = EFFORT_LEVELS.includes(p.effort as Effort) ? (p.effort as Effort) : undefined;
+  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
 function cliName(cli: string): string {
   return cli === "codex" ? "Codex" : cli === "agy" ? "agy" : cli === "claude" ? "Claude" : cli;
 }
@@ -428,6 +442,7 @@ export class SessionManager {
       mode,
       ...(model ? { model } : {}),
       ...(effort && effort !== ("auto" as string) ? { effort } : {}),
+      pick: { ...(model ? { model } : {}), ...(effort && effort !== ("auto" as string) ? { effort } : {}) },
       unattended,
       projectConfig,
       configHash: projectConfig ? review.hash : "",
@@ -502,15 +517,14 @@ export class SessionManager {
   /** Start (or restart, after a rewind) the backend session of `s`. */
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
     s.fresh = !resume;
-    // The chat's model and effort name Claude's; another CLI runs its own default (T-103.5).
-    const claude = s.backend === "claude";
+    // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     return this.o.backends[s.backend]!.start(
       {
         sessionId: s.id,
         cwd: s.cwd,
         mode: s.mode,
-        ...(s.model && claude ? { model: s.model } : {}),
-        ...(s.effort && claude ? { effort: s.effort } : {}),
+        ...(s.model ? { model: s.model } : {}),
+        ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(s.projectConfig ? {} : { projectConfig: false }),
         coreTools: [delegateTool((args) => this.runDelegate(s, args))],
@@ -537,14 +551,24 @@ export class SessionManager {
 
   /** Last list a backend reported (T-034); `null` until a session could answer. */
   private modelList: BackendModel[] | null = null;
+  /** Codex / agy lists (T-132), kept for this run; a failure is retried after a minute. */
+  private readonly cliModels = new Map<string, { at: number; list: BackendModel[] | null }>();
 
   /**
-   * `models.list` (T-034): the picker's models. Asks a live session that already talked to Claude
-   * (`supportedModels` needs a started query) once; none yet → Claude's aliases.
+   * `models.list {cli}`: the picker's models for one CLI (default Claude).
+   * Claude (T-034): asks a live session that already talked to Claude (`supportedModels` needs a started
+   * query) once; none yet → Claude's aliases. Codex / agy (T-132): the backend's `listModels`, else a live
+   * session of that CLI; nothing → an empty list (the picker keeps its "Default" row).
    */
-  async models(): Promise<{ models: CatalogModel[]; source: "backend" | "fallback" }> {
+  async models(params?: unknown): Promise<{ models: CatalogModel[]; source: "backend" | "fallback" }> {
+    const cli = str(obj(params ?? {}).cli) ?? "claude";
+    if (cli !== "claude") {
+      if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+      const list = await this.cliModelList(cli);
+      return list ? { models: catalog(list, cli), source: "backend" } : { models: [], source: "fallback" };
+    }
     for (const s of this.modelList ? [] : this.sessions.values()) {
-      if (!s.handle.models || !s.backendSessionId) continue;
+      if (s.backend !== "claude" || !s.handle.models || !s.backendSessionId) continue;
       try {
         const got = await s.handle.models();
         if (got.length) {
@@ -556,6 +580,28 @@ export class SessionManager {
       }
     }
     return this.modelList ? { models: catalog(this.modelList), source: "backend" } : { models: catalog(FALLBACK_MODELS), source: "fallback" };
+  }
+
+  private async cliModelList(cli: string): Promise<BackendModel[] | null> {
+    const known = this.cliModels.get(cli);
+    if (known && (known.list || Date.now() - known.at < 60_000)) return known.list;
+    let list: BackendModel[] | null = null;
+    try {
+      const got = await this.o.backends[cli]!.listModels?.();
+      if (got?.length) list = got;
+    } catch {
+      // CLI missing or not logged in: try a live session, then give up for a minute.
+    }
+    for (const s of list ? [] : this.sessions.values()) {
+      if (s.backend !== cli || !s.handle.models) continue;
+      const got = await s.handle.models().catch(() => [] as BackendModel[]);
+      if (got.length) {
+        list = got;
+        break;
+      }
+    }
+    this.cliModels.set(cli, { at: Date.now(), list });
+    return list;
   }
 
   /**
@@ -873,6 +919,7 @@ export class SessionManager {
     s.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
     s.reviewConsent = Array.isArray(p.review_consent) ? p.review_consent.filter((x): x is string => typeof x === "string") : [];
     s.userText = text;
+    const pick = turnPick(p);
     const images = parseImages(p.images);
     if (s.projectConfig) {
       // The repo config may have changed since the session started (the agent or a pull edited it).
@@ -889,11 +936,11 @@ export class SessionManager {
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
-      this.queue.push({ s, start: () => this.startTurn(s, text, context, images, cli) });
+      this.queue.push({ s, start: () => this.startTurn(s, text, context, images, cli, pick) });
       this.emit(s, { type: "trace", event: "queued", detail: { position: this.queue.length, limit: this.maxConcurrent } });
       return { ok: true, turn: s.turn + 1, queued: true };
     }
-    await this.startTurn(s, text, context, images, cli);
+    await this.startTurn(s, text, context, images, cli, pick);
     return { ok: true, turn: s.turn };
   }
 
@@ -922,13 +969,14 @@ export class SessionManager {
     return { max: this.maxConcurrent };
   }
 
-  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend): Promise<void> {
+  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null): Promise<void> {
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits.
     await s.closing?.catch(() => {});
     let delta: string;
     try {
-      if (cli !== s.backend) await this.switchCli(s, cli);
+      if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
+      else if (pick && (pick.model !== s.pick.model || pick.effort !== s.pick.effort)) await this.applyPick(s, pick);
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
       delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
     } catch (e) {
@@ -943,6 +991,8 @@ export class SessionManager {
       turn: s.turn,
       text,
       cli: s.backend,
+      ...(s.pick.model ? { model: s.pick.model } : {}),
+      ...(s.pick.effort ? { effort: s.pick.effort } : {}),
       ...(images.length ? { images: images.length } : {}),
       ...(context ? { context_chars: context.length } : {}),
       ...(delta ? { delta_chars: delta.length } : {}),
@@ -985,8 +1035,12 @@ export class SessionManager {
    * when it has one (a new session when that fails), keep folder, work mode and permission mode, close
    * the old session. Throws and keeps the old CLI when the new one cannot start.
    */
-  private async switchCli(s: Session, cli: string): Promise<void> {
-    const prev = { backend: s.backend, handle: s.handle, linked: s.linked, backendSessionId: s.backendSessionId, fresh: s.fresh };
+  private async switchCli(s: Session, cli: string, pick: TurnPick): Promise<void> {
+    const prev = { backend: s.backend, handle: s.handle, linked: s.linked, backendSessionId: s.backendSessionId, fresh: s.fresh, model: s.model, effort: s.effort, pick: s.pick };
+    // Model names belong to one CLI: the new one starts on the turn's pick, or its own default (T-132).
+    s.model = pick.model;
+    s.effort = pick.effort;
+    s.pick = pick;
     const link = (await this.o.chats.state(s.id).catch(() => null))?.links.get(cli);
     s.backend = cli;
     s.backendSessionId = undefined;
@@ -1049,13 +1103,23 @@ export class SessionManager {
     return { ok: true, permission: mode };
   }
 
+  /** Hand the turn's pick to the running CLI (T-132); kept on the session only once the CLI took it. */
+  private async applyPick(s: Session, pick: TurnPick): Promise<void> {
+    await s.handle.setModel?.(pick.model, pick.effort);
+    const from = { model: s.pick.model ?? "", effort: s.pick.effort ?? "" };
+    s.model = pick.model;
+    s.effort = pick.effort;
+    s.pick = pick;
+    this.track(this.o.audit.append({ session: s.id, kind: "model_pick", detail: { cli: s.backend, from, to: { model: pick.model ?? "", effort: pick.effort ?? "" } } }));
+  }
+
   /** Change the model; empty means the backend's default. */
   async setModel(params: unknown): Promise<{ ok: true }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     const model = str(p.model);
     if (model !== s.model) {
-      await s.handle.setModel?.(model);
+      await s.handle.setModel?.(model, s.effort);
       if (model) s.model = model;
       else delete s.model;
     }

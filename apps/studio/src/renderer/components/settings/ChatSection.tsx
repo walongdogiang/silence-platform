@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
+import { normalizeEffort, effortOptions, type Effort } from "../../effort";
+import type { ChatPick } from "../../chatPick";
 import { useT } from "../../i18n";
 import { AUTO_REVIEWS, RESPONSE_STYLES, TRANSCRIPT_VIEWS, type Prefs } from "../../prefs";
 import { cliName } from "../../reviewView";
-import type { ReviewStats } from "../../types";
+import type { CliId, ModelInfo, ReviewStats } from "../../types";
+import { CLIS } from "../Composer";
 import { Segmented, SettingRow, Switch } from "./SettingRow";
 
 /** Settings → Chat: how agent turns are shown and how chats get their names. */
@@ -12,6 +15,9 @@ export function ChatSection(props: { prefs: Prefs; onPrefs: (next: Prefs) => voi
   const set = (patch: Partial<Prefs>) => props.onPrefs({ ...p, ...patch });
   return (
     <>
+      <SettingRow id="chat-new-pick" label={t("chat.newPick")} desc={t("chat.newPick.desc")} wide>
+        <NewChatPick value={p.newChatPick} onChange={(newChatPick) => set({ newChatPick })} />
+      </SettingRow>
       <SettingRow id="chat-view" label={t("chat.view")} desc={t("chat.view.desc")}>
         <Segmented
           label={t("chat.view")}
@@ -74,5 +80,59 @@ function ReviewStatsView() {
         })}
       </ul>
     </div>
+  );
+}
+
+/**
+ * Settings → Chat → "Default for new chats" (T-132): AI, then that AI's models (`models.list {cli}`)
+ * and thinking levels. Changing the AI starts on its own default model.
+ */
+export function NewChatPick(props: { value: ChatPick; onChange: (next: ChatPick) => void; models?: ModelInfo[] }) {
+  const t = useT();
+  const v = props.value;
+  const [loaded, setLoaded] = useState<ModelInfo[]>([]);
+  useEffect(() => {
+    if (props.models) return;
+    let live = true;
+    setLoaded([]);
+    void window.silence
+      ?.rpc("models.list", { cli: v.cli })
+      .then((r) => live && setLoaded((r as { models?: ModelInfo[] }).models ?? []))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [v.cli, props.models]);
+  const models = props.models ?? loaded;
+  const aiName = CLIS.find((c) => c.id === v.cli)?.name ?? v.cli;
+  const options = effortOptions(v.model, models);
+  const efforts = v.effort === "auto" || options.includes(v.effort) ? options : [...options, v.effort];
+  // A saved model the list does not have yet (still loading, or dropped) stays selectable.
+  const rows = models.some((m) => m.id === v.model) || v.model === "auto" ? models : [...models, { id: v.model, label: v.model } as ModelInfo];
+  return (
+    <span className="field new-pick">
+      <Segmented
+        label={t("chat.newPick.ai")}
+        value={v.cli}
+        onChange={(cli: CliId) => props.onChange(cli === v.cli ? v : { cli, model: "auto", effort: "auto" })}
+        options={CLIS.map((c) => ({ id: c.id, label: c.name }))}
+      />
+      <select aria-label={t("chat.newPick.model")} value={v.model} onChange={(e) => props.onChange({ ...v, model: e.target.value, effort: normalizeEffort(v.effort, e.target.value, models) })}>
+        <option value="auto">{v.cli === "claude" ? t("model.default") : t("cli.defaultModel", { cli: aiName })}</option>
+        {rows.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label || m.id}
+          </option>
+        ))}
+      </select>
+      <select aria-label={t("chat.newPick.effort")} value={v.effort} onChange={(e) => props.onChange({ ...v, effort: e.target.value as Effort })}>
+        <option value="auto">{t("effort.auto")}</option>
+        {efforts.map((e) => (
+          <option key={e} value={e}>
+            {t(`effort.${e}`)}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }

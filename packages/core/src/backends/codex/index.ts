@@ -3,7 +3,7 @@
 // file change is a server → client approval request that waits for `hooks.decide`. A failure is a decline,
 // an unknown request is a JSON-RPC error, never an approval.
 import { spawn } from "node:child_process";
-import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, CoreTool, Decision, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, Decision, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall, type CodexFileChange } from "./toolMap.js";
 
@@ -21,7 +21,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   resume: true,
   fork: false,
   setMode: true,
-  setModel: false,
+  setModel: true,
   partialText: true,
   cost: "none",
   quotaEvents: true,
@@ -44,10 +44,45 @@ function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
   return spawn(win ? "codex.cmd" : "codex", ["app-server"], { stdio: ["pipe", "pipe", "pipe"], shell: win, windowsHide: true, env });
 }
 
+const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+const asEffort = (v: unknown): Effort | undefined => (EFFORTS.includes(v as Effort) ? (v as Effort) : undefined);
+
+/** `model/list` of an app-server (T-132): visible models, with the efforts each takes. */
+export async function listCodexModels(rpc: RpcPeer): Promise<BackendModel[]> {
+  const out: BackendModel[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const res = await rpc.request<{ data?: Array<Record<string, unknown>>; nextCursor?: string | null }>("model/list", cursor ? { cursor } : {});
+    for (const m of res?.data ?? []) {
+      if (m.hidden === true || typeof m.id !== "string") continue;
+      const efforts = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [])
+        .map((e) => asEffort((e as Record<string, unknown>)?.reasoningEffort))
+        .filter((e): e is Effort => Boolean(e));
+      const def = asEffort(m.defaultReasoningEffort);
+      out.push({ id: m.id, label: str(m.displayName) || m.id, efforts, ...(def ? { defaultEffort: def } : {}), ...(m.isDefault === true ? { isDefault: true } : {}) });
+    }
+    cursor = str(res?.nextCursor) || undefined;
+    if (!cursor) break;
+  }
+  return out;
+}
+
 export class CodexBackend implements Backend {
   readonly info = { id: "codex", version: CHECKED_VERSION, capabilities: CODEX_CAPABILITIES };
 
   constructor(private readonly opts: CodexBackendOptions = {}) {}
+
+  /** Models without a chat (T-132): a short app-server, `initialize` → `model/list`. */
+  async listModels(): Promise<BackendModel[]> {
+    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)(this.opts.env ?? process.env), { onRequest: async () => ({}), onNotify: () => {}, onExit: () => {} });
+    try {
+      await rpc.request("initialize", { clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" }, capabilities: { experimentalApi: true } });
+      rpc.notify("initialized");
+      return await listCodexModels(rpc);
+    } finally {
+      rpc.close();
+    }
+  }
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
     const s = new CodexSession(start, hooks, this.opts);
@@ -133,6 +168,8 @@ class CodexSession implements SessionHandle {
   private usageTotal: Usage | undefined;
   private usageAtTurnStart: Usage | undefined;
   private version = "";
+  /** Model / effort to send with the next `turn/start` (T-132); Codex keeps them for later turns. */
+  private nextPick: { model?: string; effort?: Effort } = {};
 
   constructor(
     private readonly start: StartOptions,
@@ -140,6 +177,8 @@ class CodexSession implements SessionHandle {
     opts: CodexBackendOptions,
   ) {
     this.mode = start.mode;
+    // `thread/start` takes the model; the effort goes with the first turn.
+    if (start.effort) this.nextPick = { effort: start.effort };
     let proc: RpcProcess;
     const spawnFn = opts.spawnFn ?? defaultSpawn;
     try {
@@ -395,8 +434,10 @@ class CodexSession implements SessionHandle {
       threadId: this.threadId,
       input: [...(this.mode === "plan" ? [{ type: "text", text: PLAN_TURN_NOTE }] : []), { type: "text", text: msg.text }],
       ...(this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
+      ...this.nextPick,
     };
     this.modeChanged = false;
+    this.nextPick = {};
     try {
       const res = await this.rpc.request<{ turn?: { id?: string } }>("turn/start", params);
       this.turnId = str(res?.turn?.id);
@@ -416,6 +457,25 @@ class CodexSession implements SessionHandle {
   async revertTo(beforeTurnRef: string): Promise<void> {
     if (this.running) throw new Error("a turn is running");
     await this.rpc.request("thread/revert", { threadId: this.threadId, beforeTurnId: beforeTurnRef });
+  }
+
+  /**
+   * Model and effort from the next turn (T-132). Codex has no "back to default" value, so a missing
+   * one is the default `model/list` names (the default model; that model's default effort).
+   */
+  async setModel(model?: string, effort?: Effort): Promise<void> {
+    let m = model;
+    let e = effort;
+    if (!m || !e) {
+      const list = await listCodexModels(this.rpc).catch(() => [] as BackendModel[]);
+      m ||= list.find((x) => x.isDefault)?.id;
+      e ||= list.find((x) => x.id === m)?.defaultEffort;
+    }
+    this.nextPick = { ...(m ? { model: m } : {}), ...(e ? { effort: e } : {}) };
+  }
+
+  async models(): Promise<BackendModel[]> {
+    return listCodexModels(this.rpc);
   }
 
   async setMode(mode: Mode): Promise<void> {

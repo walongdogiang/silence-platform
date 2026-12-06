@@ -15,9 +15,10 @@ export type ChatBody =
   /**
    * A user message as typed; `images` = how many, `context_chars` = size of the attached context.
    * `cli` = the CLI that took this turn (T-103.5; missing in older chats: `chat.start.backend`);
+   * `model` / `effort` = what that CLI was told to use (T-132; missing = its default);
    * `delta_chars` = size of the turns of other CLIs sent with it (`sessions/delta.ts`).
    */
-  | { type: "user"; turn: number; text: string; cli?: string; images?: number; context_chars?: number; delta_chars?: number }
+  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */

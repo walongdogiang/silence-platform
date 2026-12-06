@@ -154,6 +154,12 @@ export interface BackendModel {
   /** Value `setModel` takes (Claude: `opus`, `sonnet[1m]`, `default`…). */
   id: string;
   label: string;
+  /** Effort levels this model takes (T-132); missing = the catalog's default set. */
+  efforts?: Effort[];
+  /** Level the CLI uses when none is picked. */
+  defaultEffort?: Effort;
+  /** The CLI's own default model (T-132: what a chat switching to this CLI starts on). */
+  isDefault?: boolean;
 }
 
 export interface SessionHandle {
@@ -193,4 +199,9 @@ export interface Backend {
    * mid-turn. Optional: a CLI without it gets its unfinished turn closed as `lost`.
    */
   history?(backendSessionId: string, cwd: string): Promise<HistoryItem[]>;
+  /**
+   * Models of this CLI without a chat session (T-132): Codex `model/list`, agy a throwaway
+   * `session/new`. Optional: without it the core asks a live session (`SessionHandle.models`).
+   */
+  listModels?(): Promise<BackendModel[]>;
 }

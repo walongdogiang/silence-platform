@@ -232,3 +232,51 @@ describe("CodexBackend events", () => {
     expect(srv.killed).toBe(true);
   });
 });
+
+describe("CodexBackend model and effort (T-132)", () => {
+  const MODELS = {
+    data: [
+      { id: "gpt-a", displayName: "GPT A", isDefault: true, hidden: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }, { reasoningEffort: "medium", description: "" }, { reasoningEffort: "high", description: "" }] },
+      { id: "gpt-b", displayName: "GPT B", isDefault: false, hidden: false, defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }] },
+      { id: "gpt-old", displayName: "Old", isDefault: false, hidden: true, defaultReasoningEffort: "low", supportedReasoningEfforts: [] },
+    ],
+    nextCursor: null,
+  };
+  const withModels = () => {
+    const srv = new FakeServer();
+    srv.handlers.set("model/list", () => MODELS);
+    return srv;
+  };
+
+  it("the start model goes to thread/start, the start effort to the first turn only", async () => {
+    const { h, srv } = await open({ model: "gpt-b", effort: "low" });
+    expect(srv.sent("thread/start")[0]!.params).toMatchObject({ model: "gpt-b" });
+    await h.send({ text: "one" });
+    await h.send({ text: "two" });
+    expect(srv.sent("turn/start")[0]!.params).toMatchObject({ effort: "low" });
+    expect(srv.sent("turn/start")[1]!.params).not.toHaveProperty("effort");
+  });
+
+  it("setModel goes with the next turn/start; a missing model or effort becomes model/list's default", async () => {
+    const { h, srv } = await open({}, undefined, withModels());
+    await h.setModel!("gpt-b", "low");
+    await h.send({ text: "one" });
+    expect(srv.sent("turn/start")[0]!.params).toMatchObject({ model: "gpt-b", effort: "low" });
+    await h.setModel!(undefined, undefined);
+    await h.send({ text: "two" });
+    expect(srv.sent("turn/start")[1]!.params).toMatchObject({ model: "gpt-a", effort: "medium" });
+    await h.setModel!("gpt-b", undefined);
+    await h.send({ text: "three" });
+    expect(srv.sent("turn/start")[2]!.params).toMatchObject({ model: "gpt-b", effort: "low" });
+  });
+
+  it("listModels asks a short app-server: visible models, their efforts and the default", async () => {
+    const srv = withModels();
+    srv.handlers.set("initialize", () => ({ userAgent: "codex/0.173.0" }));
+    const list = await new CodexBackend({ spawnFn: () => srv.proc() }).listModels();
+    expect(list).toEqual([
+      { id: "gpt-a", label: "GPT A", efforts: ["low", "medium", "high"], defaultEffort: "medium", isDefault: true },
+      { id: "gpt-b", label: "GPT B", efforts: ["low"], defaultEffort: "low" },
+    ]);
+  });
+});

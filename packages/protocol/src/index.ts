@@ -18,9 +18,11 @@ export type CliId = "claude" | "codex" | "agy";
 /**
  * `auto_review` (T-103.8): automatic review after this turn's checks; missing = "off". `review_consent`:
  * CLIs the user agreed to send code to for a review (another company's CLI reviews only with consent).
+ * `model` / `effort` (T-132): the chat's pick for this turn's CLI; `""` / `"auto"` = its default, both
+ * missing = keep the session's. A CLI the chat switches to starts on it (or its own default).
  */
 export type AutoReviewSetting = "off" | "large" | "every";
-export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; auto_review?: AutoReviewSetting; review_consent?: CliId[] };
+export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; model?: string; effort?: Effort; auto_review?: AutoReviewSetting; review_consent?: CliId[] };
 
 /** A reviewer's finding on the review card (T-103.8), with what the writer did with it. */
 export type ReviewItem = {

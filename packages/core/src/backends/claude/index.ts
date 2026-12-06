@@ -335,8 +335,10 @@ class ClaudeSession implements SessionHandle {
     await this.q.setPermissionMode(this.sdkMode as NonNullable<Options["permissionMode"]>);
   }
 
-  async setModel(model?: string, _effort?: Effort): Promise<void> {
+  /** Model and effort for the next turns (T-132); `undefined` = Claude Code's default. */
+  async setModel(model?: string, effort?: Effort): Promise<void> {
     await this.q.setModel(model);
+    await this.q.applyFlagSettings({ effortLevel: effort ?? null });
   }
 
   async contextUsage(): Promise<ContextSnapshot> {

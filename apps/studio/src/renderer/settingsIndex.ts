@@ -73,6 +73,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "chat-view", section: "chat", label: "chat.view", desc: "chat.view.desc", keywords: "transcript thinking verbose tool" },
   { id: "chat-style", section: "chat", label: "chat.style", desc: "chat.style.desc", keywords: "style concise explanatory output" },
   { id: "chat-title", section: "chat", label: "chat.autoTitle", desc: "chat.autoTitle.desc", keywords: "title rename chat" },
+  { id: "chat-new-pick", section: "chat", label: "chat.newPick", desc: "chat.newPick.desc", keywords: "default model effort thinking claude codex agy opus new chat" },
   { id: "chat-review", section: "chat", label: "chat.review", desc: "chat.review.desc", keywords: "review codex cross check bug" },
   { id: "chat-review-consent", section: "chat", label: "chat.review.consent", desc: "chat.review.consent.desc", keywords: "review consent openai anthropic privacy" },
   { id: "chat-review-stats", section: "chat", label: "chat.review.stats", desc: "chat.review.stats.desc", keywords: "review results statistics" },

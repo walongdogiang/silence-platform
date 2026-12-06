@@ -1,3 +1,5 @@
+import { DEFAULT_CHAT_PICK, normalizePick, type ChatPick } from "./chatPick";
+
 /**
  * Studio preferences that are not appearance: chat view, code/terminal fonts, notifications,
  * startup. Stored in `silence.prefs.v1`; every field falls back to its default on bad data.
@@ -28,6 +30,8 @@ export type Prefs = {
   autoReview: AutoReview;
   /** Per CLI: may this chat's code go to it for a review (true / false); missing = not asked yet. */
   reviewConsent: Partial<Record<"claude" | "codex" | "agy", boolean>>;
+  /** AI · model · effort a new chat starts on (T-132). */
+  newChatPick: ChatPick;
 };
 
 export const DEFAULT_CODE_FONT = "Cascadia Code, Consolas, monospace";
@@ -56,6 +60,7 @@ export const DEFAULT_PREFS: Prefs = {
   maxConcurrent: 2,
   autoReview: "large",
   reviewConsent: {},
+  newChatPick: DEFAULT_CHAT_PICK,
 };
 
 const KEY = "silence.prefs.v1";
@@ -91,6 +96,7 @@ export function normalizePrefs(raw: unknown): Prefs {
     maxConcurrent: pick(p.maxConcurrent, MAX_CONCURRENT as readonly number[], d.maxConcurrent),
     autoReview: pick(p.autoReview, AUTO_REVIEWS, d.autoReview),
     reviewConsent: consentOf(p.reviewConsent),
+    newChatPick: p.newChatPick === undefined ? { ...d.newChatPick } : normalizePick(p.newChatPick),
   };
 }
 

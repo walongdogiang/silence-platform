@@ -50,7 +50,7 @@ Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" tr
 
 - Nút **Claude ▾** (`cli-trigger`, kiểu như nút model) đứng ngay trước nút model, chỉ khi lõi chạy và đã có phiên. Menu: Claude, Codex, agy (tên sản phẩm, không dịch), ✓ ở AI đang chọn. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
 - Lựa chọn là của **chat** (`ChatThread.cli`, lưu cùng lịch sử; thiếu = Claude) và áp từ tin kế: Studio gửi `cli` trên mọi `session.prompt`; lõi đổi CLI giữa hai lượt và gửi phần chuyển giao (`docs/adapters/protocol.md` → Đổi AI giữa chat). CLI chưa cài hay không mở được → thẻ lỗi trong chat, lõi giữ CLI cũ.
-- Chọn Codex hoặc agy: nút model hiện `<CLI> default model`, bị khoá (`disabled`, tooltip giải thích danh sách là của Claude), không hiện effort, không chặn gửi ảnh theo `vision`. Về Claude thì model + effort đã chọn dùng lại.
+- Đổi AI của chat thì model + effort về mặc định của AI mới (T-132, user chọn 2026-12-06): AI trùng với Settings → **Default for new chats** lấy model + effort ở đó, AI khác dùng **`<CLI> default model`** + Auto. Chat không nhớ lựa chọn cũ của từng AI. Codex/agy không chặn gửi ảnh theo `vision`.
 - Chưa có: tên AI dưới mỗi câu trả lời (T-124).
 
 ### Hết quota (T-103.7)
@@ -61,15 +61,16 @@ Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" tr
 
 ## Model và Effort
 
-Từ T-034 menu model chỉ còn model Claude (Codex/agy chạy model mặc định của chúng, xem **Chọn AI**); Auto (chọn model theo việc), nguồn model (OpenRouter / Claude API / Claude CLI), API key và trần chi phí đã gỡ cùng Engine Rust.
+Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay agy, mỗi AI danh sách riêng. Auto (chọn model theo việc), nguồn model (OpenRouter / Claude API / Claude CLI), API key và trần chi phí đã gỡ cùng Engine Rust.
 
-- **Danh sách**: `models.list` của lõi (`packages/core/src/models/catalog.ts`). Có phiên Claude đang chạy thì lấy đúng danh sách Claude Code báo (`Query.supportedModels()`), chưa có thì dùng danh sách cố định Opus / Sonnet / Haiku / Fable. Studio tải lại danh sách khi mở app và sau mỗi lượt xong. Không còn công tắc bật/tắt từng model.
-- **Mặc định / Default** luôn là dòng đầu (icon ✦): không gửi model, Claude Code dùng model mặc định của user. Trong code giá trị này vẫn là `auto`.
+- **Theo chat** (T-132): AI · model · effort lưu trên `ChatThread` (`cli`, `model`, `effort`; logic ở `renderer/chatPick.ts`), đổi ở chat này không đụng chat khác, giữ qua tải lại. Chat mới lấy Settings → Chat → **Default for new chats** (`prefs.newChatPick`, ban đầu Claude · Opus · Medium); chat lưu trước T-132 chưa có model/effort cũng lấy mặc định đó (Claude) hoặc mặc định của AI (Codex/agy). Chưa mở chat nào thì lựa chọn tạm (`draftPick`) thành của chat mới kế tiếp.
+- **Danh sách**: `models.list {cli}` của lõi (`packages/core/src/models/catalog.ts`). Claude: có phiên Claude đang chạy thì lấy đúng danh sách Claude Code báo (`Query.supportedModels()`), chưa có thì dùng danh sách cố định Opus / Sonnet / Haiku / Fable; tải lại khi mở app và sau mỗi lượt xong. Codex (`model/list`) và agy (`configOptions` của một phiên tạm) hỏi lần đầu chat dùng AI đó, lõi nhớ trong lần chạy. Không lấy được → chỉ còn dòng mặc định. Không còn công tắc bật/tắt từng model.
+- **Mặc định / Default** luôn là dòng đầu (icon ✦): không gửi model, CLI dùng model mặc định của nó; Codex/agy ghi `<CLI> default model`. Trong code giá trị này vẫn là `auto`.
 - Id trong picker: alias giữ dạng cũ `claude-opus@cli` để lựa chọn đã lưu không mất; main đổi về alias (`opus`) trước khi gửi lõi (`toCoreModel` trong `main/coreRoute.ts`). Id khác (`sonnet[1m]`, id đầy đủ) đi nguyên.
 - Menu model chỉ hiện tên model (`modelName`); tooltip khi rê chuột ghi mô tả ngắn.
-- Dòng **Effort** cuối menu, có cho mọi model Claude: Low / Medium / High / Extra / Max. Submenu dùng `position: fixed` (không bị khung chat cắt), đặt bởi `placeSubmenu`: bên phải menu model nếu đủ chỗ, không thì bên trái (chevron đổi hướng), không bên nào đủ thì đè lên menu; Esc đóng. Badge pill **Recommended** ở `default_effort` (Medium); Max có pill cảnh báo `--warning` ("Highest usage"); dấu ✓ màu `--accent`. Chưa chọn mức (`auto`) thì không gửi effort.
-- Trigger: tên model rút gọn (bỏ tiền tố `Claude `) màu `--text-primary`; cách 6px là mức effort đang dùng màu `--text-secondary`; chevron `--text-muted`. Model + effort lưu ở `localStorage` (`silence.composer.pick.v1`); model không còn trong danh sách → về Mặc định; đổi model mà mức effort không hỗ trợ → về `auto`.
-- Đồng bộ trước mỗi `session.prompt`: `session.set_model`, `session.set_mode`.
+- Dòng **Effort** cuối menu: mức của model đang chọn (Claude: Low / Medium / High / Extra / Max; Codex: theo `model/list`; agy: Low / Medium / High / Extra). Submenu dùng `position: fixed` (không bị khung chat cắt), đặt bởi `placeSubmenu`: bên phải menu model nếu đủ chỗ, không thì bên trái (chevron đổi hướng), không bên nào đủ thì đè lên menu; Esc đóng. Badge pill **Recommended** ở `default_effort` (Medium); Max có pill cảnh báo `--warning` ("Highest usage"); dấu ✓ màu `--accent`. Chưa chọn mức (`auto`) thì không gửi effort.
+- Trigger: tên model rút gọn (bỏ tiền tố `Claude `) màu `--text-primary`; cách 6px là mức effort đang dùng màu `--text-secondary`; chevron `--text-muted`. Model không còn trong danh sách → về Mặc định; đổi model mà mức effort không hỗ trợ → về `auto`. Khoá cũ `silence.composer.pick.v1` (một lựa chọn chung cả app) không còn đọc.
+- Mỗi `session.prompt` gửi `cli`, `model` (`""` = mặc định), `effort` của chat; main đổi id Claude (`toCoreModel`), id Codex/agy đi nguyên; lõi chỉ báo CLI khi khác lượt trước. Trước lượt: `session.set_mode` (cũng là chỗ phát hiện phiên lõi đã mất để mở lại).
 - **Chi phí phiên này** trong panel Context Usage: cộng từ event `cost`, lưu theo thread (`localStorage` `silence.auto.spend.v1`, `autoConfig.ts`), còn sau reload.
 
 ## Cụm phải

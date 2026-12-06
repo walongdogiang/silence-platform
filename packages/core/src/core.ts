@@ -104,7 +104,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.delete", (p) => sessions.delete(p));
   server.register("session.prune", (p) => sessions.prune(p));
   server.register("session.context", (p) => sessions.context(p));
-  server.register("models.list", () => sessions.models());
+  server.register("models.list", (p) => sessions.models(p));
   server.register("session.rewind", (p) => sessions.rewind(p));
   server.register("session.rewind_preview", (p) => sessions.rewindPreview(p));
   server.register("session.rewind_undo", (p) => sessions.rewindUndo(p));

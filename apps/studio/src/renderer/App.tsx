@@ -51,7 +51,8 @@ import { WorktreeBanner, WorktreeCard, WorktreeMenu, type MergeOutcome, type Wor
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
-import { loadPick, normalizeEffort, savePick, type Effort } from "./effort";
+import { normalizeEffort, type Effort } from "./effort";
+import { promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 import { TitleBar } from "./components/TitleBar";
 import {
   briefFromNarrations,
@@ -326,9 +327,8 @@ export function App() {
 
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("silence.shell.workspace") ?? "");
   const [sessionId, setSessionId] = useState("");
-  const [model, setModel] = useState(() => loadPick().model);
-  const [effort, setEffort] = useState<Effort>(() => loadPick().effort);
-  const [models, setModels] = useState<ModelInfo[]>([]);
+  /** `models.list` per AI (T-132): each chat's picker shows its own AI's models. */
+  const [modelsByCli, setModelsByCli] = useState<Partial<Record<CliId, ModelInfo[]>>>({});
   /** Spend per chat thread split by Auto slot (`cost` events); survives Engine restarts. */
   const [spendByThread, setSpendByThread] = useState<Record<string, SlotSpend>>(() => loadSpend());
   const activeThreadRef = useRef("");
@@ -485,6 +485,25 @@ export function App() {
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
+  const activeThread = threads.find((x) => x.id === activeThreadId);
+  /** Pick while no chat is open (T-132); a new chat starts on it, else on the Settings default. */
+  const [draftPick, setDraftPick] = useState<ChatPick | null>(null);
+  /** AI · model · effort of the open chat (T-132): each chat keeps its own. */
+  const pick = activeThread ? threadPick(activeThread, prefs.newChatPick) : (draftPick ?? prefs.newChatPick);
+  const { model, effort } = pick;
+  /** AI of the open chat (T-103.5). */
+  const activeCli: CliId = pick.cli;
+  const models = modelsByCli[activeCli] ?? [];
+  function setPick(next: ChatPick) {
+    if (activeThread) patchThread(activeThread.id, next);
+    else setDraftPick(next);
+  }
+  function setModel(m: string) {
+    setPick({ ...pick, model: m, effort: normalizeEffort(pick.effort, m, models) });
+  }
+  function setEffort(e: Effort) {
+    setPick({ ...pick, effort: e });
+  }
   /** Which AI is out of quota, for the whole app (T-103.7); `quotaNow` moves on at each reset time. */
   const [quota, setQuota] = useState<QuotaMap>(() => loadQuota());
   const [quotaNow, setQuotaNow] = useState(() => Date.now());
@@ -1048,11 +1067,11 @@ export function App() {
     });
   }, []);
 
-  function loadModels() {
+  function loadModels(cli: CliId = "claude") {
     if (!window.silence) return;
     void window.silence
-      .rpc("models.list")
-      .then((r) => setModels((r as { models: ModelInfo[] }).models ?? []))
+      .rpc("models.list", { cli })
+      .then((r) => setModelsByCli((all) => ({ ...all, [cli]: (r as { models: ModelInfo[] }).models ?? [] })))
       .catch((err: Error) => setLines((xs) => [...xs, { kind: "sys", text: String(err.message ?? err) }]));
   }
 
@@ -1072,19 +1091,19 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Model + effort survive a reload. A saved model the catalog no longer has falls back to Auto.
+  // Codex / agy lists are asked the first time a chat (or Settings) uses that AI (T-132).
   useEffect(() => {
-    savePick({ model, effort });
-  }, [model, effort]);
-  // A model the catalog does not have (an Engine-era pick, a model Claude dropped) → Default.
+    if (coreOn && !modelsByCli[activeCli]) loadModels(activeCli);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCli, coreOn]);
+  // A model the AI no longer lists (a model Claude dropped) → Default; an effort it does not take → Auto.
   useEffect(() => {
     if (models.length === 0) return;
-    if (model !== "auto" && !allModels.some((m) => m.id === model)) {
-      setModel("auto");
-      return;
-    }
-    setEffort((e) => normalizeEffort(e, model, allModels));
-  }, [models, model, allModels]);
+    const m = model !== "auto" && !allModels.some((x) => x.id === model) ? "auto" : model;
+    const e = normalizeEffort(effort, m, allModels);
+    if (m !== model || e !== effort) setPick({ ...pick, model: m, effort: e });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, model, effort, allModels]);
 
   useEffect(() => {
     if (!termEl) return;
@@ -1197,11 +1216,12 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shellView]);
 
-  async function createLiveSession(dir: string, extra: Record<string, unknown> = {}) {
+  /** `start`: the chat's pick, for the CLI session the core starts (the first turn sends it again). */
+  async function createLiveSession(dir: string, extra: Record<string, unknown> = {}, start: ChatPick = prefsRef.current.newChatPick) {
     // Cân bằng (mặc định): tầng 0–1 tự chạy có hiển thị, tầng 2 hỏi, tầng 3 chặn — docs/security/permissions.md.
     // Chọn mode trong Settings là B4. Engine cũ (protocol < 0.1.9) chưa biết `balanced` → lùi về `ask`.
     const create = (permission: string) =>
-      window.silence.rpc("session.create", { workspace: dir, model, mode, permission, ...extra }) as Promise<Created>;
+      window.silence.rpc("session.create", { workspace: dir, model: start.model, ...(start.effort !== "auto" ? { effort: start.effort } : {}), mode, permission, ...extra }) as Promise<Created>;
     type Created = { session_id: string; worktree?: WorktreeView | null; reopened?: boolean; shared_with_running?: boolean };
     let created: Created;
     try {
@@ -1245,7 +1265,10 @@ export function App() {
       lines: initial,
       forkedFromId: opts?.forkedFromId,
       titleSource: opts?.titleSource ?? "auto",
+      // A new chat starts on the pick made with no chat open, else the Settings default (T-132).
+      ...(draftPick ?? prefsRef.current.newChatPick),
     };
+    setDraftPick(null);
     stashPlan();
     setActiveThreadId(id);
     switchSession(liveSessionId);
@@ -1553,13 +1576,13 @@ export function App() {
     }
   }
 
-  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread" | "cli">>) {
+  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread" | "cli" | "model" | "effort">>) {
     setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   }
 
-  /** AI of the open chat (T-103.5); applies from its next message. */
+  /** AI of the open chat (T-103.5); applies from its next message. Another AI starts on its default (T-132). */
   function setThreadCli(cli: CliId) {
-    if (activeThreadId) patchThread(activeThreadId, { cli });
+    setPick(withCli(pick, cli, prefsRef.current.newChatPick));
   }
 
   function archiveThread(id: string, archived: boolean) {
@@ -1836,28 +1859,27 @@ export function App() {
     }
     try {
       try {
-        await window.silence.rpc("session.set_model", { session_id: sid, model });
+        // Mode is only sent with session.create: sync it before each turn (also finds a session the core lost).
+        await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
       } catch (e) {
         // Engine đã restart nên session cũ (lưu trong lịch sử) không còn: tạo session mới, giữ lịch sử hiển thị.
         if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
         const old = sid;
         // Lõi: mở lại đúng chat cũ (cùng id, Claude nối tiếp phiên cũ); không được thì là phiên mới.
-        sid = await createLiveSession(workspace, coreOn ? { reopen_session_id: old } : {});
+        sid = await createLiveSession(workspace, coreOn ? { reopen_session_id: old } : {}, pick);
         // User có thể đã đổi tab trong lúc chờ: gắn session mới vào đúng thread đã gửi, không kéo khung chat theo.
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));
         rekeyRun(old, sid);
-        await window.silence.rpc("session.set_model", { session_id: sid, model });
+        await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
       }
-      // Mode/model chỉ được gửi lúc session.create, nên đồng bộ lại trước mỗi lượt.
-      await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
       // Session cũ (resume) giữ chế độ quyền lúc tạo: đồng bộ lại theo Settings trước mỗi lượt.
       await window.silence.rpc("session.set_permission", { session_id: sid, permission: permEff }).catch(() => undefined);
       await window.silence.rpc("session.prompt", {
         session_id: sid,
         text,
-        // The chat's AI (T-103.5): the core hands the turn to it, with the turns it has not seen.
-        ...(coreOn ? { cli: activeCli } : {}),
+        // The chat's AI (T-103.5) and its model + effort (T-132): the core hands the turn to it, with the turns it has not seen.
+        ...(coreOn ? { cli: activeCli, ...promptPick(pick) } : {}),
         // Automatic review (T-103.8): the setting and which companies may get the code.
         ...(coreOn ? { auto_review: prefsRef.current.autoReview, review_consent: consentedClis(prefsRef.current) } : {}),
         ...(turnImages.length ? { images: turnImages } : {}),
@@ -2160,8 +2182,6 @@ export function App() {
   const wp = appearance.wallpaper === "mountains" ? `url(${mountains})` : "";
   const pickerModels = allModels;
   /** Lượt đang chạy thuộc thread đang mở? Thread khác chỉ thấy composer khoá, không thấy pulse/Stop. */
-  /** AI of the open chat (T-103.5): Claude until the user picks another. */
-  const activeCli: CliId = threads.find((x) => x.id === activeThreadId)?.cli ?? "claude";
   const busyHere = busy;
   /** Other chats may run at the same time (roadmap 1.11); the core queues beyond its limit. */
   const busyElsewhere = false;
