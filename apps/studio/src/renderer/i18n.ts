@@ -14,6 +14,7 @@ const en = {
   "model.default": "Default",
   "model.defaultTip": "The default model of your Claude Code (set with /model in the CLI).",
   "model.none": "No matching models.",
+  "model.loading": "Loading models…",
   "model.effort": "Effort",
   "model.effortHint": "Higher effort means more thorough responses, but takes longer and uses more tokens.",
   "model.recommended": "Recommended",
