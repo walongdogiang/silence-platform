@@ -1044,7 +1044,7 @@ export function App() {
         if (ev.final && !ev.ok && !here) flagBg();
       } else if (ev.type === "review") {
         // Automatic review (T-103.8): one card per review id, updated as it moves on.
-        setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
+        setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
       } else if (ev.type === "done") {
         // A turn that ended normally: that AI has quota again (agy sends no quota reports).
         const turnCli = threadsRef.current.find((x) => x.sessionId === sid)?.cli ?? "claude";
