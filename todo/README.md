@@ -28,6 +28,7 @@ Mã tiếp theo: T-129
 
 
 
+
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
@@ -37,7 +38,6 @@ Mã tiếp theo: T-129
 
 ## Later
 
-- T-126 Studio dán liền hai đoạn trả lời của AI trong một lượt, thiếu khoảng trắng/xuống dòng (vd "Now mul.Now div.", "status.The unfinished…"); gặp cả Claude lẫn Codex, thấy khi kiểm tay T-103.5 (2026-12-06)
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8

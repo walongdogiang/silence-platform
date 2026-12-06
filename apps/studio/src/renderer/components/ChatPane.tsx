@@ -72,6 +72,7 @@ import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
 import { transcriptOpen, type TranscriptView } from "../prefs";
 import { stripMarkdown } from "../messageMenu";
+import { addReplyBlock } from "../replyText";
 import { MessageMenu, type MenuAt, type MessageMenuItem } from "./MessageMenu";
 
 const MODES = [
@@ -180,9 +181,8 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
     } else if (l.kind === "token") {
       const t = ensure(i);
       if (t.narrations.length) t.stepDone = true;
-      // The agent's answer to a failed check round starts a new paragraph of the same turn.
-      const afterVerify = lines[i - 1]?.kind === "verify";
-      if (t.ai) t.ai.text += afterVerify && t.ai.text ? `\n\n${l.text}` : l.text;
+      // Each text block (after a tool call, thinking, a check or review round) is its own paragraph (T-126).
+      if (t.ai) t.ai.text = addReplyBlock(t.ai.text, l.text);
       else t.ai = { text: l.text, at: t.worked?.at };
     } else if (l.kind === "error") {
       ensure(i).errors.push(l);
