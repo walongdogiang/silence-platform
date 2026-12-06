@@ -138,6 +138,9 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |
 | `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước); `session: ""` = CLI mất phiên (rewind cắt lượt nó đã nhận, T-103.5) |
 | `dispatch`, `dispatch_end` | như `delegate` | Giao việc và khi xong/hỏng |
+| `review` | `id`, `turn`, `writer`, `reviewer`, `cross`, `setting`, `ok`, `reason?`, `findings` (`level`, `file`, `line?`, `scenario`, `confidence?`, `test?`), `raw?` | Review tự động xong hoặc hỏng (T-103.8) |
+| `review_decision` | `id`, `n`, `decision` (`accepted` \| `rejected` \| `unknown`), `reason?`, `test?` (`red` \| `green` \| `none`), `tampered?` | Người viết xử lý phát hiện `n` |
+| `review_feedback` | `id`, `n`, `verdict` (`right` \| `wrong`) | User đánh dấu (`review.feedback`) |
 | `title` | `text`, `by` (`user` \| `cli`) | `session.rename` (`user`); `session.title` lấy được tên Claude tự đặt (`cli`, một lần). Tên `user` thắng `cli`, bản ghi sau thắng bản ghi trước |
 | `archived` | `value` | `session.archive` |
 | `imported` | `from: "events"` | Chat tạo trước `chat.jsonl`: lần đầu lõi ghi vào nó (đổi tên, lưu trữ, mở lại) thì chép `chat.start` + `link` từ `events.jsonl` rồi ghi dòng này; không chép tin nhắn cũ |
@@ -165,6 +168,18 @@ Sau `turn.end{completed}` có file đổi, lõi chạy lệnh trong `verify.yaml
 - **Lệnh của repo (4d):** lệnh trong `.silence/verify.yaml` của repo đã duyệt và không đổi (`<dataDir>/verify-approvals.jsonl`, theo workspace + nội dung lệnh) thì chạy; lệnh mới hoặc đã đổi đi qua cùng luồng quyền (luật deny, chặn cứng, Bypass) và thẻ hỏi với `source: "verify"`. "Luôn cho phép" ở đây duyệt đúng lệnh đó, không lưu luật Bash (để agent không dùng lại được); không có luật cấm. Không người trông: bỏ qua (`skipped`). File `verify.yaml` của user và file duyệt là mục tiêu `POLICY_TAMPER`.
 - **Vòng sửa:** fail thì lõi gửi `[5ilence verify] …` kèm lệnh và output lỗi, tối đa `MAX_FIX_ROUNDS` = 2; mỗi vòng kết thúc thì kiểm lại. `done` chỉ gửi khi kiểm chứng xong.
 - **Sự kiện** `session.event` `verify` (protocol 0.1.21): `{ ok, round, final, source, changed, checks: [{ command, ok, skipped?, exit_code?, ms, output }] }`. Ghi event log (`verify`) và audit (`verify`, `verify.approve`).
+
+## Sau kiểm chứng: review tự động (T-103.8, ADR 0007 Decision 7)
+
+`session.prompt` nhận `auto_review?` (`off` | `large` | `every`; thiếu = `off`) và `review_consent?` (CLI được nhận code để review). Code: `review/auto.ts` (luật, prompt, đọc câu trả lời), `sessions/manager.ts::reviewTurn` / `closeReview`, `git/snapshot.ts::turnDiff`.
+
+- **Khi nào:** kiểm `verify.yaml` của lượt xanh (hoặc không có lệnh nào), work mode Agent, chưa review trong lượt, user không bấm Dừng. `shouldReview`: `large` = ≥ 3 file hoặc ≥ 100 dòng (không đếm `isGenerated`: file lock, `dist/`, `build/`, `*.min.*`…); chỉ `*.md` thì không; không có bản chụp đầu lượt (không git) → `skipped no_git` khi lượt có sửa file; file `isSecret` → `skipped secret`, không gửi gì. Hết lượt `delegate` (2) → `skipped budget`; quá 20 lần/ngày (`<dataDir>/review-count.json`) → `skipped daily_limit`.
+- **Ai review:** `pickReviewer`: Claude → Codex, Codex → Claude, agy → Claude, khi CLI đó có và có trong `review_consent`; không thì CLI của chat, phiên mới (`fallback`: `no_consent` | `unavailable`). CLI khác hãng lỗi khi chạy → thử lại bằng CLI của chat (`fallback: failed`).
+- **Reviewer:** `runSide` (Ask, không công cụ của lõi, không hỏi user, 5 phút, quota hết → hỏng). Nhận câu user nhờ (nguyên văn) + diff của lượt (≤ 32k ký tự). Trả khối JSON `findings` (tối đa 5; `bug` phải có `test {file, code, command}`, thiếu thì thành `risk`).
+- **Người viết:** lõi gửi `writerPrompt` (đánh dấu là dữ liệu, không phải lệnh của user) bằng `send`, như vòng sửa của kiểm chứng (không ghi thành `user`); người viết trả khối JSON `decisions`. Lượt đó kết thúc thì kiểm chứng chạy lại (tối đa 2 vòng sửa), rồi `closeReview`: `parseDecisions`, `testTampered` (test giữ lại phải chứa nguyên văn test của reviewer), ghi `review_decision`. Không review lần hai. Lượt sửa dừng sớm (Dừng, lỗi, hết lượt) vẫn đóng thẻ, quyết định là `unknown`; user bấm Dừng trong lúc review thì lượt kết thúc `interrupted`. `review.stats` lấy đánh dấu cuối cùng của mỗi phát hiện.
+- **Sự kiện** `review`: `{ id, phase: running | fixing | done | skipped | failed, reviewer?, cross?, fallback?, reason?, findings?: ReviewItem[], raw? }`; `done` gửi trước `done` của lượt. Audit: `review`, `review.decision`, `review.skip`, `review.feedback`.
+- **RPC:** `review.feedback { session_id, review_id, n, verdict }`; `review.stats` → tổng và theo chiều `writer→reviewer` (từ audit).
+- **Giới hạn đã biết:** "test đỏ trước khi sửa" do người viết báo, lõi không tự chạy; chỉ xét diff của một lượt.
 
 ## Hàng đợi, song song, quota
 

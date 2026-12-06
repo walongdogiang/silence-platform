@@ -51,6 +51,16 @@ export type ChatBody =
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
   | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean }
+  /**
+   * Automatic review of turn `turn` (T-103.8): `writer` = the chat's CLI, `reviewer` = the CLI that
+   * reviewed (`cross` = another company), `setting` = the user's setting. `ok: false` = no usable
+   * answer (`reason`: stopped, timeout, quota, error) or no json block (`raw`, cut).
+   */
+  | { type: "review"; id: string; turn: number; writer: string; reviewer: string; cross: boolean; setting: string; ok: boolean; reason?: string; findings: ReviewFinding[]; raw?: string }
+  /** What the writer did with finding `n` (1-based); `tampered` = the kept test is not the reviewer's own. */
+  | { type: "review_decision"; id: string; n: number; decision: "accepted" | "rejected" | "unknown"; reason?: string; test?: "red" | "green" | "none"; tampered?: boolean }
+  /** The user marked finding `n` of review `id` right or wrong. */
+  | { type: "review_feedback"; id: string; n: number; verdict: "right" | "wrong" }
   /** Chat name (T-103.10). `user` (renamed) wins over `cli` (the name the CLI gave it); later wins within a kind. */
   | { type: "title"; text: string; by: "user" | "cli" }
   | { type: "archived"; value: boolean }
@@ -58,6 +68,16 @@ export type ChatBody =
   | { type: "imported"; from: "events" };
 // `backfilled: true` (T-103.12): written when the chat was reopened after the core died mid-turn, from
 // the CLI's own history (or, without one, only closing the turn); not seen live.
+
+/** A reviewer's finding (`review/auto.ts` `Finding`). */
+export interface ReviewFinding {
+  level: "bug" | "risk";
+  file: string;
+  line?: number;
+  scenario: string;
+  confidence?: string;
+  test?: { file: string; code: string; command: string };
+}
 
 export interface TurnFile {
   path: string;

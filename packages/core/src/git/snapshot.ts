@@ -145,6 +145,29 @@ export async function diffFiles(root: string, session: string, from: SnapshotNam
 }
 
 /**
+ * What the workspace changed since the turn's start snapshot (tracked and untracked, new files
+ * included): line counts per file and the unified diff, cut at `maxChars`. Paths are relative to the
+ * repo root. `null` when there is no snapshot (not a git repo, or the snapshot failed). Used by the
+ * automatic review (T-103.8) so a review sees only this turn, not everything uncommitted.
+ */
+export async function turnDiff(root: string, session: string, turn: number, maxChars: number): Promise<{ files: Array<{ path: string; added: number; removed: number }>; diff: string; cut: boolean } | null> {
+  const a = await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, turn)}^{tree}`]);
+  if (!a) return null;
+  const b = await worktreeTree(root, "review");
+  if (!b) return null;
+  const stat = await git(root, ["diff-tree", "-r", "-z", "--no-renames", "--numstat", a, b]);
+  const patch = await git(root, ["diff-tree", "-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", a, b]);
+  if (stat === null || patch === null) return null;
+  const files: Array<{ path: string; added: number; removed: number }> = [];
+  for (const rec of stat.split("\0")) {
+    const m = /^(-|\d+)\t(-|\d+)\t(.+)$/.exec(rec);
+    if (m) files.push({ path: m[3]!, added: m[1] === "-" ? 0 : Number(m[1]), removed: m[2] === "-" ? 0 : Number(m[2]) });
+  }
+  const cut = patch.length > maxChars;
+  return { files, diff: cut ? patch.slice(0, maxChars) : patch, cut };
+}
+
+/**
  * Files that differ between the turn's snapshot and the workspace now (tracked and untracked).
  * `null` when there is no snapshot (not a git repo, or the snapshot failed).
  */
