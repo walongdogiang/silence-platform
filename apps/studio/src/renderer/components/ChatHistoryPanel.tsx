@@ -18,6 +18,7 @@ import {
 import { translate, useT, type MsgKey, type T } from "../i18n";
 import type { ExternalItem } from "./ExternalSessionView";
 import type { ChatLine, ChatThread } from "../models";
+import { addReplyBlock } from "../replyText";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
@@ -86,7 +87,7 @@ export function firstExchange(lines: ChatLine[]): { user: string; reply: string 
       user = l.text.trim();
       reply = "";
     } else if (l.kind === "token" && user) {
-      reply += l.text;
+      reply = addReplyBlock(reply, l.text);
     }
   }
   return user && reply.trim() ? { user, reply } : null;
@@ -124,7 +125,7 @@ export function threadMarkdown(thread: Pick<ChatThread, "title" | "lines">): str
       out.push("## User", l.text.trim() || "_(image)_");
     } else if (l.kind === "token") {
       openReply();
-      reply += l.text;
+      reply = addReplyBlock(reply, l.text);
     } else if (l.kind === "tool") {
       openReply();
       flush();

@@ -36,12 +36,11 @@ describe("firstExchange", () => {
     expect(firstExchange([{ kind: "user", text: "hi" }])).toBeNull();
   });
 
-  it("joins streamed tokens of the first turn only", () => {
+  it("takes the reply of the first turn only", () => {
     const lines: ChatLine[] = [
       { kind: "user", text: " sửa so_a thành 70 " },
       { kind: "narrate", verb: "Read" },
-      { kind: "token", text: "Đã " },
-      { kind: "token", text: "sửa." },
+      { kind: "token", text: "Đã sửa." },
       { kind: "user", text: "cảm ơn" },
       { kind: "token", text: "Không có gì" },
     ];
@@ -108,12 +107,24 @@ describe("threadMarkdown", () => {
       lines: [
         { kind: "user", text: "hello" },
         { kind: "route", text: "r" },
-        { kind: "token", text: "Hi " },
-        { kind: "token", text: "there" },
+        { kind: "token", text: "Hi there" },
         { kind: "tool", name: "read", output: "x" },
         { kind: "token", text: "done" },
       ],
     });
     expect(md).toBe("# T\n\n## User\n\nhello\n\n## Assistant\n\nHi there\n\n`read`\n\n```\nx\n```\n\ndone\n");
+  });
+
+  it("keeps side-by-side reply blocks apart (T-126)", () => {
+    const md = threadMarkdown({
+      title: "T",
+      lines: [
+        { kind: "user", text: "go" },
+        { kind: "token", text: "Now mul." },
+        { kind: "token", text: "Now div." },
+      ],
+    });
+    expect(md).toContain("Now mul.\n\nNow div.");
+    expect(firstExchange([{ kind: "user", text: "go" }, { kind: "token", text: "A." }, { kind: "token", text: "B." }])?.reply).toBe("A.\n\nB.");
   });
 });

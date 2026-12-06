@@ -64,6 +64,24 @@ describe("ChatPane turns", () => {
     expect(html).toContain("Worked");
   });
 
+  it("each text block of a turn is its own paragraph (T-126)", () => {
+    const html = render([
+      { kind: "user", text: "add mul and div" },
+      { kind: "token", text: "Now mul." },
+      { kind: "narrate", verb: "Wrote", detail: "mul.js" },
+      { kind: "tool", name: "Write", output: "ok" },
+      { kind: "token", text: "Now div." },
+      // A finished turn drops the Thinking step between two blocks: they end up side by side.
+      { kind: "token", text: "All done." },
+      { kind: "review", id: "r1", phase: "fixing", reviewer: "codex" },
+      { kind: "token", text: "Fixed the finding." },
+      { kind: "worked", ms: 1000, at: Date.now() },
+    ]);
+    for (const p of ["Now mul.", "Now div.", "All done.", "Fixed the finding."]) {
+      expect(html).toMatch(new RegExp(`<p[^>]*>${p.replace(".", "\\.")}</p>`));
+    }
+  });
+
   it("tin user cũ không có `at`: giờ gửi suy ra từ worked.at − worked.ms; câu trả lời có giờ riêng", () => {
     const done = Date.now() - 60 * 60_000;
     const html = render([
