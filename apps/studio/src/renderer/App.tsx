@@ -53,6 +53,7 @@ import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
 import { needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { diffFor, type ChatDiff } from "./chatDiff";
 import { TitleBar } from "./components/TitleBar";
 import {
   briefFromNarrations,
@@ -349,7 +350,9 @@ export function App() {
   const [lines, setLines] = useState<ChatLine[]>([]);
   /** Setter gốc — handler sự kiện Engine che `setLines` bằng bản định tuyến theo session. */
   const setLinesState = setLines;
-  const [diff, setDiff] = useState<Diff | null>(null);
+  /** Last file diff and the chat it belongs to: another chat (e.g. after deleting this one) never shows it (T-142). */
+  const [chatDiff, setChatDiff] = useState<ChatDiff | null>(null);
+  const diff = diffFor(chatDiff, sessionId);
   const [plan, setPlan] = useState<string | null>(null);
   /** Pending permission card per session (several chats can run at once, roadmap 1.11). */
   const [perms, setPerms] = useState<Record<string, Perm>>({});
@@ -967,7 +970,7 @@ export function App() {
         const fileDiff = { path: ev.path, before: ev.before, after: ev.after, applied: ev.applied === true };
         tr.files = [...tr.files.filter((f) => f.path !== ev.path), fileDiff];
         // Thread nền: file vẫn vào checkpoint của lượt (track của session đó); không bật diff lên thread đang xem.
-        if (here) setDiff(fileDiff);
+        if (here) setChatDiff({ sessionId: sid, diff: fileDiff });
       } else if (ev.type === "question") {
         const qsid = sid || sessionIdRef.current;
         if (here) setQuestionError(false);
@@ -1295,7 +1298,7 @@ export function App() {
     switchSession(liveSessionId);
     setLines(initial);
     setPlan(null);
-    setDiff(null);
+    setChatDiff(null);
     setPrompt("");
     setImages([]);
     // Lượt ở thread khác vẫn chạy song song: trạng thái chạy theo từng session nên không có gì phải dọn.
@@ -1418,7 +1421,7 @@ export function App() {
   /** After a code rewind: offer "Undo rewind" until the next message; drop the stale diff. */
   function codeRewound(r: RewindResult) {
     setRewound({ sessionId, text: t("rewind.done", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: true });
-    setDiff(null);
+    setChatDiff(null);
     void reloadOpenFile();
   }
 
@@ -1444,7 +1447,7 @@ export function App() {
     if (!r) return;
     setLines(lines.slice(0, userLine));
     setPlan(null);
-    setDiff(null);
+    setChatDiff(null);
     setPermFor(sessionId, null);
     tracksRef.current.delete(sessionId);
     if (files?.length) codeRewound(r);
@@ -1688,7 +1691,7 @@ export function App() {
     const pending = pendingPlanRef.current.get(t.sessionId) ?? null;
     pendingPlanRef.current.delete(t.sessionId);
     setPlan(pending);
-    setDiff(null);
+    setChatDiff(null);
     setPrompt("");
     setImages([]);
   }
@@ -1733,7 +1736,7 @@ export function App() {
     switchSession("");
     setLines([]);
     setPlan(null);
-    setDiff(null);
+    setChatDiff(null);
   }
 
   /** Settings → Dữ liệu → Xoá toàn bộ: mọi chat (kể cả đã ghim) và log của Engine. Audit giữ nguyên. */
@@ -1788,9 +1791,8 @@ export function App() {
       rest.find((t) => t.workspace === workspace);
     if (next) {
       setOpenTabIds(nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds]);
-      setActiveThreadId(next.id);
-      switchSession(next.sessionId);
-      setLines(next.lines);
+      // Same path as any chat switch: the deleted chat's diff, plan and draft don't carry over (T-142).
+      showThread(next);
       return;
     }
     setOpenTabIds(nextOpenIds);

@@ -220,6 +220,7 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 ## Thẻ Diff
 
 - Card phẳng (`DiffCard.tsx`), viền `--border-ui`, bo `--radius-md`; không dùng `.banner`.
+- Thẻ thuộc chat đã tạo ra nó (`chatDiff.ts::diffFor`): đổi chat, mở chat mới hay xoá chat đang mở thì chat hiện ra không mang thẻ diff của chat trước (T-142).
 - Header: icon file, đường dẫn mono (thư mục muted, tên đậm), `+N −M`, icon mở panel Changes. Bấm tên file cũng mở panel. Đường dẫn hiện **tương đối** với worktree của chat (nếu có) rồi tới workspace (`shownPath`); đường dẫn đầy đủ nằm trong tooltip.
 - Body: `DiffTable` dùng chung (xem mục dưới), 3 dòng ngữ cảnh mỗi bên. Hiện tối đa 14 hàng, có "Hiện thêm N dòng".
 - File `.svg`: header có toggle **Xem trước / Mã**, mặc định Xem trước — hình vẽ từ nội dung đề xuất (`after`, data URL trong `<img>`, nền ô caro), bấm để phóng to. Chưa Apply vẫn xem được.
