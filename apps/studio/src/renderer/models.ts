@@ -1,5 +1,5 @@
 import type { SessionMode } from "./modes";
-import type { ErrorInfo, FilePreview, PermissionRisk } from "./types";
+import type { ErrorInfo, FilePreview, PermissionRisk, ReviewItem } from "./types";
 export type CheckpointFile = { path: string; before: string; after: string };
 
 export type ChatLine =
@@ -37,6 +37,18 @@ export type ChatLine =
       source: "user" | "repo";
       changed: number;
       checks: { command: string; ok: boolean; skipped?: string; ms: number; output: string }[];
+    }
+  /** Automatic review of the turn (TS core, `review` event, T-103.8); later phases of one `id` replace earlier ones. */
+  | {
+      kind: "review";
+      id: string;
+      phase: "running" | "fixing" | "done" | "skipped" | "failed";
+      reviewer?: string;
+      cross?: boolean;
+      fallback?: string;
+      reason?: string;
+      findings?: ReviewItem[];
+      raw?: string;
     }
   | {
       kind: "narrate";

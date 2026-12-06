@@ -15,7 +15,43 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
  * last turn's gets the turns it has not seen (ADR 0007 Decision 3) and stays the chat's CLI after.
  */
 export type CliId = "claude" | "codex" | "agy";
-export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId };
+/**
+ * `auto_review` (T-103.8): automatic review after this turn's checks; missing = "off". `review_consent`:
+ * CLIs the user agreed to send code to for a review (another company's CLI reviews only with consent).
+ */
+export type AutoReviewSetting = "off" | "large" | "every";
+export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; auto_review?: AutoReviewSetting; review_consent?: CliId[] };
+
+/** A reviewer's finding on the review card (T-103.8), with what the writer did with it. */
+export type ReviewItem = {
+  n: number;
+  level: "bug" | "risk";
+  file: string;
+  line?: number;
+  scenario: string;
+  confidence?: string;
+  test?: { file: string; code: string; command: string };
+  decision?: "accepted" | "rejected" | "unknown";
+  reason?: string;
+  /** Result of the reviewer's test before the fix, as the writer reports it. */
+  test_result?: "red" | "green" | "none";
+  /** The kept test is not the reviewer's own (the core compared it with the diff). */
+  tampered?: boolean;
+};
+/** `review.feedback`: the user marks finding `n` of review `review_id` right or wrong. */
+export type ReviewFeedbackParams = { session_id: string; review_id: string; n: number; verdict: "right" | "wrong" };
+/** `review.stats`: totals of automatic reviews, per direction ("claude→codex" = codex reviewed claude's work). */
+export type ReviewStats = {
+  reviews: number;
+  failed: number;
+  findings: number;
+  accepted: number;
+  rejected: number;
+  tampered: number;
+  marked_right: number;
+  marked_wrong: number;
+  by_direction: Record<string, { reviews: number; findings: number; accepted: number; marked_wrong: number }>;
+};
 /** Params of `fs.read_image`: an image (png, jpg, gif, webp, svg; max 5 MB) inside `workspace`. */
 export type FsReadImageParams = { workspace: string; path: string };
 /** Result of `fs.read_image`. `data_url` = `data:<mime>;base64,...`. */
@@ -245,6 +281,12 @@ export type SessionEvent =
   | { type: "done"; stop: string }
   /** TS core (0.1.21): checks after a turn. `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
+  /**
+   * Automatic review (T-103.8): `running` → `fixing` (the writer handles the findings) → `done`; or
+   * `skipped` / `failed` with `reason` (secret, no_git, budget, daily_limit, timeout, quota, stopped, …).
+   * `fallback`: why the writer's own CLI reviews (no_consent, unavailable, failed). `raw`: an answer without the json block.
+   */
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: ErrorInfo };
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the Engine). */

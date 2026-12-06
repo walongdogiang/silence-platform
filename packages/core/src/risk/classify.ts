@@ -254,7 +254,8 @@ function withinDir(abs: string, root: string): boolean {
   return abs.startsWith(root.endsWith("/") ? root : `${root}/`);
 }
 
-function isSecret(p: string): boolean {
+/** A path with a segment matching the policy's `secret_patterns` (`.env`, keys…). */
+export function isSecret(p: string): boolean {
   const norm = p.replace(/\\/g, "/").toLowerCase();
   return norm
     .split("/")

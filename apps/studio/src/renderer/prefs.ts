@@ -6,6 +6,8 @@ export type TranscriptView = "compact" | "thinking" | "verbose";
 export type ResponseStyle = "default" | "concise" | "explanatory";
 /** Days to keep chat history; 0 = forever. */
 export type RetentionDays = 0 | 90 | 30 | 7;
+/** Automatic review after a turn's checks (T-103.8): never, turns that change a lot, every edit turn. */
+export type AutoReview = "off" | "large" | "every";
 
 export type Prefs = {
   version: 1;
@@ -23,6 +25,9 @@ export type Prefs = {
   retentionDays: RetentionDays;
   /** Turns running at once across chats (TS core, roadmap 1.11); more wait in line. */
   maxConcurrent: number;
+  autoReview: AutoReview;
+  /** Per CLI: may this chat's code go to it for a review (true / false); missing = not asked yet. */
+  reviewConsent: Partial<Record<"claude" | "codex" | "agy", boolean>>;
 };
 
 export const DEFAULT_CODE_FONT = "Cascadia Code, Consolas, monospace";
@@ -31,6 +36,8 @@ export const TRANSCRIPT_VIEWS: TranscriptView[] = ["compact", "thinking", "verbo
 export const RESPONSE_STYLES: ResponseStyle[] = ["default", "concise", "explanatory"];
 export const RETENTION_DAYS: RetentionDays[] = [0, 90, 30, 7];
 export const MAX_CONCURRENT = [1, 2, 3, 4] as const;
+export const AUTO_REVIEWS: AutoReview[] = ["off", "large", "every"];
+const REVIEW_CLIS = ["claude", "codex", "agy"] as const;
 
 export const DEFAULT_PREFS: Prefs = {
   version: 1,
@@ -47,6 +54,8 @@ export const DEFAULT_PREFS: Prefs = {
   keepAwake: false,
   retentionDays: 0,
   maxConcurrent: 2,
+  autoReview: "large",
+  reviewConsent: {},
 };
 
 const KEY = "silence.prefs.v1";
@@ -80,7 +89,21 @@ export function normalizePrefs(raw: unknown): Prefs {
     keepAwake: bool(p.keepAwake, d.keepAwake),
     retentionDays: pick(p.retentionDays, RETENTION_DAYS, d.retentionDays),
     maxConcurrent: pick(p.maxConcurrent, MAX_CONCURRENT as readonly number[], d.maxConcurrent),
+    autoReview: pick(p.autoReview, AUTO_REVIEWS, d.autoReview),
+    reviewConsent: consentOf(p.reviewConsent),
   };
+}
+
+function consentOf(v: unknown): Prefs["reviewConsent"] {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const out: Prefs["reviewConsent"] = {};
+  for (const c of REVIEW_CLIS) if (typeof o[c] === "boolean") out[c] = o[c];
+  return out;
+}
+
+/** CLIs the user agreed to send code to for a review (`session.prompt` `review_consent`). */
+export function consentedClis(p: Prefs): string[] {
+  return REVIEW_CLIS.filter((c) => p.reviewConsent[c] === true);
 }
 
 export function loadPrefs(): Prefs {

@@ -53,6 +53,8 @@ import type { PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
 import { VerifyCard, type VerifyLine } from "./VerifyCard";
+import { ReviewCard } from "./ReviewCard";
+import type { ReviewLine } from "../reviewView";
 import { DiffCard } from "./DiffCard";
 import { ErrorCard } from "./ErrorCard";
 import { MarkdownMessage } from "./MarkdownMessage";
@@ -100,6 +102,8 @@ type Turn = {
   suggest?: Extract<ChatLine, { kind: "mode_suggest" }>;
   /** Check rounds after the turn (roadmap 1.8), oldest first. */
   verify?: VerifyLine[];
+  /** Automatic reviews of the turn (T-103.8), one line per review. */
+  review?: ReviewLine[];
   live?: boolean;
   /** Index dòng cuối (inclusive) trong `lines` thuộc turn này — dùng Fork Chat */
   endLine: number;
@@ -170,6 +174,9 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
     } else if (l.kind === "verify") {
       const t = ensure(i);
       t.verify = [...(t.verify ?? []), l];
+    } else if (l.kind === "review") {
+      const t = ensure(i);
+      t.review = [...(t.review ?? []), l];
     } else if (l.kind === "token") {
       const t = ensure(i);
       if (t.narrations.length) t.stepDone = true;
@@ -667,6 +674,11 @@ export function ChatPane(props: {
   /** Tự chủ đang chạy như Cân bằng vì sandbox không Ready (dòng giải thích, `null` = không có gì). */
   sandboxNote?: string | null;
   onOpenPermissions?: () => void;
+  /** The chat's AI (T-103.5): the writer an automatic review is about (T-103.8). */
+  chatCli?: string;
+  /** Per CLI: may it get this chat's code for a review (missing = not asked yet). */
+  reviewConsent?: Partial<Record<string, boolean>>;
+  onReviewConsent?: (cli: string, on: boolean) => void;
   diff: Diff | null;
   sessionId: string;
   hasSession: boolean;
@@ -1152,6 +1164,9 @@ export function ChatPane(props: {
                 </div>
               ) : null}
               {turn.verify?.length ? <VerifyCard rounds={turn.verify} /> : null}
+              {turn.review?.map((r) => (
+                <ReviewCard key={r.id} line={r} sessionId={props.sessionId} cli={props.chatCli} consent={props.reviewConsent} onConsent={props.onReviewConsent} />
+              ))}
               {turn.errors.map((e, j) => (
                 <ErrorCard
                   key={`err-${j}`}

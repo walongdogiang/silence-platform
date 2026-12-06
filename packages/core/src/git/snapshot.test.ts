@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { blobsAt, diffFiles, hasSnapshot, KEEP_REWIND_SNAPSHOTS, KEEP_SNAPSHOTS, listRewindSnapshots, listSnapshots, restorePaths, snapshotRef, takeSnapshot } from "./snapshot.js";
+import { blobsAt, diffFiles, hasSnapshot, KEEP_REWIND_SNAPSHOTS, KEEP_SNAPSHOTS, listRewindSnapshots, listSnapshots, restorePaths, snapshotRef, takeSnapshot, turnDiff } from "./snapshot.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 const read = (f: string) => readFileSync(f, "utf8").replace(/\r\n/g, "\n");
@@ -100,4 +100,32 @@ describe("named snapshots (T-103.11)", () => {
     for (let n = 1; n <= KEEP_REWIND_SNAPSHOTS + 2; n++) await takeSnapshot(root, "s", `rewind-${n}`);
     expect(await listRewindSnapshots(root, "s")).toEqual([3, 4, 5, 6, 7]);
   }, 300_000);
+});
+
+describe("turnDiff (T-103.8)", () => {
+  it("only this turn's changes, new files included, with line counts", async () => {
+    const root = repo();
+    writeFileSync(path.join(root, "a.txt"), "one\nuncommitted before the turn\n");
+    await takeSnapshot(root, "s", 4);
+    writeFileSync(path.join(root, "b.txt"), "bee\nturn line\n");
+    writeFileSync(path.join(root, "new.ts"), "export const x = 1;\n");
+    const d = await turnDiff(root, "s", 4, 100_000);
+    expect(d?.files.sort((x, y) => x.path.localeCompare(y.path))).toEqual([
+      { path: "b.txt", added: 1, removed: 0 },
+      { path: "new.ts", added: 1, removed: 0 },
+    ]);
+    expect(d?.diff).toContain("+turn line");
+    expect(d?.diff).toContain("+export const x = 1;");
+    expect(d?.diff).not.toContain("uncommitted before the turn");
+    expect(d?.cut).toBe(false);
+    const short = await turnDiff(root, "s", 4, 20);
+    expect(short?.cut).toBe(true);
+    expect(short?.diff.length).toBe(20);
+  }, 60_000);
+
+  it("null without a start snapshot or outside git", async () => {
+    const root = repo();
+    expect(await turnDiff(root, "s", 9, 1000)).toBeNull();
+    expect(await turnDiff(mkdtempSync(path.join(os.tmpdir(), "core-nogit-")), "s", 1, 1000)).toBeNull();
+  }, 60_000);
 });

@@ -64,7 +64,37 @@ export type SessionEvent =
   | { type: "done"; stop: string }
   /** TS core: checks after a turn (protocol 0.1.21). `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
+  /** TS core: automatic review of the turn (T-103.8; copy of `@silence/protocol`). */
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: ErrorInfo };
+
+/** A reviewer's finding and what the writer did with it (copy of `@silence/protocol` `ReviewItem`). */
+export type ReviewItem = {
+  n: number;
+  level: "bug" | "risk";
+  file: string;
+  line?: number;
+  scenario: string;
+  confidence?: string;
+  test?: { file: string; code: string; command: string };
+  decision?: "accepted" | "rejected" | "unknown";
+  reason?: string;
+  test_result?: "red" | "green" | "none";
+  tampered?: boolean;
+};
+
+/** `review.stats` (copy of `@silence/protocol` `ReviewStats`). */
+export type ReviewStats = {
+  reviews: number;
+  failed: number;
+  findings: number;
+  accepted: number;
+  rejected: number;
+  tampered: number;
+  marked_right: number;
+  marked_wrong: number;
+  by_direction: Record<string, { reviews: number; findings: number; accepted: number; marked_wrong: number }>;
+};
 
 export type ErrorCode =
   | "PROVIDER_CREDITS"

@@ -246,6 +246,18 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - Câu trả lời của agent ở vòng sửa nằm trong cùng lượt, bắt đầu bằng đoạn mới (`groupTurns`).
 - Lệnh của repo chưa duyệt hiện thẻ xin quyền như tool call, nguồn **The repo's verify command**; "Luôn cho phép" duyệt đúng lệnh đó.
 
+## Thẻ Review
+
+`components/ReviewCard.tsx` (+ `reviewView.ts`), dưới thẻ Kiểm chứng, khi lõi gửi sự kiện `review` (T-103.8, `docs/adapters/protocol.md` → Sau kiểm chứng: review tự động). Một thẻ mỗi `id`; các pha sau giữ trường của pha trước (`mergeReview`).
+
+- Tiêu đề theo pha: **Codex is reviewing this turn's changes…** (vòng quay) · **Codex found n issue(s)** / **found no issues** · **answered without the usual format (not checked)** (có `<details>` câu trả lời thô) · skipped / failed kèm lý do dễ hiểu (vd không phải repo git, có file bí mật, quá 5 phút, hết quota).
+- Cùng CLI đứng thay (không đồng ý / không có / lỗi) thì có một dòng ghi chú, vd "A new Claude session reviewed: other companies…".
+- Mỗi phát hiện: mức (`bug` / `risk`), `file:line`, kịch bản lỗi; agent đã làm gì (**Fixed · the test failed before the fix**, **Rejected · the test passed**, **Not checked** cho `risk`); cảnh báo khi test giữ lại khác test của reviewer; test của reviewer trong `<details>`.
+- Nút **Right** / **Wrong** mỗi phát hiện chỉ khi pha `done` (RPC `review.feedback`).
+- Câu hỏi đồng ý gửi code, một lần, khi CLI của chat đứng thay vì chưa đồng ý: **Let Codex (OpenAI) review your code?** Allow / Not now → `prefs.reviewConsent`.
+
+Settings → Chat: **Automatic review** (Off / Large changes / Every edit, mặc định Large changes), **Let the other company review** (công tắc, đặt đồng ý cho Claude và Codex), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
+
 ## Card xin quyền
 
 **Lõi TS (chế độ quyền mới, `components/PermissionCard.tsx`).** Khi `risk.level` có mặt (protocol 0.1.20, [security/permissions.md](../security/permissions.md)):

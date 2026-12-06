@@ -3,11 +3,12 @@
 // trail and per-turn git snapshots, and turns backend events into `session.event` for clients.
 // Spec: docs/adapters/protocol.md, docs/security/permissions.md.
 import { randomUUID } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { changedSince, listSnapshots, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import { changedSince, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
+import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, parseDecisions, parseFindings, pickReviewer, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
@@ -28,7 +29,7 @@ import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatSta
 import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
-import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
+import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 import { catalog, FALLBACK_MODELS, type CatalogModel } from "../models/catalog.js";
 
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
@@ -55,6 +56,11 @@ export type ClientEvent =
   | { type: "done"; stop: string }
   /** Checks after a turn (roadmap 1.8). `final` = no more fix rounds follow this one. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: CheckResult[] }
+  /**
+   * Automatic review of the turn (T-103.8). `running` → `fixing` (the writer handles the findings) →
+   * `done`; or `skipped` / `failed` with `reason`. `findings` = what reaches the user's card.
+   */
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: { code: string; retryable: boolean; detail: string } };
 
 /** A session made outside 5ilence (Claude desktop, terminal), from the SDK's `listSessions`. */
@@ -107,7 +113,38 @@ export interface SessionManagerOptions {
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
   /** Injected in tests; default `takeSnapshot`. */
   snapshot?: (root: string, session: string, name: SnapshotName) => Promise<string | null>;
+  /** Injected in tests; default `turnDiff` (automatic review, T-103.8). */
+  turnDiff?: typeof turnDiff;
+  /** Reviewer wall time; default REVIEW_TIMEOUT_MS. Tests shorten it. */
+  reviewTimeoutMs?: number;
+  /** Automatic reviews per day; default DAILY_LIMIT. */
+  reviewDailyLimit?: number;
   newId?: () => string;
+}
+
+/** `review.stats` result (`ReviewStats` of `packages/protocol`). */
+export interface ReviewStats {
+  reviews: number;
+  failed: number;
+  findings: number;
+  accepted: number;
+  rejected: number;
+  tampered: number;
+  marked_right: number;
+  marked_wrong: number;
+  by_direction: Record<string, { reviews: number; findings: number; accepted: number; marked_wrong: number }>;
+}
+
+/** One finding on the review card: the reviewer's finding, then what the writer did with it. */
+export type ReviewItem = Finding & { n: number; decision?: WriterDecision["decision"]; reason?: string; test_result?: "red" | "green" | "none"; tampered?: boolean };
+
+/** Review sent to the writer this turn, waiting for its answer and the checks after it. */
+interface PendingReview {
+  id: string;
+  reviewer: string;
+  findings: Finding[];
+  /** The writer's answer to the review (its first answer after the review was sent). */
+  answer?: string;
 }
 
 /** Answer to a permission card. `allow_always` / `deny_always` also save a rule for the project. */
@@ -200,7 +237,28 @@ interface Session {
   lastAnswer: string;
   /** Claude's own plan file written in Plan (`~/.claude/plans/*.md`): the plan when `ExitPlanMode` comes empty (T-115). */
   planFile?: string;
+  /** Automatic review setting, sent with each `session.prompt` (T-103.8); "off" when not sent. */
+  autoReview: AutoReviewSetting;
+  /** CLIs the user agreed to send code to for a review (T-103.8). */
+  reviewConsent: string[];
+  /** The user's text of this turn: the reviewer sees it verbatim. */
+  userText: string;
+  /** An automatic review already ran this turn (at most one). */
+  reviewed: boolean;
+  /** Review handed to the writer this turn, closed when the turn finishes. */
+  review?: PendingReview;
+  /** The user pressed Stop during this turn. */
+  aborted: boolean;
 }
+
+/** A finding as stored in `chat.jsonl`: the test code cut to a readable length. */
+function storedFinding(f: Finding): Finding {
+  return f.test ? { ...f, test: { ...f.test, code: f.test.code.slice(0, 2000) } } : f;
+}
+
+/** `runSide` failures the automatic review tells apart (T-103.8). */
+const SIDE_TIMEOUT = "the other AI took too long";
+const SIDE_QUOTA = "the other AI is out of quota";
 
 /** Turns a child session may take (it answers once; this only stops a runaway). */
 const CHILD_MAX_TURNS = 40;
@@ -264,6 +322,8 @@ export class SessionManager {
   private readonly lessons = new Map<string, { lesson: string; ctx: LessonContext; proposal: LessonProposal; at: number }>();
   /** Older chats being given a `chat.start` (T-103.10), so two writes started together import once. */
   private readonly importing = new Map<string, Promise<void>>();
+  /** Serializes `takeDailyReview` so chats ending together cannot both pass the limit. */
+  private dailyReviews: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
@@ -369,6 +429,11 @@ export class SessionManager {
       planSubmitted: false,
       lastAnswer: "",
       fresh: true,
+      autoReview: "off",
+      reviewConsent: [],
+      userText: "",
+      reviewed: false,
+      aborted: false,
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     if (reopen) {
@@ -779,6 +844,10 @@ export class SessionManager {
     // The AI that takes this turn (T-103.5); missing = the chat's current one.
     const cli = str(p.cli) ?? s.backend;
     if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+    // Automatic review (T-103.8): the client's setting and consent, per turn; missing = off.
+    s.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
+    s.reviewConsent = Array.isArray(p.review_consent) ? p.review_consent.filter((x): x is string => typeof x === "string") : [];
+    s.userText = text;
     const images = parseImages(p.images);
     if (s.projectConfig) {
       // The repo config may have changed since the session started (the agent or a pull edited it).
@@ -855,6 +924,9 @@ export class SessionManager {
     });
     s.verifyRound = 0;
     s.delegates = 0;
+    s.reviewed = false;
+    s.review = undefined;
+    s.aborted = false;
     s.planSubmitted = false;
     s.lastAnswer = "";
     s.editedPaths.clear();
@@ -917,6 +989,7 @@ export class SessionManager {
       return { ok: true };
     }
     this.denyPending(s);
+    s.aborted = true;
     for (const c of s.children) void c.interrupt().catch(() => {});
     if (s.running) await s.handle.interrupt();
     return { ok: true };
@@ -1693,18 +1766,21 @@ export class SessionManager {
    * One-off session of `o.cli` beside chat `s` (Ask mode, no core tools): send `o.prompt`, resolve with
    * its last answer when the turn completes. Used by `delegate` and by `session.summarize`.
    */
-  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision> }): Promise<string> {
+  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; timeoutMs?: number; abortable?: boolean }): Promise<string> {
     const backend = this.o.backends[o.cli];
     if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
     const { prompt, id } = o;
     return new Promise<string>((resolve, reject) => {
       let last = "";
       let failure = "";
+      let quota = false;
       let handle: SessionHandle | undefined;
       let settled = false;
+      const timer = o.timeoutMs ? setTimeout(() => end(new Error(SIDE_TIMEOUT)), o.timeoutMs) : undefined;
       const end = (err?: Error) => {
         if (settled) return;
         settled = true;
+        if (timer) clearTimeout(timer);
         if (handle) {
           s.children.delete(handle);
           void handle.close().catch(() => {});
@@ -1731,13 +1807,17 @@ export class SessionManager {
                 const t = assistantText(ev.content);
                 if (t) last = t;
               } else if (ev.type === "error") failure = ev.message;
-              else if (ev.type === "turn.end") end(ev.stop === "completed" ? undefined : new Error(failure || `the other AI stopped (${ev.stop})`));
+              else if (ev.type === "quota" && ev.status === "exhausted") quota = true;
+              // Out of quota fails even when the CLI ends the turn as completed (its text is the quota notice).
+              else if (ev.type === "turn.end") end(quota ? new Error(SIDE_QUOTA) : ev.stop === "completed" ? undefined : new Error(failure || `the other AI stopped (${ev.stop})`));
             },
           },
         )
         .then(async (h) => {
           handle = h;
           if (settled) return void h.close().catch(() => {});
+          // Stop pressed while this CLI was starting: it was not in s.children to be interrupted.
+          if (o.abortable && s.aborted) return end(new Error("the other AI was stopped"));
           s.children.add(h);
           await h.send({ text: prompt });
         })
@@ -1795,13 +1875,16 @@ export class SessionManager {
   /** Run the checks for this turn's changes; on failure send the errors back (at most MAX_FIX_ROUNDS). */
   private async afterTurn(s: Session, stop: string): Promise<void> {
     try {
+      // The writer's first answer after an automatic review holds its decisions (T-103.8).
+      if (s.review && s.review.answer === undefined) s.review.answer = s.lastAnswer;
       const now = await this.changedFiles(s);
       // A fix round re-checks what failed, even if the fix reverted it to the turn's start.
       const changed = s.verifyRound > 0 ? [...new Set([...now, ...s.verifyFiles])] : now;
       const cfg = changed.length ? await loadVerify(this.o.home, s.project, s.cwd) : null;
       const plan = cfg ? planChecks(cfg, changed) : null;
       if (!cfg || !plan || (!plan.commands.length && !plan.pairErrors.length)) {
-        this.emit(s, this.finishTurn(s, stop));
+        if (await this.reviewTurn(s, true)) return;
+        this.emit(s, this.finishTurn(s, s.aborted ? "interrupted" : stop));
         return;
       }
       const checks: CheckResult[] = plan.pairErrors.map((e) => ({ command: "pairs", ok: false, ms: 0, output: e }));
@@ -1826,11 +1909,201 @@ export class SessionManager {
         await s.handle.send({ text: fixPrompt(failed, s.verifyRound) });
         return; // the fix turn ends in another turn.end, which checks again
       }
-      this.emit(s, this.finishTurn(s, stop));
+      if (await this.reviewTurn(s, ok)) return;
+      this.emit(s, this.finishTurn(s, s.aborted ? "interrupted" : stop));
     } catch (e) {
       this.emit(s, { type: "error", message: `verify failed to run: ${e instanceof Error ? e.message : String(e)}` });
-      this.emit(s, this.finishTurn(s, stop));
+      if (s.review) await this.closeReview(s).catch(() => {});
+      this.emit(s, this.finishTurn(s, s.aborted ? "interrupted" : stop));
     }
+  }
+
+  // ---- automatic review (T-103.8, ADR 0007 Decision 7) ----------------------------------------
+
+  /**
+   * At the end of a turn's checks: close the review the writer just handled, or start one when the
+   * setting and the turn's diff call for it. Returns true when the review went to the writer (the turn
+   * goes on; its next `turn.end` runs the checks again and then closes the review).
+   */
+  private async reviewTurn(s: Session, checksOk: boolean): Promise<boolean> {
+    if (s.review) {
+      await this.closeReview(s);
+      return false;
+    }
+    if (s.reviewed || s.aborted || !checksOk || s.delegateOf || s.mode !== "agent" || s.autoReview === "off") return false;
+    s.reviewed = true;
+    const id = randomUUID().slice(0, 8);
+    const skip = (reason: string) => {
+      this.emit(s, { type: "review", id, phase: "skipped", reason });
+      this.track(this.o.audit.append({ session: s.id, kind: "review.skip", detail: { id, reason } }));
+      return false;
+    };
+    const turn = s.snapshotTurn === s.turn ? await (this.o.turnDiff ?? turnDiff)(s.cwd, s.id, s.turn, DIFF_MAX_CHARS) : null;
+    const want = shouldReview(turn?.files ?? [], s.autoReview, turn !== null);
+    if (!want.review) {
+      // Quiet when nothing worth a review changed; say why when an edit could not be reviewed.
+      if (want.reason === "secret" || (want.reason === "no_git" && s.editedPaths.size)) return skip(want.reason);
+      return false;
+    }
+    if (s.delegates >= MAX_DELEGATES_PER_TURN) return skip("budget");
+    if (!(await this.takeDailyReview())) return skip("daily_limit");
+    s.delegates += 1;
+    let pick = pickReviewer(s.backend, Object.keys(this.o.backends), s.reviewConsent);
+    const started = Date.now();
+    const prompt = reviewPrompt(s.userText, { diff: turn!.diff, untracked: [], cut: turn!.cut });
+    const run = (cli: string) =>
+      this.runSide(s, {
+        cli,
+        id,
+        prompt,
+        systemAppend: REVIEWER_SYSTEM,
+        maxTurns: CHILD_MAX_TURNS,
+        timeoutMs: this.o.reviewTimeoutMs ?? REVIEW_TIMEOUT_MS,
+        abortable: true,
+        decide: (call) =>
+          call.kind === "question" || (call.kind === "agent" && call.name === "delegate")
+            ? Promise.resolve<Decision>({ action: "deny", reason: "a reviewer only reads files and answers once." })
+            : this.decide({ ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() }, call),
+      });
+    this.emit(s, { type: "review", id, phase: "running", reviewer: pick.cli, cross: pick.cross, ...(pick.fallback ? { fallback: pick.fallback } : {}) });
+    let answer: string;
+    try {
+      try {
+        answer = await run(pick.cli);
+      } catch (e) {
+        // Another company's CLI that cannot start or answer: a new session of the writer's CLI instead.
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!pick.cross || s.aborted || msg === SIDE_TIMEOUT) throw e;
+        pick = { cli: s.backend, cross: false, fallback: "failed" };
+        this.emit(s, { type: "review", id, phase: "running", reviewer: pick.cli, cross: false, fallback: "failed" });
+        answer = await run(pick.cli);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const reason = s.aborted ? "stopped" : msg === SIDE_TIMEOUT ? "timeout" : msg === SIDE_QUOTA ? "quota" : "error";
+      await this.chatNow(s, { type: "review", id, turn: s.turn, writer: s.backend, reviewer: pick.cli, cross: pick.cross, setting: s.autoReview, ok: false, reason, findings: [] });
+      this.track(this.o.audit.append({ session: s.id, kind: "review", detail: { id, writer: s.backend, reviewer: pick.cli, cross: pick.cross, ok: false, reason, ms: Date.now() - started } }));
+      this.emit(s, { type: "review", id, phase: "failed", reviewer: pick.cli, cross: pick.cross, reason: reason === "error" ? msg.slice(0, 300) : reason });
+      return false;
+    }
+    const parsed = parseFindings(answer);
+    const findings = parsed.ok ? parsed.findings : [];
+    await this.chatNow(s, { type: "review", id, turn: s.turn, writer: s.backend, reviewer: pick.cli, cross: pick.cross, setting: s.autoReview, ok: parsed.ok, findings: findings.map(storedFinding), ...(parsed.ok ? {} : { raw: parsed.raw.slice(0, 2000) }) });
+    this.track(
+      this.o.audit.append({ session: s.id, kind: "review", detail: { id, writer: s.backend, reviewer: pick.cli, cross: pick.cross, ok: parsed.ok, findings: findings.map((f) => f.level), ms: Date.now() - started } }),
+    );
+    if (!findings.length || s.aborted) {
+      this.emit(s, { type: "review", id, phase: "done", reviewer: pick.cli, cross: pick.cross, findings: [], ...(parsed.ok ? {} : { raw: parsed.raw.slice(0, 4000) }) });
+      return false;
+    }
+    s.review = { id, reviewer: pick.cli, findings };
+    s.verifyRound = 0;
+    s.verifyFiles = [];
+    this.emit(s, { type: "review", id, phase: "fixing", reviewer: pick.cli, cross: pick.cross, findings: forUser(findings).map((f) => ({ ...f, n: findings.indexOf(f) + 1 })) });
+    // The writer's reply to the review is read from lastAnswer; an old answer must not stand in for it.
+    s.lastAnswer = "";
+    await s.handle.send({ text: writerPrompt(pick.cli, id, findings) });
+    return true;
+  }
+
+  /** The writer handled the review: record its decision on each finding and show the card. */
+  private async closeReview(s: Session): Promise<void> {
+    const r = s.review!;
+    s.review = undefined;
+    const decisions = parseDecisions(r.answer ?? s.lastAnswer, r.findings.length);
+    const diff = r.findings.some((f) => f.test) && s.snapshotTurn === s.turn ? ((await (this.o.turnDiff ?? turnDiff)(s.cwd, s.id, s.turn, Number.MAX_SAFE_INTEGER))?.diff ?? "") : "";
+    const items: ReviewItem[] = r.findings.map((f, i) => {
+      const d = decisions[i]!;
+      // A kept test must be the reviewer's own; a rejected one should be gone, so it is not checked.
+      const tampered = f.test && d.decision === "accepted" ? testTampered(f.test.code, diff) : undefined;
+      return { ...f, n: i + 1, decision: d.decision, ...(d.reason ? { reason: d.reason } : {}), ...(d.test ? { test_result: d.test } : {}), ...(tampered !== undefined ? { tampered } : {}) };
+    });
+    for (const it of items) {
+      await this.chatNow(s, { type: "review_decision", id: r.id, n: it.n, decision: it.decision ?? "unknown", ...(it.reason ? { reason: it.reason.slice(0, 500) } : {}), ...(it.test_result ? { test: it.test_result } : {}), ...(it.tampered !== undefined ? { tampered: it.tampered } : {}) });
+    }
+    this.track(this.o.audit.append({ session: s.id, kind: "review.decision", detail: { id: r.id, reviewer: r.reviewer, writer: s.backend, decisions: items.map((it) => ({ n: it.n, level: it.level, decision: it.decision, test: it.test_result, tampered: it.tampered })) } }));
+    const shown = new Set(forUser(r.findings));
+    this.emit(s, { type: "review", id: r.id, phase: "done", reviewer: r.reviewer, findings: items.filter((it) => shown.has(r.findings[it.n - 1]!)) });
+  }
+
+  /** `review.feedback {session_id, review_id, n, verdict}`: the user marks a finding right or wrong. */
+  async reviewFeedback(params: unknown): Promise<{ ok: true }> {
+    const p = obj(params);
+    const sid = str(p.session_id);
+    const id = str(p.review_id);
+    const n = Number(p.n);
+    const verdict = p.verdict === "right" || p.verdict === "wrong" ? p.verdict : undefined;
+    if (!sid || !id || !Number.isInteger(n) || n < 1 || !verdict) throw new RpcFailure(ErrorCodes.InvalidParams, "session_id, review_id, n and verdict (right | wrong) are required");
+    const rec = (await this.o.chats.read(sid)).find((r) => r.type === "review" && r.id === id) as Extract<ChatBody, { type: "review" }> | undefined;
+    if (!rec || n > rec.findings.length) throw new RpcFailure(ErrorCodes.InvalidParams, "no such review finding");
+    await this.o.chats.append(sid, { type: "review_feedback", id, n, verdict });
+    await this.o.audit.append({ session: sid, kind: "review.feedback", detail: { id, n, verdict, writer: rec.writer, reviewer: rec.reviewer, level: rec.findings[n - 1]!.level } });
+    return { ok: true };
+  }
+
+  /** `review.stats`: totals of automatic reviews from the audit trail, per direction (writer→reviewer). */
+  async reviewStats(): Promise<ReviewStats> {
+    const out: ReviewStats = { reviews: 0, failed: 0, findings: 0, accepted: 0, rejected: 0, tampered: 0, marked_right: 0, marked_wrong: 0, by_direction: {} };
+    const dir = (d: Record<string, unknown>) => {
+      const k = `${String(d.writer)}→${String(d.reviewer)}`;
+      return (out.by_direction[k] ??= { reviews: 0, findings: 0, accepted: 0, marked_wrong: 0 });
+    };
+    const marks = new Map<string, Record<string, unknown>>();
+    for (const e of await this.o.audit.query(undefined, Number.MAX_SAFE_INTEGER)) {
+      const d = (e.detail ?? {}) as Record<string, unknown>;
+      if (e.kind === "review") {
+        if (d.ok !== true) {
+          out.failed += 1;
+          continue;
+        }
+        const n = Array.isArray(d.findings) ? d.findings.length : 0;
+        out.reviews += 1;
+        out.findings += n;
+        dir(d).reviews += 1;
+        dir(d).findings += n;
+      } else if (e.kind === "review.decision" && Array.isArray(d.decisions)) {
+        for (const x of d.decisions as Array<Record<string, unknown>>) {
+          if (x.decision === "accepted") {
+            out.accepted += 1;
+            dir(d).accepted += 1;
+          } else if (x.decision === "rejected") out.rejected += 1;
+          if (x.tampered === true) out.tampered += 1;
+        }
+      } else if (e.kind === "review.feedback") {
+        // The user may mark a finding again: the last verdict wins (the trail is oldest first).
+        marks.set(`${String(d.id)}:${String(d.n)}`, d);
+      }
+    }
+    for (const d of marks.values()) {
+      if (d.verdict === "right") out.marked_right += 1;
+      else if (d.verdict === "wrong") {
+        out.marked_wrong += 1;
+        dir(d).marked_wrong += 1;
+      }
+    }
+    return out;
+  }
+
+  /** Counts one automatic review against today's limit; false when the limit is reached. */
+  private takeDailyReview(): Promise<boolean> {
+    const next = this.dailyReviews.then(() => this.countDailyReview());
+    this.dailyReviews = next.catch(() => undefined);
+    return next;
+  }
+
+  private async countDailyReview(): Promise<boolean> {
+    const file = path.join(this.o.chats.dataDir, "review-count.json");
+    const today = localDay(Date.now());
+    let count = 0;
+    try {
+      const j = JSON.parse(await readFile(file, "utf8")) as { day?: string; count?: number };
+      if (j.day === today && typeof j.count === "number") count = j.count;
+    } catch {
+      /* first review today */
+    }
+    if (count >= (this.o.reviewDailyLimit ?? DAILY_LIMIT)) return false;
+    await writeFile(file, JSON.stringify({ day: today, count: count + 1 })).catch(() => {});
+    return true;
   }
 
   /**
@@ -2008,6 +2281,14 @@ export class SessionManager {
         // A completed turn that edited files is checked first; `done` is sent once checks finish.
         if (ev.stop === "completed" && s.mode !== "ask") {
           void this.afterTurn(s, ev.stop);
+          return null;
+        }
+        // The writer's review fix ended early (Stop, error, max turns): close the review card first.
+        if (s.review) {
+          const stop = ev.stop;
+          void this.closeReview(s)
+            .catch(() => {})
+            .then(() => this.emit(s, this.finishTurn(s, stop)));
           return null;
         }
         return this.finishTurn(s, ev.stop);

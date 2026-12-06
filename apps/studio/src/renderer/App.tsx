@@ -75,7 +75,8 @@ import {
   type Appearance,
 } from "./theme/appearance";
 import type { CliId, ContextUsage, ModelInfo, SessionEvent } from "./types";
-import { loadPrefs, savePrefs, type Prefs } from "./prefs";
+import { consentedClis, loadPrefs, savePrefs, type Prefs } from "./prefs";
+import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
 
@@ -990,6 +991,9 @@ export function App() {
           { kind: "verify", ok: ev.ok, round: ev.round, final: ev.final, source: ev.source, changed: ev.changed, checks: ev.checks.map((c) => ({ command: c.command, ok: c.ok, ...(c.skipped ? { skipped: c.skipped } : {}), ms: c.ms, output: c.output })) },
         ]);
         if (ev.final && !ev.ok && !here) flagBg();
+      } else if (ev.type === "review") {
+        // Automatic review (T-103.8): one card per review id, updated as it moves on.
+        setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
       } else if (ev.type === "done") {
         setGitTick((n) => n + 1);
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
@@ -1828,6 +1832,8 @@ export function App() {
         text,
         // The chat's AI (T-103.5): the core hands the turn to it, with the turns it has not seen.
         ...(coreOn ? { cli: activeCli } : {}),
+        // Automatic review (T-103.8): the setting and which companies may get the code.
+        ...(coreOn ? { auto_review: prefsRef.current.autoReview, review_consent: consentedClis(prefsRef.current) } : {}),
         ...(turnImages.length ? { images: turnImages } : {}),
       });
     } catch (e) {
@@ -2213,6 +2219,9 @@ export function App() {
         {worktrees[sessionId] ? <WorktreeBanner w={worktrees[sessionId]!} /> : null}
         <ChatPane
           transcript={prefs.transcript}
+          chatCli={activeCli}
+          reviewConsent={prefs.reviewConsent}
+          onReviewConsent={(cli, on) => setPrefs((p) => ({ ...p, reviewConsent: { ...p.reviewConsent, [cli]: on } }))}
           lines={lines}
           plan={plan}
           perm={permHere}

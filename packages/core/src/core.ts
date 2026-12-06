@@ -72,6 +72,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.worktreeBase ? { worktreeBase: opts.sessions.worktreeBase } : {}),
     ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
     ...(opts.sessions?.maxConcurrent ? { maxConcurrent: opts.sessions.maxConcurrent } : {}),
+    ...(opts.sessions?.turnDiff ? { turnDiff: opts.sessions.turnDiff } : {}),
+    ...(opts.sessions?.reviewTimeoutMs !== undefined ? { reviewTimeoutMs: opts.sessions.reviewTimeoutMs } : {}),
+    ...(opts.sessions?.reviewDailyLimit !== undefined ? { reviewDailyLimit: opts.sessions.reviewDailyLimit } : {}),
   });
   server.register("core.ping", () => "pong");
   server.register("core.info", () => ({
@@ -106,6 +109,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.rewind_preview", (p) => sessions.rewindPreview(p));
   server.register("session.rewind_undo", (p) => sessions.rewindUndo(p));
   server.register("session.summarize", (p) => sessions.summarizeTurns(p));
+  server.register("review.feedback", (p) => sessions.reviewFeedback(p));
+  server.register("review.stats", () => sessions.reviewStats());
   server.register("session.fork", (p, ctx) => sessions.fork(p, ctx));
   server.register("repo_config.review", (p) => sessions.reviewRepoConfig(p));
   server.register("repo_config.approve", (p) => sessions.approveRepoConfig(p));
