@@ -2,7 +2,7 @@
 id: T-110
 title: Nút Dừng không dừng ngay khi lượt vừa bắt đầu
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: fix/T-110-stop-turn
-pr:
+pr: 205
 created: 2026-12-05
 updated: 2026-12-07
 ---

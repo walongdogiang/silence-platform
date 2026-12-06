@@ -22,7 +22,6 @@ Mã tiếp theo: T-143
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-110 Nút Dừng không dừng ngay khi lượt vừa bắt đầu · [chi tiết](tasks/T-110-stop-turn.md)
 
 
 
