@@ -64,8 +64,10 @@ export function shortModelName(name: string) {
 
 const modeLabel = (mode: SessionMode) => MODES.find((m) => m.mode === mode)?.id ?? "Agent";
 
-function modelTip(id: string, models: ModelInfo[], t: T) {
+/** Hover card of a model row; "auto" describes the default of the chat's AI (`cli` name, Claude when absent). */
+export function modelTip(id: string, models: ModelInfo[], t: T, cli?: string) {
   if (id === "auto") {
+    if (cli) return { body: t("cli.defaultTip", { cli }), kicker: cli, name: t("cli.defaultModel", { cli }) };
     return { body: t("model.defaultTip"), kicker: "Claude", name: t("model.default") };
   }
   const m = models.find((x) => x.id === id);
@@ -206,7 +208,7 @@ export function Composer(props: {
     const hit = (text: string) => !needle || text.toLowerCase().includes(needle);
     const { rows: usable, dupes } = pickerRows(props.models, props.model);
     const rows = usable.filter((m) => hit(`${modelTitle(m)} ${m.id}`));
-    // "Default" (Claude Code's own default model) is always the first row.
+    // "Default" (the chat AI's own default model) is always the first row.
     return { showAuto: hit(t("model.default")) || hit("default"), rows, dupes };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelQ, props.models, props.model]);
@@ -217,7 +219,7 @@ export function Composer(props: {
   // `auto` sends nothing, so the model runs at its default: show (and check) that level.
   const effortShown: Effort | null = effort === "auto" ? effortRec : effort;
   const showEffort = Boolean(props.onEffort) && effortLevels.length > 0;
-  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t) : null;
+  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t, otherCli?.name) : null;
 
   useEffect(() => {
     setPicked(modeLabel(props.mode));

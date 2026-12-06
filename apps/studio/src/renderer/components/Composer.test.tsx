@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { LangContext } from "../i18n";
-import { Composer } from "./Composer";
+import { LangContext, translator } from "../i18n";
+import { Composer, modelTip } from "./Composer";
 
 const base = {
   prompt: "",
@@ -68,5 +68,22 @@ describe("Composer AI picker (T-103.5)", () => {
 
   it("no picker without a chat to switch (onCli missing)", () => {
     expect(render({ cli: "claude" })).not.toContain("cli-trigger");
+  });
+});
+describe("Composer default-model hover card", () => {
+  const t = translator("en");
+  it("names the chat's AI for Codex and agy, not Claude Code", () => {
+    for (const cli of ["Codex", "agy"]) {
+      const tip = modelTip("auto", [], t, cli)!;
+      expect(tip.kicker).toBe(cli);
+      expect(tip.name).toBe(`${cli} default model`);
+      expect(tip.body).toContain(cli);
+      expect(tip.body).not.toContain("Claude");
+    }
+  });
+  it("keeps the Claude Code text for Claude chats", () => {
+    const tip = modelTip("auto", [], t)!;
+    expect(tip.kicker).toBe("Claude");
+    expect(tip.body).toContain("Claude Code");
   });
 });
