@@ -53,6 +53,12 @@ Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" tr
 - Chọn Codex hoặc agy: nút model hiện `<CLI> default model`, bị khoá (`disabled`, tooltip giải thích danh sách là của Claude), không hiện effort, không chặn gửi ảnh theo `vision`. Về Claude thì model + effort đã chọn dùng lại.
 - Chưa có: tên AI dưới mỗi câu trả lời (T-124).
 
+### Hết quota (T-103.7)
+
+- Quota là của tài khoản: Studio giữ AI nào đang hết cho **cả app** (`renderer/quotaState.ts`, `localStorage` `silence.quota`), từ sự kiện `quota` của mọi chat và AI phụ. `exhausted` bật; `ok`/`warning` tắt; qua `resets_at` thì tắt (hẹn giờ); một lượt của AI đó kết thúc `completed` tắt báo cáo cũ hơn lượt (agy không gửi báo cáo quota).
+- AI của chat đang hết → dải `QuotaBar` ngay trên ô nhập (cùng khổ với dải worktree): **Claude usage limit reached · resets 3:00 PM** (không có giờ thì bỏ phần sau; quá 24 giờ thì kèm thứ), nút **Switch to Codex** / **Switch to agy** (chỉ đổi AI của chat như menu Chọn AI, không gửi lại; AI cũng đang hết vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`), nút × ẩn tới báo cáo mới. Không chặn gửi, không tự đổi AI.
+- Trong lúc AI của chat đang hết, thẻ lỗi không có nút Retry.
+
 ## Model và Effort
 
 Từ T-034 menu model chỉ còn model Claude (Codex/agy chạy model mặc định của chúng, xem **Chọn AI**); Auto (chọn model theo việc), nguồn model (OpenRouter / Claude API / Claude CLI), API key và trần chi phí đã gỡ cùng Engine Rust.

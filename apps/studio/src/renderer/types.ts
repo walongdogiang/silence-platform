@@ -62,6 +62,8 @@ export type SessionEvent =
   /** Agent's headless browser: address, title, small JPEG frame, totals of console errors / failed requests. Empty `url` = closed. */
   | { type: "browser"; url: string; title: string; frame?: string; errors: number; failed: number }
   | { type: "done"; stop: string }
+  /** TS core: a CLI's quota report (T-103.7; copy of `@silence/protocol`). `resets_at` in ms. */
+  | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** TS core: checks after a turn (protocol 0.1.21). `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
   /** TS core: automatic review of the turn (T-103.8; copy of `@silence/protocol`). */
@@ -115,6 +117,8 @@ export type ErrorInfo = {
   status?: number;
   retryable: boolean;
   detail: string;
+  /** TS core: the CLI that reported it (set on `quota_exhausted`, T-103.7). */
+  cli?: string;
 };
 
 

@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-129
+Mã tiếp theo: T-131
 
 ## Now
 
@@ -58,6 +58,7 @@ Mã tiếp theo: T-129
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
+- T-130 [kit] `todo-claims.mjs claim --takeover --force` chuyển việc nhưng không chuyển chủ worktree (`setOwner` thiếu `transfer: true`), nên hook git vẫn chặn chat đã nhận lại; gặp khi app mở lại chat với mã phiên mới sau đổi model (phát sinh T-103.7)
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)
 - T-073 [kit] Làm gọn kit sau đóng băng: tách `todo/SKILL.md` thành lõi + file tham chiếu, chuyển phần CI/git của `AGENTS.md` sang skill `task-git`; đo trước bằng `/context`
 - T-077 [kit] Ghi ý user cho mọi việc, gộp luật viết câu trả lời, luôn hiện dòng ➡️ Tiếp · [chi tiết](tasks/T-077-intent-reply-style.md)

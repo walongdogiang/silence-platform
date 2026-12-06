@@ -88,16 +88,18 @@ Lỗi hoặc huỷ khi đang chờ `decide` → adapter coi là `deny` với lý
 | `tool.start` | `callId`, `name`, `args` | sau khi đã `allow` |
 | `tool.end` | `callId`, `ok`, `output` (đã cắt), `files?`, `untrusted` | `untrusted` = output từ nguồn ngoài (web, MCP chưa tin cậy) → lõi bật taint, Risk Engine siết lại |
 | `usage` | `inputTokens`, `outputTokens`, `cacheRead`, `cacheWrite`, `usd`, `usdKind`, `model` | cộng dồn theo lượt |
-| `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?` | dừng việc nền; ghi event log (`quota`, cho trang Số liệu) |
+| `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?`, `window?` | ghi event log (`quota`, cho trang Số liệu); gửi client sự kiện `quota { cli, status, resets_at?, utilization?, window? }`, kể cả từ AI phụ (review, `delegate`) (T-103.7) |
 | `compacted` | `trigger`, `preTokens` | |
 | `subagent` | `callId`, `state`, `summary?` | |
 | `mode` | `mode` (`agent`/`plan`) | backend tự đổi chế độ (Claude `EnterPlanMode`; SDK báo `system/status.permissionMode`). Lõi chỉ nhận khi **thu hẹp** (Agent → Plan): đổi `mode` của session và phát `mode_changed`; giữ `ask`; Plan → Agent do backend báo thì bỏ qua (audit `mode_ignored`, gọi lại `setMode("plan")`). Ask và Plan do lõi cưỡng chế ở `decide` (T-103.9), lớp chặn của CLI chỉ là tường thứ hai, không bao giờ lỏng hơn lõi |
-| `turn.end` | `stop` (`completed`/`interrupted`/`max_turns`/`budget`/`quota`/`error`), `backendStop?`, `durationMs` | mỗi `send` kết thúc bằng đúng một `turn.end` |
+| `turn.end` | `stop` (`completed`/`interrupted`/`max_turns`/`budget`/`quota`/`error`), `backendStop?`, `durationMs` | mỗi `send` kết thúc bằng đúng một `turn.end`. Hết quota thì adapter báo `quota` (Claude: khi có `rate_limit_event` `rejected` mà không dùng overage, dù SDK gọi lượt là `success`) |
 | `error` | `code`, `message`, `retryable`, `retryAfterMs?` | |
 
 Mã lỗi: `auth_required`, `quota_exhausted`, `rate_limited`, `overloaded`, `backend_crashed`, `backend_not_found`, `unsupported`, `internal`.
 
-Lõi đổi các sự kiện này thành `SessionEvent` hiện có cho client (`Token`, `Thinking`, `ToolStart`, `ToolEnd`, `Permission`, `Diff`, `Cost`, `Done`, `Error`), thêm `Quota`. Protocol 0.1.22 thêm `question { request_id, questions[] }` (trả lời bằng RPC `session.answer { session_id, request_id, answers }` hoặc `{ …, cancel: true }`) và `mode_changed { mode }`. Tới khi `Quota` vào protocol, `quota`, `compacted`, `subagent`, `ready` đi qua `trace` (`event` = tên sự kiện).
+Lõi đổi các sự kiện này thành `SessionEvent` hiện có cho client (`Token`, `Thinking`, `ToolStart`, `ToolEnd`, `Permission`, `Diff`, `Cost`, `Done`, `Error`, `quota`). Protocol 0.1.22 thêm `question { request_id, questions[] }` (trả lời bằng RPC `session.answer { session_id, request_id, answers }` hoặc `{ …, cancel: true }`) và `mode_changed { mode }`. `compacted`, `subagent`, `ready` đi qua `trace` (`event` = tên sự kiện).
+
+**Hết quota trong lượt (T-103.7, ADR 0007 Decision 8):** lượt có `error quota_exhausted` mà adapter kết thúc bằng `error` (agy) được đổi thành `quota`. Lượt `quota` không chạy kiểm `verify.yaml` hay review tự động, và client nhận đúng một `error { code: "quota_exhausted", retryable: false, cli }` (lượt chưa có lỗi nào, vd Claude, thì lõi tự phát). Trong lượt đã báo `exhausted`, mọi `error` khác có `retryable: false`. Lượt CLI tự báo `completed` vẫn là `completed` dù có báo cáo 100% giữa chừng. `chat.jsonl` ghi `turn_end { stop: "quota" }`, nên AI nhận chat sau đó được báo "stopped: quota · changed: …". Lõi không tự đổi AI.
 
 ## Công cụ của lõi (`coreTools`, ADR 0007)
 

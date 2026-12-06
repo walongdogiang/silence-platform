@@ -1,0 +1,39 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { LangContext } from "../i18n";
+import type { QuotaMap } from "../quotaState";
+import type { CliId } from "../types";
+import { CLIS } from "./Composer";
+import { QuotaBar } from "./QuotaBar";
+
+const now = new Date(2026, 11, 7, 10, 0).getTime();
+const html = (cli: CliId, quota: QuotaMap) =>
+  renderToStaticMarkup(
+    <LangContext.Provider value="en">
+      <QuotaBar cli={cli} clis={CLIS} quota={quota} now={now} onSwitch={() => {}} onDismiss={() => {}} />
+    </LangContext.Provider>,
+  );
+
+describe("QuotaBar (T-103.7)", () => {
+  it("nothing while the chat's AI has quota, or after its reset time", () => {
+    expect(html("claude", {})).toBe("");
+    expect(html("claude", { codex: { at: 0 } })).toBe("");
+    expect(html("claude", { claude: { at: 0, resetsAt: now - 1 } })).toBe("");
+  });
+
+  it("names the AI and its reset, offers the two other AIs, sends nothing by itself", () => {
+    const out = html("claude", { claude: { at: 0, resetsAt: now + 5 * 3600_000 } });
+    expect(out).toContain("Claude usage limit reached · resets 3:00 PM");
+    expect(out).toContain("Switch to Codex");
+    expect(out).toContain("Switch to agy");
+    expect(out).not.toContain("Switch to Claude");
+  });
+
+  it("an AI that is out too keeps its button, with a note", () => {
+    const out = html("codex", { codex: { at: 0 }, agy: { at: 0 }, claude: { at: 0, resetsAt: now + 3600_000 } });
+    expect(out).toContain("Codex usage limit reached<");
+    expect(out).toContain("Switch to Claude<span class=\"muted\"> (also out · resets 11:00 AM)</span>");
+    expect(out).toContain("(also out)");
+    expect(out).not.toContain("disabled");
+  });
+});

@@ -29,7 +29,9 @@ import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./compo
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
 import type { RewindPreview, RewindResult } from "./rewindPlan";
 import { RepoTrustHost } from "./components/RepoTrustCard";
-import { Composer } from "./components/Composer";
+import { CLIS, Composer } from "./components/Composer";
+import { QuotaBar } from "./components/QuotaBar";
+import { applyQuota, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -483,6 +485,21 @@ export function App() {
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
+  /** Which AI is out of quota, for the whole app (T-103.7); `quotaNow` moves on at each reset time. */
+  const [quota, setQuota] = useState<QuotaMap>(() => loadQuota());
+  const [quotaNow, setQuotaNow] = useState(() => Date.now());
+  /** Bars the user closed: AI → `at` of the report it closed (a newer report shows the bar again). */
+  const [quotaHidden, setQuotaHidden] = useState<Record<string, number>>({});
+  useEffect(() => {
+    saveQuota(quota);
+    const now = Date.now();
+    setQuotaNow(now);
+    const next = nextReset(quota, now);
+    if (next === undefined) return;
+    // setTimeout overflows past ~24.8 days; a later reset is checked again then.
+    const id = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(next - now + 500, 2 ** 31 - 1));
+    return () => window.clearTimeout(id);
+  }, [quota]);
   /** Sửa `lines` của thread có session `sid`: thread đang mở → state `lines`; thread nền → bản lưu trong `threads`. */
   const linesFor = (sid: string, fn: (xs: ChatLine[]) => ChatLine[]) => {
     if (!sid || sid === sessionIdRef.current) setLines(fn);
@@ -806,6 +823,11 @@ export function App() {
       const p = payload as { session_id?: string; event?: SessionEvent };
       const ev = p.event;
       if (!ev) return;
+      // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
+      if (ev.type === "quota") {
+        setQuota((m) => applyQuota(m, ev, Date.now()));
+        return;
+      }
       // Terminal output is kept per chat, background chats included (T-099); only the open chat's is drawn.
       if (ev.type === "terminal") {
         if (!p.session_id) return;
@@ -995,6 +1017,10 @@ export function App() {
         // Automatic review (T-103.8): one card per review id, updated as it moves on.
         setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
       } else if (ev.type === "done") {
+        // A turn that ended normally: that AI has quota again (agy sends no quota reports).
+        const turnCli = threadsRef.current.find((x) => x.sessionId === sid)?.cli ?? "claude";
+        const quotaTurnStart = tr.startedAt;
+        setQuota((m) => clearOnTurn(m, turnCli, ev.stop, quotaTurnStart));
         setGitTick((n) => n + 1);
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
@@ -2293,7 +2319,7 @@ export function App() {
           onOpenWorkspace={() => void openWorkspace()}
           onChip={onChip}
           onUsePrompt={setPrompt}
-          onRetry={(text) => {
+          onRetry={outNow(quota, activeCli, quotaNow) ? undefined : (text) => {
             const again = text ?? lastPromptRef.current;
             // Lỗi đã trả prompt về composer: gửi lại thì dọn đi để không gửi trùng lần nữa.
             setPrompt((p) => (p.trim() === again.trim() ? "" : p));
@@ -2315,7 +2341,21 @@ export function App() {
             onDiscard={() => void discardWorktreeHere()}
           />
         ) : null}
-        {activeThreadId ? composerEl : null}
+        {activeThreadId ? (
+          <>
+            {coreOn && sessionId && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
+              <QuotaBar
+                cli={activeCli}
+                clis={CLIS}
+                quota={quota}
+                now={quotaNow}
+                onSwitch={setThreadCli}
+                onDismiss={() => setQuotaHidden((h) => ({ ...h, [activeCli]: quota[activeCli]?.at ?? 0 }))}
+              />
+            ) : null}
+            {composerEl}
+          </>
+        ) : null}
       </div>
       {showReview ? (
         <Suspense fallback={null}>

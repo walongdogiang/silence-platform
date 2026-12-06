@@ -43,7 +43,24 @@ export function resetTime(detail: string): string {
   return m ? m[1].trim().replace(/[.\s]+$/, "") : "";
 }
 
+/** Product name of a CLI id for the cards ("claude" → "Claude"). */
+export function cliLabel(cli: string): string {
+  return cli === "claude" ? "Claude" : cli === "codex" ? "Codex" : cli;
+}
+
 export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): ErrorCopy {
+  // TS core: an AI out of quota (T-103.7). Its name comes with the error; retrying cannot help.
+  if (info?.code === "quota_exhausted") {
+    const cli = info.cli ? cliLabel(info.cli) : t("err.QUOTA.thisAi");
+    const reset = resetTime(info.detail || message);
+    return {
+      title: t("err.QUOTA.title", { cli }),
+      body: reset ? t("err.QUOTA.bodyReset", { cli, reset }) : t("err.QUOTA.body", { cli }),
+      hint: t("err.QUOTA.hint"),
+      canRetry: false,
+      canSwitchModel: false,
+    };
+  }
   const known = Boolean(info && (CODES as readonly string[]).includes(info.code));
   const code = known && info ? info.code : "GENERIC";
   const k = (part: string) => `err.${code}.${part}` as MsgKey;
