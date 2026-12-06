@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Hand, PencilLine, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Check, ChevronDown, Eye, Hand, PencilLine, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useT } from "../i18n";
 import { PERM_MODES, permModeAvailable, type UiPermMode } from "../permissionUi";
 
@@ -21,12 +21,18 @@ export function PermModeMenu(props: {
   bypassEnabled: boolean;
   /** Open Settings → Permissions (to turn Bypass on). */
   onOpenSettings?: () => void;
+  /** Ask / Plan: the core allows only reads whatever the mode, so show a label, not a picker (T-139). */
+  readOnly?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const current = PERM_MODES.find((m) => m.id === props.mode) ?? PERM_MODES[0]!;
   const Icon = ICON[current.id];
+
+  useEffect(() => {
+    if (props.readOnly) setOpen(false);
+  }, [props.readOnly]);
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +49,15 @@ export function PermModeMenu(props: {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+
+  if (props.readOnly) {
+    return (
+      <span className="perm-readonly" data-tip={t("permmenu.readOnlyTip")} aria-label={t("permmenu.readOnlyTip")}>
+        <Eye size={14} aria-hidden="true" />
+        <span>{t("permmenu.readOnly")}</span>
+      </span>
+    );
+  }
 
   return (
     <div className="mode-dd" ref={ref}>

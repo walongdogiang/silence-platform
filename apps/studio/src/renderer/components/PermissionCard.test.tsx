@@ -149,4 +149,15 @@ describe("PermModeMenu", () => {
     expect(html("bypass")).toContain("perm-trigger-bypass");
     expect(html("bypass")).toContain("Bypass permissions");
   });
+
+  it("Ask / Plan: a Read-only label, not a picker (T-139)", () => {
+    const out = renderToStaticMarkup(
+      <LangContext.Provider value="en">
+        <PermModeMenu mode="bypass" onMode={noop} coreOn bypassEnabled readOnly />
+      </LangContext.Provider>,
+    );
+    expect(out).toContain("<span>Read-only</span>");
+    expect(out).not.toContain("<button");
+    expect(out).not.toContain("Bypass");
+  });
 });

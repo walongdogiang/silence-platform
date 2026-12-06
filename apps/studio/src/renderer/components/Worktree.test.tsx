@@ -48,11 +48,11 @@ describe("worktree UI", () => {
     expect(out).toContain(">Close<");
   });
 
-  it("the per-chat switch shows the choice, and locks after the first message", () => {
-    expect(enT(<WorktreeMenu mode="on" onMode={noop} locked={false} active={false} />)).toContain("Worktree: always");
-    const locked = enT(<WorktreeMenu mode="auto" onMode={noop} locked active />);
-    expect(locked).toContain("In worktree");
-    expect(locked).toMatch(/<button[^>]*disabled=""/);
+  it("the per-chat switch shows the short choice, the full name in its label (T-139)", () => {
+    const out = enT(<WorktreeMenu mode="on" onMode={noop} />);
+    expect(out).toContain("<span>Always</span>");
+    expect(out).toContain('aria-label="Worktree: Worktree: always"');
+    expect(out).not.toMatch(/<button[^>]*disabled=""/);
   });
 });
 

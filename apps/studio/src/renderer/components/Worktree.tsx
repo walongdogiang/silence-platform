@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, GitBranch, GitMerge, Lock } from "lucide-react";
+import { Check, ChevronDown, Copy, GitBranch, GitMerge } from "lucide-react";
 import { useT, type T } from "../i18n";
 import { DiffStat } from "./DiffCard";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -148,14 +148,23 @@ export function WorktreeCard(props: {
   );
 }
 
-const MODES: { id: WorktreeMode; label: "wt.mode.auto" | "wt.mode.on" | "wt.mode.off"; desc: "wt.mode.autoDesc" | "wt.mode.onDesc" | "wt.mode.offDesc" }[] = [
-  { id: "auto", label: "wt.mode.auto", desc: "wt.mode.autoDesc" },
-  { id: "on", label: "wt.mode.on", desc: "wt.mode.onDesc" },
-  { id: "off", label: "wt.mode.off", desc: "wt.mode.offDesc" },
+const MODES: {
+  id: WorktreeMode;
+  label: "wt.mode.auto" | "wt.mode.on" | "wt.mode.off";
+  short: "wt.short.auto" | "wt.short.on" | "wt.short.off";
+  desc: "wt.mode.autoDesc" | "wt.mode.onDesc" | "wt.mode.offDesc";
+}[] = [
+  { id: "auto", label: "wt.mode.auto", short: "wt.short.auto", desc: "wt.mode.autoDesc" },
+  { id: "on", label: "wt.mode.on", short: "wt.short.on", desc: "wt.mode.onDesc" },
+  { id: "off", label: "wt.mode.off", short: "wt.short.off", desc: "wt.mode.offDesc" },
 ];
 
-/** Per-chat worktree switch next to the chat input: Auto / Always / Never; locked after the first message. */
-export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMode) => void; locked: boolean; active: boolean }) {
+/**
+ * Per-chat worktree switch under the chat input: Auto / Always / Never. Shown only before the first
+ * message (T-139); after that the choice is fixed and the worktree line at the top of the chat says
+ * where the chat runs.
+ */
+export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMode) => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -177,17 +186,16 @@ export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMo
     <div className="mode-dd" ref={ref}>
       <button
         type="button"
-        className={`mode-trigger perm-trigger wt-trigger${props.active ? " wt-on" : ""}`}
+        className="mode-trigger perm-trigger wt-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${t("wt.menu")}: ${t(cur.label)}`}
-        data-tip={props.locked ? t("wt.locked") : t(cur.desc)}
-        disabled={props.locked}
+        data-tip={`${t(cur.label)} · ${t(cur.desc)}`}
         onClick={() => setOpen((v) => !v)}
       >
-        {props.locked ? <Lock size={12} /> : <GitBranch size={14} />}
-        <span>{props.active ? t("wt.inWorktree") : t(cur.label)}</span>
-        {props.locked ? null : <ChevronDown size={12} className={open ? "mode-chev open" : "mode-chev"} />}
+        <GitBranch size={14} />
+        <span>{t(cur.short)}</span>
+        <ChevronDown size={12} className={open ? "mode-chev open" : "mode-chev"} />
       </button>
       {open ? (
         <div className="mode-menu" role="menu" aria-label={t("wt.menu")}>

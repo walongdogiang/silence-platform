@@ -1716,8 +1716,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .wt-files li { display: flex; align-items: center; gap: 8px; }
 .wt-files code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-actions { flex-wrap: wrap; }
-.mode-trigger.wt-trigger.wt-on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.mode-trigger.perm-trigger:disabled { opacity: 0.7; cursor: default; }
 /* Metrics page (roadmap 1.10): stat tiles + plain tables, text tokens only (no series colours). */
 .metrics-page, .external-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .metrics-head, .external-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border-subtle); }
@@ -1811,6 +1809,12 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .mode-trigger.perm-trigger:hover { color: var(--text-primary); background: var(--surface-hover); }
 .mode-trigger.perm-trigger-bypass { color: var(--error); border-color: color-mix(in srgb, var(--error) 55%, transparent); background: color-mix(in srgb, var(--error) 14%, transparent); }
 .perm-item-bypass { color: var(--error); }
+/* Ask / Plan (T-139): a quiet label in place of the permission picker; not a button. */
+.perm-readonly {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px;
+  border-radius: 999px; border: 1px solid var(--border-subtle);
+  color: var(--text-muted); font-size: var(--font-size-xs); cursor: default;
+}
 .mode-item.disabled, .mode-item[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .perm-mode-bypass strong { color: var(--error); }
 .perm-rules code { font-size: var(--font-size-sm); }
@@ -1866,7 +1870,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 8px 12px 12px;
+  margin: 8px 12px 0;
   padding: 10px 12px 8px;
   border: 1px solid var(--border-ui);
   border-radius: 16px;
@@ -2127,6 +2131,13 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 .composer textarea::placeholder { color: var(--text-muted); }
 .composer-row { display: flex; align-items: center; gap: 8px; }
+/* Settings row under the input box (T-139): mode, permission, worktree · AI·model·effort, context ring. */
+.composer-bar { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 6px 14px 10px; }
+.composer-bar > .mode-dd:has(.model-trigger) { min-width: 0; flex: 0 1 auto; }
+.composer-bar .mode-trigger, .composer-bar .perm-readonly { white-space: nowrap; flex: none; }
+.composer-bar .model-trigger { max-width: 100%; }
+/* The model picker sits at the right end of the row, so its menu opens leftward. */
+.composer-bar .model-menu { left: auto; right: 0; }
 .composer-spacer { flex: 1; min-width: 0; }
 .mode-dd { position: relative; flex: none; }
 .mode-dd.composer-files-dd { flex: 1; min-width: 0; }
@@ -2216,21 +2227,13 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Model name reads first (primary colour, normal weight); effort sits beside it in secondary
-   grey, readable but quieter. No dot separator: the gap and the colour step do the work. */
+/* "Claude · Opus · Medium" in one line (T-139); ellipsis when the window is narrow. */
 .model-trigger-name {
   color: var(--text-primary);
   font-weight: var(--font-weight-normal);
   min-width: 0;
 }
-.model-trigger-effort {
-  margin-left: 6px;
-  color: var(--text-secondary);
-  flex: none;
-}
 .model-trigger .mode-chev { margin-left: 2px; color: var(--text-muted); }
-.model-trigger:hover .model-trigger-effort,
-.model-trigger[aria-expanded="true"] .model-trigger-effort { color: color-mix(in srgb, var(--text-secondary) 70%, var(--text-primary)); }
 .model-trigger:hover,
 .model-trigger[aria-expanded="true"],
 .model-trigger:focus-visible {
@@ -2241,7 +2244,14 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   background: var(--surface-3);
 }
 /* AI picker (T-103.5): rows have no icon, so the name takes the first column. */
-.cli-menu .mode-item { grid-template-columns: minmax(0, 1fr) 14px; }
+/* AI switch at the top of the model menu (T-139): segmented, stays open so a model can be picked next. */
+.model-cli { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-1); }
+.model-cli-item {
+  flex: 1; height: 24px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-secondary); font-size: var(--font-size-sm); cursor: pointer;
+}
+.model-cli-item:hover { color: var(--text-primary); }
+.model-cli-item.active { background: var(--surface-3); color: var(--text-primary); }
 .model-menu {
   min-width: 272px;
   max-width: 300px;
@@ -2526,17 +2536,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   cursor: default;
 }
 .send-stop { cursor: pointer; }
-.send-idle {
-  background: transparent;
-  color: var(--text-muted);
-  opacity: 1;
-  cursor: default;
-}
-.send-idle:disabled {
-  opacity: 1;
-  background: transparent;
-  color: var(--text-muted);
-}
 
 .context {
   min-height: 0;
