@@ -22,8 +22,6 @@ Mã tiếp theo: T-143
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-142 Studio: khung diff của chat đã xoá còn hiện ở chat kế · [chi tiết](tasks/T-142-stale-diff-card.md)
-
 
 
 
