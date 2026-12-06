@@ -9,7 +9,7 @@ code:
 ---
 # ADR 0007 — 5ilence điều phối nhiều AI coding qua CLI
 
-**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`); 2026-12-04 (T-103.1: lõi cưỡng chế một bên ghi, tối đa 2 vòng review, ai kích hoạt review); 2026-12-04 (T-103.3: adapter agy, kiểm `strict`) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
+**Status:** Accepted 2026-12-04 (sau kết quả T-102) · **Date:** 2026-12-03 · **Sửa:** 2026-12-03 (T-104: thứ tự làm, quyền do user chọn, bảng giữ/mất, đường dẫn đa nền tảng); 2026-12-04 (T-102: kết quả kiểm Codex/agy, review không chốt chiều, cổng kiểm của `delegate`); 2026-12-04 (T-103.1: lõi cưỡng chế một bên ghi, tối đa 2 vòng review, ai kích hoạt review); 2026-12-04 (T-103.3: adapter agy, kiểm `strict`); 2026-12-06 (T-103.6: master viết code, hoãn đợt 2) · **Việc:** T-102 (kiểm Codex/agy), T-103 (làm)
 **Thay thế:** phần **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone Claude desktop app) của [ADR 0004](0004-backend-adapters.md). Giữ nguyên phần còn lại của ADR 0004: lõi TS ở khay, Claude qua Agent SDK, Risk Engine, Tailscale, `~/.silence`.
 
 ## Context
@@ -60,10 +60,11 @@ code:
 - Lõi cung cấp công cụ `delegate` cho mọi CLI: MCP do lõi chạy, hoặc công cụ khai thẳng khi CLI cho (Codex `dynamicTools`, xem **Đã kiểm**). Tham số bắt buộc: mục tiêu, phạm vi được đụng (đường dẫn), cách biết là xong, quyền (`read` | `edit` | `shell`), CLI hoặc vai trò.
 - **Cổng kiểm:** "cách biết là xong" phải là **lệnh chạy được** (vd `npm test`). Con báo xong thì lõi tự chạy lại lệnh đó; hỏng thì trả về con, tối đa 2 lần thử lại, rồi báo user phần chưa kiểm được. Lý do: MAST xếp "không kiểm / kiểm sai / dừng sớm" là một trong ba nhóm lỗi chính.
 - Mô hình **cha → con** (RPC tree), **một tầng**: con không gọi `delegate`.
-- Con **chỉ đọc** (review, tìm hiểu, kế hoạch test) chạy song song, tối đa 3. Con **được sửa** chạy từng con một trong thư mục chat; song song chỉ khi việc độc lập, mỗi con một worktree.
+- **AI master viết code** (user chốt 2026-12-06): AI chính của chat (master) tự thiết kế, viết code, chạy kiểm và lọc góp ý; AI khác chỉ góp ý, đánh giá, review chéo. Muốn một AI khác viết một phần thì user chọn AI đó cho lượt (T-103.5): vẫn một bên ghi, người viết có đủ ngữ cảnh qua delta (Decision 3). Lý do: giao việc viết làm mất ngữ cảnh đã chốt trong chat, master vẫn phải đọc lại diff, và lý do quota đã có cách khác (T-103.7 đổi AI khi hết quota, T-132 chọn model theo chat).
+- Con **chỉ đọc** (review, tìm hiểu, kế hoạch test) chạy song song, tối đa 3. Con **được sửa** (đợt 2, Decision 10) đã **hoãn**; thiết kế giữ ở T-103.6 (lưu trữ): từng con một trong thư mục chat, song song chỉ khi việc độc lập, mỗi con một worktree.
 - Cha chờ con theo mặc định; kết quả trả về như kết quả công cụ. Con cần hỏi thì trả câu hỏi về cha như một kết quả.
 - **Chưa làm hộp thư** (mailbox). Làm khi log cho thấy hỏi qua lại nhiều.
-- **Một bên ghi do lõi cưỡng chế** (sửa 2026-12-04): không trông AI tự giác. Đợt 1 con chạy `mode: "ask"` nên không sửa được file; đợt 2 (T-103.6) lõi khoá ghi theo chat. Lý do: Cognition (2025, 2026) thấy nhiều agent cùng ghi thì quyết định ngầm mâu thuẫn; Google Research (2025–2026) thấy đa agent kém hơn một agent ở việc tuần tự và ở SWE-bench, Terminal-Bench.
+- **Một bên ghi do lõi cưỡng chế** (sửa 2026-12-04): không trông AI tự giác. Con chạy `mode: "ask"` nên không sửa được file, và lõi từ chối `delegate` quyền `edit`/`shell` (test: `packages/core/src/delegate/delegate.test.ts`); khi mở lại đợt 2 thì lõi khoá ghi theo chat (thiết kế ở T-103.6). Lý do: Cognition (2025, 2026) thấy nhiều agent cùng ghi thì quyết định ngầm mâu thuẫn; Google Research (2025–2026) thấy đa agent kém hơn một agent ở việc tuần tự và ở SWE-bench, Terminal-Bench.
 - Hiện thực đợt 1 (T-103.1, T-103.2, T-103.3): đích `claude`, `codex` ([codex-app-server.md](../adapters/codex-app-server.md)) hoặc `agy` ([agy-acp.md](../adapters/agy-acp.md)); `delegate` là **công cụ của lõi** (`StartOptions.coreTools`, [protocol.md](../adapters/protocol.md) → Công cụ của lõi); Claude thấy nó qua MCP trong tiến trình `silence`.
 
 ### 5. Mã giao việc và chịu lỗi
@@ -74,7 +75,7 @@ code:
 
 ### 6. Quyền
 
-`delegate` là một lệnh gọi công cụ loại `agent`, được duyệt như việc nguy hiểm nhất nó cho con làm:
+`delegate` là một lệnh gọi công cụ loại `agent`, được duyệt như việc nguy hiểm nhất nó cho con làm. Hiện chỉ cột `read` có hiệu lực; cột `edit`, `shell` dành cho đợt 2 (hoãn, Decision 10):
 
 | Chế độ | `read` | `edit` | `shell` |
 | --- | --- | --- | --- |
@@ -114,7 +115,7 @@ Một nguồn, nhiều bản chiếu: hồ sơ, skill, `mcp.json`, `team.yaml` �
 Hai đợt, đợt sau chỉ bắt đầu khi đợt trước dùng được hằng ngày:
 
 1. **Review ở phiên mới, chỉ đọc.** Một AI viết; AI khác (cùng model mặc định, khác hãng là lớp thêm) review qua `delegate` quyền `read`, theo Decision 7. Đủ để đo chiều review nào có ích mà không có rủi ro hai AI cùng ghi.
-2. **Giao việc được sửa file** (`edit`, `shell`), từng con một rồi mới song song theo worktree (Decision 4). Ứng viên đầu tiên: **Codex viết, Claude review** (chiều có bằng chứng tốt nhất, tiết kiệm quota Claude Pro); chỉ thử khi đợt 1 đã có số liệu.
+2. **Giao việc được sửa file** (`edit`, `shell`), từng con một rồi mới song song theo worktree (Decision 4). **Hoãn** (user chốt 2026-12-06: master viết code, Decision 4). Mở lại khi gặp ít nhất một điều: quota của master hết thường xuyên dù đã đổi model/AI theo lượt; cần nhiều việc sửa chạy song song, mỗi việc một worktree; việc dài tới mức ngữ cảnh master đầy trước khi xong. Thiết kế sẵn: T-103.6 (lưu trữ); ứng viên đầu khi mở lại: Codex viết, Claude review.
 
 Giữ nguyên ở mọi đợt: một bên ghi tại một thời điểm, giao việc một tầng, chỉ user duyệt, quyền theo từng lần giao, worktree không phải lớp an toàn, không mặc định bỏ qua quyền. Khác Orca (mặc định bỏ qua quyền mọi CLI, điều khiển qua terminal giả, không có quyền theo lần giao): đó là chỗ cổng quyền từng lệnh của 5ilence lấp vào.
 
