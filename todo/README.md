@@ -34,13 +34,13 @@ Mã tiếp theo: T-135
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy), [ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) · [chi tiết](tasks/T-103-multi-ai/README.md)
+- T-132 AI master + model + mức suy nghĩ theo từng chat, mặc định Claude · Opus · medium · [chi tiết](tasks/T-132-per-chat-model.md)
 
 
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 
-- T-132 AI master + model + mức suy nghĩ theo từng chat, mặc định Claude · Opus · medium · [chi tiết](tasks/T-132-per-chat-model.md)
 - T-133 AI review theo từng chat: 0/1/nhiều, mỗi AI kèm model bắt buộc, gộp T-131 · [chi tiết](tasks/T-133-per-chat-reviewers.md) · blocked-by: T-132
 - T-134 Mặc định review tự động thành "không", sửa ADR 0007 · [chi tiết](tasks/T-134-review-default-off.md) · blocked-by: T-133
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8
