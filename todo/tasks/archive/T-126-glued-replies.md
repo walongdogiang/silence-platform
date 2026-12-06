@@ -2,14 +2,14 @@
 id: T-126
 title: Studio glues two AI reply paragraphs of one turn
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [studio]
 size: S
 model: sonnet
 depends: []
 branch: fix/T-126-paragraphs
-pr:
+pr: 188
 created: 2026-12-06
 updated: 2026-12-06
 ---
@@ -69,4 +69,4 @@ Nguyên nhân: `ChatPane.tsx` → `groupTurns` nối `t.ai.text += l.text` qua c
 
 ### 2026-12-06 10:40 · verify · Opus
 - Đổi worktree: app mở lại chat dưới dạng fork khi đổi model nên hook coi là chat khác; chuyển thay đổi sang worktree `T-126`, nhánh `fix/T-126-paragraphs` (user đồng ý takeover).
-- Bước kế: commit, push, PR, đóng việc trong PR, merge qua `scripts/pr-merge.mjs`.
+- Đóng việc trong PR #188; merge khi CI xanh.

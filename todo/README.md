@@ -22,7 +22,6 @@ Mã tiếp theo: T-129
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-126 Studio dán liền hai đoạn trả lời của AI trong một lượt · [chi tiết](tasks/T-126-glued-replies.md)
 
 
 
