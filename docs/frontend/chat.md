@@ -44,7 +44,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 ## Câu trả lời AI (Markdown-first)
 
-- **Nguồn sự thật:** mọi `ChatLine` loại `token` trong lượt → `Turn.ai.text` (chuỗi gốc từ model).
+- **Nguồn sự thật:** mọi `ChatLine` loại `token` trong lượt → `Turn.ai.text` (chuỗi gốc từ model). Mỗi dòng `token` là một đoạn (lúc stream, chữ nối vào dòng `token` cuối; dòng mới nghĩa là có tool, suy nghĩ, vòng kiểm hay review xen giữa), ghép bằng một dòng trống, bỏ đoạn chỉ có khoảng trắng (`replyText.ts::addReplyBlock`, T-126). Copy Markdown và tiêu đề chat ghép cùng cách.
 - **Quy ước format:** system prompt có sẵn của từng CLI (Claude Code, Codex, agy) đã bảo model viết Markdown; lõi chỉ nối thêm `DELEGATE_HINT` (`packages/core/src/delegate/delegate.ts`).
 - **Hiển thị:** `components/MarkdownMessage.tsx` (`react-markdown` + `remark-gfm`: đậm/nghiêng, danh sách, bảng, task list, code fence). Streaming: fence chưa đóng vẫn ra khối code.
 - **An toàn:** không `rehype-raw` (HTML thô hiện như chữ, không thành phần tử); `javascript:`/`data:`/`file:` không thành link; **ảnh từ xa bị chặn** (URL ảnh là kênh rò rỉ dữ liệu khi model bị prompt-injection); link `http(s)` mở trình duyệt ngoài qua `window.silence.openExternal` (main kiểm lại scheme, từ chối URL kèm user:pass). Main chặn `will-navigate`/`window.open`, link không bao giờ thay giao diện app (`src/main/safeUrl.ts`).
@@ -243,7 +243,7 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - Tiêu đề theo trạng thái: **Checks passed** (xanh) · **Kiểm chứng chưa đạt, agent đang sửa (lần n/2)** (vàng) · **Vẫn chưa đạt sau n lần sửa** / **Checks failed** (đỏ) · **Kiểm chứng đạt sau n lần sửa**. Dòng phụ: số file đổi · nguồn (verify.yaml của bạn / của repo).
 - Mỗi lệnh một hàng: icon đạt / lỗi / không chạy, lệnh (mono, cắt bằng `…`), thời gian; lệnh lỗi có **Output** thu gọn (`<details>`, cao ≤ 220px); lệnh không chạy ghi lý do (từ chối, không người trông). Kiểm cặp file hợp đồng hiện là một hàng riêng.
 - Các vòng trước gom trong **Các lần trước (n)** thu gọn dưới vòng mới nhất.
-- Câu trả lời của agent ở vòng sửa nằm trong cùng lượt, bắt đầu bằng đoạn mới (`groupTurns`).
+- Câu trả lời của agent ở vòng sửa nằm trong cùng lượt, bắt đầu bằng đoạn mới (`addReplyBlock`).
 - Lệnh của repo chưa duyệt hiện thẻ xin quyền như tool call, nguồn **The repo's verify command**; "Luôn cho phép" duyệt đúng lệnh đó.
 
 ## Thẻ Review
