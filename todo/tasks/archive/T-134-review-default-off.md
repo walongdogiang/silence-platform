@@ -2,7 +2,7 @@
 id: T-134
 title: Mặc định review tự động thành "không" cho chat mới
 type: feature
-status: todo
+status: dropped
 phase:
 area: [core, studio, docs]
 size: S
@@ -12,7 +12,7 @@ depends: [T-133]
 branch:
 pr:
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 ## Ý bạn
@@ -29,3 +29,8 @@ Chat mới mặc định không có reviewer; user bật trong chat hoặc đổ
 
 **Làm:** đổi giá trị mặc định, ADR 0007, spec frontend/permissions.
 **Không làm:** cơ chế reviewer (T-133).
+
+## Nhật ký
+
+### 2026-12-07 · bỏ
+- Gộp vào T-133 (user chọn 2a ở cổng duyệt): danh sách AI review cho chat mới mặc định trống = không review; ADR 0007 Decision 7 sửa trong PR của T-133.

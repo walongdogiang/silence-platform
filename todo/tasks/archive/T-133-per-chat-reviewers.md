@@ -2,7 +2,7 @@
 id: T-133
 title: AI review theo từng chat — không, một hoặc nhiều, mỗi AI một model bắt buộc
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [core, studio]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: [T-132]
 branch: feat/T-133-per-chat-reviewers
-pr:
+pr: 200
 created: 2026-12-06
 updated: 2026-12-07
 ---

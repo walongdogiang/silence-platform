@@ -22,7 +22,6 @@ Mã tiếp theo: T-140
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-133 AI review theo từng chat: 0/1/nhiều, mỗi AI kèm model bắt buộc, gộp T-131 · [chi tiết](tasks/T-133-per-chat-reviewers.md)
 
 
 
