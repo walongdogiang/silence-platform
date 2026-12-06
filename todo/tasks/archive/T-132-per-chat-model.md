@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: feat/T-132-per-chat-model
-pr:
+pr: 196
 created: 2026-12-06
 updated: 2026-12-06
 ---
