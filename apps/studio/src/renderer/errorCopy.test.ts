@@ -6,6 +6,14 @@ const enT = translator("en");
 const en = translator("en");
 
 describe("errorCopy", () => {
+  it("an AI out of quota (TS core, T-103.7): its name and reset, no retry", () => {
+    const c = errorCopy({ code: "quota_exhausted", retryable: false, detail: "You've hit your usage limit · resets 3pm", cli: "codex" }, enT);
+    expect(c.title).toBe("Codex usage limit reached");
+    expect(c.body).toBe("Codex has no usage left. It resets 3pm.");
+    expect(c.canRetry).toBe(false);
+    expect(errorCopy({ code: "quota_exhausted", retryable: true, detail: "RESOURCE_EXHAUSTED" }, enT)).toMatchObject({ title: "This AI usage limit reached", canRetry: false });
+  });
+
   it("hết credit → tiếng Việt, không có nút thử lại", () => {
     const c = errorCopy({ code: "PROVIDER_CREDITS", status: 402, retryable: false, detail: "Insufficient credits" }, enT);
     expect(c.title).toBe("Out of credits or quota");

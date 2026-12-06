@@ -203,7 +203,7 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 
 ## Lỗi trong lượt
 
-- Engine chuẩn hóa lỗi provider → `error` event có `error: { code, status?, retryable, detail }` (`PROVIDER_CREDITS`, `PROVIDER_AUTH`, `PROVIDER_RATE`, `PROVIDER_UNAVAILABLE`, `NETWORK`, `TIMEOUT`, `PROVIDER_REFUSAL`, `CLI_NOT_FOUND`, `CLI_AUTH`, `CLI_LIMIT`, `UNKNOWN`). Thiếu `error` hoặc mã lạ → tiêu đề chung. `CLI_LIMIT` = hết hạn mức theo khung giờ của gói Claude qua CLI ("hit your 5-hour limit · resets 12pm"): không retryable; thẻ nêu giờ reset (`resetTime`) và có nút **Choose another model** (mở Settings → Models).
+- Engine chuẩn hóa lỗi provider → `error` event có `error: { code, status?, retryable, detail }` (`PROVIDER_CREDITS`, `PROVIDER_AUTH`, `PROVIDER_RATE`, `PROVIDER_UNAVAILABLE`, `NETWORK`, `TIMEOUT`, `PROVIDER_REFUSAL`, `CLI_NOT_FOUND`, `CLI_AUTH`, `CLI_LIMIT`, `UNKNOWN`). Thiếu `error` hoặc mã lạ → tiêu đề chung. `CLI_LIMIT` = hết hạn mức theo khung giờ của gói Claude qua CLI ("hit your 5-hour limit · resets 12pm"): không retryable; thẻ nêu giờ reset (`resetTime`) và có nút **Choose another model** (mở Settings → Models). Lõi TS: mã `quota_exhausted` (kèm `cli`) → thẻ **<AI> usage limit reached**, giờ reset nếu `detail` có, không Retry, gợi ý đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7).
 - Hiện **inline trong lượt** bằng `ErrorCard` (tiêu đề + mô tả + hướng xử lý). Không toast/dialog; không dán JSON/HTTP làm nội dung chính.
 - Lỗi chưa phân loại: mô tả là **lý do thật** — dòng đầu của `detail`/message, bỏ tiền tố `Error:`, cắt 220 ký tự (`errorReason`) — không phải "Đã có lỗi" chung chung.
 - "Technical details" thu gọn (mã · HTTP · `detail` đã lọc secret ở Engine). Output log ghi cùng dòng.

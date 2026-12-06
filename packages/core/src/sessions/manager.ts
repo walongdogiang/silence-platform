@@ -54,6 +54,8 @@ export type ClientEvent =
   | { type: "trace"; event: string; detail: unknown }
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; cache_read_tokens?: number; cache_write_tokens?: number }
   | { type: "done"; stop: string }
+  /** A CLI's quota report (T-103.7); `resets_at` in ms. Side runs (review, delegate) report theirs too. */
+  | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** Checks after a turn (roadmap 1.8). `final` = no more fix rounds follow this one. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: CheckResult[] }
   /**
@@ -61,7 +63,7 @@ export type ClientEvent =
    * `done`; or `skipped` / `failed` with `reason`. `findings` = what reaches the user's card.
    */
   | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
-  | { type: "error"; message: string; error?: { code: string; retryable: boolean; detail: string } };
+  | { type: "error"; message: string; error?: { code: string; retryable: boolean; detail: string; cli?: string } };
 
 /** A session made outside 5ilence (Claude desktop, terminal), from the SDK's `listSessions`. */
 export interface ExternalSession {
@@ -249,11 +251,32 @@ interface Session {
   review?: PendingReview;
   /** The user pressed Stop during this turn. */
   aborted: boolean;
+  /** The CLI reported it is out of quota during this turn: no retry is offered, and an `error` stop is a `quota` one (T-103.7). */
+  quotaOut: boolean;
+  /** An `error` event already reached the client this turn. */
+  turnError: boolean;
 }
 
 /** A finding as stored in `chat.jsonl`: the test code cut to a readable length. */
 function storedFinding(f: Finding): Finding {
   return f.test ? { ...f, test: { ...f.test, code: f.test.code.slice(0, 2000) } } : f;
+}
+
+/** Product name of a CLI id, for messages the user reads. */
+function cliName(cli: string): string {
+  return cli === "codex" ? "Codex" : cli === "agy" ? "agy" : cli === "claude" ? "Claude" : cli;
+}
+
+/** A backend's quota report as the client event: which AI, and when it resets (T-103.7). */
+function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): ClientEvent {
+  return {
+    type: "quota",
+    cli,
+    status: ev.status,
+    ...(typeof ev.resetsAt === "number" ? { resets_at: ev.resetsAt } : {}),
+    ...(typeof ev.utilization === "number" ? { utilization: ev.utilization } : {}),
+    ...(typeof ev.window === "string" ? { window: ev.window } : {}),
+  };
 }
 
 /** `runSide` failures the automatic review tells apart (T-103.8). */
@@ -434,6 +457,8 @@ export class SessionManager {
       userText: "",
       reviewed: false,
       aborted: false,
+      quotaOut: false,
+      turnError: false,
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd);
     if (reopen) {
@@ -927,6 +952,8 @@ export class SessionManager {
     s.reviewed = false;
     s.review = undefined;
     s.aborted = false;
+    s.quotaOut = false;
+    s.turnError = false;
     s.planSubmitted = false;
     s.lastAnswer = "";
     s.editedPaths.clear();
@@ -1807,7 +1834,11 @@ export class SessionManager {
                 const t = assistantText(ev.content);
                 if (t) last = t;
               } else if (ev.type === "error") failure = ev.message;
-              else if (ev.type === "quota" && ev.status === "exhausted") quota = true;
+              else if (ev.type === "quota") {
+                // The Studio keeps which AI is out of quota for the whole app (T-103.7), side runs included.
+                this.emit(s, quotaEvent(o.cli, ev));
+                if (ev.status === "exhausted") quota = true;
+              }
               // Out of quota fails even when the CLI ends the turn as completed (its text is the quota notice).
               else if (ev.type === "turn.end") end(quota ? new Error(SIDE_QUOTA) : ev.stop === "completed" ? undefined : new Error(failure || `the other AI stopped (${ev.stop})`));
             },
@@ -2271,33 +2302,46 @@ export class SessionManager {
         return { type: "tool_end", call_id: ev.callId, name: s.toolNames.get(ev.callId) ?? "", ok: ev.ok, output: ev.output };
       case "usage":
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };
-      case "turn.end":
+      case "turn.end": {
         s.turnRef = ev.ref;
+        // Out of quota (T-103.7): a turn that failed on it ends as `quota` (agy only says `error`); a quota turn
+        // runs no checks or review, and the client gets one error for the card. A turn the CLI completed
+        // stays completed even if a report hit 100% meanwhile: it did its work.
+        const stop = s.quotaOut && ev.stop === "error" ? "quota" : ev.stop;
+        if (stop === "quota" && !s.turnError) {
+          s.turnError = true;
+          const message = `${cliName(s.backend)} usage limit reached`;
+          this.emit(s, { type: "error", message, error: { code: "quota_exhausted", retryable: false, detail: message, cli: s.backend } });
+        }
         // A Plan turn of a backend without a plan tool: its last answer is the plan (T-103.9).
-        if (ev.stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.o.backends[s.backend]?.info.capabilities.planTool) {
+        if (stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.o.backends[s.backend]?.info.capabilities.planTool) {
           s.planSubmitted = true;
           this.emit(s, { type: "plan", markdown: s.lastAnswer });
         }
         // A completed turn that edited files is checked first; `done` is sent once checks finish.
-        if (ev.stop === "completed" && s.mode !== "ask") {
-          void this.afterTurn(s, ev.stop);
+        if (stop === "completed" && s.mode !== "ask") {
+          void this.afterTurn(s, stop);
           return null;
         }
         // The writer's review fix ended early (Stop, error, max turns): close the review card first.
         if (s.review) {
-          const stop = ev.stop;
           void this.closeReview(s)
             .catch(() => {})
             .then(() => this.emit(s, this.finishTurn(s, stop)));
           return null;
         }
-        return this.finishTurn(s, ev.stop);
+        return this.finishTurn(s, stop);
+      }
       case "error":
-        return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable, detail: ev.message } };
+        if (ev.code === "quota_exhausted" && s.running) s.quotaOut = true;
+        s.turnError = true;
+        return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(ev.code === "quota_exhausted" ? { cli: s.backend } : {}) } };
       case "ready":
         if (!s.model && ev.model) s.model = ev.model;
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };
       case "quota":
+        if (ev.status === "exhausted" && s.running) s.quotaOut = true;
+        return quotaEvent(s.backend, ev);
       case "compacted":
       case "subagent": {
         const { type, ...detail } = ev;
