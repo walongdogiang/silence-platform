@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-145
+Mã tiếp theo: T-147
 
 ## Now
 
@@ -58,6 +58,8 @@ Mã tiếp theo: T-145
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
 - T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); việc của mọi CLI (Claude, Codex, agy) chạy nền tiếp khi đóng cửa sổ
+- T-145 Lệnh shell của Codex treo trong Studio: `Get-Content README.md` được lõi cho phép nhưng đứng "Running" hơn 40 s, lượt không đi tiếp; chưa rõ do Codex trên Windows hay lõi (thấy khi kiểm tay T-123, 2026-12-07)
+- T-146 Xoá chat đã tách worktree (vd chat fork khi thư mục có file chưa commit) không xoá worktree và nhánh `silence/…` của nó; xem là cố ý hay lỗi, nếu lỗi thì dọn khi worktree sạch (thấy khi kiểm tay T-137, 2026-12-07)
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
