@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CHAT_PICK, normalizePick, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { DEFAULT_CHAT_PICK, needsModelList, normalizePick, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 
 const def = DEFAULT_CHAT_PICK;
 
@@ -40,5 +40,15 @@ describe("chat pick (T-132)", () => {
     expect(normalizePick(null)).toEqual(def);
     expect(normalizePick({ cli: "x", model: 3, effort: "huge" })).toEqual({ cli: "claude", model: "auto", effort: "auto" });
     expect(normalizePick({ cli: "agy", model: "gemini-4-hydrogen", effort: "xhigh" })).toEqual({ cli: "agy", model: "gemini-4-hydrogen", effort: "xhigh" });
+  });
+});
+
+describe("needsModelList (T-140)", () => {
+  it("asks when never asked or the last answer was empty, not while an ask is in flight", () => {
+    expect(needsModelList(undefined, undefined)).toBe(true);
+    expect(needsModelList([], false)).toBe(true);
+    expect(needsModelList([], true)).toBe(false);
+    expect(needsModelList(undefined, true)).toBe(false);
+    expect(needsModelList([{ id: "gpt" }], false)).toBe(false);
   });
 });

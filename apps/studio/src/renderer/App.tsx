@@ -52,7 +52,7 @@ import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./com
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
-import { promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 import { TitleBar } from "./components/TitleBar";
 import {
   briefFromNarrations,
@@ -329,6 +329,8 @@ export function App() {
   const [sessionId, setSessionId] = useState("");
   /** `models.list` per AI (T-132): each chat's picker shows its own AI's models. */
   const [modelsByCli, setModelsByCli] = useState<Partial<Record<CliId, ModelInfo[]>>>({});
+  /** `models.list` in flight per AI (T-140): agy takes ~5–15 s, so the picker says it is loading. */
+  const [modelsLoading, setModelsLoading] = useState<Partial<Record<CliId, boolean>>>({});
   /** Spend per chat thread split by Auto slot (`cost` events); survives Engine restarts. */
   const [spendByThread, setSpendByThread] = useState<Record<string, SlotSpend>>(() => loadSpend());
   const activeThreadRef = useRef("");
@@ -1069,10 +1071,17 @@ export function App() {
 
   function loadModels(cli: CliId = "claude") {
     if (!window.silence) return;
+    setModelsLoading((all) => ({ ...all, [cli]: true }));
     void window.silence
       .rpc("models.list", { cli })
       .then((r) => setModelsByCli((all) => ({ ...all, [cli]: (r as { models: ModelInfo[] }).models ?? [] })))
-      .catch((err: Error) => setLines((xs) => [...xs, { kind: "sys", text: String(err.message ?? err) }]));
+      .catch((err: Error) => setLines((xs) => [...xs, { kind: "sys", text: String(err.message ?? err) }]))
+      .finally(() => setModelsLoading((all) => ({ ...all, [cli]: false })));
+  }
+
+  /** Opening the model menu asks again when that AI's list came back empty (T-140; the core retries a failed CLI after a minute). */
+  function retryModelsIfEmpty() {
+    if (coreOn && needsModelList(modelsByCli[activeCli], modelsLoading[activeCli])) loadModels(activeCli);
   }
 
   modelsRef.current = models;
@@ -1091,9 +1100,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Codex / agy lists are asked the first time a chat (or Settings) uses that AI (T-132).
+  // Codex / agy lists are asked the first time a chat (or Settings) uses that AI (T-132), and again
+  // when switching to an AI whose last answer was empty (T-140).
   useEffect(() => {
-    if (coreOn && !modelsByCli[activeCli]) loadModels(activeCli);
+    if (coreOn && needsModelList(modelsByCli[activeCli], modelsLoading[activeCli])) loadModels(activeCli);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCli, coreOn]);
   // A model the AI no longer lists (a model Claude dropped) → Default; an effort it does not take → Auto.
@@ -2243,6 +2253,8 @@ export function App() {
       {...(coreOn && sessionId ? { cli: activeCli, onCli: setThreadCli } : {})}
       model={model}
       models={pickerModels}
+      modelsLoading={Boolean(modelsLoading[activeCli])}
+      onModelMenu={retryModelsIfEmpty}
       onModel={setModel}
       effort={effort}
       onEffort={setEffort}
