@@ -262,8 +262,10 @@ interface Session {
   reviewed: boolean;
   /** Review handed to the writer this turn, closed when the turn finishes. */
   review?: PendingReview;
-  /** The user pressed Stop during this turn. */
+  /** The user pressed Stop during this turn (set from the moment `session.prompt` comes in, T-110). */
   aborted: boolean;
+  /** This turn's message went to the CLI: only then is there something for `interrupt()` to stop (T-110). */
+  sent: boolean;
   /** The CLI reported it is out of quota during this turn: no retry is offered, and an `error` stop is a `quota` one (T-103.7). */
   quotaOut: boolean;
   /** An `error` event already reached the client this turn. */
@@ -308,6 +310,8 @@ function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): 
 /** `runSide` failures the automatic review tells apart (T-103.8). */
 const SIDE_TIMEOUT = "the other AI took too long";
 const SIDE_QUOTA = "the other AI is out of quota";
+/** Why a tool call after Stop is refused (the agent reads it, T-110). */
+const STOPPED_REASON = "the user stopped the turn. Do not continue.";
 
 /** Turns a child session may take (it answers once; this only stops a runaway). */
 const CHILD_MAX_TURNS = 40;
@@ -486,6 +490,7 @@ export class SessionManager {
       userText: "",
       reviewed: false,
       aborted: false,
+      sent: false,
       quotaOut: false,
       turnError: false,
     } as Omit<Session, "handle"> as Session;
@@ -926,6 +931,8 @@ export class SessionManager {
     const context = str(p.context);
     if (!text.trim() && !context) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
     if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
+    // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
+    s.aborted = false;
     // The AI that takes this turn (T-103.5); missing = the chat's current one.
     const cli = str(p.cli) ?? s.backend;
     if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
@@ -1015,7 +1022,6 @@ export class SessionManager {
     s.delegates = 0;
     s.reviewed = false;
     s.review = undefined;
-    s.aborted = false;
     s.quotaOut = false;
     s.turnError = false;
     s.planSubmitted = false;
@@ -1033,11 +1039,18 @@ export class SessionManager {
     } catch {
       /* no undo point for this turn; the turn still runs */
     }
+    // Stopped while the turn was being prepared: the CLI never gets the message (T-110).
+    if (s.aborted) {
+      this.emit(s, this.finishTurn(s, "interrupted"));
+      return;
+    }
     try {
       const body = context ? `${text}\n\n${context}` : text;
+      s.sent = true;
       await s.handle.send({ text: delta ? `${delta}\n\n${body}` : body, ...(images.length ? { images } : {}) });
       s.fresh = false;
     } catch (e) {
+      s.sent = false;
       s.running = false;
       this.pump();
       throw e;
@@ -1086,7 +1099,9 @@ export class SessionManager {
     this.denyPending(s);
     s.aborted = true;
     for (const c of s.children) void c.interrupt().catch(() => {});
-    if (s.running) await s.handle.interrupt();
+    // Before the message is sent there is nothing to stop: `startTurn` sees `aborted` and does not send it.
+    // Interrupting an idle CLI would only leave its "interrupted" flag on for the next turn (T-110).
+    if (s.running && s.sent) await s.handle.interrupt();
     return { ok: true };
   }
 
@@ -1663,6 +1678,11 @@ export class SessionManager {
       return { action: "deny", reason };
     };
 
+    // 0. After Stop, nothing more runs and no card is shown while the CLI winds down (T-110).
+    if (s.aborted) {
+      await this.record(s, call, v, level, "deny", "user", { stopped: true });
+      return { action: "deny", reason: STOPPED_REASON, interrupt: true };
+    }
     // 1. A deny rule wins over everything, Bypass included.
     if (rule?.behavior === "deny") return deny(`denied by the user's rule ${rule.text}. Do not retry it.`, "remembered", { rule: rule.text });
     // In Plan, Claude writes its plan to its own plan file before `ExitPlanMode` (T-115): only a
@@ -1950,6 +1970,7 @@ export class SessionManager {
       this.track(closing);
     }
     s.running = false;
+    s.sent = false;
     s.verifyRound = 0;
     s.verifyFiles = [];
     this.denyPending(s);

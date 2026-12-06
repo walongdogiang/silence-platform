@@ -26,7 +26,7 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.01, duration_ms: 10, stop_reason: "end_turn" };
 const text = (t: string) => ({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } });
 
-function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; unattended?: boolean; mode?: string; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
+function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; unattended?: boolean; mode?: string; snapshotWait?: (turn: number) => Promise<void>; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
   const home = tmp("core-home-");
   writeFileSync(path.join(home, "profile.md"), "TÃ´i lÃ  má»™t láº­p trÃ¬nh viÃªn.\n");
   mkdirSync(path.join(home, "plugin", ".claude-plugin"), { recursive: true });
@@ -71,6 +71,7 @@ function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; 
       titleRetry: { tries: 3, delayMs: 1 },
       snapshot: async (_root, _s, turn) => {
         if (typeof turn === "number") calls.snapshots.push(turn);
+        if (typeof turn === "number" && opts.snapshotWait) await opts.snapshotWait(turn);
         return `refs/silence/snap/x/${turn}`;
       },
       newId: () => `core-${++n}`,
@@ -413,6 +414,70 @@ describe("SessionManager", () => {
     const done = await t.next((e) => e.type === "done");
     expect(done).toEqual({ type: "done", stop: "interrupted" });
     expect(t.calls.interrupt).toBe(1);
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  });
+
+  it("stop while the turn is still being prepared: the CLI never gets the message, the next turn is not marked stopped (T-110)", async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const atSnapshot = new Promise<void>((r) => (reached = r));
+    const got: string[] = [];
+    const t = setup(
+      async function* ({ input }) {
+        for (;;) {
+          const m = await input.next();
+          if (m.done) return;
+          const content = (m.value.message as { content: Array<{ type: string; text?: string }> }).content;
+          got.push(content.find((c) => c.type === "text")?.text ?? "");
+          if (got.length === 1) yield init;
+          yield result;
+        }
+      },
+      {
+        snapshotWait: (turn) => {
+          if (turn !== 1) return Promise.resolve();
+          reached();
+          return new Promise<void>((r) => (release = r));
+        },
+      },
+    );
+    const sid = await t.start();
+    const first = t.client.call("session.prompt", { session_id: sid, text: "first" });
+    await atSnapshot;
+    await t.client.call("session.abort", { session_id: sid });
+    release();
+    await first;
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "interrupted" });
+    expect(got).toEqual([]);
+    expect(t.calls.interrupt).toBe(0);
+
+    const before = t.events.length;
+    await t.client.call("session.prompt", { session_id: sid, text: "second" });
+    const done = await t.next((e) => e.type === "done" && t.events.indexOf(e) >= before);
+    expect(done).toEqual({ type: "done", stop: "completed" });
+    // The stopped turn reaches the CLI only as part of the chat record it has not seen.
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatch(/\[turn 1 · claude\] stopped: interrupted[\s\S]*\nsecond$/);
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+  });
+
+  it("a tool call that comes after Stop is denied at once, with no permission card (T-110)", async () => {
+    const outs: unknown[] = [];
+    let go!: () => void;
+    const stopped = new Promise<void>((r) => (go = r));
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      await stopped;
+      outs.push(await hook("Bash", { command: "npm install lodash" }, "t2"));
+      yield { ...result, subtype: "error_during_execution" };
+    });
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.client.call("session.abort", { session_id: sid });
+    go();
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "interrupted" });
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   });
 

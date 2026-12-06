@@ -51,7 +51,7 @@ sequenceDiagram
 ```
 
 - `cost` được phát **sau mỗi model call**, không phải một lần mỗi lượt. Renderer cộng dồn trong `RunMeter` (`runStatus.addCost`).
-- Abort: `session.abort` chỉ đặt cờ, và Engine kiểm cờ ở đầu vòng. Vì thế "Stopping…" có thể kéo dài tới khi model call hoặc tool hiện tại xong (cải thiện ở S3).
+- Abort: `session.abort` từ chối các thẻ quyền đang chờ và mọi lệnh tới sau đó (không hiện thẻ), rồi dừng CLI. Bấm Dừng lúc lõi còn chuẩn bị lượt thì lõi không gửi tin cho CLI và phát `done` (stop=interrupted) ngay (T-110). "Stopping…" còn lại chỉ là thời gian CLI tự dừng model call đang chạy.
 
 ## State machine lượt
 
