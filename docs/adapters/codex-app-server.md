@@ -13,6 +13,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 - Mỗi phiên một tiến trình `codex app-server` (NDJSON JSON-RPC qua stdio, `windowsHide`). Windows chạy `codex.cmd` qua shell với tham số cố định `app-server`.
 - Mở phiên: `initialize` (`capabilities.experimentalApi` luôn bật: `dynamicTools` cần nó), `initialized`, rồi `thread/start` hoặc `thread/resume` (`StartOptions.resume`). `ready.backendSessionId` = `thread.id`.
+- Lịch sử (`Backend.history`, T-123): lõi chết giữa lượt thì lúc mở lại chat, adapter mở một `app-server` ngắn, `thread/read { includeTurns: true }`; item có cùng dạng và id với `item/completed` trực tiếp (kiểm thật 0.173.0), nên câu trả lời khớp theo `ref`. Lệnh bị từ chối không có trong lịch sử. Lượt `completed` → câu trả lời cuối mang `stop: "end_turn"`. Chuyển đổi: `backends/codex/history.ts`.
 - Không thấy `codex` → `start` ném lỗi "Codex CLI not found: install it … and run `codex login`"; `delegate` trả lỗi đó cho AI cha.
 - Đăng nhập: Codex tự đọc `~/.codex` (ChatGPT). Lỗi `unauthorized` → `error auth_required` ("chạy `codex login`").
 

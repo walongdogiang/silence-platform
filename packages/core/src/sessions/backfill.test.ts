@@ -92,6 +92,29 @@ describe("planBackfill", () => {
     expect(p.turn).toBeUndefined();
     expect(p.records).toEqual([{ type: "dispatch_end", id: "d1", ok: false, ms: 0, summary: LOST_DISPATCH, backfilled: true }]);
   });
+
+  it("history ids differ from the live ones (agy): the written answer is matched by its text (T-123)", () => {
+    const recs = [...RECORDS().slice(0, 5), rec({ type: "assistant", turn: 2, cli: "agy", text: "working\n", ref: "s:1" })];
+    const hist = [u("one"), a("history:1", "first"), u("two"), a("history:2", "working"), t("history:2", "write", "b.txt"), a("history:3", "all done")];
+    const p = planBackfill(recs, hist, "agy");
+    expect(p.records).toEqual([
+      { type: "tool", turn: 2, cli: "agy", name: "write", summary: "write b.txt", ok: true, backfilled: true },
+      { type: "assistant", turn: 2, cli: "agy", text: "all done", ref: "history:3", backfilled: true },
+    ]);
+    expect(p.stop).toBe("lost");
+  });
+
+  it("the prompt in the history carries text before the typed one (agy's first prompt) (T-123)", () => {
+    const recs = RECORDS().slice(0, 5);
+    const p = planBackfill(recs, [u("rules\n\n---\n\none"), a("h1", "first"), u("rules\n\n---\n\ntwo"), a("h2", "hello")], "agy");
+    expect(p.records).toEqual([{ type: "assistant", turn: 2, cli: "agy", text: "hello", ref: "h2", backfilled: true }]);
+  });
+
+  it("a file change with several paths (Codex) counts every path as edited (T-123)", () => {
+    const recs = RECORDS().slice(0, 5);
+    const hist: HistoryItem[] = [u("two"), { kind: "tool", ref: "i1", name: "edit", args: { paths: ["x.ts", "y.ts"] }, ok: true }];
+    expect(planBackfill(recs, hist, "codex").edited).toEqual(["x.ts", "y.ts"]);
+  });
 });
 
 describe("toHistory (Claude transcript)", () => {
@@ -183,5 +206,14 @@ describe("backfill", { timeout: 30_000 }, () => {
     expect(types.slice(-1)).toEqual(["turn_end"]);
     expect(types).not.toContain("turn_files");
     expect((await chats.read("c2")).at(-1)).toMatchObject({ stop: "lost", backfilled: true });
+  });
+
+  it("reading the history fails: the turn is still closed as lost (T-123)", async () => {
+    const root = repo();
+    const chats = new ChatLog(tmp("backfill-data-"));
+    await setup(root, chats, "c3", false);
+    const failing: Backend = { ...fakeBackend(null), history: async () => { throw new Error("app-server gone"); } };
+    await backfill({ chats, chat: "c3", cwd: root, cli: "codex", backend: failing, session: "c-1" });
+    expect((await chats.read("c3")).at(-1)).toMatchObject({ type: "turn_end", stop: "lost", backfilled: true });
   });
 });

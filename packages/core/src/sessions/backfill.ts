@@ -23,6 +23,11 @@ export interface BackfillPlan {
 }
 
 const isEdit = (name: string) => name === "edit" || name === "write";
+/** Paths of an edit/write call: `path`, or `paths` of a Codex file change. */
+const editedPaths = (args: Record<string, unknown>): string[] =>
+  typeof args.path === "string" ? [args.path] : Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string") : [];
+/** How long reading a CLI's history may take before the turn is closed without it. */
+export const HISTORY_TIMEOUT_MS = 30_000;
 
 /**
  * What to append, from the chat's records and the CLI's history (`null` = the CLI cannot read it).
@@ -51,7 +56,8 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
   for (const it of items) {
     if (it.kind === "assistant") {
       const w = left[0];
-      if (w?.type === "assistant" && w.ref === it.ref) left.shift();
+      // Same id, or same text when the CLI's history has other ids than its live stream (agy).
+      if (w?.type === "assistant" && (w.ref === it.ref || w.text.trim() === it.text.trim())) left.shift();
       else out.push({ type: "assistant", turn, cli, text: it.text, ref: it.ref, backfilled: true });
       continue;
     }
@@ -64,7 +70,7 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
       continue;
     }
     out.push({ type: "tool", turn, cli, name: it.name, summary, ok: it.ok, backfilled: true });
-    if (isEdit(it.name) && typeof it.args.path === "string") edited.push(it.args.path);
+    if (isEdit(it.name)) edited.push(...editedPaths(it.args));
   }
   const last = items.at(-1);
   const stop = last?.kind === "assistant" && last.stop === "end_turn" ? "end_turn" : "lost";
@@ -74,7 +80,9 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
 /**
  * History items of the unfinished turn, after its prompt and up to the next typed prompt (a prompt
  * typed outside 5ilence is not imported). The prompt: the one just before the first message the core
- * already wrote, else the last whose text starts with the turn's text. Null when it cannot be found.
+ * already wrote, found by id; else (no answer written yet, or the history has other ids, as agy's) the
+ * last whose text contains the turn's text (agy's first prompt carries 5ilence's instructions before
+ * it). Null when it cannot be found.
  */
 function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?: string }>, text: string): HistoryItem[] | null {
   const firstRef = written.find((r) => r.type === "assistant" && r.ref)?.ref;
@@ -82,11 +90,12 @@ function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?
   if (firstRef) {
     const at = history.findIndex((h) => h.kind !== "user" && h.ref === firstRef);
     if (at >= 0) for (let k = at - 1; k >= 0 && start < 0; k--) if (history[k]!.kind === "user") start = k;
-  } else {
+  }
+  if (start < 0) {
     const want = text.trim();
     for (let k = history.length - 1; k >= 0 && start < 0; k--) {
       const h = history[k]!;
-      if (h.kind === "user" && want && h.text.trim().startsWith(want)) start = k;
+      if (h.kind === "user" && want && h.text.includes(want)) start = k;
     }
   }
   if (start < 0) return null;
@@ -106,6 +115,19 @@ export interface BackfillOptions {
   snapshot?: SnapshotFn;
 }
 
+/** The CLI's history, or null when reading it fails or takes too long: the turn is then closed as lost. */
+async function readHistory(read: NonNullable<Backend["history"]>, session: string, cwd: string): Promise<HistoryItem[] | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HISTORY_TIMEOUT_MS)));
+  try {
+    return await Promise.race([read(session, cwd), late]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Fill in and close the chat's unfinished turn, close dead hand-offs. Returns the records written. */
 export async function backfill(o: BackfillOptions): Promise<number> {
   const records = await o.chats.read(o.chat);
@@ -113,7 +135,7 @@ export async function backfill(o: BackfillOptions): Promise<number> {
     const u = [...records].reverse().find((r) => r.type === "user") as { turn: number } | undefined;
     return u !== undefined && !records.some((r) => r.type === "turn_end" && r.turn === u.turn);
   })();
-  const history = hasOpen && o.session && o.backend?.history ? await o.backend.history(o.session, o.cwd) : null;
+  const history = hasOpen && o.session && o.backend?.history ? await readHistory(o.backend.history.bind(o.backend), o.session, o.cwd) : null;
   const plan = planBackfill(records, history, o.cli);
   let n = 0;
   const put = async (b: ChatBody) => {
