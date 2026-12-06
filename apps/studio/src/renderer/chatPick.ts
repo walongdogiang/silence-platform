@@ -52,3 +52,12 @@ export function withCli(pick: ChatPick, cli: CliId, def: ChatPick): ChatPick {
 export function promptPick(pick: ChatPick): { model: string; effort: Effort } {
   return { model: pick.model === "auto" ? "" : pick.model, effort: pick.effort };
 }
+
+/**
+ * Should the picker ask the core for this AI's models (T-140)? Yes when nothing usable is known and
+ * no ask is in flight: never asked yet, or the last answer was empty (CLI slow to start, not logged
+ * in, or failed; the core retries a failed CLI after a minute).
+ */
+export function needsModelList(list: readonly unknown[] | undefined, loading: boolean | undefined): boolean {
+  return !loading && !list?.length;
+}

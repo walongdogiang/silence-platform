@@ -5,6 +5,7 @@ Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra 
 
 2026-12-07 · T-133 AI review theo từng chat: 0–3 AI, mỗi AI kèm model · PR #200 · [chi tiết](tasks/archive/T-133-per-chat-reviewers.md)
 2026-12-07 · T-134 Mặc định review tự động thành "không", sửa ADR 0007 · bỏ: gộp vào T-133 · [chi tiết](tasks/archive/T-134-review-default-off.md)
+2026-12-07 · T-140 Menu model của Codex/agy chỉ có dòng mặc định · PR #199 · [chi tiết](tasks/archive/T-140-cli-model-list-retry.md)
 2026-12-06 · T-139 Hàng nút ô nhập chat chuyển xuống dưới ô · PR #198 · [chi tiết](tasks/archive/T-139-composer-toolbar-below.md)
 2026-12-06 · T-132 AI master, model và mức suy nghĩ theo từng chat · PR #196 · [chi tiết](tasks/archive/T-132-per-chat-model.md)
 2026-12-06 · T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy) · PR #195 · [chi tiết](tasks/archive/T-103-multi-ai/README.md)

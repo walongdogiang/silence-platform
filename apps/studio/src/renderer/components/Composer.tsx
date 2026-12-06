@@ -129,6 +129,10 @@ export function Composer(props: {
   onCli?: (cli: CliId) => void;
   model: string;
   models: ModelInfo[];
+  /** The AI's model list is still being asked (T-140): a "Loading models…" row instead of nothing. */
+  modelsLoading?: boolean;
+  /** Called when the model menu opens (T-140: App asks again if the list came back empty). */
+  onModelMenu?: () => void;
   onModel: (id: string) => void;
   /** Mức suy nghĩ (`session.set_effort`). Không truyền `onEffort` thì ẩn mục Effort. */
   effort?: Effort;
@@ -615,6 +619,7 @@ export function Composer(props: {
             aria-expanded={modelOpen}
             aria-label={t("model.pick")}
             onClick={() => {
+              if (!modelOpen) props.onModelMenu?.();
               setModelOpen((v) => !v);
               setModeOpen(false);
             }}
@@ -738,7 +743,11 @@ export function Composer(props: {
                     </button>
                   );
                 })}
-                {!modelPicker.showAuto && modelPicker.rows.length === 0 ? (
+                {props.modelsLoading && modelPicker.rows.length === 0 && !modelQ ? (
+                  <p className="model-empty model-loading" role="status">
+                    {t("model.loading")}
+                  </p>
+                ) : !modelPicker.showAuto && modelPicker.rows.length === 0 ? (
                   <p className="model-empty">{t("model.none")}</p>
                 ) : null}
               </div>
