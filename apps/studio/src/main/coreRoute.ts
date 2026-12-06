@@ -98,6 +98,12 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
       },
     };
   }
+  // The chat's model per turn (T-132): Claude ids are mapped like `session.create`; Codex / agy ids pass as is.
+  if (method === "session.prompt" && typeof p.model === "string") {
+    const cli = typeof p.cli === "string" ? p.cli : "claude";
+    const model = cli === "claude" ? (toCoreModel(p.model) ?? "") : p.model === "auto" ? "" : p.model;
+    return { to: "core", method, params: { ...p, model } };
+  }
   if (method === "session.set_model") return { to: "core", method, params: { session_id: p.session_id, model: toCoreModel(p.model) ?? "" } };
   // Claude names every session itself: read that name instead of calling a model (T-032.1).
   if (method === "chat.title") return { to: "core", method: "session.title", params: { session_id: p.session_id } };

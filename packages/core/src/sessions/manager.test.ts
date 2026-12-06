@@ -47,6 +47,7 @@ function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; 
       close: () => void calls.close++,
       setPermissionMode: async (m: string) => void calls.modes.push(m),
       setModel: async (m?: string) => void calls.models.push(m),
+      applyFlagSettings: async () => {},
     }) as unknown as Query;
   };
   let n = 0;

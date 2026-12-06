@@ -156,7 +156,9 @@ export type ModelInfo = {
   /** Provider id the picker groups by. */
   provider?: string;
   provider_label?: string;
-  provider_kind?: "openai_compat" | "claude_api" | "claude_cli";
+  provider_kind?: "openai_compat" | "claude_api" | "claude_cli" | "cli";
+  /** The AI's own default model (Codex / agy, T-132). */
+  is_default?: boolean;
   available?: boolean;
   unavailable_reason?: string;
 };

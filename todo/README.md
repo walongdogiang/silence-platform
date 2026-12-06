@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-137
+Mã tiếp theo: T-139
 
 ## Now
 
@@ -34,8 +34,6 @@ Mã tiếp theo: T-137
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-132 AI master + model + mức suy nghĩ theo từng chat, mặc định Claude · Opus · medium · [chi tiết](tasks/T-132-per-chat-model.md)
-
 
 ## Later
 
@@ -44,6 +42,8 @@ Mã tiếp theo: T-137
 - T-133 AI review theo từng chat: 0/1/nhiều, mỗi AI kèm model bắt buộc, gộp T-131 · [chi tiết](tasks/T-133-per-chat-reviewers.md) · blocked-by: T-132
 - T-134 Mặc định review tự động thành "không", sửa ADR 0007 · [chi tiết](tasks/T-134-review-default-off.md) · blocked-by: T-133
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8
+- T-137 Fork một chat chép cả AI · model · mức suy nghĩ của chat gốc (`ChatThread.cli`/`model`/`effort`); hiện chat fork lấy mặc định mới (phát sinh T-132)
+- T-138 Bỏ RPC `session.set_model` ở lõi, protocol và `coreRoute.ts`: Studio không gọi nữa từ T-132 (lượt mang `model`/`effort`); làm cùng T-120 (phát sinh T-132)
 - T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
 - T-120 Bỏ cờ cũ `restore_files` của `session.rewind` ở lõi và protocol (Studio không dùng nữa từ T-103.14; phát sinh T-103.14)
 - T-121 Giữ nút "Undo rewind" khi mở lại chat: Studio đọc bản ghi `rewind` cuối trong `chat.jsonl` (lõi vẫn hoàn tác được tới lượt kế; phát sinh T-103.14)

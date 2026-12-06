@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CHAT_PICK, normalizePick, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+
+const def = DEFAULT_CHAT_PICK;
+
+describe("chat pick (T-132)", () => {
+  it("the first default is Claude · Opus · Medium", () => {
+    expect(def).toEqual({ cli: "claude", model: "claude-opus@cli", effort: "medium" });
+  });
+
+  it("each chat keeps its own pick; no chat open → the Settings default", () => {
+    const a = threadPick({ cli: "codex", model: "gpt-a", effort: "high" }, def);
+    const b = threadPick({ cli: "claude", model: "claude-sonnet@cli", effort: "low" }, def);
+    expect(a).toEqual({ cli: "codex", model: "gpt-a", effort: "high" });
+    expect(b).toEqual({ cli: "claude", model: "claude-sonnet@cli", effort: "low" });
+    expect(threadPick(undefined, def)).toEqual(def);
+  });
+
+  it("a chat saved before T-132: Claude chats take the default, others their AI's own default", () => {
+    expect(threadPick({}, def)).toEqual(def);
+    expect(threadPick({ cli: "agy" }, def)).toEqual({ cli: "agy", model: "auto", effort: "auto" });
+    const codexDefault: ChatPick = { cli: "codex", model: "gpt-a", effort: "low" };
+    expect(threadPick({ cli: "codex" }, codexDefault)).toEqual(codexDefault);
+  });
+
+  it("switching the AI starts it on its default; the same AI keeps the pick", () => {
+    const pick: ChatPick = { cli: "claude", model: "claude-haiku@cli", effort: "high" };
+    expect(withCli(pick, "claude", def)).toBe(pick);
+    expect(withCli(pick, "codex", def)).toEqual({ cli: "codex", model: "auto", effort: "auto" });
+    // Back to Claude: the Settings default, not the pick it had before (user choice 1, 2026-12-06).
+    expect(withCli({ cli: "codex", model: "gpt-a", effort: "low" }, "claude", def)).toEqual(def);
+  });
+
+  it("prompt fields: auto model is empty (the CLI's default)", () => {
+    expect(promptPick({ cli: "codex", model: "auto", effort: "auto" })).toEqual({ model: "", effort: "auto" });
+    expect(promptPick({ cli: "codex", model: "gpt-a", effort: "low" })).toEqual({ model: "gpt-a", effort: "low" });
+  });
+
+  it("bad stored values fall back", () => {
+    expect(normalizePick(null)).toEqual(def);
+    expect(normalizePick({ cli: "x", model: 3, effort: "huge" })).toEqual({ cli: "claude", model: "auto", effort: "auto" });
+    expect(normalizePick({ cli: "agy", model: "gemini-4-hydrogen", effort: "xhigh" })).toEqual({ cli: "agy", model: "gemini-4-hydrogen", effort: "xhigh" });
+  });
+});

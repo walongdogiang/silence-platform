@@ -17,6 +17,8 @@ interface Started {
   opts: StartOptions;
   sent: string[];
   closed: boolean;
+  /** `setModel(model, effort)` calls (T-132). */
+  picks: Array<[string | undefined, string | undefined]>;
 }
 
 /** A CLI that answers every message with "<id> answer <n>" and ends the turn with `stop` (default completed). */
@@ -27,7 +29,7 @@ function fakeCli(id: string, o: { fail?: () => boolean; stop?: () => StopReason 
     info: { id, version: "0", capabilities: {} as never },
     start: async (opts, hooks) => {
       if (o.fail?.()) throw new Error(`${id} CLI not found`);
-      const st: Started = { opts, sent: [], closed: false };
+      const st: Started = { opts, sent: [], closed: false, picks: [] };
       started.push(st);
       const session = opts.resume?.backendSessionId ?? `${id}-s${started.length}`;
       return {
@@ -41,6 +43,7 @@ function fakeCli(id: string, o: { fail?: () => boolean; stop?: () => StopReason 
           }, 1);
         },
         interrupt: async () => {},
+        setModel: async (model, effort) => void st.picks.push([model, effort]),
         close: async () => void (st.closed = true),
       };
     },
@@ -61,9 +64,9 @@ function setup(backends: Record<string, Backend>, dataDir = tmp("switch-data-"),
     events.push(ev);
     if (ev.type === "done") waiter?.();
   });
-  const turn = async (sid: string, text: string, cli?: string) => {
+  const turn = async (sid: string, text: string, cli?: string, pick?: { model?: string; effort?: string }) => {
     const done = new Promise<void>((r) => (waiter = r));
-    await client.call("session.prompt", { session_id: sid, text, ...(cli ? { cli } : {}) });
+    await client.call("session.prompt", { session_id: sid, text, ...(cli ? { cli } : {}), ...(pick ?? {}) });
     await done;
     await core.sessions.settle();
   };
@@ -86,7 +89,7 @@ describe("switching the AI of a chat (T-103.5)", () => {
     ]);
   });
 
-  it("Claude → Codex → Claude: each CLI gets only the turns it did not see; modes are kept; the chat model stays with Claude", async () => {
+  it("Claude → Codex → Claude: each CLI gets only the turns it did not see; modes are kept; each CLI starts on the turn's model pick", async () => {
     const claude = fakeCli("claude");
     const codex = fakeCli("codex");
     const t = setup({ claude: claude.backend, codex: codex.backend });
@@ -105,10 +108,10 @@ describe("switching the AI of a chat (T-103.5)", () => {
     expect(toCodex).toContain("[turn 1 · claude] claude answer 1");
     expect(toCodex.endsWith("\n\nsecond")).toBe(true);
 
-    await t.turn(sid, "third", "claude");
+    await t.turn(sid, "third", "claude", { model: "opus", effort: "high" });
     // Claude resumes its own session (from the chat's link) and gets only the Codex turn.
     expect(claude.started[1]!.opts.resume).toEqual({ backendSessionId: "claude-s1", fork: false });
-    expect(claude.started[1]!.opts.model).toBe("opus");
+    expect(claude.started[1]!.opts).toMatchObject({ model: "opus", effort: "high" });
     const toClaude = claude.started[1]!.sent[0]!;
     expect(toClaude).not.toContain("[turn 1 ·");
     expect(toClaude).toContain("[turn 2 · user] second");
@@ -198,5 +201,78 @@ describe("switching the AI of a chat (T-103.5)", () => {
     await again.turn(sid, "three");
     // Resumed and it took the last turn: nothing to add.
     expect(codex.started[0]!.sent).toEqual(["three"]);
+  });
+});
+
+describe("model and effort per chat turn (T-132)", () => {
+  it("same CLI: a changed pick reaches it before the turn, an unchanged one is not sent again; the chat records it", async () => {
+    const claude = fakeCli("claude");
+    const t = setup({ claude: claude.backend });
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws, model: "opus" });
+    await t.turn(sid, "one", "claude", { model: "opus" });
+    await t.turn(sid, "two", "claude", { model: "sonnet", effort: "low" });
+    await t.turn(sid, "three", "claude", { model: "sonnet", effort: "low" });
+    await t.turn(sid, "four", "claude", { model: "" });
+    expect(claude.started).toHaveLength(1);
+    expect(claude.started[0]!.picks).toEqual([
+      ["sonnet", "low"],
+      [undefined, undefined],
+    ]);
+    expect((await t.chat(sid)).filter((r) => r.type === "user").map((r) => r.type === "user" && [r.model, r.effort])).toEqual([
+      ["opus", undefined],
+      ["sonnet", "low"],
+      ["sonnet", "low"],
+      [undefined, undefined],
+    ]);
+  });
+
+  it("switching CLI: the new one starts on the turn's pick; without one, on its own default (not the old CLI's model)", async () => {
+    const claude = fakeCli("claude");
+    const codex = fakeCli("codex");
+    const t = setup({ claude: claude.backend, codex: codex.backend });
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws, model: "opus", effort: "high" });
+    await t.turn(sid, "one");
+    expect(claude.started[0]!.opts).toMatchObject({ model: "opus", effort: "high" });
+    await t.turn(sid, "two", "codex", { model: "gpt-x", effort: "xhigh" });
+    expect(codex.started[0]!.opts).toMatchObject({ model: "gpt-x", effort: "xhigh" });
+    expect(codex.started[0]!.picks).toEqual([]);
+    await t.turn(sid, "three", "claude");
+    expect(claude.started[1]!.opts.model).toBeUndefined();
+    expect(claude.started[1]!.opts.effort).toBeUndefined();
+  });
+
+  it("an unknown effort is dropped (the CLI's default), the model is kept", async () => {
+    const claude = fakeCli("claude");
+    const t = setup({ claude: claude.backend });
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.turn(sid, "one", "claude", { model: "haiku", effort: "auto" });
+    expect(claude.started[0]!.picks).toEqual([["haiku", undefined]]);
+  });
+});
+
+describe("models.list per CLI (T-132)", () => {
+  it("Codex / agy: the backend's own list, asked once per run; a CLI that cannot list gives an empty list", async () => {
+    const claude = fakeCli("claude");
+    const codex = fakeCli("codex");
+    let asked = 0;
+    codex.backend.listModels = async () => {
+      asked++;
+      return [{ id: "gpt-a", label: "GPT A", efforts: ["low"], defaultEffort: "low", isDefault: true }];
+    };
+    const agy = fakeCli("agy");
+    agy.backend.listModels = async () => {
+      throw new Error("agy not found");
+    };
+    const t = setup({ claude: claude.backend, codex: codex.backend, agy: agy.backend });
+    type List = { models: Array<{ id: string; provider: string }>; source: string };
+    const a = await t.client.call<List>("models.list", { cli: "codex" });
+    await t.client.call<List>("models.list", { cli: "codex" });
+    expect(a.models.map((m) => [m.id, m.provider])).toEqual([["gpt-a", "codex"]]);
+    expect(asked).toBe(1);
+    expect(await t.client.call<List>("models.list", { cli: "agy" })).toEqual({ models: [], source: "fallback" });
+    const c = await t.client.call<List>("models.list", {});
+    expect(c.source).toBe("fallback");
+    expect(c.models[0]!.id).toBe("claude-opus@cli");
+    await expect(t.client.call("models.list", { cli: "nope" })).rejects.toThrow(/unknown backend/);
   });
 });

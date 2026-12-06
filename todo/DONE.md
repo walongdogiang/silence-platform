@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-06 · T-132 AI master, model và mức suy nghĩ theo từng chat · PR #196 · [chi tiết](tasks/archive/T-132-per-chat-model.md)
 2026-12-06 · T-103 Đa AI: các AI tự giao việc cho nhau (Claude, Codex, agy) · PR #195 · [chi tiết](tasks/archive/T-103-multi-ai/README.md)
 2026-12-06 · T-103.6 Giao việc được sửa file, lõi chạy lại lệnh kiểm · bỏ: hoãn, AI master viết code (mở lại: T-136) · [chi tiết](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 2026-12-06 · T-131 Review tự động không chọn AI đang hết quota · bỏ: gộp vào T-133

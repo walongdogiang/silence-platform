@@ -66,7 +66,8 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 ## Giới hạn hiện tại
 
-- Không có `contextUsage`, `setModel`, fork, ảnh (`capabilities`).
+- Không có `contextUsage`, fork, ảnh (`capabilities`).
+- Model + effort (T-132): `thread/start` nhận `model`; `setModel(model, effort)` nhớ rồi gửi `model`/`effort` trong `turn/start` kế (Codex giữ cho các lượt sau); effort lúc start đi với lượt đầu. Thiếu model/effort = mặc định theo `model/list` (`isDefault`, `defaultReasoningEffort`) vì Codex không có giá trị "về mặc định". Danh sách: `model/list` (bỏ `hidden`); `CodexBackend.listModels` mở một `app-server` ngắn, không cần phiên.
 - Rewind hội thoại (T-103.11): `revertTo(turnId)` → `thread/revert {threadId, beforeTurnId}` (chỉ cắt lịch sử, không trả file); id lượt lấy từ `turn.end.ref` lưu trong `chat.jsonl`. File do lõi trả.
 - Codex chỉ làm **phiên con review** của `delegate` (T-103.2). Làm AI chính của chat (chọn CLI, câu hỏi cho user): T-103.5. Giao Codex sửa file: hoãn (ADR 0007 Decision 10, T-136).
 - macOS/Linux: `untrusted` cho lệnh chỉ đọc "an toàn" chạy không hỏi (theo tài liệu Codex), lõi chỉ thấy qua `item/started`; sandbox `read-only` vẫn giữ. Chưa chạy thật trên hai nền tảng này.

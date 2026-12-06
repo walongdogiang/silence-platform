@@ -29,6 +29,16 @@ describe("routeRpc (T-034: core only)", () => {
     expect(routeRpc("session.set_model", { session_id: "s", model: "gpt-x" }, true)).toEqual({ to: "core", method: "session.set_model", params: { session_id: "s", model: "" } });
   });
 
+  it("session.prompt: the chat's model per turn, Claude ids mapped, Codex / agy ids as is (T-132)", () => {
+    const base = { session_id: "s", text: "x", effort: "high" };
+    expect(routeRpc("session.prompt", { ...base, cli: "claude", model: "claude-opus@cli" }, true)).toEqual({ to: "core", method: "session.prompt", params: { ...base, cli: "claude", model: "opus" } });
+    expect(routeRpc("session.prompt", { ...base, model: "auto" }, true)).toEqual({ to: "core", method: "session.prompt", params: { ...base, model: "" } });
+    expect(routeRpc("session.prompt", { ...base, cli: "codex", model: "gpt-a" }, true)).toEqual({ to: "core", method: "session.prompt", params: { ...base, cli: "codex", model: "gpt-a" } });
+    expect(routeRpc("session.prompt", { ...base, cli: "agy", model: "auto" }, true)).toEqual({ to: "core", method: "session.prompt", params: { ...base, cli: "agy", model: "" } });
+    // No model field: passed through untouched.
+    expect(routeRpc("session.prompt", base, true)).toEqual({ to: "core", method: "session.prompt", params: base });
+  });
+
   it("refuses the removed Engine methods", () => {
     for (const m of ["eval.start", "providers.status", "auto.set_config", "sandbox.status", "proc.list", "cost.summary", "diff.reject", "repo_config.approve"]) {
       expect(routeRpc(m, {}, true)).toEqual({ to: "error", message: `${m} is not available` });

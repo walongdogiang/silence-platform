@@ -1,4 +1,5 @@
 import type { SessionMode } from "./modes";
+import type { Effort } from "./effort";
 import type { ErrorInfo, FilePreview, PermissionRisk, ReviewItem } from "./types";
 export type CheckpointFile = { path: string; before: string; after: string };
 
@@ -88,6 +89,9 @@ export type ChatThread = {
   unread?: boolean;
   /** AI that answers the next turn (T-103.5); missing = Claude. */
   cli?: "claude" | "codex" | "agy";
+  /** Model and effort of this chat's AI (T-132); `auto` = the AI's default; missing = see `chatPick.ts::threadPick`. */
+  model?: string;
+  effort?: Effort;
 };
 
 /** `applied`: Engine already wrote the file (Balanced) — card offers Undo, not Apply/Reject. */

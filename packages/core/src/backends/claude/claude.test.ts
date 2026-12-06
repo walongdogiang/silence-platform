@@ -28,7 +28,7 @@ const CTX = {
 } as never;
 
 function fakeQuery(script: Script) {
-  const calls = { interrupt: 0, close: 0, modes: [] as string[], rewound: [] as string[], ctx: [] as string[] };
+  const calls = { interrupt: 0, close: 0, modes: [] as string[], rewound: [] as string[], ctx: [] as string[], picks: [] as unknown[] };
   let seenOptions: Options | undefined;
   const fn: QueryFn = ({ prompt, options }) => {
     seenOptions = options;
@@ -40,7 +40,8 @@ function fakeQuery(script: Script) {
       interrupt: async () => void calls.interrupt++,
       close: () => void calls.close++,
       setPermissionMode: async (m: string) => void calls.modes.push(m),
-      setModel: async () => {},
+      setModel: async (m?: string) => void calls.picks.push(["model", m]),
+      applyFlagSettings: async (f: unknown) => void calls.picks.push(["flags", f]),
       getContextUsage: async (o?: { detail?: string }) => {
         calls.ctx.push(o?.detail ?? "");
         return CTX;
@@ -70,6 +71,20 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 40000 }, total_cost_usd: 0.009, duration_ms: 1234, stop_reason: "end_turn" };
 
 describe("ClaudeBackend options", () => {
+  it("setModel changes model and effort mid-session; no effort clears it (T-132)", async () => {
+    const fq = fakeQuery(async function* () {});
+    const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ behavior: "allow" }) as never, emit: () => {} });
+    await h.setModel!("sonnet", "low");
+    await h.setModel!(undefined, undefined);
+    expect(fq.calls.picks).toEqual([
+      ["model", "sonnet"],
+      ["flags", { effortLevel: "low" }],
+      ["model", undefined],
+      ["flags", { effortLevel: null }],
+    ]);
+    await h.close();
+  });
+
   it("maps work modes only to SDK modes as strict as the core (T-103.9)", () => {
     expect(toSdkMode("agent")).toBe("default");
     expect(toSdkMode("plan")).toBe("plan");

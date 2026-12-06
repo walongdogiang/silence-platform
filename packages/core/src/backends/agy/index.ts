@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
-import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, Capabilities, Decision, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { breaksStrict, callFiles, callOutput, permissionCall, shown } from "./toolMap.js";
@@ -35,7 +35,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   resume: true,
   fork: false,
   setMode: true,
-  setModel: false,
+  setModel: true,
   partialText: true,
   cost: "none",
   quotaEvents: false,
@@ -107,6 +107,36 @@ function errorCode(message: string): BackendErrorCode {
   return "internal";
 }
 
+const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
+/** One `select` entry of ACP `configOptions` (agy: `model`, `thought_level`, `mode`). */
+type ConfigOption = { id?: unknown; currentValue?: unknown; options?: Array<{ value?: unknown; name?: unknown }> };
+
+function configOption(res: Record<string, unknown> | undefined, id: string): ConfigOption | undefined {
+  const all = Array.isArray(res?.configOptions) ? (res.configOptions as ConfigOption[]) : [];
+  return all.find((o) => o?.id === id);
+}
+
+/**
+ * Models from a `session/new` / `session/load` answer (T-132): the `model` option's values, each with
+ * the `thought_level` levels (agy's effort). The current values are agy's defaults on a new session.
+ */
+export function agyModels(res: Record<string, unknown> | undefined): BackendModel[] {
+  const model = configOption(res, "model");
+  const thought = configOption(res, "thought_level");
+  const efforts = (thought?.options ?? []).map((o) => o.value).filter((v): v is Effort => EFFORTS.includes(v as Effort));
+  const defEffort = EFFORTS.includes(thought?.currentValue as Effort) ? (thought!.currentValue as Effort) : undefined;
+  return (model?.options ?? [])
+    .filter((o) => typeof o.value === "string" && o.value)
+    .map((o) => ({
+      id: o.value as string,
+      label: str(o.name) || (o.value as string),
+      efforts,
+      ...(defEffort ? { defaultEffort: defEffort } : {}),
+      ...(o.value === model!.currentValue ? { isDefault: true } : {}),
+    }));
+}
+
 export class AgyBackend implements Backend {
   readonly info = { id: "agy", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
   /** Set when agy ran a call without asking: agy stays off until the core restarts. */
@@ -132,6 +162,30 @@ export class AgyBackend implements Backend {
       return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], this.opts.env ?? process.env, cwd);
     } catch (e) {
       throw new Error(`${NOT_FOUND_HINT} (${errMsg(e)})`);
+    }
+  }
+
+  /**
+   * Models without a chat (T-132): agy lists them only on a session, so open one in a throwaway folder
+   * (no prompt: nothing runs), read its config options and close it.
+   */
+  async listModels(): Promise<BackendModel[]> {
+    if (this.blockedReason) throw new Error(this.blockedReason);
+    ensureStrictSettings(this.dir());
+    const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-models-"));
+    const rpc = new RpcPeer(this.spawnAgy(tmp), { onRequest: async (m) => { throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`); }, onNotify: () => {}, onExit: () => {} }, "agy acp");
+    try {
+      await rpc.request("initialize", INIT_PARAMS);
+      const res = await rpc.request<Record<string, unknown>>("session/new", { cwd: tmp, mcpServers: [] });
+      await rpc.request("session/close", { sessionId: str(res?.sessionId) }).catch(() => undefined);
+      return agyModels(res);
+    } finally {
+      rpc.close();
+      try {
+        rmSync(tmp, { recursive: true, force: true });
+      } catch {
+        /* temp folder: best effort */
+      }
     }
   }
 
@@ -211,6 +265,10 @@ class AgySession implements SessionHandle {
   private readonly dir: string;
   private sessionId = "";
   private model = "";
+  /** Models and agy's defaults from `session/new` / `session/load` (T-132). */
+  private modelList: BackendModel[] = [];
+  /** Config values sent so far (`model`, `thought_level`): a value already set is not sent again. */
+  private readonly config = new Map<string, string>();
   private running = false;
   private closed = false;
   private interrupting = false;
@@ -277,6 +335,12 @@ class AgySession implements SessionHandle {
       }
       const models = (res?.models ?? {}) as { currentModelId?: unknown };
       this.model = str(models.currentModelId) || "agy";
+      this.modelList = agyModels(res);
+      for (const id of ["model", "thought_level"]) {
+        const v = configOption(res, id)?.currentValue;
+        if (typeof v === "string") this.config.set(id, v);
+      }
+      if (s.model || s.effort) await this.setModel(s.model, s.effort);
     } catch (e) {
       this.rpc.close();
       throw e instanceof Error ? e : new Error(String(e));
@@ -453,6 +517,24 @@ class AgySession implements SessionHandle {
     if (!this.running) return;
     this.interrupting = true;
     this.rpc.notify("session/cancel", { sessionId: this.sessionId });
+  }
+
+  /**
+   * Model and thinking level from the next prompt (T-132), as ACP `session/set_config_option`. A missing
+   * one is agy's default (the value a new session starts with).
+   */
+  async setModel(model?: string, effort?: Effort): Promise<void> {
+    const m = model ?? this.modelList.find((x) => x.isDefault)?.id;
+    const e = effort ?? this.modelList.find((x) => x.id === m)?.defaultEffort;
+    for (const [id, value] of [["model", m], ["thought_level", e]] as const) {
+      if (!value || this.config.get(id) === value) continue;
+      await this.rpc.request("session/set_config_option", { sessionId: this.sessionId, configId: id, value });
+      this.config.set(id, value);
+    }
+  }
+
+  async models(): Promise<BackendModel[]> {
+    return this.modelList;
   }
 
   async setMode(_mode: Mode): Promise<void> {

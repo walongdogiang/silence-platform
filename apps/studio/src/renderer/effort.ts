@@ -14,8 +14,6 @@ export const EFFORT_LABEL: Record<Effort, string> = {
   max: "Max",
 };
 
-const STORE_KEY = "silence.composer.pick.v1";
-
 export function isEffort(v: unknown): v is Effort {
   return v === "auto" || EFFORT_LEVELS.includes(v as EffortLevel);
 }
@@ -87,28 +85,4 @@ export function placeSubmenu(
   const maxTop = Math.max(margin, viewport.h - size.h - margin);
   const top = Math.min(Math.max(row.bottom - size.h, margin), maxTop);
   return { left: Math.max(margin, left), top, side };
-}
-
-export type ComposerPick = { model: string; effort: Effort };
-
-export function loadPick(): ComposerPick {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return { model: "auto", effort: "auto" };
-    const v = JSON.parse(raw) as Partial<ComposerPick>;
-    return {
-      model: typeof v.model === "string" && v.model ? v.model : "auto",
-      effort: isEffort(v.effort) ? v.effort : "auto",
-    };
-  } catch {
-    return { model: "auto", effort: "auto" };
-  }
-}
-
-export function savePick(pick: ComposerPick) {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(pick));
-  } catch {
-    /* storage blocked: the pick just resets on reload */
-  }
 }

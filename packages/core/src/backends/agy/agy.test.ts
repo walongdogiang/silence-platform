@@ -281,3 +281,56 @@ describe("AgyBackend turn", () => {
     expect(t2.events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
   });
 });
+
+describe("AgyBackend model and thinking level (T-132)", () => {
+  // As agy 1.5.23 answers `session/new` (probe 2026-12-06).
+  const CONFIG = {
+    configOptions: [
+      { id: "model", type: "select", currentValue: "gemini-4-hydrogen", options: [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }, { value: "gemini-4-flash", name: "Gemini 4 Flash" }] },
+      { id: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }, { value: "xhigh", name: "Extra" }] },
+      { id: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] },
+    ],
+  };
+  const withConfig = () => {
+    const f = fakeAgy();
+    let n = 0;
+    f.srv.handlers.set("session/new", () => ({ sessionId: `s${++n}`, ...CONFIG }));
+    f.srv.handlers.set("session/set_config_option", () => CONFIG);
+    f.srv.handlers.set("session/close", () => ({}));
+    return f;
+  };
+  const sets = (f: ReturnType<typeof fakeAgy>) => f.srv.sent("session/set_config_option").map((m) => [(m.params as Msg).configId, (m.params as Msg).value]);
+
+  it("models come from config options: each model with the thinking levels; agy's current values are the defaults", async () => {
+    const { h } = await open(withConfig());
+    expect(await h.models!()).toEqual([
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", isDefault: true },
+      { id: "gemini-4-flash", label: "Gemini 4 Flash", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high" },
+    ]);
+  });
+
+  it("a start pick is set before the first prompt; setModel sends only what changed; missing = agy's default", async () => {
+    const f = withConfig();
+    const { h } = await open(f, { model: "gemini-4-flash", effort: "low" });
+    expect(sets(f)).toEqual([
+      ["model", "gemini-4-flash"],
+      ["thought_level", "low"],
+    ]);
+    await h.setModel!("gemini-4-flash", "medium");
+    await h.setModel!(undefined, undefined);
+    expect(sets(f).slice(2)).toEqual([
+      ["thought_level", "medium"],
+      ["model", "gemini-4-hydrogen"],
+      ["thought_level", "high"],
+    ]);
+  });
+
+  it("listModels opens a throwaway session without a prompt and closes it", async () => {
+    const f = withConfig();
+    const list = await new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() }).listModels();
+    expect(list.map((m) => m.id)).toEqual(["gemini-4-hydrogen", "gemini-4-flash"]);
+    expect(f.srv.sent("session/prompt")).toHaveLength(0);
+    expect(f.srv.sent("session/close")).toHaveLength(1);
+    expect(f.spawned[0]).toContain("silence-agy-models-");
+  });
+});

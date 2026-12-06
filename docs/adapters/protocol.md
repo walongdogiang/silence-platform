@@ -36,6 +36,7 @@ client (Studio main/renderer, PWA) ──API lõi──► packages/core ──i
 interface Backend {
   readonly info: { id: string; version: string; capabilities: Capabilities };
   start(opts: StartOptions, hooks: { decide(call: ToolCall): Promise<Decision>; emit(ev: BackendEvent): void }): Promise<SessionHandle>;
+  listModels?(): Promise<BackendModel[]>;  // không cần phiên (T-132): id, label, efforts?, defaultEffort?, isDefault?
 }
 interface SessionHandle {
   send(msg: UserMessage): Promise<void>;   // kết quả đến qua emit
@@ -153,7 +154,8 @@ Ghi `chat.jsonl` lỗi không làm hỏng lượt: client nhận `trace` `chat_l
 
 ## Đổi AI giữa chat (ADR 0007 Decision 3, T-103.5)
 
-- `session.prompt` nhận `cli?` (`claude` | `codex` | `agy`; thiếu = CLI hiện tại). Khác CLI hiện tại thì lõi (`SessionManager.switchCli`), giữa hai lượt: mở phiên của CLI mới, resume phiên trong `link` của nó nếu có (hỏng thì phiên mới), giữ thư mục, work mode và chế độ quyền, đóng phiên cũ. CLI mới không mở được → lượt báo lỗi, chat giữ CLI cũ. `model`/`effort` của chat chỉ truyền cho Claude; Codex, agy chạy model mặc định.
+- `session.prompt` nhận `cli?` (`claude` | `codex` | `agy`; thiếu = CLI hiện tại). Khác CLI hiện tại thì lõi (`SessionManager.switchCli`), giữa hai lượt: mở phiên của CLI mới, resume phiên trong `link` của nó nếu có (hỏng thì phiên mới), giữ thư mục, work mode và chế độ quyền, đóng phiên cũ. CLI mới không mở được → lượt báo lỗi, chat giữ CLI cũ.
+- **Model + effort theo lượt (T-132):** `session.prompt` nhận `model?` (`""` = mặc định của CLI) và `effort?` (`low`…`max`; khác = mặc định); thiếu cả hai = giữ như cũ. Cùng CLI mà khác lượt trước → `handle.setModel(model, effort)` trước khi gửi (audit `model_pick`); đổi CLI → CLI mới mở phiên với `model`/`effort` của lượt (không có thì mặc định của nó, không mang model của CLI cũ). `chat.jsonl` ghi `model`/`effort` trên bản ghi `user`. `models.list {cli}` trả danh sách của từng CLI (`Backend.listModels?()`: Codex `model/list`, agy phiên tạm; không lấy được → danh sách rỗng, thử lại sau 1 phút).
 - **Chuyển giao (delta)** `sessions/delta.ts::buildDelta`: các lượt phiên của CLI đó chưa thấy (sau lượt cuối nó nhận; phiên mới chưa resume thì cả chat), nguyên văn mỗi dòng có tác giả (`[turn 3 · codex] …`), lượt dừng giữa chừng có dòng `stopped: <lý do> · changed: <file từ turn_files>`, tối đa 32 000 ký tự (~8k token) giữ phần mới, bọc trong `<silence-chat-context file="…/chat.jsonl">` kèm câu đánh dấu là dữ liệu, không phải lệnh của user. Đặt trước câu user gõ; `chat.jsonl` chỉ lưu `delta_chars`. Chat một CLI không gửi gì thêm.
 - Chat mở lại dùng CLI của lượt cuối (`ChatState.cli`); `session.list` trả `backend` = CLI đó. `events.jsonl` `session.backend` có `cli`; tên, đổi tên, xoá, lưu trữ chỉ dùng phiên Claude (`backendSession(recs, "claude")`).
 - Rewind/fork trong chat nhiều CLI: không cắt bản ghi của Claude theo số lượt (bản ghi đó chỉ có lượt của Claude); phiên mới nhận các lượt còn giữ qua delta. CLI khác có lượt bị cắt được ghi `link` rỗng.

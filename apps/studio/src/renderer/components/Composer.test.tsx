@@ -59,11 +59,11 @@ describe("Composer AI picker (T-103.5)", () => {
     expect(out).not.toContain("default model</span>");
   });
 
-  it("another AI: the model button is locked to that CLI's default", () => {
-    const out = render({ cli: "codex", onCli: () => {}, model: "opus" });
+  it("another AI: its default model is named after it and the model button works (T-132)", () => {
+    const out = render({ cli: "codex", onCli: () => {}, model: "auto" });
     expect(out).toMatch(/cli-trigger[\s\S]*?>Codex</);
     expect(out).toContain("Codex default model");
-    expect(out).toMatch(/class="model-trigger"[^>]*disabled=""/);
+    expect(out).not.toMatch(/class="model-trigger"[^>]*disabled=""/);
   });
 
   it("no picker without a chat to switch (onCli missing)", () => {

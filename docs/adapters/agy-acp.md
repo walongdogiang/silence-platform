@@ -61,7 +61,8 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 ## Giới hạn hiện tại
 
 - agy chỉ làm **phiên con review** của `delegate` (T-103.3). Làm AI chính của chat (công cụ `delegate` qua MCP, chọn model): T-103.5. Giao agy sửa file: hoãn (ADR 0007 Decision 10, T-136).
-- Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Không có `contextUsage` (agy có `usage_update` `used`/`size`), `setModel`, fork, ảnh, báo quota.
+- Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Không có `contextUsage` (agy có `usage_update` `used`/`size`), fork, ảnh, báo quota.
+- Model + mức suy nghĩ (T-132, thử agy 1.5.23): `configOptions` của `session/new` có `model` và `thought_level` (low/medium/high/xhigh, không có max); `setModel` gửi `session/set_config_option` chỉ khi giá trị đổi, thiếu = giá trị phiên mới bắt đầu. Danh sách chỉ có trên phiên: `AgyBackend.listModels` mở `session/new` ở thư mục tạm (không prompt) rồi `session/close`.
 - Không dùng mode ACP của agy: mode `plan` ghi file kế hoạch vào thư mục agy rồi chờ phản hồi, không phải chế độ chỉ đọc. Ask/Plan do lõi cưỡng chế qua `decide`.
 - `projectConfig: false` chưa có tương đương: agy vẫn có thể nạp file hướng dẫn của repo; mọi lệnh vẫn qua `decide`.
 - macOS/Linux chưa chạy thật.

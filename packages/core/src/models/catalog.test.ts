@@ -20,4 +20,11 @@ describe("models catalog (T-034)", () => {
     const list = catalog(FALLBACK_MODELS);
     expect(list.map((m) => m.id)).toEqual(["claude-opus@cli", "claude-sonnet@cli", "claude-haiku@cli", "claude-fable@cli"]);
   });
+
+  it("Codex / agy models keep their own id, efforts and default (T-132)", () => {
+    const [a, b] = catalog([{ id: "gpt-a", label: "GPT A", efforts: ["low", "high"], defaultEffort: "high", isDefault: true }, { id: "gpt-b", label: "" }], "codex");
+    expect(a).toMatchObject({ id: "gpt-a", label: "GPT A", efforts: ["low", "high"], default_effort: "high", provider: "codex", provider_label: "Codex", provider_kind: "cli", is_default: true });
+    expect(b).toMatchObject({ id: "gpt-b", label: "gpt-b", efforts: [], default_effort: "" });
+    expect(b).not.toHaveProperty("is_default");
+  });
 });

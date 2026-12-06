@@ -1,0 +1,54 @@
+// The AI, model and effort of one chat (T-132). Each chat keeps its own pick on its `ChatThread`;
+// a new chat starts on Settings → "Default for new chats"; switching the AI of a chat starts that AI on
+// its default (user choice 2026-12-06: no per-AI memory inside a chat).
+import { isEffort, type Effort } from "./effort";
+import type { CliId } from "./types";
+
+export type ChatPick = { cli: CliId; model: string; effort: Effort };
+
+const CLI_IDS: CliId[] = ["claude", "codex", "agy"];
+
+/** Settings default before the user changes it: Claude · Opus · Medium. */
+export const DEFAULT_CHAT_PICK: ChatPick = { cli: "claude", model: "claude-opus@cli", effort: "medium" };
+
+export function isCli(v: unknown): v is CliId {
+  return CLI_IDS.includes(v as CliId);
+}
+
+/** A stored pick with bad fields replaced: the CLI from `fallback`, model `auto`, effort `auto`. */
+export function normalizePick(raw: unknown, fallback: ChatPick = DEFAULT_CHAT_PICK): ChatPick {
+  const p = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+  if (!p) return { ...fallback };
+  const cli = isCli(p.cli) ? p.cli : fallback.cli;
+  return {
+    cli,
+    model: typeof p.model === "string" && p.model ? p.model : "auto",
+    effort: isEffort(p.effort) ? p.effort : "auto",
+  };
+}
+
+/** What `cli` starts on in a chat: the Settings default when it names that AI, else the AI's own default. */
+export function startPick(cli: CliId, def: ChatPick): ChatPick {
+  return cli === def.cli ? { ...def } : { cli, model: "auto", effort: "auto" };
+}
+
+/**
+ * The pick of a chat. A chat saved before T-132 has at most `cli`: it gets what that AI starts on.
+ * No chat (nothing open yet) → the Settings default.
+ */
+export function threadPick(t: { cli?: CliId; model?: string; effort?: Effort } | undefined, def: ChatPick): ChatPick {
+  if (!t) return { ...def };
+  const cli = t.cli ?? "claude";
+  if (t.model === undefined && t.effort === undefined) return startPick(cli, def);
+  return { cli, model: t.model || "auto", effort: t.effort && isEffort(t.effort) ? t.effort : "auto" };
+}
+
+/** Switch the chat's AI: the same AI keeps its pick, another one starts on its default. */
+export function withCli(pick: ChatPick, cli: CliId, def: ChatPick): ChatPick {
+  return cli === pick.cli ? pick : startPick(cli, def);
+}
+
+/** `session.prompt` fields: `""` model / `auto` effort = the CLI's default (main maps Claude ids). */
+export function promptPick(pick: ChatPick): { model: string; effort: Effort } {
+  return { model: pick.model === "auto" ? "" : pick.model, effort: pick.effort };
+}
