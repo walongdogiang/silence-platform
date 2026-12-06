@@ -606,6 +606,7 @@ const en = {
   "cli.pick": "AI for this chat",
   "cli.tip": "Which AI answers from the next message. A new AI gets the turns it has not seen.",
   "cli.defaultModel": "{cli} default model",
+  "cli.defaultTip": "The model {cli} uses when you pick none (set in {cli}'s own settings).",
   "composer.files": "Files",
   "composer.voice": "Voice (not wired yet)",
   "composer.stop": "Stop",
