@@ -3,8 +3,9 @@
 // file change is a server → client approval request that waits for `hooks.decide`. A failure is a decline,
 // an unknown request is a JSON-RPC error, never an approval.
 import { spawn } from "node:child_process";
-import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, Decision, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
+import { toCodexHistory } from "./history.js";
 import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall, type CodexFileChange } from "./toolMap.js";
 
 export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
@@ -79,6 +80,28 @@ export class CodexBackend implements Backend {
       await rpc.request("initialize", { clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" }, capabilities: { experimentalApi: true } });
       rpc.notify("initialized");
       return await listCodexModels(rpc);
+    } finally {
+      rpc.close();
+    }
+  }
+
+  /**
+   * The thread's own history (T-123): a short app-server, `thread/read` with its turns. Nothing runs:
+   * a server request on this connection is refused.
+   */
+  async history(backendSessionId: string): Promise<HistoryItem[]> {
+    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)(this.opts.env ?? process.env), {
+      onRequest: async (m) => {
+        throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`);
+      },
+      onNotify: () => {},
+      onExit: () => {},
+    });
+    try {
+      await rpc.request("initialize", { clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" }, capabilities: { experimentalApi: true } });
+      rpc.notify("initialized");
+      const res = await rpc.request<{ thread?: { turns?: unknown } }>("thread/read", { threadId: backendSessionId, includeTurns: true });
+      return toCodexHistory(res?.thread?.turns, (t) => t === PLAN_TURN_NOTE);
     } finally {
       rpc.close();
     }

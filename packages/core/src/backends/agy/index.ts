@@ -12,9 +12,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
-import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
+import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { breaksStrict, callFiles, callOutput, permissionCall, shown } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
@@ -186,6 +187,37 @@ export class AgyBackend implements Backend {
       } catch {
         /* temp folder: best effort */
       }
+    }
+  }
+
+  /**
+   * The session's own history (T-123): a short `agy acp` in the chat's folder, `session/load`, and the
+   * updates agy replays before it answers. No prompt is sent, so nothing runs.
+   */
+  async history(backendSessionId: string, cwd: string): Promise<HistoryItem[]> {
+    if (this.blockedReason) throw new Error(this.blockedReason);
+    ensureStrictSettings(this.dir());
+    const updates: Array<Record<string, unknown>> = [];
+    const rpc = new RpcPeer(
+      this.spawnAgy(cwd),
+      {
+        onRequest: async (m) => {
+          throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`);
+        },
+        onNotify: (m, p) => {
+          const q = (p ?? {}) as { sessionId?: unknown; update?: unknown };
+          if (m === "session/update" && q.sessionId === backendSessionId && q.update && typeof q.update === "object") updates.push(q.update as Record<string, unknown>);
+        },
+        onExit: () => {},
+      },
+      "agy acp",
+    );
+    try {
+      await rpc.request("initialize", INIT_PARAMS);
+      await rpc.request("session/load", { sessionId: backendSessionId, cwd, mcpServers: [] });
+      return toAgyHistory(updates);
+    } finally {
+      rpc.close();
     }
   }
 
@@ -474,7 +506,7 @@ class AgySession implements SessionHandle {
     if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < MAX_DENIED_CONTINUES) {
       this.continues++;
       this.prompt(
-        `5ilence refused these calls:\n${this.denied.map((d) => `- ${d}`).join("\n")}\n\nDo not retry them. Continue the task without them and give your answer.`,
+        `${DENIED_PROMPT_HEAD}\n${this.denied.map((d) => `- ${d}`).join("\n")}\n\nDo not retry them. Continue the task without them and give your answer.`,
       );
       return;
     }

@@ -279,4 +279,41 @@ describe("CodexBackend model and effort (T-132)", () => {
       { id: "gpt-b", label: "GPT B", efforts: ["low"], defaultEffort: "low" },
     ]);
   });
+  it("history reads the thread's turns in a short app-server, as neutral items (T-123)", async () => {
+    const srv = new FakeServer();
+    srv.handlers.set("thread/read", () => ({
+      thread: {
+        id: "th1",
+        turns: [
+          {
+            id: "t1",
+            status: "completed",
+            items: [
+              { type: "userMessage", id: "u1", content: [{ type: "text", text: PLAN_TURN_NOTE }, { type: "text", text: "fix it" }] },
+              { type: "reasoning", id: "r1", summary: [], content: [] },
+              { type: "agentMessage", id: "msg_1", text: "Looking." },
+              { type: "commandExecution", id: "exec-1", command: "\"powershell.exe\" -Command 'git status'", status: "completed", exitCode: 0 },
+              { type: "fileChange", id: "fc-1", status: "completed", changes: [{ path: "a.ts", kind: { type: "update" }, diff: "" }] },
+              { type: "dynamicToolCall", id: "dt-1", tool: "submit_plan", arguments: { markdown: "# Plan" }, status: "completed", success: true },
+              { type: "agentMessage", id: "msg_2", text: "Done." },
+            ],
+          },
+          { id: "t2", status: "inProgress", items: [{ type: "userMessage", id: "u2", content: [{ type: "text", text: "more" }] }, { type: "agentMessage", id: "msg_3", text: "On it" }] },
+        ],
+      },
+    }));
+    const items = await new CodexBackend({ spawnFn: () => srv.proc() }).history("th1");
+    expect(srv.sent("thread/read")[0]!.params).toEqual({ threadId: "th1", includeTurns: true });
+    expect(srv.killed).toBe(true);
+    expect(items).toEqual([
+      { kind: "user", text: "fix it", ref: "u1" },
+      { kind: "assistant", text: "Looking.", ref: "msg_1" },
+      { kind: "tool", name: "shell", args: { command: "git status" }, ok: true, ref: "exec-1" },
+      { kind: "tool", name: "edit", args: { paths: ["a.ts"] }, ok: true, ref: "fc-1" },
+      { kind: "tool", name: "submit_plan", args: { markdown: "# Plan" }, ok: true, ref: "dt-1" },
+      { kind: "assistant", text: "Done.", ref: "msg_2", stop: "end_turn" },
+      { kind: "user", text: "more", ref: "u2" },
+      { kind: "assistant", text: "On it", ref: "msg_3" },
+    ]);
+  });
 });

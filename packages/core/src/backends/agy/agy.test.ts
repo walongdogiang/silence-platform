@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { OPTIONS, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
+import { DENIED_PROMPT_HEAD } from "./history.js";
 import { AgyBackend, STRICT_CHECK_FILE, ensureStrictSettings } from "./index.js";
 
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
@@ -332,5 +333,36 @@ describe("AgyBackend model and thinking level (T-132)", () => {
     expect(f.srv.sent("session/prompt")).toHaveLength(0);
     expect(f.srv.sent("session/close")).toHaveLength(1);
     expect(f.spawned[0]).toContain("silence-agy-models-");
+  });
+
+  it("history replays the session in a short agy acp: prompts, answers cut at tool calls, calls once (T-123)", async () => {
+    const f = fakeAgy();
+    f.srv.handlers.set("session/load", async (p) => {
+      const sid = String(p.sessionId);
+      const text = (sessionUpdate: string, t: string) => f.update(sid, { sessionUpdate, content: { type: "text", text: t } });
+      text("user_message_chunk", "rules\n\n---\n\nfix it");
+      text("agent_thought_chunk", "hmm");
+      text("agent_message_chunk", "Look");
+      text("agent_message_chunk", "ing.");
+      f.update(sid, { sessionUpdate: "tool_call", ...SHELL_DONE });
+      f.update("other", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "not this session" } });
+      text("user_message_chunk", `${DENIED_PROMPT_HEAD}\n- write: no`);
+      f.update(sid, { sessionUpdate: "tool_call", ...READ, status: "in_progress" });
+      f.update(sid, { sessionUpdate: "tool_call_update", ...READ, status: "failed" });
+      text("agent_message_chunk", "Done.");
+      await tick();
+      return {};
+    });
+    const items = await new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() }).history("old1", "C:/repo");
+    expect(f.srv.sent("session/load")[0]!.params).toMatchObject({ sessionId: "old1", cwd: "C:/repo" });
+    expect(f.srv.sent("session/prompt")).toHaveLength(0);
+    expect(f.srv.killed).toBe(true);
+    expect(items).toEqual([
+      { kind: "user", text: "rules\n\n---\n\nfix it" },
+      { kind: "assistant", text: "Looking.", ref: "history:1" },
+      { kind: "tool", name: "shell", args: { command: "git --version" }, ok: true, ref: "history:call_shell" },
+      { kind: "tool", name: "read", args: expect.any(Object), ok: false, ref: "history:call_read" },
+      { kind: "assistant", text: "Done.", ref: "history:2" },
+    ]);
   });
 });
