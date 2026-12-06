@@ -339,6 +339,12 @@ function str(v: unknown): string | undefined {
   return typeof v === "string" && v ? v : undefined;
 }
 
+/** An error's message only (no stack, no env), one line, cut to 300 characters: safe to put in a log (T-141). */
+function whyFailed(e: unknown): string {
+  const msg = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
+  return msg.length > 300 ? `${msg.slice(0, 300)}…` : msg;
+}
+
 /** The name the backend gave a session; "" while it only has the first prompt (not named yet). */
 export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" | "firstPrompt">): string {
   if (x.customTitle?.trim()) return x.customTitle.trim();
@@ -600,20 +606,31 @@ export class SessionManager {
     const known = this.cliModels.get(cli);
     if (known && (known.list || Date.now() - known.at < 60_000)) return known.list;
     let list: BackendModel[] | null = null;
+    // Why each source gave nothing (T-141); logged once when none worked, so an empty picker has a cause.
+    let fromBackend = "not supported";
+    const fromSessions: string[] = [];
     try {
       const got = await this.o.backends[cli]!.listModels?.();
       if (got?.length) list = got;
-    } catch {
+      else if (got) fromBackend = "returned an empty list";
+    } catch (e) {
       // CLI missing or not logged in: try a live session, then give up for a minute.
+      fromBackend = `threw: ${whyFailed(e)}`;
     }
     for (const s of list ? [] : this.sessions.values()) {
       if (s.backend !== cli || !s.handle.models) continue;
-      const got = await s.handle.models().catch(() => [] as BackendModel[]);
+      let why = "returned an empty list";
+      const got = await s.handle.models().catch((e: unknown) => {
+        why = `threw: ${whyFailed(e)}`;
+        return [] as BackendModel[];
+      });
       if (got.length) {
         list = got;
         break;
       }
+      fromSessions.push(why);
     }
+    if (!list) console.warn(`[core] models.list ${cli}: no models (listModels: ${fromBackend}; live session: ${fromSessions.join(", ") || "none"})`);
     this.cliModels.set(cli, { at: Date.now(), list });
     return list;
   }
