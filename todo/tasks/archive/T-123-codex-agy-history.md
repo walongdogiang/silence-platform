@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-103.12]
 branch: feat/T-123-codex-agy-history
-pr:
+pr: 208
 created: 2026-12-06
 updated: 2026-12-07
 ---
