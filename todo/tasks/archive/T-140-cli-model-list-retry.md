@@ -41,4 +41,4 @@ Menu model của Codex/agy không còn trông như "không có model": đang t�
 
 ## Phát sinh
 
-- Lõi nuốt lỗi khi CLI không trả danh sách model (`manager.ts::cliModelList`): nên ghi một dòng log để lần sau biết vì sao rỗng.
+- Lõi nuốt lỗi khi CLI không trả danh sách model (`manager.ts::cliModelList`) → đã thêm Later: T-141.
