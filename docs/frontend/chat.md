@@ -86,6 +86,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 - Nút Fork cạnh Copy trên tin AI đã xong (`!live`); disable khi `busy`.
 - Tạo thread mới: `lines` cắt từ đầu → hết turn đó; title `Fork · …`; `forkedFromId` = thread gốc.
+- Chat fork chép AI · model · effort và danh sách AI review của chat gốc (`chatPick.ts::forkPick`, T-137), không lấy mặc định chat mới; session CLI của fork cũng khởi động bằng model đó.
 - Session mới tạo bằng `session.fork` (protocol 0.1.16): Engine chép lịch sử model của session gốc, cắt đúng chỗ UI cắt, nên model thấy hội thoại trước đó. Session gốc không còn trong bộ nhớ (Engine restart) thì Engine đọc từ log. Engine cũ / lỗi → session trống như trước, ghi cảnh báo ở Output. Chat lõi (mặc định): lõi fork phiên Claude (`forkSession`), xem `docs/adapters/claude-sdk.md` → Rewind, fork.
 - Thread gốc không đổi; không revert file workspace (khác Rewind có trả code).
 

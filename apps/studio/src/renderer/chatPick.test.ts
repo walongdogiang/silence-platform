@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CHAT_PICK, needsModelList, normalizePick, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { DEFAULT_CHAT_PICK, forkPick, needsModelList, normalizePick, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 
 const def = DEFAULT_CHAT_PICK;
 
@@ -50,5 +50,23 @@ describe("needsModelList (T-140)", () => {
     expect(needsModelList([], true)).toBe(false);
     expect(needsModelList(undefined, true)).toBe(false);
     expect(needsModelList([{ id: "gpt" }], false)).toBe(false);
+  });
+});
+
+describe("forkPick (T-137)", () => {
+  const def: ChatPick = { cli: "claude", model: "claude-opus@cli", effort: "medium" };
+
+  it("a fork starts on the parent's AI, model and effort, not the Settings default", () => {
+    expect(forkPick({ cli: "codex", model: "gpt-a", effort: "high" }, def)).toEqual({ cli: "codex", model: "gpt-a", effort: "high" });
+    expect(forkPick({ cli: "agy", model: "auto", effort: "auto" }, def)).toEqual({ cli: "agy", model: "auto", effort: "auto" });
+  });
+
+  it("a parent saved before T-132 forks onto what its AI starts on", () => {
+    expect(forkPick({ cli: "codex" }, def)).toEqual({ cli: "codex", model: "auto", effort: "auto" });
+    expect(forkPick({}, def)).toEqual(def);
+  });
+
+  it("no parent found: the Settings default", () => {
+    expect(forkPick(undefined, def)).toEqual(def);
   });
 });

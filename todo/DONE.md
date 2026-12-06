@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-07 · T-137 Fork chép AI · model · effort của chat gốc · PR #207 · [chi tiết](tasks/archive/T-137-fork-keeps-pick.md)
 2026-12-07 · T-130 claim --takeover chuyển cả chủ worktree · PR #206 · [chi tiết](tasks/archive/T-130-takeover-owner.md)
 2026-12-07 · T-110 Nút Dừng không dừng ngay khi lượt vừa bắt đầu · PR #205 · [chi tiết](tasks/archive/T-110-stop-turn.md)
 2026-12-07 · T-141 Lõi ghi log khi Codex/agy không trả danh sách model · PR #204 · [chi tiết](tasks/archive/T-141-model-list-log.md)

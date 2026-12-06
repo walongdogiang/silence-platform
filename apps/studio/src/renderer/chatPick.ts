@@ -43,6 +43,11 @@ export function threadPick(t: { cli?: CliId; model?: string; effort?: Effort } |
   return { cli, model: t.model || "auto", effort: t.effort && isEffort(t.effort) ? t.effort : "auto" };
 }
 
+/** A fork starts on its parent's AI, model and effort (T-137); parent not found → the Settings default. */
+export function forkPick(parent: { cli?: CliId; model?: string; effort?: Effort } | undefined, def: ChatPick): ChatPick {
+  return threadPick(parent, def);
+}
+
 /** Switch the chat's AI: the same AI keeps its pick, another one starts on its default. */
 export function withCli(pick: ChatPick, cli: CliId, def: ChatPick): ChatPick {
   return cli === pick.cli ? pick : startPick(cli, def);
