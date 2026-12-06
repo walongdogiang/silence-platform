@@ -40,7 +40,7 @@ import {
   isChildId,
   parentOf,
 } from "./todo-events.mjs";
-import { chatOf, isIdle, toplevelOf, mainRootOf, setOwner, ensureChat, wtKey, worktreesHome, normPath } from "./todo-owner.mjs";
+import { chatOf, inherits, isIdle, toplevelOf, mainRootOf, setOwner, ensureChat, wtKey, worktreesHome, normPath } from "./todo-owner.mjs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -137,7 +137,8 @@ export function claim(book, task, session, { takeover = false, force = false, wo
   if (mine) return { ok: false, msg: `Phiên này đang giữ ${mine}. Mỗi phiên một việc: đóng hoặc release ${mine} trước.` };
   // Cùng một chat được app mở lại với mã phiên mới (T-020): nhận lại việc, không cần hỏi.
   const me = chatOf(book, session);
-  const sameChat = !!cur && !!me && chatOf(book, cur.session) === me;
+  // Đổi model trong app = phiên fork có chat mới; nhận lại khi phiên cũ im từ lúc phiên này bắt đầu (T-036).
+  const sameChat = !!cur && ((!!me && chatOf(book, cur.session) === me) || inherits(book, session, cur.session, cur.lastSeen));
   if (cur && !takeover && !sameChat)
     return { ok: false, msg: `${task} đang do phiên ${short(cur.session)} giữ (${cur.worktree ?? "?"}, hoạt động ${ago(cur.lastSeen, now)}). Hỏi user rồi dùng /todo resume ${task}.` };
   if (cur && takeover && !sameChat && !force && !isIdle(cur, now))

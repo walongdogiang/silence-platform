@@ -423,6 +423,67 @@ test("hook: pre trả deny/ask đúng khuôn docs; post ghi chủ; sửa file kh
   assert.equal(b3.worktrees["d:/r/wt/t-1"].branch, "feat/T-1");
 });
 
+// T-036: số liệu thật T-126 (2026-12-06). Đổi model trong app → phiên mới d95→fb8, SessionStart `source: "fork"`,
+// transcript mới chép lịch sử và có `derived-from` nêu phiên cha. Phiên cũ không hoạt động gì sau đó.
+test("T-036: chat mở lại sau đổi model được commit và nhận lại việc trong worktree của mình; fork thật cha còn chạy thì không", () => {
+  const dir = mkdtempSync(nodePath.join(tmpdir(), "t036-"));
+  const OLD = "d95ba80b-2869-4934-8fca-33281abc7407";
+  const NEW = "fb8cf176-8595-4688-af46-fdf85512974c";
+  const LAUNCH = "6f2317e0-ea95-4999-8bd9-b2bbd8cf9e89";
+  const msg = (sid) => `{"parentUuid":null,"type":"user","uuid":"fdf933d2-b1c4-4dec-9188-f3354dcccb5c","sessionId":"${sid}"}`;
+  const oldTr = nodePath.join(dir, `${OLD}.jsonl`);
+  const newTr = nodePath.join(dir, `${NEW}.jsonl`);
+  wf(oldTr, `{"type":"derived-from","v":1,"sessionId":"${OLD}","sessions":[{"type":"claude_code_session","id":"${LAUNCH}","via":"launch","started":"${OLD}"}]}\n${msg(OLD)}\n`);
+  wf(
+    newTr,
+    `{"type":"custom-title","customTitle":"T-126","sessionId":"${NEW}"}\n` +
+      `{"type":"derived-from","v":1,"sessionId":"${NEW}","sessions":[{"type":"claude_code_session","id":"${LAUNCH}","via":"launch","started":"${OLD}"},{"type":"claude_code_session","id":"${OLD}","via":"fork"},{"type":"claude_code_session","id":"${LAUNCH}","via":"launch","started":"${NEW}"}]}\n` +
+      `${msg(NEW)}\n`,
+  );
+  const W = "D:/r/wt/T-126";
+  const deps = { mainRootOf: () => "D:/r/main", toplevelOf: (d) => (String(d).startsWith(W) ? W : null), branchOf: () => "fix/T-126" };
+  const commit = { tool_name: "PowerShell", tool_input: { command: `git -C ${W} commit -m x` } };
+  const setup = () => {
+    const book = emptyBook();
+    const old = { session_id: OLD, transcript_path: oldTr, cwd: W };
+    handle("post", { ...old, ...commit }, book, deps, t0); // phiên cũ tạo worktree, commit
+    assert.ok(claim(book, "T-126", OLD, { worktree: W, now: t0 }).ok);
+    handle("stop", old, book, deps, hours(0.1)); // phiên cũ trả lời xong
+    // Đổi model: phiên mới bắt đầu (SessionStart, source fork)
+    ensureChat(book, { session: NEW, transcript: newTr, source: "fork" }, undefined, hours(0.11));
+    return { book, old, neu: { session_id: NEW, transcript_path: newTr, cwd: W } };
+  };
+
+  // Mở lại: commit được, nhận lại việc không cần --takeover; phiên cũ sống lại thì bị chặn
+  {
+    const { book, old, neu } = setup();
+    assert.equal(handle("pre", { ...neu, ...commit }, book, deps, hours(0.2)).output, undefined);
+    handle("post", { ...neu, ...commit }, book, deps, hours(0.2));
+    assert.equal(book.worktrees[W.toLowerCase()].session, NEW);
+    assert.equal(book.moved[OLD], undefined);
+    const r = claim(book, "T-126", NEW, { now: hours(0.2) });
+    assert.ok(r.ok, r.msg);
+    assert.equal(book.claims["T-126"].session, NEW);
+    assert.equal(handle("pre", { ...old, ...commit }, book, deps, hours(0.3)).output.hookSpecificOutput.permissionDecision, "deny");
+  }
+
+  // Fork thật: phiên cha còn chạy sau khi phiên con bắt đầu → vẫn chặn, không nhận việc
+  {
+    const { book, old, neu } = setup();
+    handle("pre", { ...old, tool_name: "Bash", tool_input: { command: "ls" } }, book, deps, hours(0.15));
+    assert.equal(handle("pre", { ...neu, ...commit }, book, deps, hours(0.2)).output.hookSpecificOutput.permissionDecision, "deny");
+    assert.equal(claim(book, "T-126", NEW, { now: hours(0.2) }).ok, false);
+  }
+
+  // Fork thật chỉ hỏi bên lề (không đụng worktree): chat cha làm tiếp bình thường
+  {
+    const { book, old, neu } = setup();
+    handle("pre", { ...neu, tool_name: "Bash", tool_input: { command: "git status" } }, book, deps, hours(0.2));
+    assert.equal(book.worktrees[W.toLowerCase()].session, OLD);
+    assert.equal(handle("pre", { ...old, ...commit }, book, deps, hours(0.3)).output, undefined);
+  }
+});
+
 test("hook: JSON hỏng / thiếu session → exit 0, không in gì", async () => {
   const { spawnSync } = await import("node:child_process");
   for (const stdin of ["{hỏng", "", '{"tool_name":"Bash"}']) {
