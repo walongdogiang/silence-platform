@@ -1,6 +1,5 @@
 import {
   ArrowUp,
-  AudioLines,
   Bug,
   Check,
   ChevronDown,
@@ -11,7 +10,6 @@ import {
   ImagePlus,
   Infinity as InfinityIcon,
   List,
-  Mic,
   Minus,
   Paperclip,
   Search,
@@ -148,8 +146,7 @@ export function Composer(props: {
   const t = useT();
   const [modeOpen, setModeOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const [cliOpen, setCliOpen] = useState(false);
-  const cliRef = useRef<HTMLDivElement>(null);
+  const cliName = props.cli && props.onCli ? (CLIS.find((c) => c.id === props.cli)?.name ?? props.cli) : null;
   /** Another AI than Claude (its "Default" row names it; images are not checked against its models). */
   const otherCli = props.cli && props.cli !== "claude" ? CLIS.find((c) => c.id === props.cli) : undefined;
   const [modelQ, setModelQ] = useState("");
@@ -237,19 +234,17 @@ export function Composer(props: {
   }, [modelOpen]);
 
   useEffect(() => {
-    if (!modeOpen && !modelOpen && !filesOpen && !cliOpen) return;
+    if (!modeOpen && !modelOpen && !filesOpen) return;
     function onDoc(e: MouseEvent) {
       const t = e.target as Node;
       if (!modeRef.current?.contains(t)) setModeOpen(false);
       if (!modelRef.current?.contains(t)) setModelOpen(false);
-      if (!cliRef.current?.contains(t)) setCliOpen(false);
       if (!filesRef.current?.contains(t)) setFilesOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setModeOpen(false);
         setModelOpen(false);
-        setCliOpen(false);
         setFilesOpen(false);
         setShowUsage(false);
       }
@@ -260,7 +255,7 @@ export function Composer(props: {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [modeOpen, modelOpen, filesOpen, cliOpen]);
+  }, [modeOpen, modelOpen, filesOpen]);
 
   function pick(id: (typeof MODES)[number]["id"]) {
     setPicked(id);
@@ -541,6 +536,34 @@ export function Composer(props: {
         }}
       />
       <div className="composer-row">
+        <span className="composer-spacer" />
+        <div className="composer-tools">
+          <div className="mode-dd" ref={files.length ? undefined : filesRef}>
+            <button type="button" className="composer-tool" title={t("composer.files")} onClick={toggleFiles}>
+              <Paperclip size={15} />
+            </button>
+            {files.length === 0 ? filesMenu : null}
+          </div>
+          {props.busy && props.onStop ? (
+            <button
+              type="button"
+              className="send send-stop"
+              title={t("composer.stop")}
+              aria-label={t("composer.stop")}
+              onClick={props.onStop}
+            >
+              <Square size={13} fill="currentColor" />
+            </button>
+          ) : (
+            <button className="send" disabled={!canSend} type="submit" title="Enter" aria-label={t("composer.send")}>
+              <ArrowUp size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+    </form>
+      {/* Settings row under the box (T-139): what to run with, not what to send. */}
+      <div className="composer-bar">
         <div className="mode-dd" ref={modeRef}>
           <button
             type="button"
@@ -577,65 +600,25 @@ export function Composer(props: {
           ) : null}
         </div>
         {props.permMenu}
-        {props.cli && props.onCli ? (
-          <div className="mode-dd" ref={cliRef}>
-            <button
-              type="button"
-              className="model-trigger cli-trigger"
-              aria-haspopup="menu"
-              aria-expanded={cliOpen}
-              aria-label={t("cli.pick")}
-              title={t("cli.tip")}
-              onClick={() => {
-                setCliOpen((v) => !v);
-                setModeOpen(false);
-                setModelOpen(false);
-              }}
-            >
-              <span className="model-trigger-name">{CLIS.find((c) => c.id === props.cli)?.name ?? props.cli}</span>
-              <ChevronDown size={12} className={cliOpen ? "mode-chev open" : "mode-chev"} />
-            </button>
-            {cliOpen ? (
-              <div className="mode-menu cli-menu" role="menu" aria-label={t("cli.pick")}>
-                {CLIS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={props.cli === c.id}
-                    className={`mode-item${props.cli === c.id ? " active" : ""}`}
-                    onClick={() => {
-                      props.onCli?.(c.id);
-                      setCliOpen(false);
-                    }}
-                  >
-                    <span>{c.name}</span>
-                    {props.cli === c.id ? <Check size={13} className="mode-check" /> : <span />}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        <span className="composer-spacer" />
         <div className="mode-dd" ref={modelRef}>
           <button
             type="button"
             className="model-trigger"
             aria-haspopup="menu"
             aria-expanded={modelOpen}
+            aria-label={t("model.pick")}
             onClick={() => {
               setModelOpen((v) => !v);
               setModeOpen(false);
-              setCliOpen(false);
             }}
           >
-            {/* Short name (the vendor prefix is implied by the source) + the effort in use. */}
+            {/* One trigger for AI · model · effort (T-139); short model name without the vendor prefix. */}
             <span className="model-trigger-name">
+              {cliName ? `${cliName} · ` : ""}
               {props.model === "auto" ? defaultLabel : shortModelName(selectedName ?? props.model)}
+              {showEffort && effortShown ? ` · ${t(`effort.${effortShown}`)}` : ""}
             </span>
-            {showEffort && effortShown ? (
-              <span className="model-trigger-effort">{t(`effort.${effortShown}`)}</span>
-            ) : null}
             <ChevronDown size={12} className={modelOpen ? "mode-chev open" : "mode-chev"} />
           </button>
           {modelOpen ? (
@@ -644,6 +627,29 @@ export function Composer(props: {
               role="menu"
               onMouseLeave={() => setHoverModel(null)}
             >
+              {props.cli && props.onCli ? (
+                <>
+                  <div className="model-cli" role="group" aria-label={t("cli.pick")} title={t("cli.tip")}>
+                    {CLIS.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={props.cli === c.id}
+                        className={`model-cli-item${props.cli === c.id ? " active" : ""}`}
+                        onMouseEnter={() => setHoverModel(null)}
+                        onClick={() => {
+                          // Stay open: the model list below switches to that AI's models.
+                          if (c.id !== props.cli) props.onCli?.(c.id);
+                        }}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="model-sep" />
+                </>
+              ) : null}
               {hoverTip ? (
                 <aside className="model-tip" style={{ top: tipY }} role="tooltip">
                   <p>{hoverTip.body}</p>
@@ -796,54 +802,20 @@ export function Composer(props: {
             </div>
           ) : null}
         </div>
-        <span className="composer-spacer" />
-        <div className="composer-tools">
-          <button
-            type="button"
-            className={`composer-tool ctx-${ctxLevel}${showUsage ? " on" : ""}`}
-            data-tip={contextTip(ctx, t)}
-            aria-label={t("ctx.show")}
-            aria-pressed={showUsage}
-            onClick={() => {
-              setShowUsage((v) => !v);
-              setFilesOpen(false);
-            }}
-          >
-            <UsageRing pct={ctxPct} />
-          </button>
-          <div className="mode-dd" ref={files.length ? undefined : filesRef}>
-            <button type="button" className="composer-tool" title={t("composer.files")} onClick={toggleFiles}>
-              <Paperclip size={15} />
-            </button>
-            {files.length === 0 ? filesMenu : null}
-          </div>
-          {props.busy && props.onStop ? null : hasInput ? null : (
-            <button type="button" className="composer-tool" title={t("composer.voice")} disabled>
-              <Mic size={15} />
-            </button>
-          )}
-          {props.busy && props.onStop ? (
-            <button
-              type="button"
-              className="send send-stop"
-              title={t("composer.stop")}
-              aria-label={t("composer.stop")}
-              onClick={props.onStop}
-            >
-              <Square size={13} fill="currentColor" />
-            </button>
-          ) : hasInput ? (
-            <button className="send" disabled={!canSend} type="submit" title="Enter">
-              <ArrowUp size={16} />
-            </button>
-          ) : (
-            <button type="button" className="composer-tool send-idle" title={t("composer.voice")} disabled>
-              <AudioLines size={16} />
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className={`composer-tool ctx-${ctxLevel}${showUsage ? " on" : ""}`}
+          data-tip={contextTip(ctx, t)}
+          aria-label={t("ctx.show")}
+          aria-pressed={showUsage}
+          onClick={() => {
+            setShowUsage((v) => !v);
+            setFilesOpen(false);
+          }}
+        >
+          <UsageRing pct={ctxPct} />
+        </button>
       </div>
-    </form>
     {lightbox ? (
       <ImageLightbox images={lightbox.images} index={lightbox.index} onClose={() => setLightbox(null)} />
     ) : null}

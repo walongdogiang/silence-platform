@@ -1,5 +1,5 @@
 ---
-description: Spec ô nhập chat — context usage, danh sách file, textarea, chọn mode, chọn model Claude + effort, cụm tool bên phải.
+description: Spec ô nhập chat — context usage, danh sách file, textarea, hàng cài đặt dưới ô (mode, quyền, worktree, AI · model · effort, vòng context), kẹp giấy và nút gửi.
 type: spec
 code:
   - apps/studio/src/renderer/components/Composer.tsx
@@ -21,7 +21,8 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 2. **Files + Review** — chỉ khi `files.length > 0` (tree workspace). Ẩn khi 0 Files.
 3. **Ảnh dán** — chỉ khi có ảnh (xem "Paste an image").
 4. **Textarea** — placeholder theo ngôn ngữ UI (`composer.placeholder` trong `i18n.ts`): EN `Plan, Build, / for skills, @ for context`, VI `Lập kế hoạch, xây dựng, / để dùng skill, @ để thêm ngữ cảnh`.
-5. **Hàng dưới:** mode + model (trái) · tools (phải).
+5. **Hàng trong ô:** kẹp giấy + nút gửi/Dừng, sát phải.
+6. **Hàng cài đặt dưới ô** (`.composer-bar`, ngoài khung ô, T-139): mode · quyền · worktree (trái) · AI · model · effort và vòng context (phải). Menu mở lên trên, đè lên ô; menu model neo mép phải.
 
 ## Mode
 
@@ -29,11 +30,11 @@ Hai menu riêng, chọn độc lập: **cách làm việc** (mode, nút cam) và
 
 Thứ tự menu mode: **Ask → Agent → Plan → Debug → Review**. Icon: MessageCircle, Infinity, List, Bug, GitCompare. **Debug** và **Review** chưa làm: hiện trong menu nhưng mờ, không bấm được, tooltip "Coming soon"; không có mode id hay logic nào. Không còn MultiTask.
 
-**Permission mode** (`components/PermModeMenu.tsx`), ngay sau menu mode, trước model: **Auto · Manual · Accept edits · Bypass permissions** (Auto là mặc định nhưng không ghi chữ "mặc định"), mô tả ở tooltip. Bypass mờ khi lõi TS chưa chạy (`core.status`); Bypass còn cần công tắc trong Settings → Quyền (bấm mục mờ mở Settings). Đang ở Bypass thì nút trigger **đỏ** thường trực. Chọn ở đây hay ở Settings là cùng một giá trị (`silence.permission.mode`), áp ngay cho phiên đang mở (`session.set_permission`) và gửi lại trước mỗi lượt. Chi tiết: `docs/security/permissions.md`.
+**Permission mode** (`components/PermModeMenu.tsx`), ngay sau menu mode: **Auto · Manual · Accept edits · Bypass permissions** (Auto là mặc định nhưng không ghi chữ "mặc định"), mô tả ở tooltip. Bypass mờ khi lõi TS chưa chạy (`core.status`); Bypass còn cần công tắc trong Settings → Quyền (bấm mục mờ mở Settings). Đang ở Bypass thì nút trigger **đỏ** thường trực. Chọn ở đây hay ở Settings là cùng một giá trị (`silence.permission.mode`), áp ngay cho phiên đang mở (`session.set_permission`) và gửi lại trước mỗi lượt. Ở **Ask** và **Plan** menu này đổi thành nhãn **Read-only** (mờ, không bấm, tooltip giải thích; T-139): lõi chỉ cho đọc ở hai mode này dù chế độ quyền là gì, nên chọn quyền không đổi được gì. Về Agent thì menu hiện lại đúng chế độ đã chọn. Chi tiết: `docs/security/permissions.md`.
 
-**Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền: **Worktree: auto** (mặc định; tách khi chat khác đang chạy hoặc để lại thay đổi chưa commit) · **luôn tách** · **không tách**. Chọn trước tin nhắn đầu tiên (đổi thì Studio tạo lại session còn trống); sau đó nút khoá (🔒) và ghi **Trong worktree** nếu chat đang chạy trong worktree.
+**Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền. Nút ghi ngắn (icon nhánh + **Auto** / **Always** / **Never**), tên đầy đủ ở tooltip và menu: **Worktree: auto** (mặc định; tách khi chat khác đang chạy hoặc để lại thay đổi chưa commit) · **always** · **never**. Chỉ hiện khi chat chưa có tin nào và không đang chạy (đổi thì Studio tạo lại session còn trống); gửi tin đầu tiên xong thì nút biến mất (T-139), chat chạy trong worktree thì dòng `WorktreeBanner` ở đầu chat ghi nhánh.
 
-Nút trigger: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/icon `--on-accent` (đen trên copper). Nút model **sát phải** mode, **không viền**.
+Nút trigger mode: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/icon `--on-accent` (đen trên copper). Nút AI · model · effort ở cuối phải hàng cài đặt, **không viền**.
 
 Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`; Ask chỉ đọc: `permissions/modes.ts::askModeAllows`). Hover mục menu hiện mô tả.
 
@@ -48,7 +49,7 @@ Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" tr
 
 ## Chọn AI (T-103.5)
 
-- Nút **Claude ▾** (`cli-trigger`, kiểu như nút model) đứng ngay trước nút model, chỉ khi lõi chạy và đã có phiên. Menu: Claude, Codex, agy (tên sản phẩm, không dịch), ✓ ở AI đang chọn. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
+- Chọn AI nằm **trong menu model** (T-139): đầu menu là thanh chọn Claude · Codex · agy (tên sản phẩm, không dịch; ô đang chọn nổi lên), chỉ khi lõi chạy và đã có phiên (`onCli`). Bấm AI khác thì menu **vẫn mở** để chọn model của AI đó. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
 - Lựa chọn là của **chat** (`ChatThread.cli`, lưu cùng lịch sử; thiếu = Claude) và áp từ tin kế: Studio gửi `cli` trên mọi `session.prompt`; lõi đổi CLI giữa hai lượt và gửi phần chuyển giao (`docs/adapters/protocol.md` → Đổi AI giữa chat). CLI chưa cài hay không mở được → thẻ lỗi trong chat, lõi giữ CLI cũ.
 - Đổi AI của chat thì model + effort về mặc định của AI mới (T-132, user chọn 2026-12-06): AI trùng với Settings → **Default for new chats** lấy model + effort ở đó, AI khác dùng **`<CLI> default model`** + Auto. Chat không nhớ lựa chọn cũ của từng AI. Codex/agy không chặn gửi ảnh theo `vision`.
 - Chưa có: tên AI dưới mỗi câu trả lời (T-124).
@@ -69,16 +70,18 @@ Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay a
 - Id trong picker: alias giữ dạng cũ `claude-opus@cli` để lựa chọn đã lưu không mất; main đổi về alias (`opus`) trước khi gửi lõi (`toCoreModel` trong `main/coreRoute.ts`). Id khác (`sonnet[1m]`, id đầy đủ) đi nguyên.
 - Menu model chỉ hiện tên model (`modelName`); tooltip khi rê chuột ghi mô tả ngắn. Dòng mặc định ghi theo AI của chat: Claude → model mặc định của Claude Code (`/model`), Codex/agy → model mặc định của chính CLI đó (`cli.defaultTip`).
 - Dòng **Effort** cuối menu: mức của model đang chọn (Claude: Low / Medium / High / Extra / Max; Codex: theo `model/list`; agy: Low / Medium / High / Extra). Submenu dùng `position: fixed` (không bị khung chat cắt), đặt bởi `placeSubmenu`: bên phải menu model nếu đủ chỗ, không thì bên trái (chevron đổi hướng), không bên nào đủ thì đè lên menu; Esc đóng. Badge pill **Recommended** ở `default_effort` (Medium); Max có pill cảnh báo `--warning` ("Highest usage"); dấu ✓ màu `--accent`. Chưa chọn mức (`auto`) thì không gửi effort.
-- Trigger: tên model rút gọn (bỏ tiền tố `Claude `) màu `--text-primary`; cách 6px là mức effort đang dùng màu `--text-secondary`; chevron `--text-muted`. Model không còn trong danh sách → về Mặc định; đổi model mà mức effort không hỗ trợ → về `auto`. Khoá cũ `silence.composer.pick.v1` (một lựa chọn chung cả app) không còn đọc.
+- Trigger (T-139): một dòng **AI · model · effort**, vd `Claude · Opus 5.5 · Medium` (model rút gọn, bỏ tiền tố `Claude `; chưa có phiên thì không có phần AI; chưa chọn effort thì không có phần effort), màu `--text-primary`, cắt `…` khi cửa sổ hẹp; chevron `--text-muted`. Model không còn trong danh sách → về Mặc định; đổi model mà mức effort không hỗ trợ → về `auto`. Khoá cũ `silence.composer.pick.v1` (một lựa chọn chung cả app) không còn đọc.
 - Mỗi `session.prompt` gửi `cli`, `model` (`""` = mặc định), `effort` của chat; main đổi id Claude (`toCoreModel`), id Codex/agy đi nguyên; lõi chỉ báo CLI khi khác lượt trước. Trước lượt: `session.set_mode` (cũng là chỗ phát hiện phiên lõi đã mất để mở lại).
 - **Chi phí phiên này** trong panel Context Usage: cộng từ event `cost`, lưu theo thread (`localStorage` `silence.auto.spend.v1`, `autoConfig.ts`), còn sau reload.
 
-## Cụm phải
+## Kẹp giấy, nút gửi, vòng context
 
 | Trạng thái | Icon |
 | --- | --- |
-| Ô trống | gauge context · kẹp giấy (tệp) · mic (chưa gắn) · waveform (chưa gắn) |
-| Có chữ (`prompt.trim()`) hoặc có ảnh dán | gauge · kẹp giấy · **mũi tên Enter** (ẩn mic + waveform) |
+| Ô trống | kẹp giấy · **mũi tên gửi** mờ (disabled) |
+| Có chữ (`prompt.trim()`) hoặc có ảnh dán | kẹp giấy · **mũi tên gửi** |
+
+Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge context nằm cuối phải hàng cài đặt dưới ô.
 
 - **Vòng gauge** = Show context usage, **không** phải Image. Tooltip CSS (không native Windows): `Context · 6.2K / 1M (1%)`.
 - **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id, mode, model }` — mode/model đang chọn trên UI, vì UI chỉ đồng bộ sang session lúc gửi). **None** dùng `cost.summary`: đó là tổng input token mọi lần gọi của mọi session (số 382K cũ là lỗi này).
@@ -91,7 +94,7 @@ Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay a
 - Panel usage: tổng `used / window`, thanh màu theo phần, chỉ liệt kê phần > 0, dòng ghi chú "Measured on the last turn" / "Estimate".
 - Hạn chế đã biết: mở lại thread sau khi khởi động lại app → Engine tạo session mới chưa replay lịch sử, nên context chỉ còn phần nền (đúng với cái model thấy). Chi phí `cost.summary` vẫn là tổng toàn cục.
 - Enter xóa ô **ngay**. Nút gửi disable nếu chưa session/busy.
-- Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Dừng"`) → `session.abort`; Engine phát `done` (stop=abort) thì tắt busy. Mic/waveform ẩn trong lúc chạy.
+- Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Stop"`) → `session.abort`; Engine phát `done` (stop=abort) thì tắt busy.
 
 ## Ảnh (dán, kéo-thả, chọn file)
 

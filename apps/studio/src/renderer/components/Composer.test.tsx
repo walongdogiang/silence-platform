@@ -43,7 +43,7 @@ describe("Composer Stop", () => {
   });
 });
 
-describe("Composer AI picker (T-103.5)", () => {
+describe("Composer AI picker (T-103.5, T-139)", () => {
   const render = (over: Record<string, unknown>) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
@@ -51,23 +51,40 @@ describe("Composer AI picker (T-103.5)", () => {
       </LangContext.Provider>,
     );
 
-  it("shows the chat's AI before the model button; Claude keeps the model menu", () => {
+  it("one trigger names the chat's AI and its model", () => {
     const out = render({ cli: "claude", onCli: () => {} });
-    expect(out).toContain('aria-label="AI for this chat"');
-    expect(out.indexOf("cli-trigger")).toBeLessThan(out.indexOf('class="model-trigger"'));
-    expect(out).toMatch(/cli-trigger[\s\S]*?>Claude</);
-    expect(out).not.toContain("default model</span>");
+    expect(out).toContain('aria-label="AI, model and effort"');
+    expect(out).toMatch(/class="model-trigger-name">Claude · /);
+    expect(out).not.toContain("cli-trigger");
   });
 
-  it("another AI: its default model is named after it and the model button works (T-132)", () => {
+  it("another AI: its default model is named after it and the trigger works (T-132)", () => {
     const out = render({ cli: "codex", onCli: () => {}, model: "auto" });
-    expect(out).toMatch(/cli-trigger[\s\S]*?>Codex</);
-    expect(out).toContain("Codex default model");
+    expect(out).toMatch(/class="model-trigger-name">Codex · Codex default model/);
     expect(out).not.toMatch(/class="model-trigger"[^>]*disabled=""/);
   });
 
-  it("no picker without a chat to switch (onCli missing)", () => {
-    expect(render({ cli: "claude" })).not.toContain("cli-trigger");
+  it("no AI name without a chat to switch (onCli missing)", () => {
+    expect(render({ cli: "claude" })).not.toMatch(/model-trigger-name">Claude · /);
+  });
+});
+
+describe("Composer layout (T-139)", () => {
+  const out = html({ busy: false });
+
+  it("settings sit in a row under the input box; attach and send stay inside", () => {
+    const formEnd = out.indexOf("</form>");
+    const bar = out.indexOf('class="composer-bar"');
+    expect(bar).toBeGreaterThan(formEnd);
+    expect(out.indexOf("mode-trigger")).toBeGreaterThan(bar);
+    expect(out.indexOf('class="model-trigger"')).toBeGreaterThan(bar);
+    expect(out.indexOf('aria-label="Show context usage"')).toBeGreaterThan(bar);
+    expect(out.indexOf('title="Enter"')).toBeLessThan(formEnd);
+  });
+
+  it("empty box: send shows (disabled), no voice buttons", () => {
+    expect(out).toMatch(/<button class="send" disabled=""/);
+    expect(out).not.toContain("not wired yet");
   });
 });
 describe("Composer default-model hover card", () => {

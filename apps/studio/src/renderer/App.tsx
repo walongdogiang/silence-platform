@@ -2216,14 +2216,11 @@ export function App() {
             coreOn={coreOn}
             bypassEnabled={bypassEnabled}
             onOpenSettings={() => openSettings("permissions")}
+            readOnly={mode === "ask" || mode === "plan"}
           />
-          {coreOn && workspace ? (
-            <WorktreeMenu
-              mode={wtModes[activeThreadId] ?? "auto"}
-              onMode={(m) => void changeWorktreeMode(m)}
-              locked={lines.length > 0 || busy}
-              active={Boolean(worktrees[sessionId])}
-            />
+          {/* Chosen once, before the first message (T-139); WorktreeBanner shows it afterwards. */}
+          {coreOn && workspace && lines.length === 0 && !busy ? (
+            <WorktreeMenu mode={wtModes[activeThreadId] ?? "auto"} onMode={(m) => void changeWorktreeMode(m)} />
           ) : null}
         </>
       }
