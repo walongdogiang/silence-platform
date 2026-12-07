@@ -7,7 +7,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { changedSince, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
+import { changedSince, deleteSnapshots, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
@@ -1554,6 +1554,9 @@ export class SessionManager {
     // Other CLIs in the chat's links (Codex, agy, after T-103.5) have no delete call: their sessions stay.
     await this.o.log.remove(id);
     await this.o.chats.remove(id);
+    // Its rewind snapshots are of no use without the log (T-149). Before the worktree goes: git needs a folder of the repo.
+    const snaps = await deleteSnapshots(known.cwd, id).catch(() => 0);
+    if (snaps) await this.o.audit.append({ session: id, kind: "snapshot.remove", path: known.cwd, detail: { refs: snaps } });
     // After the log is gone nothing in the app points at the chat's worktree any more (T-146).
     const kept = await this.tidyWorktree(id, known.cwd).catch(() => null);
     return kept ? { status: "deleted", kept } : { status: "deleted" };

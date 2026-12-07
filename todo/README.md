@@ -48,7 +48,6 @@ Mã tiếp theo: T-156
 - T-143 Bấm Dừng giữa hai vòng tự sửa (verify) hoặc lúc review đưa lỗi cho agent có thể để lại cờ "interrupted" của adapter cho lượt sau (`s.sent` vẫn bật khi CLI đang rảnh); suy từ code, chưa gặp thật (phát sinh T-110)
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
 - T-148 Nút "Undo rewind" bị ô soạn tin che gần hết sau khi tua lại toàn bộ hội thoại, rất khó bấm (phát hiện khi sửa lỗi tua code xoá file sau khi mở lại, 2026-12-07)
-- T-149 Xoá chat không dọn ảnh chụp file (snapshot) dùng để tua code của chat đó, để lại rác trên đĩa (phát hiện cùng T-148)
 - T-155 Lõi chết giữa chừng (tiến trình lõi thoát) thì giao diện vẫn tưởng lõi đang chạy: không ai báo renderer, các nút cần lõi chỉ báo lỗi khi bấm; cân nhắc main báo trạng thái lõi cho renderer hoặc tự khởi động lại lõi (phát sinh T-153)
 - T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project; đã có đề xuất a/b/c chờ chọn · [chi tiết](tasks/T-152-agent-browser.md)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
