@@ -15,9 +15,6 @@ test("real Claude: Stop during a running command, then the next turn works", asy
   studio = await launchStudio({ fakeAi: false });
   const { win } = studio;
 
-  // T-153 workaround: the renderer asks "is the core running?" once at start; when the core comes up
-  // later the model menu stays empty until a chat has talked to Claude. Reload once the core is up.
-  await win.reload();
   await openNewChat(win);
 
   // Record the core's events so the test can read which model Claude really started with.

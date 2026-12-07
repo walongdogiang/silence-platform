@@ -208,19 +208,37 @@ app.whenReady().then(async () => {
 
 /** The TS core (ADR 0004): every chat, file, terminal and setting call goes here (T-034). */
 let core: CoreHandle | null = null;
+/**
+ * Settles once the core is up or failed to start (never rejects; `startCore` times out). Calls made while
+ * the window is ready but the core is not yet wait for it instead of failing (T-153).
+ */
+let coreStarting: Promise<void> = Promise.resolve();
 
 async function connectCore(): Promise<void> {
-  try {
-    core = await startCore((code) => {
+  const starting = (async () => {
+    // E2E only (T-153): start the core after the window, as on a slow machine.
+    const delay = Number(process.env.SILENCE_E2E_CORE_DELAY_MS);
+    if (Number.isInteger(delay) && delay > 0) await new Promise((r) => setTimeout(r, delay));
+    return startCore((code) => {
       core = null;
       console.error(`[core] exited with code ${code}`);
     });
-    core.client.onNotification((method, params) => {
-      if (method === "session.event") sendToRenderer(params);
-      // Explorer auto-refresh (T-109); App ignores payloads without `event`.
-      else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
-    });
-    const info = await core.client.call("core.info");
+  })();
+  // Set synchronously, before any await here: RPCs wait for the start only, not for `core.info`.
+  coreStarting = starting.then(
+    (c) => {
+      c.client.onNotification((method, params) => {
+        if (method === "session.event") sendToRenderer(params);
+        // Explorer auto-refresh (T-109); App ignores payloads without `event`.
+        else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
+      });
+      core = c;
+    },
+    () => undefined,
+  );
+  try {
+    const c = await starting;
+    const info = await c.client.call("core.info");
     console.log("[core] ready", JSON.stringify(info));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -230,6 +248,7 @@ async function connectCore(): Promise<void> {
 }
 
 async function routedRpc(method: string, params?: unknown): Promise<unknown> {
+  await coreStarting;
   const c = core;
   const r = routeRpc(method, params, c !== null);
   switch (r.to) {

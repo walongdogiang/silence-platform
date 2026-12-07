@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-08 · T-153 Menu model trống khi lõi khởi động chậm hơn giao diện · PR #223 · [chi tiết](tasks/archive/T-153-core-late-start.md)
 2026-12-08 · T-149 Xoá chat dọn luôn ảnh chụp tua code của chat · PR #220 · [chi tiết](tasks/archive/T-149-delete-chat-snapshots.md)
 2026-12-08 · T-151 Test tự động Studio bằng Playwright (AI giả trên CI, Claude thật chạy tay) · PR #219 · [chi tiết](tasks/archive/T-151-studio-e2e.md)
 2026-12-07 · T-147 Tua lại code sau khi mở lại chat xoá nhầm file · PR #217 · [chi tiết](tasks/archive/T-147-rewind-turn-after-reopen.md)

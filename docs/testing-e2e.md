@@ -47,7 +47,9 @@ Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packa
 - đóng Studio và xoá thư mục tạm sau test, kể cả khi mở Studio lỗi giữa chừng;
 - xoá thư mục phiên Claude thật của repo tạm (`~/.claude/projects/…silence-e2e-<mã>-repo`, theo `CLAUDE_CONFIG_DIR` nếu có): chỉ khớp mã ngẫu nhiên của đúng lần chạy.
 
-Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.silence.onEvent`) để bắt buộc model thật là Haiku. Tạm tải lại cửa sổ một lần trước khi chọn model vì lỗi khởi động T-153 (menu model trống khi lõi lên sau giao diện).
+Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.silence.onEvent`) để bắt buộc model thật là Haiku.
+
+`SILENCE_E2E_CORE_DELAY_MS=<ms>` (chỉ cho test): main đợi chừng đó rồi mới khởi động lõi, như máy chậm. `e2e/core-late.spec.ts` dùng nó để giữ lỗi T-153 (menu model trống khi lõi lên sau giao diện) không quay lại; `launchStudio({ env })` nhận thêm biến môi trường.
 
 ## Chốt chặn quota
 
