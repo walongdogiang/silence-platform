@@ -87,7 +87,7 @@ export async function openNewChat(win: Page): Promise<Locator> {
   return composer;
 }
 
-export async function launchStudio(opts: { fakeAi: boolean }): Promise<Studio> {
+export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string, string> }): Promise<Studio> {
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-"));
   let app: ElectronApplication | undefined;
   const dispose = async () => {
@@ -109,6 +109,7 @@ export async function launchStudio(opts: { fakeAi: boolean }): Promise<Studio> {
     Object.assign(env, { SILENCE_CORE_DATA: dirs.data, SILENCE_HOME: dirs.home, SILENCE_WORKTREES: dirs.worktrees });
     if (opts.fakeAi) env.SILENCE_E2E_FAKE_AI = "1";
     else delete env.SILENCE_E2E_FAKE_AI;
+    Object.assign(env, opts.env);
 
     app = await electron.launch({ args: [studioDir, `--user-data-dir=${dirs.profile}`], env });
     const log: string[] = [];
