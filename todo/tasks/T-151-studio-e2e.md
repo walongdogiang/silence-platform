@@ -79,4 +79,5 @@ Kiểm Studio bằng một lệnh thay vì điều khiển máy (chậm, tốn v
 - Phát hiện: test Claude thật chạy Opus (chọn Haiku lặng lẽ hỏng) và để lại phiên trong `~/.claude/projects` (xoá chat chỉ chạy thật sau 8 giây hoàn tác) → bắt buộc Haiku + kiểm sự kiện `ready`; fixture xoá thư mục phiên theo mã ngẫu nhiên của lần chạy. Đã xoá 4 phiên rác (tổng cộng 2 lần gọi nhầm Opus trước khi có chốt chặn).
 - Quyết định: đường lỗi T-112 (`race`) kiểm ở test lõi, không qua giao diện; `stop.spec` bỏ câu kiểm không thể hỏng.
 - Phát hiện: fixture bấm New Agent lần hai khi chat mở chậm → 2 chat, chập chờn 1/9; `openNewChat` chỉ bấm khi chưa có tab và bắt đúng 1 tab.
-- Phát hiện (CI lần đầu): tạo phiên trên runner Windows chậm hơn 5 s → vẫn bấm lần hai, `approval.spec` đỏ (tin vào tab cũ, tab mới trống). Chờ 20 s trước khi bấm lại; máy: 9/9 pass.
+- Đã thử, bỏ (CI lần 1 đỏ): tưởng do tạo phiên chậm hơn 5 s → chờ 20 s trước khi bấm lại; CI lần 2 vẫn đỏ, trace cho thấy test chỉ bấm một lần.
+- Phát hiện: mở thư mục thì app tự mở một chat (`openWorkspace`); trên máy, lõi chưa lên lúc mở thư mục nên chat đó hỏng và test phải bấm New Agent; trên CI lõi lên kịp, chat của app tới sau lần bấm → 2 chat. Sửa: chờ lõi rồi mới mở thư mục, chờ chat của app, chỉ bấm New Agent khi không có. Máy: fake 9/9, live 1/1, 0 phiên rác.

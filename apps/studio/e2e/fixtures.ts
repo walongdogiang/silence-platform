@@ -65,21 +65,24 @@ function makeRepo(root: string): string {
 }
 
 /**
- * Open exactly one chat and return its composer. A click asks the core to create a session, which can
- * take several seconds on a slow machine (CI) and fails if the core is not up yet. So click again only
- * when no tab appeared within 20 s: a slow click that is retried makes two chats.
+ * Get exactly one chat and return its composer. Opening a workspace starts a chat by itself
+ * (App.tsx openWorkspace), so wait for that one; click New Agent only when none came (after a window
+ * reload, or the core failed to create it). Clicking while the app's own chat is still on its way
+ * makes two chats, and the second one takes the front (seen on CI).
  */
 export async function openNewChat(win: Page): Promise<Locator> {
   const main = win.getByRole("main");
   const tabs = main.getByRole("tab");
   const composer = win.getByRole("textbox", { name: /Plan, Build/ });
-  await expect(async () => {
-    if ((await tabs.count()) === 0) {
-      await main.getByRole("button", { name: "New Agent" }).click();
-      await expect(tabs.first()).toBeVisible({ timeout: 20_000 });
-    }
-    await expect(composer).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 45_000 });
+  const came = await tabs.first().waitFor({ timeout: 10_000 }).then(
+    () => true,
+    () => false,
+  );
+  if (!came) {
+    await main.getByRole("button", { name: "New Agent" }).click();
+    await expect(tabs.first()).toBeVisible({ timeout: 20_000 });
+  }
+  await expect(composer).toBeVisible({ timeout: 10_000 });
   await expect(tabs).toHaveCount(1);
   return composer;
 }
@@ -120,14 +123,15 @@ export async function launchStudio(opts: { fakeAi: boolean }): Promise<Studio> {
       app.process().stderr?.on("data", (d) => process.stdout.write(`[main!] ${d}`));
       win.on("console", (m) => console.log(`[ui:${m.type()}] ${m.text()}`));
     }
-    await win.getByRole("complementary", { name: "Explorer" }).getByRole("button", { name: "Open workspace" }).click();
     // Never spend real quota by accident: a fake-AI test stops here if the core is not the fake one
-    // (e.g. packages/core/dist is stale; `npm run test:e2e` rebuilds it).
+    // (e.g. packages/core/dist is stale; `npm run test:e2e` rebuilds it). Waiting for the core before
+    // opening the folder also lets the app start its own chat for the folder (see openNewChat).
     await expect.poll(() => coreReady(log), { timeout: 30_000 }).not.toBe("");
     const host = coreReady(log);
     if (opts.fakeAi !== host.endsWith("+fake-ai")) {
       throw new Error(`core host is "${host}" but this test wants fakeAi=${opts.fakeAi}; rebuild packages/core`);
     }
+    await win.getByRole("complementary", { name: "Explorer" }).getByRole("button", { name: "Open workspace" }).click();
     await expect(win.getByRole("treeitem", { name: "README.md" })).toBeVisible({ timeout: 30_000 });
     const composer = await openNewChat(win);
 
