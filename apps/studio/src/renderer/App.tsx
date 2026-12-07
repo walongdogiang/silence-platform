@@ -35,6 +35,7 @@ import { applyQuota, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type 
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
+import { KeptWorktreeToast, type KeptReason } from "./components/KeptWorktreeToast";
 import { isImagePath, readWorkspaceImage } from "./workspaceImages";
 import { MODE_LABEL, routeText, type SessionMode } from "./modes";
 import { LangContext, translator } from "./i18n";
@@ -551,6 +552,8 @@ export function App() {
   const [undoDel, setUndoDel] = useState<{ thread: ChatThread; index: number; tabIndex: number; wasActive: boolean } | null>(
     null,
   );
+  /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
+  const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
   const [confirmReq, setConfirmReq] = useState<(ConfirmRequest & { resolve: (ok: boolean) => void }) | null>(null);
   function askConfirm(req: ConfirmRequest): Promise<boolean> {
@@ -1769,7 +1772,15 @@ export function App() {
   /** Hết thời gian hoàn tác (toast đóng, hoặc một lần xoá khác thay toast): xoá thật ở lõi, cả phiên Claude (T-032.5). */
   function commitDelete(u: { thread: ChatThread } | null) {
     const sid = u?.thread.sessionId;
-    if (sid) void window.silence?.rpc("session.delete", { session_ids: [sid] }).catch(logRpcError);
+    if (!sid || !u) return;
+    void window.silence
+      ?.rpc("session.delete", { session_ids: [sid] })
+      .then((r) => {
+        // The chat's worktree still holds work (T-146): say where, since nothing else in the app points at it now.
+        const k = (r as { kept_worktrees?: Array<{ path: string; reason: KeptReason }> } | undefined)?.kept_worktrees?.[0];
+        if (k) setKeptWt({ title: shownTitle(u.thread.title, t), path: k.path, reason: k.reason });
+      })
+      .catch(logRpcError);
   }
 
   function dismissUndo() {
@@ -2560,6 +2571,7 @@ export function App() {
         ) : null}
         {/* Repo config review (T-116): main asks before a chat loads the repo's hooks, MCP, env. */}
         <RepoTrustHost />
+        {keptWt ? <KeptWorktreeToast {...keptWt} onClose={() => setKeptWt(null)} /> : null}
         {undoDel ? (
           <UndoToast
             key={undoDel.thread.id}

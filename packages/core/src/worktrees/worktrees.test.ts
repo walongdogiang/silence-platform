@@ -188,4 +188,62 @@ describe("parallel sessions", () => {
     expect(existsSync(b.worktree!.path)).toBe(false);
     await expect(t.client.call("session.prompt", { session_id: b.session_id, text: "x" })).rejects.toThrow(/unknown session/);
   });
+
+  type Deleted = { deleted: string[]; kept_worktrees?: Array<{ session_id: string; path: string; branch: string; reason: string }> };
+  const gone = (root: string, w: { path: string; branch: string }) => !existsSync(w.path) && sh(root, "branch", "--list", w.branch) === "";
+
+  it("deleting a chat removes its worktree and branch when nothing is left in them (T-146)", async () => {
+    const root = repo();
+    const t = setup();
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    const r = await t.client.call<Deleted>("session.delete", { session_ids: [b.session_id] });
+    expect(r.deleted).toEqual([b.session_id]);
+    expect(r.kept_worktrees ?? []).toEqual([]);
+    expect(gone(root, b.worktree!)).toBe(true);
+    // Merged through the merge card: its work is in the base branch, so the worktree goes too.
+    const c = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(c.worktree!.path, "a.txt"), "one\nmerged\n");
+    await t.client.call("worktree.merge", { session_id: c.session_id, title: "x" });
+    await t.client.call<Deleted>("session.delete", { session_ids: [c.session_id] });
+    expect(gone(root, c.worktree!)).toBe(true);
+  });
+
+  it("deleting a chat keeps a worktree with uncommitted or unmerged work, or one another chat uses (T-146)", async () => {
+    const root = repo();
+    const t = setup();
+    const dirty = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(dirty.worktree!.path, "new.txt"), "work in progress\n");
+    const unmerged = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(unmerged.worktree!.path, "a.txt"), "committed\n");
+    sh(unmerged.worktree!.path, "commit", "-q", "-am", "work");
+    const shared = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    const other = await t.client.call<Created>("session.create", { workspace: shared.worktree!.path, worktree: "off" });
+    const r = await t.client.call<Deleted>("session.delete", { session_ids: [dirty.session_id, unmerged.session_id, shared.session_id] });
+    expect(r.deleted).toHaveLength(3);
+    expect(r.kept_worktrees).toEqual([
+      { session_id: dirty.session_id, path: dirty.worktree!.path, branch: dirty.worktree!.branch, reason: "dirty" },
+      { session_id: unmerged.session_id, path: unmerged.worktree!.path, branch: unmerged.worktree!.branch, reason: "unmerged" },
+      { session_id: shared.session_id, path: shared.worktree!.path, branch: shared.worktree!.branch, reason: "shared" },
+    ]);
+    for (const c of [dirty, unmerged, shared]) expect(gone(root, c.worktree!)).toBe(false);
+    expect(readFileSync(path.join(dirty.worktree!.path, "new.txt"), "utf8")).toContain("work in progress");
+    // The last chat in it goes: nothing is left there, so the worktree goes too.
+    await t.client.call<Deleted>("session.delete", { session_ids: [other.session_id] });
+    expect(gone(root, shared.worktree!)).toBe(true);
+  });
+
+  it("deleting a chat never touches a checkout 5ilence did not make (T-146)", async () => {
+    const root = repo();
+    const t = setup();
+    const own = path.join(tmp("wt-own-"), "mine");
+    sh(root, "worktree", "add", "-q", "-b", "silence/mine", own, "HEAD");
+    const a = await t.client.call<Created>("session.create", { workspace: own, worktree: "off" });
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "off" });
+    const r = await t.client.call<Deleted>("session.delete", { session_ids: [a.session_id, b.session_id] });
+    expect(r.deleted).toHaveLength(2);
+    expect(r.kept_worktrees ?? []).toEqual([]);
+    expect(existsSync(own)).toBe(true);
+    expect(existsSync(root)).toBe(true);
+    expect(sh(root, "branch", "--list", "silence/mine")).not.toBe("");
+  });
 });

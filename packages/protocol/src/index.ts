@@ -156,8 +156,12 @@ export type SessionPruneResult = { deleted: string[] };
 /**
  * Result of `session.delete`. Core only: `unknown` = ids it has no log for (Engine chats, sent on to the
  * Engine), `failed` = Claude could not delete the session (its log is kept, try again).
+ * `kept_worktrees` (T-146): a deleted chat's worktree is removed with its `silence/…` branch when it has
+ * no uncommitted file and no commit on no other branch; otherwise it stays and is listed here.
  */
-export type SessionDeleteResult = { deleted: string[]; unknown?: string[]; failed?: string[] };
+export type SessionDeleteResult = { deleted: string[]; unknown?: string[]; failed?: string[]; kept_worktrees?: KeptWorktree[] };
+/** A deleted chat's worktree that was kept: uncommitted files, unmerged commits, another chat works there, or git failed. */
+export type KeptWorktree = { session_id: string; path: string; branch: string; reason: "dirty" | "unmerged" | "shared" | "failed" };
 
 /** One MCP server in `.silence/mcp.json`. `env` values may use `${VAR}` (read from the Engine's environment). */
 export type McpServerConfig = {

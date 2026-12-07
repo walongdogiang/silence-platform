@@ -36,7 +36,6 @@ Mã tiếp theo: T-147
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-146 Xoá chat đã tách worktree (vd chat fork khi thư mục có file chưa commit) không xoá worktree và nhánh `silence/…` của nó; xem là cố ý hay lỗi, nếu lỗi thì dọn khi worktree sạch (thấy khi kiểm tay T-137, 2026-12-07)
 - T-111 `chat.jsonl` ghi lệnh bị từ chối thành `tool {name: "tool", summary: "tool"}`, mất tên lệnh (vd `shell git status`); sửa `toChat`/`toolSummary` cho nhánh deny (phát sinh T-103.10, lỗi của T-103.4)
 
 

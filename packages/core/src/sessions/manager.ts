@@ -13,7 +13,7 @@ import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
-import { createWorktree, discardWorktree, isDirty, mergeWorktree, repoRoot, worktreeChanges, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { createWorktree, discardWorktree, findWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -1500,38 +1500,64 @@ export class SessionManager {
    * first, log second: the log is the only link to the Claude session, so it stays when Claude fails
    * (try again later). `unknown` = ids the core has no log for (Engine chats); the audit log is kept.
    */
-  async delete(params: unknown): Promise<{ deleted: string[]; unknown: string[]; failed: string[] }> {
+  async delete(params: unknown): Promise<{ deleted: string[]; unknown: string[]; failed: string[]; kept_worktrees?: KeptWorktree[] }> {
     const raw = obj(params).session_ids;
     const ids = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x !== "") : [];
     const out = { deleted: [] as string[], unknown: [] as string[], failed: [] as string[] };
+    const kept: KeptWorktree[] = [];
     for (const id of new Set(ids)) {
       if (!SAFE_SESSION_ID.test(id)) {
         out.unknown.push(id);
         continue;
       }
       const r = await this.deleteOne(id);
-      out[r].push(id);
+      out[r.status].push(id);
+      if (r.kept) kept.push(r.kept);
     }
-    return out;
+    return kept.length ? { ...out, kept_worktrees: kept } : out;
   }
 
-  private async deleteOne(id: string): Promise<"deleted" | "unknown" | "failed"> {
+  private async deleteOne(id: string): Promise<{ status: "deleted" | "unknown" | "failed"; kept?: KeptWorktree }> {
     const live = this.sessions.get(id);
     if (live) await this.closeSession(live, "deleted");
     const known = await this.backendOf({ session_id: id }).catch(() => null);
-    if (!known) return "unknown";
+    if (!known) return { status: "unknown" };
     if (known.backendSessionId && this.o.deleteBackend) {
       try {
         await this.o.deleteBackend(known.backendSessionId);
       } catch (e) {
         // Already gone (deleted in the terminal, or by Claude itself): nothing left to delete there.
-        if (!/not found/i.test(e instanceof Error ? e.message : String(e))) return "failed";
+        if (!/not found/i.test(e instanceof Error ? e.message : String(e))) return { status: "failed" };
       }
     }
     // Other CLIs in the chat's links (Codex, agy, after T-103.5) have no delete call: their sessions stay.
     await this.o.log.remove(id);
     await this.o.chats.remove(id);
-    return "deleted";
+    // After the log is gone nothing in the app points at the chat's worktree any more (T-146).
+    const kept = await this.tidyWorktree(id, known.cwd).catch(() => null);
+    return kept ? { status: "deleted", kept } : { status: "deleted" };
+  }
+
+  /**
+   * A deleted chat's worktree (T-146): removed with its branch when nothing would be lost, else kept
+   * and returned so the UI can say where the work is. Closing a chat never comes here.
+   */
+  private async tidyWorktree(id: string, cwd: string): Promise<KeptWorktree | null> {
+    const w = await findWorktree(cwd, this.o.worktreeBase ?? worktreeBase());
+    if (!w) return null;
+    const keep = async (reason: KeepReason | "failed", message?: string): Promise<KeptWorktree> => {
+      await this.o.audit.append({ session: id, kind: "worktree.kept", path: w.path, detail: { branch: w.branch, reason, ...(message ? { message } : {}) } });
+      return { session_id: id, path: w.path, branch: w.branch, reason };
+    };
+    // Another chat (open now, or only in its log) works in the same worktree: it is not this chat's to remove.
+    const shared =
+      [...this.sessions.values()].some((x) => isInside(w.path, x.cwd)) ||
+      (await this.o.log.list()).some((r) => r.id !== id && isInside(w.path, r.cwd));
+    if (shared) return keep("shared");
+    const r = await removeIfDone(w);
+    if (!r.removed) return keep(r.reason, r.message);
+    await this.o.audit.append({ session: id, kind: "worktree.remove", path: w.path, detail: { branch: w.branch } });
+    return null;
   }
 
   /**
@@ -1559,7 +1585,7 @@ export class SessionManager {
         const info = await this.o.sessionInfo(r.backendSessionId).catch(() => undefined);
         if (info && info.lastModified >= cutoff) continue;
       }
-      if ((await this.deleteOne(r.id)) === "deleted") deleted.push(r.id);
+      if ((await this.deleteOne(r.id)).status === "deleted") deleted.push(r.id);
     }
     return { deleted };
   }
@@ -2599,6 +2625,8 @@ type DecisionBy = "policy" | "user" | "remembered" | "unattended";
 
 /** What clients see of a worktree (no internal sha / root needed for display). */
 export type PublicWorktree = { path: string; branch: string; base: string; reason: WorktreeReason };
+/** A deleted chat's worktree that was kept (T-146): `failed` = git could not remove it. */
+export type KeptWorktree = { session_id: string; path: string; branch: string; reason: KeepReason | "failed" };
 
 function publicWorktree(w: WorktreeInfo): PublicWorktree {
   return { path: w.path, branch: w.branch, base: w.base, reason: w.reason };

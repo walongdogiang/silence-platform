@@ -3527,6 +3527,10 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   background: transparent; color: var(--text-muted); cursor: pointer;
 }
 .undo-toast-close:hover { background: var(--surface-hover); color: var(--text-primary); }
+/* Deleted chat whose worktree was kept (KeptWorktreeToast, T-146): wraps, shows the folder. */
+.kept-wt-toast { align-items: flex-start; padding-bottom: 8px; }
+.kept-wt-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.kept-wt-path { font-family: var(--mono); font-size: var(--font-size-sm); color: var(--text-secondary); overflow-wrap: anywhere; user-select: text; }
 .undo-toast-bar {
   position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent);
   transform-origin: left center; transition: transform 100ms linear;
