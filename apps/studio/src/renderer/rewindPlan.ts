@@ -34,3 +34,21 @@ export function rewindFileCount(preview: RewindPreview): number {
 export function pickedFiles(rows: RewindRow[]): string[] {
   return rows.filter((r) => r.picked).map((r) => r.path);
 }
+
+/** The "Rewound … · Undo rewind" line under a chat (one chat at a time). */
+export type Rewound = { sessionId: string; text: string; undo: boolean };
+
+/**
+ * `session.rewind_state` answer for chat `sid` (T-121: the line comes back when the chat is opened again,
+ * also after a restart). What this chat already shows wins (set by a rewind or undo made here, never
+ * older than the answer); `null` only drops this chat's Undo; another chat's line gives way to this one.
+ */
+export function mergeRewindState(
+  cur: Rewound | null,
+  sid: string,
+  undo: { restored: number; removed: number } | null,
+  text: (r: { restored: number; removed: number }) => string,
+): Rewound | null {
+  if (cur?.sessionId === sid) return !undo && cur.undo ? null : cur;
+  return undo ? { sessionId: sid, text: text(undo), undo: true } : cur;
+}

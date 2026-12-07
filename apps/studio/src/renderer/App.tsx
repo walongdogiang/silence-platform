@@ -27,7 +27,7 @@ import { ChatTabBar } from "./components/ChatTabBar";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
-import type { RewindPreview, RewindResult } from "./rewindPlan";
+import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound } from "./rewindPlan";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { CLIS, Composer } from "./components/Composer";
 import { QuotaBar } from "./components/QuotaBar";
@@ -579,7 +579,9 @@ export function App() {
     });
   }, []);
   /** Last code rewind of a chat: what it did, and whether "Undo rewind" still works (until the next message). */
-  const [rewound, setRewound] = useState<{ sessionId: string; text: string; undo: boolean } | null>(null);
+  const [rewound, setRewound] = useState<Rewound | null>(null);
+  /** Bumped by every rewind, undo and turn here: a `session.rewind_state` answer asked before one is stale. */
+  const rewindSeqRef = useRef(0);
   /** Hoàn tác chat đang mở: chờ `threads` có lại thread rồi mới mở nó. */
   const reopenRef = useRef("");
   activeThreadRef.current = activeThreadId;
@@ -626,6 +628,26 @@ export function App() {
     };
   }, [sessionId, busy, worktrees]);
   useEffect(() => setWtOutcome(null), [sessionId]);
+
+  // "Undo rewind" when a chat is opened again, also after a restart (T-121): the core reads `chat.jsonl`.
+  useEffect(() => {
+    if (!coreOn || !sessionId || busy) return;
+    const sid = sessionId;
+    const seq = rewindSeqRef.current;
+    let live = true;
+    window.silence
+      .rpc("session.rewind_state", { session_id: sid })
+      .then((r) => {
+        if (!live || seq !== rewindSeqRef.current) return;
+        const undo = (r as { undo?: { restored: number; removed: number } | null } | null)?.undo ?? null;
+        setRewound((cur) => mergeRewindState(cur, sid, undo, (u) => t("rewind.done", u)));
+      })
+      .catch(() => undefined); // old core, or a chat the core no longer has
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coreOn, sessionId, busy]);
 
   // Outside Claude sessions for the history panel (core only); refreshed when the workspace changes.
   useEffect(() => {
@@ -1430,6 +1452,7 @@ export function App() {
 
   /** After a code rewind: offer "Undo rewind" until the next message; drop the stale diff. */
   function codeRewound(r: RewindResult) {
+    rewindSeqRef.current++;
     setRewound({ sessionId, text: t("rewind.done", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: true });
     setChatDiff(null);
     void reloadOpenFile();
@@ -1546,6 +1569,7 @@ export function App() {
   /** "Undo rewind": the files of the last code rewind back as they were before it (`session.rewind_undo`). */
   async function undoRewind() {
     if (busy || !rewound?.undo || rewound.sessionId !== sessionId) return;
+    rewindSeqRef.current++;
     try {
       const r = (await window.silence.rpc("session.rewind_undo", { session_id: sessionId })) as RewindResult;
       setRewound({ sessionId, text: t("rewind.undone", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: false });
@@ -1876,6 +1900,7 @@ export function App() {
     const turnMode = modeOverride ?? mode;
     lastPromptRef.current = text;
     // A new turn ends "Undo rewind" (the core refuses it once a turn ran).
+    rewindSeqRef.current++;
     setRewound((r) => (r?.sessionId === sessionId ? null : r));
     if (retryText === undefined) {
       setPrompt("");

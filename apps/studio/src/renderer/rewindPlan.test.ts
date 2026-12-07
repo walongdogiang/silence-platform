@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsChecklist, pickedFiles, rewindFileCount, rewindRows, type RewindPreview } from "./rewindPlan";
+import { mergeRewindState, needsChecklist, pickedFiles, rewindFileCount, rewindRows, type RewindPreview } from "./rewindPlan";
 
 const empty: RewindPreview = { restore: [], remove: [], conflict: [], other: [] };
 
@@ -31,5 +31,24 @@ describe("rewind preview → dialog rows", () => {
     const p: RewindPreview = { ...empty, unavailable: "not a git repository" };
     expect(rewindFileCount(p)).toBe(0);
     expect(needsChecklist(p)).toBe(false);
+  });
+});
+
+describe("rewound line from session.rewind_state (T-121)", () => {
+  const done = (n: number) => `done ${n}`;
+  it("shows Undo again for a chat whose last code rewind can still be undone", () => {
+    expect(mergeRewindState(null, "c1", { restored: 2, removed: 1 }, (r) => done(r.restored))).toEqual({ sessionId: "c1", text: "done 2", undo: true });
+    // Another chat's line is replaced: only the open chat's line shows.
+    expect(mergeRewindState({ sessionId: "c0", text: "x", undo: true }, "c1", { restored: 1, removed: 0 }, (r) => done(r.restored))).toEqual({ sessionId: "c1", text: "done 1", undo: true });
+  });
+  it("keeps what this chat already shows (it is as new as the core's answer)", () => {
+    const undone = { sessionId: "c1", text: "undone", undo: false };
+    expect(mergeRewindState(undone, "c1", { restored: 2, removed: 1 }, (r) => done(r.restored))).toBe(undone);
+    expect(mergeRewindState(undone, "c1", null, (r) => done(r.restored))).toBe(undone);
+  });
+  it("drops this chat's Undo when the core says it no longer works; leaves other chats alone", () => {
+    expect(mergeRewindState({ sessionId: "c1", text: "done", undo: true }, "c1", null, (r) => done(r.restored))).toBeNull();
+    const other = { sessionId: "c0", text: "done", undo: true };
+    expect(mergeRewindState(other, "c1", null, (r) => done(r.restored))).toBe(other);
   });
 });

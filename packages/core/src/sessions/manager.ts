@@ -756,14 +756,37 @@ export class SessionManager {
 
   /** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it. */
   async rewindUndo(params: unknown): Promise<{ ok: true; restored: number; removed: number }> {
-    const s = this.get(obj(params).session_id);
-    if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const last = lastUndoable(await this.chatRecords(s));
+    const c = await this.liveOrClosed(obj(params).session_id);
+    if (c.s && (c.s.running || c.s.queued)) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    const last = lastUndoable(await c.records());
     if (!last) throw new RpcFailure(ErrorCodes.InvalidRequest, "no code rewind to undo (a turn ran since, or it was undone)");
-    const r = await undoRewind(s.cwd, s.id, last.snap, last.files);
-    await this.chatNow(s, { type: "rewind_undo", snap: last.snap });
-    this.track(this.o.audit.append({ session: s.id, kind: "session.rewind_undo", detail: { snap: last.snap, ...r } }));
+    const r = await undoRewind(c.cwd, c.id, last.snap, last.files);
+    if (c.s) await this.chatNow(c.s, { type: "rewind_undo", snap: last.snap });
+    else await this.o.chats.append(c.id, { type: "rewind_undo", snap: last.snap });
+    this.track(this.o.audit.append({ session: c.id, kind: "session.rewind_undo", detail: { snap: last.snap, ...r } }));
     return { ok: true, ...r };
+  }
+
+  /**
+   * `session.rewind_state` (T-121): whether "Undo rewind" still works for this chat and what the rewind
+   * did, so Studio shows the button again when the chat is opened (also after the app restarted).
+   */
+  async rewindState(params: unknown): Promise<{ undo: { restored: number; removed: number } | null }> {
+    const c = await this.liveOrClosed(obj(params).session_id);
+    const last = lastUndoable(await c.records());
+    return { undo: last ? { restored: last.restored, removed: last.removed } : null };
+  }
+
+  /**
+   * A live chat, or one of an earlier run not reopened yet (T-121: Studio reopens it only on the next
+   * message): its id, folder and `chat.jsonl` records. Unknown id → `unknown session`.
+   */
+  private async liveOrClosed(id: unknown): Promise<{ s?: Session; id: string; cwd: string; records: () => Promise<ChatRecord[]> }> {
+    const s = typeof id === "string" ? this.sessions.get(id) : undefined;
+    if (s) return { s, id: s.id, cwd: s.cwd, records: () => this.chatRecords(s) };
+    const r = typeof id === "string" ? await this.reopenable(id) : null;
+    if (!r) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${String(id)}`);
+    return { id: r.id, cwd: r.cwd, records: () => this.o.chats.read(r.id).catch(() => []) };
   }
 
   /**

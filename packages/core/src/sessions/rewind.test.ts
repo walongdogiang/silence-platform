@@ -253,6 +253,30 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     await expect(t.client.call("session.rewind_undo", { session_id })).rejects.toThrow(/no code rewind to undo/);
   }, 300_000);
 
+  it("rewind_state tells Studio a code rewind can be undone, also for a chat not reopened yet (T-121)", async () => {
+    const { t, ws, session_id } = await twoTurns();
+    expect(await t.client.call("session.rewind_state", { session_id })).toEqual({ undo: null });
+    await t.client.call("session.rewind", { session_id, keep_user_turns: 1, code: true, conversation: false });
+    expect(await t.client.call("session.rewind_state", { session_id })).toEqual({ undo: { restored: 1, removed: 1 } });
+    // The app restarted: the core no longer has the chat live, Studio reopens it only on the next message.
+    await t.client.call("session.close", { session_id });
+    expect(await t.client.call("session.rewind_state", { session_id })).toEqual({ undo: { restored: 1, removed: 1 } });
+    expect(await t.client.call("session.rewind_undo", { session_id })).toEqual({ ok: true, restored: 2, removed: 0 });
+    expect(read(ws, "shell.txt")).toBe("v2 by sed\n");
+    expect(existsSync(path.join(ws, "made.txt"))).toBe(true);
+    expect(await t.client.call("session.rewind_state", { session_id })).toEqual({ undo: null });
+    await expect(t.client.call("session.rewind_state", { session_id: "../x" })).rejects.toThrow(/unknown session/);
+  }, 300_000);
+
+  it("rewind_state: a new turn ends the undo; a fork carries no undo (T-121)", async () => {
+    const { t, session_id } = await twoTurns();
+    await t.client.call("session.rewind", { session_id, keep_user_turns: 1, code: true, conversation: false });
+    const { session_id: fork } = await t.client.call<{ session_id: string }>("session.fork", { session_id, keep_user_turns: 2 });
+    expect(await t.client.call("session.rewind_state", { session_id: fork })).toEqual({ undo: null });
+    await t.turn(session_id, 0, "three");
+    expect(await t.client.call("session.rewind_state", { session_id })).toEqual({ undo: null });
+  }, 300_000);
+
   it("code + conversation rewinds one turn; the removed restore_files flag is ignored", async () => {
     const { t, ws, session_id } = await twoTurns();
     const r = await t.client.call("session.rewind", { session_id, keep_user_turns: 1, text: "two", code: true });
