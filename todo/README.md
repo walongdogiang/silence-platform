@@ -36,6 +36,10 @@ Mã tiếp theo: T-147
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
+- T-145 Lệnh shell của Codex treo trong Studio: `Get-Content README.md` được lõi cho phép nhưng đứng "Running" hơn 40 s, lượt không đi tiếp; chưa rõ do Codex trên Windows hay lõi (thấy khi kiểm tay T-123, 2026-12-07)
+- T-146 Xoá chat đã tách worktree (vd chat fork khi thư mục có file chưa commit) không xoá worktree và nhánh `silence/…` của nó; xem là cố ý hay lỗi, nếu lỗi thì dọn khi worktree sạch (thấy khi kiểm tay T-137, 2026-12-07)
+- T-111 `chat.jsonl` ghi lệnh bị từ chối thành `tool {name: "tool", summary: "tool"}`, mất tên lệnh (vd `shell git status`); sửa `toChat`/`toolSummary` cho nhánh deny (phát sinh T-103.10, lỗi của T-103.4)
+
 
 ## Later
 
@@ -49,7 +53,6 @@ Mã tiếp theo: T-147
 - T-112 Adapter Claude bỏ mất `Decision.interrupt` khi từ chối qua hook PreToolUse (chỉ `canUseTool` mang cờ này), nên "từ chối và dừng lượt" không dừng được Claude; hướng: hook trả `continue: false`, chạy thử thật trước (phát sinh T-103.9)
 - T-143 Bấm Dừng giữa hai vòng tự sửa (verify) hoặc lúc review đưa lỗi cho agent có thể để lại cờ "interrupted" của adapter cho lượt sau (`s.sent` vẫn bật khi CLI đang rảnh); suy từ code, chưa gặp thật (phát sinh T-110)
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
-- T-111 `chat.jsonl` ghi lệnh bị từ chối thành `tool {name: "tool", summary: "tool"}`, mất tên lệnh (vd `shell git status`); sửa `toChat`/`toolSummary` cho nhánh deny (phát sinh T-103.10, lỗi của T-103.4)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
 - T-105 Spec quyền `docs/security/permissions.md` theo ADR 0007 Decision 1: chế độ Manual/Auto mờ với CLI không gửi được yêu cầu duyệt sang lõi, cảnh báo "chặn cứng không áp được"; làm cùng T-103, sửa `docs/security/` cần user đồng ý (phát sinh T-104) · blocked-by: T-102
 - T-101 Huy hiệu PR (mở / xung đột / merge, số PR) gắn vào từng chat ở thanh bên, như Claude desktop · [chi tiết](tasks/T-101-chat-pr-badge.md)
@@ -58,8 +61,6 @@ Mã tiếp theo: T-147
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
 - T-007 2.2 Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn); việc của mọi CLI (Claude, Codex, agy) chạy nền tiếp khi đóng cửa sổ
-- T-145 Lệnh shell của Codex treo trong Studio: `Get-Content README.md` được lõi cho phép nhưng đứng "Running" hơn 40 s, lượt không đi tiếp; chưa rõ do Codex trên Windows hay lõi (thấy khi kiểm tay T-123, 2026-12-07)
-- T-146 Xoá chat đã tách worktree (vd chat fork khi thư mục có file chưa commit) không xoá worktree và nhánh `silence/…` của nó; xem là cố ý hay lỗi, nếu lỗi thì dọn khi worktree sạch (thấy khi kiểm tay T-137, 2026-12-07)
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
