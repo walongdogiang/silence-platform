@@ -47,9 +47,8 @@ Mã tiếp theo: T-157
 - T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
 - T-143 Bấm Dừng giữa hai vòng tự sửa (verify) hoặc lúc review đưa lỗi cho agent có thể để lại cờ "interrupted" của adapter cho lượt sau (`s.sent` vẫn bật khi CLI đang rảnh); suy từ code, chưa gặp thật (phát sinh T-110)
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
+- T-155 Lõi chết giữa chừng (tiến trình lõi thoát) thì giao diện vẫn tưởng lõi đang chạy: không ai báo renderer, các nút cần lõi chỉ báo lỗi khi bấm; cân nhắc main báo trạng thái lõi cho renderer hoặc tự khởi động lại lõi (phát sinh T-153)
 - T-156 Tua lại toàn bộ hội thoại thì thanh bên ghi "No chats yet." dù tab chat vẫn mở; chưa kiểm đóng tab rồi có mở lại được chat đó để bấm "Undo rewind" không (phát sinh T-148)
-- T-149 Xoá chat không dọn ảnh chụp file (snapshot) dùng để tua code của chat đó, để lại rác trên đĩa (phát hiện cùng T-148)
-- T-153 Mở Studio mà lõi khởi động chậm hơn giao diện thì menu model trống (chỉ "Default", nút hiện `claude-opus@cli`) tới khi chat đầu nói chuyện xong với Claude: renderer hỏi `core.status` một lần lúc mở, không hỏi lại (`App.tsx`, `retryModelsIfEmpty` cần `coreOn`); có thể ảnh hưởng cả danh sách phiên ngoài và giới hạn lượt. Tái hiện chắc bằng e2e (phát hiện khi làm T-151)
 - T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project; đã có đề xuất a/b/c chờ chọn · [chi tiết](tasks/T-152-agent-browser.md)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
 - T-105 Spec quyền `docs/security/permissions.md` theo ADR 0007 Decision 1: chế độ Manual/Auto mờ với CLI không gửi được yêu cầu duyệt sang lõi, cảnh báo "chặn cứng không áp được"; làm cùng T-103, sửa `docs/security/` cần user đồng ý (phát sinh T-104) · blocked-by: T-102
