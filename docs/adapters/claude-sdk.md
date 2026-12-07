@@ -63,6 +63,8 @@ Hệ quả: chỉ hook `PreToolUse` thấy được **mọi** lệnh gọi, kể
 
 Đầu ra hook (kiểu `HookJSONOutput`): `hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' | 'deny' | 'ask' | 'defer', permissionDecisionReason, updatedInput }`. `canUseTool` trả `{ behavior: 'allow', updatedInput? }` hoặc `{ behavior: 'deny', message, interrupt? }`; không bao giờ trả `null` (tool call sẽ treo).
 
+Từ chối kèm dừng lượt (`Decision.interrupt`, lõi trả cho mọi lệnh tới sau khi bấm Dừng): Claude không gọi `canUseTool` sau khi hook đã `deny`, nên hook trả thêm `continue: false, stopReason` (T-112). Chạy thật (Claude Code `2.1.327`, Haiku, 2026-12-07): lượt kết thúc ngay với `result` (`stop_reason: tool_use`), không có lượt gọi model nào nữa; lệnh gọi song song trong cùng tin vẫn qua hook (cũng bị từ chối); lượt kế tiếp chạy bình thường. Adapter báo lượt đó `interrupted`.
+
 Ngoại lệ đã biết: lệnh xoá đường dẫn hệ trọng (`rm`/`rmdir` vào critical path) không được duyệt bởi hook `allow`. Ngoại lệ này chỉ chặt hơn, không lỏng hơn.
 
 ## Kết quả spike (2026-11-19)

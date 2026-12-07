@@ -108,7 +108,12 @@ class ClaudeSession implements SessionHandle {
           const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
           const d = await this.decide(input.tool_name, toolInput, input.tool_use_id, input.agent_id, input.mcp_server);
           const updated = updatedInput(d, toolInput);
+          // Claude never calls canUseTool after a hook deny, so "deny and stop the turn" has to stop it
+          // here: `continue: false` ends the turn without another model call (T-112).
+          const stop = d.action === "deny" && d.interrupt;
+          if (stop) this.interrupting = true;
           return {
+            ...(stop ? { continue: false, stopReason: d.reason } : {}),
             hookSpecificOutput: {
               hookEventName: "PreToolUse",
               permissionDecision: d.action === "deny" ? "deny" : "allow",
