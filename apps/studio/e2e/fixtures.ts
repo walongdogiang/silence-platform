@@ -65,8 +65,9 @@ function makeRepo(root: string): string {
 }
 
 /**
- * Open exactly one chat and return its composer. New Agent does nothing until the workspace and the
- * core are ready, so click again only while no chat tab exists (a slow first click must not make two).
+ * Open exactly one chat and return its composer. A click asks the core to create a session, which can
+ * take several seconds on a slow machine (CI) and fails if the core is not up yet. So click again only
+ * when no tab appeared within 20 s: a slow click that is retried makes two chats.
  */
 export async function openNewChat(win: Page): Promise<Locator> {
   const main = win.getByRole("main");
@@ -75,10 +76,10 @@ export async function openNewChat(win: Page): Promise<Locator> {
   await expect(async () => {
     if ((await tabs.count()) === 0) {
       await main.getByRole("button", { name: "New Agent" }).click();
-      await expect(tabs.first()).toBeVisible({ timeout: 5_000 });
+      await expect(tabs.first()).toBeVisible({ timeout: 20_000 });
     }
     await expect(composer).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 30_000 });
+  }).toPass({ timeout: 45_000 });
   await expect(tabs).toHaveCount(1);
   return composer;
 }

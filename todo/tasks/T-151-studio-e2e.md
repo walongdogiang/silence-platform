@@ -61,7 +61,7 @@ Kiểm Studio bằng một lệnh thay vì điều khiển máy (chậm, tốn v
 ## Phát sinh
 
 - T-153 (đã thêm Later): menu model trống khi lõi lên sau giao diện; test Claude thật tạm tải lại cửa sổ.
-- Cache Electron trên CI: quyết sau khi biết thời gian job `studio-e2e` lần đầu.
+- Cache Electron trên CI: không cần — job `studio-e2e` lần đầu 2 phút 18 giây (gồm build).
 
 ## Nhật ký
 
@@ -79,3 +79,4 @@ Kiểm Studio bằng một lệnh thay vì điều khiển máy (chậm, tốn v
 - Phát hiện: test Claude thật chạy Opus (chọn Haiku lặng lẽ hỏng) và để lại phiên trong `~/.claude/projects` (xoá chat chỉ chạy thật sau 8 giây hoàn tác) → bắt buộc Haiku + kiểm sự kiện `ready`; fixture xoá thư mục phiên theo mã ngẫu nhiên của lần chạy. Đã xoá 4 phiên rác (tổng cộng 2 lần gọi nhầm Opus trước khi có chốt chặn).
 - Quyết định: đường lỗi T-112 (`race`) kiểm ở test lõi, không qua giao diện; `stop.spec` bỏ câu kiểm không thể hỏng.
 - Phát hiện: fixture bấm New Agent lần hai khi chat mở chậm → 2 chat, chập chờn 1/9; `openNewChat` chỉ bấm khi chưa có tab và bắt đúng 1 tab.
+- Phát hiện (CI lần đầu): tạo phiên trên runner Windows chậm hơn 5 s → vẫn bấm lần hai, `approval.spec` đỏ (tin vào tab cũ, tab mới trống). Chờ 20 s trước khi bấm lại; máy: 9/9 pass.
