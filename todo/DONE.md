@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-07 · T-121 Giữ nút "Undo rewind" khi mở lại chat · PR #216 · [chi tiết](tasks/archive/T-121-undo-rewind-reopen.md)
 2026-12-07 · T-112 Bấm Dừng thì Claude dừng lượt ngay cả khi lệnh bị từ chối qua hook · PR #215 · [chi tiết](tasks/archive/T-112-claude-deny-interrupt.md)
 2026-12-07 · T-138 Bỏ RPC `session.set_model` ở lõi, protocol và `coreRoute.ts` · PR #214 · [chi tiết](tasks/archive/T-138-remove-old-rpcs.md)
 2026-12-07 · T-120 Bỏ cờ `restore_files` của `session.rewind` ở lõi và protocol (làm cùng T-138) · PR #214 · [chi tiết](tasks/archive/T-138-remove-old-rpcs.md)

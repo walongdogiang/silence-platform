@@ -374,6 +374,13 @@ export type SessionRewindPreviewResult = { restore: string[]; remove: string[]; 
 /** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it (only until the next turn). */
 export type SessionRewindUndoParams = { session_id: string };
 export type SessionRewindUndoResult = { ok: true; restored: number; removed: number };
+/**
+ * `session.rewind_state` (T-121): `undo` = the last code rewind can still be undone (no turn and no undo
+ * since), with what it did; `null` = nothing to undo. Works for a chat not reopened yet after a restart,
+ * and so does `session.rewind_undo`.
+ */
+export type SessionRewindStateParams = { session_id: string };
+export type SessionRewindStateResult = { undo: { restored: number; removed: number } | null };
 
 /**
  * `session.summarize` (0.1.23, T-103.13; like Claude CLI's rewind menu "Summarize from here / up to

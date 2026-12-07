@@ -92,11 +92,11 @@ export async function applyRewind(root: string, chat: string, turn: number, prev
 }
 
 /** The last code rewind that can still be undone: no later undo of it, no turn since. */
-export function lastUndoable(records: ChatRecord[]): { snap: string; files: string[] } | null {
+export function lastUndoable(records: ChatRecord[]): { snap: string; files: string[]; restored: number; removed: number } | null {
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i]!;
     if (r.type === "user" || r.type === "rewind_undo") return null;
-    if (r.type === "rewind" && r.code && r.snap && r.files?.length) return { snap: r.snap, files: r.files };
+    if (r.type === "rewind" && r.code && r.snap && r.files?.length) return { snap: r.snap, files: r.files, restored: r.restored ?? 0, removed: r.removed ?? 0 };
   }
   return null;
 }
