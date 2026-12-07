@@ -9,7 +9,7 @@ size: S
 model: sonnet
 depends: []
 branch: fix/T-147-rewind-turn-after-reopen
-pr:
+pr: 217
 created: 2026-12-07
 updated: 2026-12-07
 ---
