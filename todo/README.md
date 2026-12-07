@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-153
+Mã tiếp theo: T-154
 
 ## Now
 
@@ -50,6 +50,7 @@ Mã tiếp theo: T-153
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
 - T-148 Nút "Undo rewind" bị ô soạn tin che gần hết sau khi tua lại toàn bộ hội thoại, rất khó bấm (phát hiện khi sửa lỗi tua code xoá file sau khi mở lại, 2026-12-07)
 - T-149 Xoá chat không dọn ảnh chụp file (snapshot) dùng để tua code của chat đó, để lại rác trên đĩa (phát hiện cùng T-148)
+- T-153 Mở Studio mà lõi khởi động chậm hơn giao diện thì menu model trống (chỉ "Default", nút hiện `claude-opus@cli`) tới khi chat đầu nói chuyện xong với Claude: renderer hỏi `core.status` một lần lúc mở, không hỏi lại (`App.tsx`, `retryModelsIfEmpty` cần `coreOn`); có thể ảnh hưởng cả danh sách phiên ngoài và giới hạn lượt. Tái hiện chắc bằng e2e (phát hiện khi làm T-151)
 - T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project; đã có đề xuất a/b/c chờ chọn · [chi tiết](tasks/T-152-agent-browser.md) · blocked-by: T-151
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
 - T-105 Spec quyền `docs/security/permissions.md` theo ADR 0007 Decision 1: chế độ Manual/Auto mờ với CLI không gửi được yêu cầu duyệt sang lõi, cảnh báo "chặn cứng không áp được"; làm cùng T-103, sửa `docs/security/` cần user đồng ý (phát sinh T-104) · blocked-by: T-102

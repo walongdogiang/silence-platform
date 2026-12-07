@@ -67,6 +67,21 @@ describe("fake Claude for Studio e2e", () => {
     expect(t.tokens()).toContain("Fake reply: again");
   });
 
+  it("a tool call that reaches the hook after Stop ends the turn; nothing more is said (T-112)", async () => {
+    const t = await setup();
+    await t.say("race");
+    await t.next((e) => e.type === "tool_start");
+    await t.client.call("session.abort", { session_id: t.sid });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "interrupted" });
+    expect(t.tokens()).not.toContain("the command was blocked");
+
+    await t.say("again");
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: again");
+  });
+
+  // Relies on the default policy asking before `npm install` in Auto mode: if that rule changes,
+  // this test and apps/studio/e2e/approval.spec.ts need another command that asks.
   it("asks before npm install; deny and allow end the turn with matching replies", async () => {
     const t = await setup();
     await t.say("ask");

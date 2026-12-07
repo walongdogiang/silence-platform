@@ -2,6 +2,8 @@
 // only when started with SILENCE_E2E_FAKE_AI=1 (host/utility.ts); it never calls a model.
 // Each user message picks a script by keyword:
 //   "slow" → starts `echo slow` (auto-allowed) and keeps running until the turn is stopped;
+//   "race" → like "slow", then after Stop makes one more tool call (the T-112 path): a correct core
+//            ends the turn there, a broken one makes the fake say "Fake reply: the command was blocked.";
 //   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny;
 //   anything else → replies "Fake reply: <message>".
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -57,7 +59,8 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
 
   async function* turn(text: string): AsyncGenerator<Msg> {
     const n = turns;
-    if (/\bslow\b/i.test(text)) {
+    const race = /\brace\b/i.test(text);
+    if (race || /\bslow\b/i.test(text)) {
       yield* say("Running a slow command.", `fake-msg-${n}-a`);
       const { id, out } = await hook("Bash", { command: "echo slow" });
       if (out.continue === false) return yield result("tool_use");
@@ -68,6 +71,14 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       if (!stopped) await new Promise<void>((resolve) => (stopTurn = resolve));
       stopTurn = null;
       yield toolResult(id, "Interrupted by user", true);
+      if (race) {
+        // T-112: one more tool call reaches the hook after Stop. The core must answer "deny and stop
+        // the turn" (`continue: false`); if that is lost, the fake talks on like Claude did.
+        const next = await hook("Bash", { command: "echo after-stop" });
+        if (next.out.continue === false) return yield result("tool_use");
+        yield toolResult(next.id, next.out.hookSpecificOutput?.permissionDecisionReason ?? "denied", denied(next.out));
+        yield* say("Fake reply: the command was blocked.", `fake-msg-${n}-b`);
+      }
       return yield result("end_turn");
     }
     if (/\bask\b/i.test(text)) {

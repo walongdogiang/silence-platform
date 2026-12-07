@@ -30,10 +30,13 @@ Playwright mở **bản build thật** của Studio (`apps/studio/out`), bấm v
 | Tin chứa | AI giả làm |
 | --- | --- |
 | `slow` | Nói "Running a slow command.", chạy `echo slow` (tự cho phép), chờ tới khi bị Dừng |
+| `race` | Như `slow`, nhưng sau Dừng xin thêm một lệnh (đường lỗi T-112). Lõi đúng kết thúc lượt; lõi sai làm AI giả nói "Fake reply: the command was blocked." |
 | `ask` | Xin chạy `npm install left-pad` (hiện thẻ duyệt); Deny → "Fake reply: not installed.", Allow → "Fake reply: installed." |
 | khác | "Fake reply: &lt;tin nhắn&gt;" |
 
-Test đơn vị của kịch bản: `packages/core/src/testing/fakeClaude.test.ts`.
+Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packages/core/src/testing/fakeClaude.test.ts`. `race` chỉ kiểm ở đây, không cần giao diện.
+
+`ask` dựa vào luật mặc định hỏi trước `npm install` ở chế độ Auto; đổi luật đó thì đổi lệnh trong kịch bản (test lõi đỏ trước).
 
 ## Cô lập và dọn dẹp
 
@@ -41,7 +44,10 @@ Test đơn vị của kịch bản: `packages/core/src/testing/fakeClaude.test.t
 
 - thư mục tạm `silence-e2e-*`: `SILENCE_CORE_DATA`, `SILENCE_HOME`, `SILENCE_WORKTREES`, hồ sơ Electron (`--user-data-dir`);
 - một repo git tạm làm workspace; hộp chọn thư mục được thay để trả repo đó;
-- đóng Studio và xoá thư mục tạm sau test, kể cả khi mở Studio lỗi giữa chừng.
+- đóng Studio và xoá thư mục tạm sau test, kể cả khi mở Studio lỗi giữa chừng;
+- xoá thư mục phiên Claude thật của repo tạm (`~/.claude/projects/…silence-e2e-<mã>-repo`, theo `CLAUDE_CONFIG_DIR` nếu có): chỉ khớp mã ngẫu nhiên của đúng lần chạy.
+
+Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.silence.onEvent`) để bắt buộc model thật là Haiku. Tạm tải lại cửa sổ một lần trước khi chọn model vì lỗi khởi động T-153 (menu model trống khi lõi lên sau giao diện).
 
 ## Chốt chặn quota
 
@@ -51,5 +57,5 @@ Lõi in `[core] ready {"host": …}`; với AI giả host là `electron-utility+
 
 - Test AI giả: file `apps/studio/e2e/<tên>.spec.ts`, dùng `test`/`expect` từ `./fixtures`, `studio.send(text)` để gửi.
 - Cần kịch bản AI mới: thêm từ khoá trong `fakeClaude.ts` + case trong `fakeClaude.test.ts`.
-- Test Claude thật: `apps/studio/e2e/live/<tên>.spec.ts`, `launchStudio({ fakeAi: false })`, xoá chat ở cuối để xoá luôn phiên Claude.
+- Test Claude thật: `apps/studio/e2e/live/<tên>.spec.ts`, `launchStudio({ fakeAi: false })` và `dispose()` trong `afterEach` (xoá cả phiên Claude của lần chạy).
 - Tìm phần tử theo vai trò/nhãn (`getByRole`, chữ trong `renderer/i18n.ts`), không theo class CSS khi có nhãn.

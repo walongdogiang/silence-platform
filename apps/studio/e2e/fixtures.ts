@@ -2,9 +2,9 @@
 // temp core data, ~/.silence, worktrees and Electron profile; a throwaway git repo as the workspace;
 // the folder picker answers with that repo. Fake specs set SILENCE_E2E_FAKE_AI=1 (scripted Claude,
 // see packages/core/src/testing/fakeClaude.ts); live specs use the real Claude CLI.
-import { _electron as electron, test as base, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, test as base, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,25 @@ function coreReady(log: string[]): string {
   }
 }
 
+/**
+ * The real Claude CLI keeps a session folder per workspace in `<config>/projects/<encoded path>`.
+ * Delete the one of this run's throwaway repo: only a folder whose name ends with this run's random
+ * temp name, so no other session can match. No-op for fake-AI runs (nothing is written there).
+ */
+function removeClaudeProject(root: string): void {
+  const projects = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"), "projects");
+  const suffix = `${path.basename(root)}-repo`;
+  let names: string[] = [];
+  try {
+    names = readdirSync(projects);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (name.endsWith(suffix)) rmSync(path.join(projects, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
 function makeRepo(root: string): string {
   const repo = path.join(root, "repo");
   mkdirSync(repo);
@@ -45,12 +64,32 @@ function makeRepo(root: string): string {
   return repo;
 }
 
+/**
+ * Open exactly one chat and return its composer. New Agent does nothing until the workspace and the
+ * core are ready, so click again only while no chat tab exists (a slow first click must not make two).
+ */
+export async function openNewChat(win: Page): Promise<Locator> {
+  const main = win.getByRole("main");
+  const tabs = main.getByRole("tab");
+  const composer = win.getByRole("textbox", { name: /Plan, Build/ });
+  await expect(async () => {
+    if ((await tabs.count()) === 0) {
+      await main.getByRole("button", { name: "New Agent" }).click();
+      await expect(tabs.first()).toBeVisible({ timeout: 5_000 });
+    }
+    await expect(composer).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(tabs).toHaveCount(1);
+  return composer;
+}
+
 export async function launchStudio(opts: { fakeAi: boolean }): Promise<Studio> {
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-"));
   let app: ElectronApplication | undefined;
   const dispose = async () => {
     await app?.close().catch(() => {});
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeClaudeProject(root);
   };
   try {
     const dirs = {
@@ -89,12 +128,7 @@ export async function launchStudio(opts: { fakeAi: boolean }): Promise<Studio> {
       throw new Error(`core host is "${host}" but this test wants fakeAi=${opts.fakeAi}; rebuild packages/core`);
     }
     await expect(win.getByRole("treeitem", { name: "README.md" })).toBeVisible({ timeout: 30_000 });
-    // New Agent does nothing until the workspace and the core are ready: retry until the composer shows.
-    const composer = win.getByRole("textbox", { name: /Plan, Build/ });
-    await expect(async () => {
-      await win.getByRole("main").getByRole("button", { name: "New Agent" }).click();
-      await expect(composer).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
+    const composer = await openNewChat(win);
 
     return {
       app,
