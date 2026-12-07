@@ -111,6 +111,19 @@ async function pruneSnapshots(root: string, session: string): Promise<void> {
   for (const n of drop) await git(root, ["update-ref", "-d", snapshotRef(session, n)]);
 }
 
+/**
+ * Remove every snapshot of a chat (T-149: the chat is deleted). Returns how many refs went; 0 outside
+ * git or when the folder is gone. Refs live in the repo's common git dir, so any folder of the repo works.
+ */
+export async function deleteSnapshots(root: string, session: string): Promise<number> {
+  if (!SAFE.test(session)) return 0;
+  let n = 0;
+  for (const name of await snapshotNames(root, session)) {
+    if ((await git(root, ["update-ref", "-d", snapshotRef(session, name)])) !== null) n++;
+  }
+  return n;
+}
+
 /** Whether the snapshot exists. */
 export async function hasSnapshot(root: string, session: string, name: SnapshotName): Promise<boolean> {
   return (await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, name)}^{commit}`])) !== null;
