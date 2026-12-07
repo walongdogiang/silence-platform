@@ -3,6 +3,7 @@
 // Runs as plain Node inside Electron; must not import "electron".
 import { createCore } from "../core.js";
 import { portTransport, type PortLike } from "../api/transport.js";
+import { fakeAiSessions } from "../testing/fakeClaude.js";
 
 interface ParentPort {
   on(event: "message", cb: (e: { data: unknown; ports: PortLike[] }) => void): void;
@@ -15,7 +16,10 @@ if (!parentPort) {
   process.exit(2);
 }
 
-const server = createCore({ host: "electron-utility" });
+// Studio end-to-end tests (T-151) swap the Claude CLI for a scripted fake; unset, nothing changes.
+const fakeAi = process.env.SILENCE_E2E_FAKE_AI === "1";
+// The host name tells tests (and core.info readers) that the AI is fake.
+const server = createCore({ host: fakeAi ? "electron-utility+fake-ai" : "electron-utility", ...(fakeAi ? { sessions: fakeAiSessions() } : {}) });
 
 parentPort.on("message", (e) => {
   const msg = e.data as { type?: string } | undefined;

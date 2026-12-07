@@ -79,9 +79,37 @@ jobs:
       - name: Unit tests
         run: npm test --workspace @silence/studio
 
+  # Playwright mở Studio thật (bản build) với AI giả SILENCE_E2E_FAKE_AI: không gọi model (T-151,
+  # docs/testing-e2e.md). Cần binary Electron nên không đặt ELECTRON_SKIP_BINARY_DOWNLOAD.
+  studio-e2e:
+    name: studio-e2e (Playwright, fake AI)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: End-to-end (build + fake-AI specs)
+        run: npm run test:e2e --workspace @silence/studio
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: |
+            apps/studio/playwright-report
+            apps/studio/test-results
+          retention-days: 7
+
   ci-ok:
     name: ci-ok
-    needs: [changes, studio]
+    needs: [changes, studio, studio-e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:

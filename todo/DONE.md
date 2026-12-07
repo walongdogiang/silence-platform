@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-08 · T-151 Test tự động Studio bằng Playwright (AI giả trên CI, Claude thật chạy tay) · PR #219 · [chi tiết](tasks/archive/T-151-studio-e2e.md)
 2026-12-07 · T-147 Tua lại code sau khi mở lại chat xoá nhầm file · PR #217 · [chi tiết](tasks/archive/T-147-rewind-turn-after-reopen.md)
 2026-12-07 · T-121 Giữ nút "Undo rewind" khi mở lại chat · PR #216 · [chi tiết](tasks/archive/T-121-undo-rewind-reopen.md)
 2026-12-07 · T-112 Bấm Dừng thì Claude dừng lượt ngay cả khi lệnh bị từ chối qua hook · PR #215 · [chi tiết](tasks/archive/T-112-claude-deny-interrupt.md)

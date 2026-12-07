@@ -19,3 +19,5 @@ link/
 .DS_Store
 .claude/settings.local.json
 .silence/permissions.json
+apps/studio/test-results/
+apps/studio/playwright-report/

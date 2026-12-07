@@ -74,6 +74,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | Câu hỏi | Ở đâu |
 | --- | --- |
 | Khởi động lõi, IPC, chặn điều hướng | `apps/studio/src/main/index.ts`, `main/safeUrl.ts` |
+| Test end-to-end Studio (Playwright, AI giả `SILENCE_E2E_FAKE_AI`) | `apps/studio/e2e/fixtures.ts` (`launchStudio`), spec `apps/studio/e2e/*.spec.ts`, Claude thật `e2e/live/`; AI giả `packages/core/src/testing/fakeClaude.ts`, bật ở `host/utility.ts`; spec `docs/testing-e2e.md` |
 | Cầu nối renderer ↔ main | `apps/studio/src/preload/index.ts` |
 | State gốc, gọi RPC | `apps/studio/src/renderer/App.tsx` |
 | Hội thoại, Markdown | `renderer/components/ChatPane.tsx`, `MarkdownMessage.tsx` |
