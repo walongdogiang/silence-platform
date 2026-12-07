@@ -119,7 +119,6 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
     if (Array.isArray(p.reviewers)) out.reviewers = coreReviewers(p.reviewers);
     return { to: "core", method, params: out };
   }
-  if (method === "session.set_model") return { to: "core", method, params: { session_id: p.session_id, model: toCoreModel(p.model) ?? "" } };
   // Claude names every session itself: read that name instead of calling a model (T-032.1).
   if (method === "chat.title") return { to: "core", method: "session.title", params: { session_id: p.session_id } };
   if (method === "engine.data_dir") return { to: "core", method: "core.data_dir", params: {} };

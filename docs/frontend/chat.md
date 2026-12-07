@@ -133,7 +133,7 @@ Lõi trả code từ bản chụp git theo lượt, mọi CLI (T-103.11). UI:
    - Mọi file do AI sửa / tạo (`restore`, `remove`) → dòng tóm tắt "n put back, m deleted". Có `other` (đổi qua lệnh shell) hoặc `conflict` (sửa lại sau AI: tay, chat khác) → danh sách có ô tick, nhóm theo loại; `restore`, `remove`, `other` tick sẵn, `conflict` **không** tick (nhãn cảnh báo). Không tick file nào → nút Restore code khoá; ở Rewind thì chỉ cắt hội thoại.
 3. Gọi `session.rewind { session_id, keep_user_turns, text, code: true, files }` (Rewind) hoặc thêm `conversation: false` (Restore code). `files` = các ô đang tick, luôn gửi rõ. UI không tự ghi file; xong thì đọc lại file đang mở.
 4. **Undo rewind:** sau khi trả code, dưới lượt cuối hiện dòng mờ "Code restored: n put back, m deleted · **Undo rewind**". Bấm → `session.rewind_undo`; xong thì dòng thành "Rewind undone: …", hết nút. Gửi tin mới thì dòng biến mất (lõi cũng không cho hoàn tác sau một lượt mới). Không lưu qua khi mở lại app. Hội thoại đã cắt thì không hoàn tác.
-5. Checkpoint dưới câu trả lời AI chỉ còn là thông tin ("Checkpoint · n files"); đường Restore cũ (`restore_files`) đã bỏ.
+5. Checkpoint dưới câu trả lời AI chỉ còn là thông tin ("Checkpoint · n files"); đường Restore cũ đã bỏ (cờ `restore_files` của `session.rewind` bỏ ở lõi, T-120).
 ### Tóm tắt từ đây / tới đây (T-103.13)
 
 Như menu `/rewind` của Claude CLI ([checkpointing#rewind-and-summarize](https://code.claude.com/docs/en/checkpointing#rewind-and-summarize)), cho mọi CLI:

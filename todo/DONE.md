@@ -4,6 +4,8 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-07 · T-112 Bấm Dừng thì Claude dừng lượt ngay cả khi lệnh bị từ chối qua hook · PR #215 · [chi tiết](tasks/archive/T-112-claude-deny-interrupt.md)
+2026-12-07 · T-138 Bỏ RPC `session.set_model` ở lõi, protocol và `coreRoute.ts` · PR #214 · [chi tiết](tasks/archive/T-138-remove-old-rpcs.md)
+2026-12-07 · T-120 Bỏ cờ `restore_files` của `session.rewind` ở lõi và protocol (làm cùng T-138) · PR #214 · [chi tiết](tasks/archive/T-138-remove-old-rpcs.md)
 2026-12-07 · T-111 chat.jsonl giữ tên lệnh bị từ chối · PR #213 · [chi tiết](tasks/archive/T-111-denied-tool-name.md)
 2026-12-07 · T-146 Xoá chat thì dọn worktree và nhánh `silence/…` khi không còn việc dở · PR #211 · [chi tiết](tasks/archive/T-146-delete-chat-worktree.md)
 2026-12-07 · T-145 Lệnh shell Codex treo: nguyên nhân là sandbox Windows của Codex, không phải lõi · PR #212 · [chi tiết](tasks/archive/T-145-codex-shell-hang.md)

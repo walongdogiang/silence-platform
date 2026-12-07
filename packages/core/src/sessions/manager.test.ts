@@ -791,7 +791,7 @@ describe("SessionManager", () => {
     expect(existsSync(path.join(t.dataDir, "chats", "used"))).toBe(true);
   });
 
-  it("set_mode reaches the backend and switches ask-mode enforcement; set_model too", async () => {
+  it("set_mode reaches the backend and switches ask-mode enforcement", async () => {
     const outs: unknown[] = [];
     const t = setup(async function* ({ input, hook }) {
       await input.next();
@@ -801,9 +801,7 @@ describe("SessionManager", () => {
     });
     const sid = await t.start();
     await t.client.call("session.set_mode", { session_id: sid, mode: "ask" });
-    await t.client.call("session.set_model", { session_id: sid, model: "haiku" });
     expect(t.calls.modes).toEqual(["default"]);
-    expect(t.calls.models).toEqual(["haiku"]);
     await t.client.call("session.prompt", { session_id: sid, text: "x" });
     await t.next((e) => e.type === "done");
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
