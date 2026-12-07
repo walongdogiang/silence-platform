@@ -2,15 +2,15 @@
 id: T-151
 title: Test tự động Studio bằng Playwright (AI giả trên CI, Claude thật chạy tay)
 type: feature
-status: in-progress
-phase: build
+status: done
+phase: verify
 area: [studio, core, ci, docs]
 size: M
 model: opus
 model-build:
 depends: []
 branch: feat/T-151-studio-e2e
-pr:
+pr: 219
 created: 2026-12-08
 updated: 2026-12-08
 ---
@@ -56,7 +56,7 @@ Kiểm Studio bằng một lệnh thay vì điều khiển máy (chậm, tốn v
 - [x] Studio: tsc + vitest xanh — kiểm: `npx tsc --noEmit -p apps/studio` sạch (gồm `e2e/`); `npm test --workspace @silence/studio` → 466 pass
 - [x] Test Claude thật chạy tay xanh, đúng Haiku, không để phiên rác — kiểm: `npx playwright test --project=live` → 1 pass (18 s), sự kiện `ready` báo haiku; 0 thư mục `silence-e2e-*` trong `~/.claude/projects`
 - [x] Docs hợp lệ — kiểm: `npm run check:docs` → OK 30 file
-- [ ] CI: `studio-e2e` và `ci-ok` xanh trên PR — kiểm: `gh pr checks`
+- [x] CI: `studio-e2e` và `ci-ok` xanh trên PR — kiểm: `gh pr checks 219` → mọi check pass (`studio-e2e` 1 phút 48 giây)
 
 ## Phát sinh
 
