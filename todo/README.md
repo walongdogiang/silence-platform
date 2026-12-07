@@ -45,7 +45,6 @@ Mã tiếp theo: T-147
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8
 - T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
 - T-121 Giữ nút "Undo rewind" khi mở lại chat: Studio đọc bản ghi `rewind` cuối trong `chat.jsonl` (lõi vẫn hoàn tác được tới lượt kế; phát sinh T-103.14)
-- T-112 Adapter Claude bỏ mất `Decision.interrupt` khi từ chối qua hook PreToolUse (chỉ `canUseTool` mang cờ này), nên "từ chối và dừng lượt" không dừng được Claude; hướng: hook trả `continue: false`, chạy thử thật trước (phát sinh T-103.9)
 - T-143 Bấm Dừng giữa hai vòng tự sửa (verify) hoặc lúc review đưa lỗi cho agent có thể để lại cờ "interrupted" của adapter cho lượt sau (`s.sent` vẫn bật khi CLI đang rảnh); suy từ code, chưa gặp thật (phát sinh T-110)
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)

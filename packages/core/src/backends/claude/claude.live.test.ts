@@ -63,4 +63,44 @@ describe.skipIf(!live)("Claude Code, live", () => {
     expect(seen.some((c) => c.name === "enter_plan")).toBe(true);
     expect(events).toContainEqual({ type: "mode", mode: "plan" });
   }, 120_000);
+
+  it("a deny that interrupts ends the turn, and the next turn runs normally (T-112)", async () => {
+    const events: BackendEvent[] = [];
+    const seen: ToolCall[] = [];
+    let ended!: () => void;
+    let turnEnd = new Promise<void>((r) => (ended = r));
+    let stopFirst = true;
+    const h = await new ClaudeBackend({ env }).start(
+      { sessionId: "live", cwd: process.cwd(), mode: "agent", model: "haiku", limits: { maxTurns: 6 }, projectConfig: false },
+      {
+        decide: async (c) => {
+          seen.push(c);
+          return stopFirst ? { action: "deny", reason: "the user stopped the turn. Do not continue.", interrupt: true } : { action: "allow" };
+        },
+        emit: (e) => {
+          events.push(e);
+          if (e.type === "turn.end") ended();
+        },
+      },
+    );
+    await h.send({ text: "Use the Bash tool to run `echo one`. Whatever happens, then run `echo two` with Bash, then reply with the single word finished." });
+    await turnEnd;
+    const first = events.splice(0);
+    console.log("first turn:", JSON.stringify(first.filter((e) => e.type !== "text.delta" && e.type !== "thinking.delta")));
+    // Claude may ask for several calls in one message (all denied); it must not answer again after them.
+    const replies = first.filter((e) => e.type === "message" && JSON.stringify(e.content).includes('"type":"text"'));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(replies).toEqual([]);
+    expect(first.find((e) => e.type === "turn.end")).toMatchObject({ stop: "interrupted" });
+
+    stopFirst = false;
+    seen.length = 0;
+    turnEnd = new Promise<void>((r) => (ended = r));
+    await h.send({ text: "Reply with the single word ok." });
+    await turnEnd;
+    await h.close();
+    console.log("second turn:", JSON.stringify(events.filter((e) => e.type !== "text.delta" && e.type !== "thinking.delta")));
+    expect(events.find((e) => e.type === "turn.end")).toMatchObject({ stop: "completed" });
+    expect(events.flatMap((e) => (e.type === "text.delta" ? [e.text] : [])).join("")).toMatch(/ok/i);
+  }, 180_000);
 });

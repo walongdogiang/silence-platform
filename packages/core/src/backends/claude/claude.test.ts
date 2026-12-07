@@ -159,6 +159,44 @@ describe("ClaudeBackend decisions", () => {
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
     expect(JSON.stringify(outs[0])).toContain("harness unavailable");
   });
+
+  it("a deny that interrupts stops the turn from the hook; the next turn ends normally (T-112)", async () => {
+    const outs: unknown[] = [];
+    const fq = fakeQuery(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      outs.push(await hook("Bash", { command: "ls" }, "t1"));
+      outs.push(await hook("Write", { file_path: "a.txt", content: "x" }, "t2"));
+      yield { ...result, stop_reason: "tool_use" };
+      await input.next();
+      outs.push(await hook("Write", { file_path: "a.txt", content: "x" }, "t3"));
+      yield result;
+    });
+    const ends: BackendEvent[] = [];
+    let ended!: () => void;
+    let turn = new Promise<void>((r) => (ended = r));
+    const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent" }, {
+      decide: async (c) => (c.name === "shell" ? { action: "deny", reason: "the user stopped the turn", interrupt: true } : { action: "deny", reason: "no" }),
+      emit: (e) => {
+        if (e.type === "turn.end") {
+          ends.push(e);
+          ended();
+        }
+      },
+    });
+    await h.send({ text: "one" });
+    await turn;
+    turn = new Promise<void>((r) => (ended = r));
+    await h.send({ text: "two" });
+    await turn;
+    await h.close();
+    expect(outs[0]).toMatchObject({ continue: false, stopReason: "the user stopped the turn", hookSpecificOutput: { permissionDecision: "deny" } });
+    // A plain deny lets Claude go on and answer.
+    expect(outs[1]).not.toHaveProperty("continue");
+    expect(outs[2]).not.toHaveProperty("continue");
+    expect(ends).toMatchObject([{ stop: "interrupted" }, { stop: "completed" }]);
+    expect(fq.calls.interrupt).toBe(0); // the hook ends the turn; no extra interrupt request
+  });
 });
 
 describe("ClaudeBackend questions, plan mode and turned-off tools", () => {
