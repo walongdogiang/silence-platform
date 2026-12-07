@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-153-model-menu-slow-core
-pr:
+pr: 223
 created: 2026-12-07
 updated: 2026-12-08
 ---
