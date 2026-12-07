@@ -2,7 +2,7 @@
 id: T-146
 title: Xoá chat đã tách worktree thì dọn worktree và nhánh silence/… khi không còn việc dở
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core, studio]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: fix/T-146-delete-chat-worktree
-pr:
+pr: 211
 created: 2026-12-07
 updated: 2026-12-07
 ---

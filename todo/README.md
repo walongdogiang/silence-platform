@@ -22,8 +22,6 @@ Mã tiếp theo: T-147
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-146 Xoá chat đã tách worktree thì dọn worktree và nhánh `silence/…` khi không còn việc dở · [chi tiết](tasks/T-146-delete-chat-worktree.md)
-
 
 
 
