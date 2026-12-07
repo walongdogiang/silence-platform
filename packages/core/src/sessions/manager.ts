@@ -363,6 +363,16 @@ function clisOf(records: ChatRecord[], from = 1): Set<string> {
   return new Set(records.flatMap((r) => (r.type === "user" && r.turn >= from ? [r.cli ?? first] : [])));
 }
 
+/**
+ * Turn of user message number `keep + 1` (`keep` = messages kept, as Studio counts them) in `chat.jsonl`
+ * (T-147). Turn numbers can skip: a chat reopened after its whole conversation was cut goes on from its
+ * old snapshots, so the message count is not the turn. Past the last message: the turn after it.
+ */
+function turnAfter(records: ChatRecord[], keep: number): number {
+  const turns = [...new Set(records.flatMap((r) => (r.type === "user" ? [r.turn] : [])))].sort((a, b) => a - b);
+  return turns[keep] ?? Math.max(keep, turns.at(-1) ?? 0) + 1;
+}
+
 function obj(params: unknown): Record<string, unknown> {
   if (typeof params !== "object" || params === null) throw new RpcFailure(ErrorCodes.InvalidParams, "params must be an object");
   return params as Record<string, unknown>;
@@ -655,7 +665,7 @@ export class SessionManager {
     }
   }
 
-  /** Turn number of `keep_user_turns` (user messages kept): the first turn a rewind drops is `keep + 1`. */
+  /** `keep_user_turns` (user messages kept); the first turn a rewind drops is `turnAfter(records, keep)`. */
   private keepOf(p: Record<string, unknown>): number {
     const keep = p.keep_user_turns;
     if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
@@ -677,7 +687,8 @@ export class SessionManager {
     const p = obj(params);
     const s = this.get(p.session_id);
     const keep = this.keepOf(p);
-    return previewRewind(s.cwd, s.id, keep + 1, await this.chatRecords(s));
+    const records = await this.chatRecords(s);
+    return previewRewind(s.cwd, s.id, turnAfter(records, keep), records);
   }
 
   /**
@@ -701,6 +712,7 @@ export class SessionManager {
     // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
     // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
     const multi = clisOf(records).size > 1;
+    const from = turnAfter(records, keep);
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
     const point = conversation && bid && s.backend === "claude" && keep > 0 && !multi ? await this.cutFor(s, bid, keep, str(p.text)) : null;
@@ -708,20 +720,20 @@ export class SessionManager {
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;
     if (code) {
-      preview = await previewRewind(s.cwd, s.id, keep + 1, records);
+      preview = await previewRewind(s.cwd, s.id, from, records);
       if (preview.unavailable) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
-      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, keep + 1, preview, files);
+      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, from, preview, files);
     }
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
 
     if (conversation) {
       // Codex id of the first turn dropped, read before the cut.
-      const ref = records.find((r) => r.type === "turn_end" && r.turn === keep + 1 && r.ref);
+      const ref = records.find((r) => r.type === "turn_end" && r.turn === from && r.ref);
       if (records.some((r) => r.type === "chat.start")) {
-        await this.o.chats.truncate(s.id, keep + 1);
+        await this.o.chats.truncate(s.id, from);
         // Another CLI whose session saw a dropped turn loses it: its next turn starts a new one (ADR 0007 Decision 2).
-        for (const cli of clisOf(records, keep + 1)) if (cli !== s.backend) await this.chatNow(s, { type: "link", cli, session: "" });
+        for (const cli of clisOf(records, from)) if (cli !== s.backend) await this.chatNow(s, { type: "link", cli, session: "" });
       }
       if (bid) {
         this.denyPending(s);
@@ -733,12 +745,12 @@ export class SessionManager {
           s.handle = await this.startHandle(s, point?.beforeUuid ? { backendSessionId: bid, fork: false, atMessageId: point.beforeUuid } : undefined);
         }
       }
-      s.turn = keep;
+      s.turn = from - 1;
     }
     const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};
     await this.chatNow(s, {
       type: "rewind",
-      to_turn: keep + 1,
+      to_turn: from,
       code: Boolean(applied),
       conversation,
       ...(applied ? { snap: applied.snap, files: applied.files, ...counts } : {}),
@@ -809,12 +821,13 @@ export class SessionManager {
     const records = await this.chatRecords(s);
     if (!records.some((r) => r.type === "chat.start")) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no conversation record to summarize");
     const turns = records.flatMap((r) => (r.type === "user" ? [r.turn] : []));
-    const picked = records.find((r) => r.type === "user" && r.turn === keep + 1);
+    const at = turnAfter(records, keep);
+    const picked = records.find((r) => r.type === "user" && r.turn === at);
     if (text && (picked?.type !== "user" || !picked.text.trim().startsWith(text.trim()))) {
       throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
     }
-    let from = range === "from" ? keep + 1 : 1;
-    let to = range === "from" ? Math.max(0, ...turns) : keep;
+    let from = range === "from" ? at : 1;
+    let to = range === "from" ? Math.max(0, ...turns) : at - 1;
     for (const old of activeSummaries(records)) {
       if (old.to_turn >= from && old.from_turn <= to) {
         from = Math.min(from, old.from_turn);
@@ -871,7 +884,8 @@ export class SessionManager {
     const keep = p.keep_user_turns;
     if (keep !== undefined && (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
     // A chat several CLIs answered (T-103.5): the copy starts a new session and gets the copied turns as context.
-    const multi = clisOf(await this.chatRecords(s)).size > 1;
+    const records = await this.chatRecords(s);
+    const multi = clisOf(records).size > 1;
     const bid = multi ? undefined : await this.backendIdOf(s);
     let at: string | undefined;
     let copy = Boolean(bid);
@@ -898,7 +912,7 @@ export class SessionManager {
     // The new chat's conversation, up to the cut (T-103.11); its turns go on from there.
     await s.closing?.catch(() => {});
     await this.settle();
-    const copied = await this.o.chats.copyConversation(s.id, r.session_id, typeof keep === "number" ? keep + 1 : undefined).catch(() => 0);
+    const copied = await this.o.chats.copyConversation(s.id, r.session_id, typeof keep === "number" ? turnAfter(records, keep) : undefined).catch(() => 0);
     const forked = this.sessions.get(r.session_id);
     if (forked) forked.turn = copied;
     this.track(this.o.audit.append({ session: r.session_id, kind: "session.fork", detail: { from: s.id, ...(typeof keep === "number" ? { keep_user_turns: keep } : {}) } }));

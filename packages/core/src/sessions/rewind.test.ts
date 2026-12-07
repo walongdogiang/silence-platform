@@ -268,6 +268,36 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     await expect(t.client.call("session.rewind_state", { session_id: "../x" })).rejects.toThrow(/unknown session/);
   }, 300_000);
 
+  it("after a full cut, undo and a reopen, a code rewind uses the snapshot of the message picked (T-147)", async () => {
+    const t = run({ gitSnapshots: true });
+    const ws = repo();
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: ws });
+    await t.ready(0, "claude-1");
+    await t.turn(session_id, 0, "one", toolWrite(ws, "t.txt", "v1\n"));
+    // Cut the whole conversation and the code, then undo the code: the file is back, the chat is empty.
+    await t.client.call("session.rewind", { session_id, keep_user_turns: 0, text: "one", code: true });
+    expect(existsSync(path.join(ws, "t.txt"))).toBe(false);
+    await t.client.call("session.rewind_undo", { session_id });
+    expect(read(ws, "t.txt")).toBe("v1\n");
+    // The app restarted; Studio reopens the chat on the next message.
+    await t.client.call("session.close", { session_id });
+    await t.client.call("session.create", { workspace: ws, reopen_session_id: session_id });
+    const h = t.started.length - 1;
+    await t.ready(h, "claude-2");
+    await t.turn(session_id, h, "edit it", toolWrite(ws, "t.txt", "v2\n"));
+    // "Restore code to here" on that message (the only one shown): the file goes back to v1, not deleted.
+    expect(await t.client.call("session.rewind_preview", { session_id, keep_user_turns: 0 })).toMatchObject({ restore: ["t.txt"], remove: [] });
+    const r = await t.client.call("session.rewind", { session_id, keep_user_turns: 0, code: true, conversation: false });
+    expect(r).toMatchObject({ ok: true, restored: 1, removed: 0 });
+    expect(read(ws, "t.txt")).toBe("v1\n");
+    const recs = await t.chat(session_id);
+    const msg = recs.find((x) => x.type === "user");
+    expect(recs.at(-1)).toMatchObject({ type: "rewind", to_turn: (msg as { turn: number }).turn });
+    // A fork that keeps that one message copies it, whatever its turn number.
+    const { session_id: fork } = await t.client.call<{ session_id: string }>("session.fork", { session_id, keep_user_turns: 1 });
+    expect((await t.chat(fork)).filter((x) => x.type === "user").map((x) => (x as { text: string }).text)).toEqual(["edit it"]);
+  }, 300_000);
+
   it("rewind_state: a new turn ends the undo; a fork carries no undo (T-121)", async () => {
     const { t, session_id } = await twoTurns();
     await t.client.call("session.rewind", { session_id, keep_user_turns: 1, code: true, conversation: false });
