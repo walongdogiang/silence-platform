@@ -186,7 +186,7 @@ describe("session.rewind on a core chat", () => {
     await u.ready(0, "claude-2");
     await u.turn(s2, 0, "one");
     await u.turn(s2, 0, "two");
-    await expect(u.client.call("session.rewind", { session_id: s2, keep_user_turns: 1, text: "something else", restore_files: true })).rejects.toThrow(/not found/);
+    await expect(u.client.call("session.rewind", { session_id: s2, keep_user_turns: 1, text: "something else", code: true })).rejects.toThrow(/not found/);
     expect((await u.chat(s2)).some((x) => x.type === "rewind")).toBe(false); // no file was touched either
     expect(u.started).toHaveLength(1); // nothing was restarted
     expect((await u.chat(s2)).filter((x) => x.type === "user")).toHaveLength(2); // nor cut
@@ -253,10 +253,10 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     await expect(t.client.call("session.rewind_undo", { session_id })).rejects.toThrow(/no code rewind to undo/);
   }, 300_000);
 
-  it("code + conversation rewinds one turn; restore_files (Studio today) still works", async () => {
+  it("code + conversation rewinds one turn; the removed restore_files flag is ignored", async () => {
     const { t, ws, session_id } = await twoTurns();
-    const r = await t.client.call("session.rewind", { session_id, keep_user_turns: 1, text: "two", restore_files: true });
-    expect(r).toEqual({ ok: true, files_restored: true, not_restored: [] });
+    const r = await t.client.call("session.rewind", { session_id, keep_user_turns: 1, text: "two", code: true });
+    expect(r).toMatchObject({ ok: true, skipped: [] });
     expect(read(ws, "edited.txt")).toBe("v2 by Edit\n"); // turn 1 is kept
     expect(read(ws, "shell.txt")).toBe("v1\n");
     expect(existsSync(path.join(ws, "made.txt"))).toBe(false);

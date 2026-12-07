@@ -26,7 +26,7 @@ describe("routeRpc (T-034: core only)", () => {
     }
     expect(routeRpc("chat.title", { session_id: "s", text: "x" }, true)).toEqual({ to: "core", method: "session.title", params: { session_id: "s" } });
     expect(routeRpc("engine.data_dir", undefined, true)).toEqual({ to: "core", method: "core.data_dir", params: {} });
-    expect(routeRpc("session.set_model", { session_id: "s", model: "gpt-x" }, true)).toEqual({ to: "core", method: "session.set_model", params: { session_id: "s", model: "" } });
+    expect(routeRpc("session.set_model", { session_id: "s", model: "gpt-x" }, true)).toEqual({ to: "error", message: "session.set_model is not available" }); // removed in T-138
   });
 
   it("session.prompt: the chat's model per turn, Claude ids mapped, Codex / agy ids as is (T-132)", () => {
