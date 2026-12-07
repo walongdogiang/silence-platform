@@ -2,7 +2,7 @@
 // running chat gets its own worktree on branch `silence/<name>`, outside the repo
 // (`%LOCALAPPDATA%/silence/worktrees/<project>/<name>`). The merge card brings the work back.
 import { execFile } from "node:child_process";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -142,6 +142,74 @@ export async function mergeWorktree(w: WorktreeInfo, title: string): Promise<Mer
     return { ok: false, conflicts, message: "merge conflict; nothing was changed" };
   }
   return { ok: false, message: merge.out.slice(0, 400) || "git merge failed" };
+}
+
+/** A 5ilence worktree found from a chat's folder (the chat itself may be gone). */
+export interface FoundWorktree {
+  path: string;
+  branch: string;
+  /** Main checkout (where `git worktree remove` runs). */
+  root: string;
+}
+
+/** Why a deleted chat's worktree was kept: uncommitted files, commits on no other branch, or another chat works there. */
+export type KeepReason = "dirty" | "unmerged" | "shared";
+
+async function realPath(p: string): Promise<string> {
+  try {
+    return await realpath(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** `child` is `parent` or inside it (case-insensitive on Windows). */
+export function isInside(parent: string, child: string): boolean {
+  const n = (x: string) => (process.platform === "win32" ? path.resolve(x).toLowerCase() : path.resolve(x));
+  const rel = path.relative(n(parent), n(child));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/**
+ * The worktree 5ilence made that `cwd` is in (T-146): under `base`, on a `silence/` branch, not the
+ * main checkout. Null for anything else, so a checkout 5ilence did not make is never touched.
+ */
+export async function findWorktree(cwd: string, base = worktreeBase()): Promise<FoundWorktree | null> {
+  try {
+    await stat(cwd);
+  } catch {
+    return null;
+  }
+  const top = await repoRoot(cwd);
+  if (!top) return null;
+  const [rb, rt] = [await realPath(base), await realPath(top)];
+  if (!isInside(rb, rt) || isInside(rt, rb)) return null;
+  const br = await git(top, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (!br.ok || !br.out.startsWith("silence/")) return null;
+  const common = await git(top, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (!common.ok || !common.out) return null;
+  const root = path.dirname(path.resolve(common.out));
+  if (isInside(top, root)) return null; // the main checkout itself
+  return { path: top, branch: br.out, root };
+}
+
+/**
+ * Remove a worktree and its branch only when nothing would be lost (T-146): no uncommitted file
+ * (ignored ones do not count) and no commit that is on no other branch. `git worktree remove` runs
+ * without `--force`, so git refuses again if the folder changed in between.
+ */
+export async function removeIfDone(w: FoundWorktree): Promise<{ removed: true } | { removed: false; reason: Exclude<KeepReason, "shared"> | "failed"; message?: string }> {
+  const st = await git(w.path, ["status", "--porcelain"]);
+  if (!st.ok) return { removed: false, reason: "failed", message: st.out.slice(0, 300) };
+  if (st.out) return { removed: false, reason: "dirty" };
+  const only = await git(w.path, ["rev-list", "--count", "HEAD", "--not", `--exclude=${w.branch}`, "--branches", "--remotes"]);
+  // Anything but a plain count means we could not tell: keep it.
+  if (!only.ok || !/^\d+$/.test(only.out)) return { removed: false, reason: "failed", message: only.out.slice(0, 300) };
+  if (Number(only.out) > 0) return { removed: false, reason: "unmerged" };
+  const rm = await git(w.root, ["worktree", "remove", w.path]);
+  if (!rm.ok) return { removed: false, reason: "failed", message: rm.out.slice(0, 300) };
+  await git(w.root, ["branch", "-D", w.branch]);
+  return { removed: true };
 }
 
 /** Remove the worktree folder and its branch (the work in it is lost). */
