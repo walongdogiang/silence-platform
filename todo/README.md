@@ -62,6 +62,7 @@ Mã tiếp theo: T-156
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
+- T-154 [kit] `AGENTS.md` mục **Test theo phạm vi**: thêm dòng kiểm Studio trên app thật bằng Playwright (`npm run studio:e2e`, `docs/testing-e2e.md`), điều khiển máy chỉ cho hộp thoại Windows, khay, kéo thả, xem bằng mắt. Hiện chỉ có rule `.claude/rules/studio-e2e.md` (nạp khi chạm `apps/studio/`). Thêm hook chặn điều khiển máy chỉ khi Claude vẫn dùng sai chỗ từ lần thứ hai
 - T-135 [kit] Mẫu thẻ việc (`.claude/skills/todo/cards.md`, thẻ Việc tiếp theo và đề xuất) thêm mục **Cách giải quyết** (làm thế nào, mỗi bước một câu đời thường) và viết giọng nghiệp vụ như nhân viên báo cáo sếp, kỹ thuật chỉ nhắc sơ; gần T-077 (luật viết câu trả lời). User góp ý 2026-12-06 trên thẻ T-103.6
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)
 - T-073 [kit] Làm gọn kit sau đóng băng: tách `todo/SKILL.md` thành lõi + file tham chiếu, chuyển phần CI/git của `AGENTS.md` sang skill `task-git`; đo trước bằng `/context`
