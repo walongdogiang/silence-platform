@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { blobsAt, diffFiles, hasSnapshot, KEEP_REWIND_SNAPSHOTS, KEEP_SNAPSHOTS, listRewindSnapshots, listSnapshots, restorePaths, snapshotRef, takeSnapshot, turnDiff } from "./snapshot.js";
+import { blobsAt, deleteSnapshots, diffFiles, hasSnapshot, KEEP_REWIND_SNAPSHOTS, KEEP_SNAPSHOTS, listRewindSnapshots, listSnapshots, restorePaths, snapshotRef, takeSnapshot, turnDiff } from "./snapshot.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 const read = (f: string) => readFileSync(f, "utf8").replace(/\r\n/g, "\n");
@@ -127,5 +127,18 @@ describe("turnDiff (T-103.8)", () => {
     const root = repo();
     expect(await turnDiff(root, "s", 9, 1000)).toBeNull();
     expect(await turnDiff(mkdtempSync(path.join(os.tmpdir(), "core-nogit-")), "s", 1, 1000)).toBeNull();
+  }, 60_000);
+
+  it("deletes every snapshot of one chat only; 0 outside git, a missing folder or a bad id (T-149)", async () => {
+    const root = repo();
+    for (const n of [1, "1-end", "rewind-1"] as const) await takeSnapshot(root, "a", n);
+    await takeSnapshot(root, "ab", 1);
+    expect(await deleteSnapshots(root, "a")).toBe(3);
+    expect(await hasSnapshot(root, "a", 1)).toBe(false);
+    expect(await listSnapshots(root, "ab")).toEqual([1]);
+    expect(await deleteSnapshots(root, "a")).toBe(0);
+    expect(await deleteSnapshots(root, "../ab")).toBe(0);
+    expect(await deleteSnapshots(mkdtempSync(path.join(os.tmpdir(), "core-nogit-")), "a")).toBe(0);
+    expect(await deleteSnapshots(path.join(os.tmpdir(), "core-missing-folder-t149"), "a")).toBe(0);
   }, 60_000);
 });

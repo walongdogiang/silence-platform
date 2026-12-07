@@ -7,6 +7,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, StartOptions, UserMessage } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { takeSnapshot } from "../git/snapshot.js";
 import { createWorktree, discardWorktree, isDirty, mergeWorktree, newFileLines, repoRoot, worktreeChanges, worktreeName } from "./worktrees.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -230,6 +231,25 @@ describe("parallel sessions", () => {
     // The last chat in it goes: nothing is left there, so the worktree goes too.
     await t.client.call<Deleted>("session.delete", { session_ids: [other.session_id] });
     expect(gone(root, shared.worktree!)).toBe(true);
+  });
+
+  it("deleting a chat removes its rewind snapshots and leaves other chats' alone (T-149)", async () => {
+    const root = repo();
+    const t = setup();
+    const here = await t.client.call<Created>("session.create", { workspace: root, worktree: "off" });
+    const own = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    const keep = await t.client.call<Created>("session.create", { workspace: root, worktree: "off" });
+    const refs = (sid: string) => sh(root, "for-each-ref", "--format=%(refname)", `refs/silence/snap/${sid}/`);
+    for (const [cwd, sid] of [[root, here.session_id], [own.worktree!.path, own.session_id], [root, keep.session_id]] as const) {
+      for (const n of [1, "1-end", "rewind-1"] as const) expect(await takeSnapshot(cwd, sid, n)).not.toBeNull();
+      expect(refs(sid).split("\n")).toHaveLength(3);
+    }
+    const r = await t.client.call<Deleted>("session.delete", { session_ids: [here.session_id, own.session_id] });
+    expect(r.deleted).toHaveLength(2);
+    expect(refs(here.session_id)).toBe("");
+    expect(refs(own.session_id)).toBe("");
+    expect(gone(root, own.worktree!)).toBe(true);
+    expect(refs(keep.session_id).split("\n")).toHaveLength(3);
   });
 
   it("deleting a chat never touches a checkout 5ilence did not make (T-146)", async () => {
