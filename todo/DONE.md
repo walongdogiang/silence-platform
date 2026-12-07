@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-07 · T-145 Lệnh shell Codex treo: nguyên nhân là sandbox Windows của Codex, không phải lõi · PR #? · [chi tiết](tasks/archive/T-145-codex-shell-hang.md)
 2026-12-07 · T-123 Điền bù chat Codex/agy sau khi lõi khởi động lại giữa lượt · PR #208 · [chi tiết](tasks/archive/T-123-codex-agy-history.md)
 2026-12-07 · T-137 Fork chép AI · model · effort của chat gốc · PR #207 · [chi tiết](tasks/archive/T-137-fork-keeps-pick.md)
 2026-12-07 · T-130 claim --takeover chuyển cả chủ worktree · PR #206 · [chi tiết](tasks/archive/T-130-takeover-owner.md)
