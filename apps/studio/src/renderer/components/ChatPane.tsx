@@ -1176,24 +1176,6 @@ export function ChatPane(props: {
           );
         })}
 
-        {props.rewound ? (
-          <div className="msg-rewound" role="status">
-            <RotateCcw size={12} strokeWidth={1.75} aria-hidden />
-            <span>{props.rewound.text}</span>
-            {props.rewound.onUndo ? (
-              <button
-                type="button"
-                className="msg-checkpoint-btn"
-                title={t("rewind.undoTip")}
-                disabled={Boolean(props.busy)}
-                onClick={props.rewound.onUndo}
-              >
-                {t("rewind.undo")}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
         {props.plan && (
           <div className="plan-card">
             <div className="plan-head">
@@ -1251,6 +1233,24 @@ export function ChatPane(props: {
         )}
       </div>
       </SoftScroll>
+      {props.rewound ? (
+        // Docked above the composer, outside the scrolling log, so "Undo rewind" is never scrolled away (T-148).
+        <div className="msg-rewound" role="status">
+          <RotateCcw size={12} strokeWidth={1.75} aria-hidden />
+          <span>{props.rewound.text}</span>
+          {props.rewound.onUndo ? (
+            <button
+              type="button"
+              className="msg-checkpoint-btn"
+              title={t("rewind.undoTip")}
+              disabled={Boolean(props.busy)}
+              onClick={props.rewound.onUndo}
+            >
+              {t("rewind.undo")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {props.perm ? (
         // Docked above the composer, outside the scrolling log (docs/frontend/chat.md "Card xin quyền").
         <div className="perm-dock">
