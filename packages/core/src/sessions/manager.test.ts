@@ -204,6 +204,23 @@ describe("SessionManager", () => {
     expect(recs.map((r) => r.seq)).toEqual(recs.map((_, i) => i + 1));
   });
 
+  it("chat.jsonl keeps the real name and summary of a denied command (T-111)", async () => {
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      await hook("Bash", { command: "format C: /q" }, "d1");
+      yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "d1", is_error: true, content: "denied" }] } };
+      yield result;
+    });
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "go" });
+    await t.next((e) => e.type === "done");
+    await t.core.sessions.settle();
+    const recs = await new ChatLog(t.dataDir).read(sid);
+    const tools = recs.filter((r) => r.type === "tool").map(({ v: _v, seq: _s, ts: _t, ...body }) => body);
+    expect(tools).toEqual([{ type: "tool", turn: 1, cli: "claude", name: "shell", summary: "shell format C: /q", ok: false }]);
+  });
+
   it("a chat.jsonl that cannot be written is reported, and the turn still runs (T-103.4)", async () => {
     const t = setup(async function* ({ input }) {
       await input.next();
