@@ -8,7 +8,7 @@ area: [studio]
 size: S
 model: sonnet
 branch: fix/T-148-undo-rewind-covered
-pr:
+pr: 222
 created: 2026-12-07
 updated: 2026-12-08
 ---
