@@ -685,16 +685,14 @@ export class SessionManager {
    * `conversation` (default true): cut `chat.jsonl` there and the CLI's own history (Claude: reopen at
    * the entry before it; Codex: `thread/revert`; others: a new session). `code`: put back the files
    * turns from then on changed (core change record, every CLI), `files` = the paths picked (default:
-   * all but conflicts). `restore_files` (Studio before T-103.14) = code + conversation; `not_restored`
-   * = files left as they are.
+   * all but conflicts). `skipped` = files left as they are.
    */
-  async rewind(params: unknown): Promise<{ ok: true; files_restored?: boolean; not_restored?: string[]; restored?: number; removed?: number; skipped?: string[] }> {
+  async rewind(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[] }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
     const keep = this.keepOf(p);
-    const legacy = p.restore_files === true;
-    const code = legacy || p.code === true;
+    const code = p.code === true;
     const conversation = p.conversation !== false;
     if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
     const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
@@ -711,7 +709,7 @@ export class SessionManager {
     let preview: RewindPreview | null = null;
     if (code) {
       preview = await previewRewind(s.cwd, s.id, keep + 1, records);
-      if (preview.unavailable && !legacy) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
+      if (preview.unavailable) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
       if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, keep + 1, preview, files);
     }
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
@@ -753,7 +751,6 @@ export class SessionManager {
         detail: { keep_user_turns: keep, conversation, code, ...counts, ...(code ? { skipped: skipped.length, ...(preview?.unavailable ? { unavailable: preview.unavailable } : {}) } : {}) },
       }),
     );
-    if (legacy) return { ok: true, files_restored: !preview?.unavailable, not_restored: preview?.unavailable ? [] : skipped };
     return { ok: true, ...(code ? { ...counts, restored: applied?.restored ?? 0, removed: applied?.removed ?? 0, skipped } : {}) };
   }
 
@@ -1157,19 +1154,6 @@ export class SessionManager {
     s.effort = pick.effort;
     s.pick = pick;
     this.track(this.o.audit.append({ session: s.id, kind: "model_pick", detail: { cli: s.backend, from, to: { model: pick.model ?? "", effort: pick.effort ?? "" } } }));
-  }
-
-  /** Change the model; empty means the backend's default. */
-  async setModel(params: unknown): Promise<{ ok: true }> {
-    const p = obj(params);
-    const s = this.get(p.session_id);
-    const model = str(p.model);
-    if (model !== s.model) {
-      await s.handle.setModel?.(model, s.effort);
-      if (model) s.model = model;
-      else delete s.model;
-    }
-    return { ok: true };
   }
 
   /** What the repo config of `workspace` would run, and whether that exact content is approved. */

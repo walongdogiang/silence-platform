@@ -355,14 +355,11 @@ export type SessionRewindParams = {
   conversation?: boolean;
   code?: boolean;
   files?: string[];
-  /** Before T-103.14: code + conversation; unavailable code is reported as `files_restored: false`. */
-  restore_files?: boolean;
 };
 /**
  * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are.
- * With `restore_files`: `files_restored` and `not_restored` (= `skipped`).
  */
-export type SessionRewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[]; files_restored?: boolean; not_restored?: string[] };
+export type SessionRewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[] };
 
 /** `session.rewind_preview` (T-103.11): what a code rewind to before user message `keep_user_turns` would do. */
 export type SessionRewindPreviewParams = { session_id: string; keep_user_turns: number };
@@ -458,5 +455,3 @@ export type ModelInfo = {
 export type ProviderKind = "openai_compat" | "claude_api" | "claude_cli";
 /** Auto slot, weakest first. Auto picks it from the mode and the purpose of the call. */
 export type AutoSlot = "small" | "strong" | "frontier";
-/** `session.set_model` — `source`: provider Auto routes within (needed for the Claude CLI). */
-export type SetModelParams = { session_id: string; model: string; source?: string };

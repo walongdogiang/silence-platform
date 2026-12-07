@@ -76,11 +76,11 @@ describe.skipIf(!live)("rewind and fork, live", () => {
     expect(readFileSync(path.join(ws, "a.txt"), "utf8").trim()).toBe("v2");
     writeFileSync(path.join(ws, "b.txt"), "v2 by a shell command\n"); // not through Claude's Edit
 
-    const r = await client.call<{ ok: boolean; files_restored?: boolean; not_restored?: string[] }>("session.rewind", { session_id: sid, keep_user_turns: 1, text: P2, restore_files: true });
+    const r = await client.call<{ ok: boolean; restored?: number; skipped?: string[] }>("session.rewind", { session_id: sid, keep_user_turns: 1, text: P2, code: true });
     console.log("rewind:", JSON.stringify(r));
-    expect(r.files_restored).toBe(true);
+    expect(r.restored).toBe(1);
     expect(readFileSync(path.join(ws, "a.txt"), "utf8").trim()).toBe("v1");
-    expect(r.not_restored).toContain("b.txt");
+    expect(r.skipped).toContain("b.txt");
     expect(readFileSync(path.join(ws, "b.txt"), "utf8")).toContain("shell");
 
     const P3 = "What was the code word? Reply with only the word.";
