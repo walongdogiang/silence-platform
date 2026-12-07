@@ -1677,13 +1677,24 @@ export class SessionManager {
 
   /** The core's answer to one tool call. Any failure is a deny, never an allow. */
   async decide(s: Session, call: ToolCall): Promise<Decision> {
+    let d: Decision;
     try {
-      return await this.decideInner(s, call);
+      d = await this.decideInner(s, call);
     } catch (e) {
       const reason = `harness error: ${e instanceof Error ? e.message : String(e)}`;
       this.track(this.record(s, call, null, "error", "deny", "policy"));
-      return { action: "deny", reason };
+      d = { action: "deny", reason };
     }
+    // A denied call never gets `tool.start`, so keep its name and summary for the `tool.end` record (T-111).
+    if (d.action === "deny") {
+      s.toolNames.set(call.callId, call.name);
+      try {
+        s.toolSummaries.set(call.callId, toolSummary(call.name, call.args));
+      } catch {
+        s.toolSummaries.set(call.callId, call.name); // unreadable args: the name alone, never an allow
+      }
+    }
+    return d;
   }
 
   private async decideInner(s: Session, call: ToolCall): Promise<Decision> {
