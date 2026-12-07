@@ -71,6 +71,7 @@ Tên package dùng `silence-*` / `@silence/*`, không bắt đầu bằng số `
 | [security/permissions.md](security/permissions.md) | 4 tầng rủi ro, chế độ Thận trọng/Cân bằng/Tự chủ, Risk Engine, taint, card hỏi, nạp hướng dẫn cho AI | Đổi permission, `ask_perm`, Risk Engine, chế độ quyền |
 | [security/backlog.md](security/backlog.md) | Việc bảo mật cố ý chưa làm: duyệt trước theo plan, nhóm deploy, allowlist domain, sandbox mạng, policy workspace — kèm điều kiện để làm | Trước khi làm tiếp bảo mật/quyền; tránh làm sớm |
 | [security/risk-catalog.md](security/risk-catalog.md) | Bảng mã rủi ro: lệnh nào chặn / hỏi / tự chạy | Thêm hoặc đổi luật trong `packages/core/policy/default_policy.yaml` |
+| [testing-e2e.md](testing-e2e.md) | Test end-to-end Studio bằng Playwright: lệnh, AI giả, test Claude thật, cô lập dữ liệu | Kiểm Studio thật sau khi sửa UI/lõi; thêm test e2e |
 
 ## Giao diện
 

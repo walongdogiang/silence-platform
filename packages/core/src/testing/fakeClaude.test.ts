@@ -1,0 +1,84 @@
+// The scripted Claude used by Studio e2e tests (T-151), driven through the real session manager.
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { RpcClient } from "../api/jsonrpc.js";
+import { memoryPair } from "../api/transport.js";
+import { createCoreWithSessions } from "../core.js";
+import type { ClientEvent } from "../sessions/manager.js";
+import { fakeAiSessions } from "./fakeClaude.js";
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
+
+async function setup() {
+  const core = createCoreWithSessions({
+    host: "test",
+    dataDir: tmp("fake-data-"),
+    home: tmp("fake-home-"),
+    sessions: { ...fakeAiSessions(), snapshot: async () => null },
+  });
+  const [a, b] = memoryPair();
+  core.server.attach(a);
+  const client = new RpcClient(b);
+  const events: ClientEvent[] = [];
+  // `next` only sees events after the last one it returned, so an old "done" never answers a new wait.
+  let seen = 0;
+  let waiter: { pred: (e: ClientEvent) => boolean; resolve: (e: ClientEvent) => void } | null = null;
+  client.onNotification((method, params) => {
+    if (method !== "session.event") return;
+    const ev = (params as { event: ClientEvent }).event;
+    events.push(ev);
+    if (waiter?.pred(ev)) {
+      seen = events.length;
+      const w = waiter;
+      waiter = null;
+      w.resolve(ev);
+    }
+  });
+  const next = (pred: (e: ClientEvent) => boolean) =>
+    new Promise<ClientEvent>((resolve) => {
+      const i = events.findIndex((e, k) => k >= seen && pred(e));
+      if (i >= 0) {
+        seen = i + 1;
+        resolve(events[i]!);
+      } else waiter = { pred, resolve };
+    });
+  const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace: tmp("fake-ws-") });
+  const say = (text: string) => client.call("session.prompt", { session_id: sid, text });
+  const tokens = () => events.filter((e) => e.type === "token").map((e) => (e as { text: string }).text).join("");
+  return { client, sid, say, next, events, tokens };
+}
+
+describe("fake Claude for Studio e2e", () => {
+  it("replies, stops a slow command on Stop, and the next turn still works", async () => {
+    const t = await setup();
+    await t.say("hello");
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: hello");
+
+    await t.say("slow");
+    await t.next((e) => e.type === "tool_start");
+    await t.client.call("session.abort", { session_id: t.sid });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "interrupted" });
+
+    await t.say("again");
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: again");
+  });
+
+  it("asks before npm install; deny and allow end the turn with matching replies", async () => {
+    const t = await setup();
+    await t.say("ask");
+    const p1 = await t.next((e) => e.type === "permission");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: (p1 as { request_id: string }).request_id, allow: false });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: not installed.");
+
+    await t.say("ask");
+    const p2 = await t.next((e) => e.type === "permission");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: (p2 as { request_id: string }).request_id, allow: true });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: installed.");
+  });
+});

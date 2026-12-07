@@ -1,0 +1,126 @@
+// Scripted stand-in for the Claude CLI, for Studio end-to-end tests (T-151). Studio's core uses it
+// only when started with SILENCE_E2E_FAKE_AI=1 (host/utility.ts); it never calls a model.
+// Each user message picks a script by keyword:
+//   "slow" → starts `echo slow` (auto-allowed) and keeps running until the turn is stopped;
+//   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny;
+//   anything else → replies "Fake reply: <message>".
+import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
+import type { CoreOptions } from "../core.js";
+
+type Msg = Record<string, unknown>;
+type HookOut = { continue?: boolean; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
+
+const SESSION = "fake-session";
+const textOf = (m: SDKUserMessage): string => {
+  const c = (m.message as { content?: unknown }).content;
+  if (typeof c === "string") return c;
+  if (!Array.isArray(c)) return "";
+  return c.map((b) => (b && typeof b === "object" && (b as Msg).type === "text" ? String((b as Msg).text ?? "") : "")).join("");
+};
+
+export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
+  const input = prompt[Symbol.asyncIterator]();
+  // Stop can arrive before the slow command starts waiting (the hook is still returning): remember it.
+  let stopTurn: (() => void) | null = null;
+  let stopped = false;
+  let turns = 0;
+  let calls = 0;
+
+  const hook = async (tool_name: string, tool_input: Msg): Promise<{ id: string; out: HookOut }> => {
+    const id = `fake-tool-${++calls}`;
+    const matcher = (options as Options).hooks?.PreToolUse?.[0];
+    const out = (await matcher!.hooks[0]!(
+      { hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: id, session_id: SESSION, transcript_path: "", cwd: options.cwd ?? "" } as never,
+      id,
+      { signal: new AbortController().signal },
+    )) as HookOut;
+    return { id, out };
+  };
+  const say = (t: string, id: string): Msg[] => [
+    { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } },
+    { type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text: t }] } },
+  ];
+  const toolResult = (id: string, content: string, isError = false): Msg => ({
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: isError }] },
+  });
+  const result = (stopReason: string): Msg => ({
+    type: "result",
+    subtype: "success",
+    usage: { input_tokens: 1, output_tokens: 1 },
+    total_cost_usd: 0,
+    duration_ms: 5,
+    stop_reason: stopReason,
+  });
+  const denied = (out: HookOut) => out.hookSpecificOutput?.permissionDecision === "deny";
+
+  async function* turn(text: string): AsyncGenerator<Msg> {
+    const n = turns;
+    if (/\bslow\b/i.test(text)) {
+      yield* say("Running a slow command.", `fake-msg-${n}-a`);
+      const { id, out } = await hook("Bash", { command: "echo slow" });
+      if (out.continue === false) return yield result("tool_use");
+      if (denied(out)) {
+        yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "denied", true);
+        return yield result("end_turn");
+      }
+      if (!stopped) await new Promise<void>((resolve) => (stopTurn = resolve));
+      stopTurn = null;
+      yield toolResult(id, "Interrupted by user", true);
+      return yield result("end_turn");
+    }
+    if (/\bask\b/i.test(text)) {
+      const { id, out } = await hook("Bash", { command: "npm install left-pad" });
+      if (out.continue === false) return yield result("tool_use");
+      if (denied(out)) {
+        yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "denied", true);
+        yield* say("Fake reply: not installed.", `fake-msg-${n}-b`);
+      } else {
+        yield toolResult(id, "added 1 package");
+        yield* say("Fake reply: installed.", `fake-msg-${n}-b`);
+      }
+      return yield result("end_turn");
+    }
+    yield* say(`Fake reply: ${text.trim()}`, `fake-msg-${n}-a`);
+    yield result("end_turn");
+  }
+
+  async function* run(): AsyncGenerator<Msg> {
+    for (;;) {
+      const next = await input.next();
+      if (next.done) return;
+      if (turns++ === 0) {
+        yield { type: "system", subtype: "init", session_id: SESSION, model: "fake", tools: ["Bash"], claude_code_version: "fake", apiKeySource: "none" };
+      }
+      stopped = false;
+      yield* turn(textOf(next.value));
+    }
+  }
+
+  return Object.assign(run(), {
+    interrupt: async () => {
+      stopped = true;
+      stopTurn?.();
+    },
+    close: () => {},
+    setPermissionMode: async () => {},
+    setModel: async () => {},
+    applyFlagSettings: async () => {},
+    getContextUsage: async () => ({}),
+    supportedModels: async () => [{ value: "fake", displayName: "Fake", description: "Scripted test model" }],
+  }) as unknown as Query;
+};
+
+/** Core overrides for SILENCE_E2E_FAKE_AI=1: fake Claude, and no reads or writes of real Claude sessions. */
+export function fakeAiSessions(): NonNullable<CoreOptions["sessions"]> {
+  return {
+    backends: { claude: new ClaudeBackend({ queryFn: fakeClaudeQuery }) },
+    listExternal: async () => [],
+    sessionInfo: async () => undefined,
+    renameBackend: async () => {},
+    deleteBackend: async () => {},
+    archiveBackend: async () => {},
+    externalMessages: async () => [],
+  };
+}
