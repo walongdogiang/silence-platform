@@ -22,8 +22,6 @@ Mã tiếp theo: T-154
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-149 Xoá chat không dọn ảnh chụp file (snapshot) dùng để tua code của chat đó · [chi tiết](tasks/T-149-delete-chat-snapshots.md)
-
 
 
 

@@ -2,7 +2,7 @@
 id: T-149
 title: Xoá chat không dọn ảnh chụp file (snapshot) dùng để tua code
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core]
 size: S
@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-149-delete-chat-snapshots
-pr:
+pr: 220
 created: 2026-12-07
 updated: 2026-12-08
 ---
@@ -57,7 +57,7 @@ Giới hạn đã biết: chat có thư mục đã bị xoá tay trước đó t
 1. [x] Test tái hiện, thấy **đỏ**: `worktrees.test.ts` thêm case "deleting a chat removes its rewind snapshots (T-149)": chat ở repo (worktree off) và chat có worktree riêng (worktree on), mỗi chat có ảnh chụp `1`, `1-end`, `rewind-1`; chat thứ ba giữ lại có ảnh chụp. Xoá hai chat đầu → ref của chúng hết, ref chat thứ ba còn. Kiểm: `npx vitest run src/worktrees/worktrees.test.ts` (trong `packages/core`) → đỏ.
 2. [x] `snapshot.ts` → `deleteSnapshots(root, session): Promise<number>`; `manager.ts` → `deleteOne` gọi nó (bọc `.catch`), audit khi > 0. Kiểm: test bước 1 xanh.
 3. [x] Test đơn vị nhỏ cho `deleteSnapshots` ở `snapshot.test.ts` (không phải repo → 0, không ném lỗi). Kiểm: `npm test --workspace @silence/core`.
-4. [ ] Đóng việc trong PR (README, DONE, archive).
+4. [x] Đóng việc trong PR (README, DONE, archive).
 
 ## Tiêu chí xong
 
