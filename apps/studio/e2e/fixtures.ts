@@ -4,7 +4,8 @@
 // see packages/core/src/testing/fakeClaude.ts); live specs use the real Claude CLI.
 import { _electron as electron, test as base, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,11 +35,34 @@ function coreReady(log: string[]): string {
 }
 
 /**
+ * Delete a temp folder of a run. On Windows a process Studio started (core, git) can outlive the
+ * window and keep the folder busy for a moment, so try again for up to 10 s. A folder still busy
+ * then is left behind with a warning: leftover temp files must not fail a test that passed.
+ * The deadline is our own because `rm`'s `maxRetries` nests per folder level (a held folder kept it
+ * waiting 90 s, past the test timeout), and CI's `rmSync` threw EBUSY without waiting.
+ */
+export async function removeTemp(dir: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (Date.now() >= deadline) {
+        console.warn(`[e2e] temp folder left behind: ${dir} (${e instanceof Error ? e.message : String(e)})`);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+}
+
+/**
  * The real Claude CLI keeps a session folder per workspace in `<config>/projects/<encoded path>`.
  * Delete the one of this run's throwaway repo: only a folder whose name ends with this run's random
  * temp name, so no other session can match. No-op for fake-AI runs (nothing is written there).
  */
-function removeClaudeProject(root: string): void {
+async function removeClaudeProject(root: string): Promise<void> {
   const projects = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"), "projects");
   const suffix = `${path.basename(root)}-repo`;
   let names: string[] = [];
@@ -48,7 +72,7 @@ function removeClaudeProject(root: string): void {
     return;
   }
   for (const name of names) {
-    if (name.endsWith(suffix)) rmSync(path.join(projects, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (name.endsWith(suffix)) await removeTemp(path.join(projects, name));
   }
 }
 
@@ -92,8 +116,8 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
   let app: ElectronApplication | undefined;
   const dispose = async () => {
     await app?.close().catch(() => {});
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    removeClaudeProject(root);
+    await removeTemp(root);
+    await removeClaudeProject(root);
   };
   try {
     const dirs = {
