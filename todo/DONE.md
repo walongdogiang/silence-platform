@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-09 · T-107 Thẻ duyệt hết hạn khi CLI sập hoặc lượt kết thúc: thành từ chối, không treo, trả lời muộn không tới tiến trình nào · PR #PRNUM · [chi tiết](tasks/archive/T-107-stale-approval-on-cli-restart.md)
+2026-12-09 · T-107 Thẻ duyệt hết hạn khi CLI sập hoặc lượt kết thúc: thành từ chối, không treo, trả lời muộn không tới tiến trình nào · PR #238 · [chi tiết](tasks/archive/T-107-stale-approval-on-cli-restart.md)
 2026-12-09 · T-165 Nút "Mở trong VS Code" cho thư mục / file đang xem trong Studio · PR #236 · [chi tiết](tasks/archive/T-165-open-in-vscode.md)
 2026-12-08 · T-156 Chat tua lại hết vẫn ở thanh bên và mở lại được để bấm "Undo rewind" · PR #231 · [chi tiết](tasks/archive/T-156-rewind-empty-sidebar.md)
 2026-12-08 · T-159 Test e2e Dừng lúc đạt lúc hỏng: hạn chờ 5 s quá ngắn cho điểm hoàn tác git mỗi lượt, nới thành 20 s · PR #230 · [chi tiết](tasks/archive/T-159-stop-e2e-flaky.md)

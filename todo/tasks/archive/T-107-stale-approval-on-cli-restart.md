@@ -9,8 +9,8 @@ size: S
 model: opus
 model-build:
 depends: []
-branch: fix/T-107-stale-approval
-pr:
+branch: fix/T-107-stale-approval
+pr: 238
 created: 2026-12-04
 updated: 2026-12-09
 ---
