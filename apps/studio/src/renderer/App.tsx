@@ -32,6 +32,7 @@ import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound }
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { CLIS, Composer } from "./components/Composer";
 import { QuotaBar } from "./components/QuotaBar";
+import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { applyQuota, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
@@ -398,6 +399,14 @@ export function App() {
   const [bypassEnabled, setBypassEnabled] = useState<boolean>(() => loadBypassEnabled());
   /** The TS core answers (`core.status`); every chat needs it, Bypass and rules say so when it is down. */
   const [coreOn, setCoreOn] = useState(false);
+  /** The core is down (T-155): the core banner shows, with "Restart core" unless it restarts by itself. */
+  const [coreDown, setCoreDown] = useState<CoreDown | null>(null);
+  /** Main's answer about the core (`core.status`, `core.restart`, `core_state` event). */
+  const applyCoreState = (s: { running?: boolean; restarting?: boolean; code?: number } | null) => {
+    const running = Boolean(s?.running);
+    setCoreOn(running);
+    setCoreDown(running ? null : { restarting: Boolean(s?.restarting), ...(typeof s?.code === "number" ? { code: s.code } : {}) });
+  };
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
   const [worktrees, setWorktrees] = useState<Record<string, WorktreeView>>({});
   /** Per-chat worktree switch (Auto / Always / Never), by thread; only matters before the first message. */
@@ -608,7 +617,7 @@ export function App() {
     let live = true;
     window.silence
       ?.rpc("core.status", {})
-      .then((r) => live && setCoreOn(Boolean((r as { running?: boolean } | null)?.running)))
+      .then((r) => live && applyCoreState(r as { running?: boolean } | null))
       .catch(() => live && setCoreOn(false));
     return () => {
       live = false;
@@ -873,7 +882,19 @@ export function App() {
       setLines([{ kind: "sys", text: t("app.noPreload") }]);
       return;
     }
-    return window.silence.onEvent((payload) => {
+    const handle = (payload: unknown): void => {
+      // The core process stopped or came back (T-155, from main). Turns and approval cards of a stopped core
+      // are gone with it: end each running turn with an error, drop every card.
+      const coreState = (payload as { core_state?: { running?: boolean; restarting?: boolean; code?: number } }).core_state;
+      if (coreState) {
+        applyCoreState(coreState);
+        if (!coreState.running) {
+          for (const sid of Object.keys(runsRef.current)) handle({ session_id: sid, event: { type: "error", message: t("core.turnLost") } });
+          setPerms({});
+          setQuestions({});
+        }
+        return;
+      }
       const p = payload as { session_id?: string; event?: SessionEvent };
       const ev = p.event;
       if (!ev) return;
@@ -1109,7 +1130,8 @@ export function App() {
         const tid = here ? activeThreadRef.current : bgThread?.id;
         if (tid) setSpendByThread((all) => ({ ...all, [tid]: addSpend(all[tid] ?? EMPTY_SPEND, ev) }));
       }
-    });
+    };
+    return window.silence.onEvent(handle);
   }, []);
 
   function loadModels(cli: CliId = "claude") {
@@ -2431,6 +2453,17 @@ export function App() {
             onMerge={() => void mergeWorktreeHere()}
             onKeep={() => setWtKept((all) => ({ ...all, [sessionId]: wtStatus.files.map((f) => f.path).join("|") }))}
             onDiscard={() => void discardWorktreeHere()}
+          />
+        ) : null}
+        {coreDown ? (
+          <CoreBanner
+            down={coreDown}
+            onRestart={() =>
+              window.silence
+                .rpc("core.restart")
+                .then((r) => applyCoreState(r as { running?: boolean } | null))
+                .catch(() => undefined)
+            }
           />
         ) : null}
         {activeThreadId ? (

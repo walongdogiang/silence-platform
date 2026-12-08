@@ -49,7 +49,9 @@ Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packa
 
 Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.silence.onEvent`) để bắt buộc model thật là Haiku.
 
-`SILENCE_E2E_CORE_DELAY_MS=<ms>` (chỉ cho test): main đợi chừng đó rồi mới khởi động lõi, như máy chậm. `e2e/core-late.spec.ts` dùng nó để giữ lỗi T-153 (menu model trống khi lõi lên sau giao diện) không quay lại; `launchStudio({ env })` nhận thêm biến môi trường.
+`SILENCE_E2E_CORE_DELAY_MS=<ms>` (chỉ cho test): main đợi chừng đó rồi mới khởi động lõi, như máy chậm. `e2e/core-late.spec.ts` dùng nó để giữ lỗi T-153 (menu model trống khi lõi lên sau giao diện) không quay lại; `launchStudio({ env })` nhận thêm biến môi trường. Biến này chỉ làm chậm lần khởi động đầu, không làm chậm lần tự khởi động lại.
+
+Giết lõi giữa chừng (T-155, `e2e/core-exit.spec.ts`): `app.evaluate` tìm tiến trình `Utility` tên `5ilence core` trong `app.getAppMetrics()` rồi `process.kill(pid)`; không cần biến môi trường riêng.
 
 ## Chốt chặn quota
 

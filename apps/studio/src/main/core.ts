@@ -8,9 +8,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PortLike, RpcClient } from "@silence/core";
 
 export interface CoreHandle {
+  /** For notifications; make calls with `call`. */
   client: RpcClient;
+  /** `client.call`, rejected with `CORE_STOPPED (exit code N)` if the process ends before it answers. */
+  call<T = unknown>(method: string, params?: unknown): Promise<T>;
   stop(): void;
 }
+
+/** Error of a call that was waiting when the core process ended. */
+export const CORE_STOPPED = "the core stopped";
 
 const UTILITY = join("dist", "host", "utility.js");
 
@@ -56,7 +62,7 @@ export function coreModuleUrl(): string {
 
 /**
  * Fork the core and connect one client port. Resolves once the core answered `core.ping`.
- * `onExit` fires if the core process ends on its own (not after `stop`).
+ * `onExit` fires if the core process ends on its own (not after `stop`). A failed start kills the process.
  */
 export async function startCore(onExit: (code: number) => void): Promise<CoreHandle> {
   const entry = coreEntry();
@@ -65,26 +71,43 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
   const { RpcClient, portTransport } = (await import(/* @vite-ignore */ coreModuleUrl())) as typeof import("@silence/core");
   const proc: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: "5ilence core", stdio: "inherit" });
   let stopping = false;
+  /** Calls still waiting for an answer: rejected the moment the process ends (T-155), whatever the port does. */
+  const pending = new Set<(err: Error) => void>();
   proc.on("exit", (code) => {
+    const err = new Error(`${CORE_STOPPED} (exit code ${code})`);
+    for (const reject of pending) reject(err);
+    pending.clear();
     if (!stopping) onExit(code);
   });
 
   const { port1, port2 } = new MessageChannelMain();
   proc.postMessage({ type: "connect" }, [port2]);
   const client = new RpcClient(portTransport(port1 as unknown as PortLike));
-
-  const pong = await Promise.race([
-    client.call<string>("core.ping"),
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("core did not answer core.ping within 10s")), 10_000)),
-  ]);
-  if (pong !== "pong") throw new Error(`unexpected core.ping answer: ${String(pong)}`);
-
-  return {
-    client,
-    stop: () => {
-      stopping = true;
-      port1.close();
-      proc.kill();
-    },
+  const call = <T>(method: string, params?: unknown) =>
+    new Promise<T>((resolve, reject) => {
+      pending.add(reject);
+      client.call<T>(method, params).then(resolve, reject).finally(() => pending.delete(reject));
+    });
+  const stop = () => {
+    stopping = true;
+    port1.close();
+    proc.kill();
   };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const pong = await Promise.race([
+      call<string>("core.ping"),
+      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("core did not answer core.ping within 10s")), 10_000))),
+    ]);
+    if (pong !== "pong") throw new Error(`unexpected core.ping answer: ${String(pong)}`);
+  } catch (err) {
+    // A core that did not come up must not linger: a restart would start a second one (T-155).
+    stop();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return { client, call, stop };
 }
