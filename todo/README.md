@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-159
+Mã tiếp theo: T-160
 
 ## Now
 
@@ -49,6 +49,7 @@ Mã tiếp theo: T-159
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
 - T-155 Lõi chết giữa chừng (tiến trình lõi thoát) thì giao diện vẫn tưởng lõi đang chạy: không ai báo renderer, các nút cần lõi chỉ báo lỗi khi bấm; cân nhắc main báo trạng thái lõi cho renderer hoặc tự khởi động lại lõi (phát sinh T-153)
 - T-156 Tua lại toàn bộ hội thoại thì thanh bên ghi "No chats yet." dù tab chat vẫn mở; chưa kiểm đóng tab rồi có mở lại được chat đó để bấm "Undo rewind" không (phát sinh T-148)
+- T-159 Test e2e `stop.spec.ts` lúc đạt lúc hỏng (2/4 lần trên máy user, 2026-12-08): bấm Dừng rồi gửi tin mới, "Fake reply: after stop" tới sau ~5s (quá hạn chờ của test), chat vẫn ghi "Working"; chưa rõ do hạn chờ ngắn hay lượt sau Dừng chậm thật (phát hiện khi kiểm T-148/T-149/T-153)
 - T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project; đã có đề xuất a/b/c chờ chọn · [chi tiết](tasks/T-152-agent-browser.md)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
 - T-105 Spec quyền `docs/security/permissions.md` theo ADR 0007 Decision 1: chế độ Manual/Auto mờ với CLI không gửi được yêu cầu duyệt sang lõi, cảnh báo "chặn cứng không áp được"; làm cùng T-103, sửa `docs/security/` cần user đồng ý (phát sinh T-104) · blocked-by: T-102
