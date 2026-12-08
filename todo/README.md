@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-164
+Mã tiếp theo: T-166
 
 ## Now
 
@@ -43,6 +43,8 @@ Mã tiếp theo: T-164
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-164 Walkthrough có bằng chứng: cuối mỗi việc agent nộp bản tóm tắt (đã đổi gì, đã kiểm gì) kèm bằng chứng (kết quả test, ảnh chụp / bản ghi trình duyệt từ T-152), hiện như banner Duyệt plan, user bình luận lên đó để agent sửa tiếp; học từ Artifacts của Antigravity (phản biện 2026-12-09) · blocked-by: T-152
+- T-165 Nút "Mở trong VS Code" (file / thư mục đang xem trong Studio, kèm dòng nếu có) để sửa tay trong IDE quen thuộc thay vì làm extension IDE; tìm `code` trên PATH, không có thì ẩn nút (phản biện 2026-12-09)
 - T-161 Luật `never_remember` (`default_policy.yaml`) không được lõi TS dùng: thẻ hỏi vẫn có "Luôn cho phép" cho `SECRET_READ`, `FS_DELETE`, `GIT_DESTRUCTIVE`… và luật allow vẫn phủ chúng (trừ đỏ), trong khi `docs/security/permissions.md` nói luôn hỏi lại; quyết định sản phẩm có bỏ nút với các mã này không; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
 - T-163 Tin tới AI chậm 1–10 s mỗi lượt vì chụp điểm hoàn tác bằng git: đo trên app thật, rồi gửi tin song song với lúc chụp; chụp hỏng thì báo · [chi tiết](tasks/T-163-turn-snapshot-latency.md)
 - T-162 Taint hết khi sang lượt mới (`manager.ts` đặt lại `tainted` mỗi lượt) trong khi nội dung bị nhiễm vẫn nằm trong lịch sử chat, nên lượt sau lệnh shell không còn bị hỏi; cân nhắc giữ taint theo chat hoặc tới khi user xác nhận; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
