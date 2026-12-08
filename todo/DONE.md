@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-08 · T-154 AGENTS.md: kiểm Studio trên app thật bằng Playwright trước, điều khiển máy chỉ khi Playwright không với tới · PR #226
+2026-12-08 · T-152.1 Luật quyền cho công cụ trình duyệt của agent (Ask/Plan, cổng localhost, taint, tên luật ở Codex) · PR #228 · [chi tiết](tasks/T-152-agent-browser/T-152.1-browser-permissions.md)
 2026-12-08 · T-148 Nút "Undo rewind" không còn bị che sau khi tua lại toàn bộ hội thoại · PR #222 · [chi tiết](tasks/archive/T-148-undo-rewind-covered.md)
 2026-12-08 · T-153 Menu model trống khi lõi khởi động chậm hơn giao diện · PR #223 · [chi tiết](tasks/archive/T-153-core-late-start.md)
 2026-12-08 · T-149 Xoá chat dọn luôn ảnh chụp tua code của chat · PR #220 · [chi tiết](tasks/archive/T-149-delete-chat-snapshots.md)
