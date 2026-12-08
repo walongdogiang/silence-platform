@@ -60,4 +60,5 @@ Lõi in `[core] ready {"host": …}`; với AI giả host là `electron-utility+
 - Test AI giả: file `apps/studio/e2e/<tên>.spec.ts`, dùng `test`/`expect` từ `./fixtures`, `studio.send(text)` để gửi.
 - Cần kịch bản AI mới: thêm từ khoá trong `fakeClaude.ts` + case trong `fakeClaude.test.ts`.
 - Test Claude thật: `apps/studio/e2e/live/<tên>.spec.ts`, `launchStudio({ fakeAi: false })` và `dispose()` trong `afterEach` (xoá cả phiên Claude của lần chạy).
+- Hạn chờ `expect` mặc định là 20 s (`playwright.config.ts`): mỗi lượt lõi chụp điểm hoàn tác bằng git trước khi tin tới AI, trên Windows mất vài giây (T-159). Chỗ phải nhanh (vd nút Dừng tắt) thì ghi hạn riêng ngắn hơn.
 - Tìm phần tử theo vai trò/nhãn (`getByRole`, chữ trong `renderer/i18n.ts`), không theo class CSS khi có nhãn.

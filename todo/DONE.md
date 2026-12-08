@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-08 · T-159 Test e2e Dừng lúc đạt lúc hỏng: hạn chờ 5 s quá ngắn cho điểm hoàn tác git mỗi lượt, nới thành 20 s · PR #230 · [chi tiết](tasks/archive/T-159-stop-e2e-flaky.md)
 2026-12-08 · T-154 AGENTS.md: kiểm Studio trên app thật bằng Playwright trước, điều khiển máy chỉ khi Playwright không với tới · PR #226
 2026-12-08 · T-152.1 Luật quyền cho công cụ trình duyệt của agent (Ask/Plan, cổng localhost, taint, tên luật ở Codex) · PR #228 · [chi tiết](tasks/T-152-agent-browser/T-152.1-browser-permissions.md)
 2026-12-08 · T-148 Nút "Undo rewind" không còn bị che sau khi tua lại toàn bộ hội thoại · PR #222 · [chi tiết](tasks/archive/T-148-undo-rewind-covered.md)
