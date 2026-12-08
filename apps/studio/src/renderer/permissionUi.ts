@@ -1,5 +1,5 @@
 import type { MsgKey, T } from "./i18n";
-import type { Perm } from "./models";
+import type { ChatLine, Perm } from "./models";
 import type { PermAnswer, PermissionRisk, RiskLevel, RiskTier } from "./types";
 
 /** Phạm vi một lần duyệt: `once` chỉ lần này, `session` tới hết phiên (bộ nhớ), `workspace` ghi vào `.silence/permissions.json`. */
@@ -196,6 +196,25 @@ export function answerExpired(res: unknown): boolean {
 /** Log line for a card that expired unanswered: the AI stopped (`crash`), the turn ended, or the answer came too late. */
 export function expiredPermText(perm: Perm, why: "crash" | "ended" | "late", t: T): string {
   return t(`perm.expired.${why}`, { target: permTarget(perm) });
+}
+
+/**
+ * Where an expired card's note goes when its turn ends: on the turn's error card when the turn just
+ * failed (that card stays visible; log lines fold under "Worked for…"), else as log lines.
+ */
+export function withExpiredNotes(lines: ChatLine[], notes: string[]): ChatLine[] {
+  if (!notes.length) return lines;
+  // The turn's last error card (the turn starts after the last user line).
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i]!;
+    if (l.kind === "user") break;
+    if (l.kind === "error") {
+      const next = [...lines];
+      next[i] = { ...l, note: [l.note, ...notes].filter(Boolean).join(" ") };
+      return next;
+    }
+  }
+  return [...lines, ...notes.map((text) => ({ kind: "sys" as const, text }))];
 }
 
 export const PERM_MODE_KEY = "silence.permission.mode";

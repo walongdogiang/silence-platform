@@ -7,6 +7,8 @@ import type { ErrorInfo } from "../types";
 export function ErrorCard(props: {
   message: string;
   info?: ErrorInfo;
+  /** Extra line under the body, e.g. an approval card that expired with the turn (T-107). */
+  note?: string;
   retryDisabled?: boolean;
   onRetry?: () => void;
   /** Mở chọn model/nguồn (Settings → Models) khi thử lại không giúp được. */
@@ -21,6 +23,7 @@ export function ErrorCard(props: {
         <b>{c.title}</b>
       </div>
       <p className="msg-error-body">{c.body}</p>
+      {props.note ? <p className="msg-error-body">{props.note}</p> : null}
       <p className="msg-error-hint">{c.hint}</p>
       {(c.canRetry && props.onRetry) || (c.canSwitchModel && props.onSwitchModel) ? (
         <div className="row">

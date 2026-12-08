@@ -45,7 +45,7 @@ import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./a
 import { imagesFromFiles, supportsImages, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
-import { answerExpired, blockedStep, effectivePermMode, expiredPermText, loadBypassEnabled, loadPermMode, permTarget, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
+import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
 import type { PermAnswer } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
@@ -1107,11 +1107,8 @@ export function App() {
         const openPerm = permsRef.current[sid];
         const openQuestion = questionsRef.current[sid];
         if (openPerm || openQuestion) {
-          setLines((xs) => [
-            ...xs,
-            ...(openPerm ? [{ kind: "sys" as const, text: expiredPermText(openPerm, ev.stop === "error" ? "crash" : "ended", t) }] : []),
-            ...(openQuestion ? [{ kind: "sys" as const, text: t("question.expired") }] : []),
-          ]);
+          const notes = [...(openPerm ? [expiredPermText(openPerm, ev.stop === "error" ? "crash" : "ended", t)] : []), ...(openQuestion ? [t("question.expired")] : [])];
+          setLines((xs) => withExpiredNotes(xs, notes));
         }
         setPermFor(sid, null);
         setQuestionFor(sid, null);

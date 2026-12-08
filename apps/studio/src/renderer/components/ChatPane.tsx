@@ -1167,6 +1167,7 @@ export function ChatPane(props: {
                   key={`err-${j}`}
                   message={e.message}
                   info={e.info}
+                  note={e.note}
                   retryDisabled={Boolean(props.busy)}
                   onRetry={i === turns.length - 1 && props.onRetry ? () => props.onRetry?.(turn.user || undefined) : undefined}
                   onSwitchModel={i === turns.length - 1 ? props.onSwitchModel : undefined}

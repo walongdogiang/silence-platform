@@ -27,7 +27,8 @@ export type ChatLine =
   /** Engine gợi ý chuyển mode (vd. Ask → Agent) để áp dụng thay đổi vừa đề xuất. */
   | { kind: "mode_suggest"; mode: SessionMode; reason: string; prompt: string }
   | { kind: "sys"; text: string }
-  | { kind: "error"; message: string; info?: ErrorInfo }
+  /** `note`: what else the failure cut short, e.g. an approval card that expired (T-107). */
+  | { kind: "error"; message: string; info?: ErrorInfo; note?: string }
   | { kind: "worked"; ms: number; at: number }
   /** Checks after the turn (TS core, `verify` event). One line per round; `final` = no fix follows. */
   | {

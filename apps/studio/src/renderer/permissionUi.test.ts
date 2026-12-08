@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Perm } from "./models";
 import {
+  withExpiredNotes,
   answerExpired,
   expiredPermText,
   alwaysAllowText,
@@ -210,5 +211,17 @@ describe("expired approval cards (T-107)", () => {
     expect(expiredPermText(perm, "crash", en)).toBe("Approval expired: the AI stopped before you answered. Not run: npm install lodash");
     expect(expiredPermText(perm, "ended", en)).toContain("the turn ended before you answered");
     expect(expiredPermText(perm, "late", en)).toContain("Too late");
+  });
+});
+
+describe("withExpiredNotes (T-107)", () => {
+  it("puts the note on the turn's error card, which stays visible", () => {
+    const lines = [{ kind: "user" as const, text: "go" }, { kind: "error" as const, message: "exited" }, { kind: "sys" as const, text: "meta" }];
+    expect(withExpiredNotes(lines, ["Approval expired"])[1]).toEqual({ kind: "error", message: "exited", note: "Approval expired" });
+  });
+  it("without an error in this turn, adds log lines (an older turn's error is left alone)", () => {
+    const lines = [{ kind: "error" as const, message: "old" }, { kind: "user" as const, text: "go" }];
+    expect(withExpiredNotes(lines, ["Approval expired"])).toEqual([...lines, { kind: "sys", text: "Approval expired" }]);
+    expect(withExpiredNotes(lines, [])).toBe(lines);
   });
 });

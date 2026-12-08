@@ -96,4 +96,12 @@ describe("fake Claude for Studio e2e", () => {
     expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
     expect(t.tokens()).toContain("Fake reply: installed.");
   });
+
+  it("crash: the CLI dies while the card waits; the turn ends as an error and a late answer is refused (T-107)", async () => {
+    const t = await setup();
+    await t.say("crash");
+    const p = await t.next((e) => e.type === "permission");
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "error" });
+    await expect(t.client.call("session.permission", { session_id: t.sid, request_id: (p as { request_id: string }).request_id, decision: "allow_once" })).resolves.toEqual({ ok: false });
+  });
 });
