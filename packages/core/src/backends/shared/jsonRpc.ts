@@ -138,10 +138,11 @@ export class RpcPeer {
   private async answer(id: unknown, method: string, params: unknown): Promise<void> {
     try {
       const result = await this.h.onRequest(method, params);
-      this.write({ jsonrpc: "2.0", id, result });
+      // Decided after the process ended (an approval card answered late, T-107): nobody to tell.
+      if (!this.ended) this.write({ jsonrpc: "2.0", id, result });
     } catch (e) {
       const code = e instanceof RpcError ? e.code : -32000;
-      this.write({ jsonrpc: "2.0", id, error: { code, message: e instanceof Error ? e.message : String(e) } });
+      if (!this.ended) this.write({ jsonrpc: "2.0", id, error: { code, message: e instanceof Error ? e.message : String(e) } });
     }
   }
 

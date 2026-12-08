@@ -310,6 +310,15 @@ describe("ClaudeBackend events", () => {
     expect(events.at(-2)).toMatchObject({ type: "error", code: "backend_crashed" });
     expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
   });
+
+  it("a stream that ends mid-turn without a result (process exited cleanly) also ends the turn (T-107)", async () => {
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+    }, async () => ({ action: "allow" }));
+    expect(events.at(-2)).toMatchObject({ type: "error", code: "backend_crashed" });
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
+  });
 });
 
 describe("helpers", () => {
