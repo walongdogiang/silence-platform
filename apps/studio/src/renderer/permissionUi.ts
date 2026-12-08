@@ -185,6 +185,19 @@ export function permTarget(perm: Perm): string {
   return one.length > 72 ? `${one.slice(0, 71)}…` : one;
 }
 
+/**
+ * T-107: the core answered `{ ok: false }` to a card's answer, i.e. the card had already expired
+ * (its turn ended: the AI stopped or restarted, or the chat closed). Nothing ran.
+ */
+export function answerExpired(res: unknown): boolean {
+  return typeof res === "object" && res !== null && (res as { ok?: unknown }).ok === false;
+}
+
+/** Log line for a card that expired unanswered: the AI stopped (`crash`), the turn ended, or the answer came too late. */
+export function expiredPermText(perm: Perm, why: "crash" | "ended" | "late", t: T): string {
+  return t(`perm.expired.${why}`, { target: permTarget(perm) });
+}
+
 export const PERM_MODE_KEY = "silence.permission.mode";
 export const BYPASS_ENABLED_KEY = "silence.permission.bypassEnabled";
 export const BYPASS_ACK_KEY = "silence.permission.bypassAck";

@@ -85,6 +85,8 @@ class ClaudeSession implements SessionHandle {
   private readonly toolNames = new Map<string, string>();
   private backendSessionId = "";
   private turnStartedAt = 0;
+  /** A message was sent and its `result` has not come yet. */
+  private turnOpen = false;
   private closed = false;
 
   constructor(
@@ -189,13 +191,18 @@ class ClaudeSession implements SessionHandle {
   /** Pump SDK messages into backend events until the query ends. */
   run(): void {
     void (async () => {
+      let failure: string | null = null;
       try {
         for await (const m of this.q) this.onMessage(m);
+        // Ended with a turn still open (the CLI exited without a result): the turn and its cards end (T-107).
+        if (this.turnOpen) failure = "Claude Code exited before the turn finished";
       } catch (e) {
-        if (!this.closed) {
-          this.emit({ type: "error", code: "backend_crashed", message: e instanceof Error ? e.message : String(e), retryable: true });
-          this.emit({ type: "turn.end", stop: "error", durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
-        }
+        failure = e instanceof Error ? e.message : String(e);
+      }
+      if (failure !== null && !this.closed) {
+        this.turnOpen = false;
+        this.emit({ type: "error", code: "backend_crashed", message: failure, retryable: true });
+        this.emit({ type: "turn.end", stop: "error", durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
       }
     })();
   }
@@ -307,6 +314,7 @@ class ClaudeSession implements SessionHandle {
     // Out of quota, Claude still ends the turn as a success whose answer is its limit notice (T-103.7).
     const stop = this.quotaOut ? "quota" : sub === "success" ? "completed" : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
     this.quotaOut = false;
+    this.turnOpen = false;
     this.emit({
       type: "turn.end",
       stop: this.interrupting ? "interrupted" : stop,
@@ -324,6 +332,7 @@ class ClaudeSession implements SessionHandle {
 
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();
+    this.turnOpen = true;
     const content: Array<Record<string, unknown>> = [];
     for (const img of msg.images ?? []) content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
     content.push({ type: "text", text: msg.text });

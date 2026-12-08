@@ -45,7 +45,7 @@ import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./a
 import { imagesFromFiles, supportsImages, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
-import { blockedStep, effectivePermMode, loadBypassEnabled, loadPermMode, permTarget, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
+import { answerExpired, blockedStep, effectivePermMode, expiredPermText, loadBypassEnabled, loadPermMode, permTarget, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
 import type { PermAnswer } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
@@ -379,6 +379,11 @@ export function App() {
       }
       return { ...all, [sid]: q };
     });
+  /** Latest cards, read by the event handler when a turn ends (T-107). */
+  const permsRef = useRef(perms);
+  permsRef.current = perms;
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
   const [questionBusy, setQuestionBusy] = useState(false);
   const [questionError, setQuestionError] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
@@ -1095,6 +1100,16 @@ export function App() {
           return appendTurnMeta(sealed, turnStart, files);
         });
         endRunFor(sid);
+        // A card still open when the turn ends expired unanswered (T-107; Stop removes it before this).
+        const openPerm = permsRef.current[sid];
+        const openQuestion = questionsRef.current[sid];
+        if (openPerm || openQuestion) {
+          setLines((xs) => [
+            ...xs,
+            ...(openPerm ? [{ kind: "sys" as const, text: expiredPermText(openPerm, ev.stop === "error" ? "crash" : "ended", t) }] : []),
+            ...(openQuestion ? [{ kind: "sys" as const, text: t("question.expired") }] : []),
+          ]);
+        }
         setPermFor(sid, null);
         setQuestionFor(sid, null);
         if (!here) flagBg();
@@ -2088,14 +2103,22 @@ export function App() {
     setPermBusy(true);
     setPermError(false);
     try {
-      await window.silence.rpc("session.permission", {
+      const res = await window.silence.rpc("session.permission", {
         session_id: p.session_id,
         request_id: p.request_id,
         decision: a,
         allow: a === "allow_once" || a === "allow_always",
         scope: "once",
       });
+      // Still on screen: the turn's end has not already logged it as expired.
+      const shown = permsRef.current[p.session_id]?.request_id === p.request_id;
       setPermFor(p.session_id, null);
+      // The card had expired (its turn ended first, T-107): say so instead of a receipt; nothing ran.
+      if (answerExpired(res)) {
+        setNoteFor(null);
+        if (shown) linesFor(p.session_id, (xs) => [...xs, { kind: "sys", text: expiredPermText(p, "late", t) }]);
+        return false;
+      }
       const allowed = a === "allow_once" || a === "allow_always";
       const scope = a === "allow_always" ? t("perm.receipt.always") : a === "allow_once" ? t("perm.receipt.once") : opts.note ? t("perm.receipt.note") : "";
       const target = permTarget(p);
@@ -2132,8 +2155,13 @@ export function App() {
     setQuestionBusy(true);
     setQuestionError(false);
     try {
-      await window.silence.rpc("session.answer", answers ? { session_id: q.session_id, request_id: q.request_id, answers } : { session_id: q.session_id, request_id: q.request_id, cancel: true });
+      const res = await window.silence.rpc("session.answer", answers ? { session_id: q.session_id, request_id: q.request_id, answers } : { session_id: q.session_id, request_id: q.request_id, cancel: true });
+      const shown = questionsRef.current[q.session_id]?.request_id === q.request_id;
       setQuestionFor(q.session_id, null);
+      if (answerExpired(res)) {
+        if (shown) linesFor(q.session_id, (xs) => [...xs, { kind: "sys", text: t("question.expired") }]);
+        return;
+      }
       const first = answers ? Object.values(answers)[0] ?? "" : "";
       const detail = first.length > 72 ? `${first.slice(0, 71)}…` : first;
       linesFor(q.session_id, (xs) => [...xs, answers ? { kind: "narrate", verb: t("question.receipt"), detail } : { kind: "narrate", verb: t("question.receiptSkip"), detail: q.questions[0]?.header ?? "" }]);
