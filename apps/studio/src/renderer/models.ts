@@ -99,6 +99,8 @@ export type ChatThread = {
   effort?: Effort;
   /** AIs that review this chat's turns, each with its model (T-133); missing = none (`reviewers.ts`). */
   reviewers?: ReviewerPick[];
+  /** Set once the chat has had a line; never cleared, so a chat rewound to empty is not a "new chat" (T-156). */
+  started?: boolean;
 };
 
 /** `applied`: Engine already wrote the file (Balanced) — card offers Undo, not Apply/Reject. */

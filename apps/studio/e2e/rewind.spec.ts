@@ -20,6 +20,17 @@ test("Undo rewind is fully visible and works after rewinding the whole chat", as
   // The rewind restores files with git first; that can take longer than the default 5s.
   await expect(undo).toBeVisible({ timeout: 20_000 });
   await expect(undo).toBeInViewport({ ratio: 1 });
+
+  // T-156: the chat, now empty, stays in the sidebar; closed and opened again, "Undo rewind" is still there.
+  const row = win.locator(".history-list .history-open");
+  await expect(row).toHaveCount(1);
+  await expect(win.getByText("No chats yet.")).toHaveCount(0);
+  await win.getByRole("button", { name: /^Close / }).click();
+  await expect(undo).toHaveCount(0);
+  await row.click();
+  await expect(undo).toBeVisible({ timeout: 20_000 });
+  await expect(row).toHaveCount(1);
+
   await undo.click();
   await expect(win.getByText(/^Rewind undone/)).toBeInViewport({ ratio: 1, timeout: 20_000 });
 });
