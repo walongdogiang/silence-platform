@@ -9,6 +9,7 @@ import { installVsCode } from "./vscode";
 import { isPngBytes } from "./clipboardImage";
 import { startCore, type CoreHandle } from "./core";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
+import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -206,53 +207,53 @@ app.whenReady().then(async () => {
     return res.filePaths[0];
   });
   createWindow();
-  void connectCore();
+  void core.connect();
 });
 
-/** The TS core (ADR 0004): every chat, file, terminal and setting call goes here (T-034). */
-let core: CoreHandle | null = null;
-/**
- * Settles once the core is up or failed to start (never rejects; `startCore` times out). Calls made while
- * the window is ready but the core is not yet wait for it instead of failing (T-153).
- */
-let coreStarting: Promise<void> = Promise.resolve();
+/** E2E only (T-153): start the core after the window, as on a slow machine. First start only. */
+let firstStart = true;
 
-async function connectCore(): Promise<void> {
-  const starting = (async () => {
-    // E2E only (T-153): start the core after the window, as on a slow machine.
-    const delay = Number(process.env.SILENCE_E2E_CORE_DELAY_MS);
+/**
+ * The TS core (ADR 0004): every chat, file, terminal and setting call goes here (T-034). Calls made while
+ * the core is starting or restarting wait for it instead of failing (T-153, `ready`). A core that exits
+ * on its own is restarted, a few times at most, and the UI is told (`core_state`, T-155).
+ */
+const core = new CoreSupervisor<CoreHandle>({
+  start: async (onExit) => {
+    const delay = firstStart ? Number(process.env.SILENCE_E2E_CORE_DELAY_MS) : 0;
+    firstStart = false;
     if (Number.isInteger(delay) && delay > 0) await new Promise((r) => setTimeout(r, delay));
     return startCore((code) => {
-      core = null;
       console.error(`[core] exited with code ${code}`);
+      onExit(code);
     });
-  })();
-  // Set synchronously, before any await here: RPCs wait for the start only, not for `core.info`.
-  coreStarting = starting.then(
-    (c) => {
-      c.client.onNotification((method, params) => {
-        if (method === "session.event") sendToRenderer(params);
-        // Explorer auto-refresh (T-109); App ignores payloads without `event`.
-        else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
-      });
-      core = c;
-    },
-    () => undefined,
-  );
-  try {
-    const c = await starting;
-    const info = await c.client.call("core.info");
-    console.log("[core] ready", JSON.stringify(info));
-  } catch (err) {
+  },
+  onUp: (c) => {
+    c.client.onNotification((method, params) => {
+      if (method === "session.event") sendToRenderer(params);
+      // Explorer auto-refresh (T-109); App ignores payloads without `event`.
+      else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
+    });
+    c.call("core.info").then(
+      (info) => console.log("[core] ready", JSON.stringify(info)),
+      (err: unknown) => reportCoreError(err instanceof Error ? err.message : String(err)),
+    );
+  },
+  onState: (state) => sendToRenderer({ core_state: state }),
+  onStartError: (err, auto) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[core] failed to start:", message);
-    reportCoreError(message);
-  }
-}
+    // The first start's failure goes to the chat as before; a failed restart shows in the core banner.
+    if (!auto) reportCoreError(message);
+  },
+});
 
 async function routedRpc(method: string, params?: unknown): Promise<unknown> {
-  await coreStarting;
-  const c = core;
+  // "Restart core" in the core banner (T-155): main answers, the core is not involved.
+  if (method === "core.restart") return core.restart();
+  await core.ready();
+  if (method === "core.status") return core.state();
+  const c = core.current;
   const r = routeRpc(method, params, c !== null);
   switch (r.to) {
     case "local":
@@ -279,20 +280,20 @@ function callCoreReviewed(c: CoreHandle, method: string, params: Record<string, 
       review,
       atCreate,
     );
-  return callReviewed((m, p) => c.client.call(m, p), ask, method, params);
+  return callReviewed((m, p) => c.call(m, p), ask, method, params);
 }
 
 ipcMain.handle("silence-core", async (_e, method: string, params?: unknown) => {
-  if (!core) return { error: CORE_DOWN };
+  const c = core.current;
+  if (!c) return { error: CORE_DOWN };
   try {
-    return { result: await core.client.call(method, params) };
+    return { result: await c.call(method, params) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
 });
 
 app.on("window-all-closed", () => {
-  core?.stop();
-  core = null;
+  core.dispose();
   app.quit();
 });

@@ -60,6 +60,14 @@ Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" tr
 - AI của chat đang hết → dải `QuotaBar` ngay trên ô nhập (cùng khổ với dải worktree): **Claude usage limit reached · resets 3:00 PM** (không có giờ thì bỏ phần sau; quá 24 giờ thì kèm thứ), nút **Switch to Codex** / **Switch to agy** (chỉ đổi AI của chat như menu Chọn AI, không gửi lại; AI cũng đang hết vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`), nút × ẩn tới báo cáo mới. Không chặn gửi, không tự đổi AI.
 - Trong lúc AI của chat đang hết, thẻ lỗi không có nút Retry.
 
+### Lõi dừng (T-155)
+
+- Tiến trình lõi thoát ngoài ý muốn → main báo ngay (`core_state`). Mọi lượt đang chạy kết thúc bằng thẻ lỗi **The core stopped during this turn. Send again to continue.** (prompt trả về ô nhập như lỗi thường); mọi thẻ duyệt / câu hỏi biến mất (thuộc lõi đã chết).
+- Dải `CoreBanner` ngay trên ô nhập (khổ như `QuotaBar`, icon đỏ, cả khi chưa mở chat):
+  - Lõi đang tự khởi động lại (sau 1 s, tối đa 3 lần trong 10 phút): **The core stopped unexpectedly (exit code N). Restarting…**, không nút.
+  - Hết lượt tự thử, hoặc lõi chưa từng lên: **The core stopped (exit code N). Chats, files and settings need it.** / **The core is not running. Chats, files and settings need it (see Output).**, nút **Restart core** (mờ, chữ **Restarting…** khi đang chạy).
+- Lõi lên lại → dải biến mất; model, giới hạn lượt, lịch sử ngoài nạp lại theo `coreOn`. Gửi tiếp vào chat cũ thì chat được mở lại (`reopen_session_id`). Lệnh bấm lúc lõi đang khởi động lại thì chờ, không báo lỗi.
+
 ## Model và Effort
 
 Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay agy, mỗi AI danh sách riêng. Auto (chọn model theo việc), nguồn model (OpenRouter / Claude API / Claude CLI), API key và trần chi phí đã gỡ cùng Engine Rust.

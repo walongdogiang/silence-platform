@@ -1705,6 +1705,9 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .quota-bar > svg { flex: none; color: var(--warning); }
 .quota-bar-text { flex: 1; min-width: 12em; }
 .quota-bar-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+/* Core banner (T-155): the quota bar's look, red icon; above the message box while the core is down. */
+.core-banner > svg { color: var(--error); }
+.core-banner button { display: inline-flex; align-items: center; gap: 4px; }
 .wt-card { flex: none; width: calc(100% - 24px); max-width: 760px; margin: 0 auto 8px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: var(--radius-md); background: var(--surface-1); display: flex; flex-direction: column; gap: 6px; font-size: var(--font-size-sm); }
 .wt-card.done { border-color: var(--border-subtle); }
 .wt-card.done header > svg { color: var(--success); }
