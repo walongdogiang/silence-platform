@@ -21,7 +21,7 @@ Playwright mở **bản build thật** của Studio (`apps/studio/out`), bấm v
 - Xem log main/lõi/renderer: đặt `E2E_DEBUG=1`.
 - Hỏng thì có ảnh và trace ở `apps/studio/test-results/` (`npx playwright show-trace <trace.zip>`).
 - CI: job `studio-e2e` trong `.github/workflows/ci.yml` chạy project `fake` trên Windows; hỏng thì tải artifact `playwright-report`.
-- Live chạy tay khi đổi adapter Claude hoặc luồng Dừng/duyệt; không chạy trên CI.
+- Live chạy tay khi đổi adapter Claude hoặc luồng Dừng/duyệt; không chạy trên CI. Đổi trình duyệt của agent (T-152) thì chạy `e2e/live/browser.spec.ts` (cần Edge hoặc Chrome): Claude mở trang localhost thử, bấm nút theo `ref`, tab "Agent browser" hiện trang.
 
 ## AI giả
 

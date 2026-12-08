@@ -73,6 +73,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
     ...(opts.sessions?.maxConcurrent ? { maxConcurrent: opts.sessions.maxConcurrent } : {}),
     ...(opts.sessions?.turnDiff ? { turnDiff: opts.sessions.turnDiff } : {}),
+    ...(opts.sessions?.browser ? { browser: opts.sessions.browser } : {}),
     ...(opts.sessions?.reviewTimeoutMs !== undefined ? { reviewTimeoutMs: opts.sessions.reviewTimeoutMs } : {}),
     ...(opts.sessions?.reviewDailyLimit !== undefined ? { reviewDailyLimit: opts.sessions.reviewDailyLimit } : {}),
   });
