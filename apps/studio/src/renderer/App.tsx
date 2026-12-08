@@ -344,6 +344,9 @@ export function App() {
   const [tree, setTree] = useState<string[]>([]);
   const [file, setFile] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
+  /** Line a `file:12` reference asked the changes panel to scroll to. */
+  const [reveal, setReveal] = useState<{ path: string; line: number; n: number } | null>(null);
+  const revealSeqRef = useRef(0);
   const [prompt, setPrompt] = useState("");
   /** Ảnh dán vào composer (data URL), gửi kèm `session.prompt`. */
   const [images, setImages] = useState<string[]>([]);
@@ -1857,7 +1860,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads]);
 
-  async function openFile(rel: string) {
+  async function openFile(rel: string, line?: number) {
     if (!workspace) return;
     if (isImagePath(rel)) {
       // Ảnh không đọc được dạng chữ: mở lightbox (xem, copy, lưu).
@@ -1876,6 +1879,8 @@ export function App() {
       setFile(rel);
       setReviewOpen(true);
       setFileText(r.text);
+      // A new number each time, so the same reference clicked again scrolls again.
+      setReveal(line ? { path: rel, line, n: ++revealSeqRef.current } : null);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("app.openFailed", { path: rel, message })}`]);
@@ -2353,7 +2358,7 @@ export function App() {
           busy={busyHere}
           run={busyHere ? run : null}
           mode={mode}
-          onOpenFile={(p) => void openFile(p)}
+          onOpenFile={(p, line) => void openFile(p, line)}
           onOpenPreview={openPreview}
           onSwitchAndRun={(m, text) => {
             // Đổi mode rồi gửi lại đúng prompt cũ; vẫn qua xin quyền và diff như thường.
@@ -2449,6 +2454,7 @@ export function App() {
         <DiffPane
           file={file}
           fileText={fileText}
+          reveal={reveal && reveal.path === file ? reveal : undefined}
           diff={paneDiff}
           roots={diffRoots}
           language={paneLang}

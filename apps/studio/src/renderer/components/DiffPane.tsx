@@ -61,6 +61,8 @@ export function DiffPane(props: {
   /** Đổi mỗi lần user bấm mở diff từ thẻ trong chat: đưa về tab Changes. */
   showChangesSignal?: number;
   code: CodeView;
+  /** Scroll to this line once; a new `n` asks again. */
+  reveal?: { line: number; n: number };
 }) {
   const t = useT();
   const { font, size, minimap } = props.code;
@@ -99,6 +101,29 @@ export function DiffPane(props: {
   const fileEditor = useRef<Parameters<OnMount>[0] | null>(null);
   const diffEditor = useRef<Parameters<DiffOnMount>[0] | null>(null);
   const target = shown ? vscodeTarget(shown, props.roots ?? []) : null;
+
+  // A `file:12` reference: put the cursor there, once per request. Mount callbacks keep the first
+  // render's closure, so this reads refs only.
+  const wanted = useRef(props.reveal);
+  wanted.current = props.reveal;
+  const onDiff = useRef(false);
+  onDiff.current = Boolean(props.diff);
+  const done = useRef(0);
+
+  function applyReveal() {
+    const want = wanted.current;
+    if (!want || done.current === want.n) return;
+    // A diff editor has no line positions to trust until its diff is computed.
+    if (onDiff.current && !diffEditor.current?.getLineChanges()) return;
+    const editor = onDiff.current ? diffEditor.current?.getModifiedEditor() : fileEditor.current;
+    if (!editor) return;
+    done.current = want.n;
+    editor.setPosition({ lineNumber: want.line, column: 1 });
+    editor.revealLineInCenter(want.line);
+  }
+
+  // Runs after the editor's own effect has put the new text in.
+  useEffect(applyReveal, [props.reveal?.n, props.fileText, props.diff]);
 
   function lineInView(): number | undefined {
     const editor = props.diff ? diffEditor.current?.getModifiedEditor() : fileEditor.current;
@@ -172,6 +197,9 @@ export function DiffPane(props: {
                   loading={loadingEl}
                   onMount={(editor) => {
                     diffEditor.current = editor;
+                    editor.onDidUpdateDiff(applyReveal);
+                    editor.getModifiedEditor().onDidDispose(() => (diffEditor.current = null));
+                    applyReveal();
                   }}
                   options={{
                     ...options,
@@ -182,7 +210,7 @@ export function DiffPane(props: {
                     renderOverviewRuler: false,
                     renderMarginRevertIcon: false,
                     ignoreTrimWhitespace: false,
-                    hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 3 },
+                    hideUnchangedRegions: { enabled: !props.reveal, contextLineCount: 3, minimumLineCount: 3 },
                   }}
                 />
               ) : shown ? (
@@ -194,6 +222,8 @@ export function DiffPane(props: {
                   loading={loadingEl}
                   onMount={(editor) => {
                     fileEditor.current = editor;
+                    editor.onDidDispose(() => (fileEditor.current = null));
+                    applyReveal();
                   }}
                   options={{ ...options, ...fileViewOptions }}
                 />

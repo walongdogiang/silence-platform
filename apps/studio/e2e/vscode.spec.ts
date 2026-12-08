@@ -43,6 +43,15 @@ test("opens the folder and the viewed file", async () => {
     await win.getByRole("treeitem", { name: "README.md" }).click();
     await win.getByRole("button", { name: "Open in VS Code", exact: true }).click();
     await expect.poll(argv).toBe(JSON.stringify([path.join(repo, "README.md")]));
+
+    // A `file:line` reference in a reply scrolls the viewer there, and VS Code opens at that line.
+    writeFileSync(path.join(repo, "long.ts"), Array.from({ length: 300 }, (_, i) => `// line ${i + 1}`).join("\n"));
+    await studio.send("see `long.ts:200`");
+    rmSync(record);
+    await win.getByRole("button", { name: "long.ts:200", exact: true }).last().click();
+    await expect(win.locator(".diff-editor").getByText("// line 200")).toBeVisible();
+    await win.getByRole("button", { name: "Open in VS Code", exact: true }).click();
+    await expect.poll(argv).toBe(JSON.stringify(["--goto", `${path.join(repo, "long.ts")}:200`]));
   } finally {
     await studio.dispose();
     await removeTemp(dir);

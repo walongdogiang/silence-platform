@@ -690,7 +690,7 @@ export function ChatPane(props: {
   onApprovePlan: () => void;
   onRevisePlan?: () => void;
   /** Mở file trong workspace khi bấm chip `path:line` trong câu trả lời. */
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, line?: number) => void;
   /** Link localhost trong câu trả lời → pane Xem trước. */
   onOpenPreview?: (url: string) => void;
   /** Mode hiện tại của composer: thẻ gợi ý chỉ hiện khi vẫn đang ở mode chỉ đọc. */
