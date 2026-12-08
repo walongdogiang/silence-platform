@@ -21,6 +21,7 @@ Mã tiếp theo: T-164
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project · [chi tiết](tasks/T-152-agent-browser/README.md)
 
 
 
@@ -36,7 +37,6 @@ Mã tiếp theo: T-164
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
-- T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project · [chi tiết](tasks/T-152-agent-browser/README.md)
 
 
 

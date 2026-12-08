@@ -31,6 +31,8 @@ import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Persona
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 import { catalog, FALLBACK_MODELS, type CatalogModel } from "../models/catalog.js";
+import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
+import { playwrightEngine } from "../browser/playwright.js";
 
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
 export const REPO_CONFIG_REVIEW = -32010;
@@ -64,6 +66,8 @@ export type ClientEvent =
    * each reviewer's state (`reviewer` / `cross` / `fallback`: one-reviewer reviews before T-133).
    */
   | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  /** The agent's headless browser (T-152.2, Studio Browser tab); empty `url` = closed. Not logged. */
+  | BrowserFrameEvent
   | { type: "error"; message: string; error?: { code: string; retryable: boolean; detail: string; cli?: string } };
 
 /** A session made outside 5ilence (Claude desktop, terminal), from the SDK's `listSessions`. */
@@ -123,6 +127,8 @@ export interface SessionManagerOptions {
   /** Automatic reviews per day; default DAILY_LIMIT. */
   reviewDailyLimit?: number;
   newId?: () => string;
+  /** The agent's browser (T-152.2). Tests inject one with a fake engine; default: installed Edge/Chrome, started on first use. */
+  browser?: BrowserService;
 }
 
 /** `review.stats` result (`ReviewStats` of `packages/protocol`). */
@@ -382,6 +388,8 @@ function obj(params: unknown): Record<string, unknown> {
 
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
+  /** Every chat's browser page (T-152.2). */
+  private readonly browser: BrowserService;
   /** Log/audit writes started from events; `list` and `close` wait for them. */
   private readonly inflight = new Set<Promise<unknown>>();
   /** Metrics of outside sessions by id + lastModified (transcripts are large; re-read only when changed). */
@@ -400,6 +408,7 @@ export class SessionManager {
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
+    this.browser = o.browser ?? new BrowserService(playwrightEngine());
   }
 
   // ---- RPC ---------------------------------------------------------------------------------
@@ -565,7 +574,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(s.projectConfig ? {} : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.runDelegate(s, args))].map((t) => this.tainting(s, t)),
+        coreTools: [delegateTool((args) => this.runDelegate(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
         systemAppend: DELEGATE_HINT,
       },
       { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
@@ -1724,6 +1733,7 @@ export class SessionManager {
   /** End every session (core shutting down): pending decisions become deny. */
   async shutdown(): Promise<void> {
     await Promise.all([...this.sessions.values()].map((s) => this.closeSession(s, "core shutdown")));
+    await this.browser.shutdown();
   }
 
   // ---- decisions ---------------------------------------------------------------------------
@@ -1921,7 +1931,11 @@ export class SessionManager {
 
   // ---- delegate (ADR 0007, T-103.1) ---------------------------------------------------------
 
-  /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
+  /** The browser tools of chat `s` (T-152.2): its page outlives CLI switches and rewinds. */
+  private browserTools(s: Session): CoreTool[] {
+    return this.browser.tools({ id: s.id, origins: s.browserOrigins, turn: () => s.turn, emit: (ev) => this.emit(s, ev) });
+  }
+
   /** A core tool whose `untrusted` result taints the turn, the same on every CLI (T-152.1). */
   private tainting(s: Session, t: CoreTool): CoreTool {
     return {
@@ -1934,6 +1948,7 @@ export class SessionManager {
     };
   }
 
+  /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
   private async runDelegate(s: Session, raw: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
     const a = parseDelegateArgs(raw);
     if ("error" in a) return { text: a.error, isError: true };
@@ -2659,6 +2674,7 @@ export class SessionManager {
     this.sessions.delete(s.id);
     for (const c of s.children) void c.close().catch(() => {});
     s.children.clear();
+    void this.browser.close(s.id).catch(() => undefined);
     try {
       await s.handle.close();
     } finally {

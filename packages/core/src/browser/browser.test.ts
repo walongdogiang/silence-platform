@@ -1,0 +1,306 @@
+// Browser tools (T-152.2) with a fake engine: limits, order, the wall's re-check, events, taint, and the
+// wiring in a chat (both CLIs get the tools; decide → run → `browser` event; closing the chat closes the page).
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RpcClient } from "../api/jsonrpc.js";
+import { memoryPair } from "../api/transport.js";
+import type { Backend, BackendHooks, CoreTool, StartOptions, ToolCall } from "../backends/types.js";
+import { createCoreWithSessions } from "../core.js";
+import type { ClientEvent } from "../sessions/manager.js";
+import type { BrowserAction, BrowserEngine, BrowserPage, OpenOptions, PageNotes } from "./engine.js";
+import { BrowserService, type BrowserChat, type BrowserFrameEvent } from "./tools.js";
+
+class FakePage implements BrowserPage {
+  current = "about:blank";
+  acts: BrowserAction[] = [];
+  closed = false;
+  outside = false;
+  notes: PageNotes = { consoleErrors: [], failedRequests: [], dialogs: [], blocked: [] };
+  /** Next goto lands here instead (a server redirect). */
+  redirectTo: string | null = null;
+  gate: Promise<void> | null = null;
+  constructor(readonly o: OpenOptions) {}
+  async goto(url: string) {
+    if (this.gate) await this.gate;
+    this.current = this.redirectTo ?? url;
+  }
+  async act(a: BrowserAction) {
+    this.acts.push(a);
+  }
+  async snapshot() {
+    return `- button "Save" [ref=e3]`;
+  }
+  async frame() {
+    return "data:image/jpeg;base64,AAAA";
+  }
+  url() {
+    return this.current;
+  }
+  async title() {
+    return "App";
+  }
+  drain() {
+    const n = this.notes;
+    this.notes = { consoleErrors: [], failedRequests: [], dialogs: [], blocked: [] };
+    return n;
+  }
+  totals() {
+    return { errors: 1, failed: 0 };
+  }
+  external() {
+    return this.outside;
+  }
+  isClosed() {
+    return this.closed;
+  }
+  async close() {
+    this.closed = true;
+  }
+}
+
+function fakeEngine() {
+  const pages: FakePage[] = [];
+  const engine: BrowserEngine & { closed: boolean } = {
+    closed: false,
+    async open(o) {
+      const p = new FakePage(o);
+      pages.push(p);
+      return p;
+    },
+    async close() {
+      engine.closed = true;
+    },
+  };
+  return { engine, pages };
+}
+
+function chat(id: string, origins: string[] = ["http://localhost:5173"]) {
+  const events: BrowserFrameEvent[] = [];
+  let turn = 1;
+  const c: BrowserChat & { events: BrowserFrameEvent[]; next(): void } = {
+    id,
+    origins: new Set(origins),
+    turn: () => turn,
+    emit: (ev) => events.push(ev),
+    events,
+    next: () => void turn++,
+  };
+  return c;
+}
+
+const byName = (tools: CoreTool[]) => Object.fromEntries(tools.map((t) => [t.name, t])) as Record<string, CoreTool>;
+
+afterEach(() => vi.useRealTimers());
+
+describe("browser tools", () => {
+  it("opens, reads, acts by ref, and mirrors each step to the Browser tab", async () => {
+    const { engine, pages } = fakeEngine();
+    const c = chat("c1");
+    const t = byName(new BrowserService(engine).tools(c));
+    expect(Object.keys(t)).toEqual(["browser_open", "browser_snapshot", "browser_act", "browser_close"]);
+
+    const open = await t.browser_open!.run({ url: "http://localhost:5173/" });
+    expect(open.isError).toBeUndefined();
+    expect(open.text).toContain('Opened http://localhost:5173/. Title: "App".');
+    expect(c.events.at(-1)).toEqual({ type: "browser", url: "http://localhost:5173/", title: "App", frame: "data:image/jpeg;base64,AAAA", errors: 1, failed: 0 });
+
+    pages[0]!.notes.consoleErrors.push("TypeError: x is undefined");
+    const snap = await t.browser_snapshot!.run({});
+    expect(snap.text).toContain('button "Save" [ref=e3]');
+    expect(snap.text).toMatch(/New console errors:\n- TypeError: x is undefined/);
+    expect(snap.untrusted).toBeUndefined();
+
+    expect((await t.browser_act!.run({ action: "click", ref: "e3" })).text).toContain("Done: click e3");
+    expect((await t.browser_act!.run({ action: "press", value: "Enter" })).isError).toBeUndefined();
+    expect(pages[0]!.acts).toEqual([{ action: "click", ref: "e3" }, { action: "press", value: "Enter" }]);
+    expect(await t.browser_act!.run({ action: "fill" })).toMatchObject({ isError: true, text: expect.stringContaining("needs a ref") });
+    expect(await t.browser_act!.run({ action: "hover", ref: "e3" })).toMatchObject({ isError: true });
+
+    expect((await t.browser_close!.run({})).text).toBe("Browser closed.");
+    expect(pages[0]!.closed).toBe(true);
+    expect(c.events.at(-1)).toMatchObject({ type: "browser", url: "" });
+    expect(await t.browser_snapshot!.run({})).toMatchObject({ isError: true, text: expect.stringContaining("browser_open first") });
+  });
+
+  it("refuses non-loopback, user:pass, file:, javascript:, debugger ports and unapproved origins without starting a browser", async () => {
+    const { engine, pages } = fakeEngine();
+    const t = byName(new BrowserService(engine).tools(chat("c1", ["http://localhost:5173", "http://localhost:9222"])));
+    for (const url of ["http://localhost.evil.com:5173/", "http://user:pass@localhost:5173/", "file:///C:/Windows/win.ini", "javascript:alert(1)", "https://example.com/", "http://localhost:9222/json", "http://localhost:8080/"]) {
+      expect(await t.browser_open!.run({ url }), url).toMatchObject({ isError: true });
+    }
+    expect(pages).toHaveLength(0);
+  });
+
+  it("re-checks the page address before acting, and taints only pages that took outside data", async () => {
+    const { engine, pages } = fakeEngine();
+    const t = byName(new BrowserService(engine).tools(chat("c1")));
+    await t.browser_open!.run({ url: "http://localhost:5173/" });
+    pages[0]!.outside = true;
+    expect((await t.browser_snapshot!.run({})).untrusted).toBe(true);
+    pages[0]!.current = "https://example.com/";
+    expect(await t.browser_act!.run({ action: "click", ref: "e3" })).toMatchObject({ isError: true, text: expect.stringContaining("not on an approved address") });
+    expect(pages[0]!.acts).toHaveLength(0);
+    const snap = await t.browser_snapshot!.run({});
+    expect(snap.text).toContain("no page content");
+    expect(snap.text).not.toContain("Save");
+  });
+
+  it("gives the engine a wall that only lets the chat's approved origins through", async () => {
+    const { engine, pages } = fakeEngine();
+    const c = chat("c1");
+    await byName(new BrowserService(engine).tools(c)).browser_open!.run({ url: "http://localhost:5173/" });
+    const allowed = pages[0]!.o.allowed;
+    expect(allowed("http://localhost:5173/x")).toBe(true);
+    expect(allowed("http://localhost:3000/")).toBe(false);
+    expect(allowed("https://example.com/")).toBe(false);
+    (c.origins as Set<string>).add("http://localhost:3000");
+    expect(allowed("http://localhost:3000/")).toBe(true);
+  });
+
+  it("allows 3 chats with a page at once and refuses the 4th without closing the others", async () => {
+    const { engine, pages } = fakeEngine();
+    const svc = new BrowserService(engine);
+    for (const id of ["a", "b", "c"]) expect((await byName(svc.tools(chat(id))).browser_open!.run({ url: "http://localhost:5173/" })).isError).toBeUndefined();
+    const fourth = await byName(svc.tools(chat("d"))).browser_open!.run({ url: "http://localhost:5173/" });
+    expect(fourth).toMatchObject({ isError: true, text: expect.stringContaining("3 chats already use the browser") });
+    expect(pages.filter((p) => p.closed)).toHaveLength(0);
+    await svc.close("a");
+    expect(pages[0]!.closed).toBe(true);
+    expect((await byName(svc.tools(chat("d"))).browser_open!.run({ url: "http://localhost:5173/" })).isError).toBeUndefined();
+  });
+
+  it("limits browser commands per turn and counts again in the next turn", async () => {
+    const { engine } = fakeEngine();
+    const c = chat("c1");
+    const t = byName(new BrowserService(engine, { perTurn: 3 }).tools(c));
+    await t.browser_open!.run({ url: "http://localhost:5173/" });
+    await t.browser_snapshot!.run({});
+    await t.browser_snapshot!.run({});
+    expect(await t.browser_snapshot!.run({})).toMatchObject({ isError: true, text: expect.stringContaining("3 browser commands per turn") });
+    c.next();
+    expect((await t.browser_snapshot!.run({})).isError).toBeUndefined();
+  });
+
+  it("runs one chat's commands one after another", async () => {
+    const { engine, pages } = fakeEngine();
+    const t = byName(new BrowserService(engine).tools(chat("c1")));
+    await t.browser_open!.run({ url: "http://localhost:5173/" });
+    let release!: () => void;
+    pages[0]!.gate = new Promise((r) => (release = r));
+    const order: string[] = [];
+    const nav = t.browser_open!.run({ url: "http://localhost:5173/next" }).then(() => order.push("open"));
+    const act = t.browser_act!.run({ action: "click", ref: "e3" }).then(() => order.push("act"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(order).toEqual([]);
+    release();
+    await Promise.all([nav, act]);
+    expect(order).toEqual(["open", "act"]);
+  });
+
+  it("closes an idle page after 10 minutes and tells the Browser tab", async () => {
+    vi.useFakeTimers();
+    const { engine, pages } = fakeEngine();
+    const c = chat("c1");
+    const svc = new BrowserService(engine);
+    await byName(svc.tools(c)).browser_open!.run({ url: "http://localhost:5173/" });
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(pages[0]!.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000 + 10);
+    expect(pages[0]!.closed).toBe(true);
+    expect(c.events.at(-1)).toMatchObject({ url: "" });
+  });
+
+  it("starts a new page when the old one died (browser crashed or killed)", async () => {
+    const { engine, pages } = fakeEngine();
+    const t = byName(new BrowserService(engine).tools(chat("c1")));
+    await t.browser_open!.run({ url: "http://localhost:5173/" });
+    pages[0]!.closed = true;
+    expect(await t.browser_snapshot!.run({})).toMatchObject({ isError: true });
+    expect((await t.browser_open!.run({ url: "http://localhost:5173/" })).isError).toBeUndefined();
+    expect(pages).toHaveLength(2);
+  });
+
+  it("shutdown closes every page and the browser", async () => {
+    const { engine, pages } = fakeEngine();
+    const svc = new BrowserService(engine);
+    await byName(svc.tools(chat("a"))).browser_open!.run({ url: "http://localhost:5173/" });
+    await svc.shutdown();
+    expect(pages[0]!.closed).toBe(true);
+    expect(engine.closed).toBe(true);
+  });
+});
+
+// ---- in a chat -------------------------------------------------------------------------------
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
+
+function fakeCli(id: string): { backend: Backend; started: { opts: StartOptions; hooks: BackendHooks }[] } {
+  const started: { opts: StartOptions; hooks: BackendHooks }[] = [];
+  const backend: Backend = {
+    info: { id, version: "0", capabilities: {} as never },
+    start: async (opts, hooks) => {
+      started.push({ opts, hooks });
+      return { send: async () => {}, interrupt: async () => {}, close: async () => {} };
+    },
+  };
+  return { backend, started };
+}
+
+const openCall = (id: string, url: string): ToolCall => ({ callId: id, kind: "agent", name: "browser_open", args: { url }, raw: { tool: "mcp__silence__browser_open", input: { url } }, cwd: "" });
+
+describe("browser tools in a chat", () => {
+  it("both CLIs get the four tools; an approved open runs, shows in the Browser tab and closing the chat closes the page", async () => {
+    const ws = tmp("browser-ws-");
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    const { engine, pages } = fakeEngine();
+    const claude = fakeCli("claude");
+    const codex = fakeCli("codex");
+    const core = createCoreWithSessions({
+      host: "test",
+      dataDir: tmp("browser-data-"),
+      home: tmp("browser-home-"),
+      sessions: { backends: { claude: claude.backend, codex: codex.backend }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("browser-claude-"), browser: new BrowserService(engine) },
+    });
+    const [a, b] = memoryPair();
+    core.server.attach(a);
+    const client = new RpcClient(b);
+    const events: ClientEvent[] = [];
+    client.onNotification((method, params) => {
+      if (method === "session.event") events.push((params as { event: ClientEvent }).event);
+    });
+    const waitFor = async (pred: (e: ClientEvent) => boolean) => {
+      for (let i = 0; i < 200; i++) {
+        const hit = events.find(pred);
+        if (hit) return hit;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error("event not seen");
+    };
+
+    const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission: "auto" });
+    await client.call("session.create", { workspace: ws, permission: "auto", backend: "codex" });
+    for (const s of [claude.started[0]!, codex.started[0]!]) {
+      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "browser_open", "browser_snapshot", "browser_act", "browser_close"]);
+    }
+
+    // A new localhost origin asks once; once allowed, the tool runs and the Browser tab gets a frame.
+    const parent = claude.started[0]!;
+    const decided = parent.hooks.decide(openCall("b1", "http://localhost:5173/"));
+    const card = await waitFor((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    await client.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "allow_once" });
+    expect(await decided).toEqual({ action: "allow" });
+    const open = parent.opts.coreTools!.find((t) => t.name === "browser_open")!;
+    expect((await open.run({ url: "http://localhost:5173/" })).isError).toBeUndefined();
+    expect(await waitFor((e) => e.type === "browser")).toMatchObject({ type: "browser", url: "http://localhost:5173/", title: "App" });
+
+    // Another origin the user never approved: the tool refuses even if called directly.
+    expect(await open.run({ url: "http://localhost:8080/" })).toMatchObject({ isError: true });
+
+    await client.call("session.close", { session_id: sid });
+    await vi.waitFor(() => expect(pages[0]!.closed).toBe(true));
+  });
+});
