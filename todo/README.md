@@ -44,6 +44,7 @@ Mã tiếp theo: T-164
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-161 Luật `never_remember` (`default_policy.yaml`) không được lõi TS dùng: thẻ hỏi vẫn có "Luôn cho phép" cho `SECRET_READ`, `FS_DELETE`, `GIT_DESTRUCTIVE`… và luật allow vẫn phủ chúng (trừ đỏ), trong khi `docs/security/permissions.md` nói luôn hỏi lại; quyết định sản phẩm có bỏ nút với các mã này không; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
+- T-163 Tin tới AI chậm 1–10 s mỗi lượt vì chụp điểm hoàn tác bằng git: đo trên app thật, rồi gửi tin song song với lúc chụp; chụp hỏng thì báo · [chi tiết](tasks/T-163-turn-snapshot-latency.md)
 - T-162 Taint hết khi sang lượt mới (`manager.ts` đặt lại `tainted` mỗi lượt) trong khi nội dung bị nhiễm vẫn nằm trong lịch sử chat, nên lượt sau lệnh shell không còn bị hỏi; cân nhắc giữ taint theo chat hoặc tới khi user xác nhận; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
 - T-160 [kit] Pha design của skill `todo`: quyết định kiến trúc / bảo mật / khó hoàn tác thì tự chạy phản biện độc lập (subagent chỉ nhận bài toán + dữ kiện, phần "Phản biện độc lập" của `/phan-bien`) trước cổng duyệt, thay vì chờ user bảo "rà lại" nhiều lần (T-152: 3 lần tự rà vẫn sót 2 lỗ, phản biện độc lập tìm ra)
 
