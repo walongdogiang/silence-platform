@@ -12,7 +12,7 @@ depends: []
 branch:
 pr:
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-09
 ---
 
 ## Ý bạn
@@ -33,4 +33,9 @@ Chat mới không bao giờ làm chồng lên phần sửa dở của một chat
    - Lõi nhớ chat cũ (event log) còn sửa dở chưa commit trong cùng thư mục khi quyết định tách.
    - Hoặc theo desktop/CLI: mọi chat luôn có worktree riêng, hoặc người dùng chọn lúc tạo.
 
-Không làm: thẻ gộp cho chat đã mở lại (Phát sinh của T-032.2, nếu có việc riêng thì gộp ở design).
+3. **Thêm 2026-12-09 (phản biện worktree):**
+   - Auto chỉ quyết một lần lúc tạo chat: chat A rảnh, cây sạch → chat B không tách; sau đó A chạy lại trong lúc B đang chạy → hai chat sửa chung một thư mục, diff và rewind lẫn nhau.
+   - Cài đặt "Worktree mặc định: luôn tách" (giờ chọn theo từng chat, mặc định `auto`, không lưu).
+   - Nút "Push nhánh + mở PR" bên cạnh Gộp (quyết định sản phẩm; push là thao tác ra ngoài).
+
+Không làm: thẻ gộp cho chat đã mở lại, gộp báo thành công giả, nhắc PR khi gộp vào nhánh mặc định → T-166.
