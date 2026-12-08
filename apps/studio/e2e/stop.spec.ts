@@ -10,6 +10,7 @@ test("Stop ends a running command's turn; the next turn works", async ({ studio 
   const stop = win.getByRole("button", { name: "Stop" });
   await expect(stop).toBeVisible();
   await stop.click();
+  // Stop itself must be quick (~20 ms measured); only the next turn's start is slow (git snapshots, T-159).
   await expect(stop).toBeHidden({ timeout: 5_000 });
 
   await studio.send("after stop");
