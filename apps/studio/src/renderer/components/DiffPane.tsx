@@ -1,12 +1,14 @@
-import Editor, { DiffEditor } from "@monaco-editor/react";
+import Editor, { DiffEditor, type DiffOnMount, type OnMount } from "@monaco-editor/react";
 import { Check, FileCode2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { summarizeDiff } from "../diffSummary";
 import { useT, type MsgKey } from "../i18n";
 import { useMonacoTheme } from "../monaco";
 import type { Diff } from "../models";
+import { pickLine, vscodeTarget } from "../vscodeTarget";
 import { DiffStat, shownPath, splitPath } from "./DiffCard";
 import { PlaceholderView } from "./PlaceholderView";
+import { VsCodeButton } from "./VsCodeButton";
 
 const TAB_LABEL: Record<"changes" | "tests" | "logs", MsgKey> = {
   changes: "review.changes",
@@ -93,6 +95,22 @@ export function DiffPane(props: {
   const head = shown ? splitPath(shownPath(shown, props.roots ?? [])) : null;
   const isNew = props.diff?.before === "";
 
+  // "Open in VS Code" reads the line from whichever editor is on screen.
+  const fileEditor = useRef<Parameters<OnMount>[0] | null>(null);
+  const diffEditor = useRef<Parameters<DiffOnMount>[0] | null>(null);
+  const target = shown ? vscodeTarget(shown, props.roots ?? []) : null;
+
+  function lineInView(): number | undefined {
+    const editor = props.diff ? diffEditor.current?.getModifiedEditor() : fileEditor.current;
+    const ranges = editor?.getVisibleRanges();
+    return pickLine({
+      cursor: editor?.getPosition()?.lineNumber,
+      top: ranges?.[0]?.startLineNumber,
+      bottom: ranges?.[ranges.length - 1]?.endLineNumber,
+      firstChange: props.diff ? diffEditor.current?.getLineChanges()?.[0]?.modifiedStartLineNumber : undefined,
+    });
+  }
+
   return (
     <div className="diff-pane">
       <div className="diff-subtabs">
@@ -127,21 +145,20 @@ export function DiffPane(props: {
                 </span>
                 {props.diff && <i className={`diff-badge ${isNew ? "new" : "mod"}`}>{isNew ? "A" : "M"}</i>}
                 {sum && <DiffStat added={sum.added} removed={sum.removed} />}
-                {props.diff && (props.onApply || props.onReject) && (
-                  <span className="diff-filehead-actions">
-                    {props.onReject && (
-                      <button type="button" className="ghost sm" onClick={props.onReject}>
-                        {t("common.reject")}
-                      </button>
-                    )}
-                    {props.onApply && (
-                      <button type="button" className="primary sm" onClick={props.onApply}>
-                        <Check size={14} aria-hidden />
-                        {t("common.apply")}
-                      </button>
-                    )}
-                  </span>
-                )}
+                <span className="diff-filehead-actions">
+                  {target && <VsCodeButton root={target.root} path={target.path} line={lineInView} />}
+                  {props.diff && props.onReject && (
+                    <button type="button" className="ghost sm" onClick={props.onReject}>
+                      {t("common.reject")}
+                    </button>
+                  )}
+                  {props.diff && props.onApply && (
+                    <button type="button" className="primary sm" onClick={props.onApply}>
+                      <Check size={14} aria-hidden />
+                      {t("common.apply")}
+                    </button>
+                  )}
+                </span>
               </div>
             )}
             <div className="diff-editor">
@@ -153,6 +170,9 @@ export function DiffPane(props: {
                   original={props.diff.before}
                   modified={props.diff.after}
                   loading={loadingEl}
+                  onMount={(editor) => {
+                    diffEditor.current = editor;
+                  }}
                   options={{
                     ...options,
                     readOnly: true,
@@ -172,6 +192,9 @@ export function DiffPane(props: {
                   language={props.language}
                   value={props.fileText}
                   loading={loadingEl}
+                  onMount={(editor) => {
+                    fileEditor.current = editor;
+                  }}
                   options={{ ...options, ...fileViewOptions }}
                 />
               ) : (

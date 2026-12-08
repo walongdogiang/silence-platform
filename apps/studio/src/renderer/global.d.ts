@@ -35,6 +35,11 @@ declare global {
       /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
       onEvent: (cb: (payload: unknown) => void) => () => void;
+      /** "Mở trong VS Code" (T-165): main tìm VS Code; đường dẫn phải nằm trong `root`. */
+      vscode?: {
+        available: () => Promise<boolean>;
+        open: (req: { root: string; path?: string; line?: number }) => Promise<{ ok: boolean; message?: string }>;
+      };
       /** Thẻ duyệt cấu hình repo (T-116): main hỏi, thẻ trả lời đúng id một lần. */
       repoReview?: {
         onRequest: (cb: (req: unknown) => void) => () => void;

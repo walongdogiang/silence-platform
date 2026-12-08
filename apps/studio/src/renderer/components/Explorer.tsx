@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { iconUrl } from "../fileIcons";
 import { ancestors, buildTree, dirsToReload, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
 import { useT } from "../i18n";
+import { VsCodeButton } from "./VsCodeButton";
 
 export const EXPLORER_DEFAULT = 240;
 export const EXPLORER_MIN = 180;
@@ -385,6 +386,7 @@ export function Explorer(props: {
         </span>
         {props.workspace ? (
           <>
+            <VsCodeButton root={props.workspace} />
             <button type="button" className="icon-btn" title={t("explorer.collapseAll")} aria-label={t("explorer.collapseAll")} onClick={() => setExpanded(new Set())}>
               <ChevronsDownUp size={14} />
             </button>
