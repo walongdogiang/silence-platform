@@ -71,7 +71,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 ## Tiêu đề thread và lịch sử
 
-- Chat chưa gửi tin nào chỉ hiện ở tab, chưa vào lịch sử. New Agent khi đang ở chat trống thì dùng lại chat đó.
+- Chat chưa gửi tin nào chỉ hiện ở tab, chưa vào lịch sử. New Agent khi đang ở chat trống thì dùng lại chat đó. Chat đã gửi tin rồi tua lại hết (Rewind) vẫn là chat đã dùng (`ChatThread.started`, T-156): vẫn ở lịch sử, đóng tab rồi mở lại được (còn "Undo rewind"), New Agent không dùng lại nó, công tắc worktree không hiện lại.
 - Tiêu đề tạm (`titleSource: "auto"`): 48 ký tự đầu của tin user (`titleFrom`), **viết hoa chữ đầu** (cả chữ có dấu: "sửa" → "Sửa"), phần còn lại giữ nguyên.
 - Chat chưa có tin nào: không vào lịch sử/Search (`ChatHistoryPanel` lọc `lines.length > 0`), chỉ hiện ở tab. Tạo thread mới thì bỏ các thread trống cũ.
 - **Chat trên lõi TS** (T-032.1): Claude tự đặt tên mọi phiên (như trong terminal), nên `chat.title` của chat lõi được main chuyển thành `session.title` — lõi đọc tên Claude (`getSessionInfo`: `customTitle`, hoặc `summary` khi khác câu đầu), không gọi model, hỏi lại tối đa 3 lần cách 3 s; chưa có tên → `{ title: "" }`, giữ tên tạm. Chat lõi luôn lấy tên này, không theo công tắc Settings → Tự đặt tên chat.

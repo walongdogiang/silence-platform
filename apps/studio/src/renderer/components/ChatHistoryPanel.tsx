@@ -19,6 +19,7 @@ import { translate, useT, type MsgKey, type T } from "../i18n";
 import type { ExternalItem } from "./ExternalSessionView";
 import type { ChatLine, ChatThread } from "../models";
 import { addReplyBlock } from "../replyText";
+import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
@@ -67,6 +68,29 @@ export function shownTitle(title: string, t: T): string {
   const fork = title.startsWith("Fork · ") ? "Fork · " : "";
   const rest = title.slice(fork.length);
   return DEFAULT_TITLES.has(rest) ? fork + t("history.newChat") : title;
+}
+
+/**
+ * Has this chat ever had a message? A chat rewound to empty still has (T-156): it stays in history,
+ * is not reused or dropped as a blank "New chat", and its worktree can no longer be switched.
+ * `lines` also counts, for chats saved before the `started` flag existed.
+ */
+export function chatStarted(t: Pick<ChatThread, "started" | "lines">): boolean {
+  return Boolean(t.started) || t.lines.length > 0;
+}
+
+/** Thread `t` with the open chat's current `lines` and session copied in (title, preview, activity, `started`). */
+export function syncThread(t: ChatThread, lines: ChatLine[], sessionId: string): ChatThread {
+  return {
+    ...t,
+    sessionId,
+    lines,
+    title: titleLocked(t) ? t.title : titleFrom(lines, t.title),
+    preview: previewFrom(lines),
+    // Theo tin nhắn cuối (threadActivity.ts), không theo lần state đổi.
+    updatedAt: activityAt(lines, t.updatedAt),
+    ...(chatStarted({ started: t.started, lines }) ? { started: true } : {}),
+  };
 }
 
 /** Tiêu đề đã chốt (AI sinh hoặc user đổi tay) thì không tính lại từ prompt. */
@@ -194,8 +218,8 @@ export function groupThreads(
   const n = needle.trim().toLowerCase();
   const items = threads
     .filter((t) => t.workspace === workspace)
-    // Chat chưa gửi gì thì chưa vào lịch sử (như Claude); vẫn hiện ở tab.
-    .filter((t) => t.lines.length > 0)
+    // Chat chưa gửi gì thì chưa vào lịch sử (như Claude); vẫn hiện ở tab. Tua hết vẫn giữ (T-156).
+    .filter(chatStarted)
     .filter((t) => !n || t.title.toLowerCase().includes(n) || t.preview.toLowerCase().includes(n))
     .sort((a, b) => b.updatedAt - a.updatedAt);
   const map = new Map<GroupId, ChatThread[]>();

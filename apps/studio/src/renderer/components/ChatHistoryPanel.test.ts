@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatLine } from "../models";
 import { translator } from "../i18n";
-import { firstExchange, groupThreads, shownTitle, threadMarkdown, titleFrom, titleLocked } from "./ChatHistoryPanel";
+import { chatStarted, firstExchange, groupThreads, shownTitle, syncThread, threadMarkdown, titleFrom, titleLocked } from "./ChatHistoryPanel";
 import type { ChatThread } from "../models";
 
 describe("titleFrom", () => {
@@ -97,6 +97,35 @@ describe("groupThreads", () => {
     );
     expect(r.groups).toEqual([]);
     expect(r.archived.map((t) => t.id)).toEqual(["x"]);
+  });
+
+  // T-156: rewinding the whole chat empties its lines, but it is still a chat with history.
+  it("keeps a chat that was used and then rewound to empty", () => {
+    const rewound = mk("r", { lines: [], started: true } as Partial<ChatThread>);
+    const r = groupThreads([rewound, mk("n", { lines: [] })], "w", "");
+    expect(r.groups.flatMap((g) => g.items.map((t) => t.id))).toEqual(["r"]);
+  });
+});
+
+describe("syncThread / chatStarted (T-156)", () => {
+  const blank: ChatThread = { id: "a", sessionId: "", workspace: "w", title: "New chat", preview: "", updatedAt: 1, lines: [] };
+
+  it("a new chat with no message has not started", () => {
+    expect(chatStarted(blank)).toBe(false);
+    expect(chatStarted(syncThread(blank, [], "s1"))).toBe(false);
+  });
+
+  it("stays started after its lines are rewound away, and keeps its title", () => {
+    const used = syncThread(blank, [{ kind: "user", text: "fix the bug" }], "s1");
+    expect(chatStarted(used)).toBe(true);
+    const rewound = syncThread(used, [], "s1");
+    expect(chatStarted(rewound)).toBe(true);
+    expect(rewound.title).toBe("Fix the bug");
+    expect(rewound.preview).toBe("");
+  });
+
+  it("a chat saved by an older build with lines counts as started", () => {
+    expect(chatStarted({ ...blank, lines: [{ kind: "user", text: "x" }] })).toBe(true);
   });
 });
 

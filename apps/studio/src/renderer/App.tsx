@@ -14,12 +14,13 @@ import { TerminalBuffers } from "./terminalBuffers";
 import {
   ChatHistoryPanel,
   HISTORY_KEY,
+  chatStarted,
   firstExchange,
   loadThreads,
   previewFrom,
   shownTitle,
+  syncThread,
   titleFrom,
-  titleLocked,
 } from "./components/ChatHistoryPanel";
 import { ChatPane } from "./components/ChatPane";
 import type { QuestionReq } from "./components/QuestionCard";
@@ -493,6 +494,8 @@ export function App() {
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
   const activeThread = threads.find((x) => x.id === activeThreadId);
+  /** The open chat has had a message, even if rewound to empty since (T-156). */
+  const activeStarted = lines.length > 0 || Boolean(activeThread?.started);
   /** Pick while no chat is open (T-132); a new chat starts on it, else on the Settings default. */
   const [draftPick, setDraftPick] = useState<ChatPick | null>(null);
   /** AI · model · effort of the open chat (T-132): each chat keeps its own. */
@@ -830,21 +833,7 @@ export function App() {
 
   useEffect(() => {
     if (!activeThreadId) return;
-    setThreads((xs) =>
-      xs.map((t) =>
-        t.id === activeThreadId
-          ? {
-              ...t,
-              sessionId,
-              lines,
-              title: titleLocked(t) ? t.title : titleFrom(lines, t.title),
-              preview: previewFrom(lines),
-              // Theo tin nhắn cuối (threadActivity.ts), không theo lần state đổi.
-              updatedAt: activityAt(lines, t.updatedAt),
-            }
-          : t,
-      ),
-    );
+    setThreads((xs) => xs.map((t) => (t.id === activeThreadId ? syncThread(t, lines, sessionId) : t)));
   }, [lines, sessionId, activeThreadId]);
 
   // Tiêu đề AI (như ChatGPT/Claude): một lần, sau khi lượt đầu có câu trả lời. Lỗi thì giữ tiêu đề tạm.
@@ -1333,7 +1322,7 @@ export function App() {
     // Lượt ở thread khác vẫn chạy song song: trạng thái chạy theo từng session nên không có gì phải dọn.
     setShellView("chat");
     setOpenTabIds((ids) => [id, ...ids.filter((x) => x !== id)]);
-    setThreads((xs) => [thread, ...xs.filter((x) => x.lines.length > 0)]);
+    setThreads((xs) => [thread, ...xs.filter(chatStarted)]);
     focusComposer();
   }
 
@@ -1678,7 +1667,7 @@ export function App() {
   async function newChat() {
     if (!workspace) return;
     // Đang ở chat trống thì dùng lại, không đẻ thêm chat rỗng.
-    if (activeThreadId && lines.length === 0 && threads.some((t) => t.id === activeThreadId)) {
+    if (activeThreadId && !activeStarted && threads.some((t) => t.id === activeThreadId)) {
       setShellView("chat");
       focusComposer();
       return;
@@ -1695,20 +1684,7 @@ export function App() {
 
   function snapshotActive() {
     if (!activeThreadId) return;
-    setThreads((xs) =>
-      xs.map((x) =>
-        x.id === activeThreadId
-          ? {
-              ...x,
-              sessionId,
-              lines,
-              title: titleLocked(x) ? x.title : titleFrom(lines, x.title),
-              preview: previewFrom(lines),
-              updatedAt: activityAt(lines, x.updatedAt),
-            }
-          : x,
-      ),
-    );
+    setThreads((xs) => xs.map((x) => (x.id === activeThreadId ? syncThread(x, lines, sessionId) : x)));
   }
 
   /** Rời thread đang mở: plan chưa duyệt đi theo session của nó, mở lại thread thì hiện lại. */
@@ -1857,7 +1833,7 @@ export function App() {
     const id = reopenRef.current;
     if (!id || !threads.some((x) => x.id === id)) return;
     reopenRef.current = "";
-    const placeholder = activeThreadId && activeThreadId !== id && lines.length === 0 ? activeThreadId : "";
+    const placeholder = activeThreadId && activeThreadId !== id && !activeStarted ? activeThreadId : "";
     selectThread(id);
     if (placeholder) {
       setOpenTabIds((ids) => ids.filter((x) => x !== placeholder));
@@ -1995,7 +1971,7 @@ export function App() {
 
   /** Worktree switch of the open chat: recreate its (still empty) session with the new choice. */
   async function changeWorktreeMode(next: WorktreeMode) {
-    if (!workspace || !activeThreadId || lines.length > 0 || busy) return;
+    if (!workspace || !activeThreadId || activeStarted || busy) return;
     setWtModes((all) => ({ ...all, [activeThreadId]: next }));
     const old = sessionId;
     try {
@@ -2285,7 +2261,7 @@ export function App() {
             readOnly={mode === "ask" || mode === "plan"}
           />
           {/* Chosen once, before the first message (T-139); WorktreeBanner shows it afterwards. */}
-          {coreOn && workspace && lines.length === 0 && !busy ? (
+          {coreOn && workspace && !activeStarted && !busy ? (
             <WorktreeMenu mode={wtModes[activeThreadId] ?? "auto"} onMode={(m) => void changeWorktreeMode(m)} />
           ) : null}
         </>
