@@ -2,13 +2,13 @@
 id: T-165
 title: Nút "Mở trong VS Code" trong Studio
 type: feature
-status: in-progress
-phase: build
+status: done
+phase: verify
 area: [studio]
 size: S
 model: sonnet
 branch: feat/T-165-open-in-vscode
-pr:
+pr: 236
 created: 2026-12-09
 updated: 2026-12-09
 ---
@@ -47,14 +47,19 @@ updated: 2026-12-09
 
 ## Kế hoạch
 
-1. [ ] `main/vscode.ts` + test (tìm VS Code, kiểm đường dẫn, spawn thật) · nối ở `main/index.ts`, `preload`, `global.d.ts`
-2. [ ] `components/VsCodeButton.tsx`, `vscodeTarget.ts` + test · gắn vào Explorer, DiffPane · i18n
-3. [ ] `e2e/vscode.spec.ts` · spec `docs/frontend/layout.md`, rule shell, codemap
+1. [x] `main/vscode.ts` + test (tìm VS Code, kiểm đường dẫn, spawn thật) · nối ở `main/index.ts`, `preload`, `global.d.ts`
+2. [x] `components/VsCodeButton.tsx`, `vscodeTarget.ts` + test · gắn vào Explorer, DiffPane · i18n
+3. [x] `e2e/vscode.spec.ts` · spec `docs/frontend/layout.md`, rule shell, codemap
 
 ## Tiêu chí xong
 
-- [ ] Không có VS Code trên PATH thì không có nút; có thì có — kiểm: vitest + Playwright
-- [ ] Bấm nút gọi VS Code với đúng thư mục / file / dòng, tên có dấu cách và `&` vẫn nguyên một tham số — kiểm: vitest + Playwright
-- [ ] Đường dẫn ngoài thư mục gốc bị từ chối — kiểm: vitest
-- [ ] `tsc` và vitest Studio xanh; `check:docs`, `check:rules` xanh
+- [x] Không có VS Code trên PATH thì không có nút; có thì có — kiểm: `vscode.test.ts`, `e2e/vscode.spec.ts` → pass
+- [x] Bấm nút gọi VS Code với đúng thư mục / file / dòng, tên có dấu cách và `&` vẫn nguyên một tham số — kiểm: vitest (dòng, ký tự lạ), Playwright (thư mục, file) → pass
+- [x] Đường dẫn ngoài thư mục gốc bị từ chối — kiểm: vitest → pass
+- [x] `tsc` và vitest Studio xanh; `check:docs`, `check:rules` xanh — → 482 test pass, check OK
 - [ ] (user) Bấm nút trên app thật: VS Code mở đúng file, đúng dòng
+
+## Phát sinh
+
+- Chip `path:line` trong chat mở file nhưng không cuộn tới dòng, nên bấm nút VS Code ngay sau đó mở ở đầu file.
+- `e2e/approval.spec.ts` đỏ một lần khi chạy cả bộ trên máy này (6/7), chạy riêng thì xanh (48 s).
