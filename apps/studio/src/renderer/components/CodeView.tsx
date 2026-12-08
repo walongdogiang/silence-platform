@@ -150,7 +150,8 @@ export function DiffBlock(props: {
   parsed: ParsedDiff;
   fenceLang?: string;
   openPath?: string | null;
-  onOpenFile?: (path: string) => void;
+  openLine?: number;
+  onOpenFile?: (path: string, line?: number) => void;
 }) {
   const tr = useT();
   const { parsed } = props;
@@ -175,7 +176,7 @@ export function DiffBlock(props: {
             type="button"
             className="code-path-btn"
             title={tr("md.open", { path: props.openPath ?? "" })}
-            onClick={() => props.onOpenFile!(props.openPath!)}
+            onClick={() => props.onOpenFile!(props.openPath!, props.openLine)}
           >
             {label}
           </button>

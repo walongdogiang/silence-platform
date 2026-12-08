@@ -39,7 +39,7 @@ export function linkTarget(href: string, canPreview: boolean, modifier: boolean)
 
 export function MarkdownMessage(props: {
   text: string;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, line?: number) => void;
   /** Đường dẫn workspace: cần để hiện ảnh `![](path)` trong workspace. */
   workspace?: string;
   onOpenImage?: (images: string[], index: number) => void;
@@ -66,7 +66,7 @@ export function MarkdownMessage(props: {
     [hasOpenPreview],
   );
   const onOpenFile = useMemo(
-    () => (hasOpenFile ? (path: string) => latest.current.onOpenFile?.(path) : undefined),
+    () => (hasOpenFile ? (path: string, line?: number) => latest.current.onOpenFile?.(path, line) : undefined),
     [hasOpenFile],
   );
   const onOpenImage = useMemo(
@@ -83,7 +83,7 @@ export function MarkdownMessage(props: {
         const ref = href && !isHttp(href) && onOpenFile ? parsePathRef(href.replace(/^\.\//, "")) : null;
         if (ref && onOpenFile) {
           return (
-            <button type="button" className="md-path md-link-file" title={t("md.open", { path: ref.path })} onClick={() => onOpenFile(ref.path)}>
+            <button type="button" className="md-path md-link-file" title={t("md.open", { path: ref.path })} onClick={() => onOpenFile(ref.path, ref.line)}>
               {children}
             </button>
           );
@@ -127,6 +127,7 @@ export function MarkdownMessage(props: {
                 parsed={parsed}
                 fenceLang={lang}
                 openPath={ref?.path ?? null}
+                openLine={ref?.line}
                 onOpenFile={onOpenFile}
               />
             );
@@ -140,7 +141,7 @@ export function MarkdownMessage(props: {
               type="button"
               className="md-path"
               title={t("md.open", { path: ref.path })}
-              onClick={() => onOpenFile(ref.path)}
+              onClick={() => onOpenFile(ref.path, ref.line)}
             >
               {text}
             </button>
