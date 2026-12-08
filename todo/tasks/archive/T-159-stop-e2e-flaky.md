@@ -9,7 +9,7 @@ size: S
 model: sonnet
 depends: []
 branch: fix/T-159-stop-e2e-flaky
-pr: PR_NUMBER
+pr: 230
 created: 2026-12-08
 updated: 2026-12-08
 ---
