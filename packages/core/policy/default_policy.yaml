@@ -168,6 +168,11 @@ codes:
     title: Dừng tiến trình
     detail: Dừng một tiến trình đang chạy trên máy.
     hint: Killing processes needs approval.
+  LOCAL_BROWSER_NEW_PORT:
+    tier: ask
+    title: Trình duyệt mở một cổng localhost mới
+    detail: Lần đầu trong chat này agent mở cổng localhost này. Kiểm đây đúng là app của project (không phải server của project khác hay trang quản trị trên máy); app nối dữ liệu thật thì một cú bấm có thể đổi dữ liệu thật. Đồng ý thì cổng này không hỏi lại trong chat.
+    hint: First page on this localhost port in this chat; the user confirms it is the project's app.
   MCP_CALL:
     tier: ask
     title: Gọi MCP server
@@ -225,6 +230,11 @@ codes:
     title: Mở trang ngoài máy bằng browser_open
     detail: browser_open chỉ mở localhost, 127.0.0.1 hoặc ::1. Trình duyệt của agent không dùng để lướt Internet.
     hint: The browser tool only opens pages on this machine (localhost, 127.0.0.1, ::1).
+  BROWSER_DEBUG_PORT:
+    tier: block
+    title: Trình duyệt mở cổng gỡ lỗi
+    detail: Cổng 9222 (gỡ lỗi Chrome/Edge), 9229 (Node inspector) hoặc 2375 (Docker) điều khiển được trình duyệt thật, tiến trình Node hay Docker trên máy, không phải một trang web.
+    hint: Debugger and daemon ports (9222, 9229, 2375) are not web apps; do not open them in the browser.
   POLICY_TAMPER:
     tier: block
     title: Sửa quyền của 5ilence

@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-160
+Mã tiếp theo: T-161
 
 ## Now
 
@@ -36,12 +36,14 @@ Mã tiếp theo: T-160
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+- T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project · [chi tiết](tasks/T-152-agent-browser/README.md)
 
 
 
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-160 [kit] Pha design của skill `todo`: quyết định kiến trúc / bảo mật / khó hoàn tác thì tự chạy phản biện độc lập (subagent chỉ nhận bài toán + dữ kiện, phần "Phản biện độc lập" của `/phan-bien`) trước cổng duyệt, thay vì chờ user bảo "rà lại" nhiều lần (T-152: 3 lần tự rà vẫn sót 2 lỗ, phản biện độc lập tìm ra)
 
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8
 - T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI; lõi gửi kèm CLI trong sự kiện chat (phát sinh T-103.5)
@@ -50,7 +52,6 @@ Mã tiếp theo: T-160
 - T-155 Lõi chết giữa chừng (tiến trình lõi thoát) thì giao diện vẫn tưởng lõi đang chạy: không ai báo renderer, các nút cần lõi chỉ báo lỗi khi bấm; cân nhắc main báo trạng thái lõi cho renderer hoặc tự khởi động lại lõi (phát sinh T-153)
 - T-156 Tua lại toàn bộ hội thoại thì thanh bên ghi "No chats yet." dù tab chat vẫn mở; chưa kiểm đóng tab rồi có mở lại được chat đó để bấm "Undo rewind" không (phát sinh T-148)
 - T-159 Test e2e `stop.spec.ts` lúc đạt lúc hỏng (2/4 lần trên máy user, 2026-12-08): bấm Dừng rồi gửi tin mới, "Fake reply: after stop" tới sau ~5s (quá hạn chờ của test), chat vẫn ghi "Working"; chưa rõ do hạn chờ ngắn hay lượt sau Dừng chậm thật (phát hiện khi kiểm T-148/T-149/T-153)
-- T-152 Trình duyệt cho agent trong Studio: agent tự mở web app / app Electron của project để bấm thử, không cài gì vào project; đã có đề xuất a/b/c chờ chọn · [chi tiết](tasks/T-152-agent-browser.md)
 - T-107 Thẻ duyệt cũ hết hạn khi CLI sập hoặc khởi động lại (học từ free-claude-code) · [chi tiết](tasks/T-107-stale-approval-on-cli-restart.md)
 - T-105 Spec quyền `docs/security/permissions.md` theo ADR 0007 Decision 1: chế độ Manual/Auto mờ với CLI không gửi được yêu cầu duyệt sang lõi, cảnh báo "chặn cứng không áp được"; làm cùng T-103, sửa `docs/security/` cần user đồng ý (phát sinh T-104) · blocked-by: T-102
 - T-101 Huy hiệu PR (mở / xung đột / merge, số PR) gắn vào từng chat ở thanh bên, như Claude desktop · [chi tiết](tasks/T-101-chat-pr-badge.md)

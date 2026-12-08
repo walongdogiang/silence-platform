@@ -115,5 +115,7 @@ export function toToolCall(c: RawCall): ToolCall {
 
 /** Output of these tools comes from outside the machine: the turn becomes tainted. */
 export function isUntrustedOutput(toolName: string): boolean {
+  // The core's own tools report this themselves (`CoreTool.run` → `untrusted`), the same on every CLI.
+  if (toolName.startsWith(`mcp__${CORE_TOOL_SERVER}__`)) return false;
   return toolName === "WebFetch" || toolName === "WebSearch" || toolName.startsWith("mcp__");
 }

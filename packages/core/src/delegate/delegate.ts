@@ -60,7 +60,11 @@ export function delegateTool(runIt: CoreTool["run"]): CoreTool {
         description: "Which AI (default \"claude\", a fresh session of the same family). Pick \"codex\" (OpenAI Codex) or \"agy\" (Google Antigravity) only when the user asks for that AI or for a second opinion from another AI.",
       },
     },
-    run: runIt,
+    // Another AI's answer is outside text for the parent (docs/adapters/protocol.md → delegate).
+    run: async (args) => {
+      const r = await runIt(args);
+      return r.isError ? r : { ...r, untrusted: true };
+    },
   };
 }
 

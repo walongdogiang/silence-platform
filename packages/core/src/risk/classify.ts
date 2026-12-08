@@ -15,7 +15,12 @@ export interface RiskCtx {
   tainted: boolean;
   /** For `mcp__*` calls: the server marked the tool `readOnlyHint`. */
   mcpReadOnly: boolean;
+  /** Localhost origins this chat already let `browser_open` reach (T-152.1); missing = none. */
+  browserOrigins?: ReadonlySet<string>;
 }
+
+/** Ports of debuggers and daemons a page must never reach: Chrome DevTools, Node inspector, Docker API. */
+const DEBUG_PORTS = new Set(["9222", "9229", "2375"]);
 
 const higher = (a: Tier, b: Tier) => TIER_ORDER[a] > TIER_ORDER[b];
 
@@ -119,9 +124,21 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "http_check":
       v.add(isLocalUrl(str("url")) ? "LOCAL_HTTP" : "HTTP_NOT_LOCAL");
       break;
-    case "browser_open":
-      v.add(isLocalUrl(str("url")) ? "LOCAL_BROWSER" : "BROWSER_NOT_LOCAL");
+    case "browser_open": {
+      // T-152.1: a localhost origin is asked once per chat (another project's server, a local admin
+      // page); debugger ports and paths to secret files (`/.env`) are judged on their own.
+      const url = str("url");
+      const origin = localOrigin(url);
+      if (!origin) {
+        v.add("BROWSER_NOT_LOCAL");
+        break;
+      }
+      const u = new URL(url);
+      if (DEBUG_PORTS.has(u.port)) v.add("BROWSER_DEBUG_PORT");
+      if (isSecret(safeDecode(u.pathname))) v.add("SECRET_READ");
+      v.add(ctx.browserOrigins?.has(origin) ? "LOCAL_BROWSER" : "LOCAL_BROWSER_NEW_PORT");
       break;
+    }
     case "browser_act":
       v.add("LOCAL_BROWSER");
       break;
@@ -169,6 +186,21 @@ export function isLocalUrl(raw: string): boolean {
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   if (u.username || u.password) return false;
   return ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname.toLowerCase());
+}
+
+/** `http://localhost:5173` for a URL `isLocalUrl` accepts, otherwise null. */
+export function localOrigin(raw: unknown): string | null {
+  if (typeof raw !== "string" || !isLocalUrl(raw)) return null;
+  return new URL(raw.trim()).origin.toLowerCase();
+}
+
+/** `%2Eenv` → `.env`; a malformed escape keeps the raw text. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 function argPaths(args: Record<string, unknown>): string[] {
