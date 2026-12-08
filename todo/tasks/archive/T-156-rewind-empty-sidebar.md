@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-156-rewind-empty-sidebar
-pr:
+pr: 231
 created: 2026-12-08
 updated: 2026-12-08
 ---
