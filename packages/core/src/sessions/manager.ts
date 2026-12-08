@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, BackendModel, ContextSnapshot, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, deleteSnapshots, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
@@ -19,7 +19,7 @@ import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summ
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
 import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
-import { classify, shellPattern, type Verdict } from "../risk/classify.js";
+import { classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
@@ -213,6 +213,8 @@ interface Session {
   running: boolean;
   /** This turn already took in outside content (web, MCP): the Risk Engine tightens shell calls. */
   tainted: boolean;
+  /** Localhost origins (`http://localhost:5173`) a `browser_open` was let through for in this chat (T-152.1). */
+  browserOrigins: Set<string>;
   /** Problems found in `~/.silence` at start, shown once with the first turn. */
   personalWarnings: string[];
   /** Permission mode (docs/security/permissions.md). */
@@ -488,6 +490,7 @@ export class SessionManager {
       turn: 0,
       running: false,
       tainted: false,
+      browserOrigins: new Set(),
       personalWarnings: personal.warnings,
       permMode,
       project: personal.projectName ?? path.basename(path.resolve(cwd)),
@@ -562,7 +565,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(s.projectConfig ? {} : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.runDelegate(s, args))],
+        coreTools: [delegateTool((args) => this.runDelegate(s, args))].map((t) => this.tainting(s, t)),
         systemAppend: DELEGATE_HINT,
       },
       { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
@@ -1748,7 +1751,7 @@ export class SessionManager {
   }
 
   private async decideInner(s: Session, call: ToolCall): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -1797,6 +1800,11 @@ export class SessionManager {
       by = "user";
     }
     await this.record(s, call, v, level, "allow", by, rule && by === "remembered" ? { rule: rule.text } : {});
+    // A localhost origin asked about once is not asked again in this chat (T-152.1).
+    if (call.name === "browser_open") {
+      const origin = localOrigin(call.args.url);
+      if (origin) s.browserOrigins.add(origin);
+    }
 
     if (call.kind === "question") {
       const questions = toQuestions(call.args.questions);
@@ -1914,6 +1922,18 @@ export class SessionManager {
   // ---- delegate (ADR 0007, T-103.1) ---------------------------------------------------------
 
   /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
+  /** A core tool whose `untrusted` result taints the turn, the same on every CLI (T-152.1). */
+  private tainting(s: Session, t: CoreTool): CoreTool {
+    return {
+      ...t,
+      run: async (args) => {
+        const r = await t.run(args);
+        if (r.untrusted) s.tainted = true;
+        return r;
+      },
+    };
+  }
+
   private async runDelegate(s: Session, raw: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
     const a = parseDelegateArgs(raw);
     if ("error" in a) return { text: a.error, isError: true };

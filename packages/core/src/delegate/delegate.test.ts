@@ -228,3 +228,48 @@ describe("delegate in a chat", () => {
     expect(await t2.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("strict") });
   });
 });
+
+describe("core tool permissions (T-152.1)", () => {
+  const shellCall = (id: string, command: string): ToolCall => ({ callId: id, kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: "" });
+  const browserOpen = (id: string, url: string): ToolCall => ({ callId: id, kind: "agent", name: "browser_open", args: { url }, raw: { tool: "mcp__silence__browser_open", input: { url } }, cwd: "" });
+
+  it("a delegate answer taints the turn through the core, whatever the CLI", async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "looks fine"));
+    expect(await t.parent.hooks.decide(shellCall("s1", "npm test"))).toEqual({ action: "allow" });
+    const r = await t.tool.run({ goal: "review" });
+    expect(r.untrusted).toBe(true);
+    // The next contained command now needs the user (TAINTED_CONTEXT).
+    const asked = t.parent.hooks.decide(shellCall("s2", "npm test"));
+    const card = await t.waitFor((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect((card.risk as { codes?: string[] }).codes).toContain("TAINTED_CONTEXT");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: false });
+    expect((await asked).action).toBe("deny");
+  });
+
+  it("browser_open asks once per localhost origin in a chat, without an 'Always allow' rule", async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"));
+    const first = t.parent.hooks.decide(browserOpen("b1", "http://localhost:5173/"));
+    const card = await t.waitFor((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect((card.risk as { codes?: string[] }).codes).toEqual(["LOCAL_BROWSER_NEW_PORT"]);
+    expect((card.risk as { allow_rule?: string }).allow_rule).toBeUndefined();
+    await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, decision: "allow_always" });
+    expect(await first).toEqual({ action: "allow" });
+    // Same origin: runs; another port: asks again (no rule was saved by "allow_always").
+    expect(await t.parent.hooks.decide(browserOpen("b2", "http://localhost:5173/login"))).toEqual({ action: "allow" });
+    const other = t.parent.hooks.decide(browserOpen("b3", "http://localhost:8080/"));
+    const card2 = await t.waitFor((e) => e.type === "permission" && e.request_id !== card.request_id);
+    if (card2.type !== "permission") throw new Error("unreachable");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: card2.request_id, allow: false });
+    expect((await other).action).toBe("deny");
+  });
+
+  it("Ask mode refuses browser tools and keeps delegate", async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"));
+    await t.client.call("session.set_mode", { session_id: t.sid, mode: "ask" });
+    const d = await t.parent.hooks.decide(browserOpen("b1", "http://localhost:5173/"));
+    expect(d.action).toBe("deny");
+    expect(await t.parent.hooks.decide(delegateCall("p1", { goal: "r" }))).toEqual({ action: "allow" });
+  });
+});

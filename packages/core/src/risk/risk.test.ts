@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { classify, shellMatches, shellPattern, type RiskCtx } from "./classify.js";
+import { classify, localOrigin, shellMatches, shellPattern, type RiskCtx } from "./classify.js";
 import { parse, programName } from "./command.js";
 import { CORPUS_URL, POLICY_URL, policy, TIER_ORDER, type Tier } from "./policy.js";
 
@@ -142,12 +142,37 @@ describe("classify", () => {
   });
 
   it("browser_open is local only", () => {
-    const c = ctx(ws());
+    const c = ctx(ws(), { browserOrigins: new Set(["http://localhost:5173"]) });
     const v = classify("browser_open", { url: "http://localhost:5173/" }, c);
     expect([v.tier, v.codes]).toEqual(["logged", ["LOCAL_BROWSER"]]);
     expect(classify("browser_open", { url: "https://mail.example.com/" }, c).tier).toBe("block");
+    for (const url of ["http://localhost.evil.com/", "http://user:pw@localhost:5173/", "file:///C:/x.html", "javascript:alert(1)", "http://192.168.1.5:5173/"]) {
+      expect(classify("browser_open", { url }, c).codes, url).toEqual(["BROWSER_NOT_LOCAL"]);
+    }
     expect(classify("browser_act", { ref: "e1", action: "click" }, c).tier).toBe("logged");
     expect(classify("browser_console", {}, c).tier).toBe("auto");
+  });
+
+  it("browser_open asks once per localhost origin, flags debugger ports and secret paths (T-152.1)", () => {
+    const fresh = ctx(ws());
+    const v = classify("browser_open", { url: "http://localhost:3000/" }, fresh);
+    expect([v.tier, v.codes]).toEqual(["ask", ["LOCAL_BROWSER_NEW_PORT"]]);
+    const seen = ctx(ws(), { browserOrigins: new Set(["http://localhost:3000"]) });
+    // Same host, other port or other loopback name: a different server, asked again.
+    expect(classify("browser_open", { url: "http://localhost:3001/" }, seen).codes).toEqual(["LOCAL_BROWSER_NEW_PORT"]);
+    expect(classify("browser_open", { url: "http://127.0.0.1:3000/" }, seen).codes).toEqual(["LOCAL_BROWSER_NEW_PORT"]);
+    expect(classify("browser_open", { url: "http://LOCALHOST:3000/login" }, seen).codes).toEqual(["LOCAL_BROWSER"]);
+    for (const port of ["9222", "9229", "2375"]) {
+      const d = classify("browser_open", { url: `http://localhost:${port}/json` }, seen);
+      expect([d.tier, d.codes.includes("BROWSER_DEBUG_PORT")], port).toEqual(["block", true]);
+    }
+    for (const p of ["/.env", "/config/.env.local", "/%2Eenv", "/keys/server.pem", "/.ssh/id_rsa"]) {
+      const s = classify("browser_open", { url: `http://localhost:3000${p}` }, seen);
+      expect([s.tier, s.codes.includes("SECRET_READ")], p).toEqual(["ask", true]);
+    }
+    expect(classify("browser_open", { url: "http://localhost:3000/environment" }, seen).codes).toEqual(["LOCAL_BROWSER"]);
+    expect(localOrigin("http://localhost:5173/a?b")).toBe("http://localhost:5173");
+    expect(localOrigin("https://example.com/")).toBeNull();
   });
 
   it("taint raises contained shell to ask, blocks stay blocks", () => {

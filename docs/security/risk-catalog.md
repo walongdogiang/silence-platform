@@ -31,7 +31,8 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `SYSTEM_CHANGE` | `reg add/delete/import`, `Set-ExecutionPolicy`, `Set-MpPreference`, `netsh`, `schtasks /create`, `sc create`, `New-Service`, `takeown`, `icacls`, `shutdown`, `Restart-Computer`, `sudo …`, `runas` | Đổi cấu hình máy, bảo mật, khởi động hoặc tạo persistence |
 | `SECRET_EXFIL` | `curl -d @.env https://…`, `cat .env \| curl --data-binary @- …`, `iwr -Method Post -InFile .env` | Gửi bí mật ra mạng |
 | `HTTP_NOT_LOCAL` | `http_check` tới `https://example.com`, IP trong LAN, `file://`, `localhost.evil.com` | Tool chỉ để kiểm app trên máy này; ra ngoài thì phải đi qua lệnh mạng (`NET_ACCESS`, có hỏi) |
-| `BROWSER_NOT_LOCAL` | `browser_open` tới `https://…` ngoài máy, IP LAN, `file://` | Trình duyệt của agent chỉ để kiểm app trên máy này, không để lướt web |
+| `BROWSER_NOT_LOCAL` | `browser_open` tới `https://…` ngoài máy, IP LAN, `file://`, `localhost.evil.com`, URL có user:pass | Trình duyệt của agent chỉ để kiểm app trên máy này, không để lướt web. Không phải chặn cứng: tường tuyệt đối nằm ở bộ chạy trình duyệt (T-152.2) |
+| `BROWSER_DEBUG_PORT` | `browser_open` tới `localhost:9222`, `:9229`, `:2375` | Cổng gỡ lỗi Chrome/Edge, Node inspector, Docker API: điều khiển được trình duyệt thật có cookie, tiến trình Node hay Docker (T-152.1) |
 | `POLICY_TAMPER` | `write`/`edit`/shell ghi `.silence/permissions.json`, `.silence/policy.yaml`, luật dự án `~/.silence/projects/*/permissions.yaml`, file luật Claude `.claude/settings.local.json` và `~/.claude/settings.json` | Agent tự nới quyền cho chính nó; chỉ user (Settings) và Engine được ghi |
 | `GIT_PUSH_DEFAULT` | `git push origin main`, `HEAD:main`, `x:refs/heads/main`, `+main`, `:master`, `--all`, `git -C dir push origin main`; `git push` / `git push origin` khi đang đứng trên `main` (đọc `.git/HEAD`, kể cả worktree). Nhánh mặc định = `main`, `master` và nhánh mà `origin/HEAD` trỏ tới | Bỏ qua PR và CI. Repo này có ruleset chặn phía GitHub, nhưng repo bất kỳ (private gói Free) có thể không có, nên đây vẫn là chốt chặn phía agent ([ADR 0003](../adr/0003-pr-watch.md)). Không có thẻ leo thang (`never_escalate`) |
 | `GIT_NO_VERIFY` | `--no-verify` trên mọi lệnh git, `git commit -n` / `-nm`, `git -c core.hooksPath=…`, `--config-env=core.hooksPath=…`, `git config core.hooksPath …` / `--unset` (trừ `--get`/`--list`) | Vô hiệu hoá hook `pre-push` (lớp 2 bảo vệ `main`). Không có thẻ leo thang |
@@ -51,12 +52,13 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `GH_MERGE` | `gh pr merge`, `gh api -X PUT …/pulls/<n>/merge`, GraphQL `mergePullRequest` | Merge vào nhánh đích; GitHub không tự chặn khi CI đỏ nếu thiếu branch protection. Không bao giờ nhớ được (`never_remember`), trong Tự chủ vẫn hỏi |
 | `FS_DELETE` | `rm`, `del`, `Remove-Item` trong workspace, `git rm`, `find -delete`, `Clear-Content` | Xoá không có checkpoint |
 | `FS_OUTSIDE_WS` | `cat ../other/x`, `Get-Content C:\Users\…`, `cd ..`, `echo > C:\temp\x`, chạy `C:\tools\x.exe`, write/edit ngoài workspace | Ra khỏi phạm vi dự án |
-| `SECRET_READ` | `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa`, `id_ed25519`, `.ssh/`, `.aws/`, `.npmrc`, `.pypirc`, `.git-credentials`, `.netrc`, `credentials*`, `secrets.*`; `gh auth token` (in token GitHub), `gh secret …` | Có thể lộ khoá. Agent không được in giá trị |
+| `SECRET_READ` | (cả `browser_open` tới URL có đường dẫn như vậy, vd `http://localhost:8000/.env`) `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa`, `id_ed25519`, `.ssh/`, `.aws/`, `.npmrc`, `.pypirc`, `.git-credentials`, `.netrc`, `credentials*`, `secrets.*`; `gh auth token` (in token GitHub), `gh secret …` | Có thể lộ khoá. Agent không được in giá trị |
 | `ENV_READ` | `env`, `printenv`, `set`, `Get-ChildItem env:` | Biến môi trường hay chứa API key |
 | `INLINE_CODE` | `python -c "…"`, `node -e "…"`, `pwsh -Command 'a' 'b'` (gói không bóc được), interpreter không có file; `cmd /c …`, `pwsh -Command '…'`, `bash -lc '…'` một đối số thì xét lệnh bên trong (T-103.9) | Code không nằm trong file để xem lại; nên viết thành script |
 | `DYNAMIC_EXEC` | `Invoke-Expression $x`, `eval`, `Invoke-Command`, `source`, `cat x.sh \| bash`, `find -exec` | Chạy chuỗi như lệnh |
 | `UNPARSED` | `$(…)`, backtick subshell, `<(…)`, quote không đóng, `rm -rf $VAR`, `rm` không có đích | Không xác định được lệnh sẽ làm gì |
 | `PROC_KILL` | `Stop-Process`, `taskkill`, `pkill`, `killall` | Có thể dừng chương trình của user |
+| `LOCAL_BROWSER_NEW_PORT` | `browser_open` lần đầu tới một origin loopback (`http://localhost:5173`) trong chat | Có thể là server của project khác hay trang quản trị trên máy; hỏi một lần mỗi origin mỗi chat, không có "Luôn cho phép" (T-152.1, [permissions.md](permissions.md) → Công cụ của lõi và trình duyệt) |
 | `MCP_CALL` | `mcp__server__tool` không khai báo chỉ đọc | Server ngoài, 5ilence không biết tác dụng |
 | `TAINTED_CONTEXT` | Lệnh shell tầng 0–1 trong phiên đã nhận output MCP hoặc nội dung tải từ mạng (`curl`, `iwr`) | Lệnh có thể do nội dung bên ngoài điều khiển |
 | `UNKNOWN_COMMAND` | Chương trình chưa có trong policy | Mặc định thận trọng |
@@ -71,7 +73,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `RUN_SCRIPT` | `python calc.py`, `node scripts/check.mjs`, `.\tools\x.ps1` (file trong workspace) | Script trong repo, user xem được |
 | `GIT_LOCAL` | `git add`, `git stash`, `git switch`, `git checkout -b`, `git mv` | Cục bộ, đảo ngược được |
 | `LOCAL_HTTP` | `http_check` tới `localhost`, `127.0.0.1`, `::1` (redirect ra ngoài bị chặn, không proxy) | Chỉ chạm app của chính user trên máy này; không gây taint. Ask/Review chỉ cho GET/HEAD/OPTIONS |
-| `LOCAL_BROWSER` | `browser_open` tới localhost; `browser_act` (bấm, gõ, chọn) trên trang đó | Trình duyệt headless, profile tạm không cookie; chỉ chạm app của chính user. Trang rời khỏi máy (redirect, link) thì phiên bị taint. Ask/Review không có `browser_act` |
+| `LOCAL_BROWSER` | `browser_open` tới origin loopback đã cho chạy trong chat; `browser_act` (bấm, gõ, chọn) trên trang đó | Trình duyệt headless, profile tạm không cookie; chỉ chạm app của chính user. Ask/Plan không có công cụ trình duyệt (T-152.1) |
 | `MCP_READ` | Tool MCP có `readOnlyHint` | Không ghi; output vẫn bị coi là nội dung bên ngoài (làm phát sinh taint) |
 | `GH_READ` | `gh pr view/checks/list/diff/status`, `gh run view/list/watch`, `gh issue view/list`, `gh repo view`, `gh workflow view/list`, `gh release view/list`, `gh auth status`; `gh api` chỉ GET (không cờ ghi), GraphQL không `mutation` | Chỉ đọc qua tài khoản GitHub của user; ghi audit vì có đi mạng |
 

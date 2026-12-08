@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
+import { coreToolCall } from "../backends/codex/toolMap.js";
 import type { Backend, BackendHooks, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { classify } from "../risk/classify.js";
@@ -62,6 +63,15 @@ describe("mode table", () => {
   it("the Ask work mode offers reading only", () => {
     const ask = Object.fromEntries(Object.entries(CALLS).map(([k, c]) => [k, askModeAllows(c, verdict(c))]));
     expect(ask).toEqual({ read: true, gitStatus: true, edit: false, test: false, install: false, pushMain: false, curlSh: false, regAdd: false, format: false, tamper: false, mcp: false });
+  });
+  it("Ask/Plan offer the core's `delegate` but not its browser tools (T-152.1)", () => {
+    const allows = (c: ToolCall) => askModeAllows(c, verdict(c));
+    expect(allows(call("mcp__silence__delegate", { goal: "review" }))).toBe(true);
+    expect(allows(call("mcp__silence__browser_open", { url: "http://localhost:5173/" }))).toBe(false);
+    expect(allows(call("mcp__silence__browser_snapshot", {}))).toBe(false);
+    // The same calls from Codex (core tools under the same rule name).
+    expect(allows(coreToolCall({ callId: "c", tool: "browser_act", arguments: { ref: "e1", action: "click" } }, WS))).toBe(false);
+    expect(allows(coreToolCall({ callId: "c", tool: "delegate", arguments: { goal: "x" } }, WS))).toBe(true);
   });
   it("Manual: reading runs, everything else asks, hard blocks are refused", () => {
     expect(kinds("manual")).toEqual({ read: "allow", gitStatus: "allow", edit: "ask", test: "ask", install: "ask", pushMain: "ask", curlSh: "ask", regAdd: "ask", format: "deny", tamper: "deny", mcp: "ask" });
@@ -183,6 +193,14 @@ describe("rules", () => {
     expect(ruleFor(call("WebFetch", { url: "https://a.example.com/x" }), null)).toBe("WebFetch(domain:a.example.com)");
     expect(ruleFor(CALLS.mcp, null)).toBe("mcp__db__query");
     expect(ruleFor(call("Edit", { file_path: "../out.txt", old_string: "a", new_string: "b" }), null)).toBeNull();
+    // A rule cannot name a port, so browser_open is never remembered (T-152.1); other core tools are.
+    expect(ruleFor(call("mcp__silence__browser_open", { url: "http://localhost:5173/" }), null)).toBeNull();
+    expect(ruleFor(coreToolCall({ callId: "c", tool: "browser_open", arguments: {} }, WS), null)).toBeNull();
+    expect(ruleFor(coreToolCall({ callId: "c", tool: "delegate", arguments: {} }, WS), null)).toBe("mcp__silence__delegate");
+    // On Codex a delegate rule no longer covers the other core tools (they used to share `dynamicToolCall`).
+    const delegateRule = parseRule("mcp__silence__delegate", "allow", "user")!;
+    expect(ruleMatches(delegateRule, coreToolCall({ callId: "c", tool: "delegate", arguments: {} }, WS))).toBe(true);
+    expect(ruleMatches(delegateRule, coreToolCall({ callId: "c", tool: "browser_open", arguments: {} }, WS))).toBe(false);
   });
 });
 

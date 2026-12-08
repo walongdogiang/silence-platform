@@ -1,7 +1,7 @@
 // Codex app-server approval requests and items → neutral ToolCall / events (docs/adapters/codex-app-server.md).
 // Field names follow `codex app-server generate-json-schema` of Codex 0.173.0.
 import { unwrapShell } from "../../risk/unwrap.js";
-import type { ToolCall } from "../types.js";
+import { CORE_TOOL_SERVER, type ToolCall } from "../types.js";
 
 /** One file of a `fileChange` item (`FileUpdateChange`). */
 export interface CodexFileChange {
@@ -58,14 +58,17 @@ export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string)
   };
 }
 
-/** `item/tool/call` for a core tool (`delegate`) → agent call under its neutral name. */
+/**
+ * `item/tool/call` for a core tool (`delegate`) → agent call under its neutral name. `raw.tool` is the
+ * name Claude sees (`mcp__silence__<name>`), so rules and permission cards match on both CLIs (T-152.1).
+ */
 export function coreToolCall(p: Record<string, unknown>, cwd: string): ToolCall {
   return {
     callId: str(p.callId),
     kind: "agent",
     name: str(p.tool),
     args: (p.arguments as Record<string, unknown>) ?? {},
-    raw: { tool: "dynamicToolCall", input: p },
+    raw: { tool: `mcp__${CORE_TOOL_SERVER}__${str(p.tool)}`, input: p },
     cwd,
   };
 }

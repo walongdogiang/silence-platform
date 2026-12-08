@@ -70,8 +70,11 @@ export interface CoreTool {
   name: string;
   description: string;
   params: Record<string, CoreToolParam>;
-  /** Tool output text; `isError` reports a failure to the model without throwing. */
-  run(args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }>;
+  /**
+   * Tool output text; `isError` reports a failure to the model without throwing. `untrusted`: the text
+   * carries outside content (another AI's answer, a web page), so the core taints the turn (T-152.1).
+   */
+  run(args: Record<string, unknown>): Promise<{ text: string; isError?: boolean; untrusted?: boolean }>;
 }
 
 /** MCP server name core tools appear under (Claude sees `mcp__silence__<name>`). */

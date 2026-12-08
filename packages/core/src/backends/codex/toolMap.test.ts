@@ -59,6 +59,8 @@ describe("other mappings", () => {
 
   it("core tools keep their neutral name", () => {
     expect(coreToolCall({ callId: "c1", tool: "delegate", arguments: { goal: "x" } }, WS)).toMatchObject({ kind: "agent", name: "delegate", args: { goal: "x" } });
+    // Rules and permission cards see the name Claude sees (T-152.1), not one name for every core tool.
+    expect(coreToolCall({ callId: "c2", tool: "browser_open", arguments: {} }, WS).raw.tool).toBe("mcp__silence__browser_open");
   });
 
   it("items become tool.start / tool.end", () => {

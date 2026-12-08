@@ -390,8 +390,10 @@ describe("core tools (ADR 0007, T-103.1)", () => {
     expect(c).toMatchObject({ kind: "agent", name: "delegate", args: { goal: "review" } });
     expect(c.mcp).toBeUndefined();
     expect(toToolCall({ toolName: "mcp__other__delegate", input: {}, toolUseId: "id", cwd: "D:/ws" }).kind).toBe("mcp");
-    // Another AI wrote the answer: untrusted data, the turn is tainted.
-    expect(isUntrustedOutput("mcp__silence__delegate")).toBe(true);
+    // The core's own tools taint the turn themselves (`CoreTool.run` → `untrusted`, T-152.1), the same
+    // for every CLI; other MCP servers still do.
+    expect(isUntrustedOutput("mcp__silence__delegate")).toBe(false);
+    expect(isUntrustedOutput("mcp__other__read")).toBe(true);
   });
 
   it("exposes core tools as an in-process MCP server and runs them", async () => {
