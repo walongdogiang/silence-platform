@@ -33,6 +33,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 
 - `packages/core/**`: `npm run typecheck --workspace @silence/core` và `npm test --workspace @silence/core`.
 - `apps/studio/**`: `npx tsc --noEmit -p apps/studio` và `npm test --workspace @silence/studio` (vitest). UI thuần kiểm theo spec frontend.
+- Kiểm Studio trên app thật (kể cả khi user nhờ "mở app test giúp"): Playwright trước (`npm run studio:e2e`, `docs/testing-e2e.md`); điều khiển máy (computer use) chỉ cho phần Playwright không với tới — hộp thoại Windows, khay, kéo thả từ Explorer, xem bằng mắt. Chi tiết: `.claude/rules/studio-e2e.md`.
 - `docs/**`, rule: `npm run check:docs` / `npm run check:rules`.
 
 ## Tự chủ
