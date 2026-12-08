@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: [T-153]
 branch: fix/T-155-core-exit-notice
-pr:
+pr: 240
 created: 2026-12-08
 updated: 2026-12-09
 ---
