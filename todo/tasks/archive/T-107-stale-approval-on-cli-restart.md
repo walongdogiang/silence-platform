@@ -9,7 +9,7 @@ size: S
 model: opus
 model-build:
 depends: []
-branch: fix/T-107-stale-approval
+branch: fix/T-107-stale-approval
 pr: 238
 created: 2026-12-04
 updated: 2026-12-09
@@ -69,7 +69,7 @@ Test `packages/core/src/sessions/staleApproval.test.ts` (CLI giả, điều khi�
 - [x] Typecheck lõi + test lõi xanh — kiểm: `npm run typecheck --workspace @silence/core` sạch; `npm test --workspace @silence/core` 490 pass, 2 đỏ do máy tải nặng (playwright suite, worktrees T-149 hết giờ), chạy lại riêng 5/5 file xanh; `vitest run src/sessions src/backends` 217 pass sau lần sửa cuối
 - [x] Studio typecheck + test xanh — kiểm: `npx tsc --noEmit -p apps/studio` sạch; `npm test --workspace @silence/studio` 472 pass (lần chạy cuối ghi ở PR)
 - [x] Docs hợp lệ — kiểm: `npm run check:docs` → OK 30 file
-- [ ] (user) Trên Studio thật: chat Manual, xin ghi file, tắt tiến trình CLI (Task Manager) khi thẻ đang hiện → thẻ biến mất, log có "Approval expired: the AI stopped…"
+- [x] (user) Trên Studio thật: CLI chết khi thẻ đang hiện → thẻ biến mất, có "Approval expired: the AI stopped…" — kiểm (2026-12-09, theo lời nhờ của user, bằng Playwright thay cho Task Manager): `npm run studio:e2e` với AI giả `crash`, `e2e/approval-expired.spec.ts`. Lần đầu đỏ: câu giải thích bị gập trong "Worked for…" nên không thấy → chuyển vào thẻ lỗi (`withExpiredNotes`); sau sửa 8/8 xanh
 
 ## Tự rà (thiết kế + code)
 

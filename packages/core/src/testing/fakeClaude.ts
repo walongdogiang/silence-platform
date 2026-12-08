@@ -5,6 +5,7 @@
 //   "race" → like "slow", then after Stop makes one more tool call (the T-112 path): a correct core
 //            ends the turn there, a broken one makes the fake say "Fake reply: the command was blocked.";
 //   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny;
+//   "cli-crash" → asks the same, then dies 3 s later without waiting for the answer (T-107);
 //   anything else → replies "Fake reply: <message>".
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -14,6 +15,8 @@ type Msg = Record<string, unknown>;
 type HookOut = { continue?: boolean; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
 
 const SESSION = "fake-session";
+/** "cli-crash" (not "crash": the core-exit e2e sends "after crash"): how long the approval card stays on screen before the fake CLI dies. */
+const CRASH_AFTER_MS = 3000;
 const textOf = (m: SDKUserMessage): string => {
   const c = (m.message as { content?: unknown }).content;
   if (typeof c === "string") return c;
@@ -80,6 +83,12 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield* say("Fake reply: the command was blocked.", `fake-msg-${n}-b`);
       }
       return yield result("end_turn");
+    }
+    if (/\bcli-crash\b/i.test(text)) {
+      // T-107: the CLI dies while its approval card waits; the answer is never awaited.
+      void hook("Bash", { command: "npm install left-pad" }).catch(() => {});
+      await new Promise((r) => setTimeout(r, CRASH_AFTER_MS));
+      throw new Error("Claude Code process exited with code 1");
     }
     if (/\bask\b/i.test(text)) {
       const { id, out } = await hook("Bash", { command: "npm install left-pad" });
