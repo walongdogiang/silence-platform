@@ -171,7 +171,8 @@ interface PendingReview {
 export type PermAnswer = "allow_once" | "allow_always" | "deny" | "deny_always";
 
 interface Pending {
-  resolve: (answer: PermAnswer) => void;
+  /** `expired`: the turn ended (CLI died, Stop, chat closed) before the user answered (T-107). */
+  resolve: (answer: PermAnswer | "expired") => void;
   callId: string;
 }
 
@@ -201,6 +202,8 @@ interface Session {
   handle: SessionHandle;
   clients: Set<CallContext>;
   pending: Map<string, Pending>;
+  /** Card generation, bumped whenever waiting cards expire: a call asked before that shows no card (T-107). */
+  cardGen: number;
   questions: Map<string, PendingQuestion>;
   toolNames: Map<string, string>;
   /** One-line summary of each running tool call, written to `chat.jsonl` when it ends. */
@@ -320,6 +323,8 @@ const SIDE_TIMEOUT = "the other AI took too long";
 const SIDE_QUOTA = "the other AI is out of quota";
 /** Why a tool call after Stop is refused (the agent reads it, T-110). */
 const STOPPED_REASON = "the user stopped the turn. Do not continue.";
+/** A card that expired unanswered (T-107): the turn ended first, so the call is denied. */
+const EXPIRED_REASON = "the turn ended before the user answered. Do not retry it.";
 
 /** Turns a child session may take (it answers once; this only stops a runaway). */
 const CHILD_MAX_TURNS = 40;
@@ -493,6 +498,7 @@ export class SessionManager {
       configHash: projectConfig ? review.hash : "",
       clients: new Set<CallContext>(ctx ? [ctx] : []),
       pending: new Map(),
+      cardGen: 0,
       questions: new Map(),
       toolNames: new Map(),
       toolSummaries: new Map(),
@@ -1741,8 +1747,9 @@ export class SessionManager {
   /** The core's answer to one tool call. Any failure is a deny, never an allow. */
   async decide(s: Session, call: ToolCall): Promise<Decision> {
     let d: Decision;
+    const gen = s.cardGen; // read before any await: the turn this call belongs to
     try {
-      d = await this.decideInner(s, call);
+      d = await this.decideInner(s, call, gen);
     } catch (e) {
       const reason = `harness error: ${e instanceof Error ? e.message : String(e)}`;
       this.track(this.record(s, call, null, "error", "deny", "policy"));
@@ -1760,7 +1767,7 @@ export class SessionManager {
     return d;
   }
 
-  private async decideInner(s: Session, call: ToolCall): Promise<Decision> {
+  private async decideInner(s: Session, call: ToolCall, gen: number): Promise<Decision> {
     const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
@@ -1805,8 +1812,14 @@ export class SessionManager {
     if (action.kind === "deny") return deny(action.reason, "policy");
     if (action.kind === "ask") {
       if (s.unattended) return deny(UNATTENDED_REASON, "unattended");
-      const answer = await this.askUser(s, call, v, level, action.countdownSec);
-      if (answer === "deny" || answer === "deny_always") return deny("the user declined this call. Do not retry it; ask what they want instead.", "user", { answer });
+      const answer = await this.askUser(s, call, v, level, action.countdownSec, gen);
+      if (answer === "expired") {
+        if (!s.aborted) return deny(EXPIRED_REASON, "policy", { expired: true });
+        await this.record(s, call, v, level, "deny", "user", { stopped: true });
+        return { action: "deny", reason: STOPPED_REASON, interrupt: true };
+      }
+      // Only an explicit allow runs the call; anything else is a refusal.
+      if (answer !== "allow_once" && answer !== "allow_always") return deny("the user declined this call. Do not retry it; ask what they want instead.", "user", { answer });
       by = "user";
     }
     await this.record(s, call, v, level, "allow", by, rule && by === "remembered" ? { rule: rule.text } : {});
@@ -1820,7 +1833,7 @@ export class SessionManager {
       const questions = toQuestions(call.args.questions);
       if (!questions.length) return { action: "deny", reason: "the question had no valid options" };
       if (s.unattended) return { action: "deny", reason: "nobody is watching to answer. Decide yourself and say what you assumed." };
-      const answers = await this.askQuestion(s, questions);
+      const answers = await this.askQuestion(s, questions, gen);
       if (!answers) return { action: "deny", reason: "the user skipped the question. Continue with your best judgement, or ask in plain text." };
       return { action: "answer", answers };
     }
@@ -1859,16 +1872,21 @@ export class SessionManager {
   }
 
   /** Show a question card and wait for `session.answer` (null: skipped, aborted or closed). */
-  private askQuestion(s: Session, questions: Question[]): Promise<Record<string, string> | null> {
+  private askQuestion(s: Session, questions: Question[], gen: number): Promise<Record<string, string> | null> {
     const requestId = randomUUID();
     return new Promise((resolve) => {
+      if (s.cardGen !== gen) return resolve(null); // the turn already ended: no card (T-107)
       s.questions.set(requestId, resolve);
       this.emit(s, { type: "question", request_id: requestId, questions });
     });
   }
 
-  /** Show a permission card and wait. Red calls never offer "Always allow"; a countdown ends in a refusal. */
-  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number): Promise<PermAnswer> {
+  /**
+   * Show a permission card and wait. Red calls never offer "Always allow"; a countdown ends in a refusal.
+   * `expired` (T-107): the turn ended before an answer, or before the card could show (cards of
+   * generation `gen` were expired meanwhile; no `gen` = no such check).
+   */
+  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number): Promise<PermAnswer | "expired"> {
     const requestId = randomUUID();
     const cmd = call.kind === "shell" && typeof call.args.command === "string" ? call.args.command : null;
     const pattern = cmd ? shellPattern(cmd) : null;
@@ -1903,9 +1921,10 @@ export class SessionManager {
       ...(denyRule ? { deny_rule: denyRule } : {}),
       ...(countdownSec ? { countdown_s: countdownSec } : {}),
     };
-    const answer = await new Promise<PermAnswer>((resolve) => {
+    const answer = await new Promise<PermAnswer | "expired">((resolve) => {
+      if (gen !== undefined && s.cardGen !== gen) return resolve("expired");
       let timer: NodeJS.Timeout | undefined;
-      const done = (a: PermAnswer) => {
+      const done = (a: PermAnswer | "expired") => {
         if (timer) clearTimeout(timer);
         resolve(a);
       };
@@ -2440,7 +2459,8 @@ export class SessionManager {
     }
     if (s.unattended) return deny("needs approval (unattended)", "unattended");
     const answer = await this.askUser(s, call, v, level, countdown);
-    if (answer === "deny" || answer === "deny_always") return deny("declined", "user");
+    if (answer === "expired") return deny("expired", "policy");
+    if (answer !== "allow_once" && answer !== "allow_always") return deny("declined", "user");
     if (answer === "allow_always" && level !== "danger" && level !== "hard_block") {
       await this.o.verifyApprovals.approve(s.cwd, command);
       this.track(this.o.audit.append({ session: s.id, kind: "verify.approve", detail: { command } }));
@@ -2449,8 +2469,10 @@ export class SessionManager {
     return "run";
   }
 
+  /** Expire every waiting card (turn ended, Stop, chat closed): each becomes a deny, never an allow (T-107). */
   private denyPending(s: Session): void {
-    for (const p of s.pending.values()) p.resolve("deny");
+    s.cardGen++;
+    for (const p of s.pending.values()) p.resolve("expired");
     s.pending.clear();
     for (const q of s.questions.values()) q(null);
     s.questions.clear();

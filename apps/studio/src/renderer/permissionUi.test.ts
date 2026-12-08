@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Perm } from "./models";
 import {
+  answerExpired,
+  expiredPermText,
   alwaysAllowText,
   blockedStep,
   permKeyAction,
@@ -193,5 +195,20 @@ describe("permission card helpers", () => {
     expect(blockedStep({ code: "X" })?.detail).toBe("X");
     expect(blockedStep({})).toBeNull();
     expect(blockedStep(null)).toBeNull();
+  });
+});
+
+describe("expired approval cards (T-107)", () => {
+  const perm: Perm = { session_id: "s", request_id: "r", name: "Bash", input: { command: "npm install lodash\nmore" }, reason: "" };
+  it("only an explicit { ok: false } from the core means the card had expired", () => {
+    expect(answerExpired({ ok: false })).toBe(true);
+    expect(answerExpired({ ok: true })).toBe(false);
+    expect(answerExpired(undefined)).toBe(false);
+    expect(answerExpired(null)).toBe(false);
+  });
+  it("says why the card expired and names what did not run", () => {
+    expect(expiredPermText(perm, "crash", en)).toBe("Approval expired: the AI stopped before you answered. Not run: npm install lodash");
+    expect(expiredPermText(perm, "ended", en)).toContain("the turn ended before you answered");
+    expect(expiredPermText(perm, "late", en)).toContain("Too late");
   });
 });

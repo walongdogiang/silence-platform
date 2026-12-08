@@ -46,6 +46,18 @@ describe("codex RpcPeer", () => {
     expect(exits).toHaveLength(1);
   });
 
+  it("an answer decided after the process exited is not written (T-107)", async () => {
+    const srv = new FakeServer();
+    let decide!: (v: unknown) => void;
+    peer(srv, () => new Promise((r) => (decide = r)));
+    void srv.request("item/commandExecution/requestApproval", {});
+    await new Promise((r) => setTimeout(r, 5));
+    srv.exit(1);
+    decide({ decision: "accept" });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(srv.received.filter((m) => m.id !== undefined && !m.method)).toEqual([]);
+  });
+
   it("skips non-JSON lines and splits chunks on newlines", async () => {
     const srv = new FakeServer();
     const { notes } = peer(srv);
