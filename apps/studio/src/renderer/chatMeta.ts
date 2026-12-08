@@ -326,6 +326,7 @@ function browserStep(n: string, input: unknown): NarrateStep {
   const i = (input ?? {}) as { url?: unknown; ref?: unknown; action?: unknown; value?: unknown };
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   if (n === "browser_open") return { verb: "Opening", detail: clip(str(i.url).replace(/^https?:\/\//, ""), 48) };
+  if (n === "browser_open_app") return { verb: "Starting", detail: clip(`app ${str((input as { path?: unknown } | null)?.path) || "."}`, 48) };
   if (n === "browser_snapshot") return { verb: "Reading page" };
   if (n === "browser_console") return { verb: "Reading console" };
   if (n === "browser_network") return { verb: "Reading network" };

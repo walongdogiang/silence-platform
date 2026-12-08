@@ -59,6 +59,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `UNPARSED` | `$(…)`, backtick subshell, `<(…)`, quote không đóng, `rm -rf $VAR`, `rm` không có đích | Không xác định được lệnh sẽ làm gì |
 | `PROC_KILL` | `Stop-Process`, `taskkill`, `pkill`, `killall` | Có thể dừng chương trình của user |
 | `LOCAL_BROWSER_NEW_PORT` | `browser_open` lần đầu tới một origin loopback (`http://localhost:5173`) trong chat | Có thể là server của project khác hay trang quản trị trên máy; hỏi một lần mỗi origin mỗi chat, không có "Luôn cho phép" (T-152.1, [permissions.md](permissions.md) → Công cụ của lõi và trình duyệt) |
+| `LOCAL_APP_NEW` | `browser_open_app` lần đầu với một app Electron của project (thư mục hoặc file main) trong chat | Chạy mã của project với quyền của user và mở cửa sổ trên màn hình; dữ liệu app (`userData`, `%APPDATA%`, `%LOCALAPPDATA%`, `XDG_*`) vào thư mục tạm nhưng app vẫn với tới file và mạng như mọi script. Hỏi một lần mỗi app mỗi chat, không có "Luôn cho phép"; ngoài workspace thêm `FS_OUTSIDE_WS`; lượt đã taint thì luôn hỏi (`TAINTED_CONTEXT`) (T-152.3, [permissions.md](permissions.md) → Công cụ của lõi và trình duyệt) |
 | `MCP_CALL` | `mcp__server__tool` không khai báo chỉ đọc | Server ngoài, 5ilence không biết tác dụng |
 | `TAINTED_CONTEXT` | Lệnh shell tầng 0–1 trong phiên đã nhận output MCP hoặc nội dung tải từ mạng (`curl`, `iwr`) | Lệnh có thể do nội dung bên ngoài điều khiển |
 | `UNKNOWN_COMMAND` | Chương trình chưa có trong policy | Mặc định thận trọng |
@@ -74,6 +75,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `GIT_LOCAL` | `git add`, `git stash`, `git switch`, `git checkout -b`, `git mv` | Cục bộ, đảo ngược được |
 | `LOCAL_HTTP` | `http_check` tới `localhost`, `127.0.0.1`, `::1` (redirect ra ngoài bị chặn, không proxy) | Chỉ chạm app của chính user trên máy này; không gây taint. Ask/Review chỉ cho GET/HEAD/OPTIONS |
 | `LOCAL_BROWSER` | `browser_open` tới origin loopback đã cho chạy trong chat; `browser_act` (bấm, gõ, chọn) trên trang đó | Trình duyệt headless, profile tạm không cookie; chỉ chạm app của chính user. Ask/Plan không có công cụ trình duyệt (T-152.1) |
+| `LOCAL_APP` | `browser_open_app` với app đã cho chạy trong chat (chạy lại sau khi sửa code) | Bằng chạy script của project (`RUN_SCRIPT`); `electron` lấy từ `node_modules` của project, thư mục dữ liệu tạm. Ask/Plan không có công cụ này (T-152.3) |
 | `MCP_READ` | Tool MCP có `readOnlyHint` | Không ghi; output vẫn bị coi là nội dung bên ngoài (làm phát sinh taint) |
 | `GH_READ` | `gh pr view/checks/list/diff/status`, `gh run view/list/watch`, `gh issue view/list`, `gh repo view`, `gh workflow view/list`, `gh release view/list`, `gh auth status`; `gh api` chỉ GET (không cờ ghi), GraphQL không `mutation` | Chỉ đọc qua tài khoản GitHub của user; ghi audit vì có đi mạng |
 

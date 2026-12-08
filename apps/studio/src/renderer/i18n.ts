@@ -1151,6 +1151,12 @@ const RISK_EN: Record<string, RiskText> = {
     detail: "First page on this port in this chat. Check it is this project's app, not another project's server or a local admin page; if the app uses real data, a click can change it.",
     safer: "Deny if you do not recognise the port; tell the agent which address your dev server uses.",
   },
+  LOCAL_APP: { title: "Run the project's Electron app again", detail: "An app already approved in this chat; runs with throwaway data folders." },
+  LOCAL_APP_NEW: {
+    title: "Run the project's Electron app",
+    detail: "First run of this app in this chat. It runs the project's code with your rights and opens a window on your screen. Its app data goes to throwaway folders, but it can still reach your files, home folder and the network like any script.",
+    safer: "Deny if this is not the app you are working on, or if it talks to real data you do not want touched.",
+  },
   MCP_READ: { title: "Read-only MCP tool", detail: "The MCP tool says it only reads; its output still counts as outside content." },
   GIT_LOCAL: { title: "Local git", detail: "A local git change that can be undone (add, stash, new branch…)." },
   GH_READ: { title: "Read GitHub with gh", detail: "Looks at PRs, checks, runs, issues or repos; changes nothing." },

@@ -2,14 +2,22 @@
 // One browser process for the core, one context (temporary profile, no cookies) per chat.
 // The loopback wall lives here and holds whatever the permission mode (Bypass included):
 // docs/security/permissions.md → "Công cụ của lõi và trình duyệt của agent".
-import type { Browser, BrowserContext, Page, Request } from "playwright-core";
-import { isDebugPort, isLoopback, type BrowserAction, type BrowserEngine, type BrowserPage, type OpenOptions, type PageNotes } from "./engine.js";
+// Also the project's Electron app (T-152.3): its newest window is the chat's page.
+import { mkdirSync, mkdtempSync, statSync } from "node:fs";
+import path from "node:path";
+import type { Browser, BrowserContext, ElectronApplication, Page, Request } from "playwright-core";
+import { APP_DATA_SUBDIRS, APP_DIR_PREFIX, appEnv, cleanOrphanApps, findElectron, killTree, removeDir } from "./electron.js";
+import { isDebugPort, isRemote, type BrowserAction, type BrowserEngine, type BrowserPage, type OpenOptions, type PageNotes } from "./engine.js";
 
 const NAV_TIMEOUT_MS = 30_000;
 const ACT_TIMEOUT_MS = 10_000;
 const SNAPSHOT_MAX = 20_000;
 const NOTE_MAX = 20;
 const VIEWPORT = { width: 1280, height: 800 };
+/** First window of an app (the first launch of Electron on a machine took ~9 s). */
+const APP_START_MS = 45_000;
+/** A graceful quit before the process tree is killed. */
+const APP_QUIT_MS = 5_000;
 /** Request types that carry data into the page (not fonts, images, scripts or styles from a CDN). */
 const DATA_TYPES = new Set(["fetch", "xhr", "websocket", "eventsource"]);
 
@@ -19,7 +27,14 @@ export class NoBrowserError extends Error {
   }
 }
 
-export function playwrightEngine(): BrowserEngine {
+export interface EngineOptions {
+  /** Where apps get their temporary data folders (`<core data>/apps`); without it `openApp` fails. */
+  appsDir?: string;
+}
+
+export function playwrightEngine(eo: EngineOptions = {}): BrowserEngine {
+  // Apps a killed core left open: stopped at start (they keep a window on screen).
+  if (eo.appsDir) void cleanOrphanApps(eo.appsDir).catch(() => 0);
   let launching: Promise<Browser> | null = null;
 
   const browser = (): Promise<Browser> => {
@@ -45,9 +60,32 @@ export function playwrightEngine(): BrowserEngine {
         ignoreHTTPSErrors: true, // loopback only: local dev servers use self-signed certificates
       });
       try {
-        return await PlaywrightPage.create(ctx, o);
+        return await PlaywrightPage.create(ctx, await ctx.newPage(), o);
       } catch (e) {
         await ctx.close().catch(() => undefined);
+        throw e;
+      }
+    },
+    async openApp(a) {
+      if (!eo.appsDir) throw new Error("Opening apps is not available in this core.");
+      const exe = findElectron(a.entry, a.root);
+      mkdirSync(eo.appsDir, { recursive: true });
+      const dir = mkdtempSync(path.join(eo.appsDir, APP_DIR_PREFIX));
+      for (const sub of APP_DATA_SUBDIRS) mkdirSync(path.join(dir, sub));
+      const { _electron } = await import("playwright-core");
+      let app: ElectronApplication | undefined;
+      try {
+        app = await _electron.launch({
+          executablePath: exe,
+          args: [a.entry, `--user-data-dir=${path.join(dir, "profile")}`],
+          cwd: statSync(a.entry).isFile() ? path.dirname(a.entry) : a.entry,
+          env: appEnv(process.env, dir),
+          timeout: APP_START_MS,
+        });
+        const win = await firstWindow(app);
+        return await PlaywrightPage.create(app.context(), win, { allowed: (u) => !isDebugPort(u) }, { app, dir });
+      } catch (e) {
+        await stopApp(app, dir);
         throw e;
       }
     },
@@ -76,6 +114,9 @@ function push(list: string[], text: string): void {
   if (list.length < NOTE_MAX) list.push(text.length > 300 ? `${text.slice(0, 300)}…` : text);
 }
 
+/** The running app behind an app page (T-152.3). */
+type AppRun = { app: ElectronApplication; dir: string };
+
 class PlaywrightPage implements BrowserPage {
   private notes: PageNotes = { consoleErrors: [], failedRequests: [], dialogs: [], blocked: [] };
   private errors = 0;
@@ -84,24 +125,23 @@ class PlaywrightPage implements BrowserPage {
 
   private constructor(
     private readonly ctx: BrowserContext,
-    private readonly page: Page,
+    private page: Page,
     private readonly o: OpenOptions,
+    private readonly run?: AppRun,
   ) {}
 
-  static async create(ctx: BrowserContext, o: OpenOptions): Promise<PlaywrightPage> {
-    const page = await ctx.newPage();
-    const p = new PlaywrightPage(ctx, page, o);
+  static async create(ctx: BrowserContext, page: Page, o: OpenOptions, run?: AppRun): Promise<PlaywrightPage> {
+    const p = new PlaywrightPage(ctx, page, o, run);
     await p.wire();
     return p;
   }
 
   private async wire(): Promise<void> {
-    const { ctx, page } = this;
-    page.setDefaultTimeout(ACT_TIMEOUT_MS);
-    page.setDefaultNavigationTimeout(NAV_TIMEOUT_MS);
+    const { ctx } = this;
 
     // The wall: top-level navigations (link, script, meta refresh, form, popup) only to approved
-    // loopback origins; nothing to a debugger port, from any frame.
+    // loopback origins; nothing to a debugger port, from any frame. An app's own windows may go
+    // where the app sends them (it is the project's code); only debugger ports stay shut.
     await ctx.route("**/*", (route) => {
       const r = route.request();
       if (isDebugPort(r.url())) {
@@ -122,31 +162,49 @@ class PlaywrightPage implements BrowserPage {
       },
     );
 
+    if (this.run) {
+      // New app windows: the newest one becomes the chat's page; a closed one hands over to the last left.
+      this.run.app.on("window", (w) => {
+        if (isDevtools(w) || w === this.page) return;
+        this.wirePage(w);
+        this.page = w;
+        push(this.notes.dialogs, `the app opened a new window (${w.url()}); the tools now act on it`);
+      });
+      this.wirePage(this.page);
+      return;
+    }
+
     // A server redirect (3xx) does not pass `route`: leave such a page at once, never read it.
-    page.on("framenavigated", (f) => {
-      if (f !== page.mainFrame()) return;
+    this.page.on("framenavigated", (f) => {
+      if (f !== this.page.mainFrame()) return;
       const url = f.url();
       if (url === "about:blank" || url.startsWith("chrome-error:")) return;
       if (!this.o.allowed(url)) {
         push(this.notes.blocked, `redirect to ${url}; the page was closed (about:blank)`);
-        void page.goto("about:blank").catch(() => undefined);
+        void this.page.goto("about:blank").catch(() => undefined);
       }
     });
 
     // A new window joins the chat's page: approved address → open it there, otherwise blocked.
     ctx.on("page", (popup) => {
-      if (popup === page) return;
+      if (popup === this.page) return;
       void (async () => {
         await popup.waitForLoadState("domcontentloaded", { timeout: 3000 }).catch(() => undefined);
         const url = popup.url();
         await popup.close().catch(() => undefined);
         if (url && url !== "about:blank" && !url.startsWith("chrome-error:")) {
-          if (this.o.allowed(url)) await page.goto(url).catch(() => undefined);
+          if (this.o.allowed(url)) await this.page.goto(url).catch(() => undefined);
           else push(this.notes.blocked, `new window to ${url}`);
         }
       })();
     });
+    this.wirePage(this.page);
+  }
 
+  /** Notes, errors and the outside-data flag of one page (every window of an app). */
+  private wirePage(page: Page): void {
+    page.setDefaultTimeout(ACT_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(NAV_TIMEOUT_MS);
     page.on("dialog", (d) => {
       push(this.notes.dialogs, `${d.type()}: ${d.message()} (closed automatically)`);
       void (d.type() === "beforeunload" ? d.accept() : d.dismiss()).catch(() => undefined);
@@ -171,23 +229,34 @@ class PlaywrightPage implements BrowserPage {
       push(this.notes.failedRequests, `${r.request().method()} ${r.url()}: HTTP ${r.status()}`);
     });
     page.on("request", (r) => {
+      const main = r.frame() === page.mainFrame();
       // A new document starts clean (an in-page route change keeps the data it already has).
-      if (r.isNavigationRequest() && r.frame() === page.mainFrame()) this.outside = false;
-      if (isLoopback(r.url())) return;
-      if (DATA_TYPES.has(r.resourceType()) || (r.resourceType() === "document" && r.frame() !== page.mainFrame())) this.outside = true;
+      if (r.isNavigationRequest() && main && page === this.page) this.outside = false;
+      if (!isRemote(r.url())) return;
+      // Data from off this machine: fetch/XHR/WebSocket, an iframe, or (an app window) the page itself.
+      if (DATA_TYPES.has(r.resourceType()) || (r.resourceType() === "document" && (!main || this.run))) this.outside = true;
     });
     page.on("websocket", (ws) => {
-      if (!isLoopback(ws.url())) this.outside = true;
+      if (isRemote(ws.url())) this.outside = true;
     });
+    if (this.run) {
+      page.on("close", () => {
+        if (page !== this.page) return;
+        const left = this.run!.app.windows().filter((w) => !isDevtools(w) && !w.isClosed());
+        if (left.length) this.page = left[left.length - 1]!;
+      });
+    }
   }
 
   async goto(url: string): Promise<void> {
+    if (this.run) throw new Error("This chat has the app open, not a web page; call browser_open to open a page instead.");
     await this.page.goto(url, { waitUntil: "load" });
     await this.leaveIfOutside();
   }
 
   /** After a step: a page a server redirect took outside is closed before anything reads it. */
   private async leaveIfOutside(): Promise<void> {
+    if (this.run) return;
     const url = this.page.url();
     if (url === "about:blank" || url.startsWith("chrome-error:") || this.o.allowed(url)) return;
     if (!this.notes.blocked.some((b) => b.includes(url))) push(this.notes.blocked, `redirect to ${url}; the page was closed (about:blank)`);
@@ -245,12 +314,46 @@ class PlaywrightPage implements BrowserPage {
   }
 
   isClosed(): boolean {
+    if (this.run) return this.page.isClosed() || this.run.app.process().exitCode !== null;
     return this.page.isClosed() || !this.ctx.browser()?.isConnected();
   }
 
   async close(): Promise<void> {
+    if (this.run) return stopApp(this.run.app, this.run.dir);
     await this.ctx.close().catch(() => undefined);
   }
+}
+
+/** The app's first window that is not DevTools (dev builds often open DevTools first). */
+async function firstWindow(app: ElectronApplication): Promise<Page> {
+  const ready = app.windows().filter((w) => !isDevtools(w));
+  if (ready.length) return ready[ready.length - 1]!;
+  const err: string[] = [];
+  app.process().stderr?.on("data", (d) => err.push(String(d)));
+  try {
+    return await app.waitForEvent("window", { predicate: (w) => !isDevtools(w), timeout: APP_START_MS });
+  } catch (e) {
+    const tail = err.join("").trim().split(/\r?\n/).slice(-5).join(" | ").slice(0, 600);
+    throw new Error(`The app did not open a window${tail ? ` (its output: ${tail})` : ""}: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
+  }
+}
+
+function isDevtools(w: Page): boolean {
+  return w.url().startsWith("devtools://");
+}
+
+/** Quit the app (a few seconds), then kill what is left, then remove its data folder. */
+async function stopApp(app: ElectronApplication | undefined, dir: string): Promise<void> {
+  if (app) {
+    const pid = app.process().pid;
+    const quit = app.close().then(
+      () => true,
+      () => false,
+    );
+    const done = await Promise.race([quit, new Promise<boolean>((r) => setTimeout(() => r(false), APP_QUIT_MS).unref?.())]);
+    if (!done && pid) await killTree(pid);
+  }
+  removeDir(dir);
 }
 
 /** A navigation of a top-level frame (the page itself or a popup), not of an iframe. */

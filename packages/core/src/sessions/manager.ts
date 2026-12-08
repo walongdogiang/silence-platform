@@ -19,7 +19,7 @@ import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summ
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
 import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
-import { classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
+import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
@@ -224,6 +224,8 @@ interface Session {
   tainted: boolean;
   /** Localhost origins (`http://localhost:5173`) a `browser_open` was let through for in this chat (T-152.1). */
   browserOrigins: Set<string>;
+  /** Electron apps (`appKey`) a `browser_open_app` was let through for in this chat (T-152.3). */
+  appPaths: Set<string>;
   /** Problems found in `~/.silence` at start, shown once with the first turn. */
   personalWarnings: string[];
   /** Permission mode (docs/security/permissions.md). */
@@ -413,7 +415,7 @@ export class SessionManager {
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
-    this.browser = o.browser ?? new BrowserService(playwrightEngine());
+    this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
   }
 
   // ---- RPC ---------------------------------------------------------------------------------
@@ -506,6 +508,7 @@ export class SessionManager {
       running: false,
       tainted: false,
       browserOrigins: new Set(),
+      appPaths: new Set(),
       personalWarnings: personal.warnings,
       permMode,
       project: personal.projectName ?? path.basename(path.resolve(cwd)),
@@ -1768,7 +1771,7 @@ export class SessionManager {
   }
 
   private async decideInner(s: Session, call: ToolCall, gen: number): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -1827,6 +1830,10 @@ export class SessionManager {
     if (call.name === "browser_open") {
       const origin = localOrigin(call.args.url);
       if (origin) s.browserOrigins.add(origin);
+    }
+    if (call.name === "browser_open_app") {
+      const app = appKey(call.args.path, s.cwd);
+      if (app) s.appPaths.add(app);
     }
 
     if (call.kind === "question") {
@@ -1952,7 +1959,7 @@ export class SessionManager {
 
   /** The browser tools of chat `s` (T-152.2): its page outlives CLI switches and rewinds. */
   private browserTools(s: Session): CoreTool[] {
-    return this.browser.tools({ id: s.id, origins: s.browserOrigins, turn: () => s.turn, emit: (ev) => this.emit(s, ev) });
+    return this.browser.tools({ id: s.id, origins: s.browserOrigins, apps: s.appPaths, workspace: s.cwd, turn: () => s.turn, emit: (ev) => this.emit(s, ev) });
   }
 
   /** A core tool whose `untrusted` result taints the turn, the same on every CLI (T-152.1). */

@@ -69,12 +69,13 @@ Bypass: bật bằng công tắc trong Settings, có cảnh báo lần đầu v�
 
 ### Công cụ của lõi và trình duyệt của agent (T-152.1)
 
-Công cụ của lõi (`delegate`, `browser_open` / `browser_snapshot` / `browser_act` / `browser_close`) mang cùng tên luật ở mọi CLI: `mcp__silence__<tên>` (Claude thấy đúng tên này; Codex nhận qua `dynamicTools`, lõi đặt `raw.tool` như vậy). Luật `mcp__silence__delegate` vì thế không phủ công cụ trình duyệt, còn `mcp__silence` phủ mọi công cụ của lõi.
+Công cụ của lõi (`delegate`, `browser_open` / `browser_open_app` / `browser_snapshot` / `browser_act` / `browser_close`) mang cùng tên luật ở mọi CLI: `mcp__silence__<tên>` (Claude thấy đúng tên này; Codex nhận qua `dynamicTools`, lõi đặt `raw.tool` như vậy). Luật `mcp__silence__delegate` vì thế không phủ công cụ trình duyệt, còn `mcp__silence` phủ mọi công cụ của lõi.
 
 - **Taint:** công cụ của lõi tự báo kết quả có nội dung từ ngoài (`CoreTool.run` → `untrusted`); lõi đặt taint cho lượt, như nhau ở mọi CLI (Claude không còn taint theo tiền tố `mcp__silence__`). `delegate` luôn báo (câu trả lời của AI khác), trừ khi lỗi.
 - **`browser_open` tới loopback** (`localhost`, `127.0.0.1`, `[::1]`, không user:pass): origin (`http://localhost:5173`) chưa được cho chạy trong chat → `LOCAL_BROWSER_NEW_PORT` (hỏi; để chống nhầm sang server của project khác hay trang quản trị trên máy, không phải chống agent xấu); đã cho chạy → `LOCAL_BROWSER` (tầng 1). Lõi nhớ origin theo chat (`Session.browserOrigins`), giữ khi đổi CLI giữa chat, mất khi đóng chat. Thẻ hỏi `browser_open` **không có "Luôn cho phép"** (`ruleFor` trả null): luật không ghi được cổng nên sẽ mở mọi server trên máy. Luật allow user tự viết (`mcp__silence__browser_open`, `mcp__silence`) vẫn phủ mọi cổng.
 - Đường dẫn URL (đã giải mã `%xx`) có đoạn khớp `secret_patterns` (`/.env`, `/.ssh/id_rsa`…) → thêm `SECRET_READ` (hỏi), như đọc file đó trực tiếp. Trang tự `fetch('/.env')` thì lõi không thấy — cùng mức với script trong workspace (`RUN_SCRIPT`), chờ sandbox mạng ([backlog.md](backlog.md)).
 - Cổng 9222 (gỡ lỗi Chrome/Edge), 9229 (Node inspector), 2375 (Docker) → `BROWSER_DEBUG_PORT` (đỏ). Ngoài máy → `BROWSER_NOT_LOCAL` (đỏ). Hai mã này là tầng `block` chứ không phải chặn cứng (Bypass vẫn chạy); "tường" tuyệt đối nằm ở bộ chạy trình duyệt (dưới).
+- **`browser_open_app`** (T-152.3, app Electron của project; `path` = thư mục app hoặc file main, mặc định thư mục workspace): app chưa cho chạy trong chat → `LOCAL_APP_NEW` (hỏi); đã cho chạy → `LOCAL_APP` (tầng 1: chạy lại sau khi sửa code không hỏi lại). Lõi nhớ app theo chat (`Session.appPaths`, đường dẫn đã chuẩn hoá), như origin. Thẻ hỏi **không có "Luôn cho phép"** (luật không ghi được app nào). Ngoài workspace → thêm `FS_OUTSIDE_WS`. Lượt đã taint → `TAINTED_CONTEXT` (hỏi), như lệnh shell: mở app là chạy mã của project.
 - Ask/Plan: không có `browser_*` (xem trên).
 - `browser_act` → `LOCAL_BROWSER` (tầng 1: Auto tự chạy, Manual hỏi). `browser_snapshot` / `browser_close` → `INTERNAL`.
 
@@ -87,6 +88,14 @@ Công cụ của lõi (`delegate`, `browser_open` / `browser_snapshot` / `browse
 - Giới hạn: tối đa 3 chat có trang cùng lúc (chat thứ 4 nhận lỗi, không đóng trang của chat khác); trang đóng sau 10 phút không dùng, khi đóng chat, khi lõi tắt; 60 lệnh trình duyệt mỗi lượt; lệnh trong một chat chạy lần lượt; điều hướng 30 s, thao tác 10 s. Nút Dừng không huỷ lệnh đang chạy (lệnh kế bị từ chối, lệnh đang chạy tự hết theo trần thời gian). Lõi bị kill thì Edge headless tự thoát (đã đo: < 8 s).
 - Hộp thoại alert/confirm/prompt tự đóng (huỷ; `beforeunload` thì đồng ý) và ghi vào kết quả. Ô mật khẩu: giá trị `fill` vẫn hiện trên thẻ/bước như mọi tham số (Claude hiện input trước khi lõi biết ô đích là ô mật khẩu).
 - Dev server nối DB/API thật: một cú bấm có thể xoá dữ liệu thật, Risk Engine không thấy được — giống chạy script của project.
+
+**App Electron của project** (T-152.3, `packages/core/src/browser/electron.ts`, `playwright.ts`): chạy app bằng `_electron` của `playwright-core`; cửa sổ mới nhất (bỏ cửa sổ DevTools) là trang của chat, nên `browser_snapshot` / `browser_act` / `browser_close` dùng chung. Mỗi chat một trang: mở app thì đóng trang web và ngược lại; tính chung giới hạn 3, 10 phút, đóng chat. "Tường" ở mọi chế độ quyền:
+- Chỉ app trong workspace, theo đường dẫn thật (junction/symlink ra ngoài bị từ chối).
+- `electron` lấy từ `node_modules/electron` của project, tìm từ thư mục app lên gốc workspace; lõi **đọc** `path.txt` (không `require` mã của project) và chỉ chạy file nằm trong `dist/` của gói đó. Không có thì báo lỗi, không tải.
+- Dữ liệu app vào thư mục tạm `<dữ liệu lõi>/apps/silence-app-*`: `--user-data-dir`, và `APPDATA`, `LOCALAPPDATA`, `XDG_*` trỏ vào đó (Studio đang thử chính nó dùng `%LOCALAPPDATA%/silence/core`, nên không đụng chat thật). Biến `SILENCE_*` và `ELECTRON_*` của lõi bị bỏ. Thư mục nhà (`~`, `~/.silence`, `~/.claude`) vẫn là thật: app đọc/ghi được ở đó như mọi script.
+- App là mã của project nên cửa sổ đi đâu cũng được (không có tường loopback); request và WebSocket tới cổng gỡ lỗi vẫn bị chặn. Taint: cửa sổ tải trang `http(s)` ngoài máy hoặc nhận dữ liệu từ ngoài (fetch, XHR, WebSocket) → kết quả báo `untrusted`.
+- Cửa sổ app hiện trên màn hình (Electron không có chế độ ẩn) và có thể lấy focus. Playwright mở cổng gỡ lỗi ngẫu nhiên trên loopback (`--inspect=0`, `--remote-debugging-port=0`) trong lúc app chạy; tiến trình khác trên máy với tới được, như mọi app đang gỡ lỗi.
+- Đóng: thoát êm 5 s rồi kill cả cây tiến trình, xoá thư mục tạm. Lõi bị kill thì app **không** tự thoát (đã đo: còn 2 tiến trình, cửa sổ vẫn mở): lần lõi khởi động sau, lõi tắt các tiến trình có `<dữ liệu lõi>/apps/silence-app-` trong dòng lệnh (không đụng app khác hay lõi khác có thư mục dữ liệu riêng) và xoá thư mục tạm.
 
 Bảng tra lệnh cụ thể: [risk-catalog.md](risk-catalog.md). Mối đe doạ: [threat-model.md](../threat-model.md).
 

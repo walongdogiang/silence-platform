@@ -315,7 +315,8 @@ export function ruleFor(call: ToolCall, shellPattern: string | null): string | n
   }
   // `browser_open` is never remembered: a rule cannot name a port, so it would open every local
   // server; a localhost origin is approved once per chat instead (T-152.1).
-  if (call.kind === "agent" && call.name === "browser_open") return null;
+  // `browser_open_app` likewise: a rule cannot name the app, so it would run any of them (T-152.3).
+  if (call.kind === "agent" && (call.name === "browser_open" || call.name === "browser_open_app")) return null;
   if (tool.startsWith("mcp__")) return tool;
   return null;
 }

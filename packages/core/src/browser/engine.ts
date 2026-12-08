@@ -39,9 +39,19 @@ export interface OpenOptions {
   allowed(url: string): boolean;
 }
 
-/** One browser for the whole core; one isolated page (context) per chat. */
+/** The project's Electron app for `browser_open_app` (T-152.3). Both paths are real (symlinks resolved). */
+export interface AppOptions {
+  /** App folder or main file, inside `root`. */
+  entry: string;
+  /** The workspace: `node_modules/electron` is looked for from `entry` up to here. */
+  root: string;
+}
+
+/** One browser for the whole core; one isolated page (context) per chat; or the chat's Electron app. */
 export interface BrowserEngine {
   open(o: OpenOptions): Promise<BrowserPage>;
+  /** Run the app with temporary data folders; the page is its newest window. */
+  openApp(o: AppOptions): Promise<BrowserPage>;
   close(): Promise<void>;
 }
 
@@ -61,6 +71,16 @@ export function isLoopback(raw: string): boolean {
   if (!["http:", "https:", "ws:", "wss:"].includes(u.protocol)) return false;
   if (u.username || u.password) return false;
   return LOOPBACK.has(u.hostname.toLowerCase());
+}
+
+/** An `http(s)`/`ws(s)` address off this machine: data from it may carry a prompt injection. */
+export function isRemote(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return ["http:", "https:", "ws:", "wss:"].includes(u.protocol) && !isLoopback(raw);
+  } catch {
+    return false;
+  }
 }
 
 /** A loopback URL on a debugger/daemon port (9222, 9229, 2375). */
