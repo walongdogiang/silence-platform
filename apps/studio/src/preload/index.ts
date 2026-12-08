@@ -21,6 +21,11 @@ contextBridge.exposeInMainWorld("silence", {
     ipcRenderer.on("silence-event", listener);
     return () => ipcRenderer.removeListener("silence-event", listener);
   },
+  /** "Open in VS Code" (T-165): main finds VS Code and checks the path is inside `root`. */
+  vscode: {
+    available: () => ipcRenderer.invoke("silence-vscode-available") as Promise<boolean>,
+    open: (req: { root: string; path?: string; line?: number }) => ipcRenderer.invoke("silence-vscode-open", req),
+  },
   /** Repo config review card (T-116): main asks, the card answers the same id once. */
   repoReview: {
     onRequest: (cb: (req: unknown) => void) => {

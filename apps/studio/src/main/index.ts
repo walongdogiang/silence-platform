@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isAppNavigation, isSafeExternalUrl } from "./safeUrl";
 import { installPreview } from "./preview";
+import { installVsCode } from "./vscode";
 import { isPngBytes } from "./clipboardImage";
 import { startCore, type CoreHandle } from "./core";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
@@ -138,6 +139,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("win-close", () => win?.close());
   // Pane Xem trước: trang localhost trong WebContentsView riêng (sandbox, session riêng, chỉ loopback).
   installPreview(ipcMain, () => win);
+  // "Open in VS Code" (T-165).
+  installVsCode(ipcMain, liveContents);
   // Answer from the repo config card; only the main window may answer, only a pending id counts.
   ipcMain.handle("silence-repo-review-answer", (e, id: unknown, answer: unknown) => {
     if (e.sender !== liveContents()) return false;
