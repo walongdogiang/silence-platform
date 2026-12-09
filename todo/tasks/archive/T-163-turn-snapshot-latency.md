@@ -2,14 +2,14 @@
 id: T-163
 title: Tin tới AI chậm vì chụp điểm hoàn tác bằng git mỗi lượt
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [core]
 size: M
 model: opus
 depends: []
 branch: feat/T-163-turn-snapshot-latency
-pr:
+pr: 255
 created: 2026-12-08
 updated: 2026-12-09
 ---
@@ -86,11 +86,11 @@ Kết luận: chờ thật trước khi gửi 2–16 s, không phải < 1 s → 
 
 ## Tiêu chí xong
 
-- [ ] Tin tới CLI trước khi chụp đầu lượt xong (Claude/Codex/agy), lệnh đầu tiên chờ chụp xong — kiểm: `pnpm --filter @silence/core test` (test mới trong `manager.test.ts`)
-- [ ] Backend không "callback" giữ thứ tự cũ — kiểm: như trên
-- [ ] Chụp hỏng/quá hạn → chat có dòng báo, không git → không — kiểm: test lõi + vitest Studio
-- [ ] Số ms chụp đầu/cuối lượt, chờ closing, chờ của lệnh đầu nằm trong audit — kiểm: test lõi đọc `audit.jsonl`
-- [ ] typecheck + test lõi, tsc + vitest Studio xanh — kiểm: lệnh trong AGENTS.md → Test theo phạm vi
+- [x] Tin tới CLI trước khi chụp đầu lượt xong (Claude/Codex/agy), lệnh đầu tiên chờ chụp xong — kiểm: `pnpm --filter @silence/core test` (test mới trong `manager.test.ts`) → `manager.test.ts` 36 pass
+- [x] Backend không "callback" giữ thứ tự cũ — kiểm: như trên → pass (test mới + test T-110 chạy với `mcpOnly`)
+- [x] Chụp hỏng/quá hạn → chat có dòng báo, không git → không — kiểm: test lõi + vitest Studio → pass, Studio 501 pass
+- [x] Số ms chụp đầu/cuối lượt, chờ closing, chờ của lệnh đầu nằm trong audit — kiểm: test lõi đọc `audit.jsonl` → pass
+- [x] typecheck + test lõi, tsc + vitest Studio xanh — kiểm: lệnh trong AGENTS.md → Test theo phạm vi → typecheck xanh; test lõi 521 pass, 4 test git quá giờ lúc máy chạy test của 2 chat khác, chạy riêng đều pass; CI của PR #255 xanh; Studio tsc xanh, vitest 501 pass
 - [ ] (user) Trên Studio thật: gửi tin trong repo lớn, chữ AI hiện ngay; `audit.jsonl` có `ms`
 
 ## Nhật ký

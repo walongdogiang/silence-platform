@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-09 · T-163 Tin tới AI ngay: chụp điểm hoàn tác đầu lượt song song, lệnh đầu của AI chờ chụp xong, chụp hỏng thì báo trong chat, audit ghi số ms · PR #255 · [chi tiết](tasks/archive/T-163-turn-snapshot-latency.md)
 2026-12-09 · T-152.5 agy nhận công cụ lõi (delegate + trình duyệt) qua cầu nối MCP stdio + named pipe có token, duyệt theo vé, lệnh dài qua core_wait · PR #249 · [chi tiết](tasks/T-152-agent-browser/T-152.5-agy-core-tools.md)
 2026-12-09 · T-166 Vá worktree sau khi tách: mở lại / fork chat mất thẻ gộp, gộp báo thành công giả · PR #247 · [chi tiết](tasks/archive/T-166-worktree-after-split.md)
 2026-12-09 · T-169 Chuyển monorepo từ npm sang pnpm (pnpm 10.28.2, kho chung cho mọi worktree; script, CI, kit, docs dùng pnpm) · PR #244 · [chi tiết](tasks/archive/T-169-pnpm.md)

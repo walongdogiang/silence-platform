@@ -21,7 +21,6 @@ Mã tiếp theo: T-178
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-163 Tin tới AI chậm 1–10 s mỗi lượt vì chụp điểm hoàn tác bằng git: đo trên app thật, rồi gửi tin song song với lúc chụp; chụp hỏng thì báo · [chi tiết](tasks/T-163-turn-snapshot-latency.md)
 
 
 
