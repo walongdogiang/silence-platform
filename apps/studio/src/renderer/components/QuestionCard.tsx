@@ -33,7 +33,8 @@ export function questionsComplete(questions: Question[], picks: Pick[]): boolean
 /**
  * Question card docked above the composer, where the permission card sits (docs/frontend/chat.md
  * "Thẻ câu hỏi"). Claude's `AskUserQuestion`: one group per question, option buttons (one choice, or
- * several when `multiSelect`), an "Other" field, Send and Skip.
+ * several when `multiSelect`), an "Other" field, Send and Skip. The recommended option (protocol
+ * 0.1.24) gets a badge and a tinted border but is never preselected: the user always picks.
  */
 export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: boolean; onSend: (answers: Record<string, string>) => void; onSkip: () => void }) {
   const t = useT();
@@ -102,12 +103,15 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
                       type="button"
                       role={q.multiSelect ? "checkbox" : "radio"}
                       aria-checked={on}
-                      className={`q-option${on ? " q-on" : ""}`}
+                      className={`q-option${o.recommended ? " q-rec" : ""}${on ? " q-on" : ""}`}
                       disabled={props.busy}
                       onClick={() => choose(qi, o.label)}
                     >
                       <span className={q.multiSelect ? "q-box" : "q-dot"} aria-hidden />
-                      <span className="q-label">{o.label}</span>
+                      <span className="q-label">
+                        {o.label}
+                        {o.recommended ? <span className="q-rec-badge">{t("question.recommended")}</span> : null}
+                      </span>
                       {o.description ? <span className="q-desc">{o.description}</span> : null}
                     </button>
                   );
