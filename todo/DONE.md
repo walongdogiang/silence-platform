@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-09 · T-163 Tin tới AI ngay: chụp điểm hoàn tác đầu lượt song song, lệnh đầu của AI chờ chụp xong, chụp hỏng thì báo trong chat, audit ghi số ms · PR #255 · [chi tiết](tasks/archive/T-163-turn-snapshot-latency.md)
 2026-12-09 · T-152.4 Ảnh chụp cho model đọc: browser_screenshot, ảnh tới Claude, Codex, agy · PR #256 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.4-model-screenshots.md)
 2026-12-09 · T-152 Trình duyệt cho agent trong Studio (5 việc con) · PR #256 · [chi tiết](tasks/archive/T-152-agent-browser/README.md)
 2026-12-09 · T-171 Thẻ câu hỏi đánh dấu phương án khuyến nghị: lõi bỏ đuôi "(Recommended)" và đánh dấu, Studio hiện huy hiệu, không chọn sẵn · PR #254 · [chi tiết](tasks/archive/T-171-question-recommended-option.md)

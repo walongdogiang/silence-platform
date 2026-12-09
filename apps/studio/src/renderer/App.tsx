@@ -1049,6 +1049,9 @@ export function App() {
         // More turns than the limit (Settings → General): this one waits for a free slot.
         const d = (ev.detail ?? {}) as { position?: number; limit?: number };
         setLines((xs) => [...xs, { kind: "sys", text: t("queue.waiting", { n: d.position ?? 1, limit: d.limit ?? 1 }) }]);
+      } else if (ev.type === "trace" && ev.event === "snapshot_failed") {
+        // The core could not take the turn's undo point (T-163): this turn cannot be undone for code.
+        setLines((xs) => [...xs, { kind: "sys", text: t("snapshot.failed") }]);
       } else if (ev.type === "trace" && ev.event === "policy.blocked") {
         // Risk Engine chặn lệnh (tầng 3): biến bước "Running …" đang chạy thành "Blocked <lý do>".
         const step = blockedStep(ev.detail);

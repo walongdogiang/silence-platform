@@ -621,6 +621,7 @@ const en = {
   "wt.short.auto": "Auto",
   "wt.short.on": "Always",
   "wt.short.off": "Never",
+  "snapshot.failed": "Could not save an undo point for this turn: its code changes cannot be undone.",
   "queue.waiting": "Waiting for a free slot ({n} in line, {limit} at once; Settings → General)",
   "gen.concurrent": "Turns at once",
   "gen.concurrent.desc": "How many chats may run a turn at the same time. More wait in line. Each running turn uses your Claude quota.",

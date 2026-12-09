@@ -1,5 +1,6 @@
 // Session manager end to end over JSON-RPC, with ClaudeBackend driven by a scripted fake `query`
 // (no model call, no quota): Risk Engine decisions, permission round trip, logs, snapshots, list.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ import { AuditLog } from "../store/audit.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { applyEdit, parseImages, type ClientEvent } from "./manager.js";
+import type { SnapshotName } from "../git/snapshot.js";
 import { DELEGATE_HINT } from "../delegate/delegate.js";
 import { PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../permissions/modes.js";
 
@@ -26,7 +28,14 @@ const init = { type: "system", subtype: "init", session_id: "b-1", model: "claud
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.01, duration_ms: 10, stop_reason: "end_turn" };
 const text = (t: string) => ({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } });
 
-function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; unattended?: boolean; mode?: string; snapshotWait?: (turn: number) => Promise<void>; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
+/** Claude with real hooks; `decide` overridden to test a CLI whose edits may skip the core (T-163). */
+function claudeBackend(queryFn: QueryFn, decide?: "mcpOnly"): ClaudeBackend {
+  const b = new ClaudeBackend({ queryFn, env: {} });
+  if (decide) Object.assign(b, { info: { ...b.info, capabilities: { ...b.info.capabilities, decide } } });
+  return b;
+}
+
+function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; unattended?: boolean; mode?: string; snapshotWait?: (turn: SnapshotName) => Promise<void>; snapshotResult?: (turn: SnapshotName) => string | null; decideKind?: "mcpOnly"; external?: Array<{ sessionId: string; summary: string; lastModified: number; cwd?: string }>; info?: (id: string, dir?: string) => Promise<{ sessionId: string; summary: string; lastModified: number; customTitle?: string; firstPrompt?: string } | undefined> } = {}) {
   const home = tmp("core-home-");
   writeFileSync(path.join(home, "profile.md"), "TÃ´i lÃ  má»™t láº­p trÃ¬nh viÃªn.\n");
   mkdirSync(path.join(home, "plugin", ".claude-plugin"), { recursive: true });
@@ -56,7 +65,7 @@ function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; 
     dataDir,
     home,
     sessions: {
-      backends: { claude: new ClaudeBackend({ queryFn, env: {} }) },
+      backends: { claude: claudeBackend(queryFn, opts.decideKind) },
       listExternal: async () => opts.external ?? [],
       sessionInfo: async (id, dir) => {
         calls.infoCalls++;
@@ -71,8 +80,8 @@ function setup(script: Script, opts: { claudeDir?: string; deleteError?: Error; 
       titleRetry: { tries: 3, delayMs: 1 },
       snapshot: async (_root, _s, turn) => {
         if (typeof turn === "number") calls.snapshots.push(turn);
-        if (typeof turn === "number" && opts.snapshotWait) await opts.snapshotWait(turn);
-        return `refs/silence/snap/x/${turn}`;
+        if (opts.snapshotWait) await opts.snapshotWait(turn);
+        return opts.snapshotResult ? opts.snapshotResult(turn) : `refs/silence/snap/x/${turn}`;
       },
       newId: () => `core-${++n}`,
       ...(opts.claudeDir ? { claudeDir: opts.claudeDir } : {}),
@@ -434,7 +443,7 @@ describe("SessionManager", () => {
     expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   });
 
-  it("stop while the turn is still being prepared: the CLI never gets the message, the next turn is not marked stopped (T-110)", async () => {
+  it("stop while the turn is still being prepared: the CLI never gets the message, the next turn is not marked stopped (T-110; a CLI that waits for the snapshot, T-163)", async () => {
     let release!: () => void;
     let reached!: () => void;
     const atSnapshot = new Promise<void>((r) => (reached = r));
@@ -451,6 +460,7 @@ describe("SessionManager", () => {
         }
       },
       {
+        decideKind: "mcpOnly",
         snapshotWait: (turn) => {
           if (turn !== 1) return Promise.resolve();
           reached();
@@ -476,6 +486,126 @@ describe("SessionManager", () => {
     expect(got).toHaveLength(1);
     expect(got[0]).toMatch(/\[turn 1 · claude\] stopped: interrupted[\s\S]*\nsecond$/);
     expect(t.events.some((e) => e.type === "permission")).toBe(false);
+  });
+
+  it("a CLI whose every tool call asks the core gets the message before the start snapshot is done; its first tool call waits for it (T-163)", async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const atSnapshot = new Promise<void>((r) => (reached = r));
+    let sent!: () => void;
+    const gotMessage = new Promise<void>((r) => (sent = r));
+    let decided = false;
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        sent();
+        yield init;
+        outs.push(await hook("Read", { file_path: "a.txt" }, "t1"));
+        decided = true;
+        yield result;
+      },
+      { snapshotWait: (turn) => (turn === 1 ? (reached(), new Promise<void>((r) => (release = r))) : Promise.resolve()) },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "go" });
+    await Promise.all([atSnapshot, gotMessage]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(decided).toBe(false);
+    release();
+    await t.next((e) => e.type === "done");
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+    await t.core.sessions.settle();
+    const audit = await new AuditLog(t.dataDir).query(sid);
+    const snap = audit.find((e) => e.kind === "snapshot");
+    expect(snap?.detail).toMatchObject({ turn: 1, ref: "refs/silence/snap/x/1" });
+    expect(typeof snap?.detail?.ms).toBe("number");
+    expect(typeof snap?.detail?.closing_wait_ms).toBe("number");
+    expect((audit.find((e) => e.kind === "snapshot_wait")?.detail?.wait_ms as number) >= 40).toBe(true);
+    expect(typeof audit.find((e) => e.kind === "snapshot_end" && e.detail?.turn === 1)?.detail?.ms).toBe("number");
+    expect(t.events.some((e) => e.type === "trace" && e.event === "snapshot_failed")).toBe(false);
+  });
+
+  it("a CLI that may edit without asking keeps the old order: snapshot first, then the message (T-163)", async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const atSnapshot = new Promise<void>((r) => (reached = r));
+    let sentEarly = false;
+    let snapped = false;
+    const t = setup(
+      async function* ({ input }) {
+        await input.next();
+        sentEarly = !snapped;
+        yield init;
+        yield result;
+      },
+      { decideKind: "mcpOnly", snapshotWait: (turn) => (turn === 1 ? (reached(), new Promise<void>((r) => (release = r))) : Promise.resolve()) },
+    );
+    const sid = await t.start();
+    const prompt = t.client.call("session.prompt", { session_id: sid, text: "go" });
+    await atSnapshot;
+    await new Promise((r) => setTimeout(r, 50));
+    snapped = true;
+    release();
+    await prompt;
+    await t.next((e) => e.type === "done");
+    expect(sentEarly).toBe(false);
+  });
+
+  it("Stop while the start snapshot runs: the waiting tool call is denied at once and the CLI is interrupted (T-163)", async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const atSnapshot = new Promise<void>((r) => (reached = r));
+    let asked!: () => void;
+    const toolAsked = new Promise<void>((r) => (asked = r));
+    const outs: unknown[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        const p = hook("Bash", { command: "npm install lodash" }, "t1");
+        asked();
+        outs.push(await p);
+        yield { ...result, subtype: "error_during_execution" };
+      },
+      { snapshotWait: (turn) => (turn === 1 ? (reached(), new Promise<void>((r) => (release = r))) : Promise.resolve()) },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "go" });
+    await Promise.all([atSnapshot, toolAsked]);
+    await t.client.call("session.abort", { session_id: sid });
+    await t.next((e) => e.type === "done");
+    expect(outs[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(t.calls.interrupt).toBe(1);
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+    release();
+    await t.core.sessions.settle();
+  });
+
+  it("a failed start snapshot is told in the chat; none outside git (T-163)", async () => {
+    const run = async (o: { git: boolean; result: (turn: SnapshotName) => string | null }) => {
+      const t = setup(
+        async function* ({ input }) {
+          await input.next();
+          yield init;
+          yield result;
+        },
+        { snapshotResult: o.result },
+      );
+      if (o.git) execFileSync("git", ["init", "-q"], { cwd: t.ws });
+      const sid = await t.start();
+      await t.client.call("session.prompt", { session_id: sid, text: "go" });
+      await t.next((e) => e.type === "done");
+      await t.core.sessions.settle();
+      return { t, sid, failed: t.events.filter((e) => e.type === "trace" && e.event === "snapshot_failed") };
+    };
+    const thrown = await run({ git: false, result: () => { throw new Error("git add timed out"); } });
+    expect(thrown.failed).toEqual([{ type: "trace", event: "snapshot_failed", detail: { turn: 1, reason: "git add timed out" } }]);
+    expect((await new AuditLog(thrown.t.dataDir).query(thrown.sid)).find((e) => e.kind === "snapshot.failed")?.detail).toMatchObject({ turn: 1, reason: "git add timed out" });
+    const inGit = await run({ git: true, result: () => null });
+    expect(inGit.failed).toHaveLength(1);
+    const noGit = await run({ git: false, result: () => null });
+    expect(noGit.failed).toEqual([]);
   });
 
   it("a tool call that comes after Stop is denied at once, with no permission card (T-110)", async () => {
