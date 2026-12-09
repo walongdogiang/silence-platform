@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ChatSearch, fold, searchParams, snippet } from "./chatSearch.js";
+import { ChatSearch, fold, plainText, searchParams, snippet } from "./chatSearch.js";
 import { createCore } from "../core.js";
 
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), "core-chatsearch-"));
@@ -36,7 +36,8 @@ describe("chat search (T-180)", () => {
     const s = new ChatSearch(dir);
     const r = await s.search("SUA LOI");
     expect(r).toEqual({
-      hits: [{ session_id: "c1", msg: 1, role: "assistant", before: "Mình đã **", match: "sửa lỗi", after: "** đăng nhập ở `auth.ts`.", ts: "2026-12-01T00:00:00.000Z" }],
+      // The reply's Markdown symbols are not in the snippet (it reads like the chat).
+      hits: [{ session_id: "c1", msg: 1, role: "assistant", before: "Mình đã ", match: "sửa lỗi", after: " đăng nhập ở auth.ts.", ts: "2026-12-01T00:00:00.000Z" }],
       truncated: false,
     });
     expect((await s.search("login page")).hits[0]).toMatchObject({ msg: 0, role: "user", match: "login page" });
@@ -76,6 +77,22 @@ describe("chat search (T-180)", () => {
     expect((await s.search("beta")).hits).toEqual([]);
     appendFileSync(path.join(dir, "chats", "c1", "chat.jsonl"), JSON.stringify({ v: 1, seq: 3, ts: "2026-12-02T00:00:00.000Z", type: "assistant", turn: 1, cli: "claude", text: "beta" }) + "\n");
     expect((await s.search("beta")).hits).toMatchObject([{ msg: 0, role: "assistant" }]);
+  });
+
+  it("reads AI replies without Markdown symbols; snake_case and a * b stay", () => {
+    expect(plainText("## Title\n- **Bold** and *it* and _em_ and ~~old~~\n> quoted `code` [link](http://x) ![img](a.png)\n```ts\nconst a_b = 2 * 3;\n```\n1. done")).toBe(
+      "Title\nBold and it and em and old\nquoted code link img\nconst a_b = 2 * 3;\ndone",
+    );
+    expect(plainText("snake_case_name and 2 * 3 * 4")).toBe("snake_case_name and 2 * 3 * 4");
+  });
+
+  it("does not match the reply's Markdown symbols, and the user's message stays as typed", async () => {
+    const dir = tmp();
+    write(dir, "c1", [start, { type: "user", turn: 1, text: "what is **x**" }, { type: "assistant", turn: 1, cli: "claude", text: "It is **green**." }]);
+    const s = new ChatSearch(dir);
+    expect((await s.search("**green")).hits).toEqual([]);
+    expect((await s.search("**x**")).hits).toMatchObject([{ role: "user", match: "**x**" }]);
+    expect((await s.search("is green")).hits).toMatchObject([{ role: "assistant", before: "It ", match: "is green", after: "." }]);
   });
 
   it("cuts long snippets at word edges and collapses whitespace", () => {
