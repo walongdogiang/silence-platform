@@ -47,7 +47,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 - Ghi vào sổ chung (ADR 0006): `node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>`.
 - **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (DONE, release, báo cáo, dọn) trong lúc CI chạy. **Không poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
 - **Cuối lượt thử `pr-merge.mjs` đúng một lần.** Exit 0 → làm **Sau merge**. Exit 1 vì CI chưa xanh → báo một dòng "PR #n đang chờ CI; lượt sau mình tự merge" và ở lượt kế (bất kể user nhắn gì) chạy lại trước khi làm việc khác. Không bắt user nhắn "merge đi".
-- Không đề nghị bật Auto-fix: app chỉ đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh. User tự bật Auto-fix khi muốn agent tự sửa CI đỏ.
+- **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn chạy `pr-merge.mjs` ở lượt kế như trên.
 
 ## CI đỏ
 - Đọc log job hỏng, sửa trong phạm vi việc, commit + push cùng nhánh. Tối đa `maxCiFixAttempts` lần, quá thì **hỏi user** và ghi `event ci_red --pr <n>`.
@@ -66,7 +66,7 @@ Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --session <id>` (thêm `--dry-
 ## Khi nào nhắc user về git/GitHub
 Một việc, tối đa một lần hỏi: user đồng ý việc (cổng duyệt, hoặc câu nhờ cho việc nhỏ) = đồng ý cả commit, push, PR, sửa CI, merge.
 - Được nhắc (một dòng mỗi chuyện): việc chỉ user làm được (pull thư mục chính khi hook/settings/skill vừa đổi; kiểm tay tiêu chí `(user)`; đóng chat giữ worktree); exit 2; CI đỏ quá `maxCiFixAttempts`; xung đột khó; phải đổi phạm vi.
-- Không bao giờ: gợi ý commit giữa chừng hay "lưu tạm"; hỏi "commit / mở PR nhé?" cho việc đã được đồng ý; hỏi lại câu user đã bỏ qua; nhắc pull sau merge code thường; đề nghị bật Auto-fix.
+- Không bao giờ: gợi ý commit giữa chừng hay "lưu tạm"; hỏi "commit / mở PR nhé?" cho việc đã được đồng ý; hỏi lại câu user đã bỏ qua; nhắc pull sau merge code thường.
 
 ## Luôn hỏi / không bao giờ
 - Hỏi: amend/force-push commit đã push, tag, release, xung đột merge không tầm thường, nghi ngờ phạm vi, đụng thư mục chính.
