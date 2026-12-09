@@ -623,6 +623,7 @@ const en = {
   "wt.short.off": "Never",
   "snapshot.failed": "Could not save an undo point for this turn: its code changes cannot be undone.",
   "queue.waiting": "Waiting for a free slot ({n} in line, {limit} at once; Settings → General)",
+  "history.repaired": "Repaired Claude's chat history so it can go on: {empty} empty text block(s), {images} image(s) over the 5 MB limit removed. The original file was kept as a backup.",
   "gen.concurrent": "Turns at once",
   "gen.concurrent.desc": "How many chats may run a turn at the same time. More wait in line. Each running turn uses your Claude quota.",
   "mode.planDesc": "Read-only, plans for you to approve before any edit",

@@ -154,6 +154,16 @@ Danh sách tool thật lấy từ `system/init.tools` mỗi session. Spike thấ
 - `quota`: từ `rate_limit_event.rate_limit_info` và `SDKAssistantMessage.error` (`rate_limit`, `billing_error`, `overloaded`, `authentication_failed`). Hình dạng thấy trong spike: `{ status: "allowed" | "allowed_warning" | "rejected", resetsAt (giây epoch), rateLimitType: "five_hour" | "seven_day", utilization (0–1), surpassedThreshold, unifiedWindows: { five_hour: { utilization, resetsAt, status }, seven_day: { … } }, overageStatus, isUsingOverage }`. Lõi lấy cửa sổ có `utilization` cao nhất làm trạng thái quota. `rejected` → `exhausted` và lượt kết thúc `quota` (Claude vẫn gửi `result.success` với câu trả lời là lời báo hết hạn mức); `rejected` kèm `isUsingOverage: true` → `warning`, lượt chạy tiếp (T-103.7; hành vi thật khi hết quota chưa kiểm). `SDKAPIRetryMessage` chưa gặp.
 - `turn.end`: từ `result.subtype` (`success`, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`) và `stop_reason`.
 
+## Lịch sử hỏng (T-172)
+
+API từ chối mọi lượt khi lịch sử phiên có khối `text` rỗng/chỉ khoảng trắng hoặc ảnh base64 dài hơn 5 MiB; chat chết vĩnh viễn nếu không sửa.
+
+- Mỗi lần lõi nối tiếp một phiên Claude (`resume`: mở lại chat, rewind, fork, đổi AI về Claude), `ClaudeBackend.start` sửa file transcript trước khi gọi `query` (`backends/claude/repair.ts`): tìm `<CLAUDE_CONFIG_DIR hoặc ~/.claude>/projects/<cwd, ký tự không phải chữ/số thành "-">/<id>.jsonl`, không có thì quét mọi thư mục trong `projects/`.
+- Sửa trong `message.content` của dòng `user`/`assistant` và `content` của `tool_result`: bỏ khối chữ trắng (khối duy nhất thì thành `(empty)`, không xoá dòng để giữ chuỗi `parentUuid`); ảnh quá 5 MiB thành khối chữ `[image removed by 5ilence: …]`. Dòng khác giữ nguyên từng byte.
+- Chỉ ghi khi có sửa và file không đổi kể từ lúc đọc; bản gốc giữ ở `<id>.jsonl.<thời điểm>.5ilence-bak`. Lỗi khi sửa chỉ ghi cảnh báo, không chặn mở chat. Có sửa → sự kiện `history.repaired` → `trace` `history_repaired` + audit `history_repaired`.
+- Giữa chat: tin `assistant` có `error` và chữ khớp lỗi lịch sử (`text content blocks must`, `image exceeds`, `image.source.base64`, `could not process image`) → `history.broken`; tin kế của user mở lại phiên bằng `resume` (nên được sửa) rồi mới gửi (`SessionManager.resumeRepaired`, audit `history_resume`). Chữ báo lỗi thật của API chưa đối chiếu (chưa gặp lỗi thật).
+- Chưa xử lý: ảnh quá kích thước điểm ảnh (> 8000 px).
+
 ## Tra tài liệu Claude (T-090)
 
 Muốn tính năng 5ilence chạy đúng như Claude thì đối chiếu với tài liệu chính thức ([code.claude.com/docs](https://code.claude.com/docs/llms.txt)), không đoán theo trí nhớ.

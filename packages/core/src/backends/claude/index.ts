@@ -20,6 +20,12 @@ import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
 import { toContextSnapshot } from "./context.js";
+import { findTranscript, repairTranscript } from "./repair.js";
+import os from "node:os";
+import path from "node:path";
+
+/** API errors caused by the history itself (T-172): every later turn fails the same way until it is repaired. */
+const BROKEN_HISTORY = /text content blocks must|image exceeds|image\.source\.base64|could not process image/i;
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -34,6 +40,8 @@ export interface ClaudeBackendOptions {
   requireSubscription?: boolean;
   /** Injected in tests; defaults to the SDK's `getSessionMessages`. */
   sessionMessages?: (sessionId: string, dir: string) => Promise<TranscriptMessage[]>;
+  /** Claude's config folder (transcripts in `projects/`); default `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+  claudeDir?: string;
 }
 
 export const CLAUDE_CAPABILITIES: Capabilities = {
@@ -60,9 +68,24 @@ export class ClaudeBackend implements Backend {
   constructor(private readonly opts: ClaudeBackendOptions = {}) {}
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
+    if (start.resume) await this.repair(start.resume.backendSessionId, start.cwd, hooks);
     const session = new ClaudeSession(start, hooks, this.opts);
     session.run();
     return session;
+  }
+
+  /** Repair the transcript the session resumes from (T-172); a failure never stops the chat from opening. */
+  private async repair(backendSessionId: string, cwd: string, hooks: BackendHooks): Promise<void> {
+    try {
+      const env = this.opts.env ?? process.env;
+      const dir = this.opts.claudeDir ?? (env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"));
+      const file = await findTranscript(dir, cwd, backendSessionId);
+      if (!file) return;
+      const r = await repairTranscript(file);
+      if (r.emptyText || r.images) hooks.emit({ type: "history.repaired", ...r });
+    } catch (e) {
+      console.warn(`[core] could not repair Claude session ${backendSessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /** The session's transcript as neutral items (T-103.12). */
@@ -234,6 +257,10 @@ class ClaudeSession implements SessionHandle {
         else if (err === "authentication_failed") this.emit({ type: "error", code: "auth_required", message: "Claude login required: run `claude` then /login", retryable: false });
         else if (err === "billing_error") this.emit({ type: "error", code: "quota_exhausted", message: "usage limit reached", retryable: false });
         else if (err === "overloaded") this.emit({ type: "error", code: "overloaded", message: "Claude is overloaded", retryable: true });
+        else if (err) {
+          const text = resultText(msg?.content);
+          if (BROKEN_HISTORY.test(text)) this.emit({ type: "history.broken", message: text.slice(0, 500) });
+        }
         return;
       }
       case "user": {

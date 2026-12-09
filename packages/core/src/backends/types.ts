@@ -149,6 +149,10 @@ export type BackendEvent =
   | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string }
   | { type: "compacted"; trigger: "auto" | "manual"; preTokens: number }
   | { type: "subagent"; callId: string; state: "start" | "end"; summary?: string }
+  /** The CLI's own history was repaired before resuming it (T-172): blocks the API would reject. */
+  | { type: "history.repaired"; emptyText: number; images: number }
+  /** The API rejected the CLI's history (T-172): the session must be resumed (and so repaired) before the next turn. */
+  | { type: "history.broken"; message: string }
   /** The backend changed its own work mode (Claude: `EnterPlanMode`, plan approved). */
   | { type: "mode"; mode: Mode }
   /** `ref` = the CLI's own id of the turn (Codex), kept in `chat.jsonl` to cut its thread on rewind. */
