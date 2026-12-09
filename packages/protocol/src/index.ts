@@ -28,7 +28,8 @@ export type ReviewerPick = { cli: CliId; model: string; effort?: Effort };
 export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; model?: string; effort?: Effort; auto_review?: AutoReviewSetting; reviewers?: ReviewerPick[] };
 /**
  * One reviewer's part of a review (T-133). `phase`: running → done, or skipped (quota, daily_limit,
- * unavailable) / failed (timeout, quota, stopped, or the CLI's error text). `findings` = how many it found.
+ * unavailable, not_installed, login) / failed (timeout, quota, not_installed, login, stopped, or the CLI's
+ * error text). `findings` = how many it found. not_installed / login: T-173.
  */
 export type ReviewerState = { cli: string; model: string; phase: "running" | "done" | "skipped" | "failed"; reason?: string; findings?: number; raw?: string };
 

@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "../backends/types.js";
+import { CliNotFoundError, type Backend, type BackendHooks, type Decision, type StartOptions, type ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
@@ -226,6 +226,34 @@ describe("delegate in a chat", () => {
     const blocked: Backend = { info: { id: "agy", version: "0", capabilities: {} as never }, start: async () => { throw new Error('agy does not apply toolPermission "strict"'); } };
     const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { agy: blocked });
     expect(await t2.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("strict") });
+  });
+
+  it("an AI found not installed, not logged in or out of quota is refused at once next time, with why (T-173)", async () => {
+    let starts = 0;
+    const missing: Backend = { info: { id: "codex", version: "0", capabilities: {} as never }, start: async () => { starts += 1; throw new CliNotFoundError("Codex CLI not found: install it"); } };
+    const loggedOut = fakeBackend(async (hooks) => {
+      hooks.emit({ type: "error", code: "auth_required", message: "agy login required: run `agy` once and log in", retryable: false });
+      hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
+    });
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing, agy: loggedOut.backend });
+    expect(await t.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex CLI not found") });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy login required") });
+    // Known now: refused without starting, and it does not use up this turn's delegations.
+    expect(await t.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex is not installed") });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy is not logged in") });
+    expect(starts).toBe(1);
+    expect(loggedOut.started).toHaveLength(1);
+
+    // Out of quota: refused with the reset time.
+    const resets = Date.now() + 3_600_000;
+    const outOfQuota = fakeBackend(async (hooks) => {
+      hooks.emit({ type: "quota", status: "exhausted", resetsAt: resets });
+      answer(hooks, "You've hit your usage limit.");
+    });
+    const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: outOfQuota.backend });
+    expect((await t2.tool.run({ goal: "r", cli: "codex" })).isError).toBe(true);
+    expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining(`Codex is out of quota until ${new Date(resets).toISOString()}`) });
+    expect(outOfQuota.started).toHaveLength(1);
   });
 });
 

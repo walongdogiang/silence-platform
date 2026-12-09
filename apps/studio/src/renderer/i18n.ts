@@ -471,6 +471,8 @@ const en = {
   "review.state.skipped": "skipped: {why}",
   "review.state.failed": "failed: {why}",
   "review.why.unavailable": "this AI is not installed",
+  "review.why.notInstalled": "this AI is not installed",
+  "review.why.login": "this AI is not logged in",
   "chat.newPick": "Default for new chats",
   "chat.newPick.desc": "The AI, model and thinking level a new chat starts on. Each chat then keeps its own; switching a chat to another AI starts that AI on its default.",
   "chat.newPick.ai": "AI",

@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
+import { CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
@@ -183,7 +184,7 @@ export class AgyBackend implements Backend {
     try {
       return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], this.opts.env ?? process.env, cwd);
     } catch (e) {
-      throw new Error(`${NOT_FOUND_HINT} (${errMsg(e)})`);
+      throw new CliNotFoundError(`${NOT_FOUND_HINT} (${errMsg(e)})`);
     }
   }
 
@@ -371,7 +372,8 @@ class AgySession implements SessionHandle {
     } catch (e) {
       this.rpc.close();
       const msg = errMsg(e);
-      throw new Error(looksMissing(msg) ? `${NOT_FOUND_HINT} (${msg})` : `agy could not start: ${msg}`);
+      if (looksMissing(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
+      throw new Error(`agy could not start: ${msg}`);
     }
     try {
       if (!strictPassed(this.dir, version)) await this.backend.checkStrict(version);

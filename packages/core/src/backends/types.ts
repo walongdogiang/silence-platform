@@ -128,6 +128,11 @@ export interface UserMessage {
 
 export type StopReason = "completed" | "interrupted" | "max_turns" | "budget" | "quota" | "error";
 
+/** Thrown by `Backend.start` when the CLI is not installed (T-173), so callers tell it from other failures. */
+export class CliNotFoundError extends Error {
+  readonly code = "backend_not_found";
+}
+
 export type BackendErrorCode =
   | "auth_required"
   | "quota_exhausted"

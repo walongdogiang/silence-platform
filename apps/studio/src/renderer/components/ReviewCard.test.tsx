@@ -40,6 +40,9 @@ describe("review texts", () => {
     expect(reviewTitle(line({ raw: "free text" }), en)).toBe("Codex answered without the usual format (not checked)");
     expect(reviewReason("secret", en)).toContain("secret file");
     expect(reviewReason("timeout", en)).toContain("5 minutes");
+    // T-173: why a side AI could not run.
+    expect(reviewReason("not_installed", en)).toBe("this AI is not installed");
+    expect(reviewReason("login", en)).toBe("this AI is not logged in");
   });
 
   it("one reviewer is named with its model; several are counted, each with its own line", () => {

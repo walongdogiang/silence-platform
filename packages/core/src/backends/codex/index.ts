@@ -4,6 +4,7 @@
 // an unknown request is a JSON-RPC error, never an approval.
 import { spawn } from "node:child_process";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import { CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { toCodexHistory } from "./history.js";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
@@ -197,7 +198,7 @@ class CodexSession implements SessionHandle {
     try {
       proc = spawnFn(opts.env ?? process.env);
     } catch (e) {
-      throw new Error(`${NOT_FOUND_HINT} (${e instanceof Error ? e.message : String(e)})`);
+      throw new CliNotFoundError(`${NOT_FOUND_HINT} (${e instanceof Error ? e.message : String(e)})`);
     }
     this.rpc = new RpcPeer(proc, {
       onRequest: (m, p) => this.onRequest(m, (p ?? {}) as Record<string, unknown>),
@@ -236,7 +237,8 @@ class CodexSession implements SessionHandle {
     } catch (e) {
       this.rpc.close();
       const msg = e instanceof Error ? e.message : String(e);
-      throw new Error(/ENOENT|is not recognized|command not found/i.test(msg) ? `${NOT_FOUND_HINT} (${msg})` : `Codex could not start: ${msg}`);
+      if (/ENOENT|is not recognized|command not found/i.test(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
+      throw new Error(`Codex could not start: ${msg}`);
     }
     this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), SUBMIT_PLAN_TOOL.name], backendVersion: this.version, auth: { source: "codex" } });
   }
