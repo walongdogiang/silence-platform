@@ -22,7 +22,6 @@ Mã tiếp theo: T-177
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-171 Thẻ câu hỏi đánh dấu phương án khuyến nghị: lõi nhận đuôi "(Recommended)"/"(Khuyến nghị)" ở nhãn, Studio hiện nhãn "Khuyến nghị" và tô nổi, không chọn sẵn; chưa thêm prompt (quyết ở T-103.5) · [chi tiết](tasks/T-171-question-recommended-option.md)
 
 
 

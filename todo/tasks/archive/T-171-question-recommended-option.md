@@ -2,7 +2,7 @@
 id: T-171
 title: Thẻ câu hỏi đánh dấu phương án khuyến nghị
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [core, studio]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-171-question-recommended
-pr:
+pr: 254
 created: 2026-12-09
 updated: 2026-12-09
 ---
