@@ -21,7 +21,6 @@ Mã tiếp theo: T-170
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-169 Chuyển monorepo từ npm sang pnpm · [chi tiết](tasks/T-169-pnpm.md)
 
 
 

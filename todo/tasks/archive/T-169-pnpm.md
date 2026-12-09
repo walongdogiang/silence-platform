@@ -2,7 +2,7 @@
 id: T-169
 title: Chuyển monorepo từ npm workspaces sang pnpm
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [ci, agent-kit, studio, core, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: chore/T-169-pnpm
-pr:
+pr: 244
 created: 2026-12-09
 updated: 2026-12-09
 ---
@@ -62,8 +62,11 @@ Repo dùng pnpm thay npm: `pnpm-lock.yaml` thay `package-lock.json`; script, CI,
 - [x] Studio mở được và terminal (node-pty) chạy — kiểm: `pnpm studio:e2e` → 10 pass, gồm `terminal.spec.ts` mới
 - [x] Docs/rule xanh — kiểm: `pnpm check:docs` → OK 30 file, `pnpm check:rules` → OK 6 rule; `pnpm test:todo` 44 pass, `pnpm test:pr-merge` 8 pass
 - [x] Không còn hướng dẫn `npm …` cho repo này ngoài archive, việc đã xong và chuỗi sản phẩm — kiểm: `grep -rnE "npm|npx"` trên AGENTS/README/.claude/docs/scripts/CI
-- [ ] CI xanh trên PR — kiểm: `ci-ok`
 - [ ] (user) `pnpm install` ở thư mục chính sau khi pull; `run sw` vẫn chạy
+
+## Phát sinh
+
+- Lên pnpm 11/12 (máy đang 10.28.2; bản mới nhất 12.x đổi `onlyBuiltDependencies` thành `allowBuilds`).
 
 ## Nhật ký
 
@@ -75,3 +78,4 @@ Repo dùng pnpm thay npm: `pnpm-lock.yaml` thay `package-lock.json`; script, CI,
 - Quyết định: test Electron thật của lõi resolve `electron` từ `apps/studio/package.json` (pnpm không hoist ra gốc; trước đó test sẽ tự skip im lặng).
 - Quyết định: quyền `.claude/settings.json` cho phép từng lệnh `pnpm --filter … test/typecheck/build/exec tsc…`, không mở `pnpm:*` (sẽ gồm `pnpm add`/`dlx`).
 - Chưa kiểm: `pnpm studio` / `pnpm studio:watch` ở chế độ dev (e2e chạy bản build).
+- Tiêu chí "CI xanh" bỏ khỏi danh sách: `pr-merge.mjs` chặn merge khi `ci-ok` chưa xanh (skill todo: không có dòng tiêu chí về merge).
