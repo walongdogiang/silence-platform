@@ -1106,21 +1106,20 @@ export class SessionManager {
     const repick = pick !== null && (pick.model !== s.pick.model || pick.effort !== s.pick.effort);
     // Same CLI, same session that took the last turn: no delta, so the message need not wait for that
     // turn's end (T-178, ~1–3 s on a quick send). Its `user` record and start snapshot still do, below.
-    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !repick;
+    // A new model or effort keeps the CLI session (`setModel`), so it does not need the wait either.
+    const quick = closing !== undefined && s.inSync === true && cli === s.backend;
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
-    if (!quick) {
-      try {
-        if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
-        else if (repick) await this.applyPick(s, pick);
-        // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
-        delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
-      } catch (e) {
-        s.running = false;
-        this.pump();
-        throw e;
-      }
+    try {
+      if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
+      else if (repick) await this.applyPick(s, pick);
+      // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
+      if (!quick) delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
+    } catch (e) {
+      s.running = false;
+      this.pump();
+      throw e;
     }
     s.turn += 1;
     s.openTurn = s.turn;

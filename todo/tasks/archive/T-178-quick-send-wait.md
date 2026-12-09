@@ -30,7 +30,7 @@ Test tái hiện: `manager.test.ts` "a quick send on the same CLI does not wait�
 
 ## Thiết kế
 
-- **Đã chốt (a):** gửi không chờ khi cùng CLI, cùng phiên CLI đã nhận tin của lượt trước (`inSync`), không đổi model/effort. Khi đó delta chắc chắn rỗng nên không cần đọc `chat.jsonl`. Bản ghi `user` chờ `turn_end` lượt trước, các bản ghi sau xếp hàng sau nó (`chatGate`), bản chụp đầu lượt chờ cả hai; `decide` vốn giữ tool call đầu tới khi có bản chụp (T-163) nên AI không sửa được gì trước khi bản chụp cuối lượt trước xong. Cả ba CLI đều `decide: "callback"`; CLI khác vẫn chờ chụp trước khi gửi như cũ.
+- **Đã chốt (a):** gửi không chờ khi cùng CLI, cùng phiên CLI đã nhận tin của lượt trước (`inSync`); đổi model/effort vẫn đi nhanh (`setModel` của cả ba CLI giữ phiên). Khi đó delta chắc chắn rỗng nên không cần đọc `chat.jsonl`. Bản ghi `user` chờ `turn_end` lượt trước, các bản ghi sau xếp hàng sau nó (`chatGate`), bản chụp đầu lượt chờ cả hai; `decide` vốn giữ tool call đầu tới khi có bản chụp (T-163) nên AI không sửa được gì trước khi bản chụp cuối lượt trước xong. Cả ba CLI đều `decide: "callback"`; CLI khác vẫn chờ chụp trước khi gửi như cũ.
 - **Đã chốt (b):** bản chụp dùng index tạm chép từ index của repo thay vì index rỗng: `git add -A` chỉ băm file đổi (bash: 550 → 120 ms trên 621 file; repo này 150–270 → 70 ms). An toàn: mtime bản chép lùi 2 s (racy git chỉ kiểm nhiều hơn); có file assume-unchanged/skip-worktree thì dùng index rỗng; tắt `core.splitIndex`, `core.fsmonitor` cho lệnh `add`. Cây giữ đúng bit thực thi của file trong repo (`core.filemode=false` trên Windows làm index rỗng mất bit 755 — phát hiện khi đo).
 - **Đã chốt (c):** chụp `<n>-end` không chạy dọn bản chụp (dọn theo lượt, đã làm ở chụp đầu lượt): bớt 1–2 lệnh git trên đường chờ.
 - **Đã thử, bỏ:** chỉ tối ưu git (b, c) — đo bằng node trên repo test: đóng lượt ~700 ms cả trước và sau, phần lớn là ~10 lần gọi git × ~60 ms; không đủ, nên làm (a).
@@ -50,10 +50,18 @@ Test tái hiện: `manager.test.ts` "a quick send on the same CLI does not wait�
 - [x] Thứ tự `chat.jsonl` giữ `turn_end N` trước `user N+1`; tool call đầu lượt mới chờ bản chụp — kiểm: cùng test trên
 - [x] Bản chụp với index chép đúng như index rỗng, bắt được sửa ở file assume-unchanged/skip-worktree — kiểm: `vitest run src/git/snapshot.test.ts` → 12 pass; bỏ guard thì test assume-unchanged đỏ
 - [x] Typecheck + test lõi xanh — kiểm: `pnpm --filter @silence/core typecheck` sạch; `pnpm --filter @silence/core test` → 45 file, 556 pass, 13 skip
-- [ ] (user) Trên Studio thật: gửi liền tin thứ hai ngay khi AI vừa trả lời → tin đi ngay; audit `snapshot.closing_wait_ms` của lượt đó vẫn ghi số (nay là thời gian lượt trước đóng, không còn chặn gửi)
+- [x] Studio thật (Playwright, AI giả, repo 621 file, kịch bản tạm không commit): gửi tin ngay khi vừa có trả lời → có trả lời sau 120–370 ms (6 lần × 4 vòng); bản `main` cùng kịch bản 1.2–1.4 s
 
 ## Nhật ký
 
 ### 2026-12-10 · build/verify · Opus
 - Phát hiện: test racy (sửa cùng cỡ ngay sau khi ghi index) không đỏ khi bỏ lùi mtime — NTFS có mtime ns nên git vẫn thấy; giữ lùi mtime cho FS mtime thô.
 - Đo node, repo 621 file, chụp đầu + cuối: cũ ~710 ms, mới ~700 ms (phần git, trước khi làm (a)); sau (a) gửi liền không còn chờ phần này.
+
+### 2026-12-10 · verify trên Studio · Opus
+- Phát hiện: tin thứ hai của chat mới vẫn chậm (~1.1 s) vì Studio gửi model "opus" ở lượt 1 rồi bỏ model ở lượt 2 → bị coi là đổi model → đường chậm. Sửa: đổi model/effort không ép chờ.
+- Phát hiện: 1 lần trong ~20 lần chạy e2e, một lượt treo "Working" (bản có dòng debug); 14 lần sau không lặp lại, chưa rõ nguyên nhân — ghi Phát sinh.
+
+## Phát sinh
+
+- Một lần treo lượt khi gửi liền (e2e, ~1/20, chưa tái hiện lại): theo dõi; nếu gặp trên Studio thật thì mở việc fix kèm audit của chat đó.

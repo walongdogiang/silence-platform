@@ -559,10 +559,12 @@ describe("SessionManager", () => {
     await t.next((e) => e.type === "done");
     await atEnd;
     const before = t.events.length;
-    await t.client.call("session.prompt", { session_id: sid, text: "second" });
+    // A new model/effort (Studio sends one on the second message of a chat) keeps the quick path.
+    await t.client.call("session.prompt", { session_id: sid, text: "second", model: "sonnet", effort: "high" });
     const quick = await Promise.race([gotSecond.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 1000))]);
     expect(quick).toBe(true);
     expect(got).toEqual(["first", "second"]); // same CLI: nothing of the chat to resend
+    expect(t.calls.models.at(-1)).toBe("sonnet");
     await new Promise((r) => setTimeout(r, 50));
     expect(decided).toBe(false);
     expect(t.calls.snapshots).toEqual([1]); // turn 2's start snapshot waits for turn 1's end
