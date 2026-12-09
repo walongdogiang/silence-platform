@@ -2,15 +2,15 @@
 id: T-173
 title: Kiểm AI sẵn sàng trước khi giao việc / review
 type: feature
-status: in-progress
-phase: build
+status: done
+phase: verify
 area: [core, studio]
 size: S
 model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-173-cli-readiness
-pr:
+pr: 274
 created: 2026-12-09
 updated: 2026-12-10
 ---
@@ -45,24 +45,29 @@ Khi một AI phụ (reviewer tự động, AI con của `delegate`) không chạ
 
 ## Kế hoạch
 
-1. [ ] `CliNotFoundError` trong `backends/types.ts`; Codex, agy ném nó khi CLI không có · kiểm: test adapter hiện có xanh
-2. [ ] `runSide` reject `SideFailure(reason)`; `unready` + `noteUnready`; xoá ở `turn.end` completed · kiểm: test mới `autoReview.test.ts`
-3. [ ] Review: bỏ qua trước khi chạy (`not_installed` / `login`), lỗi khi chạy ghi đúng lý do · kiểm: test mới
-4. [ ] `runDelegate`: AI đã biết không chạy được → lỗi ngay, lời rõ, không tính lượt giao · kiểm: test mới
-5. [ ] Studio: `reviewReason` + i18n `review.why.not_installed` / `login` · kiểm: `ReviewCard.test.tsx`
-6. [ ] Docs: `protocol.md`, `chat.md`, comment `ReviewerState` · kiểm: `pnpm check:docs`
+1. [x] `CliNotFoundError` trong `backends/types.ts`; Codex, agy ném nó khi CLI không có · kiểm: test adapter hiện có xanh
+2. [x] `runSide` reject `SideFailure(reason)`; `unready` + `noteUnready`; xoá ở `turn.end` completed · kiểm: test mới `autoReview.test.ts`
+3. [x] Review: bỏ qua trước khi chạy (`not_installed` / `login`), lỗi khi chạy ghi đúng lý do · kiểm: test mới
+4. [x] `runDelegate`: AI đã biết không chạy được → lỗi ngay, lời rõ, không tính lượt giao · kiểm: test mới
+5. [x] Studio: `reviewReason` + i18n `review.why.not_installed` / `login` · kiểm: `ReviewCard.test.tsx`
+6. [x] Docs: `protocol.md`, `chat.md`, comment `ReviewerState` · kiểm: `pnpm check:docs`
 
 ## Tiêu chí xong
 
-- [ ] Reviewer chưa cài / chưa đăng nhập: thẻ ghi lý do đúng; lần review sau trong 5 phút bỏ qua trước khi chạy, không tính lượt trong ngày — kiểm: `pnpm --filter @silence/core exec vitest run src/review/autoReview.test.ts`
-- [ ] `delegate` tới AI đã biết hết quota / chưa cài / chưa đăng nhập: lỗi ngay, lời nêu lý do — kiểm: như trên (test delegate)
-- [ ] Typecheck lõi + Studio xanh — kiểm: `pnpm --filter @silence/core typecheck`, `pnpm --filter @silence/studio exec tsc --noEmit -p .`
-- [ ] vitest Studio xanh — kiểm: `pnpm --filter @silence/studio test`
-- [ ] Docs hợp lệ — kiểm: `pnpm check:docs`
-- [ ] Test lõi xanh — kiểm: `ci-ok` của PR
+- [x] Reviewer chưa cài / chưa đăng nhập: thẻ ghi lý do đúng; lần review sau trong 5 phút bỏ qua trước khi chạy, không tính lượt trong ngày — kiểm: `vitest run src/review/autoReview.test.ts` → 23 pass (test T-173 mới)
+- [x] `delegate` tới AI đã biết hết quota / chưa cài / chưa đăng nhập: lỗi ngay, lời nêu lý do — kiểm: `vitest run src/delegate/delegate.test.ts` → xanh (test T-173 mới); cùng codex/agy test: 85 pass
+- [x] Typecheck lõi + Studio xanh — kiểm: `pnpm --filter @silence/core typecheck`, `pnpm --filter @silence/studio exec tsc --noEmit -p .` → sạch
+- [x] vitest Studio xanh — kiểm: `pnpm --filter @silence/studio test` → 507 pass
+- [x] Docs hợp lệ — kiểm: `pnpm check:docs` → OK 30 file
+- [ ] Test lõi xanh — kiểm: `ci-ok` của PR #274
 - [ ] (user) Gỡ đăng nhập Codex, đặt Codex làm reviewer, sửa file: thẻ review ghi "this AI is not logged in"
 
 ## Nhật ký
 
 ### 2026-12-10 · design → build · Opus
 - Quyết định: tự rà đề xuất theo yêu cầu user, không qua cổng duyệt (user cho tự làm tới merge).
+- Phát hiện: Claude báo `auth_required` cả khi dùng nguồn đăng nhập khác gói thuê bao → thẻ ghi "not logged in", hơi lệch chữ, chấp nhận.
+
+## Phát sinh
+
+- Luật đoán lỗi đăng nhập của agy (`/auth/` trong `agy/index.ts`) rộng, có thể nhận nhầm → bỏ agy làm AI phụ 5 phút.

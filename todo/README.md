@@ -21,7 +21,6 @@ Mã tiếp theo: T-187
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-173 Kiểm AI sẵn sàng trước khi giao việc / review · [chi tiết](tasks/T-173-cli-readiness.md)
 
 
 
