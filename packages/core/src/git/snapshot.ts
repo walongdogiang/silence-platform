@@ -20,13 +20,28 @@ const CHUNK = 100;
 export type SnapshotName = number | `${number}-end` | `rewind-${number}`;
 export type FileChange = "added" | "modified" | "deleted";
 
-function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string | null> {
+// Each git process costs ~80–100 ms to start on Windows, so a turn's snapshots keep the number of
+// calls low (T-184): no separate `rev-parse --verify` before a command that fails on its own when
+// the snapshot is missing, and refs are deleted in one `update-ref --stdin`.
+function run(cwd: string, args: string[], env: Record<string, string> = {}, input?: string): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
-    execFile("git", args, { cwd, env: { ...process.env, ...env }, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
-      resolve(err ? null : stdout.replace(/\s+$/, ""));
+    const child = execFile("git", args, { cwd, env: { ...process.env, ...env }, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+      resolve({ ok: !err, out: (stdout ?? "").replace(/\s+$/, "") });
     });
+    if (input !== undefined) {
+      child.stdin?.on("error", () => {}); // git exiting early (EPIPE) shows up as a failed command, not a crash
+      child.stdin?.end(input);
+    }
   });
 }
+
+async function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string | null> {
+  const r = await run(cwd, args, env);
+  return r.ok ? r.out : null;
+}
+
+/** `<ref>^{tree}` of a snapshot, for commands that fail on their own when it is missing. */
+const treeOf = (session: string, name: SnapshotName) => `${snapshotRef(session, name)}^{tree}`;
 
 /** Full ref of a snapshot. Throws on a name that could escape `refs/silence/snap/<chat>/`. */
 export function snapshotRef(session: string, name: SnapshotName | string): string {
@@ -63,8 +78,8 @@ async function seedIndex(root: string, gd: string, idx: string): Promise<void> {
 }
 
 /** Tree of the workspace now (tracked + untracked, not ignored), via a temporary index. `null` outside git. */
-async function worktreeTree(root: string, tag: string): Promise<string | null> {
-  const gd = await git(root, ["rev-parse", "--absolute-git-dir"]);
+async function worktreeTree(root: string, tag: string, gitDir?: string): Promise<string | null> {
+  const gd = gitDir ?? (await git(root, ["rev-parse", "--absolute-git-dir"]));
   if (!gd) return null;
   const idx = path.join(gd, `silence-${tag}-${process.pid}-${Date.now()}.idx`);
   try {
@@ -82,7 +97,11 @@ async function worktreeTree(root: string, tag: string): Promise<string | null> {
 /** Snapshot the workspace; returns the ref name, or null when it is not a git repo (nothing to undo). */
 export async function takeSnapshot(root: string, session: string, name: SnapshotName): Promise<string | null> {
   const full = snapshotRef(session, name);
-  const tree = await worktreeTree(root, "snap");
+  // Git dir and HEAD in one call. An unborn HEAD (no commit yet) exits 1 but still prints the git dir;
+  // outside git nothing is printed.
+  const [gd, parent] = (await run(root, ["rev-parse", "--absolute-git-dir", "--verify", "-q", "HEAD"])).out.split(/\r?\n/);
+  if (!gd) return null;
+  const tree = await worktreeTree(root, "snap", gd);
   if (!tree) return null;
   const env = {
     GIT_AUTHOR_NAME: "5ilence",
@@ -90,7 +109,6 @@ export async function takeSnapshot(root: string, session: string, name: Snapshot
     GIT_COMMITTER_NAME: "5ilence",
     GIT_COMMITTER_EMAIL: "snapshot@5ilence.local",
   };
-  const parent = await git(root, ["rev-parse", "-q", "--verify", "HEAD"]);
   const commit = await git(root, ["commit-tree", tree, "-m", "5ilence snapshot", ...(parent ? ["-p", parent] : [])], env);
   if (!commit) return null;
   if ((await git(root, ["update-ref", full, commit])) === null) return null;
@@ -136,7 +154,19 @@ async function pruneSnapshots(root: string, session: string): Promise<void> {
     ...names.filter((n) => /^\d+(-end)?$/.test(n) && dropTurns.has(Number.parseInt(n, 10))),
     ...rewinds.slice(0, Math.max(0, rewinds.length - KEEP_REWIND_SNAPSHOTS)),
   ];
-  for (const n of drop) await git(root, ["update-ref", "-d", snapshotRef(session, n)]);
+  await deleteRefs(root, session, drop);
+}
+
+/**
+ * Delete snapshot refs; returns how many went. One transaction (a ref already gone does not fail it);
+ * if it fails anyway (a ref locked by another git), one by one as before T-184, so the rest still go.
+ */
+async function deleteRefs(root: string, session: string, names: string[]): Promise<number> {
+  if (!names.length) return 0;
+  if ((await run(root, ["update-ref", "--stdin"], {}, names.map((n) => `delete ${snapshotRef(session, n)}\n`).join(""))).ok) return names.length;
+  let n = 0;
+  for (const name of names) if ((await git(root, ["update-ref", "-d", snapshotRef(session, name)])) !== null) n++;
+  return n;
 }
 
 /**
@@ -145,11 +175,7 @@ async function pruneSnapshots(root: string, session: string): Promise<void> {
  */
 export async function deleteSnapshots(root: string, session: string): Promise<number> {
   if (!SAFE.test(session)) return 0;
-  let n = 0;
-  for (const name of await snapshotNames(root, session)) {
-    if ((await git(root, ["update-ref", "-d", snapshotRef(session, name)])) !== null) n++;
-  }
-  return n;
+  return deleteRefs(root, session, await snapshotNames(root, session));
 }
 
 /** Whether the snapshot exists. */
@@ -170,10 +196,10 @@ export async function restoreSnapshot(root: string, session: string, name: Snaps
  * this is not a git repo.
  */
 export async function diffFiles(root: string, session: string, from: SnapshotName, to?: SnapshotName): Promise<Array<{ path: string; change: FileChange }> | null> {
-  const a = await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, from)}^{tree}`]);
-  if (!a) return null;
-  const b = to === undefined ? await worktreeTree(root, "diff") : await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, to)}^{tree}`]);
+  const a = treeOf(session, from);
+  const b = to === undefined ? await worktreeTree(root, "diff") : treeOf(session, to);
   if (!b) return null;
+  // A missing snapshot makes diff-tree fail → null.
   const out = await git(root, ["diff-tree", "-r", "-z", "--no-renames", "--name-status", a, b]);
   if (out === null) return null;
   const parts = out.split("\0").filter((x) => x !== "");
@@ -192,7 +218,8 @@ export async function diffFiles(root: string, session: string, from: SnapshotNam
  * automatic review (T-103.8) so a review sees only this turn, not everything uncommitted.
  */
 export async function turnDiff(root: string, session: string, turn: number, maxChars: number): Promise<{ files: Array<{ path: string; added: number; removed: number }>; diff: string; cut: boolean } | null> {
-  const a = await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, turn)}^{tree}`]);
+  // Tree id resolved once: both diff-tree calls below must compare the same snapshot.
+  const a = await git(root, ["rev-parse", "-q", "--verify", treeOf(session, turn)]);
   if (!a) return null;
   const b = await worktreeTree(root, "review");
   if (!b) return null;
@@ -222,9 +249,14 @@ export async function changedSince(root: string, session: string, turn: number):
  * has no entry. `null` when the snapshot is missing or this is not a git repo.
  */
 export async function blobsAt(root: string, session: string, paths: string[], name?: SnapshotName): Promise<Map<string, string> | null> {
-  const tree = name === undefined ? await worktreeTree(root, "blobs") : await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, name)}^{tree}`]);
   const top = await repoTop(root);
-  if (!tree || !top) return null;
+  return top ? blobsIn(root, top, session, paths, name) : null;
+}
+
+async function blobsIn(root: string, top: string, session: string, paths: string[], name?: SnapshotName): Promise<Map<string, string> | null> {
+  // With paths, ls-tree fails on a missing snapshot; without any, check that it exists.
+  const tree = name === undefined ? await worktreeTree(root, "blobs") : paths.length ? treeOf(session, name) : await git(root, ["rev-parse", "-q", "--verify", treeOf(session, name)]);
+  if (!tree) return null;
   const out = new Map<string, string>();
   for (let i = 0; i < paths.length; i += CHUNK) {
     const chunk = paths.slice(i, i + CHUNK).map((p) => `:(literal)${p}`);
@@ -243,11 +275,11 @@ export async function blobsAt(root: string, session: string, paths: string[], na
  * --worktree`, the index is not touched); absent there → deleted. Returns how many were written and removed.
  */
 export async function restorePaths(root: string, session: string, name: SnapshotName, paths: string[]): Promise<{ restored: string[]; removed: string[] }> {
-  const at = await blobsAt(root, session, paths, name);
-  if (!at) throw new Error(`no snapshot ${name}`);
-  const full = snapshotRef(session, name);
   const top = await repoTop(root);
   if (!top) throw new Error("not a git repo");
+  const at = await blobsIn(root, top, session, paths, name);
+  if (!at) throw new Error(`no snapshot ${name}`);
+  const full = snapshotRef(session, name);
   const restored = paths.filter((p) => at.has(p));
   const removed = paths.filter((p) => !at.has(p));
   for (let i = 0; i < restored.length; i += CHUNK) {
