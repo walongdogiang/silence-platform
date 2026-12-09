@@ -42,7 +42,6 @@ Mã tiếp theo: T-187
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
-- T-185 Review tự động taint chat chính khi AI review đã đọc nội dung từ ngoài (web, MCP) mà nhận xét của nó được đưa cho AI viết; giờ chỉ AI review tự siết, chat chính thì không (`manager.ts::reviewTurn`, view `tainted` → `taint(s, "review")`); nhỏ, Sonnet được (phát sinh T-162)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
 - T-182 Tìm hiểu điều khiển từ điện thoại qua Remote Control của app Claude (và ChatGPT cho Codex) với phiên chạy bằng Agent SDK, như ShanFlow làm; nếu dùng được thì có thể thay T-014–T-017 (WebSocket, PWA, đẩy thông báo, Tailscale). Kết luận + đề xuất, chưa code; tra tài liệu Claude bằng `/search-claude` (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)

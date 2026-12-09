@@ -420,4 +420,30 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
     expect(t.events.some((e) => e.type === "verify" && !e.ok && e.final)).toBe(true);
     expect(sides(t.all)).toHaveLength(0);
   }, 120_000);
+
+  it("a reviewer that read outside content taints the chat when its findings go to the writer (T-185)", async () => {
+    const t = await setup({
+      reviewer: (st) => {
+        st.hooks.emit({ type: "tool.end", callId: "w1", ok: true, output: "page", untrusted: true });
+        say(st, reviewWith([BUG]));
+      },
+    });
+    await t.turn({ auto_review: "every", reviewers: [CODEX] });
+    expect((await t.records()).filter((r) => r.type === "taint").map((r) => (r as { source?: string }).source)).toEqual(["review"]);
+    expect((await new ChatLog(t.dataDir).state(t.sid)).tainted).toBe(true);
+  }, 60_000);
+
+  it("a reviewer that read only local files, or found nothing to hand over, leaves the chat untainted (T-185)", async () => {
+    const clean = await setup({ reviewer: (st) => say(st, reviewWith([BUG])) });
+    await clean.turn({ auto_review: "every", reviewers: [CODEX] });
+    expect((await clean.records()).some((r) => r.type === "taint")).toBe(false);
+    const empty = await setup({
+      reviewer: (st) => {
+        st.hooks.emit({ type: "tool.end", callId: "w1", ok: true, output: "page", untrusted: true });
+        say(st, reviewWith([]));
+      },
+    });
+    await empty.turn({ auto_review: "every", reviewers: [CODEX] });
+    expect((await empty.records()).some((r) => r.type === "taint")).toBe(false);
+  }, 60_000);
 });
