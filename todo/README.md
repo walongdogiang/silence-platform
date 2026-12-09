@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-167
+Mã tiếp theo: T-169
 
 ## Now
 
@@ -48,6 +48,8 @@ Mã tiếp theo: T-167
 - T-161 Luật `never_remember` (`default_policy.yaml`) không được lõi TS dùng: thẻ hỏi vẫn có "Luôn cho phép" cho `SECRET_READ`, `FS_DELETE`, `GIT_DESTRUCTIVE`… và luật allow vẫn phủ chúng (trừ đỏ), trong khi `docs/security/permissions.md` nói luôn hỏi lại; quyết định sản phẩm có bỏ nút với các mã này không; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
 - T-163 Tin tới AI chậm 1–10 s mỗi lượt vì chụp điểm hoàn tác bằng git: đo trên app thật, rồi gửi tin song song với lúc chụp; chụp hỏng thì báo · [chi tiết](tasks/T-163-turn-snapshot-latency.md)
 - T-162 Taint hết khi sang lượt mới (`manager.ts` đặt lại `tainted` mỗi lượt) trong khi nội dung bị nhiễm vẫn nằm trong lịch sử chat, nên lượt sau lệnh shell không còn bị hỏi; cân nhắc giữ taint theo chat hoặc tới khi user xác nhận; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
+- T-167 [kit] Dọn worktree xét PR đã merge: luật "không có commit ngoài `origin/main`" (skill `todo` → Dọn worktree) không bao giờ đạt khi PR squash merge, nên worktree đã xong không được tự dọn (2026-12-09: 8 worktree đã merge, sạch, vẫn nằm lại)
+- T-168 [kit] `scripts/pr-merge.mjs` chạy từ trong worktree của việc thì bỏ qua xoá nhánh/worktree ("skipping local delete") → worktree nằm lại; gỡ worktree từ thư mục chính sau khi merge, Windows khoá thư mục (phiên đang đứng trong đó) thì báo rõ để dọn sau
 - T-160 [kit] Pha design của skill `todo`: quyết định kiến trúc / bảo mật / khó hoàn tác thì tự chạy phản biện độc lập (subagent chỉ nhận bài toán + dữ kiện, phần "Phản biện độc lập" của `/phan-bien`) trước cổng duyệt, thay vì chờ user bảo "rà lại" nhiều lần (T-152: 3 lần tự rà vẫn sót 2 lỗ, phản biện độc lập tìm ra)
 
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8
