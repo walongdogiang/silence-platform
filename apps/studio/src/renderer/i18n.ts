@@ -404,7 +404,7 @@ const en = {
   "perm.source.delegate": "AI review (new session)",
   "perm.source.verify": "The repo's verify command",
   "perm.source.hook": "A hook",
-  "perm.tainted": "This turn already read outside content (web, MCP); the call may follow instructions hidden in it.",
+  "perm.tainted": "Earlier in this chat the AI read outside content (web, MCP, another AI's answer); the call may follow instructions hidden in it.",
   "permmenu.label": "Permission mode",
   "permmenu.needsCore": "Needs the core, which is not running (see Output)",
   "permmenu.bypassOff": "Turn it on in Settings → Permissions",
