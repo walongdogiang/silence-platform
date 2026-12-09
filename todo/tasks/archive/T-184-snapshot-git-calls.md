@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: [T-183]
 branch: chore/T-184-snapshot-git-calls
-pr: PRNUM
+pr: 267
 created: 2026-12-10
 updated: 2026-12-10
 ---
