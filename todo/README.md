@@ -21,7 +21,6 @@ Mã tiếp theo: T-183
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-180 Tìm kiếm toàn văn mọi chat (tin user + AI, kể cả lưu trữ; bấm mở và cuộn tới) · [chi tiết](tasks/T-180-chat-search.md)
 
 
 

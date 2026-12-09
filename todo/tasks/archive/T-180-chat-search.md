@@ -2,15 +2,15 @@
 id: T-180
 title: Tìm kiếm toàn văn mọi chat
 type: feature
-status: in-progress
-phase: build
+status: done
+phase: verify
 area: [core, studio]
 size: M
 model: opus
 model-build:
 depends: []
 branch: feat/T-180-chat-search
-pr:
+pr: 262
 created: 2026-12-09
 updated: 2026-12-09
 ---
