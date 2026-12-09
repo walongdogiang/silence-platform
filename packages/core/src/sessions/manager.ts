@@ -13,7 +13,7 @@ import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
-import { createWorktree, discardWorktree, findWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -483,11 +483,14 @@ export class SessionManager {
       if (reason) worktree = await createWorktree(root, personal.projectName ?? path.basename(root), reason, this.o.worktreeBase);
     }
     const workCwd = worktree && root ? path.join(worktree.path, path.relative(root, path.resolve(cwd))) : path.resolve(cwd);
+    // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
+    const split = Boolean(worktree);
+    if (!worktree && root) worktree = (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase)) ?? undefined;
 
     const s = {
       id,
       cwd: workCwd,
-      root,
+      root: worktree && !split ? worktree.root : root,
       ...(worktree ? { worktree } : {}),
       queued: false,
       backend: backendId,
@@ -560,7 +563,7 @@ export class SessionManager {
       throw e;
     }
     this.track(this.o.audit.append({ session: id, kind: "personal", detail: { ...personalSummary(personal) } }));
-    if (worktree) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
+    if (worktree && split) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
     return {
       session_id: id,
       personal: personalSummary(personal),
@@ -938,6 +941,16 @@ export class SessionManager {
     if (forked) forked.turn = copied;
     this.track(this.o.audit.append({ session: r.session_id, kind: "session.fork", detail: { from: s.id, ...(typeof keep === "number" ? { keep_user_turns: keep } : {}) } }));
     return { session_id: r.session_id };
+  }
+
+  /** Base and reason recorded when the worktree at `dir` was made (any chat: a fork shares it). */
+  private async worktreeRecord(dir: string): Promise<{ base?: string; reason?: WorktreeReason } | null> {
+    const recs = await this.o.audit.query(undefined, Number.MAX_SAFE_INTEGER);
+    const rec = [...recs].reverse().find((e) => e.kind === "worktree.create" && typeof e.path === "string" && samePath(e.path, dir));
+    if (!rec) return null;
+    const d = rec.detail ?? {};
+    const reason = d.reason === "forced" || d.reason === "other_running" || d.reason === "dirty" ? d.reason : undefined;
+    return { ...(typeof d.base === "string" ? { base: d.base } : {}), ...(reason ? { reason } : {}) };
   }
 
   /** `backfill` on reopen; a failure is audited and never stops the chat from opening. */

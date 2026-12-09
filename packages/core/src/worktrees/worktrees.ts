@@ -92,6 +92,9 @@ export async function newFileLines(file: string): Promise<number> {
 
 /** What the worktree changed since it was made: committed and uncommitted, new files included. */
 export async function worktreeChanges(w: WorktreeInfo): Promise<{ files: FileChange[]; commits: number }> {
+  // Another chat in the same worktree (a fork) may have merged since (T-166): count from what the base has now.
+  const since = await mergeBase(w);
+  if (since) w.baseSha = since;
   const files: FileChange[] = [];
   const numstat = await git(w.path, ["diff", "--numstat", "--no-renames", w.baseSha]);
   for (const line of numstat.ok ? numstat.out.split("\n") : []) {
@@ -120,6 +123,13 @@ export interface MergeResult {
  * checkout. A conflict aborts the merge and lists the files; the main checkout is left as it was.
  */
 export async function mergeWorktree(w: WorktreeInfo, title: string): Promise<MergeResult> {
+  // The agent may have switched the worktree to another branch (T-166): its work is not on `w.branch`,
+  // and merging that would report success with nothing merged.
+  const on = await git(w.path, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (!on.ok || on.out !== w.branch) {
+    const where = on.ok && on.out ? `on ${on.out}` : "not on a branch";
+    return { ok: false, message: `the worktree is ${where}, not ${w.branch}; switch it back to ${w.branch} to merge` };
+  }
   await git(w.path, ["add", "-A"]);
   const staged = await git(w.path, ["diff", "--cached", "--quiet"]);
   if (!staged.ok) {
@@ -129,7 +139,9 @@ export async function mergeWorktree(w: WorktreeInfo, title: string): Promise<Mer
   const cur = await git(w.root, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (cur.ok && cur.out !== w.base) return { ok: false, message: `the main checkout is on ${cur.out}, not ${w.base}; switch back to ${w.base} to merge` };
   const tip = await git(w.path, ["rev-parse", "HEAD"]);
-  const merge = await git(w.root, ["merge", "--no-ff", "--no-edit", "-m", `Merge ${w.branch} (5ilence chat)`, w.branch]);
+  const pending = await git(w.root, ["rev-list", "--count", `${w.base}..${w.branch}`]);
+  if (pending.ok && pending.out === "0") return { ok: false, message: `nothing to merge: ${w.base} already has everything on ${w.branch}` };
+  const merge =await git(w.root, ["merge", "--no-ff", "--no-edit", "-m", `Merge ${w.branch} (5ilence chat)`, w.branch]);
   if (merge.ok) {
     // Everything up to the merged tip is in the base now: the card counts only what comes after.
     if (tip.ok && tip.out) w.baseSha = tip.out;
@@ -210,6 +222,35 @@ export async function removeIfDone(w: FoundWorktree): Promise<{ removed: true } 
   if (!rm.ok) return { removed: false, reason: "failed", message: rm.out.slice(0, 300) };
   await git(w.root, ["branch", "-D", w.branch]);
   return { removed: true };
+}
+
+/**
+ * Last commit of the worktree's branch that is in its base: the split point, or the branch tip of the
+ * last merge (`--no-ff` makes it an ancestor of the base). Null when git cannot tell.
+ */
+async function mergeBase(w: Pick<WorktreeInfo, "root" | "base" | "branch">): Promise<string | null> {
+  const r = await git(w.root, ["merge-base", w.base, w.branch]);
+  return r.ok && r.out ? r.out : null;
+}
+
+/**
+ * The worktree of a chat that is not new (T-166): reopened after a restart, or forked from a chat that
+ * worked in it. `known` gives the base and reason recorded when the worktree was made; without it the
+ * base is the branch of the main checkout now.
+ */
+export async function restoreWorktree(cwd: string, known: (path: string) => Promise<{ base?: string; reason?: WorktreeReason } | null>, base = worktreeBase()): Promise<WorktreeInfo | null> {
+  const found = await findWorktree(cwd, base);
+  if (!found) return null;
+  const rec = await known(found.path).catch(() => null);
+  let b = rec?.base;
+  if (!b) {
+    const cur = await git(found.root, ["symbolic-ref", "--short", "-q", "HEAD"]);
+    if (!cur.ok || !cur.out) return null;
+    b = cur.out;
+  }
+  const sha = await mergeBase({ root: found.root, base: b, branch: found.branch });
+  if (!sha) return null;
+  return { path: found.path, branch: found.branch, base: b, baseSha: sha, root: found.root, reason: rec?.reason ?? "forced" };
 }
 
 /** Remove the worktree folder and its branch (the work in it is lost). */
