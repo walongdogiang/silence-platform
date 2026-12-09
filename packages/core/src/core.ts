@@ -70,6 +70,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
+    // Only the real Studio core writes merge commit messages with a model; tests and fake-ai runs do not.
+    aiCommitMessage: opts.sessions?.aiCommitMessage ?? opts.host === "electron-utility",
     ...(opts.sessions?.worktreeBase ? { worktreeBase: opts.sessions.worktreeBase } : {}),
     ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
     ...(opts.sessions?.maxConcurrent ? { maxConcurrent: opts.sessions.maxConcurrent } : {}),

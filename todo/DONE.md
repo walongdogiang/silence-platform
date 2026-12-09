@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-09 · T-180 Tìm kiếm toàn văn mọi chat: ô Search ở lịch sử tìm cả trong tin user và câu trả lời AI (kể cả chat lưu trữ, không phân biệt dấu), bấm kết quả mở chat và cuộn tới tin · PR #262 · [chi tiết](tasks/archive/T-180-chat-search.md)
+2026-12-09 · T-174 Commit message do AI viết khi gộp worktree · PR #261 · [chi tiết](tasks/archive/T-174-ai-commit-msg.md)
 2026-12-09 · T-163 Tin tới AI ngay: chụp điểm hoàn tác đầu lượt song song, lệnh đầu của AI chờ chụp xong, chụp hỏng thì báo trong chat, audit ghi số ms · PR #255 · [chi tiết](tasks/archive/T-163-turn-snapshot-latency.md)
 2026-12-09 · T-152.4 Ảnh chụp cho model đọc: browser_screenshot, ảnh tới Claude, Codex, agy · PR #256 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.4-model-screenshots.md)
 2026-12-09 · T-152 Trình duyệt cho agent trong Studio (5 việc con) · PR #256 · [chi tiết](tasks/archive/T-152-agent-browser/README.md)

@@ -118,6 +118,8 @@ export interface SessionManagerOptions {
   externalMessages?: (sessionId: string, dir?: string) => Promise<TranscriptMessage[]>;
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
+  /** Write the worktree-merge commit message with a model call (T-174). Off unless set or `oneShot` is injected, so tests never call Claude. */
+  aiCommitMessage?: boolean;
   /** Injected in tests; default `takeSnapshot`. */
   snapshot?: (root: string, session: string, name: SnapshotName) => Promise<string | null>;
   /** Injected in tests; default `turnDiff` (automatic review, T-103.8). */
@@ -1378,7 +1380,8 @@ export class SessionManager {
     const s = this.get(p.session_id);
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "wait for the turn to finish before merging");
-    const res = await mergeWorktree(s.worktree, str(p.title) ?? "chat changes");
+    const ai = this.o.oneShot ?? (this.o.aiCommitMessage ? (system: string, prompt: string, o: { model?: string; cwd: string }) => claudeOneShot(system, prompt, o) : undefined);
+    const res = await mergeWorktree(s.worktree, str(p.title) ?? "chat changes", ai ? { oneShot: ai } : undefined);
     await this.o.audit.append({ session: s.id, kind: "worktree.merge", path: s.worktree.path, detail: { branch: s.worktree.branch, base: s.worktree.base, ...res } });
     return res;
   }
