@@ -32,6 +32,18 @@ describe("QuestionCard", () => {
     expect(out).toMatch(/<button type="button" class="perm-btn perm-ghost">Skip/);
   });
 
+  it("marks the recommended option with a badge but never preselects it (T-171)", () => {
+    const rec: Question = { ...color, options: [{ label: "Red", description: "" }, { label: "Blue", description: "cool", recommended: true }] };
+    const out = card([rec]);
+    expect(out).toContain('class="q-option q-rec"');
+    expect(out).toContain('<span class="q-label">Blue<span class="q-rec-badge">Recommended</span></span>');
+    expect(out.match(/q-rec-badge/g)).toHaveLength(1);
+    // Nothing chosen: every option unchecked, Send disabled.
+    expect(out).not.toContain('aria-checked="true"');
+    expect(out.match(/aria-checked="false"/g)).toHaveLength(2);
+    expect(out).toMatch(/<button type="button" class="perm-btn perm-allow" disabled="">Send/);
+  });
+
   it("speaks Vietnamese and shows a send error", () => {
     const out = card([color], "en", true);
     expect(out).toContain("Claude is asking");
