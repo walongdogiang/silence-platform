@@ -190,7 +190,7 @@ Quy tắc cho "Duyệt + tự sửa file":
 | S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`usageRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout). TS và Rust cùng đổi | 1–2 |
 | S3 | **Task list**: tool `update_todos{items:[{content,status}]}` → event `todos`. `TodoList` ghim dưới lượt cuối và trong rail. Plan card dùng `done/total` thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, runtime (`modes.rs` SYSTEM, `plan.rs`), protocol, eval mới | 2 |
 | Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, `gateway.rs` | 3 |
-| S4 | **Background tasks**: shell `run_in_background`, registry process, RPC `task.list`/`task.kill`, event `task_update`. Rail hiện lệnh đang chạy, nút ■, "N finished". Sub-agent đang chạy | tools, runtime, sandbox (Job Object) | 5 |
+| S4 | **Background tasks**: shell `run_in_background`, registry process, RPC `task.list`/`task.kill`, event `task_update`. Rail hiện lệnh đang chạy, nút ■, "N finished". Sub-agent đang chạy; gồm cả AI `delegate`/review đang chạy nền, chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
 | S5 | **Cost/Audit**: tổng theo session (không phải toàn cục như `cost.summary`), panel audit | runtime, renderer | 6 |
 | — | Create PR, Remote/cloud | ngoài v1 (không bind LAN, commit/push phải hỏi) | sau v1 |
 
