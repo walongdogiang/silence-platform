@@ -3,19 +3,21 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-09 · T-152.4 Ảnh chụp cho model đọc: browser_screenshot, ảnh tới Claude, Codex, agy · PR #256 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.4-model-screenshots.md)
+2026-12-09 · T-152 Trình duyệt cho agent trong Studio (5 việc con) · PR #256 · [chi tiết](tasks/archive/T-152-agent-browser/README.md)
 2026-12-09 · T-171 Thẻ câu hỏi đánh dấu phương án khuyến nghị: lõi bỏ đuôi "(Recommended)" và đánh dấu, Studio hiện huy hiệu, không chọn sẵn · PR #254 · [chi tiết](tasks/archive/T-171-question-recommended-option.md)
-2026-12-09 · T-152.5 agy nhận công cụ lõi (delegate + trình duyệt) qua cầu nối MCP stdio + named pipe có token, duyệt theo vé, lệnh dài qua core_wait · PR #249 · [chi tiết](tasks/T-152-agent-browser/T-152.5-agy-core-tools.md)
+2026-12-09 · T-152.5 agy nhận công cụ lõi (delegate + trình duyệt) qua cầu nối MCP stdio + named pipe có token, duyệt theo vé, lệnh dài qua core_wait · PR #249 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.5-agy-core-tools.md)
 2026-12-09 · T-166 Vá worktree sau khi tách: mở lại / fork chat mất thẻ gộp, gộp báo thành công giả · PR #247 · [chi tiết](tasks/archive/T-166-worktree-after-split.md)
 2026-12-09 · T-169 Chuyển monorepo từ npm sang pnpm (pnpm 10.28.2, kho chung cho mọi worktree; script, CI, kit, docs dùng pnpm) · PR #244 · [chi tiết](tasks/archive/T-169-pnpm.md)
-2026-12-09 · T-152.3 Agent mở app Electron của project (browser_open_app, hỏi lần đầu mỗi app mỗi chat, dữ liệu app ở thư mục tạm, dọn app sót khi lõi khởi động) · PR #242 · [chi tiết](tasks/T-152-agent-browser/T-152.3-electron-app.md)
+2026-12-09 · T-152.3 Agent mở app Electron của project (browser_open_app, hỏi lần đầu mỗi app mỗi chat, dữ liệu app ở thư mục tạm, dọn app sót khi lõi khởi động) · PR #242 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.3-electron-app.md)
 2026-12-09 · T-155 Lõi chết giữa chừng thì giao diện biết ngay, lõi tự khởi động lại (tối đa 3 lần / 10 phút) và có nút Restart core · PR #240 · [chi tiết](tasks/archive/T-155-core-exit-notice.md)
 2026-12-09 · T-107 Thẻ duyệt hết hạn khi CLI sập hoặc lượt kết thúc: thành từ chối, không treo, trả lời muộn không tới tiến trình nào · PR #238 · [chi tiết](tasks/archive/T-107-stale-approval-on-cli-restart.md)
 2026-12-09 · T-165 Nút "Mở trong VS Code" cho thư mục / file đang xem trong Studio · PR #236 · [chi tiết](tasks/archive/T-165-open-in-vscode.md)
 2026-12-08 · T-156 Chat tua lại hết vẫn ở thanh bên và mở lại được để bấm "Undo rewind" · PR #231 · [chi tiết](tasks/archive/T-156-rewind-empty-sidebar.md)
 2026-12-08 · T-159 Test e2e Dừng lúc đạt lúc hỏng: hạn chờ 5 s quá ngắn cho điểm hoàn tác git mỗi lượt, nới thành 20 s · PR #230 · [chi tiết](tasks/archive/T-159-stop-e2e-flaky.md)
-2026-12-09 · T-152.2 Trình duyệt cho Claude và Codex: bộ chạy Edge/Chrome, 4 công cụ, chặn ra ngoài máy, tab Browser · PR #233 · [chi tiết](tasks/T-152-agent-browser/T-152.2-browser-tools.md)
+2026-12-09 · T-152.2 Trình duyệt cho Claude và Codex: bộ chạy Edge/Chrome, 4 công cụ, chặn ra ngoài máy, tab Browser · PR #233 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.2-browser-tools.md)
 2026-12-08 · T-154 AGENTS.md: kiểm Studio trên app thật bằng Playwright trước, điều khiển máy chỉ khi Playwright không với tới · PR #226
-2026-12-08 · T-152.1 Luật quyền cho công cụ trình duyệt của agent (Ask/Plan, cổng localhost, taint, tên luật ở Codex) · PR #228 · [chi tiết](tasks/T-152-agent-browser/T-152.1-browser-permissions.md)
+2026-12-08 · T-152.1 Luật quyền cho công cụ trình duyệt của agent (Ask/Plan, cổng localhost, taint, tên luật ở Codex) · PR #228 · [chi tiết](tasks/archive/T-152-agent-browser/T-152.1-browser-permissions.md)
 2026-12-08 · T-148 Nút "Undo rewind" không còn bị che sau khi tua lại toàn bộ hội thoại · PR #222 · [chi tiết](tasks/archive/T-148-undo-rewind-covered.md)
 2026-12-08 · T-153 Menu model trống khi lõi khởi động chậm hơn giao diện · PR #223 · [chi tiết](tasks/archive/T-153-core-late-start.md)
 2026-12-08 · T-149 Xoá chat dọn luôn ảnh chụp tua code của chat · PR #220 · [chi tiết](tasks/archive/T-149-delete-chat-snapshots.md)

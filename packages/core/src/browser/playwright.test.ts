@@ -187,4 +187,21 @@ describe("real browser (Edge/Chrome)", () => {
     expect((await t.browser_snapshot!.run({})).untrusted).toBeUndefined();
     await svc!.close("taint");
   }, 60_000);
+
+  it("a screenshot is a JPEG for the model, tainted by anything the page took from outside, even a CDN script (T-152.4)", async (ctx) => {
+    if (skip) return ctx.skip();
+    const t = tools("shot");
+    await t.browser_open!.run({ url: `${local.base}/second` });
+    const clean = await t.browser_screenshot!.run({});
+    expect(clean.isError).toBeUndefined();
+    expect(clean.untrusted).toBeUndefined();
+    expect(clean.images).toHaveLength(1);
+    expect(clean.images![0]!.mimeType).toBe("image/jpeg");
+    expect(Buffer.from(clean.images![0]!.data, "base64").subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    await t.browser_open!.run({ url: `${local.base}/cdn-only` });
+    await settle();
+    expect((await t.browser_snapshot!.run({})).untrusted).toBeUndefined();
+    expect((await t.browser_screenshot!.run({})).untrusted).toBe(true);
+    await svc!.close("shot");
+  }, 60_000);
 });

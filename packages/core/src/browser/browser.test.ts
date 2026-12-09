@@ -39,8 +39,19 @@ class FakePage implements BrowserPage {
   async snapshot() {
     return `- button "Save" [ref=e3]`;
   }
+  frames = 0;
+  images = 0;
+  /** What `image()` gives (undefined: it could not be taken). */
+  shot: string | undefined = "SU1H";
+  /** Something other than data came from outside (an image, a font): only screenshots see it. */
+  outsideVisual = false;
   async frame() {
+    this.frames++;
     return "data:image/jpeg;base64,AAAA";
+  }
+  async image() {
+    this.images++;
+    return this.shot;
   }
   url() {
     return this.current;
@@ -56,8 +67,8 @@ class FakePage implements BrowserPage {
   totals() {
     return { errors: 1, failed: 0 };
   }
-  external() {
-    return this.outside;
+  external(visual = false) {
+    return this.outside || (visual && this.outsideVisual);
   }
   isClosed() {
     return this.closed;
@@ -112,7 +123,7 @@ describe("browser tools", () => {
     const { engine, pages } = fakeEngine();
     const c = chat("c1");
     const t = byName(new BrowserService(engine).tools(c));
-    expect(Object.keys(t)).toEqual(["browser_open", "browser_open_app", "browser_snapshot", "browser_act", "browser_close"]);
+    expect(Object.keys(t)).toEqual(["browser_open", "browser_open_app", "browser_snapshot", "browser_screenshot", "browser_act", "browser_close"]);
 
     const open = await t.browser_open!.run({ url: "http://localhost:5173/" });
     expect(open.isError).toBeUndefined();
@@ -158,6 +169,39 @@ describe("browser tools", () => {
     const snap = await t.browser_snapshot!.run({});
     expect(snap.text).toContain("no page content");
     expect(snap.text).not.toContain("Save");
+  });
+
+  it("screenshot: one image for the model and the Browser tab, none off the approved address, tainted by anything from outside (T-152.4)", async () => {
+    const { engine, pages } = fakeEngine();
+    const c = chat("c1");
+    const t = byName(new BrowserService(engine).tools(c));
+    expect(await t.browser_screenshot!.run({})).toMatchObject({ isError: true, text: expect.stringContaining("browser_open first") });
+    await t.browser_open!.run({ url: "http://localhost:5173/" });
+    const p = pages[0]!;
+    const frames = p.frames;
+
+    const shot = await t.browser_screenshot!.run({});
+    expect(shot).toMatchObject({ images: [{ mimeType: "image/jpeg", data: "SU1H" }], text: expect.stringContaining("Screenshot of http://localhost:5173/ attached") });
+    expect(shot.isError).toBeUndefined();
+    expect(shot.untrusted).toBeUndefined();
+    expect([p.images, p.frames - frames]).toEqual([1, 0]);
+    expect(c.events.at(-1)).toMatchObject({ type: "browser", frame: "data:image/jpeg;base64,SU1H" });
+
+    // A CDN image or font does not taint text, but a screenshot shows it.
+    p.outsideVisual = true;
+    expect((await t.browser_snapshot!.run({})).untrusted).toBeUndefined();
+    expect((await t.browser_screenshot!.run({})).untrusted).toBe(true);
+
+    p.shot = undefined;
+    const failed = await t.browser_screenshot!.run({});
+    expect(failed).toMatchObject({ isError: true, text: expect.stringContaining("could not be taken") });
+    expect(failed.images).toBeUndefined();
+
+    p.shot = "SU1H";
+    p.current = "https://example.com/";
+    const off = await t.browser_screenshot!.run({});
+    expect(off.images).toBeUndefined();
+    expect(off.text).toContain("not on an approved address");
   });
 
   it("gives the engine a wall that only lets the chat's approved origins through", async () => {
@@ -345,7 +389,7 @@ describe("browser tools in a chat", () => {
     const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission: "auto" });
     await client.call("session.create", { workspace: ws, permission: "auto", backend: "codex" });
     for (const s of [claude.started[0]!, codex.started[0]!]) {
-      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "browser_open", "browser_open_app", "browser_snapshot", "browser_act", "browser_close"]);
+      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "browser_open", "browser_open_app", "browser_snapshot", "browser_screenshot", "browser_act", "browser_close"]);
     }
 
     // A new localhost origin asks once; once allowed, the tool runs and the Browser tab gets a frame.

@@ -65,6 +65,21 @@ export interface CoreToolParam {
   enum?: string[];
 }
 
+/** An image a core tool shows the model (T-152.4): base64 `data` without the `data:` prefix. */
+export interface CoreToolImage {
+  mimeType: string;
+  data: string;
+}
+
+/** What a core tool returns. */
+export interface CoreToolResult {
+  text: string;
+  isError?: boolean;
+  untrusted?: boolean;
+  /** Images for the model only (a browser screenshot); events and the audit keep the text alone. */
+  images?: CoreToolImage[];
+}
+
 /** A tool the core runs itself (not the backend). Its neutral name in `ToolCall.name` is `name`. */
 export interface CoreTool {
   name: string;
@@ -72,9 +87,9 @@ export interface CoreTool {
   params: Record<string, CoreToolParam>;
   /**
    * Tool output text; `isError` reports a failure to the model without throwing. `untrusted`: the text
-   * carries outside content (another AI's answer, a web page), so the core taints the turn (T-152.1).
+   * (or image) carries outside content (another AI's answer, a web page), so the core taints the turn (T-152.1).
    */
-  run(args: Record<string, unknown>): Promise<{ text: string; isError?: boolean; untrusted?: boolean }>;
+  run(args: Record<string, unknown>): Promise<CoreToolResult>;
 }
 
 /** MCP server name core tools appear under (Claude sees `mcp__silence__<name>`). */

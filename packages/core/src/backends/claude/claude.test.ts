@@ -447,4 +447,15 @@ describe("core tools (ADR 0007, T-103.1)", () => {
     const server = coreToolServer([{ name: "delegate", description: "d", params: { goal: { type: "string", required: true, description: "g" } }, run: async (a) => ({ text: `got ${String(a.goal)}` }) }]);
     expect(server).toMatchObject({ type: "sdk", name: "silence" });
   });
+
+  it("gives a core tool's images to the model as MCP image blocks after the text (T-152.4)", async () => {
+    const { mcpResult } = await import("./coreTools.js");
+    expect(mcpResult({ text: "Screenshot", images: [{ mimeType: "image/jpeg", data: "SU1H" }], untrusted: true })).toEqual({
+      content: [
+        { type: "text", text: "Screenshot" },
+        { type: "image", data: "SU1H", mimeType: "image/jpeg" },
+      ],
+    });
+    expect(mcpResult({ text: "no", isError: true })).toEqual({ content: [{ type: "text", text: "no" }], isError: true });
+  });
 });

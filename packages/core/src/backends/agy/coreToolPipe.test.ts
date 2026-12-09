@@ -21,6 +21,7 @@ function tools(log: Array<Record<string, unknown>>): CoreTool[] {
       },
     },
     { name: "boom", description: "Throws", params: {}, run: async () => { throw new Error("bad"); } },
+    { name: "browser_screenshot", description: "Shot", params: {}, run: async () => ({ text: "shot", images: [{ mimeType: "image/jpeg", data: "SU1H" }] }) },
   ];
 }
 
@@ -88,7 +89,7 @@ describe("CoreToolPipe", () => {
     const p = await pipeWith(tools([]));
     const c = await client(p.path);
     const r = (await c.send({ token: p.token, op: "list" })).result as { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> };
-    expect(r.tools.map((t) => t.name)).toEqual(["browser_open", "boom", WAIT_TOOL]);
+    expect(r.tools.map((t) => t.name)).toEqual(["browser_open", "boom", "browser_screenshot", WAIT_TOOL]);
     expect(r.tools[0]!.inputSchema).toMatchObject({ type: "object", required: ["url"], additionalProperties: true });
   });
 
@@ -120,10 +121,11 @@ describe("CoreToolPipe", () => {
     expect(p.has("browser_open") && p.has(WAIT_TOOL) && !p.has("nope")).toBe(true);
   });
 
-  it("a slow call is parked behind core_wait until it ends", async () => {
+  it("a slow call is parked behind core_wait until it ends, images and all", async () => {
     let finish: () => void = () => {};
     let runs = 0;
-    const slow: CoreTool = { name: "slow", description: "Slow", params: {}, run: () => (runs++, new Promise((r) => (finish = () => r({ text: "done" })))) };
+    const done = { text: "done", images: [{ mimeType: "image/jpeg", data: "SU1H" }] };
+    const slow: CoreTool = { name: "slow", description: "Slow", params: {}, run: () => (runs++, new Promise((r) => (finish = () => r(done)))) };
     const p = await pipeWith([slow], 20);
     p.ticket("slow", {}, { allow: true });
     const first = await p.call("slow", {});
@@ -134,7 +136,7 @@ describe("CoreToolPipe", () => {
     expect((await p.call(WAIT_TOOL, { id })).text).toMatch(/still running/);
     const third = p.call(WAIT_TOOL, { id });
     finish();
-    expect(await third).toEqual({ text: "done" });
+    expect(await third).toEqual(done);
     expect(await p.call(WAIT_TOOL, { id })).toMatchObject({ isError: true });
     expect(runs).toBe(1);
   });
@@ -181,7 +183,15 @@ describe("agy MCP bridge", () => {
     try {
       expect(await rpc(1, "initialize", { protocolVersion: "2025-06-18" })).toMatchObject({ result: { capabilities: { tools: {} } } });
       const list = (await rpc(2, "tools/list"))?.result as { tools: Array<{ name: string }> };
-      expect(list.tools.map((t) => t.name)).toEqual(["browser_open", "boom", WAIT_TOOL]);
+      expect(list.tools.map((t) => t.name)).toEqual(["browser_open", "boom", "browser_screenshot", WAIT_TOOL]);
+      // Images from the core become MCP image blocks after the text (T-152.4).
+      p.ticket("browser_screenshot", {}, { allow: true });
+      expect((await rpc(5, "tools/call", { name: "browser_screenshot", arguments: {} }))?.result).toEqual({
+        content: [
+          { type: "text", text: "shot" },
+          { type: "image", data: "SU1H", mimeType: "image/jpeg" },
+        ],
+      });
       expect(await rpc(3, "tools/call", { name: "browser_open", arguments: { url: "http://localhost:3000" } })).toMatchObject({ result: { content: [{ type: "text", text: "opened http://localhost:3000" }] } });
       expect(await rpc(4, "tools/call", { name: "browser_open", arguments: { url: "http://localhost:3000" } })).toMatchObject({ result: { isError: true } });
       expect(log).toHaveLength(1);

@@ -87,7 +87,10 @@ async function handle(msg) {
         return reply(msg.id, await ask("list"));
       case "tools/call": {
         const r = await ask("call", { tool: String(msg.params?.name ?? ""), args: msg.params?.arguments ?? {} });
-        return reply(msg.id, { content: [{ type: "text", text: String(r?.text ?? "") }], ...(r?.isError ? { isError: true } : {}) });
+        // Images from the core (a browser screenshot) become MCP image blocks after the text.
+        const images = Array.isArray(r?.images) ? r.images.filter((i) => typeof i?.data === "string" && typeof i?.mimeType === "string") : [];
+        const content = [{ type: "text", text: String(r?.text ?? "") }, ...images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }))];
+        return reply(msg.id, { content, ...(r?.isError ? { isError: true } : {}) });
       }
       default:
         return fail(msg.id, -32601, `method not found: ${msg.method}`);
