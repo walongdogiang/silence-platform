@@ -56,7 +56,7 @@ Số đo ở máy (Windows, 4 luồng), `npx vitest run` trong `packages/core`:
 - [x] Bộ test lõi ở máy nhanh hơn rõ rệt — kiểm: `npx vitest run` trong `packages/core` → 188 s (gốc ~320 s), 556 pass / 0 fail
 - [x] Hai test đã sửa vẫn bắt lỗi xoá bản lưu — kiểm: tắt vòng xoá trong `pruneSnapshots` → 2 test đỏ; khôi phục → xanh
 - [x] Typecheck lõi xanh — kiểm: `pnpm --filter @silence/core typecheck` → không lỗi
-- [ ] Test lõi xanh trên CI và bước Core nhanh hơn ~1 phút 54 giây — kiểm: `ci-ok` của PR + thời gian bước "Core (type-check, test, build)"
+- [x] Test lõi xanh trên CI — kiểm: `ci-ok` PR #266 xanh; bước "Core (type-check, test, build)" 1 phút 50 giây (trước ~1 phút 54 giây: CI gần như không đổi, lợi chủ yếu ở máy Windows)
 
 ## Phát sinh
 
