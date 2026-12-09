@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { generateCommitMessage, type CommitMessageOptions } from "./commitMessage.js";
 
 export interface WorktreeInfo {
   /** Checkout the chat works in. */
@@ -122,7 +123,7 @@ export interface MergeResult {
  * Commit what is left in the worktree, then merge its branch into the branch checked out in the main
  * checkout. A conflict aborts the merge and lists the files; the main checkout is left as it was.
  */
-export async function mergeWorktree(w: WorktreeInfo, title: string): Promise<MergeResult> {
+export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitMessageOptions): Promise<MergeResult> {
   // The agent may have switched the worktree to another branch (T-166): its work is not on `w.branch`,
   // and merging that would report success with nothing merged.
   const on = await git(w.path, ["symbolic-ref", "--short", "-q", "HEAD"]);
@@ -133,7 +134,16 @@ export async function mergeWorktree(w: WorktreeInfo, title: string): Promise<Mer
   await git(w.path, ["add", "-A"]);
   const staged = await git(w.path, ["diff", "--cached", "--quiet"]);
   if (!staged.ok) {
-    const c = await git(w.path, ["commit", "-q", "-m", `5ilence: ${title.slice(0, 72) || "chat changes"}`]);
+    // T-174: a Conventional Commits message from the diff when a model call is given; else (or on any failure) the old one.
+    let message: string | null = null;
+    if (ai) {
+      // Secret-looking files are left out of the diff on top of the per-line redaction.
+      const skip = [":(exclude)*.env", ":(exclude).env*", ":(exclude)*.pem", ":(exclude)*.key", ":(exclude)*id_rsa*", ":(exclude)*secret*", ":(exclude)*credential*"];
+      const stat = await git(w.path, ["diff", "--cached", "--stat", "--no-color", "--", ".", ...skip]);
+      const diff = await git(w.path, ["diff", "--cached", "--no-color", "-U1", "--", ".", ...skip]);
+      if (stat.ok && diff.ok) message = await generateCommitMessage(w.path, title, stat.out, diff.out, ai);
+    }
+    const c = await git(w.path, ["commit", "-q", "-m", message ?? `5ilence: ${title.slice(0, 72) || "chat changes"}`]);
     if (!c.ok) return { ok: false, message: `commit in the worktree failed: ${c.out.slice(0, 300)}` };
   }
   const cur = await git(w.root, ["rev-parse", "--abbrev-ref", "HEAD"]);
