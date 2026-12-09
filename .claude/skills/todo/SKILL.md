@@ -149,6 +149,7 @@ Viết ở `plan`, duyệt ở cổng. Mỗi dòng: `hành vi — kiểm: \`lệ
 
 - Dòng `(user)`: user tự kiểm tay (vd chạy thử trên Studio thật). Không chặn merge; gom lại thành danh sách ngắn trong tin cuối. Chỉ `(user, chặn)` mới chặn merge.
 - Tick **chỉ khi đã chạy kiểm**, ghi kết quả ngay trên dòng: `- [x] vitest Studio xanh — kiểm: \`pnpm --filter @silence/studio test\` → 214 pass`. Không tick theo suy đoán.
+- Dòng "test lõi xanh" (toàn bộ `@silence/core test`) tick bằng CI: mở PR khi các tiêu chí khác đã tick, rồi tick dòng này kèm `ci-ok` xanh của PR (`AGENTS.md` → Test theo phạm vi).
 - Không có dòng "PR đã merge": việc được đóng ngay trong PR (xem **Đóng việc**).
 
 ## Trong lúc làm
