@@ -88,18 +88,25 @@ describe("named snapshots (T-103.11)", () => {
 
   it("prunes start and end of a turn together, and keeps a few rewind snapshots", async () => {
     const root = repo();
-    for (let t = 1; t <= KEEP_SNAPSHOTS + 1; t++) {
-      await takeSnapshot(root, "s", t);
-      await takeSnapshot(root, "s", `${t}-end`);
-    }
+    await takeSnapshot(root, "s", 1);
+    await takeSnapshot(root, "s", "1-end");
+    // Older snapshots as refs in one git call (T-183: one takeSnapshot per name took ~1 s each on Windows);
+    // the takeSnapshot calls after them do the pruning under test.
+    const commit = git(root, "rev-parse", snapshotRef("s", 1));
+    const bulk = (names: string[]) => execFileSync("git", ["update-ref", "--stdin"], { cwd: root, input: names.map((n) => `create ${snapshotRef("s", n)} ${commit}\n`).join("") });
+    bulk(Array.from({ length: KEEP_SNAPSHOTS - 1 }, (_, i) => [`${i + 2}`, `${i + 2}-end`]).flat());
+    await takeSnapshot(root, "s", KEEP_SNAPSHOTS + 1);
+    await takeSnapshot(root, "s", `${KEEP_SNAPSHOTS + 1}-end`);
     const turns = await listSnapshots(root, "s");
     expect(turns.length).toBe(KEEP_SNAPSHOTS);
     expect(turns[0]).toBe(2);
     expect(await hasSnapshot(root, "s", "1-end")).toBe(false);
     expect(await hasSnapshot(root, "s", "2-end")).toBe(true);
-    for (let n = 1; n <= KEEP_REWIND_SNAPSHOTS + 2; n++) await takeSnapshot(root, "s", `rewind-${n}`);
+    expect(await hasSnapshot(root, "s", `${KEEP_SNAPSHOTS + 1}-end`)).toBe(true);
+    bulk(Array.from({ length: KEEP_REWIND_SNAPSHOTS + 1 }, (_, i) => `rewind-${i + 1}`));
+    await takeSnapshot(root, "s", `rewind-${KEEP_REWIND_SNAPSHOTS + 2}`);
     expect(await listRewindSnapshots(root, "s")).toEqual([3, 4, 5, 6, 7]);
-  }, 300_000);
+  });
 });
 
 describe("temporary index seeded from the repo's index (T-178)", () => {

@@ -96,10 +96,16 @@ describe("git snapshots", () => {
     const root = tmp();
     git(root, "init", "-q");
     writeFileSync(path.join(root, "f.txt"), "x");
-    for (let t = 1; t <= KEEP_SNAPSHOTS + 2; t++) await takeSnapshot(root, "s", t);
+    const first = await takeSnapshot(root, "s", 1);
+    // Turns 2..KEEP+1 as refs in one git call (T-183: a takeSnapshot each took ~1 s on Windows); the
+    // last takeSnapshot does the pruning under test.
+    const commit = git(root, "rev-parse", first!);
+    const lines = Array.from({ length: KEEP_SNAPSHOTS }, (_, i) => `create refs/silence/snap/s/${i + 2} ${commit}\n`).join("");
+    execFileSync("git", ["update-ref", "--stdin"], { cwd: root, input: lines });
+    await takeSnapshot(root, "s", KEEP_SNAPSHOTS + 2);
     const turns = await listSnapshots(root, "s");
     expect(turns.length).toBe(KEEP_SNAPSHOTS);
     expect(turns[0]).toBe(3);
     expect(await takeSnapshot(tmp(), "s", 1)).toBeNull();
-  }, 300_000);
+  });
 });
