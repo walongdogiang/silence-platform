@@ -218,6 +218,15 @@ describe("CodexBackend events", () => {
     expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "quota" });
   });
 
+  it("a 401 from the API with no login is auth too, though Codex tags it as another error (T-173)", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "x" });
+    // What Codex 0.173 sends with an empty CODEX_HOME (seen live 2026-12-10).
+    srv.notify("error", { error: { message: "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses" }, willRetry: false });
+    await tick();
+    expect(events.filter((e) => e.type === "error")).toEqual([{ type: "error", code: "auth_required", message: "Codex login required: run `codex login`", retryable: false }]);
+  });
+
   it("interrupt sends turn/interrupt; setMode changes the sandbox of the next turn", async () => {
     const { h, srv, events } = await open();
     await h.send({ text: "x" });
