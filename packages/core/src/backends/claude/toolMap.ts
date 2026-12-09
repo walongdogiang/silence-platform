@@ -46,6 +46,30 @@ function pick(input: Record<string, unknown>, keys: Record<string, string>): Rec
   return out;
 }
 
+/** Claude's convention for the option it recommends: a "(Recommended)" label suffix (T-171). */
+const RECOMMENDED_SUFFIX = /\s*[(（]\s*(?:recommended|khuyến nghị)\s*[)）]\s*$/iu;
+
+/**
+ * `AskUserQuestion` questions with the recommended option marked: per question, the first option
+ * whose label ends in "(Recommended)" / "(Khuyến nghị)" (any case) loses the suffix and gets
+ * `recommended: true`. Left as is when the bare label would be empty or equal another option's
+ * label (the card tells options apart by label). Malformed input is returned unchanged;
+ * `toQuestions` in the session manager validates it.
+ */
+export function markRecommended(questions: unknown): unknown {
+  if (!Array.isArray(questions)) return questions;
+  return questions.map((q) => {
+    if (!q || typeof q !== "object" || !Array.isArray((q as Record<string, unknown>).options)) return q;
+    const options = (q as { options: unknown[] }).options;
+    const labelOf = (o: unknown) => (o && typeof o === "object" && typeof (o as Record<string, unknown>).label === "string" ? ((o as Record<string, unknown>).label as string) : null);
+    const at = options.findIndex((o) => RECOMMENDED_SUFFIX.test(labelOf(o)?.normalize("NFC") ?? ""));
+    if (at < 0) return q;
+    const bare = labelOf(options[at])!.normalize("NFC").replace(RECOMMENDED_SUFFIX, "").trim();
+    if (!bare || options.some((o, i) => i !== at && labelOf(o)?.trim() === bare)) return q;
+    return { ...q, options: options.map((o, i) => (i === at ? { ...(o as object), label: bare, recommended: true } : o)) };
+  });
+}
+
 const MAP: Record<string, (i: Record<string, unknown>) => Mapped> = {
   Read: (i) => ({ kind: "read", name: "read", args: pick(i, { file_path: "path", offset: "offset", limit: "limit" }) }),
   Glob: (i) => ({ kind: "search", name: "glob", args: pick(i, { path: "path", pattern: "pattern" }) }),
@@ -68,7 +92,7 @@ const MAP: Record<string, (i: Record<string, unknown>) => Mapped> = {
   // Plan mode only narrows what Claude may do; the SDK reports the switch as `system/status`.
   EnterPlanMode: () => ({ kind: "plan", name: "enter_plan", args: {} }),
   // Answered by the user through the core (`question` event); never runs anything.
-  AskUserQuestion: (i) => ({ kind: "question", name: "ask_user", args: { questions: i.questions } }),
+  AskUserQuestion: (i) => ({ kind: "question", name: "ask_user", args: { questions: markRecommended(i.questions) } }),
   NotebookRead: (i) => ({ kind: "read", name: "read", args: pick(i, { notebook_path: "path" }) }),
   Monitor: (i) => ({ kind: "shell", name: "shell", args: { command: str(i.command) ?? "" } }),
   BashOutput: (i) => ({ kind: "internal", name: "proc_logs", args: pick(i, { bash_id: "id" }) }),

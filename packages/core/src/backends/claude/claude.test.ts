@@ -4,7 +4,8 @@ import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
 import { ClaudeBackend, toSdkMode, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
-import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
+import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, markRecommended, toToolCall } from "./toolMap.js";
+import { toQuestions } from "../../sessions/manager.js";
 
 type Script = (ctx: { options: Options; input: AsyncIterator<SDKUserMessage>; hook: (name: string, input: Record<string, unknown>, id: string) => Promise<unknown> }) => AsyncGenerator<Record<string, unknown>>;
 
@@ -366,6 +367,41 @@ describe("helpers", () => {
     expect(t("SomeNewTool", {})).toMatchObject({ kind: "other", name: "SomeNewTool" });
     expect(t("EnterPlanMode", {})).toMatchObject({ kind: "plan", name: "enter_plan" });
     expect(t("AskUserQuestion", { questions: [{ question: "q" }] })).toMatchObject({ kind: "question", name: "ask_user", args: { questions: [{ question: "q" }] } });
+  });
+});
+
+describe("AskUserQuestion recommended option (T-171)", () => {
+  const opt = (label: string) => ({ label, description: "" });
+  const q = (...labels: string[]) => [{ question: "Pick?", header: "", options: labels.map(opt), multiSelect: false }];
+  const marked = (questions: unknown) => (markRecommended(questions) as Array<{ options: Array<{ label: string; recommended?: true }> }>)[0]!.options;
+
+  it("strips the suffix and marks the option, any case, English or Vietnamese, full-width brackets", () => {
+    expect(marked(q("Red", "Blue (Recommended)"))).toEqual([opt("Red"), { label: "Blue", description: "", recommended: true }]);
+    expect(marked(q("Red (recommended) ", "Blue"))[0]).toEqual({ label: "Red", description: "", recommended: true });
+    expect(marked(q("Đỏ (Khuyến nghị)", "Xanh"))[0]).toEqual({ label: "Đỏ", description: "", recommended: true });
+    expect(marked(q("Đỏ（KHUYẾN NGHỊ）", "Xanh"))[0]).toEqual({ label: "Đỏ", description: "", recommended: true });
+    // Decomposed Vietnamese (NFD) still matches.
+    expect(marked(q("Đỏ (Khuyến nghị)".normalize("NFD"), "Xanh"))[0]).toMatchObject({ label: "Đỏ", recommended: true });
+  });
+
+  it("marks only the first suffixed option per question and leaves the others as written", () => {
+    expect(marked(q("A (Recommended)", "B (Recommended)"))).toEqual([{ label: "A", description: "", recommended: true }, opt("B (Recommended)")]);
+    expect(marked(q("Recommended", "Not recommended (yet)", "Recommended option"))).toEqual(q("Recommended", "Not recommended (yet)", "Recommended option")[0]!.options);
+  });
+
+  it("leaves an option alone when the bare label would be empty or equal another option", () => {
+    expect(marked(q("(Recommended)", "B"))).toEqual([opt("(Recommended)"), opt("B")]);
+    expect(marked(q("A", "A (Recommended)"))).toEqual([opt("A"), opt("A (Recommended)")]);
+  });
+
+  it("passes malformed input through, and the session manager keeps the mark", () => {
+    expect(markRecommended(undefined)).toBeUndefined();
+    const bad = [null, { question: "x" }, { question: "y", options: [5, { label: 7 }] }];
+    expect(markRecommended(bad)).toEqual(bad);
+    const call = toToolCall({ toolName: "AskUserQuestion", input: { questions: q("Red", "Blue (Recommended)") }, toolUseId: "id", cwd: "D:/ws" });
+    expect(toQuestions(call.args.questions)[0]!.options).toEqual([opt("Red"), { label: "Blue", description: "", recommended: true }]);
+    // Only a real `true` survives the session manager's check.
+    expect(toQuestions([{ question: "q", options: [{ label: "a", recommended: "yes" }] }])[0]!.options).toEqual([opt("a")]);
   });
 });
 

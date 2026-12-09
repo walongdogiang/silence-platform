@@ -371,6 +371,7 @@ const en = {
   "question.other": "Other — type your own answer",
   "question.send": "Send",
   "question.skip": "Skip",
+  "question.recommended": "Recommended",
   "question.error": "Could not send the answer. Try again.",
   "question.receipt": "Answered",
   "question.receiptSkip": "Skipped the question",
