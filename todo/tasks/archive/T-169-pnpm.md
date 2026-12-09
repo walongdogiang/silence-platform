@@ -79,3 +79,4 @@ Repo dùng pnpm thay npm: `pnpm-lock.yaml` thay `package-lock.json`; script, CI,
 - Quyết định: quyền `.claude/settings.json` cho phép từng lệnh `pnpm --filter … test/typecheck/build/exec tsc…`, không mở `pnpm:*` (sẽ gồm `pnpm add`/`dlx`).
 - Chưa kiểm: `pnpm studio` / `pnpm studio:watch` ở chế độ dev (e2e chạy bản build).
 - Tiêu chí "CI xanh" bỏ khỏi danh sách: `pr-merge.mjs` chặn merge khi `ci-ok` chưa xanh (skill todo: không có dòng tiêu chí về merge).
+- CI lần 1 đỏ: test Studio import `yaml` mà Studio không khai báo (npm hoist che lỗi). Trên máy không thấy vì Node đi ngược lên `node_modules` npm của thư mục chính; sửa: `yaml` vào devDependencies của Studio.
