@@ -44,7 +44,7 @@ updated: 2026-12-10
 - [x] Ít lệnh git hơn — kiểm: `GIT_TRACE2_EVENT` trên 4 file test (`snapshot`, `store`, `rewind`, `autoReview`) → 2.044 → ~1.770 tiến trình (−13%); `rev-parse -q --verify` 328 → < 145
 - [x] Hành vi giữ nguyên — kiểm: `npx vitest run` 4 file trên → 56 pass (6 lần); thêm `worktrees`, `backfill`, `reopen`, `snapshot`, `store` → 58 pass
 - [x] Typecheck lõi xanh — kiểm: `tsc -p tsconfig.json --noEmit` → không lỗi
-- [ ] Test lõi xanh trên CI — kiểm: `ci-ok` của PR
+- [x] Test lõi xanh trên CI — kiểm: `ci-ok` PR #267 xanh (job studio 2 phút 40 giây)
 
 ## Nhật ký
 
