@@ -1191,7 +1191,7 @@ const RISK_EN: Record<string, RiskText> = {
   PROC_KILL: { title: "Stop a process", detail: "Stops a running process on this machine." },
   MCP_CALL: { title: "Call an MCP server", detail: "A tool of an outside MCP server; 5ilence does not know what it does.", safer: "Add an allow rule only for the MCP tools you trust (mcp__server__tool)." },
   UNKNOWN_TOOL: { title: "Unclassified tool", detail: "The tool is not in the policy yet." },
-  TAINTED_CONTEXT: { title: "Outside content in this turn", detail: "The turn read web or MCP output; the command may follow instructions hidden in it.", safer: "Read the command carefully; deny if it does something you did not ask for." },
+  TAINTED_CONTEXT: { title: "Outside content in this chat", detail: "Earlier in this chat the AI read web or MCP output, or another AI's answer; the command may follow instructions hidden in it.", safer: "Read the command carefully; deny if it does something you did not ask for." },
   NET_DOWNLOAD_EXEC: { title: "Download and run at once", detail: "Fetches content and executes it (curl | sh, iwr | iex), the most common attack.", safer: "Download to a file, read it, then run it yourself." },
   ENCODED_COMMAND: { title: "Encoded command", detail: "The command is encoded (-EncodedCommand, base64 | sh) to hide what it does.", safer: "Ask for the plain command." },
   FS_DELETE_SYSTEM: { title: "Delete outside the project", detail: "Recursive delete outside the workspace: a drive, the user folder or the system.", safer: "Delete it yourself if you really mean to." },

@@ -45,6 +45,12 @@ export type ChatBody =
   /** The files of the last code rewind were put back as they were before it. */
   | { type: "rewind_undo"; snap: string }
   /**
+   * The chat took in outside content in turn `turn` (T-162): web or MCP output, another AI's answer, a
+   * page with outside data. Written once; the chat stays tainted while a record is kept (rewind cuts it).
+   * `source` = neutral name of the tool that brought it.
+   */
+  | { type: "taint"; turn: number; source: string }
+  /**
    * The chat's session in one CLI (ADR 0007 Decision 2); a later link of the same CLI replaces it.
    * `session: ""` = the CLI lost it (a rewind cut turns it took, T-103.5): its next turn starts a new one.
    */
@@ -115,6 +121,8 @@ export interface ChatState {
   title?: string;
   titleBy?: "user" | "cli";
   archived: boolean;
+  /** Has a kept `taint` record (T-162): shell commands keep asking in this chat. */
+  tainted: boolean;
   startedAt?: string;
   updatedAt?: string;
 }
@@ -154,7 +162,7 @@ export class ChatLog {
 
   /** Folder, backend, turn count, CLI links, name and archive flag of a chat; empty state when it has no file. */
   async state(chat: string): Promise<ChatState> {
-    const out: ChatState = { turns: 0, links: new Map(), started: false, archived: false };
+    const out: ChatState = { turns: 0, links: new Map(), started: false, archived: false, tainted: false };
     for (const r of await this.read(chat)) {
       out.updatedAt = r.ts;
       if (r.type === "chat.start") {
@@ -175,6 +183,7 @@ export class ChatLog {
         out.title = r.text;
         out.titleBy = r.by;
       } else if (r.type === "archived") out.archived = r.value;
+      else if (r.type === "taint") out.tainted = true;
     }
     return out;
   }
@@ -208,7 +217,7 @@ export class ChatLog {
     const recs = await this.read(from);
     const cut = beforeTurn === undefined ? -1 : recs.findIndex((r) => r.type === "user" && r.turn >= beforeTurn);
     const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
-      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end", "summary"].includes(r.type),
+      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end", "summary", "taint"].includes(r.type),
     );
     let last = 0;
     for (const r of keep) {

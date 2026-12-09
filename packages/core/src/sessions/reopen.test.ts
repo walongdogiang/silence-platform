@@ -72,7 +72,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
     hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
     await new Promise((r) => setTimeout(r, 20));
   };
-  return { client, started, ready, renamed, snaps, end, core };
+  return { client, started, ready, renamed, snaps, end, core, hooks };
 }
 
 describe("reopen a chat after a restart", () => {
@@ -91,6 +91,30 @@ describe("reopen a chat after a restart", () => {
     expect(list.sessions.map((s) => s.session_id)).toEqual([old]);
     // The reopened chat is live again: a turn can be sent with the old id.
     await expect(second.client.call("session.prompt", { session_id: old, text: "câu trước mình nói gì?" })).resolves.toMatchObject({ ok: true });
+  });
+
+  it("a chat that read outside content is still tainted after a restart; one that did not is not (T-162)", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: dirty } = await first.client.call<Created>("session.create", { workspace: ws });
+    const { session_id: clean } = await first.client.call<Created>("session.create", { workspace: tmp("reopen-ws-") });
+    await first.ready(0, "claude-1");
+    await first.ready(1, "claude-2");
+    await first.client.call("session.prompt", { session_id: dirty, text: "read the page" });
+    first.hooks[0]!.emit({ type: "tool.start", callId: "w1", name: "web_fetch", args: { url: "https://example.com" } });
+    first.hooks[0]!.emit({ type: "tool.end", callId: "w1", ok: true, output: "page", untrusted: true });
+    await first.end(0);
+    await first.client.call("session.prompt", { session_id: clean, text: "hi" });
+    await first.end(1);
+    await first.core.sessions.settle();
+
+    const second = run(dataDir, "b");
+    await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: dirty });
+    await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: clean });
+    const peek = (id: string) => (second.core.sessions as unknown as { sessions: Map<string, { tainted: boolean }> }).sessions.get(id)!.tainted;
+    expect(peek(dirty)).toBe(true);
+    expect(peek(clean)).toBe(false);
   });
 
   it("asking twice in the same run returns the live chat, not a second one", async () => {
