@@ -8,7 +8,7 @@ size: L
 model: opus
 depends: [T-151]
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 ## Ý bạn
@@ -105,7 +105,7 @@ Ghi nhận, ngoài phạm vi (Phát sinh): taint hết khi sang lượt mới tr
 
 - [x] T-152.1 Luật quyền cho công cụ trình duyệt (chưa có trình duyệt) · [chi tiết](T-152.1-browser-permissions.md)
 - [x] T-152.2 Trình duyệt cho Claude và Codex: bộ chạy, 4 công cụ, tab Browser · [chi tiết](T-152.2-browser-tools.md)
-- [ ] T-152.3 Mở app Electron của project · blocked-by: T-152.2
+- [x] T-152.3 Mở app Electron của project · [chi tiết](T-152.3-electron-app.md)
 - [ ] T-152.4 Ảnh chụp cho model đọc (tuỳ) · blocked-by: T-152.2
 - [ ] T-152.5 agy nhận core tool (MCP stdio + named pipe) · blocked-by: T-152.2
 

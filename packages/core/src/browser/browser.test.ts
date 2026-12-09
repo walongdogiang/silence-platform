@@ -1,7 +1,7 @@
 // Browser tools (T-152.2) with a fake engine: limits, order, the wall's re-check, events, taint, and the
 // wiring in a chat (both CLIs get the tools; decide → run → `browser` event; closing the chat closes the page).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,8 +10,11 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, CoreTool, StartOptions, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
-import type { BrowserAction, BrowserEngine, BrowserPage, OpenOptions, PageNotes } from "./engine.js";
+import { appKey } from "../risk/classify.js";
+import type { AppOptions, BrowserAction, BrowserEngine, BrowserPage, OpenOptions, PageNotes } from "./engine.js";
 import { BrowserService, type BrowserChat, type BrowserFrameEvent } from "./tools.js";
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
 class FakePage implements BrowserPage {
   current = "about:blank";
@@ -22,7 +25,10 @@ class FakePage implements BrowserPage {
   /** Next goto lands here instead (a server redirect). */
   redirectTo: string | null = null;
   gate: Promise<void> | null = null;
-  constructor(readonly o: OpenOptions) {}
+  constructor(
+    readonly o: OpenOptions,
+    readonly app?: AppOptions,
+  ) {}
   async goto(url: string) {
     if (this.gate) await this.gate;
     this.current = this.redirectTo ?? url;
@@ -70,6 +76,12 @@ function fakeEngine() {
       pages.push(p);
       return p;
     },
+    async openApp(a) {
+      const p = new FakePage({ allowed: () => true }, a);
+      p.current = "file:///app/index.html";
+      pages.push(p);
+      return p;
+    },
     async close() {
       engine.closed = true;
     },
@@ -100,7 +112,7 @@ describe("browser tools", () => {
     const { engine, pages } = fakeEngine();
     const c = chat("c1");
     const t = byName(new BrowserService(engine).tools(c));
-    expect(Object.keys(t)).toEqual(["browser_open", "browser_snapshot", "browser_act", "browser_close"]);
+    expect(Object.keys(t)).toEqual(["browser_open", "browser_open_app", "browser_snapshot", "browser_act", "browser_close"]);
 
     const open = await t.browser_open!.run({ url: "http://localhost:5173/" });
     expect(open.isError).toBeUndefined();
@@ -223,6 +235,58 @@ describe("browser tools", () => {
     expect(pages).toHaveLength(2);
   });
 
+  it("opens the project's app only when approved, inside the workspace, by its real path (T-152.3)", async () => {
+    const ws = realpathSync(tmp("app-ws-"));
+    mkdirSync(path.join(ws, "desk"));
+    writeFileSync(path.join(ws, "desk", "main.js"), "");
+    const outside = realpathSync(tmp("app-out-"));
+    let link = true;
+    try {
+      symlinkSync(outside, path.join(ws, "escape"), "junction");
+    } catch {
+      link = false; // no right to make links here: the junction case is skipped
+    }
+    const { engine, pages } = fakeEngine();
+    const c = { ...chat("c1"), workspace: ws, apps: new Set<string>() };
+    const t = byName(new BrowserService(engine).tools(c));
+
+    expect(await t.browser_open_app!.run({ path: "desk" })).toMatchObject({ isError: true, text: expect.stringContaining("not approved") });
+    expect(await t.browser_open_app!.run({ path: "../x" })).toMatchObject({ isError: true, text: expect.stringContaining("outside the workspace") });
+    c.apps.add(appKey("escape", ws)!);
+    c.apps.add(appKey("gone", ws)!);
+    if (link) expect(await t.browser_open_app!.run({ path: "escape" })).toMatchObject({ isError: true, text: expect.stringContaining("leads outside") });
+    expect(await t.browser_open_app!.run({ path: "gone" })).toMatchObject({ isError: true, text: expect.stringContaining("does not exist") });
+    expect(pages).toHaveLength(0);
+
+    c.apps.add(appKey("desk", ws)!);
+    const r = await t.browser_open_app!.run({ path: "desk" });
+    expect(r.isError).toBeUndefined();
+    expect(r.text).toContain("Started the app");
+    expect(pages[0]!.app).toEqual({ entry: path.join(ws, "desk"), root: ws });
+    expect(c.events.at(-1)).toMatchObject({ type: "browser", url: "file:///app/index.html" });
+    // The app's own pages (file://) are readable and clickable; debugger ports are not.
+    expect((await t.browser_snapshot!.run({})).text).toContain('button "Save"');
+    expect((await t.browser_act!.run({ action: "click", ref: "e3" })).isError).toBeUndefined();
+    pages[0]!.current = "http://localhost:9222/json";
+    expect(await t.browser_act!.run({ action: "click", ref: "e3" })).toMatchObject({ isError: true });
+  });
+
+  it("keeps one page per chat: the app replaces the web page and back, and a second open restarts the app", async () => {
+    const ws = realpathSync(tmp("app-ws-"));
+    const { engine, pages } = fakeEngine();
+    const c = { ...chat("c1"), workspace: ws, apps: new Set([appKey(".", ws)!]) };
+    const t = byName(new BrowserService(engine, { maxPages: 1 }).tools(c));
+    await t.browser_open!.run({ url: "http://localhost:5173/" });
+    expect((await t.browser_open_app!.run({})).isError).toBeUndefined();
+    expect(pages[0]!.closed).toBe(true);
+    expect((await t.browser_open_app!.run({})).isError).toBeUndefined();
+    expect(pages[1]!.closed).toBe(true);
+    expect((await t.browser_open!.run({ url: "http://localhost:5173/" })).isError).toBeUndefined();
+    expect(pages[2]!.closed).toBe(true);
+    expect(pages[3]!.app).toBeUndefined();
+    expect((await t.browser_close!.run({})).text).toBe("Browser closed.");
+  });
+
   it("shutdown closes every page and the browser", async () => {
     const { engine, pages } = fakeEngine();
     const svc = new BrowserService(engine);
@@ -234,8 +298,6 @@ describe("browser tools", () => {
 });
 
 // ---- in a chat -------------------------------------------------------------------------------
-
-const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
 function fakeCli(id: string): { backend: Backend; started: { opts: StartOptions; hooks: BackendHooks }[] } {
   const started: { opts: StartOptions; hooks: BackendHooks }[] = [];
@@ -252,7 +314,7 @@ function fakeCli(id: string): { backend: Backend; started: { opts: StartOptions;
 const openCall = (id: string, url: string): ToolCall => ({ callId: id, kind: "agent", name: "browser_open", args: { url }, raw: { tool: "mcp__silence__browser_open", input: { url } }, cwd: "" });
 
 describe("browser tools in a chat", () => {
-  it("both CLIs get the four tools; an approved open runs, shows in the Browser tab and closing the chat closes the page", async () => {
+  it("both CLIs get the browser tools; an approved open runs, shows in the Browser tab and closing the chat closes the page", async () => {
     const ws = tmp("browser-ws-");
     execFileSync("git", ["init", "-q"], { cwd: ws });
     const { engine, pages } = fakeEngine();
@@ -283,7 +345,7 @@ describe("browser tools in a chat", () => {
     const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission: "auto" });
     await client.call("session.create", { workspace: ws, permission: "auto", backend: "codex" });
     for (const s of [claude.started[0]!, codex.started[0]!]) {
-      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "browser_open", "browser_snapshot", "browser_act", "browser_close"]);
+      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "browser_open", "browser_open_app", "browser_snapshot", "browser_act", "browser_close"]);
     }
 
     // A new localhost origin asks once; once allowed, the tool runs and the Browser tab gets a frame.
@@ -300,7 +362,20 @@ describe("browser tools in a chat", () => {
     // Another origin the user never approved: the tool refuses even if called directly.
     expect(await open.run({ url: "http://localhost:8080/" })).toMatchObject({ isError: true });
 
+    // The project's app: asked the first time in the chat, then runs on its own (T-152.3).
+    const appCall = (id: string): ToolCall => ({ callId: id, kind: "agent", name: "browser_open_app", args: {}, raw: { tool: "mcp__silence__browser_open_app", input: {} }, cwd: "" });
+    const first = parent.hooks.decide(appCall("a1"));
+    const appCard = await waitFor((e) => e.type === "permission" && e.request_id !== card.request_id);
+    if (appCard.type !== "permission") throw new Error("unreachable");
+    await client.call("session.permission", { session_id: sid, request_id: appCard.request_id, decision: "allow_once" });
+    expect(await first).toEqual({ action: "allow" });
+    expect(await parent.hooks.decide(appCall("a2"))).toEqual({ action: "allow" });
+    const openApp = parent.opts.coreTools!.find((t) => t.name === "browser_open_app")!;
+    expect((await openApp.run({})).isError).toBeUndefined();
+    expect(pages.at(-1)!.app?.root).toBe(realpathSync(ws));
+
     await client.call("session.close", { session_id: sid });
-    await vi.waitFor(() => expect(pages[0]!.closed).toBe(true));
+    await vi.waitFor(() => expect(pages.at(-1)!.closed).toBe(true));
+    expect(pages[0]!.closed).toBe(true);
   });
 });

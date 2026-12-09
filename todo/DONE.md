@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-09 · T-152.3 Agent mở app Electron của project (browser_open_app, hỏi lần đầu mỗi app mỗi chat, dữ liệu app ở thư mục tạm, dọn app sót khi lõi khởi động) · PR #242 · [chi tiết](tasks/T-152-agent-browser/T-152.3-electron-app.md)
 2026-12-09 · T-155 Lõi chết giữa chừng thì giao diện biết ngay, lõi tự khởi động lại (tối đa 3 lần / 10 phút) và có nút Restart core · PR #240 · [chi tiết](tasks/archive/T-155-core-exit-notice.md)
 2026-12-09 · T-107 Thẻ duyệt hết hạn khi CLI sập hoặc lượt kết thúc: thành từ chối, không treo, trả lời muộn không tới tiến trình nào · PR #238 · [chi tiết](tasks/archive/T-107-stale-approval-on-cli-restart.md)
 2026-12-09 · T-165 Nút "Mở trong VS Code" cho thư mục / file đang xem trong Studio · PR #236 · [chi tiết](tasks/archive/T-165-open-in-vscode.md)

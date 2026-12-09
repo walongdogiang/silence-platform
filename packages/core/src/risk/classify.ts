@@ -17,6 +17,8 @@ export interface RiskCtx {
   mcpReadOnly: boolean;
   /** Localhost origins this chat already let `browser_open` reach (T-152.1); missing = none. */
   browserOrigins?: ReadonlySet<string>;
+  /** Electron apps (`appKey`) this chat already let `browser_open_app` run (T-152.3); missing = none. */
+  appPaths?: ReadonlySet<string>;
 }
 
 /** Ports of debuggers and daemons a page must never reach: Chrome DevTools, Node inspector, Docker API. */
@@ -139,6 +141,15 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
       v.add(ctx.browserOrigins?.has(origin) ? "LOCAL_BROWSER" : "LOCAL_BROWSER_NEW_PORT");
       break;
     }
+    case "browser_open_app": {
+      // T-152.3: running the project's Electron app is running its code (like `node main.js`),
+      // with a window on screen: asked once per app per chat, and again when the turn is tainted.
+      const app = appKey(args.path, ctx.workspace);
+      if (app === null) v.add("FS_OUTSIDE_WS");
+      v.add(app !== null && ctx.appPaths?.has(app) ? "LOCAL_APP" : "LOCAL_APP_NEW");
+      if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
+      break;
+    }
     case "browser_act":
       v.add("LOCAL_BROWSER");
       break;
@@ -192,6 +203,16 @@ export function isLocalUrl(raw: string): boolean {
 export function localOrigin(raw: unknown): string | null {
   if (typeof raw !== "string" || !isLocalUrl(raw)) return null;
   return new URL(raw.trim()).origin.toLowerCase();
+}
+
+/**
+ * The app `browser_open_app` would run: its folder or main file (`path`, default the workspace),
+ * as a normalized absolute path inside the workspace; null when outside or unknowable.
+ */
+export function appKey(raw: unknown, ws: string): string | null {
+  const p = typeof raw === "string" && raw.trim() ? raw.trim() : ".";
+  const abs = resolvePath(p, ws);
+  return abs !== null && withinDir(abs, normalize(ws)) ? abs : null;
 }
 
 /** `%2Eenv` → `.env`; a malformed escape keeps the raw text. */

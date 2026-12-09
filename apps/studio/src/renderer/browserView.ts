@@ -11,7 +11,17 @@ export function applyBrowser(prev: BrowserView | null, ev: BrowserEvent): Browse
   return { url: ev.url, title: ev.title, frame, errors: ev.errors || 0, failed: ev.failed || 0 };
 }
 
-/** Address without the scheme, for the header. */
+/** Address without the scheme, for the header; an app's local file (T-152.3) by its last two parts. */
 export function shortUrl(url: string): string {
+  if (url.startsWith("file:")) {
+    let path = url;
+    try {
+      path = decodeURI(url);
+    } catch {
+      /* keep the raw text */
+    }
+    const parts = path.replace(/^file:\/+/, "").split("/").filter(Boolean);
+    return parts.slice(-2).join("/");
+  }
   return url.replace(/^https?:\/\//, "");
 }

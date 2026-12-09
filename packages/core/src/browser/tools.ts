@@ -1,8 +1,12 @@
 // The agent's browser tools (T-152.2): `browser_open`, `browser_snapshot`, `browser_act`, `browser_close`,
-// core tools every CLI gets (Claude: `mcp__silence__browser_*`; Codex: `dynamicTools`). Each call has
-// already passed `decide` (risk codes `LOCAL_BROWSER*`, T-152.1); the loopback wall here holds anyway.
+// and `browser_open_app` (T-152.3, the project's Electron app), core tools every CLI gets (Claude:
+// `mcp__silence__browser_*`; Codex: `dynamicTools`). Each call has already passed `decide` (risk codes
+// `LOCAL_BROWSER*`, `LOCAL_APP*`); the walls here (loopback, workspace) hold anyway.
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import type { CoreTool } from "../backends/types.js";
-import { localOrigin } from "../risk/classify.js";
+import { appKey, localOrigin } from "../risk/classify.js";
+import { within } from "./electron.js";
 import { isDebugPort, isLoopback, type BrowserAction, type BrowserEngine, type BrowserPage, type PageNotes } from "./engine.js";
 
 /** `browser` event of the protocol (Studio Browser tab). Empty `url` = closed. */
@@ -13,6 +17,10 @@ export interface BrowserChat {
   id: string;
   /** Loopback origins approved in this chat (`Session.browserOrigins`, filled by `decide`). */
   origins: ReadonlySet<string>;
+  /** Electron apps approved in this chat (`Session.appPaths`, `appKey` form, filled by `decide`). */
+  apps?: ReadonlySet<string>;
+  /** The chat's workspace: `browser_open_app` only runs an app inside it. */
+  workspace?: string;
   /** Current turn number (the per-turn command limit). */
   turn(): number;
   emit(ev: BrowserFrameEvent): void;
@@ -32,6 +40,8 @@ const ACTIONS = ["click", "fill", "press", "select"] as const;
 type ChatState = {
   chat: BrowserChat;
   page: Promise<BrowserPage> | null;
+  /** The page is the chat's Electron app, not a web page. */
+  app: boolean;
   queue: Promise<unknown>;
   timer: NodeJS.Timeout | null;
   turn: number;
@@ -60,7 +70,7 @@ export class BrowserService {
   tools(chat: BrowserChat): CoreTool[] {
     const st = this.chats.get(chat.id);
     if (st) st.chat = chat;
-    else this.chats.set(chat.id, { chat, page: null, queue: Promise.resolve(), timer: null, turn: -1, count: 0 });
+    else this.chats.set(chat.id, { chat, page: null, app: false, queue: Promise.resolve(), timer: null, turn: -1, count: 0 });
     const run = (fn: (st: ChatState) => Promise<Result>) => (_args: Record<string, unknown>) => this.serial(chat.id, fn);
     return [
       {
@@ -69,6 +79,13 @@ export class BrowserService {
           "Open a page of an app running on this machine (http://localhost:PORT, 127.0.0.1 or [::1]), e.g. the project's dev server, in a headless browser (one page per chat, started on first use). Other hosts are refused; start the dev server first. Returns the address, title and error counts; then call browser_snapshot to read the page.",
         params: { url: { type: "string", required: true, description: "Full URL, e.g. http://localhost:5173/" } },
         run: (args) => this.serial(chat.id, (st) => this.open(st, args.url)),
+      },
+      {
+        name: "browser_open_app",
+        description:
+          "Start the project's Electron desktop app (the electron in the project's node_modules) and use its newest window as this chat's page: then browser_snapshot / browser_act / browser_close work on it. Its window shows on the user's screen; its data folders are temporary. Build the app first if it needs a build. Replaces any web page open in this chat; call it again to restart the app after changing its code.",
+        params: { path: { type: "string", description: "App folder or main file, relative to the workspace (default: the workspace folder)" } },
+        run: (args) => this.serial(chat.id, (st) => this.openApp(st, args.path)),
       },
       {
         name: "browser_snapshot",
@@ -90,7 +107,7 @@ export class BrowserService {
       },
       {
         name: "browser_close",
-        description: "Close this chat's browser page when you are done testing (it also closes after 10 idle minutes).",
+        description: "Close this chat's browser page or app when you are done testing (it also closes after 10 idle minutes).",
         params: {},
         run: run(async (st) => {
           const had = st.page !== null;
@@ -146,6 +163,7 @@ export class BrowserService {
     if (!origin) return { text: "browser_open only opens pages on this machine: http(s)://localhost, 127.0.0.1 or [::1] (no user:pass). Other addresses are refused.", isError: true };
     if (isDebugPort(url)) return { text: "Ports 9222, 9229 and 2375 are debugger/daemon ports, not web apps; they are refused.", isError: true };
     if (!st.chat.origins.has(origin)) return { text: `${origin} was not approved in this chat.`, isError: true };
+    if (st.app) await this.closePage(st);
     let page: BrowserPage;
     try {
       page = await this.pageOf(st, true);
@@ -159,6 +177,40 @@ export class BrowserService {
       return { ...r, isError: true };
     }
     return this.report(st, page, `Opened ${page.url()}.`, "Call browser_snapshot to read the page and get element refs.");
+  }
+
+  private async openApp(st: ChatState, raw: unknown): Promise<Result> {
+    const ws = st.chat.workspace;
+    if (!ws) return { text: "Opening apps is not available in this chat.", isError: true };
+    const key = appKey(raw, ws);
+    const rel = typeof raw === "string" && raw.trim() ? raw.trim() : ".";
+    if (key === null) return { text: `${rel} is outside the workspace; only the project's own app can be opened.`, isError: true };
+    if (!st.chat.apps?.has(key)) return { text: `${rel} was not approved in this chat.`, isError: true };
+    // Real paths: a junction or symlink inside the workspace must not lead out of it.
+    let entry: string;
+    let root: string;
+    try {
+      entry = realpathSync(path.resolve(ws, rel));
+      root = realpathSync(ws);
+    } catch {
+      return { text: `${rel} does not exist.`, isError: true };
+    }
+    if (!within(entry, root)) return { text: `${rel} leads outside the workspace; only the project's own app can be opened.`, isError: true };
+    // One page per chat: a running app or web page is closed first (a restart after a code change).
+    await this.closePage(st);
+    const open = [...this.chats.values()].filter((c) => c.page).length;
+    if (open >= this.maxPages) return { text: `${this.maxPages} chats already use the browser. Try again later, or ask the user to close one of them.`, isError: true };
+    st.app = true;
+    st.page = this.engine.openApp({ entry, root });
+    let page: BrowserPage;
+    try {
+      page = await st.page;
+    } catch (e) {
+      st.page = null;
+      st.app = false;
+      return { text: firstLine(e), isError: true };
+    }
+    return this.report(st, page, `Started the app; its window is at ${page.url()}.`, "Call browser_snapshot to read the window and get element refs.");
   }
 
   private async act(st: ChatState, args: Record<string, unknown>): Promise<Result> {
@@ -215,6 +267,7 @@ export class BrowserService {
     if (!create) throw new Error("No page is open: call browser_open first.");
     const open = [...this.chats.values()].filter((c) => c.page).length;
     if (open >= this.maxPages) throw new Error(`${this.maxPages} chats already use the browser. Try again later, or ask the user to close one of them.`);
+    st.app = false;
     st.page = this.engine.open({ allowed: (u) => this.allowed(st, u) });
     try {
       return await st.page;
@@ -225,6 +278,8 @@ export class BrowserService {
   }
 
   private allowed(st: ChatState, url: string): boolean {
+    // An app's windows show the project's own pages (file://, its dev server, wherever it goes).
+    if (st.app) return !isDebugPort(url);
     if (!isLoopback(url) || isDebugPort(url)) return false;
     const origin = localOrigin(url);
     return origin !== null && st.chat.origins.has(origin);
@@ -235,6 +290,7 @@ export class BrowserService {
     st.timer = null;
     const page = st.page;
     st.page = null;
+    st.app = false;
     if (!page) return;
     await (await page.catch(() => null))?.close();
     st.chat.emit({ type: "browser", url: "", title: "", errors: 0, failed: 0 });

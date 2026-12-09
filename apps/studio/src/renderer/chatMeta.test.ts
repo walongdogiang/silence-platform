@@ -91,6 +91,8 @@ describe("narration of verification tools", () => {
     expect(narrateToolLive("browser_act", { action: "press", value: "Enter" })).toEqual({ verb: "Pressing", detail: "Enter" });
     expect(narrateToPast(narrateToolLive("browser_act", { ref: "e1", action: "click" }))).toEqual({ verb: "Clicked", detail: "e1" });
     expect(narrateToPast(narrateToolLive("browser_console", {})).verb).toBe("Read console");
+    expect(narrateToolLive("browser_open_app", { path: "apps/desk" })).toEqual({ verb: "Starting", detail: "app apps/desk" });
+    expect(narrateToPast(narrateToolLive("browser_open_app", {}))).toEqual({ verb: "Started", detail: "app ." });
     expect(narrateToolLive("browser_screenshot", { ref: "e4" })).toEqual({ verb: "Taking screenshot", detail: "e4" });
     expect(narrateToPast(narrateToolLive("browser_screenshot", {})).verb).toBe("Took screenshot");
     expect(narrateToolLive("browser_export_test", { title: "adds an item" })).toEqual({ verb: "Writing test", detail: "adds an item" });

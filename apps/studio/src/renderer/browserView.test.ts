@@ -30,5 +30,6 @@ describe("browserView", () => {
 
   it("shortens the address", () => {
     expect(shortUrl("http://127.0.0.1:8767/index.html")).toBe("127.0.0.1:8767/index.html");
+    expect(shortUrl("file:///C:/work/my%20app/desk/index.html")).toBe("desk/index.html");
   });
 });

@@ -61,6 +61,11 @@ codes:
     title: Trình duyệt trên app của bạn
     detail: Mở trang localhost trong trình duyệt headless (profile tạm, không cookie của bạn) và bấm / gõ trên đó như người dùng.
     hint: Headless browser on an app running on this machine.
+  LOCAL_APP:
+    tier: logged
+    title: Chạy app Electron của project
+    detail: Chạy lại app Electron đã cho chạy trong chat này (bản electron trong node_modules của project, thư mục dữ liệu tạm) và bấm / gõ trên cửa sổ app.
+    hint: The project's Electron app, already approved in this chat.
   MCP_READ:
     tier: logged
     title: MCP chỉ đọc
@@ -173,6 +178,11 @@ codes:
     title: Trình duyệt mở một cổng localhost mới
     detail: Lần đầu trong chat này agent mở cổng localhost này. Kiểm đây đúng là app của project (không phải server của project khác hay trang quản trị trên máy); app nối dữ liệu thật thì một cú bấm có thể đổi dữ liệu thật. Đồng ý thì cổng này không hỏi lại trong chat.
     hint: First page on this localhost port in this chat; the user confirms it is the project's app.
+  LOCAL_APP_NEW:
+    tier: ask
+    title: Chạy app Electron của project
+    detail: Lần đầu trong chat này agent chạy app Electron này. App chạy mã của project với quyền của bạn và mở cửa sổ trên màn hình; dữ liệu của app (userData, %APPDATA%, %LOCALAPPDATA%) vào thư mục tạm, nhưng app vẫn với tới file và mạng như mọi script. Đồng ý thì app này không hỏi lại trong chat.
+    hint: First run of this Electron app in this chat; it runs the project's code with the user's rights.
   MCP_CALL:
     tier: ask
     title: Gọi MCP server

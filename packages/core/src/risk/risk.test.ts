@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { classify, localOrigin, shellMatches, shellPattern, type RiskCtx } from "./classify.js";
+import { appKey, classify, localOrigin, shellMatches, shellPattern, type RiskCtx } from "./classify.js";
 import { parse, programName } from "./command.js";
 import { CORPUS_URL, POLICY_URL, policy, TIER_ORDER, type Tier } from "./policy.js";
 
@@ -151,6 +151,23 @@ describe("classify", () => {
     }
     expect(classify("browser_act", { ref: "e1", action: "click" }, c).tier).toBe("logged");
     expect(classify("browser_console", {}, c).tier).toBe("auto");
+  });
+
+  it("browser_open_app asks once per app per chat, outside the workspace and when tainted (T-152.3)", () => {
+    const w = ws();
+    const fresh = classify("browser_open_app", {}, ctx(w));
+    expect([fresh.tier, fresh.codes]).toEqual(["ask", ["LOCAL_APP_NEW"]]);
+    const seen = ctx(w, { appPaths: new Set([appKey("apps/desk", w)!]) });
+    expect(classify("browser_open_app", { path: "apps/desk" }, seen).codes).toEqual(["LOCAL_APP"]);
+    expect(classify("browser_open_app", { path: "./apps/desk/" }, seen).codes).toEqual(["LOCAL_APP"]);
+    expect(classify("browser_open_app", { path: "apps/other" }, seen).codes).toEqual(["LOCAL_APP_NEW"]);
+    expect(classify("browser_open_app", { path: "." }, seen).codes).toEqual(["LOCAL_APP_NEW"]);
+    for (const p of ["..", "../other", "C:/Windows", "~/app"]) {
+      const v = classify("browser_open_app", { path: p }, seen);
+      expect([v.tier, v.codes.includes("FS_OUTSIDE_WS")], p).toEqual(["ask", true]);
+    }
+    const tainted = classify("browser_open_app", { path: "apps/desk" }, { ...seen, tainted: true });
+    expect([tainted.tier, tainted.codes]).toEqual(["ask", ["TAINTED_CONTEXT", "LOCAL_APP"]]);
   });
 
   it("browser_open asks once per localhost origin, flags debugger ports and secret paths (T-152.1)", () => {
