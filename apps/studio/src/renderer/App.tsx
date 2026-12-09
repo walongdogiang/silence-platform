@@ -29,6 +29,7 @@ import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
 import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound } from "./rewindPlan";
+import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { CLIS, Composer } from "./components/Composer";
 import { QuotaBar } from "./components/QuotaBar";
@@ -600,6 +601,8 @@ export function App() {
   }, []);
   /** Last code rewind of a chat: what it did, and whether "Undo rewind" still works (until the next message). */
   const [rewound, setRewound] = useState<Rewound | null>(null);
+  /** Message search hit to scroll to once its chat is open (T-180). */
+  const [hitReveal, setHitReveal] = useState<Reveal | null>(null);
   /** Bumped by every rewind, undo and turn here: a `session.rewind_state` answer asked before one is stale. */
   const rewindSeqRef = useRef(0);
   /** Hoàn tác chat đang mở: chờ `threads` có lại thread rồi mới mở nó. */
@@ -2440,6 +2443,7 @@ export function App() {
             void send(again);
           }}
           onAttachEdited={attachEdited}
+          reveal={hitReveal && hitReveal.threadId === activeThreadId ? hitReveal : null}
         />
         {worktrees[sessionId] && wtStatus?.sid === sessionId && (wtStatus.files.length > 0 || wtOutcome) && wtKept[sessionId] !== wtStatus.files.map((f) => f.path).join("|") ? (
           <WorktreeCard
@@ -2669,6 +2673,15 @@ export function App() {
             runStates={runStates}
             onNewChat={() => void newChat()}
             onSelect={selectThread}
+            searchMessages={
+              coreOn
+                ? (query, ids) => window.silence.rpc("session.search", { query, session_ids: ids, limit: MSG_SEARCH_LIMIT }) as Promise<SearchResult>
+                : undefined
+            }
+            onOpenHit={(threadId, hit, query) => {
+              selectThread(threadId);
+              setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
+            }}
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}

@@ -45,6 +45,21 @@ import {
   type NarrateStep,
 } from "../chatMeta";
 import type { ChatLine, Diff, Perm } from "../models";
+import { foldText, userLineAt } from "../chatSearch";
+
+/**
+ * First element under `root` whose own text contains `query` (case and accent insensitive, T-180).
+ * One text node at a time, so a phrase split by formatting (`**bold**`) is not found: the caller falls back.
+ */
+function findText(root: HTMLElement | null, query: string): HTMLElement | null {
+  const needle = foldText(query.trim().replace(/\s+/g, " "));
+  if (!root || !needle) return null;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.nodeValue && foldText(n.nodeValue.replace(/\s+/g, " ")).includes(needle)) return n.parentElement;
+  }
+  return null;
+}
 import { escalationText, useT, type MsgKey, type T } from "../i18n";
 import { MODE_LABEL, type SessionMode } from "../modes";
 import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from "../runStatus";
@@ -740,6 +755,8 @@ export function ChatPane(props: {
   transcript?: TranscriptView;
   /** "Gửi cho agent" từ trình chỉnh sửa ảnh: đính PNG đã đánh dấu + điền sẵn prompt. Trả lỗi nếu không đính được. */
   onAttachEdited?: (png: Blob, prompt: string) => Promise<string | null>;
+  /** Scroll to a message search hit (T-180); applied once per `nonce`. */
+  reveal?: { msg: number; query: string; nonce: number } | null;
 }) {
   const t = useT();
   const steps = props.plan ? planSteps(props.plan) : [];
@@ -770,6 +787,29 @@ export function ChatPane(props: {
     if (!el || (props.lines.length === 0 && !props.plan)) return;
     el.scrollTop = el.scrollHeight;
   }, [props.lines, props.plan, props.busy]);
+
+  // A message search hit was clicked (T-180): scroll once to the text in user message `msg`'s turn.
+  const revealDone = useRef(0);
+  useEffect(() => {
+    const r = props.reveal;
+    const root = logRef.current;
+    if (!r || !root || revealDone.current === r.nonce) return;
+    const line = userLineAt(props.lines, r.msg);
+    const ti = line >= 0 ? turns.findIndex((x) => x.startLine === line) : -1;
+    const turnEl = ti >= 0 ? root.querySelector<HTMLElement>(`[data-turn="${ti}"]`) : null;
+    if (!turnEl && !props.lines.length) return; // lines not loaded yet: try again when they are
+    revealDone.current = r.nonce;
+    const target = findText(turnEl, r.query) ?? findText(root, r.query) ?? turnEl;
+    if (!target) return;
+    target.scrollIntoView({ block: "center" });
+    const flash = (target.closest(".msg-turn") as HTMLElement | null) ?? turnEl;
+    if (flash) {
+      flash.classList.remove("search-hit");
+      void flash.offsetWidth; // restart the animation on a second click
+      flash.classList.add("search-hit");
+      window.setTimeout(() => flash.classList.remove("search-hit"), 2000);
+    }
+  }, [props.reveal, props.lines, turns]);
 
   function showCopyToast() {
     if (copyToastTimer.current != null) window.clearTimeout(copyToastTimer.current);

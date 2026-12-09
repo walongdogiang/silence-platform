@@ -45,6 +45,7 @@ const PASS = new Set([
   "session.rewind_preview",
   "session.rewind_undo",
   "session.rewind_state",
+  "session.search",
   "session.set_mode",
   "session.set_permission",
   "session.summarize",
