@@ -236,6 +236,16 @@ interface Session {
   project: string;
   /** Turn whose git snapshot exists (an edit can be undone). */
   snapshotTurn: number;
+  /**
+   * Start snapshot of the turn, running beside the CLI (T-163): `decide` waits for it, so no tool call
+   * runs before the undo point exists. Never rejects. Absent when no snapshot is pending.
+   */
+  snapReady?: Promise<void>;
+  /** Start time (`performance.now()`) of the pending snapshot, until a tool call has waited for it. */
+  snapStarted?: number;
+  /** Resolved by Stop: tool calls waiting for the snapshot go on at once (to be denied); Stop never waits for git. */
+  snapStop?: Promise<void>;
+  snapRelease?: () => void;
   /** Main checkout of the session's repo (null outside git). */
   root: string | null;
   /** Set when the chat runs in its own worktree (roadmap 1.11). */
@@ -1077,8 +1087,11 @@ export class SessionManager {
 
   private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null): Promise<void> {
     s.queued = false;
-    // The last turn's end snapshot must not see this turn's edits.
+    // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this
+    // turn's `user` record (rewind and fork cut `chat.jsonl` at a `user` record).
+    const t0 = performance.now();
     await s.closing?.catch(() => {});
+    const closingWait = Math.round(performance.now() - t0);
     let delta: string;
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
@@ -1115,15 +1128,10 @@ export class SessionManager {
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
     s.tainted = false;
-    try {
-      const ref = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, s.turn);
-      if (ref) {
-        s.snapshotTurn = s.turn;
-        this.track(this.o.audit.append({ session: s.id, kind: "snapshot", detail: { ref, turn: s.turn } }));
-      }
-    } catch {
-      /* no undo point for this turn; the turn still runs */
-    }
+    const ready = this.startSnapshot(s, s.turn, closingWait);
+    // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
+    // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
+    if (this.o.backends[s.backend]?.info.capabilities.decide !== "callback") await ready;
     // Stopped while the turn was being prepared: the CLI never gets the message (T-110).
     if (s.aborted) {
       this.emit(s, this.finishTurn(s, "interrupted"));
@@ -1140,6 +1148,50 @@ export class SessionManager {
       this.pump();
       throw e;
     }
+  }
+
+  /**
+   * Take the turn's start snapshot (the undo point) in the background; `s.snapReady` resolves when it is
+   * done and never rejects. Audit `snapshot` gets the time it took (T-163). A failure in a git repo is
+   * told in the chat (`trace` `snapshot_failed`): that turn cannot be undone for code. Outside git: silent.
+   */
+  private startSnapshot(s: Session, turn: number, closingWait: number): Promise<void> {
+    const t0 = performance.now();
+    s.snapStarted = t0;
+    const ready = (async () => {
+      let ref: string | null = null;
+      let error: string | undefined;
+      try {
+        ref = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, turn);
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+      }
+      const ms = Math.round(performance.now() - t0);
+      if (ref) {
+        s.snapshotTurn = turn;
+        await this.o.audit.append({ session: s.id, kind: "snapshot", detail: { ref, turn, ms, closing_wait_ms: closingWait } }).catch(() => {});
+        return;
+      }
+      if (error === undefined && !s.root) return; // not a git repo: nothing to undo
+      const reason = error ?? "git did not finish";
+      this.emit(s, { type: "trace", event: "snapshot_failed", detail: { turn, reason } });
+      await this.o.audit.append({ session: s.id, kind: "snapshot.failed", detail: { turn, ms, reason } }).catch(() => {});
+    })().catch(() => {});
+    s.snapReady = ready;
+    s.snapStop = new Promise<void>((r) => (s.snapRelease = r));
+    // Tracked: `settle()` (delete, fork, reopen) waits for the ref, so none is left behind.
+    this.track(ready);
+    return ready;
+  }
+
+  /** `decide`: wait for the turn's start snapshot; the first tool call of the turn records how long it waited (T-163). */
+  private async snapshotDone(s: Session): Promise<void> {
+    if (!s.snapReady) return;
+    const t0 = performance.now();
+    await Promise.race([s.snapReady, s.snapStop]);
+    if (s.aborted || s.snapStarted === undefined || s.delegateOf) return;
+    s.snapStarted = undefined;
+    this.track(this.o.audit.append({ session: s.id, kind: "snapshot_wait", detail: { turn: s.turn, wait_ms: Math.round(performance.now() - t0) } }));
   }
 
   /**
@@ -1183,6 +1235,7 @@ export class SessionManager {
     }
     this.denyPending(s);
     s.aborted = true;
+    s.snapRelease?.();
     for (const c of s.children) void c.interrupt().catch(() => {});
     // Before the message is sent there is nothing to stop: `startTurn` sees `aborted` and does not send it.
     // Interrupting an idle CLI would only leave its "interrupted" flag on for the next turn (T-110).
@@ -1765,6 +1818,8 @@ export class SessionManager {
     let d: Decision;
     const gen = s.cardGen; // read before any await: the turn this call belongs to
     try {
+      // No tool call runs before the turn's undo point exists (T-163); after Stop, deny at once.
+      if (!s.aborted) await this.snapshotDone(s);
       d = await this.decideInner(s, call, gen);
     } catch (e) {
       const reason = `harness error: ${e instanceof Error ? e.message : String(e)}`;
@@ -2117,7 +2172,7 @@ export class SessionManager {
       s.openTurn = undefined;
       s.turnRef = undefined;
       const edited = [...s.editedPaths].map((p) => path.resolve(s.cwd, p));
-      const closing = this.closeTurn(s, turn, stop, ref, s.snapshotTurn === turn, edited);
+      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited);
       s.closing = closing;
       this.track(closing);
     }
@@ -2134,11 +2189,15 @@ export class SessionManager {
    * End of a turn in `chat.jsonl` (T-103.11): end snapshot, `turn_files` (start vs end, `by: tool` when
    * the AI wrote the path with a write/edit tool this turn), then `turn_end`. Without git (no start
    * snapshot) only `turn_end`. Never throws: a failed snapshot only loses the code rewind of this turn.
+   * `started`: the turn's start snapshot, maybe still running (T-163).
    */
-  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, hasStart: boolean, edited: string[]): Promise<void> {
-    if (hasStart) {
+  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[]): Promise<void> {
+    await started;
+    if (s.snapshotTurn === turn) {
       try {
+        const t0 = performance.now();
         const files = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot);
+        this.track(this.o.audit.append({ session: s.id, kind: "snapshot_end", detail: { turn, ms: Math.round(performance.now() - t0), ok: files !== null } }));
         if (files) await this.chatNow(s, { type: "turn_files", turn, files });
       } catch {
         /* no turn_files: this turn cannot be rewound for code */
@@ -2159,6 +2218,9 @@ export class SessionManager {
   /** Run the checks for this turn's changes; on failure send the errors back (at most MAX_FIX_ROUNDS). */
   private async afterTurn(s: Session, stop: string): Promise<void> {
     try {
+      // Checks and review compare with the start snapshot, maybe still being taken (T-163).
+      await s.snapReady;
+      s.snapStarted = undefined; // tool calls of checks and reviews are not the turn's first call
       // The writer's first answer after an automatic review holds its decisions (T-103.8).
       if (s.review && s.review.answer === undefined) s.review.answer = s.lastAnswer;
       const now = await this.changedFiles(s);
