@@ -1,7 +1,7 @@
 // Reopening a chat after the app restarted (T-032.2): the core starts again on the same data folder,
 // the renderer still holds the chat's old id, and Claude must continue the same conversation.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,14 +20,15 @@ function repo(): string {
   sh(root, "init", "-q", "-b", "main");
   sh(root, "config", "user.name", "t");
   sh(root, "config", "user.email", "t@t");
+  sh(root, "config", "core.autocrlf", "false");
   sh(root, "commit", "-q", "--allow-empty", "-m", "init");
   return root;
 }
 
-type Created = { session_id: string; worktree: { path: string } | null; reopened?: boolean; shared_with_running?: boolean };
+type Created = { session_id: string; worktree: { path: string; branch?: string; base?: string; reason?: string } | null; reopened?: boolean; shared_with_running?: boolean };
 
 /** One run of the core on `dataDir` (a new run = the app restarted). Fake backend: Claude id `b-<n>`. */
-function run(dataDir: string, prefix: string, renamed: Array<[string, string, string | undefined]> = [], history?: (sid: string) => Promise<HistoryItem[]>) {
+function run(dataDir: string, prefix: string, renamed: Array<[string, string, string | undefined]> = [], history?: (sid: string) => Promise<HistoryItem[]>, wtBase = tmp("reopen-wt-")) {
   const started: StartOptions[] = [];
   /** Turn numbers the core took a git snapshot for. */
   const snaps: number[] = [];
@@ -54,7 +55,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
         if (typeof turn === "number") snaps.push(turn);
         return null;
       },
-      worktreeBase: tmp("reopen-wt-"),
+      worktreeBase: wtBase,
       newId: () => `${prefix}-${++n}`,
     },
   });
@@ -143,6 +144,30 @@ describe("reopen a chat after a restart", () => {
     expect(r).toMatchObject({ session_id: old, reopened: true, shared_with_running: true, worktree: null });
     expect(second.started[1]).toMatchObject({ cwd: path.resolve(root), resume: { backendSessionId: "claude-1" } });
   });
+
+  it("a chat split into a worktree gets its worktree and merge card back when reopened (T-166)", async () => {
+    const root = repo();
+    const dataDir = tmp("reopen-data-");
+    const wtBase = tmp("reopen-wt-");
+    const first = run(dataDir, "a", [], undefined, wtBase);
+    const made = await first.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    expect(made.worktree).toMatchObject({ base: "main", reason: "forced" });
+    await first.ready(0, "claude-1");
+    writeFileSync(path.join(made.worktree!.path, "new.txt"), "from chat\n");
+
+    const second = run(dataDir, "b", [], undefined, wtBase);
+    const r = await second.client.call<Created>("session.create", { workspace: root, reopen_session_id: made.session_id });
+    expect(r).toMatchObject({ session_id: made.session_id, reopened: true, worktree: { path: made.worktree!.path, branch: made.worktree!.branch, base: "main", reason: "forced" } });
+    const st = await second.client.call<{ files: Array<{ path: string }> }>("worktree.status", { session_id: made.session_id });
+    expect(st.files.map((f) => f.path)).toEqual(["new.txt"]);
+    await expect(second.client.call("worktree.merge", { session_id: made.session_id, title: "t" })).resolves.toMatchObject({ ok: true });
+    expect(readFileSync(path.join(root, "new.txt"), "utf8")).toBe("from chat\n");
+
+    // Reopened again after that merge: the card counts only what came after it.
+    const third = run(dataDir, "c", [], undefined, wtBase);
+    await third.client.call<Created>("session.create", { workspace: root, reopen_session_id: made.session_id });
+    expect(await third.client.call("worktree.status", { session_id: made.session_id })).toMatchObject({ files: [], commits: 0 });
+  }, 120_000);
 
   it("turn numbers go on after a restart, from chat.jsonl or, for an older chat, its git snapshots (T-098)", async () => {
     const ws = tmp("reopen-ws-");
