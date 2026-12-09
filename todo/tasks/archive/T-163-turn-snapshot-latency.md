@@ -103,3 +103,7 @@ Kết luận: chờ thật trước khi gửi 2–16 s, không phải < 1 s → 
 ### 2026-12-09 · build → verify · Opus
 - Phản biện độc lập (agent, chỉ có vấn đề + dữ kiện): không có lỗi chặn; đã áp: truyền promise vào `closeTurn`, `track` bản chụp, Stop không chờ git, `s.root` thay `repoTop`; ghi rõ khe hở hook Claude / Codex chỉ đọc / agy kiểm sau.
 - Test T-110 cũ (Stop lúc chụp → CLI không nhận tin) giờ chạy với backend `mcpOnly` (thứ tự cũ); với "callback" Stop lúc chụp = ngắt CLI (test mới).
+
+### 2026-12-09 · CI e2e · Opus
+- Phát hiện: e2e `rewind.spec.ts` ghi file ngay khi chữ AI hiện → giờ file vào điểm đầu lượt (tin đi trước khi chụp xong); test chờ lệnh `echo slow` chạy rồi mới ghi. Hệ quả thật: sửa tay trong vài giây đầu lượt nằm trong điểm hoàn tác.
+- Phát hiện: `approval-expired` hỏng lần chạy đầu (chụp lạnh > 3 s, AI giả chết trước khi thẻ hiện); AI giả đọc một file trước khi xin lệnh. `pnpm studio:e2e` 10/10 xanh.

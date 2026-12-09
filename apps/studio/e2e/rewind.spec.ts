@@ -7,6 +7,8 @@ test("Undo rewind is fully visible and works after rewinding the whole chat", as
   const { win, repo } = studio;
   await studio.send("slow change");
   await expect(win.getByText("Running a slow command.")).toBeVisible({ timeout: 20_000 });
+  // The command starts only once the turn's undo point is taken (T-163: the message goes out before it).
+  await expect(win.getByText("echo slow")).toBeVisible({ timeout: 20_000 });
   // A file changed while the turn runs gives the rewind some code to put back.
   writeFileSync(path.join(repo, "README.md"), "# changed\n");
   await win.getByRole("button", { name: /^Stop/ }).click();

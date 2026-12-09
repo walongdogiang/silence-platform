@@ -86,6 +86,9 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     }
     if (/\bcli-crash\b/i.test(text)) {
       // T-107: the CLI dies while its approval card waits; the answer is never awaited.
+      // A read first: the core answers tool calls only once the turn's undo point is taken (T-163), so
+      // the crash timer starts when the card can show, not while git is still busy.
+      await hook("Read", { file_path: "README.md" });
       void hook("Bash", { command: "npm install left-pad" }).catch(() => {});
       await new Promise((r) => setTimeout(r, CRASH_AFTER_MS));
       throw new Error("Claude Code process exited with code 1");
