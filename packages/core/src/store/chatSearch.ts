@@ -112,6 +112,25 @@ function parse(data: string): ChatRecord[] {
   return out;
 }
 
+/**
+ * An AI reply as the chat shows it, without Markdown symbols (`**bold**` → `bold`, `[a](url)` → `a`,
+ * fences, headings, quotes, list markers). Snippets then read like the chat, and a search for `**`
+ * does not match formatting. `snake_case` and `a * b` are left alone.
+ */
+export function plainText(md: string): string {
+  return md
+    .split("\n")
+    .filter((l) => !/^\s*(```|~~~)/.test(l))
+    .map((l) => l.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, ""))
+    .join("\n")
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, "$2")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, "$1$2")
+    .replace(/(^|[^\w_])_(?=\S)([^_\n]*?\S)_(?![\w_])/g, "$1$2")
+    .replace(/~~(?=\S)([^\n]*?\S)~~/g, "$1");
+}
+
 /** User and AI messages of a chat, each with the user message number of its turn (like `turnAfter`). */
 export function messagesOf(records: ChatRecord[]): Message[] {
   const turns = [...new Set(records.flatMap((r) => (r.type === "user" && typeof r.turn === "number" ? [r.turn] : [])))].sort((a, b) => a - b);
@@ -119,7 +138,10 @@ export function messagesOf(records: ChatRecord[]): Message[] {
   const out: Message[] = [];
   for (const r of records) {
     if ((r.type !== "user" && r.type !== "assistant") || typeof r.text !== "string" || !r.text.trim()) continue;
-    out.push({ msg: index.get(r.turn) ?? -1, role: r.type, text: r.text, folded: fold(r.text), ts: typeof r.ts === "string" ? r.ts : "" });
+    // The user's own message stays as typed; the AI's reply is Markdown, searched as it reads.
+    const text = r.type === "assistant" ? plainText(r.text) : r.text;
+    if (!text.trim()) continue;
+    out.push({ msg: index.get(r.turn) ?? -1, role: r.type, text, folded: fold(text), ts: typeof r.ts === "string" ? r.ts : "" });
   }
   return out;
 }
