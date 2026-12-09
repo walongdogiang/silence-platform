@@ -10,7 +10,7 @@ model: sonnet
 model-build:
 depends: []
 branch: chore/T-183-core-test-speed
-pr: PRNUM
+pr: 266
 created: 2026-12-10
 updated: 2026-12-10
 ---
