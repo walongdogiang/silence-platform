@@ -65,7 +65,8 @@ describe("worktrees", () => {
     const res = await mergeWorktree(w, "Add a line");
     expect(res.ok).toBe(true);
     expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("one\nfrom chat\n");
-    expect(sh(root, "log", "-2", "--format=%s").split("\n")).toEqual(["Merge silence/n2 (5ilence chat)", "5ilence: Add a line"]);
+    // HEAD^2: the merged side (`log -2` order is a tie with "init" when both commits share a second).
+    expect([sh(root, "log", "-1", "--format=%s"), sh(root, "log", "-1", "--format=%s", "HEAD^2")]).toEqual(["Merge silence/n2 (5ilence chat)", "5ilence: Add a line"]);
   });
 
   it("after a merge the card counts only what changed since, and a second merge brings that in", async () => {
@@ -81,6 +82,28 @@ describe("worktrees", () => {
     expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("ONE\ntwo\n");
     expect((await worktreeChanges(w)).files).toEqual([]);
   }, 120_000); // ~20 git calls; slow on Windows
+
+  it("refuses to merge when the agent switched the worktree to another branch, and says which (T-166)", async () => {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n6");
+    const before = w.baseSha;
+    sh(w.path, "checkout", "-q", "-b", "feature/x");
+    writeFileSync(path.join(w.path, "a.txt"), "one\non another branch\n");
+    const res = await mergeWorktree(w, "x");
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("feature/x");
+    expect(w.baseSha).toBe(before);
+    expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("one\n");
+  });
+
+  it("does not report a merge when there is nothing to merge (T-166)", async () => {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n7");
+    const head = sh(root, "rev-parse", "HEAD");
+    const res = await mergeWorktree(w, "x");
+    expect(res.ok).toBe(false);
+    expect(sh(root, "rev-parse", "HEAD")).toBe(head);
+  });
 
   it("a conflict aborts the merge, lists the files and leaves the main checkout as it was", async () => {
     const root = repo();
@@ -189,6 +212,17 @@ describe("parallel sessions", () => {
     expect(existsSync(b.worktree!.path)).toBe(false);
     await expect(t.client.call("session.prompt", { session_id: b.session_id, text: "x" })).rejects.toThrow(/unknown session/);
   });
+
+  it("a chat forked from a worktree chat gets the same worktree and card; a merge from either shows in both (T-166)", async () => {
+    const root = repo();
+    const t = setup();
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(b.worktree!.path, "a.txt"), "one\nfrom chat\n");
+    const { session_id: f } = await t.client.call<{ session_id: string }>("session.fork", { session_id: b.session_id });
+    await expect(t.client.call("worktree.status", { session_id: f })).resolves.toMatchObject({ worktree: { path: b.worktree!.path, branch: b.worktree!.branch, base: "main", reason: "forced" }, files: [{ path: "a.txt" }] });
+    await expect(t.client.call("worktree.merge", { session_id: b.session_id, title: "x" })).resolves.toMatchObject({ ok: true });
+    await expect(t.client.call("worktree.status", { session_id: f })).resolves.toMatchObject({ files: [], commits: 0 });
+  }, 120_000);
 
   type Deleted = { deleted: string[]; kept_worktrees?: Array<{ session_id: string; path: string; branch: string; reason: string }> };
   const gone = (root: string, w: { path: string; branch: string }) => !existsSync(w.path) && sh(root, "branch", "--list", w.branch) === "";

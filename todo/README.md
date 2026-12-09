@@ -44,7 +44,6 @@ Mã tiếp theo: T-171
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-170 Lên pnpm 11/12 (repo ghim 10.28.2 ở `packageManager`): đổi `onlyBuiltDependencies` trong `pnpm-workspace.yaml` sang `allowBuilds`, kiểm lại cài sạch, Electron, terminal (node-pty), e2e và CI; không gấp, pnpm 10 vẫn chạy (sau T-169, 2026-12-09)
-- T-166 Vá worktree sau khi tách: chat mở lại mất thẻ gộp/bỏ (code kẹt trên nhánh `silence/…`), nút Gộp báo thành công giả khi agent đổi nhánh, gộp thẳng vào nhánh mặc định thì nhắc mở PR; suy từ code, chưa tái hiện (phản biện 2026-12-09) · [chi tiết](tasks/T-166-worktree-after-split.md)
 - T-164 Walkthrough có bằng chứng: cuối mỗi việc agent nộp bản tóm tắt (đã đổi gì, đã kiểm gì) kèm bằng chứng (kết quả test, ảnh chụp / bản ghi trình duyệt từ T-152), hiện như banner Duyệt plan, user bình luận lên đó để agent sửa tiếp; học từ Artifacts của Antigravity (phản biện 2026-12-09) · blocked-by: T-152
 - T-161 Luật `never_remember` (`default_policy.yaml`) không được lõi TS dùng: thẻ hỏi vẫn có "Luôn cho phép" cho `SECRET_READ`, `FS_DELETE`, `GIT_DESTRUCTIVE`… và luật allow vẫn phủ chúng (trừ đỏ), trong khi `docs/security/permissions.md` nói luôn hỏi lại; quyết định sản phẩm có bỏ nút với các mã này không; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
 - T-163 Tin tới AI chậm 1–10 s mỗi lượt vì chụp điểm hoàn tác bằng git: đo trên app thật, rồi gửi tin song song với lúc chụp; chụp hỏng thì báo · [chi tiết](tasks/T-163-turn-snapshot-latency.md)
@@ -59,7 +58,7 @@ Mã tiếp theo: T-171
 - T-144 `docs/security/permissions.md` mục Stop còn nói "Engine": viết lại theo lõi TS (từ chối thẻ đang chờ và mọi lệnh sau Dừng, T-110); sửa `docs/security/` cần user đồng ý (phát sinh T-110)
 - T-105 Spec quyền `docs/security/permissions.md` theo ADR 0007 Decision 1: chế độ Manual/Auto mờ với CLI không gửi được yêu cầu duyệt sang lõi, cảnh báo "chặn cứng không áp được"; làm cùng T-103, sửa `docs/security/` cần user đồng ý (phát sinh T-104) · blocked-by: T-102
 - T-101 Huy hiệu PR (mở / xung đột / merge, số PR) gắn vào từng chat ở thanh bên, như Claude desktop · [chi tiết](tasks/T-101-chat-pr-badge.md)
-- T-089 Tách worktree khi chat cũ còn sửa dở sau khi tắt app; worktree do lõi quản lý cho mọi CLI, không dùng worktree riêng của Claude SDK (ADR 0007) · [chi tiết](tasks/T-089-worktree-split-gap.md)
+- T-089 Luồng giao code của chat: worktree riêng mặc định (kèm bước chuẩn bị) → nút Push + mở PR (repo không có remote thì gộp ở máy) → theo dõi CI → merge → dọn worktree; lõi quản lý cho mọi CLI (ADR 0007); size L, tách việc con khi bắt đầu · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-087 Lưu file từ khung xem code (giờ chỉ đọc); cần quyết định sản phẩm: lưu thẳng hay qua diff + audit (phát sinh T-084)
 - T-082 Cây file theo worktree của chat khi chat bị tách (hôm nay `fs.tree` dùng thư mục đã mở, terminal chạy trong worktree; phát sinh T-031, suy từ code, chưa thử trên app)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)

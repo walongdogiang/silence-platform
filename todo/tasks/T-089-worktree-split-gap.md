@@ -1,11 +1,11 @@
 ---
 id: T-089
-title: Tách worktree khi chat cũ còn sửa dở sau khi tắt app; xét dùng worktree của Claude
+title: Luồng giao code của chat: worktree riêng mặc định → nút Push + mở PR (hoặc gộp ở máy khi repo không có remote) → theo dõi CI → merge
 type: feature
 status: todo
 phase:
-area: [core]
-size: M
+area: [core, studio]
+size: L
 model: opus
 model-build:
 depends: []
@@ -22,20 +22,21 @@ updated: 2026-12-09
 - 👤 **Chọn:** thêm vào Later, bước 1 nghiên cứu SDK, bước 2 vá lỗ hổng.
 - Nguồn: chat làm T-032.2 · 2026-11-30
 
+- 👤 **Chọn (2026-12-09, chat T-166):** viết lại việc này theo một luồng duy nhất do lõi quản lý (phản biện: dòng nhắc PR trên thẻ gộp là vá sai tầng; luật tách "auto" là gốc sinh lỗi). Nguồn: chat làm T-166.
+
 ## Mục tiêu
 
-Chat mới không bao giờ làm chồng lên phần sửa dở của một chat cũ, kể cả sau khi tắt mở lại app. Ưu tiên dùng cơ chế worktree của Claude nếu Agent SDK cho phép (ADR 0004: Claude có thì dùng và đồng bộ). `model: opus` vì là thiết kế lại luật tách worktree.
+Code của mỗi chat đi tới `main` theo một luồng rõ, không đè lên chat khác: **chat → worktree riêng → nút giao code đúng theo repo → theo dõi CI → merge → dọn worktree**. Không còn đoán lúc nào tách, không cần chữ nhắc. `model: opus` vì là thiết kế lại luồng worktree.
 
 ## Phạm vi
 
-1. **Nghiên cứu (nhỏ):** Agent SDK có tuỳ chọn tạo worktree như `claude -w` không; resume có tự về đúng worktree không (SDK có lỗi khởi động `worktree_resume_refused` / `worktree_unverified` → Claude nhớ worktree của phiên). Có → để Claude tạo và nhớ worktree; lõi giữ phần quyết định tách và thẻ gộp/bỏ. Không → giữ `packages/core/src/worktrees/worktrees.ts`. Đã tra sẵn 2026-11-30: CLI có `--worktree`, tool `EnterWorktree` có trong SDK nhưng adapter đang chặn ([đối chiếu](../../docs/adapters/desktop-parity.md)).
-2. **Vá lỗ hổng:** `SessionManager.create` (`packages/core/src/sessions/manager.ts`, đoạn `sharing`) chỉ xét `this.sessions` đang sống. Hướng chọn ở design:
-   - Lõi nhớ chat cũ (event log) còn sửa dở chưa commit trong cùng thư mục khi quyết định tách.
-   - Hoặc theo desktop/CLI: mọi chat luôn có worktree riêng, hoặc người dùng chọn lúc tạo.
+`size: L` → khi bắt đầu thì tách việc con (skill `todo` → Việc cha / việc con). Thứ tự đề xuất:
 
-3. **Thêm 2026-12-09 (phản biện worktree):**
-   - Auto chỉ quyết một lần lúc tạo chat: chat A rảnh, cây sạch → chat B không tách; sau đó A chạy lại trong lúc B đang chạy → hai chat sửa chung một thư mục, diff và rewind lẫn nhau.
-   - Cài đặt "Worktree mặc định: luôn tách" (giờ chọn theo từng chat, mặc định `auto`, không lưu).
-   - Nút "Push nhánh + mở PR" bên cạnh Gộp (quyết định sản phẩm; push là thao tác ra ngoài).
+1. **Worktree riêng mặc định.** Chat sửa code trong repo git luôn có worktree riêng từ đầu (bỏ đoán "auto"; lỗ đã biết: A rảnh lúc B mở, sau đó A chạy lại → hai chat sửa chung thư mục). Lựa chọn "never" theo từng chat vẫn giữ; cài đặt mặc định lưu được. Nghiên cứu trước: Agent SDK có tuỳ chọn như `claude -w` không (đã tra 2026-11-30: CLI có `--worktree`, tool `EnterWorktree` adapter đang chặn, [đối chiếu](../../docs/adapters/desktop-parity.md)); lõi vẫn quản lý worktree cho mọi CLI (ADR 0007).
+2. **Bước chuẩn bị worktree.** Worktree mới không có `node_modules`/bản build (`createWorktree` không chép gì) → chạy bước chuẩn bị (vd lệnh cài theo lockfile, cấu hình được theo repo) một lần khi tạo, báo rõ đang chuẩn bị; hỏng thì báo, chat vẫn dùng được. Rủi ro lớn nhất của bước 1: thiếu bước này thì mỗi chat chậm.
+3. **Một nút chính trên thẻ, theo repo.** Repo có remote → **Push và mở PR** (lõi commit, push nhánh, `gh pr create`; push là thao tác ra ngoài: bấm nút = đồng ý lần đó, ghi audit; thiếu `gh`/chưa đăng nhập thì nói cần làm gì). "Gộp ở máy" vào menu phụ. Repo không có remote → **Gộp vào <base>** như hiện nay. Kiểm nhánh worktree như `mergeWorktree` (T-166) trước khi push.
+4. **Sau khi có PR:** nối vào theo dõi PR + Auto-fix + merge khi CI xanh ([ADR 0003](../../docs/adr/0003-pr-watch.md), [spec](../../docs/pr-watch.md)); PR đã merge → dọn worktree + nhánh (`removeIfDone`, T-146).
 
-Không làm: thẻ gộp cho chat đã mở lại, gộp báo thành công giả, nhắc PR khi gộp vào nhánh mặc định → T-166.
+Cách thử rẻ trước khi xây: một tuần chọn tay "Worktree: always" cho mỗi chat và nhờ agent push + mở PR trong chat; luồng thấy đúng thì mới làm nút.
+
+Đã xong ở T-166: chat mở lại / fork giữ thẻ gộp; gộp từ chối khi agent đổi nhánh hoặc không còn gì để gộp.
