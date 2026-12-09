@@ -374,7 +374,8 @@ class CodexSession implements SessionHandle {
       case "error": {
         if (p.willRetry === true) return;
         const err = (p.error ?? {}) as { message?: string; codexErrorInfo?: unknown };
-        const code = errorCode(err.codexErrorInfo);
+        // No login: Codex sends the API's 401 without the `unauthorized` tag (seen on 0.173, T-173).
+        const code = errorCode(err.codexErrorInfo) === "internal" && /\b401 Unauthorized\b/i.test(str(err.message)) ? "auth_required" : errorCode(err.codexErrorInfo);
         this.emit({ type: "error", code, message: code === "auth_required" ? "Codex login required: run `codex login`" : str(err.message) || "Codex error", retryable: code === "rate_limited" || code === "overloaded" });
         return;
       }

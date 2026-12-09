@@ -21,7 +21,7 @@ Playwright mở **bản build thật** của Studio (`apps/studio/out`), bấm v
 - Xem log main/lõi/renderer: đặt `E2E_DEBUG=1`.
 - Hỏng thì có ảnh và trace ở `apps/studio/test-results/` (`pnpm exec playwright show-trace <trace.zip>`).
 - CI: job `studio-e2e` trong `.github/workflows/ci.yml` chạy project `fake` trên Windows; hỏng thì tải artifact `playwright-report`.
-- Live chạy tay khi đổi adapter Claude hoặc luồng Dừng/duyệt; không chạy trên CI. Đổi trình duyệt của agent (T-152) thì chạy `e2e/live/browser.spec.ts` (cần Edge hoặc Chrome): Claude mở trang localhost thử, bấm nút theo `ref`, tab "Agent browser" hiện trang. Đổi công cụ lõi của agy (T-152.5) thì chạy `e2e/live/browser-agy.spec.ts` (cần agy đã đăng nhập): như trên nhưng chat dùng agy, đi qua cầu nối MCP + named pipe; test đọc sự kiện `ready` để chắc là agy.
+- Live chạy tay khi đổi adapter Claude hoặc luồng Dừng/duyệt; không chạy trên CI. Đổi trình duyệt của agent (T-152) thì chạy `e2e/live/browser.spec.ts` (cần Edge hoặc Chrome): Claude mở trang localhost thử, bấm nút theo `ref`, tab "Agent browser" hiện trang. Đổi công cụ lõi của agy (T-152.5) thì chạy `e2e/live/browser-agy.spec.ts` (cần agy đã đăng nhập): như trên nhưng chat dùng agy, đi qua cầu nối MCP + named pipe; test đọc sự kiện `ready` để chắc là agy. Đổi cách báo lỗi AI phụ (T-173) thì chạy `e2e/live/review-codex-login.spec.ts` (cần Codex CLI đã cài; chạy với `CODEX_HOME` rỗng nên không đụng đăng nhập thật): Claude sửa file, Codex làm reviewer, thẻ review phải ghi "this AI is not logged in".
 
 ## AI giả
 
