@@ -497,7 +497,8 @@ function CoreCard(props: {
             ))}
           </ul>
         ) : null}
-        {risk.tainted ? <p className="perm-tainted">{t("perm.tainted")}</p> : null}
+        {/* TAINTED_CONTEXT already says it in the reason line (T-162): no second copy. */}
+        {risk.tainted && !codes.includes("TAINTED_CONTEXT") ? <p className="perm-tainted">{t("perm.tainted")}</p> : null}
         <SendError show={props.error} />
       </div>
       <footer className="perm-foot">
