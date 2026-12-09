@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-171
+Mã tiếp theo: T-172
 
 ## Now
 
@@ -43,6 +43,7 @@ Mã tiếp theo: T-171
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-171 Thẻ câu hỏi đánh dấu phương án khuyến nghị: lõi nhận đuôi "(Recommended)"/"(Khuyến nghị)" ở nhãn, Studio hiện nhãn "Khuyến nghị" và tô nổi, không chọn sẵn; chưa thêm prompt (quyết ở T-103.5) · [chi tiết](tasks/T-171-question-recommended-option.md)
 - T-170 Lên pnpm 11/12 (repo ghim 10.28.2 ở `packageManager`): đổi `onlyBuiltDependencies` trong `pnpm-workspace.yaml` sang `allowBuilds`, kiểm lại cài sạch, Electron, terminal (node-pty), e2e và CI; không gấp, pnpm 10 vẫn chạy (sau T-169, 2026-12-09)
 - T-166 Vá worktree sau khi tách: chat mở lại mất thẻ gộp/bỏ (code kẹt trên nhánh `silence/…`), nút Gộp báo thành công giả khi agent đổi nhánh, gộp thẳng vào nhánh mặc định thì nhắc mở PR; suy từ code, chưa tái hiện (phản biện 2026-12-09) · [chi tiết](tasks/T-166-worktree-after-split.md)
 - T-164 Walkthrough có bằng chứng: cuối mỗi việc agent nộp bản tóm tắt (đã đổi gì, đã kiểm gì) kèm bằng chứng (kết quả test, ảnh chụp / bản ghi trình duyệt từ T-152), hiện như banner Duyệt plan, user bình luận lên đó để agent sửa tiếp; học từ Artifacts của Antigravity (phản biện 2026-12-09) · blocked-by: T-152
