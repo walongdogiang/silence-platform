@@ -9,7 +9,7 @@ size: S
 model: opus
 depends: []
 branch: fix/T-162-taint-per-chat
-pr:
+pr: 271
 created: 2026-12-09
 updated: 2026-12-10
 ---

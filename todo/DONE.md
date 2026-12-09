@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-10 · T-162 Đọc trang web / MCP / câu trả lời AI khác thì lệnh shell phải hỏi cho tới hết chat (trước đây hết hỏi từ lượt sau); giữ qua mở lại, fork, rewind; AI con cũng tự siết · PR #PRNUM · [chi tiết](tasks/archive/T-162-taint-per-chat.md)
+2026-12-10 · T-162 Đọc trang web / MCP / câu trả lời AI khác thì lệnh shell phải hỏi cho tới hết chat (trước đây hết hỏi từ lượt sau); giữ qua mở lại, fork, rewind; AI con cũng tự siết · PR #271 · [chi tiết](tasks/archive/T-162-taint-per-chat.md)
 2026-12-10 · T-176 Đo xong 3 điều nghi ngờ: cache prompt không mất đáng kể (0,8 % lượt, không cần cảnh báo), bấm Dừng trước khi AI nhận tin thì tin không trả về ô soạn (chưa có chỗ đau), câu trả lời dở được giữ khi Dừng (thêm test) · PR #270 · [chi tiết](tasks/archive/T-176-measure-gaps.md)
 2026-12-10 · T-161 Lệnh nguy hiểm (xoá, git huỷ thay đổi, đọc secrets, ngoài workspace, sau khi nhận nội dung từ mạng…) không còn nút "Luôn cho phép" và luật allow không cho chúng chạy không hỏi nữa, đúng spec quyền · PR #269 · [chi tiết](tasks/archive/T-161-never-remember.md)
 2026-12-10 · T-172 Chat Claude có lịch sử bị API từ chối (khối chữ rỗng, ảnh quá 5 MB) không chết nữa: lõi sửa file lịch sử trước khi nối tiếp phiên (giữ bản gốc), lỗi giữa chat thì tin kế tự mở lại phiên; chat hiện một dòng báo đã sửa · PR #268 · [chi tiết](tasks/archive/T-172-repair-claude-history.md)
