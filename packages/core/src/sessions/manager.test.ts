@@ -526,6 +526,55 @@ describe("SessionManager", () => {
     expect(t.events.some((e) => e.type === "trace" && e.event === "snapshot_failed")).toBe(false);
   });
 
+  it("a quick send on the same CLI does not wait for the last turn's end snapshot; its start snapshot and first tool call do, and turn_end stays before the user record (T-178)", async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const atEnd = new Promise<void>((r) => (reached = r));
+    let sent!: () => void;
+    const gotSecond = new Promise<void>((r) => (sent = r));
+    let decided = false;
+    const got: string[] = [];
+    const t = setup(
+      async function* ({ input, hook }) {
+        for (;;) {
+          const m = await input.next();
+          if (m.done) return;
+          const content = (m.value.message as { content: Array<{ type: string; text?: string }> }).content;
+          got.push(content.find((c) => c.type === "text")?.text ?? "");
+          if (got.length === 1) {
+            yield init;
+            yield result;
+            continue;
+          }
+          sent();
+          await hook("Read", { file_path: "a.txt" }, "t1");
+          decided = true;
+          yield result;
+        }
+      },
+      { snapshotWait: (name) => (name === "1-end" ? (reached(), new Promise<void>((r) => (release = r))) : Promise.resolve()) },
+    );
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "first" });
+    await t.next((e) => e.type === "done");
+    await atEnd;
+    const before = t.events.length;
+    await t.client.call("session.prompt", { session_id: sid, text: "second" });
+    const quick = await Promise.race([gotSecond.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 1000))]);
+    expect(quick).toBe(true);
+    expect(got).toEqual(["first", "second"]); // same CLI: nothing of the chat to resend
+    await new Promise((r) => setTimeout(r, 50));
+    expect(decided).toBe(false);
+    expect(t.calls.snapshots).toEqual([1]); // turn 2's start snapshot waits for turn 1's end
+    release();
+    await t.next((e) => e.type === "done" && t.events.indexOf(e) >= before);
+    expect(decided).toBe(true);
+    expect(t.calls.snapshots).toEqual([1, 2]);
+    await t.core.sessions.settle();
+    const types = (await new ChatLog(t.dataDir).read(sid)).map((r) => (r.type === "user" || r.type === "turn_end" ? `${r.type} ${r.turn}` : r.type));
+    expect(types.filter((x) => /^(user|turn_end) /.test(x))).toEqual(["user 1", "turn_end 1", "user 2", "turn_end 2"]);
+  });
+
   it("a CLI that may edit without asking keeps the old order: snapshot first, then the message (T-163)", async () => {
     let release!: () => void;
     let reached!: () => void;
