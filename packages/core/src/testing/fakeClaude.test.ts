@@ -97,6 +97,16 @@ describe("fake Claude for Studio e2e", () => {
     expect(t.tokens()).toContain("Fake reply: installed.");
   });
 
+  it("question: the recommended option is marked, nothing chosen for the user, the answer reaches the fake (T-171)", async () => {
+    const t = await setup();
+    await t.say("question");
+    const q = (await t.next((e) => e.type === "question")) as Extract<ClientEvent, { type: "question" }>;
+    expect(q.questions[0]!.options).toEqual([{ label: "Red", description: "" }, { label: "Blue", description: "cool", recommended: true }]);
+    await t.client.call("session.answer", { session_id: t.sid, request_id: q.request_id, answers: { "Which color?": "Red" } });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: you picked Red.");
+  });
+
   it("cli-crash: the CLI dies while the card waits; the turn ends as an error and a late answer is refused (T-107)", async () => {
     const t = await setup();
     await t.say("cli-crash");

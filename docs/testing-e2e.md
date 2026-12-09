@@ -33,6 +33,7 @@ Playwright mở **bản build thật** của Studio (`apps/studio/out`), bấm v
 | `race` | Như `slow`, nhưng sau Dừng xin thêm một lệnh (đường lỗi T-112). Lõi đúng kết thúc lượt; lõi sai làm AI giả nói "Fake reply: the command was blocked." |
 | `ask` | Xin chạy `npm install left-pad` (hiện thẻ duyệt); Deny → "Fake reply: not installed.", Allow → "Fake reply: installed." |
 | `cli-crash` | Xin chạy `npm install left-pad` như `ask`, rồi 3 giây sau "chết" (lỗi `Claude Code process exited with code 1`) mà không chờ câu trả lời: thẻ duyệt hết hạn (T-107) |
+| `question` | Hỏi bằng `AskUserQuestion` "Which color?" với Red / "Blue (Recommended)" (T-171); trả lời → "Fake reply: you picked &lt;nhãn&gt;.", Bỏ qua → "Fake reply: skipped." |
 | khác | "Fake reply: &lt;tin nhắn&gt;" |
 
 Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packages/core/src/testing/fakeClaude.test.ts`. `race` chỉ kiểm ở đây, không cần giao diện.
