@@ -2,7 +2,7 @@
 id: T-166
 title: Vá worktree sau khi tách: mở lại / fork chat mất thẻ gộp, gộp báo thành công giả
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core, studio]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: fix/T-166-worktree-after-split
-pr:
+pr: 247
 created: 2026-12-09
 updated: 2026-12-09
 ---

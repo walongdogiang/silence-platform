@@ -21,7 +21,6 @@ Mã tiếp theo: T-171
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-166 Vá worktree sau khi tách: chat mở lại mất thẻ gộp/bỏ (code kẹt trên nhánh `silence/…`), nút Gộp báo thành công giả khi agent đổi nhánh, gộp thẳng vào nhánh mặc định thì nhắc mở PR; suy từ code, chưa tái hiện (phản biện 2026-12-09) · [chi tiết](tasks/T-166-worktree-after-split.md)
 
 
 
