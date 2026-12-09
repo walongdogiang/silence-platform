@@ -9,7 +9,7 @@ size: S
 model: opus
 depends: []
 branch: fix/T-161-never-remember
-pr:
+pr: 269
 created: 2026-12-09
 updated: 2026-12-10
 ---

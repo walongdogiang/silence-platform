@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-10 · T-161 Lệnh nguy hiểm (xoá, git huỷ thay đổi, đọc secrets, ngoài workspace, sau khi nhận nội dung từ mạng…) không còn nút "Luôn cho phép" và luật allow không cho chúng chạy không hỏi nữa, đúng spec quyền · PR #? · [chi tiết](tasks/archive/T-161-never-remember.md)
+2026-12-10 · T-161 Lệnh nguy hiểm (xoá, git huỷ thay đổi, đọc secrets, ngoài workspace, sau khi nhận nội dung từ mạng…) không còn nút "Luôn cho phép" và luật allow không cho chúng chạy không hỏi nữa, đúng spec quyền · PR #269 · [chi tiết](tasks/archive/T-161-never-remember.md)
 2026-12-10 · T-172 Chat Claude có lịch sử bị API từ chối (khối chữ rỗng, ảnh quá 5 MB) không chết nữa: lõi sửa file lịch sử trước khi nối tiếp phiên (giữ bản gốc), lỗi giữa chat thì tin kế tự mở lại phiên; chat hiện một dòng báo đã sửa · PR #268 · [chi tiết](tasks/archive/T-172-repair-claude-history.md)
 2026-12-10 · T-184 Mỗi lượt chat gọi git ít hơn (~13% số lệnh ở các test bản lưu / review / quay lui): bỏ lệnh kiểm bản lưu thừa, gộp HEAD với thư mục git, xoá bản lưu cũ trong một lệnh · PR #267 · [chi tiết](tasks/archive/T-184-snapshot-git-calls.md)
 2026-12-10 · T-183 Bộ test lõi nhanh hơn ~40% ở máy (~320 s → ~190 s): tắt dọn dẹp nền của git trong test, hai test xoá bản lưu cũ không tạo 20 bản lưu thật nữa · PR #266 · [chi tiết](tasks/archive/T-183-core-test-speed.md)
