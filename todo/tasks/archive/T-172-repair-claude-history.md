@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-172-repair-claude-history
-pr:
+pr: 268
 created: 2026-12-09
 updated: 2026-12-10
 ---
