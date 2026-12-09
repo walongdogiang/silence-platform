@@ -1,6 +1,6 @@
 ---
 id: T-089
-title: Luồng giao code của chat: worktree riêng mặc định → nút Push + mở PR (hoặc gộp ở máy khi repo không có remote) → theo dõi CI → merge
+title: Luồng giao code của chat: worktree riêng ngay khi mở chat (cài thư viện khi cần, tự dọn) → nút Push + mở PR (hoặc gộp ở máy khi repo không có remote) → theo dõi CI → merge
 type: feature
 status: todo
 phase:
@@ -32,10 +32,13 @@ Code của mỗi chat đi tới `main` theo một luồng rõ, không đè lên 
 
 `size: L` → khi bắt đầu thì tách việc con (skill `todo` → Việc cha / việc con). Thứ tự đề xuất:
 
-1. **Worktree riêng mặc định.** Chat sửa code trong repo git luôn có worktree riêng từ đầu (bỏ đoán "auto"; lỗ đã biết: A rảnh lúc B mở, sau đó A chạy lại → hai chat sửa chung thư mục). Lựa chọn "never" theo từng chat vẫn giữ; cài đặt mặc định lưu được. Nghiên cứu trước: Agent SDK có tuỳ chọn như `claude -w` không (đã tra 2026-11-30: CLI có `--worktree`, tool `EnterWorktree` adapter đang chặn, [đối chiếu](../../docs/adapters/desktop-parity.md)); lõi vẫn quản lý worktree cho mọi CLI (ADR 0007).
-2. **Bước chuẩn bị worktree.** Worktree mới không có `node_modules`/bản build (`createWorktree` không chép gì) → chạy bước chuẩn bị (vd lệnh cài theo lockfile, cấu hình được theo repo) một lần khi tạo, báo rõ đang chuẩn bị; hỏng thì báo, chat vẫn dùng được. Rủi ro lớn nhất của bước 1: thiếu bước này thì mỗi chat chậm.
-3. **Một nút chính trên thẻ, theo repo.** Repo có remote → **Push và mở PR** (lõi commit, push nhánh, `gh pr create`; push là thao tác ra ngoài: bấm nút = đồng ý lần đó, ghi audit; thiếu `gh`/chưa đăng nhập thì nói cần làm gì). "Gộp ở máy" vào menu phụ. Repo không có remote → **Gộp vào <base>** như hiện nay. Kiểm nhánh worktree như `mergeWorktree` (T-166) trước khi push.
-4. **Sau khi có PR:** nối vào theo dõi PR + Auto-fix + merge khi CI xanh ([ADR 0003](../../docs/adr/0003-pr-watch.md), [spec](../../docs/pr-watch.md)); PR đã merge → dọn worktree + nhánh (`removeIfDone`, T-146).
+1. **Worktree riêng ngay khi mở chat** (user chốt 2026-12-09, chat T-166). Mọi chat trong repo git có worktree riêng từ lượt đầu, kể cả chat chỉ hỏi; không bao giờ chuyển chat sang worktree giữa chừng (đổi thư mục của CLI đang chạy = mở phiên mới, chép hội thoại, dễ mất ngữ cảnh; chat có hai giai đoạn làm khó mở lại / fork / rewind). Bỏ đoán "auto" (lỗ đã biết: A rảnh lúc B mở, sau đó A chạy lại → hai chat sửa chung thư mục). Lựa chọn "never" theo từng chat vẫn giữ; cài đặt mặc định lưu được. Đo trên repo 5ilence: `git worktree add` ~0,7 s, ~5,6 MB (614 file), không chép lịch sử git. Nghiên cứu trước: Agent SDK có tuỳ chọn như `claude -w` không (đã tra 2026-11-30: CLI có `--worktree`, tool `EnterWorktree` adapter đang chặn, [đối chiếu](../../docs/adapters/desktop-parity.md)); lõi vẫn quản lý worktree cho mọi CLI (ADR 0007).
+   - Đã cân nhắc, bỏ: tạo worktree khi agent bắt đầu sửa (lõi bắt được lệnh sửa đầu tiên ở bước duyệt quyền, nhưng phải chặn lệnh, dừng lượt, mở lại CLI trong worktree và chạy lại lượt); tạo theo chế độ (Ask không tạo, lượt đầu ở chế độ sửa thì tạo rồi chuyển CLI).
+2. **Mang file sửa dở sang.** Worktree tạo từ commit mới nhất nên không có file đang sửa dở ở thư mục chính → chat hỏi về chúng sẽ thấy bản cũ. Lúc tạo: chép phần sửa dở sang worktree (như Codex), hoặc ít nhất banner báo "thư mục chính có N file sửa dở, chưa có trong worktree này". Chọn cách ở design.
+3. **Cài thư viện khi cần.** Worktree mới không có `node_modules`/bản build (`createWorktree` không chép gì; ~50 s `pnpm install` ở repo này). Không cài lúc tạo: chạy bước chuẩn bị (lệnh cài theo lockfile, cấu hình được theo repo) lần đầu agent sắp chạy build/test/lệnh cần thư viện hoặc lượt đầu có sửa file; báo "Đang chuẩn bị worktree…"; hỏng thì báo, chat vẫn dùng được. Chat chỉ hỏi không bao giờ phải cài.
+4. **Tự dọn worktree rỗng.** Đóng hoặc xoá chat mà worktree không có thay đổi → xoá worktree + nhánh chạy nền (~6 s trên Windows), dùng `removeIfDone` (T-146). Lúc khởi động lõi: quét worktree 5ilence, cái rỗng và không chat nào dùng thì xoá, còn thay đổi thì giữ và báo như T-146.
+5. **Một nút chính trên thẻ, theo repo.** Repo có remote → **Push và mở PR** (lõi commit, push nhánh, `gh pr create`; push là thao tác ra ngoài: bấm nút = đồng ý lần đó, ghi audit; thiếu `gh`/chưa đăng nhập thì nói cần làm gì). "Gộp ở máy" vào menu phụ. Repo không có remote → **Gộp vào <base>** như hiện nay. Kiểm nhánh worktree như `mergeWorktree` (T-166) trước khi push.
+6. **Sau khi có PR:** nối vào theo dõi PR + Auto-fix + merge khi CI xanh ([ADR 0003](../../docs/adr/0003-pr-watch.md), [spec](../../docs/pr-watch.md)); PR đã merge → dọn worktree + nhánh (`removeIfDone`, T-146).
 
 Cách thử rẻ trước khi xây: một tuần chọn tay "Worktree: always" cho mỗi chat và nhờ agent push + mở PR trong chat; luồng thấy đúng thì mới làm nút.
 
