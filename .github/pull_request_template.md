@@ -4,4 +4,4 @@
 
 ## Cách kiểm tra
 
-<!-- Lệnh đã chạy, ví dụ: npm test --workspace @silence/core; npx tsc --noEmit -p apps/studio; thử tay trong Studio -->
+<!-- Lệnh đã chạy, ví dụ: pnpm --filter @silence/core test; pnpm --filter @silence/studio exec tsc --noEmit -p .; thử tay trong Studio -->

@@ -556,7 +556,7 @@ function main(argv) {
       ensureChat(book, { session });
       setOwner(book, { session, wt: dest, branch: branchName });
       save(file, book);
-      console.log(`Đã tạo ${normPath(dest)} (nhánh ${branchName} từ origin/main), chat này là chủ. Chạy lệnh trong thư mục đó; cần thì npm install.`);
+      console.log(`Đã tạo ${normPath(dest)} (nhánh ${branchName} từ origin/main), chat này là chủ. Chạy lệnh trong thư mục đó; cần thì pnpm install.`);
       return 0;
     }
     case "reserve-id": {

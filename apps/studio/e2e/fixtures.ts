@@ -149,7 +149,7 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
       win.on("console", (m) => console.log(`[ui:${m.type()}] ${m.text()}`));
     }
     // Never spend real quota by accident: a fake-AI test stops here if the core is not the fake one
-    // (e.g. packages/core/dist is stale; `npm run test:e2e` rebuilds it). Waiting for the core before
+    // (e.g. packages/core/dist is stale; `pnpm test:e2e` rebuilds it). Waiting for the core before
     // opening the folder also lets the app start its own chat for the folder (see openNewChat).
     await expect.poll(() => coreReady(log), { timeout: 30_000 }).not.toBe("");
     const host = coreReady(log);

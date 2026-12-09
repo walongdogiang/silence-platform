@@ -1,6 +1,6 @@
 // Live check of the per-chat model pick (T-132) against the real CLIs: each lists its models, takes a
 // model + effort change mid-session and still answers one short turn. Skipped unless SILENCE_LIVE_MODELS=1
-// (one tiny turn per CLI, two for Claude: Haiku and Sonnet). Run (packages/core): SILENCE_LIVE_MODELS=1 npx vitest run models.live
+// (one tiny turn per CLI, two for Claude: Haiku and Sonnet). Run (packages/core): SILENCE_LIVE_MODELS=1 pnpm exec vitest run models.live
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";

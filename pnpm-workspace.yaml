@@ -1,0 +1,10 @@
+packages:
+  - apps/studio
+  - packages/protocol
+  - packages/core
+
+# pnpm 10 skips dependency install scripts unless listed here.
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - node-pty

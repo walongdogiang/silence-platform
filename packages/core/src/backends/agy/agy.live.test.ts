@@ -1,7 +1,7 @@
 // Live check against the real agy (Google login, one short read-only turn, plus the strict test
 // prompt once): skipped unless SILENCE_LIVE_AGY=1. Covers what the fake ACP server cannot: agy's real
 // payloads, that `strict` in the core's own folder holds, and that Ask mode really blocks a file write.
-// Run (repo root): SILENCE_LIVE_AGY=1 npx vitest run packages/core/src/backends/agy/agy.live.test.ts
+// Run (repo root): SILENCE_LIVE_AGY=1 pnpm exec vitest run packages/core/src/backends/agy/agy.live.test.ts
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";

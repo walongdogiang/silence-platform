@@ -20,5 +20,5 @@ Read `docs/security/permissions.md` before changing permission flow; look up cod
 - RPC must never create a `yolo` session (`rpc::client_permission_allowed`); only `eval_runner` may.
 - Permission card shows the real command; model-written text is never the basis for approval. Highlights in it come only from `risk.segments` / `risk.hosts`, found verbatim (`permissionUi.ts::permMarks`); the client never guesses what is dangerous.
 - New tool: add it to `risk::classify` (or it falls into `UNKNOWN_TOOL`) and to `silence_tools::mutates` if it writes.
-- Changing a rule: edit `packages/core/policy/default_policy.yaml` + add cases to `corpus.yaml` (safe and attack) + update `risk-catalog.md`, then `npm test --workspace @silence/core`.
+- Changing a rule: edit `packages/core/policy/default_policy.yaml` + add cases to `corpus.yaml` (safe and attack) + update `risk-catalog.md`, then `pnpm --filter @silence/core test`.
 - Changing `ask_perm`/agent loop: add an eval task; run evals only with API keys, otherwise say so.

@@ -5,7 +5,7 @@ name: docs-check
 # - mọi docs/**/*.md (trừ archive/) có frontmatter hợp lệ và có trong mục lục;
 # - test script của todo/ (scripts/todo-brief.mjs, scripts/todo-claims.mjs);
 # - test cổng merge PR (scripts/pr-merge.mjs, ngưỡng ở .claude/git-policy.json).
-# Tách khỏi ci.yml vì ci.yml bỏ qua thay đổi chỉ chạm **/*.md. Không cần npm install.
+# Tách khỏi ci.yml vì ci.yml bỏ qua thay đổi chỉ chạm **/*.md. Không cần pnpm install.
 # Chạy trên mọi PR (base bất kỳ, kể cả PR xếp chồng) và mỗi lần push main.
 
 on:

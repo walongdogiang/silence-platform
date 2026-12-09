@@ -14,12 +14,12 @@ Playwright mở **bản build thật** của Studio (`apps/studio/out`), bấm v
 
 | Lệnh | Chạy gì | Tốn quota |
 | --- | --- | --- |
-| `npm run studio:e2e` (gốc) = `npm run test:e2e --workspace @silence/studio` | Build lõi + Studio, chạy project `fake` (AI giả) | Không |
-| `npm run test:e2e:live --workspace @silence/studio` | Build, chạy project `live` (Claude CLI thật, cần đã đăng nhập) | Có, ít |
+| `pnpm studio:e2e` (gốc) = `pnpm --filter @silence/studio test:e2e` | Build lõi + Studio, chạy project `fake` (AI giả) | Không |
+| `pnpm --filter @silence/studio test:e2e:live` | Build, chạy project `live` (Claude CLI thật, cần đã đăng nhập) | Có, ít |
 
-- Chạy lại không build: `npx playwright test --project=fake` trong `apps/studio` (nhớ build lại khi đổi `packages/core`, xem **Chốt chặn quota**).
+- Chạy lại không build: `pnpm exec playwright test --project=fake` trong `apps/studio` (nhớ build lại khi đổi `packages/core`, xem **Chốt chặn quota**).
 - Xem log main/lõi/renderer: đặt `E2E_DEBUG=1`.
-- Hỏng thì có ảnh và trace ở `apps/studio/test-results/` (`npx playwright show-trace <trace.zip>`).
+- Hỏng thì có ảnh và trace ở `apps/studio/test-results/` (`pnpm exec playwright show-trace <trace.zip>`).
 - CI: job `studio-e2e` trong `.github/workflows/ci.yml` chạy project `fake` trên Windows; hỏng thì tải artifact `playwright-report`.
 - Live chạy tay khi đổi adapter Claude hoặc luồng Dừng/duyệt; không chạy trên CI. Đổi trình duyệt của agent (T-152) thì chạy `e2e/live/browser.spec.ts` (cần Edge hoặc Chrome): Claude mở trang localhost thử, bấm nút theo `ref`, tab "Agent browser" hiện trang.
 

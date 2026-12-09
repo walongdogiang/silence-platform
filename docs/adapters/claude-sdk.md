@@ -95,7 +95,7 @@ Test còn lại (4, 7, và chờ 5 phút) làm trong PR adapter thật.
 
 ### Spike 2026-11-28 (T-074)
 
-SDK `0.3.327` / Claude Code `2.1.327`, Windows 10, Pro, Haiku. Lặp lại bằng `SILENCE_LIVE_CLAUDE=1 npx vitest run claude.live` (`packages/core/src/backends/claude/claude.live.test.ts`, mặc định skip).
+SDK `0.3.327` / Claude Code `2.1.327`, Windows 10, Pro, Haiku. Lặp lại bằng `SILENCE_LIVE_CLAUDE=1 pnpm exec vitest run claude.live` (`packages/core/src/backends/claude/claude.live.test.ts`, mặc định skip).
 
 | # | Câu hỏi | Kết quả |
 | --- | --- | --- |
