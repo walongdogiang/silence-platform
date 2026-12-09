@@ -23,7 +23,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 
 ## Sửa X thì đụng đâu
 
-- Lõi / adapter: thêm hoặc sửa test lõi (`pnpm --filter @silence/core test`); test chạy CLI thật (`*.live.test.ts`) chỉ chạy tay khi đổi adapter.
+- Lõi / adapter: thêm hoặc sửa test lõi (chạy theo **Test theo phạm vi** bên dưới); test chạy CLI thật (`*.live.test.ts`) chỉ chạy tay khi đổi adapter.
 - UI: đọc spec `docs/frontend/` và rule `.claude/rules/frontend-*.md` trước khi sửa; đổi hành vi thì cập nhật spec + rule.
 - Câu trả lời agent trong app (Markdown user-facing): dùng system prompt có sẵn của từng CLI, phần 5ilence nối thêm ở `packages/core/src/delegate/delegate.ts` (`DELEGATE_HINT`, `CHILD_SYSTEM`); hợp đồng UI/Copy: `docs/frontend/chat.md`; việc chưa làm: `docs/frontend/chat-markdown-roadmap.md`.
 - Rule agent: `.claude/rules/*.md` (frontmatter `paths:`) — sửa xong chạy `pnpm check:rules`.
@@ -31,7 +31,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 
 ## Test theo phạm vi
 
-- `packages/core/**`: `pnpm --filter @silence/core typecheck` và `pnpm --filter @silence/core test`.
+- `packages/core/**`: `pnpm --filter @silence/core typecheck` và **chỉ file test của phần vừa sửa** (vd `pnpm --filter @silence/core exec vitest run src/sessions/manager.test.ts`). Toàn bộ test lõi (~4–5 phút) để CI chạy, không chạy ở máy; tiêu chí "test lõi xanh" tick bằng `ci-ok` của PR. Chạy toàn bộ ở máy đúng một lần khi: đổi luật chặn lệnh (`.claude/rules/security-permissions.md`), hoặc CI vừa đỏ vì lỗi lan. `vitest related` không thay được: với `manager.ts` nó chọn nửa bộ test (~3 phút). Sửa `src/browser/` thì chạy `src/browser/electron.test.ts` ở máy (CI không tải Electron nên luôn bỏ qua file này).
 - `apps/studio/**`: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test` (vitest). UI thuần kiểm theo spec frontend.
 - Kiểm Studio trên app thật (kể cả khi user nhờ "mở app test giúp"): Playwright trước (`pnpm studio:e2e`, `docs/testing-e2e.md`); điều khiển máy (computer use) chỉ cho phần Playwright không với tới — hộp thoại Windows, khay, kéo thả từ Explorer, xem bằng mắt. Chi tiết: `.claude/rules/studio-e2e.md`.
 - `docs/**`, rule: `pnpm check:docs` / `pnpm check:rules`.
@@ -51,7 +51,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
   - **Hỏi, phương án khuyến nghị đứng đầu:** xoá dữ liệu; quyết định sản phẩm (UI, hành vi, chữ user thấy); đổi phạm vi hay tiêu chí; tốn đáng kể (eval, model đắt, việc lớn); bảo mật/quyền; các mục "Hỏi user trước" ở trên. Không chắc thuộc nhóm nào → hỏi.
   - **Đánh giá ≠ làm:** user nhờ đánh giá / review / phản biện / đề xuất thì chỉ đề xuất (skill `phan-bien`); làm khi user nói rõ "làm / implement / áp dụng / duyệt".
   - **Đã hỏi thì chờ:** câu hỏi bị ngắt, bị từ chối hay chưa có trả lời không phải là đồng ý; hỏi lại.
-- Chỉ commit, push, mở PR khi đã xong trọn một chức năng hoặc một việc (code + test + docs đã kiểm, mọi tiêu chí của việc trong `todo/` đạt); không commit lẻ tẻ giữa chừng.
+- Chỉ commit, push, mở PR khi đã xong trọn một chức năng hoặc một việc (code + test + docs đã kiểm, mọi tiêu chí của việc trong `todo/` đạt, trừ tiêu chí tick bằng CI); không commit lẻ tẻ giữa chừng.
 
 ## Quy trình Git
 
