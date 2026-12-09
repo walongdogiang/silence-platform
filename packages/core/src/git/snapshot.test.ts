@@ -102,6 +102,43 @@ describe("named snapshots (T-103.11)", () => {
   }, 300_000);
 });
 
+describe("temporary index seeded from the repo's index (T-178)", () => {
+  it("sees a same-size edit made right after the index was written (racy git)", async () => {
+    const root = repo();
+    git(root, "add", "-A"); // rewrites the index now
+    writeFileSync(path.join(root, "a.txt"), "two\n"); // same size as "one\n", same second
+    await takeSnapshot(root, "s", 1);
+    expect(git(root, "show", `${snapshotRef("s", 1)}:a.txt`)).toBe("two");
+  });
+
+  it("sees edits to files marked assume-unchanged or skip-worktree", async () => {
+    const root = repo();
+    git(root, "update-index", "--assume-unchanged", "a.txt");
+    git(root, "update-index", "--skip-worktree", "b.txt");
+    writeFileSync(path.join(root, "a.txt"), "changed a\n");
+    writeFileSync(path.join(root, "b.txt"), "changed b\n");
+    await takeSnapshot(root, "s", 1);
+    expect(git(root, "show", `${snapshotRef("s", 1)}:a.txt`)).toBe("changed a");
+    expect(git(root, "show", `${snapshotRef("s", 1)}:b.txt`)).toBe("changed b");
+  });
+
+  it("gives the same tree as an empty index, new and deleted files included, and leaves the repo's index alone", async () => {
+    const root = repo();
+    writeFileSync(path.join(root, "a.txt"), "edited\n");
+    writeFileSync(path.join(root, "new.txt"), "n\n");
+    execFileSync(process.platform === "win32" ? "cmd" : "rm", process.platform === "win32" ? ["/c", "del", "b.txt"] : ["b.txt"], { cwd: root });
+    const before = git(root, "status", "--porcelain");
+    await takeSnapshot(root, "s", 1);
+    const gd = git(root, "rev-parse", "--absolute-git-dir");
+    const idx = path.join(gd, "fresh.idx");
+    const env = { ...process.env, GIT_INDEX_FILE: idx };
+    execFileSync("git", ["add", "-A", "--", "."], { cwd: root, env, stdio: "pipe" });
+    const fresh = execFileSync("git", ["write-tree"], { cwd: root, env }).toString().trim();
+    expect(git(root, "rev-parse", `${snapshotRef("s", 1)}^{tree}`)).toBe(fresh);
+    expect(git(root, "status", "--porcelain")).toBe(before);
+  });
+});
+
 describe("turnDiff (T-103.8)", () => {
   it("only this turn's changes, new files included, with line counts", async () => {
     const root = repo();

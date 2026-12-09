@@ -215,6 +215,14 @@ interface Session {
   linked?: string;
   /** The backend session was started without resume and took no turn yet: its first turn gets the whole chat (T-103.5). */
   fresh: boolean;
+  /**
+   * The backend session got the last turn's message itself: it has seen every turn, so the next turn on the
+   * same CLI has no delta to send and need not wait for the last turn's end (T-178). Set by a sent message,
+   * cleared by every (re)start of the backend session (new chat, rewind, summary, CLI switch).
+   */
+  inSync?: boolean;
+  /** `chat.jsonl` records wait for this (the `user` record of a turn sent before the last one was closed, T-178). */
+  chatGate?: Promise<void>;
   /** User turn started and not yet closed by a `turn_end` record. */
   openTurn?: number;
   /** The CLI's id of the turn now ending (from `turn.end`). */
@@ -589,6 +597,7 @@ export class SessionManager {
   /** Start (or restart, after a rewind) the backend session of `s`. */
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
     s.fresh = !resume;
+    s.inSync = false;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     return this.o.backends[s.backend]!.start(
       {
@@ -1093,14 +1102,20 @@ export class SessionManager {
     // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this
     // turn's `user` record (rewind and fork cut `chat.jsonl` at a `user` record).
     const t0 = performance.now();
-    await s.closing?.catch(() => {});
-    const closingWait = Math.round(performance.now() - t0);
-    let delta: string;
+    const closing = s.closing?.catch(() => {});
+    const repick = pick !== null && (pick.model !== s.pick.model || pick.effort !== s.pick.effort);
+    // Same CLI, same session that took the last turn: no delta, so the message need not wait for that
+    // turn's end (T-178, ~1–3 s on a quick send). Its `user` record and start snapshot still do, below.
+    // A new model or effort keeps the CLI session (`setModel`), so it does not need the wait either.
+    const quick = closing !== undefined && s.inSync === true && cli === s.backend;
+    if (!quick) await closing;
+    let closingWait = Math.round(performance.now() - t0);
+    let delta = "";
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
-      else if (pick && (pick.model !== s.pick.model || pick.effort !== s.pick.effort)) await this.applyPick(s, pick);
+      else if (repick) await this.applyPick(s, pick);
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
-      delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
+      if (!quick) delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
     } catch (e) {
       s.running = false;
       this.pump();
@@ -1108,7 +1123,7 @@ export class SessionManager {
     }
     s.turn += 1;
     s.openTurn = s.turn;
-    this.chat(s, {
+    const user: ChatBody = {
       type: "user",
       turn: s.turn,
       text,
@@ -1118,7 +1133,17 @@ export class SessionManager {
       ...(images.length ? { images: images.length } : {}),
       ...(context ? { context_chars: context.length } : {}),
       ...(delta ? { delta_chars: delta.length } : {}),
-    });
+    };
+    // Quick send: the `user` record waits for the last turn's `turn_end`, and every record after it waits
+    // in line (`chatGate`); the start snapshot waits for both, so `decide` holds the first tool call.
+    const logged = quick
+      ? closing!.then(() => {
+          closingWait = Math.round(performance.now() - t0);
+          return this.chatNow(s, user);
+        })
+      : undefined;
+    if (logged) this.gateChat(s, logged);
+    else this.chat(s, user);
     s.verifyRound = 0;
     s.delegates = 0;
     s.reviewed = false;
@@ -1131,7 +1156,7 @@ export class SessionManager {
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
     s.tainted = false;
-    const ready = this.startSnapshot(s, s.turn, closingWait);
+    const ready = this.startSnapshot(s, s.turn, () => closingWait, logged);
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
     // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
     if (this.o.backends[s.backend]?.info.capabilities.decide !== "callback") await ready;
@@ -1145,8 +1170,10 @@ export class SessionManager {
       s.sent = true;
       await s.handle.send({ text: delta ? `${delta}\n\n${body}` : body, ...(images.length ? { images } : {}) });
       s.fresh = false;
+      s.inSync = true;
     } catch (e) {
       s.sent = false;
+      s.inSync = false;
       s.running = false;
       this.pump();
       throw e;
@@ -1157,11 +1184,13 @@ export class SessionManager {
    * Take the turn's start snapshot (the undo point) in the background; `s.snapReady` resolves when it is
    * done and never rejects. Audit `snapshot` gets the time it took (T-163). A failure in a git repo is
    * told in the chat (`trace` `snapshot_failed`): that turn cannot be undone for code. Outside git: silent.
+   * `after`: taken once this is done (a quick send: the last turn's end and this turn's `user` record, T-178).
    */
-  private startSnapshot(s: Session, turn: number, closingWait: number): Promise<void> {
-    const t0 = performance.now();
-    s.snapStarted = t0;
+  private startSnapshot(s: Session, turn: number, closingWait: () => number, after?: Promise<unknown>): Promise<void> {
+    s.snapStarted = performance.now();
     const ready = (async () => {
+      await after?.catch(() => {});
+      const t0 = performance.now();
       let ref: string | null = null;
       let error: string | undefined;
       try {
@@ -1172,7 +1201,7 @@ export class SessionManager {
       const ms = Math.round(performance.now() - t0);
       if (ref) {
         s.snapshotTurn = turn;
-        await this.o.audit.append({ session: s.id, kind: "snapshot", detail: { ref, turn, ms, closing_wait_ms: closingWait } }).catch(() => {});
+        await this.o.audit.append({ session: s.id, kind: "snapshot", detail: { ref, turn, ms, closing_wait_ms: closingWait() } }).catch(() => {});
         return;
       }
       if (error === undefined && !s.root) return; // not a git repo: nothing to undo
@@ -2637,9 +2666,18 @@ export class SessionManager {
     }
   }
 
-  /** `chatNow` without waiting (records keep call order; `settle` waits for them). */
+  /** `chatNow` without waiting (records keep call order, behind `chatGate` when set; `settle` waits for them). */
   private chat(s: Session, body: ChatBody): void {
-    this.track(this.chatNow(s, body));
+    if (s.chatGate) this.gateChat(s, s.chatGate.then(() => this.chatNow(s, body)));
+    else this.track(this.chatNow(s, body));
+  }
+
+  /** Records of `s` wait for `p` (and so stay after it); the gate goes once the last write in line is done (T-178). */
+  private gateChat(s: Session, p: Promise<void>): void {
+    s.chatGate = p;
+    this.track(p.then(() => {
+      if (s.chatGate === p) s.chatGate = undefined;
+    }));
   }
 
   private track(p: Promise<unknown>): void {

@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-10 · T-178 Gửi tin liền sau lượt trước không còn chờ ~3 s: tin đi ngay khi cùng AI, thứ tự chat.jsonl và điểm hoàn tác giữ nguyên; chụp nhanh hơn nhờ index chép · PR #264 · [chi tiết](tasks/archive/T-178-quick-send-wait.md)
 2026-12-09 · T-180 Tìm kiếm toàn văn mọi chat: ô Search ở lịch sử tìm cả trong tin user và câu trả lời AI (kể cả chat lưu trữ, không phân biệt dấu), bấm kết quả mở chat và cuộn tới tin · PR #262 · [chi tiết](tasks/archive/T-180-chat-search.md)
 2026-12-09 · T-174 Commit message do AI viết khi gộp worktree · PR #261 · [chi tiết](tasks/archive/T-174-ai-commit-msg.md)
 2026-12-09 · T-163 Tin tới AI ngay: chụp điểm hoàn tác đầu lượt song song, lệnh đầu của AI chờ chụp xong, chụp hỏng thì báo trong chat, audit ghi số ms · PR #255 · [chi tiết](tasks/archive/T-163-turn-snapshot-latency.md)

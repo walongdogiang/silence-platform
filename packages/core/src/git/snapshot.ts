@@ -4,7 +4,7 @@
 // Names (T-103.11): `<turn>` = start of a turn, `<turn>-end` = end of it (after the check-and-fix
 // rounds), `rewind-<n>` = the workspace just before a rewind wrote files (so it can be undone).
 import { execFile } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { copyFile, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 
 /** Turns whose start/end snapshots are kept. */
@@ -40,13 +40,39 @@ export async function repoTop(root: string): Promise<string | null> {
   return (await git(root, ["rev-parse", "--show-toplevel"])) || null;
 }
 
+/**
+ * Start the temporary index as a copy of the repo's own index, so `git add` re-hashes only files whose
+ * stat changed instead of every file (T-178: ~550 ms → ~120 ms on 621 files). The copy's mtime is set
+ * 2 s before the original's: git re-checks the content of entries not older than the index file
+ * ("racy git"), so an earlier mtime only makes it check more, never less. Not seeded (start empty, as
+ * before) when there is no index (fresh repo), the copy fails, or an entry is marked assume-unchanged or
+ * skip-worktree: `git add` would trust those marks and miss edits to such files.
+ */
+async function seedIndex(root: string, gd: string, idx: string): Promise<void> {
+  const src = path.join(gd, "index");
+  try {
+    const tags = await git(root, ["ls-files", "-v"]);
+    if (tags === null || /^(?:[a-z]|S) /m.test(tags)) return;
+    const st = await stat(src);
+    await copyFile(src, idx);
+    const t = new Date(st.mtimeMs - 2000);
+    await utimes(idx, t, t);
+  } catch {
+    await rm(idx, { force: true });
+  }
+}
+
 /** Tree of the workspace now (tracked + untracked, not ignored), via a temporary index. `null` outside git. */
 async function worktreeTree(root: string, tag: string): Promise<string | null> {
   const gd = await git(root, ["rev-parse", "--absolute-git-dir"]);
   if (!gd) return null;
   const idx = path.join(gd, `silence-${tag}-${process.pid}-${Date.now()}.idx`);
   try {
-    if ((await git(root, ["add", "-A", "--", "."], { GIT_INDEX_FILE: idx })) === null) return null;
+    await seedIndex(root, gd, idx);
+    // A split index would make the copy share the repo's `sharedindex.*` file: write it whole instead.
+    // No fsmonitor: its marks in the copy belong to the repo's index; plain stat checks are always right.
+    const cfg = ["-c", "core.splitIndex=false", "-c", "core.fsmonitor=false"];
+    if ((await git(root, [...cfg, "add", "-A", "--", "."], { GIT_INDEX_FILE: idx })) === null) return null;
     return (await git(root, ["write-tree"], { GIT_INDEX_FILE: idx })) || null;
   } finally {
     await rm(idx, { force: true });
@@ -68,7 +94,9 @@ export async function takeSnapshot(root: string, session: string, name: Snapshot
   const commit = await git(root, ["commit-tree", tree, "-m", "5ilence snapshot", ...(parent ? ["-p", parent] : [])], env);
   if (!commit) return null;
   if ((await git(root, ["update-ref", full, commit])) === null) return null;
-  await pruneSnapshots(root, session);
+  // `<n>-end` adds no turn (pruning goes by turn, start and end together): only the next send would
+  // wait for it (T-178).
+  if (!String(name).endsWith("-end")) await pruneSnapshots(root, session);
   return full;
 }
 
