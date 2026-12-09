@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-180
+Mã tiếp theo: T-183
 
 ## Now
 
@@ -42,6 +42,9 @@ Mã tiếp theo: T-180
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-180 Tìm kiếm toàn văn mọi chat: tìm trong câu hỏi của user và câu trả lời của AI (đọc `chat.jsonl` của lõi), kể cả chat đã lưu trữ; bấm kết quả mở chat và cuộn tới đúng đoạn. Hôm nay ô tìm ở lịch sử chỉ khớp tiêu đề + dòng xem trước (`ChatHistoryPanel.tsx`) (ý tưởng ShanFlow, 2026-12-09)
+- T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
+- T-182 Tìm hiểu điều khiển từ điện thoại qua Remote Control của app Claude (và ChatGPT cho Codex) với phiên chạy bằng Agent SDK, như ShanFlow làm; nếu dùng được thì có thể thay T-014–T-017 (WebSocket, PWA, đẩy thông báo, Tailscale). Kết luận + đề xuất, chưa code; tra tài liệu Claude bằng `/search-claude` (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)
 - T-178 Gửi tin ngay khi lượt trước vừa xong vẫn chờ ~3 s: lõi chờ chụp cuối lượt trước + so sánh (`closeTurn`) trước khi ghi bản ghi `user` (thứ tự `chat.jsonl` cho rewind/fork, `buildDelta` cần `turn_files`). Đo 2026-12-09 (repo 621 file, AI giả): gửi liền 3.3 s, gửi sau khi nghỉ 4 s 0.2–0.6 s. Hướng: ghi `turn_end` trước rồi `turn_files` sau, hoặc dùng cây của chụp cuối lượt làm điểm đầu lượt kế khi không có gì đổi; số thật ở audit `closing_wait_ms`. Lên Next khi thấy hay gửi liên tiếp (phát sinh T-163)
 - T-177 Bảng chú ý nhiều chat: thanh tiêu đề đếm "n chờ bạn · n đang chạy · n đã dừng" cho cả workspace, bấm ra danh sách chat gần đây kèm câu AI đang hỏi; dòng chat ở lịch sử ghi lý do chờ (câu hỏi của AI) thay vì chỉ chấm, thẻ quyền / duyệt plan thì không ghi chữ; sửa spec `docs/frontend/status.md` + rule frontend cùng PR. Lên Next khi thấy phải mở từng chat chỉ để biết chat nào chờ (ý tưởng từ ShanFlow, 2026-12-09)
