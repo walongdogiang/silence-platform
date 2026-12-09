@@ -2728,6 +2728,17 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .history-group-toggle:hover { color: var(--text-secondary); }
 .history-group-toggle svg { transition: transform 120ms ease; }
 .history-group-toggle.open svg { transform: rotate(90deg); }
+/* Message hits of the Search box (T-180): chat name + You/AI, then the snippet with the match marked. */
+.history-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-md); background: transparent; text-align: left; cursor: pointer; color: var(--text-secondary); font: inherit; }
+.history-hit:hover, .history-hit:focus-visible { background: var(--surface-hover); }
+.history-hit-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.history-hit-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
+.history-hit-head small { flex: none; color: var(--text-muted); font-size: var(--font-size-xs); }
+.history-hit-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--font-size-xs); line-height: 1.45; overflow-wrap: anywhere; }
+.history-hit-text mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--text-primary); border-radius: 2px; padding: 0 1px; }
+/* The turn a clicked hit scrolled to: a short copper outline. */
+.msg-turn.search-hit { animation: search-hit-flash 2s ease-out; border-radius: var(--radius-md); }
+@keyframes search-hit-flash { 0%, 60% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
 .history-menu {
   z-index: 60;
   min-width: 208px;

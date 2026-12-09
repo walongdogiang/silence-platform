@@ -7,6 +7,7 @@ import { AgyBackend } from "./backends/agy/index.js";
 import { AuditLog } from "./store/audit.js";
 import { EventLog } from "./store/eventLog.js";
 import { ChatLog } from "./store/chatLog.js";
+import { ChatSearch, searchParams } from "./store/chatSearch.js";
 import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
@@ -125,6 +126,17 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("worktree.merge", (p) => sessions.worktreeMerge(p));
   server.register("worktree.discard", (p) => sessions.worktreeDiscard(p));
   server.register("core.set_limit", (p) => sessions.setLimit(p));
+  // Full-text search of every chat's messages (T-180); reads `chat.jsonl` only, cached per file.
+  const chatSearch = new ChatSearch(dataDir);
+  server.register("session.search", (p) => {
+    let q: ReturnType<typeof searchParams>;
+    try {
+      q = searchParams(params(p));
+    } catch (e) {
+      throw new RpcFailure(ErrorCodes.InvalidParams, (e as Error).message);
+    }
+    return chatSearch.search(q.query, q.ids, q.limit);
+  });
   server.register("session.external", (p) => sessions.externalSessions(p));
   server.register("session.external_messages", (p) => sessions.externalMessages(p));
   server.register("lesson.apply", (p) => sessions.lessonApply(p));

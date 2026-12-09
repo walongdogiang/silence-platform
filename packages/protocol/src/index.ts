@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.24";
+export const PROTOCOL_VERSION = "0.1.25";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -384,6 +384,29 @@ export type SessionRewindUndoResult = { ok: true; restored: number; removed: num
  */
 export type SessionRewindStateParams = { session_id: string };
 export type SessionRewindStateResult = { undo: { restored: number; removed: number } | null };
+
+/**
+ * `session.search` (0.1.25, T-180): full-text search of the user's messages and the AI's replies in the
+ * core's `chat.jsonl` (archived chats too). Whole phrase, case and accent insensitive, 2–200 chars.
+ * `session_ids` = chats to search (default: every chat in the core's data folder). `limit` = most hits
+ * (default 50, max 200), at most 3 per chat; `truncated` = the limit cut more hits off. Newest chat first.
+ */
+export type SessionSearchParams = { query: string; session_ids?: string[]; limit?: number };
+/**
+ * One match. `msg` = the user message number (0-based, as Studio counts them) of the turn it is in;
+ * -1 when the record's turn has no user message. `before` / `match` / `after` = snippet around it,
+ * whitespace collapsed. `ts` = when the record was written.
+ */
+export type SessionSearchHit = {
+  session_id: string;
+  msg: number;
+  role: "user" | "assistant";
+  before: string;
+  match: string;
+  after: string;
+  ts: string;
+};
+export type SessionSearchResult = { hits: SessionSearchHit[]; truncated: boolean };
 
 /**
  * `session.summarize` (0.1.23, T-103.13; like Claude CLI's rewind menu "Summarize from here / up to

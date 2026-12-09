@@ -19,6 +19,7 @@ import { translate, useT, type MsgKey, type T } from "../i18n";
 import type { ExternalItem } from "./ExternalSessionView";
 import type { ChatLine, ChatThread } from "../models";
 import { addReplyBlock } from "../replyText";
+import { hitRows, messageQuery, MSG_SEARCH_DEBOUNCE_MS, searchScope, type SearchHit, type SearchResult } from "../chatSearch";
 import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
@@ -272,6 +273,95 @@ function ExternalGroup(props: { external: { items: ExternalItem[]; openId?: stri
   );
 }
 
+type MsgSearch =
+  | { status: "off" }
+  | { status: "loading"; query: string }
+  | { status: "error"; query: string }
+  | { status: "done"; query: string; rows: { hit: SearchHit; thread: ChatThread }[]; truncated: boolean };
+
+/**
+ * Message search behind the history's Search box (T-180): waits `MSG_SEARCH_DEBOUNCE_MS` after the last
+ * key, searches the started chats of this workspace (archived too), drops answers to an older query.
+ */
+function useMessageSearch(
+  search: ((query: string, ids: string[]) => Promise<SearchResult>) | undefined,
+  threads: ChatThread[],
+  workspace: string,
+  q: string,
+): MsgSearch {
+  const query = search && workspace ? messageQuery(q) : "";
+  const [state, setState] = useState<MsgSearch>({ status: "off" });
+  const scope = useMemo(() => searchScope(threads, workspace), [threads, workspace]);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  // App may pass a new function each render: keep the latest without re-running the search.
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  const on = Boolean(search);
+  // Re-search when the chats in scope change (a new chat, one deleted), not on every message of the open chat.
+  const scopeKey = useMemo(() => [...scope.keys()].sort().join(","), [scope]);
+  useEffect(() => {
+    const run = searchRef.current;
+    if (!query || !on || !run) {
+      setState({ status: "off" });
+      return;
+    }
+    let live = true;
+    setState((s) => (s.status === "done" && s.query === query ? s : { status: "loading", query }));
+    const id = window.setTimeout(() => {
+      const ids = [...scopeRef.current.keys()];
+      run(query, ids)
+        .then((r) => {
+          if (!live) return;
+          setState({ status: "done", query, rows: hitRows(r.hits ?? [], scopeRef.current), truncated: Boolean(r.truncated) });
+        })
+        .catch(() => {
+          if (live) setState({ status: "error", query });
+        });
+    }, MSG_SEARCH_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+  }, [query, on, scopeKey]);
+  return state;
+}
+
+/** "Messages" group: one row per hit, the match highlighted (T-180). */
+function MessageHits(props: { state: MsgSearch; onOpen?: (threadId: string, hit: SearchHit, query: string) => void }) {
+  const tr = useT();
+  const s = props.state;
+  if (s.status === "off") return null;
+  const rows = s.status === "done" ? s.rows : [];
+  return (
+    <section className="history-hits" aria-label={tr("history.messages")}>
+      <span className="history-group">{s.status === "done" && rows.length ? tr("history.messagesCount", { count: rows.length }) : tr("history.messages")}</span>
+      {s.status === "loading" ? <p className="hint">{tr("history.searchingMessages")}</p> : null}
+      {s.status === "error" ? <p className="hint">{tr("history.searchFailed")}</p> : null}
+      {s.status === "done" && !rows.length ? <p className="hint">{tr("history.noMessageHits")}</p> : null}
+      {rows.map(({ hit, thread }, i) => (
+        <button
+          key={`${hit.session_id}:${hit.msg}:${hit.role}:${i}`}
+          type="button"
+          className="history-hit"
+          onClick={() => props.onOpen?.(thread.id, hit, s.query)}
+        >
+          <span className="history-hit-head">
+            <strong>{shownTitle(thread.title, tr)}</strong>
+            <small>{tr(hit.role === "user" ? "history.hitYou" : "history.hitAi")}</small>
+          </span>
+          <span className="history-hit-text">
+            {hit.before}
+            <mark>{hit.match}</mark>
+            {hit.after}
+          </span>
+        </button>
+      ))}
+      {s.status === "done" && s.truncated ? <p className="hint">{tr("history.hitsTruncated", { count: rows.length })}</p> : null}
+    </section>
+  );
+}
+
 export function ChatHistoryPanel(props: {
   workspace: string;
   threads: ChatThread[];
@@ -297,10 +387,15 @@ export function ChatHistoryPanel(props: {
   onToggle: () => void;
   /** Sessions made in Claude desktop / terminal (TS core, roadmap 1.10); opened read-only. */
   external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void };
+  /** Search the chats' messages (core `session.search`, T-180); missing = the core is off, titles only. */
+  searchMessages?: (query: string, sessionIds: string[]) => Promise<SearchResult>;
+  /** A message hit was clicked: open its chat and scroll to it. */
+  onOpenHit?: (threadId: string, hit: SearchHit, query: string) => void;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
   const [q, setQ] = useState("");
+  const msgs = useMessageSearch(props.searchMessages, props.threads, props.workspace, q);
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect; trigger: HTMLElement } | null>(null);
   /** Chat đang chờ xác nhận xoá; `trigger` = nút ⋯ để trả focus khi huỷ. */
   const [delTarget, setDelTarget] = useState<{ id: string; trigger: HTMLElement } | null>(null);
@@ -566,7 +661,7 @@ export function ChatHistoryPanel(props: {
         <SlidersHorizontal size={15} />
         {tr("history.customize")}
       </button>
-      <SoftScroll className="history-list" deps={[groups, archived, showArchived, q, autoHint, props.workspace, empty, props.activeId, now]}>
+      <SoftScroll className="history-list" deps={[groups, archived, showArchived, q, autoHint, props.workspace, empty, props.activeId, now, msgs]}>
         {autoHint && <p className="hint">{tr("history.automationsHint")}</p>}
         {!props.workspace && <p className="hint">{tr("history.noWorkspace")}</p>}
         {props.workspace && empty && !q && <p className="hint">{tr("history.empty")}</p>}
@@ -576,6 +671,7 @@ export function ChatHistoryPanel(props: {
             {g.items.map(row)}
           </section>
         ))}
+        <MessageHits state={msgs} onOpen={props.onOpenHit} />
         {props.external && props.external.items.length > 0 ? (
           <ExternalGroup external={props.external} open={extOpen || Boolean(q)} onToggle={() => setExtOpen((v) => !v)} q={q} />
         ) : null}
