@@ -459,3 +459,50 @@ describe("core tools (ADR 0007, T-103.1)", () => {
     expect(mcpResult({ text: "no", isError: true })).toEqual({ content: [{ type: "text", text: "no" }], isError: true });
   });
 });
+
+describe("broken Claude history (T-172)", () => {
+  it("repairs the transcript before resuming and tells the core what it fixed", async () => {
+    const { mkdtemp, mkdir, readFile, rm, writeFile } = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "claude-dir-"));
+    try {
+      const folder = path.join(dir, "projects", "D--ws");
+      await mkdir(folder, { recursive: true });
+      const file = path.join(folder, "b-1.jsonl");
+      await writeFile(file, JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "" }, { type: "text", text: "ok" }] } }) + "\n");
+      const fq = fakeQuery(async function* () {});
+      const events: BackendEvent[] = [];
+      let repairedBeforeQuery = false;
+      const queryFn: QueryFn = (p) => {
+        repairedBeforeQuery = events.some((e) => e.type === "history.repaired");
+        return fq.fn(p);
+      };
+      await new ClaudeBackend({ queryFn, env: {}, claudeDir: dir }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent", resume: { backendSessionId: "b-1", fork: false } }, { decide: async () => ({ action: "allow" }), emit: (e) => void events.push(e) });
+      expect(events).toEqual([{ type: "history.repaired", emptyText: 1, images: 0 }]);
+      expect(repairedBeforeQuery).toBe(true);
+      expect(fq.options().resume).toBe("b-1");
+      expect(JSON.parse((await readFile(file, "utf8")).trim()).message.content).toEqual([{ type: "text", text: "ok" }]);
+
+      // A new chat (no resume) does not touch any transcript.
+      const fresh: BackendEvent[] = [];
+      await new ClaudeBackend({ queryFn: fakeQuery(async function* () {}).fn, env: {}, claudeDir: dir }).start({ sessionId: "d", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: (e) => void fresh.push(e) });
+      expect(fresh).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("flags an API error caused by the history, not other errors", async () => {
+    const { events } = await run(async function* ({ input }) {
+      yield init;
+      await input.next();
+      yield { type: "assistant", error: "invalid_request", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "text", text: 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0.image.source.base64: image exceeds 5 MB maximum: 7340032 bytes > 5242880 bytes"}}' }] } };
+      yield { type: "assistant", error: "server_error", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "text", text: "API Error: 500 internal" }] } };
+      yield result;
+    }, async () => ({ action: "allow" }));
+    const broken = events.filter((e) => e.type === "history.broken");
+    expect(broken).toHaveLength(1);
+    expect((broken[0] as { message: string }).message).toMatch(/image exceeds 5 MB/);
+  });
+});

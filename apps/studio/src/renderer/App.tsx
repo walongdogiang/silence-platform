@@ -1055,6 +1055,10 @@ export function App() {
       } else if (ev.type === "trace" && ev.event === "snapshot_failed") {
         // The core could not take the turn's undo point (T-163): this turn cannot be undone for code.
         setLines((xs) => [...xs, { kind: "sys", text: t("snapshot.failed") }]);
+      } else if (ev.type === "trace" && ev.event === "history_repaired") {
+        // The core repaired the Claude history the API had rejected (T-172) before resuming it.
+        const d = (ev.detail ?? {}) as { empty_text?: number; images?: number };
+        setLines((xs) => [...xs, { kind: "sys", text: t("history.repaired", { empty: d.empty_text ?? 0, images: d.images ?? 0 }) }]);
       } else if (ev.type === "trace" && ev.event === "policy.blocked") {
         // Risk Engine chặn lệnh (tầng 3): biến bước "Running …" đang chạy thành "Blocked <lý do>".
         const step = blockedStep(ev.detail);

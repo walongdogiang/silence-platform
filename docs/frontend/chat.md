@@ -125,7 +125,7 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 
 ### Rewind và trả code (T-103.14)
 
-Lõi trả code từ bản chụp git theo lượt, mọi CLI (T-103.11). Bản chụp đầu lượt chạy cùng lúc với việc gửi tin, lệnh đầu tiên của AI chờ nó xong (T-163). Chụp hỏng trong repo git → dòng hệ thống `snapshot.failed` ("Could not save an undo point for this turn…", sự kiện `trace` `snapshot_failed`; không hiện lại khi mở lại chat). UI:
+Lõi trả code từ bản chụp git theo lượt, mọi CLI (T-103.11). Bản chụp đầu lượt chạy cùng lúc với việc gửi tin, lệnh đầu tiên của AI chờ nó xong (T-163). Chụp hỏng trong repo git → dòng hệ thống `snapshot.failed` ("Could not save an undo point for this turn…", sự kiện `trace` `snapshot_failed`; không hiện lại khi mở lại chat). Lõi sửa lịch sử Claude bị API từ chối trước khi nối tiếp phiên (T-172) → dòng hệ thống `history.repaired` ("Repaired Claude's chat history…", sự kiện `trace` `history_repaired` `{ empty_text, images }`; chi tiết `docs/adapters/claude-sdk.md` → Lịch sử hỏng). UI:
 
 1. Trước khi mở hộp, `session.rewind_preview { session_id, keep_user_turns }` → `{ restore, remove, conflict, other, unavailable? }`. Gọi lỗi → coi như `unavailable` với câu lỗi.
 2. `RewindDialog` (cùng khung, Esc / bấm nền = Cancel, focus sẵn ở Cancel, Tab vòng trong hộp):

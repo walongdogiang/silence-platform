@@ -221,6 +221,8 @@ interface Session {
    * cleared by every (re)start of the backend session (new chat, rewind, summary, CLI switch).
    */
   inSync?: boolean;
+  /** The API rejected the CLI's history (T-172): the next turn resumes the session first, which repairs it. */
+  historyBroken?: boolean;
   /** `chat.jsonl` records wait for this (the `user` record of a turn sent before the last one was closed, T-178). */
   chatGate?: Promise<void>;
   /** User turn started and not yet closed by a `turn_end` record. */
@@ -1107,13 +1109,16 @@ export class SessionManager {
     // Same CLI, same session that took the last turn: no delta, so the message need not wait for that
     // turn's end (T-178, ~1–3 s on a quick send). Its `user` record and start snapshot still do, below.
     // A new model or effort keeps the CLI session (`setModel`), so it does not need the wait either.
-    const quick = closing !== undefined && s.inSync === true && cli === s.backend;
+    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !s.historyBroken;
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
-      else if (repick) await this.applyPick(s, pick);
+      else {
+        if (s.historyBroken) await this.resumeRepaired(s);
+        if (repick) await this.applyPick(s, pick);
+      }
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
       if (!quick) delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
     } catch (e) {
@@ -1254,6 +1259,24 @@ export class SessionManager {
     }
     await prev.handle.close().catch(() => undefined);
     this.track(this.o.audit.append({ session: s.id, kind: "cli_switch", detail: { from: prev.backend, to: cli, resumed: !s.fresh } }));
+  }
+
+  /**
+   * The API rejected the CLI's history last turn (T-172): resume the same session, which repairs its
+   * history first (`history.repaired`). Not resumable → the chat goes on as it is (the turn shows the error).
+   */
+  private async resumeRepaired(s: Session): Promise<void> {
+    const bid = await this.backendIdOf(s);
+    if (!bid) {
+      s.historyBroken = false;
+      return;
+    }
+    // Close first: the old CLI process must not write the transcript (or hold it open on Windows) while it is repaired.
+    await s.handle.close().catch(() => undefined);
+    // A failed start leaves the flag set, so the next turn tries again instead of sending to the closed session.
+    s.handle = await this.startHandle(s, { backendSessionId: bid, fork: false });
+    s.historyBroken = false;
+    this.track(this.o.audit.append({ session: s.id, kind: "history_resume", detail: { cli: s.backend } }));
   }
 
   async abort(params: unknown): Promise<{ ok: true }> {
@@ -2632,6 +2655,8 @@ export class SessionManager {
     if (out) this.emit(s, out);
     if (ev.type === "ready") s.backendSessionId = ev.backendSessionId;
     if (ev.type === "ready" || ev.type === "quota") this.track(this.log(s, ev));
+    if (ev.type === "history.broken") s.historyBroken = true;
+    if (ev.type === "history.repaired") this.track(this.o.audit.append({ session: s.id, kind: "history_repaired", detail: { cli: s.backend, emptyText: ev.emptyText, images: ev.images } }));
     if (ev.type === "usage") {
       this.track(this.o.audit.append({ session: s.id, kind: "usage", inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, usd: ev.usd, detail: { usdKind: ev.usdKind, cacheRead: ev.cacheRead, cacheWrite: ev.cacheWrite } }));
     }
@@ -2769,6 +2794,10 @@ export class SessionManager {
         const { type, ...detail } = ev;
         return { type: "trace", event: type, detail };
       }
+      case "history.repaired":
+        return { type: "trace", event: "history_repaired", detail: { empty_text: ev.emptyText, images: ev.images } };
+      case "history.broken":
+        return null;
       case "mode":
         // A backend may narrow the mode (Claude `EnterPlanMode`), never widen it: Ask and Plan end only
         // through `session.set_mode` (the user). Claude is put back in plan mode (second wall).
