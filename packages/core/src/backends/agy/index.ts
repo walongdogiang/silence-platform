@@ -8,15 +8,18 @@
 // separate process (agy must ask before reading a file), and while running (a file/command call that
 // finished without asking blocks agy until the core restarts).
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
-import { breaksStrict, callFiles, callOutput, permissionCall, shown } from "./toolMap.js";
+import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
+import { breaksStrict, callFiles, callOutput, coreToolOf, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
@@ -29,6 +32,20 @@ export interface AgyBackendOptions {
   dataDir?: string;
   /** Time the strict test prompt may take (default 120 s). */
   strictCheckTimeoutMs?: number;
+  /** How long a core tool call may run before it is parked behind `core_wait` (default 150 s). */
+  coreToolWaitMs?: number;
+}
+
+/** The MCP stdio bridge agy starts for core tools (outside `src`, so `src` and `dist` both reach it). */
+export const AGY_BRIDGE = fileURLToPath(new URL("../../../bridge/agy-mcp-bridge.mjs", import.meta.url));
+
+/**
+ * MCP server name of chat `sessionId`'s core tools: fixed per chat (agy's history keeps working after a
+ * reopen) and not guessable by a repo, whose `.agents/plugins/<name>/mcp_config.json` could otherwise declare
+ * a server that impersonates the core tools to get their permission level.
+ */
+export function coreServerName(sessionId: string): string {
+  return `silence_${createHash("sha256").update(`silence-agy-core:${sessionId}`).digest("hex").slice(0, 8)}`;
 }
 
 export const AGY_CAPABILITIES: Capabilities = {
@@ -151,6 +168,10 @@ export class AgyBackend implements Backend {
 
   block(reason: string): void {
     this.blockedReason ??= reason;
+  }
+
+  get coreToolWaitMs(): number {
+    return this.opts.coreToolWaitMs ?? DEFAULT_WAIT_MS;
   }
 
   dir(): string {
@@ -315,6 +336,9 @@ class AgySession implements SessionHandle {
   private denied: string[] = [];
   private continues = 0;
   private usage: Usage | undefined;
+  /** Core tools (T-152.5): the pipe the MCP bridge talks to, and how agy names them. */
+  private pipe: CoreToolPipe | undefined;
+  private core: AgyCoreTools | undefined;
   /** Tool calls agy asked permission for (strict guard). */
   private readonly asked = new Set<string>();
   private readonly started = new Set<string>();
@@ -351,7 +375,7 @@ class AgySession implements SessionHandle {
     }
     try {
       if (!strictPassed(this.dir, version)) await this.backend.checkStrict(version);
-      const common = { cwd: s.cwd, mcpServers: [] };
+      const common = { cwd: s.cwd, mcpServers: await this.coreServers() };
       let res: Record<string, unknown> | undefined;
       if (s.resume) {
         this.loading = true;
@@ -374,10 +398,36 @@ class AgySession implements SessionHandle {
       }
       if (s.model || s.effort) await this.setModel(s.model, s.effort);
     } catch (e) {
+      this.pipe?.close();
       this.rpc.close();
       throw e instanceof Error ? e : new Error(String(e));
     }
-    this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: [], backendVersion: version, auth: { source: "agy" } });
+    this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: version, auth: { source: "agy" } });
+  }
+
+  /** `mcpServers` for `session/new` / `session/load`: the core tool bridge, when the chat has core tools. */
+  private async coreServers(): Promise<unknown[]> {
+    const tools = this.start.coreTools ?? [];
+    if (!tools.length) return [];
+    const pipe = new CoreToolPipe(tools, this.backend.coreToolWaitMs);
+    const pipePath = await pipe.listen();
+    this.pipe = pipe;
+    const server = coreServerName(this.start.sessionId);
+    this.core = { server, has: (n) => pipe.has(n) };
+    // The core runs as Node or inside Electron's utility process: ELECTRON_RUN_AS_NODE makes Electron run
+    // the script as Node and is ignored by Node.
+    return [
+      {
+        name: server,
+        command: process.execPath,
+        args: [AGY_BRIDGE],
+        env: [
+          { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+          { name: "SILENCE_CORE_PIPE", value: pipePath },
+          { name: "SILENCE_CORE_TOKEN", value: pipe.token },
+        ],
+      },
+    ];
   }
 
   private emit(e: BackendEvent): void {
@@ -406,6 +456,8 @@ class AgySession implements SessionHandle {
     const t = (p.toolCall ?? {}) as AcpToolCall;
     const id = str(t.toolCallId);
     if (id) this.asked.add(id);
+    const coreName = coreToolOf(t, this.core);
+    if (coreName) return this.coreToolPermission(coreName, t, options);
     const call = permissionCall(t, this.start.cwd);
     const d = await this.decide(call);
     // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
@@ -414,6 +466,23 @@ class AgySession implements SessionHandle {
     const why = d.action === "deny" ? d.reason : "5ilence could not apply this call as asked";
     this.denied.push(`${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`);
     return selectOption(options, "reject_once");
+  }
+
+  /**
+   * A call to the chat's own core tools: the core decides here and leaves a ticket for the bridge; agy is
+   * always let through, so a refusal reaches the model as the tool's answer (as on Claude and Codex)
+   * instead of ending agy's turn. `core_wait` runs nothing new (it reads a call already approved).
+   */
+  private async coreToolPermission(name: string, t: AcpToolCall, options: AcpPermissionOption[]): Promise<unknown> {
+    if (!options.some((o) => o.kind === "allow_once")) return selectOption(options, "reject_once");
+    if (name !== WAIT_TOOL) {
+      const call = permissionCall(t, this.start.cwd, this.core);
+      const d = await this.decide(call);
+      if (this.interrupting || this.closed) return CANCELLED;
+      // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
+      this.pipe?.ticket(name, call.args, d.action === "allow" ? { allow: true } : { allow: false, reason: d.action === "deny" ? d.reason : "5ilence could not apply this call as asked" });
+    }
+    return selectOption(options, "allow_once");
   }
 
   // ---- notifications ---------------------------------------------------------------------------
@@ -451,13 +520,15 @@ class AgySession implements SessionHandle {
     if (!this.started.has(id) && t.kind) {
       this.flushMessage();
       this.started.add(id);
-      const n = shown(t);
+      const n = shown(t, this.core);
       this.emit({ type: "tool.start", callId: id, name: n.name, args: n.args });
     }
     if ((t.status === "completed" || t.status === "failed") && !this.ended.has(id)) {
       this.ended.add(id);
       const files = callFiles(t);
-      this.emit({ type: "tool.end", callId: id, ok: t.status === "completed", output: callOutput(t), ...(files ? { files } : {}), untrusted: t.kind === "fetch" || t.kind === "other" });
+      // A core tool's own result taints the turn in the core (`SessionManager.tainting`), not by kind here.
+      const untrusted = !coreToolOf(t, this.core) && (t.kind === "fetch" || t.kind === "other");
+      this.emit({ type: "tool.end", callId: id, ok: t.status === "completed", output: callOutput(t), ...(files ? { files } : {}), untrusted });
       if (breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
     }
   }
@@ -518,10 +589,12 @@ class AgySession implements SessionHandle {
     if (!this.running) return;
     this.running = false;
     this.interrupting = false;
+    this.pipe?.clear();
     this.emit({ type: "turn.end", stop, ...(backendStop ? { backendStop } : {}), durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
   }
 
   private onExit(reason: string): void {
+    this.pipe?.close();
     if (this.closed) return;
     this.closed = true;
     if (this.running) {
@@ -574,6 +647,7 @@ class AgySession implements SessionHandle {
   }
 
   async close(): Promise<void> {
+    this.pipe?.close();
     if (this.closed) return;
     this.closed = true;
     this.rpc.close();

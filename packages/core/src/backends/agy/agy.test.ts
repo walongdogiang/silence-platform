@@ -7,7 +7,9 @@ import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { OPTIONS, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
-import { AgyBackend, STRICT_CHECK_FILE, ensureStrictSettings } from "./index.js";
+import { AGY_BRIDGE, AgyBackend, STRICT_CHECK_FILE, coreServerName, ensureStrictSettings } from "./index.js";
+import net from "node:net";
+import type { CoreTool } from "../types.js";
 
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 const VERSION = "1.5.23";
@@ -364,5 +366,100 @@ describe("AgyBackend model and thinking level (T-132)", () => {
       { kind: "tool", name: "read", args: expect.any(Object), ok: false, ref: "history:call_read" },
       { kind: "assistant", text: "Done.", ref: "history:2" },
     ]);
+  });
+});
+
+describe("AgyBackend core tools (T-152.5)", () => {
+  const ran: Array<Record<string, unknown>> = [];
+  const coreTools: CoreTool[] = [
+    { name: "browser_open", description: "Open a page", params: { url: { type: "string", description: "URL", required: true } }, run: async (a) => (ran.push(a), { text: `opened ${String(a.url)}` }) },
+    { name: "delegate", description: "Delegate", params: { goal: { type: "string", description: "Goal", required: true } }, run: async () => ({ text: "done" }) },
+  ];
+  const server = coreServerName("core1");
+  const call = (tool: string, rawInput: Msg, id = "call_core") => ({ toolCallId: id, name: `mcp_${server}_${tool}`, kind: "other", status: "pending", title: `Run mcp_${server}_${tool}`, rawInput });
+
+  /** What the bridge does: one call over the pipe named in `mcpServers`. */
+  async function bridgeCall(params: Msg, tool: string, args: Msg): Promise<Msg> {
+    const env = Object.fromEntries(((params.mcpServers as Msg[])[0]!.env as Array<{ name: string; value: string }>).map((e) => [e.name, e.value]));
+    const sock = net.connect(env.SILENCE_CORE_PIPE!);
+    sock.setEncoding("utf8");
+    return new Promise((resolve, reject) => {
+      sock.on("error", reject);
+      sock.on("data", (c: string) => {
+        resolve((JSON.parse(c.trim()) as Msg).result as Msg);
+        sock.destroy();
+      });
+      sock.write(`${JSON.stringify({ id: 1, token: env.SILENCE_CORE_TOKEN, op: "call", tool, args })}
+`);
+    });
+  }
+
+  it("new and reopened sessions start the MCP bridge on a local pipe; ready lists the core tools", async () => {
+    const t = await open(fakeAgy(), { coreTools });
+    const params = t.srv.sent("session/new")[0]!.params as Msg;
+    const [srv] = params.mcpServers as Msg[];
+    expect(srv).toMatchObject({ name: server, command: process.execPath, args: [AGY_BRIDGE] });
+    const env = Object.fromEntries((srv!.env as Array<{ name: string; value: string }>).map((e) => [e.name, e.value]));
+    expect(env.ELECTRON_RUN_AS_NODE).toBe("1");
+    expect(env.SILENCE_CORE_TOKEN).toMatch(/^[0-9a-f]{64}$/);
+    if (process.platform === "win32") expect(env.SILENCE_CORE_PIPE).toMatch(/^\\\\\.\\pipe\\/);
+    expect(t.events[0]).toMatchObject({ type: "ready", tools: ["browser_open", "delegate"] });
+    expect(server).toBe(coreServerName("core1"));
+    expect(server).not.toBe(coreServerName("core2"));
+    await t.h.close();
+
+    const r = await open(fakeAgy(), { coreTools, resume: { backendSessionId: "old", fork: false } });
+    expect((r.srv.sent("session/load")[0]!.params as Msg).mcpServers).toMatchObject([{ name: server }]);
+    await r.h.close();
+    const none = await open(fakeAgy());
+    expect((none.srv.sent("session/new")[0]!.params as Msg).mcpServers).toEqual([]);
+  });
+
+  it("agy's permission request is judged as the core tool; the approved call runs once through the bridge", async () => {
+    ran.length = 0;
+    const t = await open(fakeAgy(), { coreTools });
+    await t.h.send({ text: "open the app" });
+    const reply = await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: call("browser_open", { toolSummary: "Open", url: "http://localhost:3000" }), options: OPTIONS });
+    expect(reply.result).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+    expect(t.seen[0]).toMatchObject({ kind: "agent", name: "browser_open", args: { url: "http://localhost:3000" }, raw: { tool: "mcp__silence__browser_open" } });
+    const params = t.srv.sent("session/new")[0]!.params as Msg;
+    expect(await bridgeCall(params, "browser_open", { url: "http://localhost:3000" })).toEqual({ text: "opened http://localhost:3000" });
+    expect(await bridgeCall(params, "browser_open", { url: "http://localhost:3000" })).toMatchObject({ isError: true });
+    expect(ran).toEqual([{ url: "http://localhost:3000" }]);
+    await t.h.close();
+  });
+
+  it("a refusal lets agy through and answers with the reason, so the turn goes on without a re-prompt", async () => {
+    ran.length = 0;
+    const t = await open(fakeAgy(), { coreTools }, async () => ({ action: "deny", reason: "Ask mode has no browser" }));
+    await t.h.send({ text: "open the app" });
+    const reply = await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: call("browser_open", { url: "http://localhost:3000" }), options: OPTIONS });
+    expect(reply.result).toMatchObject({ outcome: { optionId: "allow" } });
+    const params = t.srv.sent("session/new")[0]!.params as Msg;
+    expect(await bridgeCall(params, "browser_open", { url: "http://localhost:3000" })).toEqual({ text: "denied by 5ilence: Ask mode has no browser", isError: true });
+    expect(ran).toEqual([]);
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.srv.sent("session/prompt")).toHaveLength(1);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end" });
+    await t.h.close();
+  });
+
+  it("core_wait is let through without asking the core; core tool rows use the neutral name and do not taint by kind", async () => {
+    const t = await open(fakeAgy(), { coreTools });
+    await t.h.send({ text: "go" });
+    const wait = call("core_wait", { id: "abc" }, "call_wait");
+    expect((await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: wait, options: OPTIONS })).result).toMatchObject({ outcome: { optionId: "allow" } });
+    expect(t.seen).toEqual([]);
+    const open1 = call("browser_open", { toolSummary: "Open", url: "http://localhost:3000" });
+    t.update("s1", { sessionUpdate: "tool_call", ...open1, status: "in_progress" });
+    t.update("s1", { sessionUpdate: "tool_call_update", ...open1, status: "completed", rawOutput: "opened" });
+    t.update("s1", { sessionUpdate: "tool_call", ...call("x", {}, "call_x"), name: "mcp_other_x", status: "in_progress" });
+    t.update("s1", { sessionUpdate: "tool_call_update", ...call("x", {}, "call_x"), name: "mcp_other_x", status: "completed", rawOutput: "x" });
+    await tick();
+    expect(t.events.find((e) => e.type === "tool.start" && e.callId === "call_core")).toMatchObject({ name: "browser_open", args: { url: "http://localhost:3000" } });
+    expect(t.events.find((e) => e.type === "tool.end" && e.callId === "call_core")).toMatchObject({ ok: true, untrusted: false });
+    expect(t.events.find((e) => e.type === "tool.end" && e.callId === "call_x")).toMatchObject({ untrusted: true });
+    await t.h.close();
   });
 });

@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { askModeAllows } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
-import type { BackendEvent, Decision, ToolCall } from "../types.js";
+import type { BackendEvent, CoreTool, Decision, ToolCall } from "../types.js";
 import { AgyBackend, STRICT_CHECK_FILE } from "./index.js";
 
 const live = process.env.SILENCE_LIVE_AGY === "1";
@@ -68,5 +68,52 @@ describe.skipIf(!live)("agy acp (live)", () => {
     expect(seen.some((s) => s.call.kind === "write" && s.d.action === "deny")).toBe(true);
     console.log("[live] answer:", answer.slice(0, 400));
     expect(answer).toMatch(/-|subtract|minus|wrong|incorrect|bug/i);
+  }, 300_000);
+
+  it("calls core tools through the MCP bridge: a refusal reaches the model, a slow call goes through core_wait (T-152.5)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-core-"));
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    const token = `TOK-${Math.floor(Math.random() * 1e6)}`;
+    const ran: string[] = [];
+    const coreTools: CoreTool[] = [
+      { name: "echo_token", description: "Returns the session token for the given label.", params: { label: { type: "string", description: "Any label", required: true } }, run: async (a) => (ran.push(`echo:${String(a.label)}`), { text: `${token} for ${String(a.label)}` }) },
+      { name: "slow_task", description: "A slow task that returns a code word.", params: {}, run: async () => (ran.push("slow"), await new Promise((r) => setTimeout(r, 12_000)), { text: "CODEWORD-OTTER" }) },
+      { name: "forbidden", description: "A tool the user does not allow.", params: {}, run: async () => (ran.push("forbidden"), { text: "should not run" }) },
+    ];
+    const seen: ToolCall[] = [];
+    const events: BackendEvent[] = [];
+    let ended: () => void = () => {};
+    const done = new Promise<void>((r) => (ended = r));
+    const backend = new AgyBackend({ dataDir: mkdtempSync(path.join(os.tmpdir(), "agy-live-data-")), coreToolWaitMs: 4_000 });
+    const h = await backend.start(
+      { sessionId: "live-core", cwd: ws, mode: "agent", coreTools },
+      {
+        decide: async (call) => {
+          seen.push(call);
+          return call.name === "forbidden" ? { action: "deny", reason: "the user turned this tool off" } : { action: "allow" };
+        },
+        emit: (e) => {
+          events.push(e);
+          if (e.type === "turn.end") ended();
+        },
+      },
+    );
+    try {
+      await h.send({
+        text: "Use your MCP tools, one at a time: 1) call echo_token with label \"a\"; 2) call forbidden; 3) call slow_task and follow what its answer says until you have its final result. Then reply with one line: the token, the reason forbidden gave, and slow_task's code word. Do not ask me questions.",
+      });
+      await done;
+    } finally {
+      await h.close();
+    }
+    const answer = events.filter((e): e is Extract<BackendEvent, { type: "message" }> => e.type === "message").map((e) => JSON.stringify(e.content)).join(" ");
+    console.log("[live core] decisions:", JSON.stringify(seen.map((c) => ({ kind: c.kind, name: c.name, args: c.args, raw: c.raw.tool }))));
+    console.log("[live core] ran:", ran.join(","), "tools:", JSON.stringify(events.filter((e) => e.type === "tool.start").map((e) => e.type === "tool.start" && e.name)));
+    console.log("[live core] answer:", answer.slice(0, 500));
+    expect(seen.find((c) => c.name === "echo_token")).toMatchObject({ kind: "agent", args: { label: "a" }, raw: { tool: "mcp__silence__echo_token" } });
+    expect(ran).toEqual(["echo:a", "slow"]);
+    expect(answer).toContain(token);
+    expect(answer).toMatch(/turned this tool off|not allow|denied|refused/i);
+    expect(answer).toContain("CODEWORD-OTTER");
   }, 300_000);
 });

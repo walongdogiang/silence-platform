@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-09 · T-152.5 agy nhận công cụ lõi (delegate + trình duyệt) qua cầu nối MCP stdio + named pipe có token, duyệt theo vé, lệnh dài qua core_wait · PR #249 · [chi tiết](tasks/T-152-agent-browser/T-152.5-agy-core-tools.md)
 2026-12-09 · T-166 Vá worktree sau khi tách: mở lại / fork chat mất thẻ gộp, gộp báo thành công giả · PR #247 · [chi tiết](tasks/archive/T-166-worktree-after-split.md)
 2026-12-09 · T-169 Chuyển monorepo từ npm sang pnpm (pnpm 10.28.2, kho chung cho mọi worktree; script, CI, kit, docs dùng pnpm) · PR #244 · [chi tiết](tasks/archive/T-169-pnpm.md)
 2026-12-09 · T-152.3 Agent mở app Electron của project (browser_open_app, hỏi lần đầu mỗi app mỗi chat, dữ liệu app ở thư mục tạm, dọn app sót khi lõi khởi động) · PR #242 · [chi tiết](tasks/T-152-agent-browser/T-152.3-electron-app.md)
