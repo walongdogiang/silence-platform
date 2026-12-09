@@ -62,22 +62,24 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Phiên bản pnpm lấy từ "packageManager" trong package.json.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          cache: npm
-      # Cài đúng phiên bản trong package-lock.json (lock đã được commit).
+          cache: pnpm
+      # Cài đúng phiên bản trong pnpm-lock.yaml (lock đã được commit).
       - name: Install
-        run: npm ci --no-audit --no-fund
+        run: pnpm install --frozen-lockfile
       - name: Core (type-check, test, build)
         run: |
-          npm run typecheck --workspace @silence/core
-          npm test --workspace @silence/core
-          npm run build --workspace @silence/core
+          pnpm --filter @silence/core typecheck
+          pnpm --filter @silence/core test
+          pnpm --filter @silence/core build
       - name: Type-check
-        run: npx tsc --noEmit -p apps/studio
+        run: pnpm --filter @silence/studio exec tsc --noEmit -p .
       - name: Unit tests
-        run: npm test --workspace @silence/studio
+        run: pnpm --filter @silence/studio exec vitest run
 
   # Playwright mở Studio thật (bản build) với AI giả SILENCE_E2E_FAKE_AI: không gọi model (T-151,
   # docs/testing-e2e.md). Cần binary Electron nên không đặt ELECTRON_SKIP_BINARY_DOWNLOAD.
@@ -89,14 +91,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Phiên bản pnpm lấy từ "packageManager" trong package.json.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install
-        run: npm ci --no-audit --no-fund
+        run: pnpm install --frozen-lockfile
       - name: End-to-end (build + fake-AI specs)
-        run: npm run test:e2e --workspace @silence/studio
+        run: pnpm --filter @silence/studio test:e2e
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

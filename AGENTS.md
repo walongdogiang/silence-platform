@@ -12,7 +12,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 - Lõi / harness: `packages/core` — Risk Engine, chế độ quyền, nhật ký sự kiện, adapter từng CLI (Claude qua Agent SDK, Codex `app-server`, agy ACP).
 - Protocol: `packages/protocol` (TS). Lệnh RPC đăng ký ở `packages/core/src/core.ts`.
 - Shell: PowerShell.
-- Chạy UI: `npm install` rồi `npm run studio` (`npm run desktop` vẫn alias). Live watch (UI HMR; sửa `packages/core` thì build lại lõi và mở lại Studio): `npm run studio:watch` (README → Live watch).
+- Chạy UI: `pnpm install` rồi `pnpm studio` (`pnpm desktop` vẫn alias). Live watch (UI HMR; sửa `packages/core` thì build lại lõi và mở lại Studio): `pnpm studio:watch` (README → Live watch).
 
 ## Ràng buộc
 
@@ -23,18 +23,18 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 
 ## Sửa X thì đụng đâu
 
-- Lõi / adapter: thêm hoặc sửa test lõi (`npm test --workspace @silence/core`); test chạy CLI thật (`*.live.test.ts`) chỉ chạy tay khi đổi adapter.
+- Lõi / adapter: thêm hoặc sửa test lõi (`pnpm --filter @silence/core test`); test chạy CLI thật (`*.live.test.ts`) chỉ chạy tay khi đổi adapter.
 - UI: đọc spec `docs/frontend/` và rule `.claude/rules/frontend-*.md` trước khi sửa; đổi hành vi thì cập nhật spec + rule.
 - Câu trả lời agent trong app (Markdown user-facing): dùng system prompt có sẵn của từng CLI, phần 5ilence nối thêm ở `packages/core/src/delegate/delegate.ts` (`DELEGATE_HINT`, `CHILD_SYSTEM`); hợp đồng UI/Copy: `docs/frontend/chat.md`; việc chưa làm: `docs/frontend/chat-markdown-roadmap.md`.
-- Rule agent: `.claude/rules/*.md` (frontmatter `paths:`) — sửa xong chạy `npm run check:rules`.
-- Docs: mỗi file trong `docs/` có `description` ở frontmatter; sửa docs thì `npm run check:docs`.
+- Rule agent: `.claude/rules/*.md` (frontmatter `paths:`) — sửa xong chạy `pnpm check:rules`.
+- Docs: mỗi file trong `docs/` có `description` ở frontmatter; sửa docs thì `pnpm check:docs`.
 
 ## Test theo phạm vi
 
-- `packages/core/**`: `npm run typecheck --workspace @silence/core` và `npm test --workspace @silence/core`.
-- `apps/studio/**`: `npx tsc --noEmit -p apps/studio` và `npm test --workspace @silence/studio` (vitest). UI thuần kiểm theo spec frontend.
-- Kiểm Studio trên app thật (kể cả khi user nhờ "mở app test giúp"): Playwright trước (`npm run studio:e2e`, `docs/testing-e2e.md`); điều khiển máy (computer use) chỉ cho phần Playwright không với tới — hộp thoại Windows, khay, kéo thả từ Explorer, xem bằng mắt. Chi tiết: `.claude/rules/studio-e2e.md`.
-- `docs/**`, rule: `npm run check:docs` / `npm run check:rules`.
+- `packages/core/**`: `pnpm --filter @silence/core typecheck` và `pnpm --filter @silence/core test`.
+- `apps/studio/**`: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test` (vitest). UI thuần kiểm theo spec frontend.
+- Kiểm Studio trên app thật (kể cả khi user nhờ "mở app test giúp"): Playwright trước (`pnpm studio:e2e`, `docs/testing-e2e.md`); điều khiển máy (computer use) chỉ cho phần Playwright không với tới — hộp thoại Windows, khay, kéo thả từ Explorer, xem bằng mắt. Chi tiết: `.claude/rules/studio-e2e.md`.
+- `docs/**`, rule: `pnpm check:docs` / `pnpm check:rules`.
 
 ## Tự chủ
 
@@ -55,7 +55,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 
 ## Quy trình Git
 
-- Không push thẳng `main`. Mỗi việc một nhánh ngắn từ `origin/main`: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Hook `.githooks/pre-push` từ chối push vào `main` (bật tự động khi `npm install`); agent trong 5ilence bị Risk Engine chặn (`GIT_PUSH_DEFAULT`, `GIT_NO_VERIFY`).
+- Không push thẳng `main`. Mỗi việc một nhánh ngắn từ `origin/main`: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Hook `.githooks/pre-push` từ chối push vào `main` (bật tự động khi `pnpm install`); agent trong 5ilence bị Risk Engine chặn (`GIT_PUSH_DEFAULT`, `GIT_NO_VERIFY`).
 - Commit theo Conventional Commits. Xong việc thì mở PR vào `main`, đợi CI xanh, **squash merge**, xoá nhánh.
 - CI chạy trên mọi PR, base là `main` hay nhánh khác (PR xếp chồng cũng có CI):
   - `ci.yml` chạy trên **mọi** PR, kể cả PR chỉ đổi `docs/` hay `*.md`, để luôn có `ci-ok` (cổng merge `scripts/pr-merge.mjs` cần nó). `tsc` và `vitest` của lõi + Studio (job `studio`) chạy khi có file ngoài `docs/` và `*.md` (bộ lọc `code`) hoặc đụng file docs mà test TS đọc (bộ lọc `studio_docs`, hiện là `docs/security/risk-catalog.md`), còn lại là skipped. Check tổng `ci-ok` đỏ khi có job hỏng hoặc bị huỷ. File trong `docs/` hoặc `*.md` mà test TS đọc thì thêm vào `studio_docs`.

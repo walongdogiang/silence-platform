@@ -3,7 +3,7 @@
 // The hang seen in Studio (2026-12-07) was inside Codex's Windows sandbox: the core allowed the call in
 // under 0.5 s and the sandboxed PowerShell never exited (`~/.codex/.sandbox/sandbox.*.log` has START with
 // no SUCCESS). If this test times out, check that log first: START without an end = Codex, not the core.
-// Run (packages/core): SILENCE_LIVE_CODEX=1 npx vitest run shellHang.live
+// Run (packages/core): SILENCE_LIVE_CODEX=1 pnpm exec vitest run shellHang.live
 // Options: WS=<folder with README.md> (default: a temp repo), MODEL=<codex model>.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";

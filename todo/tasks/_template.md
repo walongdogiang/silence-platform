@@ -81,7 +81,7 @@ Tính năng giống Claude (rewind, fork, session…): dán khối "Claude làm 
 ## Tiêu chí xong
 
 <!--
-Mỗi dòng: hành vi — kiểm: `lệnh` (hoặc chỗ xem cụ thể). Tick kèm kết quả: - [x] … — kiểm: `npm test …` → 214 pass
+Mỗi dòng: hành vi — kiểm: `lệnh` (hoặc chỗ xem cụ thể). Tick kèm kết quả: - [x] … — kiểm: `pnpm --filter … test` → 214 pass
 (user): user tự kiểm tay; không chặn merge trừ khi ghi (user, chặn). Hơn ~7 dòng thì tách việc.
 -->
 

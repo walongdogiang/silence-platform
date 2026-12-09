@@ -1,4 +1,4 @@
-// Test cho scripts/todo-brief.mjs và scripts/todo-claims.mjs. Chạy: npm run test:todo
+// Test cho scripts/todo-brief.mjs và scripts/todo-claims.mjs. Chạy: pnpm test:todo
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brief, suggestModel, modelFor, modelHint } from "./todo-brief.mjs";

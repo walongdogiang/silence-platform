@@ -1,7 +1,7 @@
 // Live check against the real Codex CLI (ChatGPT login, one short read-only turn): skipped unless
 // SILENCE_LIVE_CODEX=1. Covers what the fake app-server cannot: the request/notification names of the
 // installed Codex, how it wraps commands on this OS, and that Ask mode really blocks a file change.
-// Run (packages/core): SILENCE_LIVE_CODEX=1 npx vitest run codex.live
+// Run (packages/core): SILENCE_LIVE_CODEX=1 pnpm exec vitest run codex.live
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";

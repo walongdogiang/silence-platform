@@ -1,4 +1,4 @@
-// Real Claude CLI (uses a little quota, on Haiku): run by hand with `npm run test:e2e:live` after
+// Real Claude CLI (uses a little quota, on Haiku): run by hand with `pnpm test:e2e:live` after
 // changing the Claude adapter or Stop. Same check as the manual T-112 test: Stop while a command runs
 // ends the turn, Claude says nothing more, and the next turn works.
 import { expect, test } from "@playwright/test";

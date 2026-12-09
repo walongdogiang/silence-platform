@@ -1,7 +1,7 @@
 // Live check against the real Claude Code (Pro login, Haiku, ~3 short turns): skipped unless
 // SILENCE_LIVE_CLAUDE=1. Covers what record/replay cannot (docs/adapters/claude-sdk.md → spike 2026-11-28):
 // the preset's tools as Claude reports them, no host-app tools leaking in, AskUserQuestion answered in
-// the hook, EnterPlanMode reported as a mode change. Run: SILENCE_LIVE_CLAUDE=1 npx vitest run claude.live
+// the hook, EnterPlanMode reported as a mode change. Run: SILENCE_LIVE_CLAUDE=1 pnpm exec vitest run claude.live
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
 import { DISALLOWED, KNOWN_TOOLS } from "./toolMap.js";

@@ -14,19 +14,19 @@ Monorepo TypeScript: Studio Electron + React (`apps/studio`), lõi harness (`pac
 ## Chạy
 
 ```powershell
-npm install
-npm run studio
+pnpm install
+pnpm studio
 ```
 
-`npm run studio` build `@silence/core` trước (`predev` của Studio), nên Studio luôn chạy lõi khớp code.
+`pnpm studio` build `@silence/core` trước (script `dev` của Studio), nên Studio luôn chạy lõi khớp code.
 
 ### Live watch
 
 ```powershell
-npm run studio:watch
+pnpm studio:watch
 ```
 
-- Sửa renderer (React/CSS): HMR như `npm run studio`. Sửa `apps/studio/src/main` hoặc `preload`: không tự nạp, Ctrl+C rồi chạy lại.
+- Sửa renderer (React/CSS): HMR như `pnpm studio`. Sửa `apps/studio/src/main` hoặc `preload`: không tự nạp, Ctrl+C rồi chạy lại.
 - Sửa `packages/core/src/**` hoặc `packages/core/policy/**`: `scripts/studio-watch.mjs` đóng Studio, build lại lõi rồi mở lại. Lượt đang chạy bị cắt; mở lại chat thì làm tiếp được.
 
 Lệnh tắt `run studio watch` (gõ ở thư mục nào cũng được): thêm dòng sau vào `$PROFILE` (`notepad $PROFILE`):
@@ -35,16 +35,16 @@ Lệnh tắt `run studio watch` (gõ ở thư mục nào cũng được): thêm 
 . "<thư mục repo>\scripts\silence.ps1"
 ```
 
-`run a b c` = `npm run a:b:c` ở gốc repo, ví dụ `run studio`, `run sw`.
+`run a b c` = `pnpm a:b:c` ở gốc repo, ví dụ `run studio`, `run sw`.
 
 ## Kiểm
 
 ```powershell
-npm test --workspace @silence/core
+pnpm --filter @silence/core test
 ```
 
 ```powershell
-npm test --workspace @silence/studio
+pnpm --filter @silence/studio test
 ```
 
 Theo phạm vi file đã sửa: [AGENTS.md](AGENTS.md) → Test theo phạm vi.

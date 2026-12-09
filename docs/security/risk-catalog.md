@@ -14,7 +14,7 @@ Khi thêm hoặc đổi luật:
 1. Sửa `default_policy.yaml`.
 2. Thêm ít nhất một dòng vào `corpus.yaml`, gồm ca an toàn và ca tấn công.
 3. Cập nhật bảng dưới đây.
-4. Chạy `npm test --workspace @silence/core`.
+4. Chạy `pnpm --filter @silence/core test`.
 
 Tầng: **0 auto** tự chạy · **1 logged** tự chạy và ghi audit · **2 ask** hỏi kèm giải thích · **3 block** chặn.
 

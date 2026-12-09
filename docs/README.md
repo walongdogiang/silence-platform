@@ -16,7 +16,7 @@ Xem nhanh mọi file là gì mà không mở file: `rg -m1 "^description:" docs`
 
 Quy ước viết docs (để agent đọc từng phần, không đọc cả file):
 
-- Mỗi file mở đầu bằng frontmatter (CI kiểm tra bằng `npm run check:docs`):
+- Mỗi file mở đầu bằng frontmatter (CI kiểm tra bằng `pnpm check:docs`):
 
   ```yaml
   ---

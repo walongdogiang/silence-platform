@@ -13,7 +13,8 @@
     "scripts/pr-merge.mjs",
     "AGENTS.md",
     "CLAUDE.md",
-    "package-lock.json"
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml"
   ],
   "forbidden": [
     "push main",

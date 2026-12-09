@@ -2,24 +2,20 @@
   "name": "silence",
   "private": true,
   "version": "0.1.0",
-  "workspaces": [
-    "apps/studio",
-    "packages/protocol",
-    "packages/core"
-  ],
+  "packageManager": "pnpm@10.28.2",
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
-    "start": "npm run studio",
-    "start:watch": "npm run studio:watch",
-    "desktop": "npm run studio",
-    "studio": "npm run dev --workspace @silence/studio",
+    "start": "pnpm studio",
+    "start:watch": "pnpm studio:watch",
+    "desktop": "pnpm studio",
+    "studio": "pnpm --filter @silence/studio dev",
     "studio:watch": "node scripts/studio-watch.mjs",
     "check:rules": "node scripts/check-rules.mjs",
     "check:docs": "node scripts/check-docs-meta.mjs",
     "test:todo": "node --test scripts/todo.test.mjs",
     "test:pr-merge": "node --test scripts/pr-merge.test.mjs",
-    "build:core": "npm run build --workspace @silence/core",
-    "test:core": "npm test --workspace @silence/core",
-    "studio:e2e": "npm run test:e2e --workspace @silence/studio"
+    "build:core": "pnpm --filter @silence/core build",
+    "test:core": "pnpm --filter @silence/core test",
+    "studio:e2e": "pnpm --filter @silence/studio test:e2e"
   }
 }

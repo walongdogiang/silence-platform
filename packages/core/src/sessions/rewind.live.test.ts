@@ -1,7 +1,7 @@
 // Live check of rewind / fork against the real Claude Code (Pro login, Haiku, ~5 short turns):
 // skipped unless SILENCE_LIVE_CLAUDE=1. Covers what the fakes cannot (T-032.3): the transcript uuids
 // match Claude's file checkpoints, resuming at a point really drops the later turns, a fork keeps the
-// earlier ones. Run: SILENCE_LIVE_CLAUDE=1 npx vitest run rewind.live
+// earlier ones. Run: SILENCE_LIVE_CLAUDE=1 pnpm exec vitest run rewind.live
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";

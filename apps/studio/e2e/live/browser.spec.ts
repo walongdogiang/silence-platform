@@ -1,4 +1,4 @@
-// Real Claude CLI (a little quota, on Haiku), run by hand with `npm run test:e2e:live` after changing
+// Real Claude CLI (a little quota, on Haiku), run by hand with `pnpm test:e2e:live` after changing
 // the agent browser (T-152): the agent opens a local app in its headless browser, clicks a button by
 // ref, reads the result, and the Studio "Agent browser" tab shows the page. Needs Edge or Chrome.
 import http from "node:http";

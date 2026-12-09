@@ -1,4 +1,4 @@
-// Real Claude CLI (a little quota, on Haiku), run by hand with `npm run test:e2e:live` after changing
+// Real Claude CLI (a little quota, on Haiku), run by hand with `pnpm test:e2e:live` after changing
 // the agent's app runner (T-152.3): the agent starts the project's Electron app (`browser_open_app`),
 // clicks a button by ref, reads the result, and the Studio "Agent browser" tab shows the app's window.
 // The throwaway repo gets a tiny app and `node_modules/electron` linked to this repo's Electron.

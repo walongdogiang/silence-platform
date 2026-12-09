@@ -1,4 +1,4 @@
-// Test cho evaluate() trong scripts/pr-merge.mjs. Chạy: npm run test:pr-merge
+// Test cho evaluate() trong scripts/pr-merge.mjs. Chạy: pnpm test:pr-merge
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -63,7 +63,8 @@ test("đường dẫn rủi ro cao phải hỏi user, kể cả khi diff nhỏ",
     ".claude/git-policy.json",
     ".claude/skills/task-git/SKILL.md",
     "scripts/pr-merge.mjs",
-    "package-lock.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
   ]) {
     const r = evaluate(okPr({ files: [{ path: p }] }), policy);
     assert.equal(r.needsUser.length, 1, `${p} phải bị coi là rủi ro cao`);
@@ -78,7 +79,7 @@ test("file thường không bị coi là rủi ro (kể cả tên gần giống)
 });
 
 test("lockfile trong thư mục con vẫn bị coi là rủi ro", () => {
-  const r = evaluate(okPr({ files: [{ path: "apps/studio/package-lock.json" }] }), policy);
+  const r = evaluate(okPr({ files: [{ path: "apps/studio/pnpm-lock.yaml" }] }), policy);
   assert.equal(r.needsUser.length, 1);
 });
 

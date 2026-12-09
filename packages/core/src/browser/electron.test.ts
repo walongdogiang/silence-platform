@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { appKey } from "../risk/classify.js";
 import { APP_DIR_PREFIX, appEnv, cleanOrphanApps, findElectron, orphansOf } from "./electron.js";
@@ -74,7 +75,9 @@ describe("orphansOf", () => {
 function repoElectron(): { dir: string } | { skip: string } {
   if (process.platform === "linux" && !process.env.DISPLAY) return { skip: "no display (Linux without DISPLAY)" };
   try {
-    const main = createRequire(import.meta.url).resolve("electron");
+    // Electron belongs to apps/studio; pnpm does not hoist it to where packages/core could see it.
+    const studio = fileURLToPath(new URL("../../../../apps/studio/package.json", import.meta.url));
+    const main = createRequire(studio).resolve("electron");
     const dir = path.dirname(main);
     if (!existsSync(path.join(dir, "path.txt"))) return { skip: "electron is installed without its binary" };
     return { dir };

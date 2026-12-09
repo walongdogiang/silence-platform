@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Bật hook trong `.githooks/` (vd. pre-push chặn push thẳng main — docs/adr/0003-pr-watch.md).
-// Chạy tự động qua `npm install` (script `prepare`). Không phải repo git thì bỏ qua;
+// Chạy tự động qua `pnpm install` (script `prepare`). Không phải repo git thì bỏ qua;
 // core.hooksPath đã trỏ chỗ khác thì chỉ cảnh báo, không ghi đè.
 import { execFileSync } from "node:child_process";
 

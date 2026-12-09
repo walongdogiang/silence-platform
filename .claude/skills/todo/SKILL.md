@@ -148,7 +148,7 @@ Mục không dùng thì xoá, không để mục rỗng.
 Viết ở `plan`, duyệt ở cổng. Mỗi dòng: `hành vi — kiểm: \`lệnh\`` (hoặc chỗ xem cụ thể trên UI). Không có dòng mơ hồ ("chạy ổn", "code sạch"). `fix` có dòng "test tái hiện lỗi: đỏ trước, xanh sau".
 
 - Dòng `(user)`: user tự kiểm tay (vd chạy thử trên Studio thật). Không chặn merge; gom lại thành danh sách ngắn trong tin cuối. Chỉ `(user, chặn)` mới chặn merge.
-- Tick **chỉ khi đã chạy kiểm**, ghi kết quả ngay trên dòng: `- [x] vitest Studio xanh — kiểm: \`npm test --workspace @silence/studio\` → 214 pass`. Không tick theo suy đoán.
+- Tick **chỉ khi đã chạy kiểm**, ghi kết quả ngay trên dòng: `- [x] vitest Studio xanh — kiểm: \`pnpm --filter @silence/studio test\` → 214 pass`. Không tick theo suy đoán.
 - Không có dòng "PR đã merge": việc được đóng ngay trong PR (xem **Đóng việc**).
 
 ## Trong lúc làm

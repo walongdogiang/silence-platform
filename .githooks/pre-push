@@ -1,6 +1,6 @@
 #!/bin/sh
 # Lớp 2 bảo vệ main (docs/adr/0003-pr-watch.md): từ chối push thẳng vào nhánh mặc định.
-# Mọi thay đổi vào main đi qua pull request + CI. Bật bằng `npm install` (scripts/install-hooks.mjs).
+# Mọi thay đổi vào main đi qua pull request + CI. Bật bằng `pnpm install` (scripts/install-hooks.mjs).
 # Git gửi vào stdin mỗi dòng: <local ref> <local sha> <remote ref> <remote sha>; $1 = tên remote.
 
 protected="refs/heads/main refs/heads/master"
