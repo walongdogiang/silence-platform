@@ -9,7 +9,7 @@ size: S
 model: opus
 depends: []
 branch: fix/T-178-quick-send-wait
-pr:
+pr: 264
 created: 2026-12-09
 updated: 2026-12-10
 ---
