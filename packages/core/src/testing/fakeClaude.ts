@@ -6,6 +6,8 @@
 //            ends the turn there, a broken one makes the fake say "Fake reply: the command was blocked.";
 //   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny;
 //   "cli-crash" → asks the same, then dies 3 s later without waiting for the answer (T-107);
+//   "question" → AskUserQuestion "Which color?" with Red / "Blue (Recommended)" (T-171), then says
+//            "Fake reply: you picked <answer>." (or "Fake reply: skipped.");
 //   anything else → replies "Fake reply: <message>".
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -89,6 +91,21 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       void hook("Bash", { command: "npm install left-pad" }).catch(() => {});
       await new Promise((r) => setTimeout(r, CRASH_AFTER_MS));
       throw new Error("Claude Code process exited with code 1");
+    }
+    if (/\bquestion\b/i.test(text)) {
+      // T-171: Claude marks the option it recommends with a "(Recommended)" label suffix.
+      const questions = [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "" }, { label: "Blue (Recommended)", description: "cool" }], multiSelect: false }];
+      const { id, out } = await hook("AskUserQuestion", { questions });
+      if (out.continue === false) return yield result("tool_use");
+      if (denied(out)) {
+        yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "denied", true);
+        yield* say("Fake reply: skipped.", `fake-msg-${n}-b`);
+      } else {
+        const answers = (out.hookSpecificOutput as { updatedInput?: { answers?: Record<string, string> } } | undefined)?.updatedInput?.answers ?? {};
+        yield toolResult(id, "answered");
+        yield* say(`Fake reply: you picked ${answers["Which color?"] ?? "nothing"}.`, `fake-msg-${n}-b`);
+      }
+      return yield result("end_turn");
     }
     if (/\bask\b/i.test(text)) {
       const { id, out } = await hook("Bash", { command: "npm install left-pad" });
