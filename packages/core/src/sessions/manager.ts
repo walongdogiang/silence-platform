@@ -2463,6 +2463,9 @@ export class SessionManager {
       this.emit(s, { type: "review", id, phase: "done", reviewers: snapshot(), findings: [], ...(firstRaw ? { raw: firstRaw.slice(0, 4000) } : {}) });
       return false;
     }
+    // The findings are text from an AI that read outside content (web, MCP): handing them to the writer
+    // takes that content into this chat, so the chat is tainted too (T-185), same as a web read here.
+    if (view.tainted) this.taint(s, "review");
     s.review = { id, reviewers: snapshot(), findings };
     s.verifyRound = 0;
     s.verifyFiles = [];
