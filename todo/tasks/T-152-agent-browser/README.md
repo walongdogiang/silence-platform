@@ -107,7 +107,7 @@ Ghi nhận, ngoài phạm vi (Phát sinh): taint hết khi sang lượt mới tr
 - [x] T-152.2 Trình duyệt cho Claude và Codex: bộ chạy, 4 công cụ, tab Browser · [chi tiết](T-152.2-browser-tools.md)
 - [x] T-152.3 Mở app Electron của project · [chi tiết](T-152.3-electron-app.md)
 - [ ] T-152.4 Ảnh chụp cho model đọc (tuỳ) · blocked-by: T-152.2
-- [ ] T-152.5 agy nhận core tool (MCP stdio + named pipe) · blocked-by: T-152.2
+- [x] T-152.5 agy nhận core tool (MCP stdio + named pipe) · [chi tiết](T-152.5-agy-core-tools.md)
 
 Mô tả từng con: bản đề xuất ở mục "Phản biện độc lập" → cuối mục (giữ nguyên dưới đây cho tới khi con có file riêng).
 

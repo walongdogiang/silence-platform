@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { toCodexHistory } from "./history.js";
+import { coreToolSchema } from "../shared/coreToolSchema.js";
 import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall, type CodexFileChange } from "./toolMap.js";
 
 export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
@@ -118,17 +119,6 @@ export class CodexBackend implements Backend {
 export const sandboxOf = (mode: Mode) => (mode === "agent" ? "workspace-write" : "read-only");
 export const sandboxPolicyOf = (mode: Mode) => (mode === "agent" ? { type: "workspaceWrite" } : { type: "readOnly" });
 
-/** JSON Schema for a core tool's simple params (Codex `dynamicTools`). */
-function inputSchema(t: CoreTool): Record<string, unknown> {
-  const properties: Record<string, unknown> = {};
-  const required: string[] = [];
-  for (const [name, p] of Object.entries(t.params)) {
-    properties[name] = p.type === "string[]" ? { type: "array", items: { type: "string" }, description: p.description } : { type: "string", description: p.description, ...(p.enum ? { enum: p.enum } : {}) };
-    if (p.required) required.push(name);
-  }
-  return { type: "object", properties, required, additionalProperties: false };
-}
-
 /**
  * The adapter's own plan tool (T-113), like Claude's `ExitPlanMode`: the core sees `submit_plan { markdown }`
  * and shows the plan for approval. Declared on every thread, so a chat switched to Plan later has it.
@@ -236,7 +226,7 @@ class CodexSession implements SessionHandle {
         // A repo config the user did not approve: do not load its AGENTS.md (docs/adapters/codex-app-server.md).
         ...(s.projectConfig === false ? { config: { project_doc_max_bytes: 0 } } : {}),
       };
-      const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: inputSchema(t) })), SUBMIT_PLAN_TOOL] };
+      const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: coreToolSchema(t) })), SUBMIT_PLAN_TOOL] };
       const res = s.resume
         ? await this.rpc.request<Record<string, unknown>>("thread/resume", { threadId: s.resume.backendSessionId, ...common })
         : await this.rpc.request<Record<string, unknown>>("thread/start", { ...common, ...tools });

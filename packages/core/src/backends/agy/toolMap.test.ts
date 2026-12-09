@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { BRAIN_WRITE_DONE, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
-import { breaksStrict, callFiles, callOutput, neutral, permissionCall, plainPath, shown } from "./toolMap.js";
+import { askModeAllows } from "../../permissions/modes.js";
+import { classify } from "../../risk/classify.js";
+import { breaksStrict, callFiles, callOutput, coreToolOf, neutral, permissionCall, plainPath, shown } from "./toolMap.js";
 
 describe("agy toolMap", () => {
   it("maps agy's read, write and command calls to neutral names", () => {
@@ -42,5 +44,31 @@ describe("agy toolMap", () => {
     expect(callFiles(READ)).toBeUndefined();
     expect(plainPath("/C:/x")).toBe("C:/x");
     expect(plainPath("/home/x")).toBe("/home/x");
+  });
+
+  describe("core tools (T-152.5)", () => {
+    const core = { server: "silence_ab12cd34", has: (n: string) => ["browser_open", "delegate", "core_wait"].includes(n) };
+    const OPEN = { toolCallId: "c1", kind: "other", name: "mcp_silence_ab12cd34_browser_open", rawInput: { toolSummary: "Open the app", url: "http://localhost:3000" } };
+
+    it("a call to the chat's own server is the core tool under its neutral name, without agy's toolSummary", () => {
+      expect(coreToolOf(OPEN, core)).toBe("browser_open");
+      expect(neutral(OPEN, core)).toEqual({ kind: "agent", name: "browser_open", args: { url: "http://localhost:3000" } });
+      expect(shown(OPEN, core)).toEqual({ name: "browser_open", args: { url: "http://localhost:3000" } });
+    });
+
+    it("raw.tool is mcp__silence__<name> as on Claude and Codex, so Ask still refuses browser tools", () => {
+      const call = permissionCall(OPEN, "C:/repo", core);
+      expect(call).toMatchObject({ kind: "agent", name: "browser_open", raw: { tool: "mcp__silence__browser_open" } });
+      const v = classify(call.name, call.args, { workspace: "C:/repo", tainted: false, mcpReadOnly: false });
+      expect(askModeAllows(call, v)).toBe(false);
+      const del = permissionCall({ ...OPEN, name: "mcp_silence_ab12cd34_delegate", rawInput: { goal: "review" } }, "C:/repo", core);
+      expect(askModeAllows(del, classify(del.name, del.args, { workspace: "C:/repo", tainted: false, mcpReadOnly: false }))).toBe(true);
+    });
+
+    it("another server, a tool the core lacks, or no core tools stay agy's unknown MCP calls", () => {
+      for (const t of [{ ...OPEN, name: "mcp_silence_browser_open" }, { ...OPEN, name: "mcp_silence_ab12cd34_nope" }, { ...OPEN, kind: "execute" }]) expect(coreToolOf(t, core)).toBeUndefined();
+      expect(coreToolOf(OPEN, undefined)).toBeUndefined();
+      expect(permissionCall({ ...OPEN, name: "mcp_silence_browser_open" }, "C:/repo", core)).toMatchObject({ kind: "other", raw: { tool: "mcp_silence_browser_open" } });
+    });
   });
 });

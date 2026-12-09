@@ -2,7 +2,7 @@
 // agy 1.5.23 run for real (`scripts/probes/agy-acp.mjs capture`): `name` is agy's own tool
 // (`read_file`, `write_file`, `run_command`…), `rawInput` its arguments (`Path`, `Content`, `CommandLine`).
 import path from "node:path";
-import type { ToolCall } from "../types.js";
+import { CORE_TOOL_SERVER, type ToolCall } from "../types.js";
 import type { AcpToolCall } from "./acp.js";
 
 export type { AcpToolCall };
@@ -29,9 +29,32 @@ export function plainPath(p: string): string {
   return /^\/[A-Za-z]:[\\/]/.test(p) ? p.slice(1) : p;
 }
 
+/** The chat's core tools as agy sees them: MCP server `server`, tools named `mcp_<server>_<tool>` (T-152.5). */
+export interface AgyCoreTools {
+  server: string;
+  has(name: string): boolean;
+}
+
+/** agy's own key added to every MCP call's arguments (not sent to the MCP server). */
+const AGY_MCP_EXTRA = "toolSummary";
+
+/** Core tool name of an agy MCP call to the chat's own server, else undefined. */
+export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): string | undefined {
+  const prefix = core ? `mcp_${core.server}_` : "";
+  const n = str(t.name);
+  if (!core || t.kind !== "other" || !n.startsWith(prefix)) return undefined;
+  const name = n.slice(prefix.length);
+  return core.has(name) ? name : undefined;
+}
+
 /** Neutral name + arguments for one agy call (what the Risk Engine judges). */
-export function neutral(t: AcpToolCall): { kind: ToolCall["kind"]; name: string; args: Record<string, unknown> } {
+export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["kind"]; name: string; args: Record<string, unknown> } {
   const input = t.rawInput ?? {};
+  const coreName = coreToolOf(t, core);
+  if (coreName) {
+    const { [AGY_MCP_EXTRA]: _summary, ...args } = input;
+    return { kind: "agent", name: coreName, args };
+  }
   const p = callPath(t);
   switch (t.kind) {
     case "read":
@@ -59,15 +82,18 @@ export function neutral(t: AcpToolCall): { kind: ToolCall["kind"]; name: string;
 }
 
 /** Name + arguments for a chat row: a shell call shows the command inside its wrapper (display only). */
-export function shown(t: AcpToolCall): { name: string; args: Record<string, unknown> } {
-  const n = neutral(t);
+export function shown(t: AcpToolCall, core?: AgyCoreTools): { name: string; args: Record<string, unknown> } {
+  const n = neutral(t, core);
   return n.kind === "shell" ? { name: n.name, args: { command: unwrapShell(str(n.args.command)) } } : { name: n.name, args: n.args };
 }
 
 /** `session/request_permission` → ToolCall for `decide`. */
-export function permissionCall(t: AcpToolCall, cwd: string): ToolCall {
-  const n = neutral(t);
-  return { callId: str(t.toolCallId), ...n, raw: { tool: str(t.name) || str(t.kind), input: t.rawInput ?? {} }, cwd };
+export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools): ToolCall {
+  const n = neutral(t, core);
+  // A core tool keeps the name Claude and Codex give it (`mcp__silence__<name>`): rules, permission
+  // cards and the Ask check (`askModeAllows`) rely on it, never on agy's per-chat server name.
+  const tool = coreToolOf(t, core) ? `mcp__${CORE_TOOL_SERVER}__${n.name}` : str(t.name) || str(t.kind);
+  return { callId: str(t.toolCallId), ...n, raw: { tool, input: t.rawInput ?? {} }, cwd };
 }
 
 /** Kinds that touch files, commands or the network: under `strict` agy must ask before each one. */
