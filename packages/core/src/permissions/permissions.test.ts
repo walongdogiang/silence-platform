@@ -1,5 +1,5 @@
 // Permission modes and allow / ask / deny rules (docs/security/permissions.md).
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -257,6 +257,27 @@ describe("decisions in a session", () => {
     expect(card.risk).toMatchObject({ level: "danger", mode: "auto" });
     expect(card.risk.allow_rule).toBeUndefined();
     await expect(red).resolves.toEqual({ action: "allow" });
+  });
+
+  it("never_remember: no Always allow on the card, and an allow rule does not cover the call (T-161)", async () => {
+    const t = await setup("auto", { "permissions.yaml": "allow: ['Bash(rm:*)', 'Read(**)', 'Bash(git reset:*)']\n" });
+    writeFileSync(path.join(t.ws, "notes.txt"), "x");
+    writeFileSync(path.join(t.ws, ".env"), "TOKEN=x");
+    for (const [tool, input, code] of [
+      ["Bash", { command: "rm notes.txt" }, "FS_DELETE"],
+      ["Read", { file_path: ".env" }, "SECRET_READ"],
+      ["Bash", { command: "git reset --hard" }, "GIT_DESTRUCTIVE"],
+    ] as const) {
+      const pending = t.decide(tool, input);
+      const card = await t.answer("allow_always");
+      expect(card.risk.codes).toContain(code);
+      expect(card.risk.allow_rule).toBeUndefined();
+      await expect(pending).resolves.toEqual({ action: "allow" });
+    }
+    // Answering "always" anyway saved nothing.
+    expect(existsSync(path.join(t.ws, ".claude", "settings.local.json"))).toBe(false);
+    // The same allow rules still cover calls outside never_remember.
+    await expect(t.decide("Read", { file_path: "notes.txt" })).resolves.toEqual({ action: "allow" });
   });
 
   it("Always allow saves the rule in .claude/settings.local.json and the next call runs without a card", async () => {

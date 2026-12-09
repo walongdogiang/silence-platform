@@ -1929,7 +1929,8 @@ export class SessionManager {
     let by: DecisionBy = "policy";
     if (special) action = modeAction(s.permMode, call, v);
     else if (rule?.behavior === "ask") action = { kind: "ask" };
-    else if (rule?.behavior === "allow" && level !== "danger") {
+    // An allow rule never covers a red call or a `never_remember` code (deletion, secrets, taint…), T-161.
+    else if (rule?.behavior === "allow" && level !== "danger" && !v.neverRemember()) {
       action = { kind: "allow" };
       by = "remembered";
     } else action = modeAction(s.permMode, call, v);
@@ -2024,7 +2025,8 @@ export class SessionManager {
     // A repo's verify command: "Always allow" approves that exact command (not a Bash rule the agent
     // could reuse); no deny rule is offered, since it would also bind the agent.
     const isVerify = call.origin === "verify";
-    const always = level === "safe" || level === "caution" ? (isVerify ? (cmd?.trim() ?? null) : ruleFor(call, pattern)) : null;
+    // No pattern rule for a `never_remember` code (T-161); a verify command is one exact command, not a pattern.
+    const always = level === "safe" || level === "caution" ? (isVerify ? (cmd?.trim() ?? null) : v.neverRemember() ? null : ruleFor(call, pattern)) : null;
     // Rules match the command inside a shell wrapper (T-103.9), so a whole-line deny rule saves that.
     const denyRule = isVerify ? null : (ruleFor(call, pattern) ?? (cmd ? `${call.raw.tool}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
