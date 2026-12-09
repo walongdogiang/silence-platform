@@ -2,7 +2,7 @@
 id: T-152
 title: Trình duyệt cho agent trong Studio (kiểm web app / app Electron của project)
 type: feature
-status: todo
+status: done
 area: [core, studio, docs]
 size: L
 model: opus
@@ -106,14 +106,14 @@ Ghi nhận, ngoài phạm vi (Phát sinh): taint hết khi sang lượt mới tr
 - [x] T-152.1 Luật quyền cho công cụ trình duyệt (chưa có trình duyệt) · [chi tiết](T-152.1-browser-permissions.md)
 - [x] T-152.2 Trình duyệt cho Claude và Codex: bộ chạy, 4 công cụ, tab Browser · [chi tiết](T-152.2-browser-tools.md)
 - [x] T-152.3 Mở app Electron của project · [chi tiết](T-152.3-electron-app.md)
-- [ ] T-152.4 Ảnh chụp cho model đọc (tuỳ) · blocked-by: T-152.2
+- [x] T-152.4 Ảnh chụp cho model đọc · [chi tiết](T-152.4-model-screenshots.md)
 - [x] T-152.5 agy nhận core tool (MCP stdio + named pipe) · [chi tiết](T-152.5-agy-core-tools.md)
 
 Mô tả từng con: bản đề xuất ở mục "Phản biện độc lập" → cuối mục (giữ nguyên dưới đây cho tới khi con có file riêng).
 
 ## Tiêu chí xong
 
-- [ ] Agent (Claude, Codex) mở web app localhost của project, bấm, đọc lỗi mà không cài gì vào project — kiểm: test lõi T-152.2
+- [x] Agent (Claude, Codex, agy) mở web app localhost của project, bấm, đọc lỗi, xem ảnh chụp mà không cài gì vào project — kiểm: test lõi `browser.test.ts` / `playwright.test.ts` xanh; chạy thật `browser.spec.ts`, `browser-agy.spec.ts`, `browser-screenshot.spec.ts` (3/3, 2026-12-09)
 - [ ] (user) Thử trên Studio thật với một dev server của project
 
 ## Nhật ký

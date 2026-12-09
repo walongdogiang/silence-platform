@@ -15,7 +15,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
-import type { CoreTool } from "../types.js";
+import type { CoreTool, CoreToolImage } from "../types.js";
 
 /** Tool agy calls to keep waiting for a parked call. Runs nothing new, so it is not judged again. */
 export const WAIT_TOOL = "core_wait";
@@ -23,7 +23,8 @@ export const WAIT_TOOL = "core_wait";
 /** Under agy's ~180 s MCP deadline, with room for the round trip. */
 export const DEFAULT_WAIT_MS = 150_000;
 
-type Result = { text: string; isError?: boolean };
+/** Images (a browser screenshot, T-152.4) ride along to the bridge, also through a parked call. */
+type Result = { text: string; isError?: boolean; images?: CoreToolImage[] };
 type Ticket = { allow: true; args: Record<string, unknown> } | { allow: false; reason: string };
 
 const WAIT_DEF = {
@@ -138,7 +139,7 @@ export class CoreToolPipe {
     if (!t) return { text: `not approved by 5ilence: ${name} with these arguments was not asked for`, isError: true };
     if (!t.allow) return { text: `denied by 5ilence: ${t.reason}`, isError: true };
     const run = tool.run(t.args).then(
-      (r): Result => ({ text: r.text, ...(r.isError ? { isError: true } : {}) }),
+      (r): Result => ({ text: r.text, ...(r.isError ? { isError: true } : {}), ...(r.images?.length ? { images: r.images } : {}) }),
       (e: unknown): Result => ({ text: `${name} failed: ${e instanceof Error ? e.message : String(e)}`, isError: true }),
     );
     return this.waitFor(randomBytes(6).toString("hex"), run);

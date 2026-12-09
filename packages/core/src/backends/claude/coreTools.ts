@@ -2,12 +2,18 @@
 // The call itself is still judged by the PreToolUse hook like any tool; this only runs it.
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { CORE_TOOL_SERVER, type CoreTool, type CoreToolParam } from "../types.js";
+import { CORE_TOOL_SERVER, type CoreTool, type CoreToolParam, type CoreToolResult } from "../types.js";
 
 function toZod(p: CoreToolParam): z.ZodType {
   let t: z.ZodType = p.type === "string[]" ? z.array(z.string()) : p.enum?.length ? z.enum(p.enum as [string, ...string[]]) : z.string();
   t = t.describe(p.description);
   return p.required ? t : t.optional();
+}
+
+/** A core tool's result as an MCP tool result: the text, then its images (a browser screenshot, T-152.4). */
+export function mcpResult(r: CoreToolResult) {
+  const images = (r.images ?? []).map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }));
+  return { content: [{ type: "text" as const, text: r.text }, ...images], ...(r.isError ? { isError: true } : {}) };
 }
 
 /** MCP server config for `Options.mcpServers`, or null when there is nothing to expose. */
@@ -19,8 +25,7 @@ export function coreToolServer(tools: CoreTool[] | undefined): McpSdkServerConfi
     tools: tools.map((t) =>
       tool(t.name, t.description, Object.fromEntries(Object.entries(t.params).map(([k, p]) => [k, toZod(p)])), async (args) => {
         try {
-          const r = await t.run(args as Record<string, unknown>);
-          return { content: [{ type: "text" as const, text: r.text }], ...(r.isError ? { isError: true } : {}) };
+          return mcpResult(await t.run(args as Record<string, unknown>));
         } catch (e) {
           return { content: [{ type: "text" as const, text: `${t.name} failed: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
         }

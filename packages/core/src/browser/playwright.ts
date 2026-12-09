@@ -122,6 +122,8 @@ class PlaywrightPage implements BrowserPage {
   private errors = 0;
   private failed = 0;
   private outside = false;
+  /** Anything at all (an image, a font, a style) came from off this machine: a screenshot shows it (T-152.4). */
+  private seenOutside = false;
 
   private constructor(
     private readonly ctx: BrowserContext,
@@ -231,13 +233,14 @@ class PlaywrightPage implements BrowserPage {
     page.on("request", (r) => {
       const main = r.frame() === page.mainFrame();
       // A new document starts clean (an in-page route change keeps the data it already has).
-      if (r.isNavigationRequest() && main && page === this.page) this.outside = false;
+      if (r.isNavigationRequest() && main && page === this.page) this.outside = this.seenOutside = false;
       if (!isRemote(r.url())) return;
+      this.seenOutside = true;
       // Data from off this machine: fetch/XHR/WebSocket, an iframe, or (an app window) the page itself.
       if (DATA_TYPES.has(r.resourceType()) || (r.resourceType() === "document" && (!main || this.run))) this.outside = true;
     });
     page.on("websocket", (ws) => {
-      if (isRemote(ws.url())) this.outside = true;
+      if (isRemote(ws.url())) this.outside = this.seenOutside = true;
     });
     if (this.run) {
       page.on("close", () => {
@@ -291,6 +294,16 @@ class PlaywrightPage implements BrowserPage {
     }
   }
 
+  async image(): Promise<string | undefined> {
+    try {
+      // CSS pixels: an app window on a HiDPI screen stays its window size, not twice it.
+      const jpg = await this.page.screenshot({ type: "jpeg", quality: 80, scale: "css", timeout: 5000 });
+      return jpg.toString("base64");
+    } catch {
+      return undefined;
+    }
+  }
+
   url(): string {
     return this.page.url();
   }
@@ -309,8 +322,8 @@ class PlaywrightPage implements BrowserPage {
     return { errors: this.errors, failed: this.failed };
   }
 
-  external(): boolean {
-    return this.outside;
+  external(visual = false): boolean {
+    return this.outside || (visual && this.seenOutside);
   }
 
   isClosed(): boolean {

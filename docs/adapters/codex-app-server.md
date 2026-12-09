@@ -41,7 +41,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `item/fileChange/requestApproval` | Request chỉ có `itemId`: adapter lấy `changes` từ `item/started`; mỗi file một call (`add` → `write`, còn lại `edit`; `delete: true`) | Mọi file allow → `accept`; một deny → `decline`. Không thấy item → `decline`, không hỏi |
 | `mcpServer/elicitation/request` có `_meta.codex_approval_kind: "mcp_tool_call"` | `kind: "mcp"`, `mcp__<server>__<tool>` | `accept` / `decline`; elicitation khác → `decline` |
 | `item/tool/call` `submit_plan` | `kind: "plan"`, `submit_plan { markdown }` (như `ExitPlanMode` của Claude); phát `tool.start`/`tool.end` | allow → "Plan submitted."; deny → lý do (ở Plan: `PLAN_SUBMITTED_REASON`, dừng lượt chờ user duyệt). `capabilities.planTool: true`: lõi không lấy câu trả lời cuối làm plan |
-| `item/tool/call` (công cụ lõi) | `kind: "agent"`, tên trung lập (`delegate`) | allow → chạy `CoreTool.run`, trả `contentItems`; deny → `success: false` |
+| `item/tool/call` (công cụ lõi) | `kind: "agent"`, tên trung lập (`delegate`) | allow → chạy `CoreTool.run`, trả `contentItems` (`inputText`, rồi `inputImage` data URL cho mỗi ảnh, T-152.4); deny → `success: false` |
 | `item/permissions/requestApproval` | không hỏi | `{ permissions: {}, scope: "turn" }`: không nới sandbox giữa lượt |
 | `item/tool/requestUserInput` | chưa nối (T-103.5) | `{ answers: {} }` |
 | Request khác (`execCommandApproval`…) | — | lỗi JSON-RPC `-32601`, không bao giờ tự duyệt |
