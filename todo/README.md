@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-172
+Mã tiếp theo: T-177
 
 ## Now
 
@@ -43,10 +43,15 @@ Mã tiếp theo: T-172
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-172 Sửa lịch sử chat Claude hỏng trước khi mở lại: bỏ khối chữ rỗng và ảnh base64 quá lớn (~7 MB) làm API từ chối, để chat không chết vĩnh viễn; báo user số chỗ đã sửa (ý tưởng từ ShanFlow, 2026-12-09)
+- T-173 Kiểm AI sẵn sàng trước khi giao việc / review: phân biệt chưa cài, chưa đăng nhập, hết quota và báo lý do rõ thay vì lỗi chung; mở rộng phần bỏ qua AI hết quota đã có ở T-133 (ý tưởng từ ShanFlow, 2026-12-09)
+- T-174 Commit message do AI viết khi gộp worktree: thay `5ilence: <tên chat>` (`packages/core/src/worktrees/worktrees.ts` → `mergeWorktree`) bằng message Conventional Commits viết từ diff + tên chat qua lời gọi Claude một lần sẵn có (như `lessons`); lỗi thì quay về message cũ (2026-12-09)
+- T-175 Tab Browser cho user xem trang agent đang lái và giành lái, chọn một phần tử trên trang để chỉ cho agent ("sửa nút này"); giữ tường chỉ localhost của T-152 (ý tưởng từ ShanFlow, 2026-12-09) · blocked-by: T-152
+- T-176 Đo rồi mới làm (ý tưởng từ ShanFlow, 2026-12-09): (1) tỉ lệ mất cache prompt ở trang Số liệu trên vài chat dài, chỉ làm cảnh báo mất cache / compact khi rảnh nếu tỉ lệ cao; (2) kiểm bấm Dừng khi AI chưa làm gì có trả tin về ô soạn không; (3) kiểm câu trả lời dở có được giữ khi Dừng / lõi chết không. Ra việc mới cho phần thiếu
 - T-171 Thẻ câu hỏi đánh dấu phương án khuyến nghị: lõi nhận đuôi "(Recommended)"/"(Khuyến nghị)" ở nhãn, Studio hiện nhãn "Khuyến nghị" và tô nổi, không chọn sẵn; chưa thêm prompt (quyết ở T-103.5) · [chi tiết](tasks/T-171-question-recommended-option.md)
 - T-170 Lên pnpm 11/12 (repo ghim 10.28.2 ở `packageManager`): đổi `onlyBuiltDependencies` trong `pnpm-workspace.yaml` sang `allowBuilds`, kiểm lại cài sạch, Electron, terminal (node-pty), e2e và CI; không gấp, pnpm 10 vẫn chạy (sau T-169, 2026-12-09)
 - T-164 Walkthrough có bằng chứng: cuối mỗi việc agent nộp bản tóm tắt (đã đổi gì, đã kiểm gì) kèm bằng chứng (kết quả test, ảnh chụp / bản ghi trình duyệt từ T-152), hiện như banner Duyệt plan, user bình luận lên đó để agent sửa tiếp; học từ Artifacts của Antigravity (phản biện 2026-12-09) · blocked-by: T-152
-- T-161 Luật `never_remember` (`default_policy.yaml`) không được lõi TS dùng: thẻ hỏi vẫn có "Luôn cho phép" cho `SECRET_READ`, `FS_DELETE`, `GIT_DESTRUCTIVE`… và luật allow vẫn phủ chúng (trừ đỏ), trong khi `docs/security/permissions.md` nói luôn hỏi lại; quyết định sản phẩm có bỏ nút với các mã này không; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
+- T-161 Luật `never_remember` (`default_policy.yaml`) không được lõi TS dùng: thẻ hỏi vẫn có "Luôn cho phép" cho `SECRET_READ`, `FS_DELETE`, `GIT_DESTRUCTIVE`… và luật allow vẫn phủ chúng (trừ đỏ), trong khi `docs/security/permissions.md` nói luôn hỏi lại; quyết định sản phẩm có bỏ nút với các mã này không; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1). Khi làm, xét thêm: "Luôn cho phép" theo tiền tố lệnh (vd `npm run test`) trong phạm vi lượt/chat, và danh sách mã không bao giờ cho nhớ (ý tưởng từ ShanFlow, 2026-12-09)
 - T-163 Tin tới AI chậm 1–10 s mỗi lượt vì chụp điểm hoàn tác bằng git: đo trên app thật, rồi gửi tin song song với lúc chụp; chụp hỏng thì báo · [chi tiết](tasks/T-163-turn-snapshot-latency.md)
 - T-162 Taint hết khi sang lượt mới (`manager.ts` đặt lại `tainted` mỗi lượt) trong khi nội dung bị nhiễm vẫn nằm trong lịch sử chat, nên lượt sau lệnh shell không còn bị hỏi; cân nhắc giữ taint theo chat hoặc tới khi user xác nhận; sửa `docs/security/` cần user đồng ý (phát sinh T-152.1)
 - T-167 [kit] Dọn worktree xét PR đã merge: luật "không có commit ngoài `origin/main`" (skill `todo` → Dọn worktree) không bao giờ đạt khi PR squash merge, nên worktree đã xong không được tự dọn (2026-12-09: 8 worktree đã merge, sạch, vẫn nằm lại)
