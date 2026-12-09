@@ -328,6 +328,42 @@ describe("code rewind from the core's change record (T-103.11)", () => {
   });
 });
 
+/** A web read in the turn: outside content that taints the chat (T-162). */
+const webRead = (h: BackendHooks) => {
+  h.emit({ type: "tool.start", callId: "web-1", name: "web_fetch", args: { url: "https://example.com" } });
+  h.emit({ type: "tool.end", callId: "web-1", ok: true, output: "page", untrusted: true });
+};
+/** Whether the live chat `id` is tainted (the Risk Engine's input). */
+const tainted = (core: { sessions: unknown }, id: string) => (core.sessions as { sessions: Map<string, { tainted: boolean }> }).sessions.get(id)!.tainted;
+
+describe("taint follows the conversation (T-162)", () => {
+  it("stays over later turns; a rewind before the tainted turn clears it, a fork carries it only when the copy keeps that turn", async () => {
+    const t = run();
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("taint-ws-") });
+    await t.ready(0, "claude-1");
+    await t.turn(session_id, 0, "one");
+    expect(tainted(t.core, session_id)).toBe(false);
+    await t.turn(session_id, 0, "two", webRead);
+    expect(tainted(t.core, session_id)).toBe(true);
+    await t.turn(session_id, 0, "three");
+    expect(tainted(t.core, session_id)).toBe(true);
+    expect((await t.chat(session_id)).filter((r) => r.type === "taint")).toMatchObject([{ turn: 2, source: "web_fetch" }]);
+
+    const whole = await t.client.call<{ session_id: string }>("session.fork", { session_id });
+    expect(tainted(t.core, whole.session_id)).toBe(true);
+    const before = await t.client.call<{ session_id: string }>("session.fork", { session_id, keep_user_turns: 1, text: "two" });
+    expect(tainted(t.core, before.session_id)).toBe(false);
+
+    await t.client.call("session.rewind", { session_id, keep_user_turns: 2, text: "three" });
+    expect(tainted(t.core, session_id)).toBe(true);
+    await t.client.call("session.rewind", { session_id, keep_user_turns: 1, text: "two" });
+    expect(tainted(t.core, session_id)).toBe(false);
+    // Tainted again later: a new record, so a reopen sees it.
+    await t.turn(session_id, t.started.length - 1, "two again", webRead);
+    expect((await t.chat(session_id)).filter((r) => r.type === "taint")).toMatchObject([{ turn: 2 }]);
+  });
+});
+
 describe("session.fork on a core chat", () => {
   it("a new chat in the same folder forks the Claude session at the cut and copies chat.jsonl; the source is untouched", async () => {
     const t = run();

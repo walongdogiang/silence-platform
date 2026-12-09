@@ -41,7 +41,7 @@ describe("ChatLog", () => {
 
   it("state: folder, last turn, latest link per CLI", async () => {
     const log = new ChatLog(tmp());
-    expect(await log.state("c1")).toEqual({ turns: 0, links: new Map(), started: false, archived: false });
+    expect(await log.state("c1")).toEqual({ turns: 0, links: new Map(), started: false, archived: false, tainted: false });
     await log.append("c1", { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
     await log.append("c1", { type: "link", cli: "claude", session: "b-1" });
     await log.append("c1", { type: "user", turn: 1, text: "a" });

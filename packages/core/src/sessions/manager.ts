@@ -233,7 +233,10 @@ interface Session {
   closing?: Promise<void>;
   turn: number;
   running: boolean;
-  /** This turn already took in outside content (web, MCP): the Risk Engine tightens shell calls. */
+  /**
+   * The chat took in outside content (web, MCP, another AI's answer): the Risk Engine tightens shell calls.
+   * Kept for the whole chat, since that content stays in the conversation (T-162); `chat.jsonl` `taint`.
+   */
   tainted: boolean;
   /** Localhost origins (`http://localhost:5173`) a `browser_open` was let through for in this chat (T-152.1). */
   browserOrigins: Set<string>;
@@ -567,6 +570,8 @@ export class SessionManager {
       const st = await this.o.chats.state(id).catch(() => null);
       s.turn = st?.turns || Math.max(0, ...(await listSnapshots(s.cwd, id).catch(() => [])));
       s.linked = st?.links.get(backendId);
+      // Outside content read before the restart is still in the conversation (T-162).
+      s.tainted = st?.tainted ?? false;
     }
     this.sessions.set(id, s);
     // A reopened chat keeps its first `session.start` (folder, backend); `session.backend` follows on ready.
@@ -780,6 +785,8 @@ export class SessionManager {
       const ref = records.find((r) => r.type === "turn_end" && r.turn === from && r.ref);
       if (records.some((r) => r.type === "chat.start")) {
         await this.o.chats.truncate(s.id, from);
+        // Taint read in a dropped turn is gone from the conversation; one read before stays (T-162).
+        s.tainted = await this.o.chats.state(s.id).then((x) => x.tainted, () => s.tainted);
         // Another CLI whose session saw a dropped turn loses it: its next turn starts a new one (ADR 0007 Decision 2).
         for (const cli of clisOf(records, from)) if (cli !== s.backend) await this.chatNow(s, { type: "link", cli, session: "" });
       }
@@ -897,6 +904,7 @@ export class SessionManager {
           systemAppend: SUMMARY_SYSTEM,
           maxTurns: 1,
           decide: () => Promise.resolve<Decision>({ action: "deny", reason: "summarize from the turns in the message; do not use tools." }),
+          taint: () => {}, // every tool call is refused: nothing to taint
         })
       ).trim();
       if (!summary) throw new Error("the AI gave no summary");
@@ -960,9 +968,13 @@ export class SessionManager {
     // The new chat's conversation, up to the cut (T-103.11); its turns go on from there.
     await s.closing?.catch(() => {});
     await this.settle();
-    const copied = await this.o.chats.copyConversation(s.id, r.session_id, typeof keep === "number" ? turnAfter(records, keep) : undefined).catch(() => 0);
+    const copied = await this.o.chats.copyConversation(s.id, r.session_id, typeof keep === "number" ? turnAfter(records, keep) : undefined).catch(() => null);
     const forked = this.sessions.get(r.session_id);
-    if (forked) forked.turn = copied;
+    if (forked) {
+      forked.turn = copied ?? 0;
+      // The copy carries the source's taint up to the cut (T-162); a failed copy keeps the source's.
+      forked.tainted = copied === null ? s.tainted : await this.o.chats.state(r.session_id).then((x) => x.tainted, () => s.tainted);
+    }
     this.track(this.o.audit.append({ session: r.session_id, kind: "session.fork", detail: { from: s.id, ...(typeof keep === "number" ? { keep_user_turns: keep } : {}) } }));
     return { session_id: r.session_id };
   }
@@ -1160,7 +1172,6 @@ export class SessionManager {
     s.editedPaths.clear();
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
-    s.tainted = false;
     const ready = this.startSnapshot(s, s.turn, () => closingWait, logged);
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
     // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
@@ -2088,13 +2099,23 @@ export class SessionManager {
     return this.browser.tools({ id: s.id, origins: s.browserOrigins, apps: s.appPaths, workspace: s.cwd, turn: () => s.turn, emit: (ev) => this.emit(s, ev) });
   }
 
-  /** A core tool whose `untrusted` result taints the turn, the same on every CLI (T-152.1). */
+  /**
+   * Chat `s` took in outside content (T-162): tainted from now on, and a `taint` record so a reopened,
+   * forked or rewound chat knows it. A delegate/review view only taints itself (it has no chat of its own).
+   */
+  private taint(s: Session, source: string): void {
+    if (s.tainted) return;
+    s.tainted = true;
+    if (!s.delegateOf) this.chat(s, { type: "taint", turn: s.openTurn ?? s.turn, source });
+  }
+
+  /** A core tool whose `untrusted` result taints the chat, the same on every CLI (T-152.1, T-162). */
   private tainting(s: Session, t: CoreTool): CoreTool {
     return {
       ...t,
       run: async (args) => {
         const r = await t.run(args);
-        if (r.untrusted) s.tainted = true;
+        if (r.untrusted) this.taint(s, t.name);
         return r;
       },
     };
@@ -2149,6 +2170,7 @@ export class SessionManager {
           : call.kind === "agent" && call.name === "delegate"
             ? Promise.resolve<Decision>({ action: "deny", reason: "delegated work cannot delegate again (one level only)." })
             : this.decide(view, call),
+      taint: () => void (view.tainted = true),
     });
   }
 
@@ -2156,7 +2178,7 @@ export class SessionManager {
    * One-off session of `o.cli` beside chat `s` (Ask mode, no core tools): send `o.prompt`, resolve with
    * its last answer when the turn completes. Used by `delegate` and by `session.summarize`.
    */
-  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; timeoutMs?: number; abortable?: boolean; model?: string; effort?: Effort }): Promise<string> {
+  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; taint: () => void; timeoutMs?: number; abortable?: boolean; model?: string; effort?: Effort }): Promise<string> {
     const backend = this.o.backends[o.cli];
     if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
     const { prompt, id } = o;
@@ -2198,6 +2220,8 @@ export class SessionManager {
                 const t = assistantText(ev.content);
                 if (t) last = t;
               } else if (ev.type === "error") failure = ev.message;
+              // Outside content read by the side AI tightens its own later shell calls (T-162).
+              else if (ev.type === "tool.end" && ev.untrusted) o.taint();
               else if (ev.type === "quota") {
                 // The Studio keeps which AI is out of quota for the whole app (T-103.7), side runs included.
                 this.emit(s, quotaEvent(o.cli, ev));
@@ -2389,6 +2413,7 @@ export class SessionManager {
               call.kind === "question" || (call.kind === "agent" && call.name === "delegate")
                 ? Promise.resolve<Decision>({ action: "deny", reason: "a reviewer only reads files and answers once." })
                 : this.decide(view, call),
+            taint: () => void (view.tainted = true),
           });
           const parsed = parseFindings(answer);
           // An empty answer is an answer without the json block too (not "no issues").
@@ -2746,7 +2771,7 @@ export class SessionManager {
         if ((ev.name === "write" || ev.name === "edit") && typeof ev.args.path === "string") s.editedPaths.add(ev.args.path);
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: ev.args };
       case "tool.end":
-        if (ev.untrusted) s.tainted = true;
+        if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
         return { type: "tool_end", call_id: ev.callId, name: s.toolNames.get(ev.callId) ?? "", ok: ev.ok, output: ev.output };
       case "usage":
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };

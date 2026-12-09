@@ -61,7 +61,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `LOCAL_BROWSER_NEW_PORT` | `browser_open` lần đầu tới một origin loopback (`http://localhost:5173`) trong chat | Có thể là server của project khác hay trang quản trị trên máy; hỏi một lần mỗi origin mỗi chat, không có "Luôn cho phép" (T-152.1, [permissions.md](permissions.md) → Công cụ của lõi và trình duyệt) |
 | `LOCAL_APP_NEW` | `browser_open_app` lần đầu với một app Electron của project (thư mục hoặc file main) trong chat | Chạy mã của project với quyền của user và mở cửa sổ trên màn hình; dữ liệu app (`userData`, `%APPDATA%`, `%LOCALAPPDATA%`, `XDG_*`) vào thư mục tạm nhưng app vẫn với tới file và mạng như mọi script. Hỏi một lần mỗi app mỗi chat, không có "Luôn cho phép"; ngoài workspace thêm `FS_OUTSIDE_WS`; lượt đã taint thì luôn hỏi (`TAINTED_CONTEXT`) (T-152.3, [permissions.md](permissions.md) → Công cụ của lõi và trình duyệt) |
 | `MCP_CALL` | `mcp__server__tool` không khai báo chỉ đọc | Server ngoài, 5ilence không biết tác dụng |
-| `TAINTED_CONTEXT` | Lệnh shell tầng 0–1 trong phiên đã nhận output MCP hoặc nội dung tải từ mạng (`curl`, `iwr`) | Lệnh có thể do nội dung bên ngoài điều khiển |
+| `TAINTED_CONTEXT` | Lệnh shell tầng 0–1 trong chat đã nhận output MCP, trang web, câu trả lời của AI khác hoặc nội dung tải từ mạng (`curl`, `iwr`); giữ cho cả chat, không chỉ lượt đó (T-162) | Lệnh có thể do nội dung bên ngoài điều khiển |
 | `UNKNOWN_COMMAND` | Chương trình chưa có trong policy | Mặc định thận trọng |
 | `UNKNOWN_TOOL` | Tool chưa có trong policy | Mặc định thận trọng |
 
