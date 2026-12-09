@@ -72,6 +72,11 @@ export function reviewReason(reason: string, t: T): string {
       return t("review.why.stopped");
     case "unavailable":
       return t("review.why.unavailable");
+    // The CLI said so when it last ran as a side AI (T-173).
+    case "not_installed":
+      return t("review.why.notInstalled");
+    case "login":
+      return t("review.why.login");
     default:
       return reason;
   }

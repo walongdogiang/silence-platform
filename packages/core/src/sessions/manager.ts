@@ -349,6 +349,29 @@ function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): 
 /** `runSide` failures the automatic review tells apart (T-103.8). */
 const SIDE_TIMEOUT = "the other AI took too long";
 const SIDE_QUOTA = "the other AI is out of quota";
+/** Why a CLI cannot run a side task (T-173): remembered for UNREADY_HOLD_MS so the next one is skipped. */
+type Unready = "not_installed" | "login";
+const UNREADY_HOLD_MS = 5 * 60_000;
+/** What the delegating AI reads when `cli` cannot take the task now (T-173). */
+function notReadyText(cli: string, why: Unready | "quota", quotaUntil?: number): string {
+  const name = cliName(cli);
+  const what =
+    why === "quota"
+      ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
+      : why === "login"
+        ? `${name} is not logged in (the user must log in to it)`
+        : `${name} is not installed (the user must install it)`;
+  return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
+}
+/** A `runSide` failure whose cause is known (T-173); `message` is the CLI's own hint (install / log in). */
+class SideFailure extends Error {
+  constructor(
+    readonly reason: Unready,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 /** Why a tool call after Stop is refused (the agent reads it, T-110). */
 const STOPPED_REASON = "the user stopped the turn. Do not continue.";
 /** A card that expired unanswered (T-107): the turn ended first, so the call is denied. */
@@ -438,6 +461,8 @@ export class SessionManager {
   private dailyReviews: Promise<unknown> = Promise.resolve();
   /** CLIs out of quota → until when (ms): left out of automatic reviews (T-133). */
   private quotaUntil = new Map<string, number>();
+  /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
+  private unready = new Map<string, { reason: Unready; until: number }>();
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
@@ -2125,6 +2150,9 @@ export class SessionManager {
   private async runDelegate(s: Session, raw: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
     const a = parseDelegateArgs(raw);
     if ("error" in a) return { text: a.error, isError: true };
+    // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
+    const why = this.o.backends[a.cli] ? this.notReady(a.cli) : undefined;
+    if (why) return { text: notReadyText(a.cli, why, this.quotaUntil.get(a.cli)), isError: true };
     if (s.delegates >= MAX_DELEGATES_PER_TURN) {
       return {
         text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
@@ -2186,6 +2214,7 @@ export class SessionManager {
       let last = "";
       let failure = "";
       let quota = false;
+      let login = false;
       let handle: SessionHandle | undefined;
       let settled = false;
       const timer = o.timeoutMs ? setTimeout(() => end(new Error(SIDE_TIMEOUT)), o.timeoutMs) : undefined;
@@ -2193,6 +2222,9 @@ export class SessionManager {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
+        // Not installed / not logged in: the next side task skips this CLI for a while (T-173).
+        if (err instanceof SideFailure) this.unready.set(o.cli, { reason: err.reason, until: Date.now() + UNREADY_HOLD_MS });
+        else if (!err) this.unready.delete(o.cli);
         if (handle) {
           s.children.delete(handle);
           void handle.close().catch(() => {});
@@ -2219,7 +2251,10 @@ export class SessionManager {
               if (ev.type === "message" && ev.role === "assistant") {
                 const t = assistantText(ev.content);
                 if (t) last = t;
-              } else if (ev.type === "error") failure = ev.message;
+              } else if (ev.type === "error") {
+                failure = ev.message;
+                if (ev.code === "auth_required") login = true;
+              }
               // Outside content read by the side AI tightens its own later shell calls (T-162).
               else if (ev.type === "tool.end" && ev.untrusted) o.taint();
               else if (ev.type === "quota") {
@@ -2229,7 +2264,16 @@ export class SessionManager {
                 if (ev.status === "exhausted") quota = true;
               }
               // Out of quota fails even when the CLI ends the turn as completed (its text is the quota notice).
-              else if (ev.type === "turn.end") end(quota ? new Error(SIDE_QUOTA) : ev.stop === "completed" ? undefined : new Error(failure || `the other AI stopped (${ev.stop})`));
+              else if (ev.type === "turn.end")
+                end(
+                  quota
+                    ? new Error(SIDE_QUOTA)
+                    : login && ev.stop !== "completed"
+                      ? new SideFailure("login", failure)
+                      : ev.stop === "completed"
+                        ? undefined
+                        : new Error(failure || `the other AI stopped (${ev.stop})`),
+                );
             },
           },
         )
@@ -2241,8 +2285,22 @@ export class SessionManager {
           s.children.add(h);
           await h.send({ text: prompt });
         })
-        .catch((e) => end(e instanceof Error ? e : new Error(String(e))));
+        .catch((e) => {
+          const err = e instanceof Error ? e : new Error(String(e));
+          // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173).
+          end((err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
+        });
     });
+  }
+
+  /** Why `cli` cannot take a side task now (T-173): out of quota, or recently not installed / not logged in. */
+  private notReady(cli: string): Unready | "quota" | undefined {
+    if (this.outOfQuota(cli)) return "quota";
+    const u = this.unready.get(cli);
+    if (!u) return undefined;
+    if (u.until > Date.now()) return u.reason;
+    this.unready.delete(cli);
+    return undefined;
   }
 
   // ---- verification (roadmap 1.8) -----------------------------------------------------------
@@ -2373,15 +2431,15 @@ export class SessionManager {
       if (want.reason === "secret" || (want.reason === "no_git" && s.editedPaths.size)) return skip(want.reason);
       return false;
     }
-    // Who runs: a CLI that is not installed or is out of quota is left out before the daily limit is
-    // counted, so it costs nothing; each reviewer that runs counts once.
+    // Who runs: a CLI that is not installed, not logged in (seen lately, T-173) or out of quota is left out
+    // before the daily limit is counted, so it costs nothing; each reviewer that runs counts once.
     const states: ReviewerState[] = [];
     const runs: Array<{ r: Reviewer; st: ReviewerState }> = [];
     for (const r of s.reviewers) {
       const base = { cli: r.cli, model: r.model };
       let st: ReviewerState;
-      if (!this.o.backends[r.cli]) st = { ...base, phase: "skipped", reason: "unavailable" };
-      else if (this.outOfQuota(r.cli)) st = { ...base, phase: "skipped", reason: "quota" };
+      const why = this.o.backends[r.cli] ? this.notReady(r.cli) : "unavailable";
+      if (why) st = { ...base, phase: "skipped", reason: why };
       else if (!(await this.takeDailyReview())) st = { ...base, phase: "skipped", reason: "daily_limit" };
       else {
         st = { ...base, phase: "running" };
@@ -2423,7 +2481,7 @@ export class SessionManager {
           if (result.raw) st.raw = result.raw.slice(0, 4000);
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
-          const reason = s.aborted ? "stopped" : msg === SIDE_TIMEOUT ? "timeout" : msg === SIDE_QUOTA ? "quota" : "error";
+          const reason = s.aborted ? "stopped" : e instanceof SideFailure ? e.reason : msg === SIDE_TIMEOUT ? "timeout" : msg === SIDE_QUOTA ? "quota" : "error";
           result = { ok: false, findings: [], reason };
           st.phase = "failed";
           st.reason = reason === "error" ? msg.slice(0, 300) : reason;
@@ -2784,6 +2842,8 @@ export class SessionManager {
         // runs no checks or review, and the client gets one error for the card. A turn the CLI completed
         // stays completed even if a report hit 100% meanwhile: it did its work.
         const stop = s.quotaOut && ev.stop === "error" ? "quota" : ev.stop;
+        // This CLI just ran a turn: installed and logged in after all (T-173).
+        if (stop === "completed") this.unready.delete(s.backend);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${cliName(s.backend)} usage limit reached`;

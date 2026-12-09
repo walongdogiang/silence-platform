@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
+import { CliNotFoundError, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
@@ -37,10 +37,11 @@ interface Started {
 type Act = (st: Started, text: string, n: number) => Promise<void> | void;
 
 /** A backend whose chat session (it has core tools) runs `writer`, and whose side sessions run `reviewer`. */
-function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart = false): Backend {
+function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart: boolean | "missing" = false): Backend {
   return {
     info: { id: cli, version: "0", capabilities: {} as never },
     start: async (opts, hooks) => {
+      if (failStart === "missing" && !opts.coreTools) throw new CliNotFoundError(`${cli} not found: install it`);
       if (failStart && !opts.coreTools) throw new Error(`${cli} is not logged in`);
       const st: Started = { cli, opts, hooks, sent: [] };
       all.push(st);
@@ -80,7 +81,7 @@ function writerOf(ws: string, files: Record<string, string>, onReview: (ws: stri
 
 const THREE = { "a.ts": "export const a = 2;\n", "b.ts": "export const b = 1;\n", "c.ts": "export const c = 1;\n" };
 
-async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean; home?: string; extra?: Record<string, unknown> } = {}) {
+async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean | "missing"; home?: string; extra?: Record<string, unknown> } = {}) {
   const ws = gitRepo();
   const dataDir = tmp("arev-data-");
   const all: Started[] = [];
@@ -262,6 +263,48 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
     await t.turn({ auto_review: "large", reviewers: [{ cli: "other", model: "x" }] });
     expect(sides(t.all)).toHaveLength(0);
     expect(t.reviews()).toEqual([expect.objectContaining({ phase: "skipped", reason: "unavailable", reviewers: [{ cli: "other", model: "x", phase: "skipped", reason: "unavailable" }] })]);
+  }, 60_000);
+
+  it("a reviewer not installed or not logged in: the card says so, and the next review skips it before the daily limit (T-173)", async () => {
+    const editEachTurn = (ws: string): Act => (st, text, n) => {
+      if (text.startsWith("[Automatic review")) return say(st, decisions([]));
+      writeFileSync(path.join(ws, "a.ts"), `export const a = ${n + 10};\n`);
+      say(st, "Edited.");
+    };
+    const t = await setup({
+      writer: editEachTurn,
+      reviewers: {
+        agy: (st) => {
+          st.hooks.emit({ type: "error", code: "auth_required", message: "agy login required: run `agy` once and log in", retryable: false });
+          st.hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
+        },
+      },
+      // Codex is not installed: its side sessions throw CliNotFoundError at start.
+      codexFails: "missing",
+      extra: { reviewDailyLimit: 2 },
+    });
+    await t.turn({ auto_review: "every", reviewers: [CODEX, AGY] });
+    // first turn: both counted against the daily limit (2), both failed with a reason the card can say.
+    expect(t.reviews().at(-1)).toMatchObject({
+      phase: "failed",
+      reviewers: [
+        { ...CODEX, phase: "failed", reason: "not_installed" },
+        { ...AGY, phase: "failed", reason: "login" },
+      ],
+    });
+    const codexStarts = sides(t.all).filter((s) => s.cli === "codex").length;
+    const agyStarts = sides(t.all).filter((s) => s.cli === "agy").length;
+    // Next turn: both skipped before running, with the same reasons, not "daily_limit".
+    await t.turn({ auto_review: "every", reviewers: [CODEX, AGY] });
+    expect(t.reviews().at(-1)).toMatchObject({
+      phase: "skipped",
+      reviewers: [
+        { ...CODEX, phase: "skipped", reason: "not_installed" },
+        { ...AGY, phase: "skipped", reason: "login" },
+      ],
+    });
+    expect(sides(t.all).filter((s) => s.cli === "codex")).toHaveLength(codexStarts);
+    expect(sides(t.all).filter((s) => s.cli === "agy")).toHaveLength(agyStarts);
   }, 60_000);
 
   it("no review when off, without reviewers, with a model-less reviewer, or when the turn is small", async () => {
