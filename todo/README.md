@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-179
+Mã tiếp theo: T-180
 
 ## Now
 
@@ -42,6 +42,7 @@ Mã tiếp theo: T-179
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)
 - T-178 Gửi tin ngay khi lượt trước vừa xong vẫn chờ ~3 s: lõi chờ chụp cuối lượt trước + so sánh (`closeTurn`) trước khi ghi bản ghi `user` (thứ tự `chat.jsonl` cho rewind/fork, `buildDelta` cần `turn_files`). Đo 2026-12-09 (repo 621 file, AI giả): gửi liền 3.3 s, gửi sau khi nghỉ 4 s 0.2–0.6 s. Hướng: ghi `turn_end` trước rồi `turn_files` sau, hoặc dùng cây của chụp cuối lượt làm điểm đầu lượt kế khi không có gì đổi; số thật ở audit `closing_wait_ms`. Lên Next khi thấy hay gửi liên tiếp (phát sinh T-163)
 - T-177 Bảng chú ý nhiều chat: thanh tiêu đề đếm "n chờ bạn · n đang chạy · n đã dừng" cho cả workspace, bấm ra danh sách chat gần đây kèm câu AI đang hỏi; dòng chat ở lịch sử ghi lý do chờ (câu hỏi của AI) thay vì chỉ chấm, thẻ quyền / duyệt plan thì không ghi chữ; sửa spec `docs/frontend/status.md` + rule frontend cùng PR. Lên Next khi thấy phải mở từng chat chỉ để biết chat nào chờ (ý tưởng từ ShanFlow, 2026-12-09)
 - T-172 Sửa lịch sử chat Claude hỏng trước khi mở lại: bỏ khối chữ rỗng và ảnh base64 quá lớn (~7 MB) làm API từ chối, để chat không chết vĩnh viễn; báo user số chỗ đã sửa (ý tưởng từ ShanFlow, 2026-12-09)
