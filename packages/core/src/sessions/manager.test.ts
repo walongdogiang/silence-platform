@@ -213,6 +213,25 @@ describe("SessionManager", () => {
     expect(recs.map((r) => r.seq)).toEqual(recs.map((_, i) => i + 1));
   });
 
+  it("Stop in the middle of an answer: the half answer the CLI sent stays in chat.jsonl, the turn ends as interrupted (T-176; a real Claude sends it before the error result)", async () => {
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      yield { type: "assistant", parent_tool_use_id: null, message: { id: "msg-half", content: [{ type: "text", text: "one, two, three, fo" }] } };
+      await hook("Bash", { command: "npm install lodash" }, "t1");
+      yield { ...result, subtype: "error_during_execution" };
+    });
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "count" });
+    await t.next((e) => e.type === "permission");
+    await t.client.call("session.abort", { session_id: sid });
+    await t.next((e) => e.type === "done");
+    await t.core.sessions.settle();
+    const recs = await new ChatLog(t.dataDir).read(sid);
+    expect(recs.filter((r) => r.type === "assistant").map((r) => (r as { text: string }).text)).toEqual(["one, two, three, fo"]);
+    expect(recs.find((r) => r.type === "turn_end")).toMatchObject({ turn: 1, stop: "interrupted" });
+  });
+
   it("chat.jsonl keeps the real name and summary of a denied command (T-111)", async () => {
     const t = setup(async function* ({ input, hook }) {
       await input.next();
