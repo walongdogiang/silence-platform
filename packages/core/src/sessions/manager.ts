@@ -180,7 +180,8 @@ interface Pending {
 export interface Question {
   question: string;
   header: string;
-  options: Array<{ label: string; description: string }>;
+  /** `recommended`: set by the backend (Claude: label suffix, `markRecommended`); never preselected. */
+  options: Array<{ label: string; description: string; recommended?: true }>;
   multiSelect: boolean;
 }
 
@@ -2826,7 +2827,7 @@ export function toQuestions(raw: unknown): Question[] {
     if (typeof r.question !== "string" || !r.question.trim() || !Array.isArray(r.options)) continue;
     const options = r.options
       .filter((o): o is Record<string, unknown> => !!o && typeof o === "object" && typeof (o as Record<string, unknown>).label === "string")
-      .map((o) => ({ label: String(o.label), description: typeof o.description === "string" ? o.description : "" }));
+      .map((o) => ({ label: String(o.label), description: typeof o.description === "string" ? o.description : "", ...(o.recommended === true ? { recommended: true as const } : {}) }));
     if (!options.length) continue;
     out.push({ question: r.question, header: typeof r.header === "string" ? r.header : "", options, multiSelect: r.multiSelect === true });
   }

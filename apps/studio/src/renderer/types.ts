@@ -35,7 +35,7 @@ export type PermAnswer = "allow_once" | "allow_always" | "deny" | "deny_always";
 export type FilePreview = { path: string; before: string; after: string };
 
 /** One question of a `question` event (protocol 0.1.22), shape of Claude's `AskUserQuestion`. */
-export type Question = { question: string; header: string; options: Array<{ label: string; description: string }>; multiSelect: boolean };
+export type Question = { question: string; header: string; options: Array<{ label: string; description: string; recommended?: true }>; multiSelect: boolean };
 
 export type SessionEvent =
   | { type: "token"; text: string }
