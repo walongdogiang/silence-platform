@@ -3,7 +3,7 @@
 // file change is a server → client approval request that waits for `hooks.decide`. A failure is a decline,
 // an unknown request is a JSON-RPC error, never an approval.
 import { spawn } from "node:child_process";
-import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { toCodexHistory } from "./history.js";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
@@ -310,19 +310,23 @@ class CodexSession implements SessionHandle {
   private async runCoreTool(p: Record<string, unknown>): Promise<unknown> {
     const call = coreToolCall(p, this.start.cwd);
     const tool = this.start.coreTools?.find((t) => t.name === call.name);
-    const reply = (text: string, success: boolean) => ({ success, contentItems: [{ type: "inputText", text }] });
+    // Images (a browser screenshot, T-152.4) go to the model as `inputImage` data URLs after the text.
+    const reply = (text: string, success: boolean, images: CoreToolImage[] = []) => ({
+      success,
+      contentItems: [{ type: "inputText", text }, ...images.map((i) => ({ type: "inputImage", imageUrl: `data:${i.mimeType};base64,${i.data}` }))],
+    });
     if (!tool) return reply(`unknown tool ${call.name}`, false);
     const d = await this.decide(call);
     if (d.action === "deny") return reply(`denied by 5ilence: ${d.reason}`, false);
     this.emit({ type: "tool.start", callId: call.callId, name: call.name, args: call.args });
-    let out: { text: string; isError?: boolean };
+    let out: CoreToolResult;
     try {
       out = await tool.run(d.action === "modify" ? d.input : call.args);
     } catch (e) {
       out = { text: e instanceof Error ? e.message : String(e), isError: true };
     }
     this.emit({ type: "tool.end", callId: call.callId, ok: !out.isError, output: out.text.slice(0, 8000), untrusted: false });
-    return reply(out.text, !out.isError);
+    return reply(out.text, !out.isError, out.images);
   }
 
   // ---- notifications ---------------------------------------------------------------------------

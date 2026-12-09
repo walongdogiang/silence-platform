@@ -21,14 +21,19 @@ export interface BrowserPage {
   snapshot(): Promise<string>;
   /** Small JPEG of the viewport as a data URL; undefined when it cannot be taken. */
   frame(): Promise<string | undefined>;
+  /** Sharper JPEG of the viewport for the model (base64, CSS pixels); undefined when it cannot be taken (T-152.4). */
+  image(): Promise<string | undefined>;
   url(): string;
   title(): Promise<string>;
   /** Notes since the last call, then cleared. */
   drain(): PageNotes;
   /** Totals since the page opened (Browser tab badges). */
   totals(): { errors: number; failed: number };
-  /** The current document received data from a non-loopback host (fetch, XHR, WebSocket, EventSource, iframe). */
-  external(): boolean;
+  /**
+   * The current document received data from a non-loopback host (fetch, XHR, WebSocket, EventSource, iframe).
+   * `visual`: also anything else from such a host (image, font, style): what a screenshot can show (T-152.4).
+   */
+  external(visual?: boolean): boolean;
   /** The page or its browser is gone (crashed, killed): the next `browser_open` starts a new one. */
   isClosed(): boolean;
   close(): Promise<void>;

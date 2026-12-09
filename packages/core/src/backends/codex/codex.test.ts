@@ -156,6 +156,19 @@ describe("CodexBackend approvals go through decide", () => {
     expect(seen[0]).toMatchObject({ kind: "agent", name: "delegate" });
     expect(events.filter((e) => e.type === "tool.end")).toHaveLength(1);
   });
+
+  it("a core tool's images reach the model as inputImage data URLs; events keep the text only (T-152.4)", async () => {
+    const tool: CoreTool = { name: "browser_screenshot", description: "s", params: {}, run: async () => ({ text: "Screenshot", images: [{ mimeType: "image/jpeg", data: "SU1H" }] }) };
+    const { srv, events } = await open({ coreTools: [tool] }, async () => ({ action: "allow" }));
+    expect((await srv.request("item/tool/call", { callId: "s1", tool: "browser_screenshot", arguments: {} })).result).toEqual({
+      success: true,
+      contentItems: [
+        { type: "inputText", text: "Screenshot" },
+        { type: "inputImage", imageUrl: "data:image/jpeg;base64,SU1H" },
+      ],
+    });
+    expect(events.find((e) => e.type === "tool.end")).toMatchObject({ output: "Screenshot" });
+  });
 });
 
 describe("CodexBackend events", () => {

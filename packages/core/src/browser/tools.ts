@@ -1,10 +1,11 @@
 // The agent's browser tools (T-152.2): `browser_open`, `browser_snapshot`, `browser_act`, `browser_close`,
+// `browser_screenshot` (T-152.4, an image for the model),
 // and `browser_open_app` (T-152.3, the project's Electron app), core tools every CLI gets (Claude:
 // `mcp__silence__browser_*`; Codex: `dynamicTools`). Each call has already passed `decide` (risk codes
 // `LOCAL_BROWSER*`, `LOCAL_APP*`); the walls here (loopback, workspace) hold anyway.
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import type { CoreTool } from "../backends/types.js";
+import type { CoreTool, CoreToolResult } from "../backends/types.js";
 import { appKey, localOrigin } from "../risk/classify.js";
 import { within } from "./electron.js";
 import { isDebugPort, isLoopback, type BrowserAction, type BrowserEngine, type BrowserPage, type PageNotes } from "./engine.js";
@@ -48,7 +49,7 @@ type ChatState = {
   count: number;
 };
 
-type Result = { text: string; isError?: boolean; untrusted?: boolean };
+type Result = CoreToolResult;
 
 /** One per core: owns the engine and every chat's page. */
 export class BrowserService {
@@ -93,6 +94,13 @@ export class BrowserService {
           "Read the open page as an accessibility tree. Each element has a ref like [ref=e3] for browser_act (refs change after the page changes: take a new snapshot). Also lists new console errors, failed requests, dialogs and anything 5ilence blocked.",
         params: {},
         run: run((st) => this.snapshot(st)),
+      },
+      {
+        name: "browser_screenshot",
+        description:
+          "Look at the open page or app window: returns a JPEG image of what is visible. Use it to check layout, colours, images, canvas drawings or overlapping elements, once after a visual change (each image stays in the chat's context); to read text and get refs, browser_snapshot is cheaper.",
+        params: {},
+        run: run((st) => this.screenshot(st)),
       },
       {
         name: "browser_act",
@@ -241,15 +249,33 @@ export class BrowserService {
     return this.report(st, page, `Page: ${url}`, tree);
   }
 
-  /** Result text with the page's new notes; tells the Browser tab. Page text from outside data taints. */
-  private async report(st: ChatState, page: BrowserPage, head: string, tail?: string): Promise<Result> {
+  /** The visible part of the page as an image for the model (T-152.4); the same frame goes to the Browser tab. */
+  private async screenshot(st: ChatState): Promise<Result> {
+    if (!st.page) return { text: "No page is open: call browser_open first.", isError: true };
+    const page = await this.pageOf(st, false);
+    const url = page.url();
+    if (!this.allowed(st, url)) return this.report(st, page, `Page: ${url}`, "(no screenshot: the page is not on an approved address)");
+    const data = await page.image();
+    if (!data) return { ...(await this.report(st, page, `No screenshot of ${url}: it could not be taken (window minimised or busy?).`, "Try again, or use browser_snapshot.")), isError: true };
+    // The Browser tab gets the same picture: one capture.
+    const r = await this.report(st, page, `Screenshot of ${url} attached (if you cannot see images, use browser_snapshot).`, undefined, `data:image/jpeg;base64,${data}`);
+    // Pixels show what the text tools do not (a remote image, font or style): those taint here too.
+    return { ...r, images: [{ mimeType: "image/jpeg", data }], ...(page.external(true) ? { untrusted: true } : {}) };
+  }
+
+  /**
+   * Result text with the page's new notes; tells the Browser tab (with `frame` when already taken).
+   * Page text from outside data taints.
+   */
+  private async report(st: ChatState, page: BrowserPage, head: string, tail?: string, frame?: string): Promise<Result> {
     // A page off the approved address (a redirect the wall caught late) gives nothing of its own.
     const ok = this.allowed(st, page.url());
     const title = ok ? await page.title() : "";
     const drained = page.drain();
     const notes = ok ? drained : { consoleErrors: [], failedRequests: [], dialogs: [], blocked: drained.blocked };
     const totals = page.totals();
-    st.chat.emit({ type: "browser", url: page.url(), title, ...(ok ? await frameOf(page) : {}), errors: totals.errors, failed: totals.failed });
+    const shot = ok ? (frame ? { frame } : await frameOf(page)) : {};
+    st.chat.emit({ type: "browser", url: page.url(), title, ...shot, errors: totals.errors, failed: totals.failed });
     const text = [`${head}${title ? ` Title: "${title}".` : ""}`, ...noteLines(notes), `Console errors so far: ${totals.errors} · failed requests: ${totals.failed}.`, ...(tail ? [tail] : [])].join("\n");
     return { text, ...(page.external() ? { untrusted: true } : {}) };
   }
