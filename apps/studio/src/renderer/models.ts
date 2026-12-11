@@ -1,6 +1,6 @@
 import type { SessionMode } from "./modes";
 import type { Effort } from "./effort";
-import type { ErrorInfo, FilePreview, PermissionRisk, ReviewerPick, ReviewerState, ReviewItem } from "./types";
+import type { CliId, ErrorInfo, FilePreview, PermissionRisk, ReviewerPick, ReviewerState, ReviewItem } from "./types";
 export type CheckpointFile = { path: string; before: string; after: string };
 
 export type ChatLine =
@@ -8,7 +8,7 @@ export type ChatLine =
    * `images`: data URL ảnh dán (trong bộ nhớ, không vào localStorage); `imageIds`: key ảnh trong
    * IndexedDB (`imageStore.ts`) để mở lại thread; `imageCount`: số ảnh, dùng khi không lấy lại được.
    */
-  | { kind: "user"; text: string; images?: string[]; imageIds?: string[]; imageCount?: number; /** Lúc gửi (ms); tin cũ không có. */ at?: number; /** Tên chương khi lượt này được ghim. */ chapter?: string }
+  | { kind: "user"; text: string; images?: string[]; imageIds?: string[]; imageCount?: number; /** Lúc gửi (ms); tin cũ không có. */ at?: number; /** Tên chương khi lượt này được ghim. */ chapter?: string; /** AI nhận lượt này (T-124); tin cũ không có = Claude. */ cli?: CliId }
   | { kind: "token"; text: string }
   | { kind: "tool"; name: string; output: string }
   /**
