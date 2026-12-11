@@ -391,6 +391,7 @@ const en = {
   "perm.expired.ended": "Approval expired: the turn ended before you answered. Not run: {target}",
   "perm.expired.late": "Too late: this approval had already expired (the AI stopped or restarted). Not run: {target}",
   "question.expired": "Question closed: the turn ended before you answered.",
+  "remote.promptImages": "(+{n} image(s) sent from the phone)",
   "perm.title.create": "Allow creating {name}?",
   "perm.title.edit": "Allow editing {name}?",
   "perm.title.shell": "Allow running this command?",

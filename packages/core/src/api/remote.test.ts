@@ -32,7 +32,7 @@ afterEach(async () => {
   for (const c of cores.splice(0)) await c.remote.stop();
 });
 
-function setup(): Setup {
+function setup(opts: { heartbeatMs?: number } = {}): Setup {
   const dataDir = tmp("remote-data-");
   let hooks: BackendHooks | undefined;
   const sent: string[] = [];
@@ -47,7 +47,7 @@ function setup(): Setup {
     host: "test",
     dataDir,
     home: tmp("remote-home-"),
-    remote: { port: 0 },
+    remote: { port: 0, ...opts },
     sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null },
   });
   cores.push(core);
@@ -247,5 +247,114 @@ describe("remote access (T-014)", () => {
     const core = createCoreWithSessions({ host: "test", dataDir: tmp("remote-data-"), home: tmp("remote-home-"), sessions: { listExternal: async () => [] } });
     cores.push(core);
     expect(core.remote.status()).toMatchObject({ listening: false });
+  });
+});
+
+describe("phone support in the core (T-015)", () => {
+  const QUESTIONS = [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }], multiSelect: false }];
+  const sess = (t: Setup, id: string) =>
+    (t.core.sessions as unknown as { sessions: Map<string, { autoReview: string; reviewers: unknown[] }> }).sessions.get(id)!;
+
+  it("Studio and the phone sending at once start one turn, not two", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    const results = await Promise.allSettled([
+      t.local.call("session.prompt", { session_id, text: "from studio" }),
+      r.client.call("session.prompt", { session_id, text: "from the phone" }),
+    ]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const refused = results.find((x) => x.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason?.message ?? refused.reason)).toContain("a turn is already running");
+    await until(() => t.sent.length > 0, "the prompt to reach the backend");
+    await new Promise((res) => setTimeout(res, 50));
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("a phone turn keeps the review setting and reviewers Studio set for the chat", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.local.call("session.prompt", { session_id, text: "studio turn", auto_review: "every", reviewers: [{ cli: "claude" }] });
+    const before = { autoReview: sess(t, session_id).autoReview, reviewers: sess(t, session_id).reviewers };
+    expect(before.autoReview).toBe("every");
+    t.hooks().emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await until(() => t.localEvents.some((e) => e.event.type === "done"), "the first turn to end");
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    await r.client.call("session.prompt", { session_id, text: "phone turn", auto_review: "off", reviewers: [] });
+    expect(sess(t, session_id).autoReview).toBe(before.autoReview);
+    expect(sess(t, session_id).reviewers).toEqual(before.reviewers);
+  });
+
+  it("the phone's message reaches Studio as user_prompt; Studio's own message does not echo", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    await t.local.call("session.prompt", { session_id, text: "typed in studio" });
+    t.hooks().emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await until(() => t.localEvents.some((e) => e.event.type === "done"), "the first turn to end");
+    expect(t.localEvents.concat(r.events).some((e) => e.event.type === "user_prompt")).toBe(false);
+    await r.client.call("session.prompt", { session_id, text: "typed on the phone" });
+    await until(() => t.localEvents.some((e) => e.event.type === "user_prompt"), "Studio's user_prompt");
+    expect(t.localEvents.find((e) => e.event.type === "user_prompt")!.event).toEqual({ type: "user_prompt", text: "typed on the phone" });
+    await until(() => r.events.some((e) => e.event.type === "user_prompt"), "the phone's own user_prompt");
+  });
+
+  it("history gives the last records, whether a turn runs, and the waiting question; answering closes the card everywhere", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.local.call("session.prompt", { session_id, text: "first question" });
+    t.hooks().emit({ type: "message", role: "assistant", content: [{ type: "text", text: "first answer" }], messageId: "m1" });
+    t.hooks().emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await until(() => t.localEvents.some((e) => e.event.type === "done"), "the first turn to end");
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    await r.client.call("session.prompt", { session_id, text: "second, from the phone" });
+    const ask = t.hooks().decide(toToolCall({ toolName: "AskUserQuestion", input: { questions: QUESTIONS }, toolUseId: "q1", cwd: t.ws }));
+    await until(() => r.events.some((e) => e.event.type === "question"), "the question card");
+    type H = { records: Array<{ type: string; text?: string }>; running: boolean; questions: Array<{ request_id: string; questions: unknown }> };
+    const h = await r.client.call<H>("session.history", { session_id });
+    expect(h.running).toBe(true);
+    expect(h.records.map((x) => x.type)).toEqual(expect.arrayContaining(["user", "assistant", "turn_end"]));
+    expect(h.records.some((x) => x.type === "assistant" && x.text === "first answer")).toBe(true);
+    expect(h.records.some((x) => x.type === "user" && x.text === "second, from the phone")).toBe(true);
+    expect(h.questions).toHaveLength(1);
+    expect(h.questions[0]!.questions).toEqual(QUESTIONS.map((q) => expect.objectContaining({ question: q.question })));
+    const limited = await r.client.call<H>("session.history", { session_id, limit: 1 });
+    expect(limited.records).toHaveLength(1);
+    await r.client.call("session.answer", { session_id, request_id: h.questions[0]!.request_id, answers: { "Which color?": "Blue" } });
+    await expect(ask).resolves.toMatchObject({ action: "answer" });
+    await until(() => t.localEvents.some((e) => e.event.type === "question_resolved"), "Studio's question_resolved");
+    expect((await r.client.call<H>("session.history", { session_id })).questions).toEqual([]);
+    expect(await code(r.client.call("session.history", { session_id: "not-live" }))).not.toBe("ok");
+  });
+
+  it("core.info tells a remote client only the version", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const r = await remoteClient(port, token);
+    expect(Object.keys(await r.client.call<object>("core.info"))).toEqual(["version"]);
+    expect(await t.local.call<object>("core.info")).toHaveProperty("dataDir");
+  });
+
+  it("drops a client that stops answering pings (phone asleep, network gone)", async () => {
+    const t = setup({ heartbeatMs: 40 });
+    const { token, port } = await enable(t);
+    const alive = await remoteClient(port, token);
+    const dead = new WebSocket(`ws://${REMOTE_HOST}:${port}${REMOTE_PATH}`, [REMOTE_PROTOCOL, `auth.${token}`], { autoPong: false });
+    sockets.push(dead);
+    await new Promise((res, rej) => {
+      dead.once("open", res);
+      dead.once("error", rej);
+    });
+    const closed = new Promise((res) => dead.once("close", res));
+    await closed;
+    expect(alive.ws.readyState).toBe(WebSocket.OPEN);
   });
 });

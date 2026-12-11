@@ -1026,6 +1026,16 @@ export function App() {
         if (np.notifyPermission || np.flashTaskbar) {
           void window.silence.notifyPermission?.(ev.questions[0]?.question ?? "", { notify: np.notifyPermission, flash: np.flashTaskbar }).catch(() => undefined);
         }
+      } else if (ev.type === "question_resolved") {
+        // Answered in another client (the phone) or here: close that card, with no "expired" note (T-015).
+        if (questionsRef.current[sid]?.request_id === ev.request_id) setQuestionFor(sid, null);
+      } else if (ev.type === "user_prompt") {
+        // The phone sent this turn (T-015): show its message and the running state as if typed here.
+        const at = Date.now();
+        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.text });
+        const note = ev.images ? `\n\n${t("remote.promptImages", { n: ev.images })}` : "";
+        setLines((xs) => [...xs, { kind: "user", text: ev.text + note, at }]);
+        startRunFor(sid, at);
       } else if (ev.type === "mode_changed") {
         // Claude switched itself (EnterPlanMode, plan approved): the mode menu follows the open thread.
         if (here && (ev.mode === "plan" || ev.mode === "agent")) setMode(ev.mode);

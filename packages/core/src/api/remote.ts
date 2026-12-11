@@ -21,6 +21,8 @@ const AUTH_PREFIX = "auth.";
 export const REMOTE_MAX_PAYLOAD = 16 * 1024 * 1024;
 /** A client that reads slower than the core writes is dropped past this, instead of growing memory. */
 export const REMOTE_MAX_BUFFERED = 8 * 1024 * 1024;
+/** Ping every client this often; one that has not answered the last ping by the next is dropped (T-015). */
+export const REMOTE_HEARTBEAT_MS = 30_000;
 
 /**
  * Methods a remote client may call. `session.create` only attaches to a chat already running in this
@@ -34,6 +36,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.prompt",
   "session.abort",
   "session.answer",
+  "session.history",
 ]);
 
 interface RemoteConfig {
@@ -54,6 +57,8 @@ export interface RemoteServerOptions {
   dataDir: string;
   /** Default `REMOTE_PORT_DEFAULT`; tests pass 0 for a free port. */
   port?: number;
+  /** Default `REMOTE_HEARTBEAT_MS`; tests pass less. */
+  heartbeatMs?: number;
   /** Serve one authenticated client (attach it to the RPC server). */
   onClient: (transport: Transport) => void;
 }
@@ -111,6 +116,9 @@ export class RemoteServer {
   private http: Server | null = null;
   private readonly wss: WebSocketServer;
   private readonly clients = new Set<WebSocket>();
+  /** Clients that answered the last ping (a phone that slept or lost its network does not). */
+  private readonly alive = new WeakSet<WebSocket>();
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
   private error: string | undefined;
   /** `set` / `start` / `stop` run one at a time. */
   private chain: Promise<unknown> = Promise.resolve();
@@ -212,6 +220,7 @@ export class RemoteServer {
         http.off("error", onError);
         http.on("error", (e) => console.error(`[core] remote: ${e.message}`));
         this.http = http;
+        this.startHeartbeat();
         resolve();
       });
     });
@@ -230,6 +239,8 @@ export class RemoteServer {
     }
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       this.clients.add(ws);
+      this.alive.add(ws);
+      ws.on("pong", () => this.alive.add(ws));
       ws.on("error", () => ws.terminate());
       ws.on("close", () => this.clients.delete(ws));
       this.o.onClient(wsTransport(ws));
@@ -242,12 +253,38 @@ export class RemoteServer {
     return timingSafeEqual(sha256(protocol.slice(AUTH_PREFIX.length)), Buffer.from(hash, "hex"));
   }
 
+  /** A dead socket (phone asleep, network gone) never closes by itself: ping, and drop it when silent. */
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeat = setInterval(() => {
+      for (const ws of this.clients) {
+        if (!this.alive.has(ws)) {
+          ws.terminate();
+          continue;
+        }
+        this.alive.delete(ws);
+        try {
+          ws.ping();
+        } catch {
+          ws.terminate();
+        }
+      }
+    }, this.o.heartbeatMs ?? REMOTE_HEARTBEAT_MS);
+    this.heartbeat.unref?.();
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+  }
+
   private disconnectAll(): void {
     for (const ws of this.clients) ws.terminate();
     this.clients.clear();
   }
 
   private close(): Promise<void> {
+    this.stopHeartbeat();
     this.disconnectAll();
     const http = this.http;
     this.http = null;

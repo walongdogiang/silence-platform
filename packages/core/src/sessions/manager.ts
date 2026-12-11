@@ -37,6 +37,12 @@ import { playwrightEngine } from "../browser/playwright.js";
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
 export const REPO_CONFIG_REVIEW = -32010;
 
+/** `session.history` (T-015): conversation records only, the last 200 by default (at most 1000)… */
+const HISTORY_TYPES: ReadonlySet<string> = new Set(["user", "assistant", "tool", "turn_end"]);
+const HISTORY_DEFAULT_RECORDS = 200;
+const HISTORY_MAX_RECORDS = 1000;
+/** …and at most ~1 MiB of JSON, far below the 8 MiB a remote client may lag behind (api/remote.ts). */
+const HISTORY_MAX_CHARS = 1024 * 1024;
 /** Outside transcripts read at once when building the metrics page. */
 const EXTERNAL_READ_CONCURRENCY = 8;
 
@@ -50,6 +56,10 @@ export type ClientEvent =
   | { type: "plan"; markdown: string }
   /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
   | { type: "question"; request_id: string; questions: Question[] }
+  /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
+  | { type: "question_resolved"; request_id: string }
+  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
+  | { type: "user_prompt"; text: string; images?: number }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
   | { type: "mode_changed"; mode: Mode }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
@@ -188,7 +198,11 @@ export interface Question {
 }
 
 /** Waiting `question` event: answers by question text, or null when the user skipped it. */
-type PendingQuestion = (answers: Record<string, string> | null) => void;
+interface PendingQuestion {
+  resolve: (answers: Record<string, string> | null) => void;
+  /** Kept so a client that attaches later (the phone, T-015) can show the card: `session.history`. */
+  questions: Question[];
+}
 
 interface Session {
   id: string;
@@ -251,6 +265,11 @@ interface Session {
    * Studio turns Bypass on while it runs. Set by every `prompt`, so the next local prompt clears it.
    */
   remoteTurn?: boolean;
+  /**
+   * A `prompt` passed the "already running?" check and is preparing the turn (awaits before `running`):
+   * a second prompt (Studio and the phone at once, T-015) must be refused, not start a second turn.
+   */
+  starting?: boolean;
   /** allow / ask / deny rules, reloaded every turn and after a card saves one. */
   rules: RuleSet;
   /** `~/.silence/projects/<project>/`: where "Always allow" / "Deny always" save rules. */
@@ -1081,34 +1100,49 @@ export class SessionManager {
     const text = typeof p.text === "string" ? p.text : "";
     const context = str(p.context);
     if (!text.trim() && !context) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
-    if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
+    if (s.running || s.starting) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
     // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
     const remote = ctx?.origin === "remote";
     if (remote && s.permMode === "bypass") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "this chat is in Bypass permissions mode: remote clients cannot send it prompts");
-    s.remoteTurn = remote;
-    // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
-    s.aborted = false;
-    // The AI that takes this turn (T-103.5); missing = the chat's current one.
-    const cli = str(p.cli) ?? s.backend;
-    if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
-    // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
-    s.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
-    s.reviewers = parseReviewers(p.reviewers);
-    s.userText = text;
-    const pick = turnPick(p);
-    const images = parseImages(p.images);
-    if (s.projectConfig) {
-      // The repo config may have changed since the session started (the agent or a pull edited it).
-      const review = await scanRepoConfig(s.cwd);
-      if (review.hash !== s.configHash) {
-        if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) throw reviewNeeded(review);
-        s.configHash = review.hash;
+    // Claimed before the first await, so a prompt from another client in the meantime is refused (T-015).
+    s.starting = true;
+    let cli: string;
+    let pick: TurnPick | null;
+    let images: Array<{ mediaType: string; data: string }>;
+    let full: boolean;
+    try {
+      s.remoteTurn = remote;
+      // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
+      s.aborted = false;
+      // The AI that takes this turn (T-103.5); missing = the chat's current one.
+      cli = str(p.cli) ?? s.backend;
+      if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+      // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
+      // A remote turn (the phone, T-015) sends neither: it keeps what Studio set for this chat's last turn.
+      if (!remote) {
+        s.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
+        s.reviewers = parseReviewers(p.reviewers);
       }
+      s.userText = text;
+      pick = turnPick(p);
+      images = parseImages(p.images);
+      if (s.projectConfig) {
+        // The repo config may have changed since the session started (the agent or a pull edited it).
+        const review = await scanRepoConfig(s.cwd);
+        if (review.hash !== s.configHash) {
+          if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) throw reviewNeeded(review);
+          s.configHash = review.hash;
+        }
+      }
+      s.rules = await this.rulesFor(s.project, s.cwd);
+      // Count before marking this session as running, or it would take its own slot.
+      full = this.activeCount() >= this.maxConcurrent;
+      s.running = true;
+    } finally {
+      s.starting = false;
     }
-    s.rules = await this.rulesFor(s.project, s.cwd);
-    // Count before marking this session as running, or it would take its own slot.
-    const full = this.activeCount() >= this.maxConcurrent;
-    s.running = true;
+    // Studio did not type this message: show it there (and on other phones) like its own (T-015).
+    if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}) });
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
@@ -1116,7 +1150,16 @@ export class SessionManager {
       this.emit(s, { type: "trace", event: "queued", detail: { position: this.queue.length, limit: this.maxConcurrent } });
       return { ok: true, turn: s.turn + 1, queued: true };
     }
-    await this.startTurn(s, text, context, images, cli, pick);
+    try {
+      await this.startTurn(s, text, context, images, cli, pick);
+    } catch (e) {
+      // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
+      if (remote) {
+        this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e) });
+        this.emit(s, this.finishTurn(s, "error"));
+      }
+      throw e;
+    }
     return { ok: true, turn: s.turn };
   }
 
@@ -1519,8 +1562,33 @@ export class SessionManager {
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === "string" && v.trim()) answers[k] = v;
     }
-    pending(Object.keys(answers).length ? answers : null);
+    pending.resolve(Object.keys(answers).length ? answers : null);
+    // Every client closes the card, not only the one that answered (Studio and the phone, T-015).
+    this.emit(s, { type: "question_resolved", request_id: rid });
     return { ok: true };
+  }
+
+  /**
+   * `session.history {session_id, limit?}` (T-015): what a client that attaches late (the phone) needs to
+   * draw a running chat: the last conversation records of `chat.jsonl` (redacted when written), whether a
+   * turn runs, and the questions waiting for an answer. Live chats only, like a remote `session.create`.
+   * The current turn's answer is not in `chat.jsonl` until the turn ends: fetch again on `done`.
+   */
+  async history(params: unknown): Promise<{ records: ChatRecord[]; running: boolean; questions: Array<{ request_id: string; questions: Question[] }> }> {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    const limit = typeof p.limit === "number" && p.limit >= 1 ? Math.min(Math.floor(p.limit), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
+    const all = (await this.chatRecords(s)).filter((r) => HISTORY_TYPES.has(r.type));
+    const records: ChatRecord[] = [];
+    let bytes = 0;
+    for (let i = all.length - 1; i >= 0 && records.length < limit; i--) {
+      bytes += JSON.stringify(all[i]).length;
+      if (bytes > HISTORY_MAX_CHARS && records.length) break;
+      records.push(all[i]!);
+    }
+    records.reverse();
+    const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
+    return { records, running: s.running, questions };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -2054,7 +2122,7 @@ export class SessionManager {
     const requestId = randomUUID();
     return new Promise((resolve) => {
       if (s.cardGen !== gen) return resolve(null); // the turn already ended: no card (T-107)
-      s.questions.set(requestId, resolve);
+      s.questions.set(requestId, { resolve, questions });
       this.emit(s, { type: "question", request_id: requestId, questions });
     });
   }
@@ -2714,7 +2782,7 @@ export class SessionManager {
     s.cardGen++;
     for (const p of s.pending.values()) p.resolve("expired");
     s.pending.clear();
-    for (const q of s.questions.values()) q(null);
+    for (const q of s.questions.values()) q.resolve(null);
     s.questions.clear();
   }
 
