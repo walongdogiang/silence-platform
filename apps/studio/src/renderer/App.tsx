@@ -1936,7 +1936,7 @@ export function App() {
     const plan = planningStep();
     setLines((xs) => [
       ...xs,
-      turnImages.length ? { kind: "user", text, images: turnImages, at: Date.now() } : { kind: "user", text, at: Date.now() },
+      { kind: "user", text, ...(turnImages.length ? { images: turnImages } : {}), at: Date.now(), ...(coreOn ? { cli: activeCli } : {}) },
       { kind: "narrate", verb: plan.verb, detail: plan.detail },
     ]);
     startRunFor(sessionId, startedAt);

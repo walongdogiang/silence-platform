@@ -64,7 +64,7 @@ import { escalationText, useT, type MsgKey, type T } from "../i18n";
 import { MODE_LABEL, type SessionMode } from "../modes";
 import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from "../runStatus";
 import type { PermScope } from "../permissionUi";
-import type { PermAnswer } from "../types";
+import type { CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
 import { VerifyCard, type VerifyLine } from "./VerifyCard";
@@ -78,6 +78,7 @@ import { ImageEditor } from "./ImageEditor";
 import { ImageFrame } from "./ImageFrame";
 import { UserMessage } from "./UserMessage";
 import { MessageTime } from "./MessageTime";
+import { replyAiNames } from "../aiLabel";
 import { ForkIcon } from "./ForkIcon";
 import { ChapterNav, chapterTitle, chaptersFrom } from "./ChapterNav";
 import { canReadAloud, pauseSpeech, resumeSpeech, speak, stopSpeech, useSpeechStatus } from "../readAloud";
@@ -106,6 +107,8 @@ type Turn = {
   userAt?: number;
   /** Tên chương nếu lượt này được ghim (lưu trên dòng user). */
   chapter?: string;
+  /** AI that took this turn (from the user line, T-124). */
+  cli?: CliId;
   worked?: { ms: number; at: number };
   thought?: { ms?: number; brief: string; body?: string };
   narrations: NarrateStep[];
@@ -156,6 +159,7 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
         userImageCount: l.imageCount ?? 0,
         userAt: l.at,
         chapter: l.chapter,
+        cli: l.cli,
         traces: [],
         narrations: [],
         errors: [],
@@ -761,6 +765,12 @@ export function ChatPane(props: {
   const t = useT();
   const steps = props.plan ? planSteps(props.plan) : [];
   const turns = useMemo(() => groupTurns(props.lines, Boolean(props.busy)), [props.lines, props.busy]);
+  // Names line up with `turns`; a summary row has no reply, so it takes no name.
+  const aiNames = useMemo(() => {
+    const names = replyAiNames(turns.filter((x) => !x.summary).map((x) => x.cli));
+    let k = 0;
+    return turns.map((x) => (x.summary ? null : names[k++]));
+  }, [turns]);
   const logRef = useRef<HTMLDivElement>(null);
   const startLabel = t("chapter.start");
   const chapters = useMemo(() => chaptersFrom(turns, startLabel), [turns, startLabel]);
@@ -1150,6 +1160,7 @@ export function ChatPane(props: {
                   {turn.live ? null : (
                     <ImageRefStrip workspace={props.workspace} text={turn.ai.text} onOpen={openImages} onEdit={editImage} />
                   )}
+                  {aiNames[i] ? <div className="msg-ai-by">{aiNames[i]}</div> : null}
                   <AiFooter
                     text={turn.ai.text}
                     at={turn.live ? undefined : turn.ai.at}

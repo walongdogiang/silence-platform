@@ -52,7 +52,7 @@ Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" tr
 - Chọn AI nằm **trong menu model** (T-139): đầu menu là thanh chọn Claude · Codex · agy (tên sản phẩm, không dịch; ô đang chọn nổi lên), chỉ khi lõi chạy và đã có phiên (`onCli`). Bấm AI khác thì menu **vẫn mở** để chọn model của AI đó. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
 - Lựa chọn là của **chat** (`ChatThread.cli`, lưu cùng lịch sử; thiếu = Claude) và áp từ tin kế: Studio gửi `cli` trên mọi `session.prompt`; lõi đổi CLI giữa hai lượt và gửi phần chuyển giao (`docs/adapters/protocol.md` → Đổi AI giữa chat). CLI chưa cài hay không mở được → thẻ lỗi trong chat, lõi giữ CLI cũ.
 - Đổi AI của chat thì model + effort về mặc định của AI mới (T-132, user chọn 2026-12-06): AI trùng với Settings → **Default for new chats** lấy model + effort ở đó, AI khác dùng **`<CLI> default model`** + Auto. Chat không nhớ lựa chọn cũ của từng AI. Codex/agy không chặn gửi ảnh theo `vision`.
-- Chưa có: tên AI dưới mỗi câu trả lời (T-124).
+- Tên AI dưới câu trả lời (T-124): chỉ khi chat đã dùng hơn một AI (Claude · Codex · agy), một dòng chữ nhỏ muted ngay dưới câu trả lời (`msg-ai-by`, `aiLabel.ts`). AI của lượt lấy từ tin user (`ChatLine.user.cli`, Studio ghi lúc gửi). Lượt cũ chưa ghi AI tính là Claude khi xét "chat có nhiều AI" nhưng không hiện tên (lịch sử T-103.5 có thể lẫn lượt Codex không ghi).
 
 ### Hết quota (T-103.7)
 

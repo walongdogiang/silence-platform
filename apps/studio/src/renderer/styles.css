@@ -1083,6 +1083,7 @@ body.soft-scroll-dragging {
 @media (hover: none) { .msg-user-actions, .msg-ai-foot { opacity: 1; pointer-events: auto; } }
 @media (prefers-reduced-motion: reduce) { .msg-user-actions, .msg-ai-foot { transition: none; } }
 /* Giờ của tin (user + AI): chữ nhỏ mờ, tương đối ("28 phút trước"); tooltip ngày giờ đầy đủ. */
+.msg-ai-by { margin-top: 6px; color: var(--text-muted); font-size: var(--font-size-xs); }
 .msg-ai-foot .msg-time { margin-left: 4px; }
 .msg-time { padding: 0 4px; color: var(--text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
 .msg-agent-meta {
