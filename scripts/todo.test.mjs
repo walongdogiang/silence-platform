@@ -517,7 +517,7 @@ import { strayLine } from "./todo-brief.mjs";
 
 test("strayLine: một dòng nhắc dọn (tự xoá cái đạt, hỏi cái không đạt), không có thì im", () => {
   assert.equal(strayLine([]), null);
-  assert.match(strayLine([{ path: "D:/h/old", why: "không còn là worktree" }]), /old \(không còn là worktree\).*Tự xoá cái sạch.*chỉ hỏi user cái không đạt/);
+  assert.match(strayLine([{ path: "D:/h/old", why: "không còn là worktree" }]), /old \(không còn là worktree\).*worktree-clean\.mjs.*chỉ hỏi user cái script giữ lại/);
 });
 
 import { pickBoard, behindLine } from "./todo-brief.mjs";

@@ -14,6 +14,7 @@
     "check:docs": "node scripts/check-docs-meta.mjs",
     "test:todo": "node --test scripts/todo.test.mjs",
     "test:pr-merge": "node --test scripts/pr-merge.test.mjs",
+    "test:worktree-clean": "node --test scripts/worktree-clean.test.mjs",
     "build:core": "pnpm --filter @silence/core build",
     "test:core": "pnpm --filter @silence/core test",
     "studio:e2e": "pnpm --filter @silence/studio test:e2e"
