@@ -44,7 +44,7 @@ Ràng buộc (từ phản biện độc lập 2026-12-12):
 
 ## Việc con
 
-- [ ] T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi, tin điện thoại hiện ở Studio · [chi tiết](T-015.1-core-for-phone.md)
+- [x] T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi, tin điện thoại hiện ở Studio · [chi tiết](T-015.1-core-for-phone.md)
 - [ ] T-015.2 Web app điện thoại do lõi phát · [chi tiết](T-015.2-phone-app.md) · blocked-by: T-015.1
 - [ ] T-015.3 Settings Studio: bật điều khiển từ điện thoại, mã ghép một lần + QR · [chi tiết](T-015.3-settings-pairing.md)
 
@@ -53,6 +53,8 @@ Ràng buộc (từ phản biện độc lập 2026-12-12):
 - [ ] (user) Điện thoại qua `tailscale serve` ghép được, thấy chat đang chạy, mở xem lịch sử + câu hỏi chờ, gửi tin, dừng, trả lời câu hỏi; Studio thấy tin từ điện thoại và trạng thái đang chạy.
 
 ## Nhật ký
+
+### 2026-12-12 · T-015.1 xong (PR #286) · cha giữ ở Now vì T-015.2 bắt đầu ngay trong cùng chat
 
 ### 2026-12-12 · design · Opus
 - Quyết định: phương án (b); phản biện độc lập (subagent) thêm 4 ràng buộc ở Thiết kế chung, bỏ English UI không bắt buộc (vẫn theo i18n nếu rule frontend đòi).
