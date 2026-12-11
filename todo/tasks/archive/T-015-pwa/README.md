@@ -54,7 +54,7 @@ Ràng buộc (từ phản biện độc lập 2026-12-12):
 
 ## Nhật ký
 
-### 2026-12-12 · đóng việc cha · cả 3 con đã merge (PR #286, #287, T-015.3); tiêu chí chung chỉ còn dòng (user) kiểm trên điện thoại thật; QR sang T-189
+### 2026-12-12 · đóng việc cha · cả 3 con đã merge (PR #286, #287, #288); tiêu chí chung chỉ còn dòng (user) kiểm trên điện thoại thật; QR sang T-189
 
 ### 2026-12-12 · T-015.1 xong (PR #286) · cha giữ ở Now vì T-015.2 bắt đầu ngay trong cùng chat
 
