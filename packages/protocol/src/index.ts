@@ -284,6 +284,10 @@ export type SessionEvent =
   | { type: "mode_suggestion"; mode: SessionMode; reason: string }
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
+  /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
+  | { type: "question_resolved"; request_id: string }
+  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
+  | { type: "user_prompt"; text: string; images?: number }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */
   | { type: "mode_changed"; mode: SessionMode }
   /** `applied`: already written (Balanced/Autonomous) — UI offers Undo instead of Apply/Reject. */

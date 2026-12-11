@@ -16,11 +16,12 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-188
+Mã tiếp theo: T-189
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-015 4.2 Renderer chạy trên web, PWA cho điện thoại · [chi tiết](tasks/T-015-pwa/README.md)
 
 
 
@@ -36,7 +37,6 @@ Mã tiếp theo: T-188
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
-- T-015 4.2 Renderer chạy trên web, PWA cho điện thoại · [chi tiết](tasks/T-015-pwa.md)
 - T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude · blocked-by: T-015
 - T-017 4.4 Hướng dẫn `tailscale serve` · blocked-by: T-014
 
@@ -45,6 +45,7 @@ Mã tiếp theo: T-188
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-188 Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)
 - T-177 Bảng chú ý nhiều chat: thanh tiêu đề đếm "n chờ bạn · n đang chạy · n đã dừng" cho cả workspace, bấm ra danh sách chat gần đây kèm câu AI đang hỏi; dòng chat ở lịch sử ghi lý do chờ (câu hỏi của AI) thay vì chỉ chấm, thẻ quyền / duyệt plan thì không ghi chữ; sửa spec `docs/frontend/status.md` + rule frontend cùng PR. Lên Next khi thấy phải mở từng chat chỉ để biết chat nào chờ (ý tưởng từ ShanFlow, 2026-12-09)

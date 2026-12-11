@@ -26,7 +26,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | --- | --- |
 | JSON-RPC server/client, lỗi, notification | `packages/core/src/api/jsonrpc.ts` (`RpcServer`, `RpcClient`, `RpcFailure`) |
 | Kênh truyền (MessagePort, cặp trong bộ nhớ cho test) | `packages/core/src/api/transport.ts` (`portTransport`, `memoryPair`) |
-| Client từ xa qua WebSocket (loopback + token, method cho phép, `remote.status` / `remote.set`) | `packages/core/src/api/remote.ts` (`RemoteServer`, `REMOTE_ALLOW`, `wsTransport`); đăng ký + chặn `session.create`/`prompt` từ xa ở `core.ts`; lượt từ xa không Bypass: `manager.ts` → `modeOf` |
+| Client từ xa qua WebSocket (loopback + token, method cho phép, `remote.status` / `remote.set`) | `packages/core/src/api/remote.ts` (`RemoteServer`, `REMOTE_ALLOW`, `wsTransport`); đăng ký + chặn `session.create`/`prompt` từ xa ở `core.ts`; lượt từ xa không Bypass: `manager.ts` → `modeOf`; lịch sử cho điện thoại `SessionManager.history` (`session.history`), một lượt một lúc (`starting` trong `prompt`), sự kiện `question_resolved` (`answer`) và `user_prompt` (`prompt`), Studio vẽ ở bộ xử lý sự kiện `App.tsx`; ping/ngắt client chết `RemoteServer.startHeartbeat` (T-015) |
 | Đăng ký method của lõi | `packages/core/src/core.ts::createCore` |
 | Entry khi chạy trong `utilityProcess` | `packages/core/src/host/utility.ts` |
 | Studio nạp lõi từ đâu (ưu tiên `packages/core/dist` của chính checkout, kể cả worktree; không có thì theo `node_modules`) | `apps/studio/src/main/core.ts` (`coreDir`, `coreEntry`, `coreModuleUrl`, `startCore`) |

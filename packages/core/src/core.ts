@@ -35,7 +35,7 @@ export interface CoreOptions {
    * Remote clients over WebSocket (T-014). Default: started from `remote.json` only in the real Studio core
    * (`host === "electron-utility"`), so tests and fake-AI runs never open a port. `{ port }` starts it (tests: 0).
    */
-  remote?: false | { port?: number };
+  remote?: false | { port?: number; heartbeatMs?: number };
 }
 
 export interface Core {
@@ -89,7 +89,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.reviewDailyLimit !== undefined ? { reviewDailyLimit: opts.sessions.reviewDailyLimit } : {}),
   });
   server.register("core.ping", () => "pong");
-  server.register("core.info", () => ({
+  // A remote client (the phone) gets only the version: not the data folder, pid or method list (T-015).
+  server.register("core.info", (_p, ctx) => (ctx.origin === "remote" ? { version: CORE_VERSION } : {
     version: CORE_VERSION,
     host: opts.host,
     node: process.versions.node,
@@ -125,6 +126,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (ctx.origin === "remote") remoteAudit("session.answer", params(p).session_id);
     return sessions.answer(p);
   });
+  // History + waiting questions for a client that attaches late (the phone, T-015); live chats only.
+  server.register("session.history", (p) => sessions.history(p));
   server.register("session.set_mode", (p) => sessions.setMode(p));
   server.register("session.set_permission", (p) => sessions.setPermission(p));
   server.register("session.close", (p) => sessions.close(p));
@@ -226,7 +229,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Remote clients over WebSocket (roadmap 4.1, T-014): loopback + token, `REMOTE_ALLOW` only.
   const remote = new RemoteServer({
     dataDir,
-    ...(opts.remote ? { port: opts.remote.port } : {}),
+    ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}) } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
   });
   function remoteAudit(method: string, session: unknown): void {
