@@ -11,8 +11,9 @@
     "build": "pnpm build:core && electron-vite build && pnpm build:remote",
     "preview": "electron-vite preview",
     "test": "pnpm build:core && vitest run",
-    "test:e2e": "pnpm build && playwright test --project=fake",
-    "test:e2e:live": "pnpm build && playwright test --project=live"
+    "ensure:electron": "node node_modules/electron/install.js",
+    "test:e2e": "pnpm build && pnpm ensure:electron && playwright test --project=fake",
+    "test:e2e:live": "pnpm build && pnpm ensure:electron && playwright test --project=live"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
