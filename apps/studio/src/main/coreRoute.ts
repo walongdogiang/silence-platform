@@ -51,6 +51,7 @@ const PASS = new Set([
   "session.search",
   "session.set_mode",
   "session.set_permission",
+  "session.turn_defaults",
   "session.summarize",
   "terminal.resize",
   "terminal.start",

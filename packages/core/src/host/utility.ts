@@ -21,10 +21,13 @@ const fakeAi = process.env.SILENCE_E2E_FAKE_AI === "1";
 // The host name tells tests (and core.info readers) that the AI is fake.
 // The phone web app's folder (T-015.2), set by Studio main when it forks this process.
 const remoteWebDir = process.env.SILENCE_REMOTE_WEB || undefined;
+// Tests only: another port for the remote channel, so an e2e run does not collide with the user's Studio.
+const remotePort = Number(process.env.SILENCE_REMOTE_PORT) || undefined;
 const server = createCore({
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
   ...(remoteWebDir ? { remoteWebDir } : {}),
+  ...(remotePort ? { remotePort } : {}),
 });
 
 parentPort.on("message", (e) => {
