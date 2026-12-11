@@ -14,6 +14,9 @@ export const CORE_DOWN = "the core is not running (see Output)";
 const PASS = new Set([
   "core.data_dir",
   "core.set_limit",
+  // Settings → Phone (T-015.3): the core refuses both to remote clients.
+  "remote.set",
+  "remote.status",
   "fs.tree",
   "fs.list",
   "fs.git_status",

@@ -1,0 +1,157 @@
+import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
+import { SettingRow, Switch } from "./SettingRow";
+
+/** `remote.status` / `remote.set` of the core (T-014). */
+type RemoteStatus = { enabled: boolean; listening: boolean; port: number; error?: string; token?: string };
+
+const BASE_KEY = "silence.remote.base";
+
+/** The address the phone opens (`tailscale serve` name), without a trailing slash; "" when not a http(s) URL. */
+export function normalizeBase(input: string): string {
+  const s = input.trim().replace(/\/+$/, "");
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    if (u.username || u.password || u.search || u.hash) return "";
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return "";
+  }
+}
+
+/** Pairing link: the token sits in the fragment, which never reaches a server or proxy log (T-015.2). */
+export function pairingLink(base: string, token: string): string {
+  return `${base}/#k=${encodeURIComponent(token)}`;
+}
+
+function loadBase(): string {
+  try {
+    return localStorage.getItem(BASE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Settings → Phone (T-015.3): turn remote access on or off, set the address the phone opens, make a pairing
+ * code. The code comes from the core once (`remote.set`) and lives only in this component's state.
+ */
+export function PhoneSection() {
+  const t = useT();
+  const [status, setStatus] = useState<RemoteStatus | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [base, setBase] = useState(loadBase);
+  const [token, setToken] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    window.silence
+      ?.rpc("remote.status")
+      .then((r) => live && setStatus(r as RemoteStatus))
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!confirming) return;
+    const tm = window.setTimeout(() => setConfirming(false), 4000);
+    return () => window.clearTimeout(tm);
+  }, [confirming]);
+
+  async function set(params: { enabled?: boolean; rotate?: boolean }) {
+    setBusy(true);
+    setError("");
+    try {
+      const r = (await window.silence.rpc("remote.set", params)) as RemoteStatus;
+      setStatus(r);
+      if (r.token) setToken(r.token);
+      if (r.enabled === false) setToken(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const normBase = normalizeBase(base);
+  const link = token && normBase ? pairingLink(normBase, token) : "";
+  const statusText = !status
+    ? error || t("phone.status.loading")
+    : status.enabled
+      ? status.listening
+        ? t("phone.status.on", { port: status.port })
+        : t("phone.status.error", { error: status.error ?? "" })
+      : t("phone.status.off");
+
+  const copy = (what: "link" | "code", text: string) =>
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => setCopied(what))
+      .catch(() => setCopied(""));
+
+  return (
+    <>
+      <SettingRow id="phone-access" label={t("phone.access")} desc={<span role="status">{statusText}</span>}>
+        <Switch checked={Boolean(status?.enabled)} label={t("phone.access")} onChange={(v) => !busy && void set({ enabled: v })} />
+      </SettingRow>
+      <SettingRow id="phone-address" label={t("phone.address")} desc={base.trim() && !normBase ? t("phone.address.bad") : t("phone.address.desc")}>
+        <input
+          className="set-input"
+          value={base}
+          placeholder="https://my-pc.tail1234.ts.net"
+          spellCheck={false}
+          onChange={(e) => {
+            setBase(e.target.value);
+            try {
+              localStorage.setItem(BASE_KEY, e.target.value.trim());
+            } catch {
+              /* storage blocked: typed again next time */
+            }
+          }}
+        />
+      </SettingRow>
+      <SettingRow id="phone-pair" label={t("phone.pair")} desc={t("phone.pair.desc")}>
+        <button
+          type="button"
+          className={`btn-light${confirming ? " danger" : ""}`}
+          disabled={busy || !status}
+          onClick={() => {
+            if (!confirming) return setConfirming(true);
+            setConfirming(false);
+            void set({ enabled: true, rotate: true });
+          }}
+        >
+          {confirming ? t("phone.pair.confirm") : t("phone.pair.button")}
+        </button>
+      </SettingRow>
+      {token ? (
+        <SettingRow id="phone-code" wide label={t("phone.code")} desc={t("phone.code.desc")}>
+          <div className="phone-code">
+            {link ? <code className="phone-link">{link}</code> : <p className="set-row-desc">{t("phone.code.noAddress")}</p>}
+            <div className="phone-code-actions">
+              {link ? (
+                <button type="button" className="btn-light" onClick={() => copy("link", link)}>
+                  {copied === "link" ? t("phone.copied") : t("phone.copyLink")}
+                </button>
+              ) : null}
+              <button type="button" className="btn-light" onClick={() => copy("code", token)}>
+                {copied === "code" ? t("phone.copied") : t("phone.copyCode")}
+              </button>
+              <button type="button" className="btn-light" onClick={() => (setToken(null), setCopied(""))}>
+                {t("phone.code.hide")}
+              </button>
+            </div>
+          </div>
+        </SettingRow>
+      ) : null}
+      {error && status ? <p className="set-row-desc" role="alert">{error}</p> : null}
+    </>
+  );
+}

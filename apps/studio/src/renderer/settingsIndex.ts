@@ -7,6 +7,7 @@ export type SettingsSection =
   | "chat"
   | "profile"
   | "notifications"
+  | "phone"
   | "permissions"
   | "data"
   | "shortcuts"
@@ -18,6 +19,7 @@ export const SECTIONS: { id: SettingsSection; label: MsgKey }[] = [
   { id: "chat", label: "settings.chat" },
   { id: "profile", label: "settings.profile" },
   { id: "notifications", label: "settings.notifications" },
+  { id: "phone", label: "settings.phone" },
   { id: "permissions", label: "settings.permissions" },
   { id: "data", label: "settings.data" },
   { id: "shortcuts", label: "settings.shortcuts" },
@@ -84,6 +86,9 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "notif-flash", section: "notifications", label: "notif.flash", desc: "notif.flash.desc", keywords: "taskbar flash" },
   { id: "notif-awake", section: "notifications", label: "notif.keepAwake", desc: "notif.keepAwake.desc", keywords: "sleep awake power" },
   { id: "notif-test", section: "notifications", label: "notif.test", desc: "notif.test.desc", keywords: "test notification" },
+  { id: "phone-access", section: "phone", label: "phone.access", desc: "phone.access.desc", keywords: "phone mobile remote tailscale pwa" },
+  { id: "phone-address", section: "phone", label: "phone.address", desc: "phone.address.desc", keywords: "phone tailscale serve url address" },
+  { id: "phone-pair", section: "phone", label: "phone.pair", desc: "phone.pair.desc", keywords: "phone pair token code link" },
   { id: "data-retention", section: "data", label: "data.retention", desc: "data.retention.desc", keywords: "history retention delete days" },
   { id: "data-clear", section: "data", label: "data.clear", desc: "data.clear.desc", keywords: "clear delete history privacy" },
   { id: "data-dir", section: "data", label: "data.dir", desc: "data.dir.desc", keywords: "folder logs audit" },
