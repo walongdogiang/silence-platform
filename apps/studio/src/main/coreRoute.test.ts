@@ -21,12 +21,23 @@ describe("routeRpc (T-034: core only)", () => {
 
   it("passes core methods through, renames the Engine-era ones", () => {
     const p = { session_id: "s", keep_user_turns: 1 };
-    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.rewind_state", "session.search", "remote.status", "remote.set", "session.turn_defaults", "session.fork", "session.context", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "metrics.summary"]) {
+    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.rewind_state", "session.search", "remote.status", "remote.set", "session.fork", "session.context", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "metrics.summary"]) {
       expect(routeRpc(m, p, true)).toEqual({ to: "core", method: m, params: p });
     }
     expect(routeRpc("chat.title", { session_id: "s", text: "x" }, true)).toEqual({ to: "core", method: "session.title", params: { session_id: "s" } });
     expect(routeRpc("engine.data_dir", undefined, true)).toEqual({ to: "core", method: "core.data_dir", params: {} });
     expect(routeRpc("session.set_model", { session_id: "s", model: "gpt-x" }, true)).toEqual({ to: "error", message: "session.set_model is not available" }); // removed in T-138
+  });
+
+  it("session.turn_defaults: model ids and reviewers mapped like session.prompt (picker ids such as claude-haiku@cli, T-015)", () => {
+    const base = { session_id: "s", effort: "medium", auto_review: "every" };
+    expect(routeRpc("session.turn_defaults", { ...base, cli: "claude", model: "claude-haiku@cli", reviewers: [{ cli: "claude", model: "claude-opus@cli" }, { cli: "claude", model: "default" }, { cli: "codex", model: "gpt-a" }] }, true)).toEqual({
+      to: "core",
+      method: "session.turn_defaults",
+      params: { ...base, cli: "claude", model: "haiku", reviewers: [{ cli: "claude", model: "opus" }, { cli: "codex", model: "gpt-a" }] },
+    });
+    expect(routeRpc("session.turn_defaults", { ...base, cli: "claude", model: "auto" }, true)).toEqual({ to: "core", method: "session.turn_defaults", params: { ...base, cli: "claude", model: "" } });
+    expect(routeRpc("session.turn_defaults", { ...base, cli: "codex", model: "gpt-a" }, true)).toEqual({ to: "core", method: "session.turn_defaults", params: { ...base, cli: "codex", model: "gpt-a" } });
   });
 
   it("session.prompt: the chat's model per turn, Claude ids mapped, Codex / agy ids as is (T-132)", () => {
