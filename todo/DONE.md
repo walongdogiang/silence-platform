@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-12 · T-189 QR cho link ghép điện thoại ở Settings → Phone (thư viện `qrcode-generator`) · PR #289
 2026-12-12 · T-015 4.2 App điện thoại (PWA): lõi phát web app trên cổng điều khiển từ xa, ghép mã ở Settings → Phone, xem/gửi/dừng/trả lời từ điện thoại · PR #286, #287, #288 · [chi tiết](tasks/archive/T-015-pwa/README.md)
 2026-12-12 · T-015.3 Settings → Phone: bật điều khiển từ điện thoại, mã ghép một lần (link + sao chép) · PR #288 · [chi tiết](tasks/archive/T-015-pwa/T-015.3-settings-pairing.md)
 2026-12-12 · T-015.2 Web app điện thoại do lõi phát (ghép mã, danh sách chat, khung chat) · PR #287 · [chi tiết](tasks/archive/T-015-pwa/T-015.2-phone-app.md)

@@ -3777,6 +3777,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 /* Settings → Phone (T-015.3): the pairing link shown once. */
 .phone-code { display: flex; flex-direction: column; gap: 8px; }
 .phone-link { display: block; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; word-break: break-all; user-select: all; }
+.phone-qr { align-self: flex-start; border-radius: 8px; }
 .phone-code-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Settings → Tools (MCP). */
 .icon-btn.danger { color: var(--error); }
