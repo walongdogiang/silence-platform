@@ -244,8 +244,13 @@ interface Session {
   appPaths: Set<string>;
   /** Problems found in `~/.silence` at start, shown once with the first turn. */
   personalWarnings: string[];
-  /** Permission mode (docs/security/permissions.md). */
+  /** Permission mode (docs/security/permissions.md). Decisions read it through `modeOf`. */
   permMode: PermMode;
+  /**
+   * The last user turn came from a remote (WebSocket) client (T-014): Bypass does not apply to it, even when
+   * Studio turns Bypass on while it runs. Set by every `prompt`, so the next local prompt clears it.
+   */
+  remoteTurn?: boolean;
   /** allow / ask / deny rules, reloaded every turn and after a card saves one. */
   rules: RuleSet;
   /** `~/.silence/projects/<project>/`: where "Always allow" / "Deny always" save rules. */
@@ -1077,6 +1082,10 @@ export class SessionManager {
     const context = str(p.context);
     if (!text.trim() && !context) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
     if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
+    // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
+    const remote = ctx?.origin === "remote";
+    if (remote && s.permMode === "bypass") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "this chat is in Bypass permissions mode: remote clients cannot send it prompts");
+    s.remoteTurn = remote;
     // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
     s.aborted = false;
     // The AI that takes this turn (T-103.5); missing = the chat's current one.
@@ -1960,18 +1969,19 @@ export class SessionManager {
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
 
     // 3. Hard blocks and Bypass exceptions come from the mode; otherwise ask/allow rules, then the mode.
-    const special = s.permMode === "bypass" ? modeAction("bypass", call, v).kind === "ask" : level === "hard_block";
+    const permMode = this.modeOf(s);
+    const special = permMode === "bypass" ? modeAction("bypass", call, v).kind === "ask" : level === "hard_block";
     let action: ModeAction;
     let by: DecisionBy = "policy";
-    if (special) action = modeAction(s.permMode, call, v);
+    if (special) action = modeAction(permMode, call, v);
     else if (rule?.behavior === "ask") action = { kind: "ask" };
     // An allow rule never covers a red call or a `never_remember` code (deletion, secrets, taint…), T-161.
     else if (rule?.behavior === "allow" && level !== "danger" && !v.neverRemember()) {
       action = { kind: "allow" };
       by = "remembered";
-    } else action = modeAction(s.permMode, call, v);
+    } else action = modeAction(permMode, call, v);
     // ADR 0007 Decision 6: Manual asks before every `delegate`, even a read-only one.
-    if (call.kind === "agent" && call.name === "delegate" && s.permMode === "manual" && action.kind === "allow" && by === "policy") action = { kind: "ask" };
+    if (call.kind === "agent" && call.name === "delegate" && permMode === "manual" && action.kind === "allow" && by === "policy") action = { kind: "ask" };
 
     if (action.kind === "deny") return deny(action.reason, "policy");
     if (action.kind === "ask") {
@@ -2085,7 +2095,7 @@ export class SessionManager {
       impact: impactOf(v, call, s.snapshotTurn === s.turn),
       source: call.origin ?? (s.delegateOf ? "delegate" : call.parentCallId ? "subagent" : "agent"),
       tainted: s.tainted,
-      mode: s.permMode,
+      mode: this.modeOf(s),
       ...(always ? { allow_rule: always } : {}),
       ...(denyRule ? { deny_rule: denyRule } : {}),
       ...(countdownSec ? { countdown_s: countdownSec } : {}),
@@ -2675,14 +2685,15 @@ export class SessionManager {
       return why;
     };
     if (rule?.behavior === "deny") return deny(`denied by rule ${rule.text}`, "remembered");
-    const special = s.permMode === "bypass" ? modeAction("bypass", call, v) : null;
-    if (level === "hard_block" && s.permMode !== "bypass") return deny(v.blockMessage(), "policy");
+    const permMode = this.modeOf(s);
+    const special = permMode === "bypass" ? modeAction("bypass", call, v) : null;
+    if (level === "hard_block" && permMode !== "bypass") return deny(v.blockMessage(), "policy");
     let countdown: number | undefined;
     if (special?.kind === "ask") countdown = special.countdownSec;
     else if (level !== "hard_block" && (await this.o.verifyApprovals.isApproved(s.cwd, command))) {
       await this.record(s, call, v, level, "allow", "remembered", { origin: "verify" });
       return "run";
-    } else if (s.permMode === "bypass" && special?.kind === "allow") {
+    } else if (permMode === "bypass" && special?.kind === "allow") {
       await this.record(s, call, v, level, "allow", "policy", { origin: "verify" });
       return "run";
     }
@@ -2712,7 +2723,7 @@ export class SessionManager {
     const codes = v?.codes ?? ["INTERNAL_ERROR"];
     await this.o.log.append(s.id, { type: "decision", callId: call.callId, tool: call.raw.tool, tier, codes, action, by });
     const p = typeof call.args.path === "string" ? call.args.path : undefined;
-    await this.o.audit.append({ session: s.id, kind: "decision", tool: call.name, ...(p ? { path: p } : {}), detail: { tier, level, codes, action, by, mode: s.permMode, callId: call.callId, ...extra } });
+    await this.o.audit.append({ session: s.id, kind: "decision", tool: call.name, ...(p ? { path: p } : {}), detail: { tier, level, codes, action, by, mode: this.modeOf(s), ...(s.remoteTurn ? { remote: true } : {}), callId: call.callId, ...extra } });
   }
 
   /** What a write/edit changes (absolute path); null when unknown, unchanged or too large. */
@@ -2926,6 +2937,21 @@ export class SessionManager {
   /** Working folder of a live chat (its worktree when split off); throws for unknown ids. */
   cwdOf(id: unknown): string {
     return this.get(id).cwd;
+  }
+
+  /** The chat is open in this core (not only on disk). */
+  isLive(id: unknown): boolean {
+    return typeof id === "string" && this.sessions.has(id);
+  }
+
+  /** A client went away (T-014): stop sending it events of any chat. */
+  detach(ctx: CallContext): void {
+    for (const s of this.sessions.values()) s.clients.delete(ctx);
+  }
+
+  /** Permission mode a decision uses: a remote turn never runs in Bypass (T-014), it falls back to Auto. */
+  private modeOf(s: Session): PermMode {
+    return s.remoteTurn && s.permMode === "bypass" ? "auto" : s.permMode;
   }
 
   private rulesFor(project: string, cwd: string): Promise<RuleSet> {

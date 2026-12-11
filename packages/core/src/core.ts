@@ -16,6 +16,7 @@ import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
+import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -30,11 +31,17 @@ export interface CoreOptions {
   sessions?: Partial<Omit<SessionManagerOptions, "log" | "audit" | "home" | "approvals" | "verifyApprovals" | "onClosed">>;
   /** Pty for the terminal pane (tests); default node-pty. */
   spawnPty?: SpawnPty;
+  /**
+   * Remote clients over WebSocket (T-014). Default: started from `remote.json` only in the real Studio core
+   * (`host === "electron-utility"`), so tests and fake-AI runs never open a port. `{ port }` starts it (tests: 0).
+   */
+  remote?: false | { port?: number };
 }
 
 export interface Core {
   server: RpcServer;
   sessions: SessionManager;
+  remote: RemoteServer;
 }
 
 /**
@@ -50,6 +57,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const server = new RpcServer();
   const dataDir = opts.dataDir ?? coreDataDir();
   const terminals = new Terminals(opts.spawnPty);
+  const audit = new AuditLog(dataDir);
   const sessions = new SessionManager({
     backends: opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend(), agy: new AgyBackend({ dataDir: join(dataDir, "agy") }) },
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
@@ -62,7 +70,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     externalMessages: opts.sessions?.externalMessages ?? (async (id, dir) => (await getSessionMessages(id, dir ? { dir } : {})) as never),
     log: new EventLog(dataDir),
     chats: new ChatLog(dataDir),
-    audit: new AuditLog(dataDir),
+    audit,
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),
     onClosed: (id) => terminals.stop(id),
@@ -92,11 +100,31 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     dataDir,
     methods: server.methods(),
   }));
-  server.register("session.create", (p, ctx) => sessions.create(p, ctx));
-  server.register("session.prompt", (p, ctx) => sessions.prompt(p, ctx));
-  server.register("session.abort", (p) => sessions.abort(p));
+  // A remote client (T-014) only attaches to a chat running here: a chat only it watched would hide every
+  // step from Studio, and its permission cards would wait for an answer the phone cannot give.
+  server.register("session.create", (p, ctx) => {
+    if (ctx.origin !== "remote") return sessions.create(p, ctx);
+    const id = params(p).reopen_session_id;
+    if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "remote clients can only open a chat that is running in Studio");
+    return sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
+  });
+  server.register("session.prompt", async (p, ctx) => {
+    if (ctx.origin !== "remote") return sessions.prompt(p, ctx);
+    // Only the text and images: the AI, reviewers and model stay as Studio set them.
+    const q = params(p);
+    const res = await sessions.prompt({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx);
+    remoteAudit("session.prompt", q.session_id);
+    return res;
+  });
+  server.register("session.abort", (p, ctx) => {
+    if (ctx.origin === "remote") remoteAudit("session.abort", params(p).session_id);
+    return sessions.abort(p);
+  });
   server.register("session.permission", (p) => sessions.permission(p));
-  server.register("session.answer", (p) => sessions.answer(p));
+  server.register("session.answer", (p, ctx) => {
+    if (ctx.origin === "remote") remoteAudit("session.answer", params(p).session_id);
+    return sessions.answer(p);
+  });
   server.register("session.set_mode", (p) => sessions.setMode(p));
   server.register("session.set_permission", (p) => sessions.setPermission(p));
   server.register("session.close", (p) => sessions.close(p));
@@ -194,7 +222,34 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   // Settings → Data → Open folder.
   server.register("core.data_dir", () => ({ path: dataDir }));
-  return { server, sessions };
+
+  // Remote clients over WebSocket (roadmap 4.1, T-014): loopback + token, `REMOTE_ALLOW` only.
+  const remote = new RemoteServer({
+    dataDir,
+    ...(opts.remote ? { port: opts.remote.port } : {}),
+    onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
+  });
+  function remoteAudit(method: string, session: unknown): void {
+    void audit.append({ session: typeof session === "string" ? session : "", kind: "remote", detail: { method } }).catch(() => undefined);
+  }
+  const localOnly = (ctx: { origin?: string }) => {
+    if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
+  };
+  server.register("remote.status", (_p, ctx) => {
+    localOnly(ctx);
+    return remote.status();
+  });
+  server.register("remote.set", (p, ctx) => {
+    localOnly(ctx);
+    const q = params(p);
+    return remote.set({
+      ...(typeof q.enabled === "boolean" ? { enabled: q.enabled } : {}),
+      ...(q.rotate === true ? { rotate: true } : {}),
+    });
+  });
+  const remoteOn = opts.remote !== undefined ? opts.remote !== false : opts.host === "electron-utility";
+  if (remoteOn) void remote.start().catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
+  return { server, sessions, remote };
 }
 
 function params(p: unknown): Record<string, unknown> {

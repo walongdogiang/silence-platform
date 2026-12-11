@@ -1,0 +1,251 @@
+// Remote clients over WebSocket (T-014): loopback + token, an allow-list, no way around Bypass or hard blocks.
+import { mkdtempSync, readFileSync } from "node:fs";
+import { request } from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import { toToolCall } from "../backends/claude/toolMap.js";
+import type { Backend, BackendHooks } from "../backends/types.js";
+import { createCoreWithSessions, type Core } from "../core.js";
+import { RpcClient } from "./jsonrpc.js";
+import { REMOTE_HOST, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
+import { memoryPair } from "./transport.js";
+
+const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
+const NOT_ALLOWED = -32011;
+
+interface Setup {
+  core: Core;
+  local: RpcClient;
+  localEvents: Array<{ session_id: string; event: { type: string } }>;
+  hooks: () => BackendHooks;
+  sent: string[];
+  dataDir: string;
+  ws: string;
+}
+
+const cores: Core[] = [];
+const sockets: WebSocket[] = [];
+afterEach(async () => {
+  for (const s of sockets.splice(0)) s.terminate();
+  for (const c of cores.splice(0)) await c.remote.stop();
+});
+
+function setup(): Setup {
+  const dataDir = tmp("remote-data-");
+  let hooks: BackendHooks | undefined;
+  const sent: string[] = [];
+  const fake: Backend = {
+    info: { id: "fake", version: "0", capabilities: {} as never },
+    start: async (_o, h) => {
+      hooks = h;
+      return { send: async (m: unknown) => void sent.push(JSON.stringify(m)), interrupt: async () => {}, close: async () => {} };
+    },
+  };
+  const core = createCoreWithSessions({
+    host: "test",
+    dataDir,
+    home: tmp("remote-home-"),
+    remote: { port: 0 },
+    sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null },
+  });
+  cores.push(core);
+  const [a, b] = memoryPair();
+  core.server.attach(a);
+  const local = new RpcClient(b);
+  const localEvents: Setup["localEvents"] = [];
+  local.onNotification((m, p) => {
+    if (m === "session.event") localEvents.push(p as never);
+  });
+  return { core, local, localEvents, hooks: () => hooks!, sent, dataDir, ws: tmp("remote-ws-") };
+}
+
+async function enable(t: Setup): Promise<{ token: string; port: number }> {
+  const r = await t.local.call<{ token: string; port: number; listening: boolean }>("remote.set", { enabled: true });
+  expect(r.listening).toBe(true);
+  return r;
+}
+
+/** Open a WebSocket; resolves on open, rejects with the HTTP status when the handshake is refused. */
+function open(port: number, protocols: string[], pathname = REMOTE_PATH): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://${REMOTE_HOST}:${port}${pathname}`, protocols);
+    sockets.push(ws);
+    ws.once("open", () => resolve(ws));
+    ws.once("unexpected-response", (_req, res) => reject(new Error(`status ${res.statusCode}`)));
+    ws.once("error", (e) => reject(e));
+  });
+}
+
+async function remoteClient(port: number, token: string) {
+  const ws = await open(port, [REMOTE_PROTOCOL, `auth.${token}`]);
+  expect(ws.protocol).toBe(REMOTE_PROTOCOL);
+  const client = new RpcClient(wsTransport(ws));
+  const events: Array<{ session_id: string; event: { type: string } }> = [];
+  client.onNotification((m, p) => {
+    if (m === "session.event") events.push(p as never);
+  });
+  return { ws, client, events };
+}
+
+const until = async (ok: () => boolean, what: string) => {
+  for (const end = Date.now() + 10_000; !ok(); ) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+
+const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: number }) => e.code);
+
+describe("remote access (T-014)", () => {
+  it("is off by default: no port until enabled", async () => {
+    const t = setup();
+    const st = await t.core.remote.start();
+    expect(st).toMatchObject({ enabled: false, listening: false });
+    expect(await t.local.call("remote.status")).toMatchObject({ enabled: false, listening: false });
+  });
+
+  it("listens on 127.0.0.1 only and keeps only the token's hash", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const addr = (t.core.remote as unknown as { http: { address(): { address: string } } }).http.address();
+    expect(addr.address).toBe("127.0.0.1");
+    const file = readFileSync(path.join(t.dataDir, "remote.json"), "utf8");
+    expect(file).not.toContain(token);
+    expect(JSON.parse(file)).toMatchObject({ enabled: true, tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    // The token is shown once: asking again does not give it back.
+    expect(await t.local.call("remote.set", { enabled: true })).not.toHaveProperty("token");
+    expect(port).toBeGreaterThan(0);
+  });
+
+  it("refuses plain HTTP, other paths, a missing or wrong token", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const status = await new Promise<number>((resolve, reject) => {
+      request({ host: REMOTE_HOST, port, path: "/" }, (res) => resolve(res.statusCode ?? 0)).on("error", reject).end();
+    });
+    expect(status).toBe(404);
+    await expect(open(port, [REMOTE_PROTOCOL, `auth.${token}`], "/other")).rejects.toThrow("status 404");
+    await expect(open(port, [REMOTE_PROTOCOL])).rejects.toThrow("status 401");
+    await expect(open(port, [REMOTE_PROTOCOL, "auth.wrong"])).rejects.toThrow("status 401");
+    await expect(open(port, [`auth.${token}`])).rejects.toThrow("status 401");
+  });
+
+  it("with the token: lists chats, attaches to a running chat, prompts it, and Studio sees the turn too", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const r = await remoteClient(port, token);
+    expect(await r.client.call("core.ping")).toBe("pong");
+    const list = await r.client.call<{ sessions: Array<{ session_id?: string; id?: string }> }>("session.list");
+    expect(JSON.stringify(list)).toContain(session_id);
+    await expect(r.client.call("session.create", { reopen_session_id: session_id, permission: "bypass", workspace: "C:\\" })).resolves.toMatchObject({
+      session_id,
+      reopened: true,
+    });
+    await r.client.call("session.prompt", { session_id, text: "hello from the phone", cli: "codex", reviewers: ["x"] });
+    await until(() => t.sent.length > 0, "the prompt to reach the backend");
+    expect(t.sent.join("\n")).toContain("hello from the phone");
+    t.hooks().emit({ type: "text.delta", text: "hi phone" });
+    await until(() => r.events.some((e) => e.event.type === "token"), "the remote client's event");
+    await until(() => t.localEvents.some((e) => e.event.type === "token"), "Studio's event");
+    const audit = readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8");
+    expect(audit).toContain('"kind":"remote"');
+    expect(audit).toContain('"method":"session.prompt"');
+  });
+
+  it("refuses what a remote client must not do", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const r = await remoteClient(port, token);
+    for (const [method, params] of [
+      ["terminal.start", { session_id }],
+      ["terminal.write", { session_id, data: "dir\r" }],
+      ["fs.read", { workspace: os.homedir(), path: ".ssh/id_rsa" }],
+      ["session.permission", { session_id, request_id: "x", decision: "allow_once" }],
+      ["session.set_permission", { session_id, permission: "bypass" }],
+      ["remote.set", { enabled: false }],
+      ["remote.status", {}],
+      ["worktree.merge", { session_id }],
+    ] as const) {
+      expect(await code(r.client.call(method, params)), method).toBe(NOT_ALLOWED);
+    }
+    // No new chats and no reopening of chats that are not running.
+    expect(await code(r.client.call("session.create", { workspace: t.ws }))).toBe(NOT_ALLOWED);
+    expect(await code(r.client.call("session.create", { workspace: t.ws, reopen_session_id: "not-live" }))).toBe(NOT_ALLOWED);
+  });
+
+  it("never runs a remote turn in Bypass, even when Bypass is turned on during the turn", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const r = await remoteClient(port, token);
+    // A chat already in Bypass: the phone may watch it but not prompt it.
+    const byp = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws, permission: "bypass" });
+    await r.client.call("session.create", { reopen_session_id: byp.session_id });
+    expect(await code(r.client.call("session.prompt", { session_id: byp.session_id, text: "go" }))).toBe(NOT_ALLOWED);
+
+    // Bypass switched on while a remote turn runs: hard blocks still apply.
+    const ws2 = tmp("remote-ws-");
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: ws2 });
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    await r.client.call("session.prompt", { session_id, text: "go" });
+    await t.local.call("session.set_permission", { session_id, permission: "bypass" });
+    const format = toToolCall({ toolName: "Bash", input: { command: "format C: /q" }, toolUseId: "f1", cwd: ws2 });
+    await expect(t.hooks().decide(format)).resolves.toMatchObject({ action: "deny" });
+  });
+
+  it("a new token or turning off disconnects remote clients", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const r1 = await remoteClient(port, token);
+    const closed1 = new Promise((res) => r1.ws.once("close", res));
+    const { token: token2 } = await t.local.call<{ token: string }>("remote.set", { rotate: true });
+    await closed1;
+    expect(token2).not.toBe(token);
+    await expect(open(port, [REMOTE_PROTOCOL, `auth.${token}`])).rejects.toThrow("status 401");
+    const r2 = await remoteClient(port, token2);
+    const closed2 = new Promise((res) => r2.ws.once("close", res));
+    await expect(t.local.call("remote.set", { enabled: false })).resolves.toMatchObject({ enabled: false, listening: false });
+    await closed2;
+    await expect(open(port, [REMOTE_PROTOCOL, `auth.${token2}`])).rejects.toThrow();
+    // Turned on again: the same token still works (only `rotate` makes a new one).
+    await expect(t.local.call("remote.set", { enabled: true })).resolves.not.toHaveProperty("token");
+  });
+
+  it("a client that drops mid-request or mid-stream does not hurt the core and is removed from the chat", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    await r.client.call("session.prompt", { session_id, text: "go" });
+    const clients = () => (t.core.sessions as unknown as { sessions: Map<string, { clients: Set<unknown> }> }).sessions.get(session_id)!.clients;
+    expect(clients().size).toBe(2);
+    // A request whose answer has nowhere to go, then the socket is gone.
+    void r.client.call("session.list").catch(() => undefined);
+    r.ws.terminate();
+    await until(() => clients().size === 1, "the remote client to be detached");
+    for (let i = 0; i < 50; i++) t.hooks().emit({ type: "text.delta", text: `x${i}` });
+    expect(await t.local.call("core.ping")).toBe("pong");
+    await until(() => t.localEvents.filter((e) => e.event.type === "token").length >= 50, "Studio's events");
+  });
+
+  it("answers broken JSON with a parse error", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { ws } = await remoteClient(port, token);
+    const reply = new Promise<string>((res) => ws.once("message", (d) => res(String(d))));
+    ws.send("{ not json");
+    expect(JSON.parse(await reply)).toMatchObject({ id: null, error: { code: -32700 } });
+  });
+
+  it("the real Studio core starts it from remote.json; tests and fake-AI runs never do", () => {
+    // host "test" without `remote`: nothing listens even if remote.json says enabled (start is never called).
+    const core = createCoreWithSessions({ host: "test", dataDir: tmp("remote-data-"), home: tmp("remote-home-"), sessions: { listExternal: async () => [] } });
+    cores.push(core);
+    expect(core.remote.status()).toMatchObject({ listening: false });
+  });
+});
