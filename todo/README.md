@@ -42,7 +42,6 @@ Mã tiếp theo: T-188
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
-- T-187 Reviewer bị bỏ lặng lẽ: reviewer ở Settings → Reviewers for new chats có model không còn trong danh sách của AI đó (vd "gpt-5.5" khi Codex chỉ còn gpt-6.x) thì chat mới hiện "Review: Off", không báo gì; nên báo rõ (dòng cảnh báo ở Settings / menu Review) hoặc đổi sang model gần nhất; fix S, Sonnet (gặp khi thử Studio thật cho T-173, 2026-12-10)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
 - T-182 Tìm hiểu điều khiển từ điện thoại qua Remote Control của app Claude (và ChatGPT cho Codex) với phiên chạy bằng Agent SDK, như ShanFlow làm; nếu dùng được thì có thể thay T-014–T-017 (WebSocket, PWA, đẩy thông báo, Tailscale). Kết luận + đề xuất, chưa code; tra tài liệu Claude bằng `/search-claude` (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)

@@ -1,8 +1,8 @@
 import { Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { effortOptions, type Effort } from "../effort";
 import { useT } from "../i18n";
-import { addReviewer, MAX_REVIEWERS, removeReviewer, setReviewer } from "../reviewers";
+import { addReviewer, isStaleModel, MAX_REVIEWERS, removeReviewer, setReviewer } from "../reviewers";
 import type { CliId, ModelInfo, ReviewerPick } from "../types";
 import { CLIS } from "./Composer";
 
@@ -50,7 +50,8 @@ export function ReviewersEditor(props: { value: ReviewerPick[]; onChange: (next:
         const rows = ms?.some((m) => m.id === r.model) ? ms : [...(ms ?? []), { id: r.model, label: r.model } as ModelInfo];
         const efforts = effortOptions(r.model, ms ?? []);
         return (
-          <div className="reviewer-row" key={`${r.cli}:${r.model}`}>
+          <Fragment key={`${r.cli}:${r.model}`}>
+          <div className="reviewer-row">
             <span className="reviewer-ai">{aiName(r.cli)}</span>
             <select aria-label={t("reviewers.model", { ai: aiName(r.cli) })} value={r.model} onChange={(e) => props.onChange(setReviewer(list, i, { cli: r.cli, model: e.target.value }))}>
               {rows.map((m) => (
@@ -80,6 +81,12 @@ export function ReviewersEditor(props: { value: ReviewerPick[]; onChange: (next:
               <X size={13} />
             </button>
           </div>
+          {isStaleModel(ms, r.model) ? (
+            <p className="reviewer-stale" role="alert">
+              {t("reviewers.stale", { ai: aiName(r.cli), model: r.model })}
+            </p>
+          ) : null}
+          </Fragment>
         );
       })}
       {draft ? (

@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-11 · T-187 Reviewer có model mà AI đó không còn cung cấp thì Settings / menu Review hiện cảnh báo ngay dưới dòng, nói rõ AI nào, model nào · PR #278
 2026-12-10 · T-173 AI review / AI được giao việc chưa cài hay chưa đăng nhập thì thẻ nói đúng lý do và lần sau (5 phút) bỏ qua trước khi chạy; `delegate` tới AI hết quota / chưa cài / chưa đăng nhập bị từ chối ngay kèm lý do · PR #274 · [chi tiết](tasks/archive/T-173-cli-readiness.md)
 2026-12-10 · T-185 Review tự động đã đọc nội dung ngoài mà nhận xét được đưa cho AI viết thì chat chính cũng bị đánh dấu (taint), giống đọc web trực tiếp · PR #273
 2026-12-10 · T-162 Đọc trang web / MCP / câu trả lời AI khác thì lệnh shell phải hỏi cho tới hết chat (trước đây hết hỏi từ lượt sau); giữ qua mở lại, fork, rewind; AI con cũng tự siết · PR #271 · [chi tiết](tasks/archive/T-162-taint-per-chat.md)

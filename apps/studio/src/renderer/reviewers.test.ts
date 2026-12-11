@@ -1,6 +1,16 @@
 // The reviewers of a chat (T-133): stored list cleaned, add / change / remove rows.
 import { describe, expect, it } from "vitest";
-import { addReviewer, MAX_REVIEWERS, normalizeReviewers, removeReviewer, setReviewer, threadReviewers } from "./reviewers";
+import { addReviewer, isStaleModel, MAX_REVIEWERS, normalizeReviewers, removeReviewer, setReviewer, threadReviewers } from "./reviewers";
+
+describe("isStaleModel (T-187)", () => {
+  it("flags a saved model the loaded list no longer has; says nothing while loading or empty", () => {
+    const offered = [{ id: "gpt-6.1" }, { id: "gpt-6.2" }];
+    expect(isStaleModel(offered, "gpt-5.5")).toBe(true);
+    expect(isStaleModel(offered, "gpt-6.1")).toBe(false);
+    expect(isStaleModel(undefined, "gpt-5.5")).toBe(false);
+    expect(isStaleModel([], "gpt-5.5")).toBe(false);
+  });
+});
 
 const CODEX = { cli: "codex" as const, model: "gpt-5.5" };
 const AGY = { cli: "agy" as const, model: "gemini-3" };
