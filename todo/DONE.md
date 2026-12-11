@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-12 · T-015.2 Web app điện thoại do lõi phát (ghép mã, danh sách chat, khung chat) · PR #287 · [chi tiết](tasks/T-015-pwa/T-015.2-phone-app.md)
 2026-12-12 · T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi · PR #286 · [chi tiết](tasks/T-015-pwa/T-015.1-core-for-phone.md)
 2026-12-12 · T-014 4.1 Kênh WebSocket của API lõi (loopback + token): tắt mặc định, token băm, danh sách method cho phép, lượt từ xa không Bypass · PR #284 · [chi tiết](tasks/archive/T-014-remote-transport.md)
 2026-12-12 · T-182 Remote Control của app Claude / ChatGPT không thay được kênh điều khiển từ điện thoại (T-014–T-017); giữ Tailscale + PWA · PR #282 · [chi tiết](tasks/archive/T-182-remote-control.md)

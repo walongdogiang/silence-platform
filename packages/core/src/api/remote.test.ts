@@ -1,5 +1,5 @@
 // Remote clients over WebSocket (T-014): loopback + token, an allow-list, no way around Bypass or hard blocks.
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -32,7 +32,7 @@ afterEach(async () => {
   for (const c of cores.splice(0)) await c.remote.stop();
 });
 
-function setup(opts: { heartbeatMs?: number } = {}): Setup {
+function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string): Setup {
   const dataDir = tmp("remote-data-");
   let hooks: BackendHooks | undefined;
   const sent: string[] = [];
@@ -48,6 +48,7 @@ function setup(opts: { heartbeatMs?: number } = {}): Setup {
     dataDir,
     home: tmp("remote-home-"),
     remote: { port: 0, ...opts },
+    ...(remoteWebDir ? { remoteWebDir } : {}),
     sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null },
   });
   cores.push(core);
@@ -356,5 +357,76 @@ describe("phone support in the core (T-015)", () => {
     const closed = new Promise((res) => dead.once("close", res));
     await closed;
     expect(alive.ws.readyState).toBe(WebSocket.OPEN);
+  });
+});
+
+describe("the phone web app on the remote port (T-015.2)", () => {
+  type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
+  const get = (port: number, p: string, method = "GET", host?: string) =>
+    new Promise<Res>((resolve, reject) => {
+      const req = request({ host: REMOTE_HOST, port, path: p, method, ...(host ? { headers: { host } } : {}) }, (res) => {
+        let body = "";
+        res.on("data", (c) => (body += c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      });
+      req.on("error", reject).end();
+    });
+
+  function webDir() {
+    const dir = tmp("remote-web-");
+    mkdirSync(path.join(dir, "assets"));
+    writeFileSync(path.join(dir, "index.html"), "<!doctype html><title>5ilence</title>");
+    writeFileSync(path.join(dir, "assets", "app-1.js"), "console.log(1)");
+    writeFileSync(path.join(dir, "manifest.webmanifest"), "{}");
+    writeFileSync(path.join(dir, ".secret"), "no");
+    writeFileSync(path.join(dir, "notes.txt"), "no");
+    return dir;
+  }
+
+  it("serves the listed files without the token, with strict headers", async () => {
+    const t = setup({}, webDir());
+    const { port } = await enable(t);
+    const page = await get(port, "/", "GET", "box.tail1234.ts.net");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("<title>5ilence</title>");
+    expect(page.headers["content-type"]).toContain("text/html");
+    const csp = String(page.headers["content-security-policy"]);
+    for (const d of ["default-src 'none'", "script-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "connect-src 'self' ws://box.tail1234.ts.net wss://box.tail1234.ts.net"]) expect(csp).toContain(d);
+    expect(page.headers["x-content-type-options"]).toBe("nosniff");
+    expect(page.headers["cache-control"]).toBe("no-cache");
+    const js = await get(port, "/assets/app-1.js?v=1");
+    expect(js.status).toBe(200);
+    expect(js.headers["content-type"]).toContain("text/javascript");
+    expect(js.headers["cache-control"]).toContain("immutable");
+    expect((await get(port, "/manifest.webmanifest")).headers["content-type"]).toContain("application/manifest+json");
+    const head = await get(port, "/index.html", "HEAD");
+    expect(head.status).toBe(200);
+    expect(head.body).toBe("");
+  });
+
+  it("serves nothing outside the list: dotfiles, other types, traversal, other methods, odd hosts in the CSP", async () => {
+    const t = setup({}, webDir());
+    const { port } = await enable(t);
+    for (const p of ["/.secret", "/notes.txt", "/../package.json", "/assets/../index.html", "/%2e%2e/index.html", "/assets%5capp-1.js", "/ASSETS/app-1.js", "/rpc"]) {
+      expect((await get(port, p)).status, p).toBe(404);
+    }
+    expect((await get(port, "/index.html", "POST")).status).toBe(405);
+    const odd = await get(port, "/", "GET", "evil.example;script-src *");
+    expect(String(odd.headers["content-security-policy"])).toContain("connect-src 'self';");
+  });
+
+  it("finds files of a rebuild made while it runs", async () => {
+    const dir = webDir();
+    const t = setup({}, dir);
+    const { port } = await enable(t);
+    writeFileSync(path.join(dir, "assets", "app-2.js"), "console.log(2)");
+    await new Promise((r) => setTimeout(r, 2100));
+    expect((await get(port, "/assets/app-2.js")).status).toBe(200);
+  });
+
+  it("without a web folder every page is a 404, as before", async () => {
+    const t = setup();
+    const { port } = await enable(t);
+    expect((await get(port, "/")).status).toBe(404);
   });
 });

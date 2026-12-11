@@ -1,11 +1,12 @@
 // Remote clients (roadmap 4.1, T-014): the same JSON-RPC API over WebSocket, for the phone PWA that
-// `tailscale serve` exposes on the user's tailnet. Off by default; listens on 127.0.0.1 only, never the LAN.
+// `tailscale serve` exposes on the user's tailnet; the same port serves that web app's files (T-015.2). Off by default; listens on 127.0.0.1 only, never the LAN.
 // A client must send the token as a WebSocket subprotocol (`auth.<token>`) next to `silence.v1`; the core
 // keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
 // is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import path from "node:path";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
@@ -57,6 +58,11 @@ export interface RemoteServerOptions {
   dataDir: string;
   /** Default `REMOTE_PORT_DEFAULT`; tests pass 0 for a free port. */
   port?: number;
+  /**
+   * The phone web app (T-015.2, `apps/studio/out/remote`): served over plain GET without the token (it holds
+   * no secret); only files listed when the server starts listening. Missing = every page is a 404.
+   */
+  webDir?: string;
   /** Default `REMOTE_HEARTBEAT_MS`; tests pass less. */
   heartbeatMs?: number;
   /** Serve one authenticated client (attach it to the RPC server). */
@@ -119,6 +125,9 @@ export class RemoteServer {
   /** Clients that answered the last ping (a phone that slept or lost its network does not). */
   private readonly alive = new WeakSet<WebSocket>();
   private heartbeat: ReturnType<typeof setInterval> | null = null;
+  /** URL path → file of the web app (never joined from a request path); listed again on a miss (a rebuild). */
+  private web = new Map<string, string>();
+  private webListedAt = 0;
   private error: string | undefined;
   /** `set` / `start` / `stop` run one at a time. */
   private chain: Promise<unknown> = Promise.resolve();
@@ -204,9 +213,8 @@ export class RemoteServer {
   private listen(): Promise<void> {
     if (this.http) return Promise.resolve();
     this.error = undefined;
-    const http = createServer((_req, res) => {
-      res.writeHead(404).end();
-    });
+    this.listWeb();
+    const http = createServer((req, res) => void this.serveWeb(req, res));
     http.on("upgrade", (req, socket: Socket, head) => this.upgrade(req, socket, head));
     http.on("clientError", (_e, socket) => socket.destroy());
     return new Promise<void>((resolve) => {
@@ -224,6 +232,38 @@ export class RemoteServer {
         resolve();
       });
     });
+  }
+
+  private listWeb(): void {
+    this.web = this.o.webDir ? listWebFiles(this.o.webDir) : new Map();
+    this.webListedAt = Date.now();
+  }
+
+  /** The phone web app: exact paths from `web` only, GET/HEAD, strict headers. Anything else is a 404. */
+  private async serveWeb(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      const pathname = (req.url ?? "/").split("?")[0]!;
+      const key = pathname === "/" ? "/index.html" : pathname;
+      // A rebuild while the core runs renames the hashed bundles: list again, at most every 2 s.
+      if (!this.web.has(key) && Date.now() - this.webListedAt > WEB_RELIST_MS) this.listWeb();
+      const file = this.web.get(key);
+      if (!file) return void res.writeHead(404, BASE_HEADERS).end();
+      if (req.method !== "GET" && req.method !== "HEAD") return void res.writeHead(405, { ...BASE_HEADERS, Allow: "GET, HEAD" }).end();
+      const body = await readFile(file);
+      const ext = path.extname(file).toLowerCase();
+      res.writeHead(200, {
+        ...BASE_HEADERS,
+        "Content-Type": CONTENT_TYPES[ext] ?? "application/octet-stream",
+        "Content-Length": body.length,
+        // Hashed bundles can be cached; the page and manifest always ask again so an update shows.
+        "Cache-Control": pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+        ...(ext === ".html" ? { "Content-Security-Policy": webCsp(req.headers.host) } : {}),
+      });
+      res.end(req.method === "HEAD" ? undefined : body);
+    } catch {
+      if (!res.headersSent) res.writeHead(404, BASE_HEADERS);
+      res.end();
+    }
   }
 
   private upgrade(req: IncomingMessage, socket: Socket, head: Buffer): void {
@@ -295,6 +335,71 @@ export class RemoteServer {
       http.closeAllConnections();
     });
   }
+}
+
+const WEB_RELIST_MS = 2000;
+
+const BASE_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" } as const;
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+/**
+ * CSP of the web app page. The WebSocket goes back to the same host (`tailscale serve` name or 127.0.0.1):
+ * named explicitly because older Safari does not count ws:/wss: as 'self'.
+ */
+export function webCsp(host: string | undefined): string {
+  const ws = host && /^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:.]+\](:\d{1,5})?$/.test(host) ? ` ws://${host} wss://${host}` : "";
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "manifest-src 'self'",
+    `connect-src 'self'${ws}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+/** Every file under `dir` (no dotfiles, no symlinks out), keyed by URL path (`/assets/x.js`). */
+export function listWebFiles(dir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (abs: string, url: string, depth: number) => {
+    if (depth > 4) return;
+    let names: string[];
+    try {
+      names = readdirSync(abs);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name.startsWith(".")) continue;
+      const file = path.join(abs, name);
+      let st;
+      try {
+        st = lstatSync(file); // a symlink is skipped, never followed out of the folder
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) walk(file, `${url}${name}/`, depth + 1);
+      else if (st.isFile() && CONTENT_TYPES[path.extname(name).toLowerCase()]) out.set(`${url}${name}`, file);
+    }
+  };
+  walk(dir, "/", 0);
+  return out;
 }
 
 function refuse(socket: Socket, code: number, text: string): void {
