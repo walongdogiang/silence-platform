@@ -61,6 +61,36 @@ describe("RpcServer / RpcClient", () => {
     await expect(s.dispatch({ foo: 1 }, ctx)).resolves.toMatchObject({ error: { code: ErrorCodes.InvalidRequest } });
     await expect(s.dispatch({ jsonrpc: "2.0", method: "x" }, ctx)).resolves.toBeNull();
   });
+
+  it("a client attached with an allow-list cannot call other methods; its origin reaches handlers (T-014)", async () => {
+    const seen: Array<string | undefined> = [];
+    const s = new RpcServer()
+      .register("ok", (_p, ctx) => {
+        seen.push(ctx.origin);
+        return 1;
+      })
+      .register("secret", () => 2);
+    const [serverSide, clientSide] = memoryPair();
+    s.attach(serverSide, { origin: "remote", allow: new Set(["ok"]) });
+    const client = new RpcClient(clientSide);
+    await expect(client.call("ok")).resolves.toBe(1);
+    await expect(client.call("secret")).rejects.toMatchObject({ code: ErrorCodes.NotAllowedRemotely });
+    await connect(s).client.call("ok");
+    expect(seen).toEqual(["remote", "local"]);
+  });
+
+  it("a response that cannot be sent does not become an unhandled rejection", async () => {
+    const s = new RpcServer().register("ok", () => 1);
+    let deliver: ((m: unknown) => void) | undefined;
+    s.attach({
+      send: () => {
+        throw new Error("socket closed");
+      },
+      onMessage: (cb) => void (deliver = cb),
+    });
+    deliver!({ jsonrpc: "2.0", id: 1, method: "ok" });
+    await new Promise((r) => setTimeout(r, 10));
+  });
 });
 
 describe("portTransport", () => {
@@ -95,6 +125,6 @@ describe("createCore", () => {
     await expect(client.call("core.ping")).resolves.toBe("pong");
     const info = await client.call<{ host: string; methods: string[] }>("core.info");
     expect(info.host).toBe("test");
-    expect(info.methods).toEqual(["core.data_dir", "core.info", "core.ping", "core.set_limit", "fs.git_status", "fs.list", "fs.read", "fs.read_image", "fs.tree", "fs.unwatch", "fs.watch", "lesson.apply", "lesson.propose", "metrics.summary", "models.list", "permissions.rules", "profile.status", "repo_config.approve", "repo_config.review", "review.feedback", "review.stats", "session.abort", "session.answer", "session.archive", "session.close", "session.context", "session.create", "session.delete", "session.external", "session.external_messages", "session.fork", "session.list", "session.permission", "session.prompt", "session.prune", "session.rename", "session.rewind", "session.rewind_preview", "session.rewind_state", "session.rewind_undo", "session.search", "session.set_mode", "session.set_permission", "session.summarize", "session.title", "terminal.resize", "terminal.start", "terminal.write", "worktree.discard", "worktree.merge", "worktree.status"]);
+    expect(info.methods).toEqual(["core.data_dir", "core.info", "core.ping", "core.set_limit", "fs.git_status", "fs.list", "fs.read", "fs.read_image", "fs.tree", "fs.unwatch", "fs.watch", "lesson.apply", "lesson.propose", "metrics.summary", "models.list", "permissions.rules", "profile.status", "remote.set", "remote.status", "repo_config.approve", "repo_config.review", "review.feedback", "review.stats", "session.abort", "session.answer", "session.archive", "session.close", "session.context", "session.create", "session.delete", "session.external", "session.external_messages", "session.fork", "session.list", "session.permission", "session.prompt", "session.prune", "session.rename", "session.rewind", "session.rewind_preview", "session.rewind_state", "session.rewind_undo", "session.search", "session.set_mode", "session.set_permission", "session.summarize", "session.title", "terminal.resize", "terminal.start", "terminal.write", "worktree.discard", "worktree.merge", "worktree.status"]);
   });
 });

@@ -33,6 +33,8 @@ export const ErrorCodes = {
   MethodNotFound: -32601,
   InvalidParams: -32602,
   Internal: -32603,
+  /** A remote (WebSocket) client called a method that only local clients may call (T-014). */
+  NotAllowedRemotely: -32011,
 } as const;
 
 /** Error a handler throws to answer with a specific JSON-RPC error code. */
@@ -56,6 +58,16 @@ export interface Transport {
 /** Context a handler gets: the client it serves, so it can push notifications back. */
 export interface CallContext {
   notify(method: string, params?: unknown): void;
+  /** Where the client is: Studio over MessagePort ("local", the default) or a WebSocket client ("remote", T-014). */
+  origin?: "local" | "remote";
+}
+
+export interface AttachOptions {
+  origin?: "local" | "remote";
+  /** Methods this client may call; others are refused before any handler runs. Missing = all. */
+  allow?: ReadonlySet<string>;
+  /** The transport closed: drop this client from whatever it subscribed to. */
+  onClose?: (ctx: CallContext) => void;
 }
 
 export type Handler = (params: unknown, ctx: CallContext) => unknown | Promise<unknown>;
@@ -78,22 +90,29 @@ export class RpcServer {
   }
 
   /** Serve one client over `transport`. Returns the context used to push notifications to it. */
-  attach(transport: Transport): CallContext {
-    const ctx: CallContext = { notify: (method, params) => transport.send({ jsonrpc: "2.0", method, params }) };
+  attach(transport: Transport, opts: AttachOptions = {}): CallContext {
+    const ctx: CallContext = { notify: (method, params) => transport.send({ jsonrpc: "2.0", method, params }), origin: opts.origin ?? "local" };
     transport.onMessage((raw) => {
-      void this.dispatch(raw, ctx).then((res) => {
-        if (res) transport.send(res);
-      });
+      void this.dispatch(raw, ctx, opts.allow)
+        .then((res) => {
+          if (res) transport.send(res);
+        })
+        // A response that cannot be sent (client gone) must never become an unhandled rejection: Node would end the core.
+        .catch(() => undefined);
     });
+    if (opts.onClose) transport.onClose?.(() => opts.onClose!(ctx));
     return ctx;
   }
 
   /** Handle one incoming message; returns the response, or null for notifications. */
-  async dispatch(raw: unknown, ctx: CallContext): Promise<RpcResponse | null> {
+  async dispatch(raw: unknown, ctx: CallContext, allow?: ReadonlySet<string>): Promise<RpcResponse | null> {
     if (!isRequest(raw)) {
       const looksLikeNotification = typeof raw === "object" && raw !== null && typeof (raw as RpcNotification).method === "string";
       if (looksLikeNotification) return null; // client notifications are ignored for now
       return { jsonrpc: "2.0", id: null, error: { code: ErrorCodes.InvalidRequest, message: "invalid request" } };
+    }
+    if (allow && !allow.has(raw.method)) {
+      return { jsonrpc: "2.0", id: raw.id, error: { code: ErrorCodes.NotAllowedRemotely, message: `method not allowed for remote clients: ${raw.method}` } };
     }
     const handler = this.handlers.get(raw.method);
     if (!handler) return { jsonrpc: "2.0", id: raw.id, error: { code: ErrorCodes.MethodNotFound, message: `method not found: ${raw.method}` } };

@@ -1,0 +1,266 @@
+// Remote clients (roadmap 4.1, T-014): the same JSON-RPC API over WebSocket, for the phone PWA that
+// `tailscale serve` exposes on the user's tailnet. Off by default; listens on 127.0.0.1 only, never the LAN.
+// A client must send the token as a WebSocket subprotocol (`auth.<token>`) next to `silence.v1`; the core
+// keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
+// is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass.
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
+import path from "node:path";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { ErrorCodes, type RpcMessage, type Transport } from "./jsonrpc.js";
+
+/** Fixed, so `tailscale serve` can point at it once. */
+export const REMOTE_PORT_DEFAULT = 47615;
+export const REMOTE_HOST = "127.0.0.1";
+export const REMOTE_PATH = "/rpc";
+export const REMOTE_PROTOCOL = "silence.v1";
+const AUTH_PREFIX = "auth.";
+/** Largest message a client may send (a prompt with images). */
+export const REMOTE_MAX_PAYLOAD = 16 * 1024 * 1024;
+/** A client that reads slower than the core writes is dropped past this, instead of growing memory. */
+export const REMOTE_MAX_BUFFERED = 8 * 1024 * 1024;
+
+/**
+ * Methods a remote client may call. `session.create` only attaches to a chat already running in this
+ * core and `session.prompt` refuses Bypass chats (core.ts, manager.ts). Widen in T-015 / T-016.
+ */
+export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
+  "core.ping",
+  "core.info",
+  "session.list",
+  "session.create",
+  "session.prompt",
+  "session.abort",
+  "session.answer",
+]);
+
+interface RemoteConfig {
+  enabled: boolean;
+  /** sha256 (hex) of the token; the token itself is shown once and never stored. */
+  tokenHash?: string;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  listening: boolean;
+  port: number;
+  /** Why it is not listening while enabled (port in use…). */
+  error?: string;
+}
+
+export interface RemoteServerOptions {
+  dataDir: string;
+  /** Default `REMOTE_PORT_DEFAULT`; tests pass 0 for a free port. */
+  port?: number;
+  /** Serve one authenticated client (attach it to the RPC server). */
+  onClient: (transport: Transport) => void;
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest();
+
+/** JSON over one WebSocket. `send` never throws: a gone or slow client is dropped, never the core. */
+export function wsTransport(ws: WebSocket): Transport {
+  const send = (msg: RpcMessage) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    let data: string;
+    try {
+      data = JSON.stringify(msg);
+    } catch (e) {
+      console.error(`[core] remote: could not serialize a message: ${(e as Error).message}`);
+      return;
+    }
+    if (ws.bufferedAmount > REMOTE_MAX_BUFFERED) {
+      ws.terminate();
+      return;
+    }
+    ws.send(data, () => undefined);
+  };
+  return {
+    send,
+    onMessage: (cb) => {
+      ws.on("message", (raw: RawData, isBinary: boolean) => {
+        let msg: unknown;
+        try {
+          if (isBinary) throw new Error("binary");
+          msg = JSON.parse(rawText(raw));
+        } catch {
+          send({ jsonrpc: "2.0", id: null, error: { code: ErrorCodes.ParseError, message: "parse error: send JSON text frames" } });
+          return;
+        }
+        cb(msg);
+      });
+    },
+    onClose: (cb) => {
+      ws.on("close", () => cb());
+    },
+  };
+}
+
+function rawText(raw: RawData): string {
+  if (Array.isArray(raw)) return Buffer.concat(raw).toString("utf8");
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw).toString("utf8");
+  return raw.toString("utf8");
+}
+
+export class RemoteServer {
+  private readonly file: string;
+  private readonly wantedPort: number;
+  private config: RemoteConfig = { enabled: false };
+  private http: Server | null = null;
+  private readonly wss: WebSocketServer;
+  private readonly clients = new Set<WebSocket>();
+  private error: string | undefined;
+  /** `set` / `start` / `stop` run one at a time. */
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly o: RemoteServerOptions) {
+    this.file = path.join(o.dataDir, "remote.json");
+    this.wantedPort = o.port ?? REMOTE_PORT_DEFAULT;
+    this.wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: REMOTE_MAX_PAYLOAD,
+      handleProtocols: (protocols) => (protocols.has(REMOTE_PROTOCOL) ? REMOTE_PROTOCOL : false),
+    });
+  }
+
+  /** Read `remote.json` and listen when it is enabled and has a token. */
+  start(): Promise<RemoteStatus> {
+    return this.serial(async () => {
+      this.config = await this.load();
+      if (this.config.enabled && this.config.tokenHash) await this.listen();
+      return this.status();
+    });
+  }
+
+  status(): RemoteStatus {
+    const addr = this.http?.address() as AddressInfo | null | undefined;
+    return {
+      enabled: this.config.enabled,
+      listening: !!addr,
+      port: addr?.port ?? this.wantedPort,
+      ...(this.error ? { error: this.error } : {}),
+    };
+  }
+
+  /**
+   * Turn remote access on or off, or make a new token (`rotate`). A new token (also the first one) is in the
+   * answer once and cannot be read back. Turning off or a new token disconnects every remote client.
+   */
+  set(p: { enabled?: boolean; rotate?: boolean }): Promise<RemoteStatus & { token?: string }> {
+    return this.serial(async () => {
+      const enabled = p.enabled ?? this.config.enabled;
+      let token: string | undefined;
+      if (p.rotate || (enabled && !this.config.tokenHash)) {
+        token = randomBytes(32).toString("base64url");
+        this.config = { ...this.config, tokenHash: sha256(token).toString("hex") };
+        this.disconnectAll();
+      }
+      this.config = { ...this.config, enabled };
+      await this.save();
+      if (enabled) await this.listen();
+      else await this.close();
+      return { ...this.status(), ...(token ? { token } : {}) };
+    });
+  }
+
+  /** Stop listening and drop every client; `remote.json` is kept. */
+  stop(): Promise<void> {
+    return this.serial(() => this.close());
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async load(): Promise<RemoteConfig> {
+    try {
+      const raw = JSON.parse(await readFile(this.file, "utf8")) as Partial<RemoteConfig>;
+      const tokenHash = typeof raw.tokenHash === "string" && /^[0-9a-f]{64}$/.test(raw.tokenHash) ? raw.tokenHash : undefined;
+      return { enabled: raw.enabled === true, ...(tokenHash ? { tokenHash } : {}) };
+    } catch {
+      return { enabled: false };
+    }
+  }
+
+  private async save(): Promise<void> {
+    await mkdir(this.o.dataDir, { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(this.config, null, 2) + "\n", { mode: 0o600 });
+    await rename(tmp, this.file);
+  }
+
+  private listen(): Promise<void> {
+    if (this.http) return Promise.resolve();
+    this.error = undefined;
+    const http = createServer((_req, res) => {
+      res.writeHead(404).end();
+    });
+    http.on("upgrade", (req, socket: Socket, head) => this.upgrade(req, socket, head));
+    http.on("clientError", (_e, socket) => socket.destroy());
+    return new Promise<void>((resolve) => {
+      const onError = (e: NodeJS.ErrnoException) => {
+        this.error = e.code === "EADDRINUSE" ? `port ${this.wantedPort} is in use` : e.message;
+        console.error(`[core] remote: cannot listen on ${REMOTE_HOST}:${this.wantedPort}: ${this.error}`);
+        resolve();
+      };
+      http.once("error", onError);
+      http.listen(this.wantedPort, REMOTE_HOST, () => {
+        http.off("error", onError);
+        http.on("error", (e) => console.error(`[core] remote: ${e.message}`));
+        this.http = http;
+        resolve();
+      });
+    });
+  }
+
+  private upgrade(req: IncomingMessage, socket: Socket, head: Buffer): void {
+    socket.on("error", () => socket.destroy());
+    const url = req.url ?? "";
+    const pathname = url.split("?")[0];
+    if (pathname !== REMOTE_PATH) return refuse(socket, 404, "Not Found");
+    const offered = String(req.headers["sec-websocket-protocol"] ?? "")
+      .split(",")
+      .map((s) => s.trim());
+    if (!offered.includes(REMOTE_PROTOCOL) || !this.tokenOk(offered.find((s) => s.startsWith(AUTH_PREFIX)))) {
+      return refuse(socket, 401, "Unauthorized");
+    }
+    this.wss.handleUpgrade(req, socket, head, (ws) => {
+      this.clients.add(ws);
+      ws.on("error", () => ws.terminate());
+      ws.on("close", () => this.clients.delete(ws));
+      this.o.onClient(wsTransport(ws));
+    });
+  }
+
+  private tokenOk(protocol: string | undefined): boolean {
+    const hash = this.config.tokenHash;
+    if (!this.config.enabled || !hash || !protocol) return false;
+    return timingSafeEqual(sha256(protocol.slice(AUTH_PREFIX.length)), Buffer.from(hash, "hex"));
+  }
+
+  private disconnectAll(): void {
+    for (const ws of this.clients) ws.terminate();
+    this.clients.clear();
+  }
+
+  private close(): Promise<void> {
+    this.disconnectAll();
+    const http = this.http;
+    this.http = null;
+    this.error = undefined;
+    if (!http) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      http.close(() => resolve());
+      http.closeAllConnections();
+    });
+  }
+}
+
+function refuse(socket: Socket, code: number, text: string): void {
+  socket.once("finish", () => socket.destroy());
+  socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}

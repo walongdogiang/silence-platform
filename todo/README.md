@@ -36,7 +36,6 @@ Mã tiếp theo: T-188
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
-- T-014 4.1 Kênh WebSocket của API lõi (loopback + token)
 - T-015 4.2 Renderer chạy trên web, PWA cho điện thoại · blocked-by: T-014
 - T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude · blocked-by: T-015
 - T-017 4.4 Hướng dẫn `tailscale serve` · blocked-by: T-014
