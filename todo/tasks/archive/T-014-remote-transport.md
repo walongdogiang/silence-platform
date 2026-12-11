@@ -2,7 +2,7 @@
 id: T-014
 title: 4.1 Kênh WebSocket của API lõi (loopback + token)
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [core, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: opus
 depends: []
 branch: feat/T-014-remote-transport
-pr:
+pr: 284
 created: 2026-12-12
 updated: 2026-12-12
 ---
@@ -118,7 +118,7 @@ Bản nháp 1 (đã thay):
 - [x] `remote.json` chỉ có hash; token trả một lần; tắt hoặc đổi token đóng mọi kết nối đang mở — kiểm: `remote.test.ts` "listens on 127.0.0.1 only…", "a new token or turning off…" → pass
 - [x] Ngắt kết nối giữa chừng (đang chờ trả lời, đang stream) không làm lõi chết và client bị xoá khỏi chat — kiểm: `remote.test.ts` "a client that drops…" + `jsonrpc.test.ts` "a response that cannot be sent…" → pass
 - [x] Typecheck + test các file đã sửa xanh; docs hợp lệ — kiểm: `pnpm --filter @silence/core typecheck` → sạch; `vitest run src/api src/permissions/permissions.test.ts src/sessions/manager.test.ts src/sessions/reopen.test.ts` → 96 pass; `pnpm check:docs` → OK 30 file; `pnpm --filter @silence/core build` → sạch
-- [ ] Toàn bộ test lõi xanh — kiểm: `ci-ok` của PR
+- [x] Toàn bộ test lõi xanh — kiểm: `ci-ok` của PR #284 → 5/5 check xanh
 
 ## Phát sinh
 

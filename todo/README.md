@@ -21,7 +21,6 @@ Mã tiếp theo: T-188
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-014 4.1 Kênh WebSocket của API lõi (loopback + token) · [chi tiết](tasks/T-014-remote-transport.md)
 
 
 
