@@ -336,6 +336,34 @@ describe("phone support in the core (T-015)", () => {
     expect(await code(r.client.call("session.history", { session_id: "not-live" }))).not.toBe("ok");
   });
 
+  it("a phone turn runs the AI, model and effort Studio's picker shows, even before Studio sent a turn", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    // A new chat on the default model; then the user picks Haiku / Medium in Studio without sending.
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.local.call("session.turn_defaults", { session_id, cli: "claude", model: "haiku", effort: "medium", auto_review: "every", reviewers: [{ cli: "codex", model: "gpt-5.5" }] });
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    // The phone may not set them itself.
+    expect(await code(r.client.call("session.turn_defaults", { session_id, model: "opus" }))).toBe(NOT_ALLOWED);
+    await r.client.call("session.prompt", { session_id, text: "which model?" });
+    type H = { records: Array<{ type: string; model?: string; effort?: string; cli?: string }> };
+    const user = (await r.client.call<H>("session.history", { session_id })).records.find((x) => x.type === "user")!;
+    expect(user).toMatchObject({ cli: "claude", model: "haiku", effort: "medium" });
+    expect(sess(t, session_id).autoReview).toBe("every");
+    expect(sess(t, session_id).reviewers).toEqual([{ cli: "codex", model: "gpt-5.5" }]);
+  });
+
+  it("new turn defaults never change a turn that is already running", async () => {
+    const t = setup();
+    await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.local.call("session.prompt", { session_id, text: "go", auto_review: "off" });
+    await t.local.call("session.turn_defaults", { session_id, auto_review: "every", reviewers: [{ cli: "codex", model: "gpt-5.5" }] });
+    expect(sess(t, session_id).autoReview).toBe("off");
+    expect(await code(t.local.call("session.turn_defaults", { session_id, cli: "nope" }))).not.toBe("ok");
+  });
+
   it("core.info tells a remote client only the version", async () => {
     const t = setup();
     const { token, port } = await enable(t);

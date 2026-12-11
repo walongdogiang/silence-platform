@@ -38,6 +38,8 @@ export interface CoreOptions {
   remote?: false | { port?: number; heartbeatMs?: number };
   /** Folder of the phone web app the remote port serves (T-015.2); Studio passes `SILENCE_REMOTE_WEB`. */
   remoteWebDir?: string;
+  /** Port of the remote channel when `remote` is not given (e2e runs next to a real Studio: `SILENCE_REMOTE_PORT`). */
+  remotePort?: number;
 }
 
 export interface Core {
@@ -130,6 +132,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   // History + waiting questions for a client that attaches late (the phone, T-015); live chats only.
   server.register("session.history", (p) => sessions.history(p));
+  // What Studio's picker / Settings show for a chat, for turns that send none (the phone). Studio only.
+  server.register("session.turn_defaults", (p, ctx) => {
+    if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
+    return sessions.turnDefaults(p);
+  });
   server.register("session.set_mode", (p) => sessions.setMode(p));
   server.register("session.set_permission", (p) => sessions.setPermission(p));
   server.register("session.close", (p) => sessions.close(p));
@@ -232,6 +239,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const remote = new RemoteServer({
     dataDir,
     ...(opts.remoteWebDir ? { webDir: opts.remoteWebDir } : {}),
+    ...(opts.remotePort && !opts.remote ? { port: opts.remotePort } : {}),
     ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}) } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
   });

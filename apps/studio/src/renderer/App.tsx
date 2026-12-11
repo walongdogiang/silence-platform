@@ -631,6 +631,16 @@ export function App() {
   useEffect(() => {
     if (coreOn) void window.silence?.rpc("core.set_limit", { max: prefs.maxConcurrent }).catch(() => undefined);
   }, [coreOn, prefs.maxConcurrent]);
+  // What the picker and Settings show for the open chat, sent whenever they change: a turn sent from the phone
+  // carries none of them, and must not fall back to the chat's old or default model (T-015).
+  const reviewersKey = JSON.stringify(reviewers);
+  useEffect(() => {
+    if (!coreOn || !sessionId) return;
+    void window.silence
+      ?.rpc("session.turn_defaults", { session_id: sessionId, cli: activeCli, ...promptPick(pick), auto_review: prefs.autoReview, reviewers })
+      .catch(() => undefined); // a chat not open in the core (history only) has nothing to update
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pick` / `reviewers` are new objects each render
+  }, [coreOn, sessionId, activeCli, pick.model, pick.effort, prefs.autoReview, reviewersKey]);
 
   // Merge card: refresh what the open chat's worktree changed when it opens and after each turn.
   useEffect(() => {

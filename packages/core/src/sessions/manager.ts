@@ -270,6 +270,11 @@ interface Session {
    * a second prompt (Studio and the phone at once, T-015) must be refused, not start a second turn.
    */
   starting?: boolean;
+  /**
+   * What Studio's picker and Settings show for this chat now (`session.turn_defaults`): a turn that sends
+   * none of these (the phone, T-015) uses them. Kept apart from the running turn's own state.
+   */
+  defaults?: TurnDefaults;
   /** allow / ask / deny rules, reloaded every turn and after a card saves one. */
   rules: RuleSet;
   /** `~/.silence/projects/<project>/`: where "Always allow" / "Deny always" save rules. */
@@ -345,6 +350,7 @@ const EFFORT_LEVELS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max
 
 /** The chat's model pick for a turn (T-132): `""` = the CLI's default model, missing effort = its default level. */
 type TurnPick = { model?: string; effort?: Effort };
+type TurnDefaults = { cli?: string; pick?: TurnPick; autoReview?: AutoReviewSetting; reviewers?: Reviewer[] };
 
 /** `session.prompt` `model` / `effort`; null when the client sent neither (keep what the session has). */
 function turnPick(p: Record<string, unknown>): TurnPick | null {
@@ -1114,17 +1120,21 @@ export class SessionManager {
       s.remoteTurn = remote;
       // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
       s.aborted = false;
-      // The AI that takes this turn (T-103.5); missing = the chat's current one.
-      cli = str(p.cli) ?? s.backend;
+      // The AI that takes this turn (T-103.5); missing = what Studio's picker shows (`turn_defaults`), else the chat's current one.
+      cli = str(p.cli) ?? s.defaults?.cli ?? s.backend;
       if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
       // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
-      // A remote turn (the phone, T-015) sends neither: it keeps what Studio set for this chat's last turn.
+      // A remote turn (the phone, T-015) sends neither: it takes Studio's current choice (`turn_defaults`), else
+      // what Studio set for this chat's last turn.
       if (!remote) {
         s.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
         s.reviewers = parseReviewers(p.reviewers);
+      } else {
+        if (s.defaults?.autoReview) s.autoReview = s.defaults.autoReview;
+        if (s.defaults?.reviewers) s.reviewers = s.defaults.reviewers;
       }
       s.userText = text;
-      pick = turnPick(p);
+      pick = turnPick(p) ?? s.defaults?.pick ?? null;
       images = parseImages(p.images);
       if (s.projectConfig) {
         // The repo config may have changed since the session started (the agent or a pull edited it).
@@ -1565,6 +1575,29 @@ export class SessionManager {
     pending.resolve(Object.keys(answers).length ? answers : null);
     // Every client closes the card, not only the one that answered (Studio and the phone, T-015).
     this.emit(s, { type: "question_resolved", request_id: rid });
+    return { ok: true };
+  }
+
+  /**
+   * `session.turn_defaults {session_id, cli?, model?, effort?, auto_review?, reviewers?}` (T-015): what Studio's
+   * picker and Settings show for this chat, sent whenever they change. Only remembered: a turn that sends
+   * none of these (the phone) uses them; a running turn and Studio's own turns are not touched. Fields
+   * left out keep their last value; `model: ""` is the CLI's default model.
+   */
+  turnDefaults(params: unknown): { ok: true } {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    const next: TurnDefaults = { ...s.defaults };
+    const cli = str(p.cli);
+    if (cli !== undefined) {
+      if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+      next.cli = cli;
+    }
+    const pick = turnPick(p);
+    if (pick) next.pick = pick;
+    if (p.auto_review !== undefined) next.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
+    if (p.reviewers !== undefined) next.reviewers = parseReviewers(p.reviewers);
+    s.defaults = next;
     return { ok: true };
   }
 
