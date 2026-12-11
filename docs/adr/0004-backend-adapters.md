@@ -113,7 +113,7 @@ Risk Engine chuyển sang TS dùng nguyên `default_policy.yaml` và `corpus.yam
 
 **Chạy nền.** Chỉ khi app mở: đóng cửa sổ là dừng. **Lõi ở khay: chọn.** Runner trên cloud: cần đưa phiên Pro lên cloud, để sau nếu thật cần.
 
-**Điều khiển từ xa.** **Tailscale Serve + PWA: chọn.** Bot Telegram: giao diện nghèo, dữ liệu qua bên thứ ba. Cloudflare Tunnel + Access: mở ra internet. Remote Control của Claude: đi vòng qua harness, chỉ cho Claude.
+**Điều khiển từ xa.** **Tailscale Serve + PWA: chọn.** Bot Telegram: giao diện nghèo, dữ liệu qua bên thứ ba. Cloudflare Tunnel + Access: mở ra internet. Remote Control của Claude: đi vòng qua harness, chỉ cho Claude. Xem lại 2026-12-12 (T-182): Remote Control của ChatGPT cho Codex cũng chỉ điều khiển app ChatGPT desktop, không điều khiển `codex app-server`; giữ quyết định.
 
 ## Rủi ro đã biết
 
