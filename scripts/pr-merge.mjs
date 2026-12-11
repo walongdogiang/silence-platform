@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { recordEvent } from "./todo-claims.mjs";
 import { taskIdIn } from "./todo-events.mjs";
+import { cleanWorktrees, describe } from "./worktree-clean.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -90,6 +91,17 @@ function main() {
     execFileSync("git", ["fetch", "--quiet", "origin", "main"], { cwd: root, stdio: "ignore", timeout: 30000 });
   } catch {
     console.error("Không tải được origin/main sau merge; phiên sau có thể thấy bảng việc cũ tới lần fetch kế.");
+  }
+  // Dọn worktree + nhánh local của PR vừa merge (T-168). `gh --delete-branch` không xoá được khi nhánh đang mở trong một
+  // worktree, nên việc này làm ở đây. Phiên đang đứng trong worktree đó thì không tự xoá được: chạy lại từ thư mục chính.
+  try {
+    const i = argv.indexOf("--session");
+    const lines = describe(cleanWorktrees({ onlyBranch: pr.headRefName, session: i >= 0 ? argv[i + 1] : null }));
+    for (const l of lines) console.log(l);
+    if (lines.some((l) => l.includes("đang đứng trong đó")))
+      console.log("Dọn sau từ thư mục chính của repo: node scripts/worktree-clean.mjs");
+  } catch (e) {
+    console.error(`Không dọn được worktree: ${e?.message ?? e}`);
   }
 }
 

@@ -33,7 +33,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 - **Mỗi việc một worktree mới**, tạo bằng `node scripts/todo-claims.mjs worktree <T-xxx|tên> --branch <type>/<T-xxx-slug> --session <id>` (việc con: tên `T-070.2`, nhánh `<type>/T-070.2-slug`): nằm ở thư mục chung `<repo chính>-worktrees\<tên>` (vd `D:\vuhieu\5ilence-worktrees\T-020`), từ `origin/main` mới fetch, không theo dõi `main`, chat này thành chủ. Rồi `pnpm install` nếu cần. Không dùng lại worktree có sẵn, không tự đặt chỗ khác.
 - Chủ worktree tính theo **chat** (T-020, ADR 0006). Hook chặn `commit`/`push`/`switch`/`checkout`/`reset`/`rebase`/`merge`/`stash`/`pull`/`worktree remove` trong worktree của chat khác còn hoạt động (< 2 giờ), và hỏi user khi chat đó im ≥ 2 giờ. Bị chặn → tạo worktree riêng; **không lách** (đổi thư mục, gọi git kiểu khác). Lệnh chỉ đọc không bị chặn.
 - Xong việc (sau merge): xoá worktree và nhánh của mình, không hỏi (mục **Sau merge**).
-- Đầu phiên có dòng "Thư mục worktree có thể dọn" → kiểm từng thư mục theo skill `todo` → **Dọn worktree**: thư mục đạt đủ điều kiện thì tự xoá và báo một dòng; chỉ hỏi bằng thẻ **Dọn worktree** (`cards.md` → 3) cho thư mục không đạt.
+- Đầu phiên có dòng "Thư mục worktree có thể dọn" → chạy `node scripts/worktree-clean.mjs` theo skill `todo` → **Dọn worktree**: thư mục đạt đủ điều kiện thì script tự xoá và báo một dòng; chỉ hỏi bằng thẻ **Dọn worktree** (`cards.md` → 3) cho thư mục không đạt.
 
 ## Commit
 1. `git diff --stat`: chỉ file thuộc việc; không `.env`/secrets/`node_modules`.
@@ -60,7 +60,7 @@ Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --session <id>` (thêm `--dry-
 - Script không biết phạm vi việc: tự rà `git diff --stat` trước đó.
 
 ## Sau merge
-- Tự làm, không hỏi: **đứng ở thư mục khác** (vd thư mục chính, chỉ đọc; Claude Code chặn xoá thư mục đang là cwd), chạy `git worktree remove <thư-mục worktree>` rồi `git branch -D <nhánh>`. Nhánh remote đã do `pr-merge.mjs` xoá. Không `switch --detach` để giữ lại worktree.
+- Tự làm, không hỏi: `pr-merge.mjs` tự dọn worktree + nhánh local của PR vừa merge, trừ thư mục phiên đang đứng. Còn lại thì **đứng ở thư mục khác** (vd thư mục chính, chỉ đọc; Claude Code chặn xoá thư mục đang là cwd) và chạy `node scripts/worktree-clean.mjs --session <id>`. Nhánh remote đã do `pr-merge.mjs` xoá. Không `switch --detach` để giữ lại worktree. Script báo giữ lại vì Windows khoá thư mục thì nói một dòng, dọn lần sau.
 - `node scripts/todo-claims.mjs release T-xxx` (việc đã đóng trong PR, không sửa `todo/` sau merge).
 
 ## Khi nào nhắc user về git/GitHub

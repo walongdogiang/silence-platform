@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 export function strayLine(strays) {
   if (!strays.length) return null;
   const list = strays.slice(0, 4).map((s) => `${path.posix.basename(s.path)} (${s.why})`).join(", ");
-  return `[todo] Thư mục worktree có thể dọn: ${list}${strays.length > 4 ? ` +${strays.length - 4}` : ""}. Tự xoá cái sạch, không commit ngoài origin/main, không chat khác giữ (skill todo → Dọn worktree); chỉ hỏi user cái không đạt.`;
+  return `[todo] Thư mục worktree có thể dọn: ${list}${strays.length > 4 ? ` +${strays.length - 4}` : ""}. Chạy node scripts/worktree-clean.mjs để tự xoá cái sạch, đã merge, không chat khác giữ (skill todo → Dọn worktree); chỉ hỏi user cái script giữ lại.`;
 }
 
 function findStrays(book) {
