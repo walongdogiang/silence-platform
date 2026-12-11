@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: docs/T-182-remote-control
-pr:
+pr: 282
 created: 2026-12-09
 updated: 2026-12-12
 ---
