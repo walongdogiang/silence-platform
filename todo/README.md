@@ -36,6 +36,10 @@ Mã tiếp theo: T-188
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+- T-014 4.1 Kênh WebSocket của API lõi (loopback + token)
+- T-015 4.2 Renderer chạy trên web, PWA cho điện thoại · blocked-by: T-014
+- T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude · blocked-by: T-015
+- T-017 4.4 Hướng dẫn `tailscale serve` · blocked-by: T-014
 
 
 
@@ -84,10 +88,6 @@ Mã tiếp theo: T-188
 - T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù
 - T-011 3.3 Container cho job không người trông
 - T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR), mỗi bước giao được cho một vai trò/CLI ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có workflows, tra trước
-- T-014 4.1 Kênh WebSocket của API lõi (loopback + token)
-- T-015 4.2 Renderer chạy trên web, PWA cho điện thoại
-- T-016 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude
-- T-017 4.4 Hướng dẫn `tailscale serve`
 - T-019 Bảng "Việc" trong Studio đọc `todo/` (Now/Next, tiến độ tiêu chí, PR/CI) — thay bảng chữ của `/todo` · [chi tiết](tasks/T-019-studio-task-board.md)
 - T-004 Ngôn ngữ đợt 2: file agent đọc mỗi phiên sang tiếng Anh · [chi tiết](tasks/T-004-lang-batch-2.md)
 - T-005 Ngôn ngữ đợt 3: phần còn lại của `docs/` sang tiếng Anh, một PR · blocked-by: T-004
