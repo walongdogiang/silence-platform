@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -105,6 +105,7 @@ describe("verify after a turn", () => {
     if (opts.userVerify) write(home, `projects/${path.basename(ws)}/verify.yaml`, opts.userVerify);
     if (opts.repoVerify) write(ws, ".silence/verify.yaml", opts.repoVerify);
     const sent: UserMessage[] = [];
+    const calls = { interrupt: 0 };
     let hooks: BackendHooks | undefined;
     const fake: Backend = {
       info: { id: "fake", version: "0", capabilities: {} as never },
@@ -118,7 +119,9 @@ describe("verify after a turn", () => {
               hooks!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
             }, 5);
           },
-          interrupt: async () => {},
+          interrupt: async () => {
+            calls.interrupt++;
+          },
           close: async () => {},
         };
       },
@@ -133,7 +136,7 @@ describe("verify after a turn", () => {
     const until = async (pred: () => boolean) => {
       for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 25));
     };
-    return { client, session_id, events, sent, until, ws };
+    return { client, session_id, events, sent, calls, until, ws };
   }
 
   it("passes: one verify event, then done", async () => {
@@ -161,6 +164,21 @@ describe("verify after a turn", () => {
     expect(t.sent[1]!.text).toContain("boom");
     expect(t.events.filter((e) => e.type === "done")).toHaveLength(1);
   }, 60_000);
+
+  it("Stop while the checks run: the idle CLI is not interrupted and gets no fix round (T-143)", async () => {
+    // The check marks that it started, then fails a moment later: Stop lands while it runs.
+    const check = node("require('fs').writeFileSync('started.flag','1'); setTimeout(() => process.exit(1), 1500)");
+    const t = await setup({ userVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(check)}\n` });
+    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+    await t.until(() => existsSync(path.join(t.ws, "started.flag")));
+    await t.client.call("session.abort", { session_id: t.session_id });
+    await t.until(() => t.events.some((e) => e.type === "done"));
+    // An interrupt sent to an idle CLI stays on in its adapter and spoils the next turn.
+    expect(t.calls.interrupt).toBe(0);
+    expect(t.sent).toHaveLength(1);
+    expect(t.events.find((e) => e.type === "verify")).toMatchObject({ ok: false, round: 0, final: true });
+    expect(t.events.find((e) => e.type === "done")).toEqual({ type: "done", stop: "interrupted" });
+  }, 30_000);
 
   it("a fix that puts the file back as it was is still checked again (git snapshot sees no change)", async () => {
     const home = tmp("v-home-");

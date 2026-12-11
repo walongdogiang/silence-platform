@@ -303,7 +303,7 @@ interface Session {
   review?: PendingReview;
   /** The user pressed Stop during this turn (set from the moment `session.prompt` comes in, T-110). */
   aborted: boolean;
-  /** This turn's message went to the CLI: only then is there something for `interrupt()` to stop (T-110). */
+  /** A message went to the CLI and its `turn.end` has not come yet: only then is there something for `interrupt()` to stop (T-110, T-143). */
   sent: boolean;
   /** The CLI reported it is out of quota during this turn: no retry is offered, and an `error` stop is a `quota` one (T-103.7). */
   quotaOut: boolean;
@@ -2385,13 +2385,15 @@ export class SessionManager {
       const failed = checks.filter((r) => !r.ok && !r.skipped);
       const ok = failed.length === 0;
       const round = s.verifyRound;
-      const retry = !ok && round < MAX_FIX_ROUNDS && s.running;
       await this.o.log.append(s.id, { type: "verify", ok, round, commands: checks.map((r) => r.command), ...(ok ? {} : { output: failed.map((r) => `$ ${r.command}\n${r.output}`).join("\n\n").slice(0, 8000) }) });
+      // After the last await: a Stop pressed while the checks ran sends no fix round (T-143).
+      const retry = !ok && round < MAX_FIX_ROUNDS && s.running && !s.aborted;
       this.track(this.o.audit.append({ session: s.id, kind: "verify", detail: { ok, round, source: cfg.source, changed: changed.length, checks: checks.map((r) => ({ command: r.command, ok: r.ok, skipped: r.skipped, ms: r.ms })) } }));
       this.emit(s, { type: "verify", ok, round, final: !retry, source: cfg.source, changed: changed.length, checks });
       if (retry) {
         s.verifyRound = round + 1;
         s.verifyFiles = changed;
+        s.sent = true;
         await s.handle.send({ text: fixPrompt(failed, s.verifyRound) });
         return; // the fix turn ends in another turn.end, which checks again
       }
@@ -2530,6 +2532,7 @@ export class SessionManager {
     this.emit(s, { type: "review", id, phase: "fixing", reviewers: snapshot(), findings: forUser(findings).map((f) => ({ ...f, n: findings.indexOf(f) + 1 })) });
     // The writer's reply to the review is read from lastAnswer; an old answer must not stand in for it.
     s.lastAnswer = "";
+    s.sent = true;
     await s.handle.send({ text: writerPrompt(id, findings) });
     return true;
   }
@@ -2838,6 +2841,9 @@ export class SessionManager {
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };
       case "turn.end": {
         s.turnRef = ev.ref;
+        // The CLI is idle now; checks and review may still run. Stop must not interrupt it (T-143):
+        // the adapter would keep its "interrupted" flag on for the next turn.
+        s.sent = false;
         // Out of quota (T-103.7): a turn that failed on it ends as `quota` (agy only says `error`); a quota turn
         // runs no checks or review, and the client gets one error for the card. A turn the CLI completed
         // stays completed even if a report hit 100% meanwhile: it did its work.
