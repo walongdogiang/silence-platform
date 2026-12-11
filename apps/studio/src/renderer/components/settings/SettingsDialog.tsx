@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Database, Info, Keyboard, MessageSquare, Palette, Search, Settings2, ShieldCheck, UserRound, X } from "lucide-react";
+import { Bell, Database, Info, Keyboard, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, X } from "lucide-react";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
 import type { Prefs } from "../../prefs";
@@ -17,6 +17,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { ChatSection } from "./ChatSection";
 import { DataSection } from "./DataSection";
 import { NotificationsSection } from "./NotificationsSection";
+import { PhoneSection } from "./PhoneSection";
 import { ProfileSection } from "./ProfileSection";
 import { GeneralSection } from "./GeneralSection";
 import { ShortcutsSection } from "./ShortcutsSection";
@@ -27,6 +28,7 @@ const ICONS: Record<SettingsSection, typeof Settings2> = {
   chat: MessageSquare,
   profile: UserRound,
   notifications: Bell,
+  phone: Smartphone,
   permissions: ShieldCheck,
   data: Database,
   shortcuts: Keyboard,
@@ -227,6 +229,7 @@ export function SettingsDialog(props: {
                 {section === "notifications" ? (
                   <NotificationsSection prefs={props.prefs} onPrefs={props.onPrefs} />
                 ) : null}
+                {section === "phone" ? <PhoneSection /> : null}
                 {section === "permissions" ? (
                   <PermissionsSection
                     workspace={props.workspace}

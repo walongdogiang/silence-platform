@@ -3,8 +3,10 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-12 · T-015.2 Web app điện thoại do lõi phát (ghép mã, danh sách chat, khung chat) · PR #287 · [chi tiết](tasks/T-015-pwa/T-015.2-phone-app.md)
-2026-12-12 · T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi · PR #286 · [chi tiết](tasks/T-015-pwa/T-015.1-core-for-phone.md)
+2026-12-12 · T-015 4.2 App điện thoại (PWA): lõi phát web app trên cổng điều khiển từ xa, ghép mã ở Settings → Phone, xem/gửi/dừng/trả lời từ điện thoại · PR #286, #287, #288 · [chi tiết](tasks/archive/T-015-pwa/README.md)
+2026-12-12 · T-015.3 Settings → Phone: bật điều khiển từ điện thoại, mã ghép một lần (link + sao chép) · PR #288 · [chi tiết](tasks/archive/T-015-pwa/T-015.3-settings-pairing.md)
+2026-12-12 · T-015.2 Web app điện thoại do lõi phát (ghép mã, danh sách chat, khung chat) · PR #287 · [chi tiết](tasks/archive/T-015-pwa/T-015.2-phone-app.md)
+2026-12-12 · T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi · PR #286 · [chi tiết](tasks/archive/T-015-pwa/T-015.1-core-for-phone.md)
 2026-12-12 · T-014 4.1 Kênh WebSocket của API lõi (loopback + token): tắt mặc định, token băm, danh sách method cho phép, lượt từ xa không Bypass · PR #284 · [chi tiết](tasks/archive/T-014-remote-transport.md)
 2026-12-12 · T-182 Remote Control của app Claude / ChatGPT không thay được kênh điều khiển từ điện thoại (T-014–T-017); giữ Tailscale + PWA · PR #282 · [chi tiết](tasks/archive/T-182-remote-control.md)
 2026-12-12 · T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI · PR #281

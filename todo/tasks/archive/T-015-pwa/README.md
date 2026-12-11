@@ -2,7 +2,7 @@
 id: T-015
 title: 4.2 Renderer chạy trên web, PWA cho điện thoại
 type: feature
-status: in-progress
+status: done
 area: [studio, core]
 size: L
 model: opus
@@ -15,7 +15,7 @@ updated: 2026-12-12
 
 - 👤 **Yêu cầu:** làm việc tiếp theo (T-015) với Opus; tự rà đề xuất bằng phản biện tới khi hết rủi ro rồi làm luôn, tự merge.
 - 🤖 **Đề xuất:** web app nhỏ riêng cho điện thoại do lõi phát qua cổng của T-014, không đưa cả Studio lên điện thoại; tách 3 việc con.
-- Nguồn: lộ trình [`docs/adapters/migration.md`](../../../docs/adapters/migration.md) mốc 4.2 · chat T-015 · 2026-12-12
+- Nguồn: lộ trình [`docs/adapters/migration.md`](../../../../docs/adapters/migration.md) mốc 4.2 · chat T-015 · 2026-12-12
 
 ## Mục tiêu
 
@@ -46,13 +46,15 @@ Ràng buộc (từ phản biện độc lập 2026-12-12):
 
 - [x] T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi, tin điện thoại hiện ở Studio · [chi tiết](T-015.1-core-for-phone.md)
 - [x] T-015.2 Web app điện thoại do lõi phát · [chi tiết](T-015.2-phone-app.md)
-- [ ] T-015.3 Settings Studio: bật điều khiển từ điện thoại, mã ghép một lần + QR · [chi tiết](T-015.3-settings-pairing.md)
+- [x] T-015.3 Settings Studio: bật điều khiển từ điện thoại, mã ghép một lần + QR · [chi tiết](T-015.3-settings-pairing.md)
 
 ## Tiêu chí xong
 
 - [ ] (user) Điện thoại qua `tailscale serve` ghép được, thấy chat đang chạy, mở xem lịch sử + câu hỏi chờ, gửi tin, dừng, trả lời câu hỏi; Studio thấy tin từ điện thoại và trạng thái đang chạy.
 
 ## Nhật ký
+
+### 2026-12-12 · đóng việc cha · cả 3 con đã merge (PR #286, #287, #288); tiêu chí chung chỉ còn dòng (user) kiểm trên điện thoại thật; QR sang T-189
 
 ### 2026-12-12 · T-015.1 xong (PR #286) · cha giữ ở Now vì T-015.2 bắt đầu ngay trong cùng chat
 
