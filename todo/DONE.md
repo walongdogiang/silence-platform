@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-12 · T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI · PR #TBD
+2026-12-12 · T-124 Hiện tên AI (Claude/Codex/agy) dưới câu trả lời khi chat đã dùng hơn một AI · PR #281
 2026-12-12 · T-143 Bấm Dừng lúc lõi đang kiểm hoặc chờ AI review không còn làm hỏng lượt sau, không gửi thêm vòng sửa · PR #280 · [chi tiết](tasks/archive/T-143-stop-interrupted-flag.md)
 2026-12-12 · T-167 Dọn worktree xét PR squash đã merge, kèm xoá thư mục sót node_modules (gộp T-168) · PR #279 · [chi tiết](tasks/archive/T-167-worktree-cleanup.md)
 2026-12-12 · T-168 `pr-merge.mjs` tự dọn worktree + nhánh local sau merge · gộp vào T-167 (PR #279)
