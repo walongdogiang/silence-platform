@@ -36,6 +36,7 @@ Mã tiếp theo: T-192
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+- T-177 Bảng chú ý nhiều chat: thanh tiêu đề đếm "n chờ bạn · n đang chạy · n đã dừng" cho cả workspace, bấm ra danh sách chat gần đây kèm câu AI đang hỏi; dòng chat ở lịch sử ghi lý do chờ (câu hỏi của AI) thay vì chỉ chấm, thẻ quyền / duyệt plan thì không ghi chữ; sửa spec `docs/frontend/status.md` + rule frontend cùng PR. Lên Next khi thấy phải mở từng chat chỉ để biết chat nào chờ (ý tưởng từ ShanFlow, 2026-12-09)
 
 
 
@@ -49,7 +50,6 @@ Mã tiếp theo: T-192
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)
-- T-177 Bảng chú ý nhiều chat: thanh tiêu đề đếm "n chờ bạn · n đang chạy · n đã dừng" cho cả workspace, bấm ra danh sách chat gần đây kèm câu AI đang hỏi; dòng chat ở lịch sử ghi lý do chờ (câu hỏi của AI) thay vì chỉ chấm, thẻ quyền / duyệt plan thì không ghi chữ; sửa spec `docs/frontend/status.md` + rule frontend cùng PR. Lên Next khi thấy phải mở từng chat chỉ để biết chat nào chờ (ý tưởng từ ShanFlow, 2026-12-09)
 - T-175 Tab Browser cho user xem trang agent đang lái và giành lái, chọn một phần tử trên trang để chỉ cho agent ("sửa nút này"); giữ tường chỉ localhost của T-152 (ý tưởng từ ShanFlow, 2026-12-09) · blocked-by: T-152
 - T-170 Lên pnpm 11/12 (repo ghim 10.28.2 ở `packageManager`): đổi `onlyBuiltDependencies` trong `pnpm-workspace.yaml` sang `allowBuilds`, kiểm lại cài sạch, Electron, terminal (node-pty), e2e và CI; không gấp, pnpm 10 vẫn chạy (sau T-169, 2026-12-09)
 - T-164 Walkthrough có bằng chứng: cuối mỗi việc agent nộp bản tóm tắt (đã đổi gì, đã kiểm gì) kèm bằng chứng (kết quả test, ảnh chụp / bản ghi trình duyệt từ T-152), hiện như banner Duyệt plan, user bình luận lên đó để agent sửa tiếp; học từ Artifacts của Antigravity (phản biện 2026-12-09) · blocked-by: T-152
