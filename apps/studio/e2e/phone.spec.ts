@@ -28,10 +28,14 @@ test("Settings → Phone turns access on and pairs with a link the core accepts"
   await expect(dialog.getByRole("status")).toContainText(`listening on 127.0.0.1:${PORT}`);
   // The first code comes with turning it on; without an address only the code can be copied.
   await expect(dialog.getByText("Enter the phone address above to get a link")).toBeVisible();
+  await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toHaveCount(0);
   await dialog.getByPlaceholder("https://my-pc.tail1234.ts.net").fill(`http://127.0.0.1:${PORT}/`);
   const link = (await dialog.locator(".phone-link").textContent()) ?? "";
   expect(link).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${PORT}/#k=[A-Za-z0-9_-]{43}$`));
   const token = decodeURIComponent(link.split("#k=")[1]!);
+  // The same link as a QR code for the phone camera (T-189); none before an address is set.
+  await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible();
+  if (process.env.SILENCE_E2E_SHOT) await dialog.locator(".phone-code").screenshot({ path: process.env.SILENCE_E2E_SHOT });
 
   // The phone web app is served, with its CSP, and the code opens the WebSocket.
   const page = await get("/");

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
+import { PairingQr } from "./PairingQr";
 import { SettingRow, Switch } from "./SettingRow";
 
 /** `remote.status` / `remote.set` of the core (T-014). */
@@ -134,6 +135,7 @@ export function PhoneSection() {
       {token ? (
         <SettingRow id="phone-code" wide label={t("phone.code")} desc={t("phone.code.desc")}>
           <div className="phone-code">
+            {link ? <PairingQr text={link} label={t("phone.qr")} /> : null}
             {link ? <code className="phone-link">{link}</code> : <p className="set-row-desc">{t("phone.code.noAddress")}</p>}
             <div className="phone-code-actions">
               {link ? (
