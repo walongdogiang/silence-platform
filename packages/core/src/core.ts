@@ -36,6 +36,8 @@ export interface CoreOptions {
    * (`host === "electron-utility"`), so tests and fake-AI runs never open a port. `{ port }` starts it (tests: 0).
    */
   remote?: false | { port?: number; heartbeatMs?: number };
+  /** Folder of the phone web app the remote port serves (T-015.2); Studio passes `SILENCE_REMOTE_WEB`. */
+  remoteWebDir?: string;
 }
 
 export interface Core {
@@ -229,6 +231,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Remote clients over WebSocket (roadmap 4.1, T-014): loopback + token, `REMOTE_ALLOW` only.
   const remote = new RemoteServer({
     dataDir,
+    ...(opts.remoteWebDir ? { webDir: opts.remoteWebDir } : {}),
     ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}) } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
   });

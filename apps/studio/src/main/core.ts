@@ -55,6 +55,11 @@ export function coreEntry(): string {
   return join(coreDir(), UTILITY);
 }
 
+/** `apps/studio/out/remote`: the phone web app (`pnpm --filter @silence/studio build:remote`). */
+export function remoteWebDir(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), "../remote");
+}
+
 /** URL of the core's main module, from the same directory as `coreEntry()`. */
 export function coreModuleUrl(): string {
   return pathToFileURL(join(coreDir(), "dist", "index.js")).href;
@@ -69,7 +74,9 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
   console.log(`[core] ${entry}`);
   // Same core as the forked process, so the RPC framing on both ends always matches.
   const { RpcClient, portTransport } = (await import(/* @vite-ignore */ coreModuleUrl())) as typeof import("@silence/core");
-  const proc: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: "5ilence core", stdio: "inherit" });
+  // The phone web app the core serves on its remote port (T-015.2): built next to this bundle (`out/remote`).
+  const env = { ...process.env, SILENCE_REMOTE_WEB: remoteWebDir() };
+  const proc: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: "5ilence core", stdio: "inherit", env });
   let stopping = false;
   /** Calls still waiting for an answer: rejected the moment the process ends (T-155), whatever the port does. */
   const pending = new Set<(err: Error) => void>();

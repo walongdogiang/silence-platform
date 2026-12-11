@@ -45,7 +45,7 @@ Ràng buộc (từ phản biện độc lập 2026-12-12):
 ## Việc con
 
 - [x] T-015.1 Lõi cho điện thoại: lịch sử, một lượt một lúc, thẻ câu hỏi đóng ở mọi nơi, tin điện thoại hiện ở Studio · [chi tiết](T-015.1-core-for-phone.md)
-- [ ] T-015.2 Web app điện thoại do lõi phát · [chi tiết](T-015.2-phone-app.md) · blocked-by: T-015.1
+- [x] T-015.2 Web app điện thoại do lõi phát · [chi tiết](T-015.2-phone-app.md)
 - [ ] T-015.3 Settings Studio: bật điều khiển từ điện thoại, mã ghép một lần + QR · [chi tiết](T-015.3-settings-pairing.md)
 
 ## Tiêu chí xong

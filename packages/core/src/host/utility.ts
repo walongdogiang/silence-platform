@@ -19,7 +19,13 @@ if (!parentPort) {
 // Studio end-to-end tests (T-151) swap the Claude CLI for a scripted fake; unset, nothing changes.
 const fakeAi = process.env.SILENCE_E2E_FAKE_AI === "1";
 // The host name tells tests (and core.info readers) that the AI is fake.
-const server = createCore({ host: fakeAi ? "electron-utility+fake-ai" : "electron-utility", ...(fakeAi ? { sessions: fakeAiSessions() } : {}) });
+// The phone web app's folder (T-015.2), set by Studio main when it forks this process.
+const remoteWebDir = process.env.SILENCE_REMOTE_WEB || undefined;
+const server = createCore({
+  host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
+  ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
+  ...(remoteWebDir ? { remoteWebDir } : {}),
+});
 
 parentPort.on("message", (e) => {
   const msg = e.data as { type?: string } | undefined;
