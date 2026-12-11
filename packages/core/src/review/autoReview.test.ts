@@ -32,6 +32,7 @@ interface Started {
   opts: StartOptions;
   hooks: BackendHooks;
   sent: string[];
+  interrupts: number;
 }
 
 type Act = (st: Started, text: string, n: number) => Promise<void> | void;
@@ -43,7 +44,7 @@ function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart
     start: async (opts, hooks) => {
       if (failStart === "missing" && !opts.coreTools) throw new CliNotFoundError(`${cli} not found: install it`);
       if (failStart && !opts.coreTools) throw new Error(`${cli} is not logged in`);
-      const st: Started = { cli, opts, hooks, sent: [] };
+      const st: Started = { cli, opts, hooks, sent: [], interrupts: 0 };
       all.push(st);
       return {
         send: async (m) => {
@@ -52,6 +53,7 @@ function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart
           setTimeout(() => void (opts.coreTools ? writer : reviewer)(st, m.text, n), 0);
         },
         interrupt: async () => {
+          st.interrupts++;
           if (!opts.coreTools) hooks.emit({ type: "turn.end", stop: "interrupted", durationMs: 1 });
         },
         close: async () => {},
@@ -349,11 +351,14 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
     expect((await t.records()).find((r) => r.type === "review")).toMatchObject({ ok: false, reason: "timeout" });
   }, 60_000);
 
-  it("Stop during the review ends it and the turn", async () => {
+  it("Stop during the review ends it and the turn; the idle writer is not interrupted (T-143)", async () => {
     let t!: Awaited<ReturnType<typeof setup>>;
     t = await setup({ reviewer: () => void t.client.call("session.abort", { session_id: t.sid }) });
     await t.turn({ auto_review: "every", reviewers: [CODEX] });
     expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "stopped" });
+    expect(sides(t.all).map((s) => s.interrupts)).toEqual([1]);
+    // The writer's turn had ended before the review: an interrupt would stay on for its next turn.
+    expect(t.all.find((s) => s.opts.coreTools)!.interrupts).toBe(0);
   }, 60_000);
 
   it("a writer's fix turn that ends early still closes the card; an old answer is not read as its decisions", async () => {
