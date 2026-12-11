@@ -497,6 +497,7 @@ const en = {
   "reviewers.model": "{ai} model",
   "reviewers.effort": "{ai} effort",
   "reviewers.remove": "Remove {ai}",
+  "reviewers.stale": "{ai} no longer offers {model}, so this review will fail. Pick another model.",
   "reviewers.cancel": "Cancel",
   "reviewers.pickModel": "Pick a model…",
   "reviewers.noModels": "No models",

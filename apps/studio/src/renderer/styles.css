@@ -4091,6 +4091,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .reviewers-editor { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 4px; }
 .reviewers-none { margin: 0; padding: 0 6px; font-size: var(--font-size-sm); }
 .reviewer-row { display: flex; align-items: center; gap: 6px; }
+.reviewer-stale { margin: 0; padding: 0 6px; font-size: var(--font-size-sm); color: var(--warn, #b7791f); }
 .reviewer-ai { min-width: 52px; font-weight: var(--font-weight-semibold); color: var(--text-primary); }
 .reviewer-row select {
   min-width: 0;

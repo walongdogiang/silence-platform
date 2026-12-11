@@ -21,6 +21,14 @@ export function normalizeReviewers(raw: unknown): ReviewerPick[] {
   return out;
 }
 
+/**
+ * True when the AI's model list has loaded (not empty) and a saved reviewer's model is not in it: the AI
+ * dropped that model, so the review would fail. An unloaded or empty list says nothing (T-187).
+ */
+export function isStaleModel(offered: ReadonlyArray<{ id: string }> | undefined, model: string): boolean {
+  return !!offered?.length && !offered.some((m) => m.id === model);
+}
+
 /** The chat's list; a chat saved before T-133 has none (no review). */
 export function threadReviewers(t: { reviewers?: unknown } | undefined): ReviewerPick[] {
   return normalizeReviewers(t?.reviewers);
