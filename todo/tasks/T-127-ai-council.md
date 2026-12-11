@@ -12,7 +12,7 @@ depends: [T-103.8]
 branch:
 pr:
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-10
 ---
 
 ## Ý bạn
@@ -42,3 +42,5 @@ updated: 2026-12-06
 **Giới hạn đã biết:** ẩn danh chỉ giảm một phần (văn phong lộ hãng); điểm mù các hãng trùng nhau một phần.
 
 **Thử rẻ trước khi xây:** chạy tay vòng 1–2 cho 2–3 quyết định; ≥ 2 lần có ý làm đổi quyết định thì đáng xây.
+
+**Đo trước khi làm (2026-12-10):** đếm trong nhật ký audit của lõi (`%LOCALAPPDATA%\silence\core\audit.jsonl`, dòng `"kind":"review.decision"`) bao nhiêu lỗi reviewer báo được writer nhận với test đỏ, so với số bị bác. Ít lỗi thật thì thêm AI vào quyết định chỉ tốn thêm (bài «Unhobbling Agent Harnesses» của Anthropic: lỗi Redundant review steps / Mis-calibrated sub-agents). Ngày 2026-12-10 nhật ký chưa có dòng review nào (review tự động chưa chạy lần nào), nên phải dùng review tự động một thời gian rồi mới đo được.
