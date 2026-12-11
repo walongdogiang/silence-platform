@@ -51,7 +51,6 @@ const PASS = new Set([
   "session.search",
   "session.set_mode",
   "session.set_permission",
-  "session.turn_defaults",
   "session.summarize",
   "terminal.resize",
   "terminal.start",
@@ -116,7 +115,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
   }
   // The chat's model per turn (T-132): Claude ids are mapped like `session.create`; Codex / agy ids pass as is.
   // Reviewers (T-133) likewise; a Claude reviewer whose model maps to none ("default") is dropped.
-  if (method === "session.prompt") {
+  // `session.turn_defaults` (T-015) carries the same picker values, so it is mapped the same way.
+  if (method === "session.prompt" || method === "session.turn_defaults") {
     const out: Record<string, unknown> = { ...p };
     if (typeof p.model === "string") {
       const cli = typeof p.cli === "string" ? p.cli : "claude";
