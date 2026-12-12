@@ -505,6 +505,13 @@ export function App() {
     tracksRef.current.delete(sid);
     updateRunFor(sid, () => null);
   };
+  /** A chat that is gone for good (deleted, T-192): drop its run and anything it was still waiting on. */
+  const forgetSession = (sid: string) => {
+    endRunFor(sid);
+    setPermFor(sid, null);
+    setQuestionFor(sid, null);
+    setPlanFor(sid, null);
+  };
   /** A session id replaced mid-send (Engine restarted): keep its run and track under the new id. */
   const rekeyRun = (oldId: string, newId: string) => {
     const tr = tracksRef.current.get(oldId);
@@ -949,7 +956,11 @@ export function App() {
       // `here`: thread đang mở. `bg`: thread khác (đang chạy song song, hoặc vừa rời đi) — vẫn ghi vào thread đó.
       const here = !sid || sid === sessionIdRef.current;
       const bg = !here && threadsRef.current.some((x) => x.sessionId === sid);
-      if (!here && !bg) return;
+      if (!here && !bg) {
+        // A chat deleted mid-turn (T-192) is no longer in the list, but its turn can still end: let it end the run.
+        if (ev.type === "done" || ev.type === "error") forgetSession(sid);
+        return;
+      }
       const tr = trackOf(sid);
       const bgThread = bg ? threadsRef.current.find((x) => x.sessionId === sid) : undefined;
       const setLines = (fn: (xs: ChatLine[]) => ChatLine[]) => {
@@ -1832,6 +1843,7 @@ export function App() {
     const ids = new Set([...threads.map((t) => t.sessionId), ...listed.sessions.map((s) => s.session_id)]);
     ids.delete("");
     const r = (await window.silence.rpc("session.delete", { session_ids: [...ids] })) as { deleted: string[] };
+    for (const id of r.deleted) forgetSession(id);
     setThreads([]);
     setOpenTabIds([]);
     setActiveThreadId("");
@@ -1851,6 +1863,8 @@ export function App() {
     void window.silence
       ?.rpc("session.delete", { session_ids: [sid] })
       .then((r) => {
+        // Gone for good: the core closed its turn without an end event, so end the run here (T-192).
+        forgetSession(sid);
         // The chat's worktree still holds work (T-146): say where, since nothing else in the app points at it now.
         const k = (r as { kept_worktrees?: Array<{ path: string; reason: KeptReason }> } | undefined)?.kept_worktrees?.[0];
         if (k) setKeptWt({ title: shownTitle(u.thread.title, t), path: k.path, reason: k.reason });
