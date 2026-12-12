@@ -146,6 +146,13 @@ export type SessionCreateParams = {
    */
   reopen_session_id?: string;
 };
+/**
+ * Core only (T-082). `session.create` returns `folder`, the folder the chat's CLI works in (its
+ * worktree when split off); `session.folder` answers the same for a chat by id, `null` when the core
+ * does not know it or the folder is gone. Studio only, not open to remote clients.
+ */
+export type SessionFolderParams = { session_id: string };
+export type SessionFolderResult = { folder: string | null };
 /** Params of `session.prune`: delete chats whose last event is older than `older_than_days`. `keep` = ids never deleted (pinned). */
 export type SessionPruneParams = { older_than_days: number; keep?: string[] };
 /**

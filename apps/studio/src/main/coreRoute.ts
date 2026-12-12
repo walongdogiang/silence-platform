@@ -39,6 +39,7 @@ const PASS = new Set([
   "session.delete",
   "session.external",
   "session.external_messages",
+  "session.folder",
   "session.fork",
   "session.list",
   "session.permission",

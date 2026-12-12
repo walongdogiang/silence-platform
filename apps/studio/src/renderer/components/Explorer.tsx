@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronsDownUp, FolderOpen, RefreshCw, Search, X } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, FolderOpen, GitBranch, RefreshCw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { iconUrl } from "../fileIcons";
 import { ancestors, buildTree, dirsToReload, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
@@ -33,10 +33,15 @@ function errText(e: unknown): string {
  * workspace (`fs.watch`, T-109): on `fs.changed` the changed folders, git labels and filter list are
  * read again. Collapse, refresh,
  * keyboard, resize from the right edge. Opening a file goes through `onOpen` (App → `openFile`
- * → DiffPane). App mounts it with `key={workspace}`, so a new workspace starts fresh.
+ * → DiffPane). `workspace` is the folder of the open chat (its worktree when split off, T-082); App
+ * mounts it with `key={workspace}`, so another folder starts fresh, with `openDirs` still open.
  */
 export function Explorer(props: {
   workspace: string;
+  /** The folder is the chat's own copy, not the opened one: say so in the header (T-082). */
+  chatCopy?: boolean;
+  /** Folders left open, kept by App across remounts. */
+  openDirs?: { current: Set<string> };
   wsName: string;
   activePath?: string | null;
   /** Labels of the open chat's diff; they win over git for the same file. */
@@ -51,7 +56,11 @@ export function Explorer(props: {
   initialDirs?: ReadonlyMap<string, DirState>;
 }) {
   const t = useT();
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(props.openDirs?.current));
+  const openDirs = props.openDirs;
+  useEffect(() => {
+    if (openDirs) openDirs.current = expanded;
+  }, [openDirs, expanded]);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -381,6 +390,11 @@ export function Explorer(props: {
   return (
     <aside className="explorer" style={{ width: props.width }} aria-label={t("explorer.label")}>
       <div className="explorer-head">
+        {props.chatCopy ? (
+          <span className="explorer-copy" role="img" aria-label={t("explorer.chatCopy", { path: props.workspace })} title={t("explorer.chatCopy", { path: props.workspace })}>
+            <GitBranch size={12} />
+          </span>
+        ) : null}
         <span className="explorer-title" title={props.workspace}>
           {props.wsName || t("explorer.label")}
         </span>
