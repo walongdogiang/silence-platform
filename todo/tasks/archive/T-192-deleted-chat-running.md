@@ -8,7 +8,7 @@ area: [studio]
 size: S
 model: sonnet
 branch: fix/T-192-deleted-chat-running
-pr:
+pr: 294
 created: 2026-12-12
 updated: 2026-12-12
 ---

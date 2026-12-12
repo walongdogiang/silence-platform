@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-12 · T-192 Chat bị xoá giữa lượt không còn kẹt "running": dọn trạng thái chạy khi xoá hẳn và khi lượt của chat đã xoá kết thúc · PR #PRN · [chi tiết](tasks/archive/T-192-deleted-chat-running.md)
+2026-12-12 · T-192 Chat bị xoá giữa lượt không còn kẹt "running": dọn trạng thái chạy khi xoá hẳn và khi lượt của chat đã xoá kết thúc · PR #294 · [chi tiết](tasks/archive/T-192-deleted-chat-running.md)
 2026-12-12 · T-177 Bảng chú ý nhiều chat: chip TitleBar "n waiting · n running · n new", danh sách kèm câu AI hỏi, dòng câu hỏi ở lịch sử · PR #293 · [chi tiết](tasks/archive/T-177-attention-board.md)
 2026-12-12 · T-189 QR cho link ghép điện thoại ở Settings → Phone (thư viện `qrcode-generator`) · PR #289
 2026-12-12 · T-015 4.2 App điện thoại (PWA): lõi phát web app trên cổng điều khiển từ xa, ghép mã ở Settings → Phone, xem/gửi/dừng/trả lời từ điện thoại · PR #286, #287, #288 · [chi tiết](tasks/archive/T-015-pwa/README.md)
