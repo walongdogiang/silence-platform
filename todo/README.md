@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-192
+Mã tiếp theo: T-194
 
 ## Now
 
@@ -42,6 +42,8 @@ Mã tiếp theo: T-192
 ## Later
 
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-192 Chat bị xoá giữa lượt giữ trạng thái chạy (`runs[sid]` trong `App.tsx`) mãi; hoàn tác xoá thì chat hiện "running" mãi ở lịch sử và chip chú ý (phát sinh T-177)
+- T-193 Thẻ hết hiệu lực vẫn hiện: thẻ quyền có đếm ngược sau khi lõi tự từ chối (không có sự kiện), thẻ câu hỏi sau khi bấm Dừng tới khi lượt kết thúc (lõi `denyPending` không gửi `question_resolved`) (phát sinh T-177)
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-017 [điện thoại, tạm ngưng] 4.4 Hướng dẫn `tailscale serve`: bật HTTPS ở trang quản trị Tailscale, `tailscale serve --bg 47615`, điền địa chỉ ở Settings → Phone (các bước đã chạy thật 2026-12-12)
 - T-191 [điện thoại, tạm ngưng] Màn chat điện thoại hiện AI · model · effort lượt kế (chỉ xem, lõi trả giá trị `session.turn_defaults`); danh sách chat: thu gọn mục "Not open in Studio", thêm giờ cập nhật, nút Refresh lên đầu (từ chạy thử trên iPhone 2026-12-12)
