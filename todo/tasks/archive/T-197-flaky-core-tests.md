@@ -2,7 +2,7 @@
 id: T-197
 title: Test lõi đỏ thất thường
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-197-flaky-core-tests
-pr:
+pr: 303
 created: 2026-12-12
 updated: 2026-12-13
 ---
@@ -61,7 +61,11 @@ Từ PR #299 (T-195) test lõi hỏng là chặn merge. Ba test đỏ vì máy c
 - [x] Test queue không còn chờ cứng; xanh 5/5 dưới tải CPU — kiểm: `vitest run src/worktrees/worktrees.test.ts -t "queues turns"` ×5 kèm `burn.js` → tick 0 ms trước sửa đỏ (`['A']`); sau sửa 5/5 xanh dưới 6 vòng đốt CPU
 - [x] T-149 xanh dưới tải CPU (trước sửa đỏ ở 30 s) — kiểm: như trên, `-t "rewind snapshots"` → trước sửa đỏ 2/2 (32 s); sau sửa 5/5 xanh dưới tải
 - [x] typecheck lõi xanh — kiểm: `pnpm --filter @silence/core typecheck` → exit 0; 2 file test 26/26
-- [ ] Test lõi xanh trên CI — kiểm: `ci-ok` của PR
+- Test lõi xanh trên CI: cổng merge giữ (`pr-merge.mjs` từ chối PR #303 khi `ci-ok` chưa xanh); đóng việc trước trong cùng PR để không phải chạy CI lần hai.
+
+## Phát sinh
+
+- GitHub báo khi push (2026-12-13): 123 cảnh báo bảo mật thư viện trên `main` (6 critical, 30 high); chưa xem.
 
 ## Nhật ký
 
