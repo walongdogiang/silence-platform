@@ -49,6 +49,9 @@ export type WatchChange = { workspace: string; dirs: string[] };
 export class WorkspaceWatcher {
   private watcher: FSWatcher | null = null;
   private workspace = "";
+  /** Folder asked for last, set before `start` waits (T-082): an older `start` still waiting gives up. */
+  private wanted = "";
+  private asked = 0;
   private pending: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -66,7 +69,11 @@ export class WorkspaceWatcher {
   async start(workspace: string): Promise<void> {
     if (this.watcher && this.workspace === workspace) return;
     this.stop();
+    this.wanted = workspace;
+    const mine = this.asked;
     const root = await workspaceRoot(workspace);
+    // Another `start` or a `stop` came in while waiting: theirs wins.
+    if (mine !== this.asked) return;
     const w = watch(root, { recursive: true }, (_event, name) => {
       // A null name (some platforms) still means something changed: read git status again.
       this.push(name == null ? ".git/unknown" : String(name));
@@ -79,9 +86,11 @@ export class WorkspaceWatcher {
     this.workspace = workspace;
   }
 
-  /** Stops watching; with `workspace`, only when that is the one watched. */
+  /** Stops watching; with `workspace`, only when that is the one watched or about to be. */
   stop(workspace?: string): void {
-    if (workspace !== undefined && workspace !== this.workspace) return;
+    if (workspace !== undefined && workspace !== this.wanted) return;
+    this.asked++;
+    this.wanted = "";
     this.watcher?.close();
     this.watcher = null;
     this.workspace = "";

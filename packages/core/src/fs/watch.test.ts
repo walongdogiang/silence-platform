@@ -59,6 +59,29 @@ describe("WorkspaceWatcher", () => {
     expect(changes.some((c) => c.workspace === ws && c.dirs.includes("src"))).toBe(true);
   });
 
+  // T-082: switching chats sends watch / unwatch / watch while the first `start` still waits.
+  it("keeps only the last folder asked for, when starts and a stop overlap", async () => {
+    const other = await mkdtemp(path.join(os.tmpdir(), "silence-watch-b-"));
+    try {
+      const first = watcher.start(ws);
+      watcher.stop(ws);
+      const second = watcher.start(other);
+      await Promise.all([first, second]);
+      expect(watcher.current).toBe(other);
+      await writeFile(path.join(ws, "left.txt"), "x");
+      await new Promise((r) => setTimeout(r, 300));
+      expect(changes).toEqual([]);
+
+      const third = watcher.start(ws);
+      watcher.stop(ws);
+      await third;
+      expect(watcher.current).toBe("");
+    } finally {
+      watcher.stop();
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+
   it("stops reporting after stop, and stop for another workspace is a no-op", async () => {
     await watcher.start(ws);
     watcher.stop("/somewhere/else");

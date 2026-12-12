@@ -4,8 +4,8 @@ import { pickLine, vscodeTarget } from "./vscodeTarget";
 describe("vscodeTarget", () => {
   const roots = ["D:\\wt\\chat1", "D:\\repo"];
 
-  it("takes a picked file from the workspace", () => {
-    expect(vscodeTarget("src/a.ts", roots)).toEqual({ root: "D:\\repo", path: "src/a.ts" });
+  it("takes a picked file from the chat's folder, the first root (T-082)", () => {
+    expect(vscodeTarget("src/a.ts", roots)).toEqual({ root: "D:\\wt\\chat1", path: "src/a.ts" });
     expect(vscodeTarget("src/a.ts", [undefined, "/home/u/repo"])).toEqual({ root: "/home/u/repo", path: "src/a.ts" });
   });
 

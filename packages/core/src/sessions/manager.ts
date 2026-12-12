@@ -8,14 +8,13 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { changedSince, deleteSnapshots, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
-import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -512,7 +511,7 @@ export class SessionManager {
   async create(
     params: unknown,
     ctx?: CallContext,
-  ): Promise<{ session_id: string; personal: PersonalSummary; worktree: PublicWorktree | null; reopened?: boolean; shared_with_running?: boolean }> {
+  ): Promise<{ session_id: string; folder: string; personal: PersonalSummary; worktree: PublicWorktree | null; reopened?: boolean; shared_with_running?: boolean }> {
     const p = obj(params);
     let cwd = str(p.workspace);
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
@@ -529,7 +528,7 @@ export class SessionManager {
       if (live) {
         if (ctx) live.clients.add(ctx);
         const personal = await loadPersonal(this.o.home, live.cwd, this.cliDir());
-        return { session_id: live.id, personal: personalSummary(personal), worktree: live.worktree ? publicWorktree(live.worktree) : null, reopened: true };
+        return { session_id: live.id, folder: live.cwd, personal: personalSummary(personal), worktree: live.worktree ? publicWorktree(live.worktree) : null, reopened: true };
       }
       reopen = await this.reopenable(reopenId);
       if (reopen) {
@@ -571,9 +570,7 @@ export class SessionManager {
       }
       if (reason) worktree = await createWorktree(root, personal.projectName ?? path.basename(root), reason, this.o.worktreeBase);
     }
-    // Real paths on both sides: git spells `root` its own way, `cwd` may be an 8.3 name or a junction (T-195).
-    const workCwd =
-      worktree && root ? path.join(worktree.path, path.relative(await realExistingPrefix(root), await realExistingPrefix(path.resolve(cwd)))) : path.resolve(cwd);
+    const workCwd = worktree && root ? path.join(worktree.path, await repoPrefix(cwd)) : path.resolve(cwd);
     // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
     const split = Boolean(worktree);
     if (!worktree && root) worktree = (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase)) ?? undefined;
@@ -660,6 +657,7 @@ export class SessionManager {
     if (worktree && split) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
     return {
       session_id: id,
+      folder: s.cwd,
       personal: personalSummary(personal),
       worktree: worktree ? publicWorktree(worktree) : null,
       ...(reopenId ? { reopened: Boolean(reopen) } : {}),
@@ -1053,6 +1051,18 @@ export class SessionManager {
     const d = rec.detail ?? {};
     const reason = d.reason === "forced" || d.reason === "other_running" || d.reason === "dirty" ? d.reason : undefined;
     return { ...(typeof d.base === "string" ? { base: d.base } : {}), ...(reason ? { reason } : {}) };
+  }
+
+  /**
+   * `session.folder` (T-082): the folder a chat works in, so Studio's file views read the same files as
+   * the AI. A chat not open in this core: the folder its log started in. `null` = not known, or gone
+   * (a discarded worktree, also under a fork that shared it).
+   */
+  async folder(params: unknown): Promise<{ folder: string | null }> {
+    const id = str(obj(params).session_id) ?? "";
+    const cwd = this.sessions.get(id)?.cwd ?? (await this.reopenable(id))?.cwd;
+    const there = cwd ? await stat(cwd).then((x) => x.isDirectory()).catch(() => false) : false;
+    return { folder: cwd && there ? cwd : null };
   }
 
   /** `backfill` on reopen; a failure is audited and never stops the chat from opening. */

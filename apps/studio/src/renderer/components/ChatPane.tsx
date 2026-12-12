@@ -1279,7 +1279,7 @@ export function ChatPane(props: {
             onReject={props.onRejectDiff}
             onShow={props.onShowDiff}
             onOpenImage={openImages}
-            roots={[props.worktreePath, props.workspace]}
+            roots={[props.workspace, props.worktreePath]}
             mergedInto={props.diffMergedInto}
           />
         )}
