@@ -85,6 +85,8 @@ export function applyEvent(prev: ChatView, ev: Ev): ChatView {
     }
     case "question_resolved":
       return { ...view, questions: view.questions.filter((q) => q.request_id !== ev.request_id) };
+    case "permission_expired":
+      return { ...view, permission: null };
     case "permission":
       return { ...view, permission: String(ev.name ?? "") || "tool" };
     case "user_prompt":
