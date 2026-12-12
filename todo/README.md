@@ -16,11 +16,12 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-195
+Mã tiếp theo: T-197
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-196 Discard không xoá worktree mà chat khác đang dùng · [chi tiết](tasks/T-196-discard-shared-worktree.md)
 
 
 

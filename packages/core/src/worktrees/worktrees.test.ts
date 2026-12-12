@@ -224,6 +224,31 @@ describe("parallel sessions", () => {
     await expect(t.client.call("worktree.status", { session_id: f })).resolves.toMatchObject({ files: [], commits: 0 });
   }, 120_000);
 
+  it("discard never deletes a worktree another chat works in (T-196)", async () => {
+    const root = repo();
+    const t = setup();
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    const work = path.join(b.worktree!.path, "new.txt");
+    writeFileSync(work, "work in progress\n");
+    await t.client.call("session.prompt", { session_id: b.session_id, text: "fix the login\nplease" });
+    t.finish(0);
+    await t.tick();
+    const { session_id: f } = await t.client.call<{ session_id: string }>("session.fork", { session_id: b.session_id });
+    // Neither chat has a name yet: the message quotes how the other one started.
+    const refused = /Another chat \(“fix the login”\) also works in this worktree\. Nothing was deleted\./;
+    await expect(t.client.call("worktree.discard", { session_id: b.session_id })).rejects.toThrow(refused);
+    // Nothing happened to either chat: both still see the work.
+    for (const id of [b.session_id, f]) await expect(t.client.call("worktree.status", { session_id: id })).resolves.toMatchObject({ files: [{ path: "new.txt" }] });
+    await expect(t.client.call("worktree.discard", { session_id: f })).rejects.toThrow(refused);
+    // A closed chat still counts, as when a chat is deleted.
+    await t.client.call("session.close", { session_id: f });
+    await expect(t.client.call("worktree.discard", { session_id: b.session_id })).rejects.toThrow(refused);
+    expect(existsSync(work)).toBe(true);
+    await t.client.call("session.delete", { session_ids: [f] });
+    await t.client.call("worktree.discard", { session_id: b.session_id });
+    expect(existsSync(b.worktree!.path)).toBe(false);
+  }, 120_000);
+
   type Deleted = { deleted: string[]; kept_worktrees?: Array<{ session_id: string; path: string; branch: string; reason: string }> };
   const gone = (root: string, w: { path: string; branch: string }) => !existsSync(w.path) && sh(root, "branch", "--list", w.branch) === "";
 

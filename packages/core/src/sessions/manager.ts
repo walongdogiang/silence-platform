@@ -1557,11 +1557,48 @@ export class SessionManager {
     return res;
   }
 
-  /** Delete the chat's worktree and branch, and end the session (the next message starts a new one). */
+  /** Chats other than `id` (open now, or only in their log) that work in the worktree at `dir`. */
+  private async otherChatsIn(dir: string, id: string): Promise<string[]> {
+    const open = [...this.sessions.values()].filter((x) => isInside(dir, x.cwd)).map((x) => x.id);
+    const logged = (await this.o.log.list()).filter((r) => isInside(dir, r.cwd)).map((r) => r.id);
+    return [...new Set([...open, ...logged])].filter((x) => x !== id);
+  }
+
+  /** What to call those chats in a message to the user: their name, else how their first message starts. */
+  private async chatNames(ids: string[]): Promise<string[]> {
+    const logged = new Map((await this.o.log.list()).map((r) => [r.id, r]));
+    return Promise.all(
+      ids.map(async (id) => {
+        const own = (await this.chatState(id))?.title;
+        const r = logged.get(id);
+        const cli = own || !r?.backendSessionId ? undefined : (await this.backendTitles([r.backendSessionId])).get(r.backendSessionId);
+        return own || cli || r?.title || (await this.firstMessage(id)) || "untitled";
+      }),
+    );
+  }
+
+  /** The first line of a chat's first message, shortened; "" when it has none. */
+  private async firstMessage(id: string): Promise<string> {
+    const first = (await this.o.chats.read(id).catch(() => [])).find((r) => r.type === "user");
+    const line = first?.type === "user" ? (first.text.trim().split("\n")[0] ?? "").trim() : "";
+    return line.length > 40 ? `${line.slice(0, 40).trimEnd()}…` : line;
+  }
+
+  /**
+   * Delete the chat's worktree and branch, and end the session (the next message starts a new one).
+   * Refused while another chat works in the same worktree (a fork shares it): its work would go too (T-196).
+   */
   async worktreeDiscard(params: unknown): Promise<{ ok: true }> {
     const s = this.get(obj(params).session_id);
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     const w = s.worktree;
+    await this.settle();
+    const others = await this.otherChatsIn(w.path, s.id);
+    if (others.length) {
+      const names = (await this.chatNames(others)).map((n) => `“${n}”`).join(", ");
+      const [who, them] = others.length === 1 ? [`Another chat (${names}) also works`, "that chat"] : [`Other chats (${names}) also work`, "those chats"];
+      throw new RpcFailure(ErrorCodes.InvalidRequest, `${who} in this worktree. Nothing was deleted. Delete ${them} first, or use Keep branch.`);
+    }
     await this.closeSession(s, "worktree discarded");
     await discardWorktree(w);
     await this.o.audit.append({ session: s.id, kind: "worktree.discard", path: w.path, detail: { branch: w.branch } });
@@ -1884,10 +1921,7 @@ export class SessionManager {
       return { session_id: id, path: w.path, branch: w.branch, reason };
     };
     // Another chat (open now, or only in its log) works in the same worktree: it is not this chat's to remove.
-    const shared =
-      [...this.sessions.values()].some((x) => isInside(w.path, x.cwd)) ||
-      (await this.o.log.list()).some((r) => r.id !== id && isInside(w.path, r.cwd));
-    if (shared) return keep("shared");
+    if ((await this.otherChatsIn(w.path, id)).length) return keep("shared");
     const r = await removeIfDone(w);
     if (!r.removed) return keep(r.reason, r.message);
     await this.o.audit.append({ session: id, kind: "worktree.remove", path: w.path, detail: { branch: w.branch } });
