@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-199
+Mã tiếp theo: T-200
 
 ## Now
 
@@ -76,6 +76,7 @@ Mã tiếp theo: T-199
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-194 Gắn tay PR tạo ngoài chat vào chat (vd mục "Gắn PR…" trong menu ⋯ của dòng chat, dán link PR): huy hiệu T-101 hiện chỉ bắt PR do chính chat chạy `gh pr create`; dùng lại sổ PR của lõi (`packages/core/src/github/prs.ts`, `PrWatch.link`). Phát sinh T-101, user chọn 2026-12-12
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
+- T-199 Xem cảnh báo bảo mật thư viện của GitHub (Dependabot) trên `main`: 123 cảnh báo lúc 2026-12-13 (6 critical, 30 high); lọc cái thật sự chạm app đã phát hành rồi nâng thư viện (từ T-197)
 
 ## Ideas
 
