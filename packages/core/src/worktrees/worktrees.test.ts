@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -43,9 +43,10 @@ describe("worktrees", () => {
   it("are created outside the repo on a silence/ branch and list what changed", async () => {
     const root = repo();
     const base = tmp("wt-base-");
-    expect(await repoRoot(path.join(root))).toBe(path.resolve(root));
+    // git and the worktree spell paths the real way; the temp folder may not (8.3 name on the CI runner).
+    expect(await repoRoot(path.join(root))).toBe(realpathSync.native(root));
     const w = await createWorktree(root, "shop", "forced", base, "n1");
-    expect(w).toMatchObject({ path: path.join(base, "shop", "n1"), branch: "silence/n1", base: "main", reason: "forced" });
+    expect(w).toMatchObject({ path: path.join(realpathSync.native(base), "shop", "n1"), branch: "silence/n1", base: "main", reason: "forced" });
     expect(path.relative(root, w.path).startsWith("..")).toBe(true);
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
     writeFileSync(path.join(w.path, "new.txt"), "x\ny\nz");

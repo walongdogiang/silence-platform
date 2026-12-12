@@ -2,6 +2,7 @@
 // taken now. `by: tool` = the AI wrote the path with a write/edit tool that turn; else `other` (shell,
 // another chat, a hand edit). Shared by the normal end of a turn and the backfill after a crash (T-103.12).
 import path from "node:path";
+import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
 import type { TurnFile } from "../store/chatLog.js";
 
@@ -14,6 +15,9 @@ export async function turnFiles(cwd: string, chat: string, turn: number, edited:
   const top = diff ? await repoTop(cwd) : null;
   if (!diff || !top) return null;
   const key = (p: string) => (process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p));
-  const byTool = new Set(edited.map(key));
-  return diff.map((f) => ({ ...f, by: byTool.has(key(path.resolve(top, f.path))) ? ("tool" as const) : ("other" as const) }));
+  // git spells `top` its own way (long names, links resolved); `edited` is spelled like the chat folder,
+  // which may be a Windows 8.3 name or go through a junction (T-195). Compare both as real paths.
+  const byTool = new Set((await Promise.all(edited.map(realExistingPrefix))).map(key));
+  const realTop = await realExistingPrefix(top);
+  return diff.map((f) => ({ ...f, by: byTool.has(key(path.resolve(realTop, f.path))) ? ("tool" as const) : ("other" as const) }));
 }
