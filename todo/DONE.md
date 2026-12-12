@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-12 · T-193 Thẻ quyền / câu hỏi mà lõi tự đóng (đếm ngược hết, Dừng) không còn kẹt trên Studio và điện thoại: sự kiện `permission_expired` + `question_resolved` · PR #295
 2026-12-12 · T-192 Chat bị xoá giữa lượt không còn kẹt "running": dọn trạng thái chạy khi xoá hẳn và khi lượt của chat đã xoá kết thúc · PR #294 · [chi tiết](tasks/archive/T-192-deleted-chat-running.md)
 2026-12-12 · T-177 Bảng chú ý nhiều chat: chip TitleBar "n waiting · n running · n new", danh sách kèm câu AI hỏi, dòng câu hỏi ở lịch sử · PR #293 · [chi tiết](tasks/archive/T-177-attention-board.md)
 2026-12-12 · T-189 QR cho link ghép điện thoại ở Settings → Phone (thư viện `qrcode-generator`) · PR #289
