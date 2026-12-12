@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-177-attention-board
-pr:
+pr: 293
 created: 2026-12-09
 updated: 2026-12-12
 ---
