@@ -58,6 +58,8 @@ export type ClientEvent =
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
   | { type: "question_resolved"; request_id: string }
+  /** A permission card ended without an answer (countdown ran out, Stop, turn ended): every client closes it (T-193). */
+  | { type: "permission_expired"; request_id: string }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
@@ -2210,7 +2212,10 @@ export class SessionManager {
       };
       if (countdownSec) {
         timer = setTimeout(() => {
-          if (s.pending.delete(requestId)) resolve("deny");
+          if (s.pending.delete(requestId)) {
+            resolve("deny");
+            this.emit(s, { type: "permission_expired", request_id: requestId });
+          }
         }, countdownSec * 1000);
       }
       s.pending.set(requestId, { resolve: done, callId: call.callId });
@@ -2813,10 +2818,15 @@ export class SessionManager {
   /** Expire every waiting card (turn ended, Stop, chat closed): each becomes a deny, never an allow (T-107). */
   private denyPending(s: Session): void {
     s.cardGen++;
+    const permIds = [...s.pending.keys()];
+    const questionIds = [...s.questions.keys()];
     for (const p of s.pending.values()) p.resolve("expired");
     s.pending.clear();
     for (const q of s.questions.values()) q.resolve(null);
     s.questions.clear();
+    // Clients close the cards the core ended on its own (T-193).
+    for (const id of permIds) this.emit(s, { type: "permission_expired", request_id: id });
+    for (const id of questionIds) this.emit(s, { type: "question_resolved", request_id: id });
   }
 
   private async record(s: Session, call: ToolCall, v: Verdict | null, level: Level | "error", action: "allow" | "deny", by: DecisionBy, extra: Record<string, unknown> = {}): Promise<void> {

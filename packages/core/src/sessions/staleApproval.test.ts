@@ -161,6 +161,35 @@ describe("approval cards when the CLI dies or restarts (T-107)", () => {
     expect(t.events.slice(done).some((e) => e.type === "permission")).toBe(false);
   });
 
+  it("T-193: a permission card the core ends on its own (turn over) is closed on every client", async () => {
+    const t = setup();
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.prompt(sid, "install it");
+    const p1 = t.cli.procs[0]!;
+    const asked = p1.ask(shell("c1", "npm install lodash"));
+    const card = await t.next((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    p1.crash();
+    await expect(asked).resolves.toMatchObject({ action: "deny" });
+    expect(t.events).toContainEqual({ type: "permission_expired", request_id: card.request_id });
+  });
+
+  it("T-193: a question card the core ends on its own (turn over) is closed on every client", async () => {
+    const t = setup();
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.prompt(sid, "ask me");
+    const p1 = t.cli.procs[0]!;
+    const withDescriptions = question("q1");
+    withDescriptions.name = "ask_user";
+    withDescriptions.args = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A", description: "a" }, { label: "B", description: "b" }], multiSelect: false }] };
+    const asked = p1.ask(withDescriptions);
+    const q = await t.next((e) => e.type === "question");
+    if (q.type !== "question") throw new Error("unreachable");
+    p1.crash();
+    await expect(asked).resolves.toMatchObject({ action: "deny" });
+    expect(t.events).toContainEqual({ type: "question_resolved", request_id: q.request_id });
+  });
+
   it("a question asked as the CLI dies shows no card after the turn ended and is skipped", async () => {
     const t = setup();
     const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws });

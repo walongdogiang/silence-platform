@@ -1066,6 +1066,9 @@ export function App() {
       } else if (ev.type === "question_resolved") {
         // Answered in another client (the phone) or here: close that card, with no "expired" note (T-015).
         if (questionsRef.current[sid]?.request_id === ev.request_id) setQuestionFor(sid, null);
+      } else if (ev.type === "permission_expired") {
+        // The core ended the card itself (countdown ran out, Stop): close it, with no "expired" note (T-193).
+        if (permsRef.current[sid]?.request_id === ev.request_id) setPermFor(sid, null);
       } else if (ev.type === "user_prompt") {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();

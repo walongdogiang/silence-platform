@@ -50,6 +50,12 @@ describe("phone chat view (T-015.2)", () => {
     expect(v.questions).toEqual([]);
   });
 
+  it("a permission card the core ended on its own is closed", () => {
+    let v = applyEvent({ ...EMPTY_VIEW, running: true }, { type: "permission", request_id: "p", name: "Bash", input: {}, reason: "" });
+    v = applyEvent(v, { type: "permission_expired", request_id: "p" });
+    expect(v.permission).toBeNull();
+  });
+
   it("shows a permission wait until the AI moves on, and the queue state", () => {
     let v = applyEvent({ ...EMPTY_VIEW, running: true }, { type: "permission", request_id: "p", name: "Bash", input: {}, reason: "" });
     expect(v.permission).toBe("Bash");
