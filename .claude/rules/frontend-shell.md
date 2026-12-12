@@ -2,13 +2,13 @@
 paths:
   - "apps/studio/src/renderer/App.tsx"
   - "apps/studio/src/renderer/styles.css"
-  - "apps/studio/src/renderer/components/{TitleBar,ChatTabBar,ChatHistoryPanel,chatMenu,ChatPane,DiffPane,SidePanel,PreviewPane,Explorer,VsCodeButton}.tsx"
-  - "apps/studio/src/renderer/{fileTree,fileIcons,monaco,syntax}.ts"
+  - "apps/studio/src/renderer/components/{TitleBar,AttentionChip,ChatTabBar,ChatHistoryPanel,chatMenu,ChatPane,DiffPane,SidePanel,PreviewPane,Explorer,VsCodeButton}.tsx"
+  - "apps/studio/src/renderer/{attention,fileTree,fileIcons,monaco,syntax}.ts"
 ---
 
 # Shell
 
-- Full-width titlebar (logo, File…Help, ← →, folder name, Toggle Primary Side Bar, Toggle Panel, Preview, Chat, Metrics, Settings, − □ ×). Chat icon sits right after the panel toggle. Metrics icon (only while the TS core runs) opens the Metrics page. No left vertical activity bar.
+- Full-width titlebar (logo, File…Help, ← →, folder name, attention chip, Toggle Primary Side Bar, Toggle Panel, Preview, Chat, Metrics, Settings, − □ ×). Chat icon sits right after the panel toggle. Metrics icon (only while the TS core runs) opens the Metrics page. No left vertical activity bar.
 - PanelRight (Ctrl+J) toggles the pane column: the outermost right column of the shell, after chat + history (never between them). No bottom panel. Tabs: Terminal, Output, Preview, Agent browser, Problems/Debug (stub). Resizable from its left edge (`silence.shell.paneWidth`), maximize hides the Chat Workspace, close. It does not hide the composer. Open/closed and the active tab are per chat (`paneByChat.ts`, `silence.shell.paneByChat`; a new chat starts closed). Terminal content is per chat (`terminalBuffers.ts`): background output is kept, switching chats resets the xterm and replays that chat's buffer; the shell gets the pane's size (`terminal.resize`).
 - Preview (Globe icon, Ctrl+Shift+B): main owns one `WebContentsView` (sandbox, no preload, in-memory partition, loopback only, permissions denied, downloads cancelled); the renderer draws the toolbar + a placeholder and sends bounds. Hide the view while a dialog/menu/toast overlaps it. Localhost links in chat and Ports URLs open here; Ctrl+click opens the system browser.
 - Chat icon toggles the entire Chat Workspace. Hidden = empty main, titlebar remains.
@@ -23,4 +23,5 @@ paths:
 - Persist `silence.shell.view` (`chat` | `hidden`), `silence.shell.openTabs`, other `silence.shell.*`, and `silence.chat.history`. Opening a thread shows Chat Workspace, composer, and focuses it.
 - `.log { min-height: 0 }` so the empty hub cannot clip the composer.
 - Core state (T-155): main sends `{ core_state: { running, restarting, code? } }` on `silence-event` and answers `core.status` / `core.restart` itself. `running: false` ends every running turn with an error and drops every approval/question card; `CoreBanner` sits above the composer while the core is down (spec: `docs/frontend/composer.md` → Lõi dừng). Do not add a preload method for it.
+- Attention (T-177): `attention.ts → chatAttention` is the only source for the titlebar chip (`AttentionChip.tsx`) and the history dots; do not rebuild run/wait state elsewhere. Waiting = permission card (not expired, not stopping), question, or plan with no turn running; only a question shows text (history second line, chip list). Plans are per session (`plans`); a new turn in that chat closes its plan card. The chip list reuses `ChatMenu` so Preview hides under it. Spec: `docs/frontend/status.md` → Bảng chú ý.
 - Keep graphite + copper tokens (`docs/frontend/tokens.md`).

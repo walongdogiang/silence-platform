@@ -9,6 +9,8 @@ export type MenuItem =
   | {
       id: string;
       label: string;
+      /** Muted second line (the attention list puts the AI's question here, T-177). */
+      detail?: string;
       icon: ReactNode;
       kbd?: string;
       danger?: boolean;
@@ -24,7 +26,7 @@ function isRect(a: MenuAnchor): a is DOMRect {
 }
 
 /** Fixed position next to the anchor (never clipped by a scroller); flips up / left near the window edge. */
-export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose: (refocus: boolean) => void }) {
+export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose: (refocus: boolean) => void; className?: string; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<CSSProperties>({ position: "fixed", top: 0, left: 0, visibility: "hidden" });
 
@@ -88,7 +90,7 @@ export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose
   }, [props]);
 
   return (
-    <div ref={ref} className="history-menu" role="menu" style={pos}>
+    <div ref={ref} className={`history-menu${props.className ? ` ${props.className}` : ""}`} role="menu" aria-label={props.label} style={pos}>
       {props.items.map((x, i) =>
         x === "divider" ? (
           <hr key={`d${i}`} className="history-menu-sep" />
@@ -97,12 +99,19 @@ export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose
             key={x.id}
             type="button"
             role="menuitem"
-            className={`history-menu-item${x.danger ? " danger" : ""}`}
+            className={`history-menu-item${x.danger ? " danger" : ""}${x.detail ? " has-desc" : ""}`}
             disabled={x.disabled}
             onClick={x.run}
           >
             {x.icon}
-            <span>{x.label}</span>
+            {x.detail ? (
+              <span className="msg-menu-text">
+                <span>{x.label}</span>
+                <span className="msg-menu-desc">{x.detail}</span>
+              </span>
+            ) : (
+              <span>{x.label}</span>
+            )}
             {x.kbd ? <kbd>{x.kbd}</kbd> : <i />}
           </button>
         ),

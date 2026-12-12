@@ -61,12 +61,17 @@ describe("parallel chats", () => {
   it("the history marks every running chat, waiting ones apart", () => {
     const out = renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatHistoryPanel workspace="D:/w" threads={[thread("a", "First"), thread("b", "Second"), thread("c", "Third")]} activeId="a" onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} onToggle={noop} runStates={{ a: "running", b: "waiting" }} />
+        <ChatHistoryPanel workspace="D:/w" threads={[thread("a", "First"), thread("b", "Second"), thread("c", "Third")]} activeId="a" onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} onToggle={noop} attention={{ a: { state: "running" }, b: { state: "waiting", kind: "perm" }, c: { state: "waiting", kind: "question", reason: "Postgres or SQLite?" } }} />
       </LangContext.Provider>,
     );
     expect((out.match(/history-dot on running/g) ?? []).length).toBe(1);
-    expect((out.match(/history-dot on waiting/g) ?? []).length).toBe(1);
+    expect((out.match(/history-dot on waiting/g) ?? []).length).toBe(2);
     expect((out.match(/run-ind sm working/g) ?? []).length).toBe(1);
+    // Only a question shows text under the title (T-177); a permission card stays a dot.
+    expect((out.match(/class="history-reason"/g) ?? []).length).toBe(1);
+    expect(out).toContain(">Postgres or SQLite?</span>");
+    expect(out).toContain('title="Waiting for your answer"');
+    expect(out).toContain('title="Waiting for your approval"');
   });
 
   it("turns at once default to 2 and stay within 1..4", () => {

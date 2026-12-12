@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
   Workflow, TerminalSquare } from "lucide-react";
+import type { ChatAttention } from "../attention";
 import {
   useEffect,
   useMemo,
@@ -179,7 +180,7 @@ const GROUP_LABEL: Record<GroupId, MsgKey> = {
 
 const GROUP_ORDER: DayGroup[] = ["today", "yesterday", "week", "older"];
 
-function relativeTime(ts: number, now: number): string {
+export function relativeTime(ts: number, now: number): string {
   const sec = Math.max(0, Math.round((now - ts) / 1000));
   if (sec < 60) return `${Math.max(1, sec)}s`;
   const min = Math.round(sec / 60);
@@ -366,12 +367,8 @@ export function ChatHistoryPanel(props: {
   workspace: string;
   threads: ChatThread[];
   activeId: string;
-  /** Trạng thái lượt của thread đang mở: chấm nhấp nháy (running) hoặc copper (waiting = chờ duyệt quyền). */
-  runState?: "running" | "waiting";
-  /** Thread đang chạy lượt (có thể không phải thread đang mở). Mặc định = `activeId`. */
-  runId?: string;
-  /** Every running thread (roadmap 1.11: several at once); wins over `runState` / `runId`. */
-  runStates?: Record<string, "running" | "waiting">;
+  /** Per thread: running (star), waiting for the user (copper dot; a question adds its text), new (`attention.ts`, T-177). */
+  attention?: Record<string, ChatAttention>;
   onNewChat: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
@@ -469,19 +466,22 @@ export function ChatHistoryPanel(props: {
     });
     return items;
   }
-  const runId = props.runId ?? props.activeId;
-  const stateOf = (id: string) => (props.runStates ? props.runStates[id] : id === runId ? props.runState : undefined);
+  const attOf = (id: string) => props.attention?.[id];
+  const stateOf = (id: string) => {
+    const s = attOf(id)?.state;
+    return s === "running" || s === "waiting" ? s : undefined;
+  };
   const dotClass = (id: string) => {
     const state = stateOf(id);
     if (state) return `history-dot on ${state}`;
     return id === props.activeId ? "history-dot on" : "history-dot";
   };
-  const dotTitle = (id: string) =>
-    stateOf(id)
-      ? stateOf(id) === "waiting"
-        ? tr("history.waiting")
-        : tr("history.running")
-      : undefined;
+  const dotTitle = (id: string) => {
+    const a = attOf(id);
+    if (a?.state === "running") return tr("history.running");
+    if (a?.state !== "waiting") return undefined;
+    return a.kind === "question" ? tr("history.waitingQuestion") : a.kind === "plan" ? tr("history.waitingPlan") : tr("history.waiting");
+  };
   const [editingId, setEditingId] = useState("");
   const [draft, setDraft] = useState("");
 
@@ -595,6 +595,7 @@ export function ChatHistoryPanel(props: {
             </span>
             <strong>{shownTitle(t.title, tr)}</strong>
             <em>{copiedId === t.id ? tr("common.copied") : relativeTime(t.updatedAt, now)}</em>
+            {attOf(t.id)?.reason ? <span className="history-reason">{attOf(t.id)!.reason}</span> : null}
           </button>
         )}
         <button

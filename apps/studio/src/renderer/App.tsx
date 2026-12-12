@@ -88,6 +88,7 @@ import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
+import { chatAttention, type PendingPerm } from "./attention";
 
 /** Write the pending chat history (if any) to localStorage and clear it. */
 function flushHistory(pending: { current: ChatThread[] | null }) {
@@ -360,10 +361,20 @@ export function App() {
   /** Last file diff and the chat it belongs to: another chat (e.g. after deleting this one) never shows it (T-142). */
   const [chatDiff, setChatDiff] = useState<ChatDiff | null>(null);
   const diff = diffFor(chatDiff, sessionId);
-  const [plan, setPlan] = useState<string | null>(null);
+  /** Plan cards waiting for Approve, per session (T-177: a background chat's plan counts as waiting too). */
+  const [plans, setPlans] = useState<Record<string, string>>({});
+  const setPlanFor = (sid: string, md: string | null) =>
+    setPlans((all) => {
+      if (md === null) {
+        if (!(sid in all)) return all;
+        const { [sid]: _gone, ...rest } = all;
+        return rest;
+      }
+      return { ...all, [sid]: md };
+    });
   /** Pending permission card per session (several chats can run at once, roadmap 1.11). */
-  const [perms, setPerms] = useState<Record<string, Perm>>({});
-  const setPermFor = (sid: string, p: Perm | null) =>
+  const [perms, setPerms] = useState<Record<string, PendingPerm>>({});
+  const setPermFor = (sid: string, p: PendingPerm | null) =>
     setPerms((all) => {
       if (!p) {
         if (!(sid in all)) return all;
@@ -394,6 +405,15 @@ export function App() {
   const [permError, setPermError] = useState(false);
   /** Run pulse per running session (roadmap 1.11: several turns can run at once; the core queues). */
   const [runs, setRuns] = useState<Record<string, RunMeter>>({});
+  /** Re-render when the next countdown permission card expires, so the titlebar chip stops counting it (T-177). */
+  const [attentionNow, setAttentionNow] = useState(() => Date.now());
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...Object.values(perms).map((p) => (p.expiresAt && p.expiresAt > now ? p.expiresAt : Infinity)));
+    if (next === Infinity) return;
+    const id = window.setTimeout(() => setAttentionNow(Date.now()), next - now + 50);
+    return () => window.clearTimeout(id);
+  }, [perms, attentionNow]);
   /** Permission mode the user picked (Auto by default); sent with every turn. docs/security/permissions.md */
   const [permMode, setPermMode] = useState<UiPermMode>(() => loadPermMode());
   /** Settings → Permissions → "Allow Bypass permissions mode" (off by default). */
@@ -469,6 +489,7 @@ export function App() {
   const run: RunMeter | null = runs[sessionId] ?? null;
   const perm: Perm | null = perms[sessionId] ?? null;
   const question: QuestionReq | null = questions[sessionId] ?? null;
+  const plan: string | null = plans[sessionId] ?? null;
   /** Start / update / end the run pulse of one session. */
   const startRunFor = (sid: string, at: number) => setRuns((all) => ({ ...all, [sid]: startRun(at) }));
   const updateRunFor = (sid: string, fn: (m: RunMeter | null) => RunMeter | null) =>
@@ -497,8 +518,6 @@ export function App() {
       return { ...rest, [newId]: m! };
     });
   };
-  /** Plan nộp lúc thread không mở (hoặc đang mở rồi rời đi): giữ theo session, hiện lại khi mở thread. */
-  const pendingPlanRef = useRef(new Map<string, string>());
   const lastPromptRef = useRef("");
   /** Thread đã gửi `chat.title` trong phiên này — chống gọi trùng / gọi lại sau lỗi. */
   const titleRequestedRef = useRef(new Set<string>());
@@ -1017,11 +1036,8 @@ export function App() {
           setLines((xs) => [...xs, { kind: "mode_suggest", mode: ev.mode as SessionMode, reason: ev.reason, prompt }]);
         }
       } else if (ev.type === "plan") {
-        if (here) setPlan(ev.markdown);
-        else {
-          pendingPlanRef.current.set(sid, ev.markdown);
-          flagBg();
-        }
+        setPlanFor(sid || sessionIdRef.current, ev.markdown);
+        if (!here) flagBg();
       } else if (ev.type === "diff") {
         const fileDiff = { path: ev.path, before: ev.before, after: ev.after, applied: ev.applied === true };
         tr.files = [...tr.files.filter((f) => f.path !== ev.path), fileDiff];
@@ -1045,6 +1061,7 @@ export function App() {
         Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.text });
         const note = ev.images ? `\n\n${t("remote.promptImages", { n: ev.images })}` : "";
         setLines((xs) => [...xs, { kind: "user", text: ev.text + note, at }]);
+        setPlanFor(sid, null);
         startRunFor(sid, at);
       } else if (ev.type === "mode_changed") {
         // Claude switched itself (EnterPlanMode, plan approved): the mode menu follows the open thread.
@@ -1059,6 +1076,8 @@ export function App() {
           reason: ev.reason,
           risk: ev.risk,
           ...(ev.preview ? { preview: ev.preview } : {}),
+          // The core refuses a countdown card on its own and sends nothing: stop counting it as waiting then (T-177).
+          ...(ev.risk?.countdown_s ? { expiresAt: Date.now() + ev.risk.countdown_s * 1000 } : {}),
         });
         flagBg();
         // Cửa sổ không ở phía trước thì báo ra desktop. Chỉ gửi lý do (không gửi lệnh).
@@ -1378,11 +1397,9 @@ export function App() {
       setDraftPick(null);
       setDraftReviewers(null);
     }
-    stashPlan();
     setActiveThreadId(id);
     switchSession(liveSessionId);
     setLines(initial);
-    setPlan(null);
     setChatDiff(null);
     setPrompt("");
     setImages([]);
@@ -1535,7 +1552,7 @@ export function App() {
     const r = await cutEngineHistory(lines, userLine, files);
     if (!r) return;
     setLines(lines.slice(0, userLine));
-    setPlan(null);
+    setPlanFor(sessionId, null);
     setChatDiff(null);
     setPermFor(sessionId, null);
     tracksRef.current.delete(sessionId);
@@ -1605,7 +1622,7 @@ export function App() {
         ...(choice.instructions ? { instructions: choice.instructions } : {}),
       })) as { summary: string; from_turn: number; to_turn: number };
       setLines(summarizeLines(before, userLine, range, r.summary, r.to_turn - r.from_turn + 1, Date.now()));
-      setPlan(null);
+      setPlanFor(sid, null);
       setPermFor(sid, null);
       if (range === "from") {
         setPrompt((p) => rewindPrompt(target.text, p));
@@ -1754,20 +1771,13 @@ export function App() {
     setThreads((xs) => xs.map((x) => (x.id === activeThreadId ? syncThread(x, lines, sessionId) : x)));
   }
 
-  /** Rời thread đang mở: plan chưa duyệt đi theo session của nó, mở lại thread thì hiện lại. */
-  function stashPlan() {
-    if (plan && sessionIdRef.current) pendingPlanRef.current.set(sessionIdRef.current, plan);
-  }
-
-  /** Mở thread `t` trong khung chat. Card quyền (`perm`) không xoá: nó gắn session và chỉ hiện ở thread của nó. */
+  /** Mở thread `t` trong khung chat. Card quyền, câu hỏi và plan không xoá: chúng gắn session và chỉ hiện ở thread của nó. */
   function showThread(t: ChatThread) {
-    stashPlan();
+    // Every way of opening a chat (tab close, delete, auto-pick) marks it read, not only `selectThread` (T-177).
+    if (t.unread) patchThread(t.id, { unread: false });
     setActiveThreadId(t.id);
     switchSession(t.sessionId);
     setLines(t.lines);
-    const pending = pendingPlanRef.current.get(t.sessionId) ?? null;
-    pendingPlanRef.current.delete(t.sessionId);
-    setPlan(pending);
     setChatDiff(null);
     setPrompt("");
     setImages([]);
@@ -1808,11 +1818,9 @@ export function App() {
       showThread(next);
       return;
     }
-    stashPlan();
     setActiveThreadId("");
     switchSession("");
     setLines([]);
-    setPlan(null);
     setChatDiff(null);
   }
 
@@ -1951,6 +1959,8 @@ export function App() {
       setPrompt("");
       setImages([]);
     }
+    // A new turn answers the plan card in words ("go ahead", feedback): close it (T-177).
+    setPlanFor(sessionId, null);
     const startedAt = Date.now();
     tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, mode: turnMode });
     const plan = planningStep();
@@ -2230,7 +2240,7 @@ export function App() {
   async function approvePlan() {
     if (!sessionId || busy) return;
     // Claude has left plan mode already (its ExitPlanMode is allowed): ask it to implement in Agent mode.
-    setPlan(null);
+    setPlanFor(sessionId, null);
     setMode("agent");
     void send(t("app.approvePlanMsg"), "agent");
   }
@@ -2323,12 +2333,8 @@ export function App() {
     void send(n.text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, sessionId]);
-  /** History dots: every running chat, waiting when its permission card is up. */
-  const runStates: Record<string, "running" | "waiting"> = {};
-  for (const x of threads) {
-    const m = runs[x.sessionId];
-    if (m) runStates[x.id] = perms[x.sessionId] && !m.stopping ? "waiting" : "running";
-  }
+  /** Titlebar chip + history dots: which chats wait for the user, run, or finished unseen (T-177). */
+  const attention = chatAttention({ threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, now: attentionNow });
 
   const composerEl = (
     <Composer
@@ -2560,6 +2566,8 @@ export function App() {
       ) : null}
       <TitleBar
         wsName={wsName}
+        attention={attention}
+        onOpenChat={selectThread}
         chatHidden={chatHidden}
         panelOpen={panelOpen}
         explorerOpen={explorerOpen}
@@ -2694,7 +2702,7 @@ export function App() {
             workspace={workspace}
             threads={threads}
             activeId={activeThreadId}
-            runStates={runStates}
+            attention={attention.byId}
             onNewChat={() => void newChat()}
             onSelect={selectThread}
             searchMessages={

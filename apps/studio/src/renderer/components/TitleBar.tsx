@@ -1,6 +1,8 @@
 import { ArrowLeft, ArrowRight, FlaskConical, Globe, MessageSquare, Minus, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
+import type { AttentionSummary } from "../attention";
+import { AttentionChip } from "./AttentionChip";
 import { useT, type MsgKey } from "../i18n";
 
 type MenuId = "file" | "edit" | "selection" | "view" | "go" | "run" | "terminal" | "help";
@@ -18,6 +20,9 @@ const MENU_LABELS: { id: MenuId; label: MsgKey }[] = [
 
 export function TitleBar(props: {
   wsName: string;
+  /** Chats that wait / run / finished unseen in this folder (T-177); the chip hides while all are 0. */
+  attention?: AttentionSummary;
+  onOpenChat?: (threadId: string) => void;
   chatHidden: boolean;
   panelOpen: boolean;
   explorerOpen: boolean;
@@ -140,6 +145,7 @@ export function TitleBar(props: {
       <div className="chrome-title">{props.wsName}</div>
 
       <div className="chrome-right no-drag">
+        {props.attention && props.onOpenChat ? <AttentionChip summary={props.attention} onOpen={props.onOpenChat} /> : null}
         <button
           type="button"
           className={`chrome-icon ${props.explorerOpen ? "on" : ""}`}
