@@ -9,7 +9,7 @@ size: S
 model: sonnet
 depends: []
 branch: fix/T-082-tree-follows-worktree
-pr:
+pr: 298
 created: 2026-12-12
 updated: 2026-12-12
 ---
