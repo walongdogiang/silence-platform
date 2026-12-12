@@ -70,6 +70,10 @@ Không công cụ nào tự bảo vệ được `main` ở phía server. Họ gi
 - Máy tắt thì việc sửa dừng, nhưng PR vẫn hiện "offline", không ai bị hiểu nhầm.
 - Bảng "Đang chạy" gộp với S4 Background tasks (`frontend/status.md`), không tạo panel riêng.
 
+## Cập nhật 2026-12-12 (T-101)
+
+Phần "xem" đã có trước Watch: sổ PR chỉ-xem của lõi (`packages/core/src/github/prs.ts`, `prs.json`, RPC `pr.list` / `pr.changed`) gắn PR vào chat khi chat chạy `gh pr create`, đọc trạng thái bằng `gh` theo nhịp của spec, không gọi model, và hiện huy hiệu ở lịch sử chat. Bản ghi khoá theo URL, `sessions[]` đóng vai `linked_sessions`. Sổ này là lớp ảnh chụp: khi làm T-009, Watch dựng trên nó (thêm policy, lease, incident; một Watch còn sống thì vẫn theo dõi dù chat bị xoá — quyết định 2), không chạy hai bộ poll song song.
+
 ## Lộ trình
 
 Mỗi bước một PR. Bước 2–3 có giá trị độc lập. Đến hết bước 7 đã chỉ báo được trạng thái (chưa sửa), và đó là bước giải quyết rủi ro chính.

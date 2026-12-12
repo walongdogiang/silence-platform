@@ -29,6 +29,7 @@ const PASS = new Set([
   "metrics.summary",
   "models.list",
   "permissions.rules",
+  "pr.list",
   "profile.status",
   "session.abort",
   "session.answer",

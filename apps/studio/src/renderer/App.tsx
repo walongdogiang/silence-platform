@@ -82,7 +82,8 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { CliId, ContextUsage, ModelInfo, ReviewerPick, SessionEvent } from "./types";
+import type { CliId, ContextUsage, ModelInfo, PrInfo, ReviewerPick, SessionEvent } from "./types";
+import { prsByThread } from "./prBadge";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
@@ -420,6 +421,8 @@ export function App() {
   const [bypassEnabled, setBypassEnabled] = useState<boolean>(() => loadBypassEnabled());
   /** The TS core answers (`core.status`); every chat needs it, Bypass and rules say so when it is down. */
   const [coreOn, setCoreOn] = useState(false);
+  /** PRs the chats opened (T-101), from `pr.list` / `pr.changed`; the history rail draws their badges. */
+  const [prs, setPrs] = useState<PrInfo[]>([]);
   /** The core is down (T-155): the core banner shows, with "Restart core" unless it restarts by itself. */
   const [coreDown, setCoreDown] = useState<CoreDown | null>(null);
   /** Main's answer about the core (`core.status`, `core.restart`, `core_state` event). */
@@ -934,6 +937,12 @@ export function App() {
         }
         return;
       }
+      // PRs the chats opened (T-101): main forwards `pr.changed` and its own `pr.list` on each core start.
+      const prChanged = (payload as { pr_changed?: { prs?: PrInfo[] } }).pr_changed;
+      if (prChanged) {
+        if (Array.isArray(prChanged.prs)) setPrs(prChanged.prs);
+        return;
+      }
       const p = payload as { session_id?: string; event?: SessionEvent };
       const ev = p.event;
       if (!ev) return;
@@ -1224,6 +1233,22 @@ export function App() {
     loadModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // PR badges (T-101): read the list whenever the core comes up (a renderer reload misses main's first push).
+  useEffect(() => {
+    if (!coreOn) return;
+    let live = true;
+    window.silence
+      ?.rpc("pr.list")
+      .then((r) => {
+        const list = (r as { prs?: PrInfo[] } | null)?.prs;
+        if (live && Array.isArray(list)) setPrs(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [coreOn]);
 
   // Codex / agy lists are asked the first time a chat (or Settings) uses that AI (T-132), and again
   // when switching to an AI whose last answer was empty (T-140).
@@ -2351,6 +2376,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, sessionId]);
   /** Titlebar chip + history dots: which chats wait for the user, run, or finished unseen (T-177). */
+  const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
   const attention = chatAttention({ threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, now: attentionNow });
 
   const composerEl = (
@@ -2731,6 +2757,8 @@ export function App() {
               selectThread(threadId);
               setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
             }}
+            prs={prsById}
+            onOpenPr={(url) => void window.silence?.openExternal(url)}
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}

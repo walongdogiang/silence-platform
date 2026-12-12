@@ -140,6 +140,18 @@ Trạng thái mỗi chat, xét từ trên xuống:
 - **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. Chỉ "waiting" màu accent. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
 - Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
 
+## Huy hiệu PR ở lịch sử (T-101)
+
+Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không phải mở GitHub.
+
+- **Gắn PR vào chat:** lõi gắn khi một lệnh shell của chat có `gh pr create` kết thúc và in link `https://github.com/<owner>/<repo>/pull/<n>` (link đầu tiên; lệnh lỗi "already exists: <url>" cũng gắn). Chạy như nhau cho Claude, Codex, agy vì tên tool đã chuẩn hoá về `shell`. Không gắn: `gh pr view` / `gh pr list` (PR khác), PR tạo ngoài chat, `gh pr create` chạy nền (không in link vào kết quả). Fork không mang PR theo; chat được chuyển sang id mới khi mở lại thất bại thì PR đi theo.
+- **Trạng thái:** lõi đọc bằng `gh pr view <url> --json …` (không gọi model): ngay khi gắn, khi một lượt của chat có PR mở kết thúc, rồi theo nhịp `docs/pr-watch.md` → Monitor (60 s khi CI chạy / chưa biết xung đột / lỗi đọc, 5 phút khi rảnh, 15 phút sau 24 giờ không đổi). Merged / closed thì thôi đọc. Đọc lỗi thì giữ kết quả cũ kèm ghi chú.
+- **Hiển thị:** nút nhỏ giữa dòng chat và nút ⋯: icon + `#số`, thêm `+n` khi chat có nhiều PR. Một chữ cho mỗi PR, theo thứ tự: Merged (tím `--pr-merged`, `GitMerge`) · Closed (xám, `GitPullRequestClosed`) · Conflict (đỏ) · CI failed (đỏ) · Draft (xám, `GitPullRequestDraft`) · CI running / Open (xanh lá, `GitPullRequest`). Chưa đọc được lần nào thì mờ.
+- **Nhiều PR:** hiện PR cần chú ý nhất (Conflict/CI failed > CI running/Open > Draft > Merged > Closed; hoà thì PR gắn sau).
+- **Tooltip** (một dòng): `#7 Title · owner/repo · Conflict · +3 −1 — Click to open on GitHub`; nhiều PR: `2 PRs · #9 CI failed · #7 Merged — …`.
+- **Bấm** mở PR đang hiện trên trình duyệt hệ thống (`openExternal`), không mở chat.
+- Code: lõi `packages/core/src/github/prs.ts` (`PrWatch`, `createdPr`), gắn ở `sessions/manager.ts::linkPr`, RPC `pr.list` + thông báo `pr.changed` (`core.ts`); Studio main đăng ký mỗi lần lõi lên (`main/index.ts` → `onUp`); renderer `prBadge.ts`, `ChatHistoryPanel` prop `prs`.
+
 ## Ai quyết định cái gì (3 tầng)
 
 Áp dụng cho mọi dòng trạng thái, theo mẫu của Claude Code:

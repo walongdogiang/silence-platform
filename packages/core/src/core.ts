@@ -17,6 +17,7 @@ import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
+import { PrWatch, type GhRun } from "./github/prs.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -38,6 +39,8 @@ export interface CoreOptions {
   remote?: false | { port?: number; heartbeatMs?: number };
   /** Folder of the phone web app the remote port serves (T-015.2); Studio passes `SILENCE_REMOTE_WEB`. */
   remoteWebDir?: string;
+  /** `gh` for the PR book (T-101); tests pass a fake so no test calls GitHub. */
+  gh?: GhRun;
   /** Port of the remote channel when `remote` is not given (e2e runs next to a real Studio: `SILENCE_REMOTE_PORT`). */
   remotePort?: number;
 }
@@ -45,6 +48,7 @@ export interface CoreOptions {
 export interface Core {
   server: RpcServer;
   sessions: SessionManager;
+  prs: PrWatch;
   remote: RemoteServer;
 }
 
@@ -62,6 +66,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const dataDir = opts.dataDir ?? coreDataDir();
   const terminals = new Terminals(opts.spawnPty);
   const audit = new AuditLog(dataDir);
+  // PRs the chats opened (T-101). Tests never reach GitHub: without an injected `gh` only the Studio core reads.
+  const prs = new PrWatch({
+    file: join(dataDir, "prs.json"),
+    ...(opts.gh ? { gh: opts.gh } : opts.host === "electron-utility" ? {} : { gh: async () => Promise.reject(new Error("gh is off outside Studio")) }),
+  });
   const sessions = new SessionManager({
     backends: opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend(), agy: new AgyBackend({ dataDir: join(dataDir, "agy") }) },
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
@@ -79,6 +88,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     approvals: new RepoApprovals(dataDir),
     onClosed: (id) => terminals.stop(id),
     verifyApprovals: new VerifyApprovals(dataDir),
+    prs,
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
@@ -107,8 +117,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   }));
   // A remote client (T-014) only attaches to a chat running here: a chat only it watched would hide every
   // step from Studio, and its permission cards would wait for an answer the phone cannot give.
-  server.register("session.create", (p, ctx) => {
-    if (ctx.origin !== "remote") return sessions.create(p, ctx);
+  server.register("session.create", async (p, ctx) => {
+    if (ctx.origin !== "remote") {
+      const res = await sessions.create(p, ctx);
+      // The thread moves to a new chat when its old one cannot be reopened: its PRs follow it (T-101).
+      const old = params(p).reopen_session_id;
+      if (res.reopened === false && typeof old === "string" && old !== res.session_id) await prs.rename(old, res.session_id);
+      return res;
+    }
     const id = params(p).reopen_session_id;
     if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "remote clients can only open a chat that is running in Studio");
     return sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
@@ -144,8 +160,21 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.title", (p) => sessions.title(p));
   server.register("session.rename", (p) => sessions.rename(p));
   server.register("session.archive", (p) => sessions.archive(p));
-  server.register("session.delete", (p) => sessions.delete(p));
-  server.register("session.prune", (p) => sessions.prune(p));
+  server.register("session.delete", async (p) => {
+    const res = await sessions.delete(p);
+    await prs.forget(res.deleted);
+    return res;
+  });
+  server.register("session.prune", async (p) => {
+    const res = await sessions.prune(p);
+    await prs.forget(res.deleted);
+    return res;
+  });
+  // PRs the chats opened (T-101); the caller (Studio main, on every core start) then gets `pr.changed`.
+  server.register("pr.list", async (_p, ctx) => {
+    localOnly(ctx);
+    return { prs: await prs.subscribe(ctx.notify) };
+  });
   server.register("session.context", (p) => sessions.context(p));
   server.register("models.list", (p) => sessions.models(p));
   server.register("session.rewind", (p) => sessions.rewind(p));
@@ -263,7 +292,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   const remoteOn = opts.remote !== undefined ? opts.remote !== false : opts.host === "electron-utility";
   if (remoteOn) void remote.start().catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
-  return { server, sessions, remote };
+  return { server, sessions, prs, remote };
 }
 
 function params(p: unknown): Record<string, unknown> {
