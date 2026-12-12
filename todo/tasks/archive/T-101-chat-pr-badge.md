@@ -2,7 +2,7 @@
 id: T-101
 title: Huy hiệu PR gắn vào từng chat ở thanh bên Studio
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [studio, core]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build:
 depends: []
 branch: feat/T-101-chat-pr-badge
-pr:
+pr: 296
 created: 2026-11-30
 updated: 2026-12-12
 ---
@@ -29,10 +29,10 @@ Mỗi chat trong thanh bên Studio hiện huy hiệu PR mà chat đó tạo ra h
 ## Phạm vi sơ bộ
 
 - **Pha design, tra trước (user gõ):** `/search-claude pull request status session sidebar desktop CLI` — CLI có lưu PR gắn với phiên không (transcript, `/ship`, `/steward`), desktop gắn PR vào chat ra sao. Chép khối "Claude làm gì + link" vào đây.
-- **Đã biết (có link):** CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native ([đối chiếu](../../docs/adapters/desktop-parity.md), mục T-009).
+- **Đã biết (có link):** CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native ([đối chiếu](../../../docs/adapters/desktop-parity.md), mục T-009).
 - **Quan sát (chưa có tài liệu):** desktop cho agent các công cụ gắn PR vào phiên (`bind_pr`), đọc trạng thái (`get_status`), bật theo dõi CI; tức là PR gắn với **phiên**, không suy từ nhánh. Cần kiểm lại khi tra.
 - Hướng nếu CLI không có: lõi phát hiện PR khi agent chạy `gh pr create` (hoặc nhánh của worktree có PR), gắn vào chat; poll `gh pr view --json state,mergeable,statusCheckRollup`, không gọi model.
-- Liên quan: T-009 (theo dõi PR + tự sửa, [ADR 0003](../../docs/adr/0003-pr-watch.md): chủ của Watch là PR, chat là nơi xem `linked_sessions`), T-019 (bảng Việc có cột PR/CI). Huy hiệu nên dùng chung nguồn trạng thái PR với T-009 để không poll hai lần.
+- Liên quan: T-009 (theo dõi PR + tự sửa, [ADR 0003](../../../docs/adr/0003-pr-watch.md): chủ của Watch là PR, chat là nơi xem `linked_sessions`), T-019 (bảng Việc có cột PR/CI). Huy hiệu nên dùng chung nguồn trạng thái PR với T-009 để không poll hai lần.
 
 ## Đọc trước
 
@@ -42,7 +42,7 @@ Mỗi chat trong thanh bên Studio hiện huy hiệu PR mà chat đó tạo ra h
 
 ## Bối cảnh
 
-- [ADR 0003](../../docs/adr/0003-pr-watch.md): chủ của theo dõi là **PR**, chat chỉ là nơi xem (`linked_sessions`); monitor không gọi model. T-101 làm phần "xem" theo đúng mô hình đó để T-009 (tự sửa) dùng lại sổ PR.
+- [ADR 0003](../../../docs/adr/0003-pr-watch.md): chủ của theo dõi là **PR**, chat chỉ là nơi xem (`linked_sessions`); monitor không gọi model. T-101 làm phần "xem" theo đúng mô hình đó để T-009 (tự sửa) dùng lại sổ PR.
 - Tra tài liệu Claude (`/search-claude`) **không cần**: theo hướng đa CLI (memory harness 2026-12-04, "CLI nào thiếu thì lõi bù"), bản này nằm ở lõi và chạy như nhau cho Claude, Codex, agy, không dựa vào tính năng riêng của Claude CLI.
 
 ## Thiết kế
@@ -101,7 +101,7 @@ Mỗi chat trong thanh bên Studio hiện huy hiệu PR mà chat đó tạo ra h
 - [x] Huy hiệu: chữ trạng thái, màu, `+n`, tooltip, nằm ngoài nút mở chat — kiểm: `pnpm --filter @silence/studio test` → 548 pass (gồm `prBadge.test.tsx`)
 - [x] Test lõi liên quan — kiểm: `staleApproval.test.ts`, `reopen.test.ts` → xanh
 - [x] Docs/rule — kiểm: `pnpm check:docs`, `pnpm check:rules` → OK
-- [ ] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR
+- [x] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR #296 (`pr-merge.mjs` chỉ merge khi xanh)
 - [ ] (user) Trên Studio thật: chat chạy `gh pr create` → dòng chat hiện `#số` xanh lá; merge → tím; bấm mở đúng PR
 
 ## Phát sinh
