@@ -73,3 +73,10 @@ Mở repo → bật worktree "Always" → gửi một tin → tạo file trong w
 - **CI không chặn test lõi đỏ:** bước "Core (type-check, test, build)" chạy bằng PowerShell nên chỉ xét mã thoát của lệnh cuối. PR #296 có 5 file test đỏ mà vẫn xanh; ở máy các file đó qua (trừ `jsonrpc.test.ts`, thiếu 3 tên lệnh, đã bổ sung trong PR này).
 - Discard worktree dùng chung với chat fork thì xoá luôn thư mục của chat fork (`worktreeDiscard` không kiểm "shared" như khi xoá chat).
 - Chập chờn lúc máy bận: `e2e/approval-expired.spec.ts` (đỏ 1 lần, 5/5 sau đó), test xếp hàng trong `worktrees.test.ts`.
+
+## Nhật ký
+
+### 2026-12-12 · CI đỏ sau khi mở PR
+
+- Phát hiện: `create` tính cwd của chat tách bằng `path.relative(root, cwd)` với `root` do git viết; thư mục mở qua junction hoặc tên rút gọn 8.3 (máy CI: `RUNNER~1`) thì cwd trỏ ra ngoài worktree. Lỗi có sẵn, làm e2e mới đỏ trên CI.
+- Quyết định: dùng `git rev-parse --show-prefix` (`repoPrefix`); test junction đỏ trước, xanh sau; e2e chạy qua TEMP junction → 4 pass; toàn bộ test lõi → 623 pass.

@@ -54,6 +54,15 @@ export async function repoRoot(dir: string): Promise<string | null> {
   return r.ok && r.out ? path.resolve(r.out) : null;
 }
 
+/**
+ * `dir` below the top of its checkout as git sees it (`""` at the top). `path.relative(repoRoot(dir), dir)`
+ * is wrong when `dir` is spelled differently from git's root (junction, 8.3 short name): T-082.
+ */
+export async function repoPrefix(dir: string): Promise<string> {
+  const r = await git(dir, ["rev-parse", "--show-prefix"]);
+  return r.ok ? r.out.replace(/\/+$/, "") : "";
+}
+
 /** The checkout has uncommitted changes (tracked or untracked). */
 export async function isDirty(root: string): Promise<boolean> {
   const r = await git(root, ["status", "--porcelain"]);

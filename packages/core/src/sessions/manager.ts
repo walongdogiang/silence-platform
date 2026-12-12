@@ -14,7 +14,7 @@ import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
-import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -570,7 +570,7 @@ export class SessionManager {
       }
       if (reason) worktree = await createWorktree(root, personal.projectName ?? path.basename(root), reason, this.o.worktreeBase);
     }
-    const workCwd = worktree && root ? path.join(worktree.path, path.relative(root, path.resolve(cwd))) : path.resolve(cwd);
+    const workCwd = worktree && root ? path.join(worktree.path, await repoPrefix(cwd)) : path.resolve(cwd);
     // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
     const split = Boolean(worktree);
     if (!worktree && root) worktree = (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase)) ?? undefined;

@@ -1,7 +1,7 @@
 // Reopening a chat after the app restarted (T-032.2): the core starts again on the same data folder,
 // the renderer still holds the chat's old id, and Claude must continue the same conversation.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -109,6 +109,24 @@ describe("the folder a chat works in (T-082)", () => {
     expect(await folderOf(second, fork.session_id)).toBeNull();
     await second.client.call("fs.unwatch", { workspace: folder });
   }, 120_000);
+
+  // Git spells the repo root its own way (no junction, no 8.3 short name): the split chat's folder
+  // must still be the matching one inside its worktree, not a path built from the two spellings.
+  it("stays inside the worktree when the opened folder is reached through a junction", async () => {
+    const root = repo();
+    mkdirSync(path.join(root, "pkg"));
+    writeFileSync(path.join(root, "pkg", "a.txt"), "a\n");
+    sh(root, "add", "-A");
+    sh(root, "commit", "-q", "-m", "pkg");
+    const link = path.join(tmp("folder-link-"), "shop");
+    symlinkSync(root, link, "junction");
+    const r = run(tmp("folder-data-"), "a");
+    const made = await r.client.call<WithFolder>("session.create", { workspace: path.join(link, "pkg"), worktree: "on" });
+    const folder = path.join(made.worktree!.path, "pkg");
+    expect(made.folder).toBe(folder);
+    expect(r.started[0]!.cwd).toBe(folder);
+    expect(existsSync(path.join(folder, "a.txt"))).toBe(true);
+  }, 60_000);
 
   it("is the opened folder for a plain chat, null for a chat the core does not know", async () => {
     const ws = tmp("folder-ws-");
