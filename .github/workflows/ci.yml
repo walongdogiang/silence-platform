@@ -71,11 +71,14 @@ jobs:
       # Cài đúng phiên bản trong pnpm-lock.yaml (lock đã được commit).
       - name: Install
         run: pnpm install --frozen-lockfile
-      - name: Core (type-check, test, build)
-        run: |
-          pnpm --filter @silence/core typecheck
-          pnpm --filter @silence/core test
-          pnpm --filter @silence/core build
+      # Mỗi lệnh một bước (T-195): trên Windows một khối `run:` nhiều lệnh chỉ lấy mã thoát của lệnh cuối,
+      # nên test lõi đỏ mà job vẫn xanh.
+      - name: Core type-check
+        run: pnpm --filter @silence/core typecheck
+      - name: Core tests
+        run: pnpm --filter @silence/core test
+      - name: Core build
+        run: pnpm --filter @silence/core build
       - name: Type-check
         run: pnpm --filter @silence/studio exec tsc --noEmit -p .
       - name: Unit tests
