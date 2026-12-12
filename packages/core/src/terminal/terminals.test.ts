@@ -101,10 +101,11 @@ describe("Terminals (real node-pty)", () => {
     const t = new Terminals();
     let out = "";
     const marker = "silence-pty-ok";
+    // cols 500: at 120, PowerShell cuts a long temp path to "...\\silence..." in the `pwd` table (T-197).
     try {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`no marker in output: ${out.slice(-500)}`)), 90_000);
-        t.start("s1", { cwd: dir, cols: 120, rows: 30 }, (_id, d) => {
+        t.start("s1", { cwd: dir, cols: 500, rows: 30 }, (_id, d) => {
           out += d;
           // The marker appears once when typed (echo) and again as output; wait for the folder too.
           if (out.split(marker).length > 2 && out.toLowerCase().includes(path.basename(dir).toLowerCase())) {

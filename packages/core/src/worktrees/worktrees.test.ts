@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, StartOptions, UserMessage } from "../backends/types.js";
@@ -197,8 +197,8 @@ describe("parallel sessions", () => {
     await t.client.call("session.abort", { session_id: c.session_id });
     expect(t.events.filter((e) => e.sid === c.session_id).map((e) => e.ev.type)).toEqual(["trace", "done"]);
     t.finish(0);
-    await t.tick();
-    expect(t.sent.map((x) => x.m.text)).toEqual(["A", "B"]);
+    // B starts through the queue after a few file reads and writes: wait for it, not a fixed time (T-197).
+    await vi.waitFor(() => expect(t.sent.map((x) => x.m.text)).toEqual(["A", "B"]), { timeout: 10_000 });
     await expect(t.client.call("core.set_limit", { max: 9 })).resolves.toEqual({ max: 4 });
   });
 
@@ -323,7 +323,7 @@ describe("parallel sessions", () => {
     expect(refs(own.session_id)).toBe("");
     expect(gone(root, own.worktree!)).toBe(true);
     expect(refs(keep.session_id).split("\n")).toHaveLength(3);
-  });
+  }, 120_000); // 9 snapshots of real git: 8 s idle, over 30 s on a loaded machine (T-197)
 
   it("deleting a chat never touches a checkout 5ilence did not make (T-146)", async () => {
     const root = repo();
