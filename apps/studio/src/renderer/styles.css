@@ -4044,6 +4044,12 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   flex: none;
   padding: 0 6px 0 12px;
 }
+.explorer-copy {
+  display: inline-flex;
+  flex: none;
+  margin-right: 4px;
+  color: var(--warning);
+}
 .explorer-title {
   flex: 1;
   min-width: 0;

@@ -3,16 +3,16 @@
 const ABSOLUTE = /^(?:[a-z]:[\\/]|[\\/])/i;
 
 /**
- * Folder + path for the file DiffPane shows. `roots` is `[worktree?, workspace?]`. The core sends diff
- * paths as absolute (maybe inside the chat's worktree): the folder holding it wins. A relative path is
- * a file picked in the workspace. Null = nothing we may open.
+ * Folder + path for the file DiffPane shows. `roots` is `[chat folder?, worktree?, workspace?]`. The
+ * core sends diff paths as absolute (maybe inside the chat's worktree): the folder holding it wins. A
+ * relative path is a file picked in the chat's folder (T-082). Null = nothing we may open.
  */
 export function vscodeTarget(shown: string, roots: (string | undefined)[]): { root: string; path: string } | null {
   const folders = roots.filter((r): r is string => Boolean(r));
   const norm = (p: string) => p.split("\\").join("/").toLowerCase();
   const root = ABSOLUTE.test(shown)
     ? folders.find((r) => norm(shown).startsWith(`${norm(r).replace(/\/+$/, "")}/`))
-    : folders[folders.length - 1];
+    : folders[0];
   return root ? { root, path: shown } : null;
 }
 

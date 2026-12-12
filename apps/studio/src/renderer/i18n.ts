@@ -758,6 +758,7 @@ const en = {
   "explorer.label": "Explorer",
   "explorer.collapseAll": "Collapse folders",
   "explorer.refresh": "Refresh",
+  "explorer.chatCopy": "This chat's own copy (worktree): {path}",
   "vscode.open": "Open in VS Code",
   "vscode.openFolder": "Open folder in VS Code",
   "vscode.failed": "Couldn't open in VS Code: {message}",

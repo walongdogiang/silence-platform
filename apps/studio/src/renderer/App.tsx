@@ -6,7 +6,8 @@ import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel, type PanelTab } from "./components/SidePanel";
 import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
-import { visibleDiff } from "./components/DiffCard";
+import { shownPath, visibleDiff } from "./components/DiffCard";
+import { chatFolder, readRoot } from "./chatFolder";
 import { languageFor } from "./syntax";
 import { loadPaneWidth } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
@@ -433,6 +434,8 @@ export function App() {
   };
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
   const [worktrees, setWorktrees] = useState<Record<string, WorktreeView>>({});
+  /** Folder each chat works in, by session (T-082); `""` = the opened folder, missing = not asked yet. */
+  const [folders, setFolders] = useState<Record<string, string>>({});
   /** Per-chat worktree switch (Auto / Always / Never), by thread; only matters before the first message. */
   const [wtModes, setWtModes] = useState<Record<string, WorktreeMode>>({});
   /** Merge card of the open chat: what its worktree changed; dismissed by "Keep branch" until it changes. */
@@ -1382,7 +1385,7 @@ export function App() {
     // Chọn mode trong Settings là B4. Engine cũ (protocol < 0.1.9) chưa biết `balanced` → lùi về `ask`.
     const create = (permission: string) =>
       window.silence.rpc("session.create", { workspace: dir, model: start.model, ...(start.effort !== "auto" ? { effort: start.effort } : {}), mode, permission, ...extra }) as Promise<Created>;
-    type Created = { session_id: string; worktree?: WorktreeView | null; reopened?: boolean; shared_with_running?: boolean };
+    type Created = { session_id: string; folder?: string; worktree?: WorktreeView | null; reopened?: boolean; shared_with_running?: boolean };
     let created: Created;
     try {
       created = await create(permEff);
@@ -1394,6 +1397,8 @@ export function App() {
     // Reopening a chat of an earlier run (core, T-032.2): say when Claude starts over or shares the folder.
     if (extra.reopen_session_id && created.reopened === false) setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.reopenLost")}`]);
     if (created.shared_with_running) setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.reopenShared")}`]);
+    // Known before the chat is shown, so its files never flash from another folder (T-082).
+    if (created.folder) setFolders((all) => ({ ...all, [created.session_id]: created.folder! }));
     if (created.worktree) {
       const w = created.worktree;
       setWorktrees((all) => ({ ...all, [created.session_id]: w }));
@@ -1558,7 +1563,7 @@ export function App() {
   /** Files on disk changed under the editor: read the open one again. */
   async function reloadOpenFile() {
     if (!file) return;
-    const fr = (await window.silence.rpc("fs.read", { workspace, path: file }).catch(() => null)) as { text?: string } | null;
+    const fr = (await window.silence.rpc("fs.read", { workspace: readRoot(file, diffRoots), path: file }).catch(() => null)) as { text?: string } | null;
     if (typeof fr?.text === "string") setFileText(fr.text);
   }
 
@@ -1961,10 +1966,12 @@ export function App() {
 
   async function openFile(rel: string, line?: number) {
     if (!workspace) return;
+    const dir = chatDir;
+    const root = readRoot(rel, diffRoots);
     if (isImagePath(rel)) {
       // Ảnh không đọc được dạng chữ: mở lightbox (xem, copy, lưu).
       try {
-        const img = await readWorkspaceImage(workspace, rel);
+        const img = await readWorkspaceImage(root, rel);
         setLightbox({ images: [img.data_url], index: 0 });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -1974,7 +1981,10 @@ export function App() {
     }
     try {
       // Đọc trước rồi mới đặt file: chip trong câu trả lời có thể trỏ tới file không tồn tại.
-      const r = (await window.silence.rpc("fs.read", { workspace, path: rel })) as { text: string };
+      const r = (await window.silence.rpc("fs.read", { workspace: root, path: rel })) as { text: string };
+      // The user moved to a chat in another folder meanwhile: this text is not its file (T-082).
+      if (chatDirRef.current !== dir) return;
+      fileFromRef.current = dir;
       setFile(rel);
       setReviewOpen(true);
       setFileText(r.text);
@@ -2130,6 +2140,7 @@ export function App() {
     try {
       await window.silence.rpc("worktree.discard", { session_id: sid });
       setWorktrees(({ [sid]: _gone, ...rest }) => rest);
+      setFolders((all) => ({ ...all, [sid]: "" }));
       setWtStatus(null);
       setLines((xs) => [...xs, { kind: "sys", text: t("wt.discarded") }]);
     } catch (e) {
@@ -2306,28 +2317,68 @@ export function App() {
     return null;
   }
 
-  const diffRoots = [worktrees[sessionId]?.path, workspace || undefined];
-  const paneDiff = visibleDiff(diff, file, diffRoots);
-  const paneLang = languageFor(paneDiff?.path ?? file ?? undefined);
-  // A file view stays put when a diff arrives, so read it again: the agent may just have written it.
+  // The open chat's own folder (T-082): its worktree when split off, else the opened folder.
+  const chatOfWorkspace = threads.find((x) => x.id === activeThreadId)?.workspace;
+  const folderKnown = !sessionId || folders[sessionId] !== undefined;
+  const chatDir = chatFolder(workspace, chatOfWorkspace, sessionId ? folders[sessionId] : "");
+  const chatDirRef = useRef(chatDir);
+  chatDirRef.current = chatDir;
+  /** Folder the file in the code view was read from. */
+  const fileFromRef = useRef("");
+  const worktreeHere = worktrees[sessionId];
+  // Ask the core on every chat switch: a restored chat, or a folder that is gone meanwhile (discard).
   useEffect(() => {
-    if (!file || !workspace) return;
+    if (!coreOn || !sessionId) return;
     let stale = false;
     void window.silence
-      .rpc("fs.read", { workspace, path: file })
+      .rpc("session.folder", { session_id: sessionId })
       .then((r) => {
-        if (!stale) setFileText((r as { text: string }).text);
+        const folder = (r as { folder?: string | null }).folder ?? "";
+        if (!stale) setFolders((all) => (all[sessionId] === folder ? all : { ...all, [sessionId]: folder }));
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!stale) setFolders((all) => (sessionId in all ? all : { ...all, [sessionId]: "" }));
+      });
+    return () => {
+      stale = true;
+    };
+  }, [coreOn, sessionId, worktreeHere]);
+  // First in the list = the chat's folder; relative paths are read from it.
+  const diffRoots = [chatDir || undefined, worktrees[sessionId]?.path, workspace || undefined];
+  /** Folders open in the Explorer, kept across chats: a worktree has the same paths. */
+  const treeOpenRef = useRef({ workspace: "", dirs: { current: new Set<string>() } });
+  if (treeOpenRef.current.workspace !== workspace) treeOpenRef.current = { workspace, dirs: { current: new Set() } };
+  const paneDiff = visibleDiff(diff, file, diffRoots);
+  const paneLang = languageFor(paneDiff?.path ?? file ?? undefined);
+  // A file view stays put when a diff arrives (the agent may just have written it) or the chat's
+  // folder changes (T-082): read it again. A folder without that file closes the view. One effect, so
+  // an older read can never overwrite a newer one.
+  useEffect(() => {
+    if (!file || !chatDir || !folderKnown) return;
+    const moved = fileFromRef.current !== chatDir;
+    let stale = false;
+    void window.silence
+      .rpc("fs.read", { workspace: readRoot(file, diffRoots), path: file })
+      .then((r) => {
+        if (stale) return;
+        fileFromRef.current = chatDir;
+        setFileText((r as { text: string }).text);
+        if (moved) setReveal(null);
+      })
+      .catch(() => {
+        if (stale || !moved) return;
+        setFile(null);
+        setFileText("");
+      });
     return () => {
       stale = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diff]);
-  /** Explorer badges: the open chat's diff (`A` when the file is new). */
+  }, [diff, chatDir, folderKnown, file]);
+  /** Explorer badges: the open chat's diff (`A` when the file is new), relative like the tree. */
   const explorerBadges = useMemo<Record<string, ExplorerBadge>>(
-    () => (diff ? { [diff.path]: diff.before === "" ? "A" : "M" } : {}),
-    [diff],
+    () => (diff ? { [shownPath(diff.path, [chatDir])]: diff.before === "" ? "A" : "M" } : {}),
+    [diff, chatDir],
   );
 
   const wsName = (workspace || threads.find((t) => t.workspace)?.workspace || "")
@@ -2450,7 +2501,7 @@ export function App() {
           sessionId={sessionId}
           hasSession={Boolean(sessionId)}
           wsName={wsName}
-          workspace={workspace || undefined}
+          workspace={chatDir || undefined}
           worktreePath={worktrees[sessionId]?.path}
           diffMergedInto={wtOutcome?.ok && diff && diff === wtMergedDiff ? worktrees[sessionId]?.base : undefined}
           busy={busyHere}
@@ -2654,8 +2705,10 @@ export function App() {
       <div className="shell-row">
       {explorerOpen ? (
         <Explorer
-          key={workspace}
-          workspace={workspace}
+          key={chatDir}
+          workspace={chatDir}
+          chatCopy={chatDir !== workspace}
+          openDirs={treeOpenRef.current.dirs}
           wsName={wsName}
           activePath={reviewOpen ? file : null}
           badges={explorerBadges}
