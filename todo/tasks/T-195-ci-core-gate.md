@@ -46,6 +46,15 @@ tên 8.3 của một thư mục → 12 test đỏ. Đây là lỗi thật của 
 - [ ] `ci-ok` đỏ khi test lõi hỏng — kiểm: lần chạy CI đầu của PR
 - [ ] `ci-ok` xanh ở commit cuối, chạy đủ test lõi — kiểm: log bước `Core tests`
 
+## Nhật ký
+
+### 2026-12-12 · chờ PR #298 · Sonnet
+- Quyết định: phần "chat tách worktree chạy sai thư mục" do PR #298 (T-082) sửa. **Không đẩy 2374e7d nguyên trạng.**
+- Chốt với phiên T-082: #298 chỉ sửa `create` (`repoPrefix`). #299 giữ `createWorktree` trả đường dẫn thật, phần sửa
+  `worktrees.test.ts`, `turnFiles.ts` và test của nó; bỏ sửa `workCwd` trong `manager.ts`.
+- Bước kế: #298 merge → rebase/merge `origin/main`; `jsonrpc.test.ts` sẽ xung đột, giữ bản có `session.folder`;
+  chạy lại 4 file test với `TEMP` 8.3.
+
 ## Phát sinh
 
 - `worktrees.test.ts` "queues turns beyond the limit" đỏ 1/3 lần khi máy tải nặng; CI giờ chặn thật nên có thể cần sửa.
