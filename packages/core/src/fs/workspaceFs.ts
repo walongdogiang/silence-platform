@@ -30,7 +30,7 @@ function inside(root: string, p: string): boolean {
 }
 
 /** Real path of the deepest part of `p` that exists, with the missing rest appended. */
-async function realExistingPrefix(p: string): Promise<string> {
+export async function realExistingPrefix(p: string): Promise<string> {
   const missing: string[] = [];
   let cur = p;
   for (;;) {

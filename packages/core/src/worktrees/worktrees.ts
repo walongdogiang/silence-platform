@@ -76,7 +76,8 @@ export async function createWorktree(root: string, project: string, reason: Work
   const cur = await git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const add = await git(root, ["worktree", "add", "-q", "-b", branchName, dir, "HEAD"]);
   if (!add.ok) throw new Error(`git worktree add failed: ${add.out.slice(0, 300)}`);
-  return { path: dir, branch: branchName, base: cur.ok ? cur.out : "HEAD", baseSha: head.out, root, reason };
+  // Spelled as git reports it later (`base` may be an 8.3 name or a junction), so paths compare equal (T-195).
+  return { path: await realPath(dir), branch: branchName, base: cur.ok ? cur.out : "HEAD", baseSha: head.out, root, reason };
 }
 
 /** Lines of a new (untracked) file, as `git diff` would count them; 0 for binary or unreadable files. */

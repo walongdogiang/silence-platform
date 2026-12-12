@@ -16,11 +16,13 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-195
+Mã tiếp theo: T-196
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+
+- T-195 CI đỏ khi test lõi hỏng · [chi tiết](tasks/T-195-ci-core-gate.md)
 
 
 

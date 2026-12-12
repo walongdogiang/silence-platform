@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -43,9 +43,10 @@ describe("worktrees", () => {
   it("are created outside the repo on a silence/ branch and list what changed", async () => {
     const root = repo();
     const base = tmp("wt-base-");
-    expect(await repoRoot(path.join(root))).toBe(path.resolve(root));
+    // git and the worktree spell paths the real way; the temp folder may not (8.3 name on the CI runner).
+    expect(await repoRoot(path.join(root))).toBe(realpathSync.native(root));
     const w = await createWorktree(root, "shop", "forced", base, "n1");
-    expect(w).toMatchObject({ path: path.join(base, "shop", "n1"), branch: "silence/n1", base: "main", reason: "forced" });
+    expect(w).toMatchObject({ path: path.join(realpathSync.native(base), "shop", "n1"), branch: "silence/n1", base: "main", reason: "forced" });
     expect(path.relative(root, w.path).startsWith("..")).toBe(true);
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
     writeFileSync(path.join(w.path, "new.txt"), "x\ny\nz");
@@ -166,6 +167,19 @@ describe("parallel sessions", () => {
     expect(b.worktree).toMatchObject({ reason: "other_running", branch: expect.stringMatching(/^silence\//) });
     expect(t.started[1]!.cwd).toBe(b.worktree!.path);
     await expect(t.client.call("worktree.status", { session_id: b.session_id })).resolves.toMatchObject({ worktree: { reason: "other_running" }, files: [], commits: 0 });
+  });
+
+  it("a chat opened through a link to the repo works inside its worktree, not beside it (T-195)", async () => {
+    const root = repo();
+    mkdirSync(path.join(root, "sub"));
+    writeFileSync(path.join(root, "sub", "b.txt"), "b\n");
+    sh(root, "add", ".");
+    sh(root, "commit", "-q", "-m", "sub");
+    const link = path.join(tmp("wt-link-"), "via");
+    symlinkSync(root, link, "junction"); // no admin rights needed on Windows; a plain symlink elsewhere
+    const t = setup();
+    const a = await t.client.call<Created>("session.create", { workspace: path.join(link, "sub"), worktree: "on" });
+    expect(t.started[0]!.cwd).toBe(path.join(a.worktree!.path, "sub"));
   });
 
   it("splits when the first chat left uncommitted changes, not when the checkout is clean; on/off force it", async () => {

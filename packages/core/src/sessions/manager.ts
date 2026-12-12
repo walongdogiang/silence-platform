@@ -8,6 +8,7 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
+import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { changedSince, deleteSnapshots, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
@@ -570,7 +571,9 @@ export class SessionManager {
       }
       if (reason) worktree = await createWorktree(root, personal.projectName ?? path.basename(root), reason, this.o.worktreeBase);
     }
-    const workCwd = worktree && root ? path.join(worktree.path, path.relative(root, path.resolve(cwd))) : path.resolve(cwd);
+    // Real paths on both sides: git spells `root` its own way, `cwd` may be an 8.3 name or a junction (T-195).
+    const workCwd =
+      worktree && root ? path.join(worktree.path, path.relative(await realExistingPrefix(root), await realExistingPrefix(path.resolve(cwd)))) : path.resolve(cwd);
     // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
     const split = Boolean(worktree);
     if (!worktree && root) worktree = (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase)) ?? undefined;

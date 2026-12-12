@@ -2,7 +2,7 @@
 // the CLI (Claude: resumed at the entry before the cut; Codex: `thread/revert`; others: a new
 // session); files come back from the core's per-turn git snapshots, whatever CLI or command changed them.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,9 +10,11 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, SessionHandle, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog } from "../store/chatLog.js";
 import { cutPoint } from "./rewind.js";
+import { turnFiles } from "./turnFiles.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -60,6 +62,17 @@ function repo(): string {
   sh(root, "commit", "-q", "-m", "init");
   return root;
 }
+
+describe("turnFiles", () => {
+  it("counts a tool edit made through a link to the repo as the AI's (T-195)", async () => {
+    const root = repo();
+    const link = path.join(tmp("rewind-link-"), "via");
+    symlinkSync(root, link, "junction");
+    expect(await takeSnapshot(link, "c1", 1)).not.toBeNull();
+    writeFileSync(path.join(root, "edited.txt"), "v2\n");
+    expect(await turnFiles(link, "c1", 1, [path.join(link, "edited.txt")])).toMatchObject([{ path: "edited.txt", by: "tool" }]);
+  });
+});
 
 function run(opts: { gitSnapshots?: boolean } = {}) {
   const started: StartOptions[] = [];
