@@ -61,3 +61,4 @@ Chat tách worktree → sửa file → fork → Discard ở chat gốc.
 ### 2026-12-12 · verify
 - Phát hiện: chat chưa được đặt tên thì thông báo ghi "untitled" (e2e bắt được) → lấy dòng đầu tin nhắn đầu.
 - Phát hiện: test T-082 trong `reopen.test.ts` kỳ vọng hành vi cũ → xoá chat fork trước khi Discard.
+- Phát hiện: CI trước PR #299 báo xanh dù test lõi đỏ; Discard từ chat fork vẫn xoá khi đường dẫn ghi khác cách (8.3 / junction) → so đường dẫn thật, thêm test junction (đỏ trước, xanh sau); 5 file test lõi → 103 pass.

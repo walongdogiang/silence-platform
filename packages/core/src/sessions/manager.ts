@@ -14,6 +14,7 @@ import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
+import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
@@ -1559,9 +1560,11 @@ export class SessionManager {
 
   /** Chats other than `id` (open now, or only in their log) that work in the worktree at `dir`. */
   private async otherChatsIn(dir: string, id: string): Promise<string[]> {
-    const open = [...this.sessions.values()].filter((x) => isInside(dir, x.cwd)).map((x) => x.id);
-    const logged = (await this.o.log.list()).filter((r) => isInside(dir, r.cwd)).map((r) => r.id);
-    return [...new Set([...open, ...logged])].filter((x) => x !== id);
+    const chats = [...this.sessions.values(), ...(await this.o.log.list())].filter((c) => c.id !== id);
+    // As real paths: a chat may spell the folder through a junction or a Windows 8.3 name.
+    const real = await realExistingPrefix(dir);
+    const inside = await Promise.all(chats.map(async (c) => isInside(real, await realExistingPrefix(c.cwd))));
+    return [...new Set(chats.filter((_, i) => inside[i]).map((c) => c.id))];
   }
 
   /** What to call those chats in a message to the user: their name, else how their first message starts. */
