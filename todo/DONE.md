@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-12 · T-196 Discard không xoá worktree mà chat khác đang dùng · PR #300 · [chi tiết](tasks/archive/T-196-discard-shared-worktree.md)
 2026-12-12 · T-195 CI đỏ khi test lõi hỏng · PR #299 · [chi tiết](tasks/archive/T-195-ci-core-gate.md)
 2026-12-12 · T-082 Cây file theo thư mục của chat (worktree) · PR #298 · [chi tiết](tasks/archive/T-082-tree-follows-worktree.md)
 2026-12-12 · T-101 Huy hiệu PR ở lịch sử chat: lõi gắn PR khi chat chạy `gh pr create`, đọc trạng thái bằng `gh` (mở / nháp / xung đột / CI đỏ / merged / đóng), bấm mở PR · PR #296 · [chi tiết](tasks/archive/T-101-chat-pr-badge.md)

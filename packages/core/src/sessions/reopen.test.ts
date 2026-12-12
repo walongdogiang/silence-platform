@@ -100,13 +100,13 @@ describe("the folder a chat works in (T-082)", () => {
       second.client.call<{ session_id: string }>("session.fork", { session_id: made.session_id }),
     );
     expect(await folderOf(second, fork.session_id)).toBe(folder);
+    // Discard is refused while the fork shares the worktree (T-196), so the fork goes first.
+    await second.client.call("session.delete", { session_ids: [fork.session_id] });
     // Watched while it is discarded, as the Explorer does: the worktree must still go away.
     await second.client.call("fs.watch", { workspace: folder });
     await second.client.call("worktree.discard", { session_id: made.session_id });
     expect(existsSync(made.worktree!.path)).toBe(false);
     expect(await folderOf(second, made.session_id)).toBeNull();
-    // The fork still runs in the core, but its folder is gone too.
-    expect(await folderOf(second, fork.session_id)).toBeNull();
     await second.client.call("fs.unwatch", { workspace: folder });
   }, 120_000);
 
