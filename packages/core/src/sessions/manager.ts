@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, deleteSnapshots, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
@@ -130,6 +131,8 @@ export interface SessionManagerOptions {
   externalMessages?: (sessionId: string, dir?: string) => Promise<TranscriptMessage[]>;
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
+  /** PRs the chats open (T-101): `gh pr create` output links one; a turn's end re-reads the chat's open PRs. */
+  prs?: Pick<PrWatch, "link" | "turnEnded">;
   /** Write the worktree-merge commit message with a model call (T-174). Off unless set or `oneShot` is injected, so tests never call Claude. */
   aiCommitMessage?: boolean;
   /** Injected in tests; default `takeSnapshot`. */
@@ -225,6 +228,8 @@ interface Session {
   cardGen: number;
   questions: Map<string, PendingQuestion>;
   toolNames: Map<string, string>;
+  /** `gh pr create` commands of calls still running, by call id (T-101): `tool.end` carries no command. */
+  prCommands: Map<string, string>;
   /** One-line summary of each running tool call, written to `chat.jsonl` when it ends. */
   toolSummaries: Map<string, string>;
   /** Latest session id recorded in a `link` record of `chat.jsonl` for this chat's backend. */
@@ -589,6 +594,7 @@ export class SessionManager {
       cardGen: 0,
       questions: new Map(),
       toolNames: new Map(),
+      prCommands: new Map(),
       toolSummaries: new Map(),
       turn: 0,
       running: false,
@@ -2421,7 +2427,18 @@ export class SessionManager {
 
   // ---- verification (roadmap 1.8) -----------------------------------------------------------
 
+  /** A finished `gh pr create` that printed a PR URL links that PR to the chat (T-101). */
+  private linkPr(s: Session, callId: string, output: string): void {
+    const command = s.prCommands.get(callId);
+    if (command === undefined) return;
+    s.prCommands.delete(callId);
+    const pr = createdPr(command, output);
+    // Not tracked: `settle()` (delete, fork) must not wait for a `gh` read.
+    if (pr) void this.o.prs?.link(s.id, pr).catch(() => undefined);
+  }
+
   private finishTurn(s: Session, stop: string): ClientEvent {
+    void this.o.prs?.turnEnded(s.id).catch(() => undefined);
     if (s.openTurn !== undefined) {
       const turn = s.openTurn;
       const ref = s.turnRef;
@@ -2954,10 +2971,12 @@ export class SessionManager {
         return { type: "thinking", text: ev.text };
       case "tool.start":
         s.toolNames.set(ev.callId, ev.name);
+        if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if ((ev.name === "write" || ev.name === "edit") && typeof ev.args.path === "string") s.editedPaths.add(ev.args.path);
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: ev.args };
       case "tool.end":
         if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
+        this.linkPr(s, ev.callId, ev.output);
         return { type: "tool_end", call_id: ev.callId, name: s.toolNames.get(ev.callId) ?? "", ok: ev.ok, output: ev.output };
       case "usage":
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.25";
+export const PROTOCOL_VERSION = "0.1.26";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -426,6 +426,37 @@ export type SessionSearchResult = { hits: SessionSearchHit[]; truncated: boolean
 export type SessionSummarizeParams = { session_id: string; keep_user_turns: number; text?: string; range: "from" | "upto"; instructions?: string };
 /** `from_turn`…`to_turn` = turns the summary replaces (widened to cover older summaries it overlaps). */
 export type SessionSummarizeResult = { ok: true; summary: string; from_turn: number; to_turn: number };
+
+/**
+ * PRs a chat opened (0.1.26, T-101). The core links a PR to a chat when a `gh pr create` command (or an MCP
+ * tool that creates a pull request) of that chat prints its github.com URL, then reads its state with `gh`
+ * (no model call). Keyed by `url`: one PR can belong to several chats (`sessions`), as in ADR 0003.
+ * `checked_at` missing = not read yet; `error` = the last read failed (the other fields are the last good read).
+ */
+export type PrState = "open" | "merged" | "closed";
+/** Rolled up from the PR's checks: any failed → `fail`, else any running → `pending`, none at all → `none`. */
+export type PrChecks = "pass" | "fail" | "pending" | "none";
+export type PrInfo = {
+  url: string;
+  /** `owner/name`. */
+  repo: string;
+  number: number;
+  title: string;
+  state: PrState;
+  draft: boolean;
+  /** GitHub reports a merge conflict with the base branch. */
+  conflict: boolean;
+  checks: PrChecks;
+  additions: number;
+  deletions: number;
+  sessions: string[];
+  /** ms */
+  linked_at: number;
+  checked_at?: number;
+  error?: "gh_missing" | "gh_failed";
+};
+/** `pr.list` (local clients only): every linked PR; the caller then gets `pr.changed` `{ prs }` (whole list) on every change. */
+export type PrListResult = { prs: PrInfo[] };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

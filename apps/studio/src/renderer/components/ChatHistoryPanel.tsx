@@ -1,6 +1,10 @@
 import {
   ChevronRight,
   CircleDot,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
   MoreHorizontal,
   PanelRight,
   PanelTop,
@@ -25,6 +29,8 @@ import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
+import { PR_TONE, prKind, prTip, type PrKind } from "../prBadge";
+import type { PrInfo } from "../types";
 import {
   archiveItem,
   ChatMenu,
@@ -37,6 +43,14 @@ import {
 } from "./chatMenu";
 
 export const HISTORY_KEY = "silence.chat.history";
+
+function PrIcon(props: { kind: PrKind }) {
+  const size = 12;
+  if (props.kind === "merged") return <GitMerge size={size} aria-hidden />;
+  if (props.kind === "closed") return <GitPullRequestClosed size={size} aria-hidden />;
+  if (props.kind === "draft") return <GitPullRequestDraft size={size} aria-hidden />;
+  return <GitPullRequest size={size} aria-hidden />;
+}
 
 export function loadThreads(): ChatThread[] {
   try {
@@ -388,6 +402,10 @@ export function ChatHistoryPanel(props: {
   searchMessages?: (query: string, sessionIds: string[]) => Promise<SearchResult>;
   /** A message hit was clicked: open its chat and scroll to it. */
   onOpenHit?: (threadId: string, hit: SearchHit, query: string) => void;
+  /** PRs each chat opened, by thread id, most important first (`prBadge.ts::prsByThread`, T-101). */
+  prs?: Record<string, PrInfo[]>;
+  /** Open a PR's page (the badge was clicked). */
+  onOpenPr?: (url: string) => void;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -619,7 +637,33 @@ export function ChatHistoryPanel(props: {
         >
           <MoreHorizontal size={14} />
         </button>
+        {prBadge(t.id)}
       </div>
+    );
+  }
+
+  /** PR badge (T-101): the chat's most important PR, `+n` for the others; click opens that PR, not the chat. */
+  function prBadge(id: string) {
+    const list = props.prs?.[id];
+    if (!list?.length) return null;
+    const main = list[0]!;
+    const kind = prKind(main);
+    const tip = prTip(list, tr);
+    return (
+      <button
+        type="button"
+        className={`history-pr tone-${PR_TONE[kind]}${main.checked_at === undefined ? " unread-pr" : ""}`}
+        title={tip}
+        aria-label={tip}
+        onClick={(e) => {
+          e.stopPropagation();
+          props.onOpenPr?.(main.url);
+        }}
+      >
+        <PrIcon kind={kind} />
+        <span>#{main.number}</span>
+        {list.length > 1 ? <span className="history-pr-more">+{list.length - 1}</span> : null}
+      </button>
     );
   }
 

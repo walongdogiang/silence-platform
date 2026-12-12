@@ -177,3 +177,21 @@ export type ModelInfo = {
   unavailable_reason?: string;
 };
 
+
+/** Copy of `PrInfo` (`packages/protocol`, 0.1.26, T-101): a PR a chat opened, from `pr.list` / `pr.changed`. */
+export type PrInfo = {
+  url: string;
+  repo: string;
+  number: number;
+  title: string;
+  state: "open" | "merged" | "closed";
+  draft: boolean;
+  conflict: boolean;
+  checks: "pass" | "fail" | "pending" | "none";
+  additions: number;
+  deletions: number;
+  sessions: string[];
+  linked_at: number;
+  checked_at?: number;
+  error?: "gh_missing" | "gh_failed";
+};

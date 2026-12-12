@@ -37,6 +37,8 @@ Trạng thái chia thành ba trục độc lập. Không có `orphaned`.
 
 Đang `needs_user` thì không mở Run mới cho đến khi người dùng bấm **Thử lại** hoặc PR có commit mới không phải của 5ilence.
 
+> **Đã có (T-101):** sổ PR chỉ-xem `packages/core/src/github/prs.ts` (RPC `pr.list` / `pr.changed`, `prs.json`) đọc `gh pr view` theo đúng nhịp ở mục Monitor để vẽ huy hiệu PR ở lịch sử chat. Watch của T-009 dùng lại sổ này thay vì poll lần nữa (ADR 0003 → Cập nhật 2026-12-12).
+
 ## Monitor
 
 - Poll bằng `gh pr view --json headRefOid,state,mergeable,mergeStateStatus,statusCheckRollup,reviews,comments`. Comment inline lấy qua `gh api .../pulls/<n>/comments`.

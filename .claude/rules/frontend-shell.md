@@ -3,7 +3,7 @@ paths:
   - "apps/studio/src/renderer/App.tsx"
   - "apps/studio/src/renderer/styles.css"
   - "apps/studio/src/renderer/components/{TitleBar,AttentionChip,ChatTabBar,ChatHistoryPanel,chatMenu,ChatPane,DiffPane,SidePanel,PreviewPane,Explorer,VsCodeButton}.tsx"
-  - "apps/studio/src/renderer/{attention,fileTree,fileIcons,monaco,syntax}.ts"
+  - "apps/studio/src/renderer/{attention,fileTree,fileIcons,monaco,syntax,prBadge}.ts"
 ---
 
 # Shell
@@ -24,4 +24,5 @@ paths:
 - `.log { min-height: 0 }` so the empty hub cannot clip the composer.
 - Core state (T-155): main sends `{ core_state: { running, restarting, code? } }` on `silence-event` and answers `core.status` / `core.restart` itself. `running: false` ends every running turn with an error and drops every approval/question card; `CoreBanner` sits above the composer while the core is down (spec: `docs/frontend/composer.md` → Lõi dừng). Do not add a preload method for it.
 - Attention (T-177): `attention.ts → chatAttention` is the only source for the titlebar chip (`AttentionChip.tsx`) and the history dots; do not rebuild run/wait state elsewhere. Waiting = permission card (not expired, not stopping), question, or plan with no turn running; only a question shows text (history second line, chip list). Plans are per session (`plans`); a new turn in that chat closes its plan card. The chip list reuses `ChatMenu` so Preview hides under it. Spec: `docs/frontend/status.md` → Bảng chú ý.
+- PR badge (T-101): `prBadge.ts` is the only place that turns `PrInfo` into a state word, colour and tooltip; `ChatHistoryPanel` draws it as a sibling button of `.history-more` (never inside `.history-open`), click opens the PR (`openExternal`), not the chat. The list comes from main (`pr_changed`, `pr.list` on each core start) and `pr.list` when `coreOn`. Spec: `docs/frontend/status.md` → Huy hiệu PR.
 - Keep graphite + copper tokens (`docs/frontend/tokens.md`).

@@ -233,7 +233,14 @@ const core = new CoreSupervisor<CoreHandle>({
       if (method === "session.event") sendToRenderer(params);
       // Explorer auto-refresh (T-109); App ignores payloads without `event`.
       else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
+      // PRs the chats opened (T-101): the history rail's PR badges.
+      else if (method === "pr.changed") sendToRenderer({ pr_changed: params });
     });
+    // Subscribe on every core start (a restarted core forgets its listeners); the renderer asks `pr.list` too.
+    c.call("pr.list").then(
+      (res) => sendToRenderer({ pr_changed: res }),
+      (err: unknown) => console.error("[core] pr.list:", err instanceof Error ? err.message : String(err)),
+    );
     c.call("core.info").then(
       (info) => console.log("[core] ready", JSON.stringify(info)),
       (err: unknown) => reportCoreError(err instanceof Error ? err.message : String(err)),

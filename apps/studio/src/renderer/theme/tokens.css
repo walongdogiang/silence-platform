@@ -13,6 +13,8 @@
   /* Diff: đỏ/xanh lá bão hoà kiểu GitHub/Claude, tách khỏi --success/--error của UI. */
   --diff-add: #3fb950;
   --diff-del: #f85149;
+  /* PR merged (T-101): GitHub's merged purple, the one state no UI colour covers. */
+  --pr-merged: #a371f7;
   --diff-add-bg: rgba(46, 160, 67, 0.17);
   --diff-del-bg: rgba(248, 81, 73, 0.15);
   --diff-add-chg: rgba(46, 160, 67, 0.42);
@@ -160,6 +162,7 @@
   --syn-punct: #5f5b55;
   --diff-add: #1a7f37;
   --diff-del: #cf222e;
+  --pr-merged: #8250df;
   --diff-add-bg: rgba(46, 160, 67, 0.14);
   --diff-del-bg: rgba(255, 129, 130, 0.22);
   --diff-add-chg: rgba(46, 160, 67, 0.32);
