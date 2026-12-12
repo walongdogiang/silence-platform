@@ -1,5 +1,5 @@
 ---
-description: Bộ chỉ báo trạng thái phiên — run pulse, gộp Read, duyệt plan 4 nút, description lệnh, tool_pending, session rail, task list, background; 3 tầng model/harness/UI, state machine và lộ trình S0–S5.
+description: Chỉ báo trạng thái phiên — run pulse, bảng chú ý nhiều chat, gộp Read, duyệt plan 4 nút, tool_pending, session rail, task list; 3 tầng model/harness/UI, state machine, lộ trình S0–S5.
 type: spec
 code:
   - apps/studio/src/renderer/runStatus.ts
@@ -7,6 +7,8 @@ code:
   - apps/studio/src/renderer/components/ChatPane.tsx
   - apps/studio/src/renderer/components/ChatHistoryPanel.tsx
   - apps/studio/src/renderer/contextUsage.ts
+  - apps/studio/src/renderer/attention.ts
+  - apps/studio/src/renderer/components/AttentionChip.tsx
 ---
 # Chỉ báo trạng thái phiên
 
@@ -85,7 +87,7 @@ Quy tắc:
 - Token = **output** của lượt, format bằng `fmtTok`. Chưa có `cost` thì không hiện phần token.
 - Tooltip: `This turn: 12K input · 800 output · $0.0042` (VI: `Lượt này: …`). Input cộng qua nhiều call nên lớn hơn kích thước context; đó là số đã tính phí, không phải context.
 - Mọi nhãn (pulse, tooltip, thông báo lỗi) theo ngôn ngữ UI ([i18n.md](i18n.md)); ví dụ trong file này ghi bản tiếng Anh. Động từ bước lưu trong lịch sử bằng tiếng Anh (`Read`, `Searched`…) và chỉ dịch lúc hiển thị (`stepText` trong `chatMeta.ts`).
-- Lịch sử (`ChatHistoryPanel`): thread đang chạy hiện cùng icon sao như trong chat (cỡ `sm`), chờ duyệt là chấm accent đứng yên. Xem mục Run indicator.
+- Lịch sử (`ChatHistoryPanel`): thread đang chạy hiện cùng icon sao như trong chat (cỡ `sm`), chờ bạn (thẻ quyền, câu hỏi, plan) là chấm accent đứng yên. Xem mục Run indicator và Bảng chú ý.
 - Không toast, không âm thanh, không đếm ngược giả.
 
 ## Run indicator
@@ -118,6 +120,25 @@ Quy tắc:
 - Bước đang chạy từ 3s trở lên hiện thời gian đã chạy (`msg-step-time`, từ `narrate.at` do `tool_start` gắn). Dưới 3s không hiện để Read/Search nhanh không nháy số.
 - Lượt xong thì icon biến mất (về `Worked for Ns`). Không vẽ ✓ vì dòng `worked` không phân biệt xong hay bị dừng.
 - Chỉ animate `transform`, `opacity`, `mask-position`, không có timer JS. `prefers-reduced-motion`: icon tĩnh, bỏ shimmer.
+
+## Bảng chú ý (T-177)
+
+Chạy nhiều chat cùng lúc mà không phải mở từng chat để biết chat nào chờ mình. Một nguồn duy nhất: `attention.ts → chatAttention`, hàm thuần dựng từ state theo session mà `App.tsx` đã giữ cho mọi chat (`runs`, `perms`, `questions`, `plans`, cờ `unread`). Không đổi lõi hay protocol.
+
+Trạng thái mỗi chat, xét từ trên xuống:
+
+| Trạng thái | Khi nào | Chấm lịch sử |
+| --- | --- | --- |
+| `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | chấm accent, tooltip "Waiting for your approval" |
+| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | chấm accent + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`), tooltip "Waiting for your answer" |
+| `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | chấm accent, tooltip "Plan waiting for your review" |
+| `running` | Có lượt đang chạy (kể cả đang xếp hàng) | sao |
+| `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | chấm unread như cũ |
+
+- Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
+- Mở chat bằng bất kỳ đường nào (bấm, đóng tab, xoá chat, tự chọn tab) đều xoá `unread`.
+- **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. Chỉ "waiting" màu accent. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
+- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
 
 ## Ai quyết định cái gì (3 tầng)
 

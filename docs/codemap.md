@@ -85,6 +85,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | State gốc, gọi RPC | `apps/studio/src/renderer/App.tsx` |
 | Hội thoại, Markdown | `renderer/components/ChatPane.tsx`, `MarkdownMessage.tsx` |
 | Run pulse (elapsed, token lượt, chờ duyệt, Stopping) | `renderer/runStatus.ts`; state `run` trong `App.tsx`; hiển thị `ChatPane.AgentMeta`; spec `docs/frontend/status.md` |
+| Chat nào chờ bạn / đang chạy / xong chưa xem (chip TitleBar, chấm + câu hỏi ở lịch sử) | `renderer/attention.ts::chatAttention`; `components/AttentionChip.tsx`; `ChatHistoryPanel` prop `attention`; spec `docs/frontend/status.md` → Bảng chú ý |
 | Ảnh ở UI: dán/kéo-thả/thu nhỏ, lightbox, IndexedDB, ảnh workspace trong câu trả lời | `renderer/pastedImages.ts`, `imageStore.ts`, `workspaceImages.ts`, `components/ImageLightbox.tsx`, `components/WorkspaceImage.tsx`, `components/VisualBlock.tsx` (khối ```svg), `components/ImageFrame.tsx` (hover Tải/Copy/Chỉnh sửa), `components/ImageEditor.tsx` + `imageEdit.ts` (trình đánh dấu, undo/redo, prompt), `imageActions.ts` (tải/copy/ghép PNG) |
 | Ô nhập, mode, model | `renderer/components/Composer.tsx`, `renderer/modes.ts`, `renderer/models.ts` |
 | Diff | `renderer/components/DiffPane.tsx`, `DiffCard.tsx`, `renderer/unifiedDiff.ts`, `renderer/diffSummary.ts`; thẻ diff chỉ hiện ở chat đã tạo ra nó: `renderer/chatDiff.ts` (`diffFor`) |
