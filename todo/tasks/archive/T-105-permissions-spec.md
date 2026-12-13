@@ -84,7 +84,7 @@ Ràng buộc: không tả hành vi chưa có như đã có; mỗi khẳng địn
 - [x] Không link nào trỏ vào mục đã xoá — kiểm: `rg -n "permissions\.md\)? → (Sandbox Windows|Chế độ Tự chủ|Card hỏi|4 tầng|Gắn vào Engine|MCP server|Chọn chế độ|Lộ trình|Risk Engine)" docs .claude packages apps` rỗng → 0 dòng
 - [x] Docs hợp lệ — kiểm: `pnpm check:docs` → OK 31 file
 - [x] Rule hợp lệ — kiểm: `pnpm check:rules` → OK 6 rule
-- [ ] CI xanh — kiểm: `ci-ok` của PR
+- [x] CI xanh — kiểm: `ci-ok` của PR → PR #308 pass
 
 ## Phát sinh
 
