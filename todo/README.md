@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-210
+Mã tiếp theo: T-211
 
 ## Now
 
@@ -41,6 +41,7 @@ Mã tiếp theo: T-210
 
 ## Later
 
+- T-210 "Luôn từ chối" trên thẻ đọc file ở gốc dự án (vd `.env`) lưu luật `Read(**)`, chặn đọc mọi file của dự án: `permissions/rules.ts::ruleFor` lấy thư mục chứa file; luật từ chối nên ghi đúng đường dẫn file. Test tái hiện trước khi sửa (phát sinh T-209) · model: sonnet
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 - T-204 Codex: đưa công cụ MCP chỉ đọc và `webSearch` qua lõi duyệt; hiện chạy được cả ở Ask/Plan (từ T-105) · model: opus
 - T-206 "Luôn cho phép" khi `settings.local.json` hỏng: lệnh bị từ chối luôn; nên chạy một lần và báo lỗi file (từ T-105)
