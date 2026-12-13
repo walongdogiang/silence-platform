@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-203
+Mã tiếp theo: T-208
 
 ## Now
 
@@ -41,6 +41,11 @@ Mã tiếp theo: T-203
 
 ## Later
 
+- T-203 Tải mạng qua shell (`curl`, `iwr`…) phải đánh dấu chat là đã đọc nội dung ngoài (taint): `bringsExternalContent` chưa có nơi gọi; cần test. Lỗ bảo mật thật, nên làm trước (từ T-105, `docs/security/permissions.md` → Chưa làm) · model: opus
+- T-204 Codex: đưa công cụ MCP chỉ đọc và `webSearch` qua lõi duyệt; hiện chạy được cả ở Ask/Plan (từ T-105) · model: opus
+- T-205 Bấm Dừng phải chặn cả AI con của `delegate` (hiện AI con đang chạy vẫn hiện thẻ hỏi duyệt) (từ T-105) · model: opus
+- T-206 "Luôn cho phép" khi `settings.local.json` hỏng: lệnh bị từ chối luôn; nên chạy một lần và báo lỗi file (từ T-105)
+- T-207 Dọn chữ cũ còn nhắc Engine Rust: comment `taint_codes` trong policy, `risk-catalog`, `threat-model`, `backlog`, `composer.md`, `App.tsx`, protocol index (từ T-105) · model: sonnet
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-017 [điện thoại, tạm ngưng] 4.4 Hướng dẫn `tailscale serve`: bật HTTPS ở trang quản trị Tailscale, `tailscale serve --bg 47615`, điền địa chỉ ở Settings → Phone (các bước đã chạy thật 2026-12-12)
