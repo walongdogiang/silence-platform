@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, shell } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, shell } from "electron";
 import { doneNotice, noticeOpts, permissionNotice, shouldNotify, type Notice } from "./notify";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { isAppNavigation, isSafeExternalUrl } from "./safeUrl";
 import { installPreview } from "./preview";
 import { installVsCode } from "./vscode";
 import { isPngBytes } from "./clipboardImage";
+import { folderPickerStart } from "./pickFolder";
 import { startCore, type CoreHandle } from "./core";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
@@ -164,11 +165,12 @@ app.whenReady().then(async () => {
     return true;
   });
   // Copy ảnh: ghi clipboard từ main (không phụ thuộc quyền Clipboard API của trang). Chỉ nhận PNG.
-  ipcMain.handle("silence-copy-image", (_e, data: unknown) => {
+  ipcMain.handle("silence-copy-image", async (_e, data: unknown) => {
     if (!isPngBytes(data)) return false;
-    const img = nativeImage.createFromBuffer(Buffer.from(data));
-    if (img.isEmpty()) return false;
-    clipboard.writeImage(img);
+    const bytes = Buffer.from(data);
+    if (nativeImage.createFromBuffer(bytes).isEmpty()) return false;
+    // Electron 44+: clipboard theo W3C (ClipboardItem, Promise); writeImage đã bị bỏ.
+    await clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
     return true;
   });
   // Thông báo "cần bạn duyệt" khi cửa sổ không ở phía trước. Chỉ nhận lý do (chuỗi ngắn), không nhận lệnh.
@@ -201,8 +203,9 @@ app.whenReady().then(async () => {
     }
     return keepAwakeId !== null;
   });
-  ipcMain.handle("silence-pick-folder", async () => {
-    const res = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+  ipcMain.handle("silence-pick-folder", async (_e, from: unknown) => {
+    const defaultPath = folderPickerStart(from);
+    const res = await dialog.showOpenDialog({ properties: ["openDirectory"], ...(defaultPath ? { defaultPath } : {}) });
     if (res.canceled || !res.filePaths[0]) return null;
     return res.filePaths[0];
   });

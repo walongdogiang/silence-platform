@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-13 · T-199 Nâng Electron 33 → 45 và cross-spawn theo cảnh báo bảo mật (Dependabot) · PR #304 · [chi tiết](tasks/archive/T-199-dependabot-alerts.md)
 2026-12-13 · T-197 Ba test lõi hết đỏ thất thường khi máy chậm / đường dẫn tạm dài · PR #303 · [chi tiết](tasks/archive/T-197-flaky-core-tests.md)
 2026-12-12 · T-196 Discard không xoá worktree mà chat khác đang dùng · PR #300 · [chi tiết](tasks/archive/T-196-discard-shared-worktree.md)
 2026-12-12 · T-195 CI đỏ khi test lõi hỏng · PR #299 · [chi tiết](tasks/archive/T-195-ci-core-gate.md)

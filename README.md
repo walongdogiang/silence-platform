@@ -6,7 +6,8 @@ Monorepo TypeScript: Studio Electron + React (`apps/studio`), lõi harness (`pac
 
 ## Yêu cầu
 
-- Windows 10+ (macOS/Linux chạy được nhưng ít thử), Node 20+.
+- Windows 10+ (macOS/Linux chạy được nhưng ít thử), Node 22.12+ (Electron 45 khai báo; Node 20 vẫn cài được nhưng Electron không hỗ trợ).
+- Lần đầu `pnpm studio` tải bản chạy Electron (~100 MB): từ Electron 42, `pnpm install` không tự tải nữa.
 - **Claude Code** đã đăng nhập (lệnh `claude`): mọi chat chạy trên lõi TS qua Claude Agent SDK. Menu model lấy danh sách model Claude báo.
 - Tuỳ chọn: Codex CLI, Antigravity CLI (`agy`) đã đăng nhập, để giao việc review cho chúng (công cụ `delegate`).
 - Effort (Low → Max) chọn trong menu model của Composer; chưa chọn mức nào thì Claude Code dùng mức mặc định của nó.
