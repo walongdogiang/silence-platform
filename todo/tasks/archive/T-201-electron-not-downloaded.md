@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-201-electron-not-downloaded
-pr:
+pr: 307
 created: 2026-12-13
 updated: 2026-12-13
 ---
