@@ -18,6 +18,8 @@ const VIEWPORT = { width: 1280, height: 800 };
 const APP_START_MS = 45_000;
 /** A graceful quit before the process tree is killed. */
 const APP_QUIT_MS = 5_000;
+/** Shutting down does not wait longer for the browser; a hung one dies with the core process (T-202). */
+const BROWSER_QUIT_MS = 5_000;
 /** Request types that carry data into the page (not fonts, images, scripts or styles from a CDN). */
 const DATA_TYPES = new Set(["fetch", "xhr", "websocket", "eventsource"]);
 
@@ -92,7 +94,8 @@ export function playwrightEngine(eo: EngineOptions = {}): BrowserEngine {
     async close() {
       const b = launching;
       launching = null;
-      if (b) await (await b.catch(() => null))?.close().catch(() => undefined);
+      const running = await b?.catch(() => null);
+      if (running) await settles(running.close(), BROWSER_QUIT_MS);
     },
   };
 }
@@ -355,16 +358,20 @@ function isDevtools(w: Page): boolean {
   return w.url().startsWith("devtools://");
 }
 
+/** Whether `p` succeeded within `ms`. */
+function settles(p: Promise<unknown>, ms: number): Promise<boolean> {
+  const ok = p.then(
+    () => true,
+    () => false,
+  );
+  return Promise.race([ok, new Promise<boolean>((r) => setTimeout(() => r(false), ms).unref?.())]);
+}
+
 /** Quit the app (a few seconds), then kill what is left, then remove its data folder. */
 async function stopApp(app: ElectronApplication | undefined, dir: string): Promise<void> {
   if (app) {
     const pid = app.process().pid;
-    const quit = app.close().then(
-      () => true,
-      () => false,
-    );
-    const done = await Promise.race([quit, new Promise<boolean>((r) => setTimeout(() => r(false), APP_QUIT_MS).unref?.())]);
-    if (!done && pid) await killTree(pid);
+    if (!(await settles(app.close(), APP_QUIT_MS)) && pid) await killTree(pid);
   }
   removeDir(dir);
 }
