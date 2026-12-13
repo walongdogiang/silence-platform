@@ -572,7 +572,8 @@ secret_patterns: [".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa"
 never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_WS, SECRET_READ, ENV_READ, UNPARSED, DYNAMIC_EXEC, INLINE_CODE, TAINTED_CONTEXT, UNKNOWN_TOOL]
 # Codes whose approved run feeds arbitrary outside text to the model (sets session taint).
 # Package/git logs are not included: their output is tool chatter, not fetched content.
-taint_codes: [NET_ACCESS, MCP_CALL, MCP_READ]
+# A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
+taint_codes: [NET_ACCESS, NET_DOWNLOAD_EXEC, MCP_CALL, MCP_READ]
 # Programs whose first non-flag argument is part of the remembered pattern (`npm install *`).
 subcommand_programs: [git, npm, pnpm, yarn, bun, cargo, pip, pip3, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
 # Workspace files only the Engine may write.
