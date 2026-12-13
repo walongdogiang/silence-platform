@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-13 · T-105 Viết lại spec quyền theo lõi TS và ADR 0007 (gộp T-144) · PR #308 · [chi tiết](tasks/archive/T-105-permissions-spec.md)
 2026-12-13 · T-201 Trình duyệt Electron của lõi báo đúng khi Electron chưa tải bản chạy, kèm lệnh tải · PR #307 · [chi tiết](tasks/archive/T-201-electron-not-downloaded.md)
 2026-12-13 · T-202 Đóng trình duyệt có hạn chờ 5 s, test lõi hết hỏng ở `afterAll` · PR #306 · [chi tiết](tasks/archive/T-202-browser-close-hang.md)
 2026-12-13 · T-200 Nâng công cụ dev theo cảnh báo Dependabot: vite 7, vitest 4, electron-vite 5 · PR #305 · [chi tiết](tasks/archive/T-200-dev-tools-upgrade.md)
