@@ -2,15 +2,15 @@
 id: T-203
 title: Lệnh shell tải mạng taint chat
 type: fix
-status: in-progress
-phase: plan
+status: done
+phase: verify
 area: [core]
 size: S
 model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-203-shell-download-taint
-pr:
+pr: 310
 created: 2026-12-13
 updated: 2026-12-13
 ---
@@ -63,10 +63,10 @@ Chat sạch, Auto: agent chạy `curl https://example.com` (duyệt), rồi `git
 
 ## Tiêu chí xong
 
-- [ ] Test tái hiện: đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/manager.test.ts -t T-203`
-- [ ] Phân loại tải mạng mới — kiểm: `pnpm --filter @silence/core exec vitest run src/risk/risk.test.ts`
-- [ ] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck`
-- [ ] Docs hợp lệ — kiểm: `pnpm check:docs`
+- [x] Test tái hiện: đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/manager.test.ts -t T-203` → đỏ "git status ran without asking", sau sửa 2 pass
+- [x] Phân loại tải mạng mới — kiểm: `pnpm --filter @silence/core exec vitest run src/risk src/sessions/manager.test.ts` → 89 pass
+- [x] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck` → sạch
+- [x] Docs hợp lệ — kiểm: `pnpm check:docs` → OK 31 file
 - [ ] Test lõi xanh trên CI — kiểm: `ci-ok` của PR
 
 ## Phát sinh
