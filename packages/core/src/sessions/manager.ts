@@ -2236,7 +2236,7 @@ export class SessionManager {
     // No pattern rule for a `never_remember` code (T-161); a verify command is one exact command, not a pattern.
     const always = level === "safe" || level === "caution" ? (isVerify ? (cmd?.trim() ?? null) : v.neverRemember() ? null : ruleFor(call, pattern)) : null;
     // Rules match the command inside a shell wrapper (T-103.9), so a whole-line deny rule saves that.
-    const denyRule = isVerify ? null : (ruleFor(call, pattern) ?? (cmd ? `${call.raw.tool}(${unwrapShell(cmd).trim()})` : null));
+    const denyRule = isVerify ? null : (ruleFor(call, pattern, "deny") ?? (cmd ? `${call.raw.tool}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
     const ctx = { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false };
     // The card shows the file and its diff instead of the raw tool input.

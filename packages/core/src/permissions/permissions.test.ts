@@ -187,6 +187,20 @@ describe("rules", () => {
     expect(readFileSync(file, "utf8")).toBe("{ not json");
   });
 
+  it("ruleFor names the exact file for a deny rule, never a folder (T-210)", () => {
+    expect(ruleFor(call("Read", { file_path: ".env" }), null, "deny")).toBe("Read(./.env)");
+    expect(ruleFor(CALLS.edit, null, "deny")).toBe("Edit(./src/a.ts)");
+    expect(ruleFor(call("Read", { file_path: path.join(WS, "cfg", "secret.json") }), null, "deny")).toBe("Read(./cfg/secret.json)");
+    // No exact rule can be written: the workspace itself, a folder search, a name with glob characters, outside.
+    expect(ruleFor(call("Grep", { pattern: "x", path: "." }), null, "deny")).toBeNull();
+    expect(ruleFor(call("Grep", { pattern: "x", path: "src" }), null, "deny")).toBeNull();
+    expect(ruleFor(call("Edit", { file_path: "app/[id]/page.tsx", old_string: "a", new_string: "b" }), null, "deny")).toBeNull();
+    expect(ruleFor(call("Read", { file_path: "../x.txt" }), null, "deny")).toBeNull();
+    // Shell and other tools: the same rule as Always allow.
+    expect(ruleFor(CALLS.install, "npm install *", "deny")).toBe("Bash(npm install:*)");
+    expect(ruleFor(CALLS.mcp, null, "deny")).toBe("mcp__db__query");
+  });
+
   it("ruleFor offers a pattern rule for the call", () => {
     expect(ruleFor(CALLS.install, "npm install *")).toBe("Bash(npm install:*)");
     expect(ruleFor(CALLS.edit, null)).toBe("Edit(src/**)");
@@ -307,6 +321,16 @@ describe("decisions in a session", () => {
     await t.answer("deny_always");
     await expect(first).resolves.toMatchObject({ action: "deny" });
     await expect(t.decide("Bash", { command: "npm test -- --run" })).resolves.toMatchObject({ action: "deny", reason: expect.stringContaining("Bash(npm test:*)") });
+  });
+
+  it("Deny always on a file at the project root denies that file only (T-210)", async () => {
+    const t = await setup("manual");
+    const first = t.decide("Read", { file_path: ".env" });
+    const card = await t.answer("deny_always");
+    expect(card.risk.deny_rule).toBe("Read(./.env)");
+    await expect(first).resolves.toMatchObject({ action: "deny" });
+    await expect(t.decide("Read", { file_path: ".env" })).resolves.toMatchObject({ action: "deny", reason: expect.stringContaining("Read(./.env)") });
+    await expect(t.decide("Read", { file_path: "a.txt" })).resolves.toEqual({ action: "allow" });
   });
 
   it("a Bypass countdown refuses on its own", async () => {

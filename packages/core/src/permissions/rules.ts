@@ -292,9 +292,11 @@ export async function addClaudeRule(file: string, behavior: RuleBehavior, text: 
 
 /**
  * The rule "Always allow" / "Deny always" would save for this call: `Bash(npm install:*)` from the
- * Risk Engine's shell pattern, `Edit(src/**)` for the file's folder, the tool for MCP/fetch.
+ * Risk Engine's shell pattern, the tool for MCP/fetch. Files: allow covers the file's folder
+ * (`Edit(src/**)`); deny names that file only (`Read(./.env)`), since a folder deny on a root file
+ * was `Read(**)` and blocked the whole project (T-210).
  */
-export function ruleFor(call: ToolCall, shellPattern: string | null): string | null {
+export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "allow" | "deny" = "allow"): string | null {
   const tool = call.raw.tool;
   if (call.kind === "shell") return shellPattern ? `${tool}(${shellPattern.replace(/ \*$/, ":*")})` : null;
   if (call.kind === "write" || call.kind === "edit" || call.kind === "read" || call.kind === "search") {
@@ -302,8 +304,14 @@ export function ruleFor(call: ToolCall, shellPattern: string | null): string | n
     if (!p) return null;
     const rel = slash(path.relative(call.cwd, path.resolve(call.cwd, p)));
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
-    const dir = path.posix.dirname(rel);
     const family = call.kind === "write" || call.kind === "edit" ? "Edit" : "Read";
+    if (behavior === "deny") {
+      // No exact rule: the workspace itself (an empty spec would deny every read), a search (its
+      // path is usually a folder), or glob characters, which Claude Code would read as a pattern.
+      if (!rel || rel === "." || call.kind === "search" || /[*?[\]]/.test(rel)) return null;
+      return `${family}(./${rel})`;
+    }
+    const dir = path.posix.dirname(rel);
     return `${family}(${dir === "." ? "**" : `${dir}/**`})`;
   }
   if (tool === "WebFetch") {
