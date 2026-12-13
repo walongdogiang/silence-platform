@@ -1,19 +1,19 @@
-import { defineConfig, externalizeDepsPlugin } from "electron-vite";
+import { defineConfig } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 
 const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf-8")) as { version: string };
 
+// Dependencies stay external in main/preload: electron-vite 5's `build.externalizeDeps` is on by
+// default (replaces `externalizeDepsPlugin`). main/core.ts resolves `@silence/core` at runtime.
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
     build: {
       lib: { entry: resolve(__dirname, "src/main/index.ts") },
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
       lib: { entry: resolve(__dirname, "src/preload/index.ts") },
       rollupOptions: {
