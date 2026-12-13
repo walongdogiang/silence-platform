@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-212-single-studio
-pr:
+pr: 320
 created: 2026-12-14
 updated: 2026-12-14
 ---

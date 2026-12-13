@@ -22,7 +22,6 @@ Mã tiếp theo: T-214
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-212 Chặn mở hai Studio dùng chung dữ liệu lõi · [chi tiết](tasks/T-212-single-studio.md)
 
 
 
