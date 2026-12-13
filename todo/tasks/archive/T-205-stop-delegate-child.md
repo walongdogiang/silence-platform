@@ -6,7 +6,7 @@ size: S
 area: core
 status: done
 branch: fix/T-205-stop-delegate-child
-pr:
+pr: 312
 model: opus
 model-build: opus
 updated: 2026-12-13
