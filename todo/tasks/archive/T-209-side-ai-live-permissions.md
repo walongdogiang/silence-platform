@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-209-child-permissions
-pr:
+pr: 314
 created: 2026-12-13
 updated: 2026-12-13
 ---
