@@ -2,7 +2,7 @@
 id: T-007
 title: 2.2 Studio chạy tiếp ở khay khi đóng cửa sổ
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [studio, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-007-tray
-pr:
+pr: 318
 created: 2026-12-14
 updated: 2026-12-14
 ---
@@ -95,7 +95,7 @@ Hiện trạng: `window-all-closed` → `core.dispose()` + `app.quit()`; mọi l
 - [x] Lõi đếm đúng chat đang chạy / xếp hàng — kiểm: `pnpm --filter @silence/core exec vitest run src/worktrees/worktrees.test.ts src/api/jsonrpc.test.ts` → ca hàng đợi pass, jsonrpc 10 pass
 - [x] Typecheck + vitest Studio + typecheck lõi xanh (tsc sạch, Studio 565 pass) — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .`, `pnpm --filter @silence/studio test`, `pnpm --filter @silence/core typecheck`
 - [x] Docs hợp lệ — kiểm: `pnpm check:docs` → OK 31 file
-- [ ] Test lõi xanh trên CI — kiểm: `ci-ok` của PR
+- [x] Test lõi xanh trên CI — kiểm: `ci-ok` của PR #318 → xanh
 - [ ] (user) Trên Studio thật: bấm X khi chat chạy, icon ở khay, bấm icon mở lại; Quit từ khay khi chat chạy thì hỏi; tắt công tắc ở Settings → General thì X thoát như cũ.
 
 ## Phát sinh

@@ -22,7 +22,6 @@ Mã tiếp theo: T-212
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-007 2.2 Studio chạy tiếp ở khay khi đóng cửa sổ · [chi tiết](tasks/T-007-tray.md)
 
 
 
