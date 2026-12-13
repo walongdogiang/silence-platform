@@ -9,7 +9,7 @@ size: S
 model: sonnet
 depends: []
 branch: fix/T-210-deny-rule-file-path
-pr:
+pr: 316
 created: 2026-12-13
 updated: 2026-12-13
 ---
