@@ -2323,14 +2323,21 @@ export class SessionManager {
 
   /**
    * How a side AI (delegate child, reviewer) of chat `s` is decided: as `s` in Ask mode, one level only.
-   * Stop and the turn's card generation are read live from `s` (T-205): a copy taken when the side AI
-   * started would miss a later Stop and keep showing cards.
+   * What the user can change while it runs is read live from `s`, since a copy taken when the side AI
+   * started would keep the old value: Stop and the turn's card generation (T-205), the permission mode,
+   * a remote turn, the rules, and the chat's taint (T-209). A rule saved from the side AI's card goes to `s`,
+   * so the chat uses it at once; the side AI's own taint stays its own (it never taints `s` through here).
    */
   private sideView(s: Session, id: string): Session {
     const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    let tainted = s.tainted; // the parent never goes back to untainted while a side AI runs; kept latched anyway
     return Object.defineProperties(view, {
       aborted: { get: () => s.aborted, enumerable: true },
       cardGen: { get: () => s.cardGen, enumerable: true },
+      permMode: { get: () => s.permMode, enumerable: true },
+      remoteTurn: { get: () => s.remoteTurn, enumerable: true },
+      rules: { get: () => s.rules, set: (r: RuleSet) => void (s.rules = r), enumerable: true },
+      tainted: { get: () => tainted || s.tainted, set: (v: boolean) => void (tainted = v), enumerable: true },
     });
   }
 

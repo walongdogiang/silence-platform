@@ -219,6 +219,75 @@ describe("delegate in a chat", () => {
     expect(t.events.filter((e) => e.type === "permission")).toHaveLength(1);
   });
 
+  it("a running child follows the chat's permission mode as it changes: Bypass -> Manual asks from the next call (T-209)", async () => {
+    const outside = path.join(os.homedir(), ".ssh", "config");
+    const read = (id: string): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+    let next!: () => void;
+    const gate = new Promise<void>((r) => (next = r));
+    const decided: Decision[] = [];
+    const t = await setup("bypass", async (hooks) => {
+      decided.push(await hooks.decide(read("c1")));
+      await gate;
+      const second = hooks.decide(read("c2"));
+      const card = await t.waitFor((e) => e.type === "permission");
+      if (card.type !== "permission") throw new Error("unreachable");
+      await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: false });
+      decided.push(await second);
+      answer(hooks, "done");
+    });
+    const run = t.tool.run({ goal: "r" });
+    for (let i = 0; i < 200 && !decided.length; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(decided[0]).toEqual({ action: "allow" });
+    await t.client.call("session.set_permission", { session_id: t.sid, permission: "manual" });
+    next();
+    await run;
+    expect(decided[1]).toMatchObject({ action: "deny" });
+  });
+
+  it("a rule saved from a child's card applies to the chat at once, not from the next turn (T-209)", async () => {
+    // A read-only child only gets cards it cannot save an allow rule from; "Deny always" on a secret read saves a deny rule.
+    const read = (id: string, file: string): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: file }, raw: { tool: "Read", input: { file_path: file } }, cwd: t.ws });
+    let next!: () => void;
+    const gate = new Promise<void>((r) => (next = r));
+    let childGot: Decision | undefined;
+    const t = await setup("auto", async (hooks) => {
+      childGot = await hooks.decide(read("c1", ".env"));
+      await gate;
+      answer(hooks, "done");
+    });
+    const run = t.tool.run({ goal: "r" });
+    const card = await t.waitFor((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, decision: "deny_always" });
+    for (let i = 0; i < 200 && !childGot; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(childGot).toMatchObject({ action: "deny" });
+    // While the child still runs, the parent chat already follows the saved deny rule.
+    expect(await t.parent.hooks.decide(read("p2", "a.ts"))).toMatchObject({ action: "deny", reason: expect.stringContaining("rule") });
+    next();
+    await run;
+  });
+
+  it("a running child is tightened when the chat takes in outside content after it started (T-209)", async () => {
+    const gitLog = (id: string): ToolCall => ({ callId: id, kind: "shell", name: "shell", args: { command: "git log --oneline" }, raw: { tool: "Bash", input: { command: "git log --oneline" } }, cwd: t.ws });
+    let next!: () => void;
+    const gate = new Promise<void>((r) => (next = r));
+    const decided: Decision[] = [];
+    const t = await setup("auto", async (hooks) => {
+      decided.push(await hooks.decide(gitLog("c1")));
+      await gate;
+      decided.push(await hooks.decide(gitLog("c2")));
+      answer(hooks, "done");
+    });
+    const run = t.tool.run({ goal: "r" });
+    for (let i = 0; i < 200 && !decided.length; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(decided[0]).toEqual({ action: "allow" });
+    // The chat reads a web page meanwhile: tainted. A read-only shell is no longer plain reading for the child.
+    t.parent.hooks.emit({ type: "tool.end", callId: "w1", ok: true, output: "page", untrusted: true });
+    next();
+    await run;
+    expect(decided[1]).toMatchObject({ action: "deny" });
+  });
+
   it("runs a Codex child on cli codex without the chat's Claude model; a missing Codex is a clear tool error", async () => {
     const codex = fakeBackend(async (hooks) => answer(hooks, "codex says fine"));
     const t = await setup("auto", async (hooks) => answer(hooks, "claude"), { codex: codex.backend }, { model: "opus" });

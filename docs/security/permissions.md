@@ -149,6 +149,7 @@ Chat bị **taint** khi model đã đọc nội dung có thể chứa prompt inj
 
 - Hiện chỉ giao được quyền `read` (review, tìm hiểu): lõi từ chối `permission` khác (`delegate/delegate.ts::parseDelegateArgs`). Con chạy work mode Ask nên không sửa được file, dù CLI nào.
 - Mỗi lệnh của con vẫn qua `decide` như chat cha (cùng chế độ quyền, luật và client), nên thẻ quyền của con hiện trong chat cha. Không AI nào duyệt thay AI khác; chỉ user duyệt.
+- Con đọc thẳng từ chat cha ở mỗi lệnh (T-209, `SessionManager.sideView`): chế độ quyền (đổi Bypass → Manual khi con đang chạy thì lệnh kế của con đã hỏi), lượt từ xa, luật (luật lưu từ thẻ của con áp ngay cho chat cha, không chờ lượt sau) và taint (chat cha bị taint khi con đang chạy thì con cũng bị siết).
 - Ở Manual, mỗi lần gọi `delegate` đều hỏi, trừ khi luật allow khớp; chế độ khác tự chạy.
 - Kết quả của con là dữ liệu chưa tin: câu trả lời của `delegate` taint chat cha (mục dưới).
 
