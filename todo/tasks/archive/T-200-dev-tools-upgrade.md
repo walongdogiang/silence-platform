@@ -79,7 +79,7 @@ Phản biện độc lập vòng 1 (subagent, 2026-12-13) — đã áp:
 - [x] Không rơi file test: lõi 56, Studio 86 file như trước — kiểm: `pnpm exec vitest list --filesOnly` trong từng gói → 56 / 86
 - [x] Typecheck xanh — kiểm: `pnpm --filter @silence/core typecheck` và `pnpm --filter @silence/studio exec tsc --noEmit -p .` → cả hai exit 0
 - [x] Test Studio xanh — kiểm: `pnpm --filter @silence/studio test` → 86 file, 556 pass (vitest 4.1.12)
-- [ ] Test lõi xanh ở máy và CI — kiểm: `pnpm --filter @silence/core test` (một lần) + `ci-ok` của PR → máy: 49 file xanh, 6 skip, 624 pass; `src/browser/playwright.test.ts` hỏng ở `afterAll` (đóng Edge thật quá 30 s khi cả bộ chạy chung), chạy riêng 6/6 xanh trong 16 s; CI bỏ qua file này (không có trình duyệt) → xem Phát sinh. CI: chờ `ci-ok`
+- [x] Test lõi xanh ở máy và CI — kiểm: `pnpm --filter @silence/core test` (một lần) + `ci-ok` của PR → máy: 49 file xanh, 6 skip, 624 pass; `src/browser/playwright.test.ts` hỏng ở `afterAll` (đóng Edge thật quá 30 s khi cả bộ chạy chung), chạy riêng 6/6 xanh trong 16 s; CI bỏ qua file này (không có trình duyệt) → xem Phát sinh (T-202). CI: `ci-ok` xanh PR #305 (job studio core + tsc + vitest 3m54s, e2e 2m37s)
 - [x] Build Studio xanh — kiểm: `pnpm --filter @silence/studio build` (chạy trong `pnpm studio:e2e`) → main, preload, renderer, remote đều "built", không cảnh báo deprecated
 - [x] e2e xanh và dev server khởi động — kiểm: `pnpm studio:e2e` → 19 passed (2.2 m); `electron-vite dev` → "dev server running … localhost:5173", Electron 45 mở, lõi `ready`, không lỗi (dừng sau 45 s)
 - [x] Không còn esbuild 0.21.x trong cây — kiểm: `pnpm why -r esbuild` → 0.25.12 (electron-vite), 0.28.2 (vite)
@@ -88,7 +88,7 @@ Phản biện độc lập vòng 1 (subagent, 2026-12-13) — đã áp:
 
 ## Phát sinh
 
-- `packages/core/src/browser/playwright.test.ts`: `afterAll` (đóng trình duyệt Edge thật) quá 30 s khi chạy cả bộ lõi ở máy, chạy riêng thì xanh; CI không chạy file này. Chưa rõ có từ trước nâng vitest hay không (lần chạy cả bộ trước không ghi). Hướng sửa: nâng timeout `afterAll` hoặc `svc.shutdown()` có hạn chờ rồi kill.
+- → T-202 (user chọn thêm 2026-12-13). `packages/core/src/browser/playwright.test.ts`: `afterAll` (đóng trình duyệt Edge thật) quá 30 s khi chạy cả bộ lõi ở máy, chạy riêng thì xanh; CI không chạy file này. Chưa rõ có từ trước nâng vitest hay không (lần chạy cả bộ trước không ghi). Hướng sửa: nâng timeout `afterAll` hoặc `svc.shutdown()` có hạn chờ rồi kill.
 
 ## Nhật ký
 
