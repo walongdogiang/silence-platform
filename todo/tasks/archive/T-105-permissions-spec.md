@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-102]
 branch: docs/T-105-permissions-spec
-pr:
+pr: 308
 created: 2026-12-04
 updated: 2026-12-13
 ---
