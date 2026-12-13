@@ -139,7 +139,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 Chat bị **taint** khi model đã đọc nội dung có thể chứa prompt injection. Từ đó lệnh shell tầng an toàn và `browser_open_app` thêm mã `TAINTED_CONTEXT` (hỏi; mã này thuộc `never_remember` nên không có "Luôn cho phép").
 
 - **Nguồn taint:** kết quả công cụ được adapter báo `untrusted` (Claude: `WebFetch`, `WebSearch`, MCP ngoài lõi; Codex: công cụ MCP; agy: công cụ loại `fetch` và `other`), công cụ của lõi tự báo (`delegate`, trình duyệt: mục dưới), và review tự động có nhận xét từ AI đã đọc nội dung ngoài (T-185).
-- **Lệnh shell tải mạng không gây taint:** `curl`, `iwr` (mã `NET_ACCESS`) vẫn hỏi trước khi chạy, nhưng kết quả của chúng không đặt taint. Đây là lỗ đã biết, chưa sửa.
+- **Lệnh shell tải mạng** (T-203): lõi đặt taint ngay khi cho chạy một lệnh shell mang mã trong `taint_codes` (`NET_ACCESS`: `curl`, `wget`, `iwr`, `irm`, `ssh`…; `NET_DOWNLOAD_EXEC` khi Bypass cho chạy), dù ai cho chạy (Auto, luật nhớ, thẻ hỏi, Bypass) và dù lệnh lỗi hay bị dừng: `curl -o page.html` rồi đọc file cũng đưa nội dung ngoài vào model. Ngoại lệ: dòng lệnh chỉ có một lệnh (không `;`, `|`, `&&`, `$(…)`; `curl localhost | jq` vẫn taint) và lệnh đó chỉ gồm URL của máy này (`localhost`, `127.0.0.1`, `[::1]`, cả dạng `localhost:3000/health`) và vài cờ không đổi đích (`-s`, `-X`, `-H`, `-d`, `-o`; `-Uri`, `-Method`, `-UseBasicParsing`), vd `curl http://localhost:3000`. Có thêm bất kỳ thứ gì khác (host thứ hai, `-x` proxy, `--resolve`, `--connect-to`, `-K`, `-L`, biến `HTTPS_PROXY=` đặt trước lệnh, tên tham số PowerShell viết tắt) hay không đọc được đích (`curl $URL`) thì vẫn taint. Lệnh tải mà lõi không nhìn vào được cũng taint: nằm trong mã inline hay cú pháp động (`powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr …"`, `$(curl …)`) khi tên công cụ tải đứng ở đầu một lệnh; hoặc là tham số của một chương trình lạ (`timeout 10 curl …`, `xargs curl`, `Start-Process curl.exe`). Chữ "curl" trong nội dung commit (`git commit -m "$(cat <<EOF …)"`) không tính. Không taint: `git`, `npm`/`pnpm` (log công cụ), `gh issue view` / `gh pr view` / `gh api` (chưa quyết), script tự viết (`python fetch.py`, `node -e "fetch(…)"`).
 - Taint giữ cho cả chat, qua mở lại, fork, đổi CLI: mục **Công cụ của lõi và trình duyệt của agent** → Taint giữ cho cả chat (T-162).
 
 ## AI con (`delegate`, review tự động)
@@ -225,4 +225,5 @@ Phiên tạo với `unattended: true` (không có ai trả lời thẻ): lệnh 
 
 - Sandbox lệnh cho lõi TS, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
-- Lệnh shell tải mạng chưa gây taint; Codex: công cụ MCP chỉ đọc và `webSearch` chưa qua lõi (mục **Taint**, **CLI gửi yêu cầu duyệt về lõi**).
+- Codex: công cụ MCP chỉ đọc và `webSearch` chưa qua lõi (mục **CLI gửi yêu cầu duyệt về lõi**). Trên macOS/Linux Codex tự chạy lệnh chỉ đọc nên chat đã taint vẫn không hỏi lại những lệnh đó.
+- `gh issue view`, `gh pr view`, `gh api` đưa chữ người khác viết vào model mà không taint (mục **Taint**).

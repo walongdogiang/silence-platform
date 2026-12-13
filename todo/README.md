@@ -41,7 +41,6 @@ Mã tiếp theo: T-208
 
 ## Later
 
-- T-203 Tải mạng qua shell (`curl`, `iwr`…) phải đánh dấu chat là đã đọc nội dung ngoài (taint): `bringsExternalContent` chưa có nơi gọi; cần test. Lỗ bảo mật thật, nên làm trước (từ T-105, `docs/security/permissions.md` → Chưa làm) · model: opus
 - T-204 Codex: đưa công cụ MCP chỉ đọc và `webSearch` qua lõi duyệt; hiện chạy được cả ở Ask/Plan (từ T-105) · model: opus
 - T-205 Bấm Dừng phải chặn cả AI con của `delegate` (hiện AI con đang chạy vẫn hiện thẻ hỏi duyệt) (từ T-105) · model: opus
 - T-206 "Luôn cho phép" khi `settings.local.json` hỏng: lệnh bị từ chối luôn; nên chạy một lần và báo lỗi file (từ T-105)

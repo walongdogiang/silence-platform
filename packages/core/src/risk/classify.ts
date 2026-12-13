@@ -26,6 +26,38 @@ const DEBUG_PORTS = new Set(["9222", "9229", "2375"]);
 
 const higher = (a: Tier, b: Tier) => TIER_ORDER[a] > TIER_ORDER[b];
 
+/** Codes of a command the parser could not see into: a downloader in command position still taints (T-203). */
+const OPAQUE_CODES = ["INLINE_CODE", "UNPARSED", "DYNAMIC_EXEC"];
+/** Codes of a program that may run its arguments (`timeout 10 curl …`, `xargs curl`): a downloader argument taints. */
+const RUNNER_CODES = ["UNKNOWN_COMMAND", "RUN_SCRIPT", "ENV_READ"];
+/**
+ * Flags that change nothing about where `curl` / `Invoke-WebRequest` connects. curl flags are case-sensitive
+ * (`-x` is a proxy, `-X` the method); PowerShell parameters are not, so they are kept lowercase.
+ */
+const LOCAL_FLAGS = new Set(["-s", "-S", "-f", "-i", "-I", "-v", "-sS", "-fsS", "-sSf", "-fs", "-sf", "--silent", "--show-error", "--fail", "--include", "--head", "--verbose"]);
+const LOCAL_VALUE_FLAGS = new Set(["-X", "--request", "-o", "--output", "-w", "--write-out", "-m", "--max-time", "--connect-timeout", "-d", "--data", "--data-raw", "--json", "-H", "--header"]);
+const LOCAL_PS_FLAGS = new Set(["-usebasicparsing", "-uri"]);
+const LOCAL_PS_VALUE_FLAGS = new Set(["-method", "-timeoutsec", "-outfile", "-body", "-contenttype"]);
+/** `localhost:3000/health`: curl reads a bare host as http. */
+const BARE_LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/\S*)?$/i;
+
+/**
+ * The network command's arguments name only this machine (T-203): loopback URLs and flags from
+ * `LOCAL_FLAGS` / `LOCAL_VALUE_FLAGS`. Anything else (a second host, `-x`, `--resolve`, `-K`, `-L`) may reach out.
+ */
+function localOnly(toks: string[]): boolean {
+  let urls = 0;
+  for (let i = 1; i < toks.length; i++) {
+    const t = toks[i]!.replace(/^["']|["']$/g, "");
+    const f = t.toLowerCase();
+    if (isLocalUrl(t) || BARE_LOOPBACK.test(t)) urls++;
+    else if (LOCAL_FLAGS.has(t) || LOCAL_PS_FLAGS.has(f)) continue;
+    else if ((LOCAL_VALUE_FLAGS.has(t) || LOCAL_PS_VALUE_FLAGS.has(f)) && i + 1 < toks.length && !toks[i + 1]!.includes("://")) i++;
+    else return false;
+  }
+  return urls > 0;
+}
+
 export class Verdict {
   tier: Tier = "auto";
   /** Reason codes, highest tier first. Never empty after `finish`. */
@@ -34,6 +66,10 @@ export class Verdict {
   netHosts: string[] = [];
   /** A network command whose target could not be read from its arguments. */
   netUnknown = false;
+  /** A downloader named inside code the parser cannot see into (`powershell -NoProfile … -Command "iwr …"`), T-203. */
+  fetchHidden = false;
+  /** A network command reaches more than this machine, or cannot be shown not to (`localOnly`), T-203. */
+  netNotLocal = false;
 
   add(code: string): void {
     const t = tierOf(code);
@@ -62,9 +98,15 @@ export class Verdict {
     return this.codes.some((c) => policy().never_escalate.includes(c));
   }
 
-  /** Running this feeds outside content to the model (MCP output, fetched URLs). */
+  /**
+   * Running this feeds outside content to the model (MCP output, fetched URLs): the chat gets tainted.
+   * A network command whose every target is this machine (`curl http://localhost:3000`) does not (T-203).
+   */
   bringsExternalContent(): boolean {
-    return this.codes.some((c) => policy().taint_codes.includes(c));
+    if (this.fetchHidden) return true;
+    const codes = this.codes.filter((c) => policy().taint_codes.includes(c));
+    if (codes.length === 0) return false;
+    return !(codes.every((c) => c === "NET_ACCESS") && !this.netNotLocal);
   }
 
   /** Codes at the decisive tier and above: what the user needs to read. */
@@ -658,7 +700,11 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict): void {
       const hosts = urlHosts(toks);
       if (hosts.length === 0) v.netUnknown = true;
       for (const h of hosts) if (!v.netHosts.includes(h)) v.netHosts.push(h);
+      // Local only as a lone command: a `VAR=` prefix, an earlier `export http_proxy=…`, or a second target the
+      // parser splits off (`curl http://localhost/ {evil.com}`, PowerShell `(…)`) may still reach out.
+      if (k > 0 || parsed.segments.length > 1 || parsed.dynamic || !localOnly(toks)) v.netNotLocal = true;
     }
+    if (RUNNER_CODES.includes(code) && toks.slice(1).some((t) => p.downloaders.includes(canonical(t)))) v.fetchHidden = true;
 
     // Paths named in the arguments.
     const how: PathUse = isDelete(prog) || code === "FS_DELETE" ? { delete: { recursive: isRecursive(toks) } } : code === "WRITE_WS" ? "write" : "read";
@@ -683,11 +729,26 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict): void {
     v.add("WRITE_WS");
   }
 
+  // A download hidden in inline code or dynamic syntax: taint only, the tier comes from those codes (T-203).
+  if (v.codes.some((c) => OPAQUE_CODES.includes(c)) && (anyDownloader || namesDownloader(lower))) v.fetchHidden = true;
+
   // Secrets sent over the network.
   if (hasNetwork && v.codes.includes("SECRET_READ")) {
     const uploads = parsed.segments.some((s) => hasFlag(s.tokens, p.upload_flags)) || parsed.segments.some((s) => s.tokens.some((t) => t.startsWith("@")));
     if (uploads || parsed.segments.some((s) => s.piped)) v.add("SECRET_EXFIL");
   }
+}
+
+/**
+ * `lower` has a downloader (`curl`, `curl.exe`, `iwr`, `wget`, `Invoke-WebRequest`…) where a command starts:
+ * line start, after `; & | ( { $( \` =` or a quote (`$r = Invoke-RestMethod …`), or after `-Command` / `-c` / `/c`. A word inside a commit
+ * message (`git commit -m "$(cat <<EOF … fix curl …)"`) is not a command (T-203).
+ */
+function namesDownloader(lower: string): boolean {
+  const p = policy();
+  const names = [...p.downloaders, ...Object.keys(p.aliases).filter((k) => p.downloaders.includes(p.aliases[k]!))];
+  const alt = names.map((n) => n.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")).join("|");
+  return new RegExp(`(?:^|[;&|({\`\\n"'=]|\\$\\(|\\s-command\\s|\\s-c\\s|\\s/c\\s)\\s*(?:&\\s*)?(?:${alt})(?:\\.exe)?(?=$|[\\s"';|)&])`, "m").test(lower);
 }
 
 /** Words of a single plain shell command used for "remember"; null for pipelines, chains, redirects, dynamic syntax. */

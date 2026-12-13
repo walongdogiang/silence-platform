@@ -2156,6 +2156,9 @@ export class SessionManager {
       by = "user";
     }
     await this.record(s, call, v, level, "allow", by, rule && by === "remembered" ? { rule: rule.text } : {});
+    // A shell download (`curl`, `iwr`…) taints the chat once allowed, whatever allowed it (T-203): its output,
+    // or a file it saves that is read later, is outside content. Failed or stopped runs taint too.
+    if (call.kind === "shell" && v.bringsExternalContent()) this.taint(s, "shell");
     // A localhost origin asked about once is not asked again in this chat (T-152.1).
     if (call.name === "browser_open") {
       const origin = localOrigin(call.args.url);
