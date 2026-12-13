@@ -46,7 +46,7 @@ Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packa
 
 `e2e/fixtures.ts` (`launchStudio`, fixture `studio`) cho mỗi test:
 
-- thư mục tạm `silence-e2e-*`: `SILENCE_CORE_DATA`, `SILENCE_HOME`, `SILENCE_WORKTREES`, hồ sơ Electron (`--user-data-dir`);
+- thư mục tạm `silence-e2e-*`: `SILENCE_CORE_DATA`, `SILENCE_HOME`, `SILENCE_WORKTREES`, hồ sơ Electron (`--user-data-dir`; `launchStudio({ profile: false })` bỏ cờ này để Studio tự đặt hồ sơ trong thư mục dữ liệu, T-212);
 - một repo git tạm làm workspace; hộp chọn thư mục được thay để trả repo đó;
 - đóng Studio và xoá thư mục tạm sau test, kể cả khi mở Studio lỗi giữa chừng;
 - xoá thư mục phiên Claude thật của repo tạm (`~/.claude/projects/…silence-e2e-<mã>-repo`, theo `CLAUDE_CONFIG_DIR` nếu có): chỉ khớp mã ngẫu nhiên của đúng lần chạy.

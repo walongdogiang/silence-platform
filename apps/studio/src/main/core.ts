@@ -55,6 +55,18 @@ export function coreEntry(): string {
   return join(coreDir(), UTILITY);
 }
 
+/**
+ * The core data dir this Studio's core will use, and the default one (T-212). Read from the built
+ * core's `sessions/personal.js` (Node built-ins only, so cheap before the window exists): one source
+ * for the path. The core gets `process.env` (plus `SILENCE_REMOTE_WEB`), so it sees the same dir.
+ */
+export async function loadCoreDataDirs(): Promise<{ dataDir: string; defaultDir: string }> {
+  const url = pathToFileURL(join(coreDir(), "dist", "sessions", "personal.js")).href;
+  const { coreDataDir } = (await import(/* @vite-ignore */ url)) as { coreDataDir: (env?: NodeJS.ProcessEnv) => string };
+  const { SILENCE_CORE_DATA: _, ...withoutOverride } = process.env;
+  return { dataDir: coreDataDir(process.env), defaultDir: coreDataDir(withoutOverride) };
+}
+
 /** `apps/studio/out/remote`: the phone web app (`pnpm --filter @silence/studio build:remote`). */
 export function remoteWebDir(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), "../remote");

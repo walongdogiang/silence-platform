@@ -22,6 +22,8 @@ Mã tiếp theo: T-214
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-212 Chặn mở hai Studio dùng chung dữ liệu lõi · [chi tiết](tasks/T-212-single-studio.md)
+
 
 
 
@@ -42,7 +44,6 @@ Mã tiếp theo: T-214
 
 ## Later
 
-- T-212 Chặn mở hai Studio dùng chung dữ liệu lõi: Studio thứ hai cùng thư mục dữ liệu thì đưa cửa sổ của Studio đang chạy (có thể đang ẩn ở khay) lên thay vì mở lõi thứ hai; khoá theo thư mục dữ liệu lõi, không theo `userData` (để Studio thử nghiệm với `SILENCE_CORE_DATA` riêng vẫn chạy được). Phát sinh T-007 · model: opus
 - T-213 Thẻ duyệt lệnh đang chờ hiện lại sau khi trang Studio nạp lại (Ctrl+R hoặc crash, main tự nạp lại từ T-007): renderer hỏi lõi các yêu cầu duyệt còn treo; giờ lượt kẹt tới khi bấm Dừng hoặc trả lời từ điện thoại. Phát sinh T-007 · model: opus
 - T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
