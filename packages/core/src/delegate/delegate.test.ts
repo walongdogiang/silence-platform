@@ -262,7 +262,9 @@ describe("delegate in a chat", () => {
     for (let i = 0; i < 200 && !childGot; i++) await new Promise((r) => setTimeout(r, 10));
     expect(childGot).toMatchObject({ action: "deny" });
     // While the child still runs, the parent chat already follows the saved deny rule.
-    expect(await t.parent.hooks.decide(read("p2", "a.ts"))).toMatchObject({ action: "deny", reason: expect.stringContaining("rule") });
+    expect(await t.parent.hooks.decide(read("p2", ".env"))).toMatchObject({ action: "deny", reason: expect.stringContaining("Read(./.env)") });
+    // The rule names that file only (T-210): other files stay readable.
+    expect(await t.parent.hooks.decide(read("p3", "a.ts"))).toEqual({ action: "allow" });
     next();
     await run;
   });
