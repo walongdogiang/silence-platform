@@ -198,6 +198,27 @@ describe("delegate in a chat", () => {
     expect((await run).text).toContain("done");
   });
 
+  it("Stop reaches a running child: its waiting card and every later call are refused as stopped, with no new card (T-205)", async () => {
+    const outside = path.join(os.homedir(), ".ssh", "config");
+    const read = (id: string): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+    const decided: Decision[] = [];
+    const t = await setup("manual", async (hooks) => {
+      decided.push(await hooks.decide(read("c1")));
+      decided.push(await hooks.decide(read("c2")));
+      answer(hooks, "done");
+    });
+    const run = t.tool.run({ goal: "r" });
+    const card = await t.waitFor((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    await t.client.call("session.abort", { session_id: t.sid });
+    await run;
+    expect(decided).toEqual([
+      { action: "deny", reason: expect.stringContaining("stopped"), interrupt: true },
+      { action: "deny", reason: expect.stringContaining("stopped"), interrupt: true },
+    ]);
+    expect(t.events.filter((e) => e.type === "permission")).toHaveLength(1);
+  });
+
   it("runs a Codex child on cli codex without the chat's Claude model; a missing Codex is a clear tool error", async () => {
     const codex = fakeBackend(async (hooks) => answer(hooks, "codex says fine"));
     const t = await setup("auto", async (hooks) => answer(hooks, "claude"), { codex: codex.backend }, { model: "opus" });

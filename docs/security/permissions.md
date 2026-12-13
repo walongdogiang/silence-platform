@@ -133,6 +133,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - Lượt đang chạy → lõi từ chối mọi thẻ quyền đang chờ (Studio gỡ thẻ ngay), đóng câu hỏi đang chờ (như user bỏ qua), đánh dấu đã Dừng, ngắt AI con của `delegate`, rồi chỉ ngắt CLI khi tin đã được gửi đi (ngắt CLI đang rảnh chỉ để lại cờ "interrupted" cho lượt sau).
 - Bấm Dừng lúc lượt đang chuẩn bị → CLI không bao giờ nhận tin.
 - Mọi lệnh gọi sau Dừng bị từ chối ngay, không hiện thẻ, model nhận "the user stopped the turn. Do not continue.", audit ghi `stopped: true`. agy sau khi bị ngắt tự trả `CANCELLED` mà không hỏi lõi, nên lượt agy có thể không có dòng audit này.
+- AI con (`delegate`, review tự động) cũng vậy (T-205): thẻ đang chờ của con thành "stopped", lệnh sau của con bị từ chối không thẻ, con đang khởi động thì bị dừng luôn. Con đọc cờ Dừng và lượt của thẻ thẳng từ chat cha (`SessionManager.sideView`).
 
 ## Taint (nội dung từ ngoài)
 
