@@ -1706,7 +1706,7 @@ export function App() {
   }
 
   async function openWorkspace() {
-    const dir = await window.silence.pickFolder();
+    const dir = await window.silence.pickFolder(workspace || undefined);
     if (!dir) return;
     setWorkspace(dir);
     const liveId = await createLiveSession(dir);

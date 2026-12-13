@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-200
+Mã tiếp theo: T-202
 
 ## Now
 
@@ -76,7 +76,8 @@ Mã tiếp theo: T-200
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-194 Gắn tay PR tạo ngoài chat vào chat (vd mục "Gắn PR…" trong menu ⋯ của dòng chat, dán link PR): huy hiệu T-101 hiện chỉ bắt PR do chính chat chạy `gh pr create`; dùng lại sổ PR của lõi (`packages/core/src/github/prs.ts`, `PrWatch.link`). Phát sinh T-101, user chọn 2026-12-12
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
-- T-199 Xem cảnh báo bảo mật thư viện của GitHub (Dependabot) trên `main`: 123 cảnh báo lúc 2026-12-13 (6 critical, 30 high); lọc cái thật sự chạm app đã phát hành rồi nâng thư viện (từ T-197)
+- T-200 Nâng bộ công cụ dev theo cảnh báo bảo mật (Dependabot) còn lại sau T-199: electron-vite 2 → 5/6, vite 5 → ≥ 7.3.7, vitest 2 → ≥ 4.1.12 (kéo theo tinypool, @vitest/mocker, esbuild); dev server của vite chạy mỗi khi mở `pnpm studio` nên nên làm sớm; đụng lockfile (rủi ro cao), model opus (từ T-199, 2026-12-13)
+- T-201 Công cụ trình duyệt Electron của lõi (`packages/core/src/browser/electron.ts::findElectron`) báo nhầm "chưa cài Electron" với dự án dùng Electron ≥ 42 chưa chạy lần nào (không còn `path.txt` sau `pnpm install`): chỉ cách tải (`npx install-electron` / script của dự án) hoặc tự gọi `install.js`; sửa `src/browser/` thì chạy `electron.test.ts` ở máy (từ T-199, 2026-12-13)
 
 ## Ideas
 

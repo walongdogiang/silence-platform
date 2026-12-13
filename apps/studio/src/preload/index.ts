@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld("silence", {
     if (r.error !== undefined) throw new Error(r.error);
     return r.result;
   },
-  pickFolder: () => ipcRenderer.invoke("silence-pick-folder") as Promise<string | null>,
+  pickFolder: (from?: string) => ipcRenderer.invoke("silence-pick-folder", from) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke("silence-open-external", url) as Promise<boolean>,
   copyImage: (png: Uint8Array) => ipcRenderer.invoke("silence-copy-image", png) as Promise<boolean>,
   notifyPermission: (reason: string, opts?: { notify: boolean; flash: boolean }) =>

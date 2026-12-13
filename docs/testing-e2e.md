@@ -17,7 +17,7 @@ Playwright mở **bản build thật** của Studio (`apps/studio/out`), bấm v
 | `pnpm studio:e2e` (gốc) = `pnpm --filter @silence/studio test:e2e` | Build lõi + Studio, chạy project `fake` (AI giả) | Không |
 | `pnpm --filter @silence/studio test:e2e:live` | Build, chạy project `live` (Claude CLI thật, cần đã đăng nhập) | Có, ít |
 
-Cả hai lệnh chạy `ensure:electron` (script cài của Electron) trước Playwright: thiếu bản chạy Electron thì tải về, có rồi thì bỏ qua. Lý do: job `studio` trên CI đặt `ELECTRON_SKIP_BINARY_DOWNLOAD=1` và dùng chung cache pnpm với job e2e; khi cache do job đó lưu, pnpm coi Electron đã cài (không chạy lại bước cài) nên `electron.launch` báo "Electron failed to install correctly" (gặp ở PR #290).
+Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của Electron) trước: thiếu bản chạy Electron thì tải về, có rồi thì bỏ qua (~0,5 giây). Lý do: từ Electron 42, `pnpm install` không tự tải bản chạy nữa (T-199); thiếu bước này thì `electron.launch` báo "Electron failed to install correctly" (gặp lần đầu ở PR #290, khi cache pnpm của CI coi Electron đã cài).
 
 - Chạy lại không build: `pnpm exec playwright test --project=fake` trong `apps/studio` (nhớ build lại khi đổi `packages/core`, xem **Chốt chặn quota**).
 - Xem log main/lõi/renderer: đặt `E2E_DEBUG=1`.

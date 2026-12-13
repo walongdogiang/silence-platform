@@ -19,7 +19,8 @@ declare global {
   interface Window {
     silence: {
       rpc: (method: string, params?: unknown) => Promise<unknown>;
-      pickFolder: () => Promise<string | null>;
+      /** Hộp chọn thư mục; `from` = workspace đang mở, hộp mở ở thư mục cha của nó. */
+      pickFolder: (from?: string) => Promise<string | null>;
       /** Mở http(s) bằng trình duyệt ngoài; main từ chối scheme khác. */
       openExternal: (url: string) => Promise<boolean>;
       /** Ghi PNG vào clipboard hệ thống (main process); main từ chối dữ liệu không phải PNG. */
