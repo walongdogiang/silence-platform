@@ -1316,6 +1316,11 @@ export function App() {
     void window.silence?.keepAwake?.(anyBusy && prefs.keepAwake).catch(() => undefined);
   }, [anyBusy, prefs.keepAwake]);
 
+  // Closing the window hides Studio to the tray (T-007); main keeps the setting.
+  useEffect(() => {
+    void window.silence?.trayPrefs?.({ closeToTray: prefs.closeToTray }).catch(() => undefined);
+  }, [prefs.closeToTray]);
+
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
   }, [panelOpen, panelTab, reviewSub, paneWidth, paneMax, shellView, historyHidden]);

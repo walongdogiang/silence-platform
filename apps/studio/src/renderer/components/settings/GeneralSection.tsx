@@ -4,7 +4,7 @@ import type { Prefs } from "../../prefs";
 import { Segmented, SettingRow, Switch } from "./SettingRow";
 import { MAX_CONCURRENT } from "../../prefs";
 
-/** Settings → General: turns at once, startup. Reset lives in Appearance. The UI is English only (T-117). */
+/** Settings → General: turns at once, startup, closing to the tray. Reset lives in Appearance. The UI is English only (T-117). */
 export function GeneralSection(props: {
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
@@ -28,6 +28,13 @@ export function GeneralSection(props: {
           label={t("gen.restore")}
           checked={props.prefs.restoreSession}
           onChange={(restoreSession) => props.onPrefs({ ...props.prefs, restoreSession })}
+        />
+      </SettingRow>
+      <SettingRow id="close-to-tray" label={t("gen.tray")} desc={t("gen.tray.desc")}>
+        <Switch
+          label={t("gen.tray")}
+          checked={props.prefs.closeToTray}
+          onChange={(closeToTray) => props.onPrefs({ ...props.prefs, closeToTray })}
         />
       </SettingRow>
     </>

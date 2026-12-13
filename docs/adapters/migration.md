@@ -75,7 +75,7 @@ Nguyên tắc: xong giai đoạn này mới sang giai đoạn sau. Mỗi việc 
 | 2.1d | `feat/T-033-core-default-on` | Lõi bật mặc định; `SILENCE_CORE=0` là đường lui về chỉ Engine trong lúc dùng thử. Cổng dùng thử 2 tuần trước 2.1e đã bỏ (user chốt 2026-12-04): xoá Rust làm ngay sau 2.1d |
 | 2.1e | `chore/T-034-remove-engine-ui` | Studio chỉ còn nói với lõi: gỡ Evals, Auto, nguồn model và API key, Settings → Model / Công cụ, sandbox, Ports, hoàn tác từng file; menu model lấy `models.list` của lõi (`supportedModels()` của Claude); không còn `SILENCE_CORE=0` |
 | 2.1f | `chore/T-035-remove-rust` | **Xong** (T-035): xoá `crates/`, Cargo, `cargo-msvc.bat`, `config/models.yaml`, `templates/silence/`, `evals/`, job `engine` trong CI, kiểu protocol và chuỗi UI chỉ Engine dùng; `studio:watch` chỉ còn build lại lõi TS |
-| 2.2 | `feat/tray` | Lõi sống ở khay khi đóng cửa sổ; tự chạy cùng hệ điều hành (tuỳ chọn) |
+| 2.2 | `feat/T-007-tray` | **Xong** (T-007): đóng cửa sổ thì Studio ẩn xuống khay, lõi và mọi chat chạy tiếp; thoát từ menu khay (hỏi khi còn chat chạy); công tắc ở Settings → General. Tự chạy cùng hệ điều hành để sau khi có bản cài đặt |
 | 2.3 | `feat/job-queue` | Hàng đợi, giới hạn chạy cùng lúc theo quota, dừng việc nền khi gần hết quota |
 
 **Xong khi:** repo không còn Rust, CI xanh, đóng cửa sổ thì việc vẫn chạy.

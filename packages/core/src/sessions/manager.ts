@@ -1220,6 +1220,13 @@ export class SessionManager {
     return { max: this.maxConcurrent };
   }
 
+  /** `session.running`: chats with a turn running, starting or queued (T-007: quitting from the tray asks first). */
+  runningCount(): { count: number } {
+    let count = 0;
+    for (const s of this.sessions.values()) if (s.running || s.starting || s.queued) count++;
+    return { count };
+  }
+
   private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null): Promise<void> {
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this

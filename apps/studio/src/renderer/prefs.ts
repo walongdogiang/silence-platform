@@ -22,6 +22,8 @@ export type Prefs = {
   autoTitle: boolean;
   responseStyle: ResponseStyle;
   restoreSession: boolean;
+  /** Closing the window keeps Studio running in the tray (T-007); off = closing quits. */
+  closeToTray: boolean;
   codeFont: string;
   codeFontSize: number;
   minimap: boolean;
@@ -53,6 +55,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoTitle: true,
   responseStyle: "default",
   restoreSession: true,
+  closeToTray: true,
   codeFont: DEFAULT_CODE_FONT,
   codeFontSize: 13,
   minimap: false,
@@ -89,6 +92,7 @@ export function normalizePrefs(raw: unknown): Prefs {
     autoTitle: bool(p.autoTitle, d.autoTitle),
     responseStyle: pick(p.responseStyle, RESPONSE_STYLES, d.responseStyle),
     restoreSession: bool(p.restoreSession, d.restoreSession),
+    closeToTray: bool(p.closeToTray, d.closeToTray),
     codeFont: font || d.codeFont,
     codeFontSize: pick(p.codeFontSize, CODE_FONT_SIZES as readonly number[], d.codeFontSize),
     minimap: bool(p.minimap, d.minimap),

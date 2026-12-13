@@ -33,6 +33,8 @@ declare global {
       notifyTest?: (title: string, body: string) => Promise<boolean>;
       /** Giữ máy không ngủ trong lúc agent chạy (powerSaveBlocker ở main). */
       keepAwake?: (on: boolean) => Promise<boolean>;
+      /** Closing the window keeps Studio in the tray (T-007); returns the value main keeps. */
+      trayPrefs?: (prefs: { closeToTray: boolean }) => Promise<boolean>;
       /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
       onEvent: (cb: (payload: unknown) => void) => () => void;

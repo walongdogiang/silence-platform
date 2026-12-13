@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("silence", {
     ipcRenderer.invoke("silence-notify-done", title, opts) as Promise<boolean>,
   notifyTest: (title: string, body: string) => ipcRenderer.invoke("silence-notify-test", title, body) as Promise<boolean>,
   keepAwake: (on: boolean) => ipcRenderer.invoke("silence-keep-awake", on) as Promise<boolean>,
+  trayPrefs: (prefs: { closeToTray: boolean }) => ipcRenderer.invoke("silence-tray-prefs", prefs) as Promise<boolean>,
   openDataDir: () => ipcRenderer.invoke("silence-open-data-dir") as Promise<boolean>,
   onEvent: (cb: (payload: unknown) => void) => {
     const listener = (_: unknown, payload: unknown) => cb(payload);

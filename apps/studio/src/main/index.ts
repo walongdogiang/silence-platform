@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, shell } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, shell, Tray } from "electron";
 import { doneNotice, noticeOpts, permissionNotice, shouldNotify, type Notice } from "./notify";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { startCore, type CoreHandle } from "./core";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
+import { closeAction, crashReload, quitNeedsConfirm, quitPrompt, runningCount, trayPrefs, within } from "./tray";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../../../");
@@ -20,6 +21,65 @@ let win: BrowserWindow | null = null;
 let keepAwakeId: number | null = null;
 /** Repo config cards waiting for the user (T-116); a closed or reloaded window cancels them. */
 const reviews = new ReviewBroker();
+/**
+ * Tray (T-007): closing the window hides it and the core and chats go on; Quit is in the tray menu.
+ * `quitting`: the app is on its way out, so the window really closes. `closeToTray`: Settings → General.
+ */
+let tray: Tray | null = null;
+let quitting = false;
+let closeToTray = true;
+let toldTray = false;
+let crashReloads: number[] = [];
+
+/** Bring the window up, also from hidden (tray) or minimized. */
+function showWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+/** Chats with a turn running, starting or queued; `null` = the core did not answer in time. */
+async function chatsRunning(): Promise<number | null> {
+  const c = core.current;
+  if (!c) return 0;
+  return within(c.call("session.running").then(runningCount), 2_000, null);
+}
+
+/** Quit unless chats would be stopped and the user cancels. */
+async function quitAsked() {
+  const running = await chatsRunning();
+  if (quitNeedsConfirm(running)) {
+    const { message, detail } = quitPrompt(running);
+    const opts = { type: "warning" as const, buttons: ["Quit", "Cancel"], defaultId: 1, cancelId: 1, message, detail };
+    const res = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    if (res.response !== 0) return;
+  }
+  quitting = true;
+  app.quit();
+}
+
+function plainNotice(title: string, body: string) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body });
+  n.on("click", showWindow);
+  n.show();
+}
+
+function createTray() {
+  const icon = appIcon();
+  const image = icon ? nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }) : nativeImage.createEmpty();
+  tray = new Tray(image);
+  tray.setToolTip("5ilence");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Open 5ilence", click: showWindow },
+      { type: "separator" },
+      { label: "Quit 5ilence", click: () => void quitAsked() },
+    ]),
+  );
+  tray.on("click", showWindow);
+}
 
 /** Báo khi người dùng không nhìn cửa sổ: thông báo desktop và/hoặc nháy taskbar. */
 function notifyAway(notice: Notice, opts: { notify: boolean; flash: boolean }): boolean {
@@ -27,12 +87,7 @@ function notifyAway(notice: Notice, opts: { notify: boolean; flash: boolean }): 
   if (opts.flash) win?.flashFrame(true);
   if (!opts.notify || !Notification.isSupported()) return opts.flash;
   const n = new Notification(notice);
-  n.on("click", () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  });
+  n.on("click", showWindow);
   n.show();
   return true;
 }
@@ -73,6 +128,29 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  // X / Alt+F4 / the title bar's close: hide to the tray so running chats go on (T-007). `preventDefault`
+  // must run synchronously, before any core call or dialog.
+  win.on("close", (e) => {
+    const action = closeAction({ quitting, closeToTray, running: closeToTray ? 0 : null });
+    if (action === "allow") return;
+    e.preventDefault();
+    if (action === "hide") {
+      win?.hide();
+      if (!toldTray) {
+        toldTray = true;
+        plainNotice("5ilence is still running", "Chats go on in the background. Open or quit 5ilence from the tray icon.");
+      }
+      return;
+    }
+    void quitAsked();
+  });
+  // Windows shutdown or logoff does not emit `before-quit`: let the window close.
+  win.on("query-session-end", () => {
+    quitting = true;
+  });
+  win.on("session-end", () => {
+    quitting = true;
+  });
   // Cửa sổ đã hủy thì bỏ tham chiếu, để không ai gửi IPC vào webContents đã chết.
   win.on("closed", () => {
     win = null;
@@ -80,7 +158,17 @@ function createWindow() {
   });
   // A reloaded or crashed page lost its cards: cancel them so the core call does not hang.
   win.webContents.on("did-finish-load", () => reviews.cancelAll());
-  win.webContents.on("render-process-gone", () => reviews.cancelAll());
+  win.webContents.on("render-process-gone", (_e, details) => {
+    reviews.cancelAll();
+    if (details.reason === "clean-exit" || quitting) return;
+    // A crashed page sends no "needs approval" notices, which a hidden window would never show: reload it
+    // (a few times at most) and tell the user to look, since a waiting approval card does not come back.
+    const r = crashReload(crashReloads, Date.now());
+    crashReloads = r.times;
+    if (!r.reload) return;
+    liveContents()?.reload();
+    plainNotice("5ilence Studio reloaded", "The window crashed and was reloaded. Open it to check your chats.");
+  });
   // Người dùng quay lại cửa sổ thì thôi nháy taskbar.
   win.on("focus", () => win?.flashFrame(false));
   // Link trong câu trả lời của model không được thay giao diện app hay mở cửa sổ mới:
@@ -139,6 +227,12 @@ app.whenReady().then(async () => {
     else win.maximize();
   });
   ipcMain.handle("win-close", () => win?.close());
+  // Settings → General → keep running in the tray (T-007). Only the main window may set it.
+  ipcMain.handle("silence-tray-prefs", (e, prefs: unknown) => {
+    if (e.sender !== liveContents()) return closeToTray;
+    closeToTray = trayPrefs(prefs, closeToTray);
+    return closeToTray;
+  });
   // Pane Xem trước: trang localhost trong WebContentsView riêng (sandbox, session riêng, chỉ loopback).
   installPreview(ipcMain, () => win);
   // "Open in VS Code" (T-165).
@@ -210,6 +304,7 @@ app.whenReady().then(async () => {
     return res.filePaths[0];
   });
   createWindow();
+  createTray();
   void core.connect();
 });
 
@@ -283,8 +378,7 @@ function callCoreReviewed(c: CoreHandle, method: string, params: Record<string, 
         const wc = liveContents();
         if (!wc) return false;
         wc.send("silence-repo-review", req);
-        if (win?.isMinimized()) win.restore();
-        win?.focus();
+        showWindow();
         return true;
       },
       review,
@@ -301,6 +395,10 @@ ipcMain.handle("silence-core", async (_e, method: string, params?: unknown) => {
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
+});
+
+app.on("before-quit", () => {
+  quitting = true;
 });
 
 app.on("window-all-closed", () => {
