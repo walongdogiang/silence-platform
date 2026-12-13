@@ -2321,6 +2321,19 @@ export class SessionManager {
     };
   }
 
+  /**
+   * How a side AI (delegate child, reviewer) of chat `s` is decided: as `s` in Ask mode, one level only.
+   * Stop and the turn's card generation are read live from `s` (T-205): a copy taken when the side AI
+   * started would miss a later Stop and keep showing cards.
+   */
+  private sideView(s: Session, id: string): Session {
+    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    return Object.defineProperties(view, {
+      aborted: { get: () => s.aborted, enumerable: true },
+      cardGen: { get: () => s.cardGen, enumerable: true },
+    });
+  }
+
   /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
   private async runDelegate(s: Session, raw: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
     const a = parseDelegateArgs(raw);
@@ -2360,13 +2373,14 @@ export class SessionManager {
    */
   private async runChild(s: Session, a: DelegateArgs, id: string): Promise<string> {
     const prompt = childPrompt(a, await workspaceDiff(s.cwd, a.scope));
-    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    const view = this.sideView(s, id);
     return this.runSide(s, {
       cli: a.cli,
       id,
       prompt,
       systemAppend: CHILD_SYSTEM,
       maxTurns: CHILD_MAX_TURNS,
+      abortable: true, // Stop while the child CLI is still starting ends it too (T-205)
       decide: (call) =>
         call.kind === "question"
           ? Promise.resolve<Decision>({ action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." })
@@ -2638,7 +2652,7 @@ export class SessionManager {
     if (!runs.length) return skip(states[0]!.reason!, states);
     const snapshot = () => states.map((x) => ({ ...x }));
     const prompt = reviewPrompt(s.userText, { diff: turn!.diff, untracked: [], cut: turn!.cut });
-    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    const view = this.sideView(s, id);
     this.emit(s, { type: "review", id, phase: "running", reviewers: snapshot() });
     const parts = await Promise.all(
       runs.map(async ({ r, st }, i) => {

@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-13 · T-205 Bấm Dừng chặn cả AI con của `delegate` và review tự động · PR #312 · [chi tiết](tasks/archive/T-205-stop-delegate-child.md)
 2026-12-13 · T-203 Lệnh shell tải mạng (curl, iwr…) taint chat, trừ lệnh chỉ gọi localhost · PR #310 · [chi tiết](tasks/archive/T-203-shell-download-taint.md)
 2026-12-13 · T-105 Viết lại spec quyền theo lõi TS và ADR 0007 (gộp T-144) · PR #308 · [chi tiết](tasks/archive/T-105-permissions-spec.md)
 2026-12-13 · T-201 Trình duyệt Electron của lõi báo đúng khi Electron chưa tải bản chạy, kèm lệnh tải · PR #307 · [chi tiết](tasks/archive/T-201-electron-not-downloaded.md)

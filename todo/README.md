@@ -43,7 +43,6 @@ Mã tiếp theo: T-209
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 - T-204 Codex: đưa công cụ MCP chỉ đọc và `webSearch` qua lõi duyệt; hiện chạy được cả ở Ask/Plan (từ T-105) · model: opus
-- T-205 Bấm Dừng phải chặn cả AI con của `delegate` (hiện AI con đang chạy vẫn hiện thẻ hỏi duyệt) (từ T-105) · model: opus
 - T-206 "Luôn cho phép" khi `settings.local.json` hỏng: lệnh bị từ chối luôn; nên chạy một lần và báo lỗi file (từ T-105)
 - T-207 Dọn chữ cũ còn nhắc Engine Rust: comment `taint_codes` trong policy, `risk-catalog`, `threat-model`, `backlog`, `composer.md`, `App.tsx`, protocol index (từ T-105) · model: sonnet
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
