@@ -10,13 +10,19 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const studioDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const studioDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export interface Studio {
   app: ElectronApplication;
   win: Page;
   /** The throwaway git repo opened as the workspace. */
   repo: string;
+  /** Environment Studio was started with (temp core data dir etc.), to start another Studio on it. */
+  env: Record<string, string>;
+  /** `SILENCE_CORE_DATA` of this Studio. */
+  dataDir: string;
+  /** The explicit `--user-data-dir`, or `null` when Studio picked its own profile (`profile: false`). */
+  profileDir: string | null;
   /** Type a message in the composer and send it. */
   send(text: string): Promise<void>;
   /** Close Studio and delete every temp folder of this run. */
@@ -111,7 +117,8 @@ export async function openNewChat(win: Page): Promise<Locator> {
   return composer;
 }
 
-export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string, string> }): Promise<Studio> {
+/** `profile: false` starts Studio without `--user-data-dir`, so it picks its own profile (T-212). */
+export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string, string>; profile?: boolean }): Promise<Studio> {
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-"));
   let app: ElectronApplication | undefined;
   const dispose = async () => {
@@ -135,7 +142,8 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
     else delete env.SILENCE_E2E_FAKE_AI;
     Object.assign(env, opts.env);
 
-    app = await electron.launch({ args: [studioDir, `--user-data-dir=${dirs.profile}`], env });
+    const profileDir = opts.profile === false ? null : dirs.profile;
+    app = await electron.launch({ args: profileDir ? [studioDir, `--user-data-dir=${profileDir}`] : [studioDir], env });
     const log: string[] = [];
     app.process().stdout?.on("data", (d) => log.push(String(d)));
     await app.evaluate(({ dialog }, picked) => {
@@ -164,6 +172,9 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
       app,
       win,
       repo,
+      env,
+      dataDir: dirs.data,
+      profileDir,
       async send(text) {
         await composer.fill(text);
         // Send is enabled again only once the previous turn has fully ended.

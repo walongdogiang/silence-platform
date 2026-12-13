@@ -3,6 +3,8 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+
+2026-12-14 · T-212 Chặn mở hai Studio dùng chung dữ liệu lõi · PR #320 · [chi tiết](tasks/archive/T-212-single-studio.md)
 2026-12-14 · T-007 Studio chạy tiếp ở khay khi đóng cửa sổ · PR #318 · [chi tiết](tasks/archive/T-007-tray.md)
 2026-12-13 · T-210 "Luôn từ chối" trên file chỉ chặn đúng file đó · PR #316 · [chi tiết](tasks/archive/T-210-deny-rule-file-path.md)
 2026-12-13 · T-209 AI phụ theo chế độ quyền, luật và taint hiện tại của chat cha · PR #314 · [chi tiết](tasks/archive/T-209-side-ai-live-permissions.md)

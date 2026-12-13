@@ -8,7 +8,8 @@ import { installPreview } from "./preview";
 import { installVsCode } from "./vscode";
 import { isPngBytes } from "./clipboardImage";
 import { folderPickerStart } from "./pickFolder";
-import { startCore, type CoreHandle } from "./core";
+import { loadCoreDataDirs, startCore, type CoreHandle } from "./core";
+import { secondStudioNotice, studioUserData } from "./singleStudio";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
@@ -219,7 +220,34 @@ function reportCoreError(message: string) {
 /* Windows overlay scrollbar bỏ border-radius — dùng classic để CSS bo tròn có hiệu lực */
 app.commandLine.appendSwitch("disable-features", "OverlayScrollbar");
 
+/**
+ * One Studio per core data dir (T-212): a second Studio on the same data dir brings the first one's
+ * window up (also from the tray) and quits, so two cores never share one event log. Electron's lock
+ * is keyed on `userData`, so a non-default data dir gets its own profile first (`studioUserData`).
+ * An explicit `--user-data-dir` (e2e) is kept as given.
+ */
+let dataDirForLock = "";
+if (!app.commandLine.hasSwitch("user-data-dir")) {
+  try {
+    const { dataDir, defaultDir } = await loadCoreDataDirs();
+    dataDirForLock = dataDir;
+    const profile = studioUserData(dataDir, defaultDir);
+    if (profile) app.setPath("userData", profile);
+  } catch (err) {
+    console.error(`[studio] could not read the core data dir; keeping the default profile: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (app.isReady()) console.error("[studio] userData was set after ready; the single-Studio lock may not apply");
+}
+const primary = app.requestSingleInstanceLock();
+if (primary) app.on("second-instance", showWindow);
+else {
+  console.log(secondStudioNotice(dataDirForLock || app.getPath("userData")));
+  app.quit();
+}
+
 app.whenReady().then(async () => {
+  // Another Studio owns this data dir and was brought up: no window, tray or core here.
+  if (!primary) return;
   ipcMain.handle("win-min", () => win?.minimize());
   ipcMain.handle("win-max", () => {
     if (!win) return;
