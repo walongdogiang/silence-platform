@@ -64,6 +64,7 @@ export type SettingEntry = {
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "max-concurrent", section: "general", label: "gen.concurrent", desc: "gen.concurrent.desc", keywords: "parallel concurrent queue worktree" },
   { id: "restore-tabs", section: "general", label: "gen.restore", desc: "gen.restore.desc", keywords: "startup restore tabs" },
+  { id: "close-to-tray", section: "general", label: "gen.tray", desc: "gen.tray.desc", keywords: "tray background close quit minimize" },
   { id: "theme", section: "appearance", label: "appear.theme", desc: "appear.theme.desc", keywords: "dark light" },
   { id: "palette", section: "appearance", label: "appear.palette", desc: "appear.palette.desc", keywords: "color palette" },
   { id: "accent", section: "appearance", label: "appear.accent", desc: "appear.accent.desc", keywords: "accent color" },

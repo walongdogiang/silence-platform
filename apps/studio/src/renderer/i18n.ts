@@ -1065,6 +1065,8 @@ const en = {
   "chat.autoTitle.desc": "After the first reply, one short model call names the chat. Off: the chat keeps the first line of your prompt. Chats on the new core always take the name Claude gives them (no extra call).",
   "gen.restore": "Reopen last chat tabs",
   "gen.restore.desc": "When Studio starts. Off: start on an empty chat; old chats stay in the history list.",
+  "gen.tray": "Keep running in the tray when the window is closed",
+  "gen.tray.desc": "Chats go on in the background; open or quit 5ilence from the tray icon. Off: closing the window quits, after asking if chats are running.",
   "code.group": "Code & terminal",
   "code.font": "Code font",
   "code.font.desc": "Editor, diff and terminal. A comma-separated list: the first font installed on this computer is used.",

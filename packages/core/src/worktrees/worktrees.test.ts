@@ -194,11 +194,15 @@ describe("parallel sessions", () => {
     await expect(t.client.call("session.prompt", { session_id: c.session_id, text: "C" })).resolves.toMatchObject({ queued: true });
     expect(t.events.find((e) => e.sid === b.session_id)?.ev).toMatchObject({ type: "trace", event: "queued", detail: { position: 1, limit: 1 } });
     expect(t.sent.map((x) => x.m.text)).toEqual(["A"]);
+    // Studio's tray Quit counts running and queued chats (T-007).
+    await expect(t.client.call("session.running")).resolves.toEqual({ count: 3 });
     await t.client.call("session.abort", { session_id: c.session_id });
     expect(t.events.filter((e) => e.sid === c.session_id).map((e) => e.ev.type)).toEqual(["trace", "done"]);
+    await expect(t.client.call("session.running")).resolves.toEqual({ count: 2 });
     t.finish(0);
     // B starts through the queue after a few file reads and writes: wait for it, not a fixed time (T-197).
     await vi.waitFor(() => expect(t.sent.map((x) => x.m.text)).toEqual(["A", "B"]), { timeout: 10_000 });
+    await expect(t.client.call("session.running")).resolves.toEqual({ count: 1 });
     await expect(t.client.call("core.set_limit", { max: 9 })).resolves.toEqual({ max: 4 });
   });
 
