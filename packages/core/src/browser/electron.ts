@@ -11,6 +11,9 @@ export const APP_DIR_PREFIX = "silence-app-";
  * The Electron binary of the project: `node_modules/electron` found from `entry` up to `root`.
  * `path.txt` is read, never `require`d (no project code runs in the core), and must name a file
  * inside the package's `dist/` (a rewritten `path.txt` cannot point at another program).
+ * The nearest package wins, as in Node. Electron ≥ 42 downloads its binary on first use, not at
+ * install (T-201): a package without `path.txt` gets an error naming the download command, which
+ * the agent runs through the permission gate; the core itself never downloads.
  */
 export function findElectron(entry: string, root: string): string {
   const top = path.resolve(root);
@@ -23,15 +26,21 @@ export function findElectron(entry: string, root: string): string {
       const exe = path.resolve(dist, readFileSync(txt, "utf8").trim());
       const rel = path.relative(dist, exe);
       if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`${txt} does not name a file inside ${dist}.`);
-      if (!existsSync(exe)) throw new Error(`Electron is installed but its binary is missing (${exe}); run the project's install again.`);
+      if (!existsSync(exe)) throw new Error(`Electron is installed but its binary is missing (${exe}). ${downloadHint(pkg)}`);
       return exe;
     }
+    if (existsSync(path.join(pkg, "package.json"))) throw new Error(`Electron is installed in ${pkg} but its binary is not downloaded yet (Electron 42 and later download it on first use). ${downloadHint(pkg)}`);
     if (samePath(dir, top) || !within(dir, top)) break;
     const up = path.dirname(dir);
     if (up === dir) break;
     dir = up;
   }
   throw new Error("This project has no Electron installed (node_modules/electron not found from the app folder up to the workspace). Install the project's dependencies first; 5ilence does not download Electron.");
+}
+
+/** The command that downloads the binary of the package at `pkg` (absolute path, so no npx lookup on the registry). */
+function downloadHint(pkg: string): string {
+  return `Download it with: node "${path.join(pkg, "install.js")}" — then open the app again.`;
 }
 
 /**

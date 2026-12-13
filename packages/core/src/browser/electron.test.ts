@@ -40,6 +40,39 @@ describe("findElectron", () => {
     const empty = tmp("electron-none-");
     expect(() => findElectron(empty, empty)).toThrow(/no Electron installed/);
   });
+
+  // T-201: Electron ≥ 42 has no postinstall, so `pnpm install` leaves the package without
+  // `path.txt` and `dist/` until something downloads the binary.
+  it("says how to download the binary when the package is installed but not downloaded", () => {
+    const ws = tmp("electron-nodl-");
+    const pkg = path.join(ws, "node_modules", "electron");
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "electron", version: "45.7.0" }));
+    const err = (() => {
+      try {
+        findElectron(ws, ws);
+      } catch (e) {
+        return String((e as Error).message);
+      }
+      return "";
+    })();
+    expect(err).toMatch(/not downloaded/);
+    expect(err).not.toMatch(/no Electron installed/);
+    expect(err).toContain(`node "${path.join(pkg, "install.js")}"`);
+  });
+
+  it("stops at the nearest package even when one further up is downloaded", () => {
+    const ws = fakeInstall("electron.exe");
+    const near = path.join(ws, "apps", "desk", "node_modules", "electron");
+    mkdirSync(near, { recursive: true });
+    writeFileSync(path.join(near, "package.json"), "{}");
+    expect(() => findElectron(path.join(ws, "apps", "desk"), ws)).toThrow(path.join(near, "install.js"));
+  });
+
+  it("gives the same command when path.txt is there but the binary is not", () => {
+    const ws = fakeInstall("electron.exe", "other.exe");
+    expect(() => findElectron(ws, ws)).toThrow(`node "${path.join(ws, "node_modules", "electron", "install.js")}"`);
+  });
 });
 
 describe("appEnv", () => {
@@ -79,7 +112,7 @@ function repoElectron(): { dir: string } | { skip: string } {
     const studio = fileURLToPath(new URL("../../../../apps/studio/package.json", import.meta.url));
     const main = createRequire(studio).resolve("electron");
     const dir = path.dirname(main);
-    if (!existsSync(path.join(dir, "path.txt"))) return { skip: "electron is installed without its binary" };
+    if (!existsSync(path.join(dir, "path.txt"))) return { skip: "electron's binary is not downloaded; run `pnpm --filter @silence/studio exec install-electron`" };
     return { dir };
   } catch {
     return { skip: "electron is not installed in this repo" };
