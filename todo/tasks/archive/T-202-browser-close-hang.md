@@ -35,7 +35,7 @@ Chạy cả bộ test lõi ở máy không còn đỏ giả vì `src/browser/pla
 - [x] Test trình duyệt và Electron thật xanh — kiểm: `vitest run src/browser/` → 4 file xanh; `electron.test.ts` sau `install-electron` → 6/6
 - [x] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck` → exit 0
 - [x] Cả bộ lõi xanh ở máy (một lần) — kiểm: `pnpm --filter @silence/core test` → 51 file, 627 pass, 6 file và 13 test skip
-- [x] CI — kiểm: `ci-ok` của PR #306 (cổng merge `scripts/pr-merge.mjs`)
+- CI: không tick ở đây vì file này ghi trước khi CI chạy xong; `scripts/pr-merge.mjs` chỉ merge PR #306 khi `ci-ok` xanh.
 
 ## Nhật ký
 
