@@ -1,0 +1,60 @@
+// T-213: after Studio's page reloads (Ctrl+R, or main reloads it after a crash) the renderer asks the core
+// again (`session.pending`) for the turns still running and the cards still waiting. Events that came in
+// while that call was out are compared by the core's event number (`seq`): one the answer already counts
+// (seq ≤ the answer's) changes nothing, a newer one wins over the answer.
+
+/** `session.pending` answer (core `SessionManager.pending`). */
+export interface PendingSnapshot {
+  seq: number;
+  running: Array<{ session_id: string; started_at: number }>;
+  cards: Array<{ session_id: string; event: { type: string; request_id: string } }>;
+}
+
+/** A live event seen while the call was out: what matters to tell whether it is newer than the answer. */
+export interface LiveMark {
+  seq: number;
+  session_id: string;
+  type: string;
+  request_id?: string;
+}
+
+export interface RestoreView {
+  /** Studio has this chat (in its chat list); the others are not drawn. */
+  known: (sid: string) => boolean;
+  /** A run is already shown for this chat. */
+  hasRun: (sid: string) => boolean;
+  /** A card of this kind is already shown for this chat (Studio shows one of each per chat). */
+  hasCard: (sid: string, kind: "permission" | "question") => boolean;
+}
+
+export interface RestorePlan<C> {
+  runs: Array<{ session_id: string; started_at: number }>;
+  /** Oldest waiting card of each kind per chat that shows none, in the order the core asked them. */
+  cards: C[];
+}
+
+/**
+ * `withRuns`: restore running turns too. Only when the page has just loaded: later Studio may have ended a run
+ * on purpose (an `error` ends it here while the core's turn goes on to `done`), and must not bring it back.
+ * A live event without a number (main's own error notice) counts as newer.
+ */
+export function restorePlan<C extends PendingSnapshot["cards"][number]>(snap: { seq: number; running: PendingSnapshot["running"]; cards: C[] }, live: LiveMark[], view: RestoreView, withRuns = true): RestorePlan<C> {
+  const newer = live.filter((m) => m.seq > snap.seq);
+  // A turn that ended after the answer was taken: neither its run nor its cards are still there.
+  const ended = new Set(newer.filter((m) => m.type === "done").map((m) => m.session_id));
+  // An error does not end the core's turn (only `done` does), but Studio ends the run on it: keep the cards.
+  const errored = new Set(newer.filter((m) => m.type === "error").map((m) => m.session_id));
+  const closed = new Set(newer.filter((m) => (m.type === "permission_expired" || m.type === "question_resolved") && m.request_id).map((m) => m.request_id!));
+  const runs = withRuns ? snap.running.filter((r) => view.known(r.session_id) && !ended.has(r.session_id) && !errored.has(r.session_id) && !view.hasRun(r.session_id)) : [];
+  const picked = new Set<string>();
+  const cards: C[] = [];
+  for (const c of snap.cards) {
+    const kind = c.event.type === "permission" ? "permission" : c.event.type === "question" ? "question" : null;
+    if (!kind || !view.known(c.session_id) || ended.has(c.session_id) || closed.has(c.event.request_id)) continue;
+    const key = `${c.session_id}\u0000${kind}`;
+    if (picked.has(key) || view.hasCard(c.session_id, kind)) continue;
+    picked.add(key);
+    cards.push(c);
+  }
+  return { runs, cards };
+}

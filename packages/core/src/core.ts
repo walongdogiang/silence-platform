@@ -199,6 +199,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("core.set_limit", (p) => sessions.setLimit(p));
   // Studio's tray Quit (T-007): main asks how many chats would be stopped.
   server.register("session.running", () => sessions.runningCount());
+  // Studio's page reloaded (T-213): the turns still running and the cards still waiting. Studio only.
+  server.register("session.pending", (_p, ctx) => {
+    localOnly(ctx);
+    return sessions.pending(ctx);
+  });
   // Full-text search of every chat's messages (T-180); reads `chat.jsonl` only, cached per file.
   const chatSearch = new ChatSearch(dataDir);
   server.register("session.search", (p) => {

@@ -7,6 +7,7 @@ import { SidePanel, type PanelTab } from "./components/SidePanel";
 import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
 import { shownPath, visibleDiff } from "./components/DiffCard";
+import { restorePlan, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, readRoot } from "./chatFolder";
 import { languageFor } from "./syntax";
 import { loadPaneWidth } from "./paneLayout";
@@ -487,6 +488,8 @@ export function App() {
   };
   const runsRef = useRef(runs);
   runsRef.current = runs;
+  /** Ask the core again for the turns running and the cards waiting (T-213); set by the event effect. */
+  const resyncRef = useRef<() => void>(() => undefined);
   /** Chat whose history is being summarized (`session.summarize`, T-103.13): busy like a running turn. */
   const [summarizing, setSummarizing] = useState<string | null>(null);
   /** The open chat is running a turn (or a summary); `anyBusy` = some chat is. */
@@ -927,6 +930,8 @@ export function App() {
       setLines([{ kind: "sys", text: t("app.noPreload") }]);
       return;
     }
+    /** Live events seen while a `session.pending` call is out, one list per call (T-213). */
+    const marks = new Set<LiveMark[]>();
     const handle = (payload: unknown): void => {
       // The core process stopped or came back (T-155, from main). Turns and approval cards of a stopped core
       // are gone with it: end each running turn with an error, drop every card.
@@ -946,9 +951,15 @@ export function App() {
         if (Array.isArray(prChanged.prs)) setPrs(prChanged.prs);
         return;
       }
-      const p = payload as { session_id?: string; event?: SessionEvent };
+      // `seq`: the core's event number (T-213). `replay`: a card restored after the page reloaded, not a new one.
+      const p = payload as { session_id?: string; event?: SessionEvent; seq?: number; replay?: boolean };
       const ev = p.event;
       if (!ev) return;
+      if (marks.size) {
+        // An event without a number (main's own notices) counts as newer than any answer.
+        const mark = { seq: typeof p.seq === "number" ? p.seq : Infinity, session_id: p.session_id ?? "", type: ev.type, request_id: (ev as { request_id?: string }).request_id };
+        for (const m of marks) m.push(mark);
+      }
       // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
       if (ev.type === "quota") {
         setQuota((m) => applyQuota(m, ev, Date.now()));
@@ -1072,7 +1083,7 @@ export function App() {
         setQuestionFor(qsid, { session_id: qsid, request_id: ev.request_id, questions: ev.questions });
         flagBg();
         const np = prefsRef.current;
-        if (np.notifyPermission || np.flashTaskbar) {
+        if (!p.replay && (np.notifyPermission || np.flashTaskbar)) {
           void window.silence.notifyPermission?.(ev.questions[0]?.question ?? "", { notify: np.notifyPermission, flash: np.flashTaskbar }).catch(() => undefined);
         }
       } else if (ev.type === "question_resolved") {
@@ -1106,9 +1117,9 @@ export function App() {
           ...(ev.risk?.countdown_s ? { expiresAt: Date.now() + ev.risk.countdown_s * 1000 } : {}),
         });
         flagBg();
-        // Cửa sổ không ở phía trước thì báo ra desktop. Chỉ gửi lý do (không gửi lệnh).
+        // Cửa sổ không ở phía trước thì báo ra desktop. Chỉ gửi lý do (không gửi lệnh). A restored card was told already.
         const np = prefsRef.current;
-        if (np.notifyPermission || np.flashTaskbar) {
+        if (!p.replay && (np.notifyPermission || np.flashTaskbar)) {
           void window.silence
             .notifyPermission?.(ev.risk?.reasons[0]?.title ?? ev.reason, { notify: np.notifyPermission, flash: np.flashTaskbar })
             .catch(() => undefined);
@@ -1203,7 +1214,37 @@ export function App() {
         if (tid) setSpendByThread((all) => ({ ...all, [tid]: addSpend(all[tid] ?? EMPTY_SPEND, ev) }));
       }
     };
-    return window.silence.onEvent(handle);
+    const off = window.silence.onEvent(handle);
+    /**
+     * The page reloaded (Ctrl+R, or main reloaded it after a crash: T-213) or a card was just answered: ask the
+     * core for the turns still running and the cards still waiting, and show those Studio no longer shows.
+     * Studio shows one card of each kind per chat, so a second waiting card (a delegate's) shows after the first.
+     */
+    const resync = async (withRuns: boolean) => {
+      const seen: LiveMark[] = [];
+      marks.add(seen);
+      try {
+        const snap = (await window.silence.rpc("session.pending")) as PendingSnapshot;
+        const plan = restorePlan(snap, seen, {
+          known: (sid) => sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid),
+          hasRun: (sid) => sid in runsRef.current,
+          hasCard: (sid, kind) => Boolean(kind === "permission" ? permsRef.current[sid] : questionsRef.current[sid]),
+        }, withRuns);
+        for (const r of plan.runs) {
+          // The turn's start: its run timer and the "worked for" line at its end count from there.
+          trackOf(r.session_id).startedAt = r.started_at;
+          startRunFor(r.session_id, r.started_at);
+        }
+        for (const c of plan.cards) handle({ session_id: c.session_id, event: c.event, replay: true });
+      } catch {
+        // Core not up yet (first start) or an older core: nothing to restore.
+      } finally {
+        marks.delete(seen);
+      }
+    };
+    resyncRef.current = () => void resync(false);
+    void resync(true);
+    return off;
   }, []);
 
   function loadModels(cli: CliId = "claude") {
@@ -2229,6 +2270,8 @@ export function App() {
       return false;
     } finally {
       setPermBusy(false);
+      // Another card of this chat may still wait behind the one answered (T-213).
+      resyncRef.current();
     }
   }
 
@@ -2269,6 +2312,7 @@ export function App() {
       setQuestionError(true);
     } finally {
       setQuestionBusy(false);
+      resyncRef.current();
     }
   }
 

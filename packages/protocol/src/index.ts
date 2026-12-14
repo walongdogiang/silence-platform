@@ -293,7 +293,7 @@ export type SessionEvent =
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
   | { type: "question_resolved"; request_id: string }
-  /** A permission card ended without an answer (countdown, Stop, turn ended): close it (T-193). */
+  /** A permission card ended (countdown, Stop, turn ended: T-193) or was answered by some client (T-213): every client closes it. */
   | { type: "permission_expired"; request_id: string }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
@@ -324,6 +324,21 @@ export type SessionEvent =
    */
   | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   | { type: "error"; message: string; error?: ErrorInfo };
+
+/** `session.event` notification. `seq` (T-213): the core numbers every event, for all chats, in the order sent. */
+export type SessionEventNotification = { session_id: string; event: SessionEvent; seq: number };
+
+/**
+ * `session.pending {}` (T-213, Studio only): after Studio's page reloaded, this client's chats with a user turn
+ * running or queued (`started_at` in ms), and the permission / question cards still waiting, oldest first,
+ * as their events were sent (a countdown card with the seconds left). `seq`: the last event number sent;
+ * the caller's events up to it are in this answer, later ones are newer.
+ */
+export type SessionPendingResult = {
+  seq: number;
+  running: Array<{ session_id: string; started_at: number }>;
+  cards: Array<{ session_id: string; event: Extract<SessionEvent, { type: "permission" | "question" }> }>;
+};
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the Engine). */
 export type LogRecord = {
