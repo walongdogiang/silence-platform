@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-219
+Mã tiếp theo: T-220
 
 ## Now
 
@@ -44,6 +44,8 @@ Mã tiếp theo: T-219
 
 
 ## Later
+
+- T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
 
 - T-215 [kit] Thẻ việc, cổng duyệt và file task ghi cả effort (low/medium/high/xhigh) cạnh model cho design và build (field `effort:` / `effort-build:`); user nhờ ở T-214 · model: sonnet
 - T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus
