@@ -219,9 +219,14 @@ function CompactCmd(props: { perm: Perm; markTitle: (m: PermMark) => string }) {
   );
 }
 
+/** First-level parameters of an MCP call; none (e.g. a Codex app's `list_pets`) = no parameter box on the card. */
+function paramRows(input: unknown): [string, unknown][] {
+  return input && typeof input === "object" && !Array.isArray(input) ? Object.entries(input as Record<string, unknown>) : [];
+}
+
 /** MCP / other tools: first-level parameters as key → value, one line each. */
 function ParamTable(props: { input: unknown }) {
-  const rows = props.input && typeof props.input === "object" && !Array.isArray(props.input) ? Object.entries(props.input as Record<string, unknown>) : [];
+  const rows = paramRows(props.input);
   return (
     <dl className="perm-kv">
       {rows.map(([k, v]) => (
@@ -455,15 +460,17 @@ function CoreCard(props: {
             {t("perm.countdown", { n: left })}
           </p>
         ) : null}
-        <div className="perm-body">
-          {props.perm.preview ? (
-            <PermPreview preview={props.perm.preview} />
-          ) : isMcp && !json ? (
-            <ParamTable input={props.perm.input} />
-          ) : (
-            <CallText perm={props.perm} markTitle={markTitle} />
-          )}
-        </div>
+        {isMcp && !json && !paramRows(props.perm.input).length ? null : (
+          <div className="perm-body">
+            {props.perm.preview ? (
+              <PermPreview preview={props.perm.preview} />
+            ) : isMcp && !json ? (
+              <ParamTable input={props.perm.input} />
+            ) : (
+              <CallText perm={props.perm} markTitle={markTitle} />
+            )}
+          </div>
+        )}
         {first ? (
           <div className="perm-why">
             <Info size={14} aria-hidden />
