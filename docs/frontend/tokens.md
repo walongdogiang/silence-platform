@@ -25,6 +25,21 @@ Nguồn: `theme/tokens.css`, `theme/appearance.ts`. Giữ graphite + copper; kh�
 
 Accent chỉ cho hành động chính (mode, send, focus). Không sơn cam cả UI.
 
+## Nghĩa màu (T-221)
+
+Mỗi màu một nghĩa. Accent do user chọn (6 màu ở Settings → Appearance, gán inline bởi `applyAppearance`), nên không màu nào khác được dựa vào accent.
+
+| Token | Nghĩa | Dùng ở |
+| --- | --- | --- |
+| `--accent` | Hành động chính | Nút Gửi, `.btn-solid`, Allow, mode pill, công tắc, viền focus |
+| `--accent-text` | Chữ / icon vẽ bằng màu accent | Dấu ✓ menu, nhãn Recommended, tiêu đề nhóm Settings… Tối = chính accent; sáng = accent trộn dần với đen tới 4.5:1 trên nền sáng tối nhất (`accentTextFor`). Ở sáng `--accent-soft` (chỉ dùng làm màu chữ) cũng lấy giá trị này |
+| `--attention` | Đang chờ bạn (duyệt, câu hỏi, plan) | Chip "N waiting", dòng "Waiting for approval", dòng chat đang chờ ở lịch sử; luôn kèm icon bàn tay (`Hand`). Cố định, không theo accent |
+| `--warning` | Cẩn thận / sắp đầy | Mức rủi ro caution, nhãn diff M, context sắp đầy |
+| `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ |
+| `--success` / `--info` | Xong / đang chạy, thông tin | Mức safe, sao đang chạy |
+
+Giao diện sáng có bản riêng của `--success` `--warning` `--error` `--info` `--attention` (đậm hơn). Mọi chữ màu ở sáng đạt ≥ 4.5:1 trên mọi nền chữ (nền app, workspace, sidebar, surface 1–3, ô nhập) của 5 palette — `theme/contrast.test.ts` kiểm; ảnh 6 accent × sáng/tối: e2e `colors.spec.ts`.
+
 ## Appearance
 
 `silence.appearance.v2`: theme, palette, accent, density, wallpaper, blur, reduceMotion. Chỉnh ở Settings → **Appearance** (`settings/AppearanceSection.tsx`), áp dụng ngay; "Reset to default" cuối mục (nút duy nhất để reset giao diện; bấm hai lần trong 4 giây mới đặt lại) chỉ đặt lại giao diện, giữ ngôn ngữ, model và quyền. Nút phụ `.btn-light` theo theme (nền `--surface-2`, viền `--border-strong`), nút chính `.btn-solid` màu accent. Settings dùng scrollbar mảnh theo token `--scroll-thumb-idle`.

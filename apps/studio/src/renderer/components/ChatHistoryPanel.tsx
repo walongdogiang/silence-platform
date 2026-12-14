@@ -609,7 +609,7 @@ export function ChatHistoryPanel(props: {
             onDoubleClick={() => startRename(t)}
           >
             <span className={`${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id)}>
-              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : null}
+              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <RunIndicator phase="awaiting_permission" size="sm" /> : null}
             </span>
             <strong>{shownTitle(t.title, tr)}</strong>
             <em>{copiedId === t.id ? tr("common.copied") : relativeTime(t.updatedAt, now)}</em>

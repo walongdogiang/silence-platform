@@ -29,9 +29,9 @@ describe("AttentionChip", () => {
     expect(render(summary({ waitingElsewhere: 2 }))).toBe("");
   });
 
-  it("shows only the counts above 0, waiting in copper, with a full label", () => {
+  it("shows only the counts above 0, waiting with the hand icon, with a full label", () => {
     const out = render(summary({ counts: { waiting: 2, running: 0, new: 3 } }));
-    expect(out).toContain('class="attention-part waiting">2 waiting</span>');
+    expect(out).toMatch(/class="attention-part waiting"><svg[^>]*lucide-hand[^>]*>.*?<\/svg>2 waiting<\/span>/);
     expect(out).toContain("3 new");
     expect(out).not.toContain("running");
     expect(out).toContain('aria-label="Chats that need you: 2 waiting · 3 new"');

@@ -35,7 +35,11 @@
   --accent-hover: #f0b273;
   --accent-soft: #f0d4b0;
   --accent-muted: rgba(229, 160, 91, 0.12);
+  /* Text drawn in the accent; set per accent and theme by `applyAppearance` (T-221). */
+  --accent-text: #e5a05b;
   --on-accent: #171819;
+  /* "Waiting for you" (approval, question): one fixed colour, never the accent, always with the hand icon (T-221). */
+  --attention: #e879dc;
   --text-primary: #f0efec;
   --text-secondary: #b8b5b0;
   --text-muted: #888681;
@@ -43,6 +47,7 @@
   --warning: #e9b765;
   --error: #e87979;
   --info: #79afc8;
+  --on-error: #171819;
   --overlay-app: rgba(23, 24, 25, 0.55);
   --overlay-sidebar: rgba(23, 24, 25, 0.82);
   --gap: 12px;
@@ -182,6 +187,13 @@
   --text-secondary: #5c5148;
   --text-muted: #7d7166;
   --on-accent: #171819;
+  /* Status colours as text reach 4.5:1 on every light background (theme/contrast.test.ts). */
+  --success: #136534;
+  --warning: #7a5000;
+  --error: #b42318;
+  --info: #1c5f80;
+  --on-error: #ffffff;
+  --attention: #9a1d92;
   --overlay-app: rgba(239, 232, 223, 0.42);
   --overlay-sidebar: rgba(247, 241, 234, 0.82);
   --border-divider: #d2c4b5;
