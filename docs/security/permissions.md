@@ -63,14 +63,13 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 | CLI | Lõi thấy lệnh bằng cách nào | Lớp chặn phía CLI (tường thứ hai, không nới hơn lõi) |
 | --- | --- | --- |
 | Claude (Agent SDK) | Hook `PreToolUse` chờ `decide` cho mọi tool (chạy trước luật quyền của Claude); `canUseTool` dùng lại quyết định đó; hook lỗi thì chặn tool | `permissionMode: "plan"` ở Plan, `"default"` ở Agent/Ask; không bao giờ `acceptEdits` / `bypassPermissions` |
-| Codex (`codex app-server`) | `approvalPolicy: "untrusted"`: mọi lệnh và sửa file thành `item/commandExecution/requestApproval` / `item/fileChange/requestApproval`; MCP không chỉ đọc qua `mcpServer/elicitation/request`; `item/permissions/requestApproval` (nới sandbox giữa lượt) không cấp gì | Sandbox `workspace-write` ở Agent, `read-only` ở Ask/Plan (chỉ macOS/Linux; Windows chưa có sandbox của Codex) |
+| Codex (`codex app-server`) | `approvalPolicy: "untrusted"`: mọi lệnh và sửa file thành `item/commandExecution/requestApproval` / `item/fileChange/requestApproval`; mọi công cụ MCP (kể cả có `readOnlyHint`) qua `mcpServer/elicitation/request` nhờ ép `default_tools_approval_mode = "prompt"` cho từng máy chủ đã khai và app ChatGPT; tìm web của Codex bị tắt (T-204); `item/permissions/requestApproval` (nới sandbox giữa lượt) không cấp gì | Sandbox `workspace-write` ở Agent, `read-only` ở Ask/Plan (chỉ macOS/Linux; Windows chưa có sandbox của Codex) |
 | agy (`agy acp`) | Thư mục cài đặt riêng của lõi (`--gemini-dir`) với `toolPermission: "strict"`: mọi đọc, sửa, lệnh, MCP thành `session/request_permission`; lõi không bao giờ chọn `allow_always` | Không bật mode của agy. Lõi kiểm `strict` bằng lệnh thử một lần mỗi phiên bản agy và canh lúc chạy; không đạt thì mọi chat agy bị từ chối tới khi lõi khởi động lại ([agy-acp.md](../adapters/agy-acp.md)) |
 
 **Lõi không thấy trước những lệnh sau** (chưa có cách chặn ở lõi):
 
-- **Codex, công cụ MCP chỉ đọc:** công cụ có `readOnlyHint` chạy không gửi yêu cầu duyệt, kể cả ở Ask/Plan. Codex nạp cả MCP của user trong `~/.codex`.
+- **Codex, MCP không ghi đè được:** máy chủ MCP không nằm trong `mcp_servers` của cấu hình (vd của plugin Codex), có tên không đánh địa chỉ được, hoặc khi `config/read` lỗi: công cụ chỉ đọc của nó vẫn chạy không hỏi. Adapter chỉ phát hiện **sau khi** nó chạy: dừng lượt, báo lỗi, taint chat (T-204, [codex-app-server.md](../adapters/codex-app-server.md)).
 - **Codex trên macOS/Linux:** `untrusted` tự chạy lệnh chỉ đọc mà Codex coi là an toàn ([codex-app-server.md](../adapters/codex-app-server.md)); T-102 chỉ kiểm Windows, nơi mọi lệnh đều hỏi.
-- **Codex `webSearch`:** adapter không ánh xạ mục này, nên nếu Codex tìm web thì lõi không duyệt và không taint (chưa kiểm Codex có bật mặc định không).
 - **agy, thư mục dữ liệu riêng:** agy ghi plan và ghi chú vào thư mục `--gemini-dir` không hỏi, theo thiết kế. Phần canh `strict` lúc chạy chỉ phát hiện **sau khi** lệnh không hỏi đã chạy, và chỉ với loại đọc/sửa/xoá/chuyển/chạy/tải.
 - **Hook của user trong CLI:** Claude nạp cài đặt của user (`settingSources` có `user`), nên hook của user chạy lệnh ngoài `decide`. Hook và MCP **của repo** đi qua cổng cấu hình repo (mục dưới).
 
@@ -139,7 +138,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 
 Chat bị **taint** khi model đã đọc nội dung có thể chứa prompt injection. Từ đó lệnh shell tầng an toàn và `browser_open_app` thêm mã `TAINTED_CONTEXT` (hỏi; mã này thuộc `never_remember` nên không có "Luôn cho phép").
 
-- **Nguồn taint:** kết quả công cụ được adapter báo `untrusted` (Claude: `WebFetch`, `WebSearch`, MCP ngoài lõi; Codex: công cụ MCP; agy: công cụ loại `fetch` và `other`), công cụ của lõi tự báo (`delegate`, trình duyệt: mục dưới), và review tự động có nhận xét từ AI đã đọc nội dung ngoài (T-185).
+- **Nguồn taint:** kết quả công cụ được adapter báo `untrusted` (Claude: `WebFetch`, `WebSearch`, MCP ngoài lõi; Codex: công cụ MCP, tìm web nếu lọt; agy: công cụ loại `fetch` và `other`), công cụ của lõi tự báo (`delegate`, trình duyệt: mục dưới), và review tự động có nhận xét từ AI đã đọc nội dung ngoài (T-185).
 - **Lệnh shell tải mạng** (T-203): lõi đặt taint ngay khi cho chạy một lệnh shell mang mã trong `taint_codes` (`NET_ACCESS`: `curl`, `wget`, `iwr`, `irm`, `ssh`…; `NET_DOWNLOAD_EXEC` khi Bypass cho chạy), dù ai cho chạy (Auto, luật nhớ, thẻ hỏi, Bypass) và dù lệnh lỗi hay bị dừng: `curl -o page.html` rồi đọc file cũng đưa nội dung ngoài vào model. Ngoại lệ: dòng lệnh chỉ có một lệnh (không `;`, `|`, `&&`, `$(…)`; `curl localhost | jq` vẫn taint) và lệnh đó chỉ gồm URL của máy này (`localhost`, `127.0.0.1`, `[::1]`, cả dạng `localhost:3000/health`) và vài cờ không đổi đích (`-s`, `-X`, `-H`, `-d`, `-o`; `-Uri`, `-Method`, `-UseBasicParsing`), vd `curl http://localhost:3000`. Có thêm bất kỳ thứ gì khác (host thứ hai, `-x` proxy, `--resolve`, `--connect-to`, `-K`, `-L`, biến `HTTPS_PROXY=` đặt trước lệnh, tên tham số PowerShell viết tắt) hay không đọc được đích (`curl $URL`) thì vẫn taint. Lệnh tải mà lõi không nhìn vào được cũng taint: nằm trong mã inline hay cú pháp động (`powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr …"`, `$(curl …)`) khi tên công cụ tải đứng ở đầu một lệnh; hoặc là tham số của một chương trình lạ (`timeout 10 curl …`, `xargs curl`, `Start-Process curl.exe`). Chữ "curl" trong nội dung commit (`git commit -m "$(cat <<EOF …)"`) không tính. Không taint: `git`, `npm`/`pnpm` (log công cụ), `gh issue view` / `gh pr view` / `gh api` (chưa quyết), script tự viết (`python fetch.py`, `node -e "fetch(…)"`).
 - Taint giữ cho cả chat, qua mở lại, fork, đổi CLI: mục **Công cụ của lõi và trình duyệt của agent** → Taint giữ cho cả chat (T-162).
 
@@ -193,7 +192,7 @@ Repo clone về có thể mang theo thứ chạy lệnh ngay khi mở chat (hook
 - Repo có cấu hình chưa được duyệt (theo hash của danh sách) → `session.create` / `session.prompt` trả `REPO_CONFIG_REVIEW` (-32010); Studio hiện thẻ cho user xem từng mục rồi duyệt hoặc chạy không nạp (`repo_config: "ignore"`). Đổi nội dung = hash khác = duyệt lại. File duyệt nằm trong `policy_files` (agent không sửa được).
 - Không người trông mà chưa duyệt → chạy không nạp hook, MCP và `CLAUDE.md` của repo.
 - Phạm vi theo CLI: cổng phủ đúng các file của Claude ở trên. Codex chưa duyệt chỉ bỏ `AGENTS.md` (`project_doc_max_bytes: 0`). agy chưa có tương đương ([agy-acp.md](../adapters/agy-acp.md)); MCP do repo khai cho agy vẫn hỏi từng lệnh vì `strict`.
-- Mỗi lệnh gọi MCP (của repo hay của user) vẫn qua Risk Engine (`MCP_CALL`) và taint chat, trừ ngoại lệ Codex ở mục **CLI gửi yêu cầu duyệt về lõi**.
+- Mỗi lệnh gọi MCP (của repo hay của user) vẫn qua Risk Engine (`MCP_CALL`) và taint chat; ngoại lệ Codex còn lại (máy chủ không ghi đè được) ở mục **CLI gửi yêu cầu duyệt về lõi**.
 
 ## Không người trông
 
@@ -227,5 +226,5 @@ Phiên tạo với `unattended: true` (không có ai trả lời thẻ): lệnh 
 
 - Sandbox lệnh cho lõi TS, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
-- Codex: công cụ MCP chỉ đọc và `webSearch` chưa qua lõi (mục **CLI gửi yêu cầu duyệt về lõi**). Trên macOS/Linux Codex tự chạy lệnh chỉ đọc nên chat đã taint vẫn không hỏi lại những lệnh đó.
+- Codex: MCP của máy chủ không ghi đè được chỉ bị phát hiện sau khi chạy (mục **CLI gửi yêu cầu duyệt về lõi**). Trên macOS/Linux Codex tự chạy lệnh chỉ đọc nên chat đã taint vẫn không hỏi lại những lệnh đó.
 - `gh issue view`, `gh pr view`, `gh api` đưa chữ người khác viết vào model mà không taint (mục **Taint**).
