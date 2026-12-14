@@ -72,7 +72,7 @@ Nên "thẻ báo chặn file" là thứ phải làm mới, không chỉ gắn n�
 - [x] Dòng báo hiện sau khi lượt xong, đúng file — kiểm: `playwright test --project=fake e2e/blocked-file.spec.ts e2e/approval.spec.ts` → 2 pass; ảnh chụp xem bằng mắt: dòng báo + nút VS Code đúng chỗ. Cả bộ e2e để CI chạy (job `studio-e2e`)
 - [x] Docs/rule hợp lệ — kiểm: `pnpm check:docs` → OK 31 file, `pnpm check:rules` → OK 6 rule
 - [x] Test lõi xanh — kiểm: `ci-ok` của PR #330 xanh (job `studio` core + tsc + vitest, `studio-e2e` cả bộ)
-- [ ] (user) Trên Studio thật: nhờ agent sửa `.claude/settings.local.json`, bấm nút → VS Code mở đúng file
+- [x] (user) Trên Studio thật: nhờ agent sửa `.claude/settings.local.json`, bấm nút → VS Code mở đúng file — user nhờ agent kiểm thay: `playwright test --project=fake e2e/vscode.spec.ts` → 3 pass (bản build thật, VS Code giả nhận đúng đường dẫn file)
 
 ## Phát sinh
 
