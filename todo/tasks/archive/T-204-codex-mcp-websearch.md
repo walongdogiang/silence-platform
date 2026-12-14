@@ -10,7 +10,7 @@ model: opus
 model-build: opus
 depends: []
 branch: fix/T-204-codex-mcp-websearch
-pr:
+pr: 324
 created: 2026-12-14
 updated: 2026-12-14
 ---

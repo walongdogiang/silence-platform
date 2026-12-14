@@ -4,7 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 
-2026-12-14 · T-204 Codex: công cụ MCP chỉ đọc và tìm web đi qua lõi duyệt · PR #PRNUM · [chi tiết](tasks/archive/T-204-codex-mcp-websearch.md)
+2026-12-14 · T-204 Codex: công cụ MCP chỉ đọc và tìm web đi qua lõi duyệt · PR #324 · [chi tiết](tasks/archive/T-204-codex-mcp-websearch.md)
 2026-12-14 · T-216 Ô chọn chế độ giữ Plan / Ask sau khi trang Studio nạp lại · PR #323 · [chi tiết](tasks/archive/T-216-mode-after-reload.md)
 2026-12-14 · T-214 Thẻ "Duyệt plan" hiện lại sau khi trang Studio nạp lại · PR #322 · [chi tiết](tasks/archive/T-214-plan-card-reload.md)
 2026-12-14 · T-213 Thẻ duyệt đang chờ hiện lại sau khi trang Studio nạp lại · PR #321 · [chi tiết](tasks/archive/T-213-pending-cards-reload.md)
