@@ -99,6 +99,17 @@ describe("PermissionCard (TS core)", () => {
     expect(out).toContain(">JSON</button>");
   });
 
+  it("an MCP tool with no parameters shows no empty table", () => {
+    const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["MCP_CALL"] }, "en", {
+      name: "mcp__codex_apps__pets.list_pets",
+      input: {},
+    });
+    expect(out).toContain("mcp__codex_apps__pets.list_pets");
+    expect(out).not.toContain("perm-kv");
+    expect(out).not.toContain("perm-body");
+    expect(out).toContain(">JSON</button>");
+  });
+
   it("full card: Allow ▾ first, then Deny, then Deny with a note; JSON last on the right", () => {
     const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["MCP_CALL"], allow_rule: "mcp__github__create_issue" }, "en", {
       name: "mcp__github__create_issue",
