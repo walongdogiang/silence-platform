@@ -3,7 +3,7 @@ id: T-073
 title: Làm gọn kit agent theo 7 điểm review còn lại
 type: chore
 status: in-progress
-phase: plan
+phase: verify
 area: [agent-kit, docs]
 size: M
 model: opus
@@ -76,27 +76,29 @@ Trước khi sửa (2026-12-14, `origin/main` 995fbfa + #334):
 
 ## Kế hoạch
 
-1. [ ] Đo trước — đã làm, số ở Thiết kế.
-2. [ ] Tách `.claude/skills/todo/SKILL.md` → lõi + `reference.md`; sửa tham chiếu: `cards.md:61` ("SKILL → Việc cha"), `_template-parent.md`, `docs/adr/0006-session-coordination.md` (`code:` thêm `reference.md`), `scripts/todo.test.mjs` (đọc `reference.md`), tham chiếu nội bộ thành chéo file. Kiểm: `node --test scripts/todo.test.mjs`; `rg "Việc cha / việc con|Chuyển giao|Điều phối giữa"` trỏ đúng file; script so dòng.
-3. [ ] `cards.md` mục 5 và Nguyên tắc viết: bỏ câu nhắc lại luật của `CLAUDE.md`, giữ mẫu + một dòng trỏ.
-4. [ ] `CLAUDE.md`: bỏ 3 dòng thừa. `AGENTS.md`: mẹo `rg -m1` + "grep codemap"; gộp 2 dòng "chỉ commit khi xong trọn"; chuyển chi tiết CI sang `docs/ci.md` (mới), thêm vào `docs/README.md`; `task-git` → CI đỏ trỏ `docs/ci.md`.
-5. [ ] `docs/codemap.md` tách hàng dài. Kiểm: `pnpm check:docs`; awk độ dài dòng; script so tập `` `…` `` trước/sau.
-6. [ ] Memory: chuyển 2 file sang `memory-archive/`, sửa `MEMORY.md` và link `[[…]]` trong `options-as-bullets`, `workflow-conventions`, `verify-before-recommending`, `auto-proceed-after-self-review`, `design-proposals-options`.
-7. [ ] Đo sau bằng cùng script; ghi bảng trước/sau vào file này và PR.
+1. [x] Đo trước — đã làm, số ở Thiết kế.
+2. [x] Tách `.claude/skills/todo/SKILL.md` → lõi + `reference.md`; sửa tham chiếu: `cards.md:61` ("SKILL → Việc cha"), `_template-parent.md`, `docs/adr/0006-session-coordination.md` (`code:` thêm `reference.md`), `scripts/todo.test.mjs` (đọc `reference.md`), tham chiếu nội bộ thành chéo file. Kiểm: `node --test scripts/todo.test.mjs`; `rg "Việc cha / việc con|Chuyển giao|Điều phối giữa"` trỏ đúng file; script so dòng.
+3. [x] `cards.md` mục 5 và Nguyên tắc viết: bỏ câu nhắc lại luật của `CLAUDE.md`, giữ mẫu + một dòng trỏ.
+4. [x] `CLAUDE.md`: bỏ 3 dòng thừa. `AGENTS.md`: mẹo `rg -m1` + "grep codemap"; gộp 2 dòng "chỉ commit khi xong trọn"; chuyển chi tiết CI sang `docs/ci.md` (mới), thêm vào `docs/README.md`; `task-git` → CI đỏ trỏ `docs/ci.md`.
+5. [x] `docs/codemap.md` tách hàng dài. Kiểm: `pnpm check:docs`; awk độ dài dòng; script so tập `` `…` `` trước/sau.
+6. [x] Memory: chuyển 2 file sang `memory-archive/`, sửa `MEMORY.md` và link `[[…]]` trong `options-as-bullets`, `workflow-conventions`, `verify-before-recommending`, `auto-proceed-after-self-review`, `design-proposals-options`.
+7. [x] Đo sau bằng cùng script; ghi bảng trước/sau vào file này và PR.
 
 ## Tiêu chí xong
 
-- [ ] Phiên mới nạp ít token hơn trước, có số trước/sau — kiểm: `measure.sh` (phiên mới, 2 lần)
-- [ ] Skill `todo` lõi ≤ 9k token (trước 12.0k); lõi nói khi nào đọc `reference.md` — kiểm: `measure.sh`
-- [ ] Không mất luật: mọi dòng cũ của SKILL.md, cards.md, AGENTS.md, CLAUDE.md còn nguyên văn ở file mới, trừ danh sách dòng cố ý sửa (rà tay, ghi ở Nhật ký) — kiểm: script so dòng
-- [ ] `docs/codemap.md` không dòng nào > 500 ký tự, không mất tên file/hàm hay từ mô tả nào — kiểm: script so tập `` `…` `` và tập từ ngoài backtick trước/sau
-- [ ] `AGENTS.md` không còn chi tiết workflow CI, `docs/ci.md` có đủ — kiểm: script so dòng (AGENTS.md cũ ⊆ AGENTS.md + docs/ci.md)
-- [ ] Memory: không file nào trong `memory/` còn nhắc `commit-only-when-done`, `no-guessing-choices`; 2 file nằm trong `memory-archive/` — kiểm: `grep -r`, `ls`
-- [ ] Check theo phạm vi xanh — kiểm: `pnpm check:docs`, `pnpm check:rules`, `node --test scripts/todo.test.mjs`
+- [x] Phiên mới nạp ít token hơn trước, có số trước/sau — kiểm: `measure.sh` (phiên mới, 2 lần) → 49 045 → 48 388 (−657): repo −506 (đo A/B cùng lúc 48 894 → 48 388), memory −147
+- [x] Skill `todo` lõi ≤ 9k token (trước 12.0k); lõi nói khi nào đọc `reference.md` — kiểm: `measure.sh` → 8 912 (−3 129, −26%); `reference.md` 3 466; dòng 12 SKILL.md trỏ khi nào đọc
+- [x] Không mất luật: mọi dòng cũ của SKILL.md, cards.md, AGENTS.md, CLAUDE.md còn nguyên văn ở file mới, trừ danh sách dòng cố ý sửa (rà tay, ghi ở Nhật ký) — kiểm: script so dòng → SKILL 5, cards 5, AGENTS+CLAUDE 7 dòng khác, đều là chỗ cố ý sửa
+- [x] `docs/codemap.md` không dòng nào > 500 ký tự, không mất tên file/hàm hay từ mô tả nào — kiểm: script so tập `` `…` `` và tập từ ngoài backtick trước/sau → dài nhất 497 (trước 1 070), thiếu 0 span, thiếu 0 từ
+- [x] `AGENTS.md` không còn chi tiết workflow CI, `docs/ci.md` có đủ — kiểm: script so dòng (AGENTS.md cũ ⊆ AGENTS.md + docs/ci.md) → 6 dòng CI có nguyên văn trong `docs/ci.md`
+- [x] Memory: không file nào trong `memory/` còn nhắc `commit-only-when-done`, `no-guessing-choices`; 2 file nằm trong `memory-archive/` — kiểm: `grep -r`, `ls` → grep rỗng; 2 file ở `memory-archive/`
+- [x] Check theo phạm vi xanh — kiểm: `pnpm check:docs`, `pnpm check:rules`, `node --test scripts/` → 32 docs OK, 6 rule OK, 61 pass
 - [ ] CI xanh — kiểm: `ci-ok` của PR
 - [ ] (user) Phiên mới gõ `/todo` vẫn ra bảng và thẻ việc như trước
 
 ## Phát sinh
+
+- Codemap đọc cả file vẫn ~15k token (+418 vì thêm hàng); lợi ích chỉ là grep ra hàng ≤ 500 ký tự. Muốn bớt thật thì tách codemap-core / codemap-studio.
 
 ## Nhật ký
 
@@ -120,3 +122,8 @@ for f in "$@"; do
   echo "$label $f $((t-b2))"
 done
 ```
+
+### 2026-12-14 · verify · Opus
+- Kết quả đo (token, Sonnet qua `claude -p`): phiên mới 49 045 → 48 388; skill todo 12 041 → 8 912 (+ `reference.md` 3 466 khi cần); cards 3 535 → 3 318; AGENTS.md 4 344 → 3 920; CLAUDE.md riêng ~1 760 → ~1 560; codemap 14 863 → 15 281; `docs/ci.md` 874 (chỉ đọc khi cần).
+- Quyết định: chuyển **Bỏ việc** sang `reference.md` (hiếm dùng) để lõi dưới 9k; trước đó lõi 9 062 rồi 9 015.
+- Phát hiện: đo lại bản gốc lệch đúng 151 token so với lần đầu = 2 dòng memory đã bỏ (147) → cách đo ổn định.

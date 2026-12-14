@@ -1,6 +1,6 @@
 # todo — tham chiếu
 
-Phần của skill `todo` (`SKILL.md`) chỉ cần khi có lệnh hay sự kiện tương ứng. Đọc khi: hook in dòng `[todo] …` về sự kiện (gửi bạn, cần rebase, hợp đồng chung đổi) hoặc cần ghi sự kiện tay / làm master; `/todo resume`, chuyển giao; việc cha / việc con (tách, làm một con, đóng con, `/todo doctor`).
+Phần của skill `todo` (`SKILL.md`) chỉ cần khi có lệnh hay sự kiện tương ứng. Đọc khi: hook in dòng `[todo] …` về sự kiện (gửi bạn, cần rebase, hợp đồng chung đổi) hoặc cần ghi sự kiện tay / làm master; `/todo resume`, chuyển giao; việc cha / việc con (tách, làm một con, đóng con, `/todo doctor`); bỏ việc.
 
 ## Điều phối giữa các phiên
 
@@ -30,6 +30,10 @@ Làm tiếp ở chat này một việc đang dở ở chat khác (chat cũ đã 
 3. User đồng ý → `node scripts/todo-claims.mjs claim T-xxx --session <id> --takeover`, chạy **trong worktree của việc**. Chat cũ sẽ được hook báo ở lượt kế của nó. Script từ chối khi chat cũ còn hoạt động (< 2 giờ): nhờ user đóng chat đó; user xác nhận đã đóng thì thêm `--force`. Cùng một chat được app mở lại (mã phiên mới, chung lịch sử) thì `claim` tự nhận lại, không cần hỏi.
 4. Làm tiếp **trên đúng worktree và nhánh cũ** (không tạo nhánh mới). Thay đổi chưa commit trong worktree cũ là của việc này: giữ nguyên.
 5. Ghi một mục Nhật ký `### … · chuyển giao từ phiên <8 ký tự đầu>` gồm Dở / Bước kế, rút từ file task + git; đuôi transcript chỉ dùng khi Nhật ký cũ thiếu.
+
+## Bỏ việc
+
+**Bỏ việc** (user quyết không làm): `status: dropped`, lý do vào Nhật ký, xoá khỏi mục lục, `DONE.md` dòng `YYYY-MM-DD · T-xxx Tên việc · bỏ: <lý do>`, chuyển file vào `archive/`, release.
 
 ## Việc cha / việc con
 

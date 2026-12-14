@@ -8,7 +8,8 @@ argument-hint: "[add <mô tả> | done | log | resume T-xxx | release | doctor]"
 
 - `todo/README.md` — mục lục, nhóm **Now** (việc đang làm, không giới hạn số lượng) / **Next** (có thứ tự, 3–7) / **Later** / **Ideas**, mỗi việc một dòng. Dòng `Mã tiếp theo: T-xxx` là bộ đếm mã.
 - `todo/tasks/T-xxx-slug.md` — chi tiết việc (mẫu: `todo/tasks/_template.md`). Việc ở Later/Next cần hơn ~5 dòng mô tả mới có file; việc vào **Now** thì luôn có file.
-- `todo/tasks/T-xxx-slug/` — thư mục **việc cha**: `README.md` (mẫu `_template-parent.md`) và các file việc con `T-xxx.k-slug.md`. Xem [`reference.md`](reference.md) → **Việc cha / việc con**.
+- `todo/tasks/T-xxx-slug/` — thư mục **việc cha**: `README.md` (mẫu `_template-parent.md`) và các file việc con `T-xxx.k-slug.md`.
+- [`reference.md`](reference.md) — đọc trước khi: xử lý dòng `[todo] …` về sự kiện của hook, ghi sự kiện tay, làm master (**Điều phối giữa các phiên**); **Chuyển giao**; **Việc cha / việc con**; **Bỏ việc**.
 - `todo/DONE.md` — nhật ký việc đã xong, mới nhất ở trên. `todo/tasks/archive/` — file của việc đã xong.
 - **Sổ giữ việc** `scripts/todo-claims.mjs` (file `todo-claims.json` trong thư mục git chung, mọi worktree dùng chung, không commit): phiên nào đang giữ việc nào.
 - Hook SessionStart (`scripts/todo-brief.mjs`) nạp sẵn: `[todo] Phiên này: <id>`, việc ở Now và ai giữ, việc tiếp theo kèm gợi ý model. Hook UserPromptSubmit cập nhật lần hoạt động cuối và báo khi việc của phiên này đã bị chuyển sang chat khác.
@@ -207,9 +208,3 @@ Làm **trong PR của việc**, trước khi merge, khi mọi tiêu chí (trừ 
 Việc không có PR (user nói xong) → bước 1–3 qua một PR `chore/todo-…`, rồi release.
 
 Việc con và việc cha đóng khác: [`reference.md`](reference.md) → **Việc cha / việc con** → Đóng.
-
-**Bỏ việc** (user quyết không làm): `status: dropped`, lý do vào Nhật ký, xoá khỏi mục lục, `DONE.md` dòng `YYYY-MM-DD · T-xxx Tên việc · bỏ: <lý do>`, chuyển file vào `archive/`, release.
-
-## Tham chiếu
-
-[`reference.md`](reference.md): **Điều phối giữa các phiên** (sổ sự kiện, dòng `[todo] …` của hook, ghi sự kiện tay, master), **Chuyển giao**, **Việc cha / việc con**. Đọc file đó trước khi làm các việc này.
