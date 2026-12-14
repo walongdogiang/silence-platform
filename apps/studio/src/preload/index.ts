@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld("silence", {
   keepAwake: (on: boolean) => ipcRenderer.invoke("silence-keep-awake", on) as Promise<boolean>,
   trayPrefs: (prefs: { closeToTray: boolean }) => ipcRenderer.invoke("silence-tray-prefs", prefs) as Promise<boolean>,
   openDataDir: () => ipcRenderer.invoke("silence-open-data-dir") as Promise<boolean>,
+  /** Title bar menus (T-217): reload, DevTools, quit (asks while chats run). */
+  appCommand: (cmd: "reload" | "devTools" | "quit") => ipcRenderer.invoke("silence-app-command", cmd) as Promise<boolean>,
   onEvent: (cb: (payload: unknown) => void) => {
     const listener = (_: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on("silence-event", listener);

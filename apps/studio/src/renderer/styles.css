@@ -223,7 +223,9 @@ body.soft-scroll-dragging {
   z-index: 50;
 }
 .chrome-drop button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   text-align: left;
   border: 0;
@@ -235,6 +237,12 @@ body.soft-scroll-dragging {
 }
 .chrome-drop button:hover:not(:disabled) { background: var(--surface-hover); }
 .chrome-drop button:disabled { color: var(--text-muted); cursor: default; }
+/* Title bar menus (T-217): check column, label, shortcut right-aligned, separators. */
+.chrome-drop { min-width: 260px; }
+.chrome-check { width: 14px; flex: none; display: grid; place-items: center; color: var(--text-secondary); }
+.chrome-label { flex: 1; white-space: nowrap; }
+.chrome-keys { flex: none; padding-left: 24px; color: var(--text-muted); font-size: var(--font-size-xs, 11px); white-space: nowrap; }
+.chrome-sep { height: 1px; margin: 4px 6px; background: var(--border-ui); }
 .chrome-icon {
   width: 28px;
   height: 28px;

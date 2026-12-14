@@ -92,6 +92,9 @@ import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
 import { chatAttention, type PendingPerm } from "./attention";
+import { buildMenus, nextNeedingYou, shortcutFor, stepTab, type MenuCmd } from "./appMenu";
+import { vscodeAvailable } from "./components/VsCodeButton";
+import { vscodeTarget } from "./vscodeTarget";
 
 /** Write the pending chat history (if any) to localStorage and clear it. */
 function flushHistory(pending: { current: ChatThread[] | null }) {
@@ -1412,41 +1415,24 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, termEl]);
 
+  /** The title bar menus and their shortcuts (T-217); refreshed every render so keys never act on old state. */
+  const menuRef = useRef<(cmd: MenuCmd) => void>(() => undefined);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyU") {
-        e.preventDefault();
-        if (shellView === "hidden") {
-          setHistoryHidden(false);
-          setShellView("chat");
-          return;
-        }
-        setHistoryHidden((v) => !v);
-        return;
-      }
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyJ") {
-        e.preventDefault();
-        setPanelOpen((v) => !v);
-        return;
-      }
-      // Ctrl+B: Explorer. Not while typing in the terminal (shells use Ctrl+B).
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB") {
-        const el = e.target instanceof Element ? e.target : null;
-        if (el?.closest(".xterm")) return;
-        e.preventDefault();
-        setExplorerOpen((v) => !v);
-        return;
-      }
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyB") {
-        e.preventDefault();
-        togglePreview();
-        return;
-      }
+      const el = e.target instanceof Element ? e.target : null;
+      // The terminal keeps most keys for the shell (Ctrl+W, Ctrl+B…); a modal dialog keeps them all.
+      const cmd = shortcutFor(e, Boolean(el?.closest(".xterm")));
+      if (!cmd || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      menuRef.current(cmd);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shellView]);
+  }, []);
+  const [vscodeOk, setVscodeOk] = useState(false);
+  useEffect(() => {
+    void vscodeAvailable().then(setVscodeOk);
+  }, []);
 
   /** `start`: the chat's pick, for the CLI session the core starts (the first turn sends it again). */
   async function createLiveSession(dir: string, extra: Record<string, unknown> = {}, start: ChatPick = prefsRef.current.newChatPick) {
@@ -2717,6 +2703,92 @@ export function App() {
     setHistoryHidden((v) => !v);
   }
 
+  function toggleMetrics() {
+    setExternalView(null);
+    setShellView("chat");
+    setShowMetrics((v) => !(v && shellView === "chat"));
+  }
+
+  /** File the file view shows (diff or picked file), as "Open File in VS Code" sends it. */
+  const shownFile = showReview ? (paneDiff?.path ?? file) : null;
+  const shownTarget = shownFile ? vscodeTarget(shownFile, diffRoots) : null;
+
+  async function openInVsCode(req: { root: string; path?: string }) {
+    let message = "";
+    try {
+      const r = await window.silence.vscode!.open(req);
+      if (!r.ok) message = r.message ?? "";
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (!message) return;
+    setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("menu.vscodeFailed", { message })}`]);
+    setPanelTab("output");
+    setPanelOpen(true);
+  }
+
+  function showPane(tab: PanelTab) {
+    setPanelTab(tab);
+    setPanelOpen(true);
+  }
+
+  /** Title bar menus and their shortcuts (T-217, `appMenu.ts`). */
+  function runMenu(cmd: MenuCmd) {
+    const tabIds = openTabs.map((x) => x.id);
+    const go = (id: string | null) => id && selectThread(id);
+    switch (cmd) {
+      case "newChat": return void newChat();
+      case "openFolder": return void openWorkspace();
+      case "closeTab": return void (tabIds.includes(activeThreadId) && closeTab(activeThreadId));
+      case "closeAllTabs": return closeTabs(tabIds);
+      case "openFileInVsCode": return void (shownTarget && openInVsCode(shownTarget));
+      case "openFolderInVsCode": return void ((chatDir || workspace) && openInVsCode({ root: chatDir || workspace }));
+      case "settings": return openSettings();
+      case "closeWindow": return void window.silence?.window.close();
+      case "quit": return void window.silence?.appCommand?.("quit");
+      case "toggleExplorer": return setExplorerOpen((v) => !v);
+      case "toggleChat": return setShellView((v) => (v === "chat" ? "hidden" : "chat"));
+      case "toggleAgents": return toggleHistory();
+      case "togglePanel": return setPanelOpen((v) => !v);
+      case "terminal": return showPane("terminal");
+      case "output": return showPane("output");
+      case "togglePreview": return togglePreview();
+      case "toggleMetrics": return void (coreOn && toggleMetrics());
+      case "toggleEvals": return;
+      case "nextTab": return void go(stepTab(tabIds, activeThreadId, 1));
+      case "prevTab": return void go(stepTab(tabIds, activeThreadId, -1));
+      case "nextNeedingYou": return void go(nextNeedingYou(attention.rows, activeThreadId));
+      case "stop": return void stop();
+      case "modeAgent": return setMode("agent");
+      case "modePlan": return setMode("plan");
+      case "modeAsk": return setMode("ask");
+      case "shortcuts": return openSettings("shortcuts");
+      case "logs": return showPane("output");
+      case "dataFolder": return void window.silence?.openDataDir?.();
+      case "reload": return void window.silence?.appCommand?.("reload");
+      case "devTools": return void window.silence?.appCommand?.("devTools");
+      case "about": return openSettings("about");
+    }
+  }
+  menuRef.current = runMenu;
+
+  const menus = buildMenus({
+    hasWorkspace: Boolean(workspace),
+    hasTabs: openTabs.length > 0,
+    canCycleTabs: openTabs.length > 1,
+    vscode: vscodeOk,
+    fileShown: Boolean(shownTarget),
+    explorerOpen,
+    chatShown: !chatHidden,
+    agentsShown: !historyHidden,
+    panelOpen,
+    previewOpen: panelOpen && panelTab === "preview",
+    ...(coreOn ? { metrics: { open: showMetrics && !chatHidden } } : {}),
+    needingYou: nextNeedingYou(attention.rows, activeThreadId) !== null,
+    canStop: Boolean(sessionId && runs[sessionId]),
+    mode,
+  });
+
   return (
     <LangContext.Provider value={appearance.lang}>
     <div
@@ -2739,7 +2811,6 @@ export function App() {
         panelOpen={panelOpen}
         explorerOpen={explorerOpen}
         onToggleExplorer={() => setExplorerOpen((v) => !v)}
-        historyHidden={historyHidden}
         canBack={threadIdx >= 0 && threadIdx < openTabs.length - 1}
         canForward={threadIdx > 0}
         onBack={() => {
@@ -2753,26 +2824,18 @@ export function App() {
         onTogglePanel={() => setPanelOpen((v) => !v)}
         previewOpen={panelOpen && panelTab === "preview"}
         onTogglePreview={togglePreview}
-        onOpenTerminal={() => {
-          setPanelTab("terminal");
-          setPanelOpen(true);
-        }}
         onToggleChatWorkspace={() => setShellView((v) => (v === "chat" ? "hidden" : "chat"))}
-        onToggleHistory={toggleHistory}
         onSettings={() => openSettings()}
         metrics={
           coreOn
             ? {
                 open: showMetrics && !chatHidden,
-                onToggle: () => {
-                  setExternalView(null);
-                  setShellView("chat");
-                  setShowMetrics((v) => !(v && shellView === "chat"));
-                },
+                onToggle: toggleMetrics,
               }
             : undefined
         }
-        onOpenWorkspace={() => void openWorkspace()}
+        menus={menus}
+        onCommand={runMenu}
         onQuit={() => void window.silence?.window.close()}
       />
       <div className="shell-row">

@@ -12,6 +12,14 @@ const key = (code: string, mods: Partial<KeyInput> = {}): KeyInput => ({
 });
 
 describe("forwardedShortcut", () => {
+  it("forwards the menu keys Ctrl+N, Ctrl+, and F8, keeps Ctrl+W / Ctrl+Tab / Ctrl+O on the page (T-217)", () => {
+    expect(forwardedShortcut(key("KeyN", { control: true }))).toBe(true);
+    expect(forwardedShortcut(key("Comma", { control: true }))).toBe(true);
+    expect(forwardedShortcut(key("F8"))).toBe(true);
+    expect(forwardedShortcut(key("KeyW", { control: true }))).toBe(false);
+    expect(forwardedShortcut(key("Tab", { control: true }))).toBe(false);
+    expect(forwardedShortcut(key("KeyO", { control: true }))).toBe(false);
+  });
   it("chuyển Ctrl+J, Ctrl+B, Ctrl+Shift+B, Ctrl+Alt+U về app", () => {
     expect(forwardedShortcut(key("KeyB", { control: true }))).toBe(true);
     expect(forwardedShortcut(key("KeyJ", { control: true }))).toBe(true);

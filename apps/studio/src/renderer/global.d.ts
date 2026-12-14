@@ -37,6 +37,8 @@ declare global {
       trayPrefs?: (prefs: { closeToTray: boolean }) => Promise<boolean>;
       /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
+      /** Title bar menus (T-217): commands only main can run. */
+      appCommand?: (cmd: "reload" | "devTools" | "quit") => Promise<boolean>;
       onEvent: (cb: (payload: unknown) => void) => () => void;
       /** "Mở trong VS Code" (T-165): main tìm VS Code; đường dẫn phải nằm trong `root`. */
       vscode?: {

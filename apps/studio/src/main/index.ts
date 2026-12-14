@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { isAppNavigation, isSafeExternalUrl } from "./safeUrl";
 import { installPreview } from "./preview";
 import { installVsCode } from "./vscode";
+import { appMenuTemplate, isAppCommand } from "./appMenu";
 import { isPngBytes } from "./clipboardImage";
 import { folderPickerStart } from "./pickFolder";
 import { loadCoreDataDirs, startCore, type CoreHandle } from "./core";
@@ -331,6 +332,17 @@ app.whenReady().then(async () => {
     if (res.canceled || !res.filePaths[0]) return null;
     return res.filePaths[0];
   });
+  // Title bar menus (T-217): the few commands only main can run. Only the main window may ask.
+  ipcMain.handle("silence-app-command", (e, cmd: unknown) => {
+    const wc = liveContents();
+    if (!wc || e.sender !== wc || !isAppCommand(cmd)) return false;
+    if (cmd === "reload") wc.reload();
+    else if (cmd === "devTools") wc.toggleDevTools();
+    else void quitAsked();
+    return true;
+  });
+  // Hidden app menu: native keys only, no Ctrl+W (= close window) any more (T-217).
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform)));
   createWindow();
   createTray();
   void core.connect();

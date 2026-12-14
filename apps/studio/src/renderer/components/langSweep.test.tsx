@@ -1,3 +1,4 @@
+import { buildMenus } from "../appMenu";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -98,7 +99,6 @@ const titleBar = (
     panelOpen={false}
     explorerOpen
     onToggleExplorer={noop}
-    historyHidden={false}
     canBack={false}
     canForward={false}
     onBack={noop}
@@ -106,11 +106,24 @@ const titleBar = (
     onTogglePanel={noop}
     previewOpen={false}
     onTogglePreview={noop}
-    onOpenTerminal={noop}
     onToggleChatWorkspace={noop}
-    onToggleHistory={noop}
     onSettings={noop}
-    onOpenWorkspace={noop}
+    menus={buildMenus({
+      hasWorkspace: true,
+      hasTabs: true,
+      canCycleTabs: true,
+      vscode: true,
+      fileShown: true,
+      explorerOpen: true,
+      chatShown: true,
+      agentsShown: true,
+      panelOpen: false,
+      previewOpen: false,
+      needingYou: false,
+      canStop: false,
+      mode: "agent",
+    })}
+    onCommand={noop}
     onQuit={noop}
   />
 );

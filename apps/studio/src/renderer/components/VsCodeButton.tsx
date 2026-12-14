@@ -5,6 +5,14 @@ import { useT } from "../i18n";
 /** Asked once per window: PATH does not change while Studio runs. */
 let probe: Promise<boolean> | null = null;
 
+/** Main found VS Code on PATH (shared by the buttons and the File menu, T-217). */
+export function vscodeAvailable(): Promise<boolean> {
+  const api = window.silence?.vscode;
+  if (!api) return Promise.resolve(false);
+  probe ??= api.available().catch(() => false);
+  return probe;
+}
+
 /**
  * "Open in VS Code" (T-165): the folder, or a file in it at `line()`. Renders nothing when main finds no
  * VS Code. A failure shows as a red warning icon for a few seconds, the reason in its tooltip.
@@ -16,11 +24,8 @@ export function VsCodeButton(props: { root: string; path?: string; line?: () => 
   const timer = useRef<number>();
 
   useEffect(() => {
-    const api = window.silence?.vscode;
-    if (!api) return;
     let live = true;
-    probe ??= api.available().catch(() => false);
-    void probe.then((ok) => live && setAvailable(ok));
+    void vscodeAvailable().then((ok) => live && setAvailable(ok));
     return () => {
       live = false;
     };
