@@ -19,7 +19,7 @@ pnpm install
 pnpm studio
 ```
 
-`pnpm studio` build `@silence/core` trước (script `dev` của Studio), nên Studio luôn chạy lõi khớp code.
+`pnpm studio` build `@silence/core` và app điện thoại trước (script `dev` của Studio), nên Studio luôn chạy lõi khớp code. Phần nào không đổi từ lần build trước thì bỏ qua (`apps/studio/scripts/build-if-changed.mjs`), nên mở lại app không phải chờ build.
 
 ### Live watch
 
