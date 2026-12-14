@@ -2,7 +2,7 @@
 id: T-214
 title: Thẻ "Duyệt plan" hiện lại sau khi trang Studio nạp lại
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core, studio]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-213]
 branch: fix/T-214-plan-card-reload
-pr:
+pr: 322
 created: 2026-12-14
 updated: 2026-12-14
 ---

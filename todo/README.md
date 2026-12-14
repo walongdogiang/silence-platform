@@ -22,7 +22,6 @@ Mã tiếp theo: T-216
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-214 Thẻ "Duyệt plan" hiện lại sau khi trang Studio nạp lại · [chi tiết](tasks/T-214-plan-card-reload.md)
 
 
 
