@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Dev start (`pnpm studio`, `pnpm studio:watch`): build the TS core and the phone web app only when
 // their inputs changed since the last build this script stamped. `build`, `test` and CI always build.
 //
