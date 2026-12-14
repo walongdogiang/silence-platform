@@ -12,7 +12,7 @@ updated: YYYY-MM-DD
 ---
 
 <!--
-Việc cha (skill todo → "Việc cha / việc con"): file này là todo/tasks/T-000-slug/README.md.
+Việc cha (skill todo, `reference.md` → "Việc cha / việc con"): file này là todo/tasks/T-000-slug/README.md.
 Không có PR riêng, không claim. Mỗi việc con một file T-000.k-slug.md (mẫu _template.md) cùng thư mục.
 Đóng cha trong PR của việc con cuối, khi tiêu chí chung đã đạt. Xoá mục không dùng.
 -->

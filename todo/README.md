@@ -21,6 +21,7 @@ Mã tiếp theo: T-220
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-073 [kit] Làm gọn kit theo 7 điểm review còn lại (tách skill todo, CI ra khỏi AGENTS.md, codemap ngắn), đo token trước/sau · [chi tiết](tasks/T-073-kit-trim.md)
 
 
 
@@ -76,7 +77,6 @@ Mã tiếp theo: T-220
 - T-158 [kit] Skill dự án "chạy/kiểm Studio" (Playwright, `docs/testing-e2e.md`) để skill `run` có sẵn của Claude Code chọn Playwright thay vì tự mở app hay điều khiển máy; thêm hook chặn computer use với Studio chỉ khi Claude vẫn dùng sai chỗ từ lần thứ hai (phát sinh T-154)
 - T-135 [kit] Mẫu thẻ việc (`.claude/skills/todo/cards.md`, thẻ Việc tiếp theo và đề xuất) thêm mục **Cách giải quyết** (làm thế nào, mỗi bước một câu đời thường) và viết giọng nghiệp vụ như nhân viên báo cáo sếp, kỹ thuật chỉ nhắc sơ; gần T-077 (luật viết câu trả lời). User góp ý 2026-12-06 trên thẻ T-103.6
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)
-- T-073 [kit] Làm gọn kit sau đóng băng: tách `todo/SKILL.md` thành lõi + file tham chiếu, chuyển phần CI/git của `AGENTS.md` sang skill `task-git`; đo trước bằng `/context`
 - T-077 [kit] Ghi ý user cho mọi việc, gộp luật viết câu trả lời, luôn hiện dòng ➡️ Tiếp · [chi tiết](tasks/T-077-intent-reply-style.md)
 - T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì tra công cụ đa AI có sẵn (T3 Code, Orca…) và CLI của cả ba hãng (Claude qua `/search-claude`, Codex, agy) trước khi đưa phương án, để không làm lại thứ đã có ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md); viết lại 2026-12-03, trước đây đối chiếu danh mục clone desktop)
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)

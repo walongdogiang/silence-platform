@@ -50,7 +50,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 - **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn chạy `pr-merge.mjs` ở lượt kế như trên.
 
 ## CI đỏ
-- Đọc log job hỏng, sửa trong phạm vi việc, commit + push cùng nhánh. Tối đa `maxCiFixAttempts` lần, quá thì **hỏi user** và ghi `event ci_red --pr <n>`.
+- Đọc log job hỏng (workflow nào làm gì: `docs/ci.md`), sửa trong phạm vi việc, commit + push cùng nhánh. Tối đa `maxCiFixAttempts` lần, quá thì **hỏi user** và ghi `event ci_red --pr <n>`.
 - Cấm sửa CI bằng cách tắt/giảm test hoặc workflow.
 
 ## Merge

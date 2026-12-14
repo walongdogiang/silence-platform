@@ -2,9 +2,9 @@
 
 Repo monorepo xây nền tảng 5ilence (Electron Studio + lõi TS `packages/core`). Engine Rust đã xoá ở T-035.
 
-Danh mục tài liệu: [`docs/README.md`](docs/README.md) — đọc mục lục đó rồi mới mở file docs cần thiết. Brand ↔ code: mục **Tên sản phẩm** trong file đó.
+Danh mục tài liệu: [`docs/README.md`](docs/README.md), hoặc `rg -m1 "^description:" docs` (mỗi file một dòng mô tả); rồi chỉ mở 1–2 file cần thiết. Brand ↔ code: mục **Tên sản phẩm** trong `docs/README.md`.
 
-Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) trước khi grep rộng.
+Tìm code: grep từ khoá trong [`docs/codemap.md`](docs/codemap.md) (`rg -n "<từ khoá>" docs/codemap.md`; câu hỏi → file + hàm) trước khi grep rộng; không đọc cả file.
 
 ## Stack và lệnh
 
@@ -39,7 +39,7 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
 ## Tự chủ
 
 - Được: sửa code, chạy build/test, đọc log (không in API key).
-- Tự làm, không cần hỏi (khi đã xong trọn một việc, mọi tiêu chí đạt, test/check theo phạm vi xanh): tạo nhánh việc, `git commit` (chỉ stage đúng file của việc), push nhánh việc (không force), mở PR, sửa CI đỏ trên nhánh của mình, **squash merge khi `ci-ok` xanh và PR rủi ro thấp** (không dính mục "Hỏi" dưới đây), rồi xoá nhánh và cập nhật `todo/`.
+- Tự làm, không cần hỏi (chỉ khi đã xong trọn một việc: code + test + docs đã kiểm, mọi tiêu chí đạt trừ tiêu chí tick bằng CI, test/check theo phạm vi xanh; không commit lẻ tẻ giữa chừng): tạo nhánh việc, `git commit` (chỉ stage đúng file của việc), push nhánh việc (không force), mở PR, sửa CI đỏ trên nhánh của mình, **squash merge khi `ci-ok` xanh và PR rủi ro thấp** (không dính mục "Hỏi" dưới đây), rồi xoá nhánh và cập nhật `todo/`.
 - Hỏi user trước: merge PR rủi ro cao; amend hoặc force-push commit đã push, tag, release; diff lớn hoặc có file thuộc việc khác (file do chính việc kéo theo — mục lục docs, codemap, test của file vừa sửa — thì làm luôn); chạm `docs/security/`, `.github/workflows`, `.githooks`, `.claude/settings*`, `AGENTS.md`, `CLAUDE.md`; CI vẫn đỏ sau 2 lần sửa; xung đột merge không tầm thường; có thay đổi dở của user trong thư mục (không được stage chúng).
   - Ngoại lệ: việc trong `todo/` mà user đã duyệt ở **cổng duyệt** (skill `todo`) — với riêng việc đó, agent được commit, push nhánh của việc, mở PR vào `main`, sửa CI, squash merge khi CI xanh và đủ tiêu chí, kể cả khi PR thuộc loại "hỏi". Tag, amend, force vẫn phải hỏi.
   - Việc nhỏ user nhờ trong chat (trong ngưỡng `.claude/git-policy.json`, không đụng `highRiskPaths`): câu nhờ = đồng ý, agent tự làm tới merge. Lớn hoặc rủi ro cao: hỏi một lần ở đầu. Chi tiết: skill `task-git` → Khi nào nhắc user.
@@ -51,16 +51,10 @@ Tìm code: [`docs/codemap.md`](docs/codemap.md) (câu hỏi → file + hàm) tr�
   - **Hỏi, phương án khuyến nghị đứng đầu:** xoá dữ liệu; quyết định sản phẩm (UI, hành vi, chữ user thấy); đổi phạm vi hay tiêu chí; tốn đáng kể (eval, model đắt, việc lớn); bảo mật/quyền; các mục "Hỏi user trước" ở trên. Không chắc thuộc nhóm nào → hỏi.
   - **Đánh giá ≠ làm:** user nhờ đánh giá / review / phản biện / đề xuất thì chỉ đề xuất (skill `phan-bien`); làm khi user nói rõ "làm / implement / áp dụng / duyệt".
   - **Đã hỏi thì chờ:** câu hỏi bị ngắt, bị từ chối hay chưa có trả lời không phải là đồng ý; hỏi lại.
-- Chỉ commit, push, mở PR khi đã xong trọn một chức năng hoặc một việc (code + test + docs đã kiểm, mọi tiêu chí của việc trong `todo/` đạt, trừ tiêu chí tick bằng CI); không commit lẻ tẻ giữa chừng.
 
 ## Quy trình Git
 
 - Không push thẳng `main`. Mỗi việc một nhánh ngắn từ `origin/main`: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Hook `.githooks/pre-push` từ chối push vào `main` (bật tự động khi `pnpm install`); agent trong 5ilence bị Risk Engine chặn (`GIT_PUSH_DEFAULT`, `GIT_NO_VERIFY`).
 - Commit theo Conventional Commits. Xong việc thì mở PR vào `main`, đợi CI xanh, **squash merge**, xoá nhánh.
-- CI chạy trên mọi PR, base là `main` hay nhánh khác (PR xếp chồng cũng có CI):
-  - `ci.yml` chạy trên **mọi** PR, kể cả PR chỉ đổi `docs/` hay `*.md`, để luôn có `ci-ok` (cổng merge `scripts/pr-merge.mjs` cần nó). `tsc` và `vitest` của lõi + Studio (job `studio`) chạy khi có file ngoài `docs/` và `*.md` (bộ lọc `code`) hoặc đụng file docs mà test TS đọc (bộ lọc `studio_docs`, hiện là `docs/security/risk-catalog.md`), còn lại là skipped. Check tổng `ci-ok` đỏ khi có job hỏng hoặc bị huỷ. File trong `docs/` hoặc `*.md` mà test TS đọc thì thêm vào `studio_docs`.
-  - `cache-cleanup.yml`: PR đóng thì xoá cache của PR đó.
-  - `docs-check.yml`: rule `.claude/rules` hợp lệ, frontmatter docs hợp lệ.
-  - Không có workflow eval trên CI (ADR 0004).
-  - `main-guard.yml` chạy sau mỗi lần push `main`: commit không đi qua PR đã merge với CI xanh (hoặc force-push) thì mở issue nhãn `main-guard` và job đỏ. Repo public có ruleset cho `main` (bắt PR, bắt check `ci-ok`, chặn force-push và xoá, không ai bypass) nên GitHub chặn ở phía server; `main-guard` là lưới phát hiện khi ruleset bị tắt hoặc bị vượt.
+- CI chạy trên mọi PR (kể cả PR chỉ đổi docs) và luôn có check tổng `ci-ok`; merge chỉ khi `ci-ok` xanh. Test TS đọc file trong `docs/` hoặc `*.md` → thêm file đó vào bộ lọc `studio_docs` của `ci.yml`. Workflow, bộ lọc, ruleset `main`: [`docs/ci.md`](docs/ci.md).
 - Test RED chờ việc sau phải có `it.skip` kèm lý do và mã việc; bỏ skip khi làm việc đó. Không để CI đỏ kéo dài.

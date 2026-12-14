@@ -1,0 +1,19 @@
+---
+description: CI của repo — workflow nào chạy khi nào, bộ lọc code và studio_docs, check tổng ci-ok, main-guard và ruleset bảo vệ main.
+type: reference
+code:
+  - .github/workflows/ci.yml
+  - .github/workflows/cache-cleanup.yml
+  - .github/workflows/docs-check.yml
+  - .github/workflows/main-guard.yml
+---
+# CI
+
+Đọc khi sửa workflow, khi CI của PR đỏ, hoặc khi thêm test TS đọc file trong `docs/` / `*.md`. Quy trình git chung: `AGENTS.md` → **Quy trình Git**; sửa CI đỏ: skill `task-git` → **CI đỏ**.
+
+- CI chạy trên mọi PR, base là `main` hay nhánh khác (PR xếp chồng cũng có CI):
+  - `ci.yml` chạy trên **mọi** PR, kể cả PR chỉ đổi `docs/` hay `*.md`, để luôn có `ci-ok` (cổng merge `scripts/pr-merge.mjs` cần nó). `tsc` và `vitest` của lõi + Studio (job `studio`) chạy khi có file ngoài `docs/` và `*.md` (bộ lọc `code`) hoặc đụng file docs mà test TS đọc (bộ lọc `studio_docs`, hiện là `docs/security/risk-catalog.md`), còn lại là skipped. Check tổng `ci-ok` đỏ khi có job hỏng hoặc bị huỷ. File trong `docs/` hoặc `*.md` mà test TS đọc thì thêm vào `studio_docs`.
+  - `cache-cleanup.yml`: PR đóng thì xoá cache của PR đó.
+  - `docs-check.yml`: rule `.claude/rules` hợp lệ, frontmatter docs hợp lệ.
+  - Không có workflow eval trên CI (ADR 0004).
+  - `main-guard.yml` chạy sau mỗi lần push `main`: commit không đi qua PR đã merge với CI xanh (hoặc force-push) thì mở issue nhãn `main-guard` và job đỏ. Repo public có ruleset cho `main` (bắt PR, bắt check `ci-ok`, chặn force-push và xoá, không ai bypass) nên GitHub chặn ở phía server; `main-guard` là lưới phát hiện khi ruleset bị tắt hoặc bị vượt.
