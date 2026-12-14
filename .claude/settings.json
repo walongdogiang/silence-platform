@@ -50,7 +50,15 @@
       "PowerShell(gh pr create:*)",
       "PowerShell(node scripts/pr-merge.mjs:*)",
       "PowerShell(gh pr view:*)",
-      "PowerShell(gh pr checks:*)"
+      "PowerShell(gh pr checks:*)",
+      "PowerShell(git show:*)",
+      "PowerShell(git rev-parse:*)",
+      "PowerShell(git worktree list:*)",
+      "PowerShell(git branch --show-current:*)",
+      "PowerShell(git stash list:*)",
+      "PowerShell(git remote -v:*)",
+      "PowerShell(git pull --ff-only:*)",
+      "PowerShell(gh pr:*)"
     ],
     "ask": [
       "Bash(pnpm run evals:*)",
