@@ -99,7 +99,9 @@ export function ensureBuilt(root, name, target, run, log = console.log) {
   const code = run(target.cmd);
   if (code !== 0) return code;
   const now = currentHash(root, target);
-  if (!now || now.newest > startedAt) return 0; // an input changed during the build: no stamp
+  // File mtimes carry sub-ms digits Date.now() lacks: a file written in the same ms as startedAt
+  // must not count as edited during the build.
+  if (!now || Math.floor(now.newest) > startedAt) return 0; // an input changed during the build: no stamp
   const stamp = { hash: now.hash };
   if (target.sentinel) stamp.sentinelMtimeMs = mtimeOf(path.join(root, target.sentinel));
   try {
