@@ -97,6 +97,15 @@ describe("fake Claude for Studio e2e", () => {
     expect(t.tokens()).toContain("Fake reply: installed.");
   });
 
+  it("locked-file: the permission rules file is refused outright and the client is told which file (T-218)", async () => {
+    const t = await setup();
+    await t.say("locked-file");
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+    expect(t.events.find((e) => e.type === "file_blocked")).toMatchObject({ by: "policy", path: expect.stringMatching(/[\\/]\.claude[\\/]settings\.local\.json$/) });
+    expect(t.tokens()).toContain("Fake reply: I may not edit that file.");
+  });
+
   it("question: the recommended option is marked, nothing chosen for the user, the answer reaches the fake (T-171)", async () => {
     const t = await setup();
     await t.say("question");

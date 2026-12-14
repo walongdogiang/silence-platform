@@ -1781,6 +1781,13 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .unsaved-dialog .lesson-reason { margin: 0; padding: 0 10px 6px; }
 .lesson-diff { max-height: 260px; overflow: auto; border-top: 1px solid var(--border-subtle); }
 /* Checks after a turn (roadmap 1.8): one card at the end of the turn, failing output folded. */
+/* File the agent couldn't edit (T-218): under the turn, with "Open in VS Code". */
+.blocked-file { margin-top: 8px; padding: 6px 8px 6px 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--radius-md); background: var(--surface-1); display: flex; align-items: flex-start; gap: 8px; font-size: var(--font-size-sm); }
+.blocked-file > svg { color: var(--warning); flex: none; margin-top: 3px; }
+.blocked-file-body { flex: 1; min-width: 0; }
+.blocked-file-head { color: var(--text-primary); overflow-wrap: anywhere; }
+.blocked-file-by, .blocked-file-reason { color: var(--text-secondary); }
+.blocked-file-reason { margin: 2px 0 0; }
 .verify-card { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); display: flex; flex-direction: column; gap: 6px; font-size: var(--font-size-sm); }
 .verify-card header { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .verify-card header strong { color: var(--text-primary); }

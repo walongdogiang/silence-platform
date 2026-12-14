@@ -320,6 +320,78 @@ describe("SessionManager", () => {
     expect(tools).toEqual([{ type: "tool", turn: 1, cli: "claude", name: "shell", summary: "shell format C: /q", ok: false }]);
   });
 
+  describe("file_blocked: a refused write tells the client which file, so the user can fix it (T-218)", () => {
+    const blocked = (events: ClientEvent[]) => events.filter((e): e is Extract<ClientEvent, { type: "file_blocked" }> => e.type === "file_blocked");
+
+    it("hard block on a permission file", async () => {
+      const t = setup(async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await hook("Write", { file_path: ".claude/settings.local.json", content: "{}" }, "w1");
+        yield result;
+      });
+      const sid = await t.start();
+      await t.client.call("session.prompt", { session_id: sid, text: "go" });
+      await t.next((e) => e.type === "done");
+      expect(t.events.some((e) => e.type === "permission")).toBe(false);
+      expect(blocked(t.events)).toEqual([{ type: "file_blocked", path: path.resolve(t.ws, ".claude/settings.local.json"), reason: expect.any(String), by: "policy" }]);
+      // The user-facing explanation, not the message that tells the agent not to retry.
+      expect(blocked(t.events)[0]?.reason).not.toMatch(/retry|blocked by policy/i);
+    });
+
+    it("the user's deny rule", async () => {
+      const t = setup(async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await hook("Edit", { file_path: "a.txt", old_string: "world", new_string: "x" }, "e1");
+        yield result;
+      });
+      mkdirSync(path.join(t.ws, ".claude"), { recursive: true });
+      writeFileSync(path.join(t.ws, ".claude", "settings.local.json"), JSON.stringify({ permissions: { deny: ["Edit(a.txt)"] } }));
+      const sid = await t.start();
+      await t.client.call("session.prompt", { session_id: sid, text: "go" });
+      await t.next((e) => e.type === "done");
+      expect(blocked(t.events)).toEqual([{ type: "file_blocked", path: path.resolve(t.ws, "a.txt"), reason: expect.stringContaining("Edit(a.txt)"), by: "rule" }]);
+    });
+
+    it("the user's Deny on the card; nothing for a shell command", async () => {
+      const t = setup(async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await hook("Write", { file_path: "../outside.txt", content: "x" }, "w1");
+        await hook("Bash", { command: "npm install lodash" }, "b1");
+        yield result;
+      });
+      const sid = await t.start();
+      await t.client.call("session.prompt", { session_id: sid, text: "go" });
+      const answered = new Set<string>();
+      for (let i = 0; i < 2; i++) {
+        const perm = await t.next((e) => e.type === "permission" && !answered.has(e.request_id));
+        if (perm.type !== "permission") throw new Error("unreachable");
+        answered.add(perm.request_id);
+        await t.client.call("session.permission", { session_id: sid, request_id: perm.request_id, decision: "deny" });
+      }
+      await t.next((e) => e.type === "done");
+      expect(blocked(t.events)).toEqual([{ type: "file_blocked", path: path.resolve(t.ws, "../outside.txt"), reason: "you declined it", by: "user" }]);
+    });
+
+    it("not in Ask mode", async () => {
+      const t = setup(
+        async function* ({ input, hook }) {
+          await input.next();
+          yield init;
+          await hook("Write", { file_path: "b.txt", content: "x" }, "w1");
+          yield result;
+        },
+        { mode: "ask" },
+      );
+      const sid = await t.start();
+      await t.client.call("session.prompt", { session_id: sid, text: "go" });
+      await t.next((e) => e.type === "done");
+      expect(blocked(t.events)).toEqual([]);
+    });
+  });
+
   it("a chat.jsonl that cannot be written is reported, and the turn still runs (T-103.4)", async () => {
     const t = setup(async function* ({ input }) {
       await input.next();

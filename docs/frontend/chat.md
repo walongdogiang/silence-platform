@@ -283,6 +283,15 @@ Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review*
 - **Sau khi bấm:** thẻ biến mất; log của lượt có thêm một bước (`narrate`, lưu cùng lịch sử): **Allowed** · lần này | luôn trong project · <lệnh rút gọn / file / tool> hoặc **Denied** [· kèm lời dặn] · <…> (`permTarget`, dòng đầu, tối đa 72 ký tự).
 - **Thẻ hết hạn (T-107):** lượt kết thúc khi thẻ còn chờ (CLI chết hay khởi động lại, hết giờ đếm ngược) thì lõi coi là từ chối (không bao giờ thành cho phép) và thẻ được gỡ kèm câu giải thích (`expiredPermText`): "Approval expired: the AI stopped before you answered. Not run: <…>" khi `done.stop = error`, còn lại "…the turn ended before you answered…". Lượt có thẻ lỗi (CLI sập) thì câu này nằm ngay trong thẻ lỗi, dưới thân thẻ (`note`, `withExpiredNotes`), vì dòng log bị gập vào "Worked for…"; lượt không có thẻ lỗi thì là dòng `sys` trong log. E2E: `e2e/approval-expired.spec.ts` (AI giả `crash`). Bấm vào thẻ đúng lúc nó vừa hết hạn: lõi trả `{ ok: false }` (`answerExpired`), Studio không ghi Allowed/Denied mà ghi "Too late: this approval had already expired… Not run: <…>" và thoát chế độ trả lời thẻ (lời dặn còn trong ô nhập). Stop gỡ thẻ trước nên không có dòng này. Lõi không hiện thẻ nào cho lượt đã kết thúc (thế hệ thẻ `cardGen` trong `manager.ts`), và mỗi thẻ có `request_id` riêng nên câu trả lời cũ không tới tiến trình CLI mới.
 
+## Dòng báo chặn file
+
+Lõi từ chối một lệnh ghi/sửa file (sự kiện `file_blocked`, T-218: chặn cứng, luật cấm của user, hoặc user bấm Từ chối) → Studio lưu dòng `blocked_file` vào lịch sử chat và vẽ `components/BlockedFileCard.tsx` dưới lượt (cạnh thẻ Kiểm chứng), **không bị gập** vào "Worked for…", để user tự sửa file bằng VS Code (agent viết code, người chỉ sửa file agent không được đụng).
+
+- Một dòng mỗi file trong lượt; bị từ chối lại thì dòng mới thay dòng cũ (`blockedFiles.ts → addBlocked`).
+- Nội dung: icon khoá (`--warning`) · "The agent couldn't edit `<đường dẫn tương đối với thư mục chat>`" · "blocked by a safety rule" | "your deny rule" | "you declined". Luật cấm có thêm dòng nêu luật; chặn cứng không hiện lời giải thích của danh mục rủi ro (chưa phải chữ UI tiếng Anh).
+- Nút **Open in VS Code** (`VsCodeButton`, như DiffPane) mở đúng file trong thư mục chat; ẩn khi không có `code` trên PATH. File ngoài thư mục chat (vd `~/.claude/settings.json`): hiện đường dẫn đầy đủ và câu "Outside this chat's folder…", không có nút (main chỉ mở file trong thư mục). File chưa có trên đĩa: nút báo lỗi trong tooltip.
+- Không có khi Dừng, Ask/Plan, thẻ hết hạn. E2E: `e2e/blocked-file.spec.ts` (AI giả `locked-file`).
+
 ## Thẻ câu hỏi
 
 Claude gọi `AskUserQuestion` (lõi TS, protocol 0.1.22): lõi gửi `question { request_id, questions[] }`, Studio hiện `components/QuestionCard.tsx` ở `.perm-dock` (cùng chỗ thẻ quyền; có thẻ quyền thì thẻ quyền hiện trước). Engine Rust không gửi sự kiện này.

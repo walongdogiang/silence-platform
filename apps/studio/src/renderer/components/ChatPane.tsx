@@ -71,6 +71,8 @@ import { VerifyCard, type VerifyLine } from "./VerifyCard";
 import { ReviewCard } from "./ReviewCard";
 import type { ReviewLine } from "../reviewView";
 import { DiffCard } from "./DiffCard";
+import { BlockedFileCard } from "./BlockedFileCard";
+import { addBlocked, type BlockedFile } from "../blockedFiles";
 import { ErrorCard } from "./ErrorCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
@@ -123,6 +125,8 @@ type Turn = {
   verify?: VerifyLine[];
   /** Automatic reviews of the turn (T-103.8), one line per review. */
   review?: ReviewLine[];
+  /** Files the agent was refused writing (T-218), one per file. */
+  blocked?: BlockedFile[];
   live?: boolean;
   /** Index dòng cuối (inclusive) trong `lines` thuộc turn này — dùng Fork Chat */
   endLine: number;
@@ -205,6 +209,9 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
       else t.ai = { text: l.text, at: t.worked?.at };
     } else if (l.kind === "error") {
       ensure(i).errors.push(l);
+    } else if (l.kind === "blocked_file") {
+      const t = ensure(i);
+      t.blocked = addBlocked(t.blocked, l);
     } else if (l.kind === "mode_suggest") {
       ensure(i).suggest = l;
     } else {
@@ -1209,6 +1216,9 @@ export function ChatPane(props: {
                   </div>
                 </div>
               ) : null}
+              {turn.blocked?.map((b) => (
+                <BlockedFileCard key={b.path} file={b} roots={[props.workspace, props.worktreePath]} />
+              ))}
               {turn.verify?.length ? <VerifyCard rounds={turn.verify} /> : null}
               {turn.review?.map((r) => (
                 <ReviewCard key={r.id} line={r} sessionId={props.sessionId} />

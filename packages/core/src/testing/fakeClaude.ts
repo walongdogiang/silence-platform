@@ -9,6 +9,8 @@
 //   "question" → AskUserQuestion "Which color?" with Red / "Blue (Recommended)" (T-171), then says
 //            "Fake reply: you picked <answer>." (or "Fake reply: skipped.");
 //   "propose" → hands in a two-step plan (`ExitPlanMode`, T-214), then says "Fake reply: plan handed in.";
+//   "locked-file" → writes `.claude/settings.local.json` (hard block, T-218), then says
+//            "Fake reply: I may not edit that file." (or "Fake reply: edited." if it was allowed);
 //   anything else → replies "Fake reply: <message>".
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -116,6 +118,14 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       if (out.continue === false) return yield result("tool_use");
       yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "ok", denied(out));
       yield* say("Fake reply: plan handed in.", `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
+    if (/\blocked-file\b/i.test(text)) {
+      // T-218: a write the core refuses outright (permission rules file, hard block).
+      const { id, out } = await hook("Write", { file_path: ".claude/settings.local.json", content: "{}" });
+      if (out.continue === false) return yield result("tool_use");
+      yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "written", denied(out));
+      yield* say(denied(out) ? "Fake reply: I may not edit that file." : "Fake reply: edited.", `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     if (/\bask\b/i.test(text)) {
