@@ -1,22 +1,10 @@
-import { ArrowLeft, ArrowRight, FlaskConical, Globe, MessageSquare, Minus, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, FlaskConical, Globe, MessageSquare, Minus, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
+import type { AppMenu, MenuCmd, MenuId } from "../appMenu";
 import type { AttentionSummary } from "../attention";
 import { AttentionChip } from "./AttentionChip";
-import { useT, type MsgKey } from "../i18n";
-
-type MenuId = "file" | "edit" | "selection" | "view" | "go" | "run" | "terminal" | "help";
-
-const MENU_LABELS: { id: MenuId; label: MsgKey }[] = [
-  { id: "file", label: "menu.file" },
-  { id: "edit", label: "menu.edit" },
-  { id: "selection", label: "menu.selection" },
-  { id: "view", label: "menu.view" },
-  { id: "go", label: "menu.go" },
-  { id: "run", label: "menu.run" },
-  { id: "terminal", label: "menu.terminal" },
-  { id: "help", label: "menu.help" },
-];
+import { useT } from "../i18n";
 
 export function TitleBar(props: {
   wsName: string;
@@ -27,7 +15,6 @@ export function TitleBar(props: {
   panelOpen: boolean;
   explorerOpen: boolean;
   onToggleExplorer: () => void;
-  historyHidden: boolean;
   canBack: boolean;
   canForward: boolean;
   onBack: () => void;
@@ -36,15 +23,16 @@ export function TitleBar(props: {
   /** Preview tab showing in the pane column. */
   previewOpen: boolean;
   onTogglePreview: () => void;
-  onOpenTerminal: () => void;
   onToggleChatWorkspace: () => void;
-  onToggleHistory: () => void;
   onSettings: () => void;
-  /** Evals page (dev checkout only: undefined hides the button and the menu item). */
+  /** Evals page (dev checkout only: undefined hides the button). */
   evals?: { open: boolean; running: boolean; progress: string; onToggle: () => void };
   /** Metrics page (roadmap 1.10); absent when the TS core is not running. */
   metrics?: { open: boolean; onToggle: () => void };
-  onOpenWorkspace: () => void;
+  /** File / View / Go / Chat / Help (T-217, `appMenu.ts → buildMenus`). */
+  menus: AppMenu[];
+  onCommand: (cmd: MenuCmd) => void;
+  /** The × button: close the window (to the tray when that setting is on). */
   onQuit: () => void;
 }) {
   const t = useT();
@@ -54,35 +42,18 @@ export function TitleBar(props: {
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(null);
+    };
     window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [open]);
-
-  function items(id: MenuId): { label: string; run?: () => void; off?: boolean }[] {
-    if (id === "file") {
-      return [
-        { label: t("common.openWorkspace"), run: props.onOpenWorkspace },
-        { label: t("menu.quit"), run: props.onQuit },
-      ];
-    }
-    if (id === "view") {
-      return [
-        { label: t("shell.toggleExplorer"), run: props.onToggleExplorer },
-        { label: "Chat Workspace", run: props.onToggleChatWorkspace },
-        { label: props.historyHidden ? t("shell.showAgents") : t("shell.hideAgents"), run: props.onToggleHistory, off: !chat },
-        { label: t("shell.togglePanel"), run: props.onTogglePanel },
-        { label: t("shell.previewMenu"), run: props.onTogglePreview },
-        ...(props.evals ? [{ label: t("evals.menu"), run: props.evals.onToggle }] : []),
-      ];
-    }
-    if (id === "terminal") {
-      return [
-        { label: t("menu.terminal"), run: props.onOpenTerminal },
-        { label: t("shell.togglePanel"), run: props.onTogglePanel },
-      ];
-    }
-    return [{ label: t("common.notWiredCap"), off: true }];
-  }
 
   return (
     <div className="app-chrome">
@@ -90,31 +61,41 @@ export function TitleBar(props: {
         <button type="button" className="mark" title="5ilence Studio" aria-label="5ilence Studio">
           <img src={logo} alt="" width={16} height={16} draggable={false} />
         </button>
-        <div className="chrome-menu">
-          {MENU_LABELS.map((m) => (
+        <div className="chrome-menu" role="menubar">
+          {props.menus.map((m) => (
             <div key={m.id} className="chrome-menu-item" onMouseDown={(e) => e.stopPropagation()}>
               <button
                 type="button"
                 className={open === m.id ? "on" : ""}
+                aria-haspopup="menu"
+                aria-expanded={open === m.id}
                 onClick={() => setOpen((v) => (v === m.id ? null : m.id))}
               >
                 {t(m.label)}
               </button>
               {open === m.id && (
-                <div className="chrome-drop">
-                  {items(m.id).map((it) => (
-                    <button
-                      key={it.label}
-                      type="button"
-                      disabled={it.off}
-                      onClick={() => {
-                        it.run?.();
-                        setOpen(null);
-                      }}
-                    >
-                      {it.label}
-                    </button>
-                  ))}
+                <div className="chrome-drop" role="menu" aria-label={t(m.label)}>
+                  {m.items.map((it, i) =>
+                    it === "sep" ? (
+                      <div key={`sep-${i}`} className="chrome-sep" role="separator" />
+                    ) : (
+                      <button
+                        key={it.cmd}
+                        type="button"
+                        role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                        aria-checked={it.checked}
+                        disabled={it.disabled}
+                        onClick={() => {
+                          setOpen(null);
+                          props.onCommand(it.cmd);
+                        }}
+                      >
+                        <span className="chrome-check">{it.checked ? <Check size={13} aria-hidden /> : null}</span>
+                        <span className="chrome-label">{t(it.label)}</span>
+                        {it.keys ? <span className="chrome-keys">{it.keys}</span> : null}
+                      </button>
+                    ),
+                  )}
                 </div>
               )}
             </div>

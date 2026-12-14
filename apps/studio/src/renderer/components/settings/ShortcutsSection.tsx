@@ -1,16 +1,16 @@
 import { Fragment } from "react";
+import { shortcutRows } from "../../appMenu";
 import { useT, type MsgKey } from "../../i18n";
 
-/** Read-only list of the shortcuts that exist in the code today. Keys are not translated. */
+/**
+ * Read-only list of the shortcuts that exist in the code today. Keys are not translated. The menu
+ * shortcuts come from `appMenu.ts` (T-217), the same table the title bar menus and App's key handler use.
+ */
 const GROUPS: { title: MsgKey; items: { keys: string[][]; label: MsgKey }[] }[] = [
+  { title: "kb.group.menus", items: shortcutRows() },
   {
     title: "kb.group.general",
-    items: [
-      { keys: [["Ctrl", "J"]], label: "kb.panel" },
-      { keys: [["Ctrl", "Alt", "U"]], label: "kb.history" },
-      { keys: [["Ctrl", "Shift", "E"]], label: "kb.evals" },
-      { keys: [["Esc"]], label: "kb.closeDialog" },
-    ],
+    items: [{ keys: [["Esc"]], label: "kb.closeDialog" }],
   },
   {
     title: "kb.group.composer",
