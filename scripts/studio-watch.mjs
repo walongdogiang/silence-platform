@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Live watch for Studio + the TS core (`pnpm studio:watch`, or `run sw` via scripts/silence.ps1).
 // - Renderer/main/preload: electron-vite dev handles HMR/restart just like `pnpm studio`.
-// - Core (packages/core/src/**, packages/core/policy/**): restart Studio; its `predev` rebuilds
-//   `@silence/core` first, so the new core runs. Chats resume from their saved state.
+// - Core (packages/core/src/**, packages/core/policy/**): restart Studio; its `dev` script
+//   (apps/studio/scripts/build-if-changed.mjs) rebuilds `@silence/core` first, so the new core runs. Chats resume from their saved state.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, statSync, watch } from "node:fs";
 import path from "node:path";

@@ -10,7 +10,7 @@ code:
 ---
 # App điện thoại
 
-Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `dev` và `build`). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (T-017). Chữ trên app: tiếng Anh, viết thẳng trong code (app không dùng bảng `i18n.ts` của Studio).
+Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `build`; `dev` chỉ build khi file nguồn đổi, theo danh sách `out/remote/.inputs.json` mà bản build ghi lại). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (T-017). Chữ trên app: tiếng Anh, viết thẳng trong code (app không dùng bảng `i18n.ts` của Studio).
 
 ## Ghép
 

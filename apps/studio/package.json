@@ -7,7 +7,7 @@
   "scripts": {
     "build:core": "pnpm --filter @silence/core build",
     "build:remote": "vite build --config vite.remote.config.ts",
-    "dev": "pnpm build:core && pnpm build:remote && pnpm ensure:electron && electron-vite dev",
+    "dev": "node scripts/build-if-changed.mjs && pnpm ensure:electron && electron-vite dev",
     "build": "pnpm build:core && electron-vite build && pnpm build:remote",
     "preview": "electron-vite preview",
     "test": "pnpm build:core && vitest run",
