@@ -43,3 +43,21 @@ test("plan card comes back after the page reloads, and still approves", async ({
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(approve).toBeHidden();
 });
+
+// T-216: after a reload the mode selector shows the mode the core holds for the open chat, not "Agent".
+test("mode selector keeps Plan and Ask after the page reloads", async ({ studio }) => {
+  const { win } = studio;
+  let shown = "Agent";
+  // The message must not say "ask": the fake AI would then ask for approval.
+  for (const [mode, note] of [["Plan", "first note"], ["Ask", "second note"]] as const) {
+    await win.getByRole("button", { name: shown, exact: true }).click();
+    await win.getByRole("menuitem", { name: new RegExp(`^${mode}`) }).click();
+    await studio.send(note);
+    await expect(win.getByText(`Fake reply: ${note}`, { exact: true })).toBeVisible();
+    await expect(win.getByRole("button", { name: "Stop" })).toBeHidden();
+
+    await win.reload();
+    await expect(win.getByRole("button", { name: mode, exact: true })).toBeVisible({ timeout: 15_000 });
+    shown = mode;
+  }
+});

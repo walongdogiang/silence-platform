@@ -333,13 +333,15 @@ export type SessionEventNotification = { session_id: string; event: SessionEvent
  * running or queued (`started_at` in ms), and the permission / question cards still waiting, oldest first,
  * as their events were sent (a countdown card with the seconds left). `seq`: the last event number sent;
  * the caller's events up to it are in this answer, later ones are newer. `plans` (T-214): plans shown and
- * not yet answered by a turn, a conversation rewind or a summary.
+ * not yet answered by a turn, a conversation rewind or a summary. `modes` (T-216): the work mode of each of
+ * the caller's chats.
  */
 export type SessionPendingResult = {
   seq: number;
   running: Array<{ session_id: string; started_at: number }>;
   cards: Array<{ session_id: string; event: Extract<SessionEvent, { type: "permission" | "question" }> }>;
   plans: Array<{ session_id: string; markdown: string }>;
+  modes: Array<{ session_id: string; mode: SessionMode }>;
 };
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the Engine). */

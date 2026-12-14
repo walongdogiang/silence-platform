@@ -346,7 +346,15 @@ export function App() {
   const activeThreadRef = useRef("");
   const modelsRef = useRef<ModelInfo[]>([]);
   // A stored legacy "Ask" permission mode becomes the Ask work mode (with Auto permissions).
-  const [mode, setMode] = useState<SessionMode>(() => (takeLegacyAskMode() ? "ask" : "agent"));
+  const [mode, setModeState] = useState<SessionMode>(() => (takeLegacyAskMode() ? "ask" : "agent"));
+  /** The mode was set or a message sent since this page loaded: a late `session.pending` must not undo it (T-216). */
+  const modeSettledRef = useRef(false);
+  const setMode = (m: SessionMode) => {
+    modeSettledRef.current = true;
+    setModeState(m);
+  };
+  /** Chat modes from `session.pending`, waiting for the chat to be open: the answer can come first. */
+  const [restoredModes, setRestoredModes] = useState<NonNullable<PendingSnapshot["modes"]> | null>(null);
   const [tree, setTree] = useState<string[]>([]);
   const [file, setFile] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
@@ -737,6 +745,15 @@ export function App() {
 
   // The browser belongs to the session: another chat shows nothing until its agent opens a page.
   useEffect(() => setBrowserView(null), [sessionId]);
+
+  // After a page load the selector takes the mode of the first chat opened (T-216), so typed feedback does
+  // not run in Agent. Once only: switching chats afterwards leaves the selector as it is.
+  useEffect(() => {
+    if (!restoredModes || !sessionId || modeSettledRef.current) return;
+    modeSettledRef.current = true;
+    const open = restoredModes.find((m) => m.session_id === sessionId);
+    if (open) setModeState(open.mode);
+  }, [restoredModes, sessionId]);
 
   // Làm mới khi đổi session / mode / model và khi lượt kết thúc (busy → false).
   useEffect(() => {
@@ -1241,6 +1258,7 @@ export function App() {
         }
         for (const c of plan.cards) handle({ session_id: c.session_id, event: c.event, replay: true });
         for (const p of plan.plans) handle({ session_id: p.session_id, event: { type: "plan", markdown: p.markdown }, replay: true });
+        if (withRuns) setRestoredModes(plan.modes);
       } catch {
         // Core not up yet (first start) or an older core: nothing to restore.
       } finally {
@@ -2054,6 +2072,7 @@ export function App() {
     if (!sessionId || (!text && turnImages.length === 0) || busy) return;
     // `mode` là state nên không kịp cập nhật khi vừa setMode: dùng giá trị ghi đè cho lượt này.
     const turnMode = modeOverride ?? mode;
+    modeSettledRef.current = true;
     lastPromptRef.current = text;
     // A new turn ends "Undo rewind" (the core refuses it once a turn ran).
     rewindSeqRef.current++;
