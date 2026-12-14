@@ -10,7 +10,7 @@ model: opus
 model-build: opus
 depends: []
 branch: feat/T-217-app-menus
-pr:
+pr: 326
 created: 2026-12-14
 updated: 2026-12-14
 ---
