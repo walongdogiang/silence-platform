@@ -177,6 +177,9 @@ class CodexSession implements SessionHandle {
   private running = false;
   private closed = false;
   private interrupting = false;
+  /** Ids of MCP calls sent to `decide` (item ids, or `elicit-n` when no item matched), until the item completes. */
+  private readonly decidedMcp = new Set<string>();
+  private elicitSeq = 0;
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
   private usageTotal: Usage | undefined;
@@ -224,8 +227,7 @@ class CodexSession implements SessionHandle {
         sandbox: sandboxOf(s.mode),
         ...(s.model ? { model: s.model } : {}),
         ...(s.systemAppend ? { developerInstructions: s.systemAppend } : {}),
-        // A repo config the user did not approve: do not load its AGENTS.md (docs/adapters/codex-app-server.md).
-        ...(s.projectConfig === false ? { config: { project_doc_max_bytes: 0 } } : {}),
+        config: await this.threadConfig(),
       };
       const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: coreToolSchema(t) })), SUBMIT_PLAN_TOOL] };
       const res = s.resume
@@ -241,6 +243,36 @@ class CodexSession implements SessionHandle {
       throw new Error(`Codex could not start: ${msg}`);
     }
     this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), SUBMIT_PLAN_TOOL.name], backendVersion: this.version, auth: { source: "codex" } });
+  }
+
+  /**
+   * Config overrides for thread/start and thread/resume (T-204). Codex sends no approval request for its web
+   * search or for MCP tools with `readOnlyHint`, so: web search off, and every MCP server the user configured
+   * (plus ChatGPT apps) asks before each tool call. Only names Codex has can be overridden (an unknown name
+   * fails the thread), so they come from `config/read`; a failure there leaves the safety net in `onNotify`.
+   */
+  private async threadConfig(): Promise<Record<string, unknown>> {
+    const s = this.start;
+    const config: Record<string, unknown> = {
+      // A repo config the user did not approve: do not load its AGENTS.md (docs/adapters/codex-app-server.md).
+      ...(s.projectConfig === false ? { project_doc_max_bytes: 0 } : {}),
+      web_search: "disabled",
+      "apps._default.default_tools_approval_mode": "prompt",
+    };
+    try {
+      const res = await this.rpc.request<{ config?: { mcp_servers?: Record<string, unknown> | null } }>("config/read", { cwd: s.cwd });
+      // Codex server names are [A-Za-z0-9_-]; a name a dotted key cannot address is left to the safety net.
+      for (const name of Object.keys(res?.config?.mcp_servers ?? {})) if (/^[\w-]+$/.test(name)) config[`mcp_servers.${name}.default_tools_approval_mode`] = "prompt";
+    } catch {
+      /* open without server overrides: an undecided MCP call still stops the turn */
+    }
+    return config;
+  }
+
+  /** A tool ran that the core never decided (T-204): stop the turn and say so; its output already taints the chat. */
+  private stopUndecided(tool: string): void {
+    this.emit({ type: "error", code: "internal", message: `Codex ran ${tool} without asking 5ilence, so the turn was stopped.`, retryable: false });
+    void this.interrupt();
   }
 
   private emit(e: BackendEvent): void {
@@ -283,8 +315,10 @@ class CodexSession implements SessionHandle {
         // 5ilence does not widen Codex's sandbox mid-turn: grant nothing.
         return { permissions: {}, scope: "turn" };
       case "mcpServer/elicitation/request": {
-        const call = mcpCall(p, this.start.cwd, `elicit-${Date.now()}`);
+        const call = mcpCall(p, this.start.cwd, "");
         if (!call) return { action: "decline" };
+        call.callId = this.mcpItemFor(call) ?? `elicit-${++this.elicitSeq}`;
+        this.decidedMcp.add(call.callId);
         const d = await this.decide(call);
         return { action: d.action === "deny" ? "decline" : "accept", content: {} };
       }
@@ -296,6 +330,17 @@ class CodexSession implements SessionHandle {
       default:
         throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
     }
+  }
+
+  /**
+   * The open `mcpToolCall` item an approval request is about (Codex starts the item, then asks): same server and
+   * tool, not decided yet, same arguments first. Its id becomes the call id, so audit and `tool.start` join.
+   */
+  private mcpItemFor(call: ToolCall): string | undefined {
+    const open = [...this.items.values()].filter((i) => i.type === "mcpToolCall" && str(i.server) === call.mcp?.server && str(i.tool) === call.mcp?.tool && !this.decidedMcp.has(str(i.id)));
+    const args = JSON.stringify(call.args);
+    const item = open.find((i) => JSON.stringify(i.arguments ?? {}) === args) ?? open[0];
+    return item ? str(item.id) : undefined;
   }
 
   /** `submit_plan`: the core shows the plan on `decide` (in Plan it answers deny + "end your turn"). */
@@ -358,6 +403,9 @@ class CodexSession implements SessionHandle {
         }
         const e = itemEnd(item);
         if (e) this.emit({ type: "tool.end", ...e });
+        // Safety net (T-204): an MCP call the core never decided, or web search (turned off), still ran.
+        if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(`mcp__${str(item.server)}__${str(item.tool)}`);
+        else if (item.type === "webSearch") this.stopUndecided("web_search");
         return;
       }
       case "thread/tokenUsage/updated": {

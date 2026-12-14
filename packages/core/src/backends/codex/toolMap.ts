@@ -41,7 +41,11 @@ export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd:
   });
 }
 
-/** `mcpServer/elicitation/request` that is a tool-call approval → mcp call; other elicitations → null. */
+/**
+ * `mcpServer/elicitation/request` that is a tool-call approval → mcp call; other elicitations → null.
+ * Codex 0.173 sends the arguments as `_meta.tool_params`. `readOnly` stays false: `tool_annotations.readOnlyHint`
+ * is the server's own claim, and the Claude adapter does not trust it either (T-204).
+ */
 export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string): ToolCall | null {
   const meta = (p._meta ?? {}) as Record<string, unknown>;
   if (meta.codex_approval_kind !== "mcp_tool_call") return null;
@@ -51,7 +55,7 @@ export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string)
     callId,
     kind: "mcp",
     name: `mcp__${server}__${tool}`,
-    args: (meta.arguments as Record<string, unknown>) ?? {},
+    args: ((meta.tool_params ?? meta.arguments) as Record<string, unknown>) ?? {},
     raw: { tool: "mcpServer/elicitation", input: p },
     cwd,
     mcp: { server, tool, readOnly: false },
@@ -99,6 +103,8 @@ export function itemStart(item: Record<string, unknown>): { callId: string; name
     }
     case "mcpToolCall":
       return { callId: id, name: `mcp__${str(item.server)}__${str(item.tool)}`, args: (item.arguments as Record<string, unknown>) ?? {} };
+    case "webSearch":
+      return { callId: id, name: "web_search", args: { query: str(item.query) } };
     default:
       return null;
   }
@@ -121,6 +127,9 @@ export function itemEnd(item: Record<string, unknown>): { callId: string; ok: bo
       const text = err?.message ?? (result?.content ?? []).map((c) => c.text ?? "").join("\n");
       return { callId: id, ok: status === "completed" && !err, output: text.slice(0, 8000), untrusted: true };
     }
+    case "webSearch":
+      // Pages from the web: untrusted. Web search is off (T-204), so this only shows a leak.
+      return { callId: id, ok: true, output: JSON.stringify(item.results ?? []).slice(0, 8000), untrusted: true };
     default:
       return null;
   }
