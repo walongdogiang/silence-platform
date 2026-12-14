@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-15 · T-221 Tách nghĩa màu (accent / đang chờ / nguy hiểm) và tương phản giao diện sáng · PR #338 · [chi tiết](tasks/archive/T-221-color-semantics.md)
 2026-12-15 · T-220 Sửa lỗi hiển thị chat: chat bị ép khi mở pane, tóm tắt lượt sai, bảng Context Usage không đóng · PR #337 · [chi tiết](tasks/archive/T-220-ui-display-fixes.md)
 2026-12-14 · T-073 Làm gọn kit agent theo 7 điểm review, đo token trước/sau · PR #335 · [chi tiết](tasks/archive/T-073-kit-trim.md)
 2026-12-14 · T-218 Dòng báo agent bị từ chối sửa file, kèm nút Open in VS Code · PR #330 · [chi tiết](tasks/archive/T-218-blocked-file-open-vscode.md)

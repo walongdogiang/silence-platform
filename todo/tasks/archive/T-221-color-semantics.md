@@ -2,7 +2,7 @@
 id: T-221
 title: Tách nghĩa màu (accent / đang chờ / nguy hiểm) và tương phản giao diện sáng
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [studio]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-221-color-semantics
-pr:
+pr: 338
 created: 2026-12-14
 updated: 2026-12-15
 ---

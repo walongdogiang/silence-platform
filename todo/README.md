@@ -21,7 +21,6 @@ Mã tiếp theo: T-226
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-221 Tách nghĩa màu (accent / đang chờ / nguy hiểm) và tương phản giao diện sáng · [chi tiết](tasks/T-221-color-semantics.md)
 
 
 
