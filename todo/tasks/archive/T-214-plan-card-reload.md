@@ -80,12 +80,12 @@ Ví dụ: agent nộp plan "1. Sửa a.txt"; Ctrl+R → thẻ plan và "Approve 
 - [x] Studio typecheck + vitest xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .`; `pnpm --filter @silence/studio test` → tsc sạch; 89 file, 580 pass
 - [x] Trên app thật: nạp lại trang khi có thẻ plan → "Approve plan" hiện lại, bấm chuyển sang Agent — kiểm: `pnpm studio:e2e` (gồm `approval-reload.spec.ts`) → `pnpm studio:e2e`: 24 bài cũ pass; bài mới pass sau khi sửa cách chọn nút và đợi lượt xong (`playwright test approval` → 4 pass)
 - [x] Docs hợp lệ — kiểm: `pnpm check:docs` → OK
-- [ ] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR
+- [x] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR → job `studio (core + tsc + vitest)` của PR #322 pass; merge chỉ khi `ci-ok` xanh
 - [ ] (user) Ctrl+R trong Studio thật khi một chat có plan chờ duyệt: thẻ hiện lại
 
 ## Phát sinh
 
-- Sau khi nạp lại trang, ô chọn chế độ về "Agent" dù thẻ plan còn đó: gõ góp ý thẳng vào ô nhập sẽ chạy ở Agent (được sửa file) thay vì sửa plan. Có từ trước (chế độ không được lưu qua lần nạp lại). Nút "Approve plan" và "Comment / revise" vẫn đúng.
+- Sau khi nạp lại trang, ô chọn chế độ về "Agent" dù thẻ plan còn đó: gõ góp ý thẳng vào ô nhập sẽ chạy ở Agent (được sửa file) thay vì sửa plan. Có từ trước (chế độ không được lưu qua lần nạp lại). Nút "Approve plan" và "Comment / revise" vẫn đúng. User chọn thêm vào Later: T-216.
 - Bấm "Approve plan" khi lượt nộp plan chưa kết thúc thì không có phản ứng gì (nút không mờ đi). Có từ trước.
 
 ## Nhật ký
