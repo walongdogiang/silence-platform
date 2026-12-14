@@ -108,12 +108,12 @@ Theo pha (`runPhase`):
 | Pha | Icon | Shimmer |
 | --- | --- | --- |
 | working | sao 4 tia màu `--info`, chỉ xoay đều (không co giãn, sáng cố định), 1,5s mỗi nửa vòng | dải sáng quét ngang chữ, 2,2s |
-| awaiting_permission | chấm `--accent` **đứng yên**: copper chỉ dành cho "cần bạn làm gì đó", không dùng cho icon đang chạy | không |
+| awaiting_permission | bàn tay (lucide `Hand`) màu `--attention` **đứng yên**: màu và icon này chỉ dành cho "cần bạn làm gì đó", không theo accent (T-221) | không |
 | stopping | sao chậm lại (4s), mờ; chữ bước về `--text-muted` | không |
 
 Quy tắc:
 
-- Icon dùng `--info` (xanh), không dùng accent copper, để không lẫn với "awaiting approval". Theme sáng làm đậm `--info` 28% cho đủ tương phản. Vẽ bằng SVG (không dùng ký tự ✻) để giống nhau trên mọi máy và tự theo 6 theme.
+- Icon dùng `--info` (xanh), không dùng accent, để không lẫn với "awaiting approval". Theme sáng có `--info` riêng, đậm hơn (`tokens.md` → Nghĩa màu). Vẽ bằng SVG (không dùng ký tự ✻) để giống nhau trên mọi máy và tự theo 6 theme.
 - Planning là một bước như mọi bước nhưng **chỉ khi nó là việc đang làm** (narration cuối). Có bước thật thì Planning biến mất khỏi danh sách, không đứng lại in đậm. Thinking/Thought không vào danh sách bước (đã có block riêng); khi đang Thinking thì không bước nào "đang chạy". Bước cuối cũng hết "đang chạy" (thành quá khứ, mất sao) ngay khi có kết quả tool (`tool`) hoặc model bắt đầu viết câu trả lời (`token`); lúc đó chỉ sao ở tiêu đề lượt còn chạy. Planning chưa kịp có bước thật mà model đã trả lời thẳng thì cũng biến mất. Không còn dòng chữ tĩnh `msg-status-brief` lặp lại bước đang chạy.
 - Shimmer chỉ ở **một** dòng cụ thể nhất (bước đang chạy hoặc Thinking), không ở summary, để mắt có một chỗ để nhìn.
 - Shimmer làm bằng `mask-image` trên khối chữ `inline-flex` (rộng bằng chữ), nên áp đều cho động từ, chi tiết và badge mà không cắt icon.

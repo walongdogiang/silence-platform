@@ -259,11 +259,12 @@ body.soft-scroll-dragging {
   color: var(--text-primary);
 }
 .chrome-icon:disabled { opacity: 0.35; cursor: default; }
-.chrome-evals.running { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--accent); }
-/* Attention chip (T-177): "2 waiting · 1 running · 3 new"; only "waiting" is copper. */
+.chrome-evals.running { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--accent-text); }
+/* Attention chip (T-177): "2 waiting · 1 running · 3 new"; only "waiting" is coloured: --attention + hand (T-221). */
 .attention-chip { width: auto; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .attention-part { display: inline-flex; align-items: center; gap: 4px; }
-.attention-part.waiting { color: var(--accent); font-weight: var(--font-weight-medium); }
+.attention-part.waiting { color: var(--attention); font-weight: var(--font-weight-medium); }
+.attention-part.waiting > svg { flex: none; }
 .attention-sep { color: var(--text-muted); }
 .attention-menu { min-width: 260px; max-width: 340px; }
 .attention-menu .msg-menu-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -300,7 +301,7 @@ body.soft-scroll-dragging {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   pointer-events: auto;
   -webkit-app-region: no-drag;
@@ -637,7 +638,7 @@ body.soft-scroll-dragging {
 .sb-nav button.active svg,
 .sb-foot button.active svg,
 .tree-item.active svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .sb-nav em {
   margin-left: auto;
@@ -707,7 +708,7 @@ body.soft-scroll-dragging {
   width: 22px; height: 22px; border-radius: 50%;
   display: grid; place-items: center;
   background: color-mix(in srgb, var(--accent) 22%, var(--surface-3));
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
@@ -1138,9 +1139,9 @@ body.soft-scroll-dragging {
 .msg-agent-meta.live > summary {
   color: var(--text-secondary);
 }
-/* Run pulse: số đếm không nhảy bề ngang; chờ duyệt dùng accent copper (docs/frontend/status.md). */
+/* Run pulse: số đếm không nhảy bề ngang; chờ duyệt dùng --attention (docs/frontend/status.md, T-221). */
 .msg-pulse { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-.msg-pulse.awaiting_permission { color: var(--accent); }
+.msg-pulse.awaiting_permission { color: var(--attention); }
 .msg-pulse.stopping { color: var(--text-muted); }
 
 /* ── Run indicator (RunIndicator.tsx, docs/frontend/status.md → Run indicator) ──
@@ -1156,8 +1157,6 @@ body.soft-scroll-dragging {
   height: 14px;
   color: var(--info);
 }
-/* --info chỉ có một giá trị; trên nền sáng làm đậm lại cho đủ tương phản. */
-[data-theme="light"] .run-ind { color: color-mix(in srgb, var(--info) 72%, #000); }
 .run-ind.sm { width: 10px; height: 10px; }
 .run-ind-star {
   width: 100%;
@@ -1171,13 +1170,9 @@ body.soft-scroll-dragging {
 .run-ind.sm .run-ind-star { stroke-width: 2.4; }
 .run-ind.stopping { color: var(--text-muted); }
 .run-ind.stopping .run-ind-star { animation-duration: 4s; opacity: 0.6; }
-.run-ind-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 99px;
-  background: var(--accent);
-}
-.run-ind.sm .run-ind-dot { width: 6px; height: 6px; }
+/* Chờ bạn (duyệt / câu hỏi): bàn tay đứng yên màu --attention, không theo accent (T-221). */
+.run-ind.awaiting_permission { color: var(--attention); }
+.run-ind-hand { width: 100%; height: 100%; }
 /* Sao đối xứng 4 tia: nửa vòng là về đúng hình ban đầu, nên lặp liền mạch. */
 @keyframes run-ind-spin {
   to { transform: rotate(180deg); }
@@ -1487,7 +1482,7 @@ body.soft-scroll-dragging {
 }
 .app-toast-ico {
   flex-shrink: 0;
-  color: var(--accent, #5b9fd4);
+  color: var(--accent-text);
 }
 @keyframes app-toast-in {
   from {
@@ -1560,7 +1555,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   font-size: var(--font-size-sm);
   font-weight: 600;
   background: var(--accent-muted);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .perm-tier.logged, .perm-tier.auto { background: var(--surface-2); color: var(--text-secondary); }
 .perm-tier.block { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); }
@@ -1631,7 +1626,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .perm-main > .perm-error, .perm-main > .perm-tainted { margin: 0; }
 /* Question card (Claude AskUserQuestion, docs/frontend/chat.md "Thẻ câu hỏi"): perm-card frame, accent edge. */
 .q-card { --perm-c: var(--accent); }
-.q-card .perm-icon { color: var(--accent); }
+.q-card .perm-icon { color: var(--accent-text); }
 .q-main { gap: 14px; }
 .q-group { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .q-group legend { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 0; margin-bottom: 8px; color: var(--text-primary); font-weight: var(--font-weight-medium); }
@@ -1648,7 +1643,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .q-box { border-radius: 3px; }
 .q-on .q-dot, .q-on .q-box { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--workspace); }
 .q-label { font-weight: var(--font-weight-medium); }
-.q-rec-badge { margin-left: 8px; padding: 0 6px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 11px; font-weight: var(--font-weight-medium); vertical-align: 1px; }
+.q-rec-badge { margin-left: 8px; padding: 0 6px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-text); font-size: 11px; font-weight: var(--font-weight-medium); vertical-align: 1px; }
 .q-desc { color: var(--text-secondary); font-size: 12px; }
 .q-other { height: 30px; padding: 0 10px; border: 1px solid var(--border-ui); border-radius: 8px; background: var(--workspace); color: var(--text-primary); font: inherit; }
 .q-other:focus { outline: none; border-color: var(--accent); }
@@ -1676,6 +1671,10 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .perm-btn.perm-ghost:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
 .perm-btn.perm-allow { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); }
 .perm-btn.perm-allow:hover:not(:disabled) { background: var(--accent-hover); }
+/* Dangerous command: allowing it is the risky action, so Allow is red (T-221). Deny stays a plain button. */
+.perm-level-danger .perm-btn.perm-allow { background: var(--error); color: var(--on-error); }
+.perm-level-danger .perm-btn.perm-allow:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 85%, var(--text-primary)); }
+.perm-level-danger .perm-split > .perm-caret { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--on-error) 30%, transparent); }
 .perm-btn kbd { font: inherit; font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); opacity: 0.8; }
 .perm-split { position: relative; display: inline-flex; }
 .perm-split > .perm-allow:not(:only-of-type):first-child { border-radius: 8px 0 0 8px; }
@@ -1716,7 +1715,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 /* Parallel chats (roadmap 1.11): why a chat runs in a worktree, and the merge card. */
 /* Banner and merge card share the chat column's width (like .perm-dock), not the full pane. */
 .wt-banner { flex: none; display: flex; align-items: center; gap: 6px; width: calc(100% - 24px); max-width: 760px; margin: 6px auto 0; padding: 4px 6px 4px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); font-size: var(--font-size-sm); color: var(--text-secondary); }
-.wt-banner > svg { flex: none; color: var(--accent); }
+.wt-banner > svg { flex: none; color: var(--accent-text); }
 .wt-banner-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-banner-copy { flex: none; }
 /* An AI out of quota (T-103.7): above the message box, same width as the worktree banner. */
@@ -1777,7 +1776,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .lesson-edit { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); overflow: hidden; }
 .lesson-edit-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: var(--font-size-sm); }
 .lesson-edit-head code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lesson-new { padding: 0 6px; border-radius: 99px; background: var(--accent-muted); color: var(--accent); font-size: var(--font-size-sm); }
+.lesson-new { padding: 0 6px; border-radius: 99px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--font-size-sm); }
 .unsaved-dialog .lesson-reason { margin: 0; padding: 0 10px 6px; }
 .lesson-diff { max-height: 260px; overflow: auto; border-top: 1px solid var(--border-subtle); }
 /* Checks after a turn (roadmap 1.8): one card at the end of the turn, failing output folded. */
@@ -2238,7 +2237,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   color: var(--text-primary);
 }
 .mode-item svg { flex: none; }
-.mode-check { color: var(--accent); }
+.mode-check { color: var(--accent-text); }
 .model-trigger {
   display: inline-flex;
   align-items: center;
@@ -2356,7 +2355,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .model-trigger:hover .model-speed {
   color: var(--text-muted);
 }
-.model-menu .mode-check { color: var(--accent); }
+.model-menu .mode-check { color: var(--accent-text); }
 .model-empty {
   margin: 0;
   padding: 10px 8px;
@@ -2443,7 +2442,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .effort-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 /* Source submenu: a source without a key / CLI stays listed, dimmed, and opens Settings. */
 .effort-item.off { color: var(--text-muted); }
-.effort-check { color: var(--accent); }
+.effort-check { color: var(--accent-text); }
 .effort-badge,
 .effort-warn {
   display: inline-flex;
@@ -2687,9 +2686,9 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   background: var(--text-primary);
   opacity: 0.7;
 }
-/* Đang chạy: chấm nhường chỗ cho RunIndicator (cùng sao như trong chat); chờ duyệt: chấm copper đứng yên. */
+/* Đang chạy: chấm nhường chỗ cho RunIndicator (cùng sao như trong chat); chờ bạn: bàn tay --attention (T-221). */
 .history-dot.on.running { width: 10px; height: 10px; background: none; opacity: 1; display: inline-flex; }
-.history-dot.on.waiting { background: var(--accent); opacity: 1; }
+.history-dot.on.waiting { width: 10px; height: 10px; background: none; opacity: 1; display: inline-flex; color: var(--attention); }
 .history-open strong {
   color: var(--text-primary);
   font-size: var(--font-size-base);
@@ -3512,7 +3511,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .model-row.model-auto { height: auto; min-height: var(--control-h-md); padding: 6px 8px; }
 .model-auto-label { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .model-auto-name { display: inline-flex; align-items: center; gap: 6px; }
-.model-auto-icon { color: var(--accent); }
+.model-auto-icon { color: var(--accent-text); }
 
 /* Picker → Auto settings: quick choices only. */
 

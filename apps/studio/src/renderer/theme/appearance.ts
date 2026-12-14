@@ -41,6 +41,45 @@ export const ACCENTS: Record<AccentId, { accent: string; hover: string; soft: st
   rose: { accent: "#C97A8A", hover: "#D5909D", soft: "#E8B8C1", muted: "#6A3D47" },
 };
 
+/** WCAG relative luminance of a `#rrggbb` colour. */
+export function luminance(hex: string): number {
+  const h = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** WCAG contrast ratio between two `#rrggbb` colours (1–21). */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/**
+ * Darkest background text sits on in any light palette (`tokens.css`: plum `--sidebar-bg`). Accent text
+ * that clears 4.5:1 here clears it on every light background; `contrast.test.ts` checks the whole list.
+ */
+export const LIGHT_DARKEST_BG = "#e4dae8";
+
+/**
+ * Colour for text drawn in the accent (`--accent-text`, T-221). Dark themes: the accent itself. Light:
+ * the accent mixed with black in small steps until it reaches 4.5:1 (WCAG AA) on `LIGHT_DARKEST_BG`.
+ */
+export function accentTextFor(accent: string, theme: "dark" | "light"): string {
+  const hex = accent.toLowerCase();
+  if (theme === "dark") return hex;
+  const h = hex.replace("#", "");
+  const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  for (let k = 1; k <= 100; k += 1) {
+    const f = 1 - k / 100;
+    const out = `#${rgb.map((v) => Math.round(v * f).toString(16).padStart(2, "0")).join("")}`;
+    if (contrast(out, LIGHT_DARKEST_BG) >= 4.5) return out;
+  }
+  return "#000000";
+}
+
 function resolvedTheme(mode: ThemeMode): "dark" | "light" {
   if (mode !== "auto") return mode;
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
@@ -77,4 +116,9 @@ export function applyAppearance(a: Appearance) {
   root.style.setProperty("--accent-hover", acc.hover);
   root.style.setProperty("--accent-soft", acc.soft);
   root.style.setProperty("--accent-muted", acc.muted);
+  // Text in the accent colour: readable on light backgrounds too. `--accent-soft` is only ever a text
+  // colour, and the pale soft tint is unreadable on light, so light themes use the same dark text.
+  const text = accentTextFor(acc.accent, theme);
+  root.style.setProperty("--accent-text", text);
+  if (theme === "light") root.style.setProperty("--accent-soft", text);
 }

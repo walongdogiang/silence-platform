@@ -1,0 +1,53 @@
+import { expect, test } from "./fixtures";
+
+// T-221: each colour has one meaning. "Waiting for you" keeps one fixed colour (and a hand icon) whatever
+// accent the user picks; text drawn in the accent switches to a darker shade in the light theme. Theme and
+// accent are changed the way a user does it (Settings → Appearance), and every combination is screenshotted
+// into the test output folder for a look by eye.
+const ACCENTS = ["Copper", "Blue", "Teal", "Green", "Violet", "Rose"];
+
+const rgb = (hex: string) => {
+  const h = hex.trim().replace("#", "");
+  return `rgb(${[0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(", ")})`;
+};
+
+test("waiting keeps its own colour under every accent, accent text follows the theme", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("question");
+  const card = win.getByRole("dialog", { name: "Claude is asking you" });
+  await expect(card).toBeVisible();
+  const waiting = win.locator(".attention-part.waiting");
+  await expect(waiting).toHaveText("1 waiting");
+  await expect(waiting.locator("svg.lucide-hand")).toHaveCount(1);
+  const badge = card.locator(".q-rec-badge");
+  await expect(badge).toBeVisible();
+
+  for (const theme of ["Dark", "Light"]) {
+    const waitingColours = new Set<string>();
+    for (const accent of ACCENTS) {
+      await win.getByRole("button", { name: "Settings", exact: true }).click();
+      const dialog = win.getByRole("dialog", { name: "Settings" });
+      await dialog.getByRole("button", { name: "Appearance" }).click();
+      await dialog.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: theme }).click();
+      await dialog.getByRole("radiogroup", { name: "Accent Color" }).getByRole("radio", { name: accent }).click();
+      await win.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+
+      const vars = await win.evaluate(() => {
+        const s = getComputedStyle(document.documentElement);
+        return { accent: s.getPropertyValue("--accent"), text: s.getPropertyValue("--accent-text"), theme: document.documentElement.dataset.theme };
+      });
+      expect(vars.theme).toBe(theme.toLowerCase());
+      const colour = await waiting.evaluate((el) => getComputedStyle(el).color);
+      expect(colour, `${theme}/${accent}: waiting is not the accent`).not.toBe(rgb(vars.accent));
+      waitingColours.add(colour);
+      // Accent-coloured text (the "Recommended" tag) uses --accent-text: the accent in dark, darker in light.
+      expect(await badge.evaluate((el) => getComputedStyle(el).color)).toBe(rgb(vars.text));
+      if (theme === "Dark") expect(vars.text.trim().toLowerCase()).toBe(vars.accent.trim().toLowerCase());
+      else expect(vars.text.trim().toLowerCase()).not.toBe(vars.accent.trim().toLowerCase());
+
+      await win.screenshot({ path: test.info().outputPath(`colors-${theme.toLowerCase()}-${accent.toLowerCase()}.png`) });
+    }
+    expect([...waitingColours], `${theme}: one waiting colour for all accents`).toHaveLength(1);
+  }
+});

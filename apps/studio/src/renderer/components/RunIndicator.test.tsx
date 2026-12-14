@@ -39,13 +39,14 @@ const render = (lines: ChatLine[], extra: { awaiting?: boolean; stopping?: boole
 const count = (html: string, re: RegExp) => (html.match(re) ?? []).length;
 
 describe("RunIndicator", () => {
-  it("working / stopping vẽ sao; chờ duyệt là chấm copper đứng yên; luôn aria-hidden", () => {
+  it("working / stopping vẽ sao; chờ duyệt là bàn tay đứng yên (T-221); luôn aria-hidden", () => {
     const working = renderToStaticMarkup(<RunIndicator />);
     expect(working).toContain("run-ind-star");
     expect(working).toContain('aria-hidden="true"');
     expect(renderToStaticMarkup(<RunIndicator phase="stopping" />)).toContain("run-ind md stopping");
     const waiting = renderToStaticMarkup(<RunIndicator phase="awaiting_permission" />);
-    expect(waiting).toContain("run-ind-dot");
+    expect(waiting).toContain("run-ind-hand");
+    expect(waiting).not.toContain("run-ind-star");
     expect(waiting).not.toContain("run-ind-star");
   });
 
@@ -143,7 +144,7 @@ describe("RunIndicator", () => {
     expect(html).not.toContain("msg-step-time");
   });
 
-  it("chờ duyệt: chấm copper đứng yên, không shimmer (không phải lúc tự chạy)", () => {
+  it("chờ duyệt: bàn tay đứng yên, không shimmer (không phải lúc tự chạy)", () => {
     const html = render(
       [
         { kind: "user", text: "fix it" },

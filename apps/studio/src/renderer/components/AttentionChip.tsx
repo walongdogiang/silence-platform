@@ -1,3 +1,4 @@
+import { Hand } from "lucide-react";
 import { useRef, useState } from "react";
 import type { AttentionState, AttentionSummary } from "../attention";
 import { useT, type MsgKey, type T } from "../i18n";
@@ -23,7 +24,13 @@ export function attentionItems(summary: AttentionSummary, t: T, now: number, ope
           <RunIndicator size="sm" />
         </span>
       ) : (
-        <span className={att.state === "waiting" ? "history-dot on waiting" : "history-dot on"} />
+        att.state === "waiting" ? (
+          <span className="history-dot on waiting">
+            <RunIndicator phase="awaiting_permission" size="sm" />
+          </span>
+        ) : (
+          <span className="history-dot on" />
+        )
       ),
     run: () => open(thread.id),
   }));
@@ -75,6 +82,7 @@ export function AttentionChip(props: { summary: AttentionSummary; onOpen: (threa
         {parts.map((p, i) => (
           <span key={p.state} className={`attention-part ${p.state}`}>
             {i > 0 ? <span className="attention-sep">·</span> : null}
+            {p.state === "waiting" ? <Hand size={12} strokeWidth={2.4} aria-hidden="true" /> : null}
             {t(p.key, { n: counts[p.state] })}
           </span>
         ))}
