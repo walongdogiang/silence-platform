@@ -21,7 +21,6 @@ Mã tiếp theo: T-220
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-073 [kit] Làm gọn kit theo 7 điểm review còn lại (tách skill todo, CI ra khỏi AGENTS.md, codemap ngắn), đo token trước/sau · [chi tiết](tasks/T-073-kit-trim.md)
 
 
 
