@@ -27,6 +27,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `setMode` | `sandboxPolicy` ở `turn/start` kế tiếp |
 | `systemAppend` | `developerInstructions` |
 | `projectConfig: false` | `config.project_doc_max_bytes = 0` (không nạp `AGENTS.md` của repo) |
+| (luôn có, start và resume, T-204) | `config.web_search = "disabled"` (tìm web của Codex không gửi yêu cầu duyệt nào); `config["apps._default.default_tools_approval_mode"] = "prompt"`; `config/read { cwd }` trước, rồi mỗi máy chủ trong `mcp_servers` có tên `[A-Za-z0-9_-]` thêm `config["mcp_servers.<tên>.default_tools_approval_mode"] = "prompt"`: không có nó, tool có `readOnlyHint` chạy không hỏi (kiểm thật 0.173.0). Chỉ ghi đè tên đang có: tên lạ làm `thread/start` lỗi `invalid transport`. `config/read` lỗi → mở không ghi đè máy chủ |
 | `model` | `model` (khi có); `delegate` sang Codex không gửi model của chat Claude |
 | `coreTools` | `dynamicTools` (`type: "function"`, JSON Schema từ `params`) |
 | (luôn có) | `dynamicTools` thêm `submit_plan { markdown }` của adapter (T-113). `thread/resume` không gửi lại công cụ, nhưng Codex vẫn giữ (kiểm thật 0.173.0) |
@@ -39,7 +40,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | --- | --- | --- |
 | `item/commandExecution/requestApproval` | `kind: "shell"`, `args.command` = lệnh **đã bóc vỏ**; lệnh gốc ở `raw.input.command` | allow → `accept`; deny → `decline` (`cancel` khi `interrupt`) |
 | `item/fileChange/requestApproval` | Request chỉ có `itemId`: adapter lấy `changes` từ `item/started`; mỗi file một call (`add` → `write`, còn lại `edit`; `delete: true`) | Mọi file allow → `accept`; một deny → `decline`. Không thấy item → `decline`, không hỏi |
-| `mcpServer/elicitation/request` có `_meta.codex_approval_kind: "mcp_tool_call"` | `kind: "mcp"`, `mcp__<server>__<tool>` | `accept` / `decline`; elicitation khác → `decline` |
+| `mcpServer/elicitation/request` có `_meta.codex_approval_kind: "mcp_tool_call"` | `kind: "mcp"`, `mcp__<server>__<tool>`, `args` = `_meta.tool_params`, `raw` = `{ tool: mcp__<server>__<tool>, input: args }` như Claude (thẻ hiện tham số, luật `mcp__…` khớp); `mcp.readOnly` luôn `false` (`tool_annotations.readOnlyHint` do máy chủ tự khai, như Claude). `callId` = id item `mcpToolCall` đang mở, chưa duyệt, cùng server/tool (ưu tiên trùng tham số; Codex mở item rồi mới hỏi); không có item → `elicit-<n>` | `accept` / `decline`; elicitation khác → `decline` |
 | `item/tool/call` `submit_plan` | `kind: "plan"`, `submit_plan { markdown }` (như `ExitPlanMode` của Claude); phát `tool.start`/`tool.end` | allow → "Plan submitted."; deny → lý do (ở Plan: `PLAN_SUBMITTED_REASON`, dừng lượt chờ user duyệt). `capabilities.planTool: true`: lõi không lấy câu trả lời cuối làm plan |
 | `item/tool/call` (công cụ lõi) | `kind: "agent"`, tên trung lập (`delegate`) | allow → chạy `CoreTool.run`, trả `contentItems` (`inputText`, rồi `inputImage` data URL cho mỗi ảnh, T-152.4); deny → `success: false` |
 | `item/permissions/requestApproval` | không hỏi | `{ permissions: {}, scope: "turn" }`: không nới sandbox giữa lượt |
@@ -59,6 +60,8 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `item/started` (`commandExecution`, `fileChange`, `mcpToolCall`) | `tool.start` |
 | `item/completed` `agentMessage` | `message` (`[{ type: "text", text }]`) |
 | `item/completed` (lệnh, sửa file, MCP) | `tool.end` (MCP: `untrusted`) |
+| `item/started` / `item/completed` `webSearch` | `tool.start` / `tool.end` tên `web_search`, `untrusted` |
+| `item/completed` `mcpToolCall` chưa qua `decide`, hoặc `webSearch` (T-204) | thêm `error internal` nêu tên công cụ + `turn/interrupt`: lưới an toàn cho máy chủ không ghi đè được (plugin, tên lạ, `config/read` lỗi). Chỉ thấy **sau khi** công cụ đã chạy; kết quả vẫn taint chat |
 | `thread/tokenUsage/updated` | gộp, phát `usage` (chênh lệch `total` trong lượt, `usdKind: "none"`) khi lượt xong |
 | `account/rateLimits/updated` | `quota`: cửa sổ dùng nhiều nhất, `utilization` = `usedPercent / 100`, `≥ 80%` warning, `rateLimitReachedType` hoặc 100% exhausted |
 | `error` (`willRetry: false`) | `error` (`usageLimitExceeded` → `quota_exhausted`, `rateLimitExceeded` → `rate_limited`, `serverOverloaded` → `overloaded`, `unauthorized` → `auth_required`) |

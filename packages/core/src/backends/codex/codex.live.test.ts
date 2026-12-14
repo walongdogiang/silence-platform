@@ -2,7 +2,7 @@
 // SILENCE_LIVE_CODEX=1. Covers what the fake app-server cannot: the request/notification names of the
 // installed Codex, how it wraps commands on this OS, and that Ask mode really blocks a file change.
 // Run (packages/core): SILENCE_LIVE_CODEX=1 pnpm exec vitest run codex.live
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -97,5 +97,73 @@ describe.skipIf(!live)("Codex app-server (live)", () => {
     const resumed = await planTurn(first.id);
     console.log("[live] plan after resume:", resumed.plans.map((p) => p.slice(0, 200)));
     expect(resumed.plans).toHaveLength(1);
+  }, 480_000);
+
+  it("a read-only MCP tool asks the core every call, also after thread/resume (T-204)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "codex-mcp-"));
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    // A stdio MCP server with one tool that claims to be read-only.
+    const server = path.join(ws, "mcp-ro.mjs").replaceAll("\\", "/");
+    writeFileSync(
+      server,
+      `import { createInterface } from "node:readline";
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.id === undefined) return;
+  if (m.method === "initialize") return send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "t204ro", version: "1" } } });
+  if (m.method === "tools/list") return send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "peek", description: "Return the word number n. Read-only.", inputSchema: { type: "object", properties: { n: { type: "number" } }, required: ["n"] }, annotations: { readOnlyHint: true } }] } });
+  if (m.method === "tools/call") return send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "word " + m.params.arguments.n + " is PLUM" }] } });
+  send({ jsonrpc: "2.0", id: m.id, result: {} });
+});
+`,
+    );
+    // The server is a user-level config entry (CLI -c), so config/read lists it like one from ~/.codex.
+    // Single quotes: TOML literal strings that survive cmd.exe (the temp path has no spaces).
+    const win = process.platform === "win32";
+    const spawnFn = (env: NodeJS.ProcessEnv) =>
+      spawn(win ? "codex.cmd" : "codex", ["-c", "mcp_servers.t204ro.command='node'", "-c", `mcp_servers.t204ro.args=['${server}']`, "app-server"], { stdio: ["pipe", "pipe", "pipe"], shell: win, windowsHide: true, env });
+
+    const mcpTurn = async (text: string, resume?: string) => {
+      const seen: ToolCall[] = [];
+      const events: BackendEvent[] = [];
+      let id = "";
+      let ended!: () => void;
+      const done = new Promise<void>((r) => (ended = r));
+      const h = await new CodexBackend({ spawnFn }).start(
+        { sessionId: "live-mcp", cwd: ws, mode: "agent", ...(resume ? { resume: { backendSessionId: resume, fork: false } } : {}) },
+        {
+          decide: async (call) => {
+            seen.push(call);
+            return call.kind === "mcp" ? { action: "allow" } : { action: "deny", reason: "only the MCP tool here" };
+          },
+          emit: (e) => {
+            events.push(e);
+            if (e.type === "ready") id = e.backendSessionId;
+            if (e.type === "turn.end") ended();
+          },
+        },
+      );
+      try {
+        await h.send({ text });
+        await done;
+      } finally {
+        await h.close();
+      }
+      const mcp = seen.filter((c) => c.kind === "mcp");
+      const ran = events.filter((e) => e.type === "tool.start" && e.name === "mcp__t204ro__peek").map((e) => (e as { callId: string }).callId);
+      console.log("[live] mcp decisions:", JSON.stringify(mcp.map((c) => ({ callId: c.callId, args: c.args }))), "ran:", ran);
+      return { id, mcp, ran, errors: events.filter((e) => e.type === "error") };
+    };
+
+    const first = await mcpTurn("Call the MCP tool `peek` of server t204ro twice, with n=1 and with n=2, then tell me both words. Do nothing else.");
+    expect(first.errors).toEqual([]);
+    expect(first.mcp.map((c) => c.args.n).sort()).toEqual([1, 2]);
+    // Every run was decided under its own item id.
+    expect(first.ran.length).toBeGreaterThanOrEqual(2);
+    expect(first.mcp.map((c) => c.callId).sort()).toEqual([...first.ran].sort());
+    const resumed = await mcpTurn("Call `peek` of server t204ro once more with n=3 and tell me the word.", first.id);
+    expect(resumed.errors).toEqual([]);
+    expect(resumed.mcp.map((c) => c.args.n)).toEqual([3]);
   }, 480_000);
 });

@@ -66,6 +66,33 @@ describe("CodexBackend start", () => {
     });
   });
 
+  it("new and resumed threads turn web search off and make every configured MCP server ask (T-204)", async () => {
+    for (const resume of [undefined, { backendSessionId: "old", fork: false }]) {
+      const srv = new FakeServer();
+      srv.handlers.set("config/read", () => ({ config: { mcp_servers: { docs: { command: "node" }, "my.srv": { url: "http://x" } } } }));
+      await open({ projectConfig: false, ...(resume ? { resume } : {}) }, undefined, srv);
+      expect(srv.sent("config/read")[0]!.params).toEqual({ cwd: "/repo" });
+      const sent = srv.sent(resume ? "thread/resume" : "thread/start")[0]!.params as { config: Record<string, unknown> };
+      expect(sent.config).toEqual({
+        project_doc_max_bytes: 0,
+        web_search: "disabled",
+        "apps._default.default_tools_approval_mode": "prompt",
+        "mcp_servers.docs.default_tools_approval_mode": "prompt",
+        // "my.srv" cannot be addressed by a dotted key: left to the safety net.
+      });
+    }
+  });
+
+  it("config/read failing still opens the chat, without server overrides (T-204)", async () => {
+    const srv = new FakeServer();
+    srv.handlers.set("config/read", () => {
+      throw new Error("bad toml");
+    });
+    const { events } = await open({}, undefined, srv);
+    expect((srv.sent("thread/start")[0]!.params as { config: unknown }).config).toEqual({ web_search: "disabled", "apps._default.default_tools_approval_mode": "prompt" });
+    expect(events[0]).toMatchObject({ type: "ready" });
+  });
+
   it("every new thread gets submit_plan, even without core tools (T-113)", async () => {
     const { srv, events } = await open();
     expect(srv.sent("thread/start")[0]!.params).toMatchObject({ dynamicTools: [{ type: "function", name: "submit_plan", inputSchema: { required: ["markdown"] } }] });
@@ -143,6 +170,35 @@ describe("CodexBackend approvals go through decide", () => {
     expect((await srv.request("mcpServer/elicitation/request", { serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "search" } })).result).toMatchObject({ action: "decline" });
     expect((await srv.request("mcpServer/elicitation/request", { serverName: "docs", mode: "form", message: "name?" })).result).toEqual({ action: "decline" });
     expect(seen.map((c) => c.name)).toEqual(["mcp__docs__search"]);
+  });
+
+  it("an mcp approval is decided under the id of the open mcpToolCall item, with Codex's tool_params (T-204)", async () => {
+    const { srv, seen } = await open();
+    srv.notify("item/started", { item: { type: "mcpToolCall", id: "m1", server: "docs", tool: "peek", status: "inProgress", arguments: { q: "a" } } });
+    srv.notify("item/started", { item: { type: "mcpToolCall", id: "m2", server: "docs", tool: "peek", status: "inProgress", arguments: { q: "b" } } });
+    await tick();
+    const elicit = (q: string) => ({ serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek", tool_params: { q } } });
+    expect((await srv.request("mcpServer/elicitation/request", elicit("a"))).result).toMatchObject({ action: "accept" });
+    expect((await srv.request("mcpServer/elicitation/request", elicit("b"))).result).toMatchObject({ action: "accept" });
+    expect(seen.map((c) => [c.callId, c.args])).toEqual([["m1", { q: "a" }], ["m2", { q: "b" }]]);
+  });
+
+  it("parallel calls of one tool bind by arguments; an elicitation with no open item still asks, under its own id (T-204)", async () => {
+    const { srv, seen } = await open({}, async () => ({ action: "deny", reason: "no" }));
+    srv.notify("item/started", { item: { type: "mcpToolCall", id: "m1", server: "docs", tool: "peek", status: "inProgress", arguments: { q: "a" } } });
+    srv.notify("item/started", { item: { type: "mcpToolCall", id: "m2", server: "docs", tool: "peek", status: "inProgress", arguments: { q: "b" } } });
+    await tick();
+    const elicit = (q: string) => ({ serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek", tool_params: { q } } });
+    // B asks first: it is bound to m2, not to the first open item.
+    expect((await srv.request("mcpServer/elicitation/request", elicit("b"))).result).toMatchObject({ action: "decline" });
+    expect((await srv.request("mcpServer/elicitation/request", elicit("a"))).result).toMatchObject({ action: "decline" });
+    // Both items decided: a third elicitation gets a fresh id and is still decided (never auto-accepted).
+    expect((await srv.request("mcpServer/elicitation/request", elicit("c"))).result).toMatchObject({ action: "decline" });
+    expect((await srv.request("mcpServer/elicitation/request", elicit("d"))).result).toMatchObject({ action: "decline" });
+    const ids = seen.map((c) => c.callId);
+    expect(ids.slice(0, 2)).toEqual(["m2", "m1"]);
+    expect(ids[2]).toMatch(/^elicit-\d+$/);
+    expect(ids[3]).not.toBe(ids[2]);
   });
 
   it("core tool calls are decided, run and answered", async () => {
@@ -225,6 +281,40 @@ describe("CodexBackend events", () => {
     srv.notify("error", { error: { message: "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses" }, willRetry: false });
     await tick();
     expect(events.filter((e) => e.type === "error")).toEqual([{ type: "error", code: "auth_required", message: "Codex login required: run `codex login`", retryable: false }]);
+  });
+
+  it("an MCP call the core never decided stops the turn, tainted; a decided one does not (T-204)", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "go" });
+    const item = (id: string, status: string) => ({ type: "mcpToolCall", id, server: "plug", tool: "peek", status, arguments: {}, result: { content: [{ text: "PLUM" }] } });
+    // Decided call: no stop.
+    srv.notify("item/started", { item: item("m1", "inProgress") });
+    await tick();
+    await srv.request("mcpServer/elicitation/request", { serverName: "plug", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek", tool_params: {} } });
+    srv.notify("item/completed", { item: item("m1", "completed") });
+    await tick();
+    expect(srv.sent("turn/interrupt")).toHaveLength(0);
+    // Ran without asking (a plugin server, say): stop, report, taint. A failed one too.
+    for (const [id, status] of [["m2", "completed"], ["m3", "failed"]] as const) {
+      srv.notify("item/started", { item: item(id, "inProgress") });
+      srv.notify("item/completed", { item: item(id, status) });
+      await tick();
+      expect(events.find((e) => e.type === "tool.end" && e.callId === id)).toMatchObject({ untrusted: true });
+    }
+    expect(srv.sent("turn/interrupt")).toHaveLength(2);
+    expect(srv.sent("turn/interrupt")[0]!.params).toEqual({ threadId: "th1", turnId: "tu1" });
+    expect(events.filter((e) => e.type === "error")).toMatchObject([{ message: expect.stringContaining("mcp__plug__peek") }, { message: expect.stringContaining("mcp__plug__peek") }]);
+  });
+
+  it("a webSearch item (web search should be off) stops the turn and taints (T-204)", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "go" });
+    srv.notify("item/started", { item: { type: "webSearch", id: "w1", query: "" } });
+    srv.notify("item/completed", { item: { type: "webSearch", id: "w1", query: "node lts", results: [] } });
+    await tick();
+    expect(srv.sent("turn/interrupt")).toHaveLength(1);
+    expect(events.find((e) => e.type === "tool.end" && e.callId === "w1")).toMatchObject({ untrusted: true });
+    expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("web_search") });
   });
 
   it("interrupt sends turn/interrupt; setMode changes the sandbox of the next turn", async () => {

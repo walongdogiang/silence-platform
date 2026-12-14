@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { askModeAllows } from "../../permissions/modes.js";
+import { parseRule, ruleMatches } from "../../permissions/rules.js";
 import { classify } from "../../risk/classify.js";
 import type { ToolCall } from "../types.js";
 import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall } from "./toolMap.js";
 
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
-const verdict = (c: ToolCall) => classify(c.name, c.args, { workspace: c.cwd, tainted: false, mcpReadOnly: false });
+const verdict = (c: ToolCall) => classify(c.name, c.args, { workspace: c.cwd, tainted: false, mcpReadOnly: c.mcp?.readOnly ?? false });
 const PSH = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
 
 describe("Codex calls in Ask mode (Risk Engine judges the inner command)", () => {
@@ -55,6 +56,26 @@ describe("other mappings", () => {
     const c = mcpCall({ serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "search" } }, WS, "e1");
     expect(c).toMatchObject({ kind: "mcp", name: "mcp__docs__search", mcp: { server: "docs", tool: "search", readOnly: false } });
     expect(mcpCall({ serverName: "docs", mode: "form", message: "Your name?" }, WS, "e2")).toBeNull();
+  });
+
+  it("mcp approvals carry Codex's tool_params; the server's own readOnlyHint is not trusted (T-204, seen on 0.173.0)", () => {
+    const p = { serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek", tool_params: { q: "x" }, tool_annotations: { readOnlyHint: true } } };
+    const c = mcpCall(p, WS, "e3")!;
+    expect(c).toMatchObject({ args: { q: "x" }, mcp: { server: "docs", tool: "peek", readOnly: false } });
+    expect(verdict(c).codes).toContain("MCP_CALL");
+    expect(askModeAllows(c, verdict(c))).toBe(false);
+  });
+
+  it("mcp calls carry the tool's name and args, like Claude: the card shows them and rules match", () => {
+    const c = mcpCall({ serverName: "docs", threadId: "t", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek", tool_params: { q: "x" } } }, WS, "e5")!;
+    expect(c.raw).toEqual({ tool: "mcp__docs__peek", input: { q: "x" } });
+    expect(ruleMatches(parseRule("mcp__docs", "allow", "user")!, c)).toBe(true);
+    expect(ruleMatches(parseRule("mcp__docs__peek", "deny", "user")!, c)).toBe(true);
+  });
+
+  it("a webSearch item shows as web_search and its result is untrusted (T-204)", () => {
+    expect(itemStart({ type: "webSearch", id: "w", query: "" })).toEqual({ callId: "w", name: "web_search", args: { query: "" } });
+    expect(itemEnd({ type: "webSearch", id: "w", query: "node lts", results: [{ type: "text_result" }] })).toMatchObject({ callId: "w", ok: true, untrusted: true });
   });
 
   it("core tools keep their neutral name", () => {
