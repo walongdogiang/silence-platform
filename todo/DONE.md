@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-14 · T-218 Dòng báo agent bị từ chối sửa file, kèm nút Open in VS Code · PR #330 · [chi tiết](tasks/archive/T-218-blocked-file-open-vscode.md)
 2026-12-14 · T-217 Menu thanh tiêu đề đủ dùng (lọc từ VS Code) · PR #326 · [chi tiết](tasks/archive/T-217-app-menus.md)
 2026-12-14 · T-204 Codex: công cụ MCP chỉ đọc và tìm web đi qua lõi duyệt · PR #324 · [chi tiết](tasks/archive/T-204-codex-mcp-websearch.md)
 2026-12-14 · T-216 Ô chọn chế độ giữ Plan / Ask sau khi trang Studio nạp lại · PR #323 · [chi tiết](tasks/archive/T-216-mode-after-reload.md)

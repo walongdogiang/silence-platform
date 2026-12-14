@@ -2,15 +2,15 @@
 id: T-218
 title: Nút Open in VS Code trên thẻ báo chặn file
 type: feature
-status: in-progress
-phase: plan
+status: done
+phase: verify
 area: [studio, core]
 size: M
 model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-218-blocked-file-open-vscode
-pr:
+pr: 330
 created: 2026-12-14
 updated: 2026-12-14
 ---
@@ -71,7 +71,7 @@ Nên "thẻ báo chặn file" là thứ phải làm mới, không chỉ gắn n�
 - [x] vitest Studio xanh — kiểm: `pnpm --filter @silence/studio test` → 608 pass
 - [x] Dòng báo hiện sau khi lượt xong, đúng file — kiểm: `playwright test --project=fake e2e/blocked-file.spec.ts e2e/approval.spec.ts` → 2 pass; ảnh chụp xem bằng mắt: dòng báo + nút VS Code đúng chỗ. Cả bộ e2e để CI chạy (job `studio-e2e`)
 - [x] Docs/rule hợp lệ — kiểm: `pnpm check:docs` → OK 31 file, `pnpm check:rules` → OK 6 rule
-- [ ] Test lõi xanh — kiểm: `ci-ok` của PR
+- [x] Test lõi xanh — kiểm: `ci-ok` của PR #330 xanh (job `studio` core + tsc + vitest, `studio-e2e` cả bộ)
 - [ ] (user) Trên Studio thật: nhờ agent sửa `.claude/settings.local.json`, bấm nút → VS Code mở đúng file
 
 ## Phát sinh

@@ -21,7 +21,6 @@ Mã tiếp theo: T-219
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-218 Nút "Open in VS Code" trên thẻ báo chặn file, để user tự sửa file agent không được đụng · [chi tiết](tasks/T-218-blocked-file-open-vscode.md)
 
 
 
