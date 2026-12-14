@@ -173,3 +173,39 @@ describe("cards still waiting after Studio's page reloads (T-213)", () => {
     expect(await other.c.call<Pending>("session.pending", {})).toMatchObject({ running: [], cards: [] });
   });
 });
+
+const plan = (id: string, markdown: string): ToolCall => ({ callId: id, kind: "plan", name: "submit_plan", args: { markdown }, raw: { tool: "ExitPlanMode", input: { plan: markdown } }, cwd: "" });
+type WithPlans = Pending & { plans: Array<{ session_id: string; markdown: string }> };
+
+describe("the plan waiting for approval after Studio's page reloads (T-214)", () => {
+  // A Plan turn that handed in a plan and ended.
+  async function planned() {
+    const t = setup();
+    const { session_id: sid } = await t.main.c.call<{ session_id: string }>("session.create", { workspace: t.ws, mode: "plan" });
+    await t.prompt(sid, "plan it");
+    const p = t.cli.procs[0]!;
+    await p.ask(plan("p1", "1. edit a.txt"));
+    p.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await t.main.next((e) => e.type === "done");
+    const plans = async () => (await t.main.c.call<WithPlans>("session.pending", {})).plans;
+    return { ...t, sid, plans };
+  }
+
+  it("returns it after the turn ended; only to clients of that chat", async () => {
+    const t = await planned();
+    expect(await t.plans()).toEqual([{ session_id: t.sid, markdown: "1. edit a.txt" }]);
+    expect((await client(t.core).c.call<WithPlans>("session.pending", {})).plans).toEqual([]);
+  });
+
+  it("a new turn answers it: gone", async () => {
+    const t = await planned();
+    await t.prompt(t.sid, "go ahead");
+    expect(await t.plans()).toEqual([]);
+  });
+
+  it("rewinding the conversation drops it", async () => {
+    const t = await planned();
+    await t.main.c.call("session.rewind", { session_id: t.sid, keep_user_turns: 0 });
+    expect(await t.plans()).toEqual([]);
+  });
+});

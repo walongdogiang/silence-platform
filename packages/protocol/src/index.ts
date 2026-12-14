@@ -332,12 +332,14 @@ export type SessionEventNotification = { session_id: string; event: SessionEvent
  * `session.pending {}` (T-213, Studio only): after Studio's page reloaded, this client's chats with a user turn
  * running or queued (`started_at` in ms), and the permission / question cards still waiting, oldest first,
  * as their events were sent (a countdown card with the seconds left). `seq`: the last event number sent;
- * the caller's events up to it are in this answer, later ones are newer.
+ * the caller's events up to it are in this answer, later ones are newer. `plans` (T-214): plans shown and
+ * not yet answered by a turn, a conversation rewind or a summary.
  */
 export type SessionPendingResult = {
   seq: number;
   running: Array<{ session_id: string; started_at: number }>;
   cards: Array<{ session_id: string; event: Extract<SessionEvent, { type: "permission" | "question" }> }>;
+  plans: Array<{ session_id: string; markdown: string }>;
 };
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the Engine). */
