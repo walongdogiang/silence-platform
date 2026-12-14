@@ -3,12 +3,12 @@ import { restorePlan, type LiveMark, type RestoreView } from "./pendingRestore";
 
 const perm = (sid: string, id: string) => ({ session_id: sid, event: { type: "permission", request_id: id } });
 const ask = (sid: string, id: string) => ({ session_id: sid, event: { type: "question", request_id: id } });
-const view = (o: Partial<RestoreView> = {}): RestoreView => ({ known: () => true, hasRun: () => false, hasCard: () => false, ...o });
+const view = (o: Partial<RestoreView> = {}): RestoreView => ({ known: () => true, hasRun: () => false, hasCard: () => false, hasPlan: () => false, ...o });
 
 describe("restoring runs and cards after the page reloaded (T-213)", () => {
   it("no live events: every running chat and its oldest card of each kind come back", () => {
     const snap = { seq: 10, running: [{ session_id: "a", started_at: 5 }], cards: [perm("a", "p1"), ask("a", "q1"), perm("a", "p2"), perm("b", "p3")] };
-    expect(restorePlan(snap, [], view())).toEqual({ runs: [{ session_id: "a", started_at: 5 }], cards: [perm("a", "p1"), ask("a", "q1"), perm("b", "p3")] });
+    expect(restorePlan(snap, [], view())).toEqual({ runs: [{ session_id: "a", started_at: 5 }], cards: [perm("a", "p1"), ask("a", "q1"), perm("b", "p3")], plans: [] });
   });
 
   it("events the answer already counts change nothing: a turn that ended and started again comes back", () => {
@@ -17,7 +17,7 @@ describe("restoring runs and cards after the page reloaded (T-213)", () => {
       { seq: 7, session_id: "a", type: "done" },
       { seq: 8, session_id: "a", type: "permission_expired", request_id: "p1" },
     ];
-    expect(restorePlan(snap, live, view())).toEqual({ runs: [{ session_id: "a", started_at: 9 }], cards: [perm("a", "p2")] });
+    expect(restorePlan(snap, live, view())).toEqual({ runs: [{ session_id: "a", started_at: 9 }], cards: [perm("a", "p2")], plans: [] });
   });
 
   it("a newer end of turn drops that chat's run and cards; a newer closed card drops that card only", () => {
@@ -26,23 +26,52 @@ describe("restoring runs and cards after the page reloaded (T-213)", () => {
       { seq: 11, session_id: "a", type: "done" },
       { seq: 12, session_id: "b", type: "permission_expired", request_id: "p2" },
     ];
-    expect(restorePlan(snap, live, view())).toEqual({ runs: [{ session_id: "b", started_at: 2 }], cards: [ask("b", "q1")] });
+    expect(restorePlan(snap, live, view())).toEqual({ runs: [{ session_id: "b", started_at: 2 }], cards: [ask("b", "q1")], plans: [] });
   });
 
   it("a card or run already shown is kept; chats Studio does not have are skipped", () => {
     const snap = { seq: 3, running: [{ session_id: "a", started_at: 1 }, { session_id: "x", started_at: 1 }], cards: [perm("a", "p1"), ask("a", "q1"), perm("x", "p9")] };
     const v = view({ known: (s) => s !== "x", hasRun: (s) => s === "a", hasCard: (s, k) => s === "a" && k === "permission" });
-    expect(restorePlan(snap, [], v)).toEqual({ runs: [], cards: [ask("a", "q1")] });
+    expect(restorePlan(snap, [], v)).toEqual({ runs: [], cards: [ask("a", "q1")], plans: [] });
   });
 
   it("a newer error ends the run but keeps the chat's cards (the core's turn goes on until done)", () => {
     const snap = { seq: 10, running: [{ session_id: "a", started_at: 1 }], cards: [perm("a", "p1")] };
     const live: LiveMark[] = [{ seq: Infinity, session_id: "a", type: "error" }];
-    expect(restorePlan(snap, live, view())).toEqual({ runs: [], cards: [perm("a", "p1")] });
+    expect(restorePlan(snap, live, view())).toEqual({ runs: [], cards: [perm("a", "p1")], plans: [] });
   });
 
   it("after an answer (no runs), only cards come back", () => {
     const snap = { seq: 10, running: [{ session_id: "a", started_at: 1 }], cards: [perm("a", "p2")] };
-    expect(restorePlan(snap, [], view(), false)).toEqual({ runs: [], cards: [perm("a", "p2")] });
+    expect(restorePlan(snap, [], view(), false)).toEqual({ runs: [], cards: [perm("a", "p2")], plans: [] });
+  });
+});
+
+describe("restoring plan cards after the page reloaded (T-214)", () => {
+  const plan = (sid: string) => ({ session_id: sid, markdown: `plan of ${sid}` });
+  const snap = { seq: 10, running: [], cards: [], plans: [plan("a"), plan("b"), plan("x")] };
+  const known = (s: string) => s !== "x";
+
+  it("every known chat's plan comes back, only when the page has just loaded", () => {
+    expect(restorePlan(snap, [], view({ known })).plans).toEqual([plan("a"), plan("b")]);
+    expect(restorePlan(snap, [], view({ known }), false).plans).toEqual([]);
+  });
+
+  it("skips a chat that already shows a plan, or that started a turn from this page", () => {
+    expect(restorePlan(snap, [], view({ known, hasPlan: (s) => s === "a", hasRun: (s) => s === "b" })).plans).toEqual([]);
+  });
+
+  it("a newer plan or turn from the phone wins; an older one and a newer end of turn do not", () => {
+    const live: LiveMark[] = [
+      { seq: 11, session_id: "a", type: "user_prompt" },
+      { seq: 9, session_id: "b", type: "plan" },
+      { seq: 12, session_id: "b", type: "done" },
+    ];
+    expect(restorePlan(snap, live, view({ known })).plans).toEqual([plan("b")]);
+    expect(restorePlan(snap, [{ seq: 11, session_id: "a", type: "plan" }], view({ known })).plans).toEqual([plan("b")]);
+  });
+
+  it("an older core sends no plans", () => {
+    expect(restorePlan({ seq: 1, running: [], cards: [] }, [], view()).plans).toEqual([]);
   });
 });

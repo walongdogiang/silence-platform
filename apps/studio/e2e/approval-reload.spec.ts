@@ -16,3 +16,30 @@ test("approval card comes back after the page reloads, and still answers", async
   await expect(win.getByText("Fake reply: installed.", { exact: true })).toBeVisible();
   await expect(win.getByRole("button", { name: "Stop" })).toBeHidden();
 });
+
+// T-214: the same for the plan card: after a reload "Approve plan" is back and still starts the work in Agent mode.
+test("plan card comes back after the page reloads, and still approves", async ({ studio }) => {
+  const { win } = studio;
+  await win.getByRole("button", { name: "Agent", exact: true }).click();
+  await win.getByRole("menuitem", { name: /^Plan/ }).click();
+  await studio.send("propose");
+  const approve = win.getByRole("button", { name: "Approve plan" });
+  await expect(win.getByText("Fake reply: plan handed in.", { exact: true })).toBeVisible();
+  await expect(approve).toBeVisible();
+
+  await win.reload();
+  await expect(approve).toBeVisible({ timeout: 15_000 });
+  await expect(win.locator(".plan-md")).toContainText("Run the tests");
+
+  // The reply shows just before the turn ends, and the button ignores clicks while it still runs.
+  await expect(win.getByRole("button", { name: "Stop" })).toBeHidden();
+  await approve.click();
+  await expect(win.getByText("Fake reply: Plan approved — implement.", { exact: true })).toBeVisible();
+  await expect(approve).toBeHidden();
+  await expect(win.getByRole("button", { name: "Agent", exact: true })).toBeVisible();
+
+  // Answered: a second reload does not bring the card back.
+  await win.reload();
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(approve).toBeHidden();
+});

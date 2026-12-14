@@ -8,6 +8,7 @@
 //   "cli-crash" → asks the same, then dies 3 s later without waiting for the answer (T-107);
 //   "question" → AskUserQuestion "Which color?" with Red / "Blue (Recommended)" (T-171), then says
 //            "Fake reply: you picked <answer>." (or "Fake reply: skipped.");
+//   "propose" → hands in a two-step plan (`ExitPlanMode`, T-214), then says "Fake reply: plan handed in.";
 //   anything else → replies "Fake reply: <message>".
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -108,6 +109,13 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield toolResult(id, "answered");
         yield* say(`Fake reply: you picked ${answers["Which color?"] ?? "nothing"}.`, `fake-msg-${n}-b`);
       }
+      return yield result("end_turn");
+    }
+    if (/\bpropose\b/i.test(text)) {
+      const { id, out } = await hook("ExitPlanMode", { plan: "1. Edit a.txt\n2. Run the tests" });
+      if (out.continue === false) return yield result("tool_use");
+      yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "ok", denied(out));
+      yield* say("Fake reply: plan handed in.", `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     if (/\bask\b/i.test(text)) {

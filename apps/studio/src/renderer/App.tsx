@@ -366,6 +366,8 @@ export function App() {
   const diff = diffFor(chatDiff, sessionId);
   /** Plan cards waiting for Approve, per session (T-177: a background chat's plan counts as waiting too). */
   const [plans, setPlans] = useState<Record<string, string>>({});
+  const plansRef = useRef(plans);
+  plansRef.current = plans;
   const setPlanFor = (sid: string, md: string | null) =>
     setPlans((all) => {
       if (md === null) {
@@ -1217,7 +1219,8 @@ export function App() {
     const off = window.silence.onEvent(handle);
     /**
      * The page reloaded (Ctrl+R, or main reloaded it after a crash: T-213) or a card was just answered: ask the
-     * core for the turns still running and the cards still waiting, and show those Studio no longer shows.
+     * core for the turns still running, the cards still waiting and (after a load, T-214) the plans not yet
+     * answered, and show those Studio no longer shows.
      * Studio shows one card of each kind per chat, so a second waiting card (a delegate's) shows after the first.
      */
     const resync = async (withRuns: boolean) => {
@@ -1229,6 +1232,7 @@ export function App() {
           known: (sid) => sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid),
           hasRun: (sid) => sid in runsRef.current,
           hasCard: (sid, kind) => Boolean(kind === "permission" ? permsRef.current[sid] : questionsRef.current[sid]),
+          hasPlan: (sid) => sid in plansRef.current,
         }, withRuns);
         for (const r of plan.runs) {
           // The turn's start: its run timer and the "worked for" line at its end count from there.
@@ -1236,6 +1240,7 @@ export function App() {
           startRunFor(r.session_id, r.started_at);
         }
         for (const c of plan.cards) handle({ session_id: c.session_id, event: c.event, replay: true });
+        for (const p of plan.plans) handle({ session_id: p.session_id, event: { type: "plan", markdown: p.markdown }, replay: true });
       } catch {
         // Core not up yet (first start) or an older core: nothing to restore.
       } finally {

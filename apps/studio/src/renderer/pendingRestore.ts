@@ -1,6 +1,6 @@
 // T-213: after Studio's page reloads (Ctrl+R, or main reloads it after a crash) the renderer asks the core
-// again (`session.pending`) for the turns still running and the cards still waiting. Events that came in
-// while that call was out are compared by the core's event number (`seq`): one the answer already counts
+// again (`session.pending`) for the turns still running, the cards still waiting and the plans not yet answered
+// (T-214). Events that came in while that call was out are compared by the core's event number (`seq`): one the answer already counts
 // (seq ≤ the answer's) changes nothing, a newer one wins over the answer.
 
 /** `session.pending` answer (core `SessionManager.pending`). */
@@ -8,6 +8,8 @@ export interface PendingSnapshot {
   seq: number;
   running: Array<{ session_id: string; started_at: number }>;
   cards: Array<{ session_id: string; event: { type: string; request_id: string } }>;
+  /** Plans shown and not yet answered (T-214); missing from an older core. */
+  plans?: Array<{ session_id: string; markdown: string }>;
 }
 
 /** A live event seen while the call was out: what matters to tell whether it is newer than the answer. */
@@ -25,20 +27,24 @@ export interface RestoreView {
   hasRun: (sid: string) => boolean;
   /** A card of this kind is already shown for this chat (Studio shows one of each per chat). */
   hasCard: (sid: string, kind: "permission" | "question") => boolean;
+  /** A plan card is already shown for this chat. */
+  hasPlan: (sid: string) => boolean;
 }
 
 export interface RestorePlan<C> {
   runs: Array<{ session_id: string; started_at: number }>;
   /** Oldest waiting card of each kind per chat that shows none, in the order the core asked them. */
   cards: C[];
+  plans: Array<{ session_id: string; markdown: string }>;
 }
 
 /**
- * `withRuns`: restore running turns too. Only when the page has just loaded: later Studio may have ended a run
- * on purpose (an `error` ends it here while the core's turn goes on to `done`), and must not bring it back.
+ * `withRuns`: restore running turns and plan cards too. Only when the page has just loaded: later Studio may have
+ * ended a run on purpose (an `error` ends it here while the core's turn goes on to `done`), and must not bring it
+ * back; and a page that stayed up never lost a plan card.
  * A live event without a number (main's own error notice) counts as newer.
  */
-export function restorePlan<C extends PendingSnapshot["cards"][number]>(snap: { seq: number; running: PendingSnapshot["running"]; cards: C[] }, live: LiveMark[], view: RestoreView, withRuns = true): RestorePlan<C> {
+export function restorePlan<C extends PendingSnapshot["cards"][number]>(snap: { seq: number; running: PendingSnapshot["running"]; cards: C[]; plans?: PendingSnapshot["plans"] }, live: LiveMark[], view: RestoreView, withRuns = true): RestorePlan<C> {
   const newer = live.filter((m) => m.seq > snap.seq);
   // A turn that ended after the answer was taken: neither its run nor its cards are still there.
   const ended = new Set(newer.filter((m) => m.type === "done").map((m) => m.session_id));
@@ -56,5 +62,8 @@ export function restorePlan<C extends PendingSnapshot["cards"][number]>(snap: { 
     picked.add(key);
     cards.push(c);
   }
-  return { runs, cards };
+  // A newer plan is shown by its own event; a newer turn from the phone, or one this page just sent, answered the plan.
+  const replaced = new Set(newer.filter((m) => m.type === "plan" || m.type === "user_prompt").map((m) => m.session_id));
+  const plans = withRuns ? (snap.plans ?? []).filter((p) => view.known(p.session_id) && !replaced.has(p.session_id) && !view.hasPlan(p.session_id) && !view.hasRun(p.session_id)) : [];
+  return { runs, cards, plans };
 }

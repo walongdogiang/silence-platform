@@ -334,6 +334,8 @@ interface Session {
   delegateOf?: string;
   /** A plan was handed in (`submit_plan`) this turn. */
   planSubmitted: boolean;
+  /** The last plan shown and not yet answered: Studio's page asks for it again after a reload (T-214). */
+  plan?: string;
   /** Last assistant answer of this turn: the plan of a Plan turn when the backend has no plan tool. */
   lastAnswer: string;
   /** Claude's own plan file written in Plan (`~/.claude/plans/*.md`): the plan when `ExitPlanMode` comes empty (T-115). */
@@ -860,6 +862,7 @@ export class SessionManager {
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
 
     if (conversation) {
+      s.plan = undefined;
       // Codex id of the first turn dropped, read before the cut.
       const ref = records.find((r) => r.type === "turn_end" && r.turn === from && r.ref);
       if (records.some((r) => r.type === "chat.start")) {
@@ -999,6 +1002,7 @@ export class SessionManager {
     // Every CLI's own history still has the summarized turns: drop the sessions, the next turn starts a new one.
     const links = (await this.o.chats.state(s.id).catch(() => null))?.links ?? new Map<string, string>();
     for (const cli of new Set([...links.keys(), s.backend])) await this.chatNow(s, { type: "link", cli, session: "" });
+    s.plan = undefined;
     this.denyPending(s);
     await s.handle.close().catch(() => undefined);
     s.backendSessionId = undefined;
@@ -1185,6 +1189,7 @@ export class SessionManager {
       full = this.activeCount() >= this.maxConcurrent;
       s.running = true;
       s.turnAt = Date.now();
+      s.plan = undefined;
     } finally {
       s.starting = false;
     }
@@ -1239,16 +1244,23 @@ export class SessionManager {
    * `session.pending` (T-213): what Studio's page needs again after it reloaded (Ctrl+R, or a crash): the
    * chats of this client with a user turn running or queued (a summary is not one), and the permission and
    * question cards still waiting, oldest first, each as its event was sent. A countdown card shows the
-   * seconds left. `seq`: the last `session.event` number sent; the client's events up to it are in this
-   * answer, later ones are newer. Taken in one go (no await), so nothing changes in between.
+   * seconds left. `plans` (T-214): plans shown and not yet answered. `seq`: the last `session.event`
+   * number sent; the client's events up to it are in this answer, later ones are newer. Taken in one go (no await), so nothing changes in between.
    */
-  pending(ctx: CallContext): { seq: number; running: Array<{ session_id: string; started_at: number }>; cards: Array<{ session_id: string; event: ClientEvent }> } {
+  pending(ctx: CallContext): {
+    seq: number;
+    running: Array<{ session_id: string; started_at: number }>;
+    cards: Array<{ session_id: string; event: ClientEvent }>;
+    plans: Array<{ session_id: string; markdown: string }>;
+  } {
     const now = Date.now();
     const running: Array<{ session_id: string; started_at: number }> = [];
+    const plans: Array<{ session_id: string; markdown: string }> = [];
     const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
     for (const s of this.sessions.values()) {
       if (!s.clients.has(ctx)) continue;
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
+      if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
       for (const p of s.pending.values()) {
         if (p.expiresAt === undefined) {
           cards.push({ at: p.at, session_id: s.id, event: p.event });
@@ -1262,7 +1274,7 @@ export class SessionManager {
       for (const [request_id, q] of s.questions) cards.push({ at: q.at, session_id: s.id, event: { type: "question", request_id, questions: q.questions } });
     }
     cards.sort((a, b) => a.at - b.at);
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })) };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans };
   }
 
   /** `session.running`: chats with a turn running, starting or queued (T-007: quitting from the tray asks first). */
@@ -2239,11 +2251,11 @@ export class SessionManager {
       // In Plan the plan goes to the user, who leaves Plan (Studio "Approve plan"); the agent does
       // not leave it on its own (Claude would otherwise switch to default and edit in the same turn).
       // Claude Code may hand in an empty input with the plan in its plan file (T-115).
-      this.emit(s, { type: "plan", markdown: await this.submittedPlan(s, call) });
+      this.showPlan(s, await this.submittedPlan(s, call));
       s.planSubmitted = true;
       return { action: "deny", reason: PLAN_SUBMITTED_REASON };
     }
-    if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.emit(s, { type: "plan", markdown: call.args.markdown });
+    if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.showPlan(s, call.args.markdown);
     if (call.kind === "write" || call.kind === "edit") await this.emitDiff(s, call);
     return { action: "allow" };
   }
@@ -2266,6 +2278,12 @@ export class SessionManager {
       if (text.trim()) return text;
     }
     return s.lastAnswer.trim() ? s.lastAnswer : "_(The plan was submitted without any content.)_";
+  }
+
+  /** Show the plan card and keep the plan until a turn, rewind or summary answers it (T-214). */
+  private showPlan(s: Session, markdown: string): void {
+    s.plan = markdown;
+    this.emit(s, { type: "plan", markdown });
   }
 
   /** Show a question card and wait for `session.answer` (null: skipped, aborted or closed). */
@@ -3132,7 +3150,7 @@ export class SessionManager {
         // A Plan turn of a backend without a plan tool: its last answer is the plan (T-103.9).
         if (stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.o.backends[s.backend]?.info.capabilities.planTool) {
           s.planSubmitted = true;
-          this.emit(s, { type: "plan", markdown: s.lastAnswer });
+          this.showPlan(s, s.lastAnswer);
         }
         // A completed turn that edited files is checked first; `done` is sent once checks finish.
         if (stop === "completed" && s.mode !== "ask") {
