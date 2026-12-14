@@ -32,7 +32,7 @@ Mỗi màu một nghĩa. Accent do user chọn (6 màu ở Settings → Appearan
 | Token | Nghĩa | Dùng ở |
 | --- | --- | --- |
 | `--accent` | Hành động chính | Nút Gửi, `.btn-solid`, Allow, mode pill, công tắc, viền focus |
-| `--accent-text` | Chữ / icon vẽ bằng màu accent | Dấu ✓ menu, nhãn Recommended, tiêu đề nhóm Settings… Tối = chính accent; sáng = accent trộn dần với đen tới 4.5:1 trên nền sáng tối nhất (`accentTextFor`). Ở sáng `--accent-soft` (chỉ dùng làm màu chữ) cũng lấy giá trị này |
+| `--accent-text` | Chữ / icon vẽ bằng màu accent | Dấu ✓ menu, tiêu đề nhóm Settings… (thẻ câu hỏi trung tính, không dùng accent trừ nút Gửi) Tối = chính accent; sáng = accent trộn dần với đen tới 4.5:1 trên nền sáng tối nhất (`accentTextFor`). Ở sáng `--accent-soft` (chỉ dùng làm màu chữ) cũng lấy giá trị này |
 | `--attention` | Đang chờ bạn (duyệt, câu hỏi, plan) | Chip "N waiting", dòng "Waiting for approval", dòng chat đang chờ ở lịch sử; luôn kèm icon bàn tay (`Hand`). Cố định, không theo accent |
 | `--warning` | Cẩn thận / sắp đầy | Mức rủi ro caution, nhãn diff M, context sắp đầy |
 | `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ |
