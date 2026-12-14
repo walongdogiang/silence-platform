@@ -43,7 +43,7 @@ export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd:
 
 /**
  * `mcpServer/elicitation/request` that is a tool-call approval → mcp call; other elicitations → null.
- * Codex 0.173 sends the arguments as `_meta.tool_params`. `readOnly` stays false: `tool_annotations.readOnlyHint`
+ * Codex 0.173 sends the arguments as `_meta.tool_params`; `raw` is name + args, not the elicitation payload. `readOnly` stays false: `tool_annotations.readOnlyHint`
  * is the server's own claim, and the Claude adapter does not trust it either (T-204).
  */
 export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string): ToolCall | null {
@@ -51,12 +51,15 @@ export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string)
   if (meta.codex_approval_kind !== "mcp_tool_call") return null;
   const server = str(p.serverName);
   const tool = str(meta.tool_name) || str(meta.toolName) || "unknown";
+  const name = `mcp__${server}__${tool}`;
+  const args = ((meta.tool_params ?? meta.arguments) as Record<string, unknown>) ?? {};
   return {
     callId,
     kind: "mcp",
-    name: `mcp__${server}__${tool}`,
-    args: ((meta.tool_params ?? meta.arguments) as Record<string, unknown>) ?? {},
-    raw: { tool: "mcpServer/elicitation", input: p },
+    name,
+    args,
+    // As Claude: the card shows the tool's args, and rules (`mcp__server`, `mcp__server__tool`) match on the name.
+    raw: { tool: name, input: args },
     cwd,
     mcp: { server, tool, readOnly: false },
   };

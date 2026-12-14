@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askModeAllows } from "../../permissions/modes.js";
+import { parseRule, ruleMatches } from "../../permissions/rules.js";
 import { classify } from "../../risk/classify.js";
 import type { ToolCall } from "../types.js";
 import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall } from "./toolMap.js";
@@ -63,6 +64,13 @@ describe("other mappings", () => {
     expect(c).toMatchObject({ args: { q: "x" }, mcp: { server: "docs", tool: "peek", readOnly: false } });
     expect(verdict(c).codes).toContain("MCP_CALL");
     expect(askModeAllows(c, verdict(c))).toBe(false);
+  });
+
+  it("mcp calls carry the tool's name and args, like Claude: the card shows them and rules match", () => {
+    const c = mcpCall({ serverName: "docs", threadId: "t", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek", tool_params: { q: "x" } } }, WS, "e5")!;
+    expect(c.raw).toEqual({ tool: "mcp__docs__peek", input: { q: "x" } });
+    expect(ruleMatches(parseRule("mcp__docs", "allow", "user")!, c)).toBe(true);
+    expect(ruleMatches(parseRule("mcp__docs__peek", "deny", "user")!, c)).toBe(true);
   });
 
   it("a webSearch item shows as web_search and its result is untrusted (T-204)", () => {
