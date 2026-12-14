@@ -1071,6 +1071,8 @@ export function App() {
         });
       } else if (ev.type === "tool_end") {
         setLines((xs) => [...xs, { kind: "tool", name: ev.name, output: ev.output }]);
+      } else if (ev.type === "file_blocked") {
+        setLines((xs) => [...xs, { kind: "blocked_file", path: ev.path, reason: ev.reason, by: ev.by }]);
       } else if (ev.type === "route") {
         const label = ev.model_id;
         setLines((xs) => [

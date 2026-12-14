@@ -62,6 +62,8 @@ export type ClientEvent =
   | { type: "question_resolved"; request_id: string }
   /** A permission card ended (countdown ran out, Stop, turn ended: T-193) or was answered by some client (T-213): every client closes it. */
   | { type: "permission_expired"; request_id: string }
+  /** A write/edit was refused by a hard block, a deny rule or the user's Deny (T-218); `path` is absolute. */
+  | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
@@ -2185,7 +2187,10 @@ export class SessionManager {
       return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     }
     // 1. A deny rule wins over everything, Bypass included.
-    if (rule?.behavior === "deny") return deny(`denied by the user's rule ${rule.text}. Do not retry it.`, "remembered", { rule: rule.text });
+    if (rule?.behavior === "deny") {
+      this.fileBlocked(s, call, `denied by your rule ${rule.text}`, "rule");
+      return deny(`denied by the user's rule ${rule.text}. Do not retry it.`, "remembered", { rule: rule.text });
+    }
     // In Plan, Claude writes its plan to its own plan file before `ExitPlanMode` (T-115): only a
     // Markdown file directly in `<claudeDir>/plans/`, nothing else of `~/.claude`.
     const planFile = s.mode === "plan" && s.backend === "claude" ? this.claudePlanFile(s, call) : null;
@@ -2214,7 +2219,11 @@ export class SessionManager {
     // ADR 0007 Decision 6: Manual asks before every `delegate`, even a read-only one.
     if (call.kind === "agent" && call.name === "delegate" && permMode === "manual" && action.kind === "allow" && by === "policy") action = { kind: "ask" };
 
-    if (action.kind === "deny") return deny(action.reason, "policy");
+    if (action.kind === "deny") {
+      // The user reads the card's explanation, not the agent's "do not retry" message.
+      if (action.by === "hard_block") this.fileBlocked(s, call, v.toRisk().reasons[0]?.detail || v.title() || action.reason, "policy");
+      return deny(action.reason, "policy");
+    }
     if (action.kind === "ask") {
       if (s.unattended) return deny(UNATTENDED_REASON, "unattended");
       const answer = await this.askUser(s, call, v, level, action.countdownSec, gen);
@@ -2224,7 +2233,10 @@ export class SessionManager {
         return { action: "deny", reason: STOPPED_REASON, interrupt: true };
       }
       // Only an explicit allow runs the call; anything else is a refusal.
-      if (answer !== "allow_once" && answer !== "allow_always") return deny("the user declined this call. Do not retry it; ask what they want instead.", "user", { answer });
+      if (answer !== "allow_once" && answer !== "allow_always") {
+        this.fileBlocked(s, call, "you declined it", "user");
+        return deny("the user declined this call. Do not retry it; ask what they want instead.", "user", { answer });
+      }
       by = "user";
     }
     await this.record(s, call, v, level, "allow", by, rule && by === "remembered" ? { rule: rule.text } : {});
@@ -2261,6 +2273,15 @@ export class SessionManager {
     if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.showPlan(s, call.args.markdown);
     if (call.kind === "write" || call.kind === "edit") await this.emitDiff(s, call);
     return { action: "allow" };
+  }
+
+  /**
+   * Tells clients a write/edit of a file was refused (T-218), so the user can fix the file in VS Code.
+   * Only hard blocks, deny rules and the user's Deny call this; Stop, Ask/Plan and expiry do not.
+   */
+  private fileBlocked(s: Session, call: ToolCall, reason: string, by: "policy" | "rule" | "user"): void {
+    if ((call.kind !== "write" && call.kind !== "edit") || typeof call.args.path !== "string" || !call.args.path) return;
+    this.emit(s, { type: "file_blocked", path: path.resolve(s.cwd, call.args.path), reason, by });
   }
 
   /** The absolute path when `call` writes or edits a `.md` file directly in Claude's plans folder. */

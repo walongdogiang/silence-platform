@@ -225,6 +225,9 @@ export interface FilePreview {
   after: string;
 }
 
+/** Who refused a file write in a `file_blocked` event (T-218). */
+export type FileBlockedBy = "policy" | "rule" | "user";
+
 export type CorePermissionMode = "auto" | "manual" | "accept_edits" | "bypass";
 /**
  * One question of a `question` event (0.1.22), shape of Claude's `AskUserQuestion`. `recommended`
@@ -295,6 +298,12 @@ export type SessionEvent =
   | { type: "question_resolved"; request_id: string }
   /** A permission card ended (countdown, Stop, turn ended: T-193) or was answered by some client (T-213): every client closes it. */
   | { type: "permission_expired"; request_id: string }
+  /**
+   * TS core (T-218): a write/edit of `path` was refused by a hard block (`policy`), the user's deny rule
+   * (`rule`) or the user's Deny (`user`). Clients show it with a way to fix the file themselves.
+   * Not sent for Stop, Ask/Plan, an expired card or an unattended chat.
+   */
+  | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */

@@ -31,6 +31,9 @@ export type RiskLevel = "safe" | "caution" | "danger" | "hard_block";
 /** Answer on the core's permission card (`session.permission.decision`). */
 export type PermAnswer = "allow_once" | "allow_always" | "deny" | "deny_always";
 
+/** Copy of `FileBlockedBy` (`packages/protocol`, T-218): who refused a file write. */
+export type FileBlockedBy = "policy" | "rule" | "user";
+
 /** File change a write/edit would make (TS core permission card). */
 export type FilePreview = { path: string; before: string; after: string };
 
@@ -51,6 +54,8 @@ export type SessionEvent =
   | { type: "question_resolved"; request_id: string }
   /** A permission card ended without an answer (countdown, Stop, turn ended): close it (T-193). */
   | { type: "permission_expired"; request_id: string }
+  /** A write/edit of `path` (absolute) was refused: hard block, deny rule or the user's Deny (T-218). */
+  | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** The phone sent this turn's message (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`). */
