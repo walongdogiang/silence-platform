@@ -21,7 +21,6 @@ Mã tiếp theo: T-226
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-220 Sửa lỗi hiển thị chat: chat bị ép khi mở pane, tóm tắt lượt sai, bảng Context Usage không đóng · [chi tiết](tasks/T-220-ui-display-fixes.md)
 
 
 

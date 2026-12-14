@@ -2,7 +2,7 @@
 id: T-220
 title: Sửa lỗi hiển thị chat — chat bị ép khi mở pane, tóm tắt lượt sai, bảng Context Usage không đóng
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [studio]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-220-ui-display-fixes
-pr:
+pr: 337
 created: 2026-12-14
 updated: 2026-12-15
 ---
@@ -70,7 +70,7 @@ Ba lỗi hiển thị thấy trên app thật (ảnh chụp Playwright 1366×728
 - [x] Lượt chỉ chạy lệnh ghi "Ran 1 command", không có "Explored —" — kiểm: cùng e2e trên + vitest `chatMeta.test.ts` → xanh
 - [x] Typecheck + vitest Studio xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` → 0 lỗi; `pnpm --filter @silence/studio test` → 621 passed; e2e liên quan (approval, attention, menus, smoke, terminal, explorer-worktree, question) → 11 passed
 - [x] Spec cập nhật (`layout.md`, `chat.md`, `composer.md`, `codemap.md`) — kiểm: `pnpm check:docs` → OK
-- [ ] E2E đầy đủ trên CI xanh — kiểm: `ci-ok` của PR
+- [x] E2E đầy đủ trên CI xanh — kiểm: `ci-ok` của PR #337 → SUCCESS (studio, studio-e2e, docs-check xanh)
 - [ ] (user) Trên Studio thật: mở Terminal khi đang chat, thấy chat không bị ép; bấm vòng context rồi Esc thấy bảng đóng.
 
 ## Nhật ký
@@ -83,3 +83,6 @@ Ba lỗi hiển thị thấy trên app thật (ảnh chụp Playwright 1366×728
 - Quyết định: thêm `fitPaneWidth` (ngoài kế hoạch, trong phạm vi "chat không bị ép") vì ảnh 1100 cho thấy chat vẫn ~340px và vòng gauge bị đẩy mất; đếm thêm "Edited" và "N steps" để lượt chỉ sửa file / chỉ MCP không mất danh sách bước.
 - Đã thử, bỏ: `min-width: 7.5rem` cho nút model → tràn hàng ở chat trống (chip worktree) → 5rem.
 - Bước kế: mở PR, chờ `ci-ok`, đóng việc trong PR, merge.
+
+### 2026-12-15 · verify · Opus
+- CI PR #337 xanh lần đầu; đóng việc trong PR. Còn (user): thử trên Studio thật.
