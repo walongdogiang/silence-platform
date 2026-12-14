@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext } from "../i18n";
 import type { Question } from "../types";
-import { QuestionCard, questionAnswers, questionsComplete } from "./QuestionCard";
+import { QuestionCard, questionAnswers, questionsComplete, shownOptions } from "./QuestionCard";
 
 const color: Question = { question: "Which color?", header: "Color", options: [{ label: "Red", description: "warm" }, { label: "Blue", description: "" }], multiSelect: false };
 const langs: Question = { question: "Which languages?", header: "", options: [{ label: "TS", description: "" }, { label: "Rust", description: "" }], multiSelect: true };
@@ -27,21 +27,22 @@ describe("QuestionCard", () => {
     expect(out).toContain("pick one or more");
     expect(out).toContain('<span class="q-desc">warm</span>');
     expect(out.match(/class="q-other"/g)).toHaveLength(2);
-    // Nothing chosen yet: Send is disabled, Skip is not.
-    expect(out).toMatch(/<button type="button" class="perm-btn perm-allow" disabled="">Send/);
+    // Nothing chosen yet: Send still looks like the main button but is marked not ready; Skip is outlined.
+    expect(out).toMatch(/<button type="button" class="perm-btn perm-allow" aria-disabled="true">Send/);
     expect(out).toMatch(/<button type="button" class="perm-btn perm-ghost">Skip/);
   });
 
-  it("marks the recommended option with a badge but never preselects it (T-171)", () => {
+  it("lists the recommended option first, with a badge, but never preselects it (T-171)", () => {
     const rec: Question = { ...color, options: [{ label: "Red", description: "" }, { label: "Blue", description: "cool", recommended: true }] };
     const out = card([rec]);
     expect(out).toContain('class="q-option q-rec"');
     expect(out).toContain('<span class="q-label">Blue<span class="q-rec-badge">Recommended</span></span>');
     expect(out.match(/q-rec-badge/g)).toHaveLength(1);
-    // Nothing chosen: every option unchecked, Send disabled.
+    expect(out.indexOf(">Blue<")).toBeLessThan(out.indexOf(">Red<"));
+    // Nothing chosen: every option unchecked, Send not ready.
     expect(out).not.toContain('aria-checked="true"');
     expect(out.match(/aria-checked="false"/g)).toHaveLength(2);
-    expect(out).toMatch(/<button type="button" class="perm-btn perm-allow" disabled="">Send/);
+    expect(out).toMatch(/<button type="button" class="perm-btn perm-allow" aria-disabled="true">Send/);
   });
 
   it("speaks Vietnamese and shows a send error", () => {
@@ -64,5 +65,14 @@ describe("questionAnswers", () => {
     expect(questionAnswers([color, langs], half)).toEqual({ "Which color?": "green" });
     expect(questionsComplete([color, langs], half)).toBe(false);
     expect(questionAnswers([color], [{ labels: [], other: "" }])).toBeNull();
+  });
+});
+
+describe("shownOptions", () => {
+  it("puts the recommended option first and keeps Claude's order for the rest", () => {
+    const opts = [{ label: "A" }, { label: "B" }, { label: "C", recommended: true }, { label: "D" }];
+    expect(shownOptions(opts).map((o) => o.label)).toEqual(["C", "A", "B", "D"]);
+    const plain: { label: string; recommended?: boolean }[] = [{ label: "A" }, { label: "B" }];
+    expect(shownOptions(plain).map((o) => o.label)).toEqual(["A", "B"]);
   });
 });

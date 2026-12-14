@@ -25,7 +25,12 @@ export function questionAnswers(questions: Question[], picks: Pick[]): Record<st
   return Object.keys(out).length ? out : null;
 }
 
-/** Every question has an answer: Send is enabled. */
+/** Options as shown: the recommended one first, the rest in Claude's order. */
+export function shownOptions<T extends { recommended?: boolean }>(options: T[]): T[] {
+  return [...options.filter((o) => o.recommended), ...options.filter((o) => !o.recommended)];
+}
+
+/** Every question has an answer: Send goes through. */
 export function questionsComplete(questions: Question[], picks: Pick[]): boolean {
   return questions.every((_, i) => Boolean(picks[i] && (picks[i]!.labels.length || picks[i]!.other.trim())));
 }
@@ -34,15 +39,19 @@ export function questionsComplete(questions: Question[], picks: Pick[]): boolean
  * Question card docked above the composer, where the permission card sits (docs/frontend/chat.md
  * "Thẻ câu hỏi"). Claude's `AskUserQuestion`: one group per question, option buttons (one choice, or
  * several when `multiSelect`), an "Other" field, Send and Skip. The recommended option (protocol
- * 0.1.24) gets a badge and a tinted border but is never preselected: the user always picks.
+ * 0.1.24) is listed first with a badge but is never preselected: the user always picks. Send always
+ * looks like the main button; pressed before every question has an answer it says so and moves focus
+ * to the first unanswered question instead of sending.
  */
 export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: boolean; onSend: (answers: Record<string, string>) => void; onSkip: () => void }) {
   const t = useT();
   const { questions } = props.req;
   const [picks, setPicks] = useState<Pick[]>(() => questions.map(() => ({ labels: [], other: "" })));
+  const [nudge, setNudge] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setPicks(questions.map(() => ({ labels: [], other: "" })));
+    setNudge(false);
     box.current?.focus();
   }, [props.req.request_id]);
 
@@ -59,8 +68,12 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
 
   const complete = questionsComplete(questions, picks);
   const send = () => {
+    if (props.busy) return;
     const a = questionAnswers(questions, picks);
-    if (a && complete && !props.busy) props.onSend(a);
+    if (a && complete) return props.onSend(a);
+    setNudge(true);
+    const first = questions.findIndex((_, i) => !questionsComplete([questions[i]!], [picks[i]!]));
+    box.current?.querySelectorAll<HTMLElement>(".q-group")[first]?.querySelector<HTMLElement>(".q-option")?.focus();
   };
 
   return (
@@ -95,7 +108,7 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
                 {q.multiSelect ? <span className="q-hint">{t("question.many")}</span> : null}
               </legend>
               <div className="q-options" role={q.multiSelect ? "group" : "radiogroup"}>
-                {q.options.map((o) => {
+                {shownOptions(q.options).map((o) => {
                   const on = p.labels.includes(o.label);
                   return (
                     <button
@@ -136,7 +149,7 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
         ) : null}
       </div>
       <footer className="perm-foot">
-        <button type="button" className="perm-btn perm-allow" disabled={props.busy || !complete} onClick={send}>
+        <button type="button" className="perm-btn perm-allow" disabled={props.busy} aria-disabled={!complete || undefined} onClick={send}>
           {t("question.send")}
           <kbd>Enter</kbd>
         </button>
@@ -144,6 +157,11 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
           {t("question.skip")}
           <kbd>Esc</kbd>
         </button>
+        {nudge && !complete ? (
+          <span className="q-nudge" role="status">
+            {t("question.pickFirst")}
+          </span>
+        ) : null}
       </footer>
     </div>
   );

@@ -21,6 +21,7 @@ test("waiting keeps its own colour under every accent, accent text follows the t
   await expect(waiting.locator("svg.lucide-hand")).toHaveCount(1);
   const badge = card.locator(".q-rec-badge");
   await expect(badge).toBeVisible();
+  const send = card.getByRole("button", { name: /Send/ });
 
   for (const theme of ["Dark", "Light"]) {
     const waitingColours = new Set<string>();
@@ -41,8 +42,10 @@ test("waiting keeps its own colour under every accent, accent text follows the t
       const colour = await waiting.evaluate((el) => getComputedStyle(el).color);
       expect(colour, `${theme}/${accent}: waiting is not the accent`).not.toBe(rgb(vars.accent));
       waitingColours.add(colour);
-      // Accent-coloured text (the "Recommended" tag) uses --accent-text: the accent in dark, darker in light.
-      expect(await badge.evaluate((el) => getComputedStyle(el).color)).toBe(rgb(vars.text));
+      // The question card is neutral: only Send carries the accent; the "Recommended" tag does not.
+      expect(await send.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rgb(vars.accent));
+      expect(await badge.evaluate((el) => getComputedStyle(el).color)).not.toBe(rgb(vars.text));
+      // Accent-coloured text uses --accent-text: the accent in dark, darker in light.
       if (theme === "Dark") expect(vars.text.trim().toLowerCase()).toBe(vars.accent.trim().toLowerCase());
       else expect(vars.text.trim().toLowerCase()).not.toBe(vars.accent.trim().toLowerCase());
 
