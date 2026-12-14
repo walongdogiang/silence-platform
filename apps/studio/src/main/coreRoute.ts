@@ -42,6 +42,8 @@ const PASS = new Set([
   "session.folder",
   "session.fork",
   "session.list",
+  // Cards still waiting after the page reloaded (T-213).
+  "session.pending",
   "session.permission",
   "session.prompt",
   "session.prune",

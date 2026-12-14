@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-214
+Mã tiếp theo: T-215
 
 ## Now
 
@@ -43,7 +43,7 @@ Mã tiếp theo: T-214
 
 ## Later
 
-- T-213 Thẻ duyệt lệnh đang chờ hiện lại sau khi trang Studio nạp lại (Ctrl+R hoặc crash, main tự nạp lại từ T-007): renderer hỏi lõi các yêu cầu duyệt còn treo; giờ lượt kẹt tới khi bấm Dừng hoặc trả lời từ điện thoại. Phát sinh T-007 · model: opus
+- T-214 Thẻ "Duyệt plan" (Approve plan) hiện lại sau khi trang Studio nạp lại: lõi nhớ plan đang chờ duyệt và trả qua `session.pending`; giờ mất nút, lượt không kẹt. Phát sinh T-213 · model: sonnet
 - T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 - T-204 Codex: đưa công cụ MCP chỉ đọc và `webSearch` qua lõi duyệt; hiện chạy được cả ở Ask/Plan (từ T-105) · model: opus

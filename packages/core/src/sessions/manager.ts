@@ -60,7 +60,7 @@ export type ClientEvent =
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
   | { type: "question_resolved"; request_id: string }
-  /** A permission card ended without an answer (countdown ran out, Stop, turn ended): every client closes it (T-193). */
+  /** A permission card ended (countdown ran out, Stop, turn ended: T-193) or was answered by some client (T-213): every client closes it. */
   | { type: "permission_expired"; request_id: string }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
@@ -192,6 +192,12 @@ interface Pending {
   /** `expired`: the turn ended (CLI died, Stop, chat closed) before the user answered (T-107). */
   resolve: (answer: PermAnswer | "expired") => void;
   callId: string;
+  /** The card as it was sent, for a client that asks again (`session.pending`, T-213: Studio's page reloaded). */
+  event: Extract<ClientEvent, { type: "permission" }>;
+  /** Order the cards were asked in (`SessionManager.cardOrder`). */
+  at: number;
+  /** When a countdown card refuses on its own (ms since epoch). */
+  expiresAt?: number;
 }
 
 /** One question of a `question` event (shape of Claude's `AskUserQuestion`). */
@@ -208,6 +214,8 @@ interface PendingQuestion {
   resolve: (answers: Record<string, string> | null) => void;
   /** Kept so a client that attaches later (the phone, T-015) can show the card: `session.history`. */
   questions: Question[];
+  /** Order the cards were asked in (`SessionManager.cardOrder`). */
+  at: number;
 }
 
 interface Session {
@@ -255,6 +263,8 @@ interface Session {
   closing?: Promise<void>;
   turn: number;
   running: boolean;
+  /** When the user's turn now running (or queued) was sent (ms since epoch); unset for a summary (T-213). */
+  turnAt?: number;
   /**
    * The chat took in outside content (web, MCP, another AI's answer): the Risk Engine tightens shell calls.
    * Kept for the whole chat, since that content stays in the conversation (T-162); `chat.jsonl` `taint`.
@@ -482,6 +492,10 @@ function obj(params: unknown): Record<string, unknown> {
 
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
+  /** Number of the last `session.event` sent, for every chat (T-213): tells a client's older events from newer. */
+  private eventSeq = 0;
+  /** Counter giving waiting cards their order. */
+  private cardOrder = 0;
   /** Every chat's browser page (T-152.2). */
   private readonly browser: BrowserService;
   /** Log/audit writes started from events; `list` and `close` wait for them. */
@@ -1170,6 +1184,7 @@ export class SessionManager {
       // Count before marking this session as running, or it would take its own slot.
       full = this.activeCount() >= this.maxConcurrent;
       s.running = true;
+      s.turnAt = Date.now();
     } finally {
       s.starting = false;
     }
@@ -1220,6 +1235,36 @@ export class SessionManager {
     return { max: this.maxConcurrent };
   }
 
+  /**
+   * `session.pending` (T-213): what Studio's page needs again after it reloaded (Ctrl+R, or a crash): the
+   * chats of this client with a user turn running or queued (a summary is not one), and the permission and
+   * question cards still waiting, oldest first, each as its event was sent. A countdown card shows the
+   * seconds left. `seq`: the last `session.event` number sent; the client's events up to it are in this
+   * answer, later ones are newer. Taken in one go (no await), so nothing changes in between.
+   */
+  pending(ctx: CallContext): { seq: number; running: Array<{ session_id: string; started_at: number }>; cards: Array<{ session_id: string; event: ClientEvent }> } {
+    const now = Date.now();
+    const running: Array<{ session_id: string; started_at: number }> = [];
+    const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
+    for (const s of this.sessions.values()) {
+      if (!s.clients.has(ctx)) continue;
+      if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
+      for (const p of s.pending.values()) {
+        if (p.expiresAt === undefined) {
+          cards.push({ at: p.at, session_id: s.id, event: p.event });
+          continue;
+        }
+        const left = Math.ceil((p.expiresAt - now) / 1000);
+        if (left <= 0) continue;
+        const risk = p.event.risk ? { ...p.event.risk, countdown_s: left } : undefined;
+        cards.push({ at: p.at, session_id: s.id, event: { ...p.event, ...(risk ? { risk } : {}) } });
+      }
+      for (const [request_id, q] of s.questions) cards.push({ at: q.at, session_id: s.id, event: { type: "question", request_id, questions: q.questions } });
+    }
+    cards.sort((a, b) => a.at - b.at);
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })) };
+  }
+
   /** `session.running`: chats with a turn running, starting or queued (T-007: quitting from the tray asks first). */
   runningCount(): { count: number } {
     let count = 0;
@@ -1251,6 +1296,7 @@ export class SessionManager {
       if (!quick) delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
     } catch (e) {
       s.running = false;
+      s.turnAt = undefined;
       this.pump();
       throw e;
     }
@@ -1307,6 +1353,7 @@ export class SessionManager {
       s.sent = false;
       s.inSync = false;
       s.running = false;
+      s.turnAt = undefined;
       this.pump();
       throw e;
     }
@@ -1624,6 +1671,9 @@ export class SessionManager {
     if (!pending) return { ok: false };
     s.pending.delete(rid);
     pending.resolve(toAnswer(p));
+    // Every client closes the card, not only the one that answered (T-213: a Studio page that asked
+    // `session.pending` meanwhile, the phone); no "expired" note, the card is simply gone.
+    this.emit(s, { type: "permission_expired", request_id: rid });
     return { ok: true };
   }
 
@@ -2223,7 +2273,7 @@ export class SessionManager {
     const requestId = randomUUID();
     return new Promise((resolve) => {
       if (s.cardGen !== gen) return resolve(null); // the turn already ended: no card (T-107)
-      s.questions.set(requestId, { resolve, questions });
+      s.questions.set(requestId, { resolve, questions, at: ++this.cardOrder });
       this.emit(s, { type: "question", request_id: requestId, questions });
     });
   }
@@ -2284,8 +2334,9 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      s.pending.set(requestId, { resolve: done, callId: call.callId });
-      this.emit(s, { type: "permission", request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}) });
+      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}) };
+      s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
+      this.emit(s, event);
     });
     // Save the rule the card offered; "Always allow" is ignored where it was not offered (red calls).
     const save = isVerify ? null : answer === "allow_always" ? always : answer === "deny_always" ? denyRule : null;
@@ -2531,6 +2582,7 @@ export class SessionManager {
       this.track(closing);
     }
     s.running = false;
+    s.turnAt = undefined;
     s.sent = false;
     s.verifyRound = 0;
     s.verifyFiles = [];
@@ -3134,9 +3186,10 @@ export class SessionManager {
   }
 
   private emit(s: Session, ev: ClientEvent): void {
+    const seq = ++this.eventSeq;
     for (const c of s.clients) {
       try {
-        c.notify("session.event", { session_id: s.id, event: ev });
+        c.notify("session.event", { session_id: s.id, event: ev, seq });
       } catch {
         s.clients.delete(c);
       }
