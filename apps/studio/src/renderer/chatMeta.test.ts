@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRanges, mergeRanges, mergeReadSteps, narrateToPast, narrateToolLive, readRange, stepText } from "./chatMeta";
+import { countExplored, countToolNames, formatRanges, mergeRanges, mergeReadSteps, narrateToPast, narrateToolLive, readRange, stepText } from "./chatMeta";
 import { translator } from "./i18n";
 
 const read = (path: string, extra: Record<string, number> = {}) => narrateToPast(narrateToolLive("read", { path, ...extra }));
@@ -106,5 +106,41 @@ describe("delegate step (ADR 0007, T-103.1)", () => {
     expect(live).toEqual({ verb: "Requesting review", detail: "Claude (new session) · Review the login fix" });
     expect(narrateToPast(live).verb).toBe("Requested review");
     expect(narrateToolLive("delegate", {}).detail).toBe("Claude (new session)");
+  });
+});
+
+// T-220: a turn that only ran `npm install` said "Explored 1 file": every tool counted as a file.
+describe("turn activity counts", () => {
+  it("counts shell commands and edits apart from files", () => {
+    expect(countToolNames(["Bash"])).toEqual({ files: 0, searches: 0, edits: 0, commands: 1 });
+    expect(countToolNames(["Read", "Grep", "Glob", "Bash", "Edit", "Write", "TodoWrite"])).toEqual({
+      files: 1,
+      searches: 2,
+      edits: 2,
+      commands: 1,
+    });
+    expect(countToolNames(["shell", "exec_command", "proc_start", "proc_logs", "mcp__x__y"])).toEqual({
+      files: 0,
+      searches: 0,
+      edits: 0,
+      commands: 3,
+    });
+  });
+
+  it("counts past steps the same way when there is no tool output", () => {
+    const steps = [
+      { verb: "Ran", detail: "npm install" },
+      { verb: "Tested", detail: "pnpm test" },
+      { verb: "Edited", detail: "a.ts" },
+      { verb: "Read", detail: "b.ts" },
+      { verb: "Searched", detail: "`x`" },
+    ];
+    expect(countExplored(steps)).toEqual({ files: 1, searches: 1, edits: 1, commands: 2 });
+    expect(countExplored([{ verb: "Wrote plan" }, { verb: "Read logs", detail: "p1" }])).toEqual({
+      files: 0,
+      searches: 0,
+      edits: 0,
+      commands: 0,
+    });
   });
 });

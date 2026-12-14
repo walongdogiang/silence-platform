@@ -32,7 +32,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
       body:
         Thought 3s ▾                                 ← một nhãn; mở = full thinking
           <toàn bộ reasoning stream>
-        Explored 2 files, 4 searches ▾               ← ẩn nếu không có activity
+        Explored 2 files, 4 searches · Edited 1 file · Ran 2 commands ▾   ← ẩn nếu không có activity
           Reading STATE.md
         chat → claude-haiku                          ← route muted, không pill
         Checkpoint · 3 files                         ← chỉ thông tin, không còn nút Restore (T-103.14)
@@ -149,7 +149,7 @@ Như menu `/rewind` của Claude CLI ([checkpointing#rewind-and-summarize](https
 - **Fork from here:** chat mới chứa phần **trước** tin này (UI và lịch sử model qua `session.fork`), tin này nằm sẵn trong composer của chat mới để sửa / gửi model khác. Chat cũ giữ nguyên.
 - **Ghép số tin:** UI đếm bubble user, Engine đếm tin `user` thật (bỏ tin `[view_image]`). Hai bên lệch khi một lượt lỗi ngay call đầu (Engine rollback), nên UI gửi kèm `text`: Engine tìm tin khớp gần vị trí đó (cùng vị trí, hoặc lùi về trước); tin chưa từng vào lịch sử thì không cắt gì; không thấy mà còn tin sau → từ chối thay vì cắt nhầm (`agent/history.rs` → `cut_index`).
 
-**Sửa đã chốt:** `Worked for` luôn có `ms` khi `done` (không `—`); không trùng dòng Thought; Explored không hiện rỗng; route không hộp xám. Lượt chỉ có dòng `worked` (không user/trả lời/bước/lỗi) không được vẽ. Lượt đã dừng mà không có dòng `worked` (đóng app giữa chừng, lịch sử cũ) hiện nhãn `Worked` / `Đã làm` không kèm thời gian (`meta.workedNoTime`), không bao giờ `Worked for —`.
+**Sửa đã chốt:** `Worked for` luôn có `ms` khi `done` (không `—`); không trùng dòng Thought; Explored không hiện rỗng; **dòng hoạt động đếm theo loại** (T-220, `chatMeta.ts → countToolNames` / `countExplored`, cùng thứ tự với `narrateToolLive`): đọc/liệt kê → "Explored N files", tìm → "N searches", sửa/ghi → "Edited N files", lệnh shell và `proc_start` → "Ran N commands"; ghép bằng ` · `. Lệnh không bao giờ tính là file. Chỉ có bước không thuộc loại nào (MCP, trình duyệt) → "N steps"; không có bước nào → không có dòng; route không hộp xám. Lượt chỉ có dòng `worked` (không user/trả lời/bước/lỗi) không được vẽ. Lượt đã dừng mà không có dòng `worked` (đóng app giữa chừng, lịch sử cũ) hiện nhãn `Worked` / `Đã làm` không kèm thời gian (`meta.workedNoTime`), không bao giờ `Worked for —`.
 
 ## Thought (hiển thị suy nghĩ)
 

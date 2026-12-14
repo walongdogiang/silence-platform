@@ -34,6 +34,7 @@ import {
 } from "react";
 import {
   countExplored,
+  countToolNames,
   isPlanningVerb,
   mergeReadSteps,
   narrateFromLine,
@@ -250,30 +251,21 @@ function activityNarrations(narrations: NarrateStep[]): NarrateStep[] {
   );
 }
 
-function exploreLabel(traces: ChatLine[], narrations: NarrateStep[], t: T): { label: string; stub: boolean; show: boolean } {
+function exploreLabel(traces: ChatLine[], narrations: NarrateStep[], t: T): { label: string; show: boolean } {
   const activity = activityNarrations(narrations);
-  let files = 0;
-  let searches = 0;
-  for (const l of traces) {
-    if (l.kind !== "tool") continue;
-    const n = l.name.toLowerCase();
-    if (/grep|search|find|rg|glob/.test(n)) searches += 1;
-    else if (/read|file|cat|open|list|tree|fs\./.test(n)) files += 1;
-    else files += 1;
-  }
-  if (!files && !searches) {
-    const c = countExplored(activity);
-    files = c.files;
-    searches = c.searches;
-  }
-  const hasActivity = activity.length > 0 || files > 0 || searches > 0;
-  const stub = t("meta.explored", { parts: "—" });
-  if (!hasActivity) return { label: stub, stub: true, show: false };
-  if (!files && !searches) return { label: stub, stub: true, show: true };
+  let c = countToolNames(traces.flatMap((l) => (l.kind === "tool" ? [l.name] : [])));
+  if (!c.files && !c.searches && !c.edits && !c.commands) c = countExplored(activity);
+  /* T-220: commands are counted apart ("Ran 1 command"), and an empty "Explored —" is never shown (chat.md). */
+  const explored: string[] = [];
+  if (c.files) explored.push(countText(c.files, "meta.files1", "meta.files", t));
+  if (c.searches) explored.push(countText(c.searches, "meta.searches1", "meta.searches", t));
   const parts: string[] = [];
-  if (files) parts.push(countText(files, "meta.files1", "meta.files", t));
-  if (searches) parts.push(countText(searches, "meta.searches1", "meta.searches", t));
-  return { label: t("meta.explored", { parts: parts.join(", ") }), stub: false, show: true };
+  if (explored.length) parts.push(t("meta.explored", { parts: explored.join(", ") }));
+  if (c.edits) parts.push(countText(c.edits, "meta.edited1", "meta.edited", t));
+  if (c.commands) parts.push(countText(c.commands, "meta.ran1", "meta.ran", t));
+  /* Only steps that count as none of these (MCP, browser): still a line to open them, never "Explored —". */
+  if (!parts.length && activity.length) parts.push(countText(activity.length, "meta.steps1", "meta.steps", t));
+  return { label: parts.join(" · "), show: parts.length > 0 };
 }
 
 /** Thought label and whether the model is still thinking. */
@@ -639,7 +631,7 @@ function AgentMeta(props: {
           {explored.show ? (
             <details className="msg-explored" open={opened.explored || undefined}>
               <summary>
-                <span className={explored.stub ? "stub" : undefined}>{explored.label}</span>
+                <span>{explored.label}</span>
                 {steps.length > 0 ? <ChevronDown size={13} className="msg-agent-meta-chev" /> : null}
               </summary>
               {steps.length > 0 ? stepList : null}

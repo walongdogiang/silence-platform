@@ -10,7 +10,7 @@ import { shownPath, visibleDiff } from "./components/DiffCard";
 import { restorePlan, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, readRoot } from "./chatFolder";
 import { languageFor } from "./syntax";
-import { loadPaneWidth } from "./paneLayout";
+import { fitPaneWidth, historySqueezed, historyWidth, loadPaneWidth } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
 import {
@@ -337,6 +337,28 @@ export function App() {
   /** What the agent's headless browser shows (Browser tab); null = none open. */
   const [browserView, setBrowserView] = useState<BrowserView | null>(null);
   const [historyHidden, setHistoryHidden] = useState(() => localStorage.getItem("silence.shell.history") === "1");
+  /* T-220: the Agents bar folds while the pane would leave the chat too narrow; showing it by hand keeps it
+   * shown until the pane closes. Neither is saved: `historyHidden` stays the user's own choice. */
+  const [winWidth, setWinWidth] = useState(() => window.innerWidth);
+  const [historyKept, setHistoryKept] = useState(false);
+  const historyFolded =
+    panelOpen &&
+    !paneMax &&
+    !historyHidden &&
+    !historyKept &&
+    shellView !== "hidden" &&
+    historySqueezed({
+      window: winWidth,
+      explorer: explorerOpen ? explorerWidth : 0,
+      history: historyWidth(winWidth),
+      pane: paneWidth,
+    });
+  const historyOff = historyHidden || historyFolded;
+  const paneShown = fitPaneWidth(paneWidth, {
+    window: winWidth,
+    explorer: explorerOpen ? explorerWidth : 0,
+    history: historyOff || shellView === "hidden" ? 0 : historyWidth(winWidth),
+  });
 
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("silence.shell.workspace") ?? "");
   const [sessionId, setSessionId] = useState("");
@@ -810,8 +832,17 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!panelOpen) setPaneMax(false);
+    if (!panelOpen) {
+      setPaneMax(false);
+      setHistoryKept(false);
+    }
   }, [panelOpen]);
+
+  useEffect(() => {
+    const onResize = () => setWinWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(PANE_BY_CHAT_KEY, savePaneByChat(paneChats));
@@ -1392,7 +1423,7 @@ export function App() {
 
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
-  }, [panelOpen, panelTab, reviewSub, paneWidth, paneMax, shellView, historyHidden]);
+  }, [panelOpen, panelTab, reviewSub, paneShown, paneMax, shellView, historyHidden, historyFolded]);
 
   // Another chat became active (T-099): show its own terminal output, make sure its shell runs
   // (a chat opened again from history, T-081) and give that shell the pane's size (T-080).
@@ -2539,6 +2570,7 @@ export function App() {
       disabled={!sessionId || busyElsewhere}
       files={tree}
       context={contextUsage}
+      chatId={activeThreadId}
       onOpenFile={(p) => void openFile(p)}
       spend={spend}
     />
@@ -2694,12 +2726,16 @@ export function App() {
   );
 
   const chatHidden = shellView === "hidden";
-  const showHistory = !chatHidden && !historyHidden;
+  const showHistory = !chatHidden && !historyOff;
 
   function toggleHistory() {
     if (chatHidden) {
       setHistoryHidden(false);
       setShellView("chat");
+      return;
+    }
+    if (historyFolded) {
+      setHistoryKept(true);
       return;
     }
     setHistoryHidden((v) => !v);
@@ -2782,7 +2818,7 @@ export function App() {
     fileShown: Boolean(shownTarget),
     explorerOpen,
     chatShown: !chatHidden,
-    agentsShown: !historyHidden,
+    agentsShown: !historyOff,
     panelOpen,
     previewOpen: panelOpen && panelTab === "preview",
     ...(coreOn ? { metrics: { open: showMetrics && !chatHidden } } : {}),
@@ -2794,12 +2830,12 @@ export function App() {
   return (
     <LangContext.Provider value={appearance.lang}>
     <div
-      className={`app view-${shellView}${!chatHidden && historyHidden ? " no-history" : ""}${panelOpen ? " pane-open" : ""}${
+      className={`app view-${shellView}${!chatHidden && historyOff ? " no-history" : ""}${panelOpen ? " pane-open" : ""}${
         panelOpen && paneMax && !chatHidden ? " pane-max" : ""
       }`}
       data-wp={appearance.wallpaper}
       data-blur={appearance.blur ? "on" : "off"}
-      style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneWidth}px` } as CSSProperties}
+      style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneShown}px` } as CSSProperties}
     >
       <TooltipLayer />
       {lightbox ? (
@@ -2873,7 +2909,7 @@ export function App() {
               onArchive={archiveThread}
               onFork={(id) => void forkThread(id)}
               forkDisabled={busy}
-              historyHidden={historyHidden}
+              historyHidden={historyOff}
               onToggleHistory={toggleHistory}
             />
           ) : null}

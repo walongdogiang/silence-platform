@@ -402,16 +402,47 @@ function capitalizeVerb(v: string): string {
   return v.charAt(0).toUpperCase() + v.slice(1);
 }
 
-export function countExplored(steps: NarrateStep[]): { files: number; searches: number } {
-  let files = 0;
-  let searches = 0;
+/** What a turn did, for the "Explored … · Edited … · Ran …" line (T-220: commands are not files). */
+export interface ActivityCounts {
+  files: number;
+  searches: number;
+  edits: number;
+  commands: number;
+}
+
+/** Same order as `narrateToolLive`, so a tool counts as what its step says (T-220: commands are not files). */
+function toolKind(name: string): keyof ActivityCounts | null {
+  const n = name.toLowerCase();
+  if (n === "proc_start") return "commands";
+  if (n.startsWith("proc_") || n === "http_check" || n.startsWith("browser_")) return null;
+  if (/grep|search|rg|glob|find/.test(n)) return "searches";
+  if (READ_RE.test(n)) return "files";
+  if (/todo/.test(n)) return null;
+  if (/write|edit|apply|patch|str_replace|create/.test(n)) return "edits";
+  if (/shell|bash|cmd|exec|terminal/.test(n)) return "commands";
+  return null;
+}
+
+export function countToolNames(names: string[]): ActivityCounts {
+  const c: ActivityCounts = { files: 0, searches: 0, edits: 0, commands: 0 };
+  for (const name of names) {
+    const k = toolKind(name);
+    if (k) c[k] += 1;
+  }
+  return c;
+}
+
+/** Counts from steps (live or past verbs) when the turn has no tool output to count. */
+export function countExplored(steps: NarrateStep[]): ActivityCounts {
+  const c: ActivityCounts = { files: 0, searches: 0, edits: 0, commands: 0 };
   for (const s of steps) {
     const v = s.verb.toLowerCase();
-    if (/search|grep/.test(v)) searches += 1;
-    else if (/read|edit|wrote|writing|test/.test(v)) files += 1;
-    else if (/explor/.test(v)) files += 1;
+    if (/search|grep/.test(v)) c.searches += 1;
+    else if (/^(ran|running|test|started|starting)/.test(v)) c.commands += 1;
+    else if (/^(edit|wrote|writing)/.test(v) && !/plan/.test(v)) c.edits += 1;
+    else if (/^read(ing)?$/.test(v) || /explor/.test(v)) c.files += 1;
   }
-  return { files, searches };
+  return c;
 }
 
 export function newCheckpointId(): string {
