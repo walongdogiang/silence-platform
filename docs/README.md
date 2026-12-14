@@ -72,6 +72,7 @@ Tên package dùng `silence-*` / `@silence/*`, không bắt đầu bằng số `
 | [security/backlog.md](security/backlog.md) | Việc bảo mật cố ý chưa làm: duyệt trước theo plan, nhóm deploy, allowlist domain, sandbox mạng, policy workspace — kèm điều kiện để làm | Trước khi làm tiếp bảo mật/quyền; tránh làm sớm |
 | [security/risk-catalog.md](security/risk-catalog.md) | Bảng mã rủi ro: lệnh nào chặn / hỏi / tự chạy | Thêm hoặc đổi luật trong `packages/core/policy/default_policy.yaml` |
 | [testing-e2e.md](testing-e2e.md) | Test end-to-end Studio bằng Playwright: lệnh, AI giả, test Claude thật, cô lập dữ liệu | Kiểm Studio thật sau khi sửa UI/lõi; thêm test e2e |
+| [ci.md](ci.md) | CI: workflow nào chạy khi nào, bộ lọc `code`/`studio_docs`, `ci-ok`, `main-guard`, ruleset `main` | Sửa workflow, CI đỏ, thêm test TS đọc file docs |
 
 ## Giao diện
 

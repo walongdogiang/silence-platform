@@ -8,7 +8,7 @@ code:
   - scripts/pr-merge.mjs
   - scripts/todo-owner.mjs
   - scripts/todo-hook.mjs
-  - .claude/skills/todo/SKILL.md
+  - .claude/skills/todo/reference.md
 ---
 # ADR 0006 — Điều phối nhiều phiên: sổ sự kiện chung, master tuỳ chọn
 

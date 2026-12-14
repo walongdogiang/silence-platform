@@ -713,7 +713,7 @@ test("claim lần hai trong worktree ghi lại worktree và nhánh (trước đ�
 
 test("ví dụ trong skill todo và mẫu việc cha khớp với script (T-039)", async () => {
   const { readFileSync: rf } = await import("node:fs");
-  const skill = rf(new URL("../.claude/skills/todo/SKILL.md", import.meta.url), "utf8");
+  const skill = rf(new URL("../.claude/skills/todo/reference.md", import.meta.url), "utf8");
   const line = skill.match(/^\s*`(- \[ \] T-070\.2 [^`]+)`/m)?.[1];
   assert.ok(line, "skill có dòng ví dụ ## Việc con");
   assert.deepEqual(children(`## Việc con\n\n${line}\n`).map((k) => [k.id, k.link, k.blockedBy]), [["T-070.2", "T-070.2-core-fs.md", ["T-070.1"]]]);

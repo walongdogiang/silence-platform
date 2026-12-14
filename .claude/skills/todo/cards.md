@@ -11,7 +11,7 @@ Dùng khi agent trình bày việc, review đóng việc, hỏi dọn worktree, 
 - **Không bịa**: thiếu thông tin thì ghi "chưa rõ"; mục không có nội dung thì bỏ hẳn.
 - **Từ thường trước, mã sau**: tên file, lệnh chỉ khi user cần dùng.
 - **Câu hỏi cuối có lựa chọn đánh số**, để user trả lời một chữ. Thẻ không chờ quyết định thì không có câu hỏi.
-- **Icon chú ý** theo `CLAUDE.md` → **Icon chú ý**: `⚠️ **Lưu ý**`, `👉 **Bạn làm**`, `➡️ **Tiếp:**`, `❓ **Bạn chọn:**`. Biểu tượng ở tiêu đề thẻ (📋 ✅ 🧹 🏁) giữ nguyên.
+- **Icon chú ý**: luật ở `CLAUDE.md` → **Icon chú ý**. Biểu tượng ở tiêu đề thẻ (📋 ✅ 🧹 🏁) giữ nguyên.
 - Viết bằng Markdown thật (in đậm, gạch đầu dòng, bảng), không bọc trong khối code.
 
 ## Khung chung
@@ -58,7 +58,7 @@ Hỏi user trước khi một chat sửa file mà chat khác đang sửa dở.
 ❓ **Bạn chọn:** 1) Bắt đầu 2) Để sau 3) Xem việc khác
 ```
 
-Việc tiếp theo là **việc cha** (SKILL → **Việc cha / việc con**): tiêu đề thẻ ghi mã con kế tiếp (`T-070.3`), các mục nội dung nói về việc con đó; thêm một mục **Việc con** ngay sau Tóm tắt:
+Việc tiếp theo là **việc cha** (`reference.md` → **Việc cha / việc con**): tiêu đề thẻ ghi mã con kế tiếp (`T-070.3`), các mục nội dung nói về việc con đó; thêm một mục **Việc con** ngay sau Tóm tắt:
 
 ```
 **Việc con**
@@ -100,7 +100,7 @@ Nên đóng: 8/8 tiêu chí đạt, không còn gì dở.
 
 ## 3. Dọn worktree — đầu phiên có thư mục thừa
 
-Kiểm từng thư mục theo 3 điều kiện ở skill `todo` → **Nguyên tắc** → **Dọn worktree** (sạch; không commit ngoài `origin/main`; không chat khác giữ). Thư mục đạt cả 3 thì agent **tự xoá, không hỏi**, báo một dòng `Đã dọn: todo-owner-msg, 5ilence-wt2 (sạch, đã lên main).` Thẻ dưới chỉ dành cho thư mục **không đạt**, kèm lý do; chỉ xoá đúng thư mục user chọn.
+Điều kiện tự xoá: skill `todo` → **Nguyên tắc** → **Dọn worktree** (`scripts/worktree-clean.mjs` kiểm). Thư mục đạt cả 3 thì agent **tự xoá, không hỏi**, báo một dòng `Đã dọn: todo-owner-msg, 5ilence-wt2 (sạch, đã lên main).` Thẻ dưới chỉ dành cho thư mục **không đạt**, kèm lý do; chỉ xoá đúng thư mục user chọn.
 
 ```
 **🧹 Dọn worktree · 2 thư mục cần bạn xem**
@@ -138,7 +138,7 @@ Không có câu hỏi, trừ khi có Phát sinh chờ user chọn thêm vào Lat
 
 ## 5. Dòng trạng thái — cuối mỗi lượt có làm việc
 
-Một dòng ở cuối tin; tin có dòng ❓ **Bạn chọn** thì đặt dòng này ngay trước nó. Điều kiện từng loại: `CLAUDE.md` → **Kết thúc lượt**. Thẻ 4 đã mở bằng 🏁 thì không cần thêm dòng này.
+Mẫu cho luật `CLAUDE.md` → **Kết thúc lượt** (vị trí, điều kiện từng loại, dòng ➡️ sau 🏁 đều ở đó). Thẻ 4 đã mở bằng 🏁 thì không cần thêm dòng này.
 
 ```
 🏁 Đã xong T-072: PR #97 đã merge.
@@ -147,5 +147,4 @@ Một dòng ở cuối tin; tin có dòng ❓ **Bạn chọn** thì đặt dòng
 ⛔ Chờ bạn T-072: duyệt merge PR #97 (đụng CLAUDE.md)?
 ```
 
-- Dòng `➡️ **Tiếp:**` luôn có sau 🏁, tách riêng, kể cả khi bước kế chỉ là `/todo` mở việc mới (`CLAUDE.md` → **Kết thúc lượt**); nơi làm (và model khi cần) nằm trong nhãn in đậm: `(chat này)` hoặc `(chat mới, Opus)`.
 - `n/m` đếm ô đã tick trong **Tiêu chí xong** của file việc, không ước lượng.
