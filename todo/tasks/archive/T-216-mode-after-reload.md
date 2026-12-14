@@ -2,7 +2,7 @@
 id: T-216
 title: Ô chọn chế độ giữ Plan / Ask sau khi trang Studio nạp lại
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [studio, core]
 size: S
@@ -10,7 +10,7 @@ model: sonnet          # effort medium
 model-build: sonnet    # effort medium
 depends: []
 branch: fix/T-216-mode-after-reload
-pr:
+pr: 323
 created: 2026-12-14
 updated: 2026-12-14
 ---
