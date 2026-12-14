@@ -147,6 +147,8 @@ export function Composer(props: {
   files?: string[];
   /** `session.context` của session hiện tại; null khi chưa có session. */
   context?: ContextUsage | null;
+  /** The open chat; the Context Usage panel closes when it changes. */
+  chatId?: string | null;
   onOpenFile?: (path: string) => void;
   /** Spend of the current session split by Auto slot (shown in the context report). */
   spend?: SlotSpend;
@@ -194,6 +196,8 @@ export function Composer(props: {
   const [tipY, setTipY] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [showUsage, setShowUsage] = useState(false);
+  const usageRef = useRef<HTMLDivElement>(null);
+  const ringRef = useRef<HTMLButtonElement>(null);
   const [picked, setPicked] = useState<string>(modeLabel(props.mode));
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -244,12 +248,16 @@ export function Composer(props: {
   }, [modelOpen]);
 
   useEffect(() => {
-    if (!modeOpen && !modelOpen && !filesOpen) return;
+    /* T-220: the Context Usage panel closes like the menus (Esc, a click elsewhere), not only by its own button. */
+    if (!modeOpen && !modelOpen && !filesOpen && !showUsage) return;
     function onDoc(e: MouseEvent) {
       const t = e.target as Node;
       if (!modeRef.current?.contains(t)) setModeOpen(false);
       if (!modelRef.current?.contains(t)) setModelOpen(false);
       if (!filesRef.current?.contains(t)) setFilesOpen(false);
+      if (!usageRef.current?.contains(t) && !ringRef.current?.contains(t) && !filesRef.current?.contains(t)) {
+        setShowUsage(false);
+      }
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -265,7 +273,12 @@ export function Composer(props: {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [modeOpen, modelOpen, filesOpen]);
+  }, [modeOpen, modelOpen, filesOpen, showUsage]);
+
+  /* Another chat: its usage is another story, so the panel closes (T-220). */
+  useEffect(() => {
+    setShowUsage(false);
+  }, [props.chatId]);
 
   function pick(id: (typeof MODES)[number]["id"]) {
     setPicked(id);
@@ -383,10 +396,9 @@ export function Composer(props: {
   return (
     <div className="composer-stack">
       {showUsage ? (
-        <div className="ctx-report">
+        <div className="ctx-report" ref={usageRef}>
           <div className="ctx-report-head">
             <b>{t("ctx.title")}</b>
-            <span>{t("ctx.viewReport")}</span>
             <button type="button" className="ctx-report-close" title={t("common.close")} onClick={() => setShowUsage(false)}>
               <Minus size={14} />
             </button>
@@ -857,6 +869,7 @@ export function Composer(props: {
         </div>
         <button
           type="button"
+          ref={ringRef}
           className={`composer-tool ctx-${ctxLevel}${showUsage ? " on" : ""}`}
           data-tip={contextTip(ctx, t)}
           aria-label={t("ctx.show")}

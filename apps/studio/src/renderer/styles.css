@@ -2165,9 +2165,11 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .composer-row { display: flex; align-items: center; gap: 8px; }
 /* Settings row under the input box (T-139): mode, permission, worktree · AI·model·effort, context ring. */
 .composer-bar { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 6px 14px 10px; }
-.composer-bar > .mode-dd:has(.model-trigger) { min-width: 0; flex: 0 1 auto; }
+/* T-220: keep a few characters so the AI·model·effort button truncates with "…" instead of shrinking to nothing. */
+.composer-bar > .mode-dd:has(.model-trigger) { min-width: 5rem; flex: 0 1 auto; }
 .composer-bar .mode-trigger, .composer-bar .perm-readonly { white-space: nowrap; flex: none; }
 .composer-bar .model-trigger { max-width: 100%; }
+.composer-bar > .composer-tool { flex: none; }
 /* The model picker sits at the right end of the row, so its menu opens leftward. */
 .composer-bar .model-menu { left: auto; right: 0; }
 .composer-spacer { flex: 1; min-width: 0; }

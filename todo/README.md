@@ -16,11 +16,12 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-220
+Mã tiếp theo: T-226
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-220 Sửa lỗi hiển thị chat: chat bị ép khi mở pane, tóm tắt lượt sai, bảng Context Usage không đóng · [chi tiết](tasks/T-220-ui-display-fixes.md)
 
 
 
@@ -40,6 +41,10 @@ Mã tiếp theo: T-220
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+- T-221 Tách nghĩa màu (accent / đang chờ / nguy hiểm) và tương phản giao diện sáng · [chi tiết](tasks/T-221-color-semantics.md)
+- T-222 Thống nhất chữ và nhãn: Chat, chế độ, chip ô nhập, đồ chưa làm · [chi tiết](tasks/T-222-labels-and-copy.md)
+- T-223 Nút trong thẻ đồng bộ · blocked-by: T-221 · [chi tiết](tasks/T-223-card-buttons.md)
+- T-224 Ctrl+K: hộp tìm nhanh để nhảy tới chat và vài lệnh · [chi tiết](tasks/T-224-quick-open.md)
 
 
 
