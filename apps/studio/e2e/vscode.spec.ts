@@ -58,6 +58,29 @@ test("opens the folder and the viewed file", async () => {
   }
 });
 
+test("opens the file the agent couldn't edit, from the notice under the turn (T-218)", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-code-"));
+  const record = path.join(dir, "argv.json");
+  const studio = await launchStudio({ fakeAi: true, env: { [pathKey]: `${fakeVsCode(dir)}${path.delimiter}${cleanPath}` } });
+  try {
+    const { win, repo } = studio;
+    writeFileSync(path.join(repo, "index.js"), `require("fs").writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)))`);
+    // The user's own permission file: the agent may not write it (hard block), the user fixes it in VS Code.
+    const file = path.join(repo, ".claude", "settings.local.json");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, "{}\n");
+    const argv = () => (existsSync(record) ? readFileSync(record, "utf8") : "");
+
+    await studio.send("locked-file");
+    const notice = win.getByRole("region", { name: "File the agent couldn't edit" });
+    await notice.getByRole("button", { name: "Open in VS Code", exact: true }).click();
+    await expect.poll(argv).toBe(JSON.stringify([file]));
+  } finally {
+    await studio.dispose();
+    await removeTemp(dir);
+  }
+});
+
 test("no button without VS Code", async () => {
   const studio = await launchStudio({ fakeAi: true, env: { [pathKey]: cleanPath } });
   try {

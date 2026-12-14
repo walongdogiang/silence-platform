@@ -290,7 +290,7 @@ Lõi từ chối một lệnh ghi/sửa file (sự kiện `file_blocked`, T-218:
 - Một dòng mỗi file trong lượt; bị từ chối lại thì dòng mới thay dòng cũ (`blockedFiles.ts → addBlocked`).
 - Nội dung: icon khoá (`--warning`) · "The agent couldn't edit `<đường dẫn tương đối với thư mục chat>`" · "blocked by a safety rule" | "your deny rule" | "you declined". Luật cấm có thêm dòng nêu luật; chặn cứng không hiện lời giải thích của danh mục rủi ro (chưa phải chữ UI tiếng Anh).
 - Nút **Open in VS Code** (`VsCodeButton`, như DiffPane) mở đúng file trong thư mục chat; ẩn khi không có `code` trên PATH. File ngoài thư mục chat (vd `~/.claude/settings.json`): hiện đường dẫn đầy đủ và câu "Outside this chat's folder…", không có nút (main chỉ mở file trong thư mục). File chưa có trên đĩa: nút báo lỗi trong tooltip.
-- Không có khi Dừng, Ask/Plan, thẻ hết hạn. E2E: `e2e/blocked-file.spec.ts` (AI giả `locked-file`).
+- Không có khi Dừng, Ask/Plan, thẻ hết hạn. E2E: `e2e/blocked-file.spec.ts` (AI giả `locked-file`); bấm nút mở đúng file: `e2e/vscode.spec.ts` (VS Code giả ghi lại tham số).
 
 ## Thẻ câu hỏi
 
