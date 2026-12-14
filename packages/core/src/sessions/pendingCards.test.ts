@@ -209,3 +209,18 @@ describe("the plan waiting for approval after Studio's page reloads (T-214)", ()
     expect(await t.plans()).toEqual([]);
   });
 });
+
+describe("each chat's work mode after Studio's page reloads (T-216)", () => {
+  it("returns the mode the core holds, only for this client's chats", async () => {
+    const t = setup();
+    const { session_id: planning } = await t.main.c.call<{ session_id: string }>("session.create", { workspace: t.ws, mode: "plan" });
+    const { session_id: asking } = await t.main.c.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.main.c.call("session.set_mode", { session_id: asking, mode: "ask" });
+    type WithModes = { modes: Array<{ session_id: string; mode: string }> };
+    expect((await t.main.c.call<WithModes>("session.pending", {})).modes).toEqual([
+      { session_id: planning, mode: "plan" },
+      { session_id: asking, mode: "ask" },
+    ]);
+    expect((await client(t.core).c.call<WithModes>("session.pending", {})).modes).toEqual([]);
+  });
+});

@@ -22,6 +22,8 @@ Mã tiếp theo: T-217
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-216 Ô chọn chế độ giữ Plan / Ask sau khi trang Studio nạp lại · [chi tiết](tasks/T-216-mode-after-reload.md)
+
 
 
 
@@ -44,7 +46,6 @@ Mã tiếp theo: T-217
 
 ## Later
 
-- T-216 Ô chọn chế độ giữ Plan / Ask sau khi trang Studio nạp lại: giờ về "Agent" dù chat đang ở Plan, gõ góp ý thẳng vào ô nhập thì agent được sửa file thay vì sửa plan. Phát sinh T-214 · model: sonnet
 - T-215 [kit] Thẻ việc, cổng duyệt và file task ghi cả effort (low/medium/high/xhigh) cạnh model cho design và build (field `effort:` / `effort-build:`); user nhờ ở T-214 · model: sonnet
 - T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus

@@ -38,6 +38,8 @@ Nút trigger mode: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/ic
 
 Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`; Ask chỉ đọc: `permissions/modes.ts::askModeAllows`). Hover mục menu hiện mô tả.
 
+Menu mode là một giá trị chung của cửa sổ: đổi chat không đổi nó. Trang Studio nạp lại (Ctrl+R, T-216) thì menu lấy mode lõi đang giữ cho chat mở đầu tiên (`session.pending` → `modes`), trừ khi user đã chọn mode hoặc đã gửi tin trước đó; lựa chọn chưa gửi tin nào thì lõi không biết nên không giữ. Lõi khởi động lại thì về Agent.
+
 | Mode | `mode` | Hành vi |
 | --- | --- | --- |
 | Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`); Engine Rust ép bằng `SessionMode::read_only`. Gõ yêu cầu sửa thì hiện gợi ý **Send with Agent**. |

@@ -1244,7 +1244,7 @@ export class SessionManager {
    * `session.pending` (T-213): what Studio's page needs again after it reloaded (Ctrl+R, or a crash): the
    * chats of this client with a user turn running or queued (a summary is not one), and the permission and
    * question cards still waiting, oldest first, each as its event was sent. A countdown card shows the
-   * seconds left. `plans` (T-214): plans shown and not yet answered. `seq`: the last `session.event`
+   * seconds left. `plans` (T-214): plans shown and not yet answered. `modes` (T-216): the work mode of each chat of this client. `seq`: the last `session.event`
    * number sent; the client's events up to it are in this answer, later ones are newer. Taken in one go (no await), so nothing changes in between.
    */
   pending(ctx: CallContext): {
@@ -1252,13 +1252,16 @@ export class SessionManager {
     running: Array<{ session_id: string; started_at: number }>;
     cards: Array<{ session_id: string; event: ClientEvent }>;
     plans: Array<{ session_id: string; markdown: string }>;
+    modes: Array<{ session_id: string; mode: Mode }>;
   } {
     const now = Date.now();
     const running: Array<{ session_id: string; started_at: number }> = [];
     const plans: Array<{ session_id: string; markdown: string }> = [];
     const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
+    const modes: Array<{ session_id: string; mode: Mode }> = [];
     for (const s of this.sessions.values()) {
       if (!s.clients.has(ctx)) continue;
+      modes.push({ session_id: s.id, mode: s.mode });
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
       if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
       for (const p of s.pending.values()) {
@@ -1274,7 +1277,7 @@ export class SessionManager {
       for (const [request_id, q] of s.questions) cards.push({ at: q.at, session_id: s.id, event: { type: "question", request_id, questions: q.questions } });
     }
     cards.sort((a, b) => a.at - b.at);
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes };
   }
 
   /** `session.running`: chats with a turn running, starting or queued (T-007: quitting from the tray asks first). */
