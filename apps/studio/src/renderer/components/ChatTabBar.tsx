@@ -173,7 +173,7 @@ export function ChatTabBar(props: {
         type="button"
         className="chat-tab-new"
         disabled={!props.canNew}
-        title={tr("history.newAgent")}
+        title={tr("history.newChat")}
         onClick={props.onNew}
       >
         <Plus size={15} strokeWidth={1.75} />

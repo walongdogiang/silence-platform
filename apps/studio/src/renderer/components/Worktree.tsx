@@ -151,12 +151,11 @@ export function WorktreeCard(props: {
 const MODES: {
   id: WorktreeMode;
   label: "wt.mode.auto" | "wt.mode.on" | "wt.mode.off";
-  short: "wt.short.auto" | "wt.short.on" | "wt.short.off";
   desc: "wt.mode.autoDesc" | "wt.mode.onDesc" | "wt.mode.offDesc";
 }[] = [
-  { id: "auto", label: "wt.mode.auto", short: "wt.short.auto", desc: "wt.mode.autoDesc" },
-  { id: "on", label: "wt.mode.on", short: "wt.short.on", desc: "wt.mode.onDesc" },
-  { id: "off", label: "wt.mode.off", short: "wt.short.off", desc: "wt.mode.offDesc" },
+  { id: "auto", label: "wt.mode.auto", desc: "wt.mode.autoDesc" },
+  { id: "on", label: "wt.mode.on", desc: "wt.mode.onDesc" },
+  { id: "off", label: "wt.mode.off", desc: "wt.mode.offDesc" },
 ];
 
 /**
@@ -183,18 +182,18 @@ export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMo
   }, [open]);
   const cur = MODES.find((m) => m.id === props.mode) ?? MODES[0]!;
   return (
-    <div className="mode-dd" ref={ref}>
+    <div className="mode-dd wt-dd" ref={ref}>
       <button
         type="button"
         className="mode-trigger perm-trigger wt-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${t("wt.menu")}: ${t(cur.label)}`}
+        aria-label={t(cur.label)}
         data-tip={`${t(cur.label)} · ${t(cur.desc)}`}
         onClick={() => setOpen((v) => !v)}
       >
         <GitBranch size={14} />
-        <span>{t(cur.short)}</span>
+        <span className="wt-trigger-label">{t(cur.label)}</span>
         <ChevronDown size={12} className={open ? "mode-chev open" : "mode-chev"} />
       </button>
       {open ? (

@@ -1,13 +1,9 @@
 import {
   ArrowUp,
-  Bug,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  FileText,
-  GitCompare,
-  ImagePlus,
   Infinity as InfinityIcon,
   List,
   Minus,
@@ -47,13 +43,11 @@ import {
 
 export type { SessionMode };
 
-/** Work modes. Debug and Review are shown but disabled until they are built (`mode: null`). */
+/** Work modes. */
 const MODES = [
   { id: "Ask", title: "Ask", mode: "ask", desc: "mode.askDesc", Icon: MessageCircle },
   { id: "Agent", title: "Agent", mode: "agent", desc: "mode.agentDesc", Icon: InfinityIcon },
   { id: "Plan", title: "Plan", mode: "plan", desc: "mode.planDesc", Icon: List },
-  { id: "Debug", title: "Debug", mode: null, desc: "mode.soon", Icon: Bug },
-  { id: "Review", title: "Review", mode: null, desc: "mode.soon", Icon: GitCompare },
 ] as const;
 
 /** "Claude Opus 5.5" → "Opus 5.5" for the compact trigger; other names unchanged. */
@@ -144,12 +138,10 @@ export function Composer(props: {
   /** Dừng lượt đang chạy (`session.abort`); nút Stop thay nút gửi khi `busy`. */
   onStop?: () => void;
   disabled: boolean;
-  files?: string[];
   /** `session.context` của session hiện tại; null khi chưa có session. */
   context?: ContextUsage | null;
   /** The open chat; the Context Usage panel closes when it changes. */
   chatId?: string | null;
-  onOpenFile?: (path: string) => void;
   /** Spend of the current session split by Auto slot (shown in the context report). */
   spend?: SlotSpend;
 }) {
@@ -194,7 +186,6 @@ export function Composer(props: {
   }, [sub]);
   const [hoverModel, setHoverModel] = useState<string | null>(null);
   const [tipY, setTipY] = useState(0);
-  const [filesOpen, setFilesOpen] = useState(false);
   const [showUsage, setShowUsage] = useState(false);
   const usageRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLButtonElement>(null);
@@ -209,7 +200,6 @@ export function Composer(props: {
   const modeRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLDivElement>(null);
   const modelSearchRef = useRef<HTMLInputElement>(null);
-  const filesRef = useRef<HTMLDivElement>(null);
   const current = MODES.find((m) => m.id === picked) ?? MODES[1];
   const selected = props.model === "auto" ? null : props.models.find((x) => x.id === props.model);
   const selectedName = selected ? modelName(selected) : null;
@@ -249,13 +239,12 @@ export function Composer(props: {
 
   useEffect(() => {
     /* T-220: the Context Usage panel closes like the menus (Esc, a click elsewhere), not only by its own button. */
-    if (!modeOpen && !modelOpen && !filesOpen && !showUsage) return;
+    if (!modeOpen && !modelOpen && !showUsage) return;
     function onDoc(e: MouseEvent) {
       const t = e.target as Node;
       if (!modeRef.current?.contains(t)) setModeOpen(false);
       if (!modelRef.current?.contains(t)) setModelOpen(false);
-      if (!filesRef.current?.contains(t)) setFilesOpen(false);
-      if (!usageRef.current?.contains(t) && !ringRef.current?.contains(t) && !filesRef.current?.contains(t)) {
+      if (!usageRef.current?.contains(t) && !ringRef.current?.contains(t)) {
         setShowUsage(false);
       }
     }
@@ -263,7 +252,6 @@ export function Composer(props: {
       if (e.key === "Escape") {
         setModeOpen(false);
         setModelOpen(false);
-        setFilesOpen(false);
         setShowUsage(false);
       }
     }
@@ -273,7 +261,7 @@ export function Composer(props: {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [modeOpen, modelOpen, filesOpen, showUsage]);
+  }, [modeOpen, modelOpen, showUsage]);
 
   /* Another chat: its usage is another story, so the panel closes (T-220). */
   useEffect(() => {
@@ -330,68 +318,11 @@ export function Composer(props: {
   useEffect(() => {
     if (images.length === 0) setPasteError(null);
   }, [images.length]);
-  const files = props.files ?? [];
-  const listed = files.slice(0, 12);
   const ctx = props.context ?? null;
   const ctxPct = contextPct(ctx);
   const ctxLevel = contextLevel(ctxPct);
   const ctxWindow = ctx?.window ?? 0;
   const usageRows = contextRows(ctx, t);
-
-  function toggleFiles() {
-    setFilesOpen((v) => !v);
-    setModeOpen(false);
-    setModelOpen(false);
-  }
-
-  const filesMenu = filesOpen ? (
-    <div className={`mode-menu files-menu${files.length ? "" : " files-menu-up"}`} role="menu">
-      {listed.map((p) => (
-        <button
-          key={p}
-          type="button"
-          role="menuitem"
-          className="mode-item files-item"
-          onClick={() => {
-            props.onOpenFile?.(p);
-            setFilesOpen(false);
-          }}
-        >
-          <FileText size={14} />
-          <span>{p.replace(/\\/g, "/").split("/").pop()}</span>
-        </button>
-      ))}
-      {files.length > listed.length ? (
-        <p className="files-empty">{t("files.more", { n: files.length - listed.length })}</p>
-      ) : null}
-      {listed.length === 0 ? <p className="files-empty">{t("files.none")}</p> : null}
-      {props.onImages ? (
-        <button
-          type="button"
-          role="menuitem"
-          className="mode-item files-item"
-          onClick={() => {
-            setFilesOpen(false);
-            pickRef.current?.click();
-          }}
-        >
-          <ImagePlus size={14} />
-          <span>{t("files.addImage")}</span>
-        </button>
-      ) : null}
-      <button
-        type="button"
-        role="menuitem"
-        className="mode-item files-usage-btn"
-        onClick={() => {
-          setShowUsage(true);
-          setFilesOpen(false);
-        }}
-      >
-        {t("ctx.show")}
-      </button>
-    </div>
-  ) : null;
 
   return (
     <div className="composer-stack">
@@ -466,17 +397,6 @@ export function Composer(props: {
         if (!noVision) props.onSend();
       }}
     >
-      {files.length > 0 ? (
-        <div className="composer-ctx">
-          <div className="mode-dd composer-files-dd" ref={filesRef}>
-            <button type="button" className="composer-files" aria-expanded={filesOpen} onClick={toggleFiles}>
-              <ChevronRight size={14} className={filesOpen ? "files-chev open" : "files-chev"} />
-              <span>{t(files.length === 1 ? "files.count1" : "files.count", { n: files.length })}</span>
-            </button>
-            {files.length > 0 ? filesMenu : null}
-          </div>
-        </div>
-      ) : null}
       {props.note ? (
         <div className="composer-note-bar" role="status">
           <span className="composer-note-chip">{t("perm.note.chip")}</span>
@@ -560,12 +480,11 @@ export function Composer(props: {
       <div className="composer-row">
         <span className="composer-spacer" />
         <div className="composer-tools">
-          <div className="mode-dd" ref={files.length ? undefined : filesRef}>
-            <button type="button" className="composer-tool" title={t("composer.files")} onClick={toggleFiles}>
+          {props.onImages ? (
+            <button type="button" className="composer-tool" title={t("composer.files")} aria-label={t("composer.files")} onClick={() => pickRef.current?.click()}>
               <Paperclip size={15} />
             </button>
-            {files.length === 0 ? filesMenu : null}
-          </div>
+          ) : null}
           {props.busy && props.onStop ? (
             <button
               type="button"
@@ -876,7 +795,6 @@ export function Composer(props: {
           aria-pressed={showUsage}
           onClick={() => {
             setShowUsage((v) => !v);
-            setFilesOpen(false);
           }}
         >
           <UsageRing pct={ctxPct} />

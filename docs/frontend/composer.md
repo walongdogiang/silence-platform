@@ -1,5 +1,5 @@
 ---
-description: Spec ô nhập chat — context usage, danh sách file, textarea, hàng cài đặt dưới ô (mode, quyền, worktree, AI · model · effort, vòng context), kẹp giấy và nút gửi.
+description: Spec ô nhập chat — context usage, ảnh dán, textarea, hàng cài đặt dưới ô (mode, quyền, worktree, AI · model · effort, vòng context), kẹp giấy và nút gửi.
 type: spec
 code:
   - apps/studio/src/renderer/components/Composer.tsx
@@ -17,22 +17,21 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 
 ## Cấu trúc (trên → dưới)
 
-1. **Context Usage panel** — chỉ khi bấm vòng gauge (hoặc mục "Show context usage" trong menu Files). Đóng như menu (T-220): Esc, bấm ra ngoài bảng và ngoài vòng gauge, đổi chat (prop `chatId`), nút − ở đầu bảng, hoặc bấm lại vòng gauge. Đầu bảng chỉ có tiêu đề và nút −.
-2. **Files + Review** — chỉ khi `files.length > 0` (tree workspace). Ẩn khi 0 Files.
-3. **Ảnh dán** — chỉ khi có ảnh (xem "Paste an image").
-4. **Textarea** — placeholder theo ngôn ngữ UI (`composer.placeholder` trong `i18n.ts`): EN `Plan, Build, / for skills, @ for context`, VI `Lập kế hoạch, xây dựng, / để dùng skill, @ để thêm ngữ cảnh`.
-5. **Hàng trong ô:** kẹp giấy + nút gửi/Dừng, sát phải.
-6. **Hàng cài đặt dưới ô** (`.composer-bar`, ngoài khung ô, T-139): mode · quyền · worktree (trái) · AI · model · effort và vòng context (phải). Menu mở lên trên, đè lên ô; menu model neo mép phải.
+1. **Context Usage panel** — chỉ khi bấm vòng gauge. Đóng như menu (T-220): Esc, bấm ra ngoài bảng và ngoài vòng gauge, đổi chat (prop `chatId`), nút − ở đầu bảng, hoặc bấm lại vòng gauge. Đầu bảng chỉ có tiêu đề và nút −.
+2. **Ảnh dán** — chỉ khi có ảnh (xem "Paste an image").
+3. **Textarea** — placeholder `Describe a task, / for skills, @ for context` (`composer.placeholder`; không dùng "Ask…" vì trùng tên mode Ask, T-222). Không còn chip "N Files" (cây workspace) trên ô (T-222): cây file xem ở Explorer.
+4. **Hàng trong ô:** kẹp giấy + nút gửi/Dừng, sát phải.
+5. **Hàng cài đặt dưới ô** (`.composer-bar`, ngoài khung ô, T-139): mode · quyền · worktree (trái) · AI · model · effort và vòng context (phải). Menu mở lên trên, đè lên ô; menu model neo mép phải.
 
 ## Mode
 
 Hai menu riêng, chọn độc lập: **cách làm việc** (mode, nút cam) và **mức quyền** (chế độ quyền, ngay sau).
 
-Thứ tự menu mode: **Ask → Agent → Plan → Debug → Review**. Icon: MessageCircle, Infinity, List, Bug, GitCompare. **Debug** và **Review** chưa làm: hiện trong menu nhưng mờ, không bấm được, tooltip "Coming soon"; không có mode id hay logic nào. Không còn MultiTask.
+Thứ tự menu mode: **Ask → Agent → Plan**. Icon: MessageCircle, Infinity, List. Màn chào của chat trống có đúng ba thẻ này, cùng mô tả (`mode.*Desc`). Mode chưa làm không hiện (T-222 gỡ Debug / Review mờ; "Review" còn trùng dòng Review người duyệt trong menu model). Không còn MultiTask.
 
 **Permission mode** (`components/PermModeMenu.tsx`), ngay sau menu mode: **Auto · Manual · Accept edits · Bypass permissions** (Auto là mặc định nhưng không ghi chữ "mặc định"), mô tả ở tooltip. Bypass mờ khi lõi TS chưa chạy (`core.status`); Bypass còn cần công tắc trong Settings → Quyền (bấm mục mờ mở Settings). Đang ở Bypass thì nút trigger **đỏ** thường trực. Chọn ở đây hay ở Settings là cùng một giá trị (`silence.permission.mode`), áp ngay cho phiên đang mở (`session.set_permission`) và gửi lại trước mỗi lượt. Ở **Ask** và **Plan** menu này đổi thành nhãn **Read-only** (mờ, không bấm, tooltip giải thích; T-139): lõi chỉ cho đọc ở hai mode này dù chế độ quyền là gì, nên chọn quyền không đổi được gì. Về Agent thì menu hiện lại đúng chế độ đã chọn. Chi tiết: `docs/security/permissions.md`.
 
-**Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền. Nút ghi ngắn (icon nhánh + **Auto** / **Always** / **Never**), tên đầy đủ ở tooltip và menu: **Worktree: auto** (mặc định; tách khi chat khác đang chạy hoặc để lại thay đổi chưa commit) · **always** · **never**. Chỉ hiện khi chat chưa có tin nào và không đang chạy (đổi thì Studio tạo lại session còn trống); gửi tin đầu tiên xong thì nút biến mất (T-139), chat chạy trong worktree thì dòng `WorktreeBanner` ở đầu chat ghi nhánh.
+**Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền. Nút ghi đủ tên (icon nhánh + **Worktree: auto** / **always** / **never**, T-222: chữ "Auto" trơn trùng chip quyền ngay bên cạnh); cửa sổ hẹp thì nút này co trước, cắt "…" (`.mode-dd.wt-dd`), nút AI · model · effort vẫn giữ 5rem và vòng context không bị đẩy. Mô tả ở tooltip và menu: **Worktree: auto** (mặc định; tách khi chat khác đang chạy hoặc để lại thay đổi chưa commit) · **always** · **never**. Chỉ hiện khi chat chưa có tin nào và không đang chạy (đổi thì Studio tạo lại session còn trống); gửi tin đầu tiên xong thì nút biến mất (T-139), chat chạy trong worktree thì dòng `WorktreeBanner` ở đầu chat ghi nhánh.
 
 Nút trigger mode: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/icon `--on-accent` (đen trên copper). Nút AI · model · effort ở cuối phải hàng cài đặt, **không viền**.
 
@@ -44,8 +43,7 @@ Menu mode là một giá trị chung của cửa sổ: đổi chat không đổi
 | --- | --- | --- |
 | Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`); Engine Rust ép bằng `SessionMode::read_only`. Gõ yêu cầu sửa thì hiện gợi ý **Send with Agent**. |
 | Plan | `plan` | Chỉ đọc + `submit_plan`. Lõi cưỡng chế ở mọi CLI (T-103.9). Nộp plan dừng lượt, chat vẫn ở Plan (Claude không còn tự thoát plan mode); Claude nộp rỗng thì banner lấy nội dung từ file plan Claude vừa ghi (`~/.claude/plans/*.md`, lõi cho ghi riêng file này) hoặc câu trả lời cuối; Codex/agy không có công cụ nộp plan nên câu trả lời cuối của lượt là plan. Banner: **Approve plan** (chuyển Agent và gửi tin "Plan approved — implement.") và **Comment / revise** (giữ Plan, model nộp lại plan). |
-| Agent / Code | `agent` | Đủ tool; ghi qua permission + diff. |
-| Debug, Review | không có | Chưa làm (mục mờ). |
+| Agent | `agent` | Đủ tool; ghi qua permission + diff. |
 
 Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" trong `chat.md`; gợi ý sang mode không còn trong menu bị bỏ qua). Mode chỉ đọc (Plan/Ask): không có `write`/`edit`/`shell`/`task`, chỉ MCP tool có `readOnlyHint`; Engine từ chối tool ghi kể cả khi model tự gọi. Sub-agent ghi file luôn đi qua permission + diff như agent chính. Mode được đồng bộ bằng `session.set_mode` trước mỗi `session.prompt`.
 
@@ -112,7 +110,7 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
 - Ba cách thêm, cùng đi qua `addFiles` → `imagesFromFiles` (`pastedImages.ts`):
   - **Ctrl+V** vào textarea. Chữ dán vẫn như cũ; clipboard có ảnh thì không dán chữ kèm.
   - **Kéo-thả** ảnh vào khung composer (viền `--accent` khi đang kéo).
-  - Menu kẹp giấy → **Add images…** (hộp thoại chọn file, nhiều ảnh).
+  - Bấm kẹp giấy (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh. Kẹp giấy không còn menu (T-222).
 - **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối.
 - Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khớp `crates/runtime/src/images.rs`.
 - Trước khi gửi ảnh, UI gọi `ping`: Engine protocol < `0.1.7` (build cũ, vd. chỉ renderer được hot-reload) bỏ qua `images` im lặng → báo lỗi "chưa nhận ảnh… chạy lại `pnpm studio`", trả lại chữ + ảnh.
@@ -128,7 +126,3 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
 - Nhiều ảnh trong cùng tin/composer: ←/→ (phím hoặc nút hai bên), đếm `2 / 3`.
 - Click ảnh: vừa khung ↔ kích thước thật (cuộn khi lớn hơn khung).
 - **Copy:** ảnh PNG vào clipboard (ảnh khác vẽ lại ra PNG). **Lưu:** hộp thoại lưu của Electron, tên `5ilence-image-<n>.<ext>`. Kết quả copy hiện ngay trên thanh lightbox.
-
-## Files menu
-
-Mở **lên** từ chip (khi có file; ô nhập nằm sát đáy cửa sổ nên mở xuống sẽ bị cắt) hoặc lên từ kẹp giấy (khi 0 file, chỉ usage). Nền `--surface-3` có bóng (không trùng nền ô nhập), cao tối đa `min(380px, 55vh)` rồi cuộn. “Show context usage” một dòng, `min-width: 240px`. Rule CSS viết `.mode-menu.files-menu` để thắng `.mode-menu` (khai báo sau, có `bottom`).

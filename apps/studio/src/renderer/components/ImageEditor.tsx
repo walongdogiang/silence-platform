@@ -3,11 +3,9 @@ import {
   Brush,
   Copy,
   Download,
-  Eraser,
   MessageSquarePlus,
   MoveUpRight,
   Redo2,
-  Scissors,
   Send,
   Square,
   Type,
@@ -457,21 +455,6 @@ export function ImageEditor(props: {
               <span>{tr(t.label)}</span>
             </button>
           ))}
-          <span className="ie-tools-sep" aria-hidden />
-          <button type="button" className="ie-tool" disabled title={tr("ie.noEditModel")}>
-            <span className="ie-tool-ico">
-              <Scissors size={18} />
-            </span>
-            <span>{tr("ie.removeBg")}</span>
-            <em>{tr("common.notWired")}</em>
-          </button>
-          <button type="button" className="ie-tool" disabled title={tr("ie.noEditModel")}>
-            <span className="ie-tool-ico">
-              <Eraser size={18} />
-            </span>
-            <span>{tr("ie.eraseObject")}</span>
-            <em>{tr("common.notWired")}</em>
-          </button>
         </div>
       </div>
       {askDiscard ? (

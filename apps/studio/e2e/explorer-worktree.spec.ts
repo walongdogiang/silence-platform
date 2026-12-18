@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "./fixtures";
+import { expect, test, newChatButton } from "./fixtures";
 
 test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   const { win, repo } = studio;
@@ -33,7 +33,7 @@ test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   await expect(win.getByText("FROM_THE_WORKTREE")).toBeVisible();
 
   // A second chat runs in the opened folder: tree and open file go back to it.
-  await win.getByRole("button", { name: "New Agent" }).first().click();
+  await newChatButton(win).click();
   await expect(inMain).toBeVisible();
   await expect(inChat).toHaveCount(0);
   await expect(copyMark).toHaveCount(0);

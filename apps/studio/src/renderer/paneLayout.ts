@@ -17,13 +17,13 @@ export function loadPaneWidth(raw: string | null, windowWidth: number): number {
 
 /** Narrowest chat column that still fits the settings row under the input box (T-220). */
 export const CHAT_MIN = 420;
-/** Width of the Agents bar (`--context-w` in styles.css: 310px, 240px at 1280px and below). */
+/** Width of the chat history bar (`--context-w` in styles.css: 310px, 240px at 1280px and below). */
 export function historyWidth(windowWidth: number): number {
   return windowWidth <= 1280 ? 240 : 310;
 }
 
 /**
- * Whether the open pane would leave the chat narrower than `CHAT_MIN` with the Agents bar shown (T-220).
+ * Whether the open pane would leave the chat narrower than `CHAT_MIN` with the chat history bar shown (T-220).
  * Then the bar folds for as long as the pane is open; the user's own show/hide choice is not touched.
  */
 export function historySqueezed(w: { window: number; explorer: number; history: number; pane: number }): boolean {

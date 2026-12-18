@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, newChatButton } from "./fixtures";
 
 // T-177: a chat asking a question in the background shows in the titlebar chip and in the history
 // row (with the question), and the chip's list opens that chat on its question card.
@@ -11,7 +11,7 @@ test("attention chip: a background chat's question is counted, shown and one cli
   await expect(chip).toHaveText("1 waiting");
 
   // Open a second chat: the first one keeps waiting in the background.
-  await win.getByRole("button", { name: "New Agent" }).first().click();
+  await newChatButton(win).click();
   await expect(win.getByRole("main").getByRole("tab")).toHaveCount(2);
   await expect(card).toHaveCount(0);
   await expect(chip).toHaveText("1 waiting");

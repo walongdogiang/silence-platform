@@ -8,7 +8,9 @@ import {
   RefreshCw,
   TextSelect,
   Circle,
-  Code2,
+  Infinity as InfinityIcon,
+  List,
+  MessageCircle,
   Copy,
   FolderOpen,
   Info,
@@ -95,8 +97,9 @@ import { addReplyBlock } from "../replyText";
 import { MessageMenu, type MenuAt, type MessageMenuItem } from "./MessageMenu";
 
 const MODES = [
-  { id: "Plan", title: "Plan", desc: "hub.planDesc", Icon: ListChecks },
-  { id: "Code", title: "Code", desc: "hub.codeDesc", Icon: Code2 },
+  { id: "Ask", title: "Ask", desc: "mode.askDesc", Icon: MessageCircle },
+  { id: "Agent", title: "Agent", desc: "mode.agentDesc", Icon: InfinityIcon },
+  { id: "Plan", title: "Plan", desc: "mode.planDesc", Icon: List },
 ] as const;
 
 const PROMPTS: MsgKey[] = ["hub.prompt1", "hub.prompt2", "hub.prompt3"];

@@ -72,7 +72,6 @@ const composer = (
     model="auto"
     models={[]}
     onModel={noop}
-    files={["src/a.ts"]}
     busy={false}
     disabled={false}
   />
@@ -165,7 +164,7 @@ describe("UI language sweep", () => {
   it("shows the English labels", () => {
     expect(inLang("en", pane)).toContain("Explored 1 file");
     expect(inLang("en", history)).toContain("New chat");
-    expect(inLang("en", composer)).toContain("Plan, Build, / for skills, @ for context");
+    expect(inLang("en", composer)).toContain("Describe a task, / for skills, @ for context");
   });
 
   it("delete dialog and undo toast show the countdown", () => {

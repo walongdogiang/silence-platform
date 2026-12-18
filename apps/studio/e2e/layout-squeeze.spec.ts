@@ -2,15 +2,15 @@ import { expect, test } from "./fixtures";
 
 // T-220: three display bugs seen on the real app at 1366×728.
 // 1. Opening the pane left the chat ~290px wide and the AI·model·effort button shrank to nothing:
-//    now the Agents bar folds while the pane is open, and the button keeps a minimum width.
+//    now the chat history bar folds while the pane is open, and the button keeps a minimum width.
 // 2. A turn that only ran a command said "Explored 1 file".
 // 3. The Context Usage panel ignored Esc, clicks elsewhere and a chat change.
 
-test("opening the pane folds the Agents bar; the model button stays", async ({ studio }) => {
+test("opening the pane folds the chat history bar; the model button stays", async ({ studio }) => {
   const { win, app } = studio;
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1366, 728));
-  const hideAgents = win.getByRole("button", { name: "Hide Agents bar" });
-  const showAgents = win.getByRole("button", { name: "Show Agents bar" });
+  const hideAgents = win.getByRole("button", { name: "Hide chat history" });
+  const showAgents = win.getByRole("button", { name: "Show chat history" });
   const model = win.getByRole("button", { name: "AI, model and effort" });
   await expect(hideAgents).toBeVisible();
 
@@ -20,6 +20,8 @@ test("opening the pane folds the Agents bar; the model button stays", async ({ s
   await expect(showAgents).toBeVisible();
   await expect(model).toBeVisible();
   expect((await model.boundingBox())?.width ?? 0).toBeGreaterThan(80);
+  // T-222: the spelled-out worktree chip gives way first; the context ring stays in the row.
+  await expect(win.getByRole("button", { name: "Show context usage" })).toBeVisible();
 
   // Shown by hand: it stays while the pane is open.
   await showAgents.click();
