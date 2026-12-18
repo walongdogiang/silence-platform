@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-228
+Mã tiếp theo: T-229
 
 ## Now
 
@@ -40,6 +40,7 @@ Mã tiếp theo: T-228
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+- T-228 Tách worktree khi AI cần ghi: lượt bắt đầu chỉ đọc ở repo chính, lệnh ghi đầu tiên thì dừng mềm, tách worktree, mở lại phiên ở đó, làm tiếp; bài thử 3 CLI ở design; làm trong Claude CLI · model: opus · [chi tiết](tasks/T-228-split-on-write.md)
 - T-223 Nút trong thẻ đồng bộ · blocked-by: T-221 · [chi tiết](tasks/T-223-card-buttons.md)
 - T-224 Ctrl+K: hộp tìm nhanh để nhảy tới chat và vài lệnh · [chi tiết](tasks/T-224-quick-open.md)
 
