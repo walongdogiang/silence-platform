@@ -2,7 +2,7 @@
 id: T-222
 title: Thống nhất chữ và nhãn: Chat, chế độ, chip ô nhập, đồ chưa làm
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [studio]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: feat/T-222-labels-and-copy
-pr:
+pr: 344
 created: 2026-12-14
 updated: 2026-12-19
 ---

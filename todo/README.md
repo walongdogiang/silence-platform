@@ -21,7 +21,6 @@ Mã tiếp theo: T-228
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-222 Thống nhất chữ và nhãn: Chat, chế độ, chip ô nhập, đồ chưa làm · [chi tiết](tasks/T-222-labels-and-copy.md)
 
 
 
