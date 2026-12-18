@@ -1922,15 +1922,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   background: var(--surface-2);
   overflow: visible;
 }
-.composer-ctx {
-  /* Own stacking layer above the textarea and the mode row, so the Files menu (opening downward)
-     covers them instead of being painted under them. */
-  position: relative;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 /* Ảnh dán vào composer: thumbnail 56px, nút × ở góc. */
 .composer-images,
 .msg-images { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2081,68 +2072,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .msg-ref-images img { display: block; max-width: 240px; max-height: 180px; object-fit: contain; border-radius: var(--radius-sm); border: 1px solid var(--border-ui); background: repeating-conic-gradient(rgba(127, 127, 127, 0.12) 0% 25%, transparent 0% 50%) 50% / 16px 16px; }
 .msg-ref-images figcaption { color: var(--text-muted); font-size: var(--font-size-xs); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-images-note { display: block; margin-bottom: 4px; color: var(--text-muted); font-size: var(--font-size-sm); }
-.composer-files {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  text-align: left;
-}
-.composer-files-dd { flex: 1; min-width: 0; }
-.composer-files-dd .composer-files { width: 100%; }
-.composer-files:hover,
-.composer-files[aria-expanded="true"] { color: var(--text-primary); background: var(--surface-hover); }
-/* `.mode-menu.` raises specificity over `.mode-menu` (later in this file): a `top` here plus its `bottom`
-   once squeezed the list to ~0px (items overflowed it, drawn as if under the composer). Opens upward:
-   the composer sits at the bottom of the window, a downward list would be cut off. */
-.mode-menu.files-menu {
-  top: auto;
-  bottom: calc(100% + 6px);
-  left: 0;
-  min-width: 240px;
-  width: max-content;
-  max-width: min(360px, 70vw);
-  max-height: min(380px, 55vh);
-  overflow: auto;
-  z-index: 40;
-  /* Not the composer's own surface: the list must read as a layer on top of it. */
-  background: var(--surface-3);
-  box-shadow: 0 10px 28px color-mix(in srgb, #000 45%, transparent);
-}
-.mode-menu.files-menu-up {
-  top: auto;
-  bottom: calc(100% + 6px);
-  right: 0;
-  left: auto;
-}
-.files-item { grid-template-columns: 16px minmax(0, 1fr); }
-.files-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-empty {
-  margin: 0;
-  padding: 8px 10px;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-.files-usage-btn {
-  grid-template-columns: minmax(0, 1fr);
-  margin-top: 4px;
-  border-top: 1px solid var(--border-subtle);
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-  height: 32px;
-}
-.files-chev { transition: transform 0.15s ease; opacity: 0.85; }
-.files-chev.open { transform: rotate(90deg); }
 .ctx-usage {
   display: flex;
   flex-direction: column;
@@ -2182,12 +2111,16 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .composer-bar > .mode-dd:has(.model-trigger) { min-width: 5rem; flex: 0 1 auto; }
 .composer-bar .mode-trigger, .composer-bar .perm-readonly { white-space: nowrap; flex: none; }
 .composer-bar .model-trigger { max-width: 100%; }
+/* T-222: the worktree chip spells out "Worktree: auto" and gives way first in a narrow window ("…"),
+   before the AI·model·effort button (which keeps 5rem) and the context ring. */
+.composer-bar > .mode-dd.wt-dd { flex: 0 10 auto; min-width: 3.25rem; }
+.composer-bar .wt-trigger { flex: 0 1 auto; max-width: 100%; min-width: 0; }
+.composer-bar .wt-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .composer-bar > .composer-tool { flex: none; }
 /* The model picker sits at the right end of the row, so its menu opens leftward. */
 .composer-bar .model-menu { left: auto; right: 0; }
 .composer-spacer { flex: 1; min-width: 0; }
 .mode-dd { position: relative; flex: none; }
-.mode-dd.composer-files-dd { flex: 1; min-width: 0; }
 .mode-trigger {
   display: inline-flex;
   align-items: center;
@@ -2869,17 +2802,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   border: 0;
   background: var(--border-subtle);
 }
-.history-user {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  padding: 8px 8px 2px;
-  margin-top: 4px;
-  border-top: 1px solid var(--border-subtle);
-}
-.history-user b { display: block; font-size: var(--font-size-base); }
-.history-user small { color: var(--text-muted); font-size: var(--font-size-xs); }
 .card {
   background: var(--surface-2);
   border: 1px solid var(--border-ui);
@@ -3510,7 +3432,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .ie-color { width: 24px; height: 24px; padding: 0; border: 2px solid transparent; border-radius: 999px; cursor: pointer; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15); }
 .ie-color.on { box-shadow: 0 0 0 2px #161618, 0 0 0 4px rgba(255, 255, 255, 0.85); }
 .ie-tools { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; justify-content: center; }
-.ie-tools-sep { align-self: stretch; width: 1px; background: #333; }
 .ie-tool { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 64px; padding: 0; border: 0; background: none; color: #ddd; font-size: var(--font-size-xs); cursor: pointer; }
 .ie-tool-ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; background: #2a2a2d; }
 .ie-tool:hover:not(:disabled) .ie-tool-ico { background: #36363a; }

@@ -21,6 +21,7 @@ Mã tiếp theo: T-228
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-222 Thống nhất chữ và nhãn: Chat, chế độ, chip ô nhập, đồ chưa làm · [chi tiết](tasks/T-222-labels-and-copy.md)
 
 
 
@@ -40,7 +41,6 @@ Mã tiếp theo: T-228
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
-- T-222 Thống nhất chữ và nhãn: Chat, chế độ, chip ô nhập, đồ chưa làm · [chi tiết](tasks/T-222-labels-and-copy.md)
 - T-223 Nút trong thẻ đồng bộ · blocked-by: T-221 · [chi tiết](tasks/T-223-card-buttons.md)
 - T-224 Ctrl+K: hộp tìm nhanh để nhảy tới chat và vài lệnh · [chi tiết](tasks/T-224-quick-open.md)
 

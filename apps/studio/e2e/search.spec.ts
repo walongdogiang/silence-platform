@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, newChatButton } from "./fixtures";
 
 // T-180: the history's Search box also finds words in the chats' messages (core `session.search`);
 // clicking a hit opens that chat and scrolls to the message.
@@ -9,7 +9,7 @@ test("search finds a word in another chat's messages and opens that chat at it",
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 
   // A second chat becomes the open one.
-  await win.getByRole("button", { name: "New Agent" }).first().click();
+  await newChatButton(win).click();
   await expect(win.getByRole("main").getByRole("tab")).toHaveCount(2);
   await expect(win.getByText("How do you want to start?")).toBeVisible();
   await expect(async () => {

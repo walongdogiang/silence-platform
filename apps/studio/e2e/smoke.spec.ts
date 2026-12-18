@@ -6,7 +6,7 @@ test("send a message, get the reply, delete the chat", async ({ studio }) => {
   await expect(win.getByText("Fake reply: hello e2e")).toBeVisible();
   await expect(win.getByText(/^Worked/)).toBeVisible();
 
-  const agents = win.getByRole("complementary").filter({ has: win.getByRole("button", { name: "Hide Agents bar" }) });
+  const agents = win.getByRole("complementary").filter({ has: win.getByRole("button", { name: "Hide chat history" }) });
   await agents.getByText("Hello e2e").hover();
   await agents.getByRole("button", { name: "More actions" }).click();
   await win.getByRole("menuitem", { name: /^Delete/ }).click();

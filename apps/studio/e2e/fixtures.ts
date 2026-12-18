@@ -96,20 +96,28 @@ function makeRepo(root: string): string {
 
 /**
  * Get exactly one chat and return its composer. Opening a workspace starts a chat by itself
- * (App.tsx openWorkspace), so wait for that one; click New Agent only when none came (after a window
+ * (App.tsx openWorkspace), so wait for that one; click New chat only when none came (after a window
  * reload, or the core failed to create it). Clicking while the app's own chat is still on its way
  * makes two chats, and the second one takes the front (seen on CI).
  */
+/**
+ * The history bar's "New chat" button. Scoped to the bar and exact: an untitled chat's tab is also named
+ * "New chat", and its close button "Close New chat" (T-222).
+ */
+export function newChatButton(win: Page): Locator {
+  return win.locator("aside.history-panel").getByRole("button", { name: "New chat", exact: true });
+}
+
 export async function openNewChat(win: Page): Promise<Locator> {
   const main = win.getByRole("main");
   const tabs = main.getByRole("tab");
-  const composer = win.getByRole("textbox", { name: /Plan, Build/ });
+  const composer = win.getByRole("textbox", { name: /for skills, @ for context/ });
   const came = await tabs.first().waitFor({ timeout: 10_000 }).then(
     () => true,
     () => false,
   );
   if (!came) {
-    await main.getByRole("button", { name: "New Agent" }).click();
+    await newChatButton(win).click();
     await expect(tabs.first()).toBeVisible({ timeout: 20_000 });
   }
   await expect(composer).toBeVisible({ timeout: 10_000 });

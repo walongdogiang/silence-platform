@@ -337,7 +337,7 @@ export function App() {
   /** What the agent's headless browser shows (Browser tab); null = none open. */
   const [browserView, setBrowserView] = useState<BrowserView | null>(null);
   const [historyHidden, setHistoryHidden] = useState(() => localStorage.getItem("silence.shell.history") === "1");
-  /* T-220: the Agents bar folds while the pane would leave the chat too narrow; showing it by hand keeps it
+  /* T-220: the chat history bar folds while the pane would leave the chat too narrow; showing it by hand keeps it
    * shown until the pane closes. Neither is saved: `historyHidden` stays the user's own choice. */
   const [winWidth, setWinWidth] = useState(() => window.innerWidth);
   const [historyKept, setHistoryKept] = useState(false);
@@ -380,7 +380,6 @@ export function App() {
   };
   /** Chat modes from `session.pending`, waiting for the chat to be open: the answer can come first. */
   const [restoredModes, setRestoredModes] = useState<NonNullable<PendingSnapshot["modes"]> | null>(null);
-  const [tree, setTree] = useState<string[]>([]);
   const [file, setFile] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
   /** Line a `file:12` reference asked the changes panel to scroll to. */
@@ -1798,8 +1797,6 @@ export function App() {
     if (!dir) return;
     setWorkspace(dir);
     const liveId = await createLiveSession(dir);
-    const treeRes = (await window.silence.rpc("fs.tree", { workspace: dir, max_entries: 400 })) as { tree: string };
-    setTree(treeRes.tree.split("\n").filter(Boolean));
     beginThread(dir, liveId);
   }
 
@@ -2181,10 +2178,8 @@ export function App() {
       Ask: "ask",
       Plan: "plan",
       Agent: "agent",
-      Code: "agent",
     };
     if (byChip[chip]) setMode(byChip[chip]);
-    else if (chip === "More") openSettings();
   }
 
   const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
@@ -2568,10 +2563,8 @@ export function App() {
       busy={busyHere}
       onStop={() => void stop()}
       disabled={!sessionId || busyElsewhere}
-      files={tree}
       context={contextUsage}
       chatId={activeThreadId}
-      onOpenFile={(p) => void openFile(p)}
       spend={spend}
     />
   );

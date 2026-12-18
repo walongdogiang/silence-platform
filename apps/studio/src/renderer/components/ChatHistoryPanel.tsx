@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
-  Workflow, TerminalSquare } from "lucide-react";
+  TerminalSquare } from "lucide-react";
 import type { ChatAttention } from "../attention";
 import {
   useEffect,
@@ -515,7 +515,6 @@ export function ChatHistoryPanel(props: {
     setEditingId("");
     if (t && draft.trim() && draft.trim() !== t.title) props.onRename(id, draft);
   }
-  const [autoHint, setAutoHint] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const newestAt = useMemo(() => {
@@ -687,27 +686,17 @@ export function ChatHistoryPanel(props: {
         onClick={props.onNewChat}
       >
         <Sparkles size={15} />
-        {tr("history.newAgent")}
+        {tr("history.newChat")}
       </button>
       <label className="history-action history-search">
         <Search size={15} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("history.search")} />
       </label>
-      <button
-        type="button"
-        className="history-action"
-        title={tr("common.notWiredCap")}
-        onClick={() => setAutoHint(true)}
-      >
-        <Workflow size={15} />
-        {tr("history.automations")}
-      </button>
       <button type="button" className="history-action" onClick={props.onCustomize}>
         <SlidersHorizontal size={15} />
         {tr("history.customize")}
       </button>
-      <SoftScroll className="history-list" deps={[groups, archived, showArchived, q, autoHint, props.workspace, empty, props.activeId, now, msgs]}>
-        {autoHint && <p className="hint">{tr("history.automationsHint")}</p>}
+      <SoftScroll className="history-list" deps={[groups, archived, showArchived, q, props.workspace, empty, props.activeId, now, msgs]}>
         {!props.workspace && <p className="hint">{tr("history.noWorkspace")}</p>}
         {props.workspace && empty && !q && <p className="hint">{tr("history.empty")}</p>}
         {groups.map((g) => (
@@ -757,13 +746,6 @@ export function ChatHistoryPanel(props: {
           }
         />
       )}
-      <div className="history-user">
-        <span className="avatar">5</span>
-        <div>
-          <b>{tr("history.local")}</b>
-          <small>{tr("history.developer")}</small>
-        </div>
-      </div>
     </aside>
   );
 }

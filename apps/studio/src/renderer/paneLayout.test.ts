@@ -3,7 +3,7 @@ import { CHAT_MIN, fitPaneWidth, historySqueezed, PANE_MIN } from "./paneLayout"
 
 // T-220: opening the pane at 1366px left the chat ~290px wide and hid the model button.
 describe("historySqueezed", () => {
-  it("folds the Agents bar when the pane would leave the chat too narrow", () => {
+  it("folds the chat history bar when the pane would leave the chat too narrow", () => {
     // 1366 − Explorer 240 − Agents 310 − pane 520 = 296 < CHAT_MIN.
     expect(historySqueezed({ window: 1366, explorer: 240, history: 310, pane: 520 })).toBe(true);
     expect(historySqueezed({ window: 1100, explorer: 240, history: 240, pane: 360 })).toBe(true);
@@ -12,7 +12,7 @@ describe("historySqueezed", () => {
   it("keeps it when there is room, or when nothing would squeeze the chat", () => {
     expect(historySqueezed({ window: 1920, explorer: 240, history: 310, pane: 520 })).toBe(false);
     expect(historySqueezed({ window: 1366, explorer: 0, history: 310, pane: 520 })).toBe(false);
-    // Folding would not help: the chat is short of room even without the Agents bar.
+    // Folding would not help: the chat is short of room even without the chat history bar.
     expect(historySqueezed({ window: 900, explorer: 240, history: 240, pane: 520 })).toBe(true);
   });
 

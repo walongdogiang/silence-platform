@@ -29,7 +29,7 @@ describe("parseTip", () => {
   });
 
   it("turns the not-wired suffix into a note", () => {
-    expect(parseTip(translator("en")("composer.voice"), notes)).toEqual({ label: "Voice", note: "not wired yet" });
+    expect(parseTip("Voice (not wired yet)", notes)).toEqual({ label: "Voice", note: "not wired yet" });
   });
 
   it("handles note and shortcut together", () => {

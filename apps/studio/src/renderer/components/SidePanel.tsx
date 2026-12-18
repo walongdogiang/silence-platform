@@ -1,4 +1,4 @@
-import { AlertTriangle, ExternalLink, Maximize2, Minimize2, Plus, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { useT, type MsgKey } from "../i18n";
 import { SoftScroll } from "./SoftScroll";
@@ -6,15 +6,13 @@ import { isLocalUrl } from "../procs";
 import { shortUrl, type BrowserView } from "../browserView";
 import { clampPaneWidth } from "../paneLayout";
 
-export type PanelTab = "terminal" | "output" | "problems" | "debug" | "preview" | "browser";
+export type PanelTab = "terminal" | "output" | "preview" | "browser";
 
-const TABS: { id: PanelTab; label: MsgKey; live?: boolean }[] = [
-  { id: "terminal", label: "panel.terminal", live: true },
-  { id: "output", label: "panel.output", live: true },
-  { id: "preview", label: "panel.preview", live: true },
-  { id: "browser", label: "panel.browser", live: true },
-  { id: "problems", label: "panel.problems" },
-  { id: "debug", label: "panel.debug" },
+const TABS: { id: PanelTab; label: MsgKey }[] = [
+  { id: "terminal", label: "panel.terminal" },
+  { id: "output", label: "panel.output" },
+  { id: "preview", label: "panel.preview" },
+  { id: "browser", label: "panel.browser" },
 ];
 
 /** Pane column: outermost right column of the shell (Terminal, Output, Preview, …). */
@@ -80,18 +78,13 @@ export function SidePanel(props: {
               role="tab"
               aria-selected={props.tab === t.id}
               className={props.tab === t.id ? "active" : ""}
-              title={t.live ? tr(t.label) : `${tr(t.label)} (${tr("common.notWired")})`}
+              title={tr(t.label)}
               onClick={() => props.onTab(t.id)}
             >
               {tr(t.label)}
             </button>
           ))}
         </div>
-        {props.tab === "terminal" ? (
-          <button type="button" className="side-tab-icon" title={tr("panel.newTerminal")} disabled>
-            <Plus size={14} />
-          </button>
-        ) : null}
         <button
           type="button"
           className="side-tab-icon"
@@ -116,9 +109,6 @@ export function SidePanel(props: {
           </SoftScroll>
         ) : null}
         {props.tab === "browser" ? <BrowserPane view={props.browser ?? null} onOpen={props.onOpenUrl} /> : null}
-        {props.tab === "problems" || props.tab === "debug" ? (
-          <p className="hint">{tr("panel.notWired", { tab: tr(TABS.find((t) => t.id === props.tab)?.label ?? "panel.problems") })}</p>
-        ) : null}
       </div>
     </section>
   );
