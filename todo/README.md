@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-226
+Mã tiếp theo: T-227
 
 ## Now
 
@@ -48,6 +48,7 @@ Mã tiếp theo: T-226
 
 ## Later
 
+- T-226 AI tự đọc thư mục phiên (`chat.jsonl`) của chính chat mà không bị hỏi mỗi lần (giờ là `FS_OUTSIDE_WS`, không nhớ được); ghi vẫn chặn, chat khác vẫn hỏi; kiểm Codex/agy; ADR 0007: thư mục phiên = gốc 2, AI chỉ đọc · model: opus, build sonnet · [chi tiết](tasks/T-226-session-folder-read.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
 
 - T-215 [kit] Thẻ việc, cổng duyệt và file task ghi cả effort (low/medium/high/xhigh) cạnh model cho design và build (field `effort:` / `effort-build:`); user nhờ ở T-214 · model: sonnet
