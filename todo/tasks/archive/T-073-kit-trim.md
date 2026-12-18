@@ -2,7 +2,7 @@
 id: T-073
 title: Làm gọn kit agent theo 7 điểm review còn lại
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [agent-kit, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: chore/T-073-kit-trim
-pr:
+pr: 335
 created: 2026-12-03
 updated: 2026-12-14
 ---
