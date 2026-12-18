@@ -47,7 +47,22 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 - Đụng `docs/security/` (cất bí mật) → cần user duyệt ở cổng.
 - ⚠️ Điều khoản dùng nhiều tài khoản thuê bao: chưa tra; user gõ `/search-claude` nếu cần.
 
+## Phép thử tay (2026-12-18)
+
+**Codex 0.178.0, 2 tài khoản ChatGPT free: đạt.**
+- Đổi bằng chép `~/.codex/auth.json` (lưu ngược bản đang dùng trước) A → B → A: mỗi lần `codex exec resume <thread>` làm tiếp đúng chat tạo bằng A (nhớ đúng chữ đã dặn), không lỗi 401.
+- **Ràng buộc 1 — thêm tài khoản trong thư mục trống:** `codex login` chạy trên `~/.codex` đang có token khác thì **huỷ token cũ trên máy chủ** (lần sau dùng bản A đã cất → `401 token_revoked`). Đăng nhập với `CODEX_HOME=<thư mục trống>` rồi chép `auth.json` vào kho thì không huỷ gì. → Nút "Thêm tài khoản" phải làm vậy.
+- **Ràng buộc 2 — lưu ngược trước mỗi lần đổi:** token tự làm mới, `last_refresh` đổi; bản trong kho cũ dần nếu không chép lại.
+- `codex login --device-auth` cần user bật "đăng nhập bằng mã thiết bị" trong cài đặt bảo mật ChatGPT; luồng trình duyệt thường không cần. Trình duyệt đã đăng nhập sẵn thì tự vào tài khoản đó → thêm tài khoản khác cần cửa sổ ẩn danh hoặc chọn tài khoản.
+- Script đã dùng (ngoài repo, scratchpad): sao/đổi `auth.json` + `codex exec resume`; nhận tài khoản bằng `tokens.account_id` / email trong `id_token`, không in bí mật.
+
+**Claude:** user chưa cần nhiều tài khoản Claude → chưa thử. Phát hiện thêm: ngoài `.credentials.json`, Claude ghi tài khoản (email, org) vào `~/.claude.json` → `oauthAccount`; khi thử phải xem có cần đổi cả mục này không. `claude auth logout` có thể huỷ token (suy đoán, như Codex).
+
+**agy:** chưa thử.
+
 ## Câu hỏi mở
 
-- [ ] (user, chặn) Phép thử tay trước khi code: cất file đăng nhập A, đăng nhập B, đặt lại A → CLI về A? Chat tạo bằng A `--resume` bằng B được? Làm cho Claude và Codex; agy: agent viết sẵn script lưu/khôi phục mục Credential Manager.
+- [x] (user, chặn) Phép thử Codex — đạt với 2 ràng buộc ở trên (2026-12-18).
+- [ ] Phép thử agy: cất/đặt lại mục Credential Manager `gemini:antigravity-unified`, thêm tài khoản thứ hai, làm tiếp chat cũ.
+- [ ] Phạm vi: Claude làm sau (user chưa cần) hay vẫn làm cùng?
 - [ ] Size L → tách con khi bắt đầu (gợi ý: phép thử + thiết kế kho · lõi Claude/Codex · Studio Settings + dải quota · agy).
