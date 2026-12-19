@@ -83,11 +83,12 @@ export async function dirtyFiles(root: string): Promise<string[]> {
  */
 export async function canSplitAt(dir: string): Promise<boolean> {
   if (!(await git(dir, ["rev-parse", "--verify", "-q", "HEAD"])).ok) return false;
-  const r = await git(dir, ["rev-parse", "--absolute-git-dir", "--git-common-dir"]);
+  // Both spelled by git itself: comparing with a path built from `dir` fails on 8.3 / junction spellings (CI runner).
+  const r = await git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
   if (!r.ok) return false;
   const [gitDir, common] = r.out.split(/\r?\n/);
   if (!gitDir || !common) return false;
-  return isInside(path.resolve(dir, common), gitDir) && isInside(gitDir, path.resolve(dir, common));
+  return isInside(common, gitDir) && isInside(gitDir, common);
 }
 
 /** `20261122-0931-a1b2` — sortable, short, unique enough per repo. */
