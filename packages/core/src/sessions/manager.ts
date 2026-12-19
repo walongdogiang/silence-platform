@@ -26,7 +26,7 @@ import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
-import { backendSession, type EventLog } from "../store/eventLog.js";
+import { backendSession, currentCwd, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
@@ -315,6 +315,8 @@ interface Session {
   root: string | null;
   /** Set when the chat runs in its own worktree (roadmap 1.11). */
   worktree?: WorktreeInfo;
+  /** The chat's worktree switch, kept across restarts in `session.start` (T-228.2). */
+  worktreeMode: WorktreeMode;
   /** The turn waits for a free slot (`maxConcurrent`). */
   queued: boolean;
   /** Fix rounds already sent for this turn's failed checks (0..MAX_FIX_ROUNDS). */
@@ -541,7 +543,7 @@ export class SessionManager {
     // Reopen a chat after the app restarted (T-032.2): same id, same folder (Claude keeps sessions per
     // folder), resume the session of the CLI that took its last turn (T-103.5). Not found → a new chat, as before.
     const reopenId = str(p.reopen_session_id);
-    let reopen: { id: string; cwd: string; cli: string; backendSessionId?: string } | null = null;
+    let reopen: { id: string; cwd: string; cli: string; backendSessionId?: string; worktreeMode: WorktreeMode } | null = null;
     if (reopenId) {
       const live = this.sessions.get(reopenId);
       if (live) {
@@ -599,6 +601,7 @@ export class SessionManager {
       cwd: workCwd,
       root: worktree && !split ? worktree.root : root,
       ...(worktree ? { worktree } : {}),
+      worktreeMode: reopen ? reopen.worktreeMode : want,
       queued: false,
       backend: backendId,
       mode,
@@ -642,7 +645,7 @@ export class SessionManager {
       quotaOut: false,
       turnError: false,
     } as Omit<Session, "handle"> as Session;
-    s.rules = await this.rulesFor(s.project, s.cwd);
+    s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
     if (reopen) {
       // A chat older than `chat.jsonl` gets its start there before its new turns (T-103.10).
       await this.ensureChatStart(id).catch(() => undefined);
@@ -658,7 +661,7 @@ export class SessionManager {
     this.sessions.set(id, s);
     // A reopened chat keeps its first `session.start` (folder, backend); `session.backend` follows on ready.
     if (!reopen) {
-      await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
+      await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}), worktree: s.worktreeMode });
       await this.chatNow(s, { type: "chat.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
     }
     if (review.hash) {
@@ -1041,7 +1044,8 @@ export class SessionManager {
         backend: s.backend,
         mode: s.mode,
         permission: s.permMode,
-        worktree: "off",
+        // A copy of a chat in the main checkout splits like it (T-228.2); one in a worktree shares it (T-166).
+        worktree: s.worktree ? "off" : s.worktreeMode,
         ...(s.model ? { model: s.model } : {}),
         ...(s.effort ? { effort: s.effort } : {}),
         ...(s.projectConfig ? {} : { repo_config: "ignore" }),
@@ -1101,18 +1105,18 @@ export class SessionManager {
    * A chat of an earlier run that can be reopened: its event log, its folder still there, the CLI of its
    * last turn and that CLI's session (from `chat.jsonl` links; older chats: the event log).
    */
-  private async reopenable(sid: string): Promise<{ id: string; cwd: string; cli: string; backendSessionId?: string } | null> {
+  private async reopenable(sid: string): Promise<{ id: string; cwd: string; cli: string; backendSessionId?: string; worktreeMode: WorktreeMode } | null> {
     if (!SAFE_SESSION_ID.test(sid)) return null;
     await this.settle();
     const recs = await this.o.log.read(sid).catch(() => []);
     const start = recs.find((r) => r.body.type === "session.start");
     if (!start || start.body.type !== "session.start") return null;
-    const cwd = start.body.cwd;
+    const cwd = currentCwd(recs) ?? start.body.cwd;
     if (!(await stat(cwd).then((x) => x.isDirectory()).catch(() => false))) return null;
     const st = await this.o.chats.state(sid).catch(() => null);
     const cli = st?.cli ?? start.body.backend;
     const bid = st?.started ? st.links.get(cli) : backendSession(recs, cli);
-    return { id: sid, cwd, cli, ...(bid ? { backendSessionId: bid } : {}) };
+    return { id: sid, cwd, cli, ...(bid ? { backendSessionId: bid } : {}), worktreeMode: start.body.worktree ?? "off" };
   }
 
   /** What `~/.silence` gives a session in `workspace` (profile, skills, link to Claude CLI, warnings). */
@@ -1186,7 +1190,7 @@ export class SessionManager {
           s.configHash = review.hash;
         }
       }
-      s.rules = await this.rulesFor(s.project, s.cwd);
+      s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       // Count before marking this session as running, or it would take its own slot.
       full = this.activeCount() >= this.maxConcurrent;
       s.running = true;
@@ -1874,7 +1878,7 @@ export class SessionManager {
     const start = recs.find((r) => r.body.type === "session.start");
     if (!start || start.body.type !== "session.start") throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${sid}`);
     const b = backendSession(recs, "claude");
-    return { cwd: start.body.cwd, ...(b ? { backendSessionId: b } : {}) };
+    return { cwd: currentCwd(recs) ?? start.body.cwd, ...(b ? { backendSessionId: b } : {}) };
   }
 
   /**
@@ -2384,9 +2388,9 @@ export class SessionManager {
     const save = isVerify ? null : answer === "allow_always" ? always : answer === "deny_always" ? denyRule : null;
     if (save) {
       // Saved where Claude in a terminal reads it too (ADR 0004 Decision 6).
-      const file = claudeLocalSettings(s.cwd);
+      const file = claudeLocalSettings(this.localDir(s));
       await addClaudeRule(file, answer === "allow_always" ? "allow" : "deny", save);
-      s.rules = await this.rulesFor(s.project, s.cwd);
+      s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior: answer === "allow_always" ? "allow" : "deny", rule: save } });
     }
     return answer === "allow_always" && !always ? "allow_once" : answer;
@@ -2988,7 +2992,7 @@ export class SessionManager {
     if (level === "hard_block" && permMode !== "bypass") return deny(v.blockMessage(), "policy");
     let countdown: number | undefined;
     if (special?.kind === "ask") countdown = special.countdownSec;
-    else if (level !== "hard_block" && (await this.o.verifyApprovals.isApproved(s.cwd, command))) {
+    else if (level !== "hard_block" && (await this.o.verifyApprovals.isApproved(this.localDir(s), command))) {
       await this.record(s, call, v, level, "allow", "remembered", { origin: "verify" });
       return "run";
     } else if (permMode === "bypass" && special?.kind === "allow") {
@@ -3000,7 +3004,7 @@ export class SessionManager {
     if (answer === "expired") return deny("expired", "policy");
     if (answer !== "allow_once" && answer !== "allow_always") return deny("declined", "user");
     if (answer === "allow_always" && level !== "danger" && level !== "hard_block") {
-      await this.o.verifyApprovals.approve(s.cwd, command);
+      await this.o.verifyApprovals.approve(this.localDir(s), command);
       this.track(this.o.audit.append({ session: s.id, kind: "verify.approve", detail: { command } }));
     }
     await this.record(s, call, v, level, "allow", "user", { origin: "verify" });
@@ -3260,8 +3264,19 @@ export class SessionManager {
     return s.remoteTurn && s.permMode === "bypass" ? "auto" : s.permMode;
   }
 
-  private rulesFor(project: string, cwd: string): Promise<RuleSet> {
-    return loadRules(this.o.home, project, cwd, this.o.claudeDir ?? defaultClaudeDir());
+  private rulesFor(project: string, cwd: string, local: string = cwd): Promise<RuleSet> {
+    return loadRules(this.o.home, project, cwd, this.o.claudeDir ?? defaultClaudeDir(), local);
+  }
+
+  /**
+   * Where a chat's own approvals live (T-228.2): `.claude/settings.local.json` rules and "Always allow", and
+   * `verify.yaml` approvals. A worktree chat uses its main checkout's (the same folder below the repo top):
+   * those files are gitignored, so the worktree has none and the user's deny rules would not apply there.
+   */
+  private localDir(s: Session): string {
+    if (!s.worktree) return s.cwd;
+    const rel = path.relative(s.worktree.path, s.cwd);
+    return rel.startsWith("..") || path.isAbsolute(rel) ? s.cwd : path.join(s.worktree.root, rel);
   }
 
   private get(id: unknown): Session {
