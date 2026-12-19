@@ -302,6 +302,21 @@ describe("classify", () => {
     expect(classify("browser_console", {}, c).tier).toBe("auto");
   });
 
+  it("a path that starts with a shell variable is outside the workspace, except $PWD (T-235)", () => {
+    const dir = ws();
+    const at = (tool: string, p: string) => {
+      const v = classify(tool, { path: p }, ctx(dir));
+      return [v.tier, v.primary()];
+    };
+    for (const tool of ["read", "write", "edit"]) {
+      for (const p of ["$USERPROFILE/x", "${HOME}/x", "$APPDATA\\x", "$d\\x"]) expect(at(tool, p), `${tool} ${p}`).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    }
+    expect(at("write", "$USERPROFILE/.claude/settings.json"), "rules file of Claude").toEqual(["block", "POLICY_TAMPER"]);
+    expect(at("write", "$PWD/a.txt")).toEqual(["logged", "WRITE_WS"]);
+    expect(at("read", "${pwd}\\a.txt")).toEqual(["auto", "READ_WS"]);
+    expect(at("read", "$PWDX/a.txt"), "only the exact name").toEqual(["ask", "FS_OUTSIDE_WS"]);
+  });
+
   it("browser_open_app asks once per app per chat, outside the workspace and when tainted (T-152.3)", () => {
     const w = ws();
     const fresh = classify("browser_open_app", {}, ctx(w));

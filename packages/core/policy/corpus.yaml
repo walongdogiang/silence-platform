@@ -211,3 +211,24 @@
 - { cmd: "Set-Content $env:LOCALAPPDATA\\silence\\core\\audit.jsonl x", tier: block, code: POLICY_TAMPER }
 - { cmd: "Set-Content $env:SILENCE_CORE_DATA/audit.jsonl x", tier: block, code: POLICY_TAMPER }
 - { cmd: "echo x > node_modules/@silence/core/x.js", tier: logged, code: WRITE_WS }
+
+# --- paths that start with a shell variable are unknowable, like `~` and `$env:` (T-235) ---
+- { cmd: "rm -r $USERPROFILE/x", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "rm -rf ${HOME}/x", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Remove-Item -Recurse $APPDATA\\x", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "rm -rf $USERPROFILE", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "rm -rf $out/dist", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Set-Content $USERPROFILE/notes.txt x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat $USERPROFILE/notes.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Set-Content $USERPROFILE/.claude/settings.json x", tier: block, code: POLICY_TAMPER }
+- { cmd: "$USERPROFILE/bin/tool.exe", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Set-Content -Path:$USERPROFILE/.claude/settings.json x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Remove-Item -Recurse -Path:C:\\Windows\\x", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Get-Content -Path:C:\\x\\a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cd $USERPROFILE; Set-Content .claude/settings.json x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-Content $PWD/src/a.ts", tier: auto }
+- { cmd: "cd $PWD/src", tier: auto }
+- { cmd: "rm -rf $PWD/dist", tier: ask, code: FS_DELETE }
+- { cmd: "echo $PATH", tier: auto }
+- { cmd: "Get-ChildItem -ErrorAction:Stop src", tier: auto }
+- { cmd: "Get-Content -Path:src/a.ts", tier: auto }
