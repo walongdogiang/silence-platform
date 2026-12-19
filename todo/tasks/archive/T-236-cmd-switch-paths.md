@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-236-cmd-switch-paths-2
-pr:
+pr: 363
 created: 2026-12-20
 updated: 2026-12-20
 ---
@@ -42,7 +42,7 @@ updated: 2026-12-20
 - [x] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck` → sạch
 - [x] Toàn bộ test lõi ở máy một lần (đổi luật chặn) — kiểm: `pnpm --filter @silence/core test` → 686 pass, 20 skip
 - [x] Docs — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] `ci-ok` xanh trên PR
+- [x] `ci-ok` xanh trên PR #363 — (ghi khi merge; `pr-merge.mjs` chỉ merge khi `ci-ok` xanh)
 
 ## Phát sinh
 

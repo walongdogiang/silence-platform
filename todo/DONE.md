@@ -3,7 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-20 · T-236 Công tắc cmd có giá trị đường dẫn (`/log:C:\x`, `/out:C:\x`, `/g:…\.ssh\id_rsa`) giờ được kiểm đường dẫn như đường dẫn trần · PR #? · [chi tiết](tasks/archive/T-236-cmd-switch-paths.md)
+2026-12-20 · T-236 Công tắc cmd có giá trị đường dẫn (`/log:C:\x`, `/out:C:\x`, `/g:…\.ssh\id_rsa`) giờ được kiểm đường dẫn như đường dẫn trần · PR #363 · [chi tiết](tasks/archive/T-236-cmd-switch-paths.md)
 2026-12-20 · T-235 Đường dẫn bắt đầu bằng `$` (`rm -r $USERPROFILE/x`) giờ bị chặn xoá hệ thống / hỏi ngoài workspace như `$HOME/…`; gộp `-Path:value` và `cd $VAR` · PR #359 · [chi tiết](tasks/archive/T-235-dollar-paths.md)
 2026-12-19 · T-232 Ghi vào nhật ký, audit và file duyệt của lõi bị chặn cứng với AI (như thư mục chat) · PR #357 · [chi tiết](tasks/archive/T-232-core-data-write-block.md)
 2026-12-19 · T-226 AI tự đọc thư mục phiên của chính chat không bị hỏi; ghi vào mọi thư mục chat bị chặn cứng · PR #354 · [chi tiết](tasks/archive/T-226-session-folder-read.md)
