@@ -178,6 +178,56 @@ describe("SessionManager", () => {
     expect(audit.some((e) => e.kind === "snapshot")).toBe(true);
   });
 
+  it("the AI reads its own chat folder without a card; writing into it is refused; another chat's folder still asks (T-226)", async () => {
+    const outs: Array<{ hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } }> = [];
+    let sid = "";
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      const own = path.join(t.dataDir, "chats", sid, "chat.jsonl");
+      outs.push((await hook("Read", { file_path: own }, "t1")) as never);
+      outs.push((await hook("Write", { file_path: own, content: "{}" }, "t2")) as never);
+      outs.push((await hook("Bash", { command: `echo x >> "${own}"` }, "t3")) as never);
+      outs.push((await hook("Read", { file_path: path.join(t.dataDir, "chats", "other-chat", "chat.jsonl") }, "t4")) as never);
+      yield result;
+    });
+    sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "read the chat" });
+    const card = await t.next((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect(card.input).toEqual({ file_path: path.join(t.dataDir, "chats", "other-chat", "chat.jsonl") });
+    expect(card.risk?.reasons.map((r) => r.code)).toContain("FS_OUTSIDE_WS");
+    await t.client.call("session.permission", { session_id: sid, request_id: card.request_id, allow: false });
+    await t.next((e) => e.type === "done");
+    expect(outs.map((o) => o.hookSpecificOutput.permissionDecision)).toEqual(["allow", "deny", "deny", "deny"]);
+    expect(outs[1]!.hookSpecificOutput.permissionDecisionReason).toContain("POLICY_TAMPER");
+    expect(outs[2]!.hookSpecificOutput.permissionDecisionReason).toContain("POLICY_TAMPER");
+    await t.core.sessions.settle();
+    const decisions = (await new EventLog(t.dataDir).read(sid)).flatMap((r) => (r.body.type === "decision" ? [r.body] : []));
+    expect(decisions.map((d) => [d.tool, d.action])).toEqual([["Read", "allow"], ["Write", "deny"], ["Bash", "deny"], ["Read", "deny"]]);
+  });
+
+  it("Ask mode: a shell command may read the chat's own folder (a delegate or reviewer reads the whole chat), not write it (T-226)", async () => {
+    const outs: Array<{ hookSpecificOutput: { permissionDecision: string } }> = [];
+    let sid = "";
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      const own = path.join(t.dataDir, "chats", sid, "chat.jsonl");
+      outs.push((await hook("Bash", { command: `Get-Content -Raw "${own}"` }, "t1")) as never);
+      outs.push((await hook("Bash", { command: `Get-Content -Raw "${path.join(t.dataDir, "chats", "other-chat", "chat.jsonl")}"` }, "t2")) as never);
+      yield result;
+    });
+    sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "read the chat" });
+    // Another chat's folder is outside the workspace: still a card, even in Ask.
+    const card = await t.next((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    await t.client.call("session.permission", { session_id: sid, request_id: card.request_id, allow: false });
+    await t.next((e) => e.type === "done");
+    expect(outs.map((o) => o.hookSpecificOutput.permissionDecision)).toEqual(["allow", "deny"]);
+  });
+
   it("writes the chat to chat.jsonl: start, user, one line per tool, reply, turn end, one link per CLI session (T-103.4)", async () => {
     const t = setup(async function* ({ input, hook }) {
       for (let turn = 1; turn <= 2; turn++) {
