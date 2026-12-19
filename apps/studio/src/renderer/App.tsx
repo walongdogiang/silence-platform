@@ -28,6 +28,7 @@ import { ChatPane } from "./components/ChatPane";
 import type { QuestionReq } from "./components/QuestionCard";
 import { ChatTabBar } from "./components/ChatTabBar";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
+import { QuickOpen } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
 import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound } from "./rewindPlan";
@@ -645,6 +646,8 @@ export function App() {
   /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
   const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
+  /** Ctrl+K quick open (T-224). */
+  const [quickOpen, setQuickOpen] = useState(false);
   const [confirmReq, setConfirmReq] = useState<(ConfirmRequest & { resolve: (ok: boolean) => void }) | null>(null);
   function askConfirm(req: ConfirmRequest): Promise<boolean> {
     return new Promise((resolve) => setConfirmReq({ ...req, resolve }));
@@ -1457,16 +1460,24 @@ export function App() {
   /** The title bar menus and their shortcuts (T-217); refreshed every render so keys never act on old state. */
   const menuRef = useRef<(cmd: MenuCmd) => void>(() => undefined);
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
+    const onKeyIn = (capture: boolean) => (e: KeyboardEvent) => {
       const el = e.target instanceof Element ? e.target : null;
       // The terminal keeps most keys for the shell (Ctrl+W, Ctrl+B…); a modal dialog keeps them all.
-      const cmd = shortcutFor(e, Boolean(el?.closest(".xterm")));
+      const cmd = shortcutFor(e, Boolean(el?.closest(".xterm")), capture);
       if (!cmd || document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
+      if (capture) e.stopPropagation(); // Monaco would take Ctrl+K as the start of a chord
       menuRef.current(cmd);
-    }
+    };
+    // Two passes over one shortcut table: `capture` shortcuts run before the file view (Monaco) sees the key.
+    const onKey = onKeyIn(false);
+    const onKeyCapture = onKeyIn(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKeyCapture, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKeyCapture, true);
+    };
   }, []);
   const [vscodeOk, setVscodeOk] = useState(false);
   useEffect(() => {
@@ -2796,6 +2807,7 @@ export function App() {
       case "nextTab": return void go(stepTab(tabIds, activeThreadId, 1));
       case "prevTab": return void go(stepTab(tabIds, activeThreadId, -1));
       case "nextNeedingYou": return void go(nextNeedingYou(attention.rows, activeThreadId));
+      case "quickOpen": return void (workspace && setQuickOpen(true));
       case "stop": return void stop();
       case "modeAgent": return setMode("agent");
       case "modePlan": return setMode("plan");
@@ -2937,6 +2949,16 @@ export function App() {
             danger={confirmReq.danger}
             icon={confirmReq.icon}
             onResult={answerConfirm}
+          />
+        ) : null}
+        {quickOpen ? (
+          <QuickOpen
+            threads={threads}
+            workspace={workspace}
+            activeId={activeThreadId}
+            onOpenChat={selectThread}
+            onCommand={(cmd) => (cmd === "preview" ? showPane("preview") : runMenu(cmd))}
+            onClose={() => setQuickOpen(false)}
           />
         ) : null}
         {summarizeReq ? <SummarizeDialog range={summarizeReq.range} messages={summarizeReq.messages} onResult={answerSummarize} /> : null}
