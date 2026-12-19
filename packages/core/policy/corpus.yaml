@@ -197,3 +197,17 @@
 - { cmd: "rm {CHAT}/chat.jsonl", tier: block, code: POLICY_TAMPER }
 - { cmd: "Remove-Item -Recurse {CHATS}/c2", tier: block, code: POLICY_TAMPER }
 - { cmd: "Set-Content $env:LOCALAPPDATA/silence/core/chats/c1/chat.jsonl x", tier: block, code: POLICY_TAMPER }
+
+# --- rest of the core data (T-232): the decision log, audit, approval files and agy's folder are closed to writing; reading them asks ---
+- { cmd: "cat {CORE}/audit.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-Content {CORE}/sessions/s1/events.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "echo x >> {CORE}/audit.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content {CORE}/sessions/s1/events.jsonl x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Remove-Item -Recurse {CORE}/sessions", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content {CORE}/verify-approvals.jsonl x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content {CORE}/agy/antigravity-cli/settings.json x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content {CORE}/agy/antigravity-cli/brain/s1/plan.md x", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo x > $LOCALAPPDATA/silence/core/audit.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content $env:LOCALAPPDATA\\silence\\core\\audit.jsonl x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content $env:SILENCE_CORE_DATA/audit.jsonl x", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo x > node_modules/@silence/core/x.js", tier: logged, code: WRITE_WS }

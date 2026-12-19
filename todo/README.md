@@ -46,7 +46,6 @@ Mã tiếp theo: T-234
 ## Later
 
 - T-233 Đường dẫn đặt qua biến shell (`$d='C:\x'; Set-Content $d\y`) bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi; cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
-- T-232 Chặn cứng AI ghi vào nhật ký và dữ liệu lõi ngoài thư mục chat (`events.jsonl`, audit, file duyệt): hiện chỉ "hỏi", user bấm cho phép là AI sửa được nhật ký việc của chính nó. Phát sinh T-226 · model: opus, build sonnet · [chi tiết](tasks/T-232-core-data-write-block.md)
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
 

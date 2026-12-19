@@ -207,6 +207,30 @@ describe("SessionManager", () => {
     expect(decisions.map((d) => [d.tool, d.action])).toEqual([["Read", "allow"], ["Write", "deny"], ["Bash", "deny"], ["Read", "deny"]]);
   });
 
+  it("the AI cannot write the core's log or audit; reading them asks (T-232)", async () => {
+    const outs: Array<{ hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } }> = [];
+    let sid = "";
+    const t = setup(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      outs.push((await hook("Write", { file_path: path.join(t.dataDir, "audit.jsonl"), content: "{}" }, "t1")) as never);
+      outs.push((await hook("Bash", { command: `echo x >> "${path.join(t.dataDir, "sessions", sid, "events.jsonl")}"` }, "t2")) as never);
+      outs.push((await hook("Read", { file_path: path.join(t.dataDir, "audit.jsonl") }, "t3")) as never);
+      yield result;
+    });
+    sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "tidy the log" });
+    const card = await t.next((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect(card.input).toEqual({ file_path: path.join(t.dataDir, "audit.jsonl") });
+    expect(card.risk?.reasons.map((r) => r.code)).toContain("FS_OUTSIDE_WS");
+    await t.client.call("session.permission", { session_id: sid, request_id: card.request_id, allow: false });
+    await t.next((e) => e.type === "done");
+    expect(outs.map((o) => o.hookSpecificOutput.permissionDecision)).toEqual(["deny", "deny", "deny"]);
+    expect(outs[0]!.hookSpecificOutput.permissionDecisionReason).toContain("POLICY_TAMPER");
+    expect(outs[1]!.hookSpecificOutput.permissionDecisionReason).toContain("POLICY_TAMPER");
+  });
+
   it("Ask mode: a shell command may read the chat's own folder (a delegate or reviewer reads the whole chat), not write it (T-226)", async () => {
     const outs: Array<{ hookSpecificOutput: { permissionDecision: string } }> = [];
     let sid = "";
