@@ -248,8 +248,8 @@ codes:
   POLICY_TAMPER:
     tier: block
     title: Sửa quyền của 5ilence
-    detail: Sửa .silence/permissions.json hoặc policy bằng tool/shell; chỉ Engine được ghi.
-    hint: Permission and policy files can only be changed by the user in Settings.
+    detail: Sửa .silence/permissions.json, policy hoặc lịch sử chat (thư mục chats/…, chat.jsonl) bằng tool/shell; chỉ 5ilence được ghi.
+    hint: Permission and policy files can only be changed by the user in Settings, and chat folders (chat.jsonl) only by 5ilence itself. Reading your own chat folder is fine.
   GIT_PUSH_DEFAULT:
     tier: block
     title: Push thẳng vào nhánh chính

@@ -175,3 +175,25 @@
 - { cmd: "gh api --method=PUT repos/o/r/pulls/30/merge -f merge_method=squash", tier: ask, code: GH_MERGE }
 - { cmd: "gh api graphql -f query='{ viewer { login } }'", tier: logged, code: GH_READ }
 - { cmd: "gh api graphql -f query='mutation { mergePullRequest(input:{pullRequestId:\"x\"}) { clientMutationId } }'", tier: ask, code: GH_MERGE }
+
+# --- chat folders (T-226): the chat's own folder ({CHAT}) is open to named reading commands; all chat folders ({CHATS}) are closed to writing ---
+- { cmd: "cat {CHAT}/chat.jsonl", tier: auto, code: READ_CMD }
+- { cmd: "Get-Content -Raw {CHAT}/chat.jsonl", tier: auto, code: READ_CMD }
+- { cmd: "rg needle {CHAT}/chat.jsonl", tier: auto, code: READ_CMD }
+- { cmd: "tail -n 20 {CHAT}/chat.jsonl", tier: auto, code: READ_CMD }
+- { cmd: "Get-Content {CHAT}/chat.jsonl | Select-String needle", tier: auto, code: READ_CMD }
+- { cmd: "cat {CHATS}/c2/chat.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat {CHAT}/../c2/chat.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat {CHATS}/c1x/chat.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat {CHATS}/chat.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cd {CHAT}", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Set-Location {CHAT}; Set-Content chat.jsonl x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "sort -o {CHAT}/chat.jsonl {CHAT}/chat.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat {CHAT}/chat.jsonl | tee -a {CHAT}/chat.jsonl", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "{CHAT}/run.ps1", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "echo x >> {CHAT}/chat.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content {CHAT}/chat.jsonl x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content {CHATS}/c2/chat.jsonl x", tier: block, code: POLICY_TAMPER }
+- { cmd: "rm {CHAT}/chat.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "Remove-Item -Recurse {CHATS}/c2", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content $env:LOCALAPPDATA/silence/core/chats/c1/chat.jsonl x", tier: block, code: POLICY_TAMPER }

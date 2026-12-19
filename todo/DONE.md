@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-19 · T-226 AI tự đọc thư mục phiên của chính chat không bị hỏi; ghi vào mọi thư mục chat bị chặn cứng · PR #354 · [chi tiết](tasks/archive/T-226-session-folder-read.md)
 2026-12-19 · T-224 Ctrl+K: hộp tìm nhanh để nhảy tới chat và vài lệnh · PR #353 · [chi tiết](tasks/archive/T-224-quick-open.md)
 2026-12-19 · T-223 Nút trong thẻ đồng bộ: một bộ nút chính / phụ / phá huỷ cho mọi thẻ chat · PR #352 · [chi tiết](tasks/archive/T-223-card-buttons.md)
 2026-12-19 · T-228 Tách worktree khi AI cần ghi: chỉ đọc tới lần ghi đầu, dừng mềm, tách, làm tiếp · PR #346, #347, #348, #349 · [chi tiết](tasks/archive/T-228-split-on-write/README.md)

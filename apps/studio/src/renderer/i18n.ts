@@ -1266,7 +1266,7 @@ const RISK_EN: Record<string, RiskText> = {
   HTTP_NOT_LOCAL: { title: "http_check outside this machine", detail: "http_check only reaches localhost." },
   BROWSER_NOT_LOCAL: { title: "Browser outside this machine", detail: "The agent's browser only opens localhost." },
   BROWSER_DEBUG_PORT: { title: "Browser on a debugger port", detail: "Ports 9222, 9229 and 2375 control a real browser, a Node process or Docker, not a web page.", safer: "Deny; a web app does not run on these ports." },
-  POLICY_TAMPER: { title: "Change 5ilence permissions", detail: "Edits permission rules or policy files; only you should change them, in Settings or by hand.", safer: "Edit the rules file yourself." },
+  POLICY_TAMPER: { title: "Change 5ilence permissions or chat history", detail: "Edits permission rules, policy files or a chat's saved history (chat.jsonl). Only you should change the rules, in Settings or by hand; only 5ilence writes chat history.", safer: "Edit the rules file yourself." },
   GIT_PUSH_DEFAULT: { title: "Push straight to the main branch", detail: "Pushing to main/master (or --all) skips pull requests and CI.", safer: "Push a feature branch and open a pull request." },
   GIT_NO_VERIFY: { title: "Skip git hooks", detail: "--no-verify, commit -n or changing core.hooksPath skips checks such as the main-branch guard.", safer: "Fix what the hook reports instead." },
 };

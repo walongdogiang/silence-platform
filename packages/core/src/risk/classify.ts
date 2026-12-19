@@ -2,7 +2,7 @@
 // Ported from the Rust Engine, removed in T-035 (spec docs/security/permissions.md, codes in
 // docs/security/risk-catalog.md). Rules only ever raise a tier; anything unknown is at least `ask`.
 // Pure apart from reading `.git` files to tell whether a push lands on the default branch.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
@@ -19,6 +19,11 @@ export interface RiskCtx {
   browserOrigins?: ReadonlySet<string>;
   /** Electron apps (`appKey`) this chat already let `browser_open_app` run (T-152.3); missing = none. */
   appPaths?: ReadonlySet<string>;
+  /**
+   * The chat's own folder (`<core data>/chats/<chat id>`, T-226): reading it is not "outside the workspace",
+   * writing into it or any other chat's folder is blocked (`POLICY_TAMPER`). Missing = no chat folder known.
+   */
+  chatDir?: string;
 }
 
 /** Ports of debuggers and daemons a page must never reach: Chrome DevTools, Node inspector, Docker API. */
@@ -146,7 +151,7 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "shell":
     case "proc_start":
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged.
-      classifyCommand(unwrapShell(str("command")), ctx.workspace, v);
+      classifyCommand(unwrapShell(str("command")), ctx.workspace, v, ctx.chatDir);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     case "read":
@@ -158,12 +163,12 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "git_diff":
     case "skill":
       v.add("READ_WS");
-      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v);
+      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, ctx.chatDir ? { dir: ctx.chatDir, reads: true } : undefined);
       break;
     case "write":
     case "edit":
       v.add("WRITE_WS");
-      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "write", v);
+      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "write", v, ctx.chatDir ? { dir: ctx.chatDir, reads: false } : undefined);
       break;
     case "http_check":
       v.add(isLocalUrl(str("url")) ? "LOCAL_HTTP" : "HTTP_NOT_LOCAL");
@@ -267,26 +272,83 @@ function safeDecode(s: string): string {
 }
 
 function argPaths(args: Record<string, unknown>): string[] {
-  return ["path", "file", "target"]
+  // `moveTo`: where a move lands (agy `move`, Codex `move_path`) is written to like any other path.
+  return ["path", "file", "target", "moveTo"]
     .map((k) => args[k])
     .filter((s): s is string => typeof s === "string" && s.trim() !== "");
 }
 
 type PathUse = "read" | "write" | { delete: { recursive: boolean } };
 
-function checkPath(raw: string, ws: string, how: PathUse, v: Verdict): void {
+/**
+ * The chat folder of the call (T-226): `dir` = the chat's own folder; `reads` = this use only reads
+ * (a read tool, or a named reading command such as `Get-Content`), the only use the folder is open to.
+ */
+interface ChatAccess {
+  dir: string;
+  reads: boolean;
+}
+
+/** Programs that only read the files they are given; a chat folder is open to these and nothing else (T-226). */
+const CHAT_READERS = new Set(["get-content", "get-childitem", "get-item", "test-path", "select-string", "findstr", "rg", "grep", "head", "tail", "wc"]);
+/** Where the core keeps chats under its data dir; seen in a path that cannot be resolved (`$env:LOCALAPPDATA\silence\core\chats\…`). */
+const CHATS_MARK = "silence/core/chats";
+
+/** Absolute `p` as the file system sees it: links and short names resolved as far as the path exists. */
+function realOf(abs: string): string {
+  let cur = abs;
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return normalize(path.join(realpathSync.native(cur), ...rest.reverse()));
+    } catch {
+      const i = cur.lastIndexOf("/");
+      if (i <= 0 || /^[a-zA-Z]:$/.test(cur.slice(0, i))) return normalize(abs);
+      rest.push(cur.slice(i + 1));
+      cur = cur.slice(0, i);
+    }
+  }
+}
+
+/** The chat's own folder and the folder of all chats, as written and as the file system sees them. */
+function chatScope(chatDir: string) {
+  const own = normalize(chatDir);
+  const ownReal = realOf(normalize(chatDir, true));
+  const up = (s: string) => s.slice(0, Math.max(s.lastIndexOf("/"), 0));
+  return { own, ownReal, chats: up(own), chatsReal: up(ownReal) };
+}
+
+/** `p0` is in the folder of any chat (T-226). Only called for a use that writes. */
+function inChats(p0: string, norm: string, ws: string, chatDir: string | undefined): boolean {
+  if (norm.includes(`${CHATS_MARK}/`) || norm.endsWith(CHATS_MARK)) return true;
+  const abs = resolvePath(p0, ws);
+  if (chatDir === undefined || abs === null) return false;
+  const s = chatScope(chatDir);
+  return withinDir(abs, s.chats) || withinDir(realOf(resolvePath(p0, ws, true)!), s.chatsReal);
+}
+
+/** `p0` is in the chat's own folder, by its name and by where the file system puts it (a link out of it does not count). */
+function inOwnChat(abs: string, p0: string, ws: string, chatDir: string): boolean {
+  const s = chatScope(chatDir);
+  return withinDir(abs, s.own) && withinDir(realOf(resolvePath(p0, ws, true)!), s.ownReal);
+}
+
+function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess): void {
   const p = policy();
   const p0 = raw.replace(/^["']+|["']+$/g, "").replace(/^@+/, "");
   const norm = p0.replace(/\\/g, "/").toLowerCase();
   // Per-project permission rules live in ~/.silence/projects/<repo>/permissions.yaml (TS core).
   // and the trusted verify commands in ~/.silence/projects/<repo>/verify.yaml (they run without asking).
   const projectRules = norm.includes(".silence/projects/") && (norm.endsWith("/permissions.yaml") || norm.endsWith("/verify.yaml"));
-  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws))) {
+  // The chat folders hold `chat.jsonl` (with its `taint` records): only the core writes them (T-226).
+  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws) || inChats(p0, norm, ws, chat?.dir))) {
     v.add("POLICY_TAMPER");
     return;
   }
   if (isSecret(p0)) v.add("SECRET_READ");
   const abs = resolvePath(p0, ws);
+  // The chat's own folder is the second root, open to reading only (ADR 0007 Decision 2).
+  if (how === "read" && chat?.reads && abs !== null && inOwnChat(abs, p0, ws, chat.dir)) return;
   const root = normalize(ws);
   if (abs !== null && withinDir(abs, root)) {
     if (typeof how === "object" && how.delete.recursive && abs === root) v.add("FS_DELETE");
@@ -311,7 +373,7 @@ function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
 }
 
 /** Lexically resolve a command-line path against the workspace. `null` = unknowable (home, env vars). */
-export function resolvePath(p: string, ws: string): string | null {
+export function resolvePath(p: string, ws: string, keepCase = false): string | null {
   const lower = p.toLowerCase();
   if (p.startsWith("~") || lower.startsWith("$home") || lower.startsWith("$env:") || lower.startsWith("${env:") || lower.startsWith("%") || lower.startsWith("\\\\")) {
     return null;
@@ -320,15 +382,18 @@ export function resolvePath(p: string, ws: string): string | null {
   // MSYS style `/d/vuhieu` → `d:/vuhieu`.
   const m = /^\/([a-zA-Z])(\/|$)/.exec(s);
   if (m) s = `${m[1]}:${s.slice(2)}`;
+  // agy writes a Windows path as a URI path (`/C:/x`).
+  else s = s.replace(/^\/([a-zA-Z]:)/, "$1");
   const absolute = s.startsWith("/") || /^[a-zA-Z]:/.test(s);
-  return normalize(absolute ? s : `${ws.replace(/\\/g, "/")}/${s}`);
+  return normalize(absolute ? s : `${ws.replace(/\\/g, "/")}/${s}`, keepCase);
 }
 
-/** Lowercased, forward-slash, `.`/`..` folded. Case-insensitive like Windows paths. */
-export function normalize(p: string): string {
-  let s = p.replace(/\\/g, "/").toLowerCase();
+/** Lowercased (unless `keepCase`), forward-slash, `.`/`..` folded. Case-insensitive like Windows paths. */
+export function normalize(p: string, keepCase = false): string {
+  let s = p.replace(/\\/g, "/");
+  if (!keepCase) s = s.toLowerCase();
   let prefix = "";
-  const drive = /^[a-z]:/.exec(s);
+  const drive = /^[a-zA-Z]:/.exec(s);
   if (drive) {
     prefix = drive[0];
     s = s.slice(2);
@@ -623,7 +688,7 @@ const NETWORK_CODES = ["NET_ACCESS", "GIT_NETWORK", "PKG_INSTALL", "PKG_EXEC", "
 const NAV = ["cd", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"];
 
 /** Classify a shell command line into `v`. */
-export function classifyCommand(cmd: string, ws: string, v: Verdict): void {
+export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string): void {
   const p = policy();
   const parsed = parse(cmd);
   if (parsed.segments.length === 0) {
@@ -715,7 +780,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict): void {
       if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || isCmdSwitch(val)) continue;
       if (looksLikePath(val)) {
         deleteTargets++;
-        checkPath(val, ws, how, v);
+        checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined);
       } else if (typeof how === "object" && !val.startsWith("-")) {
         deleteTargets++;
         if (val.startsWith("$")) v.add("UNPARSED");
@@ -725,7 +790,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict): void {
   }
 
   for (const target of parsed.redirects) {
-    checkPath(target, ws, "write", v);
+    checkPath(target, ws, "write", v, chatDir ? { dir: chatDir, reads: false } : undefined);
     v.add("WRITE_WS");
   }
 

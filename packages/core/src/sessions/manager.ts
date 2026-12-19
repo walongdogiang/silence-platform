@@ -2334,7 +2334,7 @@ export class SessionManager {
   }
 
   private async decideInner(s: Session, call: ToolCall, gen: number): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)) });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -2514,7 +2514,7 @@ export class SessionManager {
     // Rules match the command inside a shell wrapper (T-103.9), so a whole-line deny rule saves that.
     const denyRule = isVerify ? null : (ruleFor(call, pattern, "deny") ?? (cmd ? `${call.raw.tool}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
-    const ctx = { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false };
+    const ctx = { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, chatDir: path.dirname(this.o.chats.file(s.id)) };
     // The card shows the file and its diff instead of the raw tool input.
     const change = call.kind === "write" || call.kind === "edit" ? await this.changeOf(s, call) : null;
     const preview: FilePreview | null = change ? { ...change, path: displayPath(s.cwd, change.path) } : null;

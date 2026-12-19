@@ -46,7 +46,6 @@ Mã tiếp theo: T-232
 ## Later
 
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account.md)
-- T-226 AI tự đọc thư mục phiên (`chat.jsonl`) của chính chat mà không bị hỏi mỗi lần (giờ là `FS_OUTSIDE_WS`, không nhớ được); ghi vẫn chặn, chat khác vẫn hỏi; kiểm Codex/agy; ADR 0007: thư mục phiên = gốc 2, AI chỉ đọc · model: opus, build sonnet · [chi tiết](tasks/T-226-session-folder-read.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
 
 - T-215 [kit] Thẻ việc, cổng duyệt và file task ghi cả effort (low/medium/high/xhigh) cạnh model cho design và build (field `effort:` / `effort-build:`); user nhờ ở T-214 · model: sonnet

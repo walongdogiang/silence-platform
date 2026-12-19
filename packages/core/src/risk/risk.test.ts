@@ -1,6 +1,6 @@
 // Ported from the Rust Engine's risk tests (Engine removed in T-035). The corpus is the oracle:
 // every line must get its expected tier.
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -91,9 +91,13 @@ describe("corpus", () => {
     const cases = parseYaml(readFileSync(CORPUS_URL, "utf8")) as Array<{ cmd: string; tier: Tier; code?: string }>;
     expect(cases.length).toBeGreaterThanOrEqual(100);
     const dir = ws();
+    // The chat folders of T-226: `{CHAT}` is this chat's own folder, `{CHATS}` holds all of them.
+    const chats = mkdtempSync(path.join(os.tmpdir(), "risk-chats-")).replace(/\\/g, "/");
+    mkdirSync(`${chats}/c1`);
     const failures: string[] = [];
-    for (const c of cases) {
-      const v = shell(c.cmd, dir);
+    for (const c0 of cases) {
+      const c = { ...c0, cmd: c0.cmd.replaceAll("{CHATS}", chats).replaceAll("{CHAT}", `${chats}/c1`) };
+      const v = classify("shell", { command: c.cmd }, ctx(dir, { chatDir: `${chats}/c1` }));
       const codeOk = c.code === undefined || v.codes.includes(c.code);
       if (v.tier !== c.tier || !codeOk) failures.push(`${c.cmd.padEnd(60)} expected ${c.tier}${c.code ? ` (${c.code})` : ""} got ${v.tier} ${JSON.stringify(v.codes)}`);
     }
@@ -119,6 +123,47 @@ describe("classify", () => {
     expect([v.tier, v.primary()]).toEqual(["auto", "READ_WS"]);
     v = classify("frobnicate", {}, c);
     expect([v.tier, v.primary()]).toEqual(["ask", "UNKNOWN_TOOL"]);
+  });
+
+  it("the chat's own folder is open to reading and closed to writing; other chats stay closed (T-226)", () => {
+    const dir = ws();
+    const chats = mkdtempSync(path.join(os.tmpdir(), "risk-chats-")).replace(/\\/g, "/");
+    const own = `${chats}/c1`;
+    mkdirSync(own);
+    mkdirSync(`${chats}/c2`);
+    writeFileSync(`${own}/chat.jsonl`, "");
+    const c = ctx(dir, { chatDir: own });
+    const at = (tool: string, p: string, extra: Record<string, unknown> = {}) => {
+      const v = classify(tool, { path: p, ...extra }, c);
+      return [v.tier, v.primary()];
+    };
+    for (const tool of ["read", "glob", "grep"]) expect(at(tool, `${own}/chat.jsonl`), tool).toEqual(["auto", "READ_WS"]);
+    expect(at("read", `${own}/chat.jsonl`.replace(/\//g, "\\"))).toEqual(["auto", "READ_WS"]);
+    if (process.platform === "win32") expect(at("read", `/${own}/chat.jsonl`), "agy writes /C:/…").toEqual(["auto", "READ_WS"]);
+    for (const tool of ["write", "edit"]) expect(at(tool, `${own}/chat.jsonl`), tool).toEqual(["block", "POLICY_TAMPER"]);
+    expect(at("write", `${chats}/c2/chat.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
+    expect(at("edit", "a.txt", { moveTo: `${own}/chat.jsonl` }), "a move lands as a write").toEqual(["block", "POLICY_TAMPER"]);
+    expect(at("edit", "a.txt", { moveTo: "../elsewhere.txt" })).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(at("read", `${chats}/c2/chat.jsonl`), "another chat").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(at("read", `${own}/../c2/chat.jsonl`), "..").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(at("read", `${chats}/c1x/chat.jsonl`), "name prefix").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(classify("read", { path: `${own}/chat.jsonl` }, ctx(dir)).primary(), "no chat folder known").toBe("FS_OUTSIDE_WS");
+    // Links: a link inside the folder that leads out is not the folder; a link from the workspace into the chats is.
+    const outside = mkdtempSync(path.join(os.tmpdir(), "risk-out-")).replace(/\\/g, "/");
+    symlinkSync(outside, `${own}/out`, "junction");
+    expect(at("read", `${own}/out/x.txt`), "link out of the chat folder").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    symlinkSync(`${chats}/c2`, `${dir.replace(/\\/g, "/")}/chats-link`, "junction");
+    expect(at("write", "chats-link/chat.jsonl"), "link from the workspace into a chat folder").toEqual(["block", "POLICY_TAMPER"]);
+    // The read-only way in is only for named reading commands, and only for the chat's own folder.
+    const sh = (cmd: string) => {
+      const v = classify("shell", { command: cmd }, c);
+      return [v.tier, v.primary()];
+    };
+    expect(sh(`cat ${own}/chat.jsonl`)).toEqual(["auto", "READ_CMD"]);
+    expect(sh(`cd ${own}`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(sh(`sort -o ${own}/chat.jsonl ${own}/chat.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(sh(`cat ${chats}/c2/chat.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(sh(`echo x > ${own}/chat.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
   });
 
   it("MCP is ask unless read-only", () => {
