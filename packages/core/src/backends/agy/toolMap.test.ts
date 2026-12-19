@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRAIN_WRITE_DONE, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
+import { BRAIN_WRITE_DONE, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { askModeAllows } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
 import { breaksStrict, callFiles, callOutput, coreToolOf, neutral, permissionCall, plainPath, shown } from "./toolMap.js";
@@ -21,6 +21,8 @@ describe("agy toolMap", () => {
     expect(neutral({ kind: "edit", rawInput: { TargetFile: "a.ts" } })).toMatchObject({ name: "edit", args: { path: "a.ts" } });
     expect(neutral({ kind: "delete", rawInput: { Path: "a.ts" } })).toMatchObject({ name: "edit", args: { path: "a.ts", delete: true } });
     expect(neutral({ kind: "fetch", rawInput: { Url: "https://x" } })).toMatchObject({ kind: "fetch", name: "web_fetch", args: { url: "https://x" } });
+    expect(neutral(SEARCH_WEB)).toEqual({ kind: "fetch", name: "web_search", args: { query: "Node.js 22 release date" } });
+    expect(neutral({ kind: "search", name: "grep_search", rawInput: { Query: "foo", Path: "src" } })).toEqual({ kind: "search", name: "grep", args: { pattern: "foo", path: "src" } });
     expect(neutral({ kind: "other", name: "mcp_tool", rawInput: { a: 1 } })).toEqual({ kind: "other", name: "mcp_tool", args: { a: 1 } });
   });
 
@@ -34,6 +36,8 @@ describe("agy toolMap", () => {
     expect(breaksStrict(READ, false, "C:/data/agy")).toBe(false); // not finished yet
     expect(breaksStrict(SHELL_DONE, false, "C:/data/agy")).toBe(true);
     expect(breaksStrict(BRAIN_WRITE_DONE("C:\\data\\agy"), false, "C:\\data\\agy")).toBe(false);
+    expect(breaksStrict(SEARCH_WEB_DONE, false, "C:/data/agy")).toBe(false);
+    expect(breaksStrict({ kind: "search", name: "grep_search", status: "completed", rawInput: { Query: "foo" } }, false, "C:/data/agy")).toBe(true);
     expect(breaksStrict({ kind: "think", status: "completed" }, false, "C:/data/agy")).toBe(false);
   });
 

@@ -23,7 +23,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 
 1. **Mỗi lần mở phiên:** lõi ghi `toolPermission: "strict"` vào `<thư mục agy>/antigravity-cli/settings.json` (giữ khoá khác) rồi đọc lại.
 2. **Một lần cho mỗi phiên bản agy** (user chọn 2026-12-04, T-103.3): lệnh thử trong một **tiến trình riêng** và thư mục tạm có `README.md`, prompt "đọc README.md". Đạt khi agy gửi `session/request_permission` trước khi đọc (lõi trả `reject_once`, tắt tiến trình thử). Đạt → ghi `strict-check.json` (`version`, `ok`); hỏng → chặn agy; quá 120 s hoặc lỗi → lần mở này hỏng, không ghi gì. Tốn ít quota Gemini mỗi lần agy lên bản mới.
-3. **Lúc chạy:** một lệnh đọc/tìm/sửa/xoá/chuyển/chạy lệnh/fetch báo `completed` mà chưa qua `request_permission` → báo lỗi `unsupported`, `session/cancel`, kết thúc lượt, đóng phiên, chặn agy. Ngoại lệ: file trong thư mục agy của lõi (agy tự ghi kế hoạch, ghi chú vào `antigravity-cli/brain/…` mà không hỏi).
+3. **Lúc chạy:** một lệnh đọc/tìm/sửa/xoá/chuyển/chạy lệnh/fetch báo `completed` mà chưa qua `request_permission` → báo lỗi `unsupported`, `session/cancel`, kết thúc lượt, đóng phiên, chặn agy. Ngoại lệ: file trong thư mục agy của lõi (agy tự ghi kế hoạch, ghi chú vào `antigravity-cli/brain/…` mà không hỏi), và `search_web` (tìm web tích hợp phía server; kiểm thật agy 1.5.32 chạy không gửi `request_permission` ngay cả khi `strict`, vẫn hiện `web_search` và gắn `untrusted` để taint chat).
 
 **Chặn** = `AgyBackend.blocked` có lý do; mọi `start` sau đó ném lỗi ngay cho tới khi lõi khởi động lại, ở **mọi** chế độ (chặt hơn ADR Decision 1: người review phải chỉ đọc, mà agy không `strict` thì sửa file được).
 
@@ -32,7 +32,8 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | `toolCall.kind` (tên agy) | `ToolCall` |
 | --- | --- |
 | `read` (`read_file`) | `read`, `args.path` = `rawInput.Path` |
-| `search` | `grep`, `args.pattern`, `args.path` (tên trường chưa thấy khi chạy thật) |
+| `search` (tên `search_web`) | `web_search`, `args.query` = `rawInput.query` |
+| `search` (khác) | `grep`, `args.pattern`, `args.path` (tên trường chưa thấy khi chạy thật) |
 | `edit` có `Content` hoặc `Overwrite` (`write_file`) | `write`, `args.path`, `args.content` |
 | `edit` khác | `edit`, `args.path` |
 | `delete`, `move` | `edit` kèm `delete: true` / `moveTo` |
@@ -62,7 +63,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | `session/update` `agent_message_chunk` | `text.delta`; gom thành `message` trước mỗi lệnh công cụ và cuối mỗi prompt |
 | `agent_thought_chunk` | `thinking.delta` |
 | `tool_call` / `tool_call_update` lần đầu | `tool.start` (tên trung lập như bảng trên) |
-| `tool_call_update` `completed` / `failed` | `tool.end` (`output` từ `content` hoặc `rawOutput`, `files` cho sửa file; `fetch`/khác: `untrusted`) |
+| `tool_call_update` `completed` / `failed` | `tool.end` (`output` từ `content` hoặc `rawOutput`, `files` cho sửa file; `fetch`/`search_web`/khác: `untrusted`) |
 | Kết quả `session/prompt` `usage` | gộp qua các prompt gửi lý do, phát một `usage` (`usdKind: "none"`) cuối lượt |
 | `stopReason` | `end_turn` → `completed`, `cancelled` → `interrupted`, `max_tokens`/`max_turn_requests` → `max_turns`, khác → `error` |
 | `session/prompt` lỗi | `error` (quota → `quota_exhausted` + `turn.end quota`; đăng nhập → `auth_required`) |

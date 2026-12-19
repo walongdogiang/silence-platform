@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
-import { OPTIONS, READ, READ_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
+import { OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
 import { AGY_BRIDGE, AgyBackend, STRICT_CHECK_FILE, coreServerName, ensureStrictSettings } from "./index.js";
 import net from "node:net";
@@ -220,6 +220,21 @@ describe("AgyBackend turn", () => {
     expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
     expect(t.srv.sent("session/cancel").at(-1)!.params).toEqual({ sessionId: "s1" });
     expect(t.backend.blocked).toMatch(/strict/);
+  });
+
+  it("built-in search_web does not break strict, maps to web_search, and marks output untrusted", async () => {
+    const t = await open();
+    await t.h.send({ text: "check" });
+    await tick();
+    t.update("s1", { sessionUpdate: "tool_call", ...SEARCH_WEB });
+    t.update("s1", { sessionUpdate: "tool_call_update", ...SEARCH_WEB_DONE });
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Result." } });
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events).toContainEqual(expect.objectContaining({ type: "tool.start", callId: "call_search_web", name: "web_search", args: { query: "Node.js 22 release date" } }));
+    expect(t.events).toContainEqual(expect.objectContaining({ type: "tool.end", callId: "call_search_web", ok: true, untrusted: true }));
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    expect(t.backend.blocked).toBeUndefined();
   });
 
   it("after a refused call agy gets the reason in a new prompt and goes on (at most 3 times); usage is summed", async () => {
