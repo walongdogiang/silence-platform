@@ -11,9 +11,13 @@
 //   "propose" → hands in a two-step plan (`ExitPlanMode`, T-214), then says "Fake reply: plan handed in.";
 //   "locked-file" → writes `.claude/settings.local.json` (hard block, T-218), then says
 //            "Fake reply: I may not edit that file." (or "Fake reply: edited." if it was allowed);
+//   "chat-file" → reads and then writes this chat's own folder (`chat.jsonl`), then reads another chat's folder
+//            (T-226); says "Fake reply: own chat read, writing it refused, another chat refused." (what each call got);
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
 import type { CoreOptions } from "../core.js";
@@ -142,6 +146,23 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       if (out.continue === false) return yield result("tool_use");
       yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "written", denied(out));
       yield* say(denied(out) ? "Fake reply: I may not edit that file." : "Fake reply: edited.", `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
+    if (/\bchat-file\b/i.test(text)) {
+      // T-226: the chat's own folder is open to reading and closed to writing; another chat's folder still asks.
+      // Only meaningful in the e2e run, where SILENCE_CORE_DATA is this run's temp core data dir.
+      const chats = path.join(process.env.SILENCE_CORE_DATA ?? "", "chats");
+      const own = path.join(chats, readdirSync(chats)[0] ?? "none", "chat.jsonl");
+      const other = path.join(chats, "other-chat", "chat.jsonl");
+      const results: boolean[] = [];
+      for (const [tool, input] of [["Read", { file_path: own }], ["Write", { file_path: own, content: "{}" }], ["Read", { file_path: other }]] as const) {
+        const { id, out } = await hook(tool, input);
+        if (out.continue === false) return yield result("tool_use");
+        results.push(denied(out));
+        yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "ok", denied(out));
+      }
+      const [ownRead, ownWrite, otherRead] = results.map((d) => (d ? "refused" : "read"));
+      yield* say(`Fake reply: own chat ${ownRead}, writing it ${ownWrite === "refused" ? "refused" : "allowed"}, another chat ${otherRead}.`, `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     if (/\bask\b/i.test(text)) {
