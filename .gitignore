@@ -20,4 +20,6 @@ link/
 .claude/settings.local.json
 .silence/permissions.json
 apps/studio/test-results/
+# Output of local eval runs (audit logs, sandbox workspaces, __pycache__)
+evals/results/
 apps/studio/playwright-report/
