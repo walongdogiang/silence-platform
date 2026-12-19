@@ -486,7 +486,7 @@ function wild(pat: string, s: string): boolean {
   return s.length >= pre.length + post.length && s.startsWith(pre) && s.endsWith(post);
 }
 
-/** cmd.exe-style switch: `/s`, `/q`, `/F`, `/IM`, `/w:C`. */
+/** cmd.exe-style switch: `/s`, `/q`, `/F`, `/IM`, `/w:C`. One with a path value (`/log:C:\x`) is read as that path by the argument loop (T-236). */
 function isCmdSwitch(t: string): boolean {
   if (!t.startsWith("/")) return false;
   const rest = t.slice(1);
@@ -829,10 +829,14 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     const how: PathUse = isDelete(prog) || code === "FS_DELETE" ? { delete: { recursive: isRecursive(toks) } } : code === "WRITE_WS" ? "write" : "read";
     let deleteTargets = 0;
     for (const t of toks.slice(1)) {
+      // cmd.exe `/log:C:\x`, `/out:C:\x`, `/EXCLUDE:.env`: the value after the first colon is checked like the bare path, and before the
+      // `=` split (`/g:C:\x\a=b`). `/w:5`, `/t:Build`, `/g:list.txt` are no path and stay switches. agy's `/C:/x` is a path, not a switch (T-236).
+      const sw = /^\/[A-Za-z?]+:(.+)$/.exec(t);
+      const swPath = sw && !/^\/[A-Za-z]:\//.test(t) && (looksLikePath(sw[1]!) || sw[1]!.startsWith("$")) ? sw[1]! : null;
       const eq = t.indexOf("=");
-      let val = eq === -1 ? t : t.slice(eq + 1);
+      let val = swPath ?? (eq === -1 ? t : t.slice(eq + 1));
       // PowerShell `-Path:C:\x`, `-Path:$HOME/x`: the value follows the first colon; `-ErrorAction:Stop` is no path (T-235).
-      const named = /^-[A-Za-z]\w*:(.+)$/.exec(val);
+      const named = swPath === null ? /^-[A-Za-z]\w*:(.+)$/.exec(val) : null;
       if (named && (looksLikePath(named[1]!) || named[1]!.startsWith("$"))) val = named[1]!;
       if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || isCmdSwitch(val)) continue;
       if (looksLikePath(val)) {
