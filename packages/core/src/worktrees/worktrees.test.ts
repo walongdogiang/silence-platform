@@ -8,7 +8,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, StartOptions, UserMessage } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
-import { createWorktree, discardWorktree, isDirty, mergeWorktree, newFileLines, repoRoot, worktreeChanges, worktreeName } from "./worktrees.js";
+import { createWorktree, discardWorktree, isDirty, isIncluded, mergeWorktree, newFileLines, parseInclude, repoRoot, worktreeChanges, worktreeName } from "./worktrees.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -27,6 +27,59 @@ function repo(): string {
 }
 
 describe("worktrees", () => {
+  it("matches .worktreeinclude patterns like gitignore (T-228.1)", () => {
+    const rules = parseInclude("# local files\n.env\n/config/*.local.json\nsecrets/\n!secrets/keep-out.txt\n**/cache.db\n\n");
+    expect(isIncluded(rules, ".env", false)).toBe(true);
+    expect(isIncluded(rules, "apps/web/.env", false)).toBe(true); // no slash: any depth
+    expect(isIncluded(rules, ".env.example", false)).toBe(false);
+    expect(isIncluded(rules, "config/app.local.json", false)).toBe(true);
+    expect(isIncluded(rules, "sub/config/app.local.json", false)).toBe(false); // anchored at the root
+    expect(isIncluded(rules, "secrets", true)).toBe(true);
+    expect(isIncluded(rules, "secrets", false)).toBe(false); // folders only
+    expect(isIncluded(rules, "secrets/a.txt", false)).toBe(true); // inside an included folder
+    expect(isIncluded(rules, "secrets/keep-out.txt", false)).toBe(false); // negated
+    expect(isIncluded(rules, "a/b/cache.db", false)).toBe(true);
+    expect(isIncluded(rules, "cache.db", false)).toBe(true);
+  });
+
+  it("copies the gitignored files .worktreeinclude names into a new worktree, nothing else (T-228.1)", async () => {
+    const root = repo();
+    writeFileSync(path.join(root, ".gitignore"), ".env\n*.log\nconfig/local.json\nsecrets/\nnode_modules/\n");
+    writeFileSync(path.join(root, ".env.example"), "tracked\n");
+    sh(root, "add", ".");
+    sh(root, "commit", "-q", "-m", "ignore");
+    writeFileSync(path.join(root, ".worktreeinclude"), ".env\n.env.example\nconfig/local.json\nsecrets/\nuntracked.txt\n");
+    writeFileSync(path.join(root, ".env"), "KEY=1\n");
+    writeFileSync(path.join(root, ".env.example"), "changed in the main checkout\n");
+    writeFileSync(path.join(root, "debug.log"), "ignored, not listed\n");
+    writeFileSync(path.join(root, "untracked.txt"), "listed but not ignored\n");
+    mkdirSync(path.join(root, "config"));
+    writeFileSync(path.join(root, "config", "local.json"), "{}\n");
+    mkdirSync(path.join(root, "secrets", "deep"), { recursive: true });
+    writeFileSync(path.join(root, "secrets", "deep", "k.pem"), "pem\n");
+    mkdirSync(path.join(root, "node_modules", "x"), { recursive: true });
+    writeFileSync(path.join(root, "node_modules", "x", "i.js"), "x\n");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "inc");
+    expect(readFileSync(path.join(w.path, ".env"), "utf8")).toBe("KEY=1\n");
+    expect(readFileSync(path.join(w.path, "config", "local.json"), "utf8")).toBe("{}\n");
+    expect(readFileSync(path.join(w.path, "secrets", "deep", "k.pem"), "utf8")).toBe("pem\n");
+    expect(readFileSync(path.join(w.path, ".env.example"), "utf8")).toBe("tracked\n"); // tracked: the committed copy
+    expect(existsSync(path.join(w.path, "debug.log"))).toBe(false);
+    expect(existsSync(path.join(w.path, "untracked.txt"))).toBe(false); // not gitignored
+    expect(existsSync(path.join(w.path, "node_modules"))).toBe(false);
+    expect(await isDirty(w.path)).toBe(false); // copies are ignored there too
+  });
+
+  it("copies nothing without a .worktreeinclude (T-228.1)", async () => {
+    const root = repo();
+    writeFileSync(path.join(root, ".gitignore"), ".env\n");
+    sh(root, "add", ".");
+    sh(root, "commit", "-q", "-m", "ignore");
+    writeFileSync(path.join(root, ".env"), "KEY=1\n");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "none");
+    expect(existsSync(path.join(w.path, ".env"))).toBe(false);
+  });
+
   it("counts the lines of a new file like git diff: none for empty or binary", async () => {
     const d = tmp("wt-lines-");
     writeFileSync(path.join(d, "a.txt"), "one\ntwo\n");

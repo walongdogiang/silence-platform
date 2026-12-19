@@ -2,7 +2,7 @@
 // running chat gets its own worktree on branch `silence/<name>`, outside the repo
 // (`%LOCALAPPDATA%/silence/worktrees/<project>/<name>`). The merge card brings the work back.
 import { execFile } from "node:child_process";
-import { mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { generateCommitMessage, type CommitMessageOptions } from "./commitMessage.js";
@@ -85,8 +85,126 @@ export async function createWorktree(root: string, project: string, reason: Work
   const cur = await git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const add = await git(root, ["worktree", "add", "-q", "-b", branchName, dir, "HEAD"]);
   if (!add.ok) throw new Error(`git worktree add failed: ${add.out.slice(0, 300)}`);
+  await copyIncluded(root, dir);
   // Spelled as git reports it later (`base` may be an 8.3 name or a junction), so paths compare equal (T-195).
   return { path: await realPath(dir), branch: branchName, base: cur.ok ? cur.out : "HEAD", baseSha: head.out, root, reason };
+}
+
+/** One line of `.worktreeinclude` (gitignore syntax). */
+interface IncludeRule {
+  re: RegExp;
+  negate: boolean;
+  dirOnly: boolean;
+  /** Has a slash before its end: matched from the repo root, not at any depth. */
+  anchored: boolean;
+  /** Anchored pattern without a slash-free prefix: the folder it starts in (`config/*.json` → `config/`), else "". */
+  prefix: string;
+}
+
+function globToRegex(glob: string): string {
+  let out = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    if (c === "*" && glob[i + 1] === "*") {
+      if (glob[i + 2] === "/") {
+        out += "(?:.*/)?";
+        i += 2;
+      } else {
+        out += ".*";
+        i += 1;
+      }
+    } else if (c === "*") out += "[^/]*";
+    else if (c === "?") out += "[^/]";
+    else if (c === "[") {
+      const end = glob.indexOf("]", i + 1);
+      if (end > i) {
+        out += `[${glob.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
+        i = end;
+      } else out += "\\[";
+    } else out += c.replace(/[.+^${}()|\\]/g, "\\$&");
+  }
+  return out;
+}
+
+/** Parse `.worktreeinclude` text: blank lines and `#` comments skipped; `!` negates; `/` at the end = folders only. */
+export function parseInclude(text: string): IncludeRule[] {
+  const rules: IncludeRule[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    let p = raw.replace(/\s+$/, "");
+    if (!p || p.startsWith("#")) continue;
+    const negate = p.startsWith("!");
+    if (negate) p = p.slice(1);
+    const dirOnly = p.endsWith("/");
+    if (dirOnly) p = p.replace(/\/+$/, "");
+    const anchored = p.includes("/");
+    p = p.replace(/^\//, "");
+    if (!p) continue;
+    const lit = /^[^*?[]*/.exec(p)![0];
+    const prefix = anchored && lit.includes("/") ? lit.slice(0, lit.lastIndexOf("/") + 1) : "";
+    rules.push({ re: new RegExp(`^${globToRegex(p)}$`), negate, dirOnly, anchored, prefix });
+  }
+  return rules;
+}
+
+/** `rel` (repo-relative, `/`-separated) is included: the last rule that matches it or a folder above it wins. */
+export function isIncluded(rules: IncludeRule[], rel: string, isDir: boolean): boolean {
+  const parts = rel.split("/");
+  let included = false;
+  for (const r of rules) {
+    let hit = false;
+    for (let i = 1; i <= parts.length && !hit; i++) {
+      const dir = i < parts.length || isDir;
+      if (r.dirOnly && !dir) continue;
+      const sub = parts.slice(0, i).join("/");
+      hit = r.anchored ? r.re.test(sub) : r.re.test(parts[i - 1]!);
+    }
+    if (hit) included = !r.negate;
+  }
+  return included;
+}
+
+async function walk(root: string, rel: string, out: string[]): Promise<void> {
+  for (const e of await readdir(path.join(root, rel), { withFileTypes: true }).catch(() => [])) {
+    const r = `${rel}${e.name}`;
+    if (e.isDirectory()) await walk(root, `${r}/`, out);
+    else out.push(r);
+  }
+}
+
+/**
+ * Copy into the new worktree the gitignored files `.worktreeinclude` names (like Claude Code: `.env`, local
+ * config). Ignored entries come from git with ignored folders folded into one line, so `node_modules` is never
+ * walked; a folded folder is opened only when an anchored pattern points inside it. Never fails the worktree.
+ */
+export async function copyIncluded(root: string, dir: string): Promise<string[]> {
+  const text = await readFile(path.join(root, ".worktreeinclude"), "utf8").catch(() => null);
+  if (text === null) return [];
+  const rules = parseInclude(text);
+  if (!rules.some((r) => !r.negate)) return [];
+  const ls = await git(root, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]);
+  if (!ls.ok) return [];
+  const copied: string[] = [];
+  const copy = async (rel: string) => {
+    try {
+      await cp(path.join(root, rel), path.join(dir, rel), { recursive: true, force: false, errorOnExist: false });
+      copied.push(rel);
+    } catch {
+      // one unreadable file never stops the worktree
+    }
+  };
+  for (const entry of ls.out.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const isDir = entry.endsWith("/");
+    const rel = entry.replace(/\/+$/, "");
+    if (isIncluded(rules, rel, isDir)) {
+      await copy(rel);
+      continue;
+    }
+    if (!isDir || !rules.some((r) => !r.negate && r.prefix && (r.prefix.startsWith(entry) || entry.startsWith(r.prefix)))) continue;
+    const files: string[] = [];
+    await walk(root, entry, files);
+    for (const f of files) if (isIncluded(rules, f, false)) await copy(f);
+  }
+  return copied;
 }
 
 /** Lines of a new (untracked) file, as `git diff` would count them; 0 for binary or unreadable files. */
