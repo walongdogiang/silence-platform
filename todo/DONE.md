@@ -3,9 +3,11 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
-2026-12-19 · T-228.3 Tách worktree ở lệnh ghi đầu tiên (lõi + nhận sự kiện ở Studio) · PR #348 · [chi tiết](tasks/T-228-split-on-write/T-228.3-split-on-first-write.md)
-2026-12-19 · T-228.2 Nền cho tách giữa chat: thư mục hiện tại, chế độ worktree theo chat, luật/duyệt theo repo chính · PR #347 · [chi tiết](tasks/T-228-split-on-write/T-228.2-groundwork.md)
-2026-12-19 · T-228.1 Worktree dùng được ngay: chép file theo .worktreeinclude · PR #346 · [chi tiết](tasks/T-228-split-on-write/T-228.1-worktreeinclude.md)
+2026-12-19 · T-228 Tách worktree khi AI cần ghi: chỉ đọc tới lần ghi đầu, dừng mềm, tách, làm tiếp · PR #346, #347, #348, #349 · [chi tiết](tasks/archive/T-228-split-on-write/README.md)
+2026-12-19 · T-228.4 Kiểm Studio bằng AI giả + Playwright, spec giao diện · PR #349 · [chi tiết](tasks/archive/T-228-split-on-write/T-228.4-split-e2e.md)
+2026-12-19 · T-228.3 Tách worktree ở lệnh ghi đầu tiên (lõi + nhận sự kiện ở Studio) · PR #348 · [chi tiết](tasks/archive/T-228-split-on-write/T-228.3-split-on-first-write.md)
+2026-12-19 · T-228.2 Nền cho tách giữa chat: thư mục hiện tại, chế độ worktree theo chat, luật/duyệt theo repo chính · PR #347 · [chi tiết](tasks/archive/T-228-split-on-write/T-228.2-groundwork.md)
+2026-12-19 · T-228.1 Worktree dùng được ngay: chép file theo .worktreeinclude · PR #346 · [chi tiết](tasks/archive/T-228-split-on-write/T-228.1-worktreeinclude.md)
 2026-12-19 · T-222 Thống nhất chữ và nhãn: Chat, chế độ, chip ô nhập, đồ chưa làm · PR #344 · [chi tiết](tasks/archive/T-222-labels-and-copy.md)
 2026-12-15 · T-221 Tách nghĩa màu (accent / đang chờ / nguy hiểm) và tương phản giao diện sáng · PR #338 · [chi tiết](tasks/archive/T-221-color-semantics.md)
 2026-12-15 · T-220 Sửa lỗi hiển thị chat: chat bị ép khi mở pane, tóm tắt lượt sai, bảng Context Usage không đóng · PR #337 · [chi tiết](tasks/archive/T-220-ui-display-fixes.md)
