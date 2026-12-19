@@ -20,7 +20,7 @@ import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
-import { breaksStrict, callFiles, callOutput, coreToolOf, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
+import { breaksStrict, callFiles, callOutput, coreToolOf, isWebSearch, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
@@ -530,7 +530,7 @@ class AgySession implements SessionHandle {
       this.ended.add(id);
       const files = callFiles(t);
       // A core tool's own result taints the turn in the core (`SessionManager.tainting`), not by kind here.
-      const untrusted = !coreToolOf(t, this.core) && (t.kind === "fetch" || t.kind === "other");
+      const untrusted = !coreToolOf(t, this.core) && (t.kind === "fetch" || t.kind === "other" || isWebSearch(t));
       this.emit({ type: "tool.end", callId: id, ok: t.status === "completed", output: callOutput(t), ...(files ? { files } : {}), untrusted });
       if (breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
     }

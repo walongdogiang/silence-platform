@@ -57,6 +57,21 @@ export const BRAIN_WRITE_DONE = (agyDir: string): AcpToolCall => ({
   rawOutput: {},
 });
 
+/** agy runs built-in `search_web` (`kind: "search"`) without `session/request_permission` even under strict (agy 1.5.32). */
+export const SEARCH_WEB: AcpToolCall = {
+  toolCallId: "call_search_web",
+  name: "search_web",
+  status: "in_progress",
+  kind: "search",
+  title: '"Node.js 22 release date" on Web',
+  rawInput: { query: "Node.js 22 release date" },
+};
+
+export const SEARCH_WEB_DONE: AcpToolCall = {
+  ...SEARCH_WEB,
+  status: "completed",
+};
+
 export const OPTIONS = [
   { optionId: "allow", name: "Allow", kind: "allow_once" },
   { optionId: "deny", name: "Deny", kind: "reject_once" },

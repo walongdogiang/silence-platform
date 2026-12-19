@@ -47,6 +47,11 @@ export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): stri
   return core.has(name) ? name : undefined;
 }
 
+/** Built-in web search (agy runs it server-side without `session/request_permission`, even under `strict`). */
+export function isWebSearch(t: AcpToolCall): boolean {
+  return t.kind === "search" && t.name === "search_web";
+}
+
 /** Neutral name + arguments for one agy call (what the Risk Engine judges). */
 export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["kind"]; name: string; args: Record<string, unknown> } {
   const input = t.rawInput ?? {};
@@ -60,6 +65,7 @@ export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["
     case "read":
       return { kind: "read", name: "read", args: { path: p } };
     case "search":
+      if (isWebSearch(t)) return { kind: "fetch", name: "web_search", args: { query: pick(input, "Query") } };
       return { kind: "search", name: "grep", args: { pattern: pick(input, "Query", "Pattern", "SearchPattern"), ...(p ? { path: p } : {}) } };
     case "edit": {
       const content = pick(input, "Content", "CodeContent");
@@ -101,10 +107,12 @@ const GATED = new Set(["read", "search", "edit", "delete", "move", "execute", "f
 
 /**
  * A call that finished without a permission request breaks `strict` (ADR 0007 Decision 1), unless it
- * only touched agy's own data directory (agy writes its plans and notes there without asking).
+ * only touched agy's own data directory (agy writes its plans and notes there without asking) or is
+ * `search_web` (built-in server-side web search; agy never sends `request_permission` for it).
  */
 export function breaksStrict(t: AcpToolCall, asked: boolean, agyDir: string): boolean {
   if (asked || t.status !== "completed" || !GATED.has(str(t.kind))) return false;
+  if (isWebSearch(t)) return false;
   const p = plainPath(callPath(t));
   if (p && isInside(p, agyDir)) return false;
   return true;
