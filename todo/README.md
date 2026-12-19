@@ -22,8 +22,6 @@ Mã tiếp theo: T-229
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-228 Tách worktree khi AI cần ghi: lượt bắt đầu chỉ đọc ở repo chính, lệnh ghi đầu tiên thì dừng mềm, tách worktree, mở lại phiên ở đó, làm tiếp; bài thử 3 CLI ở design; làm trong Claude CLI · model: opus · [chi tiết](tasks/T-228-split-on-write/README.md)
-
 
 
 
@@ -42,6 +40,7 @@ Mã tiếp theo: T-229
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+- T-228 Tách worktree khi AI cần ghi: lượt bắt đầu chỉ đọc ở repo chính, lệnh ghi đầu tiên thì dừng mềm, tách worktree, mở lại phiên ở đó, làm tiếp; bài thử 3 CLI ở design; làm trong Claude CLI · model: opus · [chi tiết](tasks/T-228-split-on-write/README.md)
 - T-223 Nút trong thẻ đồng bộ · blocked-by: T-221 · [chi tiết](tasks/T-223-card-buttons.md)
 - T-224 Ctrl+K: hộp tìm nhanh để nhảy tới chat và vài lệnh · [chi tiết](tasks/T-224-quick-open.md)
 

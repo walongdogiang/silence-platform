@@ -2,7 +2,7 @@
 id: T-228
 title: Tách worktree khi AI cần ghi (chỉ đọc tới lúc cần ghi, dừng mềm, tách, làm tiếp)
 type: feature
-status: in-progress
+status: todo
 area: [core, studio]
 size: L
 model: opus
@@ -118,7 +118,7 @@ Bài thử: `packages//core/src/sessions/splitOnWrite.live.test.ts`; mỗi CLI c
 
 ## Việc con
 
-- [ ] T-228.1 Worktree dùng được ngay: chép file theo `.worktreeinclude` · [chi tiết](T-228.1-worktreeinclude.md)
+- [x] T-228.1 Worktree dùng được ngay: chép file theo `.worktreeinclude` · [chi tiết](T-228.1-worktreeinclude.md)
 - [ ] T-228.2 Nền: thư mục hiện tại của chat, chế độ worktree lưu theo chat, luật/duyệt theo repo chính · [chi tiết](T-228.2-groundwork.md)
 - [ ] T-228.3 Tách worktree ở lệnh ghi đầu tiên (lõi + nhận sự kiện ở Studio) · [chi tiết](T-228.3-split-on-first-write.md) · blocked-by: T-228.2
 - [ ] T-228.4 Kiểm Studio bằng AI giả + Playwright, spec giao diện · [chi tiết](T-228.4-split-e2e.md) · blocked-by: T-228.3
