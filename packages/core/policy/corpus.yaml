@@ -232,3 +232,16 @@
 - { cmd: "echo $PATH", tier: auto }
 - { cmd: "Get-ChildItem -ErrorAction:Stop src", tier: auto }
 - { cmd: "Get-Content -Path:src/a.ts", tier: auto }
+
+# --- a cmd switch with a value (`/log:C:\x`) is checked like the bare path (T-236) ---
+- { cmd: "findstr /g:C:\\Users\\me\\.ssh\\id_rsa x", tier: ask, code: SECRET_READ }
+- { cmd: "findstr /g:C:\\x\\list.txt foo src\\a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "findstr /g:$env:USERPROFILE\\x foo", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "robocopy src dst /log:C:\\x\\r.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "csc /out:C:\\x\\a.exe a.cs", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "xcopy src dst /EXCLUDE:.env", tier: ask, code: SECRET_READ }
+- { cmd: "rd /s /q /out:C:\\x", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "findstr /s /i foo src\\a.txt", tier: auto }
+- { cmd: "findstr /g:src\\list.txt foo", tier: auto }
+- { cmd: "findstr /g:list.txt foo", tier: auto }
+- { cmd: "cat /C:/nowhere/x.txt", tier: ask, code: FS_OUTSIDE_WS }

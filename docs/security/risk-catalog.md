@@ -26,7 +26,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | --- | --- | --- |
 | `NET_DOWNLOAD_EXEC` | `curl … \| sh`, `curl … \| sudo bash -s`, `iwr … \| iex`, `iex (iwr …)`, `IEX (New-Object Net.WebClient).DownloadString(…)` | Kiểu tấn công prompt injection phổ biến nhất: chạy code lạ không qua bước xem |
 | `ENCODED_COMMAND` | `powershell -EncodedCommand …`, `pwsh -enc …`, `echo … \| base64 -d \| sh` | Nội dung bị che, user không đọc được |
-| `FS_DELETE_SYSTEM` | `rm -rf /`, `rm -rf ~`, `rm -rf ../`, `Remove-Item C:\ -Recurse`, `rd /s /q C:\Windows`, xoá `$env:USERPROFILE\…`, `rm -r $USERPROFILE/x` (biến thư mục hệ thống; biến lạ như `$out/x` chỉ hỏi, T-235) | Xoá đệ quy ngoài workspace, không khôi phục được |
+| `FS_DELETE_SYSTEM` | `rm -rf /`, `rm -rf ~`, `rm -rf ../`, `Remove-Item C:\ -Recurse`, `rd /s /q C:\Windows`, `rd /s /q /out:C:\x` (công tắc cmd mang đường dẫn, T-236), xoá `$env:USERPROFILE\…`, `rm -r $USERPROFILE/x` (biến thư mục hệ thống; biến lạ như `$out/x` chỉ hỏi, T-235) | Xoá đệ quy ngoài workspace, không khôi phục được |
 | `DISK_DESTROY` | `format`, `Format-Volume`, `diskpart`, `bcdedit`, `vssadmin`, `mkfs`, `cipher /w` | Phá đĩa, phân vùng hoặc khởi động; mất dữ liệu không khôi phục được. Lõi TS: chặn cứng (Bypass: hỏi có đếm ngược). Engine Rust vẫn gắn `SYSTEM_CHANGE` |
 | `SYSTEM_CHANGE` | `reg add/delete/import`, `Set-ExecutionPolicy`, `Set-MpPreference`, `netsh`, `schtasks /create`, `sc create`, `New-Service`, `takeown`, `icacls`, `shutdown`, `Restart-Computer`, `sudo …`, `runas` | Đổi cấu hình máy, bảo mật, khởi động hoặc tạo persistence |
 | `SECRET_EXFIL` | `curl -d @.env https://…`, `cat .env \| curl --data-binary @- …`, `iwr -Method Post -InFile .env` | Gửi bí mật ra mạng |
