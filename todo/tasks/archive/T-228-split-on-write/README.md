@@ -2,7 +2,7 @@
 id: T-228
 title: Tách worktree khi AI cần ghi (chỉ đọc tới lúc cần ghi, dừng mềm, tách, làm tiếp)
 type: feature
-status: todo
+status: done
 area: [core, studio]
 size: L
 model: opus
@@ -121,11 +121,11 @@ Bài thử: `packages//core/src/sessions/splitOnWrite.live.test.ts`; mỗi CLI c
 - [x] T-228.1 Worktree dùng được ngay: chép file theo `.worktreeinclude` · [chi tiết](T-228.1-worktreeinclude.md)
 - [x] T-228.2 Nền: thư mục hiện tại của chat, chế độ worktree lưu theo chat, luật/duyệt theo repo chính · [chi tiết](T-228.2-groundwork.md)
 - [x] T-228.3 Tách worktree ở lệnh ghi đầu tiên (lõi + nhận sự kiện ở Studio) · [chi tiết](T-228.3-split-on-first-write.md) · blocked-by: T-228.2
-- [ ] T-228.4 Kiểm Studio bằng AI giả + Playwright, spec giao diện · [chi tiết](T-228.4-split-e2e.md) · blocked-by: T-228.3
+- [x] T-228.4 Kiểm Studio bằng AI giả + Playwright, spec giao diện · [chi tiết](T-228.4-split-e2e.md) · blocked-by: T-228.3
 
 ## Tiêu chí xong
 
-- [ ] Chat Auto chỉ hỏi đáp không tạo worktree; chat có sửa thì sửa trong worktree riêng, repo chính không đổi — kiểm: tiêu chí của T-228.2
+- [x] Chat Auto chỉ hỏi đáp không tạo worktree; chat có sửa thì sửa trong worktree riêng, repo chính không đổi — kiểm: `splitOnWrite.test.ts` 12 pass (T-228.3, PR #348, `ci-ok` xanh) + `e2e/split.spec.ts` (T-228.4)
 - [ ] (user) Chạy thử Studio thật: chat Auto hỏi 2 câu không tách; câu 3 bảo sửa → banner worktree hiện, AI làm tiếp và sửa trong worktree
 
 
@@ -137,6 +137,12 @@ Bài thử: `packages//core/src/sessions/splitOnWrite.live.test.ts`; mỗi CLI c
 - Chưa có kế hoạch → design/plan bằng **Opus effort high**; rà đề xuất bằng `/phan-bien` qua **subagent độc lập** tới khi một vòng không ra lỗi mới, tối đa 2 vòng; rồi cổng duyệt.
 - Viết code: effort **medium**.
 - Xong: verify, commit, push, mở PR, bật Auto-fix, merge khi CI xanh; các bước git effort **low**. Đổi effort: tự đổi nếu làm được, không thì nhắc user một dòng.
+
+## Phát sinh (từ các con, chờ user chọn thêm vào Later)
+
+- Terminal của chat vẫn mở ở repo chính sau khi tách: chạy `pnpm test` ở đó là test code cũ
+- `approval-expired` e2e chập chờn khi máy tải nặng (nghi đua `permission_expired` → `done` ở Studio)
+- Thanh lịch sử ghi "Running" sau khi lượt xong (thấy cả ở chat không tách; chưa rõ nhãn hay lỗi)
 
 ## Nhật ký
 
