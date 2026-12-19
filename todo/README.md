@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-236
+Mã tiếp theo: T-237
 
 ## Now
 
@@ -46,6 +46,7 @@ Mã tiếp theo: T-236
 ## Later
 
 - T-234 Thu hẹp `toolMap.ts::breaksStrict` về `<agy>/antigravity-cli/brain/`: hiện mọi đường dẫn trong thư mục agy được bỏ qua, nên agy tự sửa MCP, skill, `settings.json` trong thư mục của nó mà không hỏi; cần chạy agy thật (`agy.live.test.ts`) để xác nhận agy không xin quyền cho `brain/`. Phát sinh T-232 · model: opus, build sonnet
+- T-236 Công tắc cmd có giá trị (`rd /s /q /out:C:\x`, `/out:C:\x`, `/w:C:\x`) bị `isCmdSwitch` bỏ qua nên không kiểm đường dẫn: chỉ bỏ qua công tắc khi phần sau dấu `:` không phải đường dẫn. Phát sinh T-235 · model: sonnet
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
