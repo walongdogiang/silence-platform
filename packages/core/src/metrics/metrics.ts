@@ -154,7 +154,8 @@ function typedText(message: unknown): string | null {
 }
 
 /** Messages the harness injects as "user" (command output, reminders): not a turn the user typed. */
-const INJECTED = /^<(command-|local-command|system-reminder|bash-|user-memory)/;
+// `silence-continue>`: the core's "go on in the worktree" message (T-228), not a prompt the user typed.
+const INJECTED = /^<(command-|local-command|system-reminder|bash-|user-memory|silence-continue>)/;
 
 /** Metrics of a session made outside 5ilence. Only what bare Claude has: turns, repeats, tokens. */
 export function externalSessionMetrics(id: string, cwd: string, startedAt: number, messages: TranscriptMessage[]): SessionMetrics {

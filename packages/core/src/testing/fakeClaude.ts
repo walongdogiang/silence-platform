@@ -12,6 +12,8 @@
 //   "locked-file" → writes `.claude/settings.local.json` (hard block, T-218), then says
 //            "Fake reply: I may not edit that file." (or "Fake reply: edited." if it was allowed);
 //   anything else → replies "Fake reply: <message>".
+// T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
+// own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
 import type { CoreOptions } from "../core.js";
@@ -20,6 +22,8 @@ type Msg = Record<string, unknown>;
 type HookOut = { continue?: boolean; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
 
 const SESSION = "fake-session";
+/** The script to run again after a split (T-228); one slot: e2e tests run one such turn at a time. */
+let replay: string | null = null;
 /** "cli-crash" (not "crash": the core-exit e2e sends "after crash"): how long the approval card stays on screen before the fake CLI dies. */
 const CRASH_AFTER_MS = 3000;
 const textOf = (m: SDKUserMessage): string => {
@@ -64,6 +68,14 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     stop_reason: stopReason,
   });
   const denied = (out: HookOut) => out.hookSpecificOutput?.permissionDecision === "deny";
+  /** The core stopped the call softly: the chat moves to its own worktree first (T-228). */
+  const splitStop = (out: HookOut) => denied(out) && /^Not yet: this chat moves/.test(out.hookSpecificOutput?.permissionDecisionReason ?? "");
+  async function* moveFirst(text: string, id: string, out: HookOut, n: number): AsyncGenerator<Msg> {
+    replay = text;
+    yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "denied", true);
+    yield* say("Moving to its own worktree first.", `fake-msg-${n}-split`);
+    yield result("end_turn");
+  }
 
   async function* turn(text: string): AsyncGenerator<Msg> {
     const n = turns;
@@ -94,7 +106,11 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       // A read first: the core answers tool calls only once the turn's undo point is taken (T-163), so
       // the crash timer starts when the card can show, not while git is still busy.
       await hook("Read", { file_path: "README.md" });
-      void hook("Bash", { command: "npm install left-pad" }).catch(() => {});
+      const asked = hook("Bash", { command: "npm install left-pad" });
+      asked.catch(() => {});
+      // An Auto chat in the main checkout answers at once with a soft stop (T-228): move first, ask again there.
+      const early = await Promise.race([asked.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]);
+      if (early && splitStop(early.out)) return yield* moveFirst(text, early.id, early.out, n);
       await new Promise((r) => setTimeout(r, CRASH_AFTER_MS));
       throw new Error("Claude Code process exited with code 1");
     }
@@ -131,6 +147,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     if (/\bask\b/i.test(text)) {
       const { id, out } = await hook("Bash", { command: "npm install left-pad" });
       if (out.continue === false) return yield result("tool_use");
+      if (splitStop(out)) return yield* moveFirst(text, id, out, n);
       if (denied(out)) {
         yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "denied", true);
         yield* say("Fake reply: not installed.", `fake-msg-${n}-b`);
@@ -152,7 +169,12 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield { type: "system", subtype: "init", session_id: SESSION, model: "fake", tools: ["Bash"], claude_code_version: "fake", apiKeySource: "none" };
       }
       stopped = false;
-      yield* turn(textOf(next.value));
+      let text = textOf(next.value);
+      if (text.startsWith("<silence-continue>") && replay !== null) {
+        text = replay;
+        replay = null;
+      }
+      yield* turn(text);
     }
   }
 

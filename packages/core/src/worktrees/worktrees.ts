@@ -24,7 +24,8 @@ export interface WorktreeInfo {
   reason: WorktreeReason;
 }
 
-export type WorktreeReason = "forced" | "other_running" | "dirty";
+/** `write`: split when the AI first changed something (T-228); `other_running` / `dirty`: the old Auto, kept for older chats. */
+export type WorktreeReason = "forced" | "write" | "other_running" | "dirty";
 
 export interface FileChange {
   path: string;
@@ -67,6 +68,26 @@ export async function repoPrefix(dir: string): Promise<string> {
 export async function isDirty(root: string): Promise<boolean> {
   const r = await git(root, ["status", "--porcelain"]);
   return r.ok && r.out.length > 0;
+}
+
+/** Uncommitted paths of a checkout (`git status --porcelain`), as git prints them. */
+export async function dirtyFiles(root: string): Promise<string[]> {
+  const r = await git(root, ["status", "--porcelain", "--untracked-files=all"]);
+  // `git` trims the output, so the first line may have lost its leading space: strip the status letters by pattern.
+  return r.ok ? r.out.split("\n").filter(Boolean).map((l) => l.replace(/^[ MTADRCU?!]{1,2}\s+/, "").replace(/^"|"$/g, "")) : [];
+}
+
+/**
+ * A chat in `dir` can split into its own worktree (T-228): a git checkout with a commit, and not a worktree
+ * itself (a chat opened in a worktree the user made stays there).
+ */
+export async function canSplitAt(dir: string): Promise<boolean> {
+  if (!(await git(dir, ["rev-parse", "--verify", "-q", "HEAD"])).ok) return false;
+  const r = await git(dir, ["rev-parse", "--absolute-git-dir", "--git-common-dir"]);
+  if (!r.ok) return false;
+  const [gitDir, common] = r.out.split(/\r?\n/);
+  if (!gitDir || !common) return false;
+  return isInside(path.resolve(dir, common), gitDir) && isInside(gitDir, path.resolve(dir, common));
 }
 
 /** `20261122-0931-a1b2` — sortable, short, unique enough per repo. */

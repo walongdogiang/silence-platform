@@ -43,6 +43,8 @@ Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packa
 
 `ask` dựa vào luật mặc định hỏi trước `npm install` ở chế độ Auto; đổi luật đó thì đổi lệnh trong kịch bản (test lõi đỏ trước).
 
+**Tách worktree khi AI bắt đầu sửa (T-228).** Workspace của e2e là repo git có commit, nên chat Auto bị dừng mềm ở lệnh đầu tiên sẽ đổi checkout (`ask`, `cli-crash`: `npm install`). AI giả nói "Moving to its own worktree first." rồi kết thúc lượt; tin "làm tiếp" của lõi (`<silence-continue>`) làm nó chạy lại đúng kịch bản trong worktree, nên thẻ duyệt hiện ở đó như cũ. Lượt đó có thêm một bước lệnh bị dừng (`layout-squeeze`: "Ran 2 commands"). `slow` (`echo`, chỉ đọc) và `locked-file` (chặn cứng) không tách.
+
 ## Cô lập và dọn dẹp
 
 `e2e/fixtures.ts` (`launchStudio`, fixture `studio`) cho mỗi test:

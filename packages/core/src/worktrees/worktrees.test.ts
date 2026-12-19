@@ -209,31 +209,20 @@ describe("parallel sessions", () => {
   }
   type Created = { session_id: string; worktree: { path: string; branch: string; reason: string } | null };
 
-  it("splits a second chat into a worktree while the first one runs, with the reason", async () => {
+  it("Auto never splits a chat when it is made, even next to a running or dirty chat (T-228); on forces it, off never", async () => {
     const root = repo();
     const t = setup();
     const a = await t.client.call<Created>("session.create", { workspace: root });
     expect(a.worktree).toBeNull();
     expect(t.started[0]!.cwd).toBe(path.resolve(root));
     await t.client.call("session.prompt", { session_id: a.session_id, text: "go" });
-    const b = await t.client.call<Created>("session.create", { workspace: root });
-    expect(b.worktree).toMatchObject({ reason: "other_running", branch: expect.stringMatching(/^silence\//) });
-    expect(t.started[1]!.cwd).toBe(b.worktree!.path);
-    await expect(t.client.call("worktree.status", { session_id: b.session_id })).resolves.toMatchObject({ worktree: { reason: "other_running" }, files: [], commits: 0 });
-  });
-
-  it("splits when the first chat left uncommitted changes, not when the checkout is clean; on/off force it", async () => {
-    const root = repo();
-    const t = setup();
-    await t.client.call<Created>("session.create", { workspace: root });
-    const clean = await t.client.call<Created>("session.create", { workspace: root });
-    expect(clean.worktree).toBeNull();
     writeFileSync(path.join(root, "a.txt"), "edited\n");
-    const dirty = await t.client.call<Created>("session.create", { workspace: root });
-    expect(dirty.worktree?.reason).toBe("dirty");
+    const b = await t.client.call<Created>("session.create", { workspace: root });
+    expect(b.worktree).toBeNull(); // it splits later, when it first changes something
     expect((await t.client.call<Created>("session.create", { workspace: root, worktree: "off" })).worktree).toBeNull();
-    const solo = repo();
-    expect((await t.client.call<Created>("session.create", { workspace: solo, worktree: "on" })).worktree?.reason).toBe("forced");
+    const forced = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    expect(forced.worktree).toMatchObject({ reason: "forced", branch: expect.stringMatching(/^silence\//) });
+    await expect(t.client.call("worktree.status", { session_id: forced.session_id })).resolves.toMatchObject({ worktree: { reason: "forced" }, files: [], commits: 0 });
   });
 
   it("queues turns beyond the limit and starts them when a slot frees; aborting a queued turn ends it", async () => {

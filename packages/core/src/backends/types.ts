@@ -116,7 +116,8 @@ export interface ToolCall {
 
 export type Decision =
   | { action: "allow" }
-  | { action: "deny"; reason: string; interrupt?: boolean }
+  /** `quiet`: do not push the model to go on without the call (agy's "continue without them", T-228). */
+  | { action: "deny"; reason: string; interrupt?: boolean; quiet?: boolean }
   | { action: "modify"; input: Record<string, unknown> }
   /** A `question` call answered by the user: question text → chosen label(s) ("a, b" when several). */
   | { action: "answer"; answers: Record<string, string> };

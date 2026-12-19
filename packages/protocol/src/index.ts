@@ -306,6 +306,11 @@ export type SessionEvent =
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
+  /**
+   * TS core (T-228): the chat moved into its own worktree mid-turn, when the AI first changed the checkout
+   * (worktree switch Auto). `folder` = where it works now; `worktree` as in `session.create`.
+   */
+  | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */
   | { type: "mode_changed"; mode: SessionMode }
   /** `applied`: already written (Balanced/Autonomous) — UI offers Undo instead of Apply/Reject. */

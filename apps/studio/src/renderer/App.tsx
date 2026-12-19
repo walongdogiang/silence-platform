@@ -1146,6 +1146,13 @@ export function App() {
       } else if (ev.type === "permission_expired") {
         // The core ended the card itself (countdown ran out, Stop): close it, with no "expired" note (T-193).
         if (permsRef.current[sid]?.request_id === ev.request_id) setPermFor(sid, null);
+      } else if (ev.type === "worktree_split") {
+        // The chat moved into its own worktree mid-turn, when the AI first changed something (T-228):
+        // the banner, merge card, file tree and diffs follow it.
+        const w = ev.worktree;
+        setWorktrees((all) => ({ ...all, [sid]: w }));
+        setFolders((all) => ({ ...all, [sid]: ev.folder }));
+        setOutputLog((xs) => [...xs.slice(-199), `[info] ${t("wt.log", { branch: w.branch, path: w.path })}`]);
       } else if (ev.type === "user_prompt") {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();

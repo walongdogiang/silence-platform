@@ -8,14 +8,14 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
-import { changedSince, deleteSnapshots, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
+import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
-import { createWorktree, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -23,12 +23,13 @@ import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
-import { askModeAllows, ASK_MODE_REASON, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
+import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
-import { backendSession, currentCwd, type EventLog, type WorktreeMode } from "../store/eventLog.js";
+import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
+import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
@@ -66,6 +67,8 @@ export type ClientEvent =
   | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
+  /** The chat moved into its own worktree mid-turn, when it first changed the checkout (T-228). */
+  | { type: "worktree_split"; folder: string; worktree: PublicWorktree }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
   | { type: "mode_changed"; mode: Mode }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
@@ -317,6 +320,18 @@ interface Session {
   worktree?: WorktreeInfo;
   /** The chat's worktree switch, kept across restarts in `session.start` (T-228.2). */
   worktreeMode: WorktreeMode;
+  /** T-228: a call of this turn was soft-stopped; the turn goes on in a new worktree when the CLI ends it. */
+  splitPending?: boolean;
+  /** Soft stops this turn (the 6th also interrupts the CLI, `splitInterrupted`). */
+  splitDenies?: number;
+  splitInterrupted?: boolean;
+  /** The main checkout folder the chat left, and the turn it moved in (from `session.move`). */
+  splitFrom?: string;
+  splitTurn?: number;
+  /** Known: this checkout can split (only a yes is kept: a repo without a commit may get one). */
+  canSplit?: boolean;
+  /** CLI turn id of the part before the split (Codex): a rewind of the whole turn cuts before it. */
+  keepTurnRef?: string;
   /** The turn waits for a free slot (`maxConcurrent`). */
   queued: boolean;
   /** Fix rounds already sent for this turn's failed checks (0..MAX_FIX_ROUNDS). */
@@ -428,6 +443,9 @@ class SideFailure extends Error {
 }
 /** Why a tool call after Stop is refused (the agent reads it, T-110). */
 const STOPPED_REASON = "the user stopped the turn. Do not continue.";
+/** The soft stop that also interrupts the CLI (T-228): room for a few parallel edits first. */
+const SPLIT_INTERRUPT_AT = 6;
+
 /** A card that expired unanswered (T-107): the turn ended first, so the call is denied. */
 const EXPIRED_REASON = "the turn ended before the user answered. Do not retry it.";
 
@@ -584,12 +602,8 @@ export class SessionManager {
     // the folder is fixed when the chat is made); the UI is told so.
     const sharedWithRunning = Boolean(reopen && root && [...this.sessions.values()].some((x) => x.running && x.root && !x.worktree && samePath(x.root, root)));
     if (root && want !== "off" && !reopen) {
-      let reason: WorktreeReason | null = want === "on" ? "forced" : null;
-      if (!reason) {
-        const sharing = [...this.sessions.values()].filter((x) => x.root && !x.worktree && samePath(x.root, root));
-        if (sharing.length) reason = sharing.some((x) => x.running) ? "other_running" : (await isDirty(root)) ? "dirty" : null;
-      }
-      if (reason) worktree = await createWorktree(root, personal.projectName ?? path.basename(root), reason, this.o.worktreeBase);
+      // Always splits now; Auto splits later, when the chat first changes the checkout (T-228, `splitAndContinue`).
+      if (want === "on") worktree = await createWorktree(root, personal.projectName ?? path.basename(root), "forced", this.o.worktreeBase);
     }
     const workCwd = worktree && root ? path.join(worktree.path, await repoPrefix(cwd)) : path.resolve(cwd);
     // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
@@ -657,6 +671,12 @@ export class SessionManager {
       s.linked = st?.links.get(backendId);
       // Outside content read before the restart is still in the conversation (T-162).
       s.tainted = st?.tainted ?? false;
+      // A chat that moved into its own worktree keeps the main checkout off limits (T-228).
+      const moved = lastMove(await this.o.log.read(id).catch(() => []));
+      if (moved && samePath(moved.cwd, s.cwd)) {
+        s.splitFrom = moved.from;
+        s.splitTurn = moved.turn;
+      }
     }
     this.sessions.set(id, s);
     // A reopened chat keeps its first `session.start` (folder, backend); `session.backend` follows on ready.
@@ -811,6 +831,14 @@ export class SessionManager {
     return keep;
   }
 
+  /**
+   * First turn a code rewind may restore (T-228): never before the turn the chat moved into its worktree.
+   * Turns before it only read, and their snapshots are of the main checkout (with the user's uncommitted files).
+   */
+  private codeFrom(s: Session, from: number): number {
+    return s.splitTurn !== undefined && from < s.splitTurn ? s.splitTurn : from;
+  }
+
   /** `chat.jsonl` of a chat once the last turn's end is written. */
   private async chatRecords(s: Session) {
     await s.closing?.catch(() => {});
@@ -827,7 +855,7 @@ export class SessionManager {
     const s = this.get(p.session_id);
     const keep = this.keepOf(p);
     const records = await this.chatRecords(s);
-    return previewRewind(s.cwd, s.id, turnAfter(records, keep), records);
+    return previewRewind(s.cwd, s.id, this.codeFrom(s, turnAfter(records, keep)), records);
   }
 
   /**
@@ -859,9 +887,9 @@ export class SessionManager {
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;
     if (code) {
-      preview = await previewRewind(s.cwd, s.id, from, records);
+      preview = await previewRewind(s.cwd, s.id, this.codeFrom(s, from), records);
       if (preview.unavailable) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
-      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, from, preview, files);
+      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, this.codeFrom(s, from), preview, files);
     }
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
@@ -1074,7 +1102,7 @@ export class SessionManager {
     const rec = [...recs].reverse().find((e) => e.kind === "worktree.create" && typeof e.path === "string" && samePath(e.path, dir));
     if (!rec) return null;
     const d = rec.detail ?? {};
-    const reason = d.reason === "forced" || d.reason === "other_running" || d.reason === "dirty" ? d.reason : undefined;
+    const reason = d.reason === "forced" || d.reason === "write" || d.reason === "other_running" || d.reason === "dirty" ? d.reason : undefined;
     return { ...(typeof d.base === "string" ? { base: d.base } : {}), ...(reason ? { reason } : {}) };
   }
 
@@ -1352,6 +1380,10 @@ export class SessionManager {
     s.turnError = false;
     s.planSubmitted = false;
     s.lastAnswer = "";
+    s.splitPending = false;
+    s.splitDenies = 0;
+    s.splitInterrupted = false;
+    s.keepTurnRef = undefined;
     s.editedPaths.clear();
     s.verifyFiles = [];
     if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
@@ -1454,6 +1486,131 @@ export class SessionManager {
     }
     await prev.handle.close().catch(() => undefined);
     this.track(this.o.audit.append({ session: s.id, kind: "cli_switch", detail: { from: prev.backend, to: cli, resumed: !s.fresh } }));
+  }
+
+  /** T-228: this call should stop softly so the chat moves into its own worktree first. */
+  private async splitWanted(s: Session, call: ToolCall, v: Verdict): Promise<boolean> {
+    if (s.worktreeMode !== "auto" || s.worktree || s.mode !== "agent" || s.delegateOf || !s.root || call.origin) return false;
+    const p = typeof call.args.path === "string" ? call.args.path : undefined;
+    const inRepo = p ? isInside(await realExistingPrefix(s.root), await realExistingPrefix(path.resolve(call.cwd || s.cwd, p))) : true;
+    if (!splitTrigger(call, v, inRepo)) return false;
+    // A call refused outright anyway (permission files, T-218) needs no worktree; in Bypass it would run, so it splits.
+    if (levelOf(v) === "hard_block" && this.modeOf(s) !== "bypass") return false;
+    if (!s.canSplit) s.canSplit = await canSplitAt(s.cwd);
+    return s.canSplit;
+  }
+
+  /** T-228: after a split, a write/edit below the main checkout, or a shell command that names it. */
+  private async touchesMain(s: Session, call: ToolCall): Promise<boolean> {
+    const from = s.splitFrom!;
+    if ((call.kind === "write" || call.kind === "edit") && typeof call.args.path === "string") {
+      return isInside(await realExistingPrefix(from), await realExistingPrefix(path.resolve(call.cwd || s.cwd, call.args.path)));
+    }
+    if (call.kind === "shell" && typeof call.args.command === "string") {
+      const norm = (x: string) => x.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      return norm(call.args.command).includes(norm(from));
+    }
+    return false;
+  }
+
+  /**
+   * T-228: the CLI ended a turn that was soft-stopped. Make a worktree, reopen the CLI session there by
+   * resume, and send "go on", all inside the same turn (the client sees no new turn, only
+   * `worktree_split`). Failure → error, the turn ends, the chat stays in the main checkout (the next turn
+   * tries again). Design: todo T-228 → Đã chốt 3.
+   */
+  private async splitAndContinue(s: Session): Promise<void> {
+    const alive = () => this.sessions.get(s.id) === s;
+    const from = s.cwd;
+    const root = s.root!;
+    let wt: WorktreeInfo | undefined;
+    let moved = false;
+    try {
+      const dirty = await dirtyFiles(root);
+      wt = await createWorktree(root, s.project, "write", this.o.worktreeBase);
+      // Recorded at once, so tidying finds it even if a later step fails.
+      this.track(this.o.audit.append({ session: s.id, kind: "worktree.create", path: wt.path, detail: { branch: wt.branch, base: wt.base, reason: wt.reason } }));
+      if (!alive()) return void (await removeIfDone(wt).catch(() => undefined));
+      const to = path.join(wt.path, await repoPrefix(from));
+      const bid = await this.backendIdOf(s);
+      await this.adoptRepoConfig(s, from, to);
+      // Close first (as `resumeRepaired`): the old CLI must not write the transcript while the new one resumes it.
+      await s.handle.close().catch(() => undefined);
+      s.cwd = to;
+      s.worktree = wt;
+      moved = true;
+      let resumed = Boolean(bid);
+      try {
+        s.handle = await this.startHandle(s, bid ? { backendSessionId: bid, fork: false } : undefined);
+      } catch {
+        resumed = false;
+        try {
+          s.handle = await this.startHandle(s);
+        } catch (e) {
+          // Back to the main checkout, where the CLI session still is.
+          s.cwd = from;
+          s.worktree = undefined;
+          moved = false;
+          s.handle = await this.startHandle(s, bid ? { backendSessionId: bid, fork: false } : undefined).catch(() => s.handle);
+          throw e;
+        }
+      }
+      if (!alive()) {
+        await s.handle.close().catch(() => undefined);
+        return void (await removeIfDone(wt).catch(() => undefined));
+      }
+      s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
+      // The turn's undo point, again in the worktree: one taken in the main checkout holds the user's
+      // uncommitted files, and must never be restored here.
+      s.snapshotTurn = 0;
+      await dropSnapshot(root, s.id, s.turn).catch(() => undefined);
+      await this.startSnapshot(s, s.turn, () => 0);
+      s.splitFrom = from;
+      s.splitTurn = s.turn;
+      await this.o.log.append(s.id, { type: "session.move", cwd: s.cwd, turn: s.turn, from });
+      this.emit(s, { type: "worktree_split", folder: s.cwd, worktree: publicWorktree(wt) });
+      if (s.aborted) {
+        this.emit(s, this.finishTurn(s, "interrupted"));
+        return;
+      }
+      let text = splitContinueText({ from, to: s.cwd, dirty });
+      // A new CLI session knows nothing yet: the chat so far goes first (tag first, so rewind skips it).
+      if (!resumed) {
+        const delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: true });
+        text = `${CONTINUE_TAG}\n${delta ? `${delta}\n\n` : ""}The user's message this turn:\n${s.userText}\n\n${text.slice(CONTINUE_TAG.length).trimStart()}`;
+      }
+      s.sent = true;
+      await s.handle.send({ text });
+      s.fresh = false;
+      s.inSync = true;
+    } catch (e) {
+      s.sent = false;
+      if (wt && !moved) await removeIfDone(wt).catch(() => undefined);
+      if (!alive()) return;
+      const detail = e instanceof Error ? e.message : String(e);
+      this.track(this.o.audit.append({ session: s.id, kind: "worktree.split_failed", detail: { reason: detail } }));
+      this.emit(s, { type: "error", message: `Could not move this chat to its own worktree: ${detail}`, error: { code: "worktree_split_failed", retryable: false, detail } });
+      this.emit(s, this.finishTurn(s, "error"));
+    }
+  }
+
+  /**
+   * T-228: the worktree's repo config (hooks, MCP servers, commands) is the committed one. Approved in the
+   * main checkout and nothing new → approve it for the worktree too (else the next turn asks again: the
+   * worktree lacks `.claude/settings.local.json`); otherwise the CLI there starts without repo config.
+   */
+  private async adoptRepoConfig(s: Session, from: string, to: string): Promise<void> {
+    if (!s.projectConfig) return;
+    const [main, there] = await Promise.all([scanRepoConfig(from), scanRepoConfig(to)]);
+    const known = new Set(main.items.map((i) => JSON.stringify(i)));
+    if ((await this.o.approvals.isApproved(main.workspace, main.hash)) && there.items.every((i) => known.has(JSON.stringify(i)))) {
+      if (there.hash) await this.o.approvals.approve(there.workspace, there.hash);
+      s.configHash = there.hash;
+      return;
+    }
+    s.projectConfig = false;
+    s.configHash = "";
+    this.emit(s, { type: "trace", event: "repo_config_dropped", detail: { workspace: there.workspace } });
   }
 
   /**
@@ -2207,6 +2364,22 @@ export class SessionManager {
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
+    // 2b. T-228: after a split the main checkout is the user's again, in every permission mode (Bypass too).
+    if (s.splitFrom && (await this.touchesMain(s, call))) {
+      await this.record(s, call, v, level, "deny", "policy", { moved: true });
+      return { action: "deny", reason: movedReason(s.splitFrom, s.cwd), quiet: true };
+    }
+    // 2c. An Auto chat in the main checkout: the first call that would change it stops softly; the turn
+    //     goes on in a new worktree when the CLI ends it (`splitAndContinue`). Before hard blocks and Bypass:
+    //     a worktree is about isolation, not permission.
+    if (await this.splitWanted(s, call, v)) {
+      s.splitPending = true;
+      s.splitDenies = (s.splitDenies ?? 0) + 1;
+      const interrupt = s.splitDenies >= SPLIT_INTERRUPT_AT;
+      if (interrupt) s.splitInterrupted = true;
+      await this.record(s, call, v, level, "deny", "policy", { split: true });
+      return { action: "deny", reason: SPLIT_STOP_REASON, quiet: true, ...(interrupt ? { interrupt: true } : {}) };
+    }
 
     // 3. Hard blocks and Bypass exceptions come from the mode; otherwise ask/allow rules, then the mode.
     const permMode = this.modeOf(s);
@@ -3160,10 +3333,22 @@ export class SessionManager {
       case "usage":
         return { type: "cost", input_tokens: ev.inputTokens, output_tokens: ev.outputTokens, usd: ev.usd, cache_read_tokens: ev.cacheRead, cache_write_tokens: ev.cacheWrite };
       case "turn.end": {
-        s.turnRef = ev.ref;
+        // A turn split into a worktree keeps the CLI turn id of its first part (Codex rewind, T-228).
+        s.turnRef = s.keepTurnRef ?? ev.ref;
+        s.keepTurnRef = undefined;
         // The CLI is idle now; checks and review may still run. Stop must not interrupt it (T-143):
         // the adapter would keep its "interrupted" flag on for the next turn.
         s.sent = false;
+        if (s.splitPending) {
+          s.splitPending = false;
+          // Not after Stop, an error or the quota; the core's own interrupt (6th soft stop) still splits.
+          const go = !s.aborted && !s.quotaOut && (ev.stop === "completed" || (ev.stop === "interrupted" && s.splitInterrupted === true));
+          if (go) {
+            s.keepTurnRef = ev.ref;
+            void this.splitAndContinue(s);
+            return null;
+          }
+        }
         // Out of quota (T-103.7): a turn that failed on it ends as `quota` (agy only says `error`); a quota turn
         // runs no checks or review, and the client gets one error for the card. A turn the CLI completed
         // stays completed even if a report hit 100% meanwhile: it did its work.
