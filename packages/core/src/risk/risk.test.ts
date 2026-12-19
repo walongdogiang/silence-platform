@@ -91,13 +91,14 @@ describe("corpus", () => {
     const cases = parseYaml(readFileSync(CORPUS_URL, "utf8")) as Array<{ cmd: string; tier: Tier; code?: string }>;
     expect(cases.length).toBeGreaterThanOrEqual(100);
     const dir = ws();
-    // The chat folders of T-226: `{CHAT}` is this chat's own folder, `{CHATS}` holds all of them.
-    const chats = mkdtempSync(path.join(os.tmpdir(), "risk-chats-")).replace(/\\/g, "/");
-    mkdirSync(`${chats}/c1`);
+    // The core data folder of T-232 (`{CORE}`) and the chat folders of T-226 in it: `{CHAT}` is this chat's own folder, `{CHATS}` holds all of them.
+    const core = mkdtempSync(path.join(os.tmpdir(), "risk-core-")).replace(/\\/g, "/");
+    const chats = `${core}/chats`;
+    mkdirSync(`${chats}/c1`, { recursive: true });
     const failures: string[] = [];
     for (const c0 of cases) {
-      const c = { ...c0, cmd: c0.cmd.replaceAll("{CHATS}", chats).replaceAll("{CHAT}", `${chats}/c1`) };
-      const v = classify("shell", { command: c.cmd }, ctx(dir, { chatDir: `${chats}/c1` }));
+      const c = { ...c0, cmd: c0.cmd.replaceAll("{CORE}", core).replaceAll("{CHATS}", chats).replaceAll("{CHAT}", `${chats}/c1`) };
+      const v = classify("shell", { command: c.cmd }, ctx(dir, { chatDir: `${chats}/c1`, coreDir: core }));
       const codeOk = c.code === undefined || v.codes.includes(c.code);
       if (v.tier !== c.tier || !codeOk) failures.push(`${c.cmd.padEnd(60)} expected ${c.tier}${c.code ? ` (${c.code})` : ""} got ${v.tier} ${JSON.stringify(v.codes)}`);
     }
@@ -164,6 +165,52 @@ describe("classify", () => {
     expect(sh(`sort -o ${own}/chat.jsonl ${own}/chat.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
     expect(sh(`cat ${chats}/c2/chat.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
     expect(sh(`echo x > ${own}/chat.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
+  });
+
+  it("the rest of the core data is closed to writing; reading it asks (T-232)", () => {
+    const dir = ws();
+    const core = mkdtempSync(path.join(os.tmpdir(), "risk-core-")).replace(/\\/g, "/");
+    mkdirSync(`${core}/chats/c1`, { recursive: true });
+    mkdirSync(`${core}/sessions/s1`, { recursive: true });
+    const own = `${core}/chats/c1`;
+    const c = ctx(dir, { chatDir: own, coreDir: core });
+    const at = (tool: string, p: string, extra: Record<string, unknown> = {}, cx: RiskCtx = c) => {
+      const v = classify(tool, { path: p, ...extra }, cx);
+      return [v.tier, v.primary()];
+    };
+    const logs = ["events.jsonl", "audit.jsonl", "verify-approvals.jsonl", "repo-config-approvals.jsonl", "remote.json", "prs.json"];
+    for (const f of ["sessions/s1/events.jsonl", ...logs.slice(1), "agy/antigravity-cli/settings.json", "agy/antigravity-cli/brain/s1/plan.md", "agy/strict-check.json"]) {
+      for (const tool of ["write", "edit"]) expect(at(tool, `${core}/${f}`), `${tool} ${f}`).toEqual(["block", "POLICY_TAMPER"]);
+      expect(at("read", `${core}/${f}`), `read ${f}`).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    }
+    expect(at("edit", "a.txt", { moveTo: `${core}/audit.jsonl` }), "a move lands as a write").toEqual(["block", "POLICY_TAMPER"]);
+    expect(at("read", `${own}/chat.jsonl`), "the chat's own folder stays readable").toEqual(["auto", "READ_WS"]);
+    expect(at("read", `${core}/chats/c2/chat.jsonl`), "another chat is still outside").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    // A path the engine cannot resolve (home, variables) is caught by its name, including the bash form that looks relative.
+    for (const p of ["$env:LOCALAPPDATA\\silence\\core\\audit.jsonl", "$LOCALAPPDATA/silence/core/audit.jsonl", "~/AppData/Local/silence/core/audit.jsonl", "%LOCALAPPDATA%\\silence\\core\\sessions\\s1\\events.jsonl", "$env:SILENCE_CORE_DATA\\audit.jsonl", "$SILENCE_CORE_DATA/audit.jsonl"]) {
+      expect(at("write", p, {}, ctx(dir)), p).toEqual(["block", "POLICY_TAMPER"]);
+    }
+    // Not the core: a package of that name in the repo, and the worktrees folder next to it.
+    expect(classify("write", { path: "node_modules/@silence/core/x.js" }, c).primary(), "package name").toBe("WRITE_WS");
+    expect(classify("write", { path: "src/silence/corex/x.js" }, c).primary(), "name prefix").toBe("WRITE_WS");
+    expect(at("write", "%LOCALAPPDATA%\\silence\\worktrees\\p\\a.txt", {}, ctx(dir)), "worktrees folder").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    // Without a core folder the rule falls back to the names only.
+    expect(at("write", `${core}/audit.jsonl`, {}, ctx(dir, { chatDir: own })), "no core folder known").toEqual(["ask", "FS_OUTSIDE_WS"]);
+    // A workspace inside the core folder can still be written to.
+    const inner = `${core}/work`;
+    mkdirSync(inner);
+    expect(at("write", "a.txt", {}, ctx(inner, { coreDir: core })), "workspace inside the core folder").toEqual(["logged", "WRITE_WS"]);
+    // A link from the workspace into the core folder is the core folder.
+    symlinkSync(core, `${dir.replace(/\\/g, "/")}/core-link`, "junction");
+    expect(at("write", "core-link/audit.jsonl")).toEqual(["block", "POLICY_TAMPER"]);
+    // Shell: redirects and known write commands block; reads ask.
+    const sh = (cmd: string) => {
+      const v = classify("shell", { command: cmd }, c);
+      return [v.tier, v.primary()];
+    };
+    expect(sh(`echo x >> ${core}/audit.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
+    expect(sh(`Remove-Item ${core}/sessions/s1/events.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
+    expect(sh(`cat ${core}/audit.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
   });
 
   it("MCP is ask unless read-only", () => {

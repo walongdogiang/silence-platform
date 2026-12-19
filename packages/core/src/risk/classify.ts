@@ -24,6 +24,12 @@ export interface RiskCtx {
    * writing into it or any other chat's folder is blocked (`POLICY_TAMPER`). Missing = no chat folder known.
    */
   chatDir?: string;
+  /**
+   * The core's data folder (`coreDataDir()`, T-232): the decision log, audit, approval files and agy's own folder.
+   * Writing into it is blocked (`POLICY_TAMPER`), reading it is an ordinary outside-the-workspace read.
+   * Missing = no core folder known; the name marks below still apply.
+   */
+  coreDir?: string;
 }
 
 /** Ports of debuggers and daemons a page must never reach: Chrome DevTools, Node inspector, Docker API. */
@@ -151,7 +157,7 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "shell":
     case "proc_start":
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged.
-      classifyCommand(unwrapShell(str("command")), ctx.workspace, v, ctx.chatDir);
+      classifyCommand(unwrapShell(str("command")), ctx.workspace, v, ctx.chatDir, ctx.coreDir);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     case "read":
@@ -163,12 +169,12 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "git_diff":
     case "skill":
       v.add("READ_WS");
-      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, ctx.chatDir ? { dir: ctx.chatDir, reads: true } : undefined);
+      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, ctx.chatDir ? { dir: ctx.chatDir, reads: true } : undefined, ctx.coreDir);
       break;
     case "write":
     case "edit":
       v.add("WRITE_WS");
-      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "write", v, ctx.chatDir ? { dir: ctx.chatDir, reads: false } : undefined);
+      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "write", v, ctx.chatDir ? { dir: ctx.chatDir, reads: false } : undefined, ctx.coreDir);
       break;
     case "http_check":
       v.add(isLocalUrl(str("url")) ? "LOCAL_HTTP" : "HTTP_NOT_LOCAL");
@@ -327,21 +333,42 @@ function inChats(p0: string, norm: string, ws: string, chatDir: string | undefin
   return withinDir(abs, s.chats) || withinDir(realOf(resolvePath(p0, ws, true)!), s.chatsReal);
 }
 
+/** Where the core keeps its data (`%LOCALAPPDATA%/silence/core`), as seen in a path written as `$LOCALAPPDATA/silence/core/x` or `~/…`, plus the variable that moves it. */
+const CORE_MARK = /(^|\/)silence\/core(\/|$)/;
+const CORE_VAR = "silence_core_data";
+
+/**
+ * `p0` is in the core's data folder (T-232): by its name (any path, resolvable or not: `$LOCALAPPDATA/silence/core/audit.jsonl`
+ * counts as a workspace path to `resolvePath`), or by where it lands (links and short names resolved). Only called for a use that
+ * writes. `node_modules/@silence/core` is not it: the mark needs a `/` before `silence`. A workspace that sits inside the core
+ * folder (`SILENCE_CORE_DATA` set to a parent of the repo) is left alone, or no write would ever be allowed there.
+ */
+function inCoreData(p0: string, norm: string, ws: string, coreDir: string | undefined): boolean {
+  if (CORE_MARK.test(norm) || norm.includes(CORE_VAR)) return true;
+  if (coreDir === undefined) return false;
+  const abs = resolvePath(p0, ws);
+  if (abs === null) return false;
+  const root = normalize(coreDir);
+  if (withinDir(normalize(ws), root)) return false;
+  return withinDir(abs, root) || withinDir(realOf(resolvePath(p0, ws, true)!), realOf(normalize(coreDir, true)));
+}
+
 /** `p0` is in the chat's own folder, by its name and by where the file system puts it (a link out of it does not count). */
 function inOwnChat(abs: string, p0: string, ws: string, chatDir: string): boolean {
   const s = chatScope(chatDir);
   return withinDir(abs, s.own) && withinDir(realOf(resolvePath(p0, ws, true)!), s.ownReal);
 }
 
-function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess): void {
+function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess, coreDir?: string): void {
   const p = policy();
   const p0 = raw.replace(/^["']+|["']+$/g, "").replace(/^@+/, "");
   const norm = p0.replace(/\\/g, "/").toLowerCase();
   // Per-project permission rules live in ~/.silence/projects/<repo>/permissions.yaml (TS core).
   // and the trusted verify commands in ~/.silence/projects/<repo>/verify.yaml (they run without asking).
   const projectRules = norm.includes(".silence/projects/") && (norm.endsWith("/permissions.yaml") || norm.endsWith("/verify.yaml"));
-  // The chat folders hold `chat.jsonl` (with its `taint` records): only the core writes them (T-226).
-  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws) || inChats(p0, norm, ws, chat?.dir))) {
+  // The chat folders hold `chat.jsonl` (with its `taint` records) and the rest of the core data holds the decision log, the
+  // audit and the approval files: only the core writes them (T-226, T-232).
+  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws) || inChats(p0, norm, ws, chat?.dir) || inCoreData(p0, norm, ws, coreDir))) {
     v.add("POLICY_TAMPER");
     return;
   }
@@ -688,7 +715,7 @@ const NETWORK_CODES = ["NET_ACCESS", "GIT_NETWORK", "PKG_INSTALL", "PKG_EXEC", "
 const NAV = ["cd", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"];
 
 /** Classify a shell command line into `v`. */
-export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string): void {
+export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string, coreDir?: string): void {
   const p = policy();
   const parsed = parse(cmd);
   if (parsed.segments.length === 0) {
@@ -780,7 +807,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || isCmdSwitch(val)) continue;
       if (looksLikePath(val)) {
         deleteTargets++;
-        checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined);
+        checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
       } else if (typeof how === "object" && !val.startsWith("-")) {
         deleteTargets++;
         if (val.startsWith("$")) v.add("UNPARSED");
@@ -790,7 +817,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
   }
 
   for (const target of parsed.redirects) {
-    checkPath(target, ws, "write", v, chatDir ? { dir: chatDir, reads: false } : undefined);
+    checkPath(target, ws, "write", v, chatDir ? { dir: chatDir, reads: false } : undefined, coreDir);
     v.add("WRITE_WS");
   }
 
