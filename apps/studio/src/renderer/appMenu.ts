@@ -31,6 +31,7 @@ export type MenuCmd =
   | "nextTab"
   | "prevTab"
   | "nextNeedingYou"
+  | "quickOpen"
   | "stop"
   | "modeAgent"
   | "modePlan"
@@ -53,6 +54,8 @@ type Shortcut = {
   native?: boolean;
   /** Also while the terminal has focus (only the keys that worked there before T-217). */
   inTerminal?: boolean;
+  /** Matched in the capture phase, before Monaco (the file view keeps Ctrl+K as a chord prefix). */
+  capture?: boolean;
 };
 
 const ctrl = (code: string, more: Omit<Combo, "code" | "ctrl"> = {}): Combo => ({ ctrl: true, code, ...more });
@@ -72,6 +75,7 @@ export const SHORTCUTS: Partial<Record<MenuCmd, Shortcut>> = {
   nextTab: { combos: [ctrl("Tab")] },
   prevTab: { combos: [ctrl("Tab", { shift: true })] },
   nextNeedingYou: { combos: [{ code: "F8" }] },
+  quickOpen: { combos: [ctrl("KeyK")], capture: true },
   reload: { combos: [ctrl("KeyR")], native: true },
   devTools: { combos: [ctrl("KeyI", { shift: true })], native: true },
 };
@@ -91,11 +95,14 @@ export function shortcutLabel(cmd: MenuCmd): string | undefined {
 
 export type KeyLike = { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey?: boolean };
 
-/** The command a key press runs, or null. `inTerminal`: focus is in the xterm (the shell keeps most keys). */
-export function shortcutFor(e: KeyLike, inTerminal = false): MenuCmd | null {
+/**
+ * The command a key press runs, or null. `inTerminal`: focus is in the xterm (the shell keeps most keys).
+ * `capture`: the capture-phase pass, which only runs the shortcuts marked `capture`.
+ */
+export function shortcutFor(e: KeyLike, inTerminal = false, capture = false): MenuCmd | null {
   if (e.metaKey) return null;
   for (const [cmd, s] of Object.entries(SHORTCUTS) as [MenuCmd, Shortcut][]) {
-    if (s.native || (inTerminal && !s.inTerminal)) continue;
+    if (s.native || Boolean(s.capture) !== capture || (inTerminal && !s.inTerminal)) continue;
     const hit = s.combos.some(
       (c) => c.code === e.code && Boolean(c.ctrl) === e.ctrlKey && Boolean(c.shift) === e.shiftKey && Boolean(c.alt) === e.altKey,
     );
@@ -187,6 +194,7 @@ export const CMD_LABEL: Record<MenuCmd, MsgKey> = {
   nextTab: "menu.nextTab",
   prevTab: "menu.prevTab",
   nextNeedingYou: "menu.nextNeedingYou",
+  quickOpen: "menu.quickOpen",
   stop: "menu.stop",
   modeAgent: "menu.modeAgent",
   modePlan: "menu.modePlan",
@@ -255,6 +263,8 @@ export function buildMenus(s: MenuState): AppMenu[] {
       id: "go",
       label: "menu.go",
       items: tidy([
+        item("quickOpen", { disabled: !s.hasWorkspace }),
+        "sep",
         item("nextTab", { disabled: !s.canCycleTabs }),
         item("prevTab", { disabled: !s.canCycleTabs }),
         "sep",

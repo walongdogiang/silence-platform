@@ -2,13 +2,14 @@
 paths:
   - "apps/studio/src/renderer/App.tsx"
   - "apps/studio/src/renderer/styles.css"
-  - "apps/studio/src/renderer/components/{TitleBar,AttentionChip,ChatTabBar,ChatHistoryPanel,chatMenu,ChatPane,DiffPane,SidePanel,PreviewPane,Explorer,VsCodeButton}.tsx"
+  - "apps/studio/src/renderer/components/{TitleBar,QuickOpen,AttentionChip,ChatTabBar,ChatHistoryPanel,chatMenu,ChatPane,DiffPane,SidePanel,PreviewPane,Explorer,VsCodeButton}.tsx"
   - "apps/studio/src/renderer/{attention,fileTree,fileIcons,monaco,syntax,prBadge}.ts"
 ---
 
 # Shell
 
 - Title bar menus (T-217): File · View · Go · Chat · Help built by `appMenu.ts → buildMenus`; one `SHORTCUTS` table feeds the menus, `App.tsx → onKey` and Settings → Shortcuts — add a shortcut there, never a separate `keydown` branch. No editing menus (agents write the code; the user fixes files in VS Code). Electron's hidden app menu (`main/appMenu.ts`) keeps native keys only, no close/minimize (Ctrl+W closes the chat tab).
+- Quick open (T-224): Ctrl+K opens `QuickOpen.tsx` (chats of the open folder by title, accents ignored, plus New Chat / Settings / Terminal / Preview; list logic in `quickOpen.ts`). The shortcut has `capture: true` in `SHORTCUTS` so it runs before Monaco; it is not forwarded from Preview or the terminal. Terminal and Preview commands only open, never toggle.
 - Full-width titlebar (logo, File…Help, ← →, folder name, attention chip, Toggle Primary Side Bar, Toggle Panel, Preview, Chat, Metrics, Settings, − □ ×). Chat icon sits right after the panel toggle. Metrics icon (only while the TS core runs) opens the Metrics page. No left vertical activity bar.
 - PanelRight (Ctrl+J) toggles the pane column: the outermost right column of the shell, after chat + history (never between them). No bottom panel. Tabs: Terminal, Output, Preview, Agent browser (no stub tabs, T-222). Resizable from its left edge (`silence.shell.paneWidth`), maximize hides the Chat Workspace, close. It does not hide the composer. Open/closed and the active tab are per chat (`paneByChat.ts`, `silence.shell.paneByChat`; a new chat starts closed). Terminal content is per chat (`terminalBuffers.ts`): background output is kept, switching chats resets the xterm and replays that chat's buffer; the shell gets the pane's size (`terminal.resize`).
 - Preview (Globe icon, Ctrl+Shift+B): main owns one `WebContentsView` (sandbox, no preload, in-memory partition, loopback only, permissions denied, downloads cancelled); the renderer draws the toolbar + a placeholder and sends bounds. Hide the view while a dialog/menu/toast overlaps it. Localhost links in chat and Ports URLs open here; Ctrl+click opens the system browser.

@@ -3512,6 +3512,37 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   padding: 16px;
   background: rgb(0 0 0 / 0.45);
 }
+/* Ctrl+K quick open (T-224): centred near the top, one list, the highlighted row uses the hover surface. */
+.quick-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh 16px 16px;
+  background: rgb(0 0 0 / 0.35);
+}
+.quick-box {
+  width: min(560px, 100%);
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
+  overflow: hidden;
+}
+.quick-input { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); }
+.quick-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--font-size-base); }
+.quick-list { overflow-y: auto; padding: 4px; }
+.quick-group { padding: 8px 10px 4px; color: var(--text-muted); font-size: var(--font-size-xs, 11px); }
+.quick-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-sm); color: var(--text-primary); font-size: var(--font-size-sm); cursor: pointer; }
+.quick-row[aria-selected="true"] { background: var(--surface-hover); }
+.quick-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-keys { flex: none; color: var(--text-muted); font-size: var(--font-size-xs, 11px); white-space: nowrap; }
+.quick-empty { padding: 14px 10px; color: var(--text-muted); font-size: var(--font-size-sm); }
 .unsaved-dialog {
   width: min(420px, 100%);
   padding: 18px 20px 16px;

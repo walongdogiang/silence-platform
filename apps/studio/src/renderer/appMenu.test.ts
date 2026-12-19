@@ -96,6 +96,14 @@ describe("buildMenus (T-217)", () => {
 });
 
 describe("shortcutFor", () => {
+  it("Ctrl+K opens quick open in the capture pass only, never from the terminal (T-224)", () => {
+    expect(shortcutFor(key("KeyK", { ctrl: true }), false, true)).toBe("quickOpen");
+    expect(shortcutFor(key("KeyK", { ctrl: true }))).toBeNull();
+    expect(shortcutFor(key("KeyK", { ctrl: true }), true, true)).toBeNull();
+    expect(shortcutFor(key("KeyN", { ctrl: true }), false, true)).toBeNull();
+    expect(Object.entries(SHORTCUTS).filter(([, s]) => s?.capture).map(([c]) => c)).toEqual(["quickOpen"]);
+  });
+
   it("maps each key by code (keys replayed from Preview have no `key`)", () => {
     expect(shortcutFor(key("KeyN", { ctrl: true }))).toBe("newChat");
     expect(shortcutFor(key("KeyO", { ctrl: true }))).toBe("openFolder");
