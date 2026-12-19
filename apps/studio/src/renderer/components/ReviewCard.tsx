@@ -100,11 +100,11 @@ function Finding(props: { f: ReviewItem; reviewId: string; sessionId: string; do
             <span className="muted">{t(marked === "right" ? "review.markedRight" : "review.markedWrong")}</span>
           ) : (
             <>
-              <button type="button" className="icon-btn" aria-label={t("review.right")} title={t("review.right")} onClick={() => mark("right")}>
-                <ThumbsUp size={13} />
+              <button type="button" className="perm-btn perm-ghost sm" onClick={() => mark("right")}>
+                <ThumbsUp size={13} aria-hidden /> {t("review.right")}
               </button>
-              <button type="button" className="icon-btn" aria-label={t("review.wrong")} title={t("review.wrong")} onClick={() => mark("wrong")}>
-                <ThumbsDown size={13} />
+              <button type="button" className="perm-btn perm-ghost sm" onClick={() => mark("wrong")}>
+                <ThumbsDown size={13} aria-hidden /> {t("review.wrong")}
               </button>
               {failed ? <span className="muted">!</span> : null}
             </>

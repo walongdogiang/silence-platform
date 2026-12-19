@@ -1678,11 +1678,16 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 .perm-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 18%, var(--surface-1)); }
 .perm-btn:focus-visible { outline: 2px solid var(--text-muted); outline-offset: 2px; }
-.perm-btn:disabled { opacity: 0.45; cursor: default; }
+.perm-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Small size for cards with small text (error, worktree, diff, review, blocked file; T-223). */
+.perm-btn.sm { height: var(--control-h-md); padding: 0 10px; font-size: var(--font-size-sm); gap: 6px; }
 /* Secondary button: outlined, clearly clickable, quieter than the filled main button. */
 .perm-btn.perm-ghost { background: transparent; color: var(--text-secondary); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .perm-btn.perm-ghost:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
 .perm-btn.perm-ghost.perm-icon-btn { box-shadow: none; }
+/* Secondary button that destroys something (Discard worktree); same red as .btn-light.danger (T-223). */
+.perm-btn.perm-ghost.danger { color: var(--error); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 55%, transparent); }
+.perm-btn.perm-ghost.danger:hover:not(:disabled) { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 .perm-btn.perm-allow { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); }
 .perm-btn.perm-allow:hover:not(:disabled) { background: var(--accent-hover); }
 /* Dangerous command: allowing it is the risky action, so Allow is red (T-221). Deny stays a plain button. */
@@ -1898,7 +1903,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   gap: 6px;
 }
 .primary:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
-.primary:disabled, .ghost:disabled { opacity: 0.4; cursor: default; }
+.primary:disabled, .ghost:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .placeholder {
   margin: auto;

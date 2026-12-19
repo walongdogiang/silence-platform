@@ -73,12 +73,12 @@ describe("ReviewCard", () => {
     expect(out).toContain("Fixed · the test failed before the fix");
     expect(out).toContain("The kept test differs from the reviewer&#x27;s");
     expect(out).toContain("Not checked");
-    expect(out).toContain('aria-label="Right"');
-    expect(out).toContain('aria-label="Wrong"');
+    expect(out).toContain("</svg> Right</button>");
+    expect(out).toContain("</svg> Wrong</button>");
   });
 
   it("no Right / Wrong while the agent is still fixing; an old card still says why the same AI reviewed", () => {
-    expect(html(line({ phase: "fixing", findings: [BUG] }))).not.toContain('aria-label="Wrong"');
+    expect(html(line({ phase: "fixing", findings: [BUG] }))).not.toContain("Wrong</button>");
     const old = html(line({ phase: "done", reviewer: "claude", cross: false, fallback: "no_consent", findings: [] }));
     expect(old).toContain("A new Claude session reviewed: other companies");
     expect(old).not.toContain("review-consent");

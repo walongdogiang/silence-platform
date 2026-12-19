@@ -40,7 +40,6 @@ Mã tiếp theo: T-232
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
-- T-223 Nút trong thẻ đồng bộ · blocked-by: T-221 · [chi tiết](tasks/T-223-card-buttons.md)
 - T-224 Ctrl+K: hộp tìm nhanh để nhảy tới chat và vài lệnh · [chi tiết](tasks/T-224-quick-open.md)
 
 

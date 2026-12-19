@@ -16,6 +16,7 @@ export function ErrorCard(props: {
 }) {
   const t = useT();
   const c = errorCopy(props.info, t, props.message);
+  const showRetry = Boolean(c.canRetry && props.onRetry);
   return (
     <div className="msg-error" role="alert">
       <div className="msg-error-head">
@@ -28,12 +29,12 @@ export function ErrorCard(props: {
       {(c.canRetry && props.onRetry) || (c.canSwitchModel && props.onSwitchModel) ? (
         <div className="row">
           {c.canSwitchModel && props.onSwitchModel ? (
-            <button type="button" className="ghost" onClick={props.onSwitchModel}>
+            <button type="button" className={`perm-btn sm ${showRetry ? "perm-ghost" : "perm-allow"}`} onClick={props.onSwitchModel}>
               <Shuffle size={12} strokeWidth={1.75} /> {t("err.switchModel")}
             </button>
           ) : null}
           {c.canRetry && props.onRetry ? (
-            <button type="button" className="ghost" disabled={props.retryDisabled} onClick={props.onRetry}>
+            <button type="button" className="perm-btn perm-allow sm" disabled={props.retryDisabled} onClick={props.onRetry}>
               <RotateCcw size={12} strokeWidth={1.75} /> {t("err.retry")}
             </button>
           ) : null}

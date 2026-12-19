@@ -114,20 +114,20 @@ export function WorktreeCard(props: {
         <div className="row wt-actions">
           <p className="muted wt-done-note">{t("wt.mergedNote")}</p>
           {props.onClose ? (
-            <button type="button" className="ghost" onClick={props.onClose}>
+            <button type="button" className="perm-btn perm-ghost sm" onClick={props.onClose}>
               {t("common.close")}
             </button>
           ) : null}
         </div>
       ) : (
         <div className="row wt-actions">
-          <button type="button" className="primary" disabled={props.busy || !props.files.length} onClick={props.onMerge}>
+          <button type="button" className="perm-btn perm-allow sm" disabled={props.busy || !props.files.length} onClick={props.onMerge}>
             {t("wt.merge", { base: props.w.base })}
           </button>
-          <button type="button" className="ghost" disabled={props.busy} onClick={props.onKeep}>
+          <button type="button" className="perm-btn perm-ghost sm" disabled={props.busy} onClick={props.onKeep}>
             {t("wt.keep")}
           </button>
-          <button type="button" className="ghost" disabled={props.busy} onClick={() => setConfirm(true)}>
+          <button type="button" className="perm-btn perm-ghost danger sm" disabled={props.busy} onClick={() => setConfirm(true)}>
             {t("wt.discard")}
           </button>
         </div>

@@ -173,12 +173,12 @@ export function DiffPane(props: {
                 <span className="diff-filehead-actions">
                   {target && <VsCodeButton root={target.root} path={target.path} line={lineInView} />}
                   {props.diff && props.onReject && (
-                    <button type="button" className="ghost sm" onClick={props.onReject}>
+                    <button type="button" className="perm-btn perm-ghost sm" onClick={props.onReject}>
                       {t("common.reject")}
                     </button>
                   )}
                   {props.diff && props.onApply && (
-                    <button type="button" className="primary sm" onClick={props.onApply}>
+                    <button type="button" className="perm-btn perm-allow sm" onClick={props.onApply}>
                       <Check size={14} aria-hidden />
                       {t("common.apply")}
                     </button>
