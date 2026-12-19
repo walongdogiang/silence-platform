@@ -379,8 +379,28 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: Cha
   const root = normalize(ws);
   if (abs !== null && withinDir(abs, root)) {
     if (typeof how === "object" && how.delete.recursive && abs === root) v.add("FS_DELETE");
-  } else if (typeof how === "object" && how.delete.recursive) v.add("FS_DELETE_SYSTEM");
-  else v.add("FS_OUTSIDE_WS");
+  } else if (typeof how === "object" && how.delete.recursive) {
+    // A variable of ours we do not know (`$out/x`, `$PSScriptRoot\dist`) may well be a build folder: ask, never refuse (T-235).
+    if (abs === null && p0.startsWith("$") && !isSystemVar(p0)) {
+      v.add("FS_DELETE");
+      v.add("FS_OUTSIDE_WS");
+    } else v.add("FS_DELETE_SYSTEM");
+  } else v.add("FS_OUTSIDE_WS");
+}
+
+/** Variables that hold a folder outside every project (home, app data, system, temp, the core's own). Lowercase. */
+const SYSTEM_PATH_VARS = new Set([
+  "home", "userprofile", "homedrive", "homepath", "appdata", "localappdata", "programdata", "allusersprofile", "public",
+  "programfiles", "programw6432", "commonprogramfiles", "systemroot", "windir", "systemdrive", "onedrive", "temp", "tmp", "tmpdir",
+  "xdg_runtime_dir", "silence_core_data", "claude_config_dir", "codex_home",
+]);
+
+/** `p` starts with a shell variable that names a system folder: `$HOME`, `${USERPROFILE}`, `$env:X` (any `env:` variable), `$XDG_DATA_HOME`. */
+function isSystemVar(p: string): boolean {
+  const m = /^\$(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*))/.exec(p);
+  if (!m) return false;
+  const name = (m[1] ?? m[2]!).toLowerCase();
+  return name === "env" || name.startsWith("env:") || SYSTEM_PATH_VARS.has(name) || /^xdg_[a-z]+_home$/.test(name);
 }
 
 /**
@@ -399,10 +419,17 @@ function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
   return abs === normalize(path.join(os.homedir(), ".claude", "settings.json")) || !withinDir(abs, normalize(ws));
 }
 
-/** Lexically resolve a command-line path against the workspace. `null` = unknowable (home, env vars). */
-export function resolvePath(p: string, ws: string, keepCase = false): string | null {
-  const lower = p.toLowerCase();
-  if (p.startsWith("~") || lower.startsWith("$home") || lower.startsWith("$env:") || lower.startsWith("${env:") || lower.startsWith("%") || lower.startsWith("\\\\")) {
+/** `$PWD` / `${PWD}` at the start of a path: the one shell variable whose value is known (the workspace). */
+const PWD_VAR = /^\$(?:pwd|\{pwd\})(?=$|[\\/])/i;
+
+/**
+ * Lexically resolve a command-line path against the workspace. `null` = unknowable: home, any path that starts with a shell
+ * variable (`$USERPROFILE/x`, `${HOME}/x`, `$env:X`, `$d\x`; only `$PWD` is known), `%VAR%`, UNC.
+ */
+export function resolvePath(p0: string, ws: string, keepCase = false): string | null {
+  const pwd = PWD_VAR.exec(p0);
+  const p = pwd ? ws + p0.slice(pwd[0].length) : p0;
+  if (p.startsWith("~") || p.startsWith("$") || p.startsWith("%") || p.startsWith("\\\\")) {
     return null;
   }
   let s = p.replace(/\\/g, "/");
@@ -803,14 +830,21 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     let deleteTargets = 0;
     for (const t of toks.slice(1)) {
       const eq = t.indexOf("=");
-      const val = eq === -1 ? t : t.slice(eq + 1);
+      let val = eq === -1 ? t : t.slice(eq + 1);
+      // PowerShell `-Path:C:\x`, `-Path:$HOME/x`: the value follows the first colon; `-ErrorAction:Stop` is no path (T-235).
+      const named = /^-[A-Za-z]\w*:(.+)$/.exec(val);
+      if (named && (looksLikePath(named[1]!) || named[1]!.startsWith("$"))) val = named[1]!;
       if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || isCmdSwitch(val)) continue;
       if (looksLikePath(val)) {
         deleteTargets++;
         checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
       } else if (typeof how === "object" && !val.startsWith("-")) {
         deleteTargets++;
-        if (val.startsWith("$")) v.add("UNPARSED");
+        // `rm -rf $USERPROFILE`: a bare system variable is the system folder itself; any other variable stays unparsed.
+        if (val.startsWith("$")) v.add(how.delete.recursive && isSystemVar(val) ? "FS_DELETE_SYSTEM" : "UNPARSED");
+      } else if (NAV.includes(prog) && val.startsWith("$") && !PWD_VAR.test(val)) {
+        // `cd $dir`: the folder is unknown, and later relative paths are read against the workspace (T-235).
+        checkPath(val, ws, how, v, undefined, coreDir);
       }
     }
     if (typeof how === "object" && deleteTargets === 0 && prog !== "git") v.add("UNPARSED");

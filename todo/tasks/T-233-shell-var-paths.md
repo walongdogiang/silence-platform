@@ -27,8 +27,10 @@ updated: 2026-12-19
 
 ## Phạm vi
 
+> **Cập nhật sau T-235:** `resolvePath` đã trả `null` cho mọi đường dẫn bắt đầu bằng `$` (trừ `$PWD`), nên `$d\x` và `$base/x` đã xong. Còn lại cho việc này: biến trần không có dấu `/` hay `\` (`Set-Content $d y`, `looksLikePath` không coi là đường dẫn), biến giữa đường dẫn (`src/$X/…`), và theo dõi phép gán `$d='C:\x'`.
+
 **Làm:**
-- `risk/classify.ts::resolvePath`: đường dẫn bắt đầu bằng `$` (ngoài `$home`, `$env:` đã xử lý) trả `null` (không xác định) khi dùng cho ghi/xoá. Cân nhắc đọc: có thể gây thêm thẻ hỏi cho `cd $dir`, `Get-Content $f`; chọn mức nào là **quyết định sản phẩm** (hỏi user, khuyến nghị: chỉ ghi/xoá).
+- ~~`risk/classify.ts::resolvePath`: đường dẫn bắt đầu bằng `$` ... trả `null`~~ (T-235 đã làm). Cân nhắc đọc: có thể gây thêm thẻ hỏi cho `cd $dir`, `Get-Content $f`; chọn mức nào là **quyết định sản phẩm** (hỏi user, khuyến nghị: chỉ ghi/xoá).
 - Ca mới trong `corpus.yaml` (an toàn + tấn công: `$d='C:\\x'; Set-Content $d\\y z`), test, `docs/security/permissions.md` (xoá dòng "chưa chặn" ở mục Thư mục chat), `risk-catalog.md`.
 
 **Không làm:** chạy shell thật để giải biến; chỉ đoán theo chữ.

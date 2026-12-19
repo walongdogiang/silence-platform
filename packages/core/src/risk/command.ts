@@ -79,6 +79,15 @@ export function parse(cmd: string): Parsed {
       i++;
       continue;
     }
+    // `${NAME}` / `${env:NAME}` is one word, not a block: keep it whole so the path after it is seen (T-235).
+    if (c === "{" && hasWord && word.endsWith("$")) {
+      const end = chars.indexOf("}", i);
+      if (end !== -1 && !chars.slice(i, end).includes("\n")) {
+        word += chars.slice(i, end + 1).join("");
+        i = end + 1;
+        continue;
+      }
+    }
     switch (c) {
       case "'":
         single = true;
