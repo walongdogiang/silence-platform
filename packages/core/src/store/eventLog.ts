@@ -11,7 +11,10 @@ export const LOG_VERSION = 1;
 
 /** What the core writes now. */
 export type LogBody =
-  | { type: "session.start"; cwd: string; backend: string; model?: string; mode: string; title?: string }
+  /** `worktree`: the chat's worktree switch (T-228.2); missing in older logs = `off` (they never split mid-chat). */
+  | { type: "session.start"; cwd: string; backend: string; model?: string; mode: string; title?: string; worktree?: WorktreeMode }
+  /** The chat moved to another folder (its own worktree, T-228) at turn `turn`; `from` = the folder it left. */
+  | { type: "session.move"; cwd: string; turn: number; from: string }
   /** `cli` = whose session it is (T-103.5); missing in older logs: `session.start.backend`. */
   | { type: "session.backend"; backendSessionId: string; cli?: string }
   | { type: "decision"; callId: string; tool: string; tier: string; codes: string[]; action: string; by: "policy" | "user" | "remembered" | "unattended" }
@@ -21,6 +24,27 @@ export type LogBody =
   | { type: "quota"; status: string; utilization?: number; window?: string; resetsAt?: number }
   | { type: "lesson"; text: string }
   | { type: "session.end"; reason: string };
+
+/** A chat's worktree switch: split when it first writes (`auto`), at once (`on`), never (`off`). */
+export type WorktreeMode = "auto" | "on" | "off";
+
+/** The folder a chat works in now: its last `session.move`, else its `session.start` (T-228.2). */
+export function currentCwd(recs: LogRecord[]): string | undefined {
+  for (let i = recs.length - 1; i >= 0; i--) {
+    const b = recs[i]!.body;
+    if (b.type === "session.move" || b.type === "session.start") return b.cwd;
+  }
+  return undefined;
+}
+
+/** The last `session.move` of a chat, if it moved. */
+export function lastMove(recs: LogRecord[]): Extract<LogBody, { type: "session.move" }> | undefined {
+  for (let i = recs.length - 1; i >= 0; i--) {
+    const b = recs[i]!.body;
+    if (b.type === "session.move") return b;
+  }
+  return undefined;
+}
 
 /** Records of logs written before T-032.6 (a copy of the chat): still read, never written. */
 export type LegacyBody = { type: "user"; text: string } | { type: "event"; event: Record<string, unknown> };
@@ -105,7 +129,7 @@ export class EventLog {
       const claude = backendSession(recs, "claude");
       out.push({
         id,
-        cwd: start.body.cwd,
+        cwd: currentCwd(recs) ?? start.body.cwd,
         backend: start.body.backend,
         ...(start.body.title ? { title: start.body.title } : {}),
         startedAt: start.ts,

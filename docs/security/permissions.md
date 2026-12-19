@@ -114,6 +114,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - Lệnh ghép: allow cần **mọi** đoạn khớp; ask/deny chỉ cần một đoạn. **Lệnh gói** (`powershell -Command '…'`, `bash -lc '…'`, `cmd /c …`, một đối số): Risk Engine, luật và mẫu "Luôn cho phép" xét lệnh bên trong (`risk/unwrap.ts`, T-103.9); adapter gửi nguyên dòng lệnh, thẻ quyền hiện nguyên dòng (thứ thật sự chạy). Dạng gói khác (`-EncodedCommand`, nhiều đối số, `-File`) giữ nguyên và bị xét cả dòng.
 - Mẫu "Luôn cho phép" cho lệnh shell là chương trình + lệnh con (`npm install *`, `subcommand_programs`); lệnh kiểm chứng của repo (`verify.yaml`) là ngoại lệ: "Luôn cho phép" duyệt đúng một lệnh nguyên văn, không lưu luật quyền.
 - Luật được đọc lại mỗi lượt.
+- **Chat ở worktree** (T-228.2): `claude-local` đọc ở checkout chính (cùng thư mục con), "Luôn cho phép" / "Luôn từ chối" ghi vào đó, và lời duyệt lệnh `verify.yaml` khoá theo checkout chính (`SessionManager.localDir`). File này bị gitignore nên worktree không có; đọc ở worktree thì luật deny của user mất (nới quyền) và luật mới mất khi gộp/bỏ worktree. `.claude/settings.json` (repo) vẫn đọc ở worktree: đó là bản của nhánh đang làm.
 
 ## Thẻ hỏi
 
