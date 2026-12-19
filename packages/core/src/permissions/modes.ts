@@ -50,6 +50,14 @@ export const PLAN_MODE_REASON =
 export const PLAN_SUBMITTED_REASON =
   "The plan was sent to the user for review. Stay in Plan mode and end your turn now without further tool calls; the user will approve it (switching to Agent) or ask for changes.";
 
+export const SPLIT_STOP_REASON =
+  "Not yet: this chat moves to its own copy of the repository (a git worktree) before it changes anything. Do not retry this or any other change, do not look for another way to make it, and do not ask the user to approve anything. End your turn now with one short sentence saying what you were about to change; the chat goes on in the new folder right after.";
+
+/** After a split (T-228): the main checkout is the user's; the chat works in `to`. */
+export function movedReason(from: string, to: string): string {
+  return `This chat moved to its own git worktree ${to}. ${from} is the user's main checkout: do not change anything there. Use the same path under ${to} instead.`;
+}
+
 /** In Ask and Plan modes: reading, searching, read-only shell, and the agent's own bookkeeping. */
 export function askModeAllows(call: ToolCall, v: Verdict): boolean {
   switch (call.kind) {

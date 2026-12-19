@@ -84,10 +84,12 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 3. Luật deny khớp → từ chối. Deny thắng tất cả, kể cả Bypass.
 4. Plan + Claude ghi file plan của nó → cho phép (mục **Work mode Ask và Plan**).
 5. Ask/Plan mà lệnh không phải đọc → từ chối.
-6. Chặn cứng (ngoài Bypass) hoặc ngoại lệ của Bypass → theo bảng chế độ.
-7. Luật ask khớp → hỏi. Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161).
-8. Còn lại → theo bảng chế độ. Ở Manual, `delegate` luôn hỏi (Decision 6), trừ khi một luật allow đã khớp.
-9. Cần hỏi mà phiên không người trông → từ chối (mục **Không người trông**); có người → thẻ hỏi. Chỉ "Cho phép" rõ ràng mới chạy; mọi câu trả lời khác là từ chối.
+6. Chat đã tách sang worktree (T-228) mà lệnh ghi/sửa vào checkout chính, hoặc lệnh shell có đường dẫn checkout chính → từ chối, không thẻ (`quiet`, lý do `movedReason`), ở mọi chế độ kể cả Bypass (lịch sử phiên còn đầy đường dẫn cũ).
+7. Chat Agent, công tắc Worktree = Auto, chưa ở worktree nào, repo git có commit, không phải AI con, mà lệnh sẽ đổi checkout (write/edit có đường dẫn thật trong repo; shell có mã ngoài `read_only_shell` và `GH_READ`) → **dừng mềm**: từ chối kèm `SPLIT_STOP_REASON` và `quiet` (agy không tự gửi "làm tiếp khi thiếu lệnh đó"), không thẻ, audit `split: true`; lần thứ 6 trong lượt thì kèm ngắt CLI. MCP, `fetch`, công cụ của lõi, kind `other`, ghi ra ngoài repo không dừng mềm. Hết lượt (hoàn tất, hoặc chính lõi ngắt) lõi tách worktree, mở lại phiên CLI ở đó và làm tiếp trong cùng lượt (`SessionManager.splitAndContinue`, `docs/adapters/protocol.md` → worktree); Dừng, lỗi, hết quota thì không tách. Đứng trước chặn cứng và Bypass vì worktree là chuyện cách ly, không phải quyền.
+8. Chặn cứng (ngoài Bypass) hoặc ngoại lệ của Bypass → theo bảng chế độ.
+9. Luật ask khớp → hỏi. Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161).
+10. Còn lại → theo bảng chế độ. Ở Manual, `delegate` luôn hỏi (Decision 6), trừ khi một luật allow đã khớp.
+11. Cần hỏi mà phiên không người trông → từ chối (mục **Không người trông**); có người → thẻ hỏi. Chỉ "Cho phép" rõ ràng mới chạy; mọi câu trả lời khác là từ chối.
 
 Lỗi trong lúc quyết định (harness error) → từ chối. Mọi quyết định ghi audit (mức, mã, ai quyết: `policy` / `remembered` / `user` / `unattended`).
 

@@ -5,13 +5,13 @@ import { DiffStat } from "./DiffCard";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 /** `session.create` → `worktree` (TS core, roadmap 1.11). */
-export type WorktreeView = { path: string; branch: string; base: string; reason: "forced" | "other_running" | "dirty" };
+export type WorktreeView = { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" };
 export type WorktreeFile = { path: string; added: number; removed: number; isNew?: boolean };
 export type WorktreeMode = "auto" | "on" | "off";
 export type MergeOutcome = { ok: boolean; commit?: string; conflicts?: string[]; message?: string };
 
 export function reasonText(w: WorktreeView, t: T): string {
-  return t(w.reason === "forced" ? "wt.reason.forced" : w.reason === "dirty" ? "wt.reason.dirty" : "wt.reason.running");
+  return t(w.reason === "forced" ? "wt.reason.forced" : w.reason === "write" ? "wt.reason.write" : w.reason === "dirty" ? "wt.reason.dirty" : "wt.reason.running");
 }
 
 /**

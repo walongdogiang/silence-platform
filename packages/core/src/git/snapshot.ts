@@ -178,6 +178,12 @@ export async function deleteSnapshots(root: string, session: string): Promise<nu
   return deleteRefs(root, session, await snapshotNames(root, session));
 }
 
+/** Remove one snapshot of a chat (T-228: a turn split into a worktree takes its start snapshot again there). */
+export async function dropSnapshot(root: string, session: string, name: SnapshotName): Promise<void> {
+  if (!SAFE.test(session)) return;
+  await deleteRefs(root, session, [snapshotRef(session, name)]);
+}
+
 /** Whether the snapshot exists. */
 export async function hasSnapshot(root: string, session: string, name: SnapshotName): Promise<boolean> {
   return (await git(root, ["rev-parse", "-q", "--verify", `${snapshotRef(session, name)}^{commit}`])) !== null;

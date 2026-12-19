@@ -40,7 +40,9 @@ test("a turn that only ran a command says so", async ({ studio }) => {
   await win.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(win.getByText("Fake reply: installed.", { exact: true })).toBeVisible();
   await win.getByText(/^Worked for/).last().click();
-  await expect(win.getByText("Ran 1 command", { exact: true })).toBeVisible();
+  // The e2e repo is a git repo: the Auto chat's first `npm install` was soft-stopped before it moved to its
+  // own worktree (T-228), so the turn shows that step too.
+  await expect(win.getByText("Ran 2 commands", { exact: true })).toBeVisible();
   await expect(win.getByText(/^Explored/)).toHaveCount(0);
 });
 

@@ -104,7 +104,8 @@ async function setup(permission: string, child: (hooks: BackendHooks, prompt: st
   client.onNotification((method, params) => {
     if (method === "session.event") events.push((params as { event: ClientEvent }).event);
   });
-  const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, ...create });
+  // Never split here (T-228): these tests are about the child and taint, and the repo is a git repo.
+  const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, worktree: "off", ...create });
   const parent = started[0]!;
   const tool = parent.opts.coreTools!.find((t) => t.name === "delegate")!;
   const waitFor = async (pred: (e: ClientEvent) => boolean) => {

@@ -1,5 +1,6 @@
 // The scripted Claude used by Studio e2e tests (T-151), driven through the real session manager.
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,7 +12,7 @@ import { fakeAiSessions } from "./fakeClaude.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
-async function setup() {
+async function setup(workspace = tmp("fake-ws-")) {
   const core = createCoreWithSessions({
     host: "test",
     dataDir: tmp("fake-data-"),
@@ -44,13 +45,33 @@ async function setup() {
         resolve(events[i]!);
       } else waiter = { pred, resolve };
     });
-  const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace: tmp("fake-ws-") });
+  const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace });
   const say = (text: string) => client.call("session.prompt", { session_id: sid, text });
   const tokens = () => events.filter((e) => e.type === "token").map((e) => (e as { text: string }).text).join("");
   return { client, sid, say, next, events, tokens };
 }
 
 describe("fake Claude for Studio e2e", () => {
+  it("an Auto chat in a git repo moves to its own worktree first, then asks there (T-228)", async () => {
+    const repo = tmp("fake-repo-");
+    writeFileSync(`${repo}/README.md`, "# e2e\n");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("add", ".");
+    git("commit", "-q", "-m", "init");
+    const t = await setup(repo);
+    await t.say("ask");
+    const split = await t.next((e) => e.type === "worktree_split");
+    const perm = await t.next((e) => e.type === "permission");
+    if (perm.type !== "permission") throw new Error("unreachable");
+    expect(JSON.stringify(perm.input)).toContain("npm install left-pad");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: perm.request_id, decision: "allow_once" });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Moving to its own worktree first.");
+    expect(t.tokens()).toContain("Fake reply: installed.");
+    expect(split).toMatchObject({ worktree: { reason: "write" } });
+  });
+
   it("replies, stops a slow command on Stop, and the next turn still works", async () => {
     const t = await setup();
     await t.say("hello");
