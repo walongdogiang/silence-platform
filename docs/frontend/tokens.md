@@ -35,7 +35,7 @@ Mỗi màu một nghĩa. Accent do user chọn (6 màu ở Settings → Appearan
 | `--accent-text` | Chữ / icon vẽ bằng màu accent | Dấu ✓ menu, tiêu đề nhóm Settings… (thẻ câu hỏi trung tính, không dùng accent trừ nút Gửi) Tối = chính accent; sáng = accent trộn dần với đen tới 4.5:1 trên nền sáng tối nhất (`accentTextFor`). Ở sáng `--accent-soft` (chỉ dùng làm màu chữ) cũng lấy giá trị này |
 | `--attention` | Đang chờ bạn (duyệt, câu hỏi, plan) | Chip "N waiting", dòng "Waiting for approval", dòng chat đang chờ ở lịch sử; luôn kèm icon bàn tay (`Hand`). Cố định, không theo accent |
 | `--warning` | Cẩn thận / sắp đầy | Mức rủi ro caution, nhãn diff M, context sắp đầy |
-| `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ |
+| `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ; nút phụ phá huỷ (Discard worktree) là `perm-ghost danger`: chữ và viền đỏ |
 | `--success` / `--info` | Xong / đang chạy, thông tin | Mức safe, sao đang chạy |
 
 Giao diện sáng có bản riêng của `--success` `--warning` `--error` `--info` `--attention` (đậm hơn). Mọi chữ màu ở sáng đạt ≥ 4.5:1 trên mọi nền chữ (nền app, workspace, sidebar, surface 1–3, ô nhập) của 5 palette — `theme/contrast.test.ts` kiểm; ảnh 6 accent × sáng/tối: e2e `colors.spec.ts`.

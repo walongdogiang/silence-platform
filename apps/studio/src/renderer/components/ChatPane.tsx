@@ -1196,14 +1196,14 @@ export function ChatPane(props: {
                   <div className="row">
                     <button
                       type="button"
-                      className="primary"
+                      className="perm-btn perm-allow"
                       onClick={() => props.onSwitchAndRun?.(turn.suggest!.mode, turn.suggest!.prompt)}
                     >
                       {t("suggest.switch", { mode: MODE_LABEL[turn.suggest.mode] })}
                     </button>
                     <button
                       type="button"
-                      className="ghost"
+                      className="perm-btn perm-ghost"
                       onClick={() => setDismissedSuggest((s) => new Set(s).add(turn.endLine))}
                     >
                       {props.mode ? t("suggest.keep", { mode: MODE_LABEL[props.mode] }) : t("suggest.keepCurrent")}
@@ -1254,11 +1254,11 @@ export function ChatPane(props: {
             </ol>
             <pre className="plan-md">{props.plan}</pre>
             <div className="row">
-              <button type="button" className="primary" onClick={props.onApprovePlan}>
+              <button type="button" className="perm-btn perm-allow" onClick={props.onApprovePlan}>
                 <CheckCircle2 size={14} /> {t("plan.approve")}
               </button>
               {props.onRevisePlan ? (
-                <button type="button" className="ghost" onClick={props.onRevisePlan}>
+                <button type="button" className="perm-btn perm-ghost" onClick={props.onRevisePlan}>
                   {t("plan.revise")}
                 </button>
               ) : null}
@@ -1270,7 +1270,7 @@ export function ChatPane(props: {
           <div className="banner warn sbx-banner" role="status">
             <span>{props.sandboxNote}</span>
             {props.onOpenPermissions ? (
-              <button type="button" className="ghost" onClick={props.onOpenPermissions}>
+              <button type="button" className="perm-btn perm-ghost sm" onClick={props.onOpenPermissions}>
                 {t("sandbox.openSettings")}
               </button>
             ) : null}

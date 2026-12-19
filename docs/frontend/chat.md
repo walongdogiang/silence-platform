@@ -257,10 +257,24 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - Nhiều AI: dưới tiêu đề một dòng mỗi AI (`reviewerLines`): tên · model và kết quả (**1 issue(s)**, **reviewing…**, **skipped: …**, **failed: …** màu `--error`); mỗi phát hiện ghi **by Codex · gpt-5.5**; câu trả lời thô `<details>` riêng từng AI.
 - Thẻ cũ (trước T-133) có `reviewer` + `fallback` vẫn hiện như trước, kể cả dòng "A new Claude session reviewed: …".
 - Mỗi phát hiện: mức (`bug` / `risk`), `file:line`, kịch bản lỗi; agent đã làm gì (**Fixed · the test failed before the fix**, **Rejected · the test passed**, **Not checked** cho `risk`); cảnh báo khi test giữ lại khác test của reviewer; test của reviewer trong `<details>`.
-- Nút **Right** / **Wrong** mỗi phát hiện chỉ khi pha `done` (RPC `review.feedback`).
+- Nút **Right** / **Wrong** (icon + chữ, nút phụ cỡ nhỏ) mỗi phát hiện chỉ khi pha `done` (RPC `review.feedback`).
 - Không còn câu hỏi đồng ý gửi code (T-133): chọn AI làm reviewer là đồng ý.
 
 Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review** (`docs/frontend/composer.md`). Settings → Chat: **Automatic review** (Large changes / Every edit, mặc định Large changes; không còn Off, `off` cũ đọc thành Large changes), **Reviewers for new chats** (`ReviewersEditor`, `prefs.newChatReviewers`, mặc định trống = chat mới không review), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
+
+## Nút trong thẻ
+
+Mọi thẻ trong chat dùng chung họ nút `perm-btn` của thẻ xin quyền (T-223); đừng dùng `.primary` / `.ghost` / `.icon-btn` trong thẻ chat.
+
+- **Nút chính:** `perm-btn perm-allow` (nền `--accent`, chữ `--on-accent`). Tối đa **một** mỗi thẻ. Ví dụ: Retry (thẻ lỗi; không có Retry thì Switch model), Merge into main, Apply, Approve plan.
+- **Nút phụ:** `perm-btn perm-ghost` (viền, nền trong suốt). Ví dụ: Keep branch, Reject, Revise, Right / Wrong, Open in VS Code.
+- **Nút phụ phá huỷ:** `perm-btn perm-ghost danger` (chữ và viền `--error`): chỉ Discard của thẻ worktree. Allow ở lệnh mức danger vẫn đỏ đặc như đã nêu ở Card xin quyền.
+- **Cỡ nhỏ** `sm` cho thẻ chữ nhỏ (lỗi, worktree, diff, review, file bị chặn); thẻ plan, gợi ý mode, xin quyền dùng cỡ thường.
+- `perm-deny` (xám đặc) chỉ cho Deny có phím Esc ở thẻ xin quyền đầy đủ; không chép sang thẻ khác.
+- Nút trong thẻ có chữ. Chỉ icon được ở thanh một dòng (`CoreBanner`, `QuotaBar`, `WorktreeBanner`) và nút mở rộng / thu gọn.
+- Giữ thứ tự nút từng thẻ như cũ (vd Diff: Reject rồi Apply, nút chính bên phải như dialog).
+- Nút khoá (`:disabled`) mờ **và** con trỏ cấm (`not-allowed`). Riêng Send của thẻ câu hỏi dùng `aria-disabled` nên vẫn bấm được để hiện lời nhắc.
+- Dialog modal (`RepoTrustCard`, `ConfirmDialog`…) dùng `btn-solid` / `btn-light` theo cùng ý: một nút chính, nút phụ có viền, nút phá huỷ đỏ. Test: `components/cardButtons.test.tsx`.
 
 ## Card xin quyền
 
@@ -289,7 +303,7 @@ Lõi từ chối một lệnh ghi/sửa file (sự kiện `file_blocked`, T-218:
 
 - Một dòng mỗi file trong lượt; bị từ chối lại thì dòng mới thay dòng cũ (`blockedFiles.ts → addBlocked`).
 - Nội dung: icon khoá (`--warning`) · "The agent couldn't edit `<đường dẫn tương đối với thư mục chat>`" · "blocked by a safety rule" | "your deny rule" | "you declined". Luật cấm có thêm dòng nêu luật; chặn cứng không hiện lời giải thích của danh mục rủi ro (chưa phải chữ UI tiếng Anh).
-- Nút **Open in VS Code** (`VsCodeButton`, như DiffPane) mở đúng file trong thư mục chat; ẩn khi không có `code` trên PATH. File ngoài thư mục chat (vd `~/.claude/settings.json`): hiện đường dẫn đầy đủ và câu "Outside this chat's folder…", không có nút (main chỉ mở file trong thư mục). File chưa có trên đĩa: nút báo lỗi trong tooltip.
+- Nút **Open in VS Code** (`VsCodeButton labeled`: nút phụ có icon + chữ; ở DiffPane và Explorer vẫn chỉ icon) mở đúng file trong thư mục chat; ẩn khi không có `code` trên PATH. File ngoài thư mục chat (vd `~/.claude/settings.json`): hiện đường dẫn đầy đủ và câu "Outside this chat's folder…", không có nút (main chỉ mở file trong thư mục). File chưa có trên đĩa: nút báo lỗi trong tooltip.
 - Không có khi Dừng, Ask/Plan, thẻ hết hạn. E2E: `e2e/blocked-file.spec.ts` (AI giả `locked-file`); bấm nút mở đúng file: `e2e/vscode.spec.ts` (VS Code giả ghi lại tham số).
 
 ## Thẻ câu hỏi

@@ -167,17 +167,17 @@ export function DiffCard(props: {
           {props.mergedInto ? (
             <span className="muted diff-card-merged">{t("diff.undoMerged", { base: props.mergedInto })}</span>
           ) : props.onReject ? (
-            <button type="button" className="ghost sm" onClick={props.onReject} title={t("diff.undoTip")}>
+            <button type="button" className="perm-btn perm-ghost sm" onClick={props.onReject} title={t("diff.undoTip")}>
               {t("diff.undo")}
             </button>
           ) : null}
         </footer>
       ) : (
         <footer className="diff-card-foot">
-          <button type="button" className="ghost sm" onClick={props.onReject}>
+          <button type="button" className="perm-btn perm-ghost sm" onClick={props.onReject}>
             {t("common.reject")}
           </button>
-          <button type="button" className="primary sm" onClick={props.onApply}>
+          <button type="button" className="perm-btn perm-allow sm" onClick={props.onApply}>
             <Check size={14} aria-hidden />
             {t("common.apply")}
           </button>

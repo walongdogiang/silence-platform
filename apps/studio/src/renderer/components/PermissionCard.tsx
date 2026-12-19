@@ -584,21 +584,21 @@ function EngineCard(props: { perm: Perm; busy: boolean; error: boolean; onAllow:
       <SendError show={props.error} />
       <div className="row perm-actions">
         {permEsc?.stop_only ? null : (
-          <button type="button" className="primary" disabled={props.busy} onClick={() => props.onAllow("once")}>
+          <button type="button" className="perm-btn perm-allow" disabled={props.busy} onClick={() => props.onAllow("once")}>
             {permEsc ? t("perm.esc.run") : t("perm.allowOnce")}
           </button>
         )}
         {scopes ? (
           <>
-            <button type="button" className="ghost" disabled={props.busy} title={t("perm.sessionTip")} onClick={() => props.onAllow("session")}>
+            <button type="button" className="perm-btn perm-ghost" disabled={props.busy} title={t("perm.sessionTip")} onClick={() => props.onAllow("session")}>
               {scopes.session}
             </button>
-            <button type="button" className="ghost" disabled={props.busy} title={t("perm.workspaceTip")} onClick={() => props.onAllow("workspace")}>
+            <button type="button" className="perm-btn perm-ghost" disabled={props.busy} title={t("perm.workspaceTip")} onClick={() => props.onAllow("workspace")}>
               {scopes.workspace}
             </button>
           </>
         ) : null}
-        <button type="button" className={permEsc?.stop_only ? "primary" : "ghost"} disabled={props.busy} onClick={props.onDeny}>
+        <button type="button" className={permEsc?.stop_only ? "perm-btn perm-allow" : "perm-btn perm-ghost"} disabled={props.busy} onClick={props.onDeny}>
           {permEsc ? t("perm.esc.stop") : t("perm.deny")}
         </button>
       </div>

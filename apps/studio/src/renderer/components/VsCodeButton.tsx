@@ -17,7 +17,7 @@ export function vscodeAvailable(): Promise<boolean> {
  * "Open in VS Code" (T-165): the folder, or a file in it at `line()`. Renders nothing when main finds no
  * VS Code. A failure shows as a red warning icon for a few seconds, the reason in its tooltip.
  */
-export function VsCodeButton(props: { root: string; path?: string; line?: () => number | undefined }) {
+export function VsCodeButton(props: { root: string; path?: string; line?: () => number | undefined; labeled?: boolean }) {
   const t = useT();
   const [available, setAvailable] = useState(false);
   const [error, setError] = useState("");
@@ -55,9 +55,18 @@ export function VsCodeButton(props: { root: string; path?: string; line?: () => 
   }
 
   const label = error ? t("vscode.failed", { message: error }) : t(props.path ? "vscode.open" : "vscode.openFolder");
+  const icon = error ? <TriangleAlert size={14} aria-hidden /> : <SquareArrowOutUpRight size={14} aria-hidden />;
+  if (props.labeled) {
+    return (
+      <button type="button" className={`perm-btn perm-ghost sm${error ? " danger" : ""}`} title={label} onClick={() => void open()}>
+        {icon}
+        {error ? label : t(props.path ? "vscode.open" : "vscode.openFolder")}
+      </button>
+    );
+  }
   return (
     <button type="button" className={`icon-btn${error ? " danger" : ""}`} title={label} aria-label={label} onClick={() => void open()}>
-      {error ? <TriangleAlert size={14} aria-hidden /> : <SquareArrowOutUpRight size={14} aria-hidden />}
+      {icon}
     </button>
   );
 }
