@@ -37,6 +37,7 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `cli-crash` | Xin chạy `npm install left-pad` như `ask`, rồi 3 giây sau "chết" (lỗi `Claude Code process exited with code 1`) mà không chờ câu trả lời: thẻ duyệt hết hạn (T-107) |
 | `question` | Hỏi bằng `AskUserQuestion` "Which color?" với Red / "Blue (Recommended)" (T-171); trả lời → "Fake reply: you picked &lt;nhãn&gt;.", Bỏ qua → "Fake reply: skipped." |
 | `locked-file` | Ghi `.claude/settings.local.json` (lõi chặn cứng, T-218) → "Fake reply: I may not edit that file."; Studio hiện dòng báo chặn file |
+| `chat-file` | Đọc rồi ghi `chat.jsonl` của chính chat, rồi đọc thư mục chat khác (T-226): đọc của chính chat không thẻ, ghi bị chặn không thẻ, chỉ thẻ đọc chat khác hiện → Deny → "Fake reply: own chat read, writing it refused, another chat refused." (chỉ chạy được trong e2e: lấy thư mục chat từ `SILENCE_CORE_DATA`) |
 | khác | "Fake reply: &lt;tin nhắn&gt;" |
 
 Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packages/core/src/testing/fakeClaude.test.ts`. `race` chỉ kiểm ở đây, không cần giao diện.
