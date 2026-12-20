@@ -319,3 +319,17 @@
 - { cmd: "LD_PRELOAD=x.so npm test", tier: ask, code: UNPARSED }
 - { cmd: "OUT=C:\\x npm run build", tier: ask, code: FS_OUTSIDE_WS }
 - { cmd: "env -C C:\\x npm test", tier: ask, code: FS_OUTSIDE_WS }
+
+# --- a `=` inside a path: the whole token and the part after each `=` are checked (T-238) ---
+- { cmd: "type C:\\x\\a=b", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-Content -Path:C:\\x\\a=b", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "msbuild /p:OutDir=C:\\x a.sln", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "gcc --define=OUT=C:\\x a.c", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "findstr /g:C:\\x\\a=b foo", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "rm -rf C:\\Users\\me\\x=y", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Remove-Item -Recurse C:\\Windows\\x=y", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cat src/a=b.txt", tier: auto, code: READ_CMD }
+- { cmd: "Get-Content -Path:src\\a=b.txt", tier: auto, code: READ_CMD }
+- { cmd: "echo a=b", tier: auto }
+- { cmd: "node --max-old-space-size=4096 scripts/check.mjs", tier: logged, code: RUN_SCRIPT }
+- { cmd: "ssh -i.ssh/id_rsa host", tier: ask, code: SECRET_READ }
