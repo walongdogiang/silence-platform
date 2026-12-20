@@ -106,6 +106,15 @@ describe("corpus", () => {
   });
 });
 
+describe("glued short options (T-241)", () => {
+  it("a pattern or separator glued to its option is no path", () => {
+    const dir = ws();
+    for (const cmd of ["sed -es/a/b/ f.txt", "cut -d/ -f1 a.txt", "awk -F/ '{print $1}' a.txt", "rg -e/api/ src"]) {
+      expect(classify("shell", { command: cmd }, ctx(dir)).codes, cmd).not.toContain("FS_OUTSIDE_WS");
+    }
+  });
+});
+
 describe("classify", () => {
   it("file tools respect the workspace and policy files", () => {
     const dir = ws();

@@ -552,6 +552,24 @@ function looksLikePath(t0: string): boolean {
   );
 }
 
+/** Short options whose first letter takes a pattern or a separator, not a path: `sort -t/`, `sed -es/a/b/`, `cut -d/`, `awk -F/`, `grep -e/api/` (T-241). Keyed by program. */
+const GLUED_NOT_PATH: Record<string, string> = { sed: "e", grep: "e", rg: "e", awk: "F", cut: "d", sort: "t" };
+
+/**
+ * `-o/tmp/x`, `-rf~/x`, `-d@.env`: a short option with its value glued on (T-241). The whole token resolves as a folder named `-o` inside
+ * the workspace, so the value would escape every check. Returns the part from the first path start after the option letters, or null.
+ * The first letter that takes a pattern (`GLUED_NOT_PATH`) eats the rest like getopt does. A drive needs its separator (`-Xlint:all` is no drive).
+ */
+function gluedValue(t: string, prog: string): string | null {
+  const m = /^-([A-Za-z]+)((?:[A-Za-z]:[\\/]|[/\\~.$%@]).*)$/s.exec(t);
+  if (!m) return null;
+  const eats = GLUED_NOT_PATH[prog];
+  if (eats !== undefined && m[1]!.includes(eats)) return null;
+  const rest = m[2]!;
+  if (rest === "/" || rest === "\\") return null;
+  return looksLikePath(rest) ? rest : null;
+}
+
 function hasFlag(tokens: string[], flags: string[]): boolean {
   return tokens.slice(1).some((t0) => {
     const t = t0.toLowerCase();
@@ -938,6 +956,9 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       const src = whole ?? head;
       const values = whole === null ? [] : [whole];
       for (let eq = src.indexOf("="); eq !== -1; eq = src.indexOf("=", eq + 1)) values.push(src.slice(eq + 1));
+      // A short option with its value glued on (`sort -o/tmp/x`, `curl -d@.env`) is checked as that value too, whatever the `=` and `:` forms above did (T-241).
+      const glued = gluedValue(t, progName);
+      if (glued !== null && !values.includes(glued)) values.push(glued);
       for (const val of values) {
         // A value after `=` or `-Path:` is never a switch; a bare `/x` is one only for programs that take switches (T-237).
         if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti))) continue;
@@ -967,7 +988,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
 
   // Secrets sent over the network.
   if (hasNetwork && v.codes.includes("SECRET_READ")) {
-    const uploads = parsed.segments.some((s) => hasFlag(s.tokens, p.upload_flags)) || parsed.segments.some((s) => s.tokens.some((t) => t.startsWith("@")));
+    const uploads = parsed.segments.some((s) => hasFlag(s.tokens, p.upload_flags)) || parsed.segments.some((s) => s.tokens.some((t) => t.startsWith("@") || /^-[A-Za-z]+@/.test(t)));
     if (uploads || parsed.segments.some((s) => s.piped)) v.add("SECRET_EXFIL");
   }
 }
