@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-20 · T-239 Lớp vỏ lệnh (`timeout`, `env`, `command`, `nice -n`, `xargs`…) được nhìn xuyên: `timeout 5 rm -rf /c` bị chặn như `rm -rf /c`, luật "Luôn cho phép"/từ chối xét lệnh bên trong, biến gán trước lệnh được kiểm · PR #TBD · [chi tiết](tasks/archive/T-239-wrapper-commands.md)
 2026-12-20 · T-237 Đường dẫn Unix / Git Bash ngắn (`rm -rf /c`, `cp x /tmp`, `ls /c`, `cd /c`) không còn lọt như công tắc cmd: phân biệt theo từng chương trình · PR #364 · [chi tiết](tasks/archive/T-237-unix-short-paths.md)
 2026-12-20 · T-236 Công tắc cmd có giá trị đường dẫn (`/log:C:\x`, `/out:C:\x`, `/g:…\.ssh\id_rsa`) giờ được kiểm đường dẫn như đường dẫn trần · PR #363 · [chi tiết](tasks/archive/T-236-cmd-switch-paths.md)
 2026-12-20 · T-235 Đường dẫn bắt đầu bằng `$` (`rm -r $USERPROFILE/x`) giờ bị chặn xoá hệ thống / hỏi ngoài workspace như `$HOME/…`; gộp `-Path:value` và `cd $VAR` · PR #359 · [chi tiết](tasks/archive/T-235-dollar-paths.md)

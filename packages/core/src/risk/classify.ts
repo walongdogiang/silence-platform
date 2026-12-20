@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
-import { unwrapShell } from "./unwrap.js";
+import { shellWrapperInner, unwrapShell } from "./unwrap.js";
+import { ASSIGNMENT, isWrapper, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
   workspace: string;
@@ -39,7 +40,7 @@ const higher = (a: Tier, b: Tier) => TIER_ORDER[a] > TIER_ORDER[b];
 
 /** Codes of a command the parser could not see into: a downloader in command position still taints (T-203). */
 const OPAQUE_CODES = ["INLINE_CODE", "UNPARSED", "DYNAMIC_EXEC"];
-/** Codes of a program that may run its arguments (`timeout 10 curl …`, `xargs curl`): a downloader argument taints. */
+/** Codes of a program that may run its arguments (a script, an unknown tool): a downloader argument taints. Wrappers (`timeout`, `xargs`) are looked through (T-239). */
 const RUNNER_CODES = ["UNKNOWN_COMMAND", "RUN_SCRIPT", "ENV_READ"];
 /**
  * Flags that change nothing about where `curl` / `Invoke-WebRequest` connects. curl flags are case-sensitive
@@ -781,6 +782,41 @@ function ghApiCode(t: string[]): string {
 const NETWORK_CODES = ["NET_ACCESS", "GIT_NETWORK", "PKG_INSTALL", "PKG_EXEC", "PKG_PUBLISH"];
 const NAV = ["cd", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"];
 
+/** `NAME=value` before a command (POSIX: `CI=1 npm test`). A value with `/` counts when the name is a plain variable name. */
+function isAssignment(t: string): boolean {
+  return ASSIGNMENT.test(t) || (t.includes("=") && !t.startsWith("-") && !t.includes("/"));
+}
+
+/** Variables whose value is run or loaded as code by the program they are set for. */
+const CODE_VARS = new Set([
+  "path", "ld_library_path", "node_options", "git_pager", "pager", "editor", "visual", "git_editor", "git_external_diff", "git_ssh",
+  "git_ssh_command", "git_askpass", "ssh_askpass", "pythonstartup", "perl5opt", "rubyopt",
+]);
+/** Variables that load code whatever the value is. */
+const ALWAYS_CODE_VARS = new Set(["ld_preload", "dyld_insert_libraries", "bash_env", "env", "prompt_command"]);
+
+/**
+ * `NAME=value` set for one command (`OUT=C:\\x npm run build`, `env GIT_PAGER="sh -c x" git log`): a value that names a path is
+ * checked like the bare path, a variable that runs code (`PATH`, `GIT_PAGER`, `NODE_OPTIONS`) with a path or a command line
+ * as its value is unparsed (asks, never remembered). `CI=1`, `GIT_PAGER=cat`, `NODE_OPTIONS=--max-old-space-size=4096` stay plain (T-239).
+ */
+function checkAssignment(tok: string, ws: string, v: Verdict, coreDir?: string): void {
+  const eq = tok.indexOf("=");
+  const name = tok.slice(0, eq).toLowerCase();
+  const val = tok.slice(eq + 1);
+  const pathy = looksLikePath(val);
+  if (pathy) checkPath(val, ws, "read", v, undefined, coreDir);
+  if (ALWAYS_CODE_VARS.has(name) || (CODE_VARS.has(name) && (pathy || /\s/.test(val)))) v.add("UNPARSED");
+}
+
+/**
+ * `t` stands for what `xargs -I %` reads from stdin, not for a path. Only the placeholder itself, or a word starting with a
+ * placeholder made of symbols (`%`, `{}`, `@@`): `-I x` must not hide `x/../..`.
+ */
+function isPlaceholder(t: string, placeholders: string[]): boolean {
+  return placeholders.some((p) => p !== "" && (t === p || (!/[A-Za-z0-9._~$\\/-]/.test(p) && t.startsWith(p))));
+}
+
 /** Classify a shell command line into `v`. */
 export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string, coreDir?: string): void {
   const p = policy();
@@ -802,17 +838,29 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
   const root = normalize(ws);
 
   for (const seg of parsed.segments) {
-    // Skip POSIX `VAR=value cmd` assignments.
+    // Skip POSIX `VAR=value cmd` assignments; a value that names a path or runs code is checked (T-239).
     let k = 0;
-    while (k < seg.tokens.length && seg.tokens[k]!.includes("=") && !seg.tokens[k]!.startsWith("-") && !seg.tokens[k]!.includes("/")) k++;
+    while (k < seg.tokens.length && isAssignment(seg.tokens[k]!)) checkAssignment(seg.tokens[k++]!, ws, v, coreDir);
     let toks = seg.tokens.slice(k);
-    // Look through wrappers: `sudo`/`doas` elevate (block) and still run the inner command.
-    for (;;) {
-      const w = toks[0] !== undefined ? canonical(toks[0]) : undefined;
-      if (w === "sudo" || w === "doas") v.add("SYSTEM_CHANGE");
-      else if (w !== "nohup" && w !== "time" && w !== "nice") break;
-      toks = toks.slice(1);
-      while (toks[0]?.startsWith("-")) toks = toks.slice(1);
+    // Look through wrappers (`timeout 5 rm -rf /c`, `env A=1 cmd`, `sudo -u x cmd`): the command inside is judged (T-239).
+    // `sudo`/`doas` elevate (block) and still run the inner command.
+    let placeholders: string[] = [];
+    const wrapped = unwrapWrapper(toks);
+    if (wrapped) {
+      if (wrapped.elevates) v.add("SYSTEM_CHANGE");
+      if (wrapped.unparsed) v.add("UNPARSED");
+      for (const name of wrapped.names) {
+        if (!name.includes("/") && !name.includes("\\")) continue;
+        const abs = resolvePath(name, ws);
+        v.add(abs !== null && withinDir(abs, root) ? "RUN_SCRIPT" : "FS_OUTSIDE_WS");
+      }
+      for (const a of wrapped.assigns) checkAssignment(a, ws, v, coreDir);
+      for (const o of wrapped.optionValues) if (looksLikePath(o.value)) checkPath(o.value, ws, o.write ? "write" : "read", v, undefined, coreDir);
+      // `env -S "rm -rf /c"`: the string is a command line of its own.
+      if (wrapped.split !== undefined) classifyCommand(wrapped.split, ws, v, chatDir, coreDir);
+      placeholders = wrapped.placeholders;
+      k += wrapped.assigns.length;
+      toks = wrapped.inner;
     }
     const first = toks[0];
     if (first === undefined) continue;
@@ -854,6 +902,9 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     if (NETWORK_CODES.includes(code)) hasNetwork = true;
     if (p.downloaders.includes(prog)) downloaded = true;
     v.add(code);
+    // `bash -c "…"` behind a wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`): the word it runs is judged too; it can only raise the tier.
+    const shellInner = shellWrapperInner(toks);
+    if (shellInner !== null) classifyCommand(shellInner, ws, v, chatDir, coreDir);
     if (gitCwd !== null) gitGuard(ruleToks, gitCwd, v);
     if (code === "NET_ACCESS") {
       const hosts = urlHosts(toks);
@@ -871,6 +922,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     const progName = programName(first);
     for (let ti = 1; ti < toks.length; ti++) {
       const t = toks[ti]!;
+      if (isPlaceholder(t, placeholders)) continue;
       // cmd.exe `/log:C:\x`, `/out:C:\x`, `/EXCLUDE:.env`: the value after the first colon is checked like the bare path, and before the
       // `=` split (`/g:C:\x\a=b`). `/w:5`, `/t:Build`, `/g:list.txt` are no path and stay switches. agy's `/C:/x` is a path, not a switch (T-236).
       const sw = /^\/[A-Za-z?]+:(.+)$/.exec(t);
@@ -931,8 +983,8 @@ function shellWords(cmd: string): string[] | null {
   const toks = parsed.segments[0]!.tokens;
   const first = toks[0];
   if (first === undefined || first.includes("=")) return null;
+  if (isWrapper(first)) return null;
   const prog = canonical(first);
-  if (["sudo", "doas", "nohup", "time", "nice"].includes(prog)) return null;
   const words = [prog];
   if (policy().subcommand_programs.includes(prog)) {
     const sub = toks.slice(1).find((t) => !t.startsWith("-"));
