@@ -486,16 +486,56 @@ function wild(pat: string, s: string): boolean {
   return s.length >= pre.length + post.length && s.startsWith(pre) && s.endsWith(post);
 }
 
-/** cmd.exe-style switch: `/s`, `/q`, `/F`, `/IM`, `/w:C`. One with a path value (`/log:C:\x`) is read as that path by the argument loop (T-236). */
-function isCmdSwitch(t: string): boolean {
+/** Programs that exist only on Windows (cmd.exe built-ins, Windows tools): every short `/x` after them is a switch (T-237). */
+const CMD_ALL_SWITCHES = new Set([
+  "cmd", "xcopy", "robocopy", "findstr", "taskkill", "tasklist", "ipconfig", "attrib", "icacls", "takeown", "cipher", "schtasks",
+  "shutdown", "reg", "chkdsk", "format", "bcdedit", "vssadmin", "msiexec", "msbuild", "dotnet", "nuget", "csc", "vbc", "cl", "nmake",
+  "devenv", "start", "wmic", "whoami", "tree", "where", "fc", "comp", "mklink", "subst", "forfiles", "systeminfo", "sfc", "dism",
+  "gpresult", "cscript", "wscript", "net",
+]);
+/**
+ * Programs that also run in Git Bash or are PowerShell aliases, where `/c` is a path (`ls /c`, `cd /c`, `find /c`): only these
+ * single-letter switches count, and only in a plain cmd.exe-looking line (`isCmdSwitch`). Keyed by the program as typed (no aliases).
+ */
+const CMD_SWITCH_NAMES: Record<string, string> = {
+  rd: "sq", rmdir: "sq", del: "pfsqa", erase: "pfsqa", copy: "abdvnyzl", move: "y", dir: "abcdlnopqrstwx", find: "cvni", sort: "rlmto",
+  more: "ecpst", timeout: "t", cd: "d", chdir: "d", pushd: "d",
+};
+/** Top-level Unix folders: never a switch, even after a Windows tool (`robocopy src /tmp`, `dotnet publish /tmp`). */
+const UNIX_ROOTS = new Set(["tmp", "usr", "etc", "bin", "var", "dev", "opt", "lib", "mnt", "sys", "run", "srv"]);
+/** Options whose next token is a folder: what follows is a path, not a switch (`dotnet publish -o /c`). */
+const PATH_OPTIONS = new Set(["-o", "--output", "-output", "--out", "-out", "--outdir", "-outdir", "--dest", "--destination", "-destination", "--prefix", "--target-dir"]);
+
+/**
+ * `toks[i]` (= `t`) is a cmd.exe switch of `prog` (`/s`, `/q`, `/F`, `/IM`, `/w:C`) and not a short Unix / Git Bash path (`/c`, `/tmp`).
+ * The shape alone cannot tell (T-237): it depends on the program. One with a path value (`/log:C:\x`) is read as that path by the
+ * argument loop (T-236). A program outside both tables is not known to take switches, so its `/x` is a path (rules only raise a tier).
+ */
+function isCmdSwitch(t: string, prog: string, toks: string[], i: number): boolean {
   if (!t.startsWith("/")) return false;
   const rest = t.slice(1);
-  const name = rest.split(":")[0] ?? "";
-  return name.length >= 1 && name.length <= 3 && /^[A-Za-z?]+$/.test(name) && !rest.includes("/");
+  const name = (rest.split(":")[0] ?? "").toLowerCase();
+  if (name.length < 1 || name.length > 3 || !/^[a-z?]+$/.test(name) || rest.includes("/")) return false;
+  if (name === "?" || rest.includes(":")) return true;
+  if (UNIX_ROOTS.has(name)) return false;
+  const all = CMD_ALL_SWITCHES.has(prog);
+  const names = CMD_SWITCH_NAMES[prog];
+  if (!all && names === undefined) return false;
+  if (i > 1 && PATH_OPTIONS.has(toks[i - 1]!.toLowerCase())) return false;
+  // `robocopy <src> <dst>`: Git Bash turns a lone `/c` into `C:/` before the program sees it, so the first two arguments are paths.
+  if (prog === "robocopy" && i <= 2) return false;
+  if (all) return true;
+  if (name.length !== 1 || !names!.includes(name)) return false;
+  // A Unix-style option (`find /c -name x`) means Git Bash, where `/c` is a folder.
+  if (toks.slice(1).some((x) => /^-[A-Za-z]/.test(x))) return false;
+  // `cd /d` alone is drive D; `cd /d src` is the switch. `move a.txt /y` moves a file to \y in PowerShell; `copy /y a b` is the switch.
+  if ((prog === "cd" || prog === "chdir" || prog === "pushd") && i === toks.length - 1) return false;
+  if ((prog === "copy" || prog === "move") && toks.slice(1).filter((x) => !/^[/-]/.test(x)).length < 2) return false;
+  return true;
 }
 
 function looksLikePath(t0: string): boolean {
-  if (t0.includes("://") || t0 === "" || isCmdSwitch(t0)) return false;
+  if (t0.includes("://") || t0 === "") return false;
   const t = t0.replace(/^@+/, "");
   const l = t.toLowerCase();
   return (
@@ -828,7 +868,9 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     // Paths named in the arguments.
     const how: PathUse = isDelete(prog) || code === "FS_DELETE" ? { delete: { recursive: isRecursive(toks) } } : code === "WRITE_WS" ? "write" : "read";
     let deleteTargets = 0;
-    for (const t of toks.slice(1)) {
+    const progName = programName(first);
+    for (let ti = 1; ti < toks.length; ti++) {
+      const t = toks[ti]!;
       // cmd.exe `/log:C:\x`, `/out:C:\x`, `/EXCLUDE:.env`: the value after the first colon is checked like the bare path, and before the
       // `=` split (`/g:C:\x\a=b`). `/w:5`, `/t:Build`, `/g:list.txt` are no path and stay switches. agy's `/C:/x` is a path, not a switch (T-236).
       const sw = /^\/[A-Za-z?]+:(.+)$/.exec(t);
@@ -838,7 +880,8 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       // PowerShell `-Path:C:\x`, `-Path:$HOME/x`: the value follows the first colon; `-ErrorAction:Stop` is no path (T-235).
       const named = swPath === null ? /^-[A-Za-z]\w*:(.+)$/.exec(val) : null;
       if (named && (looksLikePath(named[1]!) || named[1]!.startsWith("$"))) val = named[1]!;
-      if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || isCmdSwitch(val)) continue;
+      // A value after `=` or `-Path:` is never a switch; a bare `/x` is one only for programs that take switches (T-237).
+      if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti))) continue;
       if (looksLikePath(val)) {
         deleteTargets++;
         checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
