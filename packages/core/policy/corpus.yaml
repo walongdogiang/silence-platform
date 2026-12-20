@@ -245,3 +245,31 @@
 - { cmd: "findstr /g:src\\list.txt foo", tier: auto }
 - { cmd: "findstr /g:list.txt foo", tier: auto }
 - { cmd: "cat /C:/nowhere/x.txt", tier: ask, code: FS_OUTSIDE_WS }
+
+# --- short Unix paths vs cmd switches (T-237) ---
+- { cmd: "rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "rm -rf /tmp", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Remove-Item -Recurse /d", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cp x /tmp", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "mv a /usr", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "ls /c", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cd /c", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "find /c -name x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-ChildItem -Path:/tmp", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "robocopy empty /c /mir", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "robocopy src /tmp", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "dotnet build --output=/tmp", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "dotnet publish -o /tmp", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "move src\\a.txt /y", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "dir /s /b", tier: auto }
+- { cmd: "find /c \"foo\" src\\a.txt", tier: auto }
+- { cmd: "sort /r src\\a.txt", tier: auto }
+- { cmd: "cd /d src", tier: auto }
+- { cmd: "where /r src node", tier: auto }
+- { cmd: "dotnet build /m", tier: logged, code: BUILD_TEST }
+- { cmd: "copy /y src\\a.txt src\\b.txt", tier: logged }
+- { cmd: "xcopy src dst /s /e /y", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "robocopy src dst /mir", tier: ask }
+- { cmd: "dotnet build --no-restore /m", tier: logged, code: BUILD_TEST }
+- { cmd: "cmd /c rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "rd /s /q /tmp", tier: block, code: FS_DELETE_SYSTEM }
