@@ -21,7 +21,6 @@ Mã tiếp theo: T-239
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-237 Đường dẫn Unix / Git Bash ngắn (`/c`, `/tmp`) lọt bộ kiểm lệnh: phân biệt công tắc với đường dẫn theo từng chương trình · model: opus, build sonnet · [chi tiết](tasks/T-237-unix-short-paths.md)
 
 
 

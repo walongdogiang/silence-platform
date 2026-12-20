@@ -2,7 +2,7 @@
 id: T-237
 title: Đường dẫn Unix / Git Bash ngắn (/c, /tmp) lọt bộ kiểm lệnh
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-237-unix-short-paths
-pr:
+pr: 364
 created: 2026-12-20
 updated: 2026-12-20
 ---
@@ -46,7 +46,7 @@ Chi tiết và bảng chương trình: kế hoạch đã duyệt (plan mode, 202
 - [x] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck` → sạch
 - [x] Toàn bộ test lõi ở máy một lần (đổi luật chặn) — kiểm: `pnpm --filter @silence/core test` → 686 pass, 20 skip
 - [x] Docs — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] `ci-ok` xanh trên PR
+- [x] `ci-ok` xanh trên PR #364 — (ghi khi merge; `pr-merge.mjs` chỉ merge khi `ci-ok` xanh)
 
 ## Phát sinh
 
