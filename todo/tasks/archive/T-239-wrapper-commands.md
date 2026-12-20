@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-239-wrapper-commands
-pr:
+pr: 366
 created: 2026-12-20
 updated: 2026-12-20
 ---
