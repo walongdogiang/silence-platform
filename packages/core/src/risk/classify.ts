@@ -927,23 +927,31 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       // `=` split (`/g:C:\x\a=b`). `/w:5`, `/t:Build`, `/g:list.txt` are no path and stay switches. agy's `/C:/x` is a path, not a switch (T-236).
       const sw = /^\/[A-Za-z?]+:(.+)$/.exec(t);
       const swPath = sw && !/^\/[A-Za-z]:\//.test(t) && (looksLikePath(sw[1]!) || sw[1]!.startsWith("$")) ? sw[1]! : null;
-      const eq = t.indexOf("=");
-      let val = swPath ?? (eq === -1 ? t : t.slice(eq + 1));
+      const head = swPath ?? t;
+      let whole: string | null = head;
       // PowerShell `-Path:C:\x`, `-Path:$HOME/x`: the value follows the first colon; `-ErrorAction:Stop` is no path (T-235).
-      const named = swPath === null ? /^-[A-Za-z]\w*:(.+)$/.exec(val) : null;
-      if (named && (looksLikePath(named[1]!) || named[1]!.startsWith("$"))) val = named[1]!;
-      // A value after `=` or `-Path:` is never a switch; a bare `/x` is one only for programs that take switches (T-237).
-      if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti))) continue;
-      if (looksLikePath(val)) {
-        deleteTargets++;
-        checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
-      } else if (typeof how === "object" && !val.startsWith("-")) {
-        deleteTargets++;
-        // `rm -rf $USERPROFILE`: a bare system variable is the system folder itself; any other variable stays unparsed.
-        if (val.startsWith("$")) v.add(how.delete.recursive && isSystemVar(val) ? "FS_DELETE_SYSTEM" : "UNPARSED");
-      } else if (NAV.includes(prog) && val.startsWith("$") && !PWD_VAR.test(val)) {
-        // `cd $dir`: the folder is unknown, and later relative paths are read against the workspace (T-235).
-        checkPath(val, ws, how, v, undefined, coreDir);
+      const named = swPath === null ? /^-[A-Za-z]\w*:(.+)$/.exec(head) : null;
+      if (named && (looksLikePath(named[1]!) || named[1]!.startsWith("$"))) whole = named[1]!;
+      // An option with a value (`--out=/tmp`, `--define=OUT=C:\x`) is no path itself: only what follows a `=` is.
+      else if (swPath === null && head.startsWith("-") && head.includes("=")) whole = null;
+      // The whole token (`type C:\x\a=b`) and the part after every `=` (`/p:OutDir=C:\x`, `--define=A=B=C:\x`) are each a value (T-238).
+      const src = whole ?? head;
+      const values = whole === null ? [] : [whole];
+      for (let eq = src.indexOf("="); eq !== -1; eq = src.indexOf("=", eq + 1)) values.push(src.slice(eq + 1));
+      for (const val of values) {
+        // A value after `=` or `-Path:` is never a switch; a bare `/x` is one only for programs that take switches (T-237).
+        if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti))) continue;
+        if (looksLikePath(val)) {
+          deleteTargets++;
+          checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
+        } else if (typeof how === "object" && !val.startsWith("-")) {
+          deleteTargets++;
+          // `rm -rf $USERPROFILE`: a bare system variable is the system folder itself; any other variable stays unparsed.
+          if (val.startsWith("$")) v.add(how.delete.recursive && isSystemVar(val) ? "FS_DELETE_SYSTEM" : "UNPARSED");
+        } else if (NAV.includes(prog) && val.startsWith("$") && !PWD_VAR.test(val)) {
+          // `cd $dir`: the folder is unknown, and later relative paths are read against the workspace (T-235).
+          checkPath(val, ws, how, v, undefined, coreDir);
+        }
       }
     }
     if (typeof how === "object" && deleteTargets === 0 && prog !== "git") v.add("UNPARSED");
