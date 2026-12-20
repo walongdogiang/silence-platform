@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-241-glued-short-option
-pr: 0
+pr: 369
 created: 2026-12-20
 updated: 2026-12-20
 ---
