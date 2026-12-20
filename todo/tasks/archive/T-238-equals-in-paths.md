@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-238-equals-in-paths
-pr:
+pr: 367
 created: 2026-12-20
 updated: 2026-12-20
 ---
