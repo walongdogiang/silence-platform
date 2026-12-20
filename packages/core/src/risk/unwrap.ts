@@ -64,3 +64,28 @@ export function unwrapShell(command: string): string {
   const out = unquote(inner);
   return out ? out : command;
 }
+
+/**
+ * The command a shell wrapper runs, from tokens the parser already split (quotes removed): `bash -c <one word>`,
+ * `cmd /c <rest of the line>`, `powershell -NoProfile -Command <one word>`. `null` for anything else.
+ * Used where a shell wrapper sits behind another wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`, T-239).
+ */
+export function shellWrapperInner(toks: string[]): string | null {
+  const exe = toks[0];
+  if (exe === undefined) return null;
+  let i = 1;
+  if (PS.test(exe)) {
+    while (i < toks.length && PS_HOST_FLAGS.has(toks[i]!.toLowerCase())) i++;
+    const flag = toks[i]?.toLowerCase();
+    if (flag !== "-command" && flag !== "-c") return null;
+  } else if (POSIX_SH.test(exe)) {
+    const flag = toks[i];
+    if (flag !== "-c" && flag !== "-lc") return null;
+  } else if (CMD.test(exe)) {
+    if (toks[i]?.toLowerCase() !== "/c") return null;
+    const rest = toks.slice(i + 1).join(" ").trim();
+    return rest || null;
+  } else return null;
+  // `-Command 'a' 'b'` would join arguments: only a single word is taken.
+  return toks.length === i + 2 && toks[i + 1] ? toks[i + 1]! : null;
+}

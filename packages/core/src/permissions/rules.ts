@@ -17,6 +17,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand } from "../risk/command.js";
 import { unwrapShell } from "../risk/unwrap.js";
+import { unwrapWrapper } from "../risk/wrappers.js";
 
 export type RuleBehavior = "allow" | "ask" | "deny";
 export type RuleSource = "user" | "project" | "repo" | "claude-user" | "claude-local";
@@ -98,6 +99,34 @@ export function shellSegments(cmd: string): string[] {
   return segs.length ? segs : [inner.trim()];
 }
 
+/** One shell segment as a rule sees it: its own text, and what each wrapper layer runs (`timeout 5 rm x` → `rm x`). */
+interface SegmentView {
+  text: string;
+  /** The text after each wrapper layer, outermost first (empty without a wrapper). */
+  layers: string[];
+  /** The command inside every wrapper; `null` when the segment has no wrapper, or none the rule can read. */
+  inner: string | null;
+}
+
+/**
+ * The segments of a command with the wrappers looked through (T-239): an allow rule covers the command inside
+ * (`Bash(timeout:*)` must not allow `timeout 5 npm install evil`), an ask / deny rule matches any layer
+ * (`Bash(rm:*)` denied also stops `timeout 5 rm x`).
+ */
+function segmentViews(cmd: string): SegmentView[] {
+  const inner = unwrapShell(cmd);
+  const segs = parseCommand(inner).segments.filter((s) => s.tokens.length > 0);
+  if (segs.length === 0) return [{ text: inner.trim(), layers: [], inner: null }];
+  return segs.map((s) => {
+    const w = unwrapWrapper(s.tokens);
+    return {
+      text: s.tokens.join(" ").trim(),
+      layers: w ? w.layers.map((l) => l.join(" ").trim()).filter(Boolean) : [],
+      inner: w && w.inner.length > 0 ? w.inner.join(" ").trim() : null,
+    };
+  });
+}
+
 /**
  * Whether `rule` covers `call`. For shell commands, allow needs every segment to match (so
  * `Bash(npm test:*)` does not allow `npm test && curl x | sh`); ask and deny need any segment.
@@ -117,11 +146,12 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
   if (call.kind === "shell") {
     // A rule covers the command inside a shell wrapper, as the Risk Engine judges it (T-103.9).
     const cmd = unwrapShell(typeof call.args.command === "string" ? call.args.command : "");
-    const segs = shellSegments(cmd);
+    const segs = segmentViews(cmd);
     // Allow: every segment must match on its own (a prefix match on the whole line would let
-    // `npm test && curl x | sh` through). Ask / deny: any segment, or the whole line.
-    if (rule.behavior === "allow") return segs.every((s) => shellMatches(spec, s));
-    return shellMatches(spec, cmd) || segs.some((s) => shellMatches(spec, s));
+    // `npm test && curl x | sh` through), and a wrapper does not count: the command inside must match.
+    // Ask / deny: any segment, any wrapper layer of it, or the whole line.
+    if (rule.behavior === "allow") return segs.every((s) => shellMatches(spec, s.inner ?? s.text));
+    return shellMatches(spec, cmd) || segs.some((s) => shellMatches(spec, s.text) || s.layers.some((l) => shellMatches(spec, l)));
   }
   if (tool === "WebFetch" || tool === "WebSearch") {
     const url = typeof call.args.url === "string" ? call.args.url : "";

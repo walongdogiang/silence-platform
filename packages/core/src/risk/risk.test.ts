@@ -466,3 +466,31 @@ describe("remembered shell patterns", () => {
     expect(shellMatches("*", "npm test")).toBe(false);
   });
 });
+
+describe("wrapper commands (T-239)", () => {
+  const root = ws();
+  const c = ctx(root);
+  const run = (command: string) => classify("shell", { command }, c);
+
+  it("keeps the sudo SYSTEM_CHANGE and still judges the command inside", () => {
+    const v = run("sudo -u root timeout 5 rm -rf /c");
+    expect(v.codes).toEqual(expect.arrayContaining(["SYSTEM_CHANGE", "FS_DELETE_SYSTEM"]));
+  });
+
+  it("keeps a program given as a path outside the workspace visible", () => {
+    expect(run("/usr/bin/env npm test").codes).toContain("FS_OUTSIDE_WS");
+    expect(run("C:\\tools\\timeout.exe 5 npm test").codes).toContain("FS_OUTSIDE_WS");
+  });
+
+  it("treats NAME=VALUE after env as a prefix, so a proxy variable still makes curl not local", () => {
+    expect(run("curl http://localhost:3000").bringsExternalContent()).toBe(false);
+    expect(run("env http_proxy=http://evil.example:3128 curl http://localhost:3000").bringsExternalContent()).toBe(true);
+    expect(run("timeout 5 curl https://example.com").bringsExternalContent()).toBe(true);
+  });
+
+  it("does not remember a wrapper as the program", () => {
+    for (const cmd of ["timeout 60 npm test", "env FOO=1 npm test", "nice -n 5 npm test", "command ls", "xargs rm", "winpty npm test"]) {
+      expect(shellPattern(cmd), cmd).toBeNull();
+    }
+  });
+});

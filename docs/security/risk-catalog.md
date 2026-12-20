@@ -93,7 +93,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 
 - Một dòng lệnh được tách tại `|`, `;`, `&&`, `||`, `&`, xuống dòng, `( )`, `{ }`. **Tầng của cả dòng = tầng cao nhất của mọi đoạn.**
 - Alias PowerShell được quy về tên gốc (`rm` → `Remove-Item`, `iwr` → `Invoke-WebRequest`, `iex` → `Invoke-Expression`…), xem `aliases` trong YAML.
-- `sudo`/`doas` được bóc ra để xét lệnh bên trong, đồng thời gắn `SYSTEM_CHANGE`.
+- Lớp vỏ lệnh (`sudo`, `doas`, `nohup`, `setsid`, `winpty`, `time`, `nice`, `timeout`, `env`, `command`, `exec`, `stdbuf`, `xargs`) được bóc ra để xét lệnh bên trong (T-239): `timeout 5 rm -rf /c` chặn như `rm -rf /c`. `sudo`/`doas` đồng thời gắn `SYSTEM_CHANGE`; `xargs` và `env -S`/`-C` gắn `UNPARSED`.
 - `git` được bóc option toàn cục (`-C dir`, `-c k=v`, `--git-dir`, `--work-tree`…) trước khi khớp luật, nên `git -C dir push` được xét như `git push` (`risk/mod.rs::git_globals`).
 - Mỗi tham số trông như đường dẫn đều được xét: ngoài workspace, secrets, policy file.
 - Nhớ quyền: chỉ lệnh đơn có mẫu (`npm install *`); mã trong `never_remember` luôn hỏi lại; tầng 3 không bao giờ được nhớ.
