@@ -41,6 +41,36 @@ describe("agy toolMap", () => {
     expect(breaksStrict({ kind: "think", status: "completed" }, false, "C:/data/agy")).toBe(false);
   });
 
+  it("only agy's brain/ folder is exempt: its settings, MCP, skills and anything else in its folder are not (T-234)", () => {
+    const dir = "C:\\data\\agy";
+    const done = (kind: string, p: string, extra: Record<string, unknown> = {}) => ({ kind, name: "x", status: "completed", rawInput: { Path: p, ...extra } });
+    const cli = `${dir}\\antigravity-cli`;
+    // Not exempt: config, skills, MCP, shipped skills, the brain folder itself, look-alikes, paths escaping brain/.
+    expect(breaksStrict(done("edit", `${cli}\\settings.json`), false, dir)).toBe(true);
+    expect(breaksStrict(done("edit", `${cli}\\skills\\probe\\SKILL.md`, { Content: "# probe" }), false, dir)).toBe(true);
+    expect(breaksStrict(done("edit", `${cli}\\mcp\\silence_1\\mcp_config.json`), false, dir)).toBe(true);
+    expect(breaksStrict(done("read", `${cli}\\builtin\\skills\\antigravity_guide\\SKILL.md`), false, dir)).toBe(true);
+    expect(breaksStrict(done("delete", `${cli}\\brain`), false, dir)).toBe(true);
+    expect(breaksStrict(done("edit", `${cli}\\brainx\\a.md`), false, dir)).toBe(true);
+    expect(breaksStrict(done("edit", `${cli}\\brain\\..\\settings.json`), false, dir)).toBe(true);
+    expect(breaksStrict(done("edit", `${dir}\\brain\\s1\\a.md`), false, dir)).toBe(true);
+    expect(breaksStrict(done("edit", `${dir}\\strict-check.json`), false, dir)).toBe(true);
+    // Only reads and writes are exempt, and only when every path the call names is in brain/.
+    const brainFile = `${cli}\\brain\\s1\\a.md`;
+    expect(breaksStrict(done("move", brainFile, { Destination: `${cli}\\settings.json` }), false, dir)).toBe(true);
+    expect(breaksStrict(done("move", brainFile, { Destination: `${cli}\\brain\\s1\\b.md` }), false, dir)).toBe(true);
+    expect(breaksStrict(done("delete", brainFile), false, dir)).toBe(true);
+    expect(breaksStrict({ kind: "execute", status: "completed", locations: [{ path: brainFile }], rawInput: { CommandLine: "agy config" } }, false, dir)).toBe(true);
+    expect(breaksStrict({ ...done("edit", brainFile), locations: [{ path: `${cli}\\settings.json` }] }, false, dir)).toBe(true);
+    expect(breaksStrict({ ...done("edit", brainFile), content: [{ type: "diff", path: `${cli}\\settings.json`, newText: "{}" }] }, false, dir)).toBe(true);
+    expect(breaksStrict({ kind: "edit", status: "completed", rawInput: {} }, false, dir)).toBe(true);
+    // Exempt: agy's own plans and notes, also as a `/C:/` location, with a diff, and in another case.
+    expect(breaksStrict(done("edit", `${cli}\\brain\\s1\\task.md`), false, dir)).toBe(false);
+    expect(breaksStrict({ kind: "edit", status: "completed", locations: [{ path: "/C:/data/agy/antigravity-cli/brain/s1/task.md" }], rawInput: {} }, false, dir)).toBe(false);
+    expect(breaksStrict({ ...done("edit", brainFile), locations: [{ path: `/C:/data/agy/antigravity-cli/brain/s1/a.md` }], content: [{ type: "diff", path: brainFile, newText: "x" }] }, false, dir)).toBe(false);
+    expect(breaksStrict(done("read", "c:/DATA/agy/Antigravity-CLI/Brain/s1/.system_generated/steps/2/output.txt"), false, dir)).toBe(false);
+  });
+
   it("output text, files, /C:/ paths", () => {
     expect(callOutput(READ_DONE)).toContain("probe repo");
     expect(callOutput({ rawOutput: { output: "out" } })).toBe("out");

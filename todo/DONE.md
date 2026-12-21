@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-22 · T-251 Dọn code renderer chỉ Engine Rust dùng (lời lỗi mã Engine, nút Apply/Reject/Undo, nhánh `hosts` của thẻ quyền, `supportsImages`, `mode`/`model` của `session.context`); gỡ công tắc "Name chats automatically", giữ `VisualBlock` · PR #390 · [chi tiết](tasks/archive/T-251-renderer-dead-branches.md)
+2026-12-22 · T-234 Thu hẹp ngoại lệ strict của agy về thư mục brain/ · PR #391 · [chi tiết](tasks/archive/T-234-agy-brain-scope.md)
 2026-12-22 · T-215 File việc, thẻ, cổng duyệt và gợi ý đầu phiên ghi effort (low/medium/high/xhigh) cạnh model cho pha đề xuất và pha code; trống thì theo model của pha (Opus high, Sonnet medium) · PR #388 · [chi tiết](tasks/archive/T-215-kit-batch.md)
 2026-12-22 · T-190 Dọn worktree không còn xoá worktree vừa tạo, chưa commit của chính phiên gọi; worktree đã merge của mình vẫn dọn; không đổi cờ lệnh hay dạng sổ · PR #388 · [chi tiết](tasks/archive/T-215-kit-batch.md)
 2026-12-22 · T-135 Thẻ việc có mục Cách giải quyết, giọng nghiệp vụ như báo cáo sếp; thêm thẻ Cổng duyệt (số 6) · PR #388 · [chi tiết](tasks/archive/T-215-kit-batch.md)

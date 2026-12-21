@@ -46,7 +46,7 @@ export const SHELL_DONE: AcpToolCall = {
   content: [{ type: "content", content: { type: "text", text: "Command exited with code 0.\n\nCommand output:\ngit version 2.55.0\n" } }],
 };
 
-/** agy writes its own plan into `<gemini-dir>/antigravity-cli/brain/…` without asking, even under strict. */
+/** agy 1.5.23 wrote its own plan into `<gemini-dir>/antigravity-cli/brain/…` without asking, even under strict (1.6.0 asks, T-234). */
 export const BRAIN_WRITE_DONE = (agyDir: string): AcpToolCall => ({
   toolCallId: "call_brain",
   name: "write_file",
