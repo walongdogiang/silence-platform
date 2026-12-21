@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { translator } from "../i18n";
-import { archiveItem, closeTargets, copySessionIdItem, forkItem, pinItem, type MenuItem } from "./chatMenu";
+import { archiveItem, attachPrItem, closeTargets, copySessionIdItem, forkItem, pinItem, type MenuItem } from "./chatMenu";
 
 const tabs = ["a", "b", "c", "d"];
 const tr = translator("en");
@@ -51,5 +51,16 @@ describe("shared menu items", () => {
     expect(f.disabled).toBe(true);
     f.run();
     expect(run).toHaveBeenCalledOnce();
+  });
+});
+
+describe("attachPrItem (T-194)", () => {
+  it("is Attach PR…, off for a chat the core does not know yet", () => {
+    const run = vi.fn();
+    const on = attachPrItem({ sessionId: "s1" }, tr, run) as Exclude<MenuItem, "divider">;
+    expect(on).toMatchObject({ id: "attach-pr", label: "Attach PR…", disabled: false });
+    on.run();
+    expect(run).toHaveBeenCalledOnce();
+    expect((attachPrItem({ sessionId: "" }, tr, run) as Exclude<MenuItem, "divider">).disabled).toBe(true);
   });
 });

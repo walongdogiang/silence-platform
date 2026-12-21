@@ -32,6 +32,7 @@ import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
+import { AttachPrDialog } from "./components/AttachPrDialog";
 import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound } from "./rewindPlan";
 import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
@@ -86,7 +87,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { CliId, ContextUsage, ModelInfo, PrInfo, ReviewerPick, SessionEvent } from "./types";
+import type { CliId, ContextUsage, ModelInfo, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
@@ -1747,6 +1748,19 @@ export function App() {
     }
   }
 
+  /** History ⋯ → Attach PR… (T-194): the core chat id the dialog attaches to; `""` = closed. */
+  const [attachPrFor, setAttachPrFor] = useState("");
+  const closeAttachPr = useCallback(() => setAttachPrFor(""), []);
+  const attachPr = useCallback(
+    async (url: string) => {
+      const res = (await window.silence.rpc("pr.attach", { session_id: attachPrFor, url })) as PrAttachResult;
+      // `pr.changed` brings it too; showing it now spares a wait on a slow main.
+      if (res.ok) setPrs((list) => [...list.filter((p) => p.url !== res.pr.url), res.pr]);
+      return res;
+    },
+    [attachPrFor],
+  );
+
   /** Summarize dialog (T-103.13): resolves with the optional focus, `null` = cancelled. */
   const [summarizeReq, setSummarizeReq] = useState<(Omit<SummarizeDialogProps, "onResult"> & { resolve: (c: { instructions: string } | null) => void }) | null>(null);
   const answerSummarize = useCallback((c: { instructions: string } | null) => {
@@ -2965,6 +2979,7 @@ export function App() {
           />
         ) : null}
         {summarizeReq ? <SummarizeDialog range={summarizeReq.range} messages={summarizeReq.messages} onResult={answerSummarize} /> : null}
+        {attachPrFor ? <AttachPrDialog onAttach={attachPr} onClose={closeAttachPr} /> : null}
         {rewindReq ? (
           <RewindDialog mode={rewindReq.mode} messages={rewindReq.messages} preview={rewindReq.preview} onResult={answerRewind} />
         ) : null}
@@ -3011,6 +3026,14 @@ export function App() {
             }}
             prs={prsById}
             onOpenPr={(url) => void window.silence?.openExternal(url)}
+            onAttachPr={
+              coreOn
+                ? (id) => {
+                    const sid = threads.find((t) => t.id === id)?.sessionId;
+                    if (sid) setAttachPrFor(sid);
+                  }
+                : undefined
+            }
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}
