@@ -92,7 +92,6 @@ Mã tiếp theo: T-248
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-194 Gắn tay PR tạo ngoài chat vào chat (vd mục "Gắn PR…" trong menu ⋯ của dòng chat, dán link PR): huy hiệu T-101 hiện chỉ bắt PR do chính chat chạy `gh pr create`; dùng lại sổ PR của lõi (`packages/core/src/github/prs.ts`, `PrWatch.link`). Phát sinh T-101, user chọn 2026-12-12
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
-- T-230 Test e2e `approval-expired` chập chờn khi máy tải nặng: dòng "Approval expired" có lúc không hiện; nghi đua `permission_expired` → `done` ở `App.tsx` (từ T-228.4) · model: opus
 
 ## Ideas
 

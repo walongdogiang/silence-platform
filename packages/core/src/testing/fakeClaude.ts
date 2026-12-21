@@ -31,6 +31,12 @@ const SESSION = "fake-session";
 let replay: string | null = null;
 /** "cli-crash" (not "crash": the core-exit e2e sends "after crash"): how long the approval card stays on screen before the fake CLI dies. */
 const CRASH_AFTER_MS = 3000;
+/**
+ * "cli-crash": how long the first ask may take to come back with the worktree soft stop (T-228) before the fake takes
+ * the card for pending. Too short (500 ms) and a busy machine answered late: the fake started its death timer with no
+ * card on screen, and the e2e test never saw the card (T-230).
+ */
+const SPLIT_ANSWER_MS = 4000;
 const textOf = (m: SDKUserMessage): string => {
   const c = (m.message as { content?: unknown }).content;
   if (typeof c === "string") return c;
@@ -120,7 +126,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       const asked = hook("Bash", { command: "npm install left-pad" });
       asked.catch(() => {});
       // An Auto chat in the main checkout answers at once with a soft stop (T-228): move first, ask again there.
-      const early = await Promise.race([asked.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]);
+      const early = await Promise.race([asked.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), SPLIT_ANSWER_MS))]);
       if (early && splitStop(early.out)) return yield* moveFirst(text, early.id, early.out, n);
       await new Promise((r) => setTimeout(r, CRASH_AFTER_MS));
       throw new Error("Claude Code process exited with code 1");
