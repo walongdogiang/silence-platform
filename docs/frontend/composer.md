@@ -93,17 +93,15 @@ Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay a
 Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge context nằm cuối phải hàng cài đặt dưới ô.
 
 - **Vòng gauge** = Show context usage, **không** phải Image. Tooltip CSS (không native Windows): `Context · 6.2K / 1M (1%)`.
-- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id, mode, model }` — mode/model đang chọn trên UI, vì UI chỉ đồng bộ sang session lúc gửi). **None** dùng `cost.summary`: đó là tổng input token mọi lần gọi của mọi session (số 382K cũ là lỗi này).
-  - Các phần: System prompt (`SYSTEM` + system theo mode) · Rules (workspace, `org::system_append`) · Tool definitions (built-in + `submit_plan`/`suggest_mode`/`task`) · MCP tools · Summarized (ghi chú do `compact_if_needed` chèn) · Conversation (user/assistant/tool).
+- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id, mode, model }`; lõi chỉ đọc `session_id`, mode/model là của thời Engine).
+  - Các phần (`backends/claude/context.ts::toContextSnapshot`, từ `/context` của Claude): System (system prompt, chỉ dẫn MCP, skill, agent, mọi hàng khác) · Rules (file bộ nhớ: CLAUDE.md…) · Tools (công cụ có sẵn của Claude) · MCP tools · Summarized (luôn 0: lõi không đọc riêng được phần tóm tắt) · Conversation (tin nhắn).
   - Mẫu số = cửa sổ context mà Claude báo trong `session.context`. Không hard-code 256K.
-  - Đo vs ước lượng: sau mỗi lần gọi model, Engine lưu `input + output` provider báo về → tổng là số đo, các phần chia theo tỷ lệ ước lượng. Chưa có lượt nào → ước lượng chars/4, hiển thị `~`.
-  - Chat trống = System + Rules + Tools (vài nghìn token).
-  - Màu: thường < 70% · `--warning` ≥ 70% (Engine tự tóm tắt ở 70%) · `--error` ≥ 90%.
-  - Làm mới khi đổi session/thread, mode, model và khi lượt kết thúc. Lỗi (session không còn sau khi Engine restart) → gauge trống đến lượt gửi kế tiếp.
+  - Luôn là số đo của Claude (`session.context` → `getContextUsage`); chỉ Claude có (`SessionHandle.contextUsage` tuỳ chọn). Chưa có lượt nào trong phiên (`turn = 0`, chưa có session CLI), hoặc CLI không đo được → lõi trả rỗng (`window` 0, `measured: false`) và gauge trống, không ước lượng.
+  - Màu: thường < 70% · `--warning` ≥ 70% (`COMPACT_AT` ở `contextUsage.ts`: mốc của UI từ thời Engine tự tóm tắt ở 70%; Claude tự tóm tắt theo ngưỡng riêng của nó, chưa đối chiếu) · `--error` ≥ 90%.
+  - Làm mới khi đổi session/thread, mode, model và khi lượt kết thúc. Lỗi (session không còn sau khi lõi khởi động lại) → gauge trống đến lượt gửi kế tiếp.
 - Panel usage: tổng `used / window`, thanh màu theo phần, chỉ liệt kê phần > 0, dòng ghi chú "Measured on the last turn" / "Estimate".
-- Hạn chế đã biết: mở lại thread sau khi khởi động lại app → Engine tạo session mới chưa replay lịch sử, nên context chỉ còn phần nền (đúng với cái model thấy). Chi phí `cost.summary` vẫn là tổng toàn cục.
 - Enter xóa ô **ngay**. Nút gửi disable nếu chưa session/busy.
-- Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Stop"`) → `session.abort`; Engine phát `done` (stop=abort) thì tắt busy.
+- Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Stop"`) → `session.abort`; lõi ngắt CLI (`interrupt()`) và phát `done` (stop `interrupted`) thì tắt busy.
 
 ## Ảnh (dán, kéo-thả, chọn file)
 
@@ -113,10 +111,10 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
   - Bấm kẹp giấy (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh. Kẹp giấy không còn menu (T-222).
 - **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối.
 - Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khai ở `renderer/pastedImages.ts` (`MAX_IMAGES`, `MAX_IMAGE_BYTES`); lõi kiểm lại ≤ 5 MB ở `sessions/manager.ts`.
-- Trước khi gửi ảnh, UI gọi `ping`: Engine protocol < `0.1.7` (build cũ, vd. chỉ renderer được hot-reload) bỏ qua `images` im lặng → báo lỗi "chưa nhận ảnh… chạy lại `pnpm studio`", trả lại chữ + ảnh.
+- Kiểm protocol trước khi gửi ảnh (`supportsImages`, `IMAGES_MIN_PROTOCOL` ở `pastedImages.ts`) là của thời Engine và **không còn được gọi** (App.tsx chỉ import nó); lõi hiện luôn nhận `images`.
 - Gửi: `session.prompt` thêm `images: string[]` (`data:image/...;base64,...`). Chỉ có ảnh, không chữ vẫn gửi được. Xoá ảnh cùng lúc với xoá ô; RPC lỗi thì trả lại cả chữ lẫn ảnh. Retry chỉ gửi lại chữ.
 - Model không có `vision` (catalog) → hint "`<model>` không đọc được ảnh." + nút **Use the default model**, Enter/nút gửi bị chặn. Mọi model Claude trong `models.list` đều đọc được ảnh nên hiện hint này không xuất hiện.
-- Engine lưu tin user có ảnh dạng content parts OpenAI (`text` + `image_url`). Model không vision ở lượt sau → gateway thay ảnh bằng ghi chú chữ. Context gauge tính mỗi ảnh ~1.6K token, không tính base64.
+- Lõi chuyển ảnh thành khối `image` base64 gửi CLI cùng tin (`session.prompt` → `parseImages` ≤ 4 ảnh png/jpeg/gif/webp, `startTurn`; Claude: `claude/index.ts`); nhật ký chỉ ghi số ảnh. Gauge lấy số của Claude nên không tự tính ảnh.
 - Bong bóng tin user hiện ảnh (tối đa 220×160), bấm để phóng to.
 - **Lịch sử:** `silence.chat.history` (localStorage) không lưu base64, chỉ `imageIds` + `imageCount`. Ảnh nằm trong IndexedDB `silence-images` (`imageStore.ts`, key = SHA-256 của data URL). Mở lại thread → điền ảnh từ IndexedDB; không còn → "N ảnh (không lưu trong lịch sử)". Mở app → xoá ảnh không thread nào trỏ tới. Lịch sử ghi trễ (~800 ms sau lần đổi cuối, `flushHistory` trong `App.tsx`) vì `threads` đổi theo từng token khi stream; ẩn hoặc đóng cửa sổ thì ghi ngay.
 

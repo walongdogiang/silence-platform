@@ -6,7 +6,7 @@ code:
 ---
 # Roadmap — Markdown chat (sau năm 1 tối thiểu)
 
-Đã làm: quy tắc user-facing GitHub-flavored Markdown trong `SYSTEM` của Engine Rust (đã xoá ở T-035; lõi TS dùng system prompt của từng CLI); Copy = nguồn `ai.text`; docs hợp đồng trong `chat.md`; renderer `MarkdownMessage` (react-markdown + remark-gfm) với chặn HTML thô / `javascript:` / ảnh từ xa, link ngoài qua `openExternal`, main chặn điều hướng.
+Đã làm: quy tắc user-facing GitHub-flavored Markdown trong `SYSTEM` của Engine Rust (đã xoá ở T-035; lõi TS dùng system prompt có sẵn của từng CLI); Copy = nguồn `ai.text`; docs hợp đồng trong `chat.md`; renderer `MarkdownMessage` (react-markdown + remark-gfm) với chặn HTML thô / `javascript:` / ảnh từ xa, link ngoài qua `openExternal`, main chặn điều hướng.
 
 Cố ý **chưa** làm — mở lại khi cần.
 
@@ -20,19 +20,19 @@ Cố ý **chưa** làm — mở lại khi cần.
 - [ ] Gỡ nền / Xóa vật thể trong trình chỉnh sửa: cần model sửa ảnh (đang "not wired yet").
 - [ ] Zoom bằng con lăn trong lightbox.
 - [ ] Mermaid (` ```mermaid `) cho sơ đồ phức tạp: cần thư viện, render `securityLevel: strict`.
-- [x] Ảnh trong workspace (`![](path)`, dải ảnh được nhắc tới) hiện qua Engine `fs.read_image`; agent xem ảnh bằng `view_image` (`SYSTEM` mục Images).
+- [x] Ảnh trong workspace (`![](path)`, dải ảnh được nhắc tới) hiện qua lõi `fs.read_image` (`workspaceFs.ts::readImage`); công cụ `view_image` của Engine Rust không còn, agent xem ảnh bằng cách của từng CLI.
 - [x] Renderer hỗ trợ GFM: prompt đã đổi sang “GitHub-flavored Markdown”.
 - [ ] Chip `path:line` cuộn tới dòng (hiện chỉ mở file).
 - [x] Syntax highlight trong code fence (`syntax.ts`, tokenizer Monaco, màu `--syn-*`).
 - [x] Copy từng code block riêng (`CopyButton` trong `CodeView.tsx`).
 - [x] Khối ```diff render như diff (vạch màu, số dòng, tô phần chữ đổi).
-- [x] Thẻ xin quyền: tô đoạn nguy hiểm trong lệnh theo `risk.segments` (lõi) và `risk.hosts` (Engine), tìm nguyên văn; client không tự đoán (`chat.md` → "Card xin quyền").
+- [x] Thẻ xin quyền: tô đoạn nguy hiểm trong lệnh theo `risk.segments` (lõi), tìm nguyên văn (`risk.hosts` của Engine Rust: lõi không gửi); client không tự đoán (`chat.md` → "Card xin quyền").
 - [ ] Thẻ xin quyền: duyệt nhiều yêu cầu cùng lúc (hàng đợi thẻ, "Cho phép tất cả" có kiểm soát).
 
 ## Agent / protocol (không redesign sớm)
 
-- [x] Abort từ UI: nút Stop thay nút gửi khi `busy` (`Composer.onStop` → `session.abort`). Engine chỉ kiểm cờ ở đầu mỗi vòng tool, nên Stop có hiệu lực sau khi lượt model/tool hiện tại xong.
-- [ ] Abort ngắt ngay giữa stream / giữa các tool call (cần sửa `gateway::chat` + vòng tool; kèm eval).
+- [x] Abort từ UI: nút Stop thay nút gửi khi `busy` (`Composer.onStop` → `session.abort`). Lõi ngắt CLI (`interrupt()`), nên Stop có hiệu lực khi CLI tự dừng model call đang chạy (status.md → Kiến trúc).
+- [ ] Abort ngắt ngay giữa stream / giữa các tool call (nay phụ thuộc từng CLI `interrupt()`; chưa đo CLI nào dừng giữa stream).
 - [ ] Regenerate tin nhắn.
 - [ ] Tách “câu trả lời cuối” khỏi prose giữa các vòng tool (chỉ nếu UX đòi).
 - [ ] Enum `format` / content-block framework — **chỉ** khi có mode sản phẩm thật sự cần, không làm phòng xa.

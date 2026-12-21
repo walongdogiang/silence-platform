@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-22 · T-250 Docs không còn tả Engine Rust như còn chạy: 6 file (chat, composer, status, layout, roadmap, pr-watch) viết lại theo lõi TS hoặc ghi rõ là chữ lịch sử; việc dọn code renderer tương ứng ghi ở T-251 · PR #386 · [chi tiết](tasks/archive/T-250-engine-wording.md)
 2026-12-22 · T-207 Dọn chữ cũ còn nhắc Engine Rust: policy, docs bảo mật, composer.md, App.tsx và protocol chỉ còn tả lõi TS (chỉ đổi chữ, không đổi luật hay hành vi) · PR #384 · [chi tiết](tasks/archive/T-207-rust-engine-leftovers.md)
 2026-12-22 · T-248 + T-244 `git log --format=%h,%s` tự chạy và `awk -v OFS=/` không còn bị gắn đọc ngoài workspace: `%` chỉ là đường dẫn khi có dạng `%BIEN%`, `/` sau `=` là dấu tách với awk · PR #383 · [chi tiết](tasks/archive/T-248-percent-separator-values.md)
 2026-12-21 · T-242 Danh sách ngăn bằng dấu phẩy không còn lọt luật đường dẫn: `Get-Content a.txt,C:\x\secret` hỏi, `Remove-Item -Recurse src,C:\Windows` bị chặn; mỗi mảnh sau dấu phẩy được xét như một đường dẫn riêng · PR #382 · [chi tiết](tasks/archive/T-242-comma-values.md)

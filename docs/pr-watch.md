@@ -81,12 +81,12 @@ Lượt sửa không trạng thái, chạy được local hoặc cloud. Đầu v
 | Cần người | `error` | `Cần bạn: <lý do ngắn>` |
 | Thoát app có kiểm soát | `error` | `Offline từ 23:00, không ai đang sửa` |
 
-Engine gia hạn "giữ đến" vài phút một lần. Engine crash thì mốc này trôi qua và tự nói lên là trạng thái đã cũ. Nơi chạy cloud sau này dùng chính mốc đó làm khoá điều phối.
+Lõi gia hạn "giữ đến" vài phút một lần. Lõi crash thì mốc này trôi qua và tự nói lên là trạng thái đã cũ. Nơi chạy cloud sau này dùng chính mốc đó làm khoá điều phối.
 
 ## Lưu trữ và khởi động lại
 
 - Lưu tại `data_dir/watches/<id>/watch.json` (ghi tạm rồi rename) và `events.jsonl` (append, schema của ADR 0002).
-- Engine khởi động: nạp các Watch `active`. Run đang dở thì đánh dấu `interrupted` (tính 1 lần thử) và reset worktree. Poll ngay, rồi cập nhật lại commit status.
+- Lõi khởi động: nạp các Watch `active`. Run đang dở thì đánh dấu `interrupted` (tính 1 lần thử) và reset worktree. Poll ngay, rồi cập nhật lại commit status.
 - Kiểm `gh auth status` khi tạo Watch và mỗi lần khởi động. Lỗi thì chuyển `needs_user`. Token không bao giờ đi qua renderer.
 
 ## Protocol
@@ -107,14 +107,14 @@ Engine gia hạn "giữ đến" vài phút một lần. Engine crash thì mốc 
 - **Notification desktop** chỉ khi trạng thái chuyển sang: `needs_user`, CI xanh (sẵn sàng merge), PR đã merge.
 - **Xoá chat:** chỉ thêm dòng "PR #N vẫn được theo dõi, xem ở Đang chạy" và checkbox "Dừng theo dõi luôn". Không chặn. Archive không đổi gì.
 - **Đóng cửa sổ khi còn Watch `active`:**
-  - Mặc định thu xuống khay; Engine vẫn chạy.
+  - Mặc định thu xuống khay; lõi vẫn chạy (T-007).
   - Thoát hẳn từ khay thì hỏi: "N PR đang được theo dõi sẽ tạm dừng." [Thu xuống khay] [Vẫn thoát].
   - Vẫn thoát thì đặt status "Offline".
 
 ## Nơi chạy cloud (sau này)
 
 - Workflow trigger bằng `workflow_run` (CI xong mà fail), chạy định nghĩa trên nhánh mặc định. Chỉ nhận việc khi "giữ đến" đã hết hạn.
-- Chạy `silence-engine watch-run` headless trên `windows-latest`. Lệnh `ask` thì chuyển `needs_user`.
+- Chạy lõi headless (lệnh `watch-run` chưa có; tên `silence-engine` là của Engine Rust) trên `windows-latest`. Lệnh `ask` thì chuyển `needs_user`.
 - Secret:
   - `SILENCE_API_KEY`: key Console có trần chi tiêu.
   - PAT fine-grained (`contents` + `statuses` trên repo này). Không dùng `GITHUB_TOKEN`, vì push bằng `GITHUB_TOKEN` không kích hoạt CI chạy lại.
