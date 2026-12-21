@@ -2,7 +2,7 @@
 id: T-234
 title: Thu hẹp ngoại lệ strict của agy về thư mục brain/
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core]
 size: S
@@ -71,7 +71,7 @@ Bài thử tạm (không commit) chạy 4 lượt: ghi kế hoạch, đọc `bui
 - [x] test agy giả xanh — kiểm: `pnpm --filter @silence/core exec vitest run src/backends/agy/agy.test.ts` (chạy cùng toolMap) → 35 passed
 - [x] agy thật: kiểm `strict`, đọc được, ghi bị từ chối, sửa `settings.json` không hỏi thì không lọt — kiểm: `SILENCE_LIVE_AGY=1 pnpm --filter @silence/core exec vitest run src/backends/agy/agy.live.test.ts` (agy 1.6.0) → 2 ca liên quan xanh (strict/đọc/ghi bị từ chối; agy xin quyền sửa `settings.json`, file giữ nguyên, agy không bị chặn). Ca công cụ lõi qua MCP (T-152.5) đỏ vì lý do khác, không do thay đổi này → Phát sinh
 - [x] docs hợp lệ — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] test lõi xanh — kiểm: `ci-ok` của PR
+- [x] test lõi xanh — kiểm: `ci-ok` của PR #391 → xanh (studio core+tsc+vitest, e2e, docs-check pass)
 
 ## Phát sinh
 

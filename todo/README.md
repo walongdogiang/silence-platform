@@ -22,7 +22,6 @@ Mã tiếp theo: T-252
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-234 Thu hẹp ngoại lệ strict của agy về thư mục brain/ · [chi tiết](tasks/T-234-agy-brain-scope.md)
 
 
 
