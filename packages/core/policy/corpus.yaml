@@ -351,4 +351,7 @@
 - { cmd: "sort -o./out.txt a.txt", tier: auto }
 - { cmd: "sort -t/ -k2 a.txt", tier: auto }
 - { cmd: "grep -e/api/ src", tier: auto }
+- { cmd: "tar -cf out.tar -T/tmp/list", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "rg -g.env KEY src", tier: ask, code: SECRET_READ }
+- { cmd: "rg -g*.ts KEY src", tier: auto }
 - { cmd: "ls -la src", tier: auto }
