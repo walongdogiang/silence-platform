@@ -387,4 +387,12 @@
 - { cmd: "Select-Object -Property Name,Length", tier: auto, code: READ_CMD }
 - { cmd: "npm test -- --reporter=dot,json", tier: logged, code: BUILD_TEST }
 - { cmd: "git log --pretty=format:%h,%an", tier: auto, code: GIT_READ }
+
+# --- % is a path only as %VAR% (T-248); a lone / after = is no path for awk (T-244) ---
+- { cmd: "git log --format=%h,%s", tier: auto, code: GIT_READ }
+- { cmd: "git log --format=%h%n%s", tier: auto, code: GIT_READ }
+- { cmd: "type %USERPROFILE%\\.ssh\\id_rsa", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "awk -v OFS=/ '{print $1}' a.txt", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "awk -v OFS=/ '{print}' C:\\x\\a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "tar -xf a.tar --directory=/", tier: ask, code: FS_OUTSIDE_WS }
 - { cmd: "cat src/a.txt,src/b.txt", tier: auto, code: READ_CMD }

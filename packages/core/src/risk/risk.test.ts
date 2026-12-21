@@ -129,6 +129,15 @@ describe("glued short options (T-241)", () => {
   });
 });
 
+describe("separators after = and % (T-248, T-244)", () => {
+  it("a lone separator after = is no path for awk, and a git format is no %VAR%", () => {
+    const dir = ws();
+    for (const cmd of ["awk -v OFS=/ '{print $1}' a.txt", "gawk -v FS=\\ '{print $1}' a.txt", "git log --format=%h,%s", "git log --format=%h%n%s"]) {
+      expect(classify("shell", { command: cmd }, ctx(dir)).codes, cmd).not.toContain("FS_OUTSIDE_WS");
+    }
+  });
+});
+
 describe("classify", () => {
   it("file tools respect the workspace and policy files", () => {
     const dir = ws();

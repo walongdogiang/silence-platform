@@ -535,6 +535,14 @@ function isCmdSwitch(t: string, prog: string, toks: string[], i: number): boolea
   return true;
 }
 
+/**
+ * A value that starts with a Windows variable (`%TEMP%\x`, `%USERPROFILE%`). `%` followed by anything else is no path: git's
+ * `--format=%h,%s` and `%h%n%s` are patterns (T-248). A variable glued to a letter (`%TEMP%x`) is not seen as one either.
+ */
+function isWinVarStart(s: string): boolean {
+  return /^%[A-Za-z_][\w()]*%(?![\w%])/.test(s);
+}
+
 function looksLikePath(t0: string): boolean {
   if (t0.includes("://") || t0 === "") return false;
   const t = t0.replace(/^@+/, "");
@@ -546,7 +554,7 @@ function looksLikePath(t0: string): boolean {
     t.startsWith(".") ||
     l.startsWith("$home") ||
     l.startsWith("$env:") ||
-    t.startsWith("%") ||
+    isWinVarStart(t) ||
     /^[A-Za-z]:/.test(t) ||
     isSecret(t)
   );
@@ -559,8 +567,11 @@ function looksLikePath(t0: string): boolean {
  */
 function commaPieces(val: string): string[] {
   if (!val.includes(",")) return [];
-  return val.split(",").filter((s) => s !== "" && (!s.startsWith("%") || /^%[^%]+%/.test(s)));
+  return val.split(",").filter((s) => s !== "" && (!s.startsWith("%") || isWinVarStart(s)));
 }
+
+/** Programs whose `NAME=value` after an option can be a separator (`awk -v OFS=/`), not a folder (T-244). */
+const AWK_PROGRAMS = new Set(["awk", "gawk", "mawk", "nawk"]);
 
 /** `rg -g` is left out on purpose: its glob can name a secret (`-g.env`) and `tar -T`/`-C`/`-X` take real paths (T-243).
  * Short options whose first letter takes a pattern or a separator, not a path: `sort -t/`, `sed -es/a/b/`, `cut -d/`, `awk -F/`, `grep -e/api/` (T-241). Keyed by program. */
@@ -966,7 +977,12 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       // The whole token (`type C:\x\a=b`) and the part after every `=` (`/p:OutDir=C:\x`, `--define=A=B=C:\x`) are each a value (T-238).
       const src = whole ?? head;
       const values = whole === null ? [] : [whole];
-      for (let eq = src.indexOf("="); eq !== -1; eq = src.indexOf("=", eq + 1)) values.push(src.slice(eq + 1));
+      for (let eq = src.indexOf("="); eq !== -1; eq = src.indexOf("=", eq + 1)) {
+        const after = src.slice(eq + 1);
+        // `awk -v OFS=/`: the value is a separator, not the root folder (T-244). Only awk: `tar --directory=/` and `make PREFIX=/` name a real folder.
+        if (AWK_PROGRAMS.has(progName) && /^[\\/]+$/.test(after)) continue;
+        values.push(after);
+      }
       // A short option with its value glued on (`sort -o/tmp/x`, `curl -d@.env`) is checked as that value too, whatever the `=` and `:` forms above did (T-241).
       const glued = gluedValue(t, progName);
       if (glued !== null && !values.includes(glued)) values.push(glued);
