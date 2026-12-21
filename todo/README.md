@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-244
+Mã tiếp theo: T-246
 
 ## Now
 
@@ -47,6 +47,8 @@ Mã tiếp theo: T-244
 
 ## Later
 
+- T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
+- T-244 `awk -v OFS=/` hỏi thừa vì luật tách `=` của T-238 coi `/` đơn lẻ là đường dẫn gốc; awk chưa được phân loại nên đằng nào cũng hỏi, chỉ đổi được việc "Luôn cho phép" có nhớ hay không: bỏ qua giá trị chỉ gồm dấu tách. Phát sinh T-243 · model: sonnet
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet
 - T-242 Giá trị ngăn bằng dấu phẩy (`--mount type=bind,source=C:\x,target=/y`) chỉ được xét phần sau dấu `=` đầu của từng mảnh, không tách theo dấu phẩy nên `source=C:\x` có thể lọt: xét thêm từng mảnh sau dấu phẩy. Phát sinh T-238 · model: sonnet
 - T-234 Thu hẹp `toolMap.ts::breaksStrict` về `<agy>/antigravity-cli/brain/`: hiện mọi đường dẫn trong thư mục agy được bỏ qua, nên agy tự sửa MCP, skill, `settings.json` trong thư mục của nó mà không hỏi; cần chạy agy thật (`agy.live.test.ts`) để xác nhận agy không xin quyền cho `brain/`. Phát sinh T-232 · model: opus, build sonnet

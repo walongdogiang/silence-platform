@@ -58,5 +58,8 @@ Ghi chú "Còn hở" của T-241 nói `grep -E/…`, `rg -g/…`, `tar -T/…`, 
 
 ## Nhật ký
 
+### 2026-12-21 · đóng việc · Sonnet
+- Quyết định: user chọn thêm cả hai phát sinh vào Later: T-244 (`awk -v`), T-245 (`.env*`).
+
 ### 2026-12-21 · bước 3 · Sonnet
 - Phát hiện: `rg -g.env*` thực ra tự chạy, ghi chú T-241 sai; dòng corpus đổi thành `rg -g.env`.
