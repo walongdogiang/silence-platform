@@ -2,7 +2,7 @@
 id: T-215
 title: Kit đợt gom — effort cạnh model (T-215), dọn worktree không xoá worktree vừa tạo (T-190), thẻ việc có Cách giải quyết (T-135)
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [agent-kit]
 size: S
@@ -11,7 +11,7 @@ effort: medium
 effort-build: medium
 depends: []
 branch: chore/T-215-kit-batch
-pr:
+pr: 388
 created: 2026-12-22
 updated: 2026-12-22
 ---
