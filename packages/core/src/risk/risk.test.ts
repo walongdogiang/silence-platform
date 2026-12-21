@@ -78,18 +78,13 @@ describe("policy", () => {
       expect(r.match.length).toBeGreaterThan(0);
       for (const w of r.match) expect(w).toBe(w.toLowerCase());
     }
-    for (const c of [...p.never_remember, ...p.taint_codes, ...p.sandbox_covers, ...p.always_ask, ...p.never_escalate]) {
+    for (const c of [...p.never_remember, ...p.taint_codes]) {
       expect(p.codes[c], `unknown code in lists: ${c}`).toBeDefined();
     }
     for (const [code, info] of Object.entries(p.codes)) {
       expect(info.title && info.detail && info.hint, `${code} text`).toBeTruthy();
       expect(code).toMatch(/^[A-Z_]+$/);
     }
-  });
-
-  it("never_escalate codes are blocks", () => {
-    const p = policy();
-    for (const c of p.never_escalate) expect(p.codes[c]!.tier, c).toBe("block");
   });
 
   it("every code is listed in docs/security/risk-catalog.md", () => {
@@ -472,11 +467,11 @@ describe("classify", () => {
     expect(shell("git push", wt).tier).toBe("block");
   });
 
-  it("merge and hook bypass are never remembered or escalated", () => {
+  it("merge is never remembered; pushing to the default branch and hook bypass are blocks", () => {
     const dir = ws();
     expect(shell("gh pr merge 30 --squash", dir).neverRemember()).toBe(true);
     expect(shell("gh api -X PUT repos/o/r/pulls/1/merge", dir).neverRemember()).toBe(true);
-    for (const c of ["GIT_PUSH_DEFAULT", "GIT_NO_VERIFY"]) expect(policy().never_escalate).toContain(c);
+    for (const c of ["GIT_PUSH_DEFAULT", "GIT_NO_VERIFY"]) expect(policy().codes[c]!.tier, c).toBe("block");
   });
 });
 

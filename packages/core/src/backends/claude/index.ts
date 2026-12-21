@@ -55,7 +55,6 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   quotaEvents: true,
   decide: "callback",
   images: true,
-  sandbox: ["macos", "linux"],
   externalSessions: true,
   planTool: true,
 };

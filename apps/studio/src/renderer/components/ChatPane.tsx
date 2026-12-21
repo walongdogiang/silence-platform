@@ -64,7 +64,7 @@ function findText(root: HTMLElement | null, query: string): HTMLElement | null {
   return null;
 }
 import { escalationText, useT, type MsgKey, type T } from "../i18n";
-import { MODE_LABEL, type SessionMode } from "../modes";
+import type { SessionMode } from "../modes";
 import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from "../runStatus";
 import type { PermScope } from "../permissionUi";
 import type { CliId, PermAnswer } from "../types";
@@ -124,7 +124,6 @@ type Turn = {
   traces: ChatLine[];
   ai?: { text: string; at?: number };
   errors: Extract<ChatLine, { kind: "error" }>[];
-  suggest?: Extract<ChatLine, { kind: "mode_suggest" }>;
   /** Check rounds after the turn (roadmap 1.8), oldest first. */
   verify?: VerifyLine[];
   /** Automatic reviews of the turn (T-103.8), one line per review. */
@@ -216,8 +215,6 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
     } else if (l.kind === "blocked_file") {
       const t = ensure(i);
       t.blocked = addBlocked(t.blocked, l);
-    } else if (l.kind === "mode_suggest") {
-      ensure(i).suggest = l;
     } else {
       const t = ensure(i);
       t.traces.push(l);
@@ -716,8 +713,6 @@ export function ChatPane(props: {
   onOpenPreview?: (url: string) => void;
   /** Mode hiện tại của composer: thẻ gợi ý chỉ hiện khi vẫn đang ở mode chỉ đọc. */
   mode?: SessionMode;
-  /** Bấm "Chuyển sang Agent": đổi mode và gửi lại đúng prompt của lượt đó. */
-  onSwitchAndRun?: (mode: SessionMode, prompt: string) => void;
   permBusy?: boolean;
   permError?: boolean;
   /** Rust Engine card. */
@@ -783,8 +778,6 @@ export function ChatPane(props: {
   const openImages = useCallback((images: string[], index: number) => setLightbox({ images, index }), []);
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const editImage = props.onAttachEdited ? setEditor : undefined;
-  // endLine của các gợi ý đổi mode đã bị "Giữ …" (chỉ ẩn trong phiên UI này).
-  const [dismissedSuggest, setDismissedSuggest] = useState<Set<number>>(new Set());
   const copyToastTimer = useRef<number | null>(null);
   const [menu, setMenu] = useState<{ at: MenuAt; turn: number; on: "user" | "ai"; selection: string } | null>(null);
 
@@ -1183,32 +1176,6 @@ export function ChatPane(props: {
                     speechId={turn.live ? undefined : `${props.sessionId}:${turn.endLine}`}
                     onLesson={props.onLesson && !turn.live ? () => props.onLesson?.(turn.user, turn.ai?.text ?? "") : undefined}
                   />
-                </div>
-              ) : null}
-              {turn.suggest &&
-              props.onSwitchAndRun &&
-              i === turns.length - 1 &&
-              !props.busy &&
-              props.mode !== turn.suggest.mode &&
-              !dismissedSuggest.has(turn.endLine) ? (
-                <div className="mode-suggest" role="group" aria-label={t("suggest.label")}>
-                  <p>{turn.suggest.reason || t("suggest.question", { mode: MODE_LABEL[turn.suggest.mode] })}</p>
-                  <div className="row">
-                    <button
-                      type="button"
-                      className="perm-btn perm-allow"
-                      onClick={() => props.onSwitchAndRun?.(turn.suggest!.mode, turn.suggest!.prompt)}
-                    >
-                      {t("suggest.switch", { mode: MODE_LABEL[turn.suggest.mode] })}
-                    </button>
-                    <button
-                      type="button"
-                      className="perm-btn perm-ghost"
-                      onClick={() => setDismissedSuggest((s) => new Set(s).add(turn.endLine))}
-                    >
-                      {props.mode ? t("suggest.keep", { mode: MODE_LABEL[props.mode] }) : t("suggest.keepCurrent")}
-                    </button>
-                  </div>
                 </div>
               ) : null}
               {turn.blocked?.map((b) => (

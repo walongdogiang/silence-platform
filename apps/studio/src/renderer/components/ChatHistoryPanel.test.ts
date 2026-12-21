@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatLine } from "../models";
 import { translator } from "../i18n";
-import { chatStarted, firstExchange, groupThreads, shownTitle, syncThread, threadMarkdown, titleFrom, titleLocked } from "./ChatHistoryPanel";
+import { HISTORY_KEY, chatStarted, firstExchange, groupThreads, loadThreads, shownTitle, syncThread, threadMarkdown, titleFrom, titleLocked } from "./ChatHistoryPanel";
 import type { ChatThread } from "../models";
 
 describe("titleFrom", () => {
@@ -155,5 +155,28 @@ describe("threadMarkdown", () => {
     });
     expect(md).toContain("Now mul.\n\nNow div.");
     expect(firstExchange([{ kind: "user", text: "go" }, { kind: "token", text: "A." }, { kind: "token", text: "B." }])?.reply).toBe("A.\n\nB.");
+  });
+});
+
+describe("loadThreads", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("drops the `mode_suggest` lines old builds saved (the Rust Engine's mode switch card is gone, T-249)", () => {
+    const saved = [
+      {
+        id: "t1",
+        title: "Fix it",
+        lines: [
+          { kind: "user", text: "fix the bug" },
+          { kind: "token", text: "Here is the diff." },
+          { kind: "mode_suggest", mode: "agent", reason: "apply it", prompt: "fix the bug" },
+          { kind: "worked", ms: 1000, at: 1 },
+        ],
+      },
+    ];
+    const store = new Map([[HISTORY_KEY, JSON.stringify(saved)]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null });
+    const [thread] = loadThreads();
+    expect(thread!.lines.map((l) => l.kind)).toEqual(["user", "token", "worked"]);
   });
 });

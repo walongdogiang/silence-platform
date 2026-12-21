@@ -44,7 +44,7 @@ import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
 import { KeptWorktreeToast, type KeptReason } from "./components/KeptWorktreeToast";
 import { isImagePath, readWorkspaceImage } from "./workspaceImages";
-import { MODE_LABEL, routeText, type SessionMode } from "./modes";
+import { routeText, type SessionMode } from "./modes";
 import { LangContext, translator } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
 import { imagesFromFiles, supportsImages, threadsForStorage } from "./pastedImages";
@@ -1121,12 +1121,6 @@ export function App() {
             purpose: ev.task_class,
           },
         ]);
-      } else if (ev.type === "mode_suggestion") {
-        // Only modes that exist in the menu; any other mode is ignored (the core never sends this event; it is left from the Rust Engine).
-        if (ev.mode in MODE_LABEL) {
-          const prompt = tr.prompt;
-          setLines((xs) => [...xs, { kind: "mode_suggest", mode: ev.mode as SessionMode, reason: ev.reason, prompt }]);
-        }
       } else if (ev.type === "plan") {
         setPlanFor(sid || sessionIdRef.current, ev.markdown);
         if (!here) flagBg();
@@ -2627,11 +2621,6 @@ export function App() {
           mode={mode}
           onOpenFile={(p, line) => void openFile(p, line)}
           onOpenPreview={openPreview}
-          onSwitchAndRun={(m, text) => {
-            // Đổi mode rồi gửi lại đúng prompt cũ; vẫn qua xin quyền và diff như thường.
-            setMode(m);
-            void send(text, m);
-          }}
           onApprovePlan={() => void approvePlan()}
           onRevisePlan={revisePlan}
           permBusy={permBusy}

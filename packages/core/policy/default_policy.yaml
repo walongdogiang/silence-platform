@@ -579,16 +579,6 @@ subcommand_programs: [git, npm, pnpm, yarn, bun, cargo, pip, pip3, uv, poetry, g
 # Files the agent may never write or delete (POLICY_TAMPER): permission config and the core's approval ledgers.
 policy_files: [".silence/permissions.json", ".silence/policy.yaml", ".silence/policy.toml", ".silence/network.json", ".silence/permissions.yaml", "silence/core/repo-config-approvals.jsonl", "silence/core/verify-approvals.jsonl"]
 
-# --- Left over from the Rust Engine's Autonomous mode (removed in T-035). Only tests read the three keys below
-# (`never_escalate`'s `Verdict.neverEscalate()` has no caller); they stay because `risk/policy.ts` requires every key. ---
-# Codes a sandboxed run makes safe enough to skip the question. A call whose verdict has any
-# tier>=ask code outside this list (and outside never_escalate) still asks. NET_ACCESS only counts
-# when every host is allowlisted; FS_DELETE only when the turn has a git snapshot to undo from.
-sandbox_covers: [UNKNOWN_COMMAND, RUN_SCRIPT, BUILD_TEST, INLINE_CODE, DYNAMIC_EXEC, UNPARSED, PKG_EXEC, PKG_INSTALL, FS_DELETE, PROC_KILL, NET_ACCESS, TAINTED_CONTEXT]
-# Always ask, even in the sandbox: they act with the real user's identity or leave the machine.
-always_ask: [GIT_NETWORK, GIT_COMMIT, GIT_DESTRUCTIVE, GH_WRITE, GH_MERGE, PKG_PUBLISH, MCP_CALL, ENV_READ]
-# Blocked calls that the escalation card may never offer to run: the card only has "Dừng".
-never_escalate: [POLICY_TAMPER, GIT_PUSH_DEFAULT, GIT_NO_VERIFY, SECRET_EXFIL, NET_DOWNLOAD_EXEC, ENCODED_COMMAND, FS_DELETE_SYSTEM, DISK_DESTROY]
 # Permission modes (docs/security/permissions.md, TS core only). Tier `block` shows as red (danger) and is
 # asked every time, never remembered; codes below are refused outright in Manual / Accept edits / Auto.
 hard_block: [FS_DELETE_SYSTEM, POLICY_TAMPER, SECRET_EXFIL, DISK_DESTROY]

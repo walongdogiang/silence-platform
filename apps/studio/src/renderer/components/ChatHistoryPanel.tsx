@@ -52,12 +52,16 @@ function PrIcon(props: { kind: PrKind }) {
   return <GitPullRequest size={size} aria-hidden />;
 }
 
+const isLegacyLine = (l: ChatLine) => (l.kind as string) === "mode_suggest";
+
 export function loadThreads(): ChatThread[] {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as ChatThread[];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Builds before T-249 saved the Rust Engine's `mode_suggest` line; nothing draws it any more.
+    return parsed.map((t) => (t.lines?.some(isLegacyLine) ? { ...t, lines: t.lines.filter((l) => !isLegacyLine(l)) } : t));
   } catch {
     return [];
   }

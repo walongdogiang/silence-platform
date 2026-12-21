@@ -30,7 +30,6 @@ export const CODEX_CAPABILITIES: Capabilities = {
   quotaEvents: true,
   decide: "callback",
   images: false,
-  sandbox: ["macos", "linux"],
   externalSessions: false,
   // `submit_plan` through `dynamicTools`; Codex keeps it across `thread/resume` (checked live on 0.173.0, T-113).
   planTool: true,

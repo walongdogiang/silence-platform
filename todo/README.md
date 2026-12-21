@@ -49,7 +49,6 @@ Mã tiếp theo: T-252
 
 ## Later
 
-- T-249 Xoá code chết còn sót từ Engine Rust: khoá `sandbox_covers`, `always_ask`, `never_escalate` trong `default_policy.yaml` (+ `risk/policy.ts`, `risk.test.ts`), `Verdict.neverEscalate()` không ai gọi, kiểu `McpServerConfig`/`McpServerView`/`McpListResult` trong protocol (lõi không có RPC `mcp.*`), nhánh `mode_suggestion` trong `App.tsx`, `Capabilities.sandbox`; đụng policy nên chạy toàn bộ test lõi một lần. Phát sinh T-207 · model: sonnet
 - T-251 Dọn nhánh renderer chỉ Engine Rust dùng: lời lỗi `PROVIDER_*`/`CLI_*`/`NETWORK`/`TIMEOUT` (`errorCopy.ts`), nút Apply/Reject (`DiffCard`/`DiffPane`; lõi luôn gửi `applied:true`), thẻ quyền cũ có `hosts` (`PermissionCard.tsx`), `supportsImages`/`IMAGES_MIN_PROTOCOL` (không ai gọi), `mode`/`model` của `session.context`; cần quyết định sản phẩm: công tắc "Name chats automatically" không còn tác dụng (gỡ hay giữ) và khối SVG `VisualBlock` (lõi không còn xin model vẽ). Phát sinh T-250 · model: opus, build sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet

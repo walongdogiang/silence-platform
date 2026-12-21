@@ -34,9 +34,6 @@ export interface Policy {
   never_remember: string[];
   taint_codes: string[];
   subcommand_programs: string[];
-  sandbox_covers: string[];
-  always_ask: string[];
-  never_escalate: string[];
   /** Refused outright in Manual / Accept edits / Auto. */
   hard_block: string[];
   /** Bypass: still asked, with a countdown that ends in a refusal. */
@@ -70,7 +67,7 @@ export function loadPolicy(text: string): Policy {
     r.match = str(r.match);
     if (r.flags_any) r.flags_any = str(r.flags_any);
   }
-  for (const key of ["exec_sinks", "downloaders", "interpreters", "inline_flags", "encoded_flags", "upload_flags", "secret_patterns", "policy_files", "never_remember", "taint_codes", "subcommand_programs", "sandbox_covers", "always_ask", "never_escalate", "hard_block", "bypass_countdown", "bypass_ask", "read_only_shell"] as const) {
+  for (const key of ["exec_sinks", "downloaders", "interpreters", "inline_flags", "encoded_flags", "upload_flags", "secret_patterns", "policy_files", "never_remember", "taint_codes", "subcommand_programs", "hard_block", "bypass_countdown", "bypass_ask", "read_only_shell"] as const) {
     p[key] = str(p[key]);
   }
   p.aliases = Object.fromEntries(Object.entries(p.aliases).map(([k, v]) => [String(k), String(v)]));

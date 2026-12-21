@@ -63,9 +63,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 ## Gợi ý đổi mode (Ask → Agent)
 
-- **Thẻ dưới câu trả lời hiện không bao giờ hiện.** Nó là của Engine Rust: ở Ask, model gọi tool `suggest_mode` và Engine phát event `mode_suggestion { mode, reason }`. Lõi TS không có tool đó và không gửi event đó; code renderer còn nằm đó (việc dọn: T-249).
-- Khi event tới, UI sẽ hiện thẻ dưới câu trả lời của lượt cuối: **Chuyển sang Agent và thực hiện** (đổi mode, gửi lại đúng prompt cũ; vẫn xin quyền + diff) và **Giữ Ask** (ẩn thẻ). Thẻ ẩn khi đang busy hoặc mode đã đổi.
-- Trước khi gửi: đang ở Ask mà câu có động từ sửa (`looksLikeEditRequest`, `renderer/modes.ts`) → dòng nhỏ trên ô nhập "Đang ở Ask (chỉ đọc) … **Send with Agent**". Không chặn gửi.
+- Chỉ còn gợi ý **trước khi gửi**: đang ở Ask mà câu có động từ sửa (`looksLikeEditRequest`, `renderer/modes.ts`) → dòng nhỏ trên ô nhập "Đang ở Ask (chỉ đọc) … **Send with Agent**". Không chặn gửi. (Thẻ "Chuyển sang Agent và thực hiện" dưới câu trả lời, của Engine Rust, đã gỡ ở T-249: lõi TS không bao giờ gửi event `mode_suggestion`.)
 - Dòng route trong meta của lượt có nhãn mode: `Ask · chat → model`.
 - Ngôn ngữ trả lời theo tin nhắn user; code nhắc kèm `path:line` (`SYSTEM`).
 

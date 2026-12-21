@@ -59,11 +59,9 @@ interface SessionHandle {
 }
 ```
 
-`StartOptions`: `sessionId` (của lõi), `cwd`, `model?`, `effort?`, `mode` (`agent`/`plan`/`ask`), `systemAppend?`, `plugins?` (không dùng cho hồ sơ/skill cá nhân: Claude CLI tự nạp, T-091), `resume?` = `{ backendSessionId, fork, atMessageId? }`, `limits?` = `{ maxTurns?, maxUsd? }`, `sandbox` = `{ required, writable: string[], network: string[] }`.
+`StartOptions`: `sessionId` (của lõi), `cwd`, `model?`, `effort?`, `mode` (`agent`/`plan`/`ask`), `systemAppend?`, `plugins?` (không dùng cho hồ sơ/skill cá nhân: Claude CLI tự nạp, T-091), `resume?` = `{ backendSessionId, fork, atMessageId? }`, `limits?` = `{ maxTurns?, maxUsd? }`.
 
-`sandbox.required` mà backend không bật được sandbox trên nền tảng này → lỗi `unsupported`. Lõi quyết chạy không sandbox (tương tác) hay từ chối (không người trông).
-
-`Capabilities`: `interrupt`, `resume`, `fork`, `setMode`, `setModel`, `partialText`, `cost` (`exact`/`estimate`/`none`), `quotaEvents`, `decide` (`callback`/`mcpOnly`), `images`, `sandbox` (nền tảng backend tự sandbox được), `externalSessions` (liệt kê được session tạo ngoài 5ilence), `planTool` (có công cụ nộp plan; không có thì lõi lấy câu trả lời cuối của lượt Plan làm plan).
+`Capabilities`: `interrupt`, `resume`, `fork`, `setMode`, `setModel`, `partialText`, `cost` (`exact`/`estimate`/`none`), `quotaEvents`, `decide` (`callback`/`mcpOnly`), `images`, `externalSessions` (liệt kê được session tạo ngoài 5ilence), `planTool` (có công cụ nộp plan; không có thì lõi lấy câu trả lời cuối của lượt Plan làm plan).
 
 ## `decide(ToolCall) → Decision`
 
