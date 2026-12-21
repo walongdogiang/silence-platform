@@ -60,6 +60,8 @@ Không dùng tooltip native của OS. `TooltipLayer` (mount một lần trong `A
 
 Viết nhãn như cũ bằng `title={t(...)}`. Đuôi `(Ctrl+J)` trong chuỗi i18n hiện thành phím tắt mờ bên phải; đuôi `(chưa gắn)` / `(not wired yet)` (`common.notWired`) hiện thành ghi chú mờ (`parseTip` trong `tooltip.ts`). Nút chỉ có icon được gắn `aria-label` từ nhãn, nút có chữ được gắn `aria-description`.
 
+**Xoá tip phải bằng `title=""`, không bằng `undefined`** (T-231): `TooltipLayer` lấy `title` khỏi phần tử ngay khi thấy, nên khi React sau đó "gỡ" `title` thì không còn gì để gỡ và không có sự kiện nào báo; `data-tip` và nhãn cũ ở lại (chấm ở lịch sử từng ghi "Running" khi lượt đã xong). Tip có điều kiện viết `title={cond ? text : ""}`; `title=""` xoá cả `data-tip` lẫn `aria-label`/`aria-description` do lớp này gắn.
+
 ## Link và syntax
 
 | Token | Vai trò |
