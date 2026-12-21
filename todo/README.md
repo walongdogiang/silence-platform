@@ -47,7 +47,6 @@ Mã tiếp theo: T-247
 
 ## Later
 
-- T-246 Biểu thức PowerShell chỉ-đọc dạng `(Get-Content f | Measure-Object -Line).Lines` bị coi là lệnh chưa phân loại: đoạn `.Lines` sau dấu `)` được xét như chương trình lạ (thẻ xin quyền tô đúng đoạn đó), nên hỏi quyền và, vì không thuộc nhóm chỉ-đọc, còn làm chat Worktree: auto tách worktree dù AI chưa sửa gì (`split.ts::splitTrigger`); `Get-Content` và `Measure-Object` riêng lẻ đã là `READ_CMD`. Cần dạy bộ phân loại truy cập thuộc tính sau `)` (hoặc tách `(…)` như lệnh con), thêm ca an toàn và ca tấn công vào `corpus.yaml`. Phát sinh T-229 (chạy live 2026-12-21) · model: opus, build sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-244 `awk -v OFS=/` hỏi thừa vì luật tách `=` của T-238 coi `/` đơn lẻ là đường dẫn gốc; awk chưa được phân loại nên đằng nào cũng hỏi, chỉ đổi được việc "Luôn cho phép" có nhớ hay không: bỏ qua giá trị chỉ gồm dấu tách. Phát sinh T-243 · model: sonnet
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet

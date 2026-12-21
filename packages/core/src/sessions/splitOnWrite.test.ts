@@ -331,7 +331,7 @@ describe("split helpers (T-228)", () => {
   it("splitTrigger: changes to the checkout split; reads, gh reads, web, MCP and unknown tools do not", () => {
     const yes = [edit(ws, "a.txt"), call("write", ws, { path: "b.txt", content: "x" }, "Write"), shell(ws, "pnpm test"), shell(ws, "rm -rf build")];
     for (const c of yes) expect(splitTrigger(c, v(c), true)).toBe(true);
-    const no = [read(ws, "a.txt"), shell(ws, "git status"), shell(ws, "echo slow"), shell(ws, "gh pr view 12"), call("fetch", ws, { url: "https://example.com" }, "WebFetch"), { ...call("mcp", ws, {}, "mcp__x__y"), mcp: { server: "x", tool: "y", readOnly: false } }, call("other", ws, {}, "think")];
+    const no = [read(ws, "a.txt"), shell(ws, "git status"), shell(ws, "echo slow"), shell(ws, "gh pr view 12"), shell(ws, "(Get-Content a.txt | Measure-Object -Line).Lines"), call("fetch", ws, { url: "https://example.com" }, "WebFetch"), { ...call("mcp", ws, {}, "mcp__x__y"), mcp: { server: "x", tool: "y", readOnly: false } }, call("other", ws, {}, "think")];
     for (const c of no) expect(splitTrigger(c, v(c), true)).toBe(false);
     expect(splitTrigger(edit(ws, "/tmp/x.txt"), v(edit(ws, "/tmp/x.txt")), false)).toBe(false); // outside the repo
   });

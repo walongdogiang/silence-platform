@@ -355,3 +355,21 @@
 - { cmd: "rg -g.env KEY src", tier: ask, code: SECRET_READ }
 - { cmd: "rg -g*.ts KEY src", tier: auto }
 - { cmd: "ls -la src", tier: auto }
+
+# --- PowerShell property read after ")" (T-246): `(…).Lines` is no command of its own; a method call still is ---
+- { cmd: "(Get-Content f.txt | Measure-Object -Line).Lines", tier: auto, code: READ_CMD }
+- { cmd: "(Get-ChildItem src).Count", tier: auto, code: READ_CMD }
+- { cmd: "((Get-Content a.txt).Lines).Count", tier: auto, code: READ_CMD }
+- { cmd: "(Get-Item src).LastWriteTime.Year", tier: auto, code: READ_CMD }
+- { cmd: "(Get-Content a.txt).Length; (Get-Content b.txt).Length", tier: auto, code: READ_CMD }
+- { cmd: "(Get-Content a.txt).Length | Write-Output", tier: auto, code: READ_CMD }
+- { cmd: "(Get-Item a.txt).Delete()", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "(Get-Item a.txt).Delete ()", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "(Get-Item a.txt)[0]", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "(Get-Item a.txt).$x", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "(Get-Content a.txt).Length -gt 0", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "(Get-Content a.txt).Length Remove-Item b.txt", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "(Get-Content C:\\x\\a.txt).Length", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "(Get-Content ~/.ssh/id_rsa).Length", tier: ask, code: SECRET_READ }
+- { cmd: "(ls).Count; Remove-Item -Recurse C:\\Windows\\x", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "(ls).Count > C:\\x\\out.txt", tier: ask, code: FS_OUTSIDE_WS }
