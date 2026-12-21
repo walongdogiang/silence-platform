@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createdPr, firstPrUrl, GhError, parseView, PrWatch, rollupChecks, type GhRun } from "./prs.js";
+import { createdPr, firstPrUrl, GhError, githubRepos, parsePrInput, parseView, PrWatch, rollupChecks, type GhRun } from "./prs.js";
 
 const URL1 = "https://github.com/acme/app/pull/12";
 const URL2 = "https://github.com/acme/app/pull/13";
@@ -30,6 +30,34 @@ describe("createdPr", () => {
   it("normalizes the URL (fragments, files tab)", () => {
     expect(firstPrUrl(`see ${URL1}/files#diff`)?.url).toBe(URL1);
     expect(firstPrUrl("https://github.com/acme/app/pull/12x")).toBeNull();
+  });
+});
+
+describe("parsePrInput (T-194)", () => {
+  it("takes one pasted PR link, with or without scheme, www, a tab or a fragment", () => {
+    const want = { url: URL1, repo: "acme/app", number: 12 };
+    for (const t of [URL1, `  ${URL1}\n`, "github.com/acme/app/pull/12", "http://www.github.com/acme/app/pull/12", `${URL1}/files`, `${URL1}#issuecomment-1`, `${URL1}?w=1`]) {
+      expect(parsePrInput(t), t).toEqual(want);
+    }
+  });
+  it("refuses anything else", () => {
+    for (const t of ["", "acme/app#12", "https://github.com/acme/app/issues/12", "https://github.com/acme/app/pull/", "https://gitlab.com/acme/app/pull/12", "https://github.com.evil.io/acme/app/pull/12", `see ${URL1}`, `${URL1} ${URL2}`, "https://github.com/acme/app/pull/12x"]) {
+      expect(parsePrInput(t), t).toBeNull();
+    }
+  });
+});
+
+describe("githubRepos (T-194)", () => {
+  it("reads https, ssh and scp remotes once each, and skips other hosts", () => {
+    const out = [
+      "origin\thttps://github.com/me/app.git (fetch)",
+      "origin\thttps://github.com/me/app.git (push)",
+      "upstream\tgit@github.com:Acme/app.git (fetch)",
+      "mirror\tssh://git@github.com/acme/APP (fetch)",
+      "lab\thttps://gitlab.com/acme/app.git (fetch)",
+      "",
+    ].join("\r\n");
+    expect(githubRepos(out)).toEqual(["me/app", "Acme/app"]);
   });
 });
 
@@ -101,6 +129,42 @@ describe("PrWatch", () => {
     expect((await again.list())[0]).toMatchObject({ url: URL1, title: "feat: x", sessions: ["s1"] });
     w.stop();
     again.stop();
+  });
+
+  it("attach reads the PR first and stores only a PR gh can read (T-194)", async () => {
+    const w = mk({ file, gh, now: () => 5000 });
+    const got: unknown[] = [];
+    await w.subscribe((m, p) => got.push([m, p]));
+    await w.settle();
+    answer = async () => Promise.reject(new GhError("GraphQL: Could not resolve to a PullRequest with the number of 12.", false));
+    await expect(w.attach("s1", firstPrUrl(URL1)!)).resolves.toEqual({ ok: false, reason: "not_found" });
+    answer = async () => Promise.reject(new GhError("gh is not installed", true));
+    await expect(w.attach("s1", firstPrUrl(URL1)!)).resolves.toEqual({ ok: false, reason: "gh_missing" });
+    answer = async () => Promise.reject(new GhError("HTTP 502", false));
+    await expect(w.attach("s1", firstPrUrl(URL1)!)).resolves.toEqual({ ok: false, reason: "gh_failed" });
+    answer = async () => "not json";
+    await expect(w.attach("s1", firstPrUrl(URL1)!)).resolves.toEqual({ ok: false, reason: "gh_failed" });
+    expect(await w.list()).toEqual([]);
+    expect(got).toEqual([]);
+
+    answer = async () => view({ url: URL1 });
+    const res = await w.attach("s1", firstPrUrl(URL1)!);
+    expect(res).toMatchObject({ ok: true, pr: { url: URL1, title: "feat: x", sessions: ["s1"], linked_at: 5000, checked_at: 5000 } });
+    expect(got.at(-1)).toEqual(["pr.changed", { prs: [expect.objectContaining({ url: URL1 })] }]);
+    const n = calls.length;
+    await expect(w.attach("s1", firstPrUrl(URL1)!)).resolves.toMatchObject({ ok: true, already: true });
+    expect(calls.length).toBe(n);
+  });
+
+  it("attach keys the PR on GitHub's own link, so another spelling joins the same record (T-194)", async () => {
+    const w = mk({ file, gh });
+    await w.link("s1", firstPrUrl(URL1)!);
+    answer = async () => view({ url: URL1 });
+    await expect(w.attach("s2", parsePrInput("https://github.com/Acme/App/pull/12")!)).resolves.toMatchObject({ ok: true, pr: { url: URL1 } });
+    await expect(w.attach("s2", parsePrInput("https://github.com/ACME/app/pull/12")!)).resolves.toMatchObject({ ok: true, already: true });
+    const prs = await w.list();
+    expect(prs).toHaveLength(1);
+    expect(prs[0]!.sessions).toEqual(["s1", "s2"]);
   });
 
   it("links the same PR to a second chat once", async () => {

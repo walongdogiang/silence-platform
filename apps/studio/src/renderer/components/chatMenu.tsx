@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, FileText, GitFork, Hash, Pencil, Pin, PinOff } from "lucide-react";
+import { Archive, ArchiveRestore, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { T } from "../i18n";
 import type { ChatThread } from "../models";
@@ -139,6 +139,11 @@ export function renameItem(tr: T, run: () => void): MenuItem {
 
 export function forkItem(tr: T, disabled: boolean | undefined, run: () => void): MenuItem {
   return { id: "fork", label: tr("history.fork"), icon: <GitFork size={14} />, kbd: "F", disabled, run };
+}
+
+/** History ⋯ only (T-194): attach a PR opened outside the chat; needs the core's chat id. */
+export function attachPrItem(t: Pick<ChatThread, "sessionId">, tr: T, run: () => void): MenuItem {
+  return { id: "attach-pr", label: tr("history.attachPr"), icon: <GitPullRequest size={14} />, disabled: !t.sessionId, run };
 }
 
 export function copyMarkdownItem(tr: T, run: () => void): MenuItem {

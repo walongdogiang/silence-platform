@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.26";
+export const PROTOCOL_VERSION = "0.1.27";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -465,6 +465,15 @@ export type PrInfo = {
 };
 /** `pr.list` (local clients only): every linked PR; the caller then gets `pr.changed` `{ prs }` (whole list) on every change. */
 export type PrListResult = { prs: PrInfo[] };
+/**
+ * `pr.attach { session_id, url }` (0.1.27, T-194; local clients only): the user attaches a PR opened outside the
+ * chat. Refused, nothing stored: `invalid_url` (not one github.com PR link), `no_folder` (the chat's folder is gone),
+ * `no_repo` (no GitHub remote there), `other_repo` (the PR's repo is none of `repos`, the folder's GitHub remotes),
+ * `not_found` / `gh_missing` / `gh_failed` (gh could not read it). `already` = this chat had it.
+ */
+export type PrAttachParams = { session_id: string; url: string };
+export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
+export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };
