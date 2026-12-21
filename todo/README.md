@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-247
+Mã tiếp theo: T-248
 
 ## Now
 
@@ -47,6 +47,7 @@ Mã tiếp theo: T-247
 
 ## Later
 
+- T-247 Tooltip còn nhãn cũ khi `title` có điều kiện chuyển sang `undefined`: `TooltipLayer` lấy `title` khỏi phần tử nên khi React "gỡ" nó thì không có sự kiện nào báo; sửa ở `TooltipLayer` để lớp này tự thấy lúc React gỡ `title` (hoặc xoá tip khi nhãn không còn khớp props), rồi kiểm 7 chỗ `title={… : undefined}` (`Composer.tsx`, `MarkdownMessage.tsx`, `ChatPane.tsx` ×2, `Explorer.tsx`, `ReviewersEditor.tsx`, `PermissionCard.tsx`). Phát sinh T-231 · model: opus, build sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-244 `awk -v OFS=/` hỏi thừa vì luật tách `=` của T-238 coi `/` đơn lẻ là đường dẫn gốc; awk chưa được phân loại nên đằng nào cũng hỏi, chỉ đổi được việc "Luôn cho phép" có nhớ hay không: bỏ qua giá trị chỉ gồm dấu tách. Phát sinh T-243 · model: sonnet
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet

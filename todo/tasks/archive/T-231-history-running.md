@@ -45,7 +45,7 @@ Sửa: `ChatHistoryPanel` truyền `title={dotTitle(id) ?? ""}`; `TooltipLayer.a
 
 ## Phát sinh
 
-- Cùng kiểu lỗi ở các chỗ khác có `title={điều kiện ? chữ : undefined}` (`Composer.tsx:653`, `MarkdownMessage.tsx:97`, `ChatPane.tsx:598` và `:652`, `Explorer.tsx:338`, `ReviewersEditor.tsx:125`, `PermissionCard.tsx:122`): khi điều kiện chuyển từ đúng sang sai, tooltip cũ ở lại. Chưa kiểm từng chỗ có đổi trạng thái thật không. Cách làm: đổi sang `?? ""` từng chỗ, hoặc sửa `TooltipLayer` để thấy được lúc React gỡ `title`.
+- Cùng kiểu lỗi ở các chỗ khác có `title={điều kiện ? chữ : undefined}` (`Composer.tsx:653`, `MarkdownMessage.tsx:97`, `ChatPane.tsx:598` và `:652`, `Explorer.tsx:338`, `ReviewersEditor.tsx:125`, `PermissionCard.tsx:122`): khi điều kiện chuyển từ đúng sang sai, tooltip cũ ở lại. Chưa kiểm từng chỗ có đổi trạng thái thật không. User chọn sửa ở `TooltipLayer` (2026-12-21): thành T-247 trong Later.
 
 ## Nhật ký
 
