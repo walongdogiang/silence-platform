@@ -2,7 +2,7 @@
 id: T-206
 title: "Luôn cho phép" khi settings.local.json hỏng chạy một lần và báo lỗi file
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core, studio, docs]
 size: S
@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-206-always-allow-broken-settings
-pr:
+pr: 381
 created: 2026-12-13
 updated: 2026-12-21
 ---
@@ -58,14 +58,21 @@ User bấm "Luôn cho phép" mà `.claude/settings.local.json` đang hỏng thì
 - [x] Typecheck lõi xanh — kiểm: `pnpm --filter @silence/core typecheck` → exit 0
 - [x] Studio typecheck + vitest xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test` → tsc exit 0; 661 pass
 - [x] Docs xanh — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR
-- [ ] (user) Trên Studio thật: làm hỏng `.claude/settings.local.json`, bấm "Always allow" một lệnh vàng → lệnh chạy, chat hiện dòng báo file hỏng
+- [x] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR → `ci-ok` xanh trên PR #381 (commit d14fbe1: changes, docs-check, studio, studio-e2e, ci-ok đều SUCCESS)
+- [x] (user) Trên Studio thật: làm hỏng `.claude/settings.local.json`, bấm "Always allow" một lệnh vàng → lệnh chạy, chat hiện dòng báo file hỏng → user nhờ agent kiểm; chạy bằng Playwright (app thật, AI giả): `e2e/rule-save-failed.spec.ts` pass; dòng báo nằm trong "Worked for" → "Tool details" (gập hai lớp), xem Phát sinh
 
 ## Phát sinh
+
+- Dòng báo `rule_save_failed` là dòng hệ thống nên nằm gập hai lớp ("Worked for…" → "Tool details"), user không thấy nếu không bấm mở; `snapshot.failed` và `history.repaired` bị y như vậy. Cần quyết định sản phẩm: hiện thông báo không gập dưới lượt như `BlockedFileCard` (T-218) cho các dòng hệ thống mà user cần đọc. Đề xuất thêm vào Later.
+- Repo có `.claude/settings.local.json` không đọc được thì Studio hỏi hộp "The repo config changed" (cổng cấu hình repo) trước thẻ quyền: đúng hành vi cũ, nhưng user sẽ gặp khi tự thử.
 
 ## Nhật ký
 
 ### 2026-12-21 · duyệt kế hoạch · Sonnet
 - Quyết định: kế hoạch đã duyệt ở cổng (plan mode); sửa `docs/security/permissions.md` dòng ~135 nằm trong phạm vi đã duyệt.
 - Đã chạy thêm: `splitGroundwork.test.ts`, `delegate.test.ts`, `verify.test.ts` (có `allow_always`) → 34 pass.
-- Bước kế: mở PR, chờ `ci-ok`, tick dòng test lõi, đóng việc trong PR, merge.
+
+### 2026-12-21 · verify · Sonnet
+- Phát hiện: chạy Playwright thật mới thấy dòng báo bị gập hai lớp và hộp "The repo config changed" hiện trước thẻ quyền (spec phải bấm Allow hộp đó).
+- Đã thử, bỏ: `pnpm --filter @silence/studio test:e2e -- <file>` vẫn chạy cả bộ (5,5 phút, 45 pass); chạy một spec: `pnpm exec playwright test --project=fake <file>` trong `apps/studio`.
+- Bước kế: đẩy commit đóng việc, chờ `ci-ok`, merge.

@@ -22,7 +22,6 @@ Mã tiếp theo: T-248
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-206 "Luôn cho phép" khi `settings.local.json` hỏng: chạy một lần và báo lỗi file · [chi tiết](tasks/T-206-always-allow-broken-settings.md)
 
 
 
