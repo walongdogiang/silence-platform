@@ -60,7 +60,6 @@ export const AGY_CAPABILITIES: Capabilities = {
   quotaEvents: false,
   decide: "callback",
   images: false,
-  sandbox: [],
   externalSessions: false,
   planTool: false,
 };

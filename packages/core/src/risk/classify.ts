@@ -105,11 +105,6 @@ export class Verdict {
     return this.tier === "block" || this.codes.some((c) => policy().never_remember.includes(c));
   }
 
-  /** The call may never be run anyway, not even after an escalation card. */
-  neverEscalate(): boolean {
-    return this.codes.some((c) => policy().never_escalate.includes(c));
-  }
-
   /**
    * Running this feeds outside content to the model (MCP output, fetched URLs): the chat gets tainted.
    * A network command whose every target is this machine (`curl http://localhost:3000`) does not (T-203).

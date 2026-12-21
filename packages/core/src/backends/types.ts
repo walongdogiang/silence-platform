@@ -15,19 +15,11 @@ export interface Capabilities {
   quotaEvents: boolean;
   decide: "callback" | "mcpOnly";
   images: boolean;
-  /** Platforms where the backend can sandbox commands itself. */
-  sandbox: Array<"windows" | "macos" | "linux">;
   /** Can list sessions created outside 5ilence (e.g. Claude desktop, terminal). */
   externalSessions: boolean;
   /** Has a tool to hand in a plan (Claude `ExitPlanMode` → `submit_plan`). Without one, the core takes
    *  the last answer of a Plan turn as the plan (T-103.9). */
   planTool: boolean;
-}
-
-export interface SandboxRequest {
-  required: boolean;
-  writable: string[];
-  network: string[];
 }
 
 export interface StartOptions {
@@ -43,7 +35,6 @@ export interface StartOptions {
   plugins?: string[];
   resume?: { backendSessionId: string; fork: boolean; atMessageId?: string };
   limits?: { maxTurns?: number; maxUsd?: number };
-  sandbox?: SandboxRequest;
   /**
    * Tools the core itself provides (ADR 0007 Decision 4: `delegate`). The adapter exposes them to the
    * model in its own way (Claude: an in-process MCP server `silence`); calls still go through `decide`.

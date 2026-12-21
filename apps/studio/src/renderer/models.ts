@@ -24,8 +24,6 @@ export type ChatLine =
       reason?: string;
       purpose?: string;
     }
-  /** Engine gợi ý chuyển mode (vd. Ask → Agent) để áp dụng thay đổi vừa đề xuất. */
-  | { kind: "mode_suggest"; mode: SessionMode; reason: string; prompt: string }
   | { kind: "sys"; text: string }
   /** The agent was refused writing this file (T-218, `file_blocked`): shown under the turn with "Open in VS Code". */
   | { kind: "blocked_file"; path: string; reason: string; by: FileBlockedBy }

@@ -170,32 +170,6 @@ export type SessionDeleteResult = { deleted: string[]; unknown?: string[]; faile
 /** A deleted chat's worktree that was kept: uncommitted files, unmerged commits, another chat works there, or git failed. */
 export type KeptWorktree = { session_id: string; path: string; branch: string; reason: "dirty" | "unmerged" | "shared" | "failed" };
 
-/** One MCP server in `.silence/mcp.json`. `env` values may use `${VAR}` (read from the core's environment). */
-export type McpServerConfig = {
-  name: string;
-  command: string;
-  args?: string[];
-  env?: [string, string][];
-  enabled?: boolean;
-};
-/**
- * A server as `mcp.list` shows it. Env values never leave the core (`env_keys` only).
- * `needs_approval`: from the workspace file, not yet allowed on this machine.
- */
-export type McpServerView = {
-  name: string;
-  command: string;
-  args: string[];
-  env_keys: string[];
-  enabled: boolean;
-  approved: boolean;
-  status: "running" | "error" | "off" | "needs_approval" | "stopped";
-  error: string | null;
-  tools: { name: string; description: string; read_only: boolean }[];
-};
-/** `mcp.list {workspace}` → `{servers}`; `mcp.add {workspace, server}` / `mcp.set_enabled {workspace, name, enabled}` → `{server}`; `mcp.remove {workspace, name}`. */
-export type McpListResult = { servers: McpServerView[] };
-
 /** `balanced` is the default; `yolo` is refused over RPC (evals only). docs/security/permissions.md */
 export type PermissionMode = "ask" | "allowlist" | "yolo" | "balanced" | "autonomous";
 
@@ -286,7 +260,6 @@ export type SessionEvent =
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview }
   | { type: "plan"; markdown: string }
-  | { type: "mode_suggestion"; mode: SessionMode; reason: string }
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */

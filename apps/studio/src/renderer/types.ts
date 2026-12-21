@@ -47,7 +47,6 @@ export type SessionEvent =
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview }
   | { type: "plan"; markdown: string }
-  | { type: "mode_suggestion"; mode: string; reason: string }
   /** TS core (0.1.22): the agent asks the user; answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A question was answered or skipped by some client: close that card (T-015). */
