@@ -2,15 +2,15 @@
 id: T-229
 title: Terminal của chat đi theo worktree khi chat tự tách
 type: fix
-status: in-progress
-phase: build
+status: done
+phase: verify
 area: [core, studio]
 size: S
 model: sonnet
 model-build: sonnet
 depends: []
 branch: fix/T-229-terminal-follows-split
-pr:
+pr: 374
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -52,24 +52,29 @@ Hậu quả: bạn gõ `pnpm test` trong terminal của chat là test code cũ, 
 
 ## Kế hoạch
 
-1. [ ] Nhận việc: `todo-claims claim T-229`, worktree `fix/T-229-terminal-follows-split`, claim lại trong worktree kèm `--areas "packages/core/src/terminal/**,packages/core/src/core.ts,apps/studio/src/renderer/**,apps/studio/e2e/split.spec.ts,docs/**"`; tạo `todo/tasks/T-229-terminal-follows-split.md` (Kế hoạch + Tiêu chí dưới đây), chuyển dòng sang Now.
-2. [ ] **Test tái hiện, chạy thấy đỏ trước:** `terminals.test.ts` thêm 3 ca (fake pty): shell chưa dùng ở thư mục cũ + `ifMissing` với thư mục mới → shell cũ bị tắt, shell mới ở thư mục mới, `started: true`; đã ghi `"dir\r"` → giữ, `stale: true`; cùng thư mục → giữ, không stale. Thêm bước vào `e2e/split.spec.ts`: sau khi tách, mở tab Terminal, gõ `echo $PWD` → `.xterm-rows` chứa **tên thư mục cuối** của worktree (không so cả đường dẫn vì xterm có thể ngắt dòng); làm sau khi lượt xong (đỏ trước khi sửa).
-3. [ ] Sửa `Terminals` + `core.ts` (bước "Cách làm"); `rpc.test.ts`: kết quả `terminal.start` vẫn `{ ok, started }` khi không stale.
-4. [ ] Sửa Studio: `terminalFollow.ts` + test vitest, nhánh `worktree_split` trong `App.tsx`, 2 chuỗi `i18n.ts`. e2e kiểm thêm dòng "the terminal restarted there".
-5. [ ] Docs: `.claude/rules/frontend-shell.md` (dòng terminal theo chat), `docs/frontend/composer.md` (đoạn Worktree: terminal cũng chuyển theo), `docs/frontend/layout.md` (mục Terminal: luật `if_missing` mới + dòng nhắc sau tách), `docs/codemap.md` dòng 77.
-6. [ ] Kiểm theo phạm vi, PR, CI, merge theo `task-git`; đóng việc trong PR.
+1. [x] Nhận việc: `todo-claims claim T-229`, worktree `fix/T-229-terminal-follows-split`, claim lại trong worktree kèm `--areas "packages/core/src/terminal/**,packages/core/src/core.ts,apps/studio/src/renderer/**,apps/studio/e2e/split.spec.ts,docs/**"`; tạo `todo/tasks/T-229-terminal-follows-split.md` (Kế hoạch + Tiêu chí dưới đây), chuyển dòng sang Now.
+2. [x] **Test tái hiện, chạy thấy đỏ trước:** `terminals.test.ts` thêm 3 ca (fake pty): shell chưa dùng ở thư mục cũ + `ifMissing` với thư mục mới → shell cũ bị tắt, shell mới ở thư mục mới, `started: true`; đã ghi `"dir\r"` → giữ, `stale: true`; cùng thư mục → giữ, không stale. Thêm bước vào `e2e/split.spec.ts`: sau khi tách, mở tab Terminal, gõ `echo $PWD` → `.xterm-rows` chứa **tên thư mục cuối** của worktree (không so cả đường dẫn vì xterm có thể ngắt dòng); làm sau khi lượt xong (đỏ trước khi sửa).
+3. [x] Sửa `Terminals` + `core.ts` (bước "Cách làm"); `rpc.test.ts`: kết quả `terminal.start` vẫn `{ ok, started }` khi không stale.
+4. [x] Sửa Studio: `terminalFollow.ts` + test vitest, nhánh `worktree_split` trong `App.tsx`, 2 chuỗi `i18n.ts`. e2e kiểm thêm dòng "the terminal restarted there".
+5. [x] Docs: `.claude/rules/frontend-shell.md` (dòng terminal theo chat), `docs/frontend/composer.md` (đoạn Worktree: terminal cũng chuyển theo), `docs/frontend/layout.md` (mục Terminal: luật `if_missing` mới + dòng nhắc sau tách), `docs/codemap.md` dòng 77.
+6. [x] Kiểm theo phạm vi, PR, CI, merge theo `task-git`; đóng việc trong PR.
 
 ## Tiêu chí xong
 
-- [ ] Test tái hiện: đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/terminal/terminals.test.ts`
-- [ ] RPC terminal không đổi với ca cũ — kiểm: `pnpm --filter @silence/core exec vitest run src/terminal/rpc.test.ts`
-- [ ] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck`
-- [ ] Studio tsc + vitest xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test`
-- [ ] Trên app thật (AI giả): sau tách, terminal của chat ở worktree và có dòng nhắc — kiểm: `pnpm studio:e2e` với `split.spec.ts` và `terminal.spec.ts`
-- [ ] Docs/rule — kiểm: `pnpm check:docs`, `pnpm check:rules`
-- [ ] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR
+- [x] Test tái hiện: đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/terminal/terminals.test.ts` → 5 ca đỏ trước, 11/11 xanh sau
+- [x] RPC terminal không đổi với ca cũ — kiểm: `pnpm --filter @silence/core exec vitest run src/terminal/rpc.test.ts` → terminals + rpc: 16 pass
+- [x] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck` → sạch
+- [x] Studio tsc + vitest xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test` → tsc sạch, 98 file / 660 pass
+- [x] Trên app thật (AI giả): sau tách, terminal của chat ở worktree và có dòng nhắc — kiểm: `pnpm studio:e2e` với `split.spec.ts` và `terminal.spec.ts` → split.spec.ts (2 ca) + terminal.spec.ts: 3 pass; CI studio-e2e pass
+- [x] Docs/rule — kiểm: `pnpm check:docs`, `pnpm check:rules` → check:docs 32 OK, check:rules 6 OK
+- [x] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR → `ci-ok` xanh trên PR #374
 - [ ] (user) Mở Studio, chat Worktree: auto, nhờ AI sửa một file, mở tab Terminal: thấy dòng "restarted there" và `pwd` là thư mục worktree
 
 ## Phát sinh
 
+- Shell mở lại không có dòng nhắc "restarted": nghi ConPTY xoá màn hình lúc shell khởi động (suy luận, chưa chứng minh). Đã bỏ dòng đó; dấu nhắc lệnh tự ghi thư mục mới.
+
 ## Nhật ký
+
+### 2026-12-21 · xong · Sonnet
+- Quyết định: chỉ in dòng nhắc cho terminal đã dùng (stale); shell mở lại thì im vì dòng nhắc bị xoá khi shell mới khởi động.

@@ -22,8 +22,6 @@ Mã tiếp theo: T-246
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-229 Terminal của chat đi theo worktree khi chat tự tách · [chi tiết](tasks/T-229-terminal-follows-split.md)
-
 
 
 
