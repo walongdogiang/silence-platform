@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-249
+Mã tiếp theo: T-251
 
 ## Now
 
@@ -49,6 +49,8 @@ Mã tiếp theo: T-249
 
 ## Later
 
+- T-249 Xoá code chết còn sót từ Engine Rust: khoá `sandbox_covers`, `always_ask`, `never_escalate` trong `default_policy.yaml` (+ `risk/policy.ts`, `risk.test.ts`), `Verdict.neverEscalate()` không ai gọi, kiểu `McpServerConfig`/`McpServerView`/`McpListResult` trong protocol (lõi không có RPC `mcp.*`), nhánh `mode_suggestion` trong `App.tsx`, `Capabilities.sandbox`; đụng policy nên chạy toàn bộ test lõi một lần. Phát sinh T-207 · model: sonnet
+- T-250 Kiểm lại chữ "Engine" (Rust) còn trong `chat.md`, `status.md`, `pr-watch.md`, `layout.md`, `chat-markdown-roadmap.md` và các dòng đo context/ảnh ở `composer.md` (97–119): từng dòng đối chiếu hành vi hiện tại rồi sửa hoặc xoá. Phát sinh T-207 · model: sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet
 - T-234 Thu hẹp `toolMap.ts::breaksStrict` về `<agy>/antigravity-cli/brain/`: hiện mọi đường dẫn trong thư mục agy được bỏ qua, nên agy tự sửa MCP, skill, `settings.json` trong thư mục của nó mà không hỏi; cần chạy agy thật (`agy.live.test.ts`) để xác nhận agy không xin quyền cho `brain/`. Phát sinh T-232 · model: opus, build sonnet
