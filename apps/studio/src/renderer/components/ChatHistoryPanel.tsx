@@ -494,6 +494,7 @@ export function ChatHistoryPanel(props: {
     if (state) return `history-dot on ${state}`;
     return id === props.activeId ? "history-dot on" : "history-dot";
   };
+  /** `undefined` = no tip. The caller passes `?? ""` so a tip that was shown is cleared (TooltipLayer, T-231). */
   const dotTitle = (id: string) => {
     const a = attOf(id);
     if (a?.state === "running") return tr("history.running");
@@ -607,7 +608,7 @@ export function ChatHistoryPanel(props: {
             onClick={() => props.onSelect(t.id)}
             onDoubleClick={() => startRename(t)}
           >
-            <span className={`${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id)}>
+            <span className={`${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id) ?? ""}>
               {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <RunIndicator phase="awaiting_permission" size="sm" /> : null}
             </span>
             <strong>{shownTitle(t.title, tr)}</strong>

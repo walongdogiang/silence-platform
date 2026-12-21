@@ -22,7 +22,9 @@ function adoptTitle(el: Element) {
   if (text == null) return;
   el.removeAttribute("title");
   if (!text.trim()) {
-    el.removeAttribute("data-tip");
+    // `title=""` clears a tip we adopted earlier, name and all. Use it, not `undefined`: once we have taken the
+    // `title` away, React's own removal finds nothing to remove and no mutation tells us (T-231).
+    dropTip(el);
     return;
   }
   el.setAttribute("data-tip", text);

@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-21 · T-231 Thanh lịch sử không còn ghi "Running" sau khi lượt xong: tooltip và nhãn cũ của chấm ở lịch sử ở lại vì `TooltipLayer` không thấy React gỡ `title`; nay truyền `title=""` · PR #378 · [chi tiết](tasks/archive/T-231-history-running.md)
 2026-12-21 · T-246 Biểu thức PowerShell `(…).Lines` không còn bị coi là lệnh lạ: đọc thuộc tính dính sau `)` được bỏ qua ở bộ tách lệnh, gọi phương thức và chỉ số vẫn hỏi · PR #377 · [chi tiết](tasks/archive/T-246-paren-member-access.md)
 2026-12-21 · T-229 Terminal của chat đi theo worktree khi chat tự tách: chưa gõ lệnh thì mở lại ở worktree, đã chạy lệnh thì giữ và in dòng `cd` · PR #374 · [chi tiết](tasks/archive/T-229-terminal-follows-split.md)
 2026-12-21 · T-243 Ghi chú "Còn hở" của cờ ngắn dính được rà lại từng cờ (`grep -E`, `tar -T`, `rg -g`, `awk -v`): docs đúng, corpus chốt hành vi, không đổi luật chặn · PR #373 · [chi tiết](tasks/archive/T-243-glued-options.md)

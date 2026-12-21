@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-247
+Mã tiếp theo: T-248
 
 ## Now
 
@@ -47,6 +47,7 @@ Mã tiếp theo: T-247
 
 ## Later
 
+- T-247 Tooltip còn nhãn cũ khi `title` có điều kiện chuyển sang `undefined`: `TooltipLayer` lấy `title` khỏi phần tử nên khi React "gỡ" nó thì không có sự kiện nào báo; sửa ở `TooltipLayer` để lớp này tự thấy lúc React gỡ `title` (hoặc xoá tip khi nhãn không còn khớp props), rồi kiểm 7 chỗ `title={… : undefined}` (`Composer.tsx`, `MarkdownMessage.tsx`, `ChatPane.tsx` ×2, `Explorer.tsx`, `ReviewersEditor.tsx`, `PermissionCard.tsx`). Phát sinh T-231 · model: opus, build sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-244 `awk -v OFS=/` hỏi thừa vì luật tách `=` của T-238 coi `/` đơn lẻ là đường dẫn gốc; awk chưa được phân loại nên đằng nào cũng hỏi, chỉ đổi được việc "Luôn cho phép" có nhớ hay không: bỏ qua giá trị chỉ gồm dấu tách. Phát sinh T-243 · model: sonnet
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet
@@ -93,7 +94,6 @@ Mã tiếp theo: T-247
 - T-194 Gắn tay PR tạo ngoài chat vào chat (vd mục "Gắn PR…" trong menu ⋯ của dòng chat, dán link PR): huy hiệu T-101 hiện chỉ bắt PR do chính chat chạy `gh pr create`; dùng lại sổ PR của lõi (`packages/core/src/github/prs.ts`, `PrWatch.link`). Phát sinh T-101, user chọn 2026-12-12
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
 - T-230 Test e2e `approval-expired` chập chờn khi máy tải nặng: dòng "Approval expired" có lúc không hiện; nghi đua `permission_expired` → `done` ở `App.tsx` (từ T-228.4) · model: opus
-- T-231 Thanh lịch sử ghi "Running" sau khi lượt đã xong, thấy cả ở chat không tách; xác định nhãn hay lỗi (từ T-228.4) · model: sonnet
 
 ## Ideas
 

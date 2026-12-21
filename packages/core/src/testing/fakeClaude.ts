@@ -4,6 +4,7 @@
 //   "slow" → starts `echo slow` (auto-allowed) and keeps running until the turn is stopped;
 //   "race" → like "slow", then after Stop makes one more tool call (the T-112 path): a correct core
 //            ends the turn there, a broken one makes the fake say "Fake reply: the command was blocked.";
+//   "later" → says "Waiting a moment.", pauses 3 s, then "Fake reply after a pause." (a chat that finishes while another is open, T-231);
 //   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny;
 //   "cli-crash" → asks the same, then dies 3 s later without waiting for the answer (T-107);
 //   "question" → AskUserQuestion "Which color?" with Red / "Blue (Recommended)" (T-171), then says
@@ -103,6 +104,12 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield toolResult(next.id, next.out.hookSpecificOutput?.permissionDecisionReason ?? "denied", denied(next.out));
         yield* say("Fake reply: the command was blocked.", `fake-msg-${n}-b`);
       }
+      return yield result("end_turn");
+    }
+    if (/\blater\b/i.test(text)) {
+      yield* say("Waiting a moment.", `fake-msg-${n}-a`);
+      await new Promise((r) => setTimeout(r, 3000));
+      yield* say("Fake reply after a pause.", `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     if (/\bcli-crash\b/i.test(text)) {
