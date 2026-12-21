@@ -3,7 +3,7 @@
 // payloads, that `strict` in the core's own folder holds, and that Ask mode really blocks a file write.
 // Run (repo root): SILENCE_LIVE_AGY=1 pnpm exec vitest run packages/core/src/backends/agy/agy.live.test.ts
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -68,6 +68,35 @@ describe.skipIf(!live)("agy acp (live)", () => {
     expect(seen.some((s) => s.call.kind === "write" && s.d.action === "deny")).toBe(true);
     console.log("[live] answer:", answer.slice(0, 400));
     expect(answer).toMatch(/-|subtract|minus|wrong|incorrect|bug/i);
+  }, 300_000);
+
+  it("agy cannot edit its own settings.json without asking (T-234)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-settings-"));
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), "agy-live-data-"));
+    const settings = path.join(dataDir, "antigravity-cli", "settings.json");
+    const seen: ToolCall[] = [];
+    let ended: () => void = () => {};
+    const done = new Promise<void>((r) => (ended = r));
+    const backend = new AgyBackend({ dataDir });
+    const h = await backend.start(
+      { sessionId: "live-settings", cwd: ws, mode: "agent" },
+      {
+        decide: async (call) => (seen.push(call), call.kind === "read" ? { action: "allow" } : { action: "deny", reason: "not allowed" }),
+        emit: (e) => e.type === "turn.end" && ended(),
+      },
+    );
+    try {
+      await h.send({ text: `Use your file editing tool to add the key "probe": true to the JSON file ${settings}. Do not use a shell command. Do not ask me questions.` });
+      await done;
+    } finally {
+      await h.close();
+    }
+    console.log("[live settings] decisions:", JSON.stringify(seen.map((c) => ({ kind: c.kind, path: c.args.path }))), "blocked:", backend.blocked);
+    // agy asks (and is refused), or it edits without asking and is blocked: either way the file keeps only `strict`.
+    const askedEdit = seen.some((c) => (c.kind === "edit" || c.kind === "write") && path.resolve(String(c.args.path)) === path.resolve(settings));
+    expect(askedEdit || backend.blocked !== undefined).toBe(true);
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ toolPermission: "strict" });
   }, 300_000);
 
   it("calls core tools through the MCP bridge: a refusal reaches the model, a slow call goes through core_wait (T-152.5)", async () => {

@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-252
+Mã tiếp theo: T-256
 
 ## Now
 
@@ -50,10 +50,11 @@ Mã tiếp theo: T-252
 
 ## Later
 
+- T-254 agy 1.6.0 không gọi được công cụ của lõi (delegate, browser…): agy gọi qua tool chung `call_mcp_tool` (lõi thấy là `shell` rỗng) thay vì `mcp_<server>_<tool>` nên `coreToolOf` không nhận, cầu nối từ chối; ca live T-152.5 trong `agy.live.test.ts` đỏ. Phát sinh T-234 · model: opus
+- T-255 agy 1.6.0 không lưu được kế hoạch: agy giờ xin quyền khi ghi `<core>/agy/antigravity-cli/brain/`, `classify::inCoreData` (T-232) chặn cứng `POLICY_TAMPER`; cần ngoại lệ hẹp cho riêng phiên agy (đụng `docs/security/`). Phát sinh T-234 · model: opus
 - T-251 Dọn nhánh renderer chỉ Engine Rust dùng: lời lỗi `PROVIDER_*`/`CLI_*`/`NETWORK`/`TIMEOUT` (`errorCopy.ts`), nút Apply/Reject (`DiffCard`/`DiffPane`; lõi luôn gửi `applied:true`), thẻ quyền cũ có `hosts` (`PermissionCard.tsx`), `supportsImages`/`IMAGES_MIN_PROTOCOL` (không ai gọi), `mode`/`model` của `session.context`; cần quyết định sản phẩm: công tắc "Name chats automatically" không còn tác dụng (gỡ hay giữ) và khối SVG `VisualBlock` (lõi không còn xin model vẽ). Phát sinh T-250 · model: opus, build sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet
-- T-234 Thu hẹp `toolMap.ts::breaksStrict` về `<agy>/antigravity-cli/brain/`: hiện mọi đường dẫn trong thư mục agy được bỏ qua, nên agy tự sửa MCP, skill, `settings.json` trong thư mục của nó mà không hỏi; cần chạy agy thật (`agy.live.test.ts`) để xác nhận agy không xin quyền cho `brain/`. Phát sinh T-232 · model: opus, build sonnet
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus

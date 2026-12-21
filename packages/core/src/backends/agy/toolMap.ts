@@ -106,23 +106,46 @@ export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools)
 const GATED = new Set(["read", "search", "edit", "delete", "move", "execute", "fetch"]);
 
 /**
+ * Kinds agy may run without asking inside `<agyDir>/antigravity-cli/brain/`: agy 1.5.23 wrote its plan
+ * there without asking (agy 1.6.0 asks, T-234); reading it back is harmless. Never a command, fetch,
+ * delete or move, and never the rest of agy's folder (settings.json with `strict`, MCP, skills).
+ */
+const BRAIN_KINDS = new Set(["edit", "read"]);
+
+/** Every argument that names a path, whatever the kind (a move's destination included). */
+const PATH_KEYS = ["Path", "AbsolutePath", "FilePath", "TargetFile", "File", "Destination", "NewPath", "To"];
+
+/** Every path a call names: its path arguments, its locations and its diffs (`/C:/x` → `C:/x`). */
+function callPaths(t: AcpToolCall): string[] {
+  const input = t.rawInput ?? {};
+  const args = PATH_KEYS.map((k) => str(input[k]) || str(input[k.charAt(0).toLowerCase() + k.slice(1)]));
+  const locations = (t.locations ?? []).map((l) => str(l.path));
+  const diffs = (t.content ?? []).map((c) => (c.type === "diff" ? str(c.path) : ""));
+  return [...args, ...locations, ...diffs].filter(Boolean).map(plainPath);
+}
+
+/**
  * A call that finished without a permission request breaks `strict` (ADR 0007 Decision 1), unless it
- * only touched agy's own data directory (agy writes its plans and notes there without asking) or is
+ * is a read or write whose every path is inside agy's `brain/` folder (`BRAIN_KINDS`), or is
  * `search_web` (built-in server-side web search; agy never sends `request_permission` for it).
  */
 export function breaksStrict(t: AcpToolCall, asked: boolean, agyDir: string): boolean {
   if (asked || t.status !== "completed" || !GATED.has(str(t.kind))) return false;
   if (isWebSearch(t)) return false;
-  const p = plainPath(callPath(t));
-  if (p && isInside(p, agyDir)) return false;
+  if (BRAIN_KINDS.has(str(t.kind))) {
+    const brain = path.join(agyDir, "antigravity-cli", "brain");
+    const paths = callPaths(t);
+    if (paths.length && paths.every((p) => isStrictlyInside(p, brain))) return false;
+  }
   return true;
 }
 
-function isInside(p: string, dir: string): boolean {
-  const norm = (x: string) => path.resolve(x).replace(/\\/g, "/").toLowerCase();
-  const a = norm(p);
+/** `p` is below `dir` (not `dir` itself), compared after resolving `..`, without case, on `/` boundaries. */
+function isStrictlyInside(p: string, dir: string): boolean {
+  // Slashes first, so `..` resolves on every platform (`path.resolve` on Linux does not split on `\`).
+  const norm = (x: string) => path.resolve(x.replace(/\\/g, "/")).replace(/\\/g, "/").toLowerCase();
   const d = norm(dir).replace(/\/+$/, "");
-  return a === d || a.startsWith(`${d}/`);
+  return norm(p).startsWith(`${d}/`);
 }
 
 /** Text a finished call produced (content blocks, else `rawOutput`). */

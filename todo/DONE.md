@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-22 · T-194 Gắn tay PR tạo ngoài chat: menu ⋯ của dòng chat → Attach PR…, dán link; lõi chỉ nhận link PR thuộc repo của chat và PR gh đọc được, lỗi hiện ngay trong hộp thoại · PR #389 · [chi tiết](tasks/archive/T-194-attach-pr.md)
+2026-12-22 · T-234 Thu hẹp ngoại lệ strict của agy về thư mục brain/ · PR #391 · [chi tiết](tasks/archive/T-234-agy-brain-scope.md)
 2026-12-22 · T-215 File việc, thẻ, cổng duyệt và gợi ý đầu phiên ghi effort (low/medium/high/xhigh) cạnh model cho pha đề xuất và pha code; trống thì theo model của pha (Opus high, Sonnet medium) · PR #388 · [chi tiết](tasks/archive/T-215-kit-batch.md)
 2026-12-22 · T-190 Dọn worktree không còn xoá worktree vừa tạo, chưa commit của chính phiên gọi; worktree đã merge của mình vẫn dọn; không đổi cờ lệnh hay dạng sổ · PR #388 · [chi tiết](tasks/archive/T-215-kit-batch.md)
 2026-12-22 · T-135 Thẻ việc có mục Cách giải quyết, giọng nghiệp vụ như báo cáo sếp; thêm thẻ Cổng duyệt (số 6) · PR #388 · [chi tiết](tasks/archive/T-215-kit-batch.md)
