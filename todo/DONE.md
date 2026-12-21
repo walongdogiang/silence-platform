@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-22 · T-207 Dọn chữ cũ còn nhắc Engine Rust: policy, docs bảo mật, composer.md, App.tsx và protocol chỉ còn tả lõi TS (chỉ đổi chữ, không đổi luật hay hành vi) · PR #384 · [chi tiết](tasks/archive/T-207-rust-engine-leftovers.md)
 2026-12-22 · T-248 + T-244 `git log --format=%h,%s` tự chạy và `awk -v OFS=/` không còn bị gắn đọc ngoài workspace: `%` chỉ là đường dẫn khi có dạng `%BIEN%`, `/` sau `=` là dấu tách với awk · PR #383 · [chi tiết](tasks/archive/T-248-percent-separator-values.md)
 2026-12-21 · T-242 Danh sách ngăn bằng dấu phẩy không còn lọt luật đường dẫn: `Get-Content a.txt,C:\x\secret` hỏi, `Remove-Item -Recurse src,C:\Windows` bị chặn; mỗi mảnh sau dấu phẩy được xét như một đường dẫn riêng · PR #382 · [chi tiết](tasks/archive/T-242-comma-values.md)
 2026-12-21 · T-206 "Luôn cho phép" khi `.claude/settings.local.json` hỏng: lệnh chạy một lần (hoặc bị từ chối một lần với "Luôn từ chối"), file không bị ghi đè, chat báo lý do bằng mã (không lộ nội dung file); thêm e2e `rule-save-failed` · PR #381 · [chi tiết](tasks/archive/T-206-always-allow-broken-settings.md)

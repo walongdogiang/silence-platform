@@ -2,7 +2,7 @@
 id: T-207
 title: Dọn chữ cũ còn nhắc Engine Rust
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [core, studio, docs]
 size: S
@@ -10,7 +10,7 @@ model: sonnet
 model-build: sonnet
 depends: []
 branch: chore/T-207-rust-engine-leftovers
-pr:
+pr: 384
 created: 2026-12-13
 updated: 2026-12-22
 ---
@@ -48,7 +48,7 @@ Các file T-105 liệt kê chỉ còn tả đúng lõi TS, không còn câu tả
 - [x] Typecheck lõi xanh — kiểm: `pnpm --filter @silence/core typecheck` → sạch
 - [x] Studio typecheck + test xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` → sạch; `pnpm --filter @silence/studio test` → 661 pass
 - [x] Docs hợp lệ — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] Test lõi xanh — kiểm: `ci-ok` của PR
+- [x] Test lõi xanh — kiểm: `ci-ok` của PR → PR #384 ci-ok SUCCESS (commit 5f789b4); commit sau chỉ đổi `todo/`
 
 ## Phát sinh
 

@@ -21,7 +21,6 @@ Mã tiếp theo: T-249
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-207 Dọn chữ cũ còn nhắc Engine Rust · [chi tiết](tasks/T-207-rust-engine-leftovers.md)
 
 
 
