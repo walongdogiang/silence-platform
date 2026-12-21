@@ -156,7 +156,7 @@ export class Accounts {
     // No readable identity (maybe a file caught half-written): never written over a saved login. A switch
     // keeps it as a new entry rather than drop it.
     if (!addUnknown) return null;
-    return this.o.store.put(cli, { key: `${cli}:unknown:${Date.now()}`, label: "Tài khoản hiện tại" }, data);
+    return this.o.store.put(cli, { key: `${cli}:unknown:${Date.now()}`, label: "Current account" }, data);
   }
 
   /**

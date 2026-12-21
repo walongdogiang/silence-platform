@@ -139,7 +139,7 @@ export class AccountStore {
       const list = (ix.clis[cli] ??= []);
       let entry = list.find((e) => e.key === who.key);
       if (!entry) {
-        entry = { id: randomUUID(), label: who.label ?? who.email ?? `Tài khoản ${list.length + 1}`, key: who.key, addedAt: new Date().toISOString() };
+        entry = { id: randomUUID(), label: who.label ?? who.email ?? `Account ${list.length + 1}`, key: who.key, addedAt: new Date().toISOString() };
         list.push(entry);
       }
       if (who.email) entry.email = who.email;
