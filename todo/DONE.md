@@ -4,6 +4,8 @@ Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` 
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
 2026-12-22 · T-227.1 Lõi: kho tài khoản mã hoá + thêm / đổi tài khoản Codex (đổi khi Codex rảnh, chờ mọi tiến trình thoát, cất lại bản đang dùng theo danh tính, lượt kế resume) · PR #395 · [chi tiết](tasks/T-227-multi-account/T-227.1-codex-accounts-core.md)
+2026-12-22 · T-240 Lớp vỏ lệnh ngoài bảng (`watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start`, `Start-Process`) được bóc để chặn cứng lệnh bên trong · PR #392 · [chi tiết](tasks/archive/T-240-more-wrappers.md)
+2026-12-22 · T-251 Dọn code renderer chỉ Engine Rust dùng (lời lỗi mã Engine, nút Apply/Reject/Undo, nhánh `hosts` của thẻ quyền, `supportsImages`, `mode`/`model` của `session.context`); gỡ công tắc "Name chats automatically", giữ `VisualBlock` · PR #390 · [chi tiết](tasks/archive/T-251-renderer-dead-branches.md)
 2026-12-22 · T-194 Gắn tay PR tạo ngoài chat: menu ⋯ của dòng chat → Attach PR…, dán link; lõi chỉ nhận link PR thuộc repo của chat và PR gh đọc được, lỗi hiện ngay trong hộp thoại · PR #389 · [chi tiết](tasks/archive/T-194-attach-pr.md)
 2026-12-22 · T-234 Thu hẹp ngoại lệ strict của agy về thư mục brain/ · PR #391 · [chi tiết](tasks/archive/T-234-agy-brain-scope.md)
 2026-12-22 · T-170 Lên pnpm 12.30.1 (từ 10.28.2): `allowBuilds` thay `onlyBuiltDependencies`, CI `pnpm/action-setup` v6.1.1, lockfile chỉ thêm phần ghi chính pnpm; cài sạch, node-pty, e2e 46/46 xanh · PR #393 · [chi tiết](tasks/archive/T-170-pnpm-11.md)

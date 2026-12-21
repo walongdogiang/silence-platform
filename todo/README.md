@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-256
+Mã tiếp theo: T-259
 
 ## Now
 
@@ -51,11 +51,11 @@ Mã tiếp theo: T-256
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
 ## Later
 
+- T-252 Gỡ hẳn thẻ quyền cũ `EngineCard` (+ `onAllow`/`PermScope`/`scopeLabels`/`tierBadge`/`permEscalation`) trong `PermissionCard.tsx`/`permissionUi.ts`: lõi luôn gửi `risk.level` nên thẻ không bao giờ hiện; làm sau T-219. Phát sinh T-251 · blocked-by: T-219 · model: sonnet
+- T-253 Lời riêng cho mã lỗi của lõi trên thẻ lỗi: `auth_required` → hướng dẫn đăng nhập CLI, `rate_limited`/`overloaded` → chờ rồi thử lại, `backend_not_found` → cài CLI; hiện đều ra thẻ chung. Quyết định chữ user thấy. Phát sinh T-251 · model: opus, build sonnet
 - T-254 agy 1.6.0 không gọi được công cụ của lõi (delegate, browser…): agy gọi qua tool chung `call_mcp_tool` (lõi thấy là `shell` rỗng) thay vì `mcp_<server>_<tool>` nên `coreToolOf` không nhận, cầu nối từ chối; ca live T-152.5 trong `agy.live.test.ts` đỏ. Phát sinh T-234 · model: opus
 - T-255 agy 1.6.0 không lưu được kế hoạch: agy giờ xin quyền khi ghi `<core>/agy/antigravity-cli/brain/`, `classify::inCoreData` (T-232) chặn cứng `POLICY_TAMPER`; cần ngoại lệ hẹp cho riêng phiên agy (đụng `docs/security/`). Phát sinh T-234 · model: opus
-- T-251 Dọn nhánh renderer chỉ Engine Rust dùng: lời lỗi `PROVIDER_*`/`CLI_*`/`NETWORK`/`TIMEOUT` (`errorCopy.ts`), nút Apply/Reject (`DiffCard`/`DiffPane`; lõi luôn gửi `applied:true`), thẻ quyền cũ có `hosts` (`PermissionCard.tsx`), `supportsImages`/`IMAGES_MIN_PROTOCOL` (không ai gọi), `mode`/`model` của `session.context`; cần quyết định sản phẩm: công tắc "Name chats automatically" không còn tác dụng (gỡ hay giữ) và khối SVG `VisualBlock` (lõi không còn xin model vẽ). Phát sinh T-250 · model: opus, build sonnet
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
-- T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn là chương trình lạ nên chỉ hỏi, không chặn: `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start /b`, PowerShell `Start-Process`; chọn danh sách vỏ và cách bỏ qua đối số của từng cái. Phát sinh T-239 · model: opus, build sonnet
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
 
@@ -88,6 +88,9 @@ Mã tiếp theo: T-256
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
+- T-256 `ash -c "…"` / `dash -c "…"` (cả `busybox ash -c`) không được nhìn vào bên trong như `sh -c`, nên lệnh bị chặn cứng bên trong chỉ hỏi; thêm vào `risk/unwrap.ts` (`POSIX_SH`). Phát sinh T-240 · model: sonnet
+- T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet
+- T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
 
 ## Ideas
 

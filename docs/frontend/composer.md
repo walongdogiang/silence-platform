@@ -93,7 +93,7 @@ Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay a
 Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge context nằm cuối phải hàng cài đặt dưới ô.
 
 - **Vòng gauge** = Show context usage, **không** phải Image. Tooltip CSS (không native Windows): `Context · 6.2K / 1M (1%)`.
-- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id, mode, model }`; lõi chỉ đọc `session_id`, mode/model là của thời Engine).
+- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id }`).
   - Các phần (`backends/claude/context.ts::toContextSnapshot`, từ `/context` của Claude): System (system prompt, chỉ dẫn MCP, skill, agent, mọi hàng khác) · Rules (file bộ nhớ: CLAUDE.md…) · Tools (công cụ có sẵn của Claude) · MCP tools · Summarized (luôn 0: lõi không đọc riêng được phần tóm tắt) · Conversation (tin nhắn).
   - Mẫu số = cửa sổ context mà Claude báo trong `session.context`. Không hard-code 256K.
   - Luôn là số đo của Claude (`session.context` → `getContextUsage`); chỉ Claude có (`SessionHandle.contextUsage` tuỳ chọn). Chưa có lượt nào trong phiên (`turn = 0`, chưa có session CLI), hoặc CLI không đo được → lõi trả rỗng (`window` 0, `measured: false`) và gauge trống, không ước lượng.
@@ -111,7 +111,7 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
   - Bấm kẹp giấy (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh. Kẹp giấy không còn menu (T-222).
 - **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối.
 - Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khai ở `renderer/pastedImages.ts` (`MAX_IMAGES`, `MAX_IMAGE_BYTES`); lõi kiểm lại ≤ 5 MB ở `sessions/manager.ts`.
-- Kiểm protocol trước khi gửi ảnh (`supportsImages`, `IMAGES_MIN_PROTOCOL` ở `pastedImages.ts`) là của thời Engine và **không còn được gọi** (App.tsx chỉ import nó); lõi hiện luôn nhận `images`.
+- Không kiểm phiên bản protocol trước khi gửi ảnh: lõi luôn nhận `images`.
 - Gửi: `session.prompt` thêm `images: string[]` (`data:image/...;base64,...`). Chỉ có ảnh, không chữ vẫn gửi được. Xoá ảnh cùng lúc với xoá ô; RPC lỗi thì trả lại cả chữ lẫn ảnh. Retry chỉ gửi lại chữ.
 - Model không có `vision` (catalog) → hint "`<model>` không đọc được ảnh." + nút **Use the default model**, Enter/nút gửi bị chặn. Mọi model Claude trong `models.list` đều đọc được ảnh nên hiện hint này không xuất hiện.
 - Lõi chuyển ảnh thành khối `image` base64 gửi CLI cùng tin (`session.prompt` → `parseImages` ≤ 4 ảnh png/jpeg/gif/webp, `startTurn`; Claude: `claude/index.ts`); nhật ký chỉ ghi số ảnh. Gauge lấy số của Claude nên không tự tính ảnh.

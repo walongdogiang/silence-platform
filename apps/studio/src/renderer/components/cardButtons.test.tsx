@@ -18,10 +18,9 @@ const review: ReviewLine = { kind: "review", id: "r1", phase: "done", reviewer: 
 const count = (html: string, cls: string) => html.split(cls).length - 1;
 
 const cards: { name: string; html: string; main: number; ghost: number }[] = [
-  { name: "error with retry", html: en(<ErrorCard message="x" info={{ code: "CLI_AUTH", retryable: true } as never} onRetry={noop} onSwitchModel={noop} />), main: 1, ghost: 1 },
-  { name: "error, switch model only", html: en(<ErrorCard message="x" info={{ code: "CLI_AUTH", retryable: false } as never} onSwitchModel={noop} />), main: 1, ghost: 0 },
+  { name: "error with retry", html: en(<ErrorCard message="x" info={{ code: "rate_limited", retryable: true, detail: "rate limited" }} onRetry={noop} />), main: 1, ghost: 0 },
   { name: "worktree merge card", html: en(<WorktreeCard w={w} files={[{ path: "a", added: 1, removed: 0 }]} commits={1} onMerge={noop} onKeep={noop} onDiscard={noop} />), main: 1, ghost: 2 },
-  { name: "diff card", html: en(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} />), main: 1, ghost: 1 },
+  { name: "diff card (already written: no buttons)", html: en(<DiffCard diff={diff} onShow={noop} />), main: 0, ghost: 0 },
   { name: "review finding", html: en(<ReviewCard line={review} sessionId="s1" />), main: 0, ghost: 2 },
 ];
 
@@ -42,13 +41,13 @@ describe("card buttons", () => {
   }
 
   it("Discard is the only red outlined button and it has a label", () => {
-    const html = cards[2]!.html;
+    const html = cards.find((c) => c.name === "worktree merge card")!.html;
     expect(count(html, "danger")).toBe(1);
     expect(html).toMatch(/perm-ghost danger sm[^>]*>Discard</);
   });
 
   it("Right / Wrong carry a text label next to the icon", () => {
-    const html = cards[4]!.html;
+    const html = cards.find((c) => c.name === "review finding")!.html;
     expect(html).toContain("</svg> Right</button>");
     expect(html).toContain("</svg> Wrong</button>");
   });

@@ -722,9 +722,6 @@ export function ChatPane(props: {
   onAnswer?: (a: PermAnswer) => void;
   /** TS core card: deny and send a note from the composer. */
   onDenyNote?: () => void;
-  /** Unused since T-034: the core writes every edit itself; Rewind undoes them. */
-  onApplyDiff?: () => void;
-  onRejectDiff?: () => void;
   onShowDiff: () => void;
   onForkChat?: (endLineInclusive: number) => void;
   onOpenWorkspace?: () => void;
@@ -732,8 +729,6 @@ export function ChatPane(props: {
   onUsePrompt?: (text: string) => void;
   /** Thử lại lượt lỗi cuối; `text` là tin user của chính lượt đó (không có thì App dùng prompt gần nhất). */
   onRetry?: (text?: string) => void;
-  /** Lỗi hạn mức/đăng nhập: mở chọn model/nguồn khác. */
-  onSwitchModel?: () => void;
   /** Menu chuột phải → Attach message as context: chèn trích dẫn vào composer. */
   onAttachMessage?: (text: string) => void;
   /** Menu chuột phải → Rewind to here: cắt từ dòng user `userLine` (App hỏi xác nhận, có thể trả code). */
@@ -1193,7 +1188,6 @@ export function ChatPane(props: {
                   note={e.note}
                   retryDisabled={Boolean(props.busy)}
                   onRetry={i === turns.length - 1 && props.onRetry ? () => props.onRetry?.(turn.user || undefined) : undefined}
-                  onSwitchModel={i === turns.length - 1 ? props.onSwitchModel : undefined}
                 />
               ))}
             </div>
@@ -1247,8 +1241,6 @@ export function ChatPane(props: {
         {props.diff && (
           <DiffCard
             diff={props.diff}
-            onApply={props.onApplyDiff}
-            onReject={props.onRejectDiff}
             onShow={props.onShowDiff}
             onOpenImage={openImages}
             roots={[props.workspace, props.worktreePath]}

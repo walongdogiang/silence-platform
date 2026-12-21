@@ -19,7 +19,6 @@ export type AutoReview = "large" | "every";
 export type Prefs = {
   version: 1;
   transcript: TranscriptView;
-  autoTitle: boolean;
   responseStyle: ResponseStyle;
   restoreSession: boolean;
   /** Closing the window keeps Studio running in the tray (T-007); off = closing quits. */
@@ -52,7 +51,6 @@ export const AUTO_REVIEWS: AutoReview[] = ["large", "every"];
 export const DEFAULT_PREFS: Prefs = {
   version: 1,
   transcript: "compact",
-  autoTitle: true,
   responseStyle: "default",
   restoreSession: true,
   closeToTray: true,
@@ -89,7 +87,6 @@ export function normalizePrefs(raw: unknown): Prefs {
   return {
     version: 1,
     transcript: pick(p.transcript, TRANSCRIPT_VIEWS, d.transcript),
-    autoTitle: bool(p.autoTitle, d.autoTitle),
     responseStyle: pick(p.responseStyle, RESPONSE_STYLES, d.responseStyle),
     restoreSession: bool(p.restoreSession, d.restoreSession),
     closeToTray: bool(p.closeToTray, d.closeToTray),

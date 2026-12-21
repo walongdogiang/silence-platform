@@ -16,15 +16,15 @@ describe("diff card path and undo", () => {
     expect(shownPath("D:/project2/a.py", ["D:/proj"])).toBe("D:/project2/a.py");
   });
 
-  it("keeps the full path in the tooltip, and drops Undo once the edit is merged", () => {
-    const diff = { path: `${wt}/notes.md`, before: "", after: "x\n", applied: true } as Diff;
-    const live = enT(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} />);
+  it("keeps the full path in the tooltip, says the edit is written, and notes a merge", () => {
+    const diff = { path: `${wt}/notes.md`, before: "", after: "x\n" } as Diff;
+    const live = enT(<DiffCard diff={diff} onShow={noop} roots={[wt]} />);
     expect(live).toContain('<span class="name">notes.md</span>');
     expect(live).not.toContain('class="dir"');
     expect(live).toContain(`title="${wt}/notes.md`);
-    expect(live).toContain(">Undo<");
-    const merged = enT(<DiffCard diff={diff} onApply={noop} onReject={noop} onShow={noop} roots={[wt]} mergedInto="master" />);
-    expect(merged).not.toContain(">Undo<");
+    expect(live).toContain("Applied");
+    expect(live).not.toContain("Already merged");
+    const merged = enT(<DiffCard diff={diff} onShow={noop} roots={[wt]} mergedInto="master" />);
     expect(merged).toContain("Already merged into master");
   });
 });

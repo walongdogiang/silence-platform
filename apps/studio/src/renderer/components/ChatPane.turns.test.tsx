@@ -21,8 +21,6 @@ const render = (lines: ChatLine[], perm: Perm | null = null) =>
         onRevisePlan={noop}
         onAllow={noop}
         onDeny={noop}
-        onApplyDiff={noop}
-        onRejectDiff={noop}
         onShowDiff={noop}
         onForkChat={noop}
         onRetry={noop}
@@ -117,8 +115,6 @@ describe("ChatPane turns", () => {
           onApprovePlan={noop}
           onAllow={noop}
           onDeny={noop}
-          onApplyDiff={noop}
-          onRejectDiff={noop}
           onShowDiff={noop}
           onPinChapter={noop}
         />

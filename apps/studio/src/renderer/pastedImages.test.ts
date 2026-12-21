@@ -8,7 +8,6 @@ import {
   dataUrlToBlob,
   fitSize,
   imagesFromFiles,
-  supportsImages,
   threadsForStorage,
   writePngToClipboard,
 } from "./pastedImages";
@@ -80,17 +79,6 @@ describe("lịch sử giữ ảnh qua IndexedDB", () => {
     expect(needsHydrate({ kind: "user", text: "", imageIds: ["h1"], images: ["x"] })).toBe(false);
     expect(needsHydrate({ kind: "user", text: "", imageIds: ["h1"] }, new Set(["h1"]))).toBe(false);
     expect(needsHydrate({ kind: "user", text: "" })).toBe(false);
-  });
-});
-
-describe("supportsImages", () => {
-  it("chỉ Engine protocol >= 0.1.7 nhận ảnh", () => {
-    expect(supportsImages("0.1.6")).toBe(false);
-    expect(supportsImages("0.1.7")).toBe(true);
-    expect(supportsImages("0.2.0")).toBe(true);
-    expect(supportsImages("0.1.10")).toBe(true);
-    expect(supportsImages(undefined)).toBe(false);
-    expect(supportsImages("dev")).toBe(false);
   });
 });
 
