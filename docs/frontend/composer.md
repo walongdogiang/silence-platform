@@ -41,11 +41,11 @@ Menu mode là một giá trị chung của cửa sổ: đổi chat không đổi
 
 | Mode | `mode` | Hành vi |
 | --- | --- | --- |
-| Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`); Engine Rust ép bằng `SessionMode::read_only`. Gõ yêu cầu sửa thì hiện gợi ý **Send with Agent**. |
+| Ask | `ask` | Chỉ đọc: đọc, tìm kiếm, shell chỉ đọc. Lõi TS ép ở mọi chế độ quyền (`askModeAllows`, `docs/security/permissions.md`). Gõ yêu cầu sửa thì hiện gợi ý **Send with Agent**. |
 | Plan | `plan` | Chỉ đọc + `submit_plan`. Lõi cưỡng chế ở mọi CLI (T-103.9). Nộp plan dừng lượt, chat vẫn ở Plan (Claude không còn tự thoát plan mode); Claude nộp rỗng thì banner lấy nội dung từ file plan Claude vừa ghi (`~/.claude/plans/*.md`, lõi cho ghi riêng file này) hoặc câu trả lời cuối; Codex/agy không có công cụ nộp plan nên câu trả lời cuối của lượt là plan. Banner: **Approve plan** (chuyển Agent và gửi tin "Plan approved — implement.") và **Comment / revise** (giữ Plan, model nộp lại plan). |
 | Agent | `agent` | Đủ tool; ghi qua permission + diff. |
 
-Ask có thêm tool `suggest_mode` ở Engine Rust (xem "Gợi ý đổi mode" trong `chat.md`; gợi ý sang mode không còn trong menu bị bỏ qua). Mode chỉ đọc (Plan/Ask): không có `write`/`edit`/`shell`/`task`, chỉ MCP tool có `readOnlyHint`; Engine từ chối tool ghi kể cả khi model tự gọi. Sub-agent ghi file luôn đi qua permission + diff như agent chính. Mode được đồng bộ bằng `session.set_mode` trước mỗi `session.prompt`.
+Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditRequest`, xem `chat.md`); tool `suggest_mode` của Engine Rust đã xoá ở T-035. Mode chỉ đọc (Plan/Ask): lõi từ chối mọi lệnh ghi kể cả khi model tự gọi (`askModeAllows`); chỉ đọc file, tìm kiếm, shell chỉ đọc (`read_only_shell`) và công cụ MCP có `readOnlyHint`. Sub-agent ghi file luôn đi qua permission + diff như agent chính. Mode được đồng bộ bằng `session.set_mode` trước mỗi `session.prompt`.
 
 ## Chọn AI (T-103.5)
 
@@ -112,7 +112,7 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
   - **Kéo-thả** ảnh vào khung composer (viền `--accent` khi đang kéo).
   - Bấm kẹp giấy (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh. Kẹp giấy không còn menu (T-222).
 - **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối.
-- Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khớp `crates/runtime/src/images.rs`.
+- Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khai ở `renderer/pastedImages.ts` (`MAX_IMAGES`, `MAX_IMAGE_BYTES`); lõi kiểm lại ≤ 5 MB ở `sessions/manager.ts`.
 - Trước khi gửi ảnh, UI gọi `ping`: Engine protocol < `0.1.7` (build cũ, vd. chỉ renderer được hot-reload) bỏ qua `images` im lặng → báo lỗi "chưa nhận ảnh… chạy lại `pnpm studio`", trả lại chữ + ảnh.
 - Gửi: `session.prompt` thêm `images: string[]` (`data:image/...;base64,...`). Chỉ có ảnh, không chữ vẫn gửi được. Xoá ảnh cùng lúc với xoá ô; RPC lỗi thì trả lại cả chữ lẫn ảnh. Retry chỉ gửi lại chữ.
 - Model không có `vision` (catalog) → hint "`<model>` không đọc được ảnh." + nút **Use the default model**, Enter/nút gửi bị chặn. Mọi model Claude trong `models.list` đều đọc được ảnh nên hiện hint này không xuất hiện.

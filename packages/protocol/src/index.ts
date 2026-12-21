@@ -101,7 +101,7 @@ export type ChatTitleParams = { session_id?: string; user_text: string; reply_te
 export type ChatTitleResult = { title: string };
 /**
  * Params of `session.rename` (core only, T-032.1): also renames the Claude session so `claude --resume`
- * shows the same name. Result `{ ok: true, synced }`; `synced: false` = no Claude session yet (no turn) or an Engine chat.
+ * shows the same name. Result `{ ok: true, synced }`; `synced: false` = no Claude session yet (no turn) or a chat of the old Rust Engine.
  */
 export type SessionRenameParams = { session_id: string; title: string };
 /**
@@ -162,8 +162,7 @@ export type SessionPruneParams = { older_than_days: number; keep?: string[] };
 export type SessionDeleteParams = { session_ids: string[] };
 export type SessionPruneResult = { deleted: string[] };
 /**
- * Result of `session.delete`. Core only: `unknown` = ids it has no log for (Engine chats, sent on to the
- * Engine), `failed` = Claude could not delete the session (its log is kept, try again).
+ * Result of `session.delete`. Core only: `unknown` = ids it has no log for (chats of the old Rust Engine), `failed` = Claude could not delete the session (its log is kept, try again).
  * `kept_worktrees` (T-146): a deleted chat's worktree is removed with its `silence/…` branch when it has
  * no uncommitted file and no commit on no other branch; otherwise it stays and is listed here.
  */
@@ -171,7 +170,7 @@ export type SessionDeleteResult = { deleted: string[]; unknown?: string[]; faile
 /** A deleted chat's worktree that was kept: uncommitted files, unmerged commits, another chat works there, or git failed. */
 export type KeptWorktree = { session_id: string; path: string; branch: string; reason: "dirty" | "unmerged" | "shared" | "failed" };
 
-/** One MCP server in `.silence/mcp.json`. `env` values may use `${VAR}` (read from the Engine's environment). */
+/** One MCP server in `.silence/mcp.json`. `env` values may use `${VAR}` (read from the core's environment). */
 export type McpServerConfig = {
   name: string;
   command: string;
@@ -180,7 +179,7 @@ export type McpServerConfig = {
   enabled?: boolean;
 };
 /**
- * A server as `mcp.list` shows it. Env values never leave the Engine (`env_keys` only).
+ * A server as `mcp.list` shows it. Env values never leave the core (`env_keys` only).
  * `needs_approval`: from the workspace file, not yet allowed on this machine.
  */
 export type McpServerView = {
@@ -209,15 +208,11 @@ export type PermissionDecision = {
   /** Legacy: `true` = `scope: "workspace"`. */
   remember?: boolean;
   scope?: PermissionScope;
-  /** TS core (0.1.20). Keep sending `allow` too: the Rust Engine reads only `allow` / `scope`. */
+  /** TS core (0.1.20): read first. Without it the core falls back to `allow` / `scope` / `remember`. */
   decision?: PermissionAnswer;
 };
 /** Answer on the TS core's permission card; `*_always` also saves a rule for the project. */
 export type PermissionAnswer = "allow_once" | "allow_always" | "deny" | "deny_always";
-/**
- * TS core permission modes (0.1.20, docs/security/permissions.md). The Rust Engine keeps
- * `PermissionMode`; Studio maps when the core is off.
- */
 /** File change a write/edit would make, shown on the permission card (TS core). */
 export interface FilePreview {
   path: string;
@@ -246,7 +241,7 @@ export type SetPermissionParams = { session_id: string; permission: PermissionMo
 
 export type RiskTier = "auto" | "logged" | "ask" | "block";
 export type RiskReason = { code: string; title: string; detail: string };
-/** Why the Engine asks: tier + reason codes; `pattern` is what "remember" stores (e.g. `npm install *`). */
+/** Why the core asks: tier + reason codes; `pattern` is what "remember" stores (e.g. `npm install *`). */
 export type PermissionRisk = {
   tier: RiskTier;
   reasons: RiskReason[];
@@ -358,7 +353,7 @@ export type SessionPendingResult = {
   modes: Array<{ session_id: string; mode: SessionMode }>;
 };
 
-/** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the Engine). */
+/** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the core). */
 export type LogRecord = {
   v: number;
   seq: number;
@@ -521,7 +516,7 @@ export type ErrorCode =
   | "CLI_LIMIT"
   | "UNKNOWN";
 
-/** Lỗi lượt đã chuẩn hóa ở Engine. `detail` đã lọc secret + cắt ngắn. */
+/** Lỗi lượt đã chuẩn hóa ở lõi. `detail` đã lọc secret + cắt ngắn. */
 export type ErrorInfo = {
   code: ErrorCode | string;
   status?: number;

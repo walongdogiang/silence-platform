@@ -1122,7 +1122,7 @@ export function App() {
           },
         ]);
       } else if (ev.type === "mode_suggestion") {
-        // Only modes that exist (the Rust Engine may still suggest Debug / Review / MultiTask).
+        // Only modes that exist in the menu; any other mode is ignored (the core never sends this event; it is left from the Rust Engine).
         if (ev.mode in MODE_LABEL) {
           const prompt = tr.prompt;
           setLines((xs) => [...xs, { kind: "mode_suggest", mode: ev.mode as SessionMode, reason: ev.reason, prompt }]);
@@ -1408,7 +1408,7 @@ export function App() {
       if (!id) return;
       void window.silence.rpc("terminal.write", { session_id: id, data });
     });
-    // The shell follows the pane's size (T-080); the Engine has no resize, main answers it locally.
+    // The shell follows the pane's size (T-080): `terminal.resize` goes to the core.
     t.onResize(({ cols, rows }) => {
       const id = sessionIdRef.current;
       if (!id) return;
@@ -2305,7 +2305,7 @@ export function App() {
   }
 
   /**
-   * Answer a TS core permission card. `allow`/`scope` are sent too for the Rust Engine's reader.
+   * Answer a TS core permission card. `allow`/`scope` are sent too: the core reads them when `decision` is missing (`toAnswer`).
    * The card goes away and the turn's log gets a receipt step ("Allowed · this once · npm test").
    */
   async function answerCorePerm(a: PermAnswer, opts: { note?: boolean } = {}): Promise<boolean> {
@@ -2391,7 +2391,7 @@ export function App() {
     setPermBusy(true);
     setPermError(false);
     try {
-      // Deny never persists; Engine enforces this too. `remember` is the legacy flag for old Engines.
+      // Deny never persists; the core enforces this too. `remember` is the legacy flag the core still reads (`toAnswer`).
       const s: PermScope = allow ? scope : "once";
       await window.silence.rpc("session.permission", {
         session_id: perm.session_id,
