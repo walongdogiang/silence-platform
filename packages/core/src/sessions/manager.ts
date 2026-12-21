@@ -24,7 +24,7 @@ import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type Check
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { addClaudeRule, claudeLocalSettings, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
+import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
@@ -2562,9 +2562,22 @@ export class SessionManager {
     if (save) {
       // Saved where Claude in a terminal reads it too (ADR 0004 Decision 6).
       const file = claudeLocalSettings(this.localDir(s));
-      await addClaudeRule(file, answer === "allow_always" ? "allow" : "deny", save);
+      const behavior = answer === "allow_always" ? "allow" : "deny";
+      try {
+        await addClaudeRule(file, behavior, save);
+      } catch (e) {
+        // A broken or unwritable settings file must not turn the user's answer into a harness error (T-206):
+        // "Always allow" runs this step once, "Always deny" refuses it once, and the chat is told. Only a
+        // reason code goes out, never the error text: a JSON error quotes part of the file (it may hold keys).
+        const code = e instanceof RuleFileError ? undefined : typeof (e as { code?: unknown })?.code === "string" ? (e as { code: string }).code : undefined;
+        const reason = e instanceof RuleFileError ? e.reason : "write_failed";
+        const detail = { behavior, rule: save, file, reason, ...(code ? { code } : {}) };
+        await this.o.audit.append({ session: s.id, kind: "rule.add_failed", path: file, detail });
+        this.emit(s, { type: "trace", event: "rule_save_failed", detail });
+        return answer === "allow_always" ? "allow_once" : "deny";
+      }
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
-      await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior: answer === "allow_always" ? "allow" : "deny", rule: save } });
+      await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior, rule: save } });
     }
     return answer === "allow_always" && !always ? "allow_once" : answer;
   }

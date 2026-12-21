@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-21 · T-206 "Luôn cho phép" khi `.claude/settings.local.json` hỏng: lệnh chạy một lần (hoặc bị từ chối một lần với "Luôn từ chối"), file không bị ghi đè, chat báo lý do bằng mã (không lộ nội dung file); thêm e2e `rule-save-failed` · PR #381 · [chi tiết](tasks/archive/T-206-always-allow-broken-settings.md)
 2026-12-21 · T-230 Test e2e `approval-expired` hết chập chờn: AI giả chờ 500 ms xem lệnh đầu có bị dừng mềm để chuyển worktree không, máy bận thì thẻ chưa hiện đã chết; nới thành 4 giây. Lõi cũng gửi `done` trước khi đóng thẻ để Studio còn thấy thẻ mà ghi "hết hạn" · PR #380 · [chi tiết](tasks/archive/T-230-approval-expired-flaky.md)
 2026-12-21 · T-247 Tooltip không còn giữ nhãn cũ khi `title` bị gỡ: `TooltipLayer` bọc `removeAttribute` của phần tử đã lấy `title` nên `undefined` và `""` đều xoá tip, kể cả tip đang hiện · PR #379 · [chi tiết](tasks/archive/T-247-tooltip-title-removal.md)
 2026-12-21 · T-231 Thanh lịch sử không còn ghi "Running" sau khi lượt xong: tooltip và nhãn cũ của chấm ở lịch sử ở lại vì `TooltipLayer` không thấy React gỡ `title`; nay truyền `title=""` · PR #378 · [chi tiết](tasks/archive/T-231-history-running.md)

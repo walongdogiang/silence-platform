@@ -50,7 +50,7 @@ import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./a
 import { imagesFromFiles, supportsImages, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
-import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
+import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
 import type { PermAnswer } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
@@ -1206,6 +1206,9 @@ export function App() {
       } else if (ev.type === "trace" && ev.event === "snapshot_failed") {
         // The core could not take the turn's undo point (T-163): this turn cannot be undone for code.
         setLines((xs) => [...xs, { kind: "sys", text: t("snapshot.failed") }]);
+      } else if (ev.type === "trace" && ev.event === "rule_save_failed") {
+        // "Always allow / deny" could not save its rule (T-206): the step ran or was refused once, and the file needs fixing.
+        setLines((xs) => [...xs, { kind: "sys", text: ruleSaveFailedText(ev.detail, t) }]);
       } else if (ev.type === "trace" && ev.event === "history_repaired") {
         // The core repaired the Claude history the API had rejected (T-172) before resuming it.
         const d = (ev.detail ?? {}) as { empty_text?: number; images?: number };

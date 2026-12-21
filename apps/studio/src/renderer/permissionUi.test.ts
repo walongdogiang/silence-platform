@@ -19,6 +19,7 @@ import {
   permHosts,
   permModeAvailable,
   rememberPattern,
+  ruleSaveFailedText,
   scopeLabels,
   tierBadge,
 } from "./permissionUi";
@@ -123,6 +124,14 @@ describe("permission card helpers", () => {
     expect(scopeHint({ source: "agent", allow_rule: "Bash(npm test:*)" }, en)).toBe("Saves the rule Bash(npm test:*) in .claude/settings.local.json, so Claude in a terminal uses it too");
     expect(scopeHint({ source: "verify", allow_rule: "python -m compileall -q ." }, en)).toBe("Approves exactly this command for this repo's checks; no permission rule is saved");
     expect(scopeHint({ source: "verify", allow_rule: "x" }, translator("en"))).not.toContain("settings.local.json");
+  });
+
+  it("rule_save_failed line says which answer ran once and why, from the reason code (T-206)", () => {
+    const en = translator("en");
+    expect(ruleSaveFailedText({ behavior: "allow", reason: "invalid_json" }, en)).toBe("Could not save \"Always allow\": .claude/settings.local.json is not valid JSON. This step ran once; fix the file to save rules.");
+    expect(ruleSaveFailedText({ behavior: "deny", reason: "write_failed", code: "EPERM" }, en)).toBe("Could not save \"Always deny\": .claude/settings.local.json could not be written (EPERM). This step was declined once; fix the file to save rules.");
+    expect(ruleSaveFailedText({ behavior: "allow", reason: "write_failed" }, en)).toContain("could not be written. This step ran once");
+    expect(ruleSaveFailedText(undefined, en)).toContain("Always allow");
   });
 
   it("names the target for the receipt line", () => {

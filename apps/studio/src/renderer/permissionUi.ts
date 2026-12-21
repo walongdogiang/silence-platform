@@ -304,3 +304,10 @@ export function blockedStep(detail: unknown): { verb: string; detail: string } |
   if (!title && !code) return null;
   return { verb: "Blocked", detail: title || code };
 }
+
+/** The chat line for a core `trace` `rule_save_failed` (T-206): why "Always allow / deny" saved nothing. The core sends a reason code only, never the file's text. */
+export function ruleSaveFailedText(detail: unknown, t: T): string {
+  const d = (detail ?? {}) as { behavior?: string; reason?: string; code?: string };
+  const why = d.reason === "invalid_json" ? t("rule.why.invalidJson") : d.code ? t("rule.why.writeFailedCode", { code: d.code }) : t("rule.why.writeFailed");
+  return t(d.behavior === "deny" ? "rule.saveFailed.deny" : "rule.saveFailed.allow", { why });
+}
