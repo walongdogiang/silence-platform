@@ -13,6 +13,7 @@ import { languageFor } from "./syntax";
 import { fitPaneWidth, historySqueezed, historyWidth, loadPaneWidth } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
+import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
 import {
   ChatHistoryPanel,
   HISTORY_KEY,
@@ -1156,6 +1157,16 @@ export function App() {
         setWorktrees((all) => ({ ...all, [sid]: w }));
         setFolders((all) => ({ ...all, [sid]: ev.folder }));
         setOutputLog((xs) => [...xs.slice(-199), `[info] ${t("wt.log", { branch: w.branch, path: w.path })}`]);
+        // The chat's terminal follows (T-229): the core restarts it when nothing was run in it, else it stays and a line says how to follow.
+        void window.silence
+          .rpc("terminal.start", { session_id: sid, if_missing: true, ...termSize() })
+          .then((r) => {
+            const note = splitTerminalNote(r as TerminalStartResult, ev.folder, t);
+            if (!note) return;
+            termBufs.current.append(sid, note);
+            if (sid === sessionIdRef.current) term.current?.write(note);
+          })
+          .catch(() => undefined);
       } else if (ev.type === "user_prompt") {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();
