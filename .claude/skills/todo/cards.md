@@ -1,17 +1,18 @@
 # Thẻ trình bày cho user
 
-Dùng khi agent trình bày việc, review đóng việc, hỏi dọn worktree, hoặc báo xong. Mọi thẻ theo một khung, để user quen một kiểu đọc.
+Dùng khi agent trình bày việc, xin duyệt ở cổng duyệt, review đóng việc, hỏi dọn worktree, hoặc báo xong. Mọi thẻ theo một khung, để user quen một kiểu đọc.
 
 ## Nguyên tắc viết
 
 - **Dòng đầu là kết luận**: đọc mỗi dòng đầu cũng biết chuyện gì, cần làm gì.
+- **Giọng nghiệp vụ**: như nhân viên báo cáo sếp — chuyện gì, vì sao đáng làm, làm ra sao, tốn bao nhiêu, rủi ro gì, sếp cần quyết gì. Không phải hai dev bàn kỹ thuật: tên hàm, file, cơ chế chỉ nhắc sơ khi cần, có giải thích.
 - **Thứ tự mục cố định**: Tóm tắt → mục nội dung → Agent sẽ làm → Bạn chọn. Không đổi tên mục, không đảo thứ tự.
 - **Gạch đầu dòng ngắn**: mỗi mục tối đa 3 gạch, mỗi gạch một dòng, một ý.
 - **Không lặp**: ý đã ở mục này thì không nhắc ở mục khác.
 - **Không bịa**: thiếu thông tin thì ghi "chưa rõ"; mục không có nội dung thì bỏ hẳn.
 - **Từ thường trước, mã sau**: tên file, lệnh chỉ khi user cần dùng.
 - **Câu hỏi cuối có lựa chọn đánh số**, để user trả lời một chữ. Thẻ không chờ quyết định thì không có câu hỏi.
-- **Icon chú ý**: luật ở `CLAUDE.md` → **Icon chú ý**. Biểu tượng ở tiêu đề thẻ (📋 ✅ 🧹 🏁) giữ nguyên.
+- **Icon chú ý**: luật ở `CLAUDE.md` → **Icon chú ý**. Biểu tượng ở tiêu đề thẻ (📋 📝 ✅ 🧹 🏁) giữ nguyên.
 - Viết bằng Markdown thật (in đậm, gạch đầu dòng, bảng), không bọc trong khối code.
 
 ## Khung chung
@@ -20,7 +21,7 @@ Dùng khi agent trình bày việc, review đóng việc, hỏi dọn worktree, 
 **[biểu tượng] Loại thẻ · Mã · Tên ngắn**
 Một dòng tóm tắt ý chính
 
-**Mục nội dung** (1–4 mục, gạch đầu dòng)
+**Mục nội dung** (1–5 mục, gạch đầu dòng)
 
 **Agent sẽ làm** (bước đánh số, tối đa 4)
 
@@ -29,7 +30,9 @@ Một dòng tóm tắt ý chính
 
 ## 1. Thẻ việc — trình bày việc tiếp theo
 
-Nguồn: Vấn đề và Xong thì ← Mục tiêu, Bối cảnh, Tiêu chí xong (nếu có); Phạm vi ← Phạm vi; Chi phí và rủi ro ← `size`, `model`, `area`, file trong `highRiskPaths` (`.claude/git-policy.json`).
+Nguồn: Vấn đề và Xong thì ← Mục tiêu, Bối cảnh, Tiêu chí xong (nếu có); Cách giải quyết ← Thiết kế / Kế hoạch; Phạm vi ← Phạm vi; Chi phí và rủi ro ← `size`, `model`/`effort` (skill `todo` → **Model và effort**), `area`, file trong `highRiskPaths` (`.claude/git-policy.json`).
+
+- **Cách giải quyết** nói *cái gì sẽ thay đổi*, mỗi bước một câu đời thường (tối đa 3); **Agent sẽ làm** chỉ nói quy trình (design → cổng duyệt → merge). Việc chưa qua design → ghi "Đề xuất sau pha design: …" bằng hướng đang nghĩ, không bịa bước.
 
 ```
 **📋 Việc tiếp theo · T-023 · Chống các chat đụng nhau (phần 2)**
@@ -39,15 +42,19 @@ Hỏi user trước khi một chat sửa file mà chat khác đang sửa dở.
 - Hai chat có thể sửa cùng một file mà không biết nhau.
 - T-020 mới chặn commit, chưa chặn sửa file.
 
+**Cách giải quyết**
+- Máy ghi lại chat nào đang sửa file nào.
+- Chat khác định sửa đúng file đó → Claude Code dừng lại hỏi trước.
+
 **Xong thì**
 - Sửa trùng file → Claude Code dừng lại hỏi, có tên chat kia và giờ sửa.
 
 **Phạm vi**
-- Làm: máy tự ghi chat nào sửa file nào; hỏi khi trùng; bắt cả sửa bằng shell.
+- Làm: cả sửa bằng công cụ lẫn sửa bằng lệnh shell.
 - Không làm: chặn hẳn; phát hiện hai file khác nhau mâu thuẫn ý.
 
 **Chi phí và rủi ro**
-- Cỡ M, 1–3 phiên Opus.
+- Cỡ M, 1–3 phiên. Đề xuất: Opus · high — Code: Sonnet · medium.
 - Sửa settings (rủi ro cao) → user duyệt trước khi merge.
 
 **Agent sẽ làm**
@@ -142,9 +149,35 @@ Mẫu cho luật `CLAUDE.md` → **Kết thúc lượt** (vị trí, điều ki�
 
 ```
 🏁 Đã xong T-072: PR #97 đã merge.
-➡️ **Tiếp (chat mới, Opus):** gõ `/todo` → T-039: đánh mã việc con, cần `/model opus` vì là việc thiết kế.
+➡️ **Tiếp (chat mới, Opus · high):** gõ `/todo` → T-039: đánh mã việc con, cần `/model opus` vì là việc thiết kế.
 ⏳ Đang dở T-072: 2/3 tiêu chí · bước kế: chờ CI của PR #97 rồi merge.
 ⛔ Chờ bạn T-072: duyệt merge PR #97 (đụng CLAUDE.md)?
 ```
 
 - `n/m` đếm ô đã tick trong **Tiêu chí xong** của file việc, không ước lượng.
+
+## 6. Cổng duyệt — xin duyệt một lần trước khi code
+
+Nguồn: skill `todo` → **Vòng đời và cổng duyệt**. Tóm tắt là phương án đã chọn; Cách giải quyết ← Thiết kế/Kế hoạch bằng lời thường (chi tiết kỹ thuật nằm trong file việc, không chép vào thẻ); Xong thì ← Tiêu chí xong. Còn phương án a/b/c thì thêm mục **Phương án** trước Cách giải quyết, khuyến nghị đứng đầu.
+
+```
+**📝 Cổng duyệt · T-023 · Chống các chat đụng nhau (phần 2)**
+Đề xuất: hỏi trước khi một chat sửa file chat khác đang sửa dở; không chặn hẳn.
+
+**Cách giải quyết**
+- Mỗi lần sửa file, máy ghi lại chat nào sửa.
+- Chat thứ hai định sửa cùng file → dừng lại hỏi, có tên chat kia.
+
+**Xong thì**
+- 4 tiêu chí, kiểm bằng test; 1 tiêu chí bạn tự thử trên app.
+
+**Chi phí và rủi ro**
+- Code: Sonnet · medium, khoảng 1 phiên.
+- Đụng settings (rủi ro cao): agent vẫn tự merge sau khi bạn duyệt ở đây.
+
+**Agent sẽ làm**
+1. Code theo kế hoạch trong file việc, chạy kiểm.
+2. Mở PR, merge khi CI xanh, báo kết quả.
+
+❓ **Bạn chọn:** 1) Duyệt 2) Sửa kế hoạch (nói chỗ cần sửa) 3) Dừng
+```

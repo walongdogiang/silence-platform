@@ -1,7 +1,7 @@
 // Test cho scripts/todo-brief.mjs và scripts/todo-claims.mjs. Chạy: pnpm test:todo
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brief, suggestModel, modelFor, modelHint } from "./todo-brief.mjs";
+import { brief, suggestModel, modelFor, modelHint, suggestEffort, effortFor } from "./todo-brief.mjs";
 import { emptyBook, touchSession, claim, release, doctor, transcriptTail, isStale, holdingLine } from "./todo-claims.mjs";
 
 const t0 = new Date("2026-11-25T10:00:00Z");
@@ -28,8 +28,25 @@ test("field model/model-build ghi đè gợi ý theo type, tách pha suy nghĩ v
   assert.equal(modelFor(t, "plan"), "Opus");
   assert.equal(modelFor(t, "build"), "Sonnet");
   assert.equal(modelFor(t, "verify"), "Sonnet");
-  assert.equal(modelHint(t), "Opus, build Sonnet");
-  assert.equal(modelHint(task("type: feature\nmodel-build:")), "Opus");
+  assert.equal(modelHint(t), "Opus/high, build Sonnet/medium");
+  assert.equal(modelHint(task("type: feature\nmodel-build:")), "Opus/high");
+});
+
+test("T-215 effort: theo model của pha (Opus high, Sonnet medium); field effort/effort-build ghi đè, tách pha", () => {
+  assert.equal(suggestEffort(task("type: feature\nsize: S")), "high");
+  assert.equal(suggestEffort(task("type: docs\nsize: M")), "medium");
+  assert.equal(suggestEffort(task("type: fix\nsize: S")), "medium");
+  assert.equal(suggestEffort(task("type: fix\nsize: S", "## Câu hỏi mở\n\n- [ ] A hay B?\n")), "high");
+  assert.equal(suggestEffort(""), "high");
+  assert.equal(suggestEffort(task("type: docs\neffort: XHigh  # kiến trúc")), "xhigh");
+  assert.equal(suggestEffort(task("type: docs\neffort: max")), "medium", "giá trị lạ thì bỏ qua");
+  assert.equal(suggestEffort(task("type: docs\nmodel: opus")), "high", "trống thì theo model của pha");
+  assert.equal(modelHint(task("type: feature\neffort: xhigh\nmodel-build: sonnet")), "Opus/xhigh, build Sonnet/xhigh", "effort-build trống = như effort");
+  const t = task("type: feature\nmodel: opus\nmodel-build: sonnet\neffort: xhigh\neffort-build: medium");
+  assert.equal(effortFor(t, "plan"), "xhigh");
+  assert.equal(effortFor(t, "verify"), "medium");
+  assert.equal(modelHint(t), "Opus/xhigh, build Sonnet/medium");
+  assert.equal(modelHint(task("type: chore\neffort-build:")), "Sonnet/medium");
 });
 
 test("claim: mỗi phiên một việc, không giới hạn số việc, không lấy việc của phiên khác", () => {
@@ -96,8 +113,8 @@ test("brief: hiện phiên này, ai giữ việc ở Now, gợi ý model cho vi�
   claim(book, "T-001", "other-session", { now: t0, worktree: "D:/wt" });
   const out = brief(md, (p) => files[p] ?? null, { session: "me", book, now: hours(3) });
   assert.match(out, /Phiên này: me/);
-  assert.match(out, /T-001 Việc A \(pha build · tiêu chí 1\/2 · PR #70 · phiên other-se đang giữ, 3 giờ trước · model: Opus\)/);
-  assert.match(out, /Sau đó: T-003 Việc C \(model: Sonnet\)/);
+  assert.match(out, /T-001 Việc A \(pha build · tiêu chí 1\/2 · PR #70 · phiên other-se đang giữ, 3 giờ trước · model: Opus\/high\)/);
+  assert.match(out, /Sau đó: T-003 Việc C \(model: Sonnet\/medium\)/);
   const mine = brief(md, (p) => files[p] ?? null, { session: "other-session", book, now: hours(3) });
   assert.match(mine, /phiên này đang giữ/);
 });
@@ -609,11 +626,11 @@ test("brief: việc cha hiện con k/n, con kế tiếp, model của con kế, c
   const out = brief(md, (p) => files[p] ?? null, { session: "me", book, now: hours(1) });
   assert.match(
     out,
-    /Đang làm \(Now\): T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · T-070\.2 phiên other-se đang giữ, 1 giờ trước · model: Sonnet\)/,
+    /Đang làm \(Now\): T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · T-070\.2 phiên other-se đang giữ, 1 giờ trước · model: Sonnet\/medium\)/,
   );
   assert.match(out, /Sau đó: T-071 Việc khác/, "T-033 còn bị chặn vì T-070.2 chưa tick");
   const md2 = ["## Now", "## Next", row].join("\n");
-  assert.match(brief(md2, (p) => files[p] ?? null, {}), /Việc tiếp theo: T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · model: Sonnet\)/);
+  assert.match(brief(md2, (p) => files[p] ?? null, {}), /Việc tiếp theo: T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · model: Sonnet\/medium\)/);
 });
 
 test("holdingLine: việc con lấy tên từ danh sách con của cha", () => {

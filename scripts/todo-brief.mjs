@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tóm tắt vài dòng việc ở Now / Next trong todo/README.md cho hook SessionStart của Claude Code:
-// mã phiên này, ai đang giữ việc nào (scripts/todo-claims.mjs), việc tiếp theo kèm gợi ý model,
+// mã phiên này, ai đang giữ việc nào (scripts/todo-claims.mjs), việc tiếp theo kèm gợi ý model và effort,
 // master hiện tại và ≤3 sự kiện mới liên quan từ sổ chung (scripts/todo-events.mjs).
 // Stdout được nạp vào ngữ cảnh đầu phiên. Không có todo/ hay lỗi đọc thì im lặng, exit 0.
 // Chạy: node scripts/todo-brief.mjs   (hook truyền JSON có session_id qua stdin)
@@ -131,10 +131,32 @@ export function modelFor(taskMd, phase) {
   return suggestModel(taskMd);
 }
 
-/** Chuỗi gợi ý cho cả việc: "Opus" hoặc "Opus, build Sonnet". */
+const EFFORTS = ["low", "medium", "high", "xhigh"];
+const effortName = (v) => (EFFORTS.includes(String(v ?? "").toLowerCase()) ? String(v).toLowerCase() : null);
+
+/**
+ * Effort tối thiểu cho một pha — skill todo → "Model và effort" (T-215). `effort-build:` (build/verify) rồi `effort:` thắng;
+ * trống thì theo model của pha: Opus high, Sonnet/Haiku medium (model đã gồm luật type/size và field model).
+ * xhigh/low chỉ ghi tay.
+ */
+export function effortFor(taskMd, phase = "design") {
+  const build = effortName(field(taskMd, "effort-build"));
+  if (build && (phase === "build" || phase === "verify")) return build;
+  return effortName(field(taskMd, "effort")) ?? (modelFor(taskMd, phase) === "Opus" ? "high" : "medium");
+}
+
+/** Effort tối thiểu cho pha suy nghĩ (design/plan). */
+export const suggestEffort = (taskMd) => effortFor(taskMd, "design");
+
+/** Model kèm effort cho một pha: "Opus/high". */
+export function hintFor(taskMd, phase) {
+  return `${modelFor(taskMd, phase)}/${effortFor(taskMd, phase)}`;
+}
+
+/** Chuỗi gợi ý cho cả việc: "Opus/high" hoặc "Opus/high, build Sonnet/medium". */
 export function modelHint(taskMd) {
-  const think = suggestModel(taskMd);
-  const build = modelFor(taskMd, "build");
+  const think = hintFor(taskMd, "design");
+  const build = hintFor(taskMd, "build");
   return build === think ? think : `${think}, build ${build}`;
 }
 
@@ -166,7 +188,7 @@ export function brief(md, readTask = () => null, { session = null, book = null, 
     if (!cl && !kidClaims.length && book && inNow) parts.push("chưa phiên nào giữ");
     // Việc cha: model theo việc con kế tiếp (đó là việc sắp làm).
     if (withModel) parts.push(`model: ${modelHint(nxTask || task)}`);
-    else if (inNow && (nxTask || task)) parts.push(`model: ${nxTask ? modelHint(nxTask) : modelFor(task, phase)}`);
+    else if (inNow && (nxTask || task)) parts.push(`model: ${nxTask ? modelHint(nxTask) : hintFor(task, phase)}`);
     return parts.length ? `${it.title} (${parts.join(" · ")})` : it.title;
   };
   const lines = [];
