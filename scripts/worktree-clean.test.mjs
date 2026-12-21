@@ -28,6 +28,12 @@ test("không có commit ngoài main: chỉ dọn khi biết chủ (chủ đã im
   assert.equal(act({ ahead: 0, known: false }), "keep");
 });
 
+test("T-190: worktree trống do chính phiên gọi tạo/đang giữ thì giữ; PR đã merge của chính nó vẫn dọn", () => {
+  assert.equal(act({ ahead: 0, mine: true }), "keep");
+  assert.match(decide({ ...base, ahead: 0, mine: true }).why, /phiên này/);
+  assert.equal(act({ ahead: 3, head: "aaa", mergedHeads: ["aaa"], mine: true }), "remove");
+});
+
 test("không bao giờ dọn: thư mục chính, thư mục phiên đang đứng, có thay đổi chưa commit, chat/việc khác giữ, tách HEAD", () => {
   const merged = { mergedHeads: ["aaa"], ahead: 0 };
   assert.equal(act({ ...merged, isMain: true }), "keep");
@@ -83,4 +89,25 @@ test("isLeftover: chỉ còn thư mục rỗng/node_modules là xác; có file t
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+import { ownership } from "./worktree-clean.mjs";
+
+test("T-190 ownership: chủ là phiên gọi hoặc phiên gọi đang claim worktree → mine; chủ khác chưa im → heldBy", () => {
+  const now = new Date();
+  const recent = now.toISOString();
+  const key = "d:/r/wt/t-1";
+  const book = {
+    claims: {},
+    sessions: {},
+    worktrees: { [key]: { path: "D:/r/wt/T-1", chat: null, session: "S", branch: "chore/T-1-x", lastSeen: recent, state: "running" } },
+  };
+  assert.deepEqual(ownership(book, key, "S"), { heldBy: null, mine: true }, "worktree vừa tạo, chưa claim");
+  assert.equal(ownership(book, key, null).mine, false);
+  assert.match(ownership(book, key, null).heldBy, /chat S/, "không --session: chủ chưa im thì giữ (như cũ)");
+  assert.match(ownership(book, key, "X").heldBy, /chat S/);
+  const claimed = { claims: { "T-1": { session: "S", worktree: "D:/r/wt/T-1" } }, sessions: {}, worktrees: {} };
+  assert.deepEqual(ownership(claimed, key, "S"), { heldBy: null, mine: true }, "phiên gọi đang giữ việc ở worktree này");
+  assert.match(ownership(claimed, key, "X").heldBy, /việc T-1/);
+  assert.deepEqual(ownership({ claims: {}, worktrees: {} }, key, "S"), { heldBy: null, mine: false });
 });

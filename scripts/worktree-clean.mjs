@@ -11,11 +11,12 @@ import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { claimsPath, load, save } from "./todo-claims.mjs";
-import { isIdle, mainRootOf, normPath, toplevelOf, worktreesHome, wtKey } from "./todo-owner.mjs";
+import { isIdle, mainRootOf, normPath, sameOwner, toplevelOf, worktreesHome, wtKey } from "./todo-owner.mjs";
 
 /**
- * Quyết định cho một worktree. `w`: { isMain, isCwd, branch, head, dirty, ahead, mergedHeads, heldBy, known }.
+ * Quyết định cho một worktree. `w`: { isMain, isCwd, branch, head, dirty, ahead, mergedHeads, heldBy, known, mine }.
  * `ahead` = số commit ngoài origin/main (null = không đo được); `mergedHeads` = commit cuối của các PR đã merge của nhánh.
+ * `mine` = phiên gọi (--session) là chủ hoặc đang giữ việc ở worktree này.
  */
 export function decide(w) {
   const keep = (why) => ({ action: "keep", why });
@@ -24,6 +25,9 @@ export function decide(w) {
   if (w.isCwd) return keep("phiên này đang đứng trong đó");
   if (w.heldBy) return keep(`${w.heldBy} đang giữ`);
   if (w.dirty !== false) return keep("còn thay đổi chưa commit (hoặc không đọc được)");
+  // Worktree trống của chính phiên gọi: vừa tạo bằng `todo-claims.mjs worktree`, chưa commit gì (T-190). --session chỉ
+  // để dọn worktree đã merge của mình (pr-merge), không phải worktree đang dùng.
+  if (w.ahead === 0 && w.mine) return keep("phiên này tạo/đang giữ, chưa có commit");
   // Worktree trống không có chủ trong sổ có thể là chat vừa mở (chưa commit): chỉ xoá khi biết chủ và chủ đã im.
   if (w.ahead === 0) return w.known ? { action: "remove", why: "không có commit ngoài origin/main" } : keep("không rõ chủ, có thể chat vừa mở");
   if (w.head && (w.mergedHeads ?? []).includes(w.head)) return { action: "remove", why: "PR đã merge, nhánh không có gì thêm" };
@@ -86,13 +90,18 @@ export function isLeftover(dir) {
   return true;
 }
 
-/** Ai đang giữ worktree này: việc đang nhận hoặc chat chủ chưa im (trừ chính phiên `session`). */
-function heldBy(book, key, session) {
-  const claim = Object.entries(book.claims ?? {}).find(([, c]) => wtKey(c.worktree) === key && c.session !== session);
-  if (claim) return `việc ${claim[0]}`;
+/**
+ * Ai đang giữ worktree này: việc đang nhận hoặc chat chủ chưa im (trừ chính phiên `session`) → `heldBy`;
+ * `mine` = phiên `session` là chủ worktree hoặc đang giữ việc ở đó.
+ */
+export function ownership(book, key, session) {
+  const claims = Object.entries(book.claims ?? {}).filter(([, c]) => wtKey(c.worktree) === key);
   const owner = book.worktrees?.[key];
-  if (owner && owner.session !== session && !isIdle(owner)) return `chat ${String(owner.chat ?? owner.session).slice(0, 8)}`;
-  return null;
+  const mine = !!session && (claims.some(([, c]) => c.session === session) || (!!owner && sameOwner(book, owner, session)));
+  const other = claims.find(([, c]) => c.session !== session);
+  if (other) return { heldBy: `việc ${other[0]}`, mine };
+  if (owner && owner.session !== session && !isIdle(owner)) return { heldBy: `chat ${String(owner.chat ?? owner.session).slice(0, 8)}`, mine };
+  return { heldBy: null, mine };
 }
 
 /**
@@ -120,7 +129,7 @@ export function cleanWorktrees({ onlyBranch = null, session = null, dryRun = fal
       dirty: status === null ? null : status !== "",
       ahead: aheadText === null ? null : Number(aheadText),
       mergedHeads: w.branch ? mergedHeadsOf(mainRoot, w.branch) : [],
-      heldBy: heldBy(book, key, session),
+      ...ownership(book, key, session),
       known: !!book.worktrees?.[key],
     };
     const d = decide(info);
