@@ -822,6 +822,7 @@ const en = {
   "panel.output": "Output",
   "panel.terminal": "Terminal",
   "terminal.startsWithChat": "The terminal starts when this chat runs again (send a message).",
+  "terminal.splitStale": "This chat moved to its own worktree. This terminal is still in the old folder; to follow it, run: cd {cd}",
   "panel.browser": "Agent browser",
   "panel.preview": "Preview",
   "panel.maximize": "Maximize panel",

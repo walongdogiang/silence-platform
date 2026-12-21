@@ -63,12 +63,52 @@ describe("Terminals (fake pty)", () => {
   it("ifMissing keeps a running terminal and its output; starts one when there is none", () => {
     const { t, made } = fake();
     const out: string[] = [];
-    expect(t.start("s1", { cwd: "/w", cols: 80, rows: 24 }, (_id, d) => out.push(d), true)).toBe(true);
-    expect(t.start("s1", { cwd: "/w", cols: 80, rows: 24 }, (_id, d) => out.push(d), true)).toBe(false);
+    expect(t.start("s1", { cwd: "/w", cols: 80, rows: 24 }, (_id, d) => out.push(d), true)).toEqual({ started: true, stale: false });
+    expect(t.start("s1", { cwd: "/w", cols: 80, rows: 24 }, (_id, d) => out.push(d), true)).toEqual({ started: false, stale: false });
     expect(made).toHaveLength(1);
     expect(made[0]!.killed).toBe(false);
     made[0]!.emit("still here");
     expect(out).toEqual(["still here"]);
+  });
+
+  // T-229: a chat split into its own worktree moves its folder; the terminal follows only while unused.
+  it("ifMissing restarts an unused terminal that is in another folder than the chat's", () => {
+    const { t, made } = fake();
+    const out: string[] = [];
+    t.start("s1", { cwd: "/repo", cols: 80, rows: 24 }, (_id, d) => out.push(d), true);
+    expect(t.start("s1", { cwd: "/wt", cols: 90, rows: 20 }, (_id, d) => out.push(d), true)).toEqual({ started: true, stale: false });
+    expect(made).toHaveLength(2);
+    expect(made[0]!.killed).toBe(true);
+    expect(made[1]!.opts).toEqual({ cwd: "/wt", cols: 90, rows: 20 });
+    made[0]!.emit("old");
+    made[1]!.emit("new");
+    expect(out).toEqual(["new"]);
+  });
+
+  it("typing without Enter does not count as using the terminal", () => {
+    const { t, made } = fake();
+    t.start("s1", { cwd: "/repo", cols: 80, rows: 24 }, () => undefined, true);
+    t.write("s1", "ls");
+    t.write("s1", "\x1b[1;1R");
+    expect(t.start("s1", { cwd: "/wt", cols: 80, rows: 24 }, () => undefined, true)).toEqual({ started: true, stale: false });
+    expect(made[0]!.killed).toBe(true);
+  });
+
+  it("ifMissing keeps a terminal that ran a command in another folder and reports it stale", () => {
+    const { t, made } = fake();
+    t.start("s1", { cwd: "/repo", cols: 80, rows: 24 }, () => undefined, true);
+    t.write("s1", "pnpm dev\r");
+    expect(t.start("s1", { cwd: "/wt", cols: 80, rows: 24 }, () => undefined, true)).toEqual({ started: false, stale: true });
+    expect(made).toHaveLength(1);
+    expect(made[0]!.killed).toBe(false);
+  });
+
+  it("a plain restart (no ifMissing) always starts in the new folder, used or not", () => {
+    const { t, made } = fake();
+    t.start("s1", { cwd: "/repo", cols: 80, rows: 24 }, () => undefined);
+    t.write("s1", "x\r");
+    expect(t.start("s1", { cwd: "/wt", cols: 80, rows: 24 }, () => undefined)).toEqual({ started: true, stale: false });
+    expect(made[1]!.opts.cwd).toBe("/wt");
   });
 
   it("resize follows the pane; no terminal fails", () => {

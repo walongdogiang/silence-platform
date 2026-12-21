@@ -3,6 +3,7 @@
 // (its own worktree when the chat was split off). Output streams as `session.event` `terminal`,
 // the same shape the Rust Engine sent, so the renderer is unchanged.
 import { createRequire } from "node:module";
+import path from "node:path";
 
 export interface Pty {
   write(data: string): void;
@@ -66,38 +67,68 @@ function loadNodePty(): NodePty {
   return nodePty;
 }
 
+/** What `start` did. `stale`: a terminal that ran commands was kept in a folder other than the chat's now (T-229). */
+export interface TerminalStart {
+  started: boolean;
+  stale: boolean;
+}
+
+interface Live {
+  pty: Pty;
+  cwd: string;
+  /** The user pressed Enter (or pasted lines) in it: something may be running, so it is never replaced for them. */
+  used: boolean;
+}
+
+/** Same folder, ignoring a trailing slash and (on Windows) letter case. */
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+  return norm(a) === norm(b);
+}
+
 export class Terminals {
-  private readonly byChat = new Map<string, Pty>();
+  private readonly byChat = new Map<string, Live>();
 
   constructor(
     private readonly spawn: SpawnPty = nodePtySpawn,
   ) {}
 
   /**
-   * Start (or restart) the chat's terminal. With `ifMissing`, a running terminal is kept (a chat
-   * the renderer opens again, T-081). Returns whether a new shell was started.
+   * Start (or restart) the chat's terminal. With `ifMissing` (a chat the renderer opens again, T-081;
+   * a chat that moved into its worktree, T-229) a running terminal is kept, unless it sits in another
+   * folder than `opts.cwd` and nothing was run in it: that one is replaced, so `pnpm test` does not
+   * run on the old checkout. One that ran commands stays (a dev server may be running) and comes back
+   * as `stale`.
    */
-  start(sessionId: string, opts: PtyOptions, sink: TerminalSink, ifMissing = false): boolean {
-    if (ifMissing && this.byChat.has(sessionId)) return false;
+  start(sessionId: string, opts: PtyOptions, sink: TerminalSink, ifMissing = false): TerminalStart {
+    const cur = this.byChat.get(sessionId);
+    if (ifMissing && cur) {
+      if (samePath(cur.cwd, opts.cwd)) return { started: false, stale: false };
+      if (cur.used) return { started: false, stale: true };
+    }
     this.stop(sessionId);
-    const p = this.spawn(opts);
-    this.byChat.set(sessionId, p);
-    p.onData((data) => {
-      if (this.byChat.get(sessionId) === p) sink(sessionId, data);
+    const pty = this.spawn(opts);
+    const live: Live = { pty, cwd: opts.cwd, used: false };
+    this.byChat.set(sessionId, live);
+    pty.onData((data) => {
+      if (this.byChat.get(sessionId) === live) sink(sessionId, data);
     });
-    return true;
+    return { started: true, stale: false };
   }
 
   write(sessionId: string, data: string): void {
-    this.get(sessionId).write(data);
+    const live = this.get(sessionId);
+    // Keys alone do not run anything; an Enter does. xterm's own replies (cursor reports) have no Enter.
+    if (/[\r\n]/.test(data)) live.used = true;
+    live.pty.write(data);
   }
 
   /** Follow the pane's size so output wraps at its width (T-080). */
   resize(sessionId: string, cols: number, rows: number): void {
-    this.get(sessionId).resize(cols, rows);
+    this.get(sessionId).pty.resize(cols, rows);
   }
 
-  private get(sessionId: string): Pty {
+  private get(sessionId: string): Live {
     const p = this.byChat.get(sessionId);
     if (!p) throw new Error("no terminal");
     return p;
@@ -111,7 +142,7 @@ export class Terminals {
     const p = this.byChat.get(sessionId);
     if (!p) return;
     this.byChat.delete(sessionId);
-    p.kill();
+    p.pty.kill();
   }
 
   stopAll(): void {

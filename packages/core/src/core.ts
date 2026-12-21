@@ -252,13 +252,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("terminal.start", (p, ctx) => {
     const q = params(p);
     const sid = text(q.session_id, "session_id");
-    const started = terminals.start(
+    const { started, stale } = terminals.start(
       sid,
       { cwd: sessions.cwdOf(sid), cols: termSize(q.cols, 80), rows: termSize(q.rows, 24) },
       (id, data) => ctx.notify("session.event", { session_id: id, event: { type: "terminal", data } }),
       q.if_missing === true,
     );
-    return { ok: true, started };
+    return stale ? { ok: true, started, stale } : { ok: true, started };
   });
   server.register("terminal.write", (p) => {
     const q = params(p);

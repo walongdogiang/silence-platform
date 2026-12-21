@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-21 · T-229 Terminal của chat đi theo worktree khi chat tự tách: chưa gõ lệnh thì mở lại ở worktree, đã chạy lệnh thì giữ và in dòng `cd` · PR #374 · [chi tiết](tasks/archive/T-229-terminal-follows-split.md)
 2026-12-21 · T-243 Ghi chú "Còn hở" của cờ ngắn dính được rà lại từng cờ (`grep -E`, `tar -T`, `rg -g`, `awk -v`): docs đúng, corpus chốt hành vi, không đổi luật chặn · PR #373 · [chi tiết](tasks/archive/T-243-glued-options.md)
 2026-12-20 · T-241 Cờ ngắn dính đường dẫn (`sort -o/tmp/x`, `rg -f/etc/passwd`, `sort -o$HOME/x`) được kiểm như đường dẫn sau dấu cách, `curl -d@.env` bị chặn như `-d @.env`; `sed -es/a/b/`, `cut -d/`, `sort -t/` giữ tầng cũ · PR #369 · [chi tiết](tasks/archive/T-241-glued-short-option.md)
 2026-12-20 · T-238 Dấu `=` trong đường dẫn không còn làm mất phần đầu: `type C:\x\a=b` hỏi, `rm -rf C:\Users\me\x=y` chặn cứng, `/p:OutDir=C:\x` và `--define=OUT=C:\x` được kiểm · PR #367 · [chi tiết](tasks/archive/T-238-equals-in-paths.md)
