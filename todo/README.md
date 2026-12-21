@@ -22,7 +22,6 @@ Mã tiếp theo: T-252
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-194 Gắn tay PR tạo ngoài chat vào chat · [chi tiết](tasks/T-194-attach-pr.md)
 
 
 

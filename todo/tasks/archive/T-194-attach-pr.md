@@ -2,7 +2,7 @@
 id: T-194
 title: Gắn tay PR tạo ngoài chat vào chat
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [core, studio, docs]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-101]
 branch: feat/T-194-attach-pr
-pr:
+pr: 389
 created: 2026-12-12
 updated: 2026-12-22
 ---
