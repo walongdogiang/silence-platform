@@ -2,7 +2,7 @@
 id: T-251
 title: Dọn nhánh renderer chỉ Engine Rust dùng
 type: chore
-status: in-progress
+status: done
 phase: verify
 area: [studio]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: chore/T-251-renderer-dead-branches
-pr:
+pr: 390
 created: 2026-12-22
 updated: 2026-12-22
 ---
