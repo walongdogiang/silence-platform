@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-230-expired-note-order
-pr: PR_NUM
+pr: 380
 created: 2026-12-21
 updated: 2026-12-21
 ---
