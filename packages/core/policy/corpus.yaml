@@ -373,3 +373,18 @@
 - { cmd: "(Get-Content ~/.ssh/id_rsa).Length", tier: ask, code: SECRET_READ }
 - { cmd: "(ls).Count; Remove-Item -Recurse C:\\Windows\\x", tier: block, code: FS_DELETE_SYSTEM }
 - { cmd: "(ls).Count > C:\\x\\out.txt", tier: ask, code: FS_OUTSIDE_WS }
+
+# --- a comma-separated value: each piece is checked as a path (T-242) ---
+- { cmd: "Get-Content a.txt,C:\\x\\secret", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-Content a.txt ,C:\\x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-Content -Path:a.txt,C:\\x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Get-Content a.txt,.env", tier: ask, code: SECRET_READ }
+- { cmd: "tsc --rootDirs=.,C:\\x", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Remove-Item -Recurse src,C:\\Windows", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Remove-Item -Recurse -Path src,C:\\Users\\me", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "docker run --mount type=bind,source=C:\\x,target=/y img", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "eslint --ext .ts,.tsx src", tier: logged, code: BUILD_TEST }
+- { cmd: "Select-Object -Property Name,Length", tier: auto, code: READ_CMD }
+- { cmd: "npm test -- --reporter=dot,json", tier: logged, code: BUILD_TEST }
+- { cmd: "git log --pretty=format:%h,%an", tier: auto, code: GIT_READ }
+- { cmd: "cat src/a.txt,src/b.txt", tier: auto, code: READ_CMD }

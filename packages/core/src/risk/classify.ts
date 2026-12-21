@@ -552,6 +552,16 @@ function looksLikePath(t0: string): boolean {
   );
 }
 
+/**
+ * The pieces of a comma-separated value (`a.txt,C:\x` → `a.txt`, `C:\x`); empty when it has no comma (T-242). PowerShell passes an array that way
+ * (`Get-Content -Path a,b`), and a whole value such as `a.txt,C:\x\secret` would read as one path inside the workspace. An empty piece is dropped, and so is
+ * one that starts with `%` but is no `%VAR%` (`git log --pretty=format:%h,%an`).
+ */
+function commaPieces(val: string): string[] {
+  if (!val.includes(",")) return [];
+  return val.split(",").filter((s) => s !== "" && (!s.startsWith("%") || /^%[^%]+%/.test(s)));
+}
+
 /** `rg -g` is left out on purpose: its glob can name a secret (`-g.env`) and `tar -T`/`-C`/`-X` take real paths (T-243).
  * Short options whose first letter takes a pattern or a separator, not a path: `sort -t/`, `sed -es/a/b/`, `cut -d/`, `awk -F/`, `grep -e/api/` (T-241). Keyed by program. */
 const GLUED_NOT_PATH: Record<string, string> = { sed: "e", grep: "e", rg: "e", awk: "F", cut: "d", sort: "t" };
@@ -960,6 +970,8 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       // A short option with its value glued on (`sort -o/tmp/x`, `curl -d@.env`) is checked as that value too, whatever the `=` and `:` forms above did (T-241).
       const glued = gluedValue(t, progName);
       if (glued !== null && !values.includes(glued)) values.push(glued);
+      // A comma-separated list (`Get-Content a.txt,C:\x`, `--rootDirs=.,C:\x`): each piece is a value of its own too (T-242).
+      for (const val of [...values]) for (const piece of commaPieces(val)) if (!values.includes(piece)) values.push(piece);
       for (const val of values) {
         // A value after `=` or `-Path:` is never a switch; a bare `/x` is one only for programs that take switches (T-237).
         if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti))) continue;
