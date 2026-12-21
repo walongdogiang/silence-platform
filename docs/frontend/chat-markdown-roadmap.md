@@ -14,7 +14,7 @@ Cố ý **chưa** làm — mở lại khi cần.
 
 - [x] Render Markdown an toàn trên `Turn.ai.text` (streaming; fence chưa đóng).
 - [x] Không bật HTML thô; chặn XSS / `javascript:` links; chặn ảnh từ xa.
-- [x] Khối ` ```svg ` vẽ thành hình minh hoạ trong chat (`VisualBlock`; `SYSTEM` mục Visuals; eval X24 sơ đồ, X25 tranh). Ô chờ "Drawing…" đúng tỉ lệ khi stream; không header, `<title>` làm caption + alt; cao ≤ 400px, tranh tràn mép; mã SVG ẩn sau menu ⋯ (Copy mã / Xem mã mở bên dưới); lightbox Lưu PNG 2x / SVG.
+- [x] Khối ` ```svg ` vẽ thành hình minh hoạ trong chat (`VisualBlock`; từng có mục Visuals trong `SYSTEM` của Engine Rust, đã xoá; eval X24 sơ đồ, X25 tranh). Ô chờ "Drawing…" đúng tỉ lệ khi stream; không header, `<title>` làm caption + alt; cao ≤ 400px, tranh tràn mép; mã SVG ẩn sau menu ⋯ (Copy mã / Xem mã mở bên dưới); lightbox Lưu PNG 2x / SVG.
 - [ ] Hình minh hoạ P2: gợi ý chỉnh thành chip bấm được; phiên bản v1/v2 của cùng hình; Lưu vào workspace (qua diff duyệt).
 - [x] Ảnh trong chat: hover một cụm Chỉnh sửa / Copy / Tải / ⋯ (`ImageFrame`); trình chỉnh sửa toàn màn hình (`ImageEditor`): phác hoạ, chữ, khung, mũi tên, ghim bình luận có toạ độ `viewBox` → Gửi cho agent (đính PNG + prompt).
 - [ ] Gỡ nền / Xóa vật thể trong trình chỉnh sửa: cần model sửa ảnh (đang "not wired yet").
@@ -26,7 +26,7 @@ Cố ý **chưa** làm — mở lại khi cần.
 - [x] Syntax highlight trong code fence (`syntax.ts`, tokenizer Monaco, màu `--syn-*`).
 - [x] Copy từng code block riêng (`CopyButton` trong `CodeView.tsx`).
 - [x] Khối ```diff render như diff (vạch màu, số dòng, tô phần chữ đổi).
-- [x] Thẻ xin quyền: tô đoạn nguy hiểm trong lệnh theo `risk.segments` (lõi), tìm nguyên văn (`risk.hosts` của Engine Rust: lõi không gửi); client không tự đoán (`chat.md` → "Card xin quyền").
+- [x] Thẻ xin quyền: tô đoạn nguy hiểm trong lệnh theo `risk.segments` (lõi), tìm nguyên văn; client không tự đoán (`chat.md` → "Card xin quyền").
 - [ ] Thẻ xin quyền: duyệt nhiều yêu cầu cùng lúc (hàng đợi thẻ, "Cho phép tất cả" có kiểm soát).
 
 ## Agent / protocol (không redesign sớm)

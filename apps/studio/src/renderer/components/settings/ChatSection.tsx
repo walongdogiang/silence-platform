@@ -7,7 +7,7 @@ import { cliName } from "../../reviewView";
 import type { CliId, ModelInfo, ReviewStats } from "../../types";
 import { CLIS } from "../Composer";
 import { ReviewersEditor } from "../ReviewersEditor";
-import { Segmented, SettingRow, Switch } from "./SettingRow";
+import { Segmented, SettingRow } from "./SettingRow";
 
 /** Settings → Chat: how agent turns are shown and how chats get their names. */
 export function ChatSection(props: { prefs: Prefs; onPrefs: (next: Prefs) => void }) {
@@ -34,9 +34,6 @@ export function ChatSection(props: { prefs: Prefs; onPrefs: (next: Prefs) => voi
           onChange={(responseStyle) => set({ responseStyle })}
           options={RESPONSE_STYLES.map((v) => ({ id: v, label: t(`chat.style.${v}`) }))}
         />
-      </SettingRow>
-      <SettingRow id="chat-title" label={t("chat.autoTitle")} desc={t("chat.autoTitle.desc")} badge={t("set.costBadge")}>
-        <Switch label={t("chat.autoTitle")} checked={p.autoTitle} onChange={(autoTitle) => set({ autoTitle })} />
       </SettingRow>
       <SettingRow id="chat-review" label={t("chat.review")} desc={t("chat.review.desc")} badge={t("set.costBadge")}>
         <Segmented label={t("chat.review")} value={p.autoReview} onChange={(autoReview) => set({ autoReview })} options={AUTO_REVIEWS.map((v) => ({ id: v, label: t(`chat.review.${v}`) }))} />

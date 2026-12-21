@@ -8,7 +8,7 @@ import { DiffTable } from "./CodeView";
 
 const PREVIEW_ROWS = 14;
 
-/** File ảnh dạng chữ (SVG) xem trước được ngay từ nội dung đề xuất, chưa cần Apply. */
+/** File ảnh dạng chữ (SVG) xem trước được ngay từ nội dung sau sửa (`after`). */
 export function isSvgPath(p: string): boolean {
   return /\.svg$/i.test(p);
 }
@@ -63,15 +63,12 @@ export function DiffStat(props: { added: number; removed: number }) {
 
 export function DiffCard(props: {
   diff: Diff;
-  onApply?: () => void;
-  /** Undo for a written edit; left out, the card only says the edit was written (undo is Rewind). */
-  onReject?: () => void;
   onShow: () => void;
   /** Bấm ảnh xem trước (SVG) → lightbox. */
   onOpenImage?: (images: string[], index: number) => void;
   /** Folders the path is shown relative to (worktree first, then workspace); full path in the tooltip. */
   roots?: (string | undefined)[];
-  /** The edit is already merged into this branch: Undo here would not reach it, so it is hidden. */
+  /** The edit is already merged into this branch: the footer says to undo it there with git. */
   mergedInto?: string;
 }) {
   const t = useT();
@@ -157,32 +154,14 @@ export function DiffCard(props: {
         <p className="diff-card-empty">{t("diff.noContentChange")}</p>
       )}
 
-      {diff.applied ? (
-        // The core already wrote the file: no Apply/Reject, Undo only when the caller can write `before` back.
-        <footer className="diff-card-foot">
-          <span className="diff-card-applied">
-            <Check size={14} aria-hidden />
-            {t("diff.applied")}
-          </span>
-          {props.mergedInto ? (
-            <span className="muted diff-card-merged">{t("diff.undoMerged", { base: props.mergedInto })}</span>
-          ) : props.onReject ? (
-            <button type="button" className="perm-btn perm-ghost sm" onClick={props.onReject} title={t("diff.undoTip")}>
-              {t("diff.undo")}
-            </button>
-          ) : null}
-        </footer>
-      ) : (
-        <footer className="diff-card-foot">
-          <button type="button" className="perm-btn perm-ghost sm" onClick={props.onReject}>
-            {t("common.reject")}
-          </button>
-          <button type="button" className="perm-btn perm-allow sm" onClick={props.onApply}>
-            <Check size={14} aria-hidden />
-            {t("common.apply")}
-          </button>
-        </footer>
-      )}
+      {/* The core writes every edit before it sends the diff; undo is Rewind (T-034). */}
+      <footer className="diff-card-foot">
+        <span className="diff-card-applied">
+          <Check size={14} aria-hidden />
+          {t("diff.applied")}
+        </span>
+        {props.mergedInto ? <span className="muted diff-card-merged">{t("diff.undoMerged", { base: props.mergedInto })}</span> : null}
+      </footer>
     </section>
   );
 }

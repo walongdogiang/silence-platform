@@ -1595,10 +1595,9 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 .perm-risk-caution { --risk-c: var(--warning); }
 .perm-risk-danger, .perm-risk-hard_block { --risk-c: var(--error); }
-/* Pieces of the real command the core / Engine flagged (`permMarks`): segments and unknown hosts. */
+/* Pieces of the real command the core flagged (`permMarks`, from `risk.segments`). */
 .perm-mark { --mark-c: var(--warning); border-radius: 3px; padding: 0 1px; background: color-mix(in srgb, var(--mark-c) 18%, transparent); color: color-mix(in srgb, var(--mark-c) 70%, var(--text-primary)); }
 .perm-mark-danger { --mark-c: var(--error); }
-.perm-mark-net { --mark-c: var(--info); }
 .perm-mark span, .perm-mark * { color: inherit; }
 .perm-tool { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--text-muted); }
 .perm-main { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 4px; }
@@ -3897,10 +3896,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   margin: 8px 0 4px;
   font-size: 12px;
   opacity: 0.8;
-}
-.perm-hosts {
-  margin: 0 0 6px;
-  padding-left: 18px;
 }
 .perm-esc-desc {
   margin: 4px 0 8px;

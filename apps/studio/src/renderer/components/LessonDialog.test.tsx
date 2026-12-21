@@ -68,7 +68,7 @@ describe("Record a lesson button", () => {
   const pane = (onLesson?: () => void) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatPane lines={lines} plan={null} perm={null} diff={null} sessionId="s" hasSession wsName="demo" onApprovePlan={noop} onRevisePlan={noop} onAllow={noop} onDeny={noop} onApplyDiff={noop} onRejectDiff={noop} onShowDiff={noop} onLesson={onLesson} />
+        <ChatPane lines={lines} plan={null} perm={null} diff={null} sessionId="s" hasSession wsName="demo" onApprovePlan={noop} onRevisePlan={noop} onAllow={noop} onDeny={noop} onShowDiff={noop} onLesson={onLesson} />
       </LangContext.Provider>,
     );
   it("is in the answer footer only when the core can take lessons", () => {
