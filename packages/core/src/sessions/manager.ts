@@ -1242,7 +1242,7 @@ export class SessionManager {
       // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
       if (remote) {
         this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e) });
-        this.emit(s, this.finishTurn(s, "error"));
+        this.finishTurn(s, "error");
       }
       throw e;
     }
@@ -1262,7 +1262,7 @@ export class SessionManager {
       this.emit(next.s, { type: "trace", event: "dequeued", detail: {} });
       void next.start().catch((e) => {
         this.emit(next.s, { type: "error", message: e instanceof Error ? e.message : String(e) });
-        this.emit(next.s, this.finishTurn(next.s, "error"));
+        this.finishTurn(next.s, "error");
       });
     }
   }
@@ -1393,7 +1393,7 @@ export class SessionManager {
     if (this.o.backends[s.backend]?.info.capabilities.decide !== "callback") await ready;
     // Stopped while the turn was being prepared: the CLI never gets the message (T-110).
     if (s.aborted) {
-      this.emit(s, this.finishTurn(s, "interrupted"));
+      this.finishTurn(s, "interrupted");
       return;
     }
     try {
@@ -1570,7 +1570,7 @@ export class SessionManager {
       await this.o.log.append(s.id, { type: "session.move", cwd: s.cwd, turn: s.turn, from });
       this.emit(s, { type: "worktree_split", folder: s.cwd, worktree: publicWorktree(wt) });
       if (s.aborted) {
-        this.emit(s, this.finishTurn(s, "interrupted"));
+        this.finishTurn(s, "interrupted");
         return;
       }
       let text = splitContinueText({ from, to: s.cwd, dirty });
@@ -1590,7 +1590,7 @@ export class SessionManager {
       const detail = e instanceof Error ? e.message : String(e);
       this.track(this.o.audit.append({ session: s.id, kind: "worktree.split_failed", detail: { reason: detail } }));
       this.emit(s, { type: "error", message: `Could not move this chat to its own worktree: ${detail}`, error: { code: "worktree_split_failed", retryable: false, detail } });
-      this.emit(s, this.finishTurn(s, "error"));
+      this.finishTurn(s, "error");
     }
   }
 
@@ -1637,7 +1637,7 @@ export class SessionManager {
       const i = this.queue.findIndex((q) => q.s === s);
       if (i >= 0) this.queue.splice(i, 1);
       s.queued = false;
-      this.emit(s, this.finishTurn(s, "interrupted"));
+      this.finishTurn(s, "interrupted");
       return { ok: true };
     }
     this.denyPending(s);
@@ -2788,7 +2788,12 @@ export class SessionManager {
     if (pr) void this.o.prs?.link(s.id, pr).catch(() => undefined);
   }
 
-  private finishTurn(s: Session, stop: string): ClientEvent {
+  /**
+   * Ends the turn and tells clients: `done`, then the close of every card the turn left waiting (T-230). The
+   * order matters: Studio writes the "approval expired" note when `done` finds the card still open, so a close
+   * that came first (and a render between the two events) lost the note.
+   */
+  private finishTurn(s: Session, stop: string): void {
     void this.o.prs?.turnEnded(s.id).catch(() => undefined);
     if (s.openTurn !== undefined) {
       const turn = s.openTurn;
@@ -2805,9 +2810,10 @@ export class SessionManager {
     s.sent = false;
     s.verifyRound = 0;
     s.verifyFiles = [];
-    this.denyPending(s);
+    const closed = this.cancelPending(s);
+    this.emit(s, { type: "done", stop });
+    this.announceClosed(s, closed);
     queueMicrotask(() => this.pump());
-    return { type: "done", stop };
   }
 
   /**
@@ -2855,7 +2861,7 @@ export class SessionManager {
       const plan = cfg ? planChecks(cfg, changed) : null;
       if (!cfg || !plan || (!plan.commands.length && !plan.pairErrors.length)) {
         if (await this.reviewTurn(s, true)) return;
-        this.emit(s, this.finishTurn(s, s.aborted ? "interrupted" : stop));
+        this.finishTurn(s, s.aborted ? "interrupted" : stop);
         return;
       }
       const checks: CheckResult[] = plan.pairErrors.map((e) => ({ command: "pairs", ok: false, ms: 0, output: e }));
@@ -2883,11 +2889,11 @@ export class SessionManager {
         return; // the fix turn ends in another turn.end, which checks again
       }
       if (await this.reviewTurn(s, ok)) return;
-      this.emit(s, this.finishTurn(s, s.aborted ? "interrupted" : stop));
+      this.finishTurn(s, s.aborted ? "interrupted" : stop);
     } catch (e) {
       this.emit(s, { type: "error", message: `verify failed to run: ${e instanceof Error ? e.message : String(e)}` });
       if (s.review) await this.closeReview(s).catch(() => {});
-      this.emit(s, this.finishTurn(s, s.aborted ? "interrupted" : stop));
+      this.finishTurn(s, s.aborted ? "interrupted" : stop);
     }
   }
 
@@ -3186,16 +3192,25 @@ export class SessionManager {
 
   /** Expire every waiting card (turn ended, Stop, chat closed): each becomes a deny, never an allow (T-107). */
   private denyPending(s: Session): void {
+    this.announceClosed(s, this.cancelPending(s));
+  }
+
+  /** The cancelling half of `denyPending`: every waiting card is denied; returns the ids to announce. */
+  private cancelPending(s: Session): { perms: string[]; questions: string[] } {
     s.cardGen++;
-    const permIds = [...s.pending.keys()];
-    const questionIds = [...s.questions.keys()];
+    const perms = [...s.pending.keys()];
+    const questions = [...s.questions.keys()];
     for (const p of s.pending.values()) p.resolve("expired");
     s.pending.clear();
     for (const q of s.questions.values()) q.resolve(null);
     s.questions.clear();
-    // Clients close the cards the core ended on its own (T-193).
-    for (const id of permIds) this.emit(s, { type: "permission_expired", request_id: id });
-    for (const id of questionIds) this.emit(s, { type: "question_resolved", request_id: id });
+    return { perms, questions };
+  }
+
+  /** Clients close the cards the core ended on its own (T-193). */
+  private announceClosed(s: Session, closed: { perms: string[]; questions: string[] }): void {
+    for (const id of closed.perms) this.emit(s, { type: "permission_expired", request_id: id });
+    for (const id of closed.questions) this.emit(s, { type: "question_resolved", request_id: id });
   }
 
   private async record(s: Session, call: ToolCall, v: Verdict | null, level: Level | "error", action: "allow" | "deny", by: DecisionBy, extra: Record<string, unknown> = {}): Promise<void> {
@@ -3374,10 +3389,11 @@ export class SessionManager {
         if (s.review) {
           void this.closeReview(s)
             .catch(() => {})
-            .then(() => this.emit(s, this.finishTurn(s, stop)));
+            .then(() => this.finishTurn(s, stop));
           return null;
         }
-        return this.finishTurn(s, stop);
+        this.finishTurn(s, stop);
+        return null;
       }
       case "error":
         if (ev.code === "quota_exhausted" && s.running) s.quotaOut = true;
