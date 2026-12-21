@@ -255,8 +255,10 @@ describe("decisions in a session", () => {
     core.server.attach(a);
     const client = new RpcClient(b);
     const cards: Array<{ request_id: string; risk: Record<string, unknown>; preview?: unknown }> = [];
+    const events: Array<{ type: string; event?: string; detail?: unknown }> = [];
     client.onNotification((m, p) => {
       const ev = (p as { event: { type: string } }).event;
+      if (m === "session.event") events.push(ev);
       if (m === "session.event" && ev.type === "permission") cards.push(ev as never);
     });
     const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, unattended });
@@ -272,7 +274,7 @@ describe("decisions in a session", () => {
       await client.call("session.permission", { session_id, request_id: card.request_id, decision });
       return card;
     };
-    return { client, session_id, decide, answer, nextCard, home, project, ws };
+    return { client, session_id, decide, answer, nextCard, home, project, ws, events };
   }
 
   it("a deny rule beats Bypass; an allow rule runs a yellow call but never a red one", async () => {
@@ -316,6 +318,35 @@ describe("decisions in a session", () => {
     await expect(first).resolves.toEqual({ action: "allow" });
     expect(JSON.parse(readFileSync(path.join(t.ws, ".claude", "settings.local.json"), "utf8"))).toEqual({ permissions: { allow: ["Bash(npm install:*)"] } });
     await expect(t.decide("Bash", { command: "npm install react" })).resolves.toEqual({ action: "allow" });
+  });
+
+  it("Always allow / Always deny with a broken settings.local.json run or refuse once, leave the file alone and say why (T-206)", async () => {
+    const t = await setup("auto");
+    const file = path.join(t.ws, ".claude", "settings.local.json");
+    const broken = '{ "env": { "KEY": "sk-secret-123" }, "permissions": { "allow": [ ';
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, broken);
+    const failed = () => t.events.filter((e) => e.type === "trace" && e.event === "rule_save_failed");
+
+    const allowed = t.decide("Bash", { command: "npm install lodash" });
+    await t.answer("allow_always");
+    await expect(allowed).resolves.toEqual({ action: "allow" });
+    expect(readFileSync(file, "utf8")).toBe(broken);
+    expect(failed()).toHaveLength(1);
+    expect(failed()[0]!.detail).toEqual({ behavior: "allow", rule: "Bash(npm install:*)", file, reason: "invalid_json" });
+    // Nothing of the file leaks into the event (a JSON error message quotes part of it).
+    expect(JSON.stringify(failed()[0])).not.toContain("sk-secret");
+    // Nothing was remembered: the next call asks again.
+    const again = t.decide("Bash", { command: "npm install react" });
+    await t.answer("allow_once");
+    await expect(again).resolves.toEqual({ action: "allow" });
+
+    const denied = t.decide("Bash", { command: "npm install left-pad" });
+    await t.answer("deny_always");
+    await expect(denied).resolves.toMatchObject({ action: "deny" });
+    expect(readFileSync(file, "utf8")).toBe(broken);
+    expect(failed()).toHaveLength(2);
+    expect(failed()[1]!.detail).toMatchObject({ behavior: "deny", file, reason: "invalid_json" });
   });
 
   it("a write card carries the file and its before/after, not just the raw input", async () => {

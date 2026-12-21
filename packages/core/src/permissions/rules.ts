@@ -300,16 +300,29 @@ export async function addRule(file: string, behavior: RuleBehavior, text: string
   await writeFile(file, header + stringifyYaml(doc), "utf8");
 }
 
+/** `addClaudeRule` refused a settings file that is not a JSON object: nothing was written (T-206). */
+export class RuleFileError extends Error {
+  readonly reason = "invalid_json" as const;
+  constructor(readonly file: string) {
+    super(`${file} is not valid JSON`);
+  }
+}
+
 /**
  * Add a rule to a Claude settings file (`permissions.allow|deny`), keeping every other key. Refuses
- * a file that is not valid JSON rather than overwrite it.
+ * a file that is not valid JSON rather than overwrite it (`RuleFileError`, which never quotes the file).
  */
 export async function addClaudeRule(file: string, behavior: RuleBehavior, text: string): Promise<void> {
   const cur = await readMaybe(file);
   let doc: Record<string, unknown> = {};
   if (cur !== null && cur.trim()) {
-    const parsed = JSON.parse(cur.replace(/^﻿/, "")) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${file} is not a JSON object`);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cur.replace(/^﻿/, ""));
+    } catch {
+      throw new RuleFileError(file);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new RuleFileError(file);
     doc = parsed as Record<string, unknown>;
   }
   const perms = doc.permissions && typeof doc.permissions === "object" && !Array.isArray(doc.permissions) ? (doc.permissions as Record<string, unknown>) : {};
