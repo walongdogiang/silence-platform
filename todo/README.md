@@ -22,7 +22,6 @@ Mã tiếp theo: T-249
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-248 `git log --format=%h,%s` hỏi thừa (`%` chỉ là đường dẫn khi có dạng `%TEN%`) + `awk -v OFS=/` (gộp T-244) · [chi tiết](tasks/T-248-percent-separator-values.md)
 
 
 

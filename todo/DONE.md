@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-22 · T-248 + T-244 `git log --format=%h,%s` tự chạy và `awk -v OFS=/` không còn bị gắn đọc ngoài workspace: `%` chỉ là đường dẫn khi có dạng `%BIEN%`, `/` sau `=` là dấu tách với awk · PR #383 · [chi tiết](tasks/archive/T-248-percent-separator-values.md)
 2026-12-21 · T-242 Danh sách ngăn bằng dấu phẩy không còn lọt luật đường dẫn: `Get-Content a.txt,C:\x\secret` hỏi, `Remove-Item -Recurse src,C:\Windows` bị chặn; mỗi mảnh sau dấu phẩy được xét như một đường dẫn riêng · PR #382 · [chi tiết](tasks/archive/T-242-comma-values.md)
 2026-12-21 · T-206 "Luôn cho phép" khi `.claude/settings.local.json` hỏng: lệnh chạy một lần (hoặc bị từ chối một lần với "Luôn từ chối"), file không bị ghi đè, chat báo lý do bằng mã (không lộ nội dung file); thêm e2e `rule-save-failed` · PR #381 · [chi tiết](tasks/archive/T-206-always-allow-broken-settings.md)
 2026-12-21 · T-230 Test e2e `approval-expired` hết chập chờn: AI giả chờ 500 ms xem lệnh đầu có bị dừng mềm để chuyển worktree không, máy bận thì thẻ chưa hiện đã chết; nới thành 4 giây. Lõi cũng gửi `done` trước khi đóng thẻ để Studio còn thấy thẻ mà ghi "hết hạn" · PR #380 · [chi tiết](tasks/archive/T-230-approval-expired-flaky.md)

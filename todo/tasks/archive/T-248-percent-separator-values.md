@@ -2,7 +2,7 @@
 id: T-248
 title: Bớt hỏi thừa ở git log --format=%h,%s và awk -v OFS=/
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core, docs]
 size: S
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: []
 branch: fix/T-248-percent-separator-values
-pr:
+pr: 383
 created: 2026-12-22
 updated: 2026-12-22
 ---
@@ -58,9 +58,13 @@ updated: 2026-12-22
 - [x] Không lỏng đi: `sort -o%TEMP%\x`, `type %USERPROFILE%\.ssh\id_rsa`, `awk … C:\x\a.txt`, `tar … --directory=/` vẫn hỏi; `rm -rf /` vẫn chặn; `git log --pretty=format:%h,%an` vẫn auto — kiểm: corpus xanh → 38 pass
 - [x] Typecheck + toàn bộ test lõi ở máy (đổi luật kiểm lệnh) — kiểm: `pnpm --filter @silence/core typecheck`, `pnpm --filter @silence/core test` → typecheck sạch; 759 pass, 20 skip
 - [x] Docs — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] `ci-ok` xanh trên PR — kiểm: `gh pr view <n> --json statusCheckRollup`
+- [x] `ci-ok` xanh trên PR — kiểm: `gh pr view 383 --json statusCheckRollup` → ci-ok SUCCESS (commit 779c38c); commit sau chỉ đổi `todo/`
 
 ## Nhật ký
 
 ### 2026-12-22 · bước 0 · Sonnet
 - Kế hoạch đã duyệt ở plan mode (Yes, and use auto mode); gồm sửa `docs/security/permissions.md`.
+
+### 2026-12-22 · verify · Sonnet
+- Phát hiện: `git log --format=%C(auto)%h,%s` không dùng được làm ca corpus vì bộ tách lệnh coi `(auto)` là cú pháp động (UNKNOWN_COMMAND); bỏ ca đó, giữ `%h,%s` và `%h%n%s`.
+- Phát hiện: không có công cụ PR của app (`mcp__ccd_pr__*`) trong phiên này nên không bật Auto-fix.
