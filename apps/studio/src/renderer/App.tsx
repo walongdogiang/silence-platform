@@ -48,7 +48,7 @@ import { isImagePath, readWorkspaceImage } from "./workspaceImages";
 import { routeText, type SessionMode } from "./modes";
 import { LangContext, translator } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
-import { imagesFromFiles, supportsImages, threadsForStorage } from "./pastedImages";
+import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
@@ -792,12 +792,12 @@ export function App() {
     }
     let stale = false;
     window.silence
-      .rpc("session.context", { session_id: sessionId, mode, model })
+      .rpc("session.context", { session_id: sessionId })
       .then((r) => {
         if (!stale) setContextUsage(r as ContextUsage);
       })
       .catch(() => {
-        // Engine restart → session cũ không còn; session mới được tạo ở lượt gửi kế tiếp.
+        // Lõi khởi động lại → session cũ không còn; session mới được tạo ở lượt gửi kế tiếp.
         if (!stale) setContextUsage(null);
       });
     return () => {
@@ -958,10 +958,10 @@ export function App() {
     setThreads((xs) => xs.map((t) => (t.id === activeThreadId ? syncThread(t, lines, sessionId) : t)));
   }, [lines, sessionId, activeThreadId]);
 
-  // Tiêu đề AI (như ChatGPT/Claude): một lần, sau khi lượt đầu có câu trả lời. Lỗi thì giữ tiêu đề tạm.
-  // Lõi chạy: chat lấy tên Claude tự đặt (`chat.title` → `session.title`, không gọi model) nên không theo công tắc.
+  // Tên chat: một lần, sau khi lượt đầu có câu trả lời, lấy tên Claude tự đặt (`chat.title` → `session.title`,
+  // không gọi model; T-251 gỡ công tắc Settings vì nó không còn tác dụng). Lỗi thì giữ tiêu đề tạm.
   useEffect(() => {
-    if (busy || !activeThreadId || (!prefs.autoTitle && !coreOn)) return;
+    if (busy || !activeThreadId) return;
     const t = threads.find((x) => x.id === activeThreadId);
     if (!t || t.titleSource === "ai" || t.titleSource === "user") return;
     if (titleRequestedRef.current.has(t.id)) return;
@@ -969,7 +969,7 @@ export function App() {
     if (!ex) return;
     titleRequestedRef.current.add(t.id);
     void requestTitle(t.id, sessionId, ex.user, ex.reply);
-  }, [busy, activeThreadId, lines, threads, sessionId, prefs.autoTitle, coreOn]);
+  }, [busy, activeThreadId, lines, threads, sessionId]);
 
   useEffect(() => {
     if (activeThreadId) return;
@@ -1126,7 +1126,7 @@ export function App() {
         setPlanFor(sid || sessionIdRef.current, ev.markdown);
         if (!here) flagBg();
       } else if (ev.type === "diff") {
-        const fileDiff = { path: ev.path, before: ev.before, after: ev.after, applied: ev.applied === true };
+        const fileDiff = { path: ev.path, before: ev.before, after: ev.after };
         tr.files = [...tr.files.filter((f) => f.path !== ev.path), fileDiff];
         // Thread nền: file vẫn vào checkpoint của lượt (track của session đó); không bật diff lên thread đang xem.
         if (here) setChatDiff({ sessionId: sid, diff: fileDiff });
@@ -1232,7 +1232,7 @@ export function App() {
           return [...withMeta, { kind: "error", message: ev.message, info: ev.error }];
         });
         const logLine = ev.error
-          ? `[error] ${ev.error.code}${ev.error.status ? ` (HTTP ${ev.error.status})` : ""}: ${ev.error.detail}`
+          ? `[error] ${ev.error.code}: ${ev.error.detail}`
           : `[error] ${ev.message}`;
         setOutputLog((xs) => [...xs.slice(-199), logLine]);
         endRunFor(sid);

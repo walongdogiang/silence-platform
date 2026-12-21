@@ -28,30 +28,14 @@ function patternText(perm: Perm, pattern: string): string {
   return perm.name === "shell" ? `"${pattern}"` : pattern;
 }
 
-/** Host chưa có trong allowlist mà thẻ hỏi (lệnh mạng ở chế độ Tự chủ). */
-export function permHosts(perm: Perm | null): string[] {
-  return perm?.risk?.hosts ?? [];
-}
-
 /** Thẻ leo thang (bị chặn nhiều lần liền): Engine đặt `risk.escalation`. */
 export function permEscalation(perm: Perm | null) {
   return perm?.risk?.escalation ?? null;
 }
 
-/** `a.io, b.io +2` — danh sách host gọn cho nhãn nút. */
-export function hostsText(hosts: string[], max = 2): string {
-  if (hosts.length <= max) return hosts.join(", ");
-  return `${hosts.slice(0, max).join(", ")} +${hosts.length - max}`;
-}
-
 /** Nhãn 2 nút nhớ; `null` khi Engine không cho nhớ (lệnh nguy hiểm, pipeline…). */
 export function scopeLabels(perm: Perm | null, t: T): { session: string; workspace: string } | null {
   if (!perm) return null;
-  const hosts = permHosts(perm);
-  if (hosts.length) {
-    const what = hostsText(hosts);
-    return { session: t("perm.allowHostSession", { what }), workspace: t("perm.allowHostWorkspace", { what }) };
-  }
   const p = rememberPattern(perm);
   if (!p) return null;
   const what = patternText(perm, p);
@@ -104,23 +88,23 @@ function shortCommand(perm: Perm): boolean {
 
 /**
  * One line only for a low-risk shell command the core lets us remember: not red, has `allow_rule`,
- * one line of at most 80 characters, at most one reason, no hosts, no file change to review, no countdown.
+ * one line of at most 80 characters, at most one reason, no file change to review, no countdown.
  * Rust Engine cards (no `level`) are always full.
  */
 export function permLayout(perm: Perm): PermLayout {
   const r = perm.risk;
   if (!r?.level || r.level === "danger" || r.level === "hard_block") return "full";
-  if (!r.allow_rule || perm.preview || r.hosts?.length || r.escalation || r.countdown_s || !shortCommand(perm)) return "full";
+  if (!r.allow_rule || perm.preview || r.escalation || r.countdown_s || !shortCommand(perm)) return "full";
   const codes = new Set(r.reasons.length ? r.reasons.map((x) => x.code) : (r.codes ?? []));
   return codes.size > 1 ? "full" : "compact";
 }
 
-/** A highlighted stretch of the real command, `[start, end)`. `net` = a host not allowlisted yet. */
-export type PermMark = { start: number; end: number; level: "caution" | "danger" | "net"; codes: string[] };
+/** A highlighted stretch of the real command, `[start, end)`. */
+export type PermMark = { start: number; end: number; level: "caution" | "danger"; codes: string[] };
 
 /**
- * Where to highlight the command, only from what the core / Engine sent: `risk.segments` (non-safe
- * ones, found in order, each search starting after the previous match) and `risk.hosts`. A piece that
+ * Where to highlight the command, only from what the core sent: `risk.segments` (non-safe
+ * ones, found in order, each search starting after the previous match). A piece that
  * is not found verbatim is skipped, never guessed. A mark covering the whole command says nothing
  * (the level badge already does), so it is dropped. Overlaps keep the earlier mark.
  */
@@ -136,10 +120,6 @@ export function permMarks(text: string, risk: PermissionRisk | undefined): PermM
     from = at + piece.length;
     if (s.level === "safe") continue;
     found.push({ start: at, end: at + piece.length, level: s.level === "caution" ? "caution" : "danger", codes: s.codes });
-  }
-  for (const h of risk.hosts ?? []) {
-    const at = h ? text.indexOf(h) : -1;
-    if (at >= 0) found.push({ start: at, end: at + h.length, level: "net", codes: [] });
   }
   const whole = text.trim();
   const lead = text.indexOf(whole);

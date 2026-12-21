@@ -10,21 +10,6 @@ export const MAX_IMAGE_SIDE = 2048;
 
 export type PasteResult = { images: string[]; error?: string };
 
-/** Protocol đầu tiên Engine nhận `images` trên `session.prompt`; Engine cũ bỏ qua trường này im lặng. */
-export const IMAGES_MIN_PROTOCOL = "0.1.7";
-
-/** `version` (từ `ping`) có nhận ảnh không. So từng số `a.b.c`; thiếu / lạ → không. */
-export function supportsImages(version: unknown): boolean {
-  if (typeof version !== "string" || !/^\d+(\.\d+)*$/.test(version)) return false;
-  const a = version.split(".").map(Number);
-  const b = IMAGES_MIN_PROTOCOL.split(".").map(Number);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const d = (a[i] ?? 0) - (b[i] ?? 0);
-    if (d !== 0) return d > 0;
-  }
-  return true;
-}
-
 async function readAsDataUrl(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let bin = "";

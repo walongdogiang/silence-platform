@@ -104,8 +104,8 @@ export type ChatThread = {
   started?: boolean;
 };
 
-/** `applied`: Engine already wrote the file (Balanced) — card offers Undo, not Apply/Reject. */
-export type Diff = { path: string; before: string; after: string; applied?: boolean };
+/** An edit the core already wrote (it sends every `diff` after writing, T-034). */
+export type Diff = { path: string; before: string; after: string };
 /** `risk`: tier + reasons from the Risk Engine (docs/security/permissions.md). */
 /** `session_id`: session đang chờ duyệt — card chỉ hiện ở thread của session đó, không mất khi đổi tab. */
 export type Perm = { session_id: string; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview };

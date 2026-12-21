@@ -6,7 +6,7 @@ describe("prefs", () => {
     expect(normalizePrefs(undefined)).toEqual(DEFAULT_PREFS);
     expect(normalizePrefs("nope")).toEqual(DEFAULT_PREFS);
     expect(
-      normalizePrefs({ transcript: "loud", codeFontSize: 99, autoTitle: "yes", retentionDays: 5, codeFont: "   " }),
+      normalizePrefs({ transcript: "loud", codeFontSize: 99, closeToTray: "yes", retentionDays: 5, codeFont: "   " }),
     ).toEqual(DEFAULT_PREFS);
   });
 

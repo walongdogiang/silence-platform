@@ -1,5 +1,5 @@
 import Editor, { DiffEditor, type DiffOnMount, type OnMount } from "@monaco-editor/react";
-import { Check, FileCode2, X } from "lucide-react";
+import { FileCode2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { summarizeDiff } from "../diffSummary";
 import { useT, type MsgKey } from "../i18n";
@@ -53,9 +53,7 @@ export function DiffPane(props: {
   /** Worktree and workspace folders: the header shows the path inside them. */
   roots?: (string | undefined)[];
   language: string;
-  onApply?: () => void;
-  onReject?: () => void;
-  /** Đóng panel (nếu đang có diff chờ duyệt thì chỉ ẩn, thẻ Diff trong chat vẫn còn). */
+  /** Đóng panel (đang có diff thì chỉ ẩn, thẻ Diff trong chat vẫn còn). */
   onClose?: () => void;
   onReviewTab?: (t: ReviewTab) => void;
   /** Đổi mỗi lần user bấm mở diff từ thẻ trong chat: đưa về tab Changes. */
@@ -172,17 +170,6 @@ export function DiffPane(props: {
                 {sum && <DiffStat added={sum.added} removed={sum.removed} />}
                 <span className="diff-filehead-actions">
                   {target && <VsCodeButton root={target.root} path={target.path} line={lineInView} />}
-                  {props.diff && props.onReject && (
-                    <button type="button" className="perm-btn perm-ghost sm" onClick={props.onReject}>
-                      {t("common.reject")}
-                    </button>
-                  )}
-                  {props.diff && props.onApply && (
-                    <button type="button" className="perm-btn perm-allow sm" onClick={props.onApply}>
-                      <Check size={14} aria-hidden />
-                      {t("common.apply")}
-                    </button>
-                  )}
                 </span>
               </div>
             )}

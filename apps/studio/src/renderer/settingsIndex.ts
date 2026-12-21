@@ -75,7 +75,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "code-minimap", section: "appearance", label: "code.minimap", desc: "code.minimap.desc", keywords: "minimap editor" },
   { id: "chat-view", section: "chat", label: "chat.view", desc: "chat.view.desc", keywords: "transcript thinking verbose tool" },
   { id: "chat-style", section: "chat", label: "chat.style", desc: "chat.style.desc", keywords: "style concise explanatory output" },
-  { id: "chat-title", section: "chat", label: "chat.autoTitle", desc: "chat.autoTitle.desc", keywords: "title rename chat" },
   { id: "chat-new-pick", section: "chat", label: "chat.newPick", desc: "chat.newPick.desc", keywords: "default model effort thinking claude codex agy opus new chat" },
   { id: "chat-review", section: "chat", label: "chat.review", desc: "chat.review.desc", keywords: "review codex cross check bug" },
   { id: "chat-new-reviewers", section: "chat", label: "chat.newReviewers", desc: "chat.newReviewers.desc", keywords: "review reviewer codex claude agy model openai anthropic google privacy" },
