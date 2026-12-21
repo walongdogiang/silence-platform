@@ -72,7 +72,7 @@ Nguyên tắc: bóc lớp vỏ chỉ để **nâng** mức (chặn lệnh bên t
 - [x] Luật quyền và dữ liệu mẫu không vỡ — kiểm: `pnpm --filter @silence/core exec vitest run src/permissions src/risk` → 195 pass
 - [x] Typecheck lõi — kiểm: `pnpm --filter @silence/core typecheck` → 0 lỗi
 - [x] Docs bảo mật nói đúng hành vi mới — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] Test lõi xanh — kiểm: `ci-ok` của PR
+- [x] Test lõi xanh — kiểm: `ci-ok` của PR #392 → xanh (lần chạy lại; lần đầu đỏ vì `api/remote.test.ts` chập chờn, không liên quan)
 
 ## Phát sinh
 
