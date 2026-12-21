@@ -3,8 +3,11 @@ packages:
   - packages/protocol
   - packages/core
 
-# pnpm 10 skips dependency install scripts unless listed here.
-onlyBuiltDependencies:
-  - electron
-  - esbuild
-  - node-pty
+# pnpm 11+ runs no dependency install script unless its package is allowed here
+# (true = may run, false = never run, no warning). Unlisted packages with scripts fail the install.
+allowBuilds:
+  # Electron >= 42 has no install script (`ensure:electron` downloads the binary); kept so a
+  # future version that brings one back still installs.
+  electron: true
+  esbuild: true
+  node-pty: true
