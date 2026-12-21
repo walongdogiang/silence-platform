@@ -2,7 +2,8 @@
 // Ported from the Rust Engine (removed in T-035). It never tries to fully understand a shell: it splits a
 // command line into segments (`|`, `;`, `&&`, `||`, `&`, newline, `(`, `)`, `{`, `}`), keeps quoted
 // text together and flags constructs it cannot see through (`$(…)`, backtick subshells, process
-// substitution). Anything flagged is classified at least `ask` by the caller.
+// substitution). Anything flagged is classified at least `ask` by the caller. A PowerShell property read
+// glued to a closing paren (`(…).Lines`) is dropped, not taken for a program (T-246).
 
 export interface Segment {
   /** Words with surrounding quotes removed. `tokens[0]` is the program (if any). */
@@ -20,6 +21,14 @@ export interface Parsed {
 }
 
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
+
+/**
+ * What may follow a `)` as a property read: `.Lines`, `.LastWriteTime.Year`, glued to the paren and ending the
+ * expression (end of line, or a pipe, `;`, `&`, `)`, `}`, `>`). A call (`.Delete()`), an index (`[0]`), a variable name
+ * (`.$x`) or more words (`.Length -gt 0`) do not match, so they stay a word of their own that the classifier asks about
+ * (T-246). Bash and cmd.exe reject a word glued to `)` as a syntax error, so nothing runs there; PowerShell reads it as a member.
+ */
+const PROPERTY_READ = /^(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?=[ \t\r]*(?:$|[|;&)}>\n]))/;
 
 export function parse(cmd: string): Parsed {
   const p: Parsed = { segments: [], dynamic: false, redirects: [] };
@@ -112,10 +121,17 @@ export function parse(cmd: string): Parsed {
       case "\r":
         endWord();
         break;
+      case ")":
+        endWord();
+        endSegment();
+        if (next === ".") {
+          const read = PROPERTY_READ.exec(chars.slice(i + 1).join(""));
+          if (read) i += Array.from(read[0]).length;
+        }
+        break;
       case "\n":
       case ";":
       case "(":
-      case ")":
       case "{":
       case "}":
         endWord();

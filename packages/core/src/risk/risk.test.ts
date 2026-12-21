@@ -38,6 +38,20 @@ describe("command parser", () => {
     expect(toks("Get-ChildItem | ForEach-Object { Remove-Item $_ -Recurse }")[2]).toEqual(["Remove-Item", "$_", "-Recurse"]);
   });
 
+  it("drops a property read after a closing paren, not a call or an index (T-246)", () => {
+    expect(toks("(Get-Content f | Measure-Object -Line).Lines")).toEqual([["Get-Content", "f"], ["Measure-Object", "-Line"]]);
+    expect(toks("((Get-Content a).Lines).Count")).toEqual([["Get-Content", "a"]]);
+    expect(toks("(Get-Item a).LastWriteTime.Year | Write-Output")).toEqual([["Get-Item", "a"], ["Write-Output"]]);
+    expect(toks("(ls).Count; (ls).Length")).toEqual([["ls"], ["ls"]]);
+    expect(toks("(Get-Item a).Delete()")).toEqual([["Get-Item", "a"], [".Delete"]]);
+    expect(toks("(Get-Item a).Delete ()")).toEqual([["Get-Item", "a"], [".Delete"]]);
+    expect(toks("(Get-Item a)[0]")).toEqual([["Get-Item", "a"], ["[0]"]]);
+    expect(toks("(Get-Item a).$x")).toEqual([["Get-Item", "a"], [".$x"]]);
+    expect(toks("(Get-Item a).Length -gt 0")).toEqual([["Get-Item", "a"], [".Length", "-gt", "0"]]);
+    expect(toks('("(x).y")')).toEqual([["(x).y"]]);
+    expect(parse("(ls).Count > out.txt").redirects).toEqual(["out.txt"]);
+  });
+
   it("collects redirects and ignores null devices", () => {
     const p = parse("npm test > out.log 2>&1");
     expect(p.segments.map((s) => s.tokens)).toEqual([["npm", "test"]]);
