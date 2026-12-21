@@ -74,7 +74,7 @@ Thứ tự kiểm ở lõi:
 - [x] Typecheck lõi xanh — kiểm: `pnpm --filter @silence/core typecheck` → 0 lỗi
 - [x] Studio typecheck + vitest xanh (có test câu lỗi và mục menu) — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` → 0 lỗi; `pnpm --filter @silence/studio test` → 99 file, 665 pass
 - [x] Spec, rule, codemap cập nhật — kiểm: `pnpm check:docs` → OK 32 file; `pnpm check:rules` → OK 6 rule
-- [ ] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR
+- [x] Test lõi toàn bộ xanh — kiểm: `ci-ok` của PR #389 → xanh (dedcda4)
 - [ ] (user) Trên Studio: ⋯ của một chat → Attach PR… → dán link một PR của repo → huy hiệu hiện; dán link repo khác → thấy câu lỗi
 
 ## Phát sinh
