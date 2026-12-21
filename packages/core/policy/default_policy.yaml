@@ -576,10 +576,11 @@ never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_W
 taint_codes: [NET_ACCESS, NET_DOWNLOAD_EXEC, MCP_CALL, MCP_READ]
 # Programs whose first non-flag argument is part of the remembered pattern (`npm install *`).
 subcommand_programs: [git, npm, pnpm, yarn, bun, cargo, pip, pip3, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
-# Workspace files only the Engine may write.
+# Files the agent may never write or delete (POLICY_TAMPER): permission config and the core's approval ledgers.
 policy_files: [".silence/permissions.json", ".silence/policy.yaml", ".silence/policy.toml", ".silence/network.json", ".silence/permissions.yaml", "silence/core/repo-config-approvals.jsonl", "silence/core/verify-approvals.jsonl"]
 
-# --- Autonomous mode (sandbox Ready): who decides, see docs/security/permissions.md ---------
+# --- Left over from the Rust Engine's Autonomous mode (removed in T-035). Only tests read the three keys below
+# (`never_escalate`'s `Verdict.neverEscalate()` has no caller); they stay because `risk/policy.ts` requires every key. ---
 # Codes a sandboxed run makes safe enough to skip the question. A call whose verdict has any
 # tier>=ask code outside this list (and outside never_escalate) still asks. NET_ACCESS only counts
 # when every host is allowlisted; FS_DELETE only when the turn has a git snapshot to undo from.

@@ -21,6 +21,7 @@ Mã tiếp theo: T-249
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+- T-207 Dọn chữ cũ còn nhắc Engine Rust · [chi tiết](tasks/T-207-rust-engine-leftovers.md)
 
 
 
@@ -59,7 +60,6 @@ Mã tiếp theo: T-249
 - T-215 [kit] Thẻ việc, cổng duyệt và file task ghi cả effort (low/medium/high/xhigh) cạnh model cho design và build (field `effort:` / `effort-build:`); user nhờ ở T-214 · model: sonnet
 - T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
-- T-207 Dọn chữ cũ còn nhắc Engine Rust: comment `taint_codes` trong policy, `risk-catalog`, `threat-model`, `backlog`, `composer.md`, `App.tsx`, protocol index (từ T-105) · model: sonnet
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-017 [điện thoại, tạm ngưng] 4.4 Hướng dẫn `tailscale serve`: bật HTTPS ở trang quản trị Tailscale, `tailscale serve --bg 47615`, điền địa chỉ ở Settings → Phone (các bước đã chạy thật 2026-12-12)

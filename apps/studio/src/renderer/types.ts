@@ -132,7 +132,7 @@ export type ErrorCode =
   | "CLI_LIMIT"
   | "UNKNOWN";
 
-/** Lỗi lượt đã chuẩn hóa ở Engine. `detail` đã lọc secret + cắt ngắn. */
+/** Lỗi lượt đã chuẩn hóa ở lõi. `detail` đã lọc secret + cắt ngắn. */
 export type ErrorInfo = {
   code: ErrorCode | string;
   status?: number;
