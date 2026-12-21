@@ -552,7 +552,8 @@ function looksLikePath(t0: string): boolean {
   );
 }
 
-/** Short options whose first letter takes a pattern or a separator, not a path: `sort -t/`, `sed -es/a/b/`, `cut -d/`, `awk -F/`, `grep -e/api/` (T-241). Keyed by program. */
+/** `rg -g` is left out on purpose: its glob can name a secret (`-g.env`) and `tar -T`/`-C`/`-X` take real paths (T-243).
+ * Short options whose first letter takes a pattern or a separator, not a path: `sort -t/`, `sed -es/a/b/`, `cut -d/`, `awk -F/`, `grep -e/api/` (T-241). Keyed by program. */
 const GLUED_NOT_PATH: Record<string, string> = { sed: "e", grep: "e", rg: "e", awk: "F", cut: "d", sort: "t" };
 
 /**
