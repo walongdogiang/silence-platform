@@ -45,7 +45,7 @@ Không còn khoá policy, kiểu protocol, field adapter và thẻ UI mà chỉ 
 - [x] Toàn bộ test lõi xanh ở máy một lần — kiểm: `pnpm --filter @silence/core test` → 758 pass, 20 skip
 - [x] Studio typecheck + vitest — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test` → tsc sạch; 662 pass
 - [x] `pnpm check:docs` và `pnpm check:rules` xanh → OK 32 file; OK 6 rule
-- [ ] `ci-ok` xanh trên PR — kiểm: `gh pr view 387`
+- [x] `ci-ok` xanh trên PR — kiểm: `gh pr checks 387` → ci-ok pass (core + tsc + vitest 3m39s, e2e 4m43s, docs-check); commit sau chỉ đổi `todo/`
 
 ## Phát sinh
 
