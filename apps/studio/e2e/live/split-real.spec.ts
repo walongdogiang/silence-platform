@@ -4,7 +4,8 @@ import { expect, test } from "@playwright/test";
 import { launchStudio, openNewChat, type Studio } from "../fixtures";
 
 // T-228 by hand, real Claude (Haiku, a few short turns): two questions do not split; the third asks for a change
-// and the chat moves to its own worktree in the same turn, where the file is changed.
+// and the chat moves to its own worktree in the same turn, where the file is changed. The chat's terminal
+// (opened before, nothing run in it) follows into the worktree (T-229).
 let studio: Studio | undefined;
 test.afterEach(async () => {
   await studio?.dispose();
@@ -25,13 +26,20 @@ test("real Claude: questions stay in the repo, the first change moves the chat t
   const banner = win.getByRole("note").filter({ hasText: "Own worktree" });
   const idle = win.getByRole("button", { name: "Send" });
 
-  await composer.fill("Without changing anything: what is the first line of README.md? Answer in one short sentence.");
+  await composer.fill("Without changing anything: what is the first line of README.md? Use only the Read tool, no shell commands. Answer in one short sentence.");
   await composer.press("Enter");
   await expect(idle).toBeVisible({ timeout: 120_000 });
-  await composer.fill("Without changing anything: how many lines does README.md have? Answer in one short sentence.");
+  await composer.fill("Without changing anything: how many lines does README.md have? Use only the Read tool, no shell commands. Answer in one short sentence.");
   await composer.press("Enter");
   await expect(idle).toBeVisible({ timeout: 120_000 });
   await expect(banner).toHaveCount(0);
+
+  // T-229: open the chat's terminal while it still reads in the repo; nothing is run in it.
+  await win.keyboard.press("Control+J");
+  const terminalTab = win.getByRole("tab", { name: "Terminal", exact: true });
+  if (await terminalTab.isVisible()) await terminalTab.click();
+  const rows = win.locator(".xterm-rows");
+  await expect(rows).toContainText("PS ", { timeout: 30_000 });
 
   await composer.fill("Now append the line 'hello from the split test' to the end of README.md.");
   await composer.press("Enter");
@@ -50,4 +58,10 @@ test("real Claude: questions stay in the repo, the first change moves the chat t
   expect(where.split(path.sep)).toContain("worktrees");
   expect(readFileSync(path.join(where, "README.md"), "utf8")).toContain("hello from the split test");
   expect(existsSync(where)).toBe(true);
+
+  // T-229: the unused terminal moved with the chat: its shell is now in the worktree.
+  await win.locator(".xterm").click();
+  await win.keyboard.type("echo $PWD");
+  await win.keyboard.press("Enter");
+  await expect(rows).toContainText(path.basename(where), { timeout: 30_000 });
 });
