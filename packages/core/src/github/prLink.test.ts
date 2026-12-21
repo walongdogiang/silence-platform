@@ -1,5 +1,6 @@
 // T-101 end to end in the core: a chat's `gh pr create` links the PR it prints, `pr.list` subscribes the
 // caller to `pr.changed`, a turn's end re-reads the chat's open PRs, deleting the chat unlinks it.
+import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -39,6 +40,7 @@ function setup() {
     home: tmp("prl-home-"),
     gh: async (args) => {
       ghCalls.push(args);
+      if (args[2]?.endsWith("/pull/404")) throw new Error("GraphQL: Could not resolve to a PullRequest with the number of 404.");
       return JSON.stringify({ number: 7, title: "feat: badge", state, isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: [], additions: 3, deletions: 1 });
     },
     sessions: { backends: { claude: backend }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("prl-claude-"), deleteBackend: async () => {} },
@@ -91,6 +93,35 @@ describe("PRs linked to chats (T-101)", () => {
     await t.client.call("session.delete", { session_ids: [sid] });
     await t.until(() => t.changes.at(-1)?.length === 0);
     expect((await t.client.call<{ prs: PrInfo[] }>("pr.list")).prs).toEqual([]);
+    t.core.prs.stop();
+  });
+});
+
+describe("PRs attached by hand (T-194)", () => {
+  it("attaches a PR of the chat folder's GitHub repo, refuses other links and stores nothing for them", async () => {
+    const t = setup();
+    const ws = tmp("prl-repo-");
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: ws, stdio: "ignore" });
+    git("init", "-q");
+    git("remote", "add", "origin", "https://github.com/acme/app.git");
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: ws });
+    await t.client.call("pr.list");
+    const attach = (url: string, session_id = sid) => t.client.call<{ ok: boolean; reason?: string; repos?: string[]; already?: true }>("pr.attach", { session_id, url });
+
+    await expect(attach("acme/app#7")).resolves.toEqual({ ok: false, reason: "invalid_url" });
+    await expect(attach("https://github.com/other/lib/pull/7")).resolves.toEqual({ ok: false, reason: "other_repo", repos: ["acme/app"] });
+    await expect(attach("https://github.com/acme/app/pull/404")).resolves.toEqual({ ok: false, reason: "not_found" });
+    expect((await t.client.call<{ prs: PrInfo[] }>("pr.list")).prs).toEqual([]);
+
+    await expect(attach("github.com/acme/app/pull/7/files")).resolves.toMatchObject({ ok: true, pr: { url: URL, number: 7, title: "feat: badge", sessions: [sid] } });
+    await t.until(() => t.changes.at(-1)?.[0]?.url === URL);
+    await expect(attach(URL)).resolves.toMatchObject({ ok: true, already: true });
+    expect((await t.client.call<{ prs: PrInfo[] }>("pr.list")).prs).toHaveLength(1);
+
+    const plain = tmp("prl-plain-");
+    const { session_id: other } = await t.client.call<{ session_id: string }>("session.create", { workspace: plain });
+    await expect(attach(URL, other)).resolves.toEqual({ ok: false, reason: "no_repo" });
+    await expect(attach(URL, "nope")).resolves.toEqual({ ok: false, reason: "no_folder" });
     t.core.prs.stop();
   });
 });

@@ -17,7 +17,7 @@ import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
-import { PrWatch, type GhRun } from "./github/prs.js";
+import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult } from "./github/prs.js";
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { defaultSlots, type CredentialSlot } from "./accounts/slots.js";
@@ -190,6 +190,21 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("pr.list", async (_p, ctx) => {
     localOnly(ctx);
     return { prs: await prs.subscribe(ctx.notify) };
+  });
+  // A PR opened outside the chat, attached by hand (T-194): one github.com PR link of a repo among the chat
+  // folder's GitHub remotes, that gh can read. Refusals are results (the UI shows a sentence per reason).
+  server.register("pr.attach", async (p, ctx): Promise<PrAttachResult> => {
+    localOnly(ctx);
+    const q = params(p);
+    const sessionId = text(q.session_id, "session_id");
+    const found = typeof q.url === "string" ? parsePrInput(q.url) : null;
+    if (!found) return { ok: false, reason: "invalid_url" };
+    const { folder } = await sessions.folder({ session_id: sessionId });
+    if (!folder) return { ok: false, reason: "no_folder" };
+    const repos = await readGithubRepos(folder);
+    if (!repos.length) return { ok: false, reason: "no_repo" };
+    if (!repos.some((r) => r.toLowerCase() === found.repo.toLowerCase())) return { ok: false, reason: "other_repo", repos };
+    return prs.attach(sessionId, found);
   });
   server.register("session.context", (p) => sessions.context(p));
   server.register("models.list", (p) => sessions.models(p));

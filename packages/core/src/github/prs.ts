@@ -37,6 +37,8 @@ export const PR_QUIET_MS = 15 * 60_000;
 export const PR_QUIET_AFTER_MS = 24 * 3_600_000;
 const GH_TIMEOUT_MS = 20_000;
 const FIELDS = "number,title,state,isDraft,mergeable,statusCheckRollup,additions,deletions";
+/** `attach` also asks for GitHub's own spelling of the link, the book's key (a pasted `Acme/App` is `acme/app`). */
+const ATTACH_FIELDS = `${FIELDS},url`;
 
 /** Canonical URL of the first PR link in `text`, or null. */
 export function firstPrUrl(text: string): { url: string; repo: string; number: number } | null {
@@ -46,6 +48,44 @@ export function firstPrUrl(text: string): { url: string; repo: string; number: n
   const number = Number(m[3]);
   return { url: `https://github.com/${repo}/pull/${number}`, repo, number };
 }
+
+/**
+ * A PR link the user pasted (T-194): the whole text must be one github.com PR link. `https://` may be left
+ * out, `www.` and `http://` are accepted, a tab (`/files`), `?…` or `#…` after the number is dropped.
+ */
+export function parsePrInput(text: string): { url: string; repo: string; number: number } | null {
+  let t = text.trim();
+  if (!t || /\s/.test(t)) return null;
+  t = t.replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, "https://github.com/");
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?:[/?#].*)?$/.test(t)) return null;
+  return firstPrUrl(t);
+}
+
+/** `owner/repo` of every GitHub remote in `git remote -v` output (https, ssh, `git@github.com:`), first seen first. */
+export function githubRepos(remotes: string): string[] {
+  const out: string[] = [];
+  for (const line of remotes.split(/\r?\n/)) {
+    const m = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?(?:\s|$)/i.exec(line);
+    if (!m) continue;
+    const repo = `${m[1]}/${m[2]}`;
+    if (!out.some((r) => r.toLowerCase() === repo.toLowerCase())) out.push(repo);
+  }
+  return out;
+}
+
+/** GitHub repos of the folder's git remotes (`upstream` too, so a PR from a fork into the original counts); [] when not a repo. */
+export function readGithubRepos(dir: string): Promise<string[]> {
+  return new Promise((resolve) => {
+    execFile("git", ["remote", "-v"], { cwd: dir, timeout: GH_TIMEOUT_MS, windowsHide: true }, (err, stdout) => resolve(err ? [] : githubRepos(stdout)));
+  });
+}
+
+/** Why `pr.attach` refused a link (`PrAttachResult` of `packages/protocol`). */
+export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
+export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };
+
+/** gh's answer for a PR or repo that does not exist (or that this account cannot see). */
+const GH_NOT_FOUND = /could not resolve to a|not found|HTTP 404/i;
 
 /**
  * The PR a finished shell call opened, or null. Only `gh pr create` counts: a `gh pr view` or a `gh pr list`
@@ -240,6 +280,42 @@ export class PrWatch {
     await this.read([found.url]);
   }
 
+  /**
+   * The user attached `found` to a chat by hand (T-194; the caller checked the link and the repo). Unlike
+   * `link`, the PR is read first and only a PR gh can read enters the book: a mistyped number never shows a
+   * badge that cannot be removed. Already linked to this chat: nothing is read.
+   */
+  async attach(sessionId: string, found: { url: string; repo: string; number: number }): Promise<PrAttachResult> {
+    await this.ready;
+    const had = this.prs.get(found.url);
+    if (had?.sessions.includes(sessionId)) return { ok: true, pr: { ...had, sessions: [...had.sessions] }, already: true };
+    let raw: string;
+    try {
+      raw = await this.gh(["pr", "view", found.url, "--json", ATTACH_FIELDS]);
+    } catch (e) {
+      if (e instanceof GhError && e.missing) return { ok: false, reason: "gh_missing" };
+      return { ok: false, reason: GH_NOT_FOUND.test(e instanceof Error ? e.message : String(e)) ? "not_found" : "gh_failed" };
+    }
+    const view = parseView(raw);
+    if (!view) return { ok: false, reason: "gh_failed" };
+    const key = canonicalUrl(raw) ?? found;
+    const now = this.now();
+    // Merged into a record a drain may be reading right now: its other chats stay.
+    let pr = this.prs.get(key.url);
+    if (pr?.sessions.includes(sessionId)) return { ok: true, pr: { ...pr, sessions: [...pr.sessions] }, already: true };
+    if (pr) pr.sessions.push(sessionId);
+    else {
+      pr = { url: key.url, repo: key.repo, number: key.number, title: "", state: "open", draft: false, conflict: false, checks: "none", additions: 0, deletions: 0, sessions: [sessionId], linked_at: now };
+      this.prs.set(key.url, pr);
+    }
+    for (const k of VIEW_KEYS) (pr as Record<string, unknown>)[k] = view[k];
+    pr.checked_at = now;
+    delete pr.error;
+    this.schedule(pr, view.unknown, true, now);
+    this.changed();
+    return { ok: true, pr: { ...pr, sessions: [...pr.sessions] } };
+  }
+
   /** A turn of this chat ended: its open PRs may have been pushed to or merged. */
   async turnEnded(sessionId: string): Promise<void> {
     await this.ready;
@@ -358,6 +434,16 @@ export class PrWatch {
         await rename(tmp, this.o.file);
       })
       .catch(() => undefined);
+  }
+}
+
+/** GitHub's own link of the PR in a `gh pr view --json url` answer, or null. */
+function canonicalUrl(raw: string): { url: string; repo: string; number: number } | null {
+  try {
+    const url = (JSON.parse(raw) as { url?: unknown }).url;
+    return typeof url === "string" ? parsePrInput(url) : null;
+  } catch {
+    return null;
   }
 }
 
