@@ -33,6 +33,7 @@ import { PR_TONE, prKind, prTip, type PrKind } from "../prBadge";
 import type { PrInfo } from "../types";
 import {
   archiveItem,
+  attachPrItem,
   ChatMenu,
   copyMarkdownItem,
   copySessionIdItem,
@@ -410,6 +411,8 @@ export function ChatHistoryPanel(props: {
   prs?: Record<string, PrInfo[]>;
   /** Open a PR's page (the badge was clicked). */
   onOpenPr?: (url: string) => void;
+  /** ⋯ → Attach PR… (T-194): attach a PR opened outside the chat; missing = the core is off. */
+  onAttachPr?: (id: string) => void;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -467,6 +470,7 @@ export function ChatHistoryPanel(props: {
       });
     items.push(renameItem(tr, done(() => startRename(t))));
     if (props.onFork) items.push(forkItem(tr, props.forkDisabled, done(() => props.onFork?.(t.id))));
+    if (props.onAttachPr) items.push(attachPrItem(t, tr, done(() => props.onAttachPr?.(t.id))));
     items.push(
       "divider",
       copyMarkdownItem(tr, done(() => copy(t.id, threadMarkdown({ title: shownTitle(t.title, tr), lines: t.lines })))),
