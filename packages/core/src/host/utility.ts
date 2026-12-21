@@ -5,6 +5,7 @@ import { writeSync } from "node:fs";
 import { createCore } from "../core.js";
 import { portTransport, type PortLike } from "../api/transport.js";
 import { fakeAiSessions } from "../testing/fakeClaude.js";
+import { Vault } from "../accounts/vault.js";
 
 interface ParentPort {
   on(event: "message", cb: (e: { data: unknown; ports: PortLike[] }) => void): void;
@@ -34,7 +35,11 @@ const fakeAi = process.env.SILENCE_E2E_FAKE_AI === "1";
 const remoteWebDir = process.env.SILENCE_REMOTE_WEB || undefined;
 // Tests only: another port for the remote channel, so an e2e run does not collide with the user's Studio.
 const remotePort = Number(process.env.SILENCE_REMOTE_PORT) || undefined;
+// Key of the saved accounts (T-227): Studio main posts it before `connect`; never in the environment,
+// which the CLIs inherit.
+const vault = new Vault();
 const server = createCore({
+  vault,
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
   ...(remoteWebDir ? { remoteWebDir } : {}),
@@ -42,7 +47,11 @@ const server = createCore({
 });
 
 parentPort.on("message", (e) => {
-  const msg = e.data as { type?: string } | undefined;
+  const msg = e.data as { type?: string; key?: unknown } | undefined;
+  if (msg?.type === "vault-key" && typeof msg.key === "string" && /^[0-9a-f]{64}$/.test(msg.key)) {
+    vault.setKey(Buffer.from(msg.key, "hex"));
+    return;
+  }
   if (msg?.type === "connect" && e.ports[0]) {
     server.attach(portTransport(e.ports[0]));
   }
