@@ -35,7 +35,7 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `race` | Như `slow`, nhưng sau Dừng xin thêm một lệnh (đường lỗi T-112). Lõi đúng kết thúc lượt; lõi sai làm AI giả nói "Fake reply: the command was blocked." |
 | `ask` | Xin chạy `npm install left-pad` (hiện thẻ duyệt); Deny → "Fake reply: not installed.", Allow → "Fake reply: installed." |
 | `cli-crash` | Xin chạy `npm install left-pad` như `ask`, rồi 3 giây sau "chết" (lỗi `Claude Code process exited with code 1`) mà không chờ câu trả lời: thẻ duyệt hết hạn (T-107) |
-| `later` | Nói "Waiting a moment.", nghỉ 3 giây rồi "Fake reply after a pause.": chat xong trong lúc user mở chat khác (T-231, `e2e/history-running.spec.ts`: sau khi lượt xong, thanh lịch sử không còn chấm sao hay tooltip "Running") |
+| `later` | Nói "Waiting a moment.", nghỉ 3 giây rồi "Fake reply after a pause.": chat xong trong lúc user mở chat khác (T-231, T-247, `e2e/history-running.spec.ts`: sau khi lượt xong, thanh lịch sử không còn chấm sao hay tooltip "Running", kể cả tip đang hiện lúc lượt xong) |
 | `question` | Hỏi bằng `AskUserQuestion` "Which color?" với Red / "Blue (Recommended)" (T-171); trả lời → "Fake reply: you picked &lt;nhãn&gt;.", Bỏ qua → "Fake reply: skipped." |
 | `locked-file` | Ghi `.claude/settings.local.json` (lõi chặn cứng, T-218) → "Fake reply: I may not edit that file."; Studio hiện dòng báo chặn file |
 | `chat-file` | Đọc rồi ghi `chat.jsonl` của chính chat, rồi đọc thư mục chat khác (T-226): đọc của chính chat không thẻ, ghi bị chặn không thẻ, chỉ thẻ đọc chat khác hiện → Deny → "Fake reply: own chat read, writing it refused, another chat refused." (chỉ chạy được trong e2e: lấy thư mục chat từ `SILENCE_CORE_DATA`) |

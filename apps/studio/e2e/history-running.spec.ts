@@ -61,3 +61,15 @@ test("a chat that split into its own worktree ends: the other chat's list shows 
   await expect(win.getByRole("main").getByRole("tab")).toHaveCount(2);
   await expectIdle(win);
 });
+
+test("a tip that is on screen when the turn ends goes away on its own", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("later");
+  // One chat only: the row cannot move, so the pointer stays on the dot and only the label can take the tip away.
+  await expect(runningDot(win)).toHaveCount(1);
+  await runningDot(win).hover();
+  await expect(win.locator(".app-tip")).toHaveText(/Running/, { timeout: 5_000 });
+  await expect(win.getByText("Fake reply after a pause.")).toBeVisible({ timeout: 10_000 });
+  await expect(win.locator(".app-tip")).toHaveCount(0);
+  await expectIdle(win);
+});

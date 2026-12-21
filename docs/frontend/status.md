@@ -132,7 +132,7 @@ Trạng thái mỗi chat, xét từ trên xuống:
 | `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | chấm accent, tooltip "Waiting for your approval" |
 | `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | chấm accent + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`), tooltip "Waiting for your answer" |
 | `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | chấm accent, tooltip "Plan waiting for your review" |
-| `running` | Có lượt đang chạy (kể cả đang xếp hàng) | sao, tooltip "Running" (chỉ lúc đang chạy: hết lượt thì `ChatHistoryPanel` truyền `title=""` để xoá tip, T-231) |
+| `running` | Có lượt đang chạy (kể cả đang xếp hàng) | sao, tooltip "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
 | `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | chấm unread như cũ |
 
 - Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
