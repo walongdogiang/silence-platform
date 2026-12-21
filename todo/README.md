@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-256
+Mã tiếp theo: T-259
 
 ## Now
 
@@ -88,6 +88,9 @@ Mã tiếp theo: T-256
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
 - T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
+- T-256 `ash -c "…"` / `dash -c "…"` (cả `busybox ash -c`) không được nhìn vào bên trong như `sh -c`, nên lệnh bị chặn cứng bên trong chỉ hỏi; thêm vào `risk/unwrap.ts` (`POSIX_SH`). Phát sinh T-240 · model: sonnet
+- T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet
+- T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
 
 ## Ideas
 
