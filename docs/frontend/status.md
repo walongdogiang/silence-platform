@@ -19,7 +19,7 @@ Mục tiêu: lúc nào user cũng trả lời được 4 câu hỏi mà không p
 3. **Có cần tôi không?** Đang chờ duyệt quyền hoặc duyệt plan.
 4. **Đã tốn bao nhiêu, đã đổi gì?** Token/context, thay đổi file, task còn lại.
 
-Mọi chỉ báo đều **do renderer dựng từ event của Engine**. Model không tự viết ra chúng; renderer không gọi model (xem `frontend-boundary`).
+Mọi chỉ báo đều **do renderer dựng từ event của lõi**. Model không tự viết ra chúng; renderer không gọi model (xem `frontend-boundary`).
 
 ## Tham khảo
 
@@ -40,11 +40,11 @@ Mọi chỉ báo đều **do renderer dựng từ event của Engine**. Model kh
 sequenceDiagram
   participant R as Renderer
   participant M as Main (IPC)
-  participant E as Engine
+  participant E as Lõi (utility process)
   R->>M: rpc session.prompt
-  M->>E: JSON-RPC TCP 127.0.0.1
-  loop mỗi model call (tối đa 24)
-    E-->>R: route, thinking, token
+  M->>E: JSON-RPC qua MessagePort
+  loop mỗi model call
+    E-->>R: trace, thinking, token
     E-->>R: tool_start … permission? … tool_end
     E-->>R: cost {input_tokens, output_tokens, usd}
   end
@@ -183,7 +183,7 @@ Mẫu tham khảo: Claude Code hiển thị `Read App.tsx (1–40, 615–629, 83
 
 Mẫu tham khảo: Claude Code có Reject / Revise… / Accept / Accept and use auto mode. 5ilence giữ cấu trúc 4 nút nhưng **không có YOLO**: "tự động" chỉ áp dụng cho việc sửa file, có giới hạn rõ ràng và luôn hiện trên màn hình.
 
-| Nút | Hành vi | Engine |
+| Nút | Hành vi | Lõi |
 | --- | --- | --- |
 | **Deny** | Bỏ plan, vẫn ở mode Plan, card thu gọn thành "Plan đã bị từ chối" | `session.reject_plan` (mới) hoặc chỉ xử lý ở client |
 | **Sửa…** | Mở composer, điền sẵn "Revise the plan: ", giữ plan cũ trong ngữ cảnh | Như "Comment / revise" hiện tại |
@@ -201,18 +201,18 @@ Quy tắc cho "Duyệt + tự sửa file":
 
 **Cần, nhưng không bắt buộc.** Hiện nhãn đang chạy là chính câu lệnh (`Running python -c "import …"`): khó đọc với lệnh dài hoặc pipeline.
 
-- Thêm tham số tuỳ chọn `description` (≤ 60 ký tự) cho `shell`, có thể thêm cho `task`. Schema ghi rõ: "Short human-readable label, e.g. 'Run calc tests'". Hướng dẫn trong SYSTEM ở `modes.rs`.
+- Thêm tham số tuỳ chọn `description` (≤ 60 ký tự) cho `shell`, có thể thêm cho `task`. Schema ghi rõ: "Short human-readable label, e.g. 'Run calc tests'". Hướng dẫn nằm trong system prompt của CLI hoặc `DELEGATE_HINT` (`packages/core/src/delegate/delegate.ts`); đề xuất này từ thời Engine Rust, chưa đối chiếu với adapter CLI.
 - UI dùng `description` làm `detail` của bước (`Running Run calc tests`). Câu lệnh thật nằm trong tooltip và "Tool details". Không có `description` thì quay lại hiện câu lệnh như hiện tại.
 - **An toàn:** card xin quyền luôn hiện **câu lệnh thật**, không bao giờ chỉ hiện `description`, vì model có thể mô tả sai. Remember/allowlist khớp theo lệnh, không theo mô tả.
 - Đổi schema tool là đổi harness, nên phải thêm eval task: kiểm có `description` và nó không lệch với lệnh.
 
 ## Báo tool sớm (`tool_pending`, Phase 3)
 
-**Có ích nhưng chưa gấp.** Engine phát `tool_start` chỉ sau khi model viết xong toàn bộ tool call. Khi model ghi một file lớn, phần tham số có thể stream rất lâu; trong lúc đó UI vẫn hiện "Planning/Thinking", chỉ có đồng hồ chạy.
+**Có ích nhưng chưa gấp.** (Đề xuất từ thời Engine Rust; chưa đối chiếu với adapter CLI.) Khi đó `tool_start` chỉ phát sau khi model viết xong toàn bộ tool call. Khi model ghi một file lớn, phần tham số có thể stream rất lâu; trong lúc đó UI vẫn hiện "Planning/Thinking", chỉ có đồng hồ chạy.
 
-- Phiên bản nhẹ: gateway phát `tool_pending{call_id, name}` ngay khi thấy tên tool trong stream, chưa kèm tham số. UI hiện động từ trước (`Editing…`, `Creating…`), rồi điền tên file khi `tool_start` tới. Cùng `call_id` thì thay thế, không tạo bước mới.
+- Phiên bản nhẹ: adapter của CLI phát `tool_pending{call_id, name}` ngay khi thấy tên tool trong stream, chưa kèm tham số. UI hiện động từ trước (`Editing…`, `Creating…`), rồi điền tên file khi `tool_start` tới. Cùng `call_id` thì thay thế, không tạo bước mới.
 - Không parse JSON tham số dở dang (dễ sai). Không hỏi quyền trước khi có `tool_start`.
-- Đổi protocol (TS + Rust) và `gateway.rs`. Làm cùng chỉ tiêu độ trễ của Phase 3 (TTFT < 1.5s).
+- Đổi protocol và adapter của từng CLI. Làm cùng chỉ tiêu độ trễ của Phase 3 (TTFT < 1.5s).
 
 ## Lộ trình
 
@@ -220,9 +220,9 @@ Quy tắc cho "Duyệt + tự sửa file":
 | --- | --- | --- | --- |
 | S0 ✅ | Spec này | docs | — |
 | S1 ✅ | Run pulse + chấm lịch sử; gộp Read liên tiếp cùng file | renderer (`runStatus.ts`, `chatMeta.mergeReadSteps`) | 1 |
-| S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`usageRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout). TS và Rust cùng đổi | 1–2 |
-| S3 | **Task list**: tool `update_todos{items:[{content,status}]}` → event `todos`. `TodoList` ghim dưới lượt cuối và trong rail. Plan card dùng `done/total` thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, runtime (`modes.rs` SYSTEM, `plan.rs`), protocol, eval mới | 2 |
-| Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, `gateway.rs` | 3 |
+| S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`usageRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout) | 1–2 |
+| S3 | **Task list**: tool `update_todos{items:[{content,status}]}` → event `todos`. `TodoList` ghim dưới lượt cuối và trong rail. Plan card dùng `done/total` thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, lõi (`sessions/manager.ts`), protocol, eval mới | 2 |
+| Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, adapter của từng CLI | 3 |
 | S4 | **Background tasks**: shell `run_in_background`, registry process, RPC `task.list`/`task.kill`, event `task_update`. Rail hiện lệnh đang chạy, nút ■, "N finished". Sub-agent đang chạy; gồm cả AI `delegate`/review đang chạy nền, chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
 | S5 | **Cost/Audit**: tổng theo session (không phải toàn cục như `cost.summary`), panel audit | runtime, renderer | 6 |
 | — | Create PR, Remote/cloud | ngoài v1 (không bind LAN, commit/push phải hỏi) | sau v1 |
