@@ -21,7 +21,6 @@ Mã tiếp theo: T-252
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-- T-240 Lớp vỏ lệnh ngoài bảng của `risk/wrappers.ts` vẫn chỉ hỏi, không chặn · [chi tiết](tasks/T-240-more-wrappers.md)
 
 
 

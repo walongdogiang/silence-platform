@@ -2,7 +2,7 @@
 id: T-240
 title: Lớp vỏ lệnh ngoài bảng của risk/wrappers.ts
 type: fix
-status: in-progress
+status: done
 phase: verify
 area: [core]
 size: M
@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 depends: [T-239]
 branch: fix/T-240-more-wrappers
-pr:
+pr: 392
 created: 2026-12-21
 updated: 2026-12-22
 ---
