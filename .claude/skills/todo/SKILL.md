@@ -12,7 +12,7 @@ argument-hint: "[add <mô tả> | done | log | resume T-xxx | release | doctor]"
 - [`reference.md`](reference.md) — đọc trước khi: xử lý dòng `[todo] …` về sự kiện của hook, ghi sự kiện tay, làm master (**Điều phối giữa các phiên**); **Chuyển giao**; **Việc cha / việc con**; **Bỏ việc**.
 - `todo/DONE.md` — nhật ký việc đã xong, mới nhất ở trên. `todo/tasks/archive/` — file của việc đã xong.
 - **Sổ giữ việc** `scripts/todo-claims.mjs` (file `todo-claims.json` trong thư mục git chung, mọi worktree dùng chung, không commit): phiên nào đang giữ việc nào.
-- Hook SessionStart (`scripts/todo-brief.mjs`) nạp sẵn: `[todo] Phiên này: <id>`, việc ở Now và ai giữ, việc tiếp theo kèm gợi ý model. Hook UserPromptSubmit cập nhật lần hoạt động cuối và báo khi việc của phiên này đã bị chuyển sang chat khác.
+- Hook SessionStart (`scripts/todo-brief.mjs`) nạp sẵn: `[todo] Phiên này: <id>`, việc ở Now và ai giữ, việc tiếp theo kèm gợi ý model và effort. Hook UserPromptSubmit cập nhật lần hoạt động cuối và báo khi việc của phiên này đã bị chuyển sang chat khác.
 
 Dạng dòng trong mục lục:
 
@@ -64,7 +64,7 @@ NEXT  T-003 1.12 Pane dev server         feature M · Opus
 LATER 13 việc · IDEAS 1
 ```
 
-- Ai giữ việc: `node scripts/todo-claims.mjs list`. Việc ở Now hiện `phase`, thanh tiến độ = tiêu chí đã tick / tổng (5 ô), PR, phiên giữ. Việc ở Next hiện `type`, `size`, model gợi ý (**Model**).
+- Ai giữ việc: `node scripts/todo-claims.mjs list`. Việc ở Now hiện `phase`, thanh tiến độ = tiêu chí đã tick / tổng (5 ô), PR, phiên giữ. Việc ở Next hiện `type`, `size`, model và effort gợi ý (**Model và effort**).
 - `pr` có số → `gh pr view <n> --json state,statusCheckRollup`, ghi ngắn (mở / CI xanh / CI đỏ / đã merge).
 - Sau bảng tối đa 3 dòng **Gợi ý**, chỉ những dòng có thật: việc tiếp theo nên làm và lý do; việc vừa hết bị chặn; việc ở Now mà phiên giữ im hơn 2 ngày hoặc không ai giữ → hỏi làm tiếp ở đây hay thôi; việc có hơn ~7 tiêu chí → đề xuất tách.
 
@@ -81,7 +81,7 @@ LATER 13 việc · IDEAS 1
 2. Kiểm trùng: `git ls-remote origin "*T-xxx*"` và `gh pr list --search T-xxx --state open`. Có nhánh/PR rồi → hỏi user, không mở nhánh thứ hai.
 3. Worktree mới cho việc: `node scripts/todo-claims.mjs worktree T-xxx --branch <type>/T-xxx-slug --session <id>` (skill `task-git` → Worktree), rồi chạy lại `claim` **trong** worktree đó để sổ ghi đúng worktree.
 4. Chưa có file → tạo từ mẫu. Chuyển dòng sang **Now**; trong file đặt `status: in-progress`, `branch`, `updated`, `phase: design` (hoặc `plan` khi không có gì để thiết kế: chore/docs đơn giản, fix đã rõ nguyên nhân).
-5. **Tự kiểm model** (mục **Model**) trước khi bắt tay vào `design`/`plan`.
+5. **Tự kiểm model** (mục **Model và effort**) trước khi bắt tay vào `design`/`plan`.
 6. Việc `size: L` không vào Now khi chưa tách con: bắt đầu nó = chuyển sang dạng việc cha, pha design ra danh sách con ([`reference.md`](reference.md) → **Việc cha / việc con**).
 
 ## Vòng đời và cổng duyệt
@@ -97,7 +97,7 @@ design → plan → ⛔ CỔNG DUYỆT → build → verify → PR → CI xanh �
 | `build` | Code theo từng bước | Tick bước, Phát sinh, Nhật ký |
 | `verify` | Chạy kiểm của từng tiêu chí, mở PR, theo CI | Tick tiêu chí kèm kết quả, `pr` |
 
-**Cổng duyệt** là lần hỏi user duy nhất của một việc: đưa ra phương án đã chọn (hoặc a/b/c nếu còn chọn), Kế hoạch và Tiêu chí xong trong một tin. Câu hỏi mở phải hết trước cổng. User duyệt = đồng ý cho agent, **riêng việc này**: commit trên nhánh của việc, push nhánh đó, mở PR vào `main`, sửa CI, squash merge khi CI xanh và mọi tiêu chí không phải `(user)` đã tick.
+**Cổng duyệt** là lần hỏi user duy nhất của một việc: đưa ra phương án đã chọn (hoặc a/b/c nếu còn chọn), Kế hoạch và Tiêu chí xong trong một tin. Trình bày bằng thẻ **Cổng duyệt** (`cards.md` → 6): có **Cách giải quyết** bằng lời thường và dòng model · effort cho pha code (vd `Code: Sonnet · medium`). Câu hỏi mở phải hết trước cổng. User duyệt = đồng ý cho agent, **riêng việc này**: commit trên nhánh của việc, push nhánh đó, mở PR vào `main`, sửa CI, squash merge khi CI xanh và mọi tiêu chí không phải `(user)` đã tick.
 
 Sau cổng, **chỉ dừng lại hỏi** khi:
 - cần một quyết định sản phẩm mà Thiết kế chưa chốt;
@@ -111,25 +111,30 @@ Mọi thứ khác (việc ngoài phạm vi, ý tưởng, nợ kỹ thuật) ghi 
 - Kế hoạch phải đủ để một phiên mới, chỉ đọc file task, làm được mà không thiết kế lại: *cái gì / ở đâu / ràng buộc / kiểm bằng gì*, không dạy cách code.
 - `fix`: bước đầu Kế hoạch là test tái hiện lỗi, chạy thấy **đỏ** trước khi sửa.
 
-## Model
+## Model và effort
 
-Agent không tự đổi được model; user chọn bằng `/model`. Hook in sẵn `model: …` cho việc tiếp theo (và cho việc ở Now theo pha hiện tại).
+Agent không tự đổi được model hay effort (mức suy nghĩ: low | medium | high | xhigh); user chọn bằng `/model` và chỗ chọn effort của app. Hook in sẵn `model: Opus/high` (model/effort) cho việc tiếp theo (và cho việc ở Now theo pha hiện tại); khác nhau giữa hai pha thì `Opus/high, build Sonnet/medium`.
 
 **Field trong file task** (ghi họ model, không ghi phiên bản — `/model opus` luôn là bản mới nhất):
 - `model:` — model **tối thiểu** cho `design`/`plan` (pha cần suy nghĩ). Trống → suy theo bảng dưới.
 - `model-build:` — tuỳ chọn, tối thiểu cho `build`/`verify`. Trống → như `model`.
+- `effort:` — effort tối thiểu cho `design`/`plan`. Trống → theo model của pha: Opus **high**, Sonnet **medium** (bảng dưới).
+- `effort-build:` — tuỳ chọn, tối thiểu cho `build`/`verify`. Trống → như `effort`; cả hai trống → theo model của pha build.
 
-| Việc (khi `model:` trống) | Model |
-|---|---|
-| Mặc định: feature, research, fix chưa rõ nguyên nhân, mọi việc size M/L không thuộc dòng dưới | **Opus** |
-| Việc nhẹ: `type` chore/docs, hoặc fix `size: S` không còn câu hỏi mở | **Sonnet** được |
+| Việc (khi field trống) | Model | Effort |
+|---|---|---|
+| Mặc định: feature, research, fix chưa rõ nguyên nhân, mọi việc size M/L không thuộc dòng dưới | **Opus** | **high** |
+| Việc nhẹ: `type` chore/docs, hoặc fix `size: S` không còn câu hỏi mở | **Sonnet** được | **medium** |
 
-- **Thêm việc**: điền `model:` theo bảng; việc trông nhẹ nhưng thực ra là thiết kế kiến trúc/khó (vd "docs" viết lại kiến trúc) → ghi `opus`, lý do một dòng trong Mục tiêu.
-- **Cổng duyệt**: xem lại `model` / `model-build` theo thiết kế thật (Kế hoạch đủ chi tiết → `model-build: sonnet` để tiết kiệm quota); user duyệt cùng Kế hoạch, không hỏi riêng.
+- `xhigh` chỉ ghi tay: bảo mật/quyền, đồng bộ/race, thiết kế kiến trúc. `low` chỉ cho việc máy móc (đổi tên, sửa chữ).
+- **Thêm việc**: điền `model:` theo bảng (effort để trống nếu khớp bảng); việc trông nhẹ nhưng thực ra là thiết kế kiến trúc/khó (vd "docs" viết lại kiến trúc) → ghi `opus` (và `effort: high`/`xhigh`), lý do một dòng trong Mục tiêu.
+- **Cổng duyệt**: xem lại `model` / `model-build` / `effort` / `effort-build` theo thiết kế thật (Kế hoạch đủ chi tiết → `model-build: sonnet`, `effort-build: medium` để tiết kiệm quota); user duyệt cùng Kế hoạch, không hỏi riêng.
+- **Đề xuất việc** (thẻ việc, cổng duyệt, dòng ➡️ Tiếp): ghi cả hai pha, vd `Đề xuất: Opus · high — Code: Sonnet · medium`.
 - **Tự kiểm model** khi bắt đầu việc, khi vào `design`/`plan`, và khi nhận chuyển giao: so model đang chạy (thông tin phiên) với model tối thiểu của pha.
   - Pha `design`/`plan` mà đang chạy yếu hơn (Opus > Sonnet > Haiku) → **dừng trước khi làm**, một tin: việc gì, cần model nào, vì sao; "đổi bằng `/model …` rồi nhắn tiếp, hay vẫn làm bằng model này?". Chỉ làm tiếp khi user trả lời rõ.
   - Pha `build`/`verify` yếu hơn → cảnh báo một dòng, làm tiếp.
-- Đang chạy Sonnet mà việc hoá ra khó hơn dự kiến (cần thiết kế lại, bảo mật/quyền, đồng bộ, race) → nói một dòng, đề xuất đổi sang Opus và nâng `model:` trong file; làm tiếp nếu user không đổi.
+  - Effort: biết effort đang chạy (thông tin phiên) mà thấp hơn gợi ý → cảnh báo một dòng, làm tiếp; không dừng vì effort. Không biết thì bỏ qua.
+- Đang chạy Sonnet mà việc hoá ra khó hơn dự kiến (cần thiết kế lại, bảo mật/quyền, đồng bộ, race) → nói một dòng, đề xuất đổi sang Opus và nâng `model:` (và `effort:`) trong file; làm tiếp nếu user không đổi.
 
 ## Chi tiết theo vòng đời
 
@@ -189,7 +194,7 @@ Thêm vào cuối **Nhật ký**, cập nhật `updated`. Chỉ ghi điều mà 
 1. Lấy mã bằng `node scripts/todo-claims.mjs reserve-id --session <id>` (chạy trong worktree của nhánh; giữ chỗ trong sổ chung nên hai phiên không trùng mã), rồi ghi bộ đếm `Mã tiếp theo` như script in ra. Không tự đọc bộ đếm trong README: thư mục có thể đang sau `main`.
 2. Việc cần hơn ~5 dòng → tạo `todo/tasks/T-xxx-slug.md` từ mẫu, chỉ điền frontmatter + Mục tiêu + Phạm vi; slug ngắn, tiếng Anh không dấu. Việc nhỏ → chỉ một dòng.
 3. Mặc định thêm vào **Later**. Thấy nên vào **Next** → một dòng gợi ý vị trí và lý do, không đặt câu hỏi; chỉ chuyển khi user nói. Ý tưởng chưa chắc → **Ideas**.
-4. Ghi `blocked-by:` (trong dòng) và `depends:` (trong file) nếu phụ thuộc việc khác. Điền `model:` (mục **Model**).
+4. Ghi `blocked-by:` (trong dòng) và `depends:` (trong file) nếu phụ thuộc việc khác. Điền `model:` (mục **Model và effort**).
 5. Mục lấy từ backlog theo mảng (`docs/security/backlog.md`, …) thì link ngược về mục đó.
 
 ## Đóng việc
