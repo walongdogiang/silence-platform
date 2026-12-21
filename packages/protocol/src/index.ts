@@ -109,8 +109,8 @@ export type SessionRenameParams = { session_id: string; title: string };
  * session (`archived` defaults to true). Result `{ ok: true, synced }`, as `session.rename`.
  */
 export type SessionArchiveParams = { session_id: string; archived?: boolean };
-/** Params of `session.context`. `mode` / `model` preview the UI's pick before it is synced to the session. */
-export type SessionContextParams = { session_id: string; mode?: SessionMode; model?: string };
+/** Params of `session.context`. */
+export type SessionContextParams = { session_id: string };
 /** Result of `session.context`: what the next request of the session sends. */
 export type ContextUsage = {
   /** Measured from the provider when `measured`, otherwise estimated (chars/4). */
@@ -220,8 +220,6 @@ export type PermissionRisk = {
   tier: RiskTier;
   reasons: RiskReason[];
   pattern?: string;
-  /** Network hosts not allowlisted yet: the card offers to allow them. */
-  hosts?: string[];
   /** Set when the card is an escalation (repeated blocks), not a normal permission. */
   escalation?: Escalation;
   /** Below: TS core only (0.1.20). */
@@ -281,7 +279,7 @@ export type SessionEvent =
   | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */
   | { type: "mode_changed"; mode: SessionMode }
-  /** `applied`: already written (Balanced/Autonomous) — UI offers Undo instead of Apply/Reject. */
+  /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   /** `slot` is set on Auto (`frontier|strong|small`); `escalated` when Auto moved up on trouble. */
@@ -476,23 +474,21 @@ export type SessionResumeResult = {
   records: LogRecord[];
 };
 
+/** Codes the core sends: the adapter's `BackendErrorCode` (`backends/types.ts`) plus the session's own. */
 export type ErrorCode =
-  | "PROVIDER_CREDITS"
-  | "PROVIDER_AUTH"
-  | "PROVIDER_RATE"
-  | "PROVIDER_UNAVAILABLE"
-  | "NETWORK"
-  | "TIMEOUT"
-  | "PROVIDER_REFUSAL"
-  | "CLI_NOT_FOUND"
-  | "CLI_AUTH"
-  | "CLI_LIMIT"
-  | "UNKNOWN";
+  | "auth_required"
+  | "quota_exhausted"
+  | "rate_limited"
+  | "overloaded"
+  | "backend_crashed"
+  | "backend_not_found"
+  | "unsupported"
+  | "internal"
+  | "worktree_split_failed";
 
-/** Lỗi lượt đã chuẩn hóa ở lõi. `detail` đã lọc secret + cắt ngắn. */
+/** Lỗi lượt lõi gửi. `detail` là nguyên message của CLI (chưa lọc secret, `docs/frontend/chat.md` → Lỗi trong lượt). */
 export type ErrorInfo = {
   code: ErrorCode | string;
-  status?: number;
   retryable: boolean;
   detail: string;
   /** TS core: the CLI that reported it (set on `quota_exhausted`, T-103.7). */

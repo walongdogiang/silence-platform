@@ -30,7 +30,7 @@ const lines: ChatLine[] = [
   { kind: "checkpoint", id: "cp", at: 0, label: "Checkpoint", files: [{ path: "a.ts", before: "", after: "x" }] },
   { kind: "tool", name: "read", output: "ok" },
   { kind: "token", text: "Done." },
-  { kind: "error", message: "boom", info: { code: "NETWORK", retryable: true, detail: "" } },
+  { kind: "error", message: "boom", info: { code: "rate_limited", retryable: true, detail: "" } },
 ];
 
 const pane = (
@@ -53,8 +53,6 @@ const pane = (
     onRevisePlan={noop}
     onAllow={noop}
     onDeny={noop}
-    onApplyDiff={noop}
-    onRejectDiff={noop}
     onShowDiff={noop}
     onForkChat={noop}
     onRetry={noop}

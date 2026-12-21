@@ -7,7 +7,6 @@ import type { Perm } from "../models";
 import {
   alwaysAllowText,
   permEscalation,
-  permHosts,
   permKeyAction,
   permLayout,
   permMarks,
@@ -25,7 +24,7 @@ import { DiffStat, splitPath } from "./DiffCard";
 /**
  * Permission card docked above the composer (docs/frontend/chat.md "Card xin quyền"). TS core cards
  * (`risk.level`): full card (B) or one line (C, `permLayout`), dangerous pieces marked (`permMarks`).
- * Rust Engine cards keep the old layout (tier badge, escalation, hosts, session/workspace scopes).
+ * Rust Engine cards keep the old layout (tier badge, escalation, session/workspace scopes).
  */
 export function PermissionCard(props: {
   perm: Perm;
@@ -535,7 +534,6 @@ function EngineCard(props: { perm: Perm; busy: boolean; error: boolean; onAllow:
   const t = useT();
   const scopes = scopeLabels(props.perm, t);
   const permEsc = permEscalation(props.perm);
-  const permHostList = permHosts(props.perm);
   return (
     <div className="banner warn perm-card" role="alertdialog" aria-label={permEsc ? t("perm.esc.label") : t("perm.cardLabel")}>
       <h4>
@@ -556,18 +554,6 @@ function EngineCard(props: { perm: Perm; busy: boolean; error: boolean; onAllow:
           <ul className="perm-reasons">
             {permEsc.blocked.map((b) => (
               <li key={b}>{b}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {permHostList.length ? (
-        <>
-          <p className="perm-hosts-label">{t("perm.hostsLabel")}</p>
-          <ul className="perm-hosts">
-            {permHostList.map((h) => (
-              <li key={h}>
-                <code>{h}</code>
-              </li>
             ))}
           </ul>
         </>

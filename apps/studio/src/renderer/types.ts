@@ -6,8 +6,6 @@ export type PermissionRisk = {
   reasons: { code: string; title: string; detail: string }[];
   /** What "remember" stores, e.g. `npm install *`; absent = cannot be remembered. */
   pattern?: string;
-  /** Network hosts not allowlisted yet: the card offers to allow them. */
-  hosts?: string[];
   /** Escalation card (repeated blocks); `stop_only` = only "Dừng" is offered. */
   escalation?: { count: number; stop_only: boolean; blocked: string[] };
   /** Below: TS core permission modes only (protocol 0.1.20). */
@@ -61,7 +59,7 @@ export type SessionEvent =
   | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`). */
   | { type: "mode_changed"; mode: string }
-  /** `applied`: already written (Balanced) — UI offers Undo instead of Apply/Reject. */
+  /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   /** `slot` on Auto (`frontier|strong|small`); `escalated` when Auto moved up on trouble. */
@@ -118,23 +116,21 @@ export type ReviewStats = {
   by_direction: Record<string, { reviews: number; findings: number; accepted: number; marked_wrong: number }>;
 };
 
+/** Codes the core sends: the adapter's `BackendErrorCode` (`backends/types.ts`) plus the session's own. */
 export type ErrorCode =
-  | "PROVIDER_CREDITS"
-  | "PROVIDER_AUTH"
-  | "PROVIDER_RATE"
-  | "PROVIDER_UNAVAILABLE"
-  | "NETWORK"
-  | "TIMEOUT"
-  | "PROVIDER_REFUSAL"
-  | "CLI_NOT_FOUND"
-  | "CLI_AUTH"
-  | "CLI_LIMIT"
-  | "UNKNOWN";
+  | "auth_required"
+  | "quota_exhausted"
+  | "rate_limited"
+  | "overloaded"
+  | "backend_crashed"
+  | "backend_not_found"
+  | "unsupported"
+  | "internal"
+  | "worktree_split_failed";
 
-/** Lỗi lượt đã chuẩn hóa ở lõi. `detail` đã lọc secret + cắt ngắn. */
+/** Lỗi lượt lõi gửi. `detail` là nguyên message của CLI (chưa lọc secret, `docs/frontend/chat.md` → Lỗi trong lượt). */
 export type ErrorInfo = {
   code: ErrorCode | string;
-  status?: number;
   retryable: boolean;
   detail: string;
   /** TS core: the CLI that reported it (set on `quota_exhausted`, T-103.7). */

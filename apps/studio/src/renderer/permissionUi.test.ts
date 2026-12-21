@@ -12,11 +12,9 @@ import {
   permTarget,
   scopeHint,
   effectivePermMode,
-  hostsText,
   normalizePermMode,
   PERM_MODES,
   permEscalation,
-  permHosts,
   permModeAvailable,
   rememberPattern,
   ruleSaveFailedText,
@@ -84,7 +82,6 @@ describe("permission card helpers", () => {
     expect(permLayout({ ...base, risk: { ...r, level: "danger" } })).toBe("full");
     expect(permLayout({ ...base, risk: { ...r, allow_rule: undefined } })).toBe("full");
     expect(permLayout({ ...base, risk: { ...r, codes: ["PKG_INSTALL", "NET_ACCESS"] } })).toBe("full");
-    expect(permLayout({ ...base, risk: { ...r, hosts: ["x.dev"] } })).toBe("full");
     expect(permLayout({ ...base, risk: { ...r, countdown_s: 30 } })).toBe("full");
     expect(permLayout({ ...base, input: { command: "a\nb" } })).toBe("full");
     expect(permLayout({ ...base, input: { command: "x".repeat(81) } })).toBe("full");
@@ -93,7 +90,7 @@ describe("permission card helpers", () => {
     expect(permLayout({ ...base, risk: { tier: "ask", reasons: [] } })).toBe("full"); // Rust Engine card
   });
 
-  it("marks only what the core / Engine flagged, found verbatim and in order", () => {
+  it("marks only what the core flagged, found verbatim and in order", () => {
     const cmd = "npm test && rm -rf ../cache && npm test";
     const marks = permMarks(cmd, {
       tier: "ask",
@@ -111,11 +108,10 @@ describe("permission card helpers", () => {
     ]);
     // A single segment covering the whole command marks nothing (the level badge already says it).
     expect(permMarks("git push --force", { tier: "ask", reasons: [], segments: [{ text: "git push --force", level: "danger", codes: [] }] })).toEqual([]);
-    expect(permMarks("curl https://api.x.dev/v1", { tier: "ask", reasons: [], hosts: ["api.x.dev", "missing.io"] })).toEqual([{ start: 13, end: 22, level: "net", codes: [] }]);
     expect(permMarks("a b", undefined)).toEqual([]);
     // hard_block counts as red; overlapping marks keep the earlier one.
     expect(
-      permMarks("x; rm -rf /", { tier: "ask", reasons: [], segments: [{ text: "x", level: "safe", codes: [] }, { text: "rm -rf /", level: "hard_block", codes: ["DISK"] }], hosts: ["rf"] }),
+      permMarks("x; rm -rf /", { tier: "ask", reasons: [], segments: [{ text: "x", level: "safe", codes: [] }, { text: "rm -rf /", level: "hard_block", codes: ["DISK"] }] }),
     ).toEqual([{ start: 3, end: 11, level: "danger", codes: ["DISK"] }]);
   });
 
@@ -170,19 +166,6 @@ describe("permission card helpers", () => {
     expect(alwaysAllowText("mcp__db__query", en)).toBe("Always allow query (db)");
     expect(alwaysAllowText("mcp__db", en)).toBe("Always allow MCP db");
     expect(alwaysAllowText("npm run lint", en)).toBe("Always allow npm run lint");
-  });
-
-  it("a host card offers host scopes, not a command pattern", () => {
-    const p: Perm = {
-      ...shell(undefined),
-      risk: { tier: "ask", reasons: [], hosts: ["api.github.com", "x.io", "y.io"] },
-    };
-    expect(permHosts(p)).toEqual(["api.github.com", "x.io", "y.io"]);
-    expect(hostsText(["a.io"])).toBe("a.io");
-    expect(hostsText(["a.io", "b.io", "c.io", "d.io"])).toBe("a.io, b.io +2");
-    expect(scopeLabels(p, enT)?.session).toBe("Allow api.github.com, x.io +1 for this session");
-    expect(scopeLabels(p, en)?.workspace).toBe("Always allow api.github.com, x.io +1 in this workspace");
-    expect(permHosts(null)).toEqual([]);
   });
 
   it("recognises an escalation card and offers no scopes", () => {

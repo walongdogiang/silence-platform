@@ -73,7 +73,7 @@ describe("checks in the chat", () => {
     ];
     const out = renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatPane lines={lines} plan={null} perm={null} diff={null} sessionId="s" hasSession wsName="demo" onApprovePlan={noop} onRevisePlan={noop} onAllow={noop} onDeny={noop} onApplyDiff={noop} onRejectDiff={noop} onShowDiff={noop} />
+        <ChatPane lines={lines} plan={null} perm={null} diff={null} sessionId="s" hasSession wsName="demo" onApprovePlan={noop} onRevisePlan={noop} onAllow={noop} onDeny={noop} onShowDiff={noop} />
       </LangContext.Provider>,
     );
     expect(out).toContain("Checks passed after 1 fix round(s)");

@@ -281,7 +281,7 @@ export function ImageEditor(props: {
           </span>
         ) : null}
         <span className="ie-spacer" />
-        <button type="button" className="ie-icon" disabled={!hist.past.length} onClick={() => dispatch({ type: "undo" })} title={tr("ie.undoKey")} aria-label={tr("diff.undo")}>
+        <button type="button" className="ie-icon" disabled={!hist.past.length} onClick={() => dispatch({ type: "undo" })} title={tr("ie.undoKey")} aria-label={tr("ie.undo")}>
           <Undo2 size={17} />
         </button>
         <button type="button" className="ie-icon" disabled={!hist.future.length} onClick={() => dispatch({ type: "redo" })} title={tr("ie.redoKey")} aria-label={tr("ie.redo")}>

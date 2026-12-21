@@ -3,7 +3,7 @@ import { diffFor } from "./chatDiff";
 
 // T-142: deleting the open chat showed its diff card at the bottom of the chat that replaced it.
 describe("diffFor", () => {
-  const d = { path: "c.py", before: "", after: "print(1)\n", applied: true };
+  const d = { path: "c.py", before: "", after: "print(1)\n" };
 
   it("shows the diff in the chat that made it", () => {
     expect(diffFor({ sessionId: "a", diff: d }, "a")).toBe(d);
