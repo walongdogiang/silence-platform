@@ -50,11 +50,11 @@ Giá trị có dấu phẩy (`a.txt,C:\x\secret`) được xét từng mảnh nh
 - [x] Không đổi tầng: `docker run --mount type=bind,source=C:\x,target=/y img` (ask), `eslint --ext .ts,.tsx src` (logged), `Select-Object -Property Name,Length` (auto), `npm test -- --reporter=dot,json` (logged), `git log --pretty=format:%h,%an` — kiểm: corpus xanh
 - [x] Typecheck + toàn bộ test lõi ở máy — kiểm: `pnpm --filter @silence/core typecheck`, `pnpm --filter @silence/core test` → typecheck sạch; test lõi 758 pass, 20 skip
 - [x] Docs — kiểm: `pnpm check:docs` → OK 32 file
-- [ ] `ci-ok` xanh trên PR
+- [x] `ci-ok` xanh trên PR — kiểm: `gh pr view 382` → ci-ok SUCCESS (commit 51d836a); commit sau chỉ đổi `todo/`
 
 ## Phát sinh
 
-- `git log --format=%h,%s` hỏi thừa `FS_OUTSIDE_WS` từ T-238 (giá trị sau `=` bắt đầu bằng `%` bị coi là biến Windows).
+- `git log --format=%h,%s` hỏi thừa `FS_OUTSIDE_WS` từ T-238 (giá trị sau `=` bắt đầu bằng `%` bị coi là biến Windows) → đã thêm vào Later là T-248 (user chọn 2026-12-22).
 
 ## Nhật ký
 
