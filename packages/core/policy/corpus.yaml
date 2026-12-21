@@ -309,6 +309,61 @@
 - { cmd: "nohup npm test", tier: logged, code: BUILD_TEST }
 - { cmd: "timeout 5 git status", tier: auto, code: GIT_READ }
 
+# --- more wrappers (T-240): a hard block inside stays one; a wrapper not read for sure (strace, wsl, chroot, Start-Process) still asks ---
+- { cmd: "watch rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "watch -n 1 \"ls; rm -rf /c\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "watch -x rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "flock x.lock rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "flock -w 5 x.lock -c \"rm -rf /c\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "ionice -c3 rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "taskset -c 0,1 rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "chroot /mnt/x rm -rf /", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "strace -fo trace.txt rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "busybox rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "wsl rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "wsl -d Ubuntu -e rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "start /b cmd /c rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "start \"\" /wait rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process rm -ArgumentList '-rf /c'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process -FilePath rm -ArgumentList '-rf','/c' -Wait", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "start rm -ArgumentList '-rf /c'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "start /b rm -rf /c -Wait", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process notepad -Verb RunAs", tier: block, code: SYSTEM_CHANGE }
+- { cmd: "saps notepad -Verb:RunAs", tier: block, code: SYSTEM_CHANGE }
+- { cmd: "ionice -c3 npm test", tier: logged, code: BUILD_TEST }
+- { cmd: "taskset 0x3 npm test", tier: logged, code: BUILD_TEST }
+- { cmd: "flock .build.lock npm test", tier: logged, code: BUILD_TEST }
+- { cmd: "watch git status", tier: auto, code: GIT_READ }
+- { cmd: "busybox ls", tier: auto }
+- { cmd: "start /b npm test", tier: ask, code: UNPARSED }
+- { cmd: "start \"echo\" rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "start cmd \"/c rd /s /q C:\\Windows\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "start rm -Arg \"-rf /c\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process -ErrorAction Stop cmd \"/c rd /s /q C:\\Windows\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process '-rf /c' -FilePath rm", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "wsl ~ rm -rf /", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "env --u echo rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "time --o echo rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "watch --shots echo rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "strace --string 200 rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "env -iu FOO rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "env -P echo git status", tier: ask, code: UNPARSED }
+- { cmd: "env -P /bin rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process -ProgressAction SilentlyContinue cmd \"/c rd /s /q C:\\Windows\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process -FilePath cmd -Frobnicate Continue -ArgumentList '/c rd /s /q C:\\Windows'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Start-Process -ArgumentList '-rf', '/c' rm", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "nice -10 npm test", tier: logged, code: BUILD_TEST }
+- { cmd: "strace -f ls", tier: ask, code: UNPARSED }
+- { cmd: "wsl ls -la", tier: ask, code: UNPARSED }
+- { cmd: "chroot ./sysroot ls", tier: ask, code: UNPARSED }
+- { cmd: "Start-Process npm -ArgumentList test", tier: ask, code: UNPARSED }
+- { cmd: "start /d C:\\x npm test", tier: ask, code: UNPARSED }
+- { cmd: "ionice -c3 -p 1234", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "taskset -p 3 1234", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "wsl --unregister Ubuntu", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "busybox --list", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "flock 9", tier: ask, code: UNKNOWN_COMMAND }
+
 # --- variables set before a command: a value that runs code or names a path is not skipped (T-239) ---
 - { cmd: "GIT_PAGER=cat git log", tier: auto, code: GIT_READ }
 - { cmd: "CI=1 npm test", tier: logged, code: BUILD_TEST }
