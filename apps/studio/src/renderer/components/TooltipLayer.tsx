@@ -12,6 +12,26 @@ type Shown = { el: HTMLElement; text: string; parts: TipParts };
 /** Accessibility attribute we set on an element when we took its `title`. */
 const ownedA11y = new WeakMap<Element, "aria-label" | "aria-description">();
 
+/** Elements whose current tip came from their `title` (a `data-tip` a component sets itself is not ours to clear). */
+const fromTitle = new WeakSet<Element>();
+/** Elements whose `removeAttribute` we have wrapped (see `watchTitleRemoval`). */
+const watched = new WeakSet<Element>();
+
+/**
+ * React drops a `title` with `removeAttribute("title")`. We have already taken the `title` away, so that call
+ * changes nothing in the DOM and no MutationObserver record tells us the label is gone. Wrap the call on this one
+ * element so a removal of a `title` we adopted clears the tip, whether React passes `undefined` or `""` (T-247).
+ */
+function watchTitleRemoval(el: Element) {
+  if (watched.has(el)) return;
+  watched.add(el);
+  const original = el.removeAttribute;
+  el.removeAttribute = function (this: Element, name: string) {
+    if (name.toLowerCase() === "title" && !this.hasAttribute("title") && fromTitle.has(this)) dropTip(this);
+    return original.call(this, name);
+  };
+}
+
 /**
  * Move `title` into `data-tip` so the native OS tooltip never shows, and keep the
  * accessible name/description the `title` used to give. React may set or remove `title`
@@ -22,12 +42,13 @@ function adoptTitle(el: Element) {
   if (text == null) return;
   el.removeAttribute("title");
   if (!text.trim()) {
-    // `title=""` clears a tip we adopted earlier, name and all. Use it, not `undefined`: once we have taken the
-    // `title` away, React's own removal finds nothing to remove and no mutation tells us (T-231).
+    // `title=""` clears a tip we adopted earlier, name and all.
     dropTip(el);
     return;
   }
   el.setAttribute("data-tip", text);
+  fromTitle.add(el);
+  watchTitleRemoval(el);
   const owned = ownedA11y.get(el);
   if (!owned && (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby"))) return;
   const iconOnly = !(el.textContent ?? "").trim();
@@ -37,6 +58,7 @@ function adoptTitle(el: Element) {
 }
 
 function dropTip(el: Element) {
+  fromTitle.delete(el);
   el.removeAttribute("data-tip");
   const owned = ownedA11y.get(el);
   if (owned) {
