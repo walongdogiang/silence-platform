@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../backends/types.js";
 import { ruleMatches, shellSegments, type Rule } from "../permissions/rules.js";
 import { classify, shellPattern } from "./classify.js";
-import { raisedInner, unwrapShell } from "./unwrap.js";
+import { dashC, otherReadings, raisedInner, unwrapShell } from "./unwrap.js";
 
 const PSH = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
@@ -129,5 +129,55 @@ describe("ash -c / dash -c: the command inside raises the verdict, never lowers 
   it("is never remembered as `ash *`", () => {
     expect(shellPattern(`ash -c "npm test"`)).toBeNull();
     expect(shellPattern(`dash -lc 'npm test'`)).toBeNull();
+  });
+});
+
+describe("sh -c / bash -c read as a POSIX shell reads it (T-265)", () => {
+  const ctx = { workspace: WS, tainted: false, mcpReadOnly: false };
+  const shell = (command: string): ToolCall => ({ callId: "c", kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: WS });
+  const rule = (behavior: Rule["behavior"], specifier: string): Rule => ({ behavior, tool: "Bash", specifier, text: `Bash(${specifier})`, source: "project" }) as Rule;
+  const HIDDEN = "bash -lc 'echo ''; rm x; echo '''";
+
+  it.each([
+    [["sh", "-ec", "ls"], "ls"],
+    [["bash", "-euo", "pipefail", "-c", "ls", "x"], "ls"],
+    [["bash", "--rcfile", "x", "-c", "--", "ls"], "ls"],
+    [["C:\\Git\\bin\\bash.exe", "-lc", "ls"], "ls"],
+    [["sh", "-ec"], ""],
+    [["sh", "x.sh", "-c", "ls"], null],
+    [["bash", "--norc", "x.sh"], null],
+    [["node", "-c", "ls"], null],
+  ])("dashC(%j) → %j", (toks, want) => {
+    expect(dashC(toks)).toBe(want);
+  });
+
+  it("a plainly quoted command has no other reading", () => {
+    for (const c of ["bash -lc 'npm test'", 'sh -c "git status"', "npm test", "bash x.sh", "bash -lc 'echo “hi”'"]) expect(otherReadings(c)).toEqual([]);
+  });
+
+  it.each(['busybox sh -c "rm x"', 'cd src && sh -c "rm x"', 'timeout 5 bash -ec "ls; rm x"', 'sh -ec "rm x"', HIDDEN, 'A=1 bash -x -c "rm x"', "cd src && cmd /c rm x"])(
+    "ask and deny rules see the command inside: %s",
+    (cmd) => {
+      expect(ruleMatches(rule("deny", "rm:*"), shell(cmd))).toBe(true);
+      expect(ruleMatches(rule("ask", "rm:*"), shell(cmd))).toBe(true);
+      expect(ruleMatches(rule("deny", "git:*"), shell(cmd))).toBe(false);
+    },
+  );
+
+  it("an allow rule must cover every reading", () => {
+    expect(ruleMatches(rule("allow", "echo:*"), shell(HIDDEN))).toBe(false);
+    expect(ruleMatches(rule("allow", "sh:*"), shell('sh -ec "npm install evil"'))).toBe(false);
+    expect(ruleMatches(rule("allow", "npm test:*"), shell("bash -lc 'npm test'"))).toBe(true);
+    expect(ruleMatches(rule("allow", "grep:*"), shell(`bash -lc 'grep "a \\"b" x'`))).toBe(true);
+  });
+
+  it("a command with two readings is not remembered by one of them", () => {
+    expect(shellPattern('sh -ec "npm test"')).toBeNull();
+    expect(shellPattern("bash -lc 'npm test ''; npm publish; npm test '''")).toBeNull();
+    expect(shellPattern("bash -lc 'npm test'")).toBe("npm test *");
+  });
+
+  it("a string that cannot be read never runs without asking", () => {
+    for (const command of ["sh -ec", "sh -ec $X", 'sh -ec "$(cat x)"']) expect(classify("shell", { command }, ctx).tier).toBe("ask");
   });
 });

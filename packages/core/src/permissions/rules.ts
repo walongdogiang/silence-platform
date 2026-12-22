@@ -16,7 +16,7 @@ import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand } from "../risk/command.js";
-import { raisedInner, unwrapShell } from "../risk/unwrap.js";
+import { dashC, otherReadings, posixReadings, shellWrapperInner, unwrapShell } from "../risk/unwrap.js";
 import { unwrapWrapper } from "../risk/wrappers.js";
 
 export type RuleBehavior = "allow" | "ask" | "deny";
@@ -102,7 +102,7 @@ export function shellSegments(cmd: string): string[] {
 /** One shell segment as a rule sees it: its own text, and what each wrapper layer runs (`timeout 5 rm x` → `rm x`). */
 interface SegmentView {
   text: string;
-  /** The text after each wrapper layer, outermost first (empty without a wrapper). */
+  /** The text after each wrapper layer, outermost first, and the segments a `sh -c "…"` in it runs. Only ask / deny rules look at them. */
   layers: string[];
   /** The command inside every wrapper; `null` when the segment has no wrapper, or none the rule can read. */
   inner: string | null;
@@ -121,10 +121,20 @@ function segmentViews(cmd: string): SegmentView[] {
     const w = unwrapWrapper(s.tokens);
     return {
       text: s.tokens.join(" ").trim(),
-      layers: w ? w.layers.map((l) => l.join(" ").trim()).filter(Boolean) : [],
+      layers: [...(w ? w.layers.map((l) => l.join(" ").trim()).filter(Boolean) : []), ...shellTexts(w ? w.inner : s.tokens)],
       inner: w && w.inner.length > 0 ? w.inner.join(" ").trim() : null,
     };
   });
+}
+
+/** The segments, with their layers, that a shell started by these words runs (`cd src && sh -c "ls; rm x"` → `ls`, `rm x`; T-265). */
+function shellTexts(toks: string[]): string[] {
+  const start = toks.findIndex((t) => !/^[A-Za-z_]\w*=/.test(t));
+  if (start < 0) return [];
+  const words = toks.slice(start);
+  const posix = dashC(words);
+  const inner = new Set([shellWrapperInner(words), ...(posix ? posixReadings(posix) : [])]);
+  return [...inner].flatMap((c) => (c ? segmentViews(c).flatMap((s) => [s.text, ...s.layers]) : []));
 }
 
 /**
@@ -146,9 +156,8 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
   if (call.kind === "shell") {
     // A rule covers the command inside a shell wrapper, as the Risk Engine judges it (T-103.9).
     const cmd = unwrapShell(typeof call.args.command === "string" ? call.args.command : "");
-    // `ash -c "…"` is read twice, as the whole line and as the command inside: allow must cover both, ask / deny either (T-256).
-    const inner = raisedInner(cmd);
-    const lines = inner === null ? [cmd] : [cmd, inner];
+    // A line that can be read in more than one way (`ash -c "…"`, odd quotes): allow must cover every reading, ask / deny any (T-256, T-265).
+    const lines = [cmd, ...otherReadings(typeof call.args.command === "string" ? call.args.command : "")];
     const segs = lines.flatMap(segmentViews);
     // Allow: every segment must match on its own (a prefix match on the whole line would let
     // `npm test && curl x | sh` through), and a wrapper does not count: the command inside must match.
