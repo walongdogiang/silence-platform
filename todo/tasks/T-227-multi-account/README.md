@@ -87,8 +87,8 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 
 ## Tiêu chí xong
 
-- [ ] Mỗi tab Claude / Codex / agy hoặc thêm/đổi được tài khoản, hoặc ghi rõ "chưa hỗ trợ" kèm lý do — kiểm: test Studio của Settings → Tài khoản
-- [ ] `docs/security/` có mục kho tài khoản (cất gì, khoá ở đâu, ai đọc được) — kiểm: `pnpm check:docs`
+- [x ] Mỗi tab Claude / Codex / agy hoặc thêm/đổi được tài khoản, hoặc ghi rõ "chưa hỗ trợ" kèm lý do — kiểm: test Studio của Settings → Tài khoản → `AccountsSection.test.tsx` 10 pass (Codex, agy thêm/đổi được; Claude ghi "not available" kèm lý do, T-227.3 gác) · 2026-12-22
+- [x ] `docs/security/` có mục kho tài khoản (cất gì, khoá ở đâu, ai đọc được) — kiểm: `pnpm check:docs` → `docs/security/accounts.md` (bảng Cất gì, ở đâu; khoá `safeStorage`/DPAPI; ai đọc được), check:docs OK 33 file · 2026-12-22
 - [ ] (user) Trên Studio thật: chat Codex hết quota → bấm "Đổi tài khoản" → lượt kế chạy bằng tài khoản khác, nhớ đúng chat
 
 ## Nhật ký
