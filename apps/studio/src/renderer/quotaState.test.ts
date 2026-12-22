@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyQuota, clearOnTurn, nextReset, outNow, resetLabel, type QuotaMap } from "./quotaState";
+import { applyQuota, clearCli, clearOnTurn, nextReset, outNow, resetLabel, type QuotaMap } from "./quotaState";
 
 const H = 3600_000;
 
@@ -42,5 +42,11 @@ describe("quota state per AI (T-103.7)", () => {
     const now = new Date(2026, 11, 7, 10, 0).getTime();
     expect(resetLabel(now + 2 * H, now, "en-US")).toBe("12:00 PM");
     expect(resetLabel(now + 49 * H, now, "en-US")).toBe("Wed 11:00 AM");
+  });
+
+  it("an account switch clears that AI only (T-227.2)", () => {
+    const m: QuotaMap = { codex: { at: 1 }, claude: { at: 2 } };
+    expect(clearCli(m, "codex")).toEqual({ claude: { at: 2 } });
+    expect(clearCli(m, "agy")).toBe(m);
   });
 });

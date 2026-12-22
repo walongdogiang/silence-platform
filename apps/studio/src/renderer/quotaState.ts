@@ -27,6 +27,13 @@ export function clearOnTurn(map: QuotaMap, cli: string, stop: string, turnStart:
   return rest;
 }
 
+/** The AI runs on another account now: what was reported for the old one no longer holds (T-227.2). */
+export function clearCli(map: QuotaMap, cli: string): QuotaMap {
+  if (!map[cli]) return map;
+  const { [cli]: _gone, ...rest } = map;
+  return rest;
+}
+
 /** The AI's entry while it is still out (past its reset time it is not). */
 export function outNow(map: QuotaMap, cli: string, now: number): QuotaOut | undefined {
   const q = map[cli];

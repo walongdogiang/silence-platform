@@ -22,6 +22,7 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
+import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
 
 export const CORE_VERSION = "0.1.0";
@@ -311,7 +312,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     host: sessions,
     audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
     ...(opts.accounts?.loginSpawn ? { loginSpawn: opts.accounts.loginSpawn } : {}),
-    ...(opts.accounts?.killTree ? { killTree: opts.accounts.killTree } : {}),
+    // `codex login` runs under `cmd.exe` on Windows: stopping it means the whole tree.
+    killTree: opts.accounts?.killTree ?? killTree,
   });
   sessions.onTurnEnd = (cli) => void accounts.saveBack(cli);
   void accounts.sweep().catch(() => undefined);

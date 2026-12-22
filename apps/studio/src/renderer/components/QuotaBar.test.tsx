@@ -2,15 +2,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext } from "../i18n";
 import type { QuotaMap } from "../quotaState";
-import type { CliId } from "../types";
+import type { AccountView, CliId } from "../types";
 import { CLIS } from "./Composer";
 import { QuotaBar } from "./QuotaBar";
 
 const now = new Date(2026, 11, 7, 10, 0).getTime();
-const html = (cli: CliId, quota: QuotaMap) =>
+const html = (cli: CliId, quota: QuotaMap, more: { accounts?: AccountView[]; switching?: boolean; error?: string } = {}) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <QuotaBar cli={cli} clis={CLIS} quota={quota} now={now} onSwitch={() => {}} onDismiss={() => {}} />
+      <QuotaBar cli={cli} clis={CLIS} quota={quota} now={now} onSwitch={() => {}} onDismiss={() => {}} {...more} />
     </LangContext.Provider>,
   );
 
@@ -35,5 +35,22 @@ describe("QuotaBar (T-103.7)", () => {
     expect(out).toContain("Switch to Claude<span class=\"muted\"> (also out · resets 11:00 AM)</span>");
     expect(out).toContain("(also out)");
     expect(out).not.toContain("disabled");
+  });
+
+  it("offers the AI's other saved accounts before the other AIs, three at most (T-227.2)", () => {
+    const accounts = ["Work", "Home", "Lab", "Old"].map((label) => ({ id: label, label, active: false }));
+    const out = html("codex", { codex: { at: 0 } }, { accounts });
+    expect(out).toContain("Use Work");
+    expect(out).toContain("Use Lab");
+    expect(out).not.toContain("Use Old");
+    expect(out.indexOf("Use Work")).toBeLessThan(out.indexOf("Switch to Claude"));
+  });
+
+  it("says a switch is running or was refused", () => {
+    const accounts = [{ id: "w", label: "Work", active: false }];
+    const running = html("codex", { codex: { at: 0 } }, { accounts, switching: true });
+    expect(running).toContain("Switching account…");
+    expect(/<button[^>]*>Use Work/.exec(running)?.[0]).toContain("disabled");
+    expect(html("codex", { codex: { at: 0 } }, { accounts, error: "1 chat(s) are using codex" })).toContain("1 chat(s) are using codex");
   });
 });

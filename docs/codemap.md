@@ -40,6 +40,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | App điện thoại (PWA): ghép mã, danh sách chat, khung chat | `apps/studio/src/remote/` (`App.tsx`, `client.ts` RPC qua WebSocket + nối lại, `chatState.ts` lịch sử + sự kiện, `pairing.ts`), build `apps/studio/vite.remote.config.ts` → `out/remote`; spec `docs/frontend/phone.md` (T-015.2, T-015.3) |
 | App điện thoại: lõi phát file web | `RemoteServer.serveWeb` / `listWebFiles` / `webCsp` (`api/remote.ts`), thư mục từ env `SILENCE_REMOTE_WEB` (`host/utility.ts`, Studio `main/core.ts` → `remoteWebDir`) |
 | App điện thoại: lựa chọn AI/model/effort/review cho lượt điện thoại | `SessionManager.turnDefaults` (`session.turn_defaults`, Studio gửi trong effect cạnh `core.set_limit` ở `App.tsx`) |
+| Settings → Accounts, nút đổi tài khoản trên dải hết quota (T-227.2) | `renderer/components/settings/AccountsSection.tsx` (`AccountsView`, `loginFailedText`), `components/QuotaBar.tsx` (prop `accounts`), `quotaState.ts` (`clearCli`), `App.tsx` (`applyAccount`); e2e `apps/studio/e2e/accounts.spec.ts` |
 | Settings → Phone | `renderer/components/settings/PhoneSection.tsx` (QR: `PairingQr.tsx`, T-189) (`remote.status` / `remote.set` qua `main/coreRoute.ts` `PASS`) |
 | Đăng ký method của lõi | `packages/core/src/core.ts::createCore` |
 | Entry khi chạy trong `utilityProcess` | `packages/core/src/host/utility.ts` |

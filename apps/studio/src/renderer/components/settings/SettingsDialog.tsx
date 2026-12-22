@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Database, Info, Keyboard, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, X } from "lucide-react";
+import { Bell, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, X } from "lucide-react";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
 import type { Prefs } from "../../prefs";
 import type { UiPermMode } from "../../permissionUi";
+import type { CliId } from "../../types";
 import {
   SECTIONS,
   saveSettingsSection,
@@ -13,6 +14,7 @@ import {
 } from "../../settingsIndex";
 import { PermissionsSection } from "../PermissionsSection";
 import { AboutSection } from "./AboutSection";
+import { AccountsSection } from "./AccountsSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { ChatSection } from "./ChatSection";
 import { DataSection } from "./DataSection";
@@ -27,6 +29,7 @@ const ICONS: Record<SettingsSection, typeof Settings2> = {
   appearance: Palette,
   chat: MessageSquare,
   profile: UserRound,
+  accounts: KeyRound,
   notifications: Bell,
   phone: Smartphone,
   permissions: ShieldCheck,
@@ -58,6 +61,8 @@ export function SettingsDialog(props: {
   coreOn: boolean;
   bypassEnabled: boolean;
   onBypassEnabled: (on: boolean) => void;
+  /** A CLI now runs on another account (T-227.2): its quota mark is stale. */
+  onAccountSwitched: (cli: CliId) => void;
 }) {
   const t = useT();
   const [section, setSectionState] = useState<SettingsSection>(props.open.section);
@@ -226,6 +231,7 @@ export function SettingsDialog(props: {
                 ) : null}
                 {section === "chat" ? <ChatSection prefs={props.prefs} onPrefs={props.onPrefs} /> : null}
                 {section === "profile" ? <ProfileSection workspace={props.workspace} /> : null}
+                {section === "accounts" ? <AccountsSection onSwitched={props.onAccountSwitched} /> : null}
                 {section === "notifications" ? (
                   <NotificationsSection prefs={props.prefs} onPrefs={props.onPrefs} />
                 ) : null}

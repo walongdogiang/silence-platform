@@ -200,3 +200,20 @@ export type PrInfo = {
 /** Copy of `PrAttachResult` (`packages/protocol`, 0.1.27, T-194): answer of `pr.attach`. */
 export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
 export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };
+/** Copies of the saved-account types (`packages/protocol`, T-227): `accounts.list` and the `accounts.login` event. */
+export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
+export type CliAccounts = {
+  cli: CliId;
+  supported: boolean;
+  reason?: string;
+  accounts: AccountView[];
+  unsaved?: { email?: string };
+  busy: number;
+  login?: { login_id: string; url?: string };
+};
+export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
+export type AccountsLoginEvent = { cli: CliId; login_id: string } & (
+  | { status: "url"; url: string }
+  | { status: "done"; account: AccountView }
+  | { status: "failed"; reason: string }
+);
