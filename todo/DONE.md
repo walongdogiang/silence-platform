@@ -1,5 +1,7 @@
 # Việc đã xong
 
+**Nhật ký cũ, không ghi thêm từ 2026-12-22**: mọi PR cùng sửa file này nên hay xung đột và phải chạy lại CI. Việc xong sau đó: `tasks/archive/` hoặc `git log origin/main --oneline --grep=T-xxx`.
+
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 

@@ -12,7 +12,6 @@ effort:                # low | medium | high | xhigh — tối thiểu cho desig
 effort-build:          # tuỳ chọn, effort tối thiểu cho build/verify; trống = như effort
 depends: []            # vd [T-012]
 branch:                # <type>/T-000-slug — điền khi bắt đầu
-pr:                    # điền khi mở PR
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 ---
@@ -84,7 +83,8 @@ Tính năng giống Claude (rewind, fork, session…): dán khối "Claude làm 
 
 <!--
 Mỗi dòng: hành vi — kiểm: `lệnh` (hoặc chỗ xem cụ thể). Tick kèm kết quả: - [x] … — kiểm: `pnpm --filter … test` → 214 pass
-(user): user tự kiểm tay; không chặn merge trừ khi ghi (user, chặn). Hơn ~7 dòng thì tách việc.
+(user): user tự kiểm tay; không chặn merge trừ khi ghi (user, chặn).
+(CI): chỉ CI kiểm; để trống, không tick sau. Hơn ~7 dòng thì tách việc.
 -->
 
 - [ ] … — kiểm: `…`

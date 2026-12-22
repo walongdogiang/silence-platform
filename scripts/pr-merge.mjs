@@ -44,6 +44,16 @@ export function evaluate(pr, policy) {
   return { blockers, needsUser };
 }
 
+/**
+ * Lời cảnh báo khi lượt CI đã xong gần nhất của `main` đỏ, không thì null. runs: mới → cũ (gh run list).
+ * Lượt đang chạy hoặc bị huỷ (có push mới hơn) không nói gì về `main` nên bỏ qua.
+ */
+export function mainCiWarning(runs) {
+  const last = (runs ?? []).find((r) => r.status === "completed" && r.conclusion !== "cancelled");
+  if (!last || last.conclusion === "success") return null;
+  return `⚠️ CI của main đang đỏ (${last.conclusion}): ${last.displayTitle} · ${last.url}`;
+}
+
 function gh(args) {
   return execFileSync("gh", args, { cwd: root, encoding: "utf8" });
 }
@@ -71,6 +81,14 @@ function main() {
   if (needsUser.length && !userApproved) {
     console.error("CẦN HỎI USER trước khi merge:\n- " + needsUser.join("\n- "));
     process.exit(2);
+  }
+  // Chỉ báo, không chặn: PR này có thể chính là bản sửa cho main.
+  try {
+    const runs = gh(["run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push", "--limit", "10", "--json", "status,conclusion,displayTitle,url"]);
+    const warning = mainCiWarning(JSON.parse(runs));
+    if (warning) console.log(warning);
+  } catch {
+    console.error("Không đọc được CI của main.");
   }
   if (needsUser.length) console.log("Rủi ro đã được user duyệt:\n- " + needsUser.join("\n- "));
   if (dryRun) {

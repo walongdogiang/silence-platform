@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { evaluate } from "./pr-merge.mjs";
+import { evaluate, mainCiWarning } from "./pr-merge.mjs";
 
 const policy = JSON.parse(readFileSync(new URL("../.claude/git-policy.json", import.meta.url), "utf8"));
 
@@ -88,4 +88,12 @@ test("blockers và needsUser độc lập: CI đỏ + file rủi ro báo cả ha
   const r = evaluate(okPr({ statusCheckRollup: red, files: [{ path: "AGENTS.md" }] }), policy);
   assert.equal(r.blockers.length, 1);
   assert.equal(r.needsUser.length, 1);
+});
+
+test("main đỏ: báo theo lượt đã xong gần nhất, bỏ qua lượt đang chạy và bị huỷ", () => {
+  const run = (conclusion, status = "completed") => ({ status, conclusion, displayTitle: "fix: x", url: "https://example.invalid/1" });
+  assert.match(mainCiWarning([run("", "in_progress"), run("cancelled"), run("failure"), run("success")]), /main đang đỏ \(failure\): fix: x/);
+  assert.equal(mainCiWarning([run("success"), run("failure")]), null);
+  assert.equal(mainCiWarning([run("cancelled")]), null);
+  assert.equal(mainCiWarning([]), null);
 });

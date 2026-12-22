@@ -33,7 +33,7 @@ Làm tiếp ở chat này một việc đang dở ở chat khác (chat cũ đã 
 
 ## Bỏ việc
 
-**Bỏ việc** (user quyết không làm): `status: dropped`, lý do vào Nhật ký, xoá khỏi mục lục, `DONE.md` dòng `YYYY-MM-DD · T-xxx Tên việc · bỏ: <lý do>`, chuyển file vào `archive/`, release.
+**Bỏ việc** (user quyết không làm): `status: dropped`, lý do vào Nhật ký, xoá khỏi mục lục, chuyển file vào `archive/`, tiêu đề PR `chore(todo): drop T-xxx: <lý do>`, release.
 
 ## Việc cha / việc con
 
@@ -55,8 +55,8 @@ Việc lớn chia thành việc con, mỗi con một PR, xong trong 1–2 phiên
 **Làm một con:** như `SKILL.md` → **Bắt đầu việc** với mã con (`claim T-070.2`, worktree `T-070.2`, nhánh `<type>/T-070.2-slug`), cổng duyệt riêng cho con. Bước 4 (chuyển sang Now) là chuyển dòng **cha**; `status: in-progress` đặt ở cả file con và README cha.
 
 **Đóng** (trong PR của việc con):
-1. Con: tick dòng của nó trong `## Việc con`, `status: done` trong file con (file **ở lại** thư mục cha), thêm `DONE.md` một dòng cho con.
+1. Con: tick dòng của nó trong `## Việc con`, `status: done` trong file con (file **ở lại** thư mục cha).
 2. Không còn con nào đang làm → dòng cha về Next (đầu Next, giữ vị trí ưu tiên), `status: todo` trong README cha.
-3. Con cuối cùng xong và tiêu chí chung của cha đã tick (trừ `(user)`) → trong cùng PR đóng cha: xoá dòng mục lục, `DONE.md` một dòng cho cha, `status: done`, chuyển cả thư mục vào `archive/`. Tiêu chí chung chưa đạt → `⛔ Chờ bạn`, cha giữ nguyên.
+3. Con cuối cùng xong và tiêu chí chung của cha đã tick (trừ `(user)`, `(CI)`) → trong cùng PR đóng cha: xoá dòng mục lục, `status: done`, chuyển cả thư mục vào `archive/`. Tiêu chí chung chưa đạt → `⛔ Chờ bạn`, cha giữ nguyên.
 
 `/todo doctor` bắt: việc con mồ côi (file không có trong `## Việc con` hoặc nằm ngoài thư mục cha), con sai cha, mã con trùng, cha đã đóng còn con chưa tick, việc `size: L` ở Now chưa tách.

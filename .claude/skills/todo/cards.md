@@ -98,7 +98,7 @@ Nên đóng: 8/8 tiêu chí đạt, không còn gì dở.
 2. Thử hook khi bật Bypass — chắc không bị lách.
 
 **Agent sẽ làm**
-1. Chuyển việc sang DONE, file vào archive.
+1. Xoá việc khỏi bảng, file vào archive.
 2. Thêm các mục Phát sinh user chọn vào Later.
 3. Mở PR, merge khi CI xanh.
 
@@ -154,7 +154,7 @@ Mẫu cho luật `CLAUDE.md` → **Kết thúc lượt** (vị trí, điều ki�
 ⛔ Chờ bạn T-072: duyệt merge PR #97 (đụng CLAUDE.md)?
 ```
 
-- `n/m` đếm ô đã tick trong **Tiêu chí xong** của file việc, không ước lượng.
+- `n/m` đếm ô đã tick trong **Tiêu chí xong** của file việc (dòng `(CI)` đạt khi `ci-ok` xanh), không ước lượng.
 
 ## 6. Cổng duyệt — xin duyệt một lần trước khi code
 

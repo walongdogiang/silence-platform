@@ -6,7 +6,7 @@ description: Cơ chế git cho một việc trong todo/ — worktree, khi nào c
 # task-git
 
 Chia việc với skill `todo`:
-- `todo` quyết **việc gì, lúc nào xong**: cổng duyệt, tiêu chí, đóng việc (DONE, archive) **trong PR của việc, trước merge**.
+- `todo` quyết **việc gì, lúc nào xong**: cổng duyệt, tiêu chí, đóng việc (archive) **trong commit đầu của việc, trước khi mở PR**.
 - `task-git` lo **cơ chế git** dưới đây.
 
 Chính sách gốc: mục **Tự chủ** trong `AGENTS.md`. Ngưỡng và đường dẫn rủi ro: `.claude/git-policy.json` (đọc file, đừng nhớ số).
@@ -16,8 +16,8 @@ Chính sách gốc: mục **Tự chủ** trong `AGENTS.md`. Ngưỡng và đư�
 | Bước | Khi nào | Không bao giờ |
 |---|---|---|
 | Nhánh + worktree | Việc đã qua cổng duyệt của `todo` | Làm trên `main`; đổi nhánh thư mục chính |
-| Commit đầu | Mọi tiêu chí (trừ `(user)`) đã tick, check theo phạm vi xanh | Commit lưu tạm giữa chừng |
-| Commit sau | Chỉ để sửa CI đỏ hoặc góp ý review, cùng nhánh | Amend/rebase commit đã push |
+| Commit đầu | Mọi tiêu chí (trừ `(user)`, `(CI)`) đã tick, việc đã đóng trong `todo/`, check theo phạm vi xanh | Commit lưu tạm giữa chừng |
+| Commit sau | Chỉ để sửa CI đỏ, góp ý review hoặc xung đột, cùng nhánh | Commit chỉ sửa `todo/` (số PR, tick CI, việc mới); kéo `main` về khi không xung đột; amend/rebase commit đã push |
 | Push | Ngay sau mỗi commit | Force, `--no-verify`, đích `main` |
 | Mở PR | Ngay sau push đầu | Mở PR cho việc chưa xong |
 | Merge | `pr-merge.mjs` exit 0 | Gọi `gh pr merge` trực tiếp; bật auto-merge GitHub |
@@ -45,7 +45,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 - `gh pr create --base main` (mô tả qua `--body-file`): tiêu đề Conventional Commits; mô tả gồm `T-xxx`, tiêu chí đã đạt, cách đã kiểm (lệnh + kết quả), phần chưa chạy.
 - Sau khi mở: `mcp__ccd_pr__get_status`, chưa gắn thì `bind_pr`. Không tự poll CI.
 - Ghi vào sổ chung (ADR 0006): `node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>`.
-- **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (DONE, release, báo cáo, dọn) trong lúc CI chạy. **Không poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
+- **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (release, báo cáo, dọn) trong lúc CI chạy. **Không poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
 - **Cuối lượt thử `pr-merge.mjs` đúng một lần.** Exit 0 → làm **Sau merge**. Exit 1 vì CI chưa xanh → báo một dòng "PR #n đang chờ CI; lượt sau mình tự merge" và ở lượt kế (bất kể user nhắn gì) chạy lại trước khi làm việc khác. Không bắt user nhắn "merge đi".
 - **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn chạy `pr-merge.mjs` ở lượt kế như trên.
 
@@ -57,6 +57,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --session <id>` (thêm `--dry-run` để chỉ kiểm). Merge xong script tự ghi sự kiện `merged` kèm danh sách file; `--session` để phiên này không tự nhận báo. Script kiểm: PR mở, không draft, base `main`, không xung đột, `ci-ok` xanh, diff trong ngưỡng, không file nào khớp `highRiskPaths`; đạt hết thì squash merge và xoá nhánh remote.
 - Exit 0 = xong. Exit 1 = chưa sẵn sàng (CI chưa xanh, xung đột…): chờ hoặc sửa, không ép.
 - Exit 2 = rủi ro cao/diff lớn → **hỏi user**, kèm các dòng script in ra. Chỉ chạy lại với `--user-approved` khi user nói rõ duyệt trong chat, hoặc việc đã qua cổng duyệt của `todo`.
+- Script in `⚠️ CI của main đang đỏ` (chỉ báo, không chặn) → đọc log lượt đó và nói với user một dòng: do việc của mình thì sửa ngay như việc nhỏ, không thì nêu PR nghi ngờ. PR không phải cập nhật theo `main` trước khi merge, nên lỗi do hai PR ghép lại chỉ lộ ra ở CI của `main`.
 - Script không biết phạm vi việc: tự rà `git diff --stat` trước đó.
 
 ## Sau merge

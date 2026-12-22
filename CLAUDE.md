@@ -5,7 +5,7 @@
 - Việc cần làm: `todo/README.md`. User hỏi việc tiếp theo, thêm việc/tính năng, báo xong việc, hay muốn làm tiếp việc dở ở chat khác → dùng skill `todo`. Mỗi chat một việc; việc do chat khác giữ thì không đụng.
 - Rule theo đường dẫn nằm ở `.claude/rules/` (tự nạp khi đụng file khớp `paths:`).
 - **Kết thúc lượt.** Lượt nào có làm việc (việc trong `todo/` hoặc việc user nhờ trong chat) thì tin cuối có đúng một dòng trạng thái ở cuối, trước dòng ❓ nếu có (mẫu: `.claude/skills/todo/cards.md` → 5):
-  - `🏁 Đã xong T-xxx: …` chỉ khi: việc trong `todo/` có mọi tiêu chí (trừ `(user)`) đã tick kèm kết quả kiểm và PR đã merge; việc nhờ trong chat thì đã làm hết điều user nhờ và kiểm theo phạm vi đã xanh.
+  - `🏁 Đã xong T-xxx: …` chỉ khi: việc trong `todo/` có mọi tiêu chí (trừ `(user)`, `(CI)`) đã tick kèm kết quả kiểm và PR đã merge; việc nhờ trong chat thì đã làm hết điều user nhờ và kiểm theo phạm vi đã xanh.
   - `⏳ Đang dở T-xxx: n/m tiêu chí · bước kế: …` khi thiếu bất kỳ điều kiện nào ở trên.
   - `⛔ Chờ bạn T-xxx: …` khi cần user trả lời hoặc tự làm gì đó.
   - Sau dòng `🏁` **luôn** có **một dòng riêng** `➡️ **Tiếp (nơi làm, model):** …` (không gộp vào dòng 🏁): nó báo việc đã kết thúc và bước kế ở đâu. Bước kế chỉ là mở việc mới thì vẫn ghi: `gõ /todo → T-xxx: việc đó bằng lời thường, vì sao`. Nơi làm: `chat này` (vd sửa lỗi vừa tìm ra) hoặc `chat mới`; ghi model khi việc kế cần model khác hay nặng. Kèm điều cần biết nếu có (vừa hết bị chặn, cần user chuẩn bị). Có từ hai hướng khác nhau thì dùng ❓ thay cho ➡️, phương án khuyến nghị đứng đầu, ghi `(Khuyến nghị)`.
