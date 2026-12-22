@@ -72,7 +72,7 @@ code:
 
 - Mỗi lần giao có **dispatch id**; `chat.jsonl` ghi `dispatch` (lúc giao) và `dispatch_end` (lúc xong/huỷ).
 - Kết quả đến với id đã hết hiệu lực (đã huỷ, đã giao lại) thì bỏ.
-- Lõi khởi động lại: `dispatch` không có `dispatch_end` được ghi là đã chết và báo cho AI cha ở lượt kế. Không cần outbox hay SQLite: lõi là tiến trình duy nhất ghi.
+- Lõi khởi động lại: `dispatch` không có `dispatch_end` được ghi là đã chết và báo cho AI cha ở lượt kế (T-122; cách báo: [protocol.md → Đổi AI giữa chat](../adapters/protocol.md#đổi-ai-giữa-chat-adr-0007-decision-3-t-1035)). Không cần outbox hay SQLite: lõi là tiến trình duy nhất ghi.
 
 ### 6. Quyền
 

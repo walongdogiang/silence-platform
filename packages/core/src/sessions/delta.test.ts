@@ -1,10 +1,44 @@
 import { describe, expect, it } from "vitest";
 import type { ChatBody, ChatRecord } from "../store/chatLog.js";
-import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
+import { LOST_DISPATCH } from "./backfill.js";
+import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta.js";
 
 const FILE = "C:/data/chats/c1/chat.jsonl";
 const recs = (...bodies: ChatBody[]): ChatRecord[] => bodies.map((b, i) => ({ v: 1, seq: i + 1, ts: "2026-12-05T00:00:00Z", ...b }) as ChatRecord);
 const start: ChatBody = { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" };
+
+describe("lostWorkNote (T-122)", () => {
+  const user = (turn: number, cli = "claude"): ChatBody => ({ type: "user", turn, text: `q${turn}`, cli });
+  const answer = (turn: number, cli = "claude"): ChatBody => ({ type: "assistant", turn, cli, text: "ok" });
+  const given = (id: string, cli: string, goal: string): ChatBody => ({ type: "dispatch", id, cli, permission: "read", goal });
+  const died = (id: string): ChatBody => ({ type: "dispatch_end", id, ok: false, ms: 0, summary: LOST_DISPATCH, backfilled: true });
+  const cutOff: ChatBody[] = [start, user(1), answer(1), given("d1", "codex", "review\n  a.ts"), given("d2", "agy", "plan tests"), { type: "dispatch_end", id: "d2", ok: true, ms: 5, summary: "done" }, died("d1"), { type: "turn_end", turn: 1, stop: "lost", backfilled: true }];
+
+  it("names the lost work only, for the AI that handed it off", () => {
+    const n = lostWorkNote(recs(...cutOff), "claude");
+    expect(n).toContain("- turn 1, delegated to codex (read): review a.ts");
+    expect(n).toContain("no result will come");
+    expect(n).not.toContain("plan tests");
+    expect(lostWorkNote(recs(...cutOff), "codex")).toBe("");
+  });
+
+  it("nothing lost (finished, failed live, or no hand-off): no note", () => {
+    expect(lostWorkNote(recs(start, user(1), answer(1)), "claude")).toBe("");
+    expect(lostWorkNote(recs(start, user(1), given("d1", "codex", "g"), { type: "dispatch_end", id: "d1", ok: false, ms: 5, summary: "quota" }), "claude")).toBe("");
+  });
+
+  it("told once: gone after a later turn that AI answered; a turn with no answer, or another AI's, does not count", () => {
+    expect(lostWorkNote(recs(...cutOff, user(2), answer(2)), "claude")).toBe("");
+    expect(lostWorkNote(recs(...cutOff, user(2), { type: "turn_end", turn: 2, stop: "interrupted" }), "claude")).toContain("review a.ts");
+    expect(lostWorkNote(recs(...cutOff, user(2, "codex"), answer(2, "codex")), "claude")).toContain("review a.ts");
+  });
+
+  it("the delta of another AI says which work was lost", () => {
+    const d = buildDelta(recs(...cutOff), "codex", FILE);
+    expect(d).toContain("[turn 1 · claude] lost when 5ilence restarted, no result will come: delegated to codex (read): review a.ts");
+    expect(d).toContain("[turn 1 · claude] delegate finished: done");
+  });
+});
 
 describe("buildDelta", () => {
   it("sends nothing in a chat only one CLI answered, or for the CLI that took the last turn", () => {
