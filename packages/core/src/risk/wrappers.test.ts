@@ -198,6 +198,8 @@ describe("shellWrapperInner", () => {
   it.each([
     [["bash", "-c", "rm -rf /c"], "rm -rf /c"],
     [["/bin/sh", "-lc", "ls"], "ls"],
+    [["ash", "-c", "rm -rf /c"], "rm -rf /c"],
+    [["/bin/dash", "-lc", "ls"], "ls"],
     [["cmd", "/c", "rm", "-rf", "/c"], "rm -rf /c"],
     [["powershell", "-NoProfile", "-Command", "Get-ChildItem"], "Get-ChildItem"],
     [["pwsh", "-c", "ls"], "ls"],
@@ -205,7 +207,7 @@ describe("shellWrapperInner", () => {
     expect(shellWrapperInner(toks)).toBe(want);
   });
 
-  it.each([[["bash", "script.sh"]], [["bash", "-c", "a", "b"]], [["powershell", "-EncodedCommand", "SQBF"]], [["node", "-c", "x"]], [["bash", "-c"]], [[]]])("%j is none", (toks) => {
+  it.each([[["bash", "script.sh"]], [["dash", "script.sh"]], [["mydash", "-c", "ls"]], [["bash", "-c", "a", "b"]], [["powershell", "-EncodedCommand", "SQBF"]], [["node", "-c", "x"]], [["bash", "-c"]], [[]]])("%j is none", (toks) => {
     expect(shellWrapperInner(toks)).toBeNull();
   });
 });

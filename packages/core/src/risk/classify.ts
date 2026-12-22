@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
-import { shellWrapperInner, unwrapShell } from "./unwrap.js";
+import { raisedInner, shellWrapperInner, unwrapShell } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
@@ -151,11 +151,14 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
   const str = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
   switch (tool) {
     case "shell":
-    case "proc_start":
-      // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged.
+    case "proc_start": {
+      // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; inside `ash -c '…'` it is judged on top of the whole line (T-256).
       classifyCommand(unwrapShell(str("command")), ctx.workspace, v, ctx.chatDir, ctx.coreDir);
+      const inner = raisedInner(str("command"));
+      if (inner !== null) classifyCommand(inner, ctx.workspace, v, ctx.chatDir, ctx.coreDir);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
+    }
     case "read":
     case "outline":
     case "glob":
@@ -1031,6 +1034,8 @@ function namesDownloader(lower: string): boolean {
 
 /** Words of a single plain shell command used for "remember"; null for pipelines, chains, redirects, dynamic syntax. */
 function shellWords(cmd: string): string[] | null {
+  // `ash -c "npm test"` would be remembered as `ash *`, which covers any command (T-256).
+  if (raisedInner(cmd) !== null) return null;
   const parsed = parse(unwrapShell(cmd));
   if (parsed.dynamic || parsed.redirects.length || parsed.segments.length !== 1) return null;
   const toks = parsed.segments[0]!.tokens;
