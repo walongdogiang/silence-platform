@@ -1,0 +1,5 @@
+#!/bin/sh
+# `git pull --rebase` khi có commit riêng thì git chạy hook này thay cho post-merge (T-157).
+# $1 = rebase | amend; `commit --amend` không kéo code mới về nên bỏ qua.
+[ "$1" = rebase ] || exit 0
+exec "$(dirname "$0")/post-merge"
