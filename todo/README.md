@@ -79,7 +79,6 @@ Mã tiếp theo: T-262
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
-- T-157 Hook git `post-merge` trong `.githooks/`: sau `git pull`, nếu `package.json`, `pnpm-lock.yaml` hoặc `pnpm-workspace.yaml` đổi thì tự chạy `pnpm install` (báo một dòng; Studio đang mở làm cài lỗi thì báo đóng Studio rồi chạy lại). Thư mục chính hay quên cài thư viện mới (vd Playwright sau T-151). Đụng `.githooks/` (nhóm hỏi user: user đã đồng ý thêm vào Later 2026-12-08); cân nhắc thêm `post-rewrite` cho `pull --rebase`
 - T-158 [kit] Skill dự án "chạy/kiểm Studio" (Playwright, `docs/testing-e2e.md`) để skill `run` có sẵn của Claude Code chọn Playwright thay vì tự mở app hay điều khiển máy; thêm hook chặn computer use với Studio chỉ khi Claude vẫn dùng sai chỗ từ lần thứ hai (phát sinh T-154)
 - T-261 `scripts/install-hooks.mjs` cảnh báo thừa trong worktree do app Claude tạo: app đặt `core.hooksPath` là đường dẫn đầy đủ tới `.githooks` của thư mục chính nên hook vẫn chạy, nhưng `pnpm install` báo "không đổi… sẽ không chạy". Sửa: đường dẫn trỏ tới `.githooks` của chính repo này (kể cả thư mục chính) thì coi như đã bật, im lặng. Phát sinh T-157
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)

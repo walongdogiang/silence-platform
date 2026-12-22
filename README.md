@@ -22,6 +22,8 @@ pnpm studio
 
 `pnpm studio` build `@silence/core` và app điện thoại trước (script `dev` của Studio), nên Studio luôn chạy lõi khớp code. Phần nào không đổi từ lần build trước thì bỏ qua (`apps/studio/scripts/build-if-changed.mjs`), nên mở lại app không phải chờ build.
 
+Sau `git pull` (cả `--rebase`), nếu có `package.json`, `pnpm-lock.yaml` hoặc `pnpm-workspace.yaml` đổi thì hook `.githooks/post-merge` tự chạy `pnpm install`. Báo cài lỗi thì đóng Studio (Windows khoá file đang dùng) rồi chạy lại `pnpm install`. Hook không chạy khi pull bị xung đột phải tự giải, và bỏ qua thư mục chưa có `node_modules`: khi đó tự chạy `pnpm install`.
+
 ### Live watch
 
 ```powershell

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Sau `git pull` / `git merge`: file khai báo thư viện đổi thì chạy `pnpm install` (T-157).
+# `.githooks/post-rewrite` gọi lại file này cho `git pull --rebase`.
+# Chạy ở mọi worktree (core.hooksPath dùng chung), trong thư mục gốc của worktree vừa merge.
+# Luôn exit 0: pull đã xong, cài lỗi không được làm nó trông như hỏng.
+
+# Git đặt GIT_DIR… cho hook; bỏ đi để git bên trong `pnpm install` không bị trỏ nhầm.
+unset $(git rev-parse --local-env-vars)
+
+# Worktree chưa cài lần nào (vd chỉ sửa docs) thì không tự cài.
+[ -d node_modules ] || exit 0
+
+# ORIG_HEAD = HEAD trước khi pull. Mã thoát 1 = có khác; 0 = giống; số khác = không so được.
+git diff --quiet ORIG_HEAD HEAD -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' 2>/dev/null
+[ $? -eq 1 ] || exit 0
+
+echo "post-merge: thư viện vừa đổi, đang chạy pnpm install…" >&2
+if ! pnpm install </dev/null >&2; then
+  echo "post-merge: code đã pull xong nhưng CHƯA cài được thư viện. Studio đang mở thì đóng lại, rồi chạy: pnpm install" >&2
+fi
+exit 0
