@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.27";
+export const PROTOCOL_VERSION = "0.1.28";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -472,6 +472,13 @@ export type PrListResult = { prs: PrInfo[] };
 export type PrAttachParams = { session_id: string; url: string };
 export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
 export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };
+/**
+ * `pr.detach { session_id, url }` (0.1.28, T-259; local clients only): take a PR (`url` = `PrInfo.url`) off one chat,
+ * attached by hand or opened by the chat. Other chats keep it; a PR without a chat leaves the list. GitHub is not
+ * touched. `detached: false` = the chat did not have it.
+ */
+export type PrDetachParams = { session_id: string; url: string };
+export type PrDetachResult = { detached: boolean };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

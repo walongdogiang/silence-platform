@@ -1803,6 +1803,19 @@ export function App() {
     [attachPrFor],
   );
 
+  /** History ⋯ → Detach PR #n (T-259). The badge goes with the core's `pr.changed`, sent before its answer. */
+  async function detachPr(threadId: string, url: string) {
+    const sid = threads.find((x) => x.id === threadId)?.sessionId;
+    if (!sid) return;
+    try {
+      await window.silence.rpc("pr.detach", { session_id: sid, url });
+    } catch (e) {
+      const line = t("pr.detachFailed", { error: e instanceof Error ? e.message : String(e) });
+      setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+      window.alert(line);
+    }
+  }
+
   /** Summarize dialog (T-103.13): resolves with the optional focus, `null` = cancelled. */
   const [summarizeReq, setSummarizeReq] = useState<(Omit<SummarizeDialogProps, "onResult"> & { resolve: (c: { instructions: string } | null) => void }) | null>(null);
   const answerSummarize = useCallback((c: { instructions: string } | null) => {
@@ -3080,6 +3093,7 @@ export function App() {
                   }
                 : undefined
             }
+            onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}

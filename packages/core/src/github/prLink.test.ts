@@ -64,7 +64,13 @@ function setup() {
     for (let i = 0; i < 200 && !pred(); i++) await new Promise((r) => setTimeout(r, 5));
     expect(pred()).toBe(true);
   };
-  return { core, client, changes, events, ghCalls, prompt, until, setState: (s: string) => (state = s) };
+  /** A client like the phone; without REMOTE_ALLOW, so the method's own check answers. */
+  const remote = () => {
+    const [c, d] = memoryPair();
+    core.server.attach(c, { origin: "remote" });
+    return new RpcClient(d);
+  };
+  return { core, client, remote, changes, events, ghCalls, prompt, until, setState: (s: string) => (state = s) };
 }
 
 describe("PRs linked to chats (T-101)", () => {
@@ -122,6 +128,17 @@ describe("PRs attached by hand (T-194)", () => {
     const { session_id: other } = await t.client.call<{ session_id: string }>("session.create", { workspace: plain });
     await expect(attach(URL, other)).resolves.toEqual({ ok: false, reason: "no_repo" });
     await expect(attach(URL, "nope")).resolves.toEqual({ ok: false, reason: "no_folder" });
+
+    // Detached by hand (T-259): gone for this chat, only read commands reached gh, and the link attaches again.
+    const detach = (client: RpcClient, params: unknown = { session_id: sid, url: URL }) => client.call<{ detached: boolean }>("pr.detach", params);
+    await expect(detach(t.remote())).rejects.toThrow(/local clients only/);
+    await expect(detach(t.client, { session_id: sid })).rejects.toThrow(/url/);
+    expect((await t.client.call<{ prs: PrInfo[] }>("pr.list")).prs).toHaveLength(1);
+    await expect(detach(t.client)).resolves.toEqual({ detached: true });
+    await t.until(() => t.changes.at(-1)?.length === 0);
+    await expect(detach(t.client)).resolves.toEqual({ detached: false });
+    await expect(attach(URL)).resolves.toMatchObject({ ok: true, pr: { url: URL, sessions: [sid] } });
+    expect(t.ghCalls.every((c) => c[0] === "pr" && c[1] === "view")).toBe(true);
     t.core.prs.stop();
   });
 });

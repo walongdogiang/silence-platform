@@ -1,7 +1,8 @@
-import { Archive, ArchiveRestore, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff } from "lucide-react";
+import { Archive, ArchiveRestore, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff, Unlink } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { T } from "../i18n";
 import type { ChatThread } from "../models";
+import type { PrInfo } from "../types";
 
 /** Menu shared by the history list (⋯) and the chat tabs (right-click). */
 export type MenuItem =
@@ -144,6 +145,19 @@ export function forkItem(tr: T, disabled: boolean | undefined, run: () => void):
 /** History ⋯ only (T-194): attach a PR opened outside the chat; needs the core's chat id. */
 export function attachPrItem(t: Pick<ChatThread, "sessionId">, tr: T, run: () => void): MenuItem {
   return { id: "attach-pr", label: tr("history.attachPr"), icon: <GitPullRequest size={14} />, disabled: !t.sessionId, run };
+}
+
+/**
+ * History ⋯ only (T-259): one Detach per PR of the chat, right after Attach PR…; it acts at once (attach the link
+ * again to undo). By number, not in the badge's order: that one follows the PRs' state, so a row could move under
+ * the pointer while the menu is open. Two PRs with one number (a fork's and the original repo's) also show their repo.
+ */
+export function detachPrItems(prs: PrInfo[] | undefined, tr: T, run: (url: string) => () => void): MenuItem[] {
+  if (!prs) return [];
+  return [...prs].sort((a, b) => a.number - b.number || a.url.localeCompare(b.url)).map((p) => {
+    const twin = prs.some((x) => x !== p && x.number === p.number);
+    return { id: `detach-pr:${p.url}`, label: tr("history.detachPr", { pr: `${twin ? p.repo : ""}#${p.number}` }), icon: <Unlink size={14} />, run: run(p.url) };
+  });
 }
 
 export function copyMarkdownItem(tr: T, run: () => void): MenuItem {

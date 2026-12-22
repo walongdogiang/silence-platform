@@ -2755,6 +2755,8 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .history-menu {
   z-index: 60;
   min-width: 208px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 4px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-ui);
