@@ -88,7 +88,6 @@ Mã tiếp theo: T-268
 - T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet
 - T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
 - T-262 agy 1.6.0 đọc file mô tả `<agy>/antigravity-cli/mcp/<server của chat>/<tool>.json` trước khi gọi công cụ lõi nên lõi hiện thêm thẻ "đọc ngoài workspace" (kể cả Auto), chat không người trông thì từ chối; cần quyết định nới đúng đường đọc này (đụng quyền), hoặc thử đưa mô tả công cụ vào prompt đầu để agy khỏi đọc. Phát sinh T-254 · model: opus
-- T-266 Lệnh gõ trần giấu được lệnh sau `\"`: `echo a\"; git push --force; echo a\"` tự chạy vì bộ tách lệnh `risk/command.ts` không hiểu `\"` của POSIX. Đọc thêm kiểu POSIX cho công cụ Bash (`risk/unwrap.ts` đã có sẵn hàm), giữ cách đọc cũ cho PowerShell; đo trên 3.311 lệnh thật đang tự chạy: 0 lệnh hỏi thêm. Phát sinh T-265, user chọn tách riêng 2026-12-22 · model: opus
 
 ## Ideas
 
