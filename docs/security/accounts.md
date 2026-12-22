@@ -7,6 +7,7 @@ code:
   - packages/core/src/accounts/gate.ts
   - packages/core/src/accounts/accounts.ts
   - packages/core/src/accounts/login.ts
+  - packages/core/src/backends/agy/account.ts
   - apps/studio/src/main/accountsKey.ts
 ---
 # Kho tài khoản CLI
@@ -21,6 +22,7 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 | Danh sách: nhãn, email, khoá danh tính (`account_id` + email), ngày thêm/dùng | `<coreDataDir>/accounts/index.json` | Không (không có token) |
 | Khoá 32 byte | `<coreDataDir>/accounts/key.bin` — niêm bằng Electron `safeStorage` (Windows: DPAPI của user) | Có, đã niêm |
 | Đăng nhập đang dùng | chỗ của CLI (Codex `~/.codex/auth.json`) | Có, chữ thường — như trước, do CLI quản |
+| Tài khoản agy đang dùng | `<coreDataDir>/agy/antigravity-cli/antigravity-oauth-token` (agy tự ghi) + `<coreDataDir>/agy/silence-account.json` (email, không bí mật) | Có, chữ thường, chỉ khi đã chọn một tài khoản đã cất |
 
 - Studio main mở khoá rồi gửi cho lõi qua `parentPort` (`{type: "vault-key"}`) trước `connect`; **không** qua biến môi trường (lõi truyền env cho CLI con). Lõi chỉ giữ khoá trong bộ nhớ.
 - Không mở được khoá (user Windows khác, hồ sơ bị đặt lại) → kho báo `unavailable`, không xoá gì; mục không giải mã được hiện "cần đăng nhập lại".
@@ -41,7 +43,16 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 4. Ghi bản mới bằng file tạm + đổi tên. Lỗi ở bất kỳ bước nào → file cũ còn nguyên, cổng mở lại.
 5. Sau mỗi lượt, bản đang dùng được cất lại vào mục khớp (token tự làm mới không làm bản trong kho cũ đi).
 
+## agy (T-227.4)
+
+- Đăng nhập agy của terminal và app Antigravity nằm ở Windows Credential Manager. Studio **không đọc, không sửa** nó; đó là hàng "Same sign-in as agy in the terminal", mặc định.
+- Chọn tài khoản đã cất → lõi ghi token vào thư mục agy riêng của lõi và chạy `agy acp` với `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` (agy bỏ qua Credential Manager). Terminal và app Antigravity không đổi theo.
+- Chế độ xét theo `silence-account.json`, không theo token: Google thu hồi đăng nhập thì agy báo cần đăng nhập, không lặng lẽ chạy bằng tài khoản của terminal.
+- Thêm tài khoản: `agy login` với `USERPROFILE` / `HOME` trỏ vào thư mục tạm; email lấy từ `agy login --status`. Xoá tài khoản đang dùng → về đăng nhập chung trước.
+- Biến trên không có trong tài liệu của Google (kiểm trên agy 1.6.0, 2026-12-22). Bản sau bỏ nó thì agy quay về đăng nhập chung trong khi Settings vẫn ghi tài khoản đã chọn: kiểm lại khi nâng agy.
+- Điều khoản: Antigravity mục 6(a) cấm dùng token của họ trong phần mềm ngoài runtime chính thức; Studio cất token nhưng chỉ `agy` dùng nó, và chưa ai xác nhận việc đổi giữa các tài khoản của mình khi hết quota là được phép. User đã biết và chọn cách này (2026-12-22).
+
 ## Giới hạn đã biết
 
-- CLI chạy ngoài Studio (terminal, VS Code, terminal trong Studio) dùng chung file đăng nhập: không qua cổng, cũng chuyển sang tài khoản mới; Settings cảnh báo nên đóng chúng trước khi đổi.
-- Chỉ Windows. Claude, agy: chưa hỗ trợ tới khi có phép thử tay (T-227.3, T-227.4). Codex cấu hình `cli_auth_credentials_store` khác `"file"` (keyring): chưa hỗ trợ.
+- Codex chạy ngoài Studio (terminal, VS Code, terminal trong Studio) dùng chung file đăng nhập: không qua cổng, cũng chuyển sang tài khoản mới; Settings cảnh báo nên đóng chúng trước khi đổi.
+- Chỉ Windows. Claude: chưa hỗ trợ (T-227.3; điều khoản Anthropic không cho nhà phát triển cất đăng nhập Claude.ai, hướng đã chọn là thư mục cấu hình riêng). Codex cấu hình `cli_auth_credentials_store` khác `"file"` (keyring): chưa hỗ trợ.

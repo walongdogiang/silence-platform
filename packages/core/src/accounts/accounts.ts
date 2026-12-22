@@ -32,9 +32,14 @@ export interface CliAccounts {
   accounts: AccountView[];
   /** Logged in with an account not saved yet (it is saved by the next switch). */
   unsaved?: { email?: string };
+  /** The CLI can also run on the login it shares with the terminal (id `SHARED`); `active` = it does now. */
+  shared?: { active: boolean };
   busy: number;
   login?: { login_id: string; url?: string };
 }
+
+/** Id `switch` takes for the login the CLI shares with the terminal (only where `CliAccounts.shared` is given). */
+export const SHARED = "shared";
 
 export class AccountError extends Error {
   constructor(
@@ -67,12 +72,20 @@ export class Accounts {
   /** Last account switched in, per CLI: who the login is when it carries no readable identity. */
   private readonly lastIn = new Map<string, string>();
 
+  /** Entry just logged in to again while in use, per CLI: the store has the newer login, the CLI still the old one. */
+  private readonly fresh = new Map<string, string>();
+
   constructor(private readonly o: AccountsOptions) {}
 
   /** Remove temp login folders and temp login files a dead core left behind (they hold tokens). */
   async sweep(): Promise<void> {
     await sweepTempLogins(this.o.store.dir);
-    for (const slot of Object.values(this.o.slots)) {
+    for (const [cli, slot] of Object.entries(this.o.slots)) {
+      // A switch cut short can leave a token nobody is named for: drop it (the store has its copy).
+      if (!slot.unsupported && slot.useShared)
+        await this.locked(cli, async () => {
+          if (await slot.usesShared!()) await slot.useShared!();
+        }).catch(() => undefined);
       const file = slot.file;
       if (slot.unsupported || !file) continue;
       const dir = path.dirname(file);
@@ -136,7 +149,8 @@ export class Accounts {
         );
         accounts.push({ id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: e.id === activeId, ...(broken ? { broken } : {}) });
       }
-      clis.push({ ...base, supported: true, accounts, ...(data && who && !activeId ? { unsaved: who.email ? { email: who.email } : {} } : {}) });
+      const shared = slot.usesShared ? { shared: { active: await slot.usesShared() } } : {};
+      clis.push({ ...base, supported: true, accounts, ...shared, ...(data && who && !activeId ? { unsaved: who.email ? { email: who.email } : {} } : {}) });
     }
     return { available, clis };
   }
@@ -150,7 +164,10 @@ export class Accounts {
     if (!data) return null;
     const who = this.who(slot, data);
     if (who) {
-      if (!addUnknown && !(await this.o.store.byKey(cli, who.key))) return null;
+      const known = await this.o.store.byKey(cli, who.key);
+      // Logged in to again: what the CLI holds is the older login, never saved over the new one.
+      if (known && this.fresh.get(cli) === known.id) return known;
+      if (!addUnknown && !known) return null;
       return this.o.store.put(cli, who, data);
     }
     // No readable identity (maybe a file caught half-written): never written over a saved login. A switch
@@ -166,6 +183,8 @@ export class Accounts {
   async saveBack(cli: string): Promise<void> {
     const slot = this.o.slots[cli];
     if (!slot || slot.unsupported || !this.o.store.vault.ready || this.switching.has(cli)) return;
+    const again = this.fresh.get(cli);
+    if (again) return void (await this.switch(cli, again).catch(() => undefined));
     await this.locked(cli, async () => {
       if (this.switching.has(cli) || (await this.o.store.list(cli)).length === 0) return;
       await this.saveCurrent(cli, slot, false);
@@ -180,7 +199,8 @@ export class Accounts {
     const gate = this.o.gates[cli];
     if (!gate) throw new AccountError("unsupported", `no gate for ${cli}`);
     // Read the target first: a broken saved copy fails here, before anything is closed.
-    await this.o.store.get(cli, id).catch((e: unknown) => {
+    if (id === SHARED && !slot.useShared) throw new AccountError("not_found", "no such account");
+    if (id !== SHARED) await this.o.store.get(cli, id).catch((e: unknown) => {
       throw e instanceof AccountsUnavailable ? new AccountError("unavailable", e.message) : new AccountError("not_found", "no such account");
     });
     if (this.switching.has(cli)) throw new AccountError("switching", `an account switch of ${cli} is already running`);
@@ -202,14 +222,21 @@ export class Accounts {
       await this.o.host.closeCli(cli);
       await gate.drain();
       await this.saveCurrent(cli, slot, true);
+      if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
-      await slot.write((await this.o.store.get(cli, id)).secret);
+      else await slot.write((await this.o.store.get(cli, id)).secret);
+      if (this.fresh.get(cli) === id) this.fresh.delete(cli);
     } finally {
       gate.open();
       this.switching.delete(cli);
     }
-    this.lastIn.set(cli, id);
     this.o.host.accountSwitched(cli);
+    if (id === SHARED) {
+      this.lastIn.delete(cli);
+      this.o.audit?.("account_switch", { cli, label: SHARED });
+      return { ok: true, account: { id, label: "Shared sign-in", active: true } };
+    }
+    this.lastIn.set(cli, id);
     const entry = await this.o.store.touch(cli, id);
     this.o.audit?.("account_switch", { cli, label: entry.label });
     return { ok: true, account: { id: entry.id, label: entry.label, ...(entry.email ? { email: entry.email } : {}), active: true } };
@@ -229,6 +256,8 @@ export class Accounts {
       accountsDir: this.o.store.dir,
       homeVar: slot.homeVar,
       fileName: slot.fileName,
+      ...(slot.loginEnv ? { loginEnv: (dir: string) => slot.loginEnv!(dir) } : {}),
+      ...(slot.adopt ? { adopt: (dir: string, data: Buffer) => slot.adopt!(dir, data) } : {}),
       ...(this.o.env ? { env: this.o.env } : {}),
       ...(this.o.loginSpawn ? { spawnFn: this.o.loginSpawn } : {}),
       ...(this.o.killTree ? { kill: this.o.killTree } : {}),
@@ -244,9 +273,17 @@ export class Accounts {
       .then(async (out) => {
         if (!out.ok) return emit({ cli, login_id: run.id, status: "failed", reason: out.reason });
         const who = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
-        const e = await this.o.store.put(cli, who, out.data);
+        const { e, inUse } = await this.locked(cli, async () => {
+          const now = await slot.read().catch(() => null);
+          const inUse = now !== null && this.who(slot, now)?.key === who.key;
+          const e = await this.o.store.put(cli, who, out.data);
+          if (inUse) this.fresh.set(cli, e.id);
+          return { e, inUse };
+        });
+        // The account in use was logged in to again: put the new login in place now, or after the running turn.
+        if (inUse) await this.switch(cli, e.id).catch(() => undefined);
         this.o.audit?.("account_add", { cli, label: e.label });
-        emit({ cli, login_id: run.id, status: "done", account: { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: false } });
+        emit({ cli, login_id: run.id, status: "done", account: { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse } });
       })
       .catch((e: unknown) => emit({ cli, login_id: run.id, status: "failed", reason: e instanceof Error ? e.message : String(e) }))
       .finally(() => this.logins.delete(cli));
@@ -271,10 +308,14 @@ export class Accounts {
   /** Forget Studio's copy; the CLI's own login is not touched (logging out could revoke the token). */
   async remove(cli: string, id: string): Promise<{ ok: true }> {
     this.need();
+    const slot = this.o.slots[cli];
+    // Where the login in use is Studio's own copy too, forgetting it means leaving it first.
+    if (slot?.useShared && !slot.unsupported && (await this.list()).clis.find((c) => c.cli === cli)?.accounts.some((a) => a.id === id && a.active)) await this.switch(cli, SHARED);
     await this.o.store.remove(cli, id).catch(() => {
       throw new AccountError("not_found", "no such account");
     });
     if (this.lastIn.get(cli) === id) this.lastIn.delete(cli);
+    if (this.fresh.get(cli) === id) this.fresh.delete(cli);
     this.o.audit?.("account_remove", { cli });
     return { ok: true };
   }

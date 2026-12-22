@@ -22,6 +22,8 @@ export function loginFailedText(reason: string, cli: string, t: T): string {
 function AccountRow(props: {
   account: AccountView;
   busy: number;
+  /** Removing it now also moves Studio to the terminal's sign-in (agy). */
+  leaves?: boolean;
   /** An action of this tab is running. */
   working: boolean;
   onUse: () => void;
@@ -106,7 +108,7 @@ function AccountRow(props: {
           props.onRemove();
         }}
       >
-        {confirming ? t("accounts.remove.confirm") : t("accounts.remove")}
+        {confirming ? t(props.leaves ? "accounts.remove.confirmActive" : "accounts.remove.confirm") : t("accounts.remove")}
       </button>
     </SettingRow>
   );
@@ -132,12 +134,22 @@ export function AccountsView(props: {
   if (!props.available) return <p className="set-empty">{t("accounts.unavailable")}</p>;
   return (
     <>
-      {s.accounts.length === 0 && !s.unsaved ? <p className="set-empty">{t("accounts.empty", { cli })}</p> : null}
+      {s.shared ? (
+        <SettingRow id="account-shared" label={t("accounts.sharedRow", { cli })} desc={t("accounts.sharedRow.desc", { cli })} badge={s.shared.active ? t("accounts.active") : undefined}>
+          {s.shared.active ? null : (
+            <button type="button" className="btn-light" aria-label={t("accounts.use.label", { label: t("accounts.sharedRow", { cli }) })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
+              {t("accounts.use")}
+            </button>
+          )}
+        </SettingRow>
+      ) : null}
+      {s.accounts.length === 0 && !s.unsaved && !s.shared ? <p className="set-empty">{t("accounts.empty", { cli })}</p> : null}
       {s.accounts.map((a) => (
         <AccountRow
           key={a.id}
           account={a}
           busy={s.busy}
+          leaves={Boolean(s.shared) && a.active}
           working={props.working}
           onUse={() => props.onUse(a.id)}
           onRename={(label) => props.onRename(a.id, label)}
@@ -147,7 +159,7 @@ export function AccountsView(props: {
       {s.unsaved ? (
         <SettingRow id="account-unsaved" label={s.unsaved.email ?? t("accounts.unsaved")} desc={t("accounts.unsaved.desc")} badge={t("accounts.active")} />
       ) : null}
-      {s.busy > 0 && s.accounts.some((a) => !a.active) ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
+      {s.busy > 0 && (s.accounts.some((a) => !a.active) || s.shared?.active === false) ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
       {s.login ? (
         <SettingRow id="accounts-add" wide label={t("accounts.login.title", { cli })} desc={t("accounts.login.desc")}>
           <div className="phone-code">
@@ -167,7 +179,7 @@ export function AccountsView(props: {
           <button type="button" className="btn-light" disabled={props.working} onClick={props.onAdd}>{t("accounts.add.button")}</button>
         </SettingRow>
       )}
-      <p className="set-row-desc">{t("accounts.shared", { cli })}</p>
+      <p className="set-row-desc">{t(s.shared ? "accounts.own" : "accounts.shared", { cli })}</p>
     </>
   );
 }
@@ -279,7 +291,10 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
           copied={copied}
           onUse={(id) => void act("accounts.switch", { id }, () => props.onSwitched(cli))}
           onRename={(id, label) => void act("accounts.rename", { id, label })}
-          onRemove={(id) => void act("accounts.remove", { id })}
+          onRemove={(id) => {
+            const leaves = Boolean(state.shared) && state.accounts.some((a) => a.id === id && a.active);
+            void act("accounts.remove", { id }, () => leaves && props.onSwitched(cli));
+          }}
           onAdd={() => void act("accounts.add", {})}
           onCancelAdd={() => void act("accounts.add_cancel", {})}
           onCopy={(url) => void navigator.clipboard.writeText(url).then(() => setCopied(true)).catch(() => setCopied(false))}

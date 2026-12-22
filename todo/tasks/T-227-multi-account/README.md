@@ -46,7 +46,7 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 - `codex login --device-auth` cần bật "đăng nhập bằng mã thiết bị" trong ChatGPT; luồng trình duyệt thường không cần. Trình duyệt đã đăng nhập sẵn thì tự vào tài khoản đó → thêm tài khoản khác cần cửa sổ ẩn danh.
 - Nhận tài khoản bằng `tokens.account_id` / email trong `id_token`, không in bí mật.
 
-**Claude:** chưa thử (user chưa cần). Claude còn ghi tài khoản vào `~/.claude.json` → `oauthAccount`; `claude auth logout` có thể huỷ token (suy đoán). → T-227.3 bắt đầu bằng phép thử tay.
+**Claude (đổi hướng 2026-12-22):** không tráo file đăng nhập vì điều khoản Anthropic cấm nhà phát triển cất đăng nhập Claude.ai; dùng thư mục cấu hình riêng, xem T-227.3. Ghi chú cũ: chưa thử (user chưa cần). Claude còn ghi tài khoản vào `~/.claude.json` → `oauthAccount`; `claude auth logout` có thể huỷ token (suy đoán). → T-227.3 bắt đầu bằng phép thử tay.
 
 **agy:** chưa thử → T-227.4 bắt đầu bằng phép thử tay.
 
@@ -82,8 +82,8 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 
 - [x] T-227.1 Lõi: kho tài khoản + thêm / đổi tài khoản Codex · [chi tiết](T-227.1-codex-accounts-core.md)
 - [x] T-227.2 Studio: Settings → Tài khoản + nút trên dải hết quota · [chi tiết](T-227.2-accounts-ui.md) · blocked-by: T-227.1
-- [ ] T-227.3 Claude: phép thử tay rồi hỗ trợ trong lõi · [chi tiết](T-227.3-claude-accounts.md) · blocked-by: T-227.2
-- [ ] T-227.4 agy: phép thử tay rồi hỗ trợ (hoặc ghi "chưa hỗ trợ") · [chi tiết](T-227.4-agy-accounts.md) · blocked-by: T-227.3
+- [ ] T-227.3 Claude: thư mục cấu hình riêng (gác 2026-12-22, chờ có tài khoản Claude trả phí thứ hai) · [chi tiết](T-227.3-claude-accounts.md)
+- [x] T-227.4 agy: tài khoản riêng của Studio, đổi một chạm · [chi tiết](T-227.4-agy-accounts.md)
 
 ## Tiêu chí xong
 
@@ -97,3 +97,4 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 - Quyết định: tách 4 con (Codex lõi → Studio → Claude → agy); Claude và agy mỗi con bắt đầu bằng phép thử tay `(user, chặn)` vì chưa ai thử hoán đổi chỗ đăng nhập của chúng.
 - Quyết định: khoá kho do `safeStorage` ở Studio main giữ, gửi lõi qua `parentPort` (lõi không import Electron).
 - Ghi chú: mã T-227.1 không vào sổ giữ chỗ (lỗi ghi đồng thời EPERM); T-227.5, T-227.6 đã giữ chỗ nhưng không dùng.
+- Codex, tra 2026-12-22: tài liệu có mô tả chép `auth.json` sang máy khác, khoá `cli_auth_credentials_store` có thật (file / keyring / auto / ephemeral): https://learn.chatgpt.com/codex/auth. Điều khoản OpenAI cấm "circumvent any rate limits or restrictions", không nói rõ về một người dùng nhiều tài khoản: https://openai.com/policies/terms-of-use/

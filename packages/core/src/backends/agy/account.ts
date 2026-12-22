@@ -1,0 +1,28 @@
+// Which account the core's agy runs on (T-227.4). A saved account is a token file in the core's own agy
+// folder; `AGY_ACCOUNT_FILE` says one is chosen. Without it agy uses the login of the terminal (Windows
+// Credential Manager). The variable is not documented by Google: checked on agy 1.6.0 (2026-12-22).
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+/** Makes agy keep its login in `AGY_TOKEN_FILE` instead of the system keyring. */
+export const AGY_FILE_LOGIN = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+/** agy's token file inside its folder (plain text, written by agy). */
+export const AGY_TOKEN_FILE = path.join("antigravity-cli", "antigravity-oauth-token");
+/** Who the token file belongs to (`{key, email?}`, no secret), written by the core. */
+export const AGY_ACCOUNT_FILE = "silence-account.json";
+
+/** What to tell the user when agy needs a login: the terminal's, or the account chosen in Studio. */
+export function agyLoginHint(dir: string): string {
+  return existsSync(path.join(dir, AGY_ACCOUNT_FILE)) ? "this agy account is signed out: add it again in Settings → Accounts, or use another one" : "agy login required: run `agy` once and log in";
+}
+
+/**
+ * Environment for agy in `dir`. Goes by the account file, not the token: when Google signs the account out and
+ * agy drops the token, agy must ask to log in, never go on with the terminal's account.
+ */
+export function agyAccountEnv(dir: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (existsSync(path.join(dir, AGY_ACCOUNT_FILE))) return { ...env, [AGY_FILE_LOGIN]: "true" };
+  if (env[AGY_FILE_LOGIN] === undefined) return env;
+  const { [AGY_FILE_LOGIN]: _off, ...rest } = env;
+  return rest;
+}

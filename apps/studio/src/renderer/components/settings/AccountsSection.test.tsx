@@ -73,6 +73,17 @@ describe("AccountsView (T-227.2)", () => {
     expect(off).not.toContain("<button");
   });
 
+  it("agy: the terminal's sign-in is a row of its own, and Use goes back to it", () => {
+    const on = html({ cli: "agy", shared: { active: true }, accounts: [{ ...B }] });
+    expect(on).toContain("Same sign-in as agy in the terminal");
+    expect(useButton(on, "Same sign-in as agy in the terminal")).toBeUndefined();
+    expect(on).toContain("Switching here changes Studio only");
+    expect(on).not.toContain("uses the same login. Close it");
+    const off = html({ cli: "agy", shared: { active: false }, accounts: [{ ...B, active: true }] });
+    expect(useButton(off, "Same sign-in as agy in the terminal")).not.toContain("disabled");
+    expect(useButton(html({ cli: "agy", shared: { active: false }, busy: 1 }), "Same sign-in as agy in the terminal")).toContain("disabled");
+  });
+
   it("each way a sign-in ends has its own text", () => {
     const t = translator("en");
     const texts = ["cancelled", "timeout", "not_found", "failed"].map((r) => loginFailedText(r, "Codex", t));
