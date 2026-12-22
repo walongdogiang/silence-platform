@@ -22,7 +22,7 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 | Danh sách: nhãn, email, khoá danh tính (`account_id` + email), ngày thêm/dùng | `<coreDataDir>/accounts/index.json` | Không (không có token) |
 | Khoá 32 byte | `<coreDataDir>/accounts/key.bin` — niêm bằng Electron `safeStorage` (Windows: DPAPI của user) | Có, đã niêm |
 | Đăng nhập đang dùng | chỗ của CLI (Codex `~/.codex/auth.json`) | Có, chữ thường — như trước, do CLI quản |
-| Tài khoản agy đang dùng | `<coreDataDir>/agy/antigravity-cli/antigravity-oauth-token` (agy tự ghi) + `<coreDataDir>/agy/silence-account.json` (email, không bí mật) | Có, chữ thường, chỉ khi đã chọn một tài khoản đã cất |
+| Tài khoản agy đang dùng | `<coreDataDir>/agy/antigravity-cli/antigravity-oauth-token-unified` (agy tự ghi; kèm file rỗng `…-unified-session`) + `<coreDataDir>/agy/silence-account.json` (email, không bí mật) | Có, chữ thường, chỉ khi đã chọn một tài khoản đã cất |
 
 - Studio main mở khoá rồi gửi cho lõi qua `parentPort` (`{type: "vault-key"}`) trước `connect`; **không** qua biến môi trường (lõi truyền env cho CLI con). Lõi chỉ giữ khoá trong bộ nhớ.
 - Không mở được khoá (user Windows khác, hồ sơ bị đặt lại) → kho báo `unavailable`, không xoá gì; mục không giải mã được hiện "cần đăng nhập lại".

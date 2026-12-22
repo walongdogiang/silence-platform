@@ -48,7 +48,7 @@ export function lastWords(output: string): string | undefined {
     ?.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, "$1")
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
     .replace(/\b(ya29\.|1\/\/|4\/)\S+|[\w-]{20,}(\.[\w-]+)*/g, "…")
-    .slice(0, 200);
+    .slice(0, 400);
 }
 
 export type LoginOutcome = { ok: true; data: Buffer } | { ok: false; reason: "cancelled" | "timeout" | "failed" | "not_found"; detail?: string };

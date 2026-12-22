@@ -9,7 +9,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_TOKEN_FILE, agyAccountEnv, agyLoginHint } from "../backends/agy/account.js";
+import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE, agyAccountEnv, agyLoginHint } from "../backends/agy/account.js";
 import type { Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { LoginSpawn } from "./login.js";
@@ -17,7 +17,8 @@ import { AgySlot, agyEmail } from "./slots.js";
 import { Vault } from "./vault.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
-const token = (who: string, n = 0) => JSON.stringify({ token: { access_token: `AT-${who}-${n}`, refresh_token: `RT-${who}-${n}` } });
+/** The shape of a real agy 1.6.0 token file. */
+const token = (who: string, n = 0) => JSON.stringify({ token: { access_token: `AT-${who}-${n}`, token_type: "Bearer", refresh_token: `RT-${who}-${n}`, expiry: "2099-01-01T00:00:00Z" }, auth_method: "consumer", unified: true, id_token_email: `${who}@x.invalid`, tier_display_name: "t" });
 
 function setup() {
   const dataDir = tmp("agyacc-");
@@ -86,6 +87,7 @@ describe("agy accounts (T-227.4)", () => {
     const b = await t.add("b");
     await t.use(a);
     expect(await readFile(t.file, "utf8")).toBe(token("a"));
+    expect(existsSync(path.join(t.dir, AGY_SESSION_FILE))).toBe(true);
     expect(agyAccountEnv(t.dir, {})[AGY_FILE_LOGIN]).toBe("true");
     await writeFile(t.file, token("a", 5)); // agy refreshed it
     await t.use(b);
@@ -95,6 +97,7 @@ describe("agy accounts (T-227.4)", () => {
     expect(await readFile(t.file, "utf8")).toBe(token("a", 5));
     await t.use("shared");
     expect(existsSync(t.file)).toBe(false);
+    expect(existsSync(path.join(t.dir, AGY_SESSION_FILE))).toBe(false);
     expect((await t.list()).shared).toEqual({ active: true });
     expect((await t.list()).accounts).toHaveLength(2);
   });
@@ -173,6 +176,20 @@ describe("agy accounts (T-227.4)", () => {
     await rm(path.join(t.dir, AGY_ACCOUNT_FILE));
     await t.core.accounts.sweep();
     expect(existsSync(t.file)).toBe(false);
+  });
+
+  it("uses the file names agy writes", () => {
+    expect(AGY_TOKEN_FILE.replaceAll("\\", "/")).toBe("antigravity-cli/antigravity-oauth-token-unified");
+    expect(AGY_SESSION_FILE.replaceAll("\\", "/")).toBe("antigravity-cli/antigravity-oauth-token-unified-session");
+  });
+
+  it("takes the email from the token file, else asks agy", async () => {
+    const dir = tmp("agyacc-");
+    let asked = 0;
+    const slot = new AgySlot(dir, {}, async () => (asked++, "Signed in as s@x.invalid (Google OAuth)."));
+    expect(slot.identity(await slot.adopt(dir, Buffer.from(token("T"))))).toEqual({ key: "agy:t@x.invalid", email: "t@x.invalid" });
+    expect(asked).toBe(0);
+    expect(slot.identity(await slot.adopt(dir, Buffer.from("{}")))).toMatchObject({ email: "s@x.invalid" });
   });
 
   it("reads the email from agy's status line", () => {

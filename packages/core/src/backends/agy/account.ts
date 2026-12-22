@@ -6,8 +6,10 @@ import path from "node:path";
 
 /** Makes agy keep its login in `AGY_TOKEN_FILE` instead of the system keyring. */
 export const AGY_FILE_LOGIN = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
-/** agy's token file inside its folder (plain text, written by agy). */
-export const AGY_TOKEN_FILE = path.join("antigravity-cli", "antigravity-oauth-token");
+/** agy's token file inside its folder (plain JSON, written by agy; seen in a real sign-in, 2026-12-22). */
+export const AGY_TOKEN_FILE = path.join("antigravity-cli", "antigravity-oauth-token-unified");
+/** Empty file agy puts next to it; without it agy did not look at a made-up token file. */
+export const AGY_SESSION_FILE = `${AGY_TOKEN_FILE}-session`;
 /** Who the token file belongs to (`{key, email?}`, no secret), written by the core. */
 export const AGY_ACCOUNT_FILE = "silence-account.json";
 
