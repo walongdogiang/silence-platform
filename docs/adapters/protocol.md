@@ -113,6 +113,8 @@ Mã lỗi: `auth_required`, `quota_exhausted`, `rate_limited`, `overloaded`, `ba
 
 **Lỗi có lời riêng ở client (T-253):** `quota_exhausted`, `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` gửi tới client kèm `cli` (`NAMED_ERRORS`).
 - **`start` hỏng** không có sự kiện nào của adapter, nên lõi tự đặt mã (`SessionManager.startError`): `CliNotFoundError` → `backend_not_found` (trừ khi thư mục chat không còn: Windows cũng báo ENOENT); agy "Authentication required" → `auth_required`. `session.prompt` khi đó trả `ok`, phát `error` rồi `done { stop: "error" }`; lỗi `start` khác, và mọi lỗi `start` của lượt từ điện thoại, vẫn làm RPC bị từ chối. `cli` là AI của lượt, không phải AI chat đang dùng (đổi AI hỏng thì chat giữ AI cũ).
+- **Tin của lượt không khởi động được vẫn vào `chat.jsonl`** (T-269, `user` có `undelivered: true`), dù RPC trả `ok` hay bị từ chối: Studio giữ bong bóng của nó và đếm khi Rewind / Fork / Summarize. Ngoài việc đếm thì coi như chưa gửi: không vào delta hay bản tóm tắt, không tính là lượt AI đó đã nhận, không đổi AI của chat khi mở lại, không có trong `session.history` (điện thoại giữ chữ ở ô nhập). Rewind chỉ bỏ các tin như vậy thì không đụng phiên của CLI, nên làm được cả khi AI vẫn chưa đăng nhập.
+- **AI phụ** (`delegate`, review, tóm tắt) mà `start` báo chưa đăng nhập hay chưa cài: cùng cách nhận ra (`startError`), thành `SideFailure` `login` / `not_installed` (T-173, T-270).
 - **Sau `auth_required`** tiến trình CLI có thể còn giữ đăng nhập cũ: `Session.reopen` làm lượt kế mở lại nó (`reopenStale`: resume, không được thì phiên mới kèm cả chat).
 - **Mở lại chat** (`reopen_session_id`) mà AI của nó thiếu hoặc chưa đăng nhập: chat vẫn mở, tin kế hiện thẻ lỗi hoặc giao được cho AI khác.
 
@@ -155,7 +157,7 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `type` | Trường | Khi nào |
 | --- | --- | --- |
 | `chat.start` | `cwd`, `backend`, `mode`, `model?` | Tạo chat (không ghi lại khi mở lại) |
-| `user` | `turn`, `text` (như user gõ), `cli?` (CLI nhận lượt, T-103.5; thiếu = `chat.start.backend`), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm), `delta_chars?` (cỡ phần chuyển giao gửi kèm) | Bắt đầu lượt |
+| `user` | `turn`, `text` (như user gõ), `cli?` (CLI nhận lượt, T-103.5; thiếu = `chat.start.backend`), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm), `delta_chars?` (cỡ phần chuyển giao gửi kèm), `undelivered?` (`true` = AI không khởi động được, không AI nào nhận tin, T-269) | Bắt đầu lượt; tin `undelivered` có ngay `turn_end` `error` |
 | `tool` | `turn`, `cli`, `name`, `summary` (một dòng ≤200 ký tự, vd `edit src/x.ts`), `ok` | Công cụ kết thúc; không lưu output |
 | `assistant` | `turn`, `cli`, `text`, `ref?` (mã tin của CLI) | Mỗi tin trả lời có chữ |
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |

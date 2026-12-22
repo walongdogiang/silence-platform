@@ -38,11 +38,12 @@ interface Started {
 type Act = (st: Started, text: string, n: number) => Promise<void> | void;
 
 /** A backend whose chat session (it has core tools) runs `writer`, and whose side sessions run `reviewer`. */
-function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart: boolean | "missing" = false): Backend {
+function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart: boolean | "missing" | "agy-login" = false): Backend {
   return {
     info: { id: cli, version: "0", capabilities: {} as never },
     start: async (opts, hooks) => {
       if (failStart === "missing" && !opts.coreTools) throw new CliNotFoundError(`${cli} not found: install it`);
+      if (failStart === "agy-login" && !opts.coreTools) throw new Error("Authentication required");
       if (failStart && !opts.coreTools) throw new Error(`${cli} is not logged in`);
       const st: Started = { cli, opts, hooks, sent: [], interrupts: 0 };
       all.push(st);
@@ -83,7 +84,7 @@ function writerOf(ws: string, files: Record<string, string>, onReview: (ws: stri
 
 const THREE = { "a.ts": "export const a = 2;\n", "b.ts": "export const b = 1;\n", "c.ts": "export const c = 1;\n" };
 
-async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean | "missing"; home?: string; extra?: Record<string, unknown> } = {}) {
+async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean | "missing"; agySignedOut?: boolean; home?: string; extra?: Record<string, unknown> } = {}) {
   const ws = gitRepo();
   const dataDir = tmp("arev-data-");
   const all: Started[] = [];
@@ -97,7 +98,7 @@ async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewer
       backends: {
         claude: fake("claude", all, writer, o.reviewers?.claude ?? reviewer),
         codex: fake("codex", all, writer, o.reviewers?.codex ?? reviewer, o.codexFails),
-        agy: fake("agy", all, writer, o.reviewers?.agy ?? reviewer),
+        agy: fake("agy", all, writer, o.reviewers?.agy ?? reviewer, o.agySignedOut ? "agy-login" : false),
       },
       listExternal: async () => [],
       claudeDir: tmp("arev-claude-"),
@@ -258,6 +259,18 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
     expect(sides(t.all)).toHaveLength(0);
     expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reason: "codex is not logged in" });
     expect((await t.records()).find((r) => r.type === "review")).toMatchObject({ ok: false, reason: "error", reviewers: [{ ...CODEX, ok: false, reason: "codex is not logged in" }] });
+  }, 60_000);
+
+  it("agy signed out refuses to open a session: the card says not signed in, and the next review skips it (T-270)", async () => {
+    const editEachTurn = (ws: string): Act => (st, _text, n) => {
+      writeFileSync(path.join(ws, "a.ts"), `export const a = ${n + 10};\n`);
+      say(st, "Edited.");
+    };
+    const t = await setup({ writer: editEachTurn, agySignedOut: true });
+    await t.turn({ auto_review: "every", reviewers: [AGY] });
+    expect(t.reviews().at(-1)).toMatchObject({ phase: "failed", reviewers: [{ ...AGY, phase: "failed", reason: "login" }] });
+    await t.turn({ auto_review: "every", reviewers: [AGY] });
+    expect(t.reviews().at(-1)).toMatchObject({ phase: "skipped", reviewers: [{ ...AGY, phase: "skipped", reason: "login" }] });
   }, 60_000);
 
   it("an AI that is not installed is skipped", async () => {
