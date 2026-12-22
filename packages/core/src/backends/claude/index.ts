@@ -110,6 +110,10 @@ class ClaudeSession implements SessionHandle {
   /** A message was sent and its `result` has not come yet. */
   private turnOpen = false;
   private closed = false;
+  /** This turn reported `auth_required`, `rate_limited` or `overloaded` (Claude may still recover from it). */
+  private apiError = false;
+  /** Not on the subscription login: the turn was ended here, whatever Claude still sends is ignored. */
+  private refused = false;
 
   constructor(
     private readonly start: StartOptions,
@@ -215,18 +219,26 @@ class ClaudeSession implements SessionHandle {
     void (async () => {
       let failure: string | null = null;
       try {
-        for await (const m of this.q) this.onMessage(m);
+        for await (const m of this.q) {
+          if (this.refused) break;
+          this.onMessage(m);
+        }
         // Ended with a turn still open (the CLI exited without a result): the turn and its cards end (T-107).
         if (this.turnOpen) failure = "Claude Code exited before the turn finished";
       } catch (e) {
         failure = e instanceof Error ? e.message : String(e);
       }
       if (failure !== null && !this.closed) {
-        this.turnOpen = false;
         this.emit({ type: "error", code: "backend_crashed", message: failure, retryable: true });
-        this.emit({ type: "turn.end", stop: "error", durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
+        this.endOpenTurn();
       }
     })();
+  }
+
+  /** End the turn as an error, without a `result` from Claude. */
+  private endOpenTurn(): void {
+    this.turnOpen = false;
+    this.emit({ type: "turn.end", stop: "error", durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
   }
 
   private onMessage(m: SDKMessage): void {
@@ -252,6 +264,7 @@ class ClaudeSession implements SessionHandle {
         const msg = any.message as { id?: string; content?: unknown } | undefined;
         if (any.parent_tool_use_id == null) this.emit({ type: "message", role: "assistant", content: msg?.content ?? [], messageId: String(msg?.id ?? any.uuid ?? "") });
         const err = any.error as string | undefined;
+        if (err === "rate_limit" || err === "authentication_failed" || err === "overloaded") this.apiError = true;
         if (err === "rate_limit") this.emit({ type: "error", code: "rate_limited", message: "rate limited", retryable: true });
         else if (err === "authentication_failed") this.emit({ type: "error", code: "auth_required", message: "Claude login required: run `claude` then /login", retryable: false });
         else if (err === "billing_error") this.emit({ type: "error", code: "quota_exhausted", message: "usage limit reached", retryable: false });
@@ -290,7 +303,10 @@ class ClaudeSession implements SessionHandle {
     this.emit({ type: "ready", backendSessionId: this.backendSessionId, model: String(m.model ?? ""), tools: (m.tools as string[]) ?? [], backendVersion: String(m.claude_code_version ?? ""), auth: { source } });
     if ((this.opts.requireSubscription ?? true) && source !== SUBSCRIPTION_KEY_SOURCE) {
       this.emit({ type: "error", code: "auth_required", message: `Claude is using credential source "${source}", not the subscription login`, retryable: false });
-      void this.interrupt().finally(() => void this.close());
+      // End the turn here: `close` may drop Claude's own end, and a turn left open refuses the next one (T-253).
+      this.refused = true;
+      if (this.turnOpen) this.endOpenTurn();
+      void this.close();
     }
   }
 
@@ -337,8 +353,12 @@ class ClaudeSession implements SessionHandle {
       model: "",
     });
     const sub = String(m.subtype ?? "");
+    // Claude calls a turn that ended on an API error a success too (`is_error`): not a finished turn, so no
+    // checks or review run on it and Retry is free at once (T-253).
+    const failed = m.is_error === true && this.apiError;
+    this.apiError = false;
     // Out of quota, Claude still ends the turn as a success whose answer is its limit notice (T-103.7).
-    const stop = this.quotaOut ? "quota" : sub === "success" ? "completed" : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
+    const stop = this.quotaOut ? "quota" : sub === "success" ? (failed ? "error" : "completed") : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
     this.quotaOut = false;
     this.turnOpen = false;
     this.emit({
@@ -359,6 +379,7 @@ class ClaudeSession implements SessionHandle {
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();
     this.turnOpen = true;
+    this.apiError = false;
     const content: Array<Record<string, unknown>> = [];
     for (const img of msg.images ?? []) content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
     content.push({ type: "text", text: msg.text });

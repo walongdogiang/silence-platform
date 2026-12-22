@@ -3,6 +3,7 @@ import { errorCopy, errorDetail, errorReason, resetTime } from "./errorCopy";
 import { translator } from "./i18n";
 
 const enT = translator("en");
+const AIS = [["claude", "Claude"], ["codex", "Codex"], ["agy", "agy"]] as const;
 
 describe("errorCopy", () => {
   it("an AI out of quota (TS core, T-103.7): its name and reset, no retry", () => {
@@ -13,12 +14,62 @@ describe("errorCopy", () => {
     expect(errorCopy({ code: "quota_exhausted", retryable: true, detail: "RESOURCE_EXHAUSTED" }, enT)).toMatchObject({ title: "This AI usage limit reached", canRetry: false });
   });
 
-  it("core codes without their own copy (auth_required, rate_limited…) → general card with the real reason; retry only when retryable", () => {
-    const auth = errorCopy({ code: "auth_required", retryable: false, detail: "Claude login required: run `claude` then /login" }, enT);
-    expect(auth.title).toBe("This turn could not run");
-    expect(auth.body).toBe("Claude login required: run `claude` then /login");
-    expect(auth.canRetry).toBe(false);
-    expect(errorCopy({ code: "rate_limited", retryable: true, detail: "rate limited" }, enT).canRetry).toBe(true);
+  it("rate_limited / overloaded: the AI's name, wait a minute, retry (T-253)", () => {
+    for (const [cli, name] of AIS) {
+      expect(errorCopy({ code: "rate_limited", retryable: true, detail: "rate limited", cli }, enT)).toEqual({
+        title: `${name} is getting too many requests`,
+        body: `${name} limits how many requests it takes in a short time.`,
+        hint: "Wait a minute, then retry.",
+        canRetry: true,
+      });
+      expect(errorCopy({ code: "overloaded", retryable: true, detail: "busy", cli }, enT)).toMatchObject({ title: `${name} is overloaded`, hint: "Wait a minute, then retry.", canRetry: true });
+    }
+  });
+
+  it("rate_limited / overloaded in a turn that ran out of quota (the core turns retryable off): the quota card, no retry", () => {
+    for (const code of ["rate_limited", "overloaded"]) {
+      expect(errorCopy({ code, retryable: false, detail: "rate limited", cli: "claude" }, enT)).toMatchObject({ title: "Claude usage limit reached", canRetry: false });
+    }
+  });
+
+  it("auth_required: signed out, each AI's own command, Retry although the core says not retryable (T-253)", () => {
+    const commands: Record<string, string[]> = { claude: ["`claude`", "`/login`"], codex: ["`codex login`"], agy: ["`agy login`"] };
+    for (const [cli, name] of AIS) {
+      const c = errorCopy({ code: "auth_required", retryable: false, detail: `${name} login required`, cli }, enT);
+      expect(c).toMatchObject({ title: `${name} is not signed in`, canRetry: true });
+      for (const cmd of commands[cli]!) expect(c.hint).toContain(cmd);
+    }
+    // A chat saved before the core sent the AI's name.
+    expect(errorCopy({ code: "auth_required", retryable: false, detail: "x" }, enT)).toMatchObject({ title: "This AI is not signed in", canRetry: true });
+  });
+
+  it("auth_required on another login than the subscription is not called signed out", () => {
+    // The adapter's message (`packages/core/src/backends/claude/index.ts::onInit`).
+    const c = errorCopy({ code: "auth_required", retryable: false, detail: 'Claude is using credential source "apiKeyHelper", not the subscription login', cli: "claude" }, enT);
+    expect(c.title).toBe("Claude is not using your subscription");
+    expect(c.body).toContain("apiKeyHelper");
+    expect(c.canRetry).toBe(true);
+    expect(errorCopy({ code: "auth_required", retryable: false, detail: 'Claude is using credential source "", not the subscription login', cli: "claude" }, enT).body).toContain("another source");
+  });
+
+  it("auth_required on an agy account picked in Settings points there, not to the terminal", () => {
+    // The adapter's message (`packages/core/src/backends/agy/account.ts::agyLoginHint`).
+    const c = errorCopy({ code: "auth_required", retryable: false, detail: "this agy account is signed out: add it again in Settings → Accounts, or use another one", cli: "agy" }, enT);
+    expect(c.title).toBe("agy is not signed in");
+    expect(c.hint).toContain("Settings → Accounts");
+    expect(c.hint).not.toContain("agy login");
+  });
+
+  it("backend_not_found: install or switch AI (T-253)", () => {
+    for (const [cli, name] of AIS) {
+      const c = errorCopy({ code: "backend_not_found", retryable: false, detail: "not found", cli }, enT);
+      expect(c).toMatchObject({ title: `${name} is not installed`, canRetry: true });
+      expect(c.body).toContain(name);
+      expect(c.hint).toMatch(/Install it.*switch to another AI/);
+    }
+  });
+
+  it("reads the reset time out of the CLI's words", () => {
     expect(resetTime("You've hit your 5-hour limit · resets 12pm (Asia/Bangkok)")).toBe("12pm (Asia/Bangkok)");
   });
 

@@ -727,8 +727,8 @@ export function ChatPane(props: {
   onOpenWorkspace?: () => void;
   onChip?: (chip: string) => void;
   onUsePrompt?: (text: string) => void;
-  /** Thử lại lượt lỗi cuối; `text` là tin user của chính lượt đó (không có thì App dùng prompt gần nhất). */
-  onRetry?: (text?: string) => void;
+  /** Thử lại lượt lỗi cuối; `text` + `images` là tin user của chính lượt đó (không có chữ thì App dùng prompt gần nhất). */
+  onRetry?: (text?: string, images?: string[]) => void;
   /** Menu chuột phải → Attach message as context: chèn trích dẫn vào composer. */
   onAttachMessage?: (text: string) => void;
   /** Menu chuột phải → Rewind to here: cắt từ dòng user `userLine` (App hỏi xác nhận, có thể trả code). */
@@ -1187,7 +1187,7 @@ export function ChatPane(props: {
                   info={e.info}
                   note={e.note}
                   retryDisabled={Boolean(props.busy)}
-                  onRetry={i === turns.length - 1 && props.onRetry ? () => props.onRetry?.(turn.user || undefined) : undefined}
+                  onRetry={i === turns.length - 1 && props.onRetry ? () => props.onRetry?.(turn.user || undefined, turn.userImages) : undefined}
                 />
               ))}
             </div>

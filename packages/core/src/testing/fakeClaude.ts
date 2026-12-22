@@ -14,6 +14,9 @@
 //            "Fake reply: I may not edit that file." (or "Fake reply: edited." if it was allowed);
 //   "chat-file" → reads and then writes this chat's own folder (`chat.jsonl`), then reads another chat's folder
 //            (T-226); says "Fake reply: own chat read, writing it refused, another chat refused." (what each call got);
+//   "signed-out" → fails as not signed in, again and again in the process that said it first (it keeps the old
+//            login); a new process says "Fake reply: signed in now." (T-253);
+//   "rate-limited" / "overloaded" → that API error ends the turn ("overloaded" after 2 s) (T-253);
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -29,6 +32,8 @@ type HookOut = { continue?: boolean; hookSpecificOutput?: { permissionDecision?:
 const SESSION = "fake-session";
 /** The script to run again after a split (T-228); one slot: e2e tests run one such turn at a time. */
 let replay: string | null = null;
+/** "signed-out": the process (its input) that holds the old login. */
+let oldLogin: unknown = null;
 /** "cli-crash" (not "crash": the core-exit e2e sends "after crash"): how long the approval card stays on screen before the fake CLI dies. */
 const CRASH_AFTER_MS = 3000;
 /**
@@ -111,6 +116,22 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield* say("Fake reply: the command was blocked.", `fake-msg-${n}-b`);
       }
       return yield result("end_turn");
+    }
+    const apiError = async function* (error: string, words: string): AsyncGenerator<Msg> {
+      yield { type: "assistant", parent_tool_use_id: null, error, message: { id: `fake-msg-${n}-a`, content: [{ type: "text", text: words }] } };
+      // Claude's shape: a success that says `is_error`.
+      yield { ...result("stop_sequence"), is_error: true };
+    };
+    if (/\bsigned-out\b/i.test(text)) {
+      oldLogin ??= input;
+      if (oldLogin === input) return yield* apiError("authentication_failed", "Please run /login");
+      yield* say("Fake reply: signed in now.", `fake-msg-${n}-a`);
+      return yield result("end_turn");
+    }
+    if (/\brate-limited\b/i.test(text)) return yield* apiError("rate_limit", "API Error: 429");
+    if (/\boverloaded\b/i.test(text)) {
+      await new Promise((r) => setTimeout(r, 2000)); // time to type the next message
+      return yield* apiError("overloaded", "API Error: 529 Overloaded");
     }
     if (/\blater\b/i.test(text)) {
       yield* say("Waiting a moment.", `fake-msg-${n}-a`);

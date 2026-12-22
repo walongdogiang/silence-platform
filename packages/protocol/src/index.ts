@@ -507,7 +507,7 @@ export type ErrorInfo = {
   code: ErrorCode | string;
   retryable: boolean;
   detail: string;
-  /** TS core: the CLI that reported it (set on `quota_exhausted`, T-103.7). */
+  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253). */
   cli?: string;
 };
 

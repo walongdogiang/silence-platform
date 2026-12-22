@@ -5,7 +5,7 @@ export type ErrorCopy = {
   title: string;
   body: string;
   hint: string;
-  /** Chỉ true khi lõi báo lỗi tạm thời (`retryable`). Lỗi chưa phân loại không tự cho thử lại. */
+  /** Retry có ích: chờ hoặc sửa xong là chạy tiếp được. Lỗi chưa phân loại: chỉ khi lõi báo `retryable`. */
   canRetry: boolean;
 };
 
@@ -29,19 +29,62 @@ export function cliLabel(cli: string): string {
   return cli === "claude" ? "Claude" : cli === "codex" ? "Codex" : cli;
 }
 
-export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): ErrorCopy {
-  // TS core: an AI out of quota (T-103.7). Its name comes with the error; retrying cannot help.
-  if (info?.code === "quota_exhausted") {
-    const cli = info.cli ? cliLabel(info.cli) : t("err.QUOTA.thisAi");
-    const reset = resetTime(info.detail || message);
+/** Out of quota (T-103.7): retrying cannot help until the reset. */
+function quotaCopy(info: ErrorInfo, t: T, message: string): ErrorCopy {
+  const cli = info.cli ? cliLabel(info.cli) : t("err.thisAi");
+  const reset = resetTime(info.detail || message);
+  return {
+    title: t("err.QUOTA.title", { cli }),
+    body: reset ? t("err.QUOTA.bodyReset", { cli, reset }) : t("err.QUOTA.body", { cli }),
+    hint: t("err.QUOTA.hint"),
+    canRetry: false,
+  };
+}
+
+/** Command that signs in to a CLI, inside its hint. */
+const SIGN_IN_HINT = { claude: "err.AUTH.hint.claude", codex: "err.AUTH.hint.codex", agy: "err.AUTH.hint.agy" } as const;
+
+/**
+ * `auth_required`: signed out, or two cases where the terminal command alone is not the answer. The adapters
+ * say which one only in their message: Claude's "credential source" (`claude/index.ts::onInit`) and agy's
+ * account picked in Settings (`agy/account.ts::agyLoginHint`).
+ */
+function authCopy(info: ErrorInfo, t: T): ErrorCopy {
+  const cli = info.cli ? cliLabel(info.cli) : t("err.thisAi");
+  // Retry although the core says `retryable: false`: the user signs in, then goes on from here (T-253).
+  const source = info.detail.match(/credential source "([^"]*)"/);
+  if (source) {
     return {
-      title: t("err.QUOTA.title", { cli }),
-      body: reset ? t("err.QUOTA.bodyReset", { cli, reset }) : t("err.QUOTA.body", { cli }),
-      hint: t("err.QUOTA.hint"),
-      canRetry: false,
+      title: t("err.AUTH_SOURCE.title", { cli }),
+      body: source[1] ? t("err.AUTH_SOURCE.body", { cli, source: source[1] }) : t("err.AUTH_SOURCE.bodyUnknown", { cli }),
+      hint: t("err.AUTH_SOURCE.hint"),
+      canRetry: true,
     };
   }
-  // Mọi mã khác (`auth_required`, `rate_limited`…): nói thẳng lý do thay vì "Đã có lỗi". Không đẩy người dùng thử lại mù quáng.
+  const title = t("err.AUTH.title", { cli });
+  if (/Settings → Accounts/.test(info.detail)) return { title, body: t("err.AUTH_ACCOUNT.body", { cli }), hint: t("err.AUTH_ACCOUNT.hint"), canRetry: true };
+  const hint = SIGN_IN_HINT[info.cli as keyof typeof SIGN_IN_HINT] ?? "err.AUTH.hint.other";
+  return { title, body: t("err.AUTH.body", { cli }), hint: t(hint), canRetry: true };
+}
+
+export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): ErrorCopy {
+  const cli = info?.cli ? cliLabel(info.cli) : t("err.thisAi");
+  switch (info?.code) {
+    case "quota_exhausted":
+      return quotaCopy(info, t, message);
+    case "auth_required":
+      return authCopy(info, t);
+    case "rate_limited":
+    case "overloaded": {
+      // The core turns `retryable` off only when this turn already ran out of quota: a minute will not help.
+      if (!info.retryable) return quotaCopy(info, t, message);
+      const key = info.code === "rate_limited" ? "RATE" : "OVERLOADED";
+      return { title: t(`err.${key}.title`, { cli }), body: t(`err.${key}.body`, { cli }), hint: t("err.wait"), canRetry: true };
+    }
+    case "backend_not_found":
+      return { title: t("err.NOT_FOUND.title", { cli }), body: t("err.NOT_FOUND.body", { cli }), hint: t("err.NOT_FOUND.hint", { cli }), canRetry: true };
+  }
+  // Mọi mã khác: nói thẳng lý do thay vì "Đã có lỗi". Không đẩy người dùng thử lại mù quáng.
   const reason = errorReason(info, message);
   return {
     title: t("err.GENERIC.title"),

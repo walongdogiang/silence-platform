@@ -3,6 +3,7 @@
 // trail and per-turn git snapshots, and turns backend events into `session.event` for clients.
 // Spec: docs/adapters/protocol.md, docs/security/permissions.md.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
@@ -16,6 +17,7 @@ import { cutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { agyLoginHint } from "../backends/agy/account.js";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -87,7 +89,10 @@ export type ClientEvent =
   | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
   /** The agent's headless browser (T-152.2, Studio Browser tab); empty `url` = closed. Not logged. */
   | BrowserFrameEvent
-  | { type: "error"; message: string; error?: { code: string; retryable: boolean; detail: string; cli?: string } };
+  | { type: "error"; message: string; error?: ErrorInfo };
+
+/** What the client's error card is made of (`ErrorInfo` in `@silence/protocol`). */
+type ErrorInfo = { code: string; retryable: boolean; detail: string; cli?: string };
 
 /** A session made outside 5ilence (Claude desktop, terminal), from the SDK's `listSessions`. */
 export interface ExternalSession {
@@ -263,6 +268,11 @@ interface Session {
    * closes its handles, so an older one is reopened (resumed) before it is used again.
    */
   epoch?: number;
+  /**
+   * `handle` cannot take the next turn, so it is reopened first (T-253): its CLI reported `auth_required` (the
+   * process may keep the old login after the user signs in), or it never started (`closedHandle`).
+   */
+  reopen?: boolean;
   /** CLI of the turn being prepared or running (it may differ from `backend` until `switchCli`, T-227). */
   turnCli?: string;
   /** A rewind is under way: it uses the handle, so an account switch of this CLI waits (T-227). */
@@ -412,6 +422,16 @@ function cliName(cli: string): string {
   return cli === "codex" ? "Codex" : cli === "agy" ? "agy" : cli === "claude" ? "Claude" : cli;
 }
 
+/** Errors Studio's card names the AI for (T-103.7, T-253). */
+const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "backend_not_found"]);
+
+/** Stand-in for the handle of a reopened chat whose CLI could not start (T-253); `Session.reopen` replaces it. */
+const closedHandle: SessionHandle = {
+  send: () => Promise.reject(new Error("this AI is not running")),
+  interrupt: () => Promise.resolve(),
+  close: () => Promise.resolve(),
+};
+
 /** A backend's quota report as the client event: which AI, and when it resets (T-103.7). */
 function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): ClientEvent {
   return {
@@ -536,7 +556,7 @@ export class SessionManager {
   /** Metrics of outside sessions by id + lastModified (transcripts are large; re-read only when changed). */
   private readonly externalCache = new Map<string, { key: number; m: SessionMetrics }>();
   /** Turns waiting for a free slot, oldest first (roadmap 1.11). */
-  private readonly queue: Array<{ s: Session; start: () => Promise<void> }> = [];
+  private readonly queue: Array<{ s: Session; cli: string; start: () => Promise<void> }> = [];
   private maxConcurrent: number;
   /** Lesson proposals waiting for review (roadmap 1.9), by id. */
   private readonly lessons = new Map<string, { lesson: string; ctx: LessonContext; proposal: LessonProposal; at: number }>();
@@ -706,9 +726,15 @@ export class SessionManager {
       const at = str(p.at_message_id);
       s.handle = await this.startHandle(s, resume ? { backendSessionId: resume, fork: p.fork === true, ...(at ? { atMessageId: at } : {}) } : undefined);
     } catch (e) {
-      this.sessions.delete(id);
-      await this.o.log.append(id, { type: "session.end", reason: `start failed: ${e instanceof Error ? e.message : String(e)}` });
-      throw e;
+      // A chat of an earlier run stays open when its AI is missing or signed out (T-253): its next message
+      // shows the card for it, or goes to another AI.
+      if (!reopen || !this.startError(s, backendId, e)) {
+        this.sessions.delete(id);
+        await this.o.log.append(id, { type: "session.end", reason: `start failed: ${e instanceof Error ? e.message : String(e)}` });
+        throw e;
+      }
+      s.handle = closedHandle;
+      s.reopen = true;
     }
     this.track(this.o.audit.append({ session: id, kind: "personal", detail: { ...personalSummary(personal) } }));
     if (worktree && split) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
@@ -745,8 +771,26 @@ export class SessionManager {
       { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
     ).then((h) => {
       s.epoch = epoch;
+      s.reopen = false;
       return h;
     });
+  }
+
+  /**
+   * What the client's error card is told about a failed `Backend.start` of `cli` (T-253); undefined = a
+   * failure without a code of its own. No await: callers go on in the state the failure left.
+   */
+  private startError(s: Session, cli: string, e: unknown): ErrorInfo | undefined {
+    const detail = e instanceof Error ? e.message : String(e);
+    if ((e as { code?: unknown } | null)?.code === "backend_not_found") {
+      // Windows and Node say ENOENT for a missing working folder too: then the CLI is not what is missing.
+      return existsSync(s.cwd) ? { code: "backend_not_found", retryable: false, detail, cli } : undefined;
+    }
+    // Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in.
+    if (cli === "agy" && /\bauthentication required\b/i.test(detail)) {
+      return { code: "auth_required", retryable: false, detail: agyLoginHint(path.join(this.o.chats.dataDir, "agy")), cli };
+    }
+    return undefined;
   }
 
   /** Backend session id of a live chat; read from the event log when no `ready` came this run yet. */
@@ -1269,19 +1313,22 @@ export class SessionManager {
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
-      this.queue.push({ s, start: () => this.startTurn(s, text, context, images, cli, pick) });
+      this.queue.push({ s, cli, start: () => this.startTurn(s, text, context, images, cli, pick) });
       this.emit(s, { type: "trace", event: "queued", detail: { position: this.queue.length, limit: this.maxConcurrent } });
       return { ok: true, turn: s.turn + 1, queued: true };
     }
     try {
       await this.startTurn(s, text, context, images, cli, pick);
     } catch (e) {
+      const error = this.startError(s, cli, e);
       // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
-      if (remote) {
-        this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e) });
+      // An AI that is missing or signed out ends the turn the same way: a rejected RPC carries no code (T-253).
+      if (remote || error) {
+        this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
         this.finishTurn(s, "error");
       }
-      throw e;
+      // The phone keeps the text and shows the reason of a refused call; a failed start is not in its history.
+      if (remote || !error) throw e;
     }
     return { ok: true, turn: s.turn };
   }
@@ -1298,7 +1345,8 @@ export class SessionManager {
       next.s.queued = false;
       this.emit(next.s, { type: "trace", event: "dequeued", detail: {} });
       void next.start().catch((e) => {
-        this.emit(next.s, { type: "error", message: e instanceof Error ? e.message : String(e) });
+        const error = this.startError(next.s, next.cli, e);
+        this.emit(next.s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
         this.finishTurn(next.s, "error");
       });
     }
@@ -1678,13 +1726,13 @@ export class SessionManager {
 
   // ---- accounts (T-227) ------------------------------------------------------------------------
 
-  /** The chat's handle was opened before the last account switch of its CLI. */
+  /** The chat's handle was opened before the last account switch of its CLI, or cannot be used (`Session.reopen`). */
   private stale(s: Session): boolean {
-    return (s.epoch ?? 0) < (this.cliEpochs.get(s.backend) ?? 0);
+    return s.reopen === true || (s.epoch ?? 0) < (this.cliEpochs.get(s.backend) ?? 0);
   }
 
   /**
-   * Reopen a handle an account switch closed: resume the CLI session (which also repairs a broken
+   * Reopen a handle an account switch closed, or one that needs a new login (T-253): resume the CLI session (which also repairs a broken
    * history), else a new one that gets the whole chat (`fresh`), with a line in the chat saying so.
    */
   private async reopenStale(s: Session): Promise<void> {
@@ -1696,6 +1744,8 @@ export class SessionManager {
         s.handle = await this.startHandle(s, { backendSessionId: bid, fork: false });
         resumed = true;
       } catch (e) {
+        // Signed out: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
+        if (this.startError(s, s.backend, e)?.code === "auth_required") throw e;
         console.warn(`[core] account resume ${s.backend}: ${whyFailed(e)}`);
       }
     }
@@ -3526,7 +3576,9 @@ export class SessionManager {
       case "error":
         if (ev.code === "quota_exhausted" && s.running) s.quotaOut = true;
         s.turnError = true;
-        return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(ev.code === "quota_exhausted" ? { cli: s.backend } : {}) } };
+        // The user signs in and retries: that turn needs a CLI process that reads the new login (T-253).
+        if (ev.code === "auth_required") s.reopen = true;
+        return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(NAMED_ERRORS.has(ev.code) ? { cli: s.backend } : {}) } };
       case "ready":
         if (!s.model && ev.model) s.model = ev.model;
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };

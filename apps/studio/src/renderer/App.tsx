@@ -277,7 +277,7 @@ function sealThoughtMs(lines: ChatLine[], startedAt: number): ChatLine[] {
 }
 
 /** Bookkeeping of one session's running turn (roadmap 1.11: one per session, several at once). */
-type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; mode: SessionMode };
+type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; mode: SessionMode };
 
 export function App() {
   const [appearance, setAppearance] = useState<Appearance>(() => loadAppearance());
@@ -389,6 +389,9 @@ export function App() {
   const [reveal, setReveal] = useState<{ path: string; line: number; n: number } | null>(null);
   const revealSeqRef = useRef(0);
   const [prompt, setPrompt] = useState("");
+  /** Latest draft for the core event listener (registered once). */
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
   /** Ảnh dán vào composer (data URL), gửi kèm `session.prompt`. */
   const [images, setImages] = useState<string[]>([]);
   /** Ảnh workspace mở từ chip / menu Files / panel Review. */
@@ -1267,7 +1270,7 @@ export function App() {
       } else if (ev.type === "browser") {
         setBrowserView((prev) => applyBrowser(prev, ev));
       } else if (ev.type === "error") {
-        const { files, thoughtAt: thoughtStart, startedAt: turnStart, prompt: last } = tr;
+        const { files, thoughtAt: thoughtStart, startedAt: turnStart, prompt: last, images: lastImages = [] } = tr;
         setLines((xs) => {
           const sealed = thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs;
           const withMeta = appendTurnMeta(sealed, turnStart, files);
@@ -1281,6 +1284,8 @@ export function App() {
         if (here) {
           // Giữ prompt: trả lại câu vừa gửi nếu composer đang trống. Không auto-retry.
           setPrompt((p) => (p.trim() ? p : last));
+          // Ảnh đi cùng câu của nó: đang có bản nháp khác thì không gắn ảnh cũ vào.
+          if (!promptRef.current.trim()) setImages((xs) => (xs.length ? xs : lastImages));
         } else flagBg();
       } else if (ev.type === "verify") {
         // Checks after the turn (roadmap 1.8); a failing round is followed by the agent's fix.
@@ -2195,7 +2200,7 @@ export function App() {
     // A new turn answers the plan card in words ("go ahead", feedback): close it (T-177).
     setPlanFor(sessionId, null);
     const startedAt = Date.now();
-    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, mode: turnMode });
+    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, mode: turnMode });
     const plan = planningStep();
     setLines((xs) => [
       ...xs,
@@ -2736,11 +2741,15 @@ export function App() {
           onOpenWorkspace={() => void openWorkspace()}
           onChip={onChip}
           onUsePrompt={setPrompt}
-          onRetry={outNow(quota, activeCli, quotaNow) ? undefined : (text) => {
+          onRetry={outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
             const again = text ?? lastPromptRef.current;
             // Lỗi đã trả prompt về composer: gửi lại thì dọn đi để không gửi trùng lần nữa.
-            setPrompt((p) => (p.trim() === again.trim() ? "" : p));
-            void send(again);
+            // Câu đã sửa thì là bản nháp mới: giữ nguyên cả chữ lẫn ảnh.
+            if (prompt.trim() === again.trim()) {
+              setPrompt("");
+              setImages((xs) => (xs.length === resend.length && xs.every((x, i) => x === resend[i]) ? [] : xs));
+            }
+            void send(again, undefined, resend);
           }}
           onAttachEdited={attachEdited}
           reveal={hitReveal && hitReveal.threadId === activeThreadId ? hitReveal : null}

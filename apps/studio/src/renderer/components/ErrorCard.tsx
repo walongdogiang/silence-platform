@@ -22,7 +22,7 @@ export function ErrorCard(props: {
       </div>
       <p className="msg-error-body">{c.body}</p>
       {props.note ? <p className="msg-error-body">{props.note}</p> : null}
-      <p className="msg-error-hint">{c.hint}</p>
+      <p className="msg-error-hint">{c.hint.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
       {c.canRetry && props.onRetry ? (
         <div className="row">
           <button type="button" className="perm-btn perm-allow sm" disabled={props.retryDisabled} onClick={props.onRetry}>

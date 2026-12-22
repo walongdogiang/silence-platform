@@ -202,12 +202,20 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 
 ## Lỗi trong lượt
 
-- Lõi gửi `error` event có `error: { code, retryable, detail, cli? }`, `code` theo `BackendErrorCode` của adapter (`auth_required`, `quota_exhausted`, `rate_limited`, `overloaded`, `backend_crashed`, `backend_not_found`, `unsupported`, `internal`; `manager.ts` ~L3414). Renderer chỉ có lời riêng cho `quota_exhausted` (kèm `cli`) → thẻ **<AI> usage limit reached**, giờ reset nếu `detail` có (`resetTime`), không Retry, gợi ý đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7). Mọi mã khác (kể cả `rate_limited`, `auth_required`, `worktree_split_failed`) → thẻ chung, lý do lấy từ `detail`. Lỗi lõi không gắn mã thì gửi không có `error`. Thẻ lỗi chỉ có một nút: **Retry** (T-251 gỡ lời riêng và nút "Choose another model" của các mã Engine Rust; chat cũ còn lưu mã đó giờ hiện thẻ chung).
+- Lõi gửi `error` event có `error: { code, retryable, detail, cli? }`, `code` theo `BackendErrorCode` của adapter (`docs/adapters/protocol.md` → Mã lỗi). Năm mã có lời riêng, kèm tên AI (`cli`; chat cũ không có thì "This AI"):
+  | Mã | Tiêu đề | Hướng xử lý | Retry |
+  | --- | --- | --- | --- |
+  | `quota_exhausted` | <AI> usage limit reached | giờ reset nếu `detail` có (`resetTime`); đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7) | không |
+  | `auth_required` | <AI> is not signed in | lệnh đăng nhập: `claude` rồi `/login`, `codex login`, `agy login` | có, dù lõi báo `retryable: false` |
+  | `rate_limited`, `overloaded` | <AI> is getting too many requests / is overloaded | Wait a minute, then retry | có |
+  | `backend_not_found` | <AI> is not installed | cài rồi Retry (vẫn không thấy thì mở lại 5ilence), hoặc đổi AI ở hàng dưới ô nhập | có |
+- Hai trường hợp `auth_required` không phải "chưa đăng nhập ở terminal", nhận ra qua chữ của adapter trong `detail` (`errorCopy.ts::authCopy`): Claude dùng nguồn đăng nhập khác gói thuê bao (`credential source "…"`) → **Claude is not using your subscription**; tài khoản agy chọn trong Settings bị đăng xuất (`Settings → Accounts`) → chỉ về Settings. `rate_limited` / `overloaded` có `retryable: false` nghĩa là lượt này đã hết quota → thẻ hết quota.
+- Mọi mã khác (`backend_crashed`, `internal`, `worktree_split_failed`…) → thẻ chung, lý do lấy từ `detail`. Lỗi lõi không gắn mã thì gửi không có `error`. Thẻ lỗi chỉ có một nút: **Retry**. Lệnh trong hướng xử lý viết giữa hai dấu `` ` `` ở `i18n.ts`, thẻ vẽ thành `<code>`.
 - Hiện **inline trong lượt** bằng `ErrorCard` (tiêu đề + mô tả + hướng xử lý). Không toast/dialog; không dán JSON/HTTP làm nội dung chính.
 - Lỗi chưa phân loại: mô tả là **lý do thật** — dòng đầu của `detail`/message, bỏ tiền tố `Error:`, cắt 220 ký tự (`errorReason`) — không phải "Đã có lỗi" chung chung.
 - "Technical details" thu gọn (mã · `detail`). `detail` là nguyên message của CLI: lõi **chưa lọc secret** trước khi gửi tới UI (chỉ khi ghi vào log mới qua `store/redact.ts`). Output log ghi cùng dòng.
-- Nút "Retry" chỉ ở lượt cuối: lỗi lõi gửi kèm `error` thì chỉ khi `retryable`; lỗi không có `error` (phía Studio: main hoặc renderer, thường tạm thời) thì luôn có. Hết hạn mức (`quota_exhausted`): không retry. Không auto-retry. Thử lại gửi lại **tin user của chính lượt lỗi** và dọn bản trùng trong composer.
-- Sau lỗi: `busy` tắt; prompt vừa gửi được trả lại composer nếu đang trống và user còn ở thread đó. Copy: `renderer/errorCopy.ts`.
+- Nút "Retry" chỉ ở lượt cuối và không hiện khi AI của chat đang hết hạn mức (`outNow`). Mã có lời riêng: theo bảng trên; mã khác: chỉ khi `retryable`; lỗi không có `error` (phía Studio: main hoặc renderer, thường tạm thời) thì luôn có. Không auto-retry. Thử lại gửi lại **tin user của chính lượt lỗi, kèm ảnh**, và dọn bản trùng trong composer. Retry sau `auth_required` chạy trên tiến trình CLI mới nên đọc được đăng nhập mới (`docs/adapters/protocol.md`).
+- Sau lỗi: `busy` tắt; prompt và ảnh vừa gửi được trả lại composer nếu đang trống và user còn ở thread đó. Copy: `renderer/errorCopy.ts`.
 
 ## Đổi tab khi lượt đang chạy
 
