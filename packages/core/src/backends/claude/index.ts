@@ -110,6 +110,8 @@ class ClaudeSession implements SessionHandle {
   /** A message was sent and its `result` has not come yet. */
   private turnOpen = false;
   private closed = false;
+  /** The process ended by itself: nobody reads `input` any more (T-268). */
+  private exit: { resume?: StartOptions["resume"] } | undefined;
   /** This turn reported `auth_required`, `rate_limited` or `overloaded` (Claude may still recover from it). */
   private apiError = false;
   /** Not on the subscription login: the turn was ended here, whatever Claude still sends is ignored. */
@@ -229,16 +231,28 @@ class ClaudeSession implements SessionHandle {
           if (this.refused) break;
           this.onMessage(m);
         }
-        // Ended with a turn still open (the CLI exited without a result): the turn and its cards end (T-107).
-        if (this.turnOpen) failure = "Claude Code exited before the turn finished";
+        // Ended with a turn still open (the CLI exited without a result): the turn and its cards end below (T-107).
       } catch (e) {
         failure = e instanceof Error ? e.message : String(e);
       }
-      if (failure !== null && !this.closed) {
-        this.emit({ type: "error", code: "backend_crashed", message: failure, retryable: true });
-        this.endOpenTurn();
-      }
+      if (this.closed) return;
+      // Claude says which session it is on only once it got a message (`init`). Gone before that, idle: start its
+      // replacement the same way (a rewind's cut is kept). Gone on that first message: most likely the session
+      // cannot be resumed, so the replacement starts anew.
+      if (this.backendSessionId) this.exit = { resume: { backendSessionId: this.backendSessionId, fork: false } };
+      else this.exit = this.turnOpen || !this.start.resume ? {} : { resume: this.start.resume };
+      // Idle: nothing to tell, the next turn gets a new process (T-268).
+      if (this.turnOpen) this.crashed(failure ?? "Claude Code exited before the turn finished");
     })();
+  }
+
+  exited(): { resume?: StartOptions["resume"] } | undefined {
+    return this.exit;
+  }
+
+  private crashed(message: string): void {
+    this.emit({ type: "error", code: "backend_crashed", message, retryable: true });
+    this.endOpenTurn();
   }
 
   /** End the turn as an error, without a `result` from Claude. */
@@ -386,6 +400,8 @@ class ClaudeSession implements SessionHandle {
     this.turnStartedAt = Date.now();
     this.turnOpen = true;
     this.apiError = false;
+    // Sent to a process that just went (a round inside a turn): the turn ends, it must not wait for an answer (T-268).
+    if (this.exit) return this.crashed("Claude Code is not running");
     const content: Array<Record<string, unknown>> = [];
     for (const img of msg.images ?? []) content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
     content.push({ type: "text", text: msg.text });

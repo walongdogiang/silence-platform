@@ -178,6 +178,8 @@ class CodexSession implements SessionHandle {
   private turnStartedAt = 0;
   private running = false;
   private closed = false;
+  /** The process ended by itself, not by `close` (T-268). */
+  private processExited = false;
   private interrupting = false;
   /** Ids of MCP calls sent to `decide` (item ids, or `elicit-n` when no item matched), until the item completes. */
   private readonly decidedMcp = new Set<string>();
@@ -495,6 +497,7 @@ class CodexSession implements SessionHandle {
   private onExit(reason: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.processExited = true;
     if (this.running) {
       this.emit({ type: "error", code: "backend_crashed", message: `codex app-server ${reason}`, retryable: true });
       this.endTurn("error");
@@ -502,6 +505,10 @@ class CodexSession implements SessionHandle {
   }
 
   // ---- SessionHandle ---------------------------------------------------------------------------
+
+  exited(): { resume?: StartOptions["resume"] } | undefined {
+    return this.processExited ? { resume: { backendSessionId: this.threadId, fork: false } } : undefined;
+  }
 
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();
