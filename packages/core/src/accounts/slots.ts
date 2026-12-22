@@ -40,6 +40,8 @@ export interface CredentialSlot {
    * `usesShared` says it does now, `useShared` goes back to it.
    */
   usesShared?(): Promise<boolean>;
+  /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. */
+  sharedWho?(): Promise<{ email?: string; signedOut?: boolean }>;
   useShared?(): Promise<void>;
 }
 
@@ -116,6 +118,8 @@ interface AgyLogin {
   /** The token file, base64. */
   token: string;
 }
+
+const SHARED_WHO_MS = 15_000;
 
 /** Email agy writes into its token file (`id_token_email`). */
 function agyTokenEmail(token: Buffer): string | undefined {
@@ -196,6 +200,24 @@ export class AgySlot implements CredentialSlot {
       () => false,
       (e: NodeJS.ErrnoException) => e.code === "ENOENT",
     );
+  }
+
+  private shared: { at: number; who: Promise<{ email?: string; signedOut?: boolean }> } | undefined;
+
+  /** Asks agy itself (about a second), at most every `SHARED_WHO_MS`: the terminal may change it any time. */
+  sharedWho(): Promise<{ email?: string; signedOut?: boolean }> {
+    if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS) {
+      const { [AGY_FILE_LOGIN]: _off, ...env } = this.env;
+      const who = this.status(env).then(
+        (text) => {
+          const email = agyEmail(text);
+          return email ? { email } : /not signed in/i.test(text) ? { signedOut: true } : {};
+        },
+        () => ({}),
+      );
+      this.shared = { at: Date.now(), who };
+    }
+    return this.shared.who;
   }
 
   /** The account in use, or null on the shared login (or when agy dropped the token: signed out by Google). */

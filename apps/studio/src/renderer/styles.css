@@ -2998,7 +2998,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 
 /* Strong buttons: solid accent (main action) and light (secondary). Disabled = flat and muted so
    enabled vs disabled is obvious at a glance. Used by the Model page bar and UnsavedDialog. */
-.btn-solid, .btn-light {
+.btn-solid, .btn-light, .btn-strong, .btn-quiet {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3026,10 +3026,26 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 .btn-light:hover:not(:disabled) { background: var(--surface-hover); }
 .btn-light.danger { color: var(--error); border-color: color-mix(in srgb, var(--error) 55%, transparent); }
-.btn-solid:active:not(:disabled), .btn-light:active:not(:disabled) { transform: translateY(1px); }
-.btn-solid:focus-visible, .btn-light:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The one main action of a list row (Use): white on dark, dark on light, so it stands out without the accent. */
+.btn-strong {
+  background: var(--text-primary);
+  color: var(--surface-1);
+}
+.btn-strong:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 86%, var(--surface-1)); }
+/* Icon-only side action of a row: no frame until pointed at. */
+.btn-quiet {
+  width: var(--control-h, 32px);
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-muted);
+}
+.btn-quiet:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.btn-quiet.danger:hover:not(:disabled) { color: var(--error); }
+.btn-solid:active:not(:disabled), .btn-light:active:not(:disabled), .btn-strong:active:not(:disabled), .btn-quiet:active:not(:disabled) { transform: translateY(1px); }
+.btn-solid:focus-visible, .btn-light:focus-visible, .btn-strong:focus-visible, .btn-quiet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Disabled keeps its colours, only dimmed, and keeps its size (no layout jump). */
-.btn-solid:disabled, .btn-light:disabled {
+.btn-solid:disabled, .btn-light:disabled, .btn-strong:disabled, .btn-quiet:disabled {
   opacity: 0.38;
   box-shadow: none;
   cursor: not-allowed;
@@ -3814,6 +3830,14 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .phone-code-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Settings → Accounts (T-227.2). */
 .accounts { outline: none; }
+.set-row.acct { justify-content: flex-start; align-items: center; gap: 12px; }
+.acct .set-row-text { flex: 1; }
+.acct .set-row-label { overflow-wrap: anywhere; }
+.acct .set-row-control { gap: 6px; }
+.acct-mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--surface-3); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.acct.active .acct-mark { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.acct-rename { width: 24px; height: 24px; margin-left: 4px; border-radius: 6px; vertical-align: middle; }
+.acct-in-use { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
 .accounts-error { color: var(--error); }
 /* Settings → Tools (MCP). */
 .icon-btn.danger { color: var(--error); }

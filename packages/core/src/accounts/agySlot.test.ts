@@ -75,7 +75,7 @@ describe("agy accounts (T-227.4)", () => {
     expect(existsSync(t.seen[0]!.USERPROFILE!)).toBe(false);
     const l = await t.list();
     expect(l.accounts.map((a) => [a.email, a.active])).toEqual([["a@x.invalid", false], ["b@x.invalid", false]]);
-    expect(l.shared).toEqual({ active: true });
+    expect(l.shared).toMatchObject({ active: true, email: "b@x.invalid" });
     expect(agyAccountEnv(t.dir, {})[AGY_FILE_LOGIN]).toBeUndefined();
     const files = (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
     for (const f of files) expect((await readFile(path.join(f.parentPath, f.name))).includes("RT-"), f.name).toBe(false);
@@ -98,7 +98,7 @@ describe("agy accounts (T-227.4)", () => {
     await t.use("shared");
     expect(existsSync(t.file)).toBe(false);
     expect(existsSync(path.join(t.dir, AGY_SESSION_FILE))).toBe(false);
-    expect((await t.list()).shared).toEqual({ active: true });
+    expect((await t.list()).shared).toMatchObject({ active: true });
     expect((await t.list()).accounts).toHaveLength(2);
   });
 
@@ -116,7 +116,7 @@ describe("agy accounts (T-227.4)", () => {
     await t.use(await t.add("a"));
     await rm(t.file);
     expect(agyAccountEnv(t.dir, {})[AGY_FILE_LOGIN]).toBe("true");
-    expect((await t.list()).shared).toEqual({ active: false });
+    expect((await t.list()).shared).toMatchObject({ active: false });
   });
 
   it("a damaged token is never saved over the good copy, and does not block a switch", async () => {
@@ -176,6 +176,18 @@ describe("agy accounts (T-227.4)", () => {
     await rm(path.join(t.dir, AGY_ACCOUNT_FILE));
     await t.core.accounts.sweep();
     expect(existsSync(t.file)).toBe(false);
+  });
+
+  it("asks who the terminal's login is, without the file mode, and not on every call", async () => {
+    const envs: NodeJS.ProcessEnv[] = [];
+    const answers = ["Signed in as T@x.invalid (Google OAuth).", "Error: not signed in; run 'agy login' to sign in", "boom"];
+    const ask = (i: number) => new AgySlot(tmp("agyacc-"), { [AGY_FILE_LOGIN]: "true", X: "1" }, async (env) => (envs.push(env), answers[i]!));
+    const s = ask(0);
+    expect(await s.sharedWho()).toEqual({ email: "t@x.invalid" });
+    await s.sharedWho();
+    expect(envs).toEqual([{ X: "1" }]);
+    expect(await ask(1).sharedWho()).toEqual({ signedOut: true });
+    expect(await ask(2).sharedWho()).toEqual({});
   });
 
   it("uses the file names agy writes", () => {

@@ -21,7 +21,7 @@ Nguồn: `theme/tokens.css`, `theme/appearance.ts`. Giữ graphite + copper; kh�
 | `--accent` `#e5a05b` | CTA, mode pill, send |
 | `--on-accent` `#171819` | Chữ trên accent |
 | `--accent-soft` `#f0d4b0` | Auto, điểm nhấn nhẹ |
-| `--text-primary/secondary/muted` | Hệ chữ |
+| `--text-primary/secondary/muted` | Hệ chữ; `--text-primary` còn là nền của `.btn-strong` (nút chính của một hàng trong danh sách) |
 
 Accent chỉ cho hành động chính (mode, send, focus). Không sơn cam cả UI.
 
