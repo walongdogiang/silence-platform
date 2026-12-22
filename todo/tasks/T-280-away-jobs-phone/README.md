@@ -82,6 +82,7 @@ Danh sách `away_deny` nằm trong `default_policy.yaml`; test bắt buộc mọ
 - Lúc giao, việc có mục tiêu và 1–5 **tiêu chí xong** (AI đề xuất từ yêu cầu, user sửa hoặc đồng ý).
 - Cuối mỗi lượt AI trả khối JSON `{ state: done | continue | stuck, criteria: [...], question? }`. Thiếu khối → nhắc đúng định dạng một lần, vẫn thiếu → **Cần bạn**. `continue` → lõi gửi "làm tiếp", tối đa 10 lần rồi **Cần bạn**. `stuck` (kèm câu hỏi) → dừng, **Cần bạn**; user trả lời thì chạy tiếp. AI không hỏi giữa lượt.
 - `done` → lõi chạy kiểm chứng trong sandbox; đỏ thì trả lại cho AI sửa, tối đa 2 vòng (`MAX_FIX_ROUNDS`). Lệnh kiểm lấy từ **commit gốc** hoặc bản của user ở `~/.silence/projects/<repo gốc>/`, không lấy từ clone AI đang sửa; file đổi = diff với commit gốc. Không có lệnh kiểm → kết quả ghi **Chưa kiểm**.
+- Màn kết quả ở Studio và điện thoại dùng chung bảng diff nhẹ (`DiffTable`, T-281), không dùng Monaco.
 - Màn kết quả nêu rõ khi AI có sửa file test, script test hoặc cấu hình kiểm.
 - AI vẫn phải biết luật của dự án: clone thừa hưởng lần duyệt cấu hình của repo gốc khi mã băm trùng (chưa duyệt → không giao được, nhắc duyệt ở Studio). Nội dung `~/.silence/profile.md` gửi qua `systemAppend`; skill cá nhân chép chỉ đọc vào vùng công cụ.
 
@@ -119,7 +120,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [ ] T-280.5 Hai CLI còn lại · blocked-by: T-280.3
 - [ ] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp · blocked-by: T-280.4
 - [ ] T-280.7 Điện thoại: giao, xem, dừng, duyệt bằng PIN · blocked-by: T-280.6
-- [ ] T-280.8 Thông báo Web Push + hướng dẫn `tailscale serve` (gộp T-017) · blocked-by: T-280.7
+- [ ] T-280.8 Thông báo Web Push + hướng dẫn `tailscale serve` (gộp T-017: bật HTTPS ở trang quản trị Tailscale, `tailscale serve --bg 47615`, điền địa chỉ ở Settings → Phone) · blocked-by: T-280.7
 
 ## Tiêu chí xong
 
@@ -137,3 +138,4 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - Phản biện độc lập 3 vòng, mỗi vòng một subagent mới: vòng 1 ra 14 lỗi (2 nặng: đọc được ổ D:, lõi chạy git bằng tài khoản thật trong clone); vòng 2 ra 13 (0 nặng); vòng 3 ra 8 (1 nặng: mượn token của runner). Đã sửa hết vào bản này. Đạt trần 3 vòng mà vòng 3 vẫn có lỗi mới, nên bản sửa sau vòng 3 **chưa** được phản biện lại.
 - Đã bỏ: worktree (chung `.git`), `git clone` theo đường dẫn (hardlink), AI làm phần khác trong lúc chờ duyệt, thẻ mở tên miền giữa việc.
 - Chưa biết, chờ .1: mọi thứ chạy thật dưới `silence-sbx`; WFP trên loopback; SMB, WebDAV, BITS; CLI chạy không nạp hồ sơ. Cần user gõ `/search-claude`: đăng nhập Claude không có terminal, đầu ra có cấu trúc của Agent SDK, tool Bash khi không có Git Bash.
+- User duyệt thiết kế và danh sách việc con (2026-12-23), kèm T-281. T-011 bỏ (thay bằng sandbox riêng), T-017 gộp vào T-280.8.
