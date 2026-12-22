@@ -40,6 +40,7 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `question` | Hỏi bằng `AskUserQuestion` "Which color?" với Red / "Blue (Recommended)" (T-171); trả lời → "Fake reply: you picked &lt;nhãn&gt;.", Bỏ qua → "Fake reply: skipped." |
 | `locked-file` | Ghi `.claude/settings.local.json` (lõi chặn cứng, T-218) → "Fake reply: I may not edit that file."; Studio hiện dòng báo chặn file |
 | `edit-files` | Sửa `README.md` (có sẵn) rồi tạo `new-note.md` (T-219; chế độ Manual thì hiện thẻ cho từng file) → "Fake reply: README.md edited, new-note.md not created." (kết quả từng lệnh); không ghi file thật |
+| `edit-blind` | Sửa `app/[id]/page.tsx` bằng đoạn chữ không có trong file, nên thẻ không có `preview`, như thẻ của Codex và agy (T-276; cần chế độ Manual) → "Fake reply: page not edited." hoặc "page edited."; không ghi file thật |
 | `chat-file` | Đọc rồi ghi `chat.jsonl` của chính chat, rồi đọc thư mục chat khác (T-226): đọc của chính chat không thẻ, ghi bị chặn không thẻ, chỉ thẻ đọc chat khác hiện → Deny → "Fake reply: own chat read, writing it refused, another chat refused." (chỉ chạy được trong e2e: lấy thư mục chat từ `SILENCE_CORE_DATA`) |
 | `signed-out` | Báo chưa đăng nhập, lặp lại mãi trong tiến trình đã báo; tiến trình mới thì "Fake reply: signed in now." (T-253, `e2e/error-cards.spec.ts`) |
 | `rate-limited`, `overloaded` | Lượt kết thúc bằng lỗi API đó, `overloaded` sau 2 giây (T-253) |

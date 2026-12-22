@@ -220,8 +220,6 @@ export type PermissionRisk = {
   tier: RiskTier;
   reasons: RiskReason[];
   pattern?: string;
-  /** Set when the card is an escalation (repeated blocks), not a normal permission. */
-  escalation?: Escalation;
   /** Below: TS core only (0.1.20). */
   level?: RiskLevel;
   codes?: string[];
@@ -234,8 +232,6 @@ export type PermissionRisk = {
   deny_rule?: string;
   countdown_s?: number;
 };
-/** `stop_only`: the blocked action may never run, so the card only offers "Dừng". */
-export type Escalation = { count: number; stop_only: boolean; blocked: string[] };
 
 export type RpcRequest = {
   jsonrpc: "2.0";
@@ -256,7 +252,12 @@ export type SessionEvent =
   | { type: "thinking"; text: string }
   | { type: "tool_start"; call_id: string; name: string; input: unknown }
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview }
+  /**
+   * `edit_path` (T-276): the file a write/edit card is about, also when there is no `preview` (Codex, agy, a
+   * notebook, a big file). Relative to the chat's folder; absolute only when `preview.path` is. Absent on
+   * other cards, and for a file outside the chat's folder that has no preview.
+   */
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }

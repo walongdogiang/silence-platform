@@ -41,7 +41,8 @@ export type SessionEvent =
   | { type: "thinking"; text: string }
   | { type: "tool_start"; call_id: string; name: string; input: unknown }
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview }
+  /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). */
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
   /** TS core (0.1.22): the agent asks the user; answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }

@@ -121,6 +121,39 @@ test("opens the file an approval card wants to edit, and the card keeps waiting 
   }
 });
 
+test("opens `app/[id]/page.tsx` from a card that has no preview, as Codex and agy cards (T-276)", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-code-"));
+  const record = path.join(dir, "argv.json");
+  const studio = await launchStudio({ fakeAi: true, env: { [pathKey]: `${fakeVsCode(dir)}${path.delimiter}${cleanPath}` } });
+  try {
+    const { win, repo } = studio;
+    writeFileSync(path.join(repo, "index.js"), `require("fs").writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(1)))`);
+    mkdirSync(path.join(repo, "app", "[id]"), { recursive: true });
+    writeFileSync(path.join(repo, "app", "[id]", "page.tsx"), "export default 1;\n");
+    // Committed, so the chat's own worktree has it too (T-228).
+    for (const args of [["add", "index.js", "app"], ["commit", "-q", "-m", "page"]]) {
+      execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd: repo, stdio: "ignore" });
+    }
+    await win.getByRole("button", { name: "Permission mode: Auto" }).click();
+    await win.getByRole("menuitemradio", { name: /^Manual/ }).click();
+
+    await studio.send("edit-blind");
+    const card = win.getByRole("alertdialog", { name: "Needs your approval" });
+    await card.getByRole("button", { name: "Open in VS Code", exact: true }).click();
+    await expect.poll(() => (existsSync(record) ? readFileSync(record, "utf8") : "")).toContain("page.tsx");
+    const [root, file] = JSON.parse(readFileSync(record, "utf8")) as [string, string];
+    expect(path.relative(repo, root).startsWith("..")).toBe(true); // the chat's worktree, not the opened repo
+    expect(file).toBe(path.join(root, "app", "[id]", "page.tsx"));
+    await card.getByRole("button", { name: /^Deny ?Esc$/ }).click();
+    await expect(win.getByText("Fake reply: page not edited.", { exact: true })).toBeVisible();
+    // The turn is over: closing Studio while one still runs can take very long.
+    await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await studio.dispose();
+    await removeTemp(dir);
+  }
+});
+
 test("no button without VS Code", async () => {
   const studio = await launchStudio({ fakeAi: true, env: { [pathKey]: cleanPath } });
   try {

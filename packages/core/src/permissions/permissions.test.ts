@@ -254,7 +254,7 @@ describe("decisions in a session", () => {
     const [a, b] = memoryPair();
     core.server.attach(a);
     const client = new RpcClient(b);
-    const cards: Array<{ request_id: string; risk: Record<string, unknown>; preview?: unknown }> = [];
+    const cards: Array<{ request_id: string; risk: Record<string, unknown>; preview?: unknown; edit_path?: string }> = [];
     const events: Array<{ type: string; event?: string; detail?: unknown }> = [];
     client.onNotification((m, p) => {
       const ev = (p as { event: { type: string } }).event;
@@ -263,7 +263,7 @@ describe("decisions in a session", () => {
     });
     const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, unattended });
     const project = path.basename(ws);
-    const decide = (toolName: string, input: Record<string, unknown>) => hooks!.decide(call(toolName, input, ws));
+    const decide = (toolName: string, input: Record<string, unknown>, over: Partial<ToolCall> = {}) => hooks!.decide({ ...call(toolName, input, ws), ...over });
     const nextCard = async () => {
       // Wait on the clock, not on a number of rounds: a loaded machine needs more of them (T-125).
       for (const end = Date.now() + 10_000; !cards.length && Date.now() < end; ) await new Promise((r) => setImmediate(r));
@@ -358,6 +358,35 @@ describe("decisions in a session", () => {
     const shell = t.decide("Bash", { command: "npm test" });
     expect((await t.answer("allow_once")).preview).toBeUndefined();
     await shell;
+  });
+
+  it("a write/edit card names its file in `edit_path`, with or without a preview; other cards and files outside the chat's folder do not (T-276)", async () => {
+    const t = await setup("manual");
+    writeFileSync(path.join(t.ws, "big.txt"), "x".repeat(513 * 1024));
+    const outside = path.join(path.dirname(t.ws), "outside.ts");
+    // Codex and agy: an absolute path and nothing the core can build a preview from.
+    const blind = (file: string): Partial<ToolCall> => ({ kind: "edit", name: "edit", args: { path: file, diff: "" }, raw: { tool: "fileChange", input: {} } });
+    const card = async (tool: string, input: Record<string, unknown>, over: Partial<ToolCall> = {}) => {
+      const pending = t.decide(tool, input, over);
+      const c = await t.answer("allow_once");
+      await pending;
+      return c;
+    };
+    for (const name of ["app/[id]/page.tsx", "a*b?.ts", "..env.ts", "src/a.ts"]) {
+      const c = await card("Edit", {}, blind(path.join(t.ws, name)));
+      expect(c).toMatchObject({ edit_path: name });
+      expect(c.preview).toBeUndefined();
+    }
+    expect((await card("Write", { file_path: "app/[id]/page.tsx", content: "x" })).edit_path).toBe("app/[id]/page.tsx");
+    expect((await card("Edit", { file_path: "big.txt", old_string: "x", new_string: "y" })).edit_path).toBe("big.txt");
+    expect((await card("NotebookEdit", { notebook_path: "n.ipynb", new_source: "x" })).edit_path).toBe("n.ipynb");
+    expect((await card("Edit", {}, blind(outside))).edit_path).toBeUndefined();
+    expect((await card("Edit", {}, blind(t.ws))).edit_path).toBeUndefined();
+    // With a preview (Claude) an outside file keeps its absolute path: Studio decides if it is in the opened folder.
+    expect(await card("Write", { file_path: outside, content: "x" })).toMatchObject({ edit_path: outside, preview: { path: outside } });
+    expect((await card("Read", { file_path: ".env" })).edit_path).toBeUndefined();
+    expect((await card("Bash", { command: "echo x > a.ts" })).edit_path).toBeUndefined();
+    expect((await card("mcp__db__query", { path: "a.ts" })).edit_path).toBeUndefined();
   });
 
   it("Deny always saves a deny rule", async () => {
