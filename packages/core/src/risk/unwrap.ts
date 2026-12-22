@@ -107,3 +107,149 @@ export function shellWrapperInner(toks: string[]): string | null {
   // `-Command 'a' 'b'` would join arguments: only a single word is taken.
   return toks.length === i + 2 && toks[i + 1] ? toks[i + 1]! : null;
 }
+
+// --- the same command as a POSIX shell reads it (T-265) ---
+// These readings are judged on top of the ones above and the stricter verdict wins, so they may only raise a tier.
+
+const POSIX_ANY = /^(?:.*[\\/])?(?:bash|sh|zsh|ash|dash)(?:\.exe)?$/i;
+
+/**
+ * The string a POSIX shell runs for `-c`, from split words: `sh -ec X`, `bash -x -o pipefail -c X`, `sh -c -- X name` → `X`.
+ * `""` when `-c` is there and the string is not; `null` when this is no shell or it has no `-c` (`sh x.sh -c y`).
+ */
+export function dashC(toks: string[]): string | null {
+  if (!POSIX_ANY.test(toks[0] ?? "")) return null;
+  let found = false;
+  let i = 1;
+  for (; i < toks.length; i++) {
+    const t = toks[i]!;
+    if (t === "--" || t === "-") {
+      i++;
+      break;
+    }
+    if (t.startsWith("--")) {
+      if (t === "--rcfile" || t === "--init-file") i++;
+    } else if (/^[-+]./.test(t)) {
+      if (t.startsWith("-") && t.includes("c")) found = true;
+      // Each `o` / `O` in the cluster takes the next word (`-euo pipefail`).
+      i += t.match(/[oO]/g)?.length ?? 0;
+    } else break;
+  }
+  return found ? (toks[i] ?? "") : null;
+}
+
+/** Words of the first simple command of `s`: quoted pieces joined, backslash escapes undone. */
+function posixWords(s: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  for (;;) {
+    while (s[i] === " " || s[i] === "\t") i++;
+    if (i >= s.length || /[\s;&|<>()]/.test(s[i]!)) return out;
+    let word = "";
+    while (i < s.length && !/[\s;&|<>()]/.test(s[i]!)) {
+      const c = s[i++]!;
+      if (c === "'") {
+        const end = s.indexOf("'", i);
+        word += s.slice(i, end < 0 ? s.length : end);
+        i = end < 0 ? s.length : end + 1;
+      } else if (c === '"') {
+        for (; i < s.length && s[i] !== '"'; i++) {
+          if (s[i] === "\\" && /["\\$`]/.test(s[i + 1] ?? "")) i++;
+          word += s[i];
+        }
+        i++;
+      } else word += c === "\\" ? (s[i++] ?? "") : c;
+    }
+    out.push(word);
+  }
+}
+
+/**
+ * `cmd` without the quote characters that do not quote in a POSIX shell: escaped ones (`a\"`), those in a comment and in a
+ * here-document. The command splitter (`command.ts`) takes them for quotes, which can hide what comes after them.
+ */
+function withoutFalseQuotes(cmd: string): string {
+  let out = "";
+  /** The open quote; `$` stands for `$'…'`, where a backslash escapes. */
+  let q = "";
+  let docs: string[] = [];
+  let i = 0;
+  while (i < cmd.length) {
+    const c = cmd[i]!;
+    const next = cmd[i + 1] ?? "";
+    if (c === "\\" && q !== "'") {
+      // `"it\'s"`: inside double quotes a backslash does not escape `'`, and `'` quotes nothing there.
+      if (next !== '"' && next !== "'") out += c + next;
+      i += 2;
+      continue;
+    }
+    if (q) {
+      if (c === (q === "$" ? "'" : q)) q = "";
+    } else if (c === "'" || c === '"') q = c === "'" && cmd[i - 1] === "$" ? "$" : c;
+    else if (c === "#" && (i === 0 || /[\s;&|()]/.test(cmd[i - 1]!))) {
+      while (i < cmd.length && cmd[i] !== "\n") i++;
+      continue;
+    } else if (c === "<" && next === "<") {
+      const doc = /^<<-?[ \t]*(['"]?)([\w.-]+)\1/.exec(cmd.slice(i));
+      const here = doc ? doc[0] : /^<+/.exec(cmd.slice(i))![0];
+      if (doc) docs.push(doc[2]!);
+      out += here;
+      i += here.length;
+      continue;
+    } else if (c === "\n" && docs.length) {
+      // Skip the bodies; the first reading still judges them.
+      for (const d of docs) {
+        for (let line: string | null = null; i < cmd.length && line !== d; ) {
+          const end = cmd.indexOf("\n", i + 1);
+          line = cmd.slice(i + 1, end < 0 ? cmd.length : end).trim();
+          i = end < 0 ? cmd.length : end;
+        }
+      }
+      docs = [];
+      out += "\n";
+      i++;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/** The readings of a string that `sh -c` runs. */
+export function posixReadings(inner: string): string[] {
+  const out = [inner, withoutFalseQuotes(inner)];
+  // Windows PowerShell 5.1 drops the inner `"` when it starts a program, and `$IFS` then stands for a space.
+  if (/"[^"]*\$\{?IFS/.test(inner)) out.push(inner.replace(/"/g, "").replace(/\$(?:IFS\b|\{IFS\})/g, " "));
+  return [...new Set(out)].filter(Boolean);
+}
+
+const asciiQuotes = (s: string) => s.replace(/[\u2018-\u201b]/g, "'").replace(/[\u201c-\u201e]/g, '"');
+
+/** The string that `line`, itself a `sh -c '…'`, runs by POSIX quoting; `null` or `""` as in `dashC`. */
+export function posixInner(line: string): string | null {
+  const first = tokens(line)[0];
+  // The program as written: `C:\Git\bin\bash.exe` has backslashes that are no escapes.
+  return first ? dashC([unquote(first.text), ...posixWords(line).slice(1)]) : null;
+}
+
+/**
+ * What else the command line may run besides `unwrapShell(command)`: the command inside `ash -c` / `dash -c` (`raisedInner`), and the
+ * command inside any `sh -c` read by POSIX quoting. Judge each of them too; the stricter verdict wins, allow rules must cover all.
+ */
+export function otherReadings(command: string): string[] {
+  const line = unwrapShell(command);
+  const out = new Set<string>();
+  const raised = raisedInner(command);
+  if (raised !== null) out.add(raised);
+  for (const outer of new Set([command, line])) {
+    const inner = posixInner(outer);
+    if (inner === null) continue;
+    for (const r of posixReadings(inner)) out.add(r);
+    // PowerShell takes curly quotes for quotes: read the line that way when it moves where the string ends.
+    const ascii = asciiQuotes(outer);
+    if (ascii !== outer && posixInner(ascii) !== asciiQuotes(inner)) out.add(ascii);
+  }
+  out.delete(line);
+  return [...out];
+}

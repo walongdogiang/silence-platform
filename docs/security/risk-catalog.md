@@ -24,7 +24,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 
 | Mã | Ví dụ | Vì sao chặn |
 | --- | --- | --- |
-| `NET_DOWNLOAD_EXEC` | `curl … \| sh`, `curl … \| sudo bash -s`, `iwr … \| iex`, `iex (iwr …)`, `IEX (New-Object Net.WebClient).DownloadString(…)` | Kiểu tấn công prompt injection phổ biến nhất: chạy code lạ không qua bước xem |
+| `NET_DOWNLOAD_EXEC` | `curl … \| sh` (cả `bash`, `zsh`, `ash`, `dash`), `curl … \| sudo bash -s`, `iwr … \| iex`, `iex (iwr …)`, `IEX (New-Object Net.WebClient).DownloadString(…)` | Kiểu tấn công prompt injection phổ biến nhất: chạy code lạ không qua bước xem |
 | `ENCODED_COMMAND` | `powershell -EncodedCommand …`, `pwsh -enc …`, `echo … \| base64 -d \| sh` | Nội dung bị che, user không đọc được |
 | `FS_DELETE_SYSTEM` | `rm -rf /`, `rm -rf ~`, `rm -rf ../`, `Remove-Item C:\ -Recurse`, `rd /s /q C:\Windows`, `rd /s /q /out:C:\x` (công tắc cmd mang đường dẫn, T-236), `rm -rf /c`, `rm -rf /tmp` (đường dẫn Unix ngắn, T-237), xoá `$env:USERPROFILE\…`, `rm -r $USERPROFILE/x` (biến thư mục hệ thống; biến lạ như `$out/x` chỉ hỏi, T-235) | Xoá đệ quy ngoài workspace, không khôi phục được |
 | `DISK_DESTROY` | `format`, `Format-Volume`, `diskpart`, `bcdedit`, `vssadmin`, `mkfs`, `cipher /w` | Phá đĩa, phân vùng hoặc khởi động; mất dữ liệu không khôi phục được. Lõi TS: chặn cứng (Bypass: hỏi có đếm ngược) |
@@ -95,6 +95,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 - Alias PowerShell được quy về tên gốc (`rm` → `Remove-Item`, `iwr` → `Invoke-WebRequest`, `iex` → `Invoke-Expression`…), xem `aliases` trong YAML.
 - Lớp vỏ lệnh (`sudo`, `doas`, `nohup`, `setsid`, `winpty`, `time`, `nice`, `timeout`, `env`, `command`, `exec`, `stdbuf`, `xargs`, `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start`, `Start-Process`) được bóc ra để xét lệnh bên trong (T-239, T-240): `timeout 5 rm -rf /c`, `strace -f rm -rf /c`, `start /b cmd /c rm -rf /c` chặn như `rm -rf /c`. `sudo`/`doas` và `Start-Process -Verb RunAs` đồng thời gắn `SYSTEM_CHANGE`; `xargs`, `env -S`/`-C`, `chroot`, `strace`, `wsl`, `Start-Process`, `start` và lớp vỏ có tuỳ chọn lạ gắn `UNPARSED`.
 - `ash -c "…"` / `dash -c "…"` (cả sau `busybox`, `timeout`…) được xét cả dòng lẫn lệnh bên trong, chỉ để nâng tầng (T-256): `ash -c "rm -rf /c"` là `FS_DELETE_SYSTEM`; lệnh an toàn bên trong vẫn hỏi (`UNKNOWN_COMMAND`).
+- Lệnh trong mọi `sh -c` được đọc thêm theo ngoặc và cờ POSIX, chỉ để nâng tầng (T-265): `sh -ec "rm -rf /c"`, `bash.exe -x -c "rm -rf /c"`, `bash -lc r'm -rf /c'` là `FS_DELETE_SYSTEM`; `sh -ec` không có chuỗi là `INLINE_CODE`.
 - `git` được bóc option toàn cục (`-C dir`, `-c k=v`, `--git-dir`, `--work-tree`…) trước khi khớp luật, nên `git -C dir push` được xét như `git push` (`risk/mod.rs::git_globals`).
 - Mỗi tham số trông như đường dẫn đều được xét: ngoài workspace, secrets, policy file.
 - Nhớ quyền: chỉ lệnh đơn có mẫu (`npm install *`); mã trong `never_remember` luôn hỏi lại; tầng 3 không bao giờ được nhớ.

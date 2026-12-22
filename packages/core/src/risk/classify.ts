@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
-import { raisedInner, shellWrapperInner, unwrapShell } from "./unwrap.js";
+import { dashC, otherReadings, posixInner, posixReadings, shellWrapperInner, unwrapShell } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
@@ -152,10 +152,10 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
   switch (tool) {
     case "shell":
     case "proc_start": {
-      // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; inside `ash -c '…'` it is judged on top of the whole line (T-256).
-      classifyCommand(unwrapShell(str("command")), ctx.workspace, v, ctx.chatDir, ctx.coreDir);
-      const inner = raisedInner(str("command"));
-      if (inner !== null) classifyCommand(inner, ctx.workspace, v, ctx.chatDir, ctx.coreDir);
+      // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; other ways to read the line are judged on top of it (T-256, T-265).
+      const line = unwrapShell(str("command"));
+      classifyCommand(line, ctx.workspace, v, ctx.chatDir, ctx.coreDir, !!posixInner(line));
+      for (const other of otherReadings(str("command"))) classifyCommand(other, ctx.workspace, v, ctx.chatDir, ctx.coreDir);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     }
@@ -855,8 +855,8 @@ function isPlaceholder(t: string, placeholders: string[]): boolean {
   return placeholders.some((p) => p !== "" && (t === p || (!/[A-Za-z0-9._~$\\/-]/.test(p) && t.startsWith(p))));
 }
 
-/** Classify a shell command line into `v`. */
-export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string, coreDir?: string): void {
+/** Classify a shell command line into `v`. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). */
+export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string, coreDir?: string, headRead = false): void {
   const p = policy();
   const parsed = parse(cmd);
   if (parsed.segments.length === 0) {
@@ -943,6 +943,11 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     // `bash -c "…"` behind a wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`): the word it runs is judged too; it can only raise the tier.
     const shellInner = shellWrapperInner(toks);
     if (shellInner !== null) classifyCommand(shellInner, ws, v, chatDir, coreDir);
+    // The same for every spelling of `sh -c` (`sh -ec "…"`, `bash.exe -x -c "…"`), read as a POSIX shell does (T-265).
+    // Not for a line read from its raw text already: the splitter cuts `'a '\''b'\'' c'` in the wrong place, which would only add noise.
+    const run = headRead && seg === parsed.segments[0] && !wrapped ? null : dashC(toks);
+    if (run === "") v.add("INLINE_CODE");
+    else if (run !== null) for (const r of posixReadings(run)) if (r !== shellInner) classifyCommand(r, ws, v, chatDir, coreDir);
     if (gitCwd !== null) gitGuard(ruleToks, gitCwd, v);
     if (code === "NET_ACCESS") {
       const hosts = urlHosts(toks);
@@ -1032,11 +1037,18 @@ function namesDownloader(lower: string): boolean {
   return new RegExp(`(?:^|[;&|({\`\\n"'=]|\\$\\(|\\s-command\\s|\\s-c\\s|\\s/c\\s)\\s*(?:&\\s*)?(?:${alt})(?:\\.exe)?(?=$|[\\s"';|)&])`, "m").test(lower);
 }
 
-/** Words of a single plain shell command used for "remember"; null for pipelines, chains, redirects, dynamic syntax. */
+/**
+ * Words of a single plain shell command used for "remember"; null for pipelines, chains, redirects, dynamic syntax, and when the line
+ * can be read as another command too: `ash -c "npm test"` would be remembered as `ash *`, which covers any command (T-256, T-265).
+ */
 function shellWords(cmd: string): string[] | null {
-  // `ash -c "npm test"` would be remembered as `ash *`, which covers any command (T-256).
-  if (raisedInner(cmd) !== null) return null;
-  const parsed = parse(unwrapShell(cmd));
+  const words = plainWords(unwrapShell(cmd));
+  const same = (w: string[] | null) => w !== null && w.join(" ") === words?.join(" ");
+  return words && otherReadings(cmd).every((r) => same(plainWords(r))) ? words : null;
+}
+
+function plainWords(line: string): string[] | null {
+  const parsed = parse(line);
   if (parsed.dynamic || parsed.redirects.length || parsed.segments.length !== 1) return null;
   const toks = parsed.segments[0]!.tokens;
   const first = toks[0];
