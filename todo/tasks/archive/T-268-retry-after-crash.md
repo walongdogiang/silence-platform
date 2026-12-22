@@ -35,7 +35,7 @@ Tiến trình CLI chết (giữa lượt hay lúc rảnh) thì tin kế tiếp, 
 
 ## Tiêu chí xong
 
-- [x] Test tái hiện đỏ trước, xanh sau, cả ba AI, giữa lượt và lúc rảnh — kiểm: `vitest run src/sessions/deadCli.test.ts` → 10 đỏ, rồi 11 pass
+- [x] Test tái hiện đỏ trước, xanh sau, cả ba AI, giữa lượt và lúc rảnh — kiểm: `vitest run src/sessions/deadCli.test.ts` → 10 đỏ, rồi 12 pass (thêm một test đổi chế độ khi tiến trình đã chết)
 - [x] `auth_required`, đổi tài khoản, Rewind giữ hành vi cũ — kiểm: cùng lệnh với `errorCards`, `accounts`, `rewind`, `historyRepair`, `reopen`, `switchCli`, test ba adapter, `fakeClaude` → 196 pass
 - [x] Claude thật (Haiku) bị giết lúc rảnh rồi giữa lượt vẫn nhớ chat — kiểm: test tạm, đã xoá → pass
 - [x] Bấm Retry trên Studio (bản build, AI giả) — kiểm: `test:e2e approval-expired.spec.ts` → pass

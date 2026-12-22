@@ -21,6 +21,8 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One fake process: the session it resumed, what it was sent, and a way to kill it while idle. */
 interface Proc {
   resume?: string;
+  /** Claude: the SDK permission mode it started in. */
+  mode?: string;
   got: string[];
   kill(): void;
 }
@@ -40,7 +42,7 @@ function claude(ctl: { resumeFails?: boolean } = {}): Fake {
     let kill = () => {};
     const killed = new Promise<never>((_, reject) => (kill = () => reject(new Error("Claude Code process exited with code 1"))));
     killed.catch(() => {});
-    const p: Proc = { got: [], kill, ...(resume ? { resume } : {}) };
+    const p: Proc = { got: [], kill, mode: (options as Options).permissionMode, ...(resume ? { resume } : {}) };
     procs.push(p);
     const input = prompt[Symbol.asyncIterator]();
     async function* run(): AsyncGenerator<Record<string, unknown>> {
@@ -142,7 +144,7 @@ async function setup(cli: string, fake: Fake) {
     fake.procs.at(-1)!.kill();
     await wait(20);
   };
-  return { events, turn, killIdle, procs: fake.procs };
+  return { client, sid, events, turn, killIdle, procs: fake.procs };
 }
 
 const ok = { errors: [], stops: ["completed"] };
@@ -178,6 +180,15 @@ describe("the CLI process died (T-268)", () => {
     await t.killIdle();
     expect(await t.turn("hi")).toEqual(ok);
     expect(t.procs.map((p) => p.resume)).toEqual([undefined, undefined]);
+  });
+
+  it("claude: a mode picked while the process is gone is the new process's mode", async () => {
+    const t = await setup("claude", claude());
+    expect(await t.turn("hi")).toEqual(ok);
+    await t.killIdle();
+    await t.client.call("session.set_mode", { session_id: t.sid, mode: "plan" });
+    expect(await t.turn("again")).toEqual(ok);
+    expect(t.procs.map((p) => p.mode)).toEqual(["default", "plan"]);
   });
 
   it("claude cannot resume the session: one more error, then a new session that gets the whole chat", async () => {
