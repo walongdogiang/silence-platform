@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { evaluate, mainCiWarning } from "./pr-merge.mjs";
+import { evaluate, mainCiWarning, shouldWait, waitForPr } from "./pr-merge.mjs";
 
 const policy = JSON.parse(readFileSync(new URL("../.claude/git-policy.json", import.meta.url), "utf8"));
 
@@ -96,4 +96,48 @@ test("main đỏ: báo theo lượt đã xong gần nhất, bỏ qua lượt đa
   assert.equal(mainCiWarning([run("success"), run("failure")]), null);
   assert.equal(mainCiWarning([run("cancelled")]), null);
   assert.equal(mainCiWarning([]), null);
+});
+
+test("--wait: chỉ chờ khi CI chưa xong hoặc GitHub chưa tính xong xung đột", () => {
+  const ci = (over) => [{ name: "ci-ok", status: "COMPLETED", conclusion: "SUCCESS", ...over }];
+  assert.equal(shouldWait(okPr()), false);
+  assert.equal(shouldWait(okPr({ statusCheckRollup: [] })), true);
+  assert.equal(shouldWait(okPr({ statusCheckRollup: ci({ status: "IN_PROGRESS", conclusion: "" }) })), true);
+  assert.equal(shouldWait(okPr({ mergeable: "UNKNOWN" })), true);
+  assert.equal(shouldWait(okPr({ statusCheckRollup: ci({ conclusion: "FAILURE" }) })), false);
+  assert.equal(shouldWait(okPr({ statusCheckRollup: ci({ conclusion: "FAILURE" }), mergeable: "UNKNOWN" })), false);
+  // Xung đột: GitHub không chạy CI, chờ là treo.
+  assert.equal(shouldWait(okPr({ statusCheckRollup: [], mergeable: "CONFLICTING" })), false);
+  for (const over of [{ state: "MERGED" }, { state: "CLOSED" }, { isDraft: true }, { baseRefName: "dev" }])
+    assert.equal(shouldWait(okPr({ statusCheckRollup: [], ...over })), false);
+});
+
+/** Đồng hồ giả: mỗi lần sleep thì giờ nhảy đúng chừng đó. */
+const fakeClock = () => {
+  let t = 0;
+  return { now: () => t, sleep: (ms) => void (t += ms) };
+};
+
+test("--wait: đọc lại tới khi CI xong, bỏ qua lỗi mạng lẻ", () => {
+  const pending = okPr({ statusCheckRollup: [] });
+  const steps = [pending, new Error("mạng"), pending, okPr()];
+  let n = 0;
+  const read = () => {
+    const s = steps[n++];
+    if (s instanceof Error) throw s;
+    return s;
+  };
+  assert.equal(waitForPr(read, fakeClock()), steps[3]);
+  assert.equal(n, 4);
+});
+
+test("--wait: dừng khi quá hạn, khi lỗi liên tiếp, khi cần hỏi user", () => {
+  const pending = okPr({ statusCheckRollup: [] });
+  const clock = fakeClock();
+  assert.equal(waitForPr(() => pending, clock), pending);
+  assert.equal(clock.now(), 30 * 60_000);
+  assert.throws(() => waitForPr(() => { throw new Error("gh hỏng"); }, fakeClock()), /gh hỏng/);
+  const asked = fakeClock();
+  assert.equal(waitForPr(() => pending, { ...asked, stop: () => true }), pending);
+  assert.equal(asked.now(), 0);
 });
