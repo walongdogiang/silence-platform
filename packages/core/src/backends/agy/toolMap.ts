@@ -71,6 +71,27 @@ export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): stri
   return coreCall(t, core)?.name;
 }
 
+/** Text from a server or tool name, safe inside a tool name. */
+const clean = (v: unknown, max = 64) => str(v).replace(/[^\w.-]/g, "_").slice(0, max) || "?";
+
+const rawName = (t: AcpToolCall) => str(t.name) || str(t.kind);
+
+/**
+ * `mcp__…` is how the core names MCP tools (`mcp__silence__browser_open`) and rules match on it, but agy up to
+ * 1.5.x sends `mcp_<server>_<tool>`: a server called `_silence_` would get the core's own name, and any "Always
+ * allow" saved for it (T-264). The adapter refuses such a call: under another name it would also escape the user's
+ * deny rules.
+ */
+export function hasReservedName(t: AcpToolCall): boolean {
+  return rawName(t).startsWith("mcp__");
+}
+
+/** agy's own name of a call, for rules, chat rows and audit. A reserved name is written as the 1.6.0 calls below, which no rule can name. */
+function agyName(t: AcpToolCall): string {
+  const n = rawName(t);
+  return hasReservedName(t) ? `${MCP_GATEWAY} ${clean(n.slice("mcp_".length), 128)}` : n;
+}
+
 /**
  * Any other `call_mcp_tool`: an unknown tool for the Risk Engine. The name says which server and tool (audit, chat
  * rows, the refusal agy reads) and always starts with agy's own tool name, so no server name can turn it into
@@ -79,7 +100,6 @@ export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): stri
  */
 function foreignMcp(t: AcpToolCall): { kind: "other"; name: string; args: Record<string, unknown> } {
   const { ServerName, ToolName, Arguments, ...extra } = t.rawInput ?? {};
-  const clean = (v: unknown) => str(v).replace(/[^\w.-]/g, "_").slice(0, 64) || "?";
   return { kind: "other", name: `${MCP_GATEWAY} ${clean(ServerName)}/${clean(ToolName)}`, args: { ServerName, ToolName, Arguments, ...(Object.keys(extra).length ? { Extra: extra } : {}) } };
 }
 
@@ -122,7 +142,7 @@ export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["
       return { kind: "fetch", name: "web_fetch", args: { url: pick(input, "Url", "URL") } };
     default:
       // think, switch_mode, other, MCP: agy's own name; the Risk Engine treats unknown names as unknown.
-      return { kind: "other", name: str(t.name) || str(t.kind) || "unknown", args: input };
+      return { kind: "other", name: agyName(t) || "unknown", args: input };
   }
 }
 
@@ -139,7 +159,7 @@ export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools)
   // cards and the Ask check (`askModeAllows`) rely on it, never on agy's per-chat server name.
   const raw = coreToolOf(t, core)
     ? { tool: `mcp__${CORE_TOOL_SERVER}__${n.name}`, input: n.args }
-    : { tool: str(t.name) || str(t.kind), input: isGateway(t) ? n.args : (t.rawInput ?? {}) };
+    : { tool: agyName(t), input: isGateway(t) ? n.args : (t.rawInput ?? {}) };
   return { callId: str(t.toolCallId), ...n, raw, cwd };
 }
 

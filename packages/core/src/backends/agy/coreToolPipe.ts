@@ -4,7 +4,7 @@
 //
 // The decision happens earlier, when agy asks `session/request_permission` (the adapter calls
 // `decide` and leaves a ticket here). A call from the bridge runs only against a matching ticket, once:
-// a missing token, a missing ticket or other arguments run nothing. A denied ticket answers with the
+// a missing token, a missing ticket or other arguments run nothing. A refused call answers with the
 // reason, so the model reads it in its turn (as on Claude and Codex) instead of agy ending the turn.
 //
 // agy cancels an MCP call after ~180 s (measured on 1.5.25; MCP progress does not extend it). A call
@@ -25,7 +25,16 @@ export const DEFAULT_WAIT_MS = 150_000;
 
 /** Images (a browser screenshot, T-152.4) ride along to the bridge, also through a parked call. */
 type Result = { text: string; isError?: boolean; images?: CoreToolImage[] };
-type Ticket = { allow: true; args: Record<string, unknown> } | { allow: false; reason: string };
+/**
+ * What the core decided since the last prompt for one tool with the same arguments. Nothing in a bridge call says which
+ * permission request it belongs to, so identical calls share one entry.
+ */
+interface Tickets {
+  /** Approved arguments not used yet: each runs one call. */
+  approved: Array<Record<string, unknown>>;
+  /** Why the last refusal was, for a call without an approval. */
+  denied?: string;
+}
 
 const WAIT_DEF = {
   name: WAIT_TOOL,
@@ -54,7 +63,7 @@ export class CoreToolPipe {
   readonly token = randomBytes(32).toString("hex");
   private server: net.Server | undefined;
   private ep: { path: string; dir?: string } | undefined;
-  private readonly tickets = new Map<string, Ticket[]>();
+  private readonly tickets = new Map<string, Tickets>();
   private readonly parked = new Map<string, Promise<Result>>();
   private readonly sockets = new Set<net.Socket>();
 
@@ -87,20 +96,33 @@ export class CoreToolPipe {
     return ep.path;
   }
 
-  /** The core's decision for one call agy asked to run (`args` as agy sent them). */
+  /**
+   * The core's decision for one call agy asked to run (`args` as agy sent them). A refusal takes back every
+   * unused approval of the same call: agy may never have made the call approved before, and that approval must
+   * not run the one just refused (T-263). Identical calls in flight are then refused too: they cannot be told apart.
+   */
   ticket(name: string, args: Record<string, unknown>, decision: { allow: true } | { allow: false; reason: string }): void {
     const tool = this.tools.find((t) => t.name === name);
     if (!tool) return;
     const a = declared(tool, args);
     const k = keyOf(name, a);
-    const list = this.tickets.get(k) ?? [];
-    list.push(decision.allow ? { allow: true, args: a } : decision);
-    this.tickets.set(k, list);
+    const t = this.tickets.get(k) ?? { approved: [] };
+    if (decision.allow) t.approved.push(a);
+    else {
+      t.approved = [];
+      t.denied = decision.reason;
+    }
+    this.tickets.set(k, t);
+  }
+
+  /** Forget unused tickets (agy gets a new prompt: the calls they were for are over). */
+  dropTickets(): void {
+    this.tickets.clear();
   }
 
   /** Forget unused tickets and parked calls (end of turn). A parked call keeps running to its end. */
   clear(): void {
-    this.tickets.clear();
+    this.dropTickets();
     this.parked.clear();
   }
 
@@ -134,11 +156,10 @@ export class CoreToolPipe {
     }
     const tool = this.tools.find((t) => t.name === name);
     if (!tool) return { text: `unknown tool ${name}`, isError: true };
-    const k = keyOf(name, declared(tool, rawArgs));
-    const t = this.tickets.get(k)?.shift();
-    if (!t) return { text: `not approved by 5ilence: ${name} with these arguments was not asked for`, isError: true };
-    if (!t.allow) return { text: `denied by 5ilence: ${t.reason}`, isError: true };
-    const run = tool.run(t.args).then(
+    const t = this.tickets.get(keyOf(name, declared(tool, rawArgs)));
+    const args = t?.approved.shift();
+    if (!args) return { text: t?.denied !== undefined ? `denied by 5ilence: ${t.denied}` : `not approved by 5ilence: ${name} with these arguments was not asked for`, isError: true };
+    const run = tool.run(args).then(
       (r): Result => ({ text: r.text, ...(r.isError ? { isError: true } : {}), ...(r.images?.length ? { images: r.images } : {}) }),
       (e: unknown): Result => ({ text: `${name} failed: ${e instanceof Error ? e.message : String(e)}`, isError: true }),
     );

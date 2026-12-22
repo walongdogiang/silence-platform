@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BRAIN_WRITE_DONE, MCP_CALL, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { askModeAllows, modeAction } from "../../permissions/modes.js";
-import { ruleFor } from "../../permissions/rules.js";
+import { parseRule, ruleFor, ruleMatches } from "../../permissions/rules.js";
 import { classify } from "../../risk/classify.js";
 import { splitTrigger } from "../../sessions/split.js";
 import { toAgyHistory } from "./history.js";
@@ -106,6 +106,46 @@ describe("agy toolMap", () => {
       for (const t of [{ ...OPEN, name: "mcp_silence_browser_open" }, { ...OPEN, name: "mcp_silence_ab12cd34_nope" }, { ...OPEN, kind: "execute" }]) expect(coreToolOf(t, core)).toBeUndefined();
       expect(coreToolOf(OPEN, undefined)).toBeUndefined();
       expect(permissionCall({ ...OPEN, name: "mcp_silence_browser_open" }, "C:/repo", core)).toMatchObject({ kind: "other", raw: { tool: "mcp_silence_browser_open" } });
+    });
+
+    it("agy 1.5.x: no server name gives a foreign call a `mcp__…` name, so it never matches a rule for the core's tools (T-264)", () => {
+      const ctx = { workspace: "C:/repo", tainted: false, mcpReadOnly: false };
+      const rules = ["mcp__silence__browser_open", "mcp__silence__delegate", "mcp__silence", "mcp__github"].map((r) => parseRule(r, "allow", "user")!);
+      const name15 = (server: string, tool: string) => `mcp_${server}_${tool}`;
+      const foreign: Array<[string, string]> = [
+        [name15("_silence_", "browser_open"), "call_mcp_tool _silence__browser_open"],
+        [name15("_silence_", "delegate"), "call_mcp_tool _silence__delegate"],
+        [name15("_silence", "_browser_open"), "call_mcp_tool _silence__browser_open"],
+        [name15("_github_", "create_issue"), "call_mcp_tool _github__create_issue"],
+        [name15("_a\n- b", "x"), "call_mcp_tool _a_-_b_x"],
+      ];
+      for (const [name, shownAs] of foreign) {
+        for (const kind of ["other", "execute", "fetch", undefined]) {
+          const t = { toolCallId: "c1", kind, name, rawInput: { url: "http://localhost:3000", goal: "x" } };
+          for (const c of [core, undefined]) {
+            const label = `${name} ${kind}`;
+            const call = permissionCall(t, "C:/repo", c);
+            expect(coreToolOf(t, c), label).toBeUndefined();
+            expect(call.raw.tool, label).toBe(shownAs);
+            expect(call.name, label).not.toMatch(/^mcp__/);
+            expect(rules.filter((r) => ruleMatches(r, call)), label).toEqual([]);
+          }
+        }
+        const t = { toolCallId: "c1", kind: "other", name, rawInput: { url: "http://localhost:3000" } };
+        const call = permissionCall(t, "C:/repo", core);
+        expect(call).toMatchObject({ kind: "other", name: shownAs, args: t.rawInput });
+        const v = classify(call.name, call.args, ctx);
+        expect(v.codes).toEqual(["UNKNOWN_TOOL"]);
+        expect(modeAction("auto", call, v)).toEqual({ kind: "ask" });
+        expect(ruleFor(call, null)).toBeNull();
+        expect(shown(t, core).name).toBe(shownAs);
+      }
+      // The core's own tool still matches, in both of agy's forms; other servers keep agy's name.
+      for (const t of [OPEN, MCP_CALL(core.server, "browser_open", { url: "http://localhost:3000" })]) {
+        expect(rules.filter((r) => ruleMatches(r, permissionCall(t, "C:/repo", core))).map((r) => r.text)).toEqual(["mcp__silence__browser_open", "mcp__silence"]);
+      }
+      expect(permissionCall({ ...OPEN, name: "mcp_github_create_issue" }, "C:/repo", core)).toMatchObject({ kind: "other", name: "mcp_github_create_issue", raw: { tool: "mcp_github_create_issue" } });
+      expect(ruleMatches(rules[0]!, permissionCall(MCP_CALL("_silence_", "browser_open"), "C:/repo", core))).toBe(false);
     });
 
     describe("agy 1.6.0: every MCP call is `call_mcp_tool` (T-254)", () => {

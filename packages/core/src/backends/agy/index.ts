@@ -22,7 +22,7 @@ import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPe
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
-import { breaksStrict, callFiles, callOutput, coreToolOf, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
+import { breaksStrict, callFiles, callOutput, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
@@ -84,6 +84,9 @@ const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with
  * per user turn (Claude and Codex get the reason as the tool result).
  */
 export const MAX_DENIED_CONTINUES = 3;
+
+/** Sent back to agy for a call refused by `hasReservedName`. */
+const RESERVED_NAME_REASON = "its MCP server's name starts with \"_\", which with this agy version gives a tool name reserved for 5ilence; rename the server or update agy";
 
 const INIT_PARAMS = initializeParams({ name: "silence", title: "5ilence", version: "0.1.0" });
 
@@ -342,6 +345,8 @@ class AgySession implements SessionHandle {
   /** Config values sent so far (`model`, `thought_level`): a value already set is not sent again. */
   private readonly config = new Map<string, string>();
   private running = false;
+  /** Goes up when agy gets a prompt and when a turn ends: a decision asked for before that is dropped (T-263). */
+  private promptGen = 0;
   private closed = false;
   private interrupting = false;
   /** Replayed history of `session/load` is not this turn's output. */
@@ -488,6 +493,10 @@ class AgySession implements SessionHandle {
     const coreName = coreToolOf(t, this.core);
     if (coreName) return this.coreToolPermission(coreName, t, options);
     const call = permissionCall(t, this.start.cwd);
+    if (hasReservedName(t)) {
+      this.denied.push(`${call.name}: ${RESERVED_NAME_REASON}`);
+      return selectOption(options, "reject_once");
+    }
     const d = await this.decide(call);
     // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
     // `allow_always` is never chosen: every call comes back to the core.
@@ -507,8 +516,9 @@ class AgySession implements SessionHandle {
     if (!options.some((o) => o.kind === "allow_once")) return selectOption(options, "reject_once");
     if (name !== WAIT_TOOL) {
       const call = permissionCall(t, this.start.cwd, this.core);
+      const gen = this.promptGen;
       const d = await this.decide(call);
-      if (this.interrupting || this.closed) return CANCELLED;
+      if (this.interrupting || this.closed || this.promptGen !== gen) return CANCELLED;
       // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
       this.pipe?.ticket(name, call.args, d.action === "allow" ? { allow: true } : { allow: false, reason: d.action === "deny" ? d.reason : "5ilence could not apply this call as asked" });
     }
@@ -585,6 +595,8 @@ class AgySession implements SessionHandle {
 
   private prompt(text: string): void {
     this.denied = [];
+    this.promptGen++;
+    this.pipe?.dropTickets();
     // `session/prompt` answers when agy's turn ends; events stream meanwhile.
     this.rpc.request<Record<string, unknown>>("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text }] }).then(
       (res) => this.onPromptDone(res),
@@ -642,6 +654,7 @@ class AgySession implements SessionHandle {
   private endTurn(stop: StopReason, backendStop?: string): void {
     if (!this.running) return;
     this.running = false;
+    this.promptGen++;
     this.interrupting = false;
     clearInterval(this.retryPoll);
     this.pipe?.clear();
