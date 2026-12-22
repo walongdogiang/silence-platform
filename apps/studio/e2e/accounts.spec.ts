@@ -112,6 +112,14 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await dialog.getByRole("button", { name: "Rename", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Use Work" })).toBeVisible();
 
+    // Removing asks in place; Esc backs out of the question only.
+    const remove = dialog.getByRole("button", { name: "Remove Work from Studio" });
+    await remove.click();
+    await expect(dialog.getByText("Remove Work from Studio?")).toBeVisible();
+    await win.keyboard.press("Escape");
+    await expect(dialog.getByText("Remove Work from Studio?")).toHaveCount(0);
+    await expect(remove).toBeFocused();
+
     // Only encrypted copies and labels on disk, and no temp login folder left.
     const store = path.join(studio.dataDir, "accounts");
     const files = readdirSync(store, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
