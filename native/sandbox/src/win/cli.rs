@@ -93,6 +93,7 @@ fn run(args: &[String]) -> Result<i32> {
     env.retain(|(k, _)| !extra.iter().any(|(e, _)| e.eq_ignore_ascii_case(k)));
     env.extend(extra);
     let session = Session {
+        launcher: 0,
         run: RunSpec {
             command_line: command.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" "),
             cwd,

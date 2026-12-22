@@ -41,6 +41,14 @@ impl Drop for Descriptor {
     }
 }
 
+/// Let `sid` wait for the end of this process, and nothing more: the runner stops the CLI when the
+/// launcher dies, however it dies.
+pub fn let_watch(sid: &str) -> Result<()> {
+    let me = crate::owner_only::current_user_sid()?;
+    let sd = Descriptor::parse(&format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{me})(A;;0x100000;;;{sid})"))?;
+    unsafe { SetKernelObjectSecurity(GetCurrentProcess(), DACL_SECURITY_INFORMATION, sd.0).context("let the runner watch") }
+}
+
 /// Lock this process, its (only) thread and its token. Call before starting anything.
 pub fn lock_self() -> Result<()> {
     let sd = Descriptor::parse(NOBODY)?;

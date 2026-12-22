@@ -6,7 +6,7 @@
 //! stdin carries a length-prefixed spec first, then the caller's bytes unchanged.
 
 use super::job::Job;
-use super::proc::{dup_inheritable, pipe_for, spawn_on, wait, Handle};
+use super::proc::{dup_inheritable, ended, pipe_for, spawn_on, wait, Handle};
 use super::sid::wide;
 use super::station::Station;
 use super::{account, launch, lock, names, state, token};
@@ -23,7 +23,7 @@ use windows::Win32::Storage::FileSystem::ReadFile;
 use windows::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
 use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::{
-    CreateProcessWithLogonW, CREATE_NO_WINDOW, CREATE_PROCESS_LOGON_FLAGS, LOGON_WITH_PROFILE, PROCESS_INFORMATION,
+    CreateProcessWithLogonW, OpenProcess, CREATE_NO_WINDOW, CREATE_PROCESS_LOGON_FLAGS, LOGON_WITH_PROFILE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE,
     STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
@@ -36,6 +36,9 @@ pub struct Session {
     pub run: RunSpec,
     /// Stop the CLI when the caller's stdin closes (a server), or let it finish (a one-shot command).
     pub stop_on_eof: bool,
+    /// Filled in by `run`: when this process ends, the CLI is stopped.
+    #[serde(default)]
+    pub launcher: u32,
     /// Turn off one part of the wall, to learn which part breaks a CLI. Never set by the app.
     #[serde(default)]
     pub without: Vec<String>,
@@ -51,6 +54,8 @@ pub fn run(exe: &Path, session: &Session, load_profile: bool) -> Result<i32> {
     } else {
         names::allow(&st.user_sid)?;
     }
+    lock::let_watch(&st.user_sid)?;
+    let session = &Session { launcher: std::process::id(), ..session.clone() };
     let runner = launch::stage_runner(exe)?;
     // Pipes of our own, not the caller's: the CLI must be able to reopen them.
     let sbx = Some(st.user_sid.as_str());
@@ -147,6 +152,7 @@ fn runner() -> Result<i32> {
     let session: Session = serde_json::from_slice(&head).context("parse spec")?;
     let without = |part: &str| session.without.iter().any(|w| w == part);
 
+    let launcher = Handle(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, session.launcher) }.context("watch the launcher")?);
     let me = crate::owner_only::current_user_sid()?;
     let station = if without("station") { None } else { Some(Station::create(&me)?) };
     let restricted = if without("logon-sid") { token::restricted_own_token()? } else { token::walled_own_token()? };
@@ -174,6 +180,10 @@ fn runner() -> Result<i32> {
     loop {
         if let Some(code) = wait(child.process.0, Some(Duration::from_millis(500)))? {
             return Ok(code as i32);
+        }
+        if ended(launcher.0) {
+            job.terminate(1);
+            bail!("the launcher is gone; stopped the CLI");
         }
         if session.stop_on_eof && gone.is_none() && closed(stdin) {
             gone = Some(Instant::now());

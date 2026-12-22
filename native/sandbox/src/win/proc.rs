@@ -183,6 +183,11 @@ pub fn spawn_on(token: HANDLE, spec: &RunSpec, stdin: HANDLE, stdout: HANDLE, st
     Ok(child)
 }
 
+/// Has `process` ended? Needs only the right to wait.
+pub fn ended(process: HANDLE) -> bool {
+    unsafe { WaitForSingleObject(process, 0) == WAIT_OBJECT_0 }
+}
+
 /// Wait for `process`. `None` on timeout.
 pub fn wait(process: HANDLE, timeout: Option<Duration>) -> Result<Option<u32>> {
     let ms = timeout.map(|d| d.as_millis().min(u32::MAX as u128 - 1) as u32).unwrap_or(INFINITE);

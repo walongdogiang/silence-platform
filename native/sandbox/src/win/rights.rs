@@ -1,7 +1,8 @@
 //! "Deny access to this computer from the network" for the sandbox user.
 //!
-//! Through `\\localhost\D$` the file server opens files with the account's full groups, so the
-//! CLI's stripped token no longer counts (trial finding: it could write in D:\ that way).
+//! Tried against `\\localhost\D$`, where the file server uses the account's full groups and the CLI's
+//! stripped token no longer counts. It did not help (Windows checks it only for logons from
+//! outside); closing the folders to the account does. Kept only so `wall-off` can take it back.
 
 use super::sid::{wide, OwnedSid};
 use anyhow::{bail, Result};

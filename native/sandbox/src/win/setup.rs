@@ -169,7 +169,6 @@ pub fn wall(on: bool) -> Result<()> {
     let sid = State::load()?.ok_or_else(|| anyhow!("the sandbox is not installed"))?.user_sid;
     if on {
         super::loopback::install(&sid)?;
-        super::rights::deny_network_logon(&sid, true)?;
         super::firewall::install_extra(&sid)
     } else {
         super::loopback::remove()?;
