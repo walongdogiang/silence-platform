@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
-import { CodexBackend } from "./backends/codex/index.js";
+import { CodexBackend, defaultSpawn as codexSpawn } from "./backends/codex/index.js";
 import { AgyBackend } from "./backends/agy/index.js";
 import { AuditLog } from "./store/audit.js";
 import { EventLog } from "./store/eventLog.js";
@@ -18,6 +18,11 @@ import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
 import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult } from "./github/prs.js";
+import { AccountStore, Vault } from "./accounts/vault.js";
+import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
+import { defaultSlots, type CredentialSlot } from "./accounts/slots.js";
+import { AccountError, Accounts } from "./accounts/accounts.js";
+import type { LoginSpawn } from "./accounts/login.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -43,11 +48,16 @@ export interface CoreOptions {
   gh?: GhRun;
   /** Port of the remote channel when `remote` is not given (e2e runs next to a real Studio: `SILENCE_REMOTE_PORT`). */
   remotePort?: number;
+  /** Key holder of the saved accounts (T-227); Studio's host sets the key it gets from Studio main. */
+  vault?: Vault;
+  /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
+  accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
 }
 
 export interface Core {
   server: RpcServer;
   sessions: SessionManager;
+  accounts: Accounts;
   prs: PrWatch;
   remote: RemoteServer;
 }
@@ -71,8 +81,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     file: join(dataDir, "prs.json"),
     ...(opts.gh ? { gh: opts.gh } : opts.host === "electron-utility" ? {} : { gh: async () => Promise.reject(new Error("gh is off outside Studio")) }),
   });
+  // Every Codex process passes through its gate, so an account switch can wait until none runs (T-227).
+  const codexGate = new CliGate(opts.accounts?.gate, opts.accounts?.killTree);
+  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy") }) };
+  const backends = { ...rawBackends, ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}) };
   const sessions = new SessionManager({
-    backends: opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend(), agy: new AgyBackend({ dataDir: join(dataDir, "agy") }) },
+    backends,
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
     sessionInfo: opts.sessions?.sessionInfo ?? ((id, dir) => getSessionInfo(id, dir ? { dir } : {})),
     renameBackend: opts.sessions?.renameBackend ?? ((id, title, dir) => renameSession(id, title, dir ? { dir } : {})),
@@ -288,6 +302,35 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Settings → Data → Open folder.
   server.register("core.data_dir", () => ({ path: dataDir }));
 
+  // Saved CLI accounts (T-227): local clients only; nothing here returns a token.
+  const vault = opts.vault ?? new Vault();
+  const accounts = new Accounts({
+    store: new AccountStore(dataDir, vault),
+    slots: opts.accounts?.slots ?? defaultSlots(),
+    gates: { codex: codexGate },
+    host: sessions,
+    audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
+    ...(opts.accounts?.loginSpawn ? { loginSpawn: opts.accounts.loginSpawn } : {}),
+    ...(opts.accounts?.killTree ? { killTree: opts.accounts.killTree } : {}),
+  });
+  sessions.onTurnEnd = (cli) => void accounts.saveBack(cli);
+  void accounts.sweep().catch(() => undefined);
+  const accountCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T): Promise<T> => {
+    if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof AccountError) throw new RpcFailure(ErrorCodes.InvalidRequest, e.message, { code: e.code });
+      throw e;
+    }
+  };
+  server.register("accounts.list", (_p, ctx) => accountCall(ctx, () => accounts.list()));
+  server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));
+  server.register("accounts.rename", (p, ctx) => accountCall(ctx, () => accounts.rename(text(params(p).cli, "cli"), text(params(p).id, "id"), text(params(p).label, "label"))));
+  server.register("accounts.remove", (p, ctx) => accountCall(ctx, () => accounts.remove(text(params(p).cli, "cli"), text(params(p).id, "id"))));
+  server.register("accounts.add", (p, ctx) => accountCall(ctx, () => accounts.add(text(params(p).cli, "cli"), (ev) => ctx.notify("accounts.login", ev))));
+  server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"))));
+
   // Remote clients over WebSocket (roadmap 4.1, T-014): loopback + token, `REMOTE_ALLOW` only.
   const remote = new RemoteServer({
     dataDir,
@@ -316,7 +359,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   const remoteOn = opts.remote !== undefined ? opts.remote !== false : opts.host === "electron-utility";
   if (remoteOn) void remote.start().catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
-  return { server, sessions, prs, remote };
+  return { server, sessions, accounts, prs, remote };
 }
 
 function params(p: unknown): Record<string, unknown> {

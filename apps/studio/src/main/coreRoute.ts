@@ -12,6 +12,13 @@ export const CORE_DOWN = "the core is not running (see Output)";
 
 /** Core methods the renderer may call as they are (`repo_config.*` stay with main's review dialog). */
 const PASS = new Set([
+  // Settings → Accounts (T-227): the core refuses them to remote clients.
+  "accounts.add",
+  "accounts.add_cancel",
+  "accounts.list",
+  "accounts.remove",
+  "accounts.rename",
+  "accounts.switch",
   "core.data_dir",
   "core.set_limit",
   // Settings → Phone (T-015.3): the core refuses both to remote clients.

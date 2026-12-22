@@ -258,6 +258,15 @@ interface Session {
   inSync?: boolean;
   /** The API rejected the CLI's history (T-172): the next turn resumes the session first, which repairs it. */
   historyBroken?: boolean;
+  /**
+   * Account epoch of `backend` when `handle` started (T-227): an account switch bumps the CLI's epoch and
+   * closes its handles, so an older one is reopened (resumed) before it is used again.
+   */
+  epoch?: number;
+  /** CLI of the turn being prepared or running (it may differ from `backend` until `switchCli`, T-227). */
+  turnCli?: string;
+  /** A rewind is under way: it uses the handle, so an account switch of this CLI waits (T-227). */
+  rewinding?: boolean;
   /** `chat.jsonl` records wait for this (the `user` record of a turn sent before the last one was closed, T-178). */
   chatGate?: Promise<void>;
   /** User turn started and not yet closed by a `turn_end` record. */
@@ -537,6 +546,12 @@ export class SessionManager {
   private dailyReviews: Promise<unknown> = Promise.resolve();
   /** CLIs out of quota → until when (ms): left out of automatic reviews (T-133). */
   private quotaUntil = new Map<string, number>();
+  /** Account epoch per CLI (T-227): bumped by `closeCli`. */
+  private readonly cliEpochs = new Map<string, number>();
+  /** Side runs (review, delegate) running now, per CLI (T-227: an account switch waits for none). */
+  private readonly sideRuns = new Map<string, number>();
+  /** Called after a turn ends, with the CLI that took it (T-227: save the refreshed login back). */
+  onTurnEnd?: (cli: string) => void;
   /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
   private unready = new Map<string, { reason: Unready; until: number }>();
 
@@ -711,6 +726,9 @@ export class SessionManager {
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
     s.fresh = !resume;
     s.inSync = false;
+    // Read now, set once the start worked: a start that fails leaves the old (stale) epoch, so the next
+    // use tries again; a start that was under way when an account switch began comes out stale (T-227).
+    const epoch = this.cliEpochs.get(s.backend) ?? 0;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     return this.o.backends[s.backend]!.start(
       {
@@ -725,7 +743,10 @@ export class SessionManager {
         systemAppend: DELEGATE_HINT,
       },
       { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
-    );
+    ).then((h) => {
+      s.epoch = epoch;
+      return h;
+    });
   }
 
   /** Backend session id of a live chat; read from the event log when no `ready` came this run yet. */
@@ -762,7 +783,7 @@ export class SessionManager {
       return list ? { models: catalog(list, cli), source: "backend" } : { models: [], source: "fallback" };
     }
     for (const s of this.modelList ? [] : this.sessions.values()) {
-      if (s.backend !== "claude" || !s.handle.models || !s.backendSessionId) continue;
+      if (s.backend !== "claude" || !s.handle.models || !s.backendSessionId || this.stale(s)) continue;
       try {
         const got = await s.handle.models();
         if (got.length) {
@@ -792,7 +813,7 @@ export class SessionManager {
       fromBackend = `threw: ${whyFailed(e)}`;
     }
     for (const s of list ? [] : this.sessions.values()) {
-      if (s.backend !== cli || !s.handle.models) continue;
+      if (s.backend !== cli || !s.handle.models || this.stale(s)) continue;
       let why = "returned an empty list";
       const got = await s.handle.models().catch((e: unknown) => {
         why = `threw: ${whyFailed(e)}`;
@@ -816,7 +837,7 @@ export class SessionManager {
   async context(params: unknown): Promise<ContextSnapshot & { measured: boolean }> {
     const s = this.get(obj(params).session_id);
     const empty = { used: 0, window: 0, model: "", measured: false, parts: { system: 0, rules: 0, tools: 0, mcp_tools: 0, summarized: 0, conversation: 0 } };
-    if (!s.handle.contextUsage || (s.turn === 0 && !s.backendSessionId)) return empty;
+    if (!s.handle.contextUsage || (s.turn === 0 && !s.backendSessionId) || this.stale(s)) return empty;
     try {
       return { ...(await s.handle.contextUsage()), measured: true };
     } catch {
@@ -866,6 +887,16 @@ export class SessionManager {
    * all but conflicts). `skipped` = files left as they are.
    */
   async rewind(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[] }> {
+    const s = this.get(obj(params).session_id);
+    s.rewinding = true;
+    try {
+      return await this.rewindInner(params);
+    } finally {
+      s.rewinding = false;
+    }
+  }
+
+  private async rewindInner(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[] }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
@@ -874,6 +905,8 @@ export class SessionManager {
     const conversation = p.conversation !== false;
     if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
     const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
+    // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
+    if (this.stale(s)) await this.reopenStale(s);
     const records = await this.chatRecords(s);
     const bid = await this.backendIdOf(s);
     // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
@@ -1009,6 +1042,7 @@ export class SessionManager {
     if (!input) throw new RpcFailure(ErrorCodes.InvalidParams, "no turns to summarize there");
 
     s.running = true;
+    s.turnCli = undefined;
     let summary: string;
     try {
       summary = (
@@ -1197,6 +1231,8 @@ export class SessionManager {
       // The AI that takes this turn (T-103.5); missing = what Studio's picker shows (`turn_defaults`), else the chat's current one.
       cli = str(p.cli) ?? s.defaults?.cli ?? s.backend;
       if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+      // Before the first await: an account switch checks it to see whether this CLI is busy (T-227).
+      s.turnCli = cli;
       // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
       // A remote turn (the phone, T-015) sends neither: it takes Studio's current choice (`turn_defaults`), else
       // what Studio set for this chat's last turn.
@@ -1226,6 +1262,7 @@ export class SessionManager {
       s.plan = undefined;
     } finally {
       s.starting = false;
+      if (!s.running) s.turnCli = undefined;
     }
     // Studio did not type this message: show it there (and on other phones) like its own (T-015).
     if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}) });
@@ -1331,14 +1368,15 @@ export class SessionManager {
     // Same CLI, same session that took the last turn: no delta, so the message need not wait for that
     // turn's end (T-178, ~1–3 s on a quick send). Its `user` record and start snapshot still do, below.
     // A new model or effort keeps the CLI session (`setModel`), so it does not need the wait either.
-    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !s.historyBroken;
+    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !s.historyBroken && !this.stale(s);
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
       else {
-        if (s.historyBroken) await this.resumeRepaired(s);
+        if (this.stale(s)) await this.reopenStale(s);
+        else if (s.historyBroken) await this.resumeRepaired(s);
         if (repick) await this.applyPick(s, pick);
       }
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
@@ -1464,7 +1502,7 @@ export class SessionManager {
    * the old session. Throws and keeps the old CLI when the new one cannot start.
    */
   private async switchCli(s: Session, cli: string, pick: TurnPick): Promise<void> {
-    const prev = { backend: s.backend, handle: s.handle, linked: s.linked, backendSessionId: s.backendSessionId, fresh: s.fresh, model: s.model, effort: s.effort, pick: s.pick };
+    const prev = { backend: s.backend, handle: s.handle, linked: s.linked, backendSessionId: s.backendSessionId, fresh: s.fresh, model: s.model, effort: s.effort, pick: s.pick, epoch: s.epoch };
     // Model names belong to one CLI: the new one starts on the turn's pick, or its own default (T-132).
     s.model = pick.model;
     s.effort = pick.effort;
@@ -1631,6 +1669,70 @@ export class SessionManager {
     this.track(this.o.audit.append({ session: s.id, kind: "history_resume", detail: { cli: s.backend } }));
   }
 
+  // ---- accounts (T-227) ------------------------------------------------------------------------
+
+  /** The chat's handle was opened before the last account switch of its CLI. */
+  private stale(s: Session): boolean {
+    return (s.epoch ?? 0) < (this.cliEpochs.get(s.backend) ?? 0);
+  }
+
+  /**
+   * Reopen a handle an account switch closed: resume the CLI session (which also repairs a broken
+   * history), else a new one that gets the whole chat (`fresh`), with a line in the chat saying so.
+   */
+  private async reopenStale(s: Session): Promise<void> {
+    await s.handle.close().catch(() => undefined);
+    const bid = await this.backendIdOf(s);
+    let resumed = false;
+    if (bid) {
+      try {
+        s.handle = await this.startHandle(s, { backendSessionId: bid, fork: false });
+        resumed = true;
+      } catch (e) {
+        console.warn(`[core] account resume ${s.backend}: ${whyFailed(e)}`);
+      }
+    }
+    if (!resumed) {
+      s.backendSessionId = undefined;
+      s.handle = await this.startHandle(s);
+      if (bid) this.emit(s, { type: "trace", event: "account_resume_failed", detail: { cli: s.backend } });
+    }
+    s.historyBroken = false;
+    this.track(this.o.audit.append({ session: s.id, kind: "account_resume", detail: { cli: s.backend, resumed } }));
+  }
+
+  /** Chats whose turn is being prepared or running with `cli`, plus side runs on it. */
+  cliBusy(cli: string): number {
+    let n = this.sideRuns.get(cli) ?? 0;
+    for (const s of this.sessions.values()) {
+      if ((s.starting || (s.running && !s.queued)) && (s.turnCli ?? s.backend) === cli) n++;
+      else if (s.rewinding && s.backend === cli) n++;
+    }
+    return n;
+  }
+
+  /**
+   * Close every handle of `cli` (T-227). The epoch is bumped before the first await, so a turn that
+   * starts from here on reopens its handle (through the CLI's gate) instead of using the closed one.
+   */
+  async closeCli(cli: string): Promise<void> {
+    this.cliEpochs.set(cli, (this.cliEpochs.get(cli) ?? 0) + 1);
+    const closing: Promise<void>[] = [];
+    for (const s of this.sessions.values()) {
+      if (s.backend !== cli) continue;
+      s.inSync = false;
+      closing.push(s.handle.close().catch(() => undefined));
+    }
+    await Promise.all(closing);
+  }
+
+  /** After an account switch: the new account has its own quota and login state. */
+  accountSwitched(cli: string): void {
+    this.quotaUntil.delete(cli);
+    this.unready.delete(cli);
+    this.cliModels.delete(cli);
+  }
+
   async abort(params: unknown): Promise<{ ok: true }> {
     const s = this.get(obj(params).session_id);
     if (s.queued) {
@@ -1657,7 +1759,8 @@ export class SessionManager {
     const mode = toMode(p.mode);
     if (mode !== s.mode) {
       s.mode = mode;
-      await s.handle.setMode?.(mode);
+      // A handle closed by an account switch takes the mode when it is reopened (T-227).
+      if (!this.stale(s)) await s.handle.setMode?.(mode);
     }
     return { ok: true };
   }
@@ -2697,6 +2800,7 @@ export class SessionManager {
     if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
     const { prompt, id } = o;
     return new Promise<string>((resolve, reject) => {
+      this.sideRuns.set(o.cli, (this.sideRuns.get(o.cli) ?? 0) + 1);
       let last = "";
       let failure = "";
       let quota = false;
@@ -2707,6 +2811,7 @@ export class SessionManager {
       const end = (err?: Error) => {
         if (settled) return;
         settled = true;
+        this.sideRuns.set(o.cli, Math.max(0, (this.sideRuns.get(o.cli) ?? 1) - 1));
         if (timer) clearTimeout(timer);
         // Not installed / not logged in: the next side task skips this CLI for a while (T-173).
         if (err instanceof SideFailure) this.unready.set(o.cli, { reason: err.reason, until: Date.now() + UNREADY_HOLD_MS });
@@ -2821,6 +2926,9 @@ export class SessionManager {
     s.running = false;
     s.turnAt = undefined;
     s.sent = false;
+    const turnCli = s.turnCli ?? s.backend;
+    s.turnCli = undefined;
+    if (this.onTurnEnd) queueMicrotask(() => this.onTurnEnd?.(turnCli));
     s.verifyRound = 0;
     s.verifyFiles = [];
     const closed = this.cancelPending(s);

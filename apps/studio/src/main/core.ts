@@ -1,6 +1,7 @@
 // Start the TS harness core (packages/core, ADR 0004) in an Electron utility process and talk to it
 // over a MessagePort. The only backend of the Studio since T-034 (the Rust Engine is gone).
-import { MessageChannelMain, utilityProcess, type UtilityProcess } from "electron";
+import { MessageChannelMain, safeStorage, utilityProcess, type UtilityProcess } from "electron";
+import { accountsKey } from "./accountsKey";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -99,6 +100,15 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
     if (!stopping) onExit(code);
   });
 
+  // Saved accounts' key (T-227): before `connect`, so it is set before the first call. A failure only
+  // leaves saved accounts unavailable.
+  const key = await loadCoreDataDirs()
+    .then(({ dataDir }) => accountsKey(dataDir, safeStorage))
+    .catch((e: unknown) => {
+      console.error("[core] accounts key:", e instanceof Error ? e.message : String(e));
+      return null;
+    });
+  if (key) proc.postMessage({ type: "vault-key", key });
   const { port1, port2 } = new MessageChannelMain();
   proc.postMessage({ type: "connect" }, [port2]);
   const client = new RpcClient(portTransport(port1 as unknown as PortLike));

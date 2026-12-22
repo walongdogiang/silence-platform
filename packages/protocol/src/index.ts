@@ -539,3 +539,25 @@ export type ModelInfo = {
 export type ProviderKind = "openai_compat" | "claude_api" | "claude_cli";
 /** Auto slot, weakest first. Auto picks it from the mode and the purpose of the call. */
 export type AutoSlot = "small" | "strong" | "frontier";
+
+// ---- Saved CLI accounts (T-227): local clients only; no call or event carries a token ----
+
+/** One saved account; `active` = the CLI's login file holds it now. `broken`: the saved copy cannot be opened (log in again). */
+export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
+/** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet. */
+export type CliAccounts = { cli: CliId; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; busy: number; login?: { login_id: string; url?: string } };
+/** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
+export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
+export type AccountsSwitchParams = { cli: CliId; id: string };
+export type AccountsSwitchResult = { ok: true; account: AccountView };
+export type AccountsRenameParams = { cli: CliId; id: string; label: string };
+/** Forgets Studio's copy only; the CLI's own login is not touched. */
+export type AccountsRemoveParams = { cli: CliId; id: string };
+/** Starts the CLI's login in an empty temp folder; progress comes as `accounts.login` events. */
+export type AccountsAddParams = { cli: CliId };
+export type AccountsAddResult = { login_id: string };
+export type AccountsAddCancelParams = { cli: CliId };
+/** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
+export type AccountsLoginEvent = { cli: CliId; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string });
+/** Error `data.code` of a refused `accounts.*` call. */
+export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in";

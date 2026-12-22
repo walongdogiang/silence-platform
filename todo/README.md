@@ -48,6 +48,7 @@ Mã tiếp theo: T-259
 
 
 
+- T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
 ## Later
 
 - T-252 Gỡ hẳn thẻ quyền cũ `EngineCard` (+ `onAllow`/`PermScope`/`scopeLabels`/`tierBadge`/`permEscalation`) trong `PermissionCard.tsx`/`permissionUi.ts`: lõi luôn gửi `risk.level` nên thẻ không bao giờ hiện; làm sau T-219. Phát sinh T-251 · blocked-by: T-219 · model: sonnet
@@ -56,7 +57,6 @@ Mã tiếp theo: T-259
 - T-255 agy 1.6.0 không lưu được kế hoạch: agy giờ xin quyền khi ghi `<core>/agy/antigravity-cli/brain/`, `classify::inCoreData` (T-232) chặn cứng `POLICY_TAMPER`; cần ngoại lệ hẹp cho riêng phiên agy (đụng `docs/security/`). Phát sinh T-234 · model: opus
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
-- T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account.md)
 - T-219 Nút "Open in VS Code" trên thẻ xin quyền ghi/sửa file, trước khi quyết, để user chọn tự sửa thay vì cho agent; tái dùng `VsCodeButton` như `BlockedFileCard` (phát sinh T-218, phương án c) · model: opus
 
 - T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus

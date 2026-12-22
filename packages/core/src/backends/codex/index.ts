@@ -40,7 +40,7 @@ const CHECKED_VERSION = "0.173.0";
 
 const NOT_FOUND_HINT = "Codex CLI not found: install it (`npm i -g @openai/codex`) and run `codex login`.";
 
-function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
+export function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
   const win = process.platform === "win32";
   // On Windows `codex` is an npm `.cmd` shim, which needs a shell; the arguments are fixed, nothing from the user.
   return spawn(win ? "codex.cmd" : "codex", ["app-server"], { stdio: ["pipe", "pipe", "pipe"], shell: win, windowsHide: true, env });

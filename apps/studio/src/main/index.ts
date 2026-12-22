@@ -373,6 +373,8 @@ const core = new CoreSupervisor<CoreHandle>({
       else if (method === "fs.changed") sendToRenderer({ fs_changed: params });
       // PRs the chats opened (T-101): the history rail's PR badges.
       else if (method === "pr.changed") sendToRenderer({ pr_changed: params });
+      // Adding a CLI account (T-227): the sign-in link, then done / failed. Never a token.
+      else if (method === "accounts.login") sendToRenderer({ accounts_login: params });
     });
     // Subscribe on every core start (a restarted core forgets its listeners); the renderer asks `pr.list` too.
     c.call("pr.list").then(
