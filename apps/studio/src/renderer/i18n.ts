@@ -1088,7 +1088,6 @@ const en = {
   "accounts.rename": "Rename",
   "accounts.rename.label": "Rename {label}",
   "accounts.rename.input": "New name for {label}",
-  "accounts.rename.save": "Save",
   "accounts.remove": "Remove",
   "accounts.remove.label": "Remove {label} from Studio",
   "accounts.remove.title": "Studio forgets its saved copy. This does not sign the account out.",
