@@ -1,4 +1,6 @@
 // Mask secrets before anything is written to logs (ported from the Rust Engine, removed in T-035).
+import { redactPem } from "./redactPem.js";
+
 const PATTERNS = [
   /(api[_-]?key|secret|token|password|bearer)\s*[:=]\s*\S{8,}/gi,
   // Anthropic (`sk-ant-api03-…`) and OpenRouter keys: the prefix alone is proof.
@@ -13,7 +15,7 @@ const PATTERNS = [
 ];
 
 export function redact(text: string): string {
-  let out = text;
+  let out = redactPem(text); // first: `secret: -----BEGIN …` must not lose its BEGIN line to the first pattern
   for (const re of PATTERNS) out = out.replace(re, "[REDACTED]");
   return out;
 }
