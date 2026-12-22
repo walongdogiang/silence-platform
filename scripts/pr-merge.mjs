@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Cổng merge PR cho agent: chỉ squash merge khi PR đạt chính sách trong .claude/git-policy.json.
-// Chạy: node scripts/pr-merge.mjs <số-PR> [--dry-run] [--user-approved] [--session <id>]
+// Chạy: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved] [--session <id>]
+//   --wait           chờ CI xong rồi mới merge (skill sprint, chạy nền). Dừng ngay khi CI đỏ, xung đột, cần hỏi user;
+//                    quá WAIT_LIMIT_MS thì exit 1.
 //   --session        mã phiên đang merge; ghi vào sự kiện `merged` của sổ chung (ADR 0006) để phiên đó không tự nhận báo.
 //   --dry-run        chỉ kiểm tra, không merge.
 //   --user-approved  chỉ dùng khi user đã nói rõ trong chat là duyệt merge PR này (bỏ qua giới hạn rủi ro/kích thước,
@@ -44,6 +46,46 @@ export function evaluate(pr, policy) {
   return { blockers, needsUser };
 }
 
+/** Giới hạn chờ và nhịp hỏi GitHub của --wait. */
+const WAIT_LIMIT_MS = 30 * 60_000;
+const WAIT_STEP_MS = 20_000;
+
+/**
+ * --wait có nên chờ tiếp không. Chỉ chờ thứ tự đổi được: CI chưa xong, GitHub chưa tính xong xung đột.
+ * PR xung đột thì GitHub không chạy CI, nên phải dừng ngay chứ không chờ ci-ok.
+ */
+export function shouldWait(pr) {
+  if (pr.state !== "OPEN" || pr.isDraft || pr.baseRefName !== "main" || pr.mergeable === "CONFLICTING") return false;
+  const ci = (pr.statusCheckRollup ?? []).find((c) => (c.name ?? c.context) === "ci-ok");
+  const ciDone = Boolean(ci && (ci.conclusion || (ci.state && ci.state !== "PENDING" && ci.state !== "EXPECTED")));
+  if (!ciDone) return true;
+  return (ci.conclusion || ci.state) === "SUCCESS" && pr.mergeable === "UNKNOWN";
+}
+
+/**
+ * Đọc PR tới khi hết lý do chờ hoặc quá hạn; trả bản đọc cuối. Lỗi mạng: thử lại, 5 lần liền thì ném ra.
+ * read/sleep/now thay được để test.
+ */
+export function waitForPr(read, { stop = () => false, sleep = sleepSync, now = Date.now } = {}) {
+  const end = now() + WAIT_LIMIT_MS;
+  let errors = 0;
+  for (;;) {
+    let pr = null;
+    try {
+      pr = read();
+      errors = 0;
+    } catch (e) {
+      if (++errors >= 5) throw e;
+    }
+    if (pr && (stop(pr) || !shouldWait(pr) || now() >= end)) return pr;
+    sleep(WAIT_STEP_MS);
+  }
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /**
  * Lời cảnh báo khi lượt CI đã xong gần nhất của `main` đỏ, không thì null. runs: mới → cũ (gh run list).
  * Lượt đang chạy hoặc bị huỷ (có push mới hơn) không nói gì về `main` nên bỏ qua.
@@ -63,17 +105,25 @@ function main() {
   const num = argv.find((a) => /^\d+$/.test(a));
   const dryRun = argv.includes("--dry-run");
   const userApproved = argv.includes("--user-approved");
+  const wait = argv.includes("--wait");
   if (!num) {
-    console.error("Dùng: node scripts/pr-merge.mjs <số-PR> [--dry-run] [--user-approved]");
+    console.error("Dùng: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved]");
     process.exit(1);
   }
   const policy = JSON.parse(readFileSync(path.join(root, ".claude", "git-policy.json"), "utf8"));
-  const pr = JSON.parse(
-    gh(["pr", "view", num, "--json", "number,state,isDraft,baseRefName,headRefName,mergeable,statusCheckRollup,files,additions,deletions,title"]),
-  );
+  const read = () =>
+    JSON.parse(
+      gh(["pr", "view", num, "--json", "number,state,isDraft,baseRefName,headRefName,mergeable,statusCheckRollup,files,additions,deletions,title"]),
+    );
+  // Cần hỏi user thì báo ngay, không bắt chờ hết CI rồi mới hỏi.
+  const pr = wait ? waitForPr(read, { stop: (p) => !userApproved && evaluate(p, policy).needsUser.length > 0 }) : read();
   const { blockers, needsUser } = evaluate(pr, policy);
 
   console.log(`PR #${pr.number}: ${pr.title}`);
+  if (wait && needsUser.length && !userApproved) {
+    console.error("CẦN HỎI USER trước khi merge:\n- " + needsUser.join("\n- "));
+    process.exit(2);
+  }
   if (blockers.length) {
     console.error("CHƯA MERGE ĐƯỢC:\n- " + blockers.join("\n- "));
     process.exit(1);
