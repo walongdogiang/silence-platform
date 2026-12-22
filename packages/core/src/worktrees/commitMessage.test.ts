@@ -71,6 +71,53 @@ describe("AI commit message for worktree merge (T-174)", () => {
     expect(seen.length).toBeLessThan(13_000);
   });
 
+  describe("private keys in the diff", () => {
+    // Fake blocks, put together here so that no key-shaped text is in the repo.
+    const body = (seed: string) => [...(seed.repeat(20).match(/.{1,64}/g) ?? []).slice(0, 5), `${seed.slice(0, 13)}==`];
+    const OLD = body("FakeOldNotAKey0+/");
+    const NEW = body("FakeNewNotAKey1+/");
+    const block = (label: string, lines: string[]) => [`-----${"BEGIN"} ${label}-----`, ...lines, `-----${"END"} ${label}-----`];
+    const hunk = (...lines: string[]) => ["diff --git a/config.yaml b/config.yaml", "--- a/config.yaml", "+++ b/config.yaml", "@@ -1,9 +1,9 @@", ...lines].join("\n");
+    const signed = (sign: string, lines: string[], indent = "") => lines.map((l) => sign + indent + l);
+
+    it.each([
+      ["added", signed("+", block("PRIVATE KEY", NEW))],
+      ["removed", signed("-", block("RSA PRIVATE KEY", OLD))],
+      ["added in YAML", signed("+", block("OPENSSH PRIVATE KEY", NEW), "    ")],
+      ["replaced between the same BEGIN and END lines", [` ${block("PRIVATE KEY", [])[0]}`, ...signed("-", OLD), ...signed("+", NEW), ` ${block("PRIVATE KEY", [])[1]}`]],
+      ["added with CRLF", signed("+", block("PRIVATE KEY", NEW)).map((l) => `${l}\r`)],
+    ])("sends no line of a key that was %s", (_n, lines) => {
+      const prompt = commitPrompt("t", "config.yaml | 9 +", hunk(" name: shop", ...lines, "+port: 8080"));
+      expect(prompt).not.toMatch(/Fake|NotAKey/);
+      expect(prompt).toContain(" name: shop");
+      expect(prompt).toContain("+port: 8080");
+    });
+
+    it("sends no piece of a key that the size cap cuts in two", () => {
+      const diff = hunk(...signed("+", block("PRIVATE KEY", NEW)), "+port: 8080");
+      for (let max = 1; max <= diff.length; max += 7) expect(commitPrompt("t", "s", diff, max)).not.toMatch(/Fake|NotAKey/);
+    });
+
+    it("keeps a public key readable", () => {
+      const diff = hunk(...signed("-", block("PUBLIC KEY", OLD)), ...signed("+", block("PUBLIC KEY", NEW)), "+port: 8080");
+      expect(commitPrompt("t", "s", diff)).toContain(diff);
+    });
+
+    it("masks the key on a real merge, in a file the name filter does not catch", async () => {
+      const root = repo();
+      writeFileSync(path.join(root, "config.yaml"), `${["old: |", ...block("PRIVATE KEY", OLD).map((l) => `  ${l}`)].join("\n")}\n`);
+      sh(root, "add", ".");
+      sh(root, "commit", "-q", "-m", "config");
+      const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), "c10");
+      writeFileSync(path.join(w.path, "config.yaml"), `${["new: |", ...block("PRIVATE KEY", NEW).map((l) => `  ${l}`), "port: 8080"].join("\n")}\n`);
+      let seen = "";
+      expect((await mergeWorktree(w, "Change the key", { oneShot: async (_s, p) => ((seen = p), { text: "chore: change the key" }) })).ok).toBe(true);
+      expect(seen).not.toMatch(/Fake|NotAKey/);
+      expect(seen).toContain("+port: 8080");
+      expect(mergedSubject(root)).toBe("chore: change the key");
+    }, 120_000);
+  });
+
   it("never sends secrets: secret-looking lines, files and titles are left out", async () => {
     const prompt = commitPrompt("token=abcdefghijklmnop1234", "s", "+ok\n+API_KEY=abcdefghijklmnopqrstuv\n+fine", 10_000);
     expect(prompt).not.toContain("abcdefghijklmnop");
