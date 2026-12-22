@@ -1115,6 +1115,8 @@ const en = {
   "accounts.login.failedWhy": "{cli} sign-in did not finish, so nothing was saved. {cli} said: {detail}",
   "accounts.sharedRow": "Same sign-in as {cli} in the terminal",
   "accounts.sharedRow.desc": "Studio uses whichever account {cli} is signed in to outside Studio, and never changes it.",
+  "accounts.sharedRow.who": "Now: {email}. Studio follows the terminal and never changes this sign-in.",
+  "accounts.sharedRow.out": "agy is not signed in in the terminal. Run `agy login` there, or use an account below.",
   "accounts.own": "Switching here changes Studio only. {cli} in a terminal and the Antigravity app keep their own sign-in.",
   "accounts.shared": "{cli} in a terminal or VS Code uses the same login. Close it before you switch.",
   "phone.access": "Phone access",

@@ -545,7 +545,7 @@ export type AutoSlot = "small" | "strong" | "frontier";
 /** One saved account; `active` = the CLI's login file holds it now. `broken`: the saved copy cannot be opened (log in again). */
 export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
 /** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet; `shared` = the CLI can also use the login it shares with the terminal (`accounts.switch` with id `"shared"`). */
-export type CliAccounts = { cli: CliId; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean }; busy: number; login?: { login_id: string; url?: string } };
+export type CliAccounts = { cli: CliId; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; login?: { login_id: string; url?: string } };
 /** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsSwitchParams = { cli: CliId; id: string };

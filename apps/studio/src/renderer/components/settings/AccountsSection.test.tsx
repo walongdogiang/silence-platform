@@ -84,6 +84,18 @@ describe("AccountsView (T-227.2)", () => {
     expect(useButton(html({ cli: "agy", shared: { active: false }, busy: 1 }), "Same sign-in as agy in the terminal")).toContain("disabled");
   });
 
+  it("agy: names the account the terminal is signed in to", () => {
+    expect(html({ cli: "agy", shared: { active: true, email: "t@example.invalid" } })).toContain("Now: t@example.invalid");
+    expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("agy is not signed in in the terminal");
+    expect(html({ cli: "agy", shared: { active: true } })).toContain("whichever account agy is signed in to");
+  });
+
+  it("rename sits right after the name", () => {
+    const out = html({ accounts: [A, B] });
+    expect(out).toMatch(/Home<button[^>]*aria-label="Rename Home"/);
+    expect(out.indexOf("Rename Work")).toBeLessThan(out.indexOf("In use"));
+  });
+
   it("each way a sign-in ends has its own text", () => {
     const t = translator("en");
     const texts = ["cancelled", "timeout", "not_found", "failed"].map((r) => loginFailedText(r, "Codex", t));

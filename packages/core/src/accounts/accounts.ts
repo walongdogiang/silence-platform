@@ -33,7 +33,7 @@ export interface CliAccounts {
   /** Logged in with an account not saved yet (it is saved by the next switch). */
   unsaved?: { email?: string };
   /** The CLI can also run on the login it shares with the terminal (id `SHARED`); `active` = it does now. */
-  shared?: { active: boolean };
+  shared?: { active: boolean; email?: string; signedOut?: boolean };
   busy: number;
   login?: { login_id: string; url?: string };
 }
@@ -149,7 +149,7 @@ export class Accounts {
         );
         accounts.push({ id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: e.id === activeId, ...(broken ? { broken } : {}) });
       }
-      const shared = slot.usesShared ? { shared: { active: await slot.usesShared() } } : {};
+      const shared = slot.usesShared ? { shared: { active: await slot.usesShared(), ...(await slot.sharedWho?.()) } } : {};
       clis.push({ ...base, supported: true, accounts, ...shared, ...(data && who && !activeId ? { unsaved: who.email ? { email: who.email } : {} } : {}) });
     }
     return { available, clis };

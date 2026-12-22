@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Pencil, Plus, Terminal, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cliLabel } from "../../errorCopy";
 import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
@@ -16,6 +17,30 @@ export function loginFailedText(reason: string, cli: string, t: T, detail?: stri
   if (reason === "timeout") return t("accounts.login.timeout");
   if (reason === "not_found") return t("accounts.login.notFound", { cli });
   return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
+}
+
+/** A sign-in in the list: a round mark, name and email, "In use", then its buttons. */
+function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?: string; active: boolean; /** Right after the name. */ nameAction?: ReactNode; children?: ReactNode }) {
+  const t = useT();
+  return (
+    <div className={`set-row acct${props.active ? " active" : ""}`} data-setting={props.id}>
+      <span className="acct-mark" aria-hidden="true">{props.mark}</span>
+      <div className="set-row-text">
+        <div className="set-row-label">
+          {props.label}
+          {props.nameAction}
+          {props.active ? (
+            <span className="acct-in-use">
+              <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+              {t("accounts.active")}
+            </span>
+          ) : null}
+        </div>
+        {props.desc ? <div className="set-row-desc">{props.desc}</div> : null}
+      </div>
+      <div className="set-row-control">{props.children}</div>
+    </div>
+  );
 }
 
 /** One saved account: name, email, and Use / Rename / Remove. */
@@ -81,11 +106,23 @@ function AccountRow(props: {
 
   const desc = [a.email && a.email !== a.label ? a.email : "", a.broken ? t("accounts.broken") : ""].filter(Boolean).join(" · ");
   return (
-    <SettingRow id={`account-${a.id}`} label={a.label} desc={desc || undefined} badge={a.active ? t("accounts.active") : undefined}>
+    <AccountLine id={`account-${a.id}`} mark={(a.label.trim()[0] ?? "?").toUpperCase()} label={a.label} desc={desc} active={a.active} nameAction={
+      <button
+        ref={renameRef}
+        type="button"
+        className="btn-quiet acct-rename"
+        title={t("accounts.rename")}
+        aria-label={t("accounts.rename.label", { label: a.label })}
+        disabled={props.working}
+        onClick={() => setName(a.label)}
+      >
+        <Pencil size={13} aria-hidden="true" />
+      </button>
+    }>
       {a.active ? null : (
         <button
           type="button"
-          className="btn-light"
+          className="btn-strong"
           aria-label={t("accounts.use.label", { label: a.label })}
           disabled={props.working || props.busy > 0 || a.broken}
           onClick={props.onUse}
@@ -93,12 +130,9 @@ function AccountRow(props: {
           {t("accounts.use")}
         </button>
       )}
-      <button ref={renameRef} type="button" className="btn-light" aria-label={t("accounts.rename.label", { label: a.label })} disabled={props.working} onClick={() => setName(a.label)}>
-        {t("accounts.rename")}
-      </button>
       <button
         type="button"
-        className={`btn-light${confirming ? " danger" : ""}`}
+        className={confirming ? "btn-light danger" : "btn-quiet danger"}
         title={t("accounts.remove.title")}
         aria-label={confirming ? undefined : t("accounts.remove.label", { label: a.label })}
         disabled={props.working}
@@ -108,9 +142,9 @@ function AccountRow(props: {
           props.onRemove();
         }}
       >
-        {confirming ? t(props.leaves ? "accounts.remove.confirmActive" : "accounts.remove.confirm") : t("accounts.remove")}
+        {confirming ? t(props.leaves ? "accounts.remove.confirmActive" : "accounts.remove.confirm") : <Trash2 size={15} aria-hidden="true" />}
       </button>
-    </SettingRow>
+    </AccountLine>
   );
 }
 
@@ -135,13 +169,13 @@ export function AccountsView(props: {
   return (
     <>
       {s.shared ? (
-        <SettingRow id="account-shared" label={t("accounts.sharedRow", { cli })} desc={t("accounts.sharedRow.desc", { cli })} badge={s.shared.active ? t("accounts.active") : undefined}>
+        <AccountLine id="account-shared" mark={<Terminal size={15} />} label={t("accounts.sharedRow", { cli })} desc={s.shared.email ? t("accounts.sharedRow.who", { email: s.shared.email }) : t(s.shared.signedOut ? "accounts.sharedRow.out" : "accounts.sharedRow.desc", { cli })} active={s.shared.active}>
           {s.shared.active ? null : (
-            <button type="button" className="btn-light" aria-label={t("accounts.use.label", { label: t("accounts.sharedRow", { cli }) })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
+            <button type="button" className="btn-strong" aria-label={t("accounts.use.label", { label: t("accounts.sharedRow", { cli }) })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
               {t("accounts.use")}
             </button>
           )}
-        </SettingRow>
+        </AccountLine>
       ) : null}
       {s.accounts.length === 0 && !s.unsaved && !s.shared ? <p className="set-empty">{t("accounts.empty", { cli })}</p> : null}
       {s.accounts.map((a) => (
@@ -157,7 +191,7 @@ export function AccountsView(props: {
         />
       ))}
       {s.unsaved ? (
-        <SettingRow id="account-unsaved" label={s.unsaved.email ?? t("accounts.unsaved")} desc={t("accounts.unsaved.desc")} badge={t("accounts.active")} />
+        <AccountLine id="account-unsaved" mark={(s.unsaved.email?.[0] ?? "?").toUpperCase()} label={s.unsaved.email ?? t("accounts.unsaved")} desc={t("accounts.unsaved.desc")} active />
       ) : null}
       {s.busy > 0 && (s.accounts.some((a) => !a.active) || s.shared?.active === false) ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
       {s.login ? (
@@ -176,7 +210,10 @@ export function AccountsView(props: {
         </SettingRow>
       ) : (
         <SettingRow id="accounts-add" label={t("accounts.add")} desc={t("accounts.add.desc", { cli })}>
-          <button type="button" className="btn-light" disabled={props.working} onClick={props.onAdd}>{t("accounts.add.button")}</button>
+          <button type="button" className="btn-light" disabled={props.working} onClick={props.onAdd}>
+            <Plus size={15} aria-hidden="true" />
+            {t("accounts.add.button")}
+          </button>
         </SettingRow>
       )}
       <p className="set-row-desc">{t(s.shared ? "accounts.own" : "accounts.shared", { cli })}</p>
