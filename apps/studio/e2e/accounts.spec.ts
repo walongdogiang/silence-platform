@@ -100,6 +100,11 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await expect(name).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
+    // The buttons end where the name box ends.
+    const box = (await name.boundingBox())!;
+    const main = (await dialog.getByRole("button", { name: "Rename", exact: true }).boundingBox())!;
+    expect(Math.round(box.width)).toBe(340);
+    expect(Math.abs(box.x + box.width - (main.x + main.width))).toBeLessThan(2);
     // Cancel keeps the name; the row's Use button is away while naming.
     await expect(dialog.getByRole("button", { name: "Use a@example.invalid" })).toHaveCount(0);
     await name.fill("Nope");

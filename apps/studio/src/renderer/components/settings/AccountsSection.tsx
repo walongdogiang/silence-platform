@@ -102,7 +102,7 @@ function AccountRow(props: {
     return (
       <div className={`set-row acct naming${a.active ? " active" : ""}`} data-setting={`account-${a.id}`}>
         <span className="acct-mark" aria-hidden="true">{mark}</span>
-        <div className="set-row-text">
+        <div className="set-row-text acct-name-box">
           <input
             className="set-input acct-name-input"
             autoFocus

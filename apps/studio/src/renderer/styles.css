@@ -3838,6 +3838,8 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .acct.active .acct-mark { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
 .acct-rename { width: 24px; height: 24px; margin-left: 4px; border-radius: 6px; vertical-align: middle; }
 .set-row.acct.naming { align-items: flex-start; }
+/* The buttons line up with the right end of the name box, not of the row. */
+.acct .acct-name-box { flex: 0 1 340px; }
 .acct-name-input { display: block; width: 100%; }
 /* Like the app's dialogs: right edge, Cancel first, the main action last. */
 .acct-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
