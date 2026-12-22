@@ -11,11 +11,11 @@ const BUSY_POLL_MS = 3000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What the user reads when adding an account ended without one. */
-export function loginFailedText(reason: string, cli: string, t: T): string {
+export function loginFailedText(reason: string, cli: string, t: T, detail?: string): string {
   if (reason === "cancelled") return t("accounts.login.cancelled");
   if (reason === "timeout") return t("accounts.login.timeout");
   if (reason === "not_found") return t("accounts.login.notFound", { cli });
-  return t("accounts.login.failed", { cli });
+  return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
 }
 
 /** One saved account: name, email, and Use / Rename / Remove. */
@@ -224,7 +224,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
       seq.current++;
       setCopied(false);
       if (ev.status === "done") setMsg({ cli: ev.cli, text: t("accounts.login.done", { label: ev.account.label }), bad: false });
-      if (ev.status === "failed") setMsg({ cli: ev.cli, text: loginFailedText(ev.reason, cliLabel(ev.cli), t), bad: ev.reason !== "cancelled" });
+      if (ev.status === "failed") setMsg({ cli: ev.cli, text: loginFailedText(ev.reason, cliLabel(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
       // The event is the truth about this login: the core may still list it for a moment after it ended.
       setList((l) =>
         l && {

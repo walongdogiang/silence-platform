@@ -217,5 +217,5 @@ export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsLoginEvent = { cli: CliId; login_id: string } & (
   | { status: "url"; url: string }
   | { status: "done"; account: AccountView }
-  | { status: "failed"; reason: string }
+  | { status: "failed"; reason: string; detail?: string }
 );

@@ -89,5 +89,6 @@ describe("AccountsView (T-227.2)", () => {
     const texts = ["cancelled", "timeout", "not_found", "failed"].map((r) => loginFailedText(r, "Codex", t));
     expect(new Set(texts).size).toBe(4);
     expect(loginFailedText("anything else", "Codex", t)).toBe(texts[3]);
+    expect(loginFailedText("failed", "agy", t, "Error: access denied")).toContain("agy said: Error: access denied");
   });
 });
