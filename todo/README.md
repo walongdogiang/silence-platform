@@ -91,6 +91,7 @@ Mã tiếp theo: T-259
 - T-256 `ash -c "…"` / `dash -c "…"` (cả `busybox ash -c`) không được nhìn vào bên trong như `sh -c`, nên lệnh bị chặn cứng bên trong chỉ hỏi; thêm vào `risk/unwrap.ts` (`POSIX_SH`). Phát sinh T-240 · model: sonnet
 - T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet
 - T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
+- T-259 Gỡ PR khỏi chat (gắn nhầm bằng Attach PR… hiện chỉ gỡ được khi xoá chat): mục gỡ ở menu/tooltip huy hiệu, lõi thêm `pr.detach` (bỏ chat khỏi `sessions`, PR không còn chat thì rời sổ). Phát sinh T-194, user chọn 2026-12-22
 
 ## Ideas
 
