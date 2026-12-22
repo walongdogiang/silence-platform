@@ -76,37 +76,47 @@ function AccountRow(props: {
     return () => window.clearTimeout(tm);
   }, [confirming]);
 
+  const mark = (a.label.trim()[0] ?? "?").toUpperCase();
   if (name !== null) {
     const save = () => {
       const next = name.trim();
       setName(null);
       if (next && next !== a.label) props.onRename(next);
     };
+    // In place of the name, so the eyes stay on it; the row's other buttons wait until this is done.
     return (
-      <SettingRow id={`account-${a.id}`} label={a.label} desc={a.email}>
-        <input
-          className="set-input"
-          autoFocus
-          maxLength={80}
-          value={name}
-          aria-label={t("accounts.rename.input", { label: a.label })}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") save();
-            if (e.key !== "Escape") return;
-            // Esc leaves the name box, not the whole Settings dialog.
-            e.stopPropagation();
-            setName(null);
-          }}
-        />
-        <button type="button" className="btn-light" onClick={save}>{t("accounts.rename.save")}</button>
-      </SettingRow>
+      <div className={`set-row acct naming${a.active ? " active" : ""}`} data-setting={`account-${a.id}`}>
+        <span className="acct-mark" aria-hidden="true">{mark}</span>
+        <div className="set-row-text">
+          <input
+            className="set-input acct-name-input"
+            autoFocus
+            maxLength={80}
+            value={name}
+            placeholder={a.email}
+            aria-label={t("accounts.rename.input", { label: a.label })}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && name.trim()) save();
+              if (e.key !== "Escape") return;
+              // Esc leaves the name box, not the whole Settings dialog.
+              e.stopPropagation();
+              setName(null);
+            }}
+          />
+          <div className="acct-name-actions">
+            <button type="button" className="btn-strong" disabled={!name.trim()} onClick={save}>{t("accounts.rename")}</button>
+            <button type="button" className="btn-light" onClick={() => setName(null)}>{t("common.cancel")}</button>
+          </div>
+        </div>
+      </div>
     );
   }
 
   const desc = [a.email && a.email !== a.label ? a.email : "", a.broken ? t("accounts.broken") : ""].filter(Boolean).join(" · ");
   return (
-    <AccountLine id={`account-${a.id}`} mark={(a.label.trim()[0] ?? "?").toUpperCase()} label={a.label} desc={desc} active={a.active} nameAction={
+    <AccountLine id={`account-${a.id}`} mark={mark} label={a.label} desc={desc} active={a.active} nameAction={
       <button
         ref={renameRef}
         type="button"

@@ -3837,6 +3837,9 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .acct-mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--surface-3); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
 .acct.active .acct-mark { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
 .acct-rename { width: 24px; height: 24px; margin-left: 4px; border-radius: 6px; vertical-align: middle; }
+.set-row.acct.naming { align-items: flex-start; }
+.acct-name-input { display: block; width: 100%; max-width: 340px; }
+.acct-name-actions { display: flex; gap: 8px; margin-top: 8px; }
 .acct-in-use { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
 .accounts-error { color: var(--error); }
 /* Settings → Tools (MCP). */

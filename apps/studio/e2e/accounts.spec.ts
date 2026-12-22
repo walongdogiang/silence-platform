@@ -100,8 +100,16 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await expect(name).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
+    // Cancel keeps the name; the row's Use button is away while naming.
+    await expect(dialog.getByRole("button", { name: "Use a@example.invalid" })).toHaveCount(0);
+    await name.fill("Nope");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
+    await expect(name).toHaveValue("a@example.invalid");
+    await name.fill(" ");
+    await expect(dialog.getByRole("button", { name: "Rename", exact: true })).toBeDisabled();
     await name.fill("Work");
-    await name.press("Enter");
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Use Work" })).toBeVisible();
 
     // Only encrypted copies and labels on disk, and no temp login folder left.
