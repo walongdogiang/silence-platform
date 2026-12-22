@@ -204,6 +204,81 @@ describe("switching the AI of a chat (T-103.5)", () => {
   });
 });
 
+describe("handed-off work that died with the core (T-122)", () => {
+  /** A Claude chat whose core died in turn 2 while Codex reviewed for it; `open` = a new run on the same data. */
+  async function crashed(o: { linkLost?: boolean } = {}) {
+    const dataDir = tmp("lost-data-");
+    const ws = tmp("lost-ws-");
+    const first = setup({ claude: fakeCli("claude").backend, codex: fakeCli("codex").backend }, dataDir, ws);
+    const { session_id: sid } = await first.client.call<{ session_id: string }>("session.create", { workspace: ws });
+    await first.turn(sid, "one");
+    await first.core.sessions.shutdown();
+    const log = new ChatLog(dataDir);
+    if (o.linkLost) await log.append(sid, { type: "link", cli: "claude", session: "" });
+    await log.append(sid, { type: "user", turn: 2, text: "get it reviewed", cli: "claude" });
+    await log.append(sid, { type: "assistant", turn: 2, cli: "claude", text: "asking Codex" });
+    await log.append(sid, { type: "dispatch", id: "d1", cli: "codex", permission: "read", goal: "review login.ts" });
+    const open = async () => {
+      const claude = fakeCli("claude");
+      const codex = fakeCli("codex");
+      const t = setup({ claude: claude.backend, codex: codex.backend }, dataDir, ws);
+      await t.client.call("session.create", { workspace: ws, reopen_session_id: sid });
+      return { ...t, claude: claude.started, codex: codex.started };
+    };
+    return { sid, open };
+  }
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it("same CLI, session resumed: told on its next turn, after the user's text, also when the core restarted again before it; once only", async () => {
+    const { sid, open } = await crashed();
+    await (await open()).core.sessions.shutdown();
+
+    const t = await open();
+    expect(t.claude[0]!.opts.resume).toMatchObject({ backendSessionId: "claude-s1" });
+    await t.turn(sid, "go on");
+    await t.turn(sid, "next");
+    const [told, next] = t.claude[0]!.sent;
+    expect(told!.startsWith("go on\n\n<silence-lost-work>")).toBe(true);
+    expect(count(told!, "turn 2, delegated to codex (read): review login.ts")).toBe(1);
+    expect(told).not.toContain("<silence-chat-context");
+    expect(next).toBe("next");
+    // The note is not stored as the user's text.
+    expect((await t.chat(sid)).filter((r) => r.type === "user").map((r) => r.type === "user" && r.text)).toEqual(["one", "get it reviewed", "go on", "next"]);
+    await t.core.sessions.shutdown();
+
+    const later = await open();
+    await later.turn(sid, "later");
+    expect(later.claude[0]!.sent).toEqual(["later"]);
+  });
+
+  it("the chat goes to another AI first: that one reads it in the delta, Claude is told when it takes a turn again; each once", async () => {
+    const { sid, open } = await crashed();
+    const t = await open();
+    await t.turn(sid, "you take it", "codex");
+    const toCodex = t.codex[0]!.sent[0]!;
+    expect(toCodex).toContain("lost when 5ilence restarted, no result will come: delegated to codex (read): review login.ts");
+    expect(toCodex).not.toContain("<silence-lost-work>");
+
+    await t.turn(sid, "back to you", "claude");
+    await t.turn(sid, "more");
+    const [back, more] = t.claude[1]!.sent;
+    expect(back).toContain("[turn 3 · codex]");
+    expect(count(back!, "review login.ts")).toBe(1);
+    expect(back!.endsWith("</silence-lost-work>")).toBe(true);
+    expect(more).toBe("more");
+  });
+
+  it("same CLI but its session is gone: the new session reads it in the whole chat, no second note", async () => {
+    const { sid, open } = await crashed({ linkLost: true });
+    const t = await open();
+    expect(t.claude[0]!.opts.resume).toBeUndefined();
+    await t.turn(sid, "go on");
+    const sent = t.claude[0]!.sent[0]!;
+    expect(sent).toContain("lost when 5ilence restarted");
+    expect(sent).not.toContain("<silence-lost-work>");
+  });
+});
+
 describe("model and effort per chat turn (T-132)", () => {
   it("same CLI: a changed pick reaches it before the turn, an unchanged one is not sent again; the chat records it", async () => {
     const claude = fakeCli("claude");
