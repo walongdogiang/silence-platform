@@ -77,6 +77,27 @@ describe("runLogin", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it("cancel kills the process tree before the temp folder goes, and later output is ignored", async () => {
+    const f = fake({ hang: true });
+    const onUrl = vi.fn();
+    let left: string[] = [];
+    const kill = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      left = await readdir(dir);
+    });
+    const run = runLogin({ ...base(f.spawn, onUrl), kill });
+    await vi.waitFor(() => expect(f.procs).toHaveLength(1));
+    run.cancel();
+    expect(await run.done).toEqual({ ok: false, reason: "cancelled" });
+    expect(kill).toHaveBeenCalledWith(99);
+    expect(left).toHaveLength(1);
+    expect(await readdir(dir)).toEqual([]);
+    onUrl.mockClear();
+    f.procs[0]!.stdout.write("https://auth.openai.com/late \n");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onUrl).not.toHaveBeenCalled();
+  });
+
   it("a missing CLI is not_found", async () => {
     const spawn: LoginSpawn = () => {
       const p = new FakeLogin();

@@ -58,6 +58,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 
 - Quota là của tài khoản: Studio giữ AI nào đang hết cho **cả app** (`renderer/quotaState.ts`, `localStorage` `silence.quota`), từ sự kiện `quota` của mọi chat và AI phụ. `exhausted` bật; `ok`/`warning` tắt; qua `resets_at` thì tắt (hẹn giờ); một lượt của AI đó kết thúc `completed` tắt báo cáo cũ hơn lượt (agy không gửi báo cáo quota).
 - AI của chat đang hết → dải `QuotaBar` ngay trên ô nhập (cùng khổ với dải worktree): **Claude usage limit reached · resets 3:00 PM** (không có giờ thì bỏ phần sau; quá 24 giờ thì kèm thứ), nút **Switch to Codex** / **Switch to agy** (chỉ đổi AI của chat như menu Chọn AI, không gửi lại; AI cũng đang hết vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`), nút × ẩn tới báo cáo mới. Không chặn gửi, không tự đổi AI.
+- AI đang hết có tài khoản khác đã cất (T-227.2, `accounts.list`, đọc lại khi đóng Settings) → tối đa 3 nút **Use <nhãn>** đứng trước các nút đổi AI. Bấm → `accounts.switch`: trong lúc đổi các nút đó tắt và ghi "Switching account…"; xong thì bỏ cờ hết quota của AI đó (`quotaState.clearCli`) nên dải ẩn, user gửi lại; bị từ chối (vd chat khác đang chạy) thì ghi lý do ngay trong dải. Đổi trong Settings cũng bỏ cờ. Không tự đổi tài khoản.
 - Trong lúc AI của chat đang hết, thẻ lỗi không có nút Retry.
 
 ### Lõi dừng (T-155)

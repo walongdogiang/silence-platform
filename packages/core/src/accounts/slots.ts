@@ -127,9 +127,9 @@ export function defaultSlots(env: NodeJS.ProcessEnv = process.env): Record<strin
   const win = process.platform === "win32";
   const notWin = "only Windows is supported for now";
   return {
-    claude: new Unsupported("claude", "not supported yet: swapping the Claude login has not been tried (T-227.3)"),
+    claude: new Unsupported("claude", "not supported yet: swapping the Claude login has not been tried"),
     codex: win ? new CodexSlot(env) : new Unsupported("codex", notWin),
-    agy: new Unsupported("agy", "not supported yet: swapping the agy login has not been tried (T-227.4)"),
+    agy: new Unsupported("agy", "not supported yet: swapping the agy login has not been tried"),
   };
 }
 

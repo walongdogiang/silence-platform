@@ -62,6 +62,8 @@ export function runLogin(o: {
   let proc: LoginProcess | undefined;
   let stop: ((r: "cancelled" | "timeout") => void) | undefined;
   let cancelled = false;
+  /** Killing the login's process tree: over before the temp folder goes, so nothing writes a token there later. */
+  let killing: Promise<unknown> | undefined;
   const done = (async (): Promise<LoginOutcome> => {
     try {
       await mkdir(dir, { recursive: true });
@@ -77,9 +79,10 @@ export function runLogin(o: {
           return;
         }
         let seen = false;
+        let settled = false;
         let tail = "";
         const read = (chunk: Buffer | string) => {
-          if (seen) return;
+          if (seen || settled) return;
           tail = (tail + chunk.toString()).slice(-4000);
           const url = loginUrl(tail);
           // A URL cut at the chunk end would be wrong: wait for the whitespace after it.
@@ -91,7 +94,6 @@ export function runLogin(o: {
         proc.stdout?.on("data", read);
         proc.stderr?.on("data", read);
         const timer = setTimeout(() => stop?.("timeout"), o.timeoutMs ?? LOGIN_TIMEOUT_MS);
-        let settled = false;
         const end = (r: { code: number | null; stopped?: "cancelled" | "timeout"; error?: Error }) => {
           if (settled) return;
           settled = true;
@@ -99,9 +101,10 @@ export function runLogin(o: {
           resolve(r);
         };
         stop = (why) => {
-          end({ code: null, stopped: why });
+          if (settled) return;
           const pid = proc?.pid;
-          if (pid && o.kill) void o.kill(pid).catch(() => undefined);
+          end({ code: null, stopped: why });
+          if (pid && o.kill) killing = o.kill(pid).catch(() => undefined);
           else proc?.kill();
         };
         proc.on("exit", (code) => end({ code }));
@@ -117,6 +120,7 @@ export function runLogin(o: {
       if (!data) return { ok: false, reason: "failed", detail: `the login wrote no ${o.fileName}` };
       return { ok: true, data };
     } finally {
+      await killing;
       await removeTemp(dir).catch(() => undefined);
     }
   })();

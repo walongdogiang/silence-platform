@@ -39,7 +39,7 @@ import { RepoTrustHost } from "./components/RepoTrustCard";
 import { CLIS, Composer } from "./components/Composer";
 import { QuotaBar } from "./components/QuotaBar";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
-import { applyQuota, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
+import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -87,7 +87,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { CliId, ContextUsage, ModelInfo, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
+import type { AccountsListResult, AccountsLoginEvent, AccountView, CliId, ContextUsage, ModelInfo, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
@@ -626,6 +626,48 @@ export function App() {
     const id = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(next - now + 500, 2 ** 31 - 1));
     return () => window.clearTimeout(id);
   }, [quota]);
+  /** The open chat's AI is out: its other saved accounts, offered in the bar (T-227.2). */
+  const [quotaAccounts, setQuotaAccounts] = useState<{ cli: CliId; list: AccountView[] } | null>(null);
+  const [accountSwitch, setAccountSwitch] = useState<{ cli: CliId; busy: boolean; error: string } | null>(null);
+  const activeOutAt = coreOn ? outNow(quota, activeCli, quotaNow)?.at : undefined;
+  const settingsOpen = settings !== null;
+  /** Bumped when an added account is saved, which can be after Settings closed. */
+  const [accountsAdded, setAccountsAdded] = useState(0);
+  useEffect(
+    () =>
+      window.silence?.onEvent((payload) => {
+        if ((payload as { accounts_login?: AccountsLoginEvent }).accounts_login?.status === "done") setAccountsAdded((n) => n + 1);
+      }),
+    [],
+  );
+  useEffect(() => {
+    setQuotaAccounts(null);
+    setAccountSwitch((s) => (s?.busy ? s : null));
+    // Read again when Settings closes: an account may have been added there.
+    if (activeOutAt === undefined || settingsOpen) return;
+    let live = true;
+    window.silence
+      ?.rpc("accounts.list")
+      .then((r) => {
+        const c = (r as AccountsListResult).clis.find((x) => x.cli === activeCli);
+        if (live && c?.supported) setQuotaAccounts({ cli: activeCli, list: c.accounts.filter((a) => !a.active && !a.broken) });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [activeCli, activeOutAt, settingsOpen, accountsAdded]);
+  const onAccountSwitched = (cli: CliId) => setQuota((m) => clearCli(m, cli));
+  async function applyAccount(cli: CliId, id: string) {
+    setAccountSwitch({ cli, busy: true, error: "" });
+    try {
+      await window.silence.rpc("accounts.switch", { cli, id });
+      onAccountSwitched(cli);
+      setAccountSwitch(null);
+    } catch (e) {
+      setAccountSwitch({ cli, busy: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
   /** Sửa `lines` của thread có session `sid`: thread đang mở → state `lines`; thread nền → bản lưu trong `threads`. */
   const linesFor = (sid: string, fn: (xs: ChatLine[]) => ChatLine[]) => {
     if (!sid || sid === sessionIdRef.current) setLines(fn);
@@ -2724,6 +2766,10 @@ export function App() {
                 quota={quota}
                 now={quotaNow}
                 onSwitch={setThreadCli}
+                accounts={quotaAccounts?.cli === activeCli ? quotaAccounts.list : []}
+                onUseAccount={(id) => void applyAccount(activeCli, id)}
+                switching={accountSwitch?.cli === activeCli && accountSwitch.busy}
+                error={accountSwitch?.cli === activeCli ? accountSwitch.error : ""}
                 onDismiss={() => setQuotaHidden((h) => ({ ...h, [activeCli]: quota[activeCli]?.at ?? 0 }))}
               />
             ) : null}
@@ -3071,6 +3117,7 @@ export function App() {
         <SettingsDialog
           open={settings}
           onClose={() => setSettings(null)}
+          onAccountSwitched={onAccountSwitched}
           appearance={appearance}
           onAppearance={setAppearance}
           prefs={prefs}
