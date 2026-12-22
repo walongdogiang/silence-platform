@@ -1,5 +1,6 @@
 // "Open in VS Code" (T-165). A copy of Node stands in for VS Code: started with the repo as its first
 // argument it runs `repo/index.js`, which records the rest. No real VS Code window is ever opened.
+import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,6 +76,45 @@ test("opens the file the agent couldn't edit, from the notice under the turn (T-
     const notice = win.getByRole("region", { name: "File the agent couldn't edit" });
     await notice.getByRole("button", { name: "Open in VS Code", exact: true }).click();
     await expect.poll(argv).toBe(JSON.stringify([file]));
+  } finally {
+    await studio.dispose();
+    await removeTemp(dir);
+  }
+});
+
+test("opens the file an approval card wants to edit, and the card keeps waiting (T-219)", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-code-"));
+  const record = path.join(dir, "argv.json");
+  const studio = await launchStudio({ fakeAi: true, env: { [pathKey]: `${fakeVsCode(dir)}${path.delimiter}${cleanPath}` } });
+  try {
+    const { win, repo } = studio;
+    // Committed, so the chat's own worktree has it too: the edit moves the chat there first (T-228).
+    writeFileSync(path.join(repo, "index.js"), `require("fs").writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(1)))`);
+    for (const args of [["add", "index.js"], ["commit", "-q", "-m", "record"]]) {
+      execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd: repo, stdio: "ignore" });
+    }
+    await win.getByRole("button", { name: "Permission mode: Auto" }).click();
+    await win.getByRole("menuitemradio", { name: /^Manual/ }).click();
+
+    await studio.send("edit-files");
+    const card = win.getByRole("alertdialog", { name: "Needs your approval" });
+    await expect(card).toContainText("Allow editing README.md?");
+    const open = card.getByRole("button", { name: "Open in VS Code", exact: true });
+    await open.click();
+    await expect.poll(() => (existsSync(record) ? readFileSync(record, "utf8") : "")).toContain("README.md");
+    const [root, file] = JSON.parse(readFileSync(record, "utf8")) as [string, string];
+    expect(path.relative(repo, root).startsWith("..")).toBe(true); // the chat's worktree, not the opened repo
+    expect(file).toBe(path.join(root, "README.md"));
+    // Neither allowed nor denied: the same card is still there, and Allow still works.
+    await expect(card).toContainText("Allow editing README.md?");
+    await expect(win.getByRole("button", { name: "Stop" })).toBeVisible();
+    await card.getByRole("button", { name: /^Allow/ }).click();
+
+    // The next card creates a file: nothing to open yet.
+    await expect(card).toContainText("Allow creating new-note.md?");
+    await expect(open).toHaveCount(0);
+    await card.getByRole("button", { name: /^Deny ?Esc$/ }).click();
+    await expect(win.getByText("Fake reply: README.md edited, new-note.md not created.", { exact: true })).toBeVisible();
   } finally {
     await studio.dispose();
     await removeTemp(dir);

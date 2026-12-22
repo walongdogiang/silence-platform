@@ -9,11 +9,11 @@ import { PermissionCard } from "./PermissionCard";
 import { PermModeMenu } from "./PermModeMenu";
 
 const noop = () => {};
-const card = (risk: PermissionRisk, lang: "en" = "en", extra: Partial<Perm> = {}, detailsOpen = false, note = false) => {
+const card = (risk: PermissionRisk | undefined, lang: "en" = "en", extra: Partial<Perm> = {}, detailsOpen = false, note = false) => {
   const perm: Perm = { session_id: "s", request_id: "r", name: "Bash", input: { command: "npm test && git push origin main" }, reason: "", risk, ...extra };
   return renderToStaticMarkup(
     <LangContext.Provider value={lang}>
-      <PermissionCard perm={perm} busy={false} error={false} onAnswer={noop} onAllow={noop} onDeny={noop} onDenyNote={note ? noop : undefined} detailsOpen={detailsOpen} />
+      <PermissionCard perm={perm} busy={false} error={false} onAnswer={noop} onDenyNote={note ? noop : undefined} detailsOpen={detailsOpen} />
     </LangContext.Provider>,
   );
 };
@@ -33,7 +33,7 @@ const red: PermissionRisk = {
   deny_rule: "Bash(git push:*)",
 };
 
-describe("PermissionCard (TS core)", () => {
+describe("PermissionCard", () => {
   it("red card: title from the reason, level, the real command; Deny + Allow without Enter, no scope menu", () => {
     const out = card(red);
     expect(out).toContain("perm-level-danger");
@@ -123,10 +123,12 @@ describe("PermissionCard (TS core)", () => {
     expect(at('class="perm-spacer"')).toBeLessThan(at(">JSON</button>"));
   });
 
-  it("keeps the Rust Engine card for cards without a level", () => {
+  it("a card without a level is drawn as dangerous and can still be answered", () => {
     const out = card({ tier: "ask", reasons: [{ code: "PKG_INSTALL", title: "Cài package", detail: "…" }], pattern: "npm install *" });
-    expect(out).toContain("Allow npm install * for this session");
-    expect(out).not.toContain("Details");
+    expect(out).toContain("perm-level-danger");
+    expect(out).toContain(">Allow</button>");
+    expect(out).toContain("Deny<kbd>Esc</kbd></button>");
+    expect(card(undefined)).toContain("perm-level-danger");
   });
 
   it("marks the flagged segment of the real command, with the reason as tooltip", () => {

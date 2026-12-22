@@ -27,7 +27,7 @@ export function BlockedFileCard(props: { file: BlockedFile; roots: (string | und
         {reason && props.file.by === "rule" ? <p className="blocked-file-reason">{reason}</p> : null}
         {!target ? <p className="blocked-file-reason">{t("blocked.outside")}</p> : null}
       </div>
-      {target ? <VsCodeButton root={target.root} path={target.path} labeled /> : null}
+      {target ? <VsCodeButton root={target.root} path={target.path} labeled="sm" /> : null}
     </section>
   );
 }

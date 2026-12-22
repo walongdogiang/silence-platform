@@ -15,11 +15,14 @@ export function vscodeAvailable(): Promise<boolean> {
 
 /**
  * "Open in VS Code" (T-165): the folder, or a file in it at `line()`. Renders nothing when main finds no
- * VS Code. A failure shows as a red warning icon for a few seconds, the reason in its tooltip.
+ * VS Code, or (`onlyExisting`) while the file is not on disk. A failure shows as a red warning icon for a
+ * few seconds, the reason in its tooltip. `labeled`: icon + text for chat cards, small or regular size.
  */
-export function VsCodeButton(props: { root: string; path?: string; line?: () => number | undefined; labeled?: boolean }) {
+export function VsCodeButton(props: { root: string; path?: string; line?: () => number | undefined; labeled?: "sm" | "md"; onlyExisting?: boolean }) {
   const t = useT();
+  const { root, path, onlyExisting } = props;
   const [available, setAvailable] = useState(false);
+  const [exists, setExists] = useState(false);
   const [error, setError] = useState("");
   const timer = useRef<number>();
 
@@ -32,11 +35,24 @@ export function VsCodeButton(props: { root: string; path?: string; line?: () => 
   }, []);
 
   useEffect(() => {
+    if (!onlyExisting || !path) return;
+    let live = true;
+    setExists(false);
+    void window.silence.vscode
+      ?.exists({ root, path })
+      .catch(() => false)
+      .then((ok) => live && setExists(ok));
+    return () => {
+      live = false;
+    };
+  }, [root, path, onlyExisting]);
+
+  useEffect(() => {
     setError("");
     return () => window.clearTimeout(timer.current);
   }, [props.root, props.path]);
 
-  if (!available) return null;
+  if (!available || (onlyExisting && !exists)) return null;
 
   async function open() {
     window.clearTimeout(timer.current);
@@ -58,9 +74,9 @@ export function VsCodeButton(props: { root: string; path?: string; line?: () => 
   const icon = error ? <TriangleAlert size={14} aria-hidden /> : <SquareArrowOutUpRight size={14} aria-hidden />;
   if (props.labeled) {
     return (
-      <button type="button" className={`perm-btn perm-ghost sm${error ? " danger" : ""}`} title={label} onClick={() => void open()}>
+      <button type="button" className={`perm-btn perm-ghost${props.labeled === "sm" ? " sm" : ""}${error ? " danger" : ""}`} title={label} onClick={() => void open()}>
         {icon}
-        {error ? label : t(props.path ? "vscode.open" : "vscode.openFolder")}
+        <span className="perm-btn-text">{label}</span>
       </button>
     );
   }

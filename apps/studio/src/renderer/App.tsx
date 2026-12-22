@@ -51,7 +51,7 @@ import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./a
 import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
-import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type PermScope, type UiPermMode } from "./permissionUi";
+import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
 import type { PermAnswer } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
@@ -2454,29 +2454,6 @@ export function App() {
     }
   }
 
-  async function answerPerm(allow: boolean, scope: PermScope) {
-    if (!perm || permBusy) return;
-    setPermBusy(true);
-    setPermError(false);
-    try {
-      // Deny never persists; the core enforces this too. `remember` is the legacy flag the core still reads (`toAnswer`).
-      const s: PermScope = allow ? scope : "once";
-      await window.silence.rpc("session.permission", {
-        session_id: perm.session_id,
-        request_id: perm.request_id,
-        allow,
-        scope: s,
-        remember: s === "workspace",
-      });
-      setPermFor(perm.session_id, null);
-    } catch {
-      // Keep the banner mounted so the user can retry.
-      setPermError(true);
-    } finally {
-      setPermBusy(false);
-    }
-  }
-
   async function approvePlan() {
     if (!sessionId || busy) return;
     // Claude has left plan mode already (its ExitPlanMode is allowed): ask it to implement in Agent mode.
@@ -2699,9 +2676,9 @@ export function App() {
           onRevisePlan={revisePlan}
           permBusy={permBusy}
           permError={permError}
-          onAllow={(scope) => void answerPerm(true, scope)}
-          onDeny={() => void answerPerm(false, "once")}
           onAnswer={(a) => void answerCorePerm(a)}
+          // The folder the core gave for this chat, never `chatDir`: that one is the opened folder while the chat's own is unknown or another folder is being opened.
+          permRoots={folders[sessionId] ? [folders[sessionId], ...diffRoots] : undefined}
           onDenyNote={
             permHere?.risk?.level
               ? () => {
