@@ -62,7 +62,7 @@ export interface AccountsOptions {
   loginTimeoutMs?: number;
 }
 
-export type LoginEvent = { cli: string; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string });
+export type LoginEvent = { cli: string; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; detail?: string });
 
 export class Accounts {
   private readonly switching = new Set<string>();
@@ -271,7 +271,10 @@ export class Accounts {
     this.logins.set(cli, { run });
     void run.done
       .then(async (out) => {
-        if (!out.ok) return emit({ cli, login_id: run.id, status: "failed", reason: out.reason });
+        if (!out.ok) {
+          if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
+          return emit({ cli, login_id: run.id, status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) });
+        }
         const who = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
         const { e, inUse } = await this.locked(cli, async () => {
           const now = await slot.read().catch(() => null);

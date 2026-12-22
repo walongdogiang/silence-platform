@@ -36,6 +36,21 @@ export function loginUrl(text: string): string | undefined {
   return text.match(/https:\/\/[^\s"'<>]+/)?.[0];
 }
 
+/** The CLI's last words about a failed login, safe to show and log: no link parameters, emails or tokens. */
+export function lastWords(output: string): string | undefined {
+  const lines = output
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const line = lines.filter((l) => /error|fail|denied|not |unable|timed out/i.test(l)).at(-1) ?? lines.at(-1);
+  return line
+    ?.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, "$1")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+    .replace(/\b(ya29\.|1\/\/|4\/)\S+|[\w-]{20,}(\.[\w-]+)*/g, "…")
+    .slice(0, 200);
+}
+
 export type LoginOutcome = { ok: true; data: Buffer } | { ok: false; reason: "cancelled" | "timeout" | "failed" | "not_found"; detail?: string };
 
 export interface LoginRun {
@@ -72,7 +87,9 @@ export function runLogin(o: {
   let killing: Promise<unknown> | undefined;
   const done = (async (): Promise<LoginOutcome> => {
     try {
-      await mkdir(dir, { recursive: true });
+      // The folder of the login file too: a CLI may only write into it, not make it (agy).
+      await mkdir(path.dirname(path.join(dir, o.fileName)), { recursive: true });
+      let said = "";
       const outcome = await new Promise<{ code: number | null; stopped?: "cancelled" | "timeout"; error?: Error }>((resolve) => {
         if (cancelled) {
           resolve({ code: null, stopped: "cancelled" });
@@ -88,6 +105,7 @@ export function runLogin(o: {
         let settled = false;
         let tail = "";
         const read = (chunk: Buffer | string) => {
+          said = (said + chunk.toString()).slice(-4000);
           if (seen || settled) return;
           tail = (tail + chunk.toString()).slice(-4000);
           const url = loginUrl(tail);
@@ -121,7 +139,11 @@ export function runLogin(o: {
         const nf = (outcome.error as NodeJS.ErrnoException).code === "ENOENT";
         return { ok: false, reason: nf ? "not_found" : "failed", detail: outcome.error.message };
       }
-      if (outcome.code !== 0) return { ok: false, reason: "failed", detail: `exit code ${outcome.code}` };
+      if (outcome.code !== 0) {
+        const words = lastWords(said);
+        // agy gives up by itself after 5 minutes.
+        return { ok: false, reason: /timed out/i.test(words ?? "") ? "timeout" : "failed", detail: words ?? `exit code ${outcome.code}` };
+      }
       const data = await readFile(path.join(dir, o.fileName)).catch(() => null);
       if (!data) return { ok: false, reason: "failed", detail: `the login wrote no ${o.fileName}` };
       const kept = o.adopt ? await o.adopt(dir, data) : data;

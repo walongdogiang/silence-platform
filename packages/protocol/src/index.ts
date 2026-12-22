@@ -558,6 +558,6 @@ export type AccountsAddParams = { cli: CliId };
 export type AccountsAddResult = { login_id: string };
 export type AccountsAddCancelParams = { cli: CliId };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
-export type AccountsLoginEvent = { cli: CliId; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string });
+export type AccountsLoginEvent = { cli: CliId; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */
 export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in";
