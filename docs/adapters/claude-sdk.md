@@ -33,6 +33,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | `setMode` | `agent` → `setPermissionMode('default')`; `plan` → `'plan'`; `ask` → giữ `'default'`, lõi trả `deny` cho mọi `write`/`edit`/`shell` có tác dụng phụ |
 | `setModel` | `query.setModel(model)` + `query.applyFlagSettings({ effortLevel })` (T-132; thiếu effort = `null`, mặc định của Claude Code); lúc start là option `effort` |
 | `close` | kết thúc iterable input, rồi `query.close()` |
+| `exited` (T-268) | vòng đọc `query` kết thúc hay ném lỗi mà lõi không gọi `close`. Đã có `init` → nối phiên đó. Chưa có `init`: đang rảnh → mở lại đúng như lúc đầu (giữ điểm cắt của rewind); chết ngay ở tin đầu → phiên mới, vì thường là phiên cũ không nối được (Claude chỉ báo khi có tin đầu, `start` không ném lỗi) |
 
 Không bao giờ dùng `acceptEdits`, `bypassPermissions`, `dontAsk`, `auto`: các mode này cho phép ở bước 4 của thứ tự đánh giá, bỏ qua `canUseTool`.
 

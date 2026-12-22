@@ -69,7 +69,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `account/rateLimits/updated` | `quota`: cửa sổ dùng nhiều nhất, `utilization` = `usedPercent / 100`, `≥ 80%` warning, `rateLimitReachedType` hoặc 100% exhausted |
 | `error` (`willRetry: false`) | `error` (`usageLimitExceeded` → `quota_exhausted`, `rateLimitExceeded` → `rate_limited`, `serverOverloaded` → `overloaded`, `unauthorized` → `auth_required`) |
 | `turn/completed` | `turn.end` (`completed` / `interrupted` / `quota` / `error`) |
-| Tiến trình thoát giữa lượt | `error backend_crashed` + `turn.end error` |
+| Tiến trình thoát giữa lượt | `error backend_crashed` + `turn.end error`; lượt kế mở lại bằng `thread/resume` (T-268) |
 
 ## Giới hạn hiện tại
 

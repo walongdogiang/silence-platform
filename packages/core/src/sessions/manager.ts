@@ -1726,27 +1726,33 @@ export class SessionManager {
 
   // ---- accounts (T-227) ------------------------------------------------------------------------
 
-  /** The chat's handle was opened before the last account switch of its CLI, or cannot be used (`Session.reopen`). */
+  /**
+   * The chat's handle cannot take the next turn: opened before the last account switch of its CLI, marked
+   * (`Session.reopen`), or its process ended by itself (T-268).
+   */
   private stale(s: Session): boolean {
-    return s.reopen === true || (s.epoch ?? 0) < (this.cliEpochs.get(s.backend) ?? 0);
+    return s.reopen === true || s.handle.exited?.() !== undefined || (s.epoch ?? 0) < (this.cliEpochs.get(s.backend) ?? 0);
   }
 
   /**
-   * Reopen a handle an account switch closed, or one that needs a new login (T-253): resume the CLI session (which also repairs a broken
-   * history), else a new one that gets the whole chat (`fresh`), with a line in the chat saying so.
+   * Reopen a handle an account switch closed, one that needs a new login (T-253), or one whose process ended (T-268):
+   * resume the CLI session (which also repairs a broken history), else a new one that gets the whole chat (`fresh`),
+   * with a line in the chat saying so.
    */
   private async reopenStale(s: Session): Promise<void> {
+    const exited = s.handle.exited?.();
     await s.handle.close().catch(() => undefined);
     const bid = await this.backendIdOf(s);
+    const resume = exited ? exited.resume : bid ? { backendSessionId: bid, fork: false } : undefined;
     let resumed = false;
-    if (bid) {
+    if (resume) {
       try {
-        s.handle = await this.startHandle(s, { backendSessionId: bid, fork: false });
+        s.handle = await this.startHandle(s, resume);
         resumed = true;
       } catch (e) {
         // Signed out: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
         if (this.startError(s, s.backend, e)?.code === "auth_required") throw e;
-        console.warn(`[core] account resume ${s.backend}: ${whyFailed(e)}`);
+        console.warn(`[core] resume ${s.backend}: ${whyFailed(e)}`);
       }
     }
     if (!resumed) {

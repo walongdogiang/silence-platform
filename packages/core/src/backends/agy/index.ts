@@ -348,6 +348,8 @@ class AgySession implements SessionHandle {
   /** Goes up when agy gets a prompt and when a turn ends: a decision asked for before that is dropped (T-263). */
   private promptGen = 0;
   private closed = false;
+  /** The process ended by itself, not by `close` (T-268). */
+  private processExited = false;
   private interrupting = false;
   /** Replayed history of `session/load` is not this turn's output. */
   private loading = false;
@@ -665,6 +667,7 @@ class AgySession implements SessionHandle {
     this.pipe?.close();
     if (this.closed) return;
     this.closed = true;
+    this.processExited = true;
     if (this.running) {
       this.emit({ type: "error", code: "backend_crashed", message: `agy acp ${reason}`, retryable: true });
       this.endTurn("error");
@@ -672,6 +675,10 @@ class AgySession implements SessionHandle {
   }
 
   // ---- SessionHandle ---------------------------------------------------------------------------
+
+  exited(): { resume?: StartOptions["resume"] } | undefined {
+    return this.processExited ? { resume: { backendSessionId: this.sessionId, fork: false } } : undefined;
+  }
 
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();

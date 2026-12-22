@@ -551,6 +551,7 @@ describe("SessionManager", () => {
         yield { type: "system", subtype: "status", status: null, permissionMode: "default" };
         outs.push(await hook("Write", { file_path: "b.txt", content: "x" }, "t1"));
         yield result;
+        await input.next(); // still running: the mode change below goes to this process (T-268)
       },
       { mode: "plan" },
     );

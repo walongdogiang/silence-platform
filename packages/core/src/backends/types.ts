@@ -195,6 +195,11 @@ export interface SessionHandle {
   contextUsage?(): Promise<ContextSnapshot>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
   models?(): Promise<BackendModel[]>;
+  /**
+   * Set once the CLI process ended by itself (not by `close`), mid-turn or idle: this handle takes no more
+   * turns (T-268). `resume` = where its replacement goes on from; missing = nothing to resume, start anew.
+   */
+  exited?(): { resume?: StartOptions["resume"] } | undefined;
   close(): Promise<void>;
 }
 
