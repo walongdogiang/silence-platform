@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../backends/types.js";
 import { ruleMatches, shellSegments, type Rule } from "../permissions/rules.js";
 import { classify, shellPattern } from "./classify.js";
-import { unwrapShell } from "./unwrap.js";
+import { raisedInner, unwrapShell } from "./unwrap.js";
 
 const PSH = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
@@ -65,5 +65,69 @@ describe("wrapped and bare commands are judged alike", () => {
 
   it("a hard block inside a wrapper stays a hard block", () => {
     expect(classify("shell", { command: `bash -lc 'rm -rf /'` }, ctx).codes).toContain("FS_DELETE_SYSTEM");
+  });
+});
+
+describe("ash -c / dash -c: the command inside raises the verdict, never lowers it (T-256)", () => {
+  const ctx = { workspace: WS, tainted: false, mcpReadOnly: false };
+  const shell = (command: string): ToolCall => ({ callId: "c", kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: WS });
+  const rule = (behavior: Rule["behavior"], specifier: string): Rule => ({ behavior, tool: "Bash", specifier, text: `Bash(${specifier})`, source: "project" }) as Rule;
+
+  it.each([
+    [`ash -c "rm -rf /c"`, "rm -rf /c"],
+    [`dash -lc 'npm test'`, "npm test"],
+    [`/bin/dash -c "ls"`, "ls"],
+    [`sh -c "ls"`, null],
+    [`dash x.sh`, null],
+    [`powershell -Command "ls"`, null],
+  ])("raisedInner(%s) → %s", (cmd, want) => {
+    expect(raisedInner(cmd)).toBe(want);
+    if (want !== null) expect(unwrapShell(cmd)).toBe(cmd);
+  });
+
+  it.each([`powershell.exe -Command 'ash -c "rm x"'`, `sh -c "ash -c 'rm x'"`])("sees through the shell around it: %s", (cmd) => {
+    expect(raisedInner(cmd)).toBe("rm x");
+    expect(ruleMatches(rule("deny", "rm:*"), shell(cmd))).toBe(true);
+    expect(ruleMatches(rule("allow", "ash:*"), shell(cmd))).toBe(false);
+    expect(shellPattern(cmd)).toBeNull();
+  });
+
+  it.each([`ash -c "rm -rf /c"`, `dash -c "rm -rf /c"`, `busybox ash -c "rm -rf /c"`, `busybox dash -c "rm -rf /c"`])("%s is a hard block", (command) => {
+    const v = classify("shell", { command }, ctx);
+    expect(v.tier).toBe("block");
+    expect(v.codes).toContain("FS_DELETE_SYSTEM");
+  });
+
+  // The outer shell and the parser read these quotes differently, so the line inside can look like a harmless `echo`.
+  it.each([
+    `ash -c 'echo a\\"; git push --force; echo a\\"'`,
+    `ash -c 'echo ";rm$IFS-rf$IFS/c;"'`,
+    `ash -c "echo '\u201d; rm -rf /c; echo \u201c'"`,
+    `ash -c 'echo ^" & del C:\\x ^"'`,
+    `ash\n-c "git status"`,
+    `dash -c "echo $X"`,
+    `dash -c "git status"`,
+  ])("%j never runs without asking", (command) => {
+    expect(["ask", "block"]).toContain(classify("shell", { command }, ctx).tier);
+  });
+
+  it("ask and deny rules match the whole line or the command inside", () => {
+    for (const b of ["ask", "deny"] as const) {
+      expect(ruleMatches(rule(b, "rm:*"), shell(`ash -c "rm -rf build"`))).toBe(true);
+      expect(ruleMatches(rule(b, "rm:*"), shell(`dash -c "ls && rm x"`))).toBe(true);
+      expect(ruleMatches(rule(b, "ash:*"), shell(`ash -c "npm test"`))).toBe(true);
+      expect(ruleMatches(rule(b, "rm:*"), shell(`ash -c "npm test"`))).toBe(false);
+    }
+  });
+
+  it("an allow rule for the shell or for the inner command alone does not cover the line", () => {
+    expect(ruleMatches(rule("allow", "ash:*"), shell(`ash -c "npm install evil"`))).toBe(false);
+    expect(ruleMatches(rule("allow", "npm test:*"), shell(`ash -c "npm test"`))).toBe(false);
+    expect(ruleMatches(rule("allow", "*"), shell(`ash -c "npm test"`))).toBe(true);
+  });
+
+  it("is never remembered as `ash *`", () => {
+    expect(shellPattern(`ash -c "npm test"`)).toBeNull();
+    expect(shellPattern(`dash -lc 'npm test'`)).toBeNull();
   });
 });

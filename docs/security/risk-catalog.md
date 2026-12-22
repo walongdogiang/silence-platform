@@ -94,6 +94,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 - Một dòng lệnh được tách tại `|`, `;`, `&&`, `||`, `&`, xuống dòng, `( )`, `{ }`. **Tầng của cả dòng = tầng cao nhất của mọi đoạn.**
 - Alias PowerShell được quy về tên gốc (`rm` → `Remove-Item`, `iwr` → `Invoke-WebRequest`, `iex` → `Invoke-Expression`…), xem `aliases` trong YAML.
 - Lớp vỏ lệnh (`sudo`, `doas`, `nohup`, `setsid`, `winpty`, `time`, `nice`, `timeout`, `env`, `command`, `exec`, `stdbuf`, `xargs`, `watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start`, `Start-Process`) được bóc ra để xét lệnh bên trong (T-239, T-240): `timeout 5 rm -rf /c`, `strace -f rm -rf /c`, `start /b cmd /c rm -rf /c` chặn như `rm -rf /c`. `sudo`/`doas` và `Start-Process -Verb RunAs` đồng thời gắn `SYSTEM_CHANGE`; `xargs`, `env -S`/`-C`, `chroot`, `strace`, `wsl`, `Start-Process`, `start` và lớp vỏ có tuỳ chọn lạ gắn `UNPARSED`.
+- `ash -c "…"` / `dash -c "…"` (cả sau `busybox`, `timeout`…) được xét cả dòng lẫn lệnh bên trong, chỉ để nâng tầng (T-256): `ash -c "rm -rf /c"` là `FS_DELETE_SYSTEM`; lệnh an toàn bên trong vẫn hỏi (`UNKNOWN_COMMAND`).
 - `git` được bóc option toàn cục (`-C dir`, `-c k=v`, `--git-dir`, `--work-tree`…) trước khi khớp luật, nên `git -C dir push` được xét như `git push` (`risk/mod.rs::git_globals`).
 - Mỗi tham số trông như đường dẫn đều được xét: ngoài workspace, secrets, policy file.
 - Nhớ quyền: chỉ lệnh đơn có mẫu (`npm install *`); mã trong `never_remember` luôn hỏi lại; tầng 3 không bao giờ được nhớ.
