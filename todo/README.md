@@ -22,6 +22,8 @@ Mã tiếp theo: T-282
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; bước đầu là phép thử ba CLI dưới tài khoản Windows ẩn · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
+
 
 
 
@@ -48,7 +50,6 @@ Mã tiếp theo: T-282
 
 
 
-- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; bước đầu là phép thử ba CLI dưới tài khoản Windows ẩn · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 - T-281 Hiển thị code và diff nhẹ hơn: Shiki và bảng diff của Studio thay Monaco; giữ tìm trong file, bỏ hai cột, minimap, gập code; thay T-087 · model: opus, build sonnet · [chi tiết](tasks/T-281-light-code-viewer.md)
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
 ## Later

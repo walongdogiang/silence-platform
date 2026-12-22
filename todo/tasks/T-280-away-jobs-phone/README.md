@@ -2,7 +2,7 @@
 id: T-280
 title: Chạy việc khi user vắng mặt (sandbox Rust) và điều khiển từ điện thoại
 type: feature
-status: todo
+status: in-progress
 area: [native, core, protocol, studio, remote, docs]
 size: L
 model: opus
