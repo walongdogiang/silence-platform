@@ -9,6 +9,18 @@ const TABS: CliId[] = ["claude", "codex", "agy"];
 /** While chats use the CLI, look again this often so Use comes back by itself. */
 const BUSY_POLL_MS = 3000;
 
+const TAB_KEY = "silence.accounts.tab";
+
+/** The tab used last. */
+function loadTab(): CliId {
+  try {
+    const v = localStorage.getItem(TAB_KEY);
+    return TABS.find((x) => x === v) ?? "codex";
+  } catch {
+    return "codex";
+  }
+}
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What the user reads when adding an account ended without one. */
@@ -49,8 +61,9 @@ function AccountRow(props: {
   busy: number;
   /** Removing it now also moves Studio to the terminal's sign-in (agy). */
   leaves?: boolean;
-  /** An action of this tab is running. */
+  /** An action of this tab is running; `switching`: it is the switch to this account. */
   working: boolean;
+  switching: boolean;
   onUse: () => void;
   onRename: (label: string) => void;
   onRemove: () => void;
@@ -61,6 +74,8 @@ function AccountRow(props: {
   const [confirming, setConfirming] = useState(false);
   const renameRef = useRef<HTMLButtonElement>(null);
   const wasNaming = useRef(false);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
 
   useEffect(() => {
     if (name !== null) wasNaming.current = true;
@@ -70,10 +85,10 @@ function AccountRow(props: {
     }
   }, [name, props.working]);
 
+  // Back to the button that asked, or Esc would no longer reach the dialog.
   useEffect(() => {
-    if (!confirming) return;
-    const tm = window.setTimeout(() => setConfirming(false), 4000);
-    return () => window.clearTimeout(tm);
+    if (wasAsking.current && !confirming) removeRef.current?.focus();
+    wasAsking.current = confirming;
   }, [confirming]);
 
   const mark = (a.label.trim()[0] ?? "?").toUpperCase();
@@ -105,9 +120,44 @@ function AccountRow(props: {
               setName(null);
             }}
           />
-          <div className="acct-name-actions">
-            <button type="button" className="btn-strong" disabled={!name.trim()} onClick={save}>{t("accounts.rename")}</button>
+          <div className="acct-actions">
             <button type="button" className="btn-light" onClick={() => setName(null)}>{t("common.cancel")}</button>
+            <button type="button" className="btn-strong" disabled={!name.trim()} onClick={save}>{t("accounts.rename")}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (confirming) {
+    const stay = () => setConfirming(false);
+    return (
+      <div
+        className="set-row acct naming"
+        data-setting={`account-${a.id}`}
+        role="group"
+        aria-label={t("accounts.remove.ask", { label: a.label })}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.stopPropagation();
+          stay();
+        }}
+      >
+        <span className="acct-mark" aria-hidden="true">{mark}</span>
+        <div className="set-row-text">
+          <div className="set-row-label">{t("accounts.remove.ask", { label: a.label })}</div>
+          <div className="set-row-desc">{t(props.leaves ? "accounts.remove.whyActive" : "accounts.remove.why")}</div>
+          <div className="acct-actions">
+            <button type="button" className="btn-light" autoFocus onClick={stay}>{t("common.cancel")}</button>
+            <button
+              type="button"
+              className="btn-light danger"
+              onClick={() => {
+                stay();
+                props.onRemove();
+              }}
+            >
+              {t("accounts.remove")}
+            </button>
           </div>
         </div>
       </div>
@@ -137,22 +187,19 @@ function AccountRow(props: {
           disabled={props.working || props.busy > 0 || a.broken}
           onClick={props.onUse}
         >
-          {t("accounts.use")}
+          {t(props.switching ? "accounts.using" : "accounts.use")}
         </button>
       )}
       <button
+        ref={removeRef}
         type="button"
-        className={confirming ? "btn-light danger" : "btn-quiet danger"}
-        title={t("accounts.remove.title")}
-        aria-label={confirming ? undefined : t("accounts.remove.label", { label: a.label })}
+        className="btn-quiet danger"
+        title={t("accounts.remove")}
+        aria-label={t("accounts.remove.label", { label: a.label })}
         disabled={props.working}
-        onClick={() => {
-          if (!confirming) return setConfirming(true);
-          setConfirming(false);
-          props.onRemove();
-        }}
+        onClick={() => setConfirming(true)}
       >
-        {confirming ? t(props.leaves ? "accounts.remove.confirmActive" : "accounts.remove.confirm") : <Trash2 size={15} aria-hidden="true" />}
+        <Trash2 size={15} aria-hidden="true" />
       </button>
     </AccountLine>
   );
@@ -163,7 +210,11 @@ export function AccountsView(props: {
   available: boolean;
   state: CliAccounts;
   working: boolean;
+  /** Id being switched to (`"shared"` = the terminal's sign-in). */
+  switchingTo?: string | null;
   copied?: boolean;
+  /** How the last action ended; right under the list it is about. */
+  notice?: ReactNode;
   onUse: (id: string) => void;
   onRename: (id: string, label: string) => void;
   onRemove: (id: string) => void;
@@ -182,7 +233,7 @@ export function AccountsView(props: {
         <AccountLine id="account-shared" mark={<Terminal size={15} />} label={t("accounts.sharedRow", { cli })} desc={s.shared.email ? t("accounts.sharedRow.who", { email: s.shared.email }) : t(s.shared.signedOut ? "accounts.sharedRow.out" : "accounts.sharedRow.desc", { cli })} active={s.shared.active}>
           {s.shared.active ? null : (
             <button type="button" className="btn-strong" aria-label={t("accounts.use.label", { label: t("accounts.sharedRow", { cli }) })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
-              {t("accounts.use")}
+              {t(props.switchingTo === "shared" ? "accounts.using" : "accounts.use")}
             </button>
           )}
         </AccountLine>
@@ -195,6 +246,7 @@ export function AccountsView(props: {
           busy={s.busy}
           leaves={Boolean(s.shared) && a.active}
           working={props.working}
+          switching={props.switchingTo === a.id}
           onUse={() => props.onUse(a.id)}
           onRename={(label) => props.onRename(a.id, label)}
           onRemove={() => props.onRemove(a.id)}
@@ -204,17 +256,18 @@ export function AccountsView(props: {
         <AccountLine id="account-unsaved" mark={(s.unsaved.email?.[0] ?? "?").toUpperCase()} label={s.unsaved.email ?? t("accounts.unsaved")} desc={t("accounts.unsaved.desc")} active />
       ) : null}
       {s.busy > 0 && (s.accounts.some((a) => !a.active) || s.shared?.active === false) ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
+      {props.notice}
       {s.login ? (
         <SettingRow id="accounts-add" wide label={t("accounts.login.title", { cli })} desc={t("accounts.login.desc")}>
           <div className="phone-code">
             {s.login.url ? <code className="phone-link">{s.login.url}</code> : <p className="set-row-desc">{t("accounts.login.starting")}</p>}
-            <div className="phone-code-actions">
+            <div className="acct-actions">
+              <button type="button" className="btn-light" onClick={props.onCancelAdd}>{t("common.cancel")}</button>
               {s.login.url ? (
-                <button type="button" className="btn-light" onClick={() => props.onCopy(s.login!.url!)}>
+                <button type="button" className="btn-strong" onClick={() => props.onCopy(s.login!.url!)}>
                   {props.copied ? t("phone.copied") : t("phone.copyLink")}
                 </button>
               ) : null}
-              <button type="button" className="btn-light" onClick={props.onCancelAdd}>{t("common.cancel")}</button>
             </div>
           </div>
         </SettingRow>
@@ -234,7 +287,16 @@ export function AccountsView(props: {
 /** Settings → Accounts (T-227.2): the saved logins of each CLI, in three tabs. Tokens never reach here. */
 export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
   const t = useT();
-  const [cli, setCli] = useState<CliId>("codex");
+  const [cli, setCliState] = useState<CliId>(loadTab);
+  const setCli = (v: CliId) => {
+    setCliState(v);
+    try {
+      localStorage.setItem(TAB_KEY, v);
+    } catch {
+      /* storage blocked: opens on Codex next time */
+    }
+  };
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const [list, setList] = useState<AccountsListResult | null>(null);
   const [loadError, setLoadError] = useState("");
   /** Last result per tab, so one CLI's message never shows under another. */
@@ -317,6 +379,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
     }
     await load();
     setWorking(false);
+    setSwitchingTo(null);
   }
 
   return (
@@ -336,7 +399,12 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
           state={state}
           working={working}
           copied={copied}
-          onUse={(id) => void act("accounts.switch", { id }, () => props.onSwitched(cli))}
+          switchingTo={switchingTo}
+          notice={msg?.cli === cli ? <p className={`set-row-desc set-notice${msg.bad ? " accounts-error" : ""}`} role={msg.bad ? "alert" : "status"}>{msg.text}</p> : null}
+          onUse={(id) => {
+            setSwitchingTo(id);
+            void act("accounts.switch", { id }, () => props.onSwitched(cli));
+          }}
           onRename={(id, label) => void act("accounts.rename", { id, label })}
           onRemove={(id) => {
             const leaves = Boolean(state.shared) && state.accounts.some((a) => a.id === id && a.active);
@@ -349,9 +417,6 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
       ) : loadError ? null : (
         <p className="set-empty">{t("phone.status.loading")}</p>
       )}
-      {msg?.cli === cli ? (
-        <p className={`set-row-desc${msg.bad ? " accounts-error" : ""}`} role={msg.bad ? "alert" : "status"}>{msg.text}</p>
-      ) : null}
       {loadError ? <p className="set-row-desc accounts-error" role="alert">{loadError}</p> : null}
     </div>
   );
