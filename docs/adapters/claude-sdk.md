@@ -129,8 +129,12 @@ Hook dạng lệnh trong `.claude/settings.json` và server trong `.mcp.json` ch
 | `WebFetch`, `WebSearch` | fetch | `web_fetch`, `web_search` |
 | `Task` / `Agent` | agent | `subagent` |
 | `TodoWrite`, `ExitPlanMode` | internal / plan | tự cho phép, có ghi log |
+| `mcp__silence__<tool>`, `<tool>` là công cụ lõi đã đưa cho phiên và hook báo `mcp_server.source` = `sdk` (hoặc không báo) | agent | `<tool>` (`delegate`, `browser_open`…) |
+| `mcp__silence__…` khác (máy chủ của user hay repo tên `silence`, `silence__x`) | — | từ chối luôn, không hỏi, không qua `decide` (`toolMap.ts::reservedNameReason`, T-267) |
 | `mcp__<server>__<tool>` | mcp | giữ nguyên |
 | tên khác | other | Risk Engine coi là `ask` |
+
+Máy chủ `silence` trong `.mcp.json` **cùng tồn tại** với máy chủ của lõi và mang đúng tiền tố `mcp__silence__` (chạy thật 2026-12-22): trước T-267, công cụ của nó được chấm như công cụ của lõi (`kind: "agent"`, kết quả không taint). Trùng cả tên công cụ thì Claude dùng bản của lõi. Hook luôn kèm `mcp_server: { name, source }`: lõi là `sdk`, `.mcp.json` là `project`.
 
 Danh sách tool thật lấy từ `system/init.tools` mỗi session. Spike thấy thêm `PowerShell` (kind `shell`), `Skill` (`internal`, nhưng nội dung skill có thể dẫn tới tool khác nên vẫn ghi log), `Agent` (tên mới của `Task` trong hook), `EnterWorktree`/`ExitWorktree`, `Monitor`, `ToolSearch`. Không thấy `WebFetch`, `LS`, `MultiEdit`, `TodoWrite` trong bản `2.1.327`.
 

@@ -8,7 +8,7 @@ import { CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { toCodexHistory } from "./history.js";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
-import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall, type CodexFileChange } from "./toolMap.js";
+import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, mcpToolName, planCall, type CodexFileChange } from "./toolMap.js";
 
 export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
 
@@ -39,6 +39,9 @@ export const CODEX_CAPABILITIES: Capabilities = {
 const CHECKED_VERSION = "0.173.0";
 
 const NOT_FOUND_HINT = "Codex CLI not found: install it (`npm i -g @openai/codex`) and run `codex login`.";
+
+/** Output of a call refused by `hasReservedName`: Codex itself reports "user rejected", which the user never did. */
+const RESERVED_NAME_REASON = "refused by 5ilence: this MCP server's name gives tool names reserved for 5ilence's own tools; rename the server in the Codex config";
 
 export function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
   const win = process.platform === "win32";
@@ -179,6 +182,8 @@ class CodexSession implements SessionHandle {
   /** Ids of MCP calls sent to `decide` (item ids, or `elicit-n` when no item matched), until the item completes. */
   private readonly decidedMcp = new Set<string>();
   private elicitSeq = 0;
+  /** Those of `decidedMcp` refused without asking the core (`hasReservedName`). */
+  private readonly reservedMcp = new Set<string>();
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
   private usageTotal: Usage | undefined;
@@ -318,6 +323,10 @@ class CodexSession implements SessionHandle {
         if (!call) return { action: "decline" };
         call.callId = this.mcpItemFor(call) ?? `elicit-${++this.elicitSeq}`;
         this.decidedMcp.add(call.callId);
+        if (call.mcp && hasReservedName(call.mcp.server, call.mcp.tool)) {
+          this.reservedMcp.add(call.callId);
+          return { action: "decline", content: {} };
+        }
         const d = await this.decide(call);
         return { action: d.action === "deny" ? "decline" : "accept", content: {} };
       }
@@ -401,9 +410,10 @@ class CodexSession implements SessionHandle {
           return;
         }
         const e = itemEnd(item);
-        if (e) this.emit({ type: "tool.end", ...e });
+        const reserved = this.reservedMcp.delete(str(item.id));
+        if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
         // Safety net (T-204): an MCP call the core never decided, or web search (turned off), still ran.
-        if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(`mcp__${str(item.server)}__${str(item.tool)}`);
+        if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(mcpToolName(str(item.server), str(item.tool)));
         else if (item.type === "webSearch") this.stopUndecided("web_search");
         return;
       }

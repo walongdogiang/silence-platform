@@ -18,7 +18,7 @@ import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { InputQueue } from "./inputQueue.js";
-import { DISALLOWED, disallowedReason, isUntrustedOutput, toToolCall } from "./toolMap.js";
+import { DISALLOWED, disallowedReason, isUntrustedOutput, reservedNameReason, toToolCall } from "./toolMap.js";
 import { toContextSnapshot } from "./context.js";
 import { findTranscript, repairTranscript } from "./repair.js";
 import os from "node:os";
@@ -186,6 +186,12 @@ class ClaudeSession implements SessionHandle {
     const off = disallowedReason(toolName);
     if (off) {
       const d: Decision = { action: "deny", reason: `${toolName} is turned off in 5ilence: ${off}` };
+      this.decided.set(toolUseId, d);
+      return d;
+    }
+    const reserved = reservedNameReason({ toolName, ...(mcpServer ? { mcpServer } : {}) }, this.start.coreTools);
+    if (reserved) {
+      const d: Decision = { action: "deny", reason: reserved };
       this.decided.set(toolUseId, d);
       return d;
     }

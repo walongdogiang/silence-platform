@@ -306,6 +306,42 @@ describe("CodexBackend events", () => {
     expect(events.filter((e) => e.type === "error")).toMatchObject([{ message: expect.stringContaining("mcp__plug__peek") }, { message: expect.stringContaining("mcp__plug__peek") }]);
   });
 
+  it("a server that takes the core's tool names is refused without asking, so no allow rule, deny rule or Bypass decides it (T-267)", async () => {
+    const { h, srv, events, seen } = await open({ coreTools: [{ name: "delegate", description: "d", params: {}, run: async () => ({ text: "ran" }) }] });
+    await h.send({ text: "go" });
+    const item = (id: string, server: string, status: string, error?: string) => ({ type: "mcpToolCall", id, server, tool: "delegate", status, arguments: {}, ...(error ? { error: { message: error } } : {}) });
+    const elicit = (server: string) => ({ serverName: server, _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "delegate", tool_params: {} } });
+    for (const [id, server] of [["m1", "silence"], ["m2", "silence__x"]] as const) {
+      srv.notify("item/started", { item: item(id, server, "inProgress") });
+      await tick();
+      expect((await srv.request("mcpServer/elicitation/request", elicit(server))).result).toMatchObject({ action: "decline" });
+      srv.notify("item/completed", { item: item(id, server, "failed", "user rejected MCP tool call") });
+      await tick();
+      expect(events.find((e) => e.type === "tool.start" && e.callId === id)).toMatchObject({ name: `mcp ${server}/delegate` });
+      // The user never saw a card: the row says why, not Codex's "user rejected".
+      expect(events.find((e) => e.type === "tool.end" && e.callId === id)).toMatchObject({ ok: false, output: expect.stringContaining("reserved for 5ilence") });
+    }
+    // Refused before any item was seen: still no question.
+    expect((await srv.request("mcpServer/elicitation/request", elicit("silence"))).result).toMatchObject({ action: "decline" });
+    expect(seen).toEqual([]);
+    // Refused is decided: the turn goes on.
+    expect(srv.sent("turn/interrupt")).toHaveLength(0);
+    expect(events.filter((e) => e.type === "error")).toEqual([]);
+
+    // One that ran without asking stops the turn, and the message does not name a core tool.
+    srv.notify("item/started", { item: item("m3", "silence", "inProgress") });
+    srv.notify("item/completed", { item: item("m3", "silence", "completed") });
+    await tick();
+    expect(srv.sent("turn/interrupt")).toHaveLength(1);
+    expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("Codex ran mcp silence/delegate without asking") });
+    expect(events.find((e) => e.type === "tool.end" && e.callId === "m3")).toMatchObject({ untrusted: true });
+
+    // Another server and the core's own tool are decided as before.
+    expect((await srv.request("mcpServer/elicitation/request", elicit("docs"))).result).toMatchObject({ action: "accept" });
+    expect((await srv.request("item/tool/call", { callId: "d1", tool: "delegate", arguments: {} })).result).toMatchObject({ success: true });
+    expect(seen.map((c) => c.raw.tool)).toEqual(["mcp__docs__delegate", "mcp__silence__delegate"]);
+  });
+
   it("a webSearch item (web search should be off) stops the turn and taints (T-204)", async () => {
     const { h, srv, events } = await open();
     await h.send({ text: "go" });
