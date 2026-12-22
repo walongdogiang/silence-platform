@@ -26,7 +26,7 @@ export function cutPoint(messages: TranscriptMessage[], keep: number, text?: str
     if (seen++ < keep) continue;
     const uuid = messages[i]!.uuid;
     if (!uuid) return null;
-    if (text !== undefined && text.trim() && !typed.trim().startsWith(text.trim()) && !redact(typed).trim().startsWith(text.trim())) return null;
+    if (text !== undefined && text.trim() && !typed.trim().startsWith(text.trim()) && !redact(typed).trim().startsWith(redact(text).trim())) return null;
     const before = [...messages.slice(0, i)].reverse().find((m) => m.uuid)?.uuid;
     return { userUuid: uuid, ...(keep > 0 && before ? { beforeUuid: before } : {}) };
   }
@@ -51,8 +51,8 @@ export interface CliCut {
 export function cliCut(records: ChatRecord[], from: number, keep: number, text?: string): CliCut | null | "mismatch" {
   const users = records.flatMap((r) => (r.type === "user" ? [r] : []));
   const picked = users.find((r) => r.turn >= from);
-  // `chat.jsonl` is redacted, the client's copy is not.
-  if (picked?.undelivered && text?.trim() && !picked.text.trim().startsWith(redact(text).trim())) return "mismatch";
+  // `chat.jsonl` is redacted (an old record maybe by fewer patterns), the client's copy is not.
+  if (picked?.undelivered && text?.trim() && !redact(picked.text).trim().startsWith(redact(text).trim())) return "mismatch";
   const first = users.find((r) => r.turn >= from && !r.undelivered);
   if (picked && !first) return null;
   const unseen = users.filter((r) => r.turn < from && r.undelivered).length;
