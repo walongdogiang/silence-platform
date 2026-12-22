@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-273
+Mã tiếp theo: T-274
 
 ## Now
 
@@ -92,6 +92,7 @@ Mã tiếp theo: T-273
 - T-270 agy chưa đăng nhập mà được giao việc qua `delegate` hoặc làm review thì chỉ báo lỗi chung; nên báo "not signed in" như thẻ lỗi của chat (`sessions/manager.ts::startError`) và như Claude/Codex. Mới thấy khi đọc code, chưa tái hiện. Phát sinh T-253 · model: sonnet
 - T-271 agy: từ chối một lệnh không phải của lõi sau khi lượt đã kết thúc thì lượt sau gửi thừa một lời nhắc "5ilence refused these calls" (`backends/agy/index.ts`, `denied`); bỏ phán quyết về muộn như công cụ của lõi đã làm (`promptGen`, T-263). Phát sinh T-263 · model: sonnet
 - T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421) · model: sonnet
+- T-273 `src/sessions/splitOnWrite.test.ts` hết giờ chờ khi chạy toàn bộ test lõi ở máy (T-265: 1 test, T-266: 5 test, các lỗi `timed out waiting for …`), chạy riêng 12/12 xanh và CI xanh: tìm chỗ chậm (git/worktree khi nhiều file test chạy song song) rồi sửa, không chỉ nâng giờ chờ. Phát sinh T-266, user chọn 2026-12-22 · model: sonnet
 
 ## Ideas
 
