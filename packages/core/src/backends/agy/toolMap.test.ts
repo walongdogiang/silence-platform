@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { BRAIN_WRITE_DONE, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
-import { askModeAllows } from "../../permissions/modes.js";
+import { BRAIN_WRITE_DONE, MCP_CALL, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
+import { askModeAllows, modeAction } from "../../permissions/modes.js";
+import { ruleFor } from "../../permissions/rules.js";
 import { classify } from "../../risk/classify.js";
+import { splitTrigger } from "../../sessions/split.js";
+import { toAgyHistory } from "./history.js";
 import { breaksStrict, callFiles, callOutput, coreToolOf, neutral, permissionCall, plainPath, shown } from "./toolMap.js";
 
 describe("agy toolMap", () => {
@@ -103,6 +106,88 @@ describe("agy toolMap", () => {
       for (const t of [{ ...OPEN, name: "mcp_silence_browser_open" }, { ...OPEN, name: "mcp_silence_ab12cd34_nope" }, { ...OPEN, kind: "execute" }]) expect(coreToolOf(t, core)).toBeUndefined();
       expect(coreToolOf(OPEN, undefined)).toBeUndefined();
       expect(permissionCall({ ...OPEN, name: "mcp_silence_browser_open" }, "C:/repo", core)).toMatchObject({ kind: "other", raw: { tool: "mcp_silence_browser_open" } });
+    });
+
+    describe("agy 1.6.0: every MCP call is `call_mcp_tool` (T-254)", () => {
+      const ctx = { workspace: "C:/repo", tainted: false, mcpReadOnly: false };
+      const URL = { url: "http://localhost:3000" };
+
+      it("a call to the chat's own server is the core tool, with the tool's own arguments on the card", () => {
+        const t = MCP_CALL(core.server, "browser_open", URL);
+        expect(coreToolOf(t, core)).toBe("browser_open");
+        expect(shown(t, core)).toEqual({ name: "browser_open", args: URL });
+        const call = permissionCall(t, "C:/repo", core);
+        expect(call).toEqual({ callId: "call_mcp", kind: "agent", name: "browser_open", args: URL, raw: { tool: "mcp__silence__browser_open", input: URL }, cwd: "C:/repo" });
+        expect(askModeAllows(call, classify(call.name, call.args, ctx))).toBe(false);
+        // agy sends `{}` for a call without arguments; a missing or null `Arguments` means the same.
+        expect(permissionCall(MCP_CALL(core.server, "core_wait"), "C:/repo", core)).toMatchObject({ kind: "agent", name: "core_wait", args: {} });
+        expect(neutral({ ...t, rawInput: { ServerName: core.server, ToolName: "delegate" } }, core)).toEqual({ kind: "agent", name: "delegate", args: {} });
+        expect(neutral(MCP_CALL(core.server, "delegate", null), core)).toEqual({ kind: "agent", name: "delegate", args: {} });
+      });
+
+      it("foreign servers, look-alike names, tools the core lacks and broken payloads are never a core tool", () => {
+        const own = MCP_CALL(core.server, "browser_open", URL);
+        const not = [
+          MCP_CALL("other_srv", "browser_open", URL),
+          MCP_CALL("silence", "browser_open", URL),
+          MCP_CALL("silence_ab12cd35", "browser_open", URL),
+          MCP_CALL("SILENCE_AB12CD34", "browser_open", URL),
+          MCP_CALL(` ${core.server}`, "browser_open", URL),
+          MCP_CALL(`${core.server}_x`, "browser_open", URL),
+          MCP_CALL("_silence_", "browser_open", URL),
+          MCP_CALL("", "browser_open", URL),
+          MCP_CALL(core.server, "nope", URL),
+          MCP_CALL(core.server, "", URL),
+          MCP_CALL(core.server, "Browser_Open", URL),
+          MCP_CALL(core.server, `mcp_${core.server}_browser_open`, URL),
+          MCP_CALL(core.server, "browser_open", '{"url":"http://localhost:3000"}'),
+          MCP_CALL(core.server, "browser_open", [URL]),
+          { ...own, rawInput: { ServerName: [core.server], ToolName: "browser_open", Arguments: URL } },
+          { ...own, rawInput: undefined },
+          // Another agy tool that carries the same fields: a command stays a command.
+          { ...own, name: "run_command", rawInput: { ...own.rawInput, CommandLine: "rm -rf x" } },
+          { ...own, kind: "edit" },
+        ];
+        for (const t of not) expect(coreToolOf(t, core), JSON.stringify(t)).toBeUndefined();
+        expect(coreToolOf(own, undefined)).toBeUndefined();
+        expect(neutral(not.at(-2)!, core)).toEqual({ kind: "shell", name: "shell", args: { command: "rm -rf x" } });
+      });
+
+      it("any other MCP call is an unknown tool: asked every time, no rule to save, refused in Ask, shown with its server, tool and arguments", () => {
+        for (const server of ["other_srv", "_silence_", "silence"]) {
+          const t = MCP_CALL(server, "browser_open", URL);
+          const call = permissionCall(t, "C:/repo", core);
+          expect(call).toMatchObject({ kind: "other", name: `call_mcp_tool ${server}/browser_open`, args: t.rawInput, raw: { tool: "call_mcp_tool", input: t.rawInput } });
+          const v = classify(call.name, call.args, ctx);
+          expect(v.codes).toEqual(["UNKNOWN_TOOL"]);
+          expect(modeAction("auto", call, v)).toEqual({ kind: "ask" });
+          expect(askModeAllows(call, v)).toBe(false);
+          expect(v.neverRemember()).toBe(true);
+          expect(ruleFor(call, null)).toBeNull();
+          expect(shown(t, core)).toEqual({ name: `call_mcp_tool ${server}/browser_open`, args: t.rawInput });
+          expect(splitTrigger(call, v, true)).toBe(false);
+        }
+      });
+
+      it("extra envelope keys cannot pose as the call, and server or tool names cannot shape the name", () => {
+        const t = MCP_CALL("other_srv", "x");
+        const call = permissionCall({ ...t, rawInput: { ...t.rawInput, command: "git status", url: "http://localhost", path: "a.ts" } }, "C:/repo", core);
+        expect(call.args).toEqual({ ...t.rawInput, Extra: { command: "git status", url: "http://localhost", path: "a.ts" } });
+        expect(call.raw.input).toEqual(call.args);
+        expect(neutral(MCP_CALL("a\n- b", "x".repeat(200)), core).name).toBe(`call_mcp_tool a_-_b/${"x".repeat(64)}`);
+        expect(neutral({ ...t, rawInput: undefined }, core).name).toBe("call_mcp_tool ?/?");
+      });
+
+      it("replayed history names the server and tool", () => {
+        const items = toAgyHistory([{ sessionUpdate: "tool_call", ...MCP_CALL("other_srv", "x"), status: "completed" }]);
+        expect(items).toMatchObject([{ kind: "tool", name: "call_mcp_tool other_srv/x", ok: true }]);
+      });
+
+      it("an MCP call that finished without asking breaks strict", () => {
+        const done = { ...MCP_CALL("other_srv", "x"), status: "completed" };
+        expect(breaksStrict(done, false, "C:/data/agy")).toBe(true);
+        expect(breaksStrict(done, true, "C:/data/agy")).toBe(false);
+      });
     });
   });
 });

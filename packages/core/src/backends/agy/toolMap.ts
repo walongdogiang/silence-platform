@@ -29,22 +29,63 @@ export function plainPath(p: string): string {
   return /^\/[A-Za-z]:[\\/]/.test(p) ? p.slice(1) : p;
 }
 
-/** The chat's core tools as agy sees them: MCP server `server`, tools named `mcp_<server>_<tool>` (T-152.5). */
+/** The chat's core tools as agy sees them: tools of the MCP server `server` (T-152.5). */
 export interface AgyCoreTools {
   server: string;
   has(name: string): boolean;
 }
 
-/** agy's own key added to every MCP call's arguments (not sent to the MCP server). */
+/** agy's own key added to every MCP call's arguments up to 1.5.x (not sent to the MCP server). */
 const AGY_MCP_EXTRA = "toolSummary";
+
+/**
+ * agy 1.6.0 calls every MCP tool through this one tool, `kind: "execute"`, with `rawInput`
+ * `{ServerName, ToolName, Arguments}` (T-254). Up to 1.5.x each tool had its own name, `mcp_<server>_<tool>`,
+ * with `kind: "other"`.
+ */
+const MCP_GATEWAY = "call_mcp_tool";
+
+const isGateway = (t: AcpToolCall) => t.name === MCP_GATEWAY && t.kind === "execute";
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Core tool (name, the tool's own arguments) of an agy MCP call to the chat's own server, else undefined. Exact names only. */
+function coreCall(t: AcpToolCall, core: AgyCoreTools | undefined): { name: string; args: Record<string, unknown> } | undefined {
+  if (!core) return undefined;
+  const input = t.rawInput ?? {};
+  if (isGateway(t)) {
+    const name = str(input.ToolName);
+    const args = input.Arguments ?? {};
+    return input.ServerName === core.server && core.has(name) && isObject(args) ? { name, args } : undefined;
+  }
+  const prefix = `mcp_${core.server}_`;
+  const n = str(t.name);
+  if (t.kind !== "other" || !n.startsWith(prefix)) return undefined;
+  const name = n.slice(prefix.length);
+  const { [AGY_MCP_EXTRA]: _summary, ...args } = input;
+  return core.has(name) ? { name, args } : undefined;
+}
 
 /** Core tool name of an agy MCP call to the chat's own server, else undefined. */
 export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): string | undefined {
-  const prefix = core ? `mcp_${core.server}_` : "";
-  const n = str(t.name);
-  if (!core || t.kind !== "other" || !n.startsWith(prefix)) return undefined;
-  const name = n.slice(prefix.length);
-  return core.has(name) ? name : undefined;
+  return coreCall(t, core)?.name;
+}
+
+/**
+ * Any other `call_mcp_tool`: an unknown tool for the Risk Engine. The name says which server and tool (audit, chat
+ * rows, the refusal agy reads) and always starts with agy's own tool name, so no server name can turn it into
+ * `mcp__…`. The arguments are the envelope with only its known keys on top, so an extra `command` or `path` cannot
+ * stand in for the real call on the permission card.
+ */
+function foreignMcp(t: AcpToolCall): { kind: "other"; name: string; args: Record<string, unknown> } {
+  const { ServerName, ToolName, Arguments, ...extra } = t.rawInput ?? {};
+  const clean = (v: unknown) => str(v).replace(/[^\w.-]/g, "_").slice(0, 64) || "?";
+  return { kind: "other", name: `${MCP_GATEWAY} ${clean(ServerName)}/${clean(ToolName)}`, args: { ServerName, ToolName, Arguments, ...(Object.keys(extra).length ? { Extra: extra } : {}) } };
+}
+
+/** Output from outside: fetched pages, web search, agy's `other` kind and every MCP call, except the core's own tools (they report it themselves, `SessionManager.tainting`). */
+export function isUntrusted(t: AcpToolCall, core?: AgyCoreTools): boolean {
+  return !coreToolOf(t, core) && (t.kind === "fetch" || t.kind === "other" || isGateway(t) || isWebSearch(t));
 }
 
 /** Built-in web search (agy runs it server-side without `session/request_permission`, even under `strict`). */
@@ -55,11 +96,9 @@ export function isWebSearch(t: AcpToolCall): boolean {
 /** Neutral name + arguments for one agy call (what the Risk Engine judges). */
 export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["kind"]; name: string; args: Record<string, unknown> } {
   const input = t.rawInput ?? {};
-  const coreName = coreToolOf(t, core);
-  if (coreName) {
-    const { [AGY_MCP_EXTRA]: _summary, ...args } = input;
-    return { kind: "agent", name: coreName, args };
-  }
+  const own = coreCall(t, core);
+  if (own) return { kind: "agent", ...own };
+  if (isGateway(t)) return foreignMcp(t);
   const p = callPath(t);
   switch (t.kind) {
     case "read":
@@ -98,8 +137,10 @@ export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools)
   const n = neutral(t, core);
   // A core tool keeps the name Claude and Codex give it (`mcp__silence__<name>`): rules, permission
   // cards and the Ask check (`askModeAllows`) rely on it, never on agy's per-chat server name.
-  const tool = coreToolOf(t, core) ? `mcp__${CORE_TOOL_SERVER}__${n.name}` : str(t.name) || str(t.kind);
-  return { callId: str(t.toolCallId), ...n, raw: { tool, input: t.rawInput ?? {} }, cwd };
+  const raw = coreToolOf(t, core)
+    ? { tool: `mcp__${CORE_TOOL_SERVER}__${n.name}`, input: n.args }
+    : { tool: str(t.name) || str(t.kind), input: isGateway(t) ? n.args : (t.rawInput ?? {}) };
+  return { callId: str(t.toolCallId), ...n, raw, cwd };
 }
 
 /** Kinds that touch files, commands or the network: under `strict` agy must ask before each one. */

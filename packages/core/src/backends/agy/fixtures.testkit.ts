@@ -72,6 +72,19 @@ export const SEARCH_WEB_DONE: AcpToolCall = {
   status: "completed",
 };
 
+/**
+ * agy 1.6.0 calls every MCP tool through its own `call_mcp_tool` (captured 2026-12-22, T-254); up to 1.5.x the
+ * tool's name was `mcp_<server>_<tool>` and `rawInput` its arguments. Permission request and updates carry the same payload.
+ */
+export const MCP_CALL = (server: string, tool: string, args: unknown = {}, id = "call_mcp"): AcpToolCall => ({
+  toolCallId: id,
+  name: "call_mcp_tool",
+  status: "pending",
+  kind: "execute",
+  title: `MCP Tool ${tool}`,
+  rawInput: { Arguments: args, ServerName: server, ToolName: tool },
+});
+
 export const OPTIONS = [
   { optionId: "allow", name: "Allow", kind: "allow_once" },
   { optionId: "deny", name: "Deny", kind: "reject_once" },

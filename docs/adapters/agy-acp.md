@@ -7,7 +7,7 @@ status: draft
 
 Interface `Backend`: [protocol.md](protocol.md). Quyết định: [ADR 0007](../adr/0007-multi-ai-orchestration.md) (Decision 1, 4, 6; kết quả kiểm ở **Đã kiểm**). Code: `packages/core/src/backends/agy/`.
 
-Kiểm trên agy 1.5.23, Windows 10. Payload lấy từ `node scripts/probes/agy-acp.mjs capture` (chạy với `PROBE_AGY_ARGS='["--gemini-dir","<thư mục>"]'` có `settings.json` `strict`).
+Kiểm trên agy 1.5.23, Windows 10 (lời gọi MCP: thêm agy 1.6.0, T-254). Payload lấy từ `node scripts/probes/agy-acp.mjs capture` (chạy với `PROBE_AGY_ARGS='["--gemini-dir","<thư mục>"]'` có `settings.json` `strict`).
 
 ## Tiến trình
 
@@ -39,7 +39,8 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | `delete`, `move` | `edit` kèm `delete: true` / `moveTo` |
 | `execute` (`run_command`) | `shell`, `args.command` = `rawInput.CommandLine` nguyên dòng (Risk Engine tự bóc vỏ, `risk/unwrap.ts`); dòng tool trong chat hiện lệnh đã bóc (`shown`) |
 | `fetch` | `web_fetch`, `args.url` |
-| `other` tên `mcp_<server của chat>_<tên>` | công cụ của lõi: `kind: "agent"`, tên trung lập, `raw.tool = mcp__silence__<tên>`, bỏ `toolSummary` (mục **Công cụ của lõi**) |
+| `execute` tên `call_mcp_tool` (agy 1.6.0), `rawInput.ServerName` đúng server của chat và `ToolName` có thật; hoặc `other` tên `mcp_<server của chat>_<tên>` (tới 1.5.x) | công cụ của lõi: `kind: "agent"`, tên trung lập, `args` = `rawInput.Arguments` (1.5.x: `rawInput` bỏ `toolSummary`), `raw.tool = mcp__silence__<tên>`, `raw.input` = `args` (mục **Công cụ của lõi**) |
+| `execute` tên `call_mcp_tool` khác (server lạ, giả tên, `Arguments` không phải object) | `kind: "other"`, tên `call_mcp_tool <server>/<tool>`, `args` = `ServerName`, `ToolName`, `Arguments` (trường lạ gom vào `Extra`); Risk Engine coi là công cụ lạ, không có "Always allow" |
 | khác (think, MCP khác…) | `kind: "other"`, tên agy; Risk Engine coi là công cụ lạ |
 
 - allow → `allow_once`. deny, `modify`, `answer`, `decide` ném lỗi → `reject_once` (ACP không chạy được input đã sửa). **Không bao giờ** chọn `allow_always`; thiếu `allow_once` thì từ chối.
@@ -51,7 +52,8 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 `StartOptions.coreTools` (`delegate`, công cụ trình duyệt) tới agy qua MCP, vì agy chỉ gọi MCP do nó tự chạy. Kiểm thật agy 1.5.25 (probe `mcp`, `agy.live.test.ts`):
 - **Cầu nối:** `session/new` và `session/load` khai một máy chủ MCP stdio: `process.execPath packages/core/bridge/agy-mcp-bridge.mjs`, env `ELECTRON_RUN_AS_NODE=1` (lõi chạy trong utility process của Electron), `SILENCE_CORE_PIPE`, `SILENCE_CORE_TOKEN`. Cầu nối không tự chạy gì: `tools/list`, `tools/call` chuyển về lõi qua named pipe (Windows) hoặc Unix socket trong thư mục tạm 0700, không cổng mạng ([threat-model.md](../threat-model.md)). Code: `coreToolPipe.ts` (`CoreToolPipe`), `index.ts::coreServers`.
 - **Tên server** `silence_<8 hex băm từ mã chat>`: cố định theo chat (lịch sử agy vẫn đúng sau khi mở lại) và repo không đoán được. agy nạp MCP do repo khai qua plugin (`.agents/plugins/<tên>/mcp_config.json`), nên một tên cố định sẽ để repo giả công cụ lõi để được duyệt kiểu `agent`.
-- **Duyệt:** agy gửi `session/request_permission` trước mỗi lệnh MCP (`rawInput` = tham số + `toolSummary` agy tự thêm). Adapter gọi `decide` (bảng trên) rồi để lại một **vé** trong pipe (cho, hoặc từ chối kèm lý do), và luôn trả `allow_once`. Cầu nối gọi về: lõi chỉ chạy khi khớp vé (tên + các tham số công cụ khai), mỗi vé một lần; vé từ chối trả `denied by 5ilence: <lý do>` (lỗi) mà không chạy gì → model đọc lý do ngay trong lượt như Claude/Codex, không tốn lần gửi lại lý do. Thiếu token, thiếu vé, lệch tham số → không chạy. Vé chưa dùng bị xoá khi hết lượt.
+- **Dạng lời gọi:** agy 1.6.0 đọc mô tả công cụ ở `<thư mục agy>/antigravity-cli/mcp/<server>/<tool>.json` (xin quyền `read`), rồi gọi mọi MCP qua công cụ chung `call_mcp_tool` với `rawInput` `{ServerName, ToolName, Arguments}` (bắt payload thật 2026-12-22, T-254). Tới 1.5.x mỗi công cụ có tên riêng `mcp_<server>_<tool>`, `rawInput` = tham số + `toolSummary` agy tự thêm. Adapter nhận cả hai, so tên server và công cụ chính xác từng ký tự (`toolMap.ts::coreCall`).
+- **Duyệt:** agy gửi `session/request_permission` trước mỗi lệnh MCP. Adapter gọi `decide` (bảng trên) rồi để lại một **vé** trong pipe (cho, hoặc từ chối kèm lý do), và luôn trả `allow_once`. Cầu nối gọi về: lõi chỉ chạy khi khớp vé (tên + các tham số công cụ khai), mỗi vé một lần; vé từ chối trả `denied by 5ilence: <lý do>` (lỗi) mà không chạy gì → model đọc lý do ngay trong lượt như Claude/Codex, không tốn lần gửi lại lý do. Thiếu token, thiếu vé, lệch tham số → không chạy. Vé chưa dùng bị xoá khi hết lượt.
 - **Trần ~180 s:** agy huỷ lệnh MCP sau khoảng 3 phút (`notifications/cancelled` "context deadline exceeded"); `notifications/progress` không kéo dài được. Lệnh lõi chạy quá 150 s được treo lại: câu trả lời báo "still running (id …)", agy gọi `core_wait {id}` (chỉ agy có) để chờ tiếp tối đa 150 s mỗi lần. `core_wait` không qua `decide`: nó không chạy gì mới, chỉ lấy kết quả lệnh đã duyệt.
 - **Sự kiện:** `tool.start`/`tool.end` của công cụ lõi mang tên trung lập; `untrusted` không suy theo `kind` (lõi taint theo kết quả `run`, `SessionManager.tainting`).
 - Không khai cầu nối ở `listModels`, `history`, lệnh thử `strict` và phiên con của `delegate` (không có `coreTools`).
@@ -63,7 +65,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | `session/update` `agent_message_chunk` | `text.delta`; gom thành `message` trước mỗi lệnh công cụ và cuối mỗi prompt |
 | `agent_thought_chunk` | `thinking.delta` |
 | `tool_call` / `tool_call_update` lần đầu | `tool.start` (tên trung lập như bảng trên) |
-| `tool_call_update` `completed` / `failed` | `tool.end` (`output` từ `content` hoặc `rawOutput`, `files` cho sửa file; `fetch`/`search_web`/khác: `untrusted`) |
+| `tool_call_update` `completed` / `failed` | `tool.end` (`output` từ `content` hoặc `rawOutput`, `files` cho sửa file; `fetch`/`search_web`/`call_mcp_tool` không phải của lõi/khác: `untrusted`, `toolMap.ts::isUntrusted`) |
 | Kết quả `session/prompt` `usage` | gộp qua các prompt gửi lý do, phát một `usage` (`usdKind: "none"`) cuối lượt |
 | `stopReason` | `end_turn` → `completed`, `cancelled` → `interrupted`, `max_tokens`/`max_turn_requests` → `max_turns`, khác → `error` |
 | `session/prompt` lỗi | `error` (quota → `quota_exhausted` + `turn.end quota`; đăng nhập → `auth_required`) |
@@ -74,6 +76,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 ## Giới hạn hiện tại
 
 - Giao agy sửa file qua `delegate` (agy làm phiên con có quyền sửa): hoãn (ADR 0007 Decision 10, T-136). agy làm AI chính của chat có đủ công cụ của lõi (T-152.5).
+- agy 1.6.0 đọc file mô tả trước khi gọi một công cụ lõi. File đó nằm ngoài workspace nên lõi hỏi (`FS_OUTSIDE_WS`, kể cả ở Auto, không có "Always allow"); chat không người trông thì từ chối. Bỏ lượt hỏi này là nới quyền, chưa quyết (T-254 → Phát sinh).
 - Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Không có `contextUsage` (agy có `usage_update` `used`/`size`), fork, ảnh, báo quota.
 - Model + mức suy nghĩ (T-132, thử agy 1.5.23): `configOptions` của `session/new` có `model` và `thought_level` (low/medium/high/xhigh, không có max); `setModel` gửi `session/set_config_option` chỉ khi giá trị đổi, thiếu = giá trị phiên mới bắt đầu. Danh sách chỉ có trên phiên: `AgyBackend.listModels` mở `session/new` ở thư mục tạm (không prompt) rồi `session/close`.
 - Không dùng mode ACP của agy: mode `plan` ghi file kế hoạch vào thư mục agy rồi chờ phản hồi, không phải chế độ chỉ đọc. Ask/Plan do lõi cưỡng chế qua `decide`.
