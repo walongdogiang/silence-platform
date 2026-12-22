@@ -1228,6 +1228,7 @@ export function App() {
           reason: ev.reason,
           risk: ev.risk,
           ...(ev.preview ? { preview: ev.preview } : {}),
+          ...(ev.edit_path ? { edit_path: ev.edit_path } : {}),
           // The core refuses a countdown card on its own and sends nothing: stop counting it as waiting then (T-177).
           ...(ev.risk?.countdown_s ? { expiresAt: Date.now() + ev.risk.countdown_s * 1000 } : {}),
         });

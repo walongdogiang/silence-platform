@@ -57,7 +57,8 @@ export type ClientEvent =
   | { type: "thinking"; text: string }
   | { type: "tool_start"; call_id: string; name: string; input: unknown }
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview }
+  /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). */
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
   /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
   | { type: "question"; request_id: string; questions: Question[] }
@@ -496,7 +497,7 @@ const UNATTENDED_REASON = "needs human approval; the call was logged for review.
 /** `D:/w/src/a.ts` → `src/a.ts` inside the session folder; outside it stays absolute. */
 function displayPath(cwd: string, file: string): string {
   const rel = path.relative(cwd, file);
-  return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : file;
+  return rel && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : file;
 }
 
 function toMode(m: unknown): Mode {
@@ -2728,6 +2729,7 @@ export class SessionManager {
     // The card shows the file and its diff instead of the raw tool input.
     const change = call.kind === "write" || call.kind === "edit" ? await this.changeOf(s, call) : null;
     const preview: FilePreview | null = change ? { ...change, path: displayPath(s.cwd, change.path) } : null;
+    const editPath = preview?.path ?? this.editedInside(s, call);
     const risk = {
       ...v.toRisk(pattern ?? undefined),
       level,
@@ -2763,7 +2765,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
     });
@@ -3449,6 +3451,13 @@ export class SessionManager {
     await this.o.log.append(s.id, { type: "decision", callId: call.callId, tool: call.raw.tool, tier, codes, action, by });
     const p = typeof call.args.path === "string" ? call.args.path : undefined;
     await this.o.audit.append({ session: s.id, kind: "decision", tool: call.name, ...(p ? { path: p } : {}), detail: { tier, level, codes, action, by, mode: this.modeOf(s), ...(s.remoteTurn ? { remote: true } : {}), callId: call.callId, ...extra } });
+  }
+
+  /** The file `call` writes or edits, relative to the chat's folder; null for other calls and for a file outside it (T-276). */
+  private editedInside(s: Session, call: ToolCall): string | null {
+    if ((call.kind !== "write" && call.kind !== "edit") || typeof call.args.path !== "string" || !call.args.path) return null;
+    const shown = displayPath(s.cwd, path.resolve(s.cwd, call.args.path));
+    return path.isAbsolute(shown) ? null : shown;
   }
 
   /** What a write/edit changes (absolute path); null when unknown, unchanged or too large. */

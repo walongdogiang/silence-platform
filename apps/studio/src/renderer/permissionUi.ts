@@ -117,16 +117,6 @@ export function scopeHint(risk: { source?: string; allow_rule?: string }, t: T):
   return risk.source === "verify" ? t("perm.saveHintVerify") : t("perm.saveHint", { rule: risk.allow_rule ?? "" });
 }
 
-/**
- * The file a write/edit card is about, or null for any other card (T-219): from the preview, else from the
- * exact-file deny rule. The core sends no preview for a Codex or agy edit, a notebook or a big file, but names
- * the file in `deny_rule` for every CLI: `Edit(./src/a.ts)`, relative to the chat's folder (`ruleFor` in
- * packages/core/src/permissions/rules.ts).
- */
-export function permEditPath(perm: Perm): string | null {
-  return perm.preview?.path ?? perm.risk?.deny_rule?.match(/^Edit\(\.\/(.+)\)$/)?.[1] ?? null;
-}
-
 /** Short name of what a card asked for, for the receipt line: first command line, the file, or the tool. */
 export function permTarget(perm: Perm): string {
   const c = (perm.input as { command?: unknown } | null | undefined)?.command;

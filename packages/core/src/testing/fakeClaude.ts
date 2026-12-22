@@ -14,6 +14,8 @@
 //            "Fake reply: I may not edit that file." (or "Fake reply: edited." if it was allowed);
 //   "edit-files" → edits README.md, then creates `new-note.md` (T-219; both ask in Manual mode), then says
 //            "Fake reply: README.md edited, new-note.md not created." (what each call got);
+//   "edit-blind" → edits `app/[id]/page.tsx` with text the file does not hold, so the card has no preview,
+//            like a Codex or agy edit (T-276);
 //   "chat-file" → reads and then writes this chat's own folder (`chat.jsonl`), then reads another chat's folder
 //            (T-226); says "Fake reply: own chat read, writing it refused, another chat refused." (what each call got);
 //   "signed-out" → fails as not signed in, again and again in the process that said it first (it keeps the old
@@ -195,6 +197,14 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "ok", denied(out));
       }
       yield* say(`Fake reply: ${got.join(", ")}.`, `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
+    if (/\bedit-blind\b/i.test(text)) {
+      const { id, out } = await hook("Edit", { file_path: path.join(options.cwd ?? "", "app", "[id]", "page.tsx"), old_string: "not in the file", new_string: "x" });
+      if (out.continue === false) return yield result("tool_use");
+      if (splitStop(out)) return yield* moveFirst(text, id, out, n);
+      yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "ok", denied(out));
+      yield* say(denied(out) ? "Fake reply: page not edited." : "Fake reply: page edited.", `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     if (/\bchat-file\b/i.test(text)) {

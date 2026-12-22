@@ -6,7 +6,6 @@ import { useRiskText, useT, type T } from "../i18n";
 import type { Perm } from "../models";
 import {
   alwaysAllowText,
-  permEditPath,
   permKeyAction,
   permLayout,
   permMarks,
@@ -357,8 +356,7 @@ export function PermissionCard(props: {
   const [menu, setMenu] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const Icon = headIcon(props.perm);
-  const editPath = permEditPath(props.perm);
-  const target = editPath ? vscodeTarget(editPath, props.roots ?? []) : null;
+  const target = props.perm.edit_path ? vscodeTarget(props.perm.edit_path, props.roots ?? []) : null;
   const title = props.perm.preview ? permHead(props.perm, t) : (first?.title ?? permHead(props.perm, t));
   const tool = risk.source && risk.source !== "agent" ? `${props.perm.name} · ${t(`perm.source.${risk.source}`)}` : props.perm.name;
   const more = shown.slice(1);

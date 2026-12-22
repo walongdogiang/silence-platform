@@ -81,11 +81,25 @@ describe("fake Claude for Studio e2e", () => {
     for (const [file, before, decision] of [["README.md", "# e2e\n", "allow_once"], ["new-note.md", "", "deny"]] as const) {
       const perm = await t.next((e) => e.type === "permission");
       if (perm.type !== "permission") throw new Error("unreachable");
-      expect(perm).toMatchObject({ preview: { path: file, before }, risk: { deny_rule: `Edit(./${file})` } });
+      expect(perm).toMatchObject({ preview: { path: file, before }, edit_path: file, risk: { deny_rule: `Edit(./${file})` } });
       await t.client.call("session.permission", { session_id: t.sid, request_id: perm.request_id, decision });
     }
     expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
     expect(t.tokens()).toContain("Fake reply: README.md edited, new-note.md not created.");
+  });
+
+  it("edit-blind asks without a preview and without an exact-file rule; the card still names its file (T-276)", async () => {
+    const t = await setup();
+    await t.client.call("session.set_permission", { session_id: t.sid, permission: "manual" });
+    await t.say("edit-blind");
+    const perm = await t.next((e) => e.type === "permission");
+    if (perm.type !== "permission") throw new Error("unreachable");
+    expect(perm.edit_path).toBe("app/[id]/page.tsx");
+    expect(perm.preview).toBeUndefined();
+    expect(perm.risk).not.toHaveProperty("deny_rule");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: perm.request_id, decision: "deny" });
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: page not edited.");
   });
 
   it("replies, stops a slow command on Stop, and the next turn still works", async () => {

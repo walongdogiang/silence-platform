@@ -6,7 +6,6 @@ import {
   expiredPermText,
   alwaysAllowText,
   blockedStep,
-  permEditPath,
   permKeyAction,
   permMarks,
   permLayout,
@@ -105,17 +104,6 @@ describe("permission card helpers", () => {
     expect(permTarget({ ...p, input: {}, preview: { path: "src/a.py", before: "", after: "" } })).toBe("src/a.py");
     expect(permTarget({ ...p, name: "mcp__db__query", input: { sql: "x" } })).toBe("mcp__db__query");
     expect(permTarget({ ...p, input: { command: "x".repeat(100) } })).toHaveLength(72);
-  });
-
-  it("the file of a write/edit card: from the preview, else the exact-file deny rule; none for other cards (T-219)", () => {
-    const p = (extra: Partial<Perm>, deny_rule?: string): Perm => ({ session_id: "s", request_id: "r", name: "x", reason: "", input: {}, risk: { tier: "ask", reasons: [], level: "caution", deny_rule }, ...extra });
-    expect(permEditPath(p({ preview: { path: "src/a.py", before: "", after: "x" } }, "Edit(./src/a.py)"))).toBe("src/a.py");
-    // Codex and agy edits come without a preview.
-    expect(permEditPath(p({ name: "fileChange", input: { itemId: "i", change: { path: "D:\\w\\src\\a (1).ts" } } }, "Edit(./src/a (1).ts)"))).toBe("src/a (1).ts");
-    expect(permEditPath(p({ name: "Read", input: { file_path: ".env" } }, "Read(./.env)"))).toBeNull();
-    expect(permEditPath(p({ name: "Bash", input: { command: "echo x > a.ts" } }, "Bash(echo x > a.ts)"))).toBeNull();
-    expect(permEditPath(p({ name: "mcp__db__query" }, "mcp__db__query"))).toBeNull();
-    expect(permEditPath(p({}))).toBeNull();
   });
 
   it("keys: Enter allows (not red, not on a button, never while typing), 1/2 pick a scope, Esc denies", () => {
