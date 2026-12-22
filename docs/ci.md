@@ -13,6 +13,8 @@ code:
 
 - CI chạy trên mọi PR, base là `main` hay nhánh khác (PR xếp chồng cũng có CI):
   - `ci.yml` chạy trên **mọi** PR, kể cả PR chỉ đổi `docs/` hay `*.md`, để luôn có `ci-ok` (cổng merge `scripts/pr-merge.mjs` cần nó). `tsc` và `vitest` của lõi + Studio (job `studio`) chạy khi có file ngoài `docs/` và `*.md` (bộ lọc `code`) hoặc đụng file docs mà test TS đọc (bộ lọc `studio_docs`, hiện là `docs/security/risk-catalog.md`), còn lại là skipped. Check tổng `ci-ok` đỏ khi có job hỏng hoặc bị huỷ. File trong `docs/` hoặc `*.md` mà test TS đọc thì thêm vào `studio_docs`.
+  - Job `studio-e2e` (Playwright, lâu nhất) chạy khi có file khớp bộ lọc `code`, chia hai máy bằng `matrix.shard`; `fail-fast: false` để cả hai nửa cùng báo hết lỗi. Thêm máy: sửa danh sách `shard` và số sau dấu `/`.
+  - PR không bắt buộc cập nhật theo `main` trước khi merge (ruleset không bật "up to date"): chỉ kéo `main` về khi có xung đột. Lỗi do hai PR ghép lại lộ ra ở lượt CI của `main`; `pr-merge.mjs` in cảnh báo khi lượt gần nhất của `main` đỏ.
   - pnpm: `pnpm/action-setup` (≥ v6.1, cần cho pnpm 12) cài đúng bản trong `packageManager`, rồi `pnpm install --frozen-lockfile`. Từ pnpm 11, lockfile có thêm phần ghi chính pnpm (bản + mã toàn vẹn); nhánh cũ rebase bị xung đột `pnpm-lock.yaml` thì lấy bản của `main`, chạy `pnpm install`, commit kết quả (T-170).
   - `cache-cleanup.yml`: PR đóng thì xoá cache của PR đó.
   - `docs-check.yml`: rule `.claude/rules` hợp lệ, frontmatter docs hợp lệ.

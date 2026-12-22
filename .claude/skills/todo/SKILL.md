@@ -10,7 +10,7 @@ argument-hint: "[add <mô tả> | done | log | resume T-xxx | release | doctor]"
 - `todo/tasks/T-xxx-slug.md` — chi tiết việc (mẫu: `todo/tasks/_template.md`). Việc ở Later/Next cần hơn ~5 dòng mô tả mới có file; việc vào **Now** thì luôn có file.
 - `todo/tasks/T-xxx-slug/` — thư mục **việc cha**: `README.md` (mẫu `_template-parent.md`) và các file việc con `T-xxx.k-slug.md`.
 - [`reference.md`](reference.md) — đọc trước khi: xử lý dòng `[todo] …` về sự kiện của hook, ghi sự kiện tay, làm master (**Điều phối giữa các phiên**); **Chuyển giao**; **Việc cha / việc con**; **Bỏ việc**.
-- `todo/DONE.md` — nhật ký việc đã xong, mới nhất ở trên. `todo/tasks/archive/` — file của việc đã xong.
+- `todo/tasks/archive/` — file của việc đã xong. Tra việc đã xong (kể cả việc một dòng, không có file): `git log origin/main --oneline --grep=T-xxx`, dòng commit có số PR. `todo/DONE.md` là nhật ký cũ tới 2026-12-22, **không ghi thêm** (mọi PR cùng sửa nó nên cứ một PR merge là các PR khác xung đột và chạy lại CI).
 - **Sổ giữ việc** `scripts/todo-claims.mjs` (file `todo-claims.json` trong thư mục git chung, mọi worktree dùng chung, không commit): phiên nào đang giữ việc nào.
 - Hook SessionStart (`scripts/todo-brief.mjs`) nạp sẵn: `[todo] Phiên này: <id>`, việc ở Now và ai giữ, việc tiếp theo kèm gợi ý model và effort. Hook UserPromptSubmit cập nhật lần hoạt động cuối và báo khi việc của phiên này đã bị chuyển sang chat khác.
 
@@ -37,12 +37,12 @@ Dạng dòng trong mục lục:
 
 ## Nguyên tắc
 
-- Chỉ đọc `todo/README.md` rồi **đúng file của việc đang bàn**. Không mở các file task khác, không đọc `DONE.md` trừ khi cần tra lại.
+- Chỉ đọc `todo/README.md` rồi **đúng file của việc đang bàn**. Không mở các file task khác.
 - **Một phiên một việc; một việc một phiên.** Việc do phiên khác giữ thì không đụng (kể cả file task của nó); nói với user việc đó đang ở chat nào và hỏi có muốn **Chuyển giao** không. Không bao giờ tự lấy việc, kể cả khi phiên kia im lâu.
 - Không tự xếp lại Next, không tự chuyển việc giữa các nhóm, không tự thêm/đóng việc khi user chưa nói: đề xuất kèm lý do rồi chờ user chọn rõ (AGENTS.md → Tự chủ).
 - Mã `T-xxx` cố định, không dùng lại. Thứ tự ưu tiên là **vị trí** trong Next.
 - File task link tới docs/ADR/backlog, không chép lại nội dung.
-- Sửa `todo/` theo quy trình Git của repo. Thay đổi `todo/` của một việc (chuyển sang Now, tick, đóng) đi **trong PR của chính việc đó**; chỉ thêm/xếp việc (không làm ngay): chat đang làm một việc → gom vào PR của việc đó; chat không làm việc nào → PR `chore/todo-…` riêng, tự merge khi CI xanh, báo một dòng.
+- Sửa `todo/` theo quy trình Git của repo. Thay đổi `todo/` của một việc (chuyển sang Now, tick, đóng) đi **trong PR của chính việc đó**; chỉ thêm/xếp việc (không làm ngay): chat đang làm một việc và **chưa mở PR** → gom vào PR của việc đó; đã mở PR → PR `chore/todo-…` riêng (CI ~30 giây; thêm commit vào PR code thì chạy lại cả CI); chat không làm việc nào → PR `chore/todo-…` riêng, tự merge khi CI xanh, báo một dòng.
 - Trình bày cho user (việc tiếp theo, review đóng việc, dọn worktree, báo xong) theo **thẻ** trong [`cards.md`](cards.md): cùng khung, cùng thứ tự mục.
 - **Dọn worktree** (hook đầu phiên in "Thư mục worktree có thể dọn"): chạy `node scripts/worktree-clean.mjs` (thêm `--dry-run` để chỉ xem), không hỏi, rồi báo một dòng `Đã dọn: …`. Script tự xoá thư mục + nhánh local khi đạt **cả 3** (T-167):
   1. Sạch: `git status --porcelain` rỗng (file ignored không tính).
@@ -65,7 +65,7 @@ LATER 13 việc · IDEAS 1
 ```
 
 - Ai giữ việc: `node scripts/todo-claims.mjs list`. Việc ở Now hiện `phase`, thanh tiến độ = tiêu chí đã tick / tổng (5 ô), PR, phiên giữ. Việc ở Next hiện `type`, `size`, model và effort gợi ý (**Model và effort**).
-- `pr` có số → `gh pr view <n> --json state,statusCheckRollup`, ghi ngắn (mở / CI xanh / CI đỏ / đã merge).
+- Việc có `branch` → `gh pr list --head <branch> --state all --json number,state,statusCheckRollup`, ghi ngắn (mở / CI xanh / CI đỏ / đã merge).
 - Sau bảng tối đa 3 dòng **Gợi ý**, chỉ những dòng có thật: việc tiếp theo nên làm và lý do; việc vừa hết bị chặn; việc ở Now mà phiên giữ im hơn 2 ngày hoặc không ai giữ → hỏi làm tiếp ở đây hay thôi; việc có hơn ~7 tiêu chí → đề xuất tách.
 
 ## Việc tiếp theo
@@ -95,9 +95,9 @@ design → plan → ⛔ CỔNG DUYỆT → build → verify → PR → CI xanh �
 | `design` | Hiểu vấn đề, đọc code, đưa phương án a/b/c | Đọc trước, Bối cảnh, Tái hiện (fix) / Thiết kế (feature, research), Câu hỏi mở |
 | `plan` | Chia bước nhỏ, mỗi bước có file → hàm và cách kiểm | Kế hoạch, Tiêu chí xong |
 | `build` | Code theo từng bước | Tick bước, Phát sinh, Nhật ký |
-| `verify` | Chạy kiểm của từng tiêu chí, mở PR, theo CI | Tick tiêu chí kèm kết quả, `pr` |
+| `verify` | Chạy kiểm của từng tiêu chí, mở PR, theo CI | Tick tiêu chí kèm kết quả (trước khi mở PR) |
 
-**Cổng duyệt** là lần hỏi user duy nhất của một việc: đưa ra phương án đã chọn (hoặc a/b/c nếu còn chọn), Kế hoạch và Tiêu chí xong trong một tin. Trình bày bằng thẻ **Cổng duyệt** (`cards.md` → 6): có **Cách giải quyết** bằng lời thường và dòng model · effort cho pha code (vd `Code: Sonnet · medium`). Câu hỏi mở phải hết trước cổng. User duyệt = đồng ý cho agent, **riêng việc này**: commit trên nhánh của việc, push nhánh đó, mở PR vào `main`, sửa CI, squash merge khi CI xanh và mọi tiêu chí không phải `(user)` đã tick.
+**Cổng duyệt** là lần hỏi user duy nhất của một việc: đưa ra phương án đã chọn (hoặc a/b/c nếu còn chọn), Kế hoạch và Tiêu chí xong trong một tin. Trình bày bằng thẻ **Cổng duyệt** (`cards.md` → 6): có **Cách giải quyết** bằng lời thường và dòng model · effort cho pha code (vd `Code: Sonnet · medium`). Câu hỏi mở phải hết trước cổng. User duyệt = đồng ý cho agent, **riêng việc này**: commit trên nhánh của việc, push nhánh đó, mở PR vào `main`, sửa CI, squash merge khi CI xanh và mọi tiêu chí không phải `(user)` / `(CI)` đã tick.
 
 Sau cổng, **chỉ dừng lại hỏi** khi:
 - cần một quyết định sản phẩm mà Thiết kế chưa chốt;
@@ -155,7 +155,7 @@ Viết ở `plan`, duyệt ở cổng. Mỗi dòng: `hành vi — kiểm: \`lệ
 
 - Dòng `(user)`: user tự kiểm tay (vd chạy thử trên Studio thật). Không chặn merge; gom lại thành danh sách ngắn trong tin cuối. Chỉ `(user, chặn)` mới chặn merge.
 - Tick **chỉ khi đã chạy kiểm**, ghi kết quả ngay trên dòng: `- [x] vitest Studio xanh — kiểm: \`pnpm --filter @silence/studio test\` → 214 pass`. Không tick theo suy đoán.
-- Dòng "test lõi xanh" (toàn bộ `@silence/core test`) tick bằng CI: mở PR khi các tiêu chí khác đã tick, rồi tick dòng này kèm `ci-ok` xanh của PR (`AGENTS.md` → Test theo phạm vi).
+- Dòng `(CI)`: chỉ CI kiểm, vd toàn bộ test lõi hay toàn bộ e2e (`AGENTS.md` → Test theo phạm vi). **Để trống, không quay lại tick**: PR chỉ merge được khi `ci-ok` xanh nên đã merge = đạt. Commit chỉ để tick làm CI chạy lại từ đầu.
 - Không có dòng "PR đã merge": việc được đóng ngay trong PR (xem **Đóng việc**).
 
 ## Trong lúc làm
@@ -169,7 +169,7 @@ Viết ở `plan`, duyệt ở cổng. Mỗi dòng: `hành vi — kiểm: \`lệ
 
 | Tín hiệu | Làm |
 |---|---|
-| Mọi tiêu chí (trừ `(user)`) đã tick, CI xanh | **Đóng việc** trong PR rồi squash merge |
+| Mọi tiêu chí (trừ `(user)`, `(CI)`) đã tick | **Đóng việc** ngay trong commit đầu, mở PR, squash merge khi CI xanh |
 | Hơn ~7 tiêu chí, hoặc qua hơn 3 phiên chưa xong | Đề xuất tách thành nhiều việc, mỗi việc một PR |
 | Phiên dài, ngữ cảnh đã nặng, hoặc user sắp đóng chat | Kết thúc **phiên**, không phải việc: **Ghi nhật ký**, commit dở dang lên nhánh nếu có, nhắc user mở chat mới và gõ `/todo resume T-xxx` |
 
@@ -201,15 +201,14 @@ Thêm vào cuối **Nhật ký**, cập nhật `updated`. Chỉ ghi điều mà 
 
 User nói "xong" / "đóng" → trước tiên trình bày thẻ **Review đóng việc** (`cards.md` → 2): tiêu chí, còn dở, rủi ro nếu đóng, Phát sinh, kết luận nên/chưa nên đóng. Chỉ đóng khi user chọn. Luồng tự động sau cổng duyệt (mọi tiêu chí đã tick) không dừng hỏi; review gộp vào thẻ Báo xong.
 
-Làm **trong PR của việc**, trước khi merge, khi mọi tiêu chí (trừ `(user)`) đã tick:
+Làm **trong commit đầu của việc, trước khi mở PR**, khi mọi tiêu chí (trừ `(user)`, `(CI)`) đã tick. An toàn vì việc chỉ thành "đã đóng" trên `main` khi PR merge, tức CI đã xanh:
 
 1. Xoá dòng khỏi `todo/README.md`.
-2. Thêm lên đầu `todo/DONE.md`: `YYYY-MM-DD · T-xxx Tên việc · PR #n · [chi tiết](tasks/archive/…)`.
-3. Đặt `status: done`, chuyển file vào `todo/tasks/archive/`.
-4. **Phát sinh** có mục → đề xuất thêm vào Later, chờ user chọn (không tự thêm; riêng mục `[kit]` thì ghi thẳng, xem **Nguyên tắc**). User đã chọn trước merge → thêm ngay trong PR này; chọn sau merge → theo luật thêm/xếp việc ở **Nguyên tắc**.
-5. Commit, push, PR, merge theo skill `task-git` (merge chỉ qua `scripts/pr-merge.mjs`); rồi `node scripts/todo-claims.mjs release T-xxx`.
-6. Tin cuối: thẻ **Báo xong** (`cards.md` → 4) — PR đã merge, việc user cần làm (kiểm `(user)`, pull thư mục chính khi hook/settings/skill đổi), việc vừa hết bị chặn, Phát sinh chờ chọn. **Bảng** chỉ khi user hỏi.
+2. Đặt `status: done`, chuyển file vào `todo/tasks/archive/`. Không ghi số PR và kết quả CI vào `todo/`: chỉ biết sau khi mở PR, ghi thêm là CI chạy lại. Tiêu đề PR phải có `T-xxx` để tra lại được.
+3. **Phát sinh** có mục → đề xuất thêm vào Later, chờ user chọn (không tự thêm; riêng mục `[kit]` thì ghi thẳng, xem **Nguyên tắc**). User đã chọn trước khi mở PR → thêm ngay trong PR này; chọn sau đó → theo luật thêm/xếp việc ở **Nguyên tắc**.
+4. Commit, push, PR, merge theo skill `task-git` (merge chỉ qua `scripts/pr-merge.mjs`); rồi `node scripts/todo-claims.mjs release T-xxx`.
+5. Tin cuối: thẻ **Báo xong** (`cards.md` → 4) — PR đã merge, việc user cần làm (kiểm `(user)`, pull thư mục chính khi hook/settings/skill đổi), việc vừa hết bị chặn, Phát sinh chờ chọn. **Bảng** chỉ khi user hỏi.
 
-Việc không có PR (user nói xong) → bước 1–3 qua một PR `chore/todo-…`, rồi release.
+Việc không có PR (user nói xong) → bước 1–3 qua một PR `chore/todo-…` (tiêu đề có `T-xxx`), rồi release.
 
 Việc con và việc cha đóng khác: [`reference.md`](reference.md) → **Việc cha / việc con** → Đóng.

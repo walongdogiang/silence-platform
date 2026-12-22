@@ -86,12 +86,17 @@ jobs:
 
   # Playwright mở Studio thật (bản build) với AI giả SILENCE_E2E_FAKE_AI: không gọi model (T-151,
   # docs/testing-e2e.md). Cần binary Electron nên không đặt ELECTRON_SKIP_BINARY_DOWNLOAD.
+  # Chia hai máy vì đây là job lâu nhất; mỗi nửa vẫn chạy lần lượt (workers: 1).
   studio-e2e:
-    name: studio-e2e (Playwright, fake AI)
+    name: studio-e2e (Playwright, fake AI, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Phiên bản pnpm lấy từ "packageManager" trong package.json.
@@ -103,12 +108,12 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: End-to-end (build + fake-AI specs)
-        run: pnpm --filter @silence/studio test:e2e
+        run: pnpm --filter @silence/studio test:e2e --shard=${{ matrix.shard }}/2
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             apps/studio/playwright-report
             apps/studio/test-results
