@@ -17,6 +17,7 @@ import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
 import { CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
+import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
@@ -83,7 +84,7 @@ export const MAX_DENIED_CONTINUES = 3;
 
 const INIT_PARAMS = initializeParams({ name: "silence", title: "5ilence", version: "0.1.0" });
 
-function defaultSpawn(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcProcess {
+export function defaultSpawn(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcProcess {
   // `agy` is a real executable (agy.exe on Windows): no shell, fixed arguments.
   return spawn("agy", args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env });
 }
@@ -181,7 +182,7 @@ export class AgyBackend implements Backend {
   spawnAgy(cwd: string): RpcProcess {
     const dir = this.dir();
     try {
-      return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], this.opts.env ?? process.env, cwd);
+      return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], agyAccountEnv(dir, this.opts.env ?? process.env), cwd);
     } catch (e) {
       throw new CliNotFoundError(`${NOT_FOUND_HINT} (${errMsg(e)})`);
     }
@@ -565,7 +566,7 @@ class AgySession implements SessionHandle {
         if (!this.running) return;
         const message = errMsg(e);
         const code = this.closed ? "backend_crashed" : errorCode(message);
-        this.emit({ type: "error", code, message: code === "auth_required" ? "agy login required: run `agy` once and log in" : this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
+        this.emit({ type: "error", code, message: code === "auth_required" ? agyLoginHint(this.dir) : this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
         this.endTurn(code === "quota_exhausted" ? "quota" : "error");
       },
     );

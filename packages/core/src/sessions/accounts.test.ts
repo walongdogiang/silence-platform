@@ -5,7 +5,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, StartOptions } from "../backends/types.js";
@@ -232,6 +232,24 @@ describe("accounts.switch (T-227)", () => {
     await writeFile(t.file, auth("a@x", 3));
     await t.core.accounts.saveBack("codex");
     expect((await t.core.accounts["o"].store.get("codex", a)).secret.toString()).toContain("RT-a@x-3");
+  });
+
+  it("the login in use, logged in to again during a turn, is put in place after the turn", async () => {
+    const t = setup({ slow: true });
+    const a = await t.save("a@x");
+    await writeFile(t.file, auth("a@x")); // the old login
+    const sid = await t.open();
+    const done = t.turnDone();
+    await t.client.call("session.prompt", { session_id: sid, text: "long", cli: "codex" });
+    await t.core.accounts["o"].store.put("codex", { key: "codex:acc-a@x:a@x", email: "a@x" }, Buffer.from(auth("a@x", 8)));
+    t.core.accounts["fresh"].set("codex", a);
+    await expect(t.client.call("accounts.switch", { cli: "codex", id: a })).rejects.toThrow(/using codex/);
+    t.codex.release.shift()!();
+    await done;
+    await t.core.sessions.settle();
+    // The save-back after the turn starts the switch by itself.
+    await vi.waitFor(async () => expect(await readFile(t.file, "utf8")).toBe(auth("a@x", 8)), 5000);
+    expect((await t.core.accounts["o"].store.get("codex", a)).secret.toString()).toBe(auth("a@x", 8));
   });
 
   it("remote clients cannot list or switch accounts", async () => {

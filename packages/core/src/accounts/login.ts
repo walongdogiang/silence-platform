@@ -20,6 +20,8 @@ export interface LoginProcess {
 export type LoginSpawn = (cli: string, env: NodeJS.ProcessEnv) => LoginProcess;
 
 export const defaultLoginSpawn: LoginSpawn = (cli, env) => {
+  // `agy` is a real executable: no shell.
+  if (cli === "agy") return spawn("agy", ["login"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
   if (cli !== "codex") throw new Error(`no login command for ${cli}`);
   const win = process.platform === "win32";
   // Fixed arguments; on Windows `codex` is an npm `.cmd` shim, which needs a shell.
@@ -51,6 +53,10 @@ export function runLogin(o: {
   accountsDir: string;
   homeVar: string;
   fileName: string;
+  /** More environment for the command, given its temp folder. */
+  loginEnv?: (dir: string) => Record<string, string>;
+  /** What to keep of the login file, while its folder still exists. */
+  adopt?: (dir: string, data: Buffer) => Promise<Buffer>;
   env?: NodeJS.ProcessEnv;
   spawnFn?: LoginSpawn;
   kill?: (pid: number) => Promise<void>;
@@ -73,7 +79,7 @@ export function runLogin(o: {
           return;
         }
         try {
-          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir });
+          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.loginEnv?.(dir) });
         } catch (e) {
           resolve({ code: null, error: e as Error });
           return;
@@ -118,7 +124,8 @@ export function runLogin(o: {
       if (outcome.code !== 0) return { ok: false, reason: "failed", detail: `exit code ${outcome.code}` };
       const data = await readFile(path.join(dir, o.fileName)).catch(() => null);
       if (!data) return { ok: false, reason: "failed", detail: `the login wrote no ${o.fileName}` };
-      return { ok: true, data };
+      const kept = o.adopt ? await o.adopt(dir, data) : data;
+      return cancelled ? { ok: false, reason: "cancelled" } : { ok: true, data: kept };
     } finally {
       await killing;
       await removeTemp(dir).catch(() => undefined);

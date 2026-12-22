@@ -3,7 +3,7 @@ import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, list
 import { RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { CodexBackend, defaultSpawn as codexSpawn } from "./backends/codex/index.js";
-import { AgyBackend } from "./backends/agy/index.js";
+import { AgyBackend, defaultSpawn as agySpawn } from "./backends/agy/index.js";
 import { AuditLog } from "./store/audit.js";
 import { EventLog } from "./store/eventLog.js";
 import { ChatLog } from "./store/chatLog.js";
@@ -82,10 +82,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     file: join(dataDir, "prs.json"),
     ...(opts.gh ? { gh: opts.gh } : opts.host === "electron-utility" ? {} : { gh: async () => Promise.reject(new Error("gh is off outside Studio")) }),
   });
-  // Every Codex process passes through its gate, so an account switch can wait until none runs (T-227).
+  // Every Codex and agy process passes through its CLI's gate, so an account switch can wait until none runs (T-227).
   const codexGate = new CliGate(opts.accounts?.gate, opts.accounts?.killTree);
-  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy") }) };
-  const backends = { ...rawBackends, ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}) };
+  const agyGate = new CliGate(opts.accounts?.gate, opts.accounts?.killTree);
+  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
+  const backends = { ...rawBackends, ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
   const sessions = new SessionManager({
     backends,
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
@@ -307,8 +308,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const vault = opts.vault ?? new Vault();
   const accounts = new Accounts({
     store: new AccountStore(dataDir, vault),
-    slots: opts.accounts?.slots ?? defaultSlots(),
-    gates: { codex: codexGate },
+    slots: opts.accounts?.slots ?? defaultSlots(join(dataDir, "agy")),
+    gates: { codex: codexGate, agy: agyGate },
     host: sessions,
     audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
     ...(opts.accounts?.loginSpawn ? { loginSpawn: opts.accounts.loginSpawn } : {}),

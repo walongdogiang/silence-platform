@@ -208,6 +208,8 @@ export type CliAccounts = {
   reason?: string;
   accounts: AccountView[];
   unsaved?: { email?: string };
+  /** The CLI can also use the login it shares with the terminal (`accounts.switch` with id "shared"). */
+  shared?: { active: boolean };
   busy: number;
   login?: { login_id: string; url?: string };
 };
