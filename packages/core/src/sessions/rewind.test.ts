@@ -12,8 +12,8 @@ import type { Backend, BackendHooks, SessionHandle, StartOptions } from "../back
 import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
-import { ChatLog } from "../store/chatLog.js";
-import { cutPoint } from "./rewind.js";
+import { ChatLog, type ChatRecord } from "../store/chatLog.js";
+import { cliCut, cutPoint } from "./rewind.js";
 import { turnFiles } from "./turnFiles.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -48,6 +48,19 @@ describe("cutPoint", () => {
     expect(cutPoint(TRANSCRIPT, 1, "three")).toBeNull();
     expect(cutPoint(TRANSCRIPT, 3)).toBeNull();
     expect(cutPoint(TRANSCRIPT, -1)).toBeNull();
+  });
+
+  it("matches a message with a key, whether its record was masked, half masked (older patterns) or not", () => {
+    const dashed = `sk-ant-api03-${"a1B2-c3D4_".repeat(6)}`; // fake
+    const plain = `sk-${"a1B2".repeat(6)}`; // fake
+    const typed = `use ${dashed} and ${plain}`;
+    const copies = [typed, `use ${dashed} and [REDACTED]`, "use [REDACTED] and [REDACTED]"];
+    for (const copy of copies) {
+      expect(cutPoint([user("u1", typed)], 0, copy)).toEqual({ userUuid: "u1" });
+      const record: ChatRecord = { v: 1, seq: 1, ts: "", type: "user", turn: 1, text: copy, undelivered: true };
+      expect(cliCut([record], 1, 0, typed)).toBeNull();
+      expect(cliCut([record], 1, 0, "something else")).toBe("mismatch");
+    }
   });
 });
 

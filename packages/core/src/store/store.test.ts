@@ -19,6 +19,37 @@ describe("redact", () => {
     expect(redact("plain text")).toBe("plain text");
     expect(redactValue({ a: ["token: 12345678abc"], n: 3 })).toEqual({ a: ["[REDACTED]"], n: 3 });
   });
+
+  // Fake keys, put together here so that no key-shaped text is in the repo.
+  const body = "a1B2-c3D4_".repeat(6);
+  const KEYS: Record<string, string> = {
+    "Anthropic API": `sk-ant-api03-${body}AA`,
+    "Anthropic OAuth": `sk-ant-oat01-${body}AA`,
+    "OpenAI project": `sk-proj-${body}`,
+    "OpenAI service account": `sk-svcacct-${body}`,
+    OpenRouter: `sk-or-v1-${"0a1b2c3d".repeat(8)}`,
+    "GitHub classic": `ghp_${"a1B2c3".repeat(6)}`,
+    "GitHub fine-grained": `github_pat_${"a1B2c3".repeat(4)}_${"d4E5f6".repeat(9)}`,
+    "AWS access key id": `AKIA${"A1B2".repeat(4)}`,
+  };
+  it.each(Object.entries(KEYS))("masks the whole key: %s", (_name, key) => {
+    expect(redact(key)).toBe("[REDACTED]");
+    expect(redact(`dùng ${key}, nhé`)).toBe("dùng [REDACTED], nhé");
+    expect(redact(`{"key":"${key}"}`)).toBe('{"key":"[REDACTED]"}');
+    expect(redact(`a\\n${key}\\nb`)).toBe("a\\n[REDACTED]\\nb"); // JSON inside a string: the line break is the two characters \n
+  });
+
+  it.each([
+    "sk-learn-notes.md",
+    "sk-loading-spinner-container-large",
+    "sk-learn-random-forest-v2-notebook.ipynb",
+    "feat/task-Add-OAuth2-login-for-Studio",
+    "docs/risk-Catalog-V2-draft-for-review.md",
+    "ghp_token and github_pat_ are prefixes",
+    "AKIA is a prefix",
+  ])("leaves ordinary text alone: %s", (text) => {
+    expect(redact(text)).toBe(text);
+  });
 });
 
 describe("EventLog", () => {
