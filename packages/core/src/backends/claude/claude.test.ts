@@ -298,8 +298,33 @@ describe("ClaudeBackend events", () => {
       yield { ...init, apiKeySource: "ANTHROPIC_API_KEY" };
       yield result;
     }, async () => ({ action: "allow" }));
-    expect(events.some((e) => e.type === "error" && e.code === "auth_required")).toBe(true);
-    expect(calls.interrupt).toBe(1);
+    await new Promise((r) => setTimeout(r, 20));
+    // Studio's card tells this case from "signed out" by these words (`errorCopy.ts::authCopy`).
+    expect(events.filter((e) => e.type === "error")).toEqual([
+      { type: "error", code: "auth_required", message: 'Claude is using credential source "ANTHROPIC_API_KEY", not the subscription login', retryable: false },
+    ]);
+    // The turn ends once, by the adapter: Claude's own `result` after it is ignored (T-253).
+    expect(events.filter((e) => e.type === "turn.end")).toEqual([{ type: "turn.end", stop: "error", durationMs: expect.any(Number) }]);
+    expect(events.some((e) => e.type === "usage")).toBe(false);
+    expect(calls.close).toBe(1);
+  });
+
+  it("a turn that ended on an API error (a success with is_error) ends as an error; one Claude recovered from does not (T-253)", async () => {
+    const failing = (error: string, is_error: boolean) =>
+      run(async function* ({ input }) {
+        await input.next();
+        yield init;
+        yield { type: "assistant", parent_tool_use_id: null, error, message: { id: "m", content: [{ type: "text", text: "API Error" }] } };
+        yield { ...result, is_error };
+      }, async () => ({ action: "allow" }));
+    for (const [error, code] of [["authentication_failed", "auth_required"], ["rate_limit", "rate_limited"], ["overloaded", "overloaded"]] as const) {
+      const { events } = await failing(error, true);
+      expect(events.filter((e) => e.type === "error")).toMatchObject([{ code }]);
+      expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
+    }
+    expect((await failing("rate_limit", false)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    // Errors without words of their own keep ending as before.
+    expect((await failing("invalid_request", true)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 
   it("reports a crashed stream as an error and ends the turn", async () => {

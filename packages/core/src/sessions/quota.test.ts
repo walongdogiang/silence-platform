@@ -125,7 +125,7 @@ describe("out of quota (T-103.7)", () => {
     ]);
     const t = setup({ claude: claude.backend });
     const evs = await t.turn("x");
-    expect(errors(evs)).toEqual([{ type: "error", message: "rate limited", error: { code: "rate_limited", retryable: false, detail: "rate limited" } }]);
+    expect(errors(evs)).toEqual([{ type: "error", message: "rate limited", error: { code: "rate_limited", retryable: false, detail: "rate limited", cli: "claude" } }]);
     expect(done(evs)).toEqual({ type: "done", stop: "quota" });
   });
 

@@ -69,6 +69,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | Kết quả `session/prompt` `usage` | gộp qua các prompt gửi lý do, phát một `usage` (`usdKind: "none"`) cuối lượt |
 | `stopReason` | `end_turn` → `completed`, `cancelled` → `interrupted`, `max_tokens`/`max_turn_requests` → `max_turns`, khác → `error` |
 | `session/prompt` lỗi | `error` (quota → `quota_exhausted` + `turn.end quota`; đăng nhập → `auth_required`) |
+| `session/new` / `session/load` lỗi -32000 "Authentication required" (chưa đăng nhập, thấy trên 1.6.0) | `start` ném lỗi; lõi báo `auth_required` ([protocol.md](protocol.md) → Mã lỗi, T-253) |
 | Tiến trình thoát giữa lượt | `error backend_crashed` + `turn.end error` |
 
 `interrupt` = notification `session/cancel`. `systemAppend` đặt ở đầu prompt đầu tiên (agy có `_meta.antigravity.systemPrompt.append` nhưng chưa kiểm cách dùng).

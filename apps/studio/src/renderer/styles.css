@@ -1356,6 +1356,7 @@ body.soft-scroll-dragging {
 .msg-error-head b { color: var(--text-primary); font-size: var(--font-size-base); font-weight: 600; }
 .msg-error-body, .msg-error-hint { margin: 0; color: var(--text-secondary); line-height: 1.5; }
 .msg-error-hint { color: var(--text-muted); }
+.msg-error-hint code { font-family: var(--mono); color: var(--text-primary); }
 .msg-error .row button { display: inline-flex; align-items: center; gap: 4px; }
 .msg-error-detail { color: var(--text-muted); }
 .msg-error-detail > summary { cursor: pointer; list-style: none; }
