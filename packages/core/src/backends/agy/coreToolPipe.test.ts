@@ -113,6 +113,50 @@ describe("CoreToolPipe", () => {
     expect(log).toEqual([]);
   });
 
+  describe("identical calls in one turn (T-263)", () => {
+    const URL = { url: "http://localhost:3000" };
+    const ALLOW = { allow: true } as const;
+    const DENY = { allow: false, reason: "you declined it" } as const;
+    const RAN = { text: "opened http://localhost:3000" };
+    const DENIED = { text: "denied by 5ilence: you declined it", isError: true };
+    /** The answers to `calls` identical calls after these decisions, and how many of them ran. */
+    async function answers(decisions: Array<typeof ALLOW | typeof DENY>, calls: number) {
+      const log: Array<Record<string, unknown>> = [];
+      const p = await pipeWith(tools(log));
+      for (const d of decisions) p.ticket("browser_open", URL, d);
+      const got = [];
+      for (let i = 0; i < calls; i++) got.push(await p.call("browser_open", URL));
+      return { got, runs: log.length };
+    }
+
+    it("a refusal takes back an approval agy never used: the refused call gets the reason and runs nothing", async () => {
+      expect(await answers([ALLOW, DENY], 1)).toEqual({ got: [DENIED], runs: 0 });
+      // Two calls in flight, one of them refused: which is which cannot be told, so neither runs.
+      expect(await answers([ALLOW, ALLOW, DENY], 3)).toEqual({ got: [DENIED, DENIED, DENIED], runs: 0 });
+    });
+
+    it("two identical approved calls both run, once each", async () => {
+      const r = await answers([ALLOW, ALLOW], 3);
+      expect(r).toMatchObject({ got: [RAN, RAN, { isError: true, text: expect.stringMatching(/not approved/) }], runs: 2 });
+    });
+
+    it("an approval after an unused refusal runs, and only once", async () => {
+      expect(await answers([DENY, ALLOW], 2)).toEqual({ got: [RAN, DENIED], runs: 1 });
+      expect(await answers([ALLOW, DENY, ALLOW], 2)).toEqual({ got: [RAN, DENIED], runs: 1 });
+    });
+
+    it("a refusal leaves approvals of other arguments and other tools alone", async () => {
+      const log: Array<Record<string, unknown>> = [];
+      const p = await pipeWith(tools(log));
+      p.ticket("browser_open", { url: "http://localhost:4000" }, ALLOW);
+      p.ticket("browser_screenshot", {}, ALLOW);
+      p.ticket("browser_open", URL, DENY);
+      expect(await p.call("browser_open", { url: "http://localhost:4000" })).toEqual({ text: "opened http://localhost:4000" });
+      expect(await p.call("browser_screenshot", {})).toMatchObject({ text: "shot" });
+      expect(await p.call("browser_open", URL)).toEqual(DENIED);
+    });
+  });
+
   it("a throwing tool is an error answer; unknown tools are refused", async () => {
     const p = await pipeWith(tools([]));
     p.ticket("boom", {}, { allow: true });
@@ -139,6 +183,19 @@ describe("CoreToolPipe", () => {
     expect(await third).toEqual(done);
     expect(await p.call(WAIT_TOOL, { id })).toMatchObject({ isError: true });
     expect(runs).toBe(1);
+  });
+
+  it("a new prompt drops unused tickets but keeps a call that is still running", async () => {
+    let finish: () => void = () => {};
+    const slow: CoreTool = { name: "slow", description: "Slow", params: {}, run: () => new Promise((r) => (finish = () => r({ text: "done" }))) };
+    const p = await pipeWith([slow], 20);
+    p.ticket("slow", {}, { allow: true });
+    p.ticket("slow", {}, { allow: true });
+    const id = /id ([0-9a-f]+)/.exec((await p.call("slow", {})).text)![1]!;
+    p.dropTickets();
+    expect(await p.call("slow", {})).toMatchObject({ isError: true, text: expect.stringMatching(/not approved/) });
+    finish();
+    expect(await p.call(WAIT_TOOL, { id })).toEqual({ text: "done" });
   });
 
   it("the end of a turn drops unused tickets; close removes the endpoint", async () => {

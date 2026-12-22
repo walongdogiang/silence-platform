@@ -552,6 +552,97 @@ describe("AgyBackend core tools (T-152.5)", () => {
     await t.h.close();
   });
 
+  it("an approval agy never used does not run the same call once it is refused (T-263)", async () => {
+    ran.length = 0;
+    const answers: Decision[] = [{ action: "allow" }, { action: "deny", reason: "you declined it" }];
+    const t = await open(fakeAgy(), { coreTools }, async () => answers.shift()!);
+    await t.h.send({ text: "open the app" });
+    const params = t.srv.sent("session/new")[0]!.params as Msg;
+    for (const id of ["call_1", "call_2"]) {
+      const toolCall = call("browser_open", { toolSummary: id, url: "http://localhost:3000" }, id);
+      expect((await t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS })).result).toMatchObject({ outcome: { optionId: "allow" } });
+    }
+    expect(await bridgeCall(params, "browser_open", { url: "http://localhost:3000" })).toEqual({ text: "denied by 5ilence: you declined it", isError: true });
+    expect(ran).toEqual([]);
+    await t.h.close();
+  });
+
+  it("an approval that comes after its turn ended leaves nothing to run in the next turn (T-263)", async () => {
+    ran.length = 0;
+    let decide: (d: Decision) => void = () => {};
+    const t = await open(fakeAgy(), { coreTools }, () => new Promise<Decision>((r) => (decide = r)));
+    await t.h.send({ text: "open the app" });
+    const params = t.srv.sent("session/new")[0]!.params as Msg;
+    const asked = t.srv.request("session/request_permission", { sessionId: "s1", toolCall: call("browser_open", { url: "http://localhost:3000" }), options: OPTIONS });
+    await tick();
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end" });
+    await t.h.send({ text: "next" });
+    decide({ action: "allow" });
+    expect((await asked).result).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(await bridgeCall(params, "browser_open", { url: "http://localhost:3000" })).toMatchObject({ isError: true, text: expect.stringContaining("not approved") });
+    expect(ran).toEqual([]);
+    await t.h.close();
+  });
+
+  it("a decision is dropped once agy got another prompt: the automatic continue, or a request made between turns (T-263)", async () => {
+    ran.length = 0;
+    const URL = { url: "http://localhost:3000" };
+    const waiting: Array<(d: Decision) => void> = [];
+    const t = await open(fakeAgy(), { coreTools }, () => new Promise<Decision>((r) => waiting.push(r)));
+    const params = t.srv.sent("session/new")[0]!.params as Msg;
+    const ask = (toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+    await t.h.send({ text: "go" });
+    const x1 = ask(call("browser_open", URL, "x1"));
+    const y = ask(SHELL);
+    await tick();
+    waiting[1]!({ action: "deny", reason: "no" });
+    await y;
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.srv.sent("session/prompt")).toHaveLength(2); // the adapter's own "continue"
+    const x2 = ask(call("browser_open", URL, "x2"));
+    await tick();
+    waiting[2]!({ action: "deny", reason: "you declined it" });
+    await x2;
+    waiting[0]!({ action: "allow" });
+    expect((await x1).result).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(await bridgeCall(params, "browser_open", URL)).toEqual({ text: "denied by 5ilence: you declined it", isError: true });
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end" });
+
+    // Asked between turns: neither a decision before the next prompt nor one after it leaves an approval.
+    const early = ask(call("browser_open", URL, "x3"));
+    const late = ask(call("browser_open", URL, "x4"));
+    await tick();
+    waiting[3]!({ action: "allow" });
+    await early;
+    await t.h.send({ text: "next" });
+    waiting[4]!({ action: "allow" });
+    expect((await late).result).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(await bridgeCall(params, "browser_open", URL)).toMatchObject({ isError: true, text: expect.stringContaining("not approved") });
+    expect(ran).toEqual([]);
+    await t.h.close();
+  });
+
+  it("agy 1.5.x: a server whose name gives a `mcp__…` tool is refused without asking, so no deny rule or Bypass lets it by (T-264)", async () => {
+    const t = await open(fakeAgy(), { coreTools });
+    await t.h.send({ text: "go" });
+    const ask = (toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+    for (const name of ["mcp__silence__browser_open", "mcp__github__create_issue"]) {
+      expect((await ask({ ...call("x", { url: "http://localhost:3000" }, name), name })).result).toMatchObject({ outcome: { optionId: "deny" } });
+    }
+    expect(t.seen).toEqual([]);
+    expect((await ask({ ...call("x", {}, "ok"), name: "mcp_github_create_issue" })).result).toMatchObject({ outcome: { optionId: "allow" } });
+    expect(t.seen).toMatchObject([{ name: "mcp_github_create_issue" }]);
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(JSON.stringify((t.srv.sent("session/prompt")[1]!.params as Msg).prompt)).toContain("- call_mcp_tool _silence__browser_open: ");
+    await t.h.close();
+  });
+
   it("core_wait is let through without asking the core; core tool rows use the neutral name and do not taint by kind", async () => {
     const t = await open(fakeAgy(), { coreTools });
     await t.h.send({ text: "go" });
