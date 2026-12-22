@@ -41,6 +41,26 @@ export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd:
   });
 }
 
+const mcpName = (server: string, tool: string) => `mcp__${server}__${tool}`;
+
+/**
+ * `mcp__silence__…` is how the core names its own tools and rules match on it. Codex calls those as
+ * `dynamicTools`, never over MCP, so an MCP server whose name gives such a tool name (`silence`, `silence__x`)
+ * is not the core's and would match an "Always allow" saved for the core's tool (T-267). The adapter refuses its
+ * calls: under another name they would escape the user's deny rules (as agy's `hasReservedName`, T-264).
+ */
+export function hasReservedName(server: string, tool: string): boolean {
+  return mcpName(server, tool).startsWith(`mcp__${CORE_TOOL_SERVER}__`);
+}
+
+/** Text from a server or tool name, safe inside a tool name. */
+const clean = (v: string) => v.replace(/[^\w.-]/g, "_").slice(0, 64) || "?";
+
+/** Name of an MCP call for rules, chat rows and messages. A reserved name is written so that no rule can name it. */
+export function mcpToolName(server: string, tool: string): string {
+  return hasReservedName(server, tool) ? `mcp ${clean(server)}/${clean(tool)}` : mcpName(server, tool);
+}
+
 /**
  * `mcpServer/elicitation/request` that is a tool-call approval → mcp call; other elicitations → null.
  * Codex 0.173 sends the arguments as `_meta.tool_params`; `raw` is name + args, not the elicitation payload. `readOnly` stays false: `tool_annotations.readOnlyHint`
@@ -51,7 +71,7 @@ export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string)
   if (meta.codex_approval_kind !== "mcp_tool_call") return null;
   const server = str(p.serverName);
   const tool = str(meta.tool_name) || str(meta.toolName) || "unknown";
-  const name = `mcp__${server}__${tool}`;
+  const name = mcpToolName(server, tool);
   const args = ((meta.tool_params ?? meta.arguments) as Record<string, unknown>) ?? {};
   return {
     callId,
@@ -105,7 +125,7 @@ export function itemStart(item: Record<string, unknown>): { callId: string; name
       return { callId: id, name: changes.some((c) => c.kind?.type !== "add") ? "edit" : "write", args: { paths: changes.map((c) => c.path) } };
     }
     case "mcpToolCall":
-      return { callId: id, name: `mcp__${str(item.server)}__${str(item.tool)}`, args: (item.arguments as Record<string, unknown>) ?? {} };
+      return { callId: id, name: mcpToolName(str(item.server), str(item.tool)), args: (item.arguments as Record<string, unknown>) ?? {} };
     case "webSearch":
       return { callId: id, name: "web_search", args: { query: str(item.query) } };
     default:

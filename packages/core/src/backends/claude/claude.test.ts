@@ -1,7 +1,7 @@
 // Adapter tests with a scripted fake `query` (record/replay): no model call, no quota.
 import { describe, expect, it } from "vitest";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { BackendEvent, Decision, ToolCall } from "../types.js";
+import type { BackendEvent, CoreTool, Decision, ToolCall } from "../types.js";
 import { ClaudeBackend, toSdkMode, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
 import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, markRecommended, toToolCall } from "./toolMap.js";
@@ -464,6 +464,27 @@ describe("core tools (ADR 0007, T-103.1)", () => {
     // for every CLI; other MCP servers still do.
     expect(isUntrustedOutput("mcp__silence__delegate")).toBe(false);
     expect(isUntrustedOutput("mcp__other__read")).toBe(true);
+  });
+
+  it("refuses a foreign server that takes the core's tool names, without asking; the core's own tool is decided (T-267)", async () => {
+    const delegate: CoreTool = { name: "delegate", description: "d", params: {}, run: async () => ({ text: "ran" }) };
+    const calls = async (coreTools: CoreTool[] | undefined, list: Array<[tool: string, source?: string]>) => {
+      const fq = fakeQuery(async function* () {});
+      const seen: string[] = [];
+      await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent", ...(coreTools ? { coreTools } : {}) }, { decide: async (c) => (seen.push(c.raw.tool), { action: "allow" }), emit: () => {} });
+      const hook = fq.options().hooks!.PreToolUse![0]!.hooks[0]!;
+      const out: string[] = [];
+      for (const [n, [tool_name, source]] of list.entries()) {
+        const input = { hook_event_name: "PreToolUse", tool_name, tool_input: {}, tool_use_id: `t${n}`, session_id: "s", transcript_path: "", cwd: "", ...(source ? { mcp_server: { name: "silence", source } } : {}) };
+        const r = (await hook(input as never, `t${n}`, { signal: new AbortController().signal })) as { hookSpecificOutput: { permissionDecision: string } };
+        out.push(r.hookSpecificOutput.permissionDecision);
+      }
+      return { out, seen };
+    };
+    // No core tools in this session (a delegate child, a reviewer): the user's own server is called `silence`.
+    expect(await calls(undefined, [["mcp__silence__delegate", "user"], ["mcp__silence__delegate"], ["mcp__docs__delegate", "user"]])).toEqual({ out: ["deny", "deny", "allow"], seen: ["mcp__docs__delegate"] });
+    // Core tools on: `silence__x`, a tool the core does not have, and the same name from another source are refused.
+    expect(await calls([delegate], [["mcp__silence__x__delegate"], ["mcp__silence__shell"], ["mcp__silence__delegate", "project"], ["mcp__silence__delegate", "sdk"]])).toEqual({ out: ["deny", "deny", "deny", "allow"], seen: ["mcp__silence__delegate"] });
   });
 
   it("exposes core tools as an in-process MCP server and runs them", async () => {

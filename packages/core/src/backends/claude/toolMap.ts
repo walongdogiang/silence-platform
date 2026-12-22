@@ -123,6 +123,20 @@ export interface RawCall {
   mcpServer?: { name: string; source: string };
 }
 
+/**
+ * Why an `mcp__silence__…` call is refused, or null. That name belongs to the core's own tools (`coreTools`: those of
+ * this session), and rules, Ask mode and the taint check trust it. A server the user or repo calls `silence` or
+ * `silence__x` gets it too, so only a tool the core gave this session passes, and only from the in-process server
+ * (source `sdk`) when Claude says where it comes from (T-267).
+ */
+export function reservedNameReason(c: Pick<RawCall, "toolName" | "mcpServer">, coreTools: ReadonlyArray<{ name: string }> = []): string | null {
+  const prefix = `mcp__${CORE_TOOL_SERVER}__`;
+  if (!c.toolName.startsWith(prefix)) return null;
+  const name = c.toolName.slice(prefix.length);
+  if (coreTools.some((t) => t.name === name) && (!c.mcpServer || c.mcpServer.source === "sdk")) return null;
+  return `${c.toolName} is refused by 5ilence: its MCP server's name gives tool names reserved for 5ilence's own tools. Do not retry it; the user can rename the server.`;
+}
+
 /** Map one Claude tool call; unknown tools become kind `other` with their own name (Risk Engine: ask). */
 export function toToolCall(c: RawCall): ToolCall {
   const base = { callId: c.toolUseId, raw: { tool: c.toolName, input: c.input }, cwd: c.cwd, ...(c.agentId ? { parentCallId: c.agentId } : {}) };

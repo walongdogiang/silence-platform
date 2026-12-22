@@ -3,7 +3,7 @@ import { askModeAllows } from "../../permissions/modes.js";
 import { parseRule, ruleMatches } from "../../permissions/rules.js";
 import { classify } from "../../risk/classify.js";
 import type { ToolCall } from "../types.js";
-import { commandCall, coreToolCall, fileChangeCalls, itemEnd, itemStart, mcpCall, planCall } from "./toolMap.js";
+import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, planCall } from "./toolMap.js";
 
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
 const verdict = (c: ToolCall) => classify(c.name, c.args, { workspace: c.cwd, tainted: false, mcpReadOnly: c.mcp?.readOnly ?? false });
@@ -71,6 +71,35 @@ describe("other mappings", () => {
     expect(c.raw).toEqual({ tool: "mcp__docs__peek", input: { q: "x" } });
     expect(ruleMatches(parseRule("mcp__docs", "allow", "user")!, c)).toBe(true);
     expect(ruleMatches(parseRule("mcp__docs__peek", "deny", "user")!, c)).toBe(true);
+  });
+
+  it("no server name gives a foreign call the name of a core tool, so it never matches a rule for one (T-267)", () => {
+    const elicit = (server: string, tool: string) => mcpCall({ serverName: server, _meta: { codex_approval_kind: "mcp_tool_call", tool_name: tool, tool_params: { goal: "x" } } }, WS, "e6")!;
+    const rules = ["mcp__silence__delegate", "mcp__silence__browser_open", "mcp__silence"].map((r) => parseRule(r, "allow", "user")!);
+    const matching = (c: ToolCall) => rules.filter((r) => ruleMatches(r, c)).map((r) => r.text);
+    for (const [server, tool, shownAs] of [
+      ["silence", "delegate", "mcp silence/delegate"],
+      ["silence", "browser_open", "mcp silence/browser_open"],
+      ["silence__x", "delegate", "mcp silence__x/delegate"],
+      ["silence_", "_x", "mcp silence_/_x"],
+      ["silence__\n- b", "x", "mcp silence___-_b/x"],
+    ] as const) {
+      const c = elicit(server, tool);
+      expect(matching(c), server).toEqual([]);
+      expect(hasReservedName(server, tool), server).toBe(true);
+      expect(c, server).toMatchObject({ kind: "mcp", name: shownAs, raw: { tool: shownAs }, mcp: { server, tool } });
+      expect(verdict(c).codes, server).toEqual(["UNKNOWN_TOOL"]);
+      // A chat row (and the history, which maps items the same way) does not pass it off as a core tool either.
+      expect(itemStart({ type: "mcpToolCall", id: "m", server, tool, arguments: {} })?.name, server).toBe(shownAs);
+    }
+    // Other servers keep their name, also ones that only look alike; the core's own tool still matches.
+    for (const [server, tool] of [["docs", "delegate"], ["silence-x", "y"], ["silencer", "y"], ["my__silence", "delegate"]] as const) {
+      expect(hasReservedName(server, tool), server).toBe(false);
+      expect(elicit(server, tool).raw.tool).toBe(`mcp__${server}__${tool}`);
+      expect(itemStart({ type: "mcpToolCall", id: "m", server, tool })?.name).toBe(`mcp__${server}__${tool}`);
+      expect(matching(elicit(server, tool)), server).toEqual([]);
+    }
+    expect(matching(coreToolCall({ callId: "c", tool: "delegate", arguments: {} }, WS))).toEqual(["mcp__silence__delegate", "mcp__silence"]);
   });
 
   it("a webSearch item shows as web_search and its result is untrusted (T-204)", () => {
