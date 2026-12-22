@@ -31,7 +31,7 @@ export const HISTORY_TIMEOUT_MS = 30_000;
 
 /**
  * What to append, from the chat's records and the CLI's history (`null` = the CLI cannot read it).
- * Pure. Only the last user turn is looked at; an older turn with no `turn_end` is left alone.
+ * Pure. Only the last user turn is looked at; an older turn with no `turn_end`, or one no AI got (T-269), is left alone.
  */
 export function planBackfill(records: ChatRecord[], history: HistoryItem[] | null, cli: string): BackfillPlan {
   const ended = new Set(records.filter((r) => r.type === "dispatch_end").map((r) => (r as { id: string }).id));
@@ -41,7 +41,7 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
 
   const userRec = [...records].reverse().find((r) => r.type === "user") as (ChatRecord & { type: "user" }) | undefined;
   const turn = userRec?.turn;
-  if (turn === undefined || records.some((r) => r.type === "turn_end" && r.turn === turn)) return { records: dead, stop: "lost", edited: [] };
+  if (turn === undefined || userRec!.undelivered || records.some((r) => r.type === "turn_end" && r.turn === turn)) return { records: dead, stop: "lost", edited: [] };
 
   const written = records.filter((r): r is ChatRecord & ({ type: "assistant" } | { type: "tool" }) => (r.type === "assistant" || r.type === "tool") && r.turn === turn);
   const edited = written.filter((r) => r.type === "tool" && isEdit(r.name)).map((r) => (r as { summary: string }).summary.replace(/^\S+\s/, ""));

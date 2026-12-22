@@ -22,9 +22,12 @@ export interface RewindPreview {
 
 const empty = (unavailable?: string): RewindPreview => ({ restore: [], remove: [], conflict: [], other: [], ...(unavailable ? { unavailable } : {}) });
 
-/** What rewinding the code to before turn `turn` would do. `records` = the chat's `chat.jsonl`. */
+/**
+ * What rewinding the code to before turn `turn` would do. `records` = the chat's `chat.jsonl`. A turn whose AI
+ * never started (T-269) changed nothing and has no snapshot: it is skipped, and never `turn` itself.
+ */
 export async function previewRewind(root: string, chat: string, turn: number, records: ChatRecord[]): Promise<RewindPreview> {
-  const turns = [...new Set(records.filter((r) => r.type === "user" && r.turn >= turn).map((r) => (r as { turn: number }).turn))].sort((a, b) => a - b);
+  const turns = [...new Set(records.filter((r) => r.type === "user" && !r.undelivered && r.turn >= turn).map((r) => (r as { turn: number }).turn))].sort((a, b) => a - b);
   if (!turns.length) return empty();
   const filesOf = new Map<number, TurnFile[]>();
   for (const r of records) if (r.type === "turn_files" && r.turn >= turn) filesOf.set(r.turn, r.files);
@@ -95,7 +98,7 @@ export async function applyRewind(root: string, chat: string, turn: number, prev
 export function lastUndoable(records: ChatRecord[]): { snap: string; files: string[]; restored: number; removed: number } | null {
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i]!;
-    if (r.type === "user" || r.type === "rewind_undo") return null;
+    if ((r.type === "user" && !r.undelivered) || r.type === "rewind_undo") return null;
     if (r.type === "rewind" && r.code && r.snap && r.files?.length) return { snap: r.snap, files: r.files, restored: r.restored ?? 0, removed: r.removed ?? 0 };
   }
   return null;

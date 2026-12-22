@@ -13,7 +13,7 @@ import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapsho
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
-import { cutPoint } from "./rewind.js";
+import { cliCut, cutPoint, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
@@ -281,6 +281,8 @@ interface Session {
   chatGate?: Promise<void>;
   /** User turn started and not yet closed by a `turn_end` record. */
   openTurn?: number;
+  /** Last turn an AI got this run; `turn` may be past it (a message whose AI could not start, T-269). */
+  ranTurn?: number;
   /** The CLI's id of the turn now ending (from `turn.end`). */
   turnRef?: string;
   /** End snapshot + `turn_files` + `turn_end` of the last turn, still being written (T-103.11). */
@@ -521,11 +523,14 @@ export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" 
   return summary && summary !== x.firstPrompt?.trim() ? summary : "";
 }
 
-/** CLIs that took the user turns of a chat from turn `from` on (records without `cli`: the starting backend). */
+/**
+ * CLIs that took the user turns of a chat from turn `from` on (records without `cli`: the starting backend);
+ * one that could not start took none (T-269).
+ */
 function clisOf(records: ChatRecord[], from = 1): Set<string> {
   const start = records.find((r) => r.type === "chat.start");
   const first = start?.type === "chat.start" ? start.backend : "claude";
-  return new Set(records.flatMap((r) => (r.type === "user" && r.turn >= from ? [r.cli ?? first] : [])));
+  return new Set(records.flatMap((r) => (r.type === "user" && !r.undelivered && r.turn >= from ? [r.cli ?? first] : [])));
 }
 
 /**
@@ -536,6 +541,15 @@ function clisOf(records: ChatRecord[], from = 1): Set<string> {
 function turnAfter(records: ChatRecord[], keep: number): number {
   const turns = [...new Set(records.flatMap((r) => (r.type === "user" ? [r.turn] : [])))].sort((a, b) => a - b);
   return turns[keep] ?? Math.max(keep, turns.at(-1) ?? 0) + 1;
+}
+
+/** `cliCut` for the chat's CLI; refused when the picked message is one no AI got and `text` is not its text. */
+function cutInCli(records: ChatRecord[], from: number, keep: number, text: string | undefined, cli: string): CliCut | null {
+  const cut = cliCut(records, from, keep, text);
+  if (cut !== "mismatch") return cut;
+  // Claude's transcript still tells whether the client is right (`cutFor`).
+  if (cli === "claude" && clisOf(records).size <= 1) return { keep, turn: from, text };
+  throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
 }
 
 function obj(params: unknown): Record<string, unknown> {
@@ -800,10 +814,14 @@ export class SessionManager {
     return backendSession(await this.o.log.read(s.id).catch(() => []), s.backend);
   }
 
-  /** Cut point in the chat's Claude transcript before prompt `keep`; throws when it cannot be found. */
-  private async cutFor(s: Session, bid: string, keep: number, text: string | undefined) {
+  /**
+   * Cut point in the chat's Claude transcript: `cut`, else as the client counts (`asked`: a chat continued from a
+   * session made outside has older messages the core has no record of); throws when it cannot be found.
+   */
+  private async cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: { keep: number; text?: string }) {
     if (!this.o.externalMessages) throw new RpcFailure(ErrorCodes.InvalidRequest, "this backend cannot read its transcript");
-    const point = cutPoint(await this.o.externalMessages(bid, s.cwd), keep, text);
+    const messages = await this.o.externalMessages(bid, s.cwd);
+    const point = cutPoint(messages, cut.keep, cut.text) ?? (cut.keep === asked.keep ? null : cutPoint(messages, asked.keep, asked.text));
     if (!point) throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the Claude session (the chat and Claude disagree)");
     return point;
   }
@@ -881,7 +899,8 @@ export class SessionManager {
   async context(params: unknown): Promise<ContextSnapshot & { measured: boolean }> {
     const s = this.get(obj(params).session_id);
     const empty = { used: 0, window: 0, model: "", measured: false, parts: { system: 0, rules: 0, tools: 0, mcp_tools: 0, summarized: 0, conversation: 0 } };
-    if (!s.handle.contextUsage || (s.turn === 0 && !s.backendSessionId) || this.stale(s)) return empty;
+    // A first message whose AI could not start counts as a turn, but this CLI got nothing yet (T-269).
+    if (!s.handle.contextUsage || ((s.turn === 0 || s.fresh) && !s.backendSessionId) || this.stale(s)) return empty;
     try {
       return { ...(await s.handle.contextUsage()), measured: true };
     } catch {
@@ -900,7 +919,9 @@ export class SessionManager {
    * First turn a code rewind may restore (T-228): never before the turn the chat moved into its worktree.
    * Turns before it only read, and their snapshots are of the main checkout (with the user's uncommitted files).
    */
-  private codeFrom(s: Session, from: number): number {
+  private codeFrom(s: Session, dropped: number, records: ChatRecord[]): number {
+    // A turn whose AI never started has no snapshot: the next one that ran starts from the same files (T-269).
+    const from = records.flatMap((r) => (r.type === "user" && !r.undelivered && r.turn >= dropped ? [r.turn] : []))[0] ?? dropped;
     return s.splitTurn !== undefined && from < s.splitTurn ? s.splitTurn : from;
   }
 
@@ -920,7 +941,7 @@ export class SessionManager {
     const s = this.get(p.session_id);
     const keep = this.keepOf(p);
     const records = await this.chatRecords(s);
-    return previewRewind(s.cwd, s.id, this.codeFrom(s, turnAfter(records, keep)), records);
+    return previewRewind(s.cwd, s.id, this.codeFrom(s, turnAfter(records, keep), records), records);
   }
 
   /**
@@ -949,42 +970,46 @@ export class SessionManager {
     const conversation = p.conversation !== false;
     if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
     const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
-    // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
-    if (this.stale(s)) await this.reopenStale(s);
     const records = await this.chatRecords(s);
+    const from = turnAfter(records, keep);
+    // What the CLI's own history loses; `null` = nothing (only messages it never got are dropped, T-269), so it is
+    // not touched and need not be able to start.
+    const cut = conversation ? cutInCli(records, from, keep, str(p.text), s.backend) : null;
+    // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
+    if (cut && this.stale(s)) await this.reopenStale(s);
     const bid = await this.backendIdOf(s);
     // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
     // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
     const multi = clisOf(records).size > 1;
-    const from = turnAfter(records, keep);
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
-    const point = conversation && bid && s.backend === "claude" && keep > 0 && !multi ? await this.cutFor(s, bid, keep, str(p.text)) : null;
+    const point = cut && bid && s.backend === "claude" && keep > 0 && !multi ? await this.cutFor(s, bid, cut, { keep, text: str(p.text) }) : null;
     // Code next: a refusal leaves the conversation as it was.
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;
     if (code) {
-      preview = await previewRewind(s.cwd, s.id, this.codeFrom(s, from), records);
+      preview = await previewRewind(s.cwd, s.id, this.codeFrom(s, from, records), records);
       if (preview.unavailable) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
-      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, this.codeFrom(s, from), preview, files);
+      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, this.codeFrom(s, from, records), preview, files);
     }
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
 
     if (conversation) {
       s.plan = undefined;
-      // Codex id of the first turn dropped, read before the cut.
-      const ref = records.find((r) => r.type === "turn_end" && r.turn === from && r.ref);
+      // Codex id of the first turn dropped that it took, read before the cut.
+      const ref = records.find((r) => r.type === "turn_end" && r.turn === (cut?.turn ?? from) && r.ref);
       if (records.some((r) => r.type === "chat.start")) {
-        await this.o.chats.truncate(s.id, from);
+        if (cut) await this.o.chats.truncate(s.id, from);
+        else await this.o.chats.dropUndelivered(s.id, from);
         // Taint read in a dropped turn is gone from the conversation; one read before stays (T-162).
         s.tainted = await this.o.chats.state(s.id).then((x) => x.tainted, () => s.tainted);
         // Another CLI whose session saw a dropped turn loses it: its next turn starts a new one (ADR 0007 Decision 2).
         for (const cli of clisOf(records, from)) if (cli !== s.backend) await this.chatNow(s, { type: "link", cli, session: "" });
       }
-      if (bid) {
+      if (bid && cut) {
         this.denyPending(s);
-        if (s.handle.revertTo && keep > 0 && ref?.type === "turn_end" && ref.ref) {
+        if (s.handle.revertTo && cut.keep > 0 && ref?.type === "turn_end" && ref.ref) {
           await s.handle.revertTo(ref.ref);
         } else {
           await s.handle.close();
@@ -1139,8 +1164,10 @@ export class SessionManager {
     const bid = multi ? undefined : await this.backendIdOf(s);
     let at: string | undefined;
     let copy = Boolean(bid);
-    if (bid && typeof keep === "number") {
-      const point = await this.cutFor(s, bid, keep, str(p.text));
+    // No cut in the CLI's history when only messages it never got are left out (T-269): the whole of it is copied.
+    const cut = bid && typeof keep === "number" ? cutInCli(records, turnAfter(records, keep), keep, str(p.text), s.backend) : null;
+    if (bid && cut) {
+      const point = await this.cutFor(s, bid, cut, { keep: keep as number, text: str(p.text) });
       at = point.beforeUuid;
       copy = Boolean(at); // cut before the first message: an empty chat
     }
@@ -1327,7 +1354,7 @@ export class SessionManager {
         this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
         this.finishTurn(s, "error");
       }
-      // The phone keeps the text and shows the reason of a refused call; a failed start is not in its history.
+      // The phone keeps the text and shows the reason of a refused call; a failed start is not in its `session.history`.
       if (remote || !error) throw e;
     }
     return { ok: true, turn: s.turn };
@@ -1436,13 +1463,22 @@ export class SessionManager {
         if (!s.fresh) lost = lostWorkNote(records, s.backend);
       }
     } catch (e) {
+      // The client shows this message and counts it, so the chat keeps it, marked as never received (T-269).
+      await closing;
+      // Not in a chat closed or deleted meanwhile: that would bring its folder back.
+      if (this.sessions.get(s.id) === s) {
+        this.countTurn(s);
+        this.chat(s, { type: "user", turn: s.turn, text, cli, ...(images.length ? { images: images.length } : {}), ...(context ? { context_chars: context.length } : {}), undelivered: true });
+        this.chat(s, { type: "turn_end", turn: s.turn, stop: "error" });
+      }
       s.running = false;
       s.turnAt = undefined;
       this.pump();
       throw e;
     }
-    s.turn += 1;
+    this.countTurn(s);
     s.openTurn = s.turn;
+    s.ranTurn = s.turn;
     const user: ChatBody = {
       type: "user",
       turn: s.turn,
@@ -1478,7 +1514,6 @@ export class SessionManager {
     s.keepTurnRef = undefined;
     s.editedPaths.clear();
     s.verifyFiles = [];
-    if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
     const ready = this.startSnapshot(s, s.turn, () => closingWait, logged);
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
     // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
@@ -1503,6 +1538,12 @@ export class SessionManager {
       this.pump();
       throw e;
     }
+  }
+
+  /** The next turn's number; the chat's first turn also shows what is wrong with the personal config. */
+  private countTurn(s: Session): void {
+    s.turn += 1;
+    if (s.turn === 1 && s.personalWarnings.length) this.emit(s, { type: "trace", event: "profile", detail: { warnings: s.personalWarnings } });
   }
 
   /**
@@ -2073,7 +2114,10 @@ export class SessionManager {
     const p = obj(params);
     const s = this.get(p.session_id);
     const limit = typeof p.limit === "number" && p.limit >= 1 ? Math.min(Math.floor(p.limit), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
-    const all = (await this.chatRecords(s)).filter((r) => HISTORY_TYPES.has(r.type));
+    const chat = await this.chatRecords(s);
+    // A message no AI got is not shown: the phone that sent it keeps the text in its box (T-269).
+    const unsent = new Set(chat.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
+    const all = chat.filter((r) => HISTORY_TYPES.has(r.type) && !("turn" in r && unsent.has(r.turn)));
     const records: ChatRecord[] = [];
     let bytes = 0;
     for (let i = all.length - 1; i >= 0 && records.length < limit; i--) {
@@ -2762,7 +2806,7 @@ export class SessionManager {
   private taint(s: Session, source: string): void {
     if (s.tainted) return;
     s.tainted = true;
-    if (!s.delegateOf) this.chat(s, { type: "taint", turn: s.openTurn ?? s.turn, source });
+    if (!s.delegateOf) this.chat(s, { type: "taint", turn: this.turnOf(s), source });
   }
 
   /** A core tool whose `untrusted` result taints the chat, the same on every CLI (T-152.1, T-162). */
@@ -2941,8 +2985,10 @@ export class SessionManager {
         })
         .catch((e) => {
           const err = e instanceof Error ? e : new Error(String(e));
-          // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173).
-          end((err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
+          // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173); agy signed out refuses to
+          // open a session (T-270).
+          const known = this.startError(s, o.cli, err);
+          end(known?.code === "auth_required" ? new SideFailure("login", known.detail) : (err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
         });
     });
   }
@@ -3443,9 +3489,14 @@ export class SessionManager {
     }
   }
 
+  /** Turn a backend event belongs to: the open one, else (a message that comes between turns) the last an AI got. */
+  private turnOf(s: Session): number {
+    return s.openTurn ?? Math.min(s.turn, s.ranTurn ?? s.turn);
+  }
+
   /** The conversation part of a backend event, to `chat.jsonl` (runs before `toClient`, which may end the turn). */
   private toChat(s: Session, ev: BackendEvent): void {
-    const turn = s.openTurn ?? s.turn;
+    const turn = this.turnOf(s);
     if (ev.type === "ready") {
       if (ev.backendSessionId && ev.backendSessionId !== s.linked) {
         s.linked = ev.backendSessionId;

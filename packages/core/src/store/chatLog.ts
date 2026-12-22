@@ -16,9 +16,11 @@ export type ChatBody =
    * A user message as typed; `images` = how many, `context_chars` = size of the attached context.
    * `cli` = the CLI that took this turn (T-103.5; missing in older chats: `chat.start.backend`);
    * `model` / `effort` = what that CLI was told to use (T-132; missing = its default);
-   * `delta_chars` = size of the turns of other CLIs sent with it (`sessions/delta.ts`).
+   * `delta_chars` = size of the turns of other CLIs sent with it (`sessions/delta.ts`);
+   * `undelivered` = `cli` could not start, so no AI got it (T-269): kept because the client shows it and counts it
+   * (rewind, fork, summary), left out of everything an AI is sent.
    */
-  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number }
+  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */
@@ -110,7 +112,7 @@ export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;
 export interface ChatState {
   cwd?: string;
   backend?: string;
-  /** CLI of the last user turn (T-103.5), else `backend`: the CLI a reopened chat goes on with. */
+  /** CLI of the last user turn it got (T-103.5), else `backend`: the CLI a reopened chat goes on with. */
   cli?: string;
   /** Last user turn number (0 = none yet). */
   turns: number;
@@ -173,7 +175,7 @@ export class ChatLog {
         out.cli ??= r.backend;
       } else if (r.type === "user") {
         if (r.turn > out.turns) out.turns = r.turn;
-        if (r.cli) out.cli = r.cli;
+        if (r.cli && !r.undelivered) out.cli = r.cli;
       }
       else if (r.type === "link") {
         if (r.session) out.links.set(r.cli, r.session);
@@ -206,6 +208,18 @@ export class ChatLog {
       kept.then((r) => Math.max(0, ...r.map((x) => x.seq))),
     );
     return kept;
+  }
+
+  /**
+   * Remove the messages no AI got from turn `turn` on (T-269), nothing else: links, summaries and taint written
+   * after them belong to turns that stay.
+   */
+  async dropUndelivered(chat: string, turn: number): Promise<void> {
+    await this.seqs.get(chat)?.catch(() => 0);
+    await rewriteJsonl<ChatRecord>(this.file(chat), (recs) => {
+      const gone = new Set(recs.flatMap((r) => (r.type === "user" && r.undelivered && r.turn >= turn ? [r.turn] : [])));
+      return recs.filter((r) => !((r.type === "user" || r.type === "turn_end") && gone.has(r.turn)));
+    });
   }
 
   /**

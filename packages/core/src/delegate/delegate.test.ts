@@ -350,6 +350,29 @@ describe("delegate in a chat", () => {
   });
 });
 
+describe("agy signed out refuses to open a session (T-270)", () => {
+  const signedOut = (id: string, words: string) => {
+    let starts = 0;
+    const backend: Backend = { info: { id, version: "0", capabilities: {} as never }, start: async () => { starts += 1; throw new Error(words); } };
+    return { backend, starts: () => starts };
+  };
+
+  it("the tool error says to log in, and the next call is refused at once with why", async () => {
+    const agy = signedOut("agy", "Authentication required");
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { agy: agy.backend });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy login required") });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy is not logged in") });
+    expect(agy.starts()).toBe(1);
+  });
+
+  it("the same words from another AI stay its own error: only agy is known to say them for a login", async () => {
+    const codex = signedOut("codex", "Authentication required");
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: codex.backend });
+    for (let i = 0; i < 2; i++) expect(await t.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Authentication required") });
+    expect(codex.starts()).toBe(2);
+  });
+});
+
 describe("core tool permissions (T-152.1)", () => {
   const shellCall = (id: string, command: string): ToolCall => ({ callId: id, kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: "" });
   const browserOpen = (id: string, url: string): ToolCall => ({ callId: id, kind: "agent", name: "browser_open", args: { url }, raw: { tool: "mcp__silence__browser_open", input: { url } }, cwd: "" });
