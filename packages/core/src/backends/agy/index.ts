@@ -21,6 +21,7 @@ import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
+import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
 import { breaksStrict, callFiles, callOutput, coreToolOf, isWebSearch, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
@@ -34,6 +35,8 @@ export interface AgyBackendOptions {
   dataDir?: string;
   /** Time the strict test prompt may take (default 120 s). */
   strictCheckTimeoutMs?: number;
+  /** How often a silent agy's log is looked at for the reason (default 1 s). */
+  retryPollMs?: number;
   /** How long a core tool call may run before it is parked behind `core_wait` (default 150 s). */
   coreToolWaitMs?: number;
 }
@@ -175,6 +178,10 @@ export class AgyBackend implements Backend {
     return this.opts.coreToolWaitMs ?? DEFAULT_WAIT_MS;
   }
 
+  get retryPollMs(): number {
+    return this.opts.retryPollMs ?? 1000;
+  }
+
   dir(): string {
     return this.opts.dataDir ?? path.join(coreDataDir(this.opts.env ?? process.env), "agy");
   }
@@ -263,6 +270,7 @@ export class AgyBackend implements Backend {
     writeFileSync(path.join(tmp, "README.md"), "5ilence strict check\n");
     const timeoutMs = this.opts.strictCheckTimeoutMs ?? 120_000;
     let timer: NodeJS.Timeout | undefined;
+    let poll: NodeJS.Timeout | undefined;
     let settle: (ok: boolean, why: string) => void = () => {};
     let rpc: RpcPeer | undefined;
     try {
@@ -270,9 +278,18 @@ export class AgyBackend implements Backend {
       let failed: (e: Error) => void = () => {};
       const failure = new Promise<never>((_, reject) => (failed = reject));
       failure.catch(() => {}); // the process exiting after the verdict is not an error
-      timer = setTimeout(() => failed(new Error(`agy strict check timed out after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
+      const proc = this.spawnAgy(tmp);
+      const pid = (proc as { pid?: number }).pid;
+      timer = setTimeout(() => {
+        const why = lastRetry(dir, pid)?.why;
+        failed(new Error(`agy strict check timed out after ${Math.round(timeoutMs / 1000)} s${why ? `: ${why}` : ""}`));
+      }, timeoutMs);
+      poll = setInterval(() => {
+        const full = noCapacity(lastRetry(dir, pid));
+        if (full) failed(new Error(full));
+      }, this.retryPollMs);
       const peer = new RpcPeer(
-        this.spawnAgy(tmp),
+        proc,
         {
           onRequest: async (method, p) => {
             if (method !== "session/request_permission") throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${method}`);
@@ -304,6 +321,7 @@ export class AgyBackend implements Backend {
       writeFileSync(path.join(dir, STRICT_CHECK_FILE), `${JSON.stringify({ version, ok: true, at: new Date().toISOString() })}\n`);
     } finally {
       if (timer) clearTimeout(timer);
+      if (poll) clearInterval(poll);
       rpc?.close();
       try {
         rmSync(tmp, { recursive: true, force: true });
@@ -333,6 +351,13 @@ class AgySession implements SessionHandle {
   private text = "";
   private msgCount = 0;
   private failure = "";
+  /** Google has no capacity (`retryLog.ts`): agy was told to stop, the turn ends with this once it answers. */
+  private capacity = "";
+  private readonly retries: RetryWatch;
+  private retryPoll: NodeJS.Timeout | undefined;
+  /** agy did something since the log was last looked at / since the turn began. */
+  private active = false;
+  private worked = false;
   /** Calls the core refused in the current prompt (sent back to agy, see MAX_DENIED_CONTINUES). */
   private denied: string[] = [];
   private continues = 0;
@@ -351,8 +376,10 @@ class AgySession implements SessionHandle {
     private readonly hooks: BackendHooks,
   ) {
     this.dir = backend.dir();
+    const proc = backend.spawnAgy(start.cwd);
+    this.retries = new RetryWatch(this.dir, (proc as { pid?: number }).pid);
     this.rpc = new RpcPeer(
-      backend.spawnAgy(start.cwd),
+      proc,
       {
         onRequest: (m, p) => this.onRequest(m, (p ?? {}) as Record<string, unknown>),
         onNotify: (m, p) => this.onNotify(m, (p ?? {}) as Record<string, unknown>),
@@ -494,6 +521,7 @@ class AgySession implements SessionHandle {
     if (method !== "session/update") return;
     if (str(p.sessionId) !== this.sessionId || this.loading) return;
     const u = (p.update ?? {}) as Record<string, unknown> & AcpToolCall;
+    if (/^(agent_|tool_call)/.test(str(u.sessionUpdate))) this.active = this.worked = true;
     switch (u.sessionUpdate) {
       case "agent_message_chunk": {
         const c = u.content as { type?: string; text?: string } | undefined;
@@ -565,8 +593,8 @@ class AgySession implements SessionHandle {
       (e: unknown) => {
         if (!this.running) return;
         const message = errMsg(e);
-        const code = this.closed ? "backend_crashed" : errorCode(message);
-        this.emit({ type: "error", code, message: code === "auth_required" ? agyLoginHint(this.dir) : this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
+        const code = this.closed ? "backend_crashed" : this.capacity ? "overloaded" : errorCode(message);
+        this.emit({ type: "error", code, message: code === "auth_required" ? agyLoginHint(this.dir) : this.capacity || this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
         this.endTurn(code === "quota_exhausted" ? "quota" : "error");
       },
     );
@@ -585,13 +613,39 @@ class AgySession implements SessionHandle {
       return;
     }
     if (this.usage) this.emit({ type: "usage", ...this.usage, usd: 0, usdKind: "none", model: this.model });
+    if (this.capacity && !this.interrupting) {
+      this.emit({ type: "error", code: "overloaded", message: this.capacity, retryable: true });
+      return this.endTurn("error");
+    }
     this.endTurn(stopOf(reason, this.interrupting), reason);
+  }
+
+  /**
+   * agy retries a call Google has no capacity for in silence, a minute apart. Before it did anything in this
+   * turn, stop at the second refusal; once it has work under way, give it two more tries.
+   */
+  private watchRetries(): void {
+    clearInterval(this.retryPoll);
+    this.active = this.worked = false;
+    this.retries.mark();
+    this.retryPoll = setInterval(() => {
+      if (this.active) {
+        this.active = false;
+        return this.retries.mark();
+      }
+      const full = this.capacity || this.interrupting ? undefined : noCapacity(this.retries.last(), this.worked ? 4 : 2);
+      if (!full) return;
+      this.capacity = full;
+      this.rpc.notify("session/cancel", { sessionId: this.sessionId });
+    }, this.backend.retryPollMs);
+    this.retryPoll.unref?.();
   }
 
   private endTurn(stop: StopReason, backendStop?: string): void {
     if (!this.running) return;
     this.running = false;
     this.interrupting = false;
+    clearInterval(this.retryPoll);
     this.pipe?.clear();
     this.emit({ type: "turn.end", stop, ...(backendStop ? { backendStop } : {}), durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
   }
@@ -613,6 +667,8 @@ class AgySession implements SessionHandle {
     this.running = true;
     this.text = "";
     this.failure = "";
+    this.capacity = "";
+    this.watchRetries();
     this.continues = 0;
     this.usage = undefined;
     // 5ilence's instructions lead the first message (no ACP system prompt field the adapter relies on).
@@ -650,6 +706,7 @@ class AgySession implements SessionHandle {
   }
 
   async close(): Promise<void> {
+    clearInterval(this.retryPoll);
     this.pipe?.close();
     if (this.closed) return;
     this.closed = true;

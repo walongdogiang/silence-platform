@@ -1,5 +1,5 @@
 // Adapter tests against an in-memory `agy acp` (no process, no model, no quota).
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -107,6 +107,46 @@ describe("AgyBackend start", () => {
     expect(f.srv.killed).toBe(true);
     await expect(open(f, {}, undefined, backend)).rejects.toThrow(/strict/);
     expect(f.spawned).toHaveLength(2);
+  });
+
+  /** The check process never answers; agy's own log (one file per process id) says why it keeps retrying. */
+  async function checkWithLog(lines: string[], pid = 4242, logPid = pid) {
+    const dir = dataDir();
+    const logs = path.join(dir, "antigravity-cli", "log");
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(path.join(logs, `acp-server-20261222_164454-${logPid}.log`), lines.join("\n"));
+    const f = fakeAgy();
+    f.check.handlers.set("session/prompt", () => new Promise(() => {}));
+    const spawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => Object.assign(f.spawnFn(args, env, cwd), cwd.includes("silence-agy-check-") ? { pid } : {});
+    const backend = new AgyBackend({ spawnFn, dataDir: dir, strictCheckTimeoutMs: 400, retryPollMs: 20 });
+    const t = Date.now();
+    const error = await open(f, {}, undefined, backend).then(() => "", (e: Error) => e.message);
+    return { error, ms: Date.now() - t, backend, dir };
+  }
+  const attempt = (n: number, code: number, why: string) => `I1222 16:44:56.725638     304 machine_generate.go:599] Run: attempt ${n} failed (transport error (Unavailable, HTTP ${code}): ${why}: UNAVAILABLE (code ${code}): ${why}), retrying in 4s`;
+  const FULL = "No capacity available for model gemini-helium-high on the server";
+
+  it("Google out of capacity: the check stops at the second refusal and says so, without blocking agy", async () => {
+    const r = await checkWithLog([attempt(1, 503, FULL), attempt(2, 503, FULL)]);
+    expect(r.error).toMatch(/no capacity for gemini-helium-high/i);
+    expect(r.error).toMatch(/try again/i);
+    expect(r.error).not.toMatch(/strict check/);
+    expect(r.ms).toBeLessThan(350);
+    expect(r.backend.blocked).toBeUndefined();
+    expect(() => readFileSync(path.join(r.dir, STRICT_CHECK_FILE))).toThrow();
+  });
+
+  it("one refusal is waited out; a timeout then names the last reason", async () => {
+    const r = await checkWithLog([attempt(1, 500, "Internal error for me@x.invalid")]);
+    expect(r.error).toMatch(/timed out/);
+    expect(r.error).toContain("Internal error for <email>");
+    expect(r.ms).toBeGreaterThanOrEqual(390);
+  });
+
+  it("another agy process's log is not read", async () => {
+    const r = await checkWithLog([attempt(1, 503, FULL), attempt(2, 503, FULL)], 4242, 14242);
+    expect(r.error).toMatch(/timed out after/);
+    expect(r.error).not.toMatch(/capacity/);
   });
 
   it("keeps other keys of agy's settings", () => {
@@ -266,6 +306,58 @@ describe("AgyBackend turn", () => {
     await tick();
     expect(prompts()).toHaveLength(2 + 4);
     expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+  });
+
+  /** A chat whose agy process has its own log; `log` adds a line to it. */
+  async function openWithLog() {
+    const dir = dataDir();
+    writeFileSync(path.join(dir, STRICT_CHECK_FILE), JSON.stringify({ version: VERSION, ok: true }));
+    mkdirSync(path.join(dir, "antigravity-cli", "log"), { recursive: true });
+    const file = path.join(dir, "antigravity-cli", "log", "acp-server-20261222_170000-77.log");
+    writeFileSync(file, "");
+    const f = fakeAgy();
+    const t = await open(f, {}, undefined, new AgyBackend({ spawnFn: (...a) => Object.assign(f.spawnFn(...a), { pid: 77 }), dataDir: dir, retryPollMs: 15 }));
+    const refuse = (n: number) => appendFileSync(file, `I1222 x.go:599] Run: attempt ${n} failed (transport error (Unavailable, HTTP 503): No capacity available for model m-1 on the server: UNAVAILABLE (code 503): No capacity available for model m-1 on the server), retrying in 59s\n`);
+    return { ...t, refuse };
+  }
+
+  it("Google out of capacity during a turn: stops agy, ends with a retryable error, and the next turn starts clean", async () => {
+    const t = await openWithLog();
+    await t.h.send({ text: "hi" });
+    t.refuse(1);
+    await tick(50);
+    expect(t.srv.sent("session/cancel")).toHaveLength(0);
+    t.refuse(2);
+    await tick(60);
+    expect(t.srv.sent("session/cancel")).toHaveLength(1);
+    expect(t.events.some((e) => e.type === "turn.end")).toBe(false); // not before agy has stopped
+    t.finish("s1", { stopReason: "cancelled" });
+    await tick();
+    expect(t.events.slice(-2)).toMatchObject([
+      { type: "error", code: "overloaded", retryable: true, message: expect.stringContaining("no capacity for m-1") },
+      { type: "turn.end", stop: "error" },
+    ]);
+    await t.h.send({ text: "again" });
+    await tick(60);
+    expect(t.srv.sent("session/cancel")).toHaveLength(1);
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+  });
+
+  it("refusals agy got past do not count, and work under way gets more tries", async () => {
+    const t = await openWithLog();
+    await t.h.send({ text: "hi" });
+    t.refuse(1);
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+    await tick(50);
+    t.refuse(2);
+    t.refuse(3);
+    await tick(50);
+    expect(t.srv.sent("session/cancel")).toHaveLength(0);
+    t.refuse(4);
+    await tick(50);
+    expect(t.srv.sent("session/cancel")).toHaveLength(1);
   });
 
   it("interrupt sends session/cancel and ends as interrupted", async () => {
