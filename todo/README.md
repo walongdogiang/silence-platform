@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-268
+Mã tiếp theo: T-273
 
 ## Now
 
@@ -89,6 +89,10 @@ Mã tiếp theo: T-268
 - T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
 - T-262 agy 1.6.0 đọc file mô tả `<agy>/antigravity-cli/mcp/<server của chat>/<tool>.json` trước khi gọi công cụ lõi nên lõi hiện thêm thẻ "đọc ngoài workspace" (kể cả Auto), chat không người trông thì từ chối; cần quyết định nới đúng đường đọc này (đụng quyền), hoặc thử đưa mô tả công cụ vào prompt đầu để agy khỏi đọc. Phát sinh T-254 · model: opus
 - T-266 Lệnh gõ trần giấu được lệnh sau `\"`: `echo a\"; git push --force; echo a\"` tự chạy vì bộ tách lệnh `risk/command.ts` không hiểu `\"` của POSIX. Đọc thêm kiểu POSIX cho công cụ Bash (`risk/unwrap.ts` đã có sẵn hàm), giữ cách đọc cũ cho PowerShell; đo trên 3.311 lệnh thật đang tự chạy: 0 lệnh hỏi thêm. Phát sinh T-265, user chọn tách riêng 2026-12-22 · model: opus
+- T-269 Tin gửi cho AI không khởi động được (chưa cài, agy chưa đăng nhập) hiện trong chat của Studio nhưng không vào lịch sử của lõi, nên Rewind sau đó có thể cắt lệch một tin. Mới thấy khi đọc code, chưa tái hiện: viết test đỏ trước. Phát sinh T-253 · model: opus, build sonnet
+- T-270 agy chưa đăng nhập mà được giao việc qua `delegate` hoặc làm review thì chỉ báo lỗi chung; nên báo "not signed in" như thẻ lỗi của chat (`sessions/manager.ts::startError`) và như Claude/Codex. Mới thấy khi đọc code, chưa tái hiện. Phát sinh T-253 · model: sonnet
+- T-271 agy: từ chối một lệnh không phải của lõi sau khi lượt đã kết thúc thì lượt sau gửi thừa một lời nhắc "5ilence refused these calls" (`backends/agy/index.ts`, `denied`); bỏ phán quyết về muộn như công cụ của lõi đã làm (`promptGen`, T-263). Phát sinh T-263 · model: sonnet
+- T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421) · model: sonnet
 
 ## Ideas
 
