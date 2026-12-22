@@ -152,9 +152,9 @@ describe("remote access (T-014)", () => {
     t.hooks().emit({ type: "text.delta", text: "hi phone" });
     await until(() => r.events.some((e) => e.event.type === "token"), "the remote client's event");
     await until(() => t.localEvents.some((e) => e.event.type === "token"), "Studio's event");
-    const audit = readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8");
-    expect(audit).toContain('"kind":"remote"');
-    expect(audit).toContain('"method":"session.prompt"');
+    // The core does not wait for these audit lines before it answers, so they may land a moment later.
+    const audit = () => readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8");
+    await until(() => audit().includes('"kind":"remote"') && audit().includes('"method":"session.prompt"'), "the audit lines of the remote calls");
   });
 
   it("refuses what a remote client must not do", async () => {
