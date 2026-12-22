@@ -81,7 +81,7 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 ## Việc con
 
 - [x] T-227.1 Lõi: kho tài khoản + thêm / đổi tài khoản Codex · [chi tiết](T-227.1-codex-accounts-core.md)
-- [ ] T-227.2 Studio: Settings → Tài khoản + nút trên dải hết quota · [chi tiết](T-227.2-accounts-ui.md) · blocked-by: T-227.1
+- [x] T-227.2 Studio: Settings → Tài khoản + nút trên dải hết quota · [chi tiết](T-227.2-accounts-ui.md) · blocked-by: T-227.1
 - [ ] T-227.3 Claude: phép thử tay rồi hỗ trợ trong lõi · [chi tiết](T-227.3-claude-accounts.md) · blocked-by: T-227.2
 - [ ] T-227.4 agy: phép thử tay rồi hỗ trợ (hoặc ghi "chưa hỗ trợ") · [chi tiết](T-227.4-agy-accounts.md) · blocked-by: T-227.3
 

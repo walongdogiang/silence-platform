@@ -3,6 +3,7 @@
 Mới nhất ở trên. Mỗi dòng: `YYYY-MM-DD · T-xxx Tên việc · PR #n` (kèm link `tasks/archive/…` nếu việc có file chi tiết).
 Không cần đọc file này khi bắt đầu phiên; chỉ mở khi cần tra lại.
 
+2026-12-22 · T-227.2 Studio: Settings → Accounts (thêm / đổi / đổi tên / xoá tài khoản Codex) + nút đổi tài khoản trên dải hết quota; huỷ đăng nhập tắt hẳn `codex login` · PR #398 · [chi tiết](tasks/T-227-multi-account/T-227.2-accounts-ui.md)
 2026-12-22 · T-227.1 Lõi: kho tài khoản mã hoá + thêm / đổi tài khoản Codex (đổi khi Codex rảnh, chờ mọi tiến trình thoát, cất lại bản đang dùng theo danh tính, lượt kế resume) · PR #395 · [chi tiết](tasks/T-227-multi-account/T-227.1-codex-accounts-core.md)
 2026-12-22 · T-240 Lớp vỏ lệnh ngoài bảng (`watch`, `flock`, `ionice`, `taskset`, `chroot`, `strace`, `busybox`, `wsl`, `start`, `Start-Process`) được bóc để chặn cứng lệnh bên trong · PR #392 · [chi tiết](tasks/archive/T-240-more-wrappers.md)
 2026-12-22 · T-251 Dọn code renderer chỉ Engine Rust dùng (lời lỗi mã Engine, nút Apply/Reject/Undo, nhánh `hosts` của thẻ quyền, `supportsImages`, `mode`/`model` của `session.context`); gỡ công tắc "Name chats automatically", giữ `VisualBlock` · PR #390 · [chi tiết](tasks/archive/T-251-renderer-dead-branches.md)
