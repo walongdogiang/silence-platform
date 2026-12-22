@@ -1528,7 +1528,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .plan-md { max-height: 160px; overflow: auto; color: var(--text-muted); }
 .banner.warn { border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
 .banner h4 { margin: 0; font-size: var(--font-size-base); }
-.perm-remember { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-base); cursor: pointer; }
 .perm-error { margin: 0; color: var(--warning); font-size: var(--font-size-base); }
 /* Settings → Chế độ quyền */
 .perm-modes { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
@@ -1547,22 +1546,9 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .perm-mode span { display: flex; flex-direction: column; gap: 2px; }
 .perm-mode strong { font-size: var(--font-size-base); }
 .perm-mode em { font-style: normal; font-size: var(--font-size-sm); color: var(--text-secondary); }
-/* Rust Engine permission card (old layout, Engine frozen): tier badge + a button row that may wrap. */
 .perm-card h4 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.perm-tier {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 99px;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  background: var(--accent-muted);
-  color: var(--accent-text);
-}
-.perm-tier.logged, .perm-tier.auto { background: var(--surface-2); color: var(--text-secondary); }
-.perm-tier.block { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); }
-.perm-actions { flex-wrap: wrap; }
-/* TS core permission card (docs/frontend/chat.md "Card xin quyền"): docked above the composer, full card (B)
-   or one line (C). The Rust Engine card gets the shared frame only. 3px left edge in the level colour
+/* Permission card (docs/frontend/chat.md "Card xin quyền"): docked above the composer, full card (B)
+   or one line (C). 3px left edge in the level colour
    (`--perm-c`); primary = copper accent. */
 .perm-dock { flex: none; max-width: 760px; width: calc(100% - 24px); margin: 8px auto 0; }
 .perm-card {
@@ -1661,6 +1647,10 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .q-nudge { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .perm-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px 12px; }
 .perm-spacer { flex: 1; }
+/* The button after the spacer stays on the right when the row wraps; a long text (VS Code error) is cut. */
+.perm-foot > .perm-spacer + .perm-btn { margin-left: auto; max-width: 100%; }
+.perm-btn > svg { flex: none; }
+.perm-btn-text { overflow: hidden; text-overflow: ellipsis; }
 .perm-btn {
   display: inline-flex;
   align-items: center;
@@ -3928,14 +3918,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.perm-hosts-label {
-  margin: 8px 0 4px;
-  font-size: 12px;
-  opacity: 0.8;
-}
-.perm-esc-desc {
-  margin: 4px 0 8px;
 }
 /* Ports tab (SidePanel → PortsList): background processes the agent started. */
 

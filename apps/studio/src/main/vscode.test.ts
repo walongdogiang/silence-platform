@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { findVsCode, openInVsCode } from "./vscode";
+import { fileExists, findVsCode, openInVsCode } from "./vscode";
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "silence-vscode-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -77,6 +77,14 @@ describe("openInVsCode", () => {
       null,
     ]) {
       expect((await openInVsCode(req, process.execPath)).ok).toBe(false);
+    }
+  });
+
+  it("fileExists: only a file really on disk inside the folder (T-219)", async () => {
+    expect(await fileExists({ root, path: "src/a & b.ts" })).toBe(true);
+    expect(await fileExists({ root, path: path.join(root, "src", "a & b.ts") })).toBe(true);
+    for (const req of [{ root, path: "src/missing.ts" }, { root, path: "src" }, { root, path: "../outside.ts" }, { root: "relative", path: "a" }, { root }, null]) {
+      expect(await fileExists(req)).toBe(false);
     }
   });
 

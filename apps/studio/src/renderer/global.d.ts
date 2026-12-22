@@ -43,6 +43,8 @@ declare global {
       /** "Mở trong VS Code" (T-165): main tìm VS Code; đường dẫn phải nằm trong `root`. */
       vscode?: {
         available: () => Promise<boolean>;
+        /** The file is on disk inside `root` (T-219). */
+        exists: (req: { root: string; path: string }) => Promise<boolean>;
         open: (req: { root: string; path?: string; line?: number }) => Promise<{ ok: boolean; message?: string }>;
       };
       /** Thẻ duyệt cấu hình repo (T-116): main hỏi, thẻ trả lời đúng id một lần. */

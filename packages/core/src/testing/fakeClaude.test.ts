@@ -72,6 +72,22 @@ describe("fake Claude for Studio e2e", () => {
     expect(split).toMatchObject({ worktree: { reason: "write" } });
   });
 
+  it("edit-files asks for an existing file, then for a new one; each card names its file (T-219)", async () => {
+    const ws = tmp("fake-ws-");
+    writeFileSync(path.join(ws, "README.md"), "# e2e\n");
+    const t = await setup(ws);
+    await t.client.call("session.set_permission", { session_id: t.sid, permission: "manual" });
+    await t.say("edit-files");
+    for (const [file, before, decision] of [["README.md", "# e2e\n", "allow_once"], ["new-note.md", "", "deny"]] as const) {
+      const perm = await t.next((e) => e.type === "permission");
+      if (perm.type !== "permission") throw new Error("unreachable");
+      expect(perm).toMatchObject({ preview: { path: file, before }, risk: { deny_rule: `Edit(./${file})` } });
+      await t.client.call("session.permission", { session_id: t.sid, request_id: perm.request_id, decision });
+    }
+    expect(await t.next((e) => e.type === "done")).toEqual({ type: "done", stop: "completed" });
+    expect(t.tokens()).toContain("Fake reply: README.md edited, new-note.md not created.");
+  });
+
   it("replies, stops a slow command on Stop, and the next turn still works", async () => {
     const t = await setup();
     await t.say("hello");

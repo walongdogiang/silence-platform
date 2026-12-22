@@ -50,6 +50,24 @@ function fail(message: string): OpenResult {
   return { ok: false, message };
 }
 
+/** Folder + file as main may open them: `path` must exist and really be inside `root`. Throws on fs errors. */
+async function resolveInside(root: string, p: string): Promise<string | null> {
+  const full = path.resolve(root, p);
+  return inside(await realpath(root), await realpath(full)) ? full : null;
+}
+
+/** The file is on disk inside `root`: "Open in VS Code" would find it (the permission card hides the button otherwise, T-219). */
+export async function fileExists(req: unknown): Promise<boolean> {
+  const r = (typeof req === "object" && req !== null ? req : {}) as { root?: unknown; path?: unknown };
+  if (typeof r.root !== "string" || !path.isAbsolute(r.root) || typeof r.path !== "string" || !r.path) return false;
+  try {
+    const full = await resolveInside(path.resolve(r.root), r.path);
+    return full !== null && (await stat(full)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Open `root` (no `path`), or one file inside it at `line`. `path` is relative to `root` or absolute;
  * either way its real location must be inside `root`. `req` comes from the renderer: check everything.
@@ -68,8 +86,8 @@ export async function openInVsCode(req: unknown, exe: string | null): Promise<Op
     if (inside(realRoot, await realpath(exe))) return fail("the `code` on PATH is inside this folder");
     if (r.path === undefined) args = [root];
     else {
-      const full = path.resolve(root, r.path);
-      if (!inside(realRoot, await realpath(full))) return fail("the file is outside the folder");
+      const full = await resolveInside(root, r.path);
+      if (!full) return fail("the file is outside the folder");
       const line = typeof r.line === "number" && Number.isInteger(r.line) && r.line > 0 ? r.line : undefined;
       // The folder first, so the file opens in that project's window.
       args = line ? [root, "--goto", `${full}:${line}`] : [root, full];
@@ -101,5 +119,6 @@ type Ipc = { handle(channel: string, listener: (event: { sender: unknown }, ...a
 /** IPC for the renderer; only the main window may call. */
 export function installVsCode(ipc: Ipc, mainContents: () => unknown): void {
   ipc.handle("silence-vscode-available", () => findVsCode() !== null);
+  ipc.handle("silence-vscode-exists", (e, req) => e.sender === mainContents() && fileExists(req));
   ipc.handle("silence-vscode-open", (e, req) => (e.sender === mainContents() ? openInVsCode(req, findVsCode()) : fail("not allowed")));
 }

@@ -6,6 +6,7 @@ import {
   expiredPermText,
   alwaysAllowText,
   blockedStep,
+  permEditPath,
   permKeyAction,
   permMarks,
   permLayout,
@@ -14,47 +15,15 @@ import {
   effectivePermMode,
   normalizePermMode,
   PERM_MODES,
-  permEscalation,
   permModeAvailable,
-  rememberPattern,
   ruleSaveFailedText,
-  scopeLabels,
-  tierBadge,
 } from "./permissionUi";
 import { translator } from "./i18n";
 
 const enT = translator("en");
 const en = translator("en");
 
-const shell = (pattern?: string): Perm => ({
-  session_id: "s",
-  request_id: "r",
-  name: "shell",
-  input: { command: "npm install zod" },
-  reason: "Cài package",
-  risk: { tier: "ask", reasons: [{ code: "PKG_INSTALL", title: "Cài package", detail: "…" }], pattern },
-});
-
 describe("permission card helpers", () => {
-  it("badges follow the tier", () => {
-    expect(tierBadge("ask", enT)).toEqual({ label: "Needs approval", cls: "ask" });
-    expect(tierBadge("block", enT).cls).toBe("block");
-    expect(tierBadge(undefined, enT).cls).toBe("ask");
-  });
-
-  it("offers session/workspace scopes only when the Engine sends a pattern", () => {
-    const l = scopeLabels(shell("npm install *"), enT);
-            expect(scopeLabels(shell("npm install *"), en)?.session).toBe('Allow "npm install *" for this session');
-    expect(scopeLabels(shell(undefined), enT)).toBeNull();
-    expect(scopeLabels(null, enT)).toBeNull();
-    expect(rememberPattern(shell("npm install *"))).toBe("npm install *");
-  });
-
-  it("edit patterns are shown without shell quotes", () => {
-    const p: Perm = { ...shell("src/**"), name: "edit" };
-    expect(scopeLabels(p, enT)?.session).toBe("Allow src/** for this session");
-  });
-
   it("restores the four modes and maps legacy values (old read-only ask = Auto + Ask work mode)", () => {
     for (const m of ["auto", "manual", "accept_edits", "bypass"]) expect(normalizePermMode(m)).toBe(m);
     expect(normalizePermMode("ask")).toBe("auto");
@@ -87,7 +56,7 @@ describe("permission card helpers", () => {
     expect(permLayout({ ...base, input: { command: "x".repeat(81) } })).toBe("full");
     expect(permLayout({ ...base, preview: { path: "a.py", before: "", after: "x" } })).toBe("full");
     expect(permLayout({ ...base, input: { path: "a" } })).toBe("full");
-    expect(permLayout({ ...base, risk: { tier: "ask", reasons: [] } })).toBe("full"); // Rust Engine card
+    expect(permLayout({ ...base, risk: { tier: "ask", reasons: [] } })).toBe("full"); // no level
   });
 
   it("marks only what the core flagged, found verbatim and in order", () => {
@@ -138,6 +107,17 @@ describe("permission card helpers", () => {
     expect(permTarget({ ...p, input: { command: "x".repeat(100) } })).toHaveLength(72);
   });
 
+  it("the file of a write/edit card: from the preview, else the exact-file deny rule; none for other cards (T-219)", () => {
+    const p = (extra: Partial<Perm>, deny_rule?: string): Perm => ({ session_id: "s", request_id: "r", name: "x", reason: "", input: {}, risk: { tier: "ask", reasons: [], level: "caution", deny_rule }, ...extra });
+    expect(permEditPath(p({ preview: { path: "src/a.py", before: "", after: "x" } }, "Edit(./src/a.py)"))).toBe("src/a.py");
+    // Codex and agy edits come without a preview.
+    expect(permEditPath(p({ name: "fileChange", input: { itemId: "i", change: { path: "D:\\w\\src\\a (1).ts" } } }, "Edit(./src/a (1).ts)"))).toBe("src/a (1).ts");
+    expect(permEditPath(p({ name: "Read", input: { file_path: ".env" } }, "Read(./.env)"))).toBeNull();
+    expect(permEditPath(p({ name: "Bash", input: { command: "echo x > a.ts" } }, "Bash(echo x > a.ts)"))).toBeNull();
+    expect(permEditPath(p({ name: "mcp__db__query" }, "mcp__db__query"))).toBeNull();
+    expect(permEditPath(p({}))).toBeNull();
+  });
+
   it("keys: Enter allows (not red, not on a button, never while typing), 1/2 pick a scope, Esc denies", () => {
     const o = { level: "caution" as const, hasRule: true, inText: false, onButton: false, busy: false };
     expect(permKeyAction("Enter", o)).toBe("allow_once");
@@ -167,18 +147,6 @@ describe("permission card helpers", () => {
     expect(alwaysAllowText("mcp__db", en)).toBe("Always allow MCP db");
     expect(alwaysAllowText("npm run lint", en)).toBe("Always allow npm run lint");
   });
-
-  it("recognises an escalation card and offers no scopes", () => {
-    const p: Perm = {
-      ...shell(undefined),
-      name: "escalation",
-      risk: { tier: "block", reasons: [], escalation: { count: 3, stop_only: true, blocked: ["Tải về rồi chạy ngay"] } },
-    };
-    expect(permEscalation(p)?.stop_only).toBe(true);
-    expect(scopeLabels(p, enT)).toBeNull();
-    expect(permEscalation(shell("npm install *"))).toBeNull();
-  });
-
 
   it("builds a Blocked step from the policy.blocked trace", () => {
     expect(blockedStep({ code: "NET_DOWNLOAD_EXEC", title: "Tải về rồi chạy ngay" })).toEqual({

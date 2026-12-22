@@ -1,46 +1,6 @@
 import type { MsgKey, T } from "./i18n";
 import type { ChatLine, Perm } from "./models";
-import type { PermAnswer, PermissionRisk, RiskLevel, RiskTier } from "./types";
-
-/** Phạm vi một lần duyệt: `once` chỉ lần này, `session` tới hết phiên (bộ nhớ), `workspace` ghi vào `.silence/permissions.json`. */
-export type PermScope = "once" | "session" | "workspace";
-
-/** Nhãn badge theo tầng rủi ro (docs/security/permissions.md). */
-export function tierBadge(tier: RiskTier | undefined, t: T): { label: string; cls: string } {
-  switch (tier) {
-    case "block":
-      return { label: t("perm.tier.block"), cls: "block" };
-    case "logged":
-      return { label: t("perm.tier.logged"), cls: "logged" };
-    case "auto":
-      return { label: t("perm.tier.auto"), cls: "auto" };
-    default:
-      return { label: t("perm.tier.ask"), cls: "ask" };
-  }
-}
-
-/** Mẫu Engine cho phép nhớ (`npm install *`, `src/**`); không có = lần này thôi, không nhớ được. */
-export function rememberPattern(perm: Perm | null): string | null {
-  return perm?.risk?.pattern ?? null;
-}
-
-function patternText(perm: Perm, pattern: string): string {
-  return perm.name === "shell" ? `"${pattern}"` : pattern;
-}
-
-/** Thẻ leo thang (bị chặn nhiều lần liền): Engine đặt `risk.escalation`. */
-export function permEscalation(perm: Perm | null) {
-  return perm?.risk?.escalation ?? null;
-}
-
-/** Nhãn 2 nút nhớ; `null` khi Engine không cho nhớ (lệnh nguy hiểm, pipeline…). */
-export function scopeLabels(perm: Perm | null, t: T): { session: string; workspace: string } | null {
-  if (!perm) return null;
-  const p = rememberPattern(perm);
-  if (!p) return null;
-  const what = patternText(perm, p);
-  return { session: t("perm.allowSession", { what }), workspace: t("perm.allowWorkspace", { what }) };
-}
+import type { PermAnswer, PermissionRisk, RiskLevel } from "./types";
 
 /**
  * Permission modes (docs/security/permissions.md), Auto first (the default). Code names are the TS
@@ -89,12 +49,12 @@ function shortCommand(perm: Perm): boolean {
 /**
  * One line only for a low-risk shell command the core lets us remember: not red, has `allow_rule`,
  * one line of at most 80 characters, at most one reason, no file change to review, no countdown.
- * Rust Engine cards (no `level`) are always full.
+ * A card with no `level` is always full.
  */
 export function permLayout(perm: Perm): PermLayout {
   const r = perm.risk;
   if (!r?.level || r.level === "danger" || r.level === "hard_block") return "full";
-  if (!r.allow_rule || perm.preview || r.escalation || r.countdown_s || !shortCommand(perm)) return "full";
+  if (!r.allow_rule || perm.preview || r.countdown_s || !shortCommand(perm)) return "full";
   const codes = new Set(r.reasons.length ? r.reasons.map((x) => x.code) : (r.codes ?? []));
   return codes.size > 1 ? "full" : "compact";
 }
@@ -155,6 +115,16 @@ export function permKeyAction(
  */
 export function scopeHint(risk: { source?: string; allow_rule?: string }, t: T): string {
   return risk.source === "verify" ? t("perm.saveHintVerify") : t("perm.saveHint", { rule: risk.allow_rule ?? "" });
+}
+
+/**
+ * The file a write/edit card is about, or null for any other card (T-219): from the preview, else from the
+ * exact-file deny rule. The core sends no preview for a Codex or agy edit, a notebook or a big file, but names
+ * the file in `deny_rule` for every CLI: `Edit(./src/a.ts)`, relative to the chat's folder (`ruleFor` in
+ * packages/core/src/permissions/rules.ts).
+ */
+export function permEditPath(perm: Perm): string | null {
+  return perm.preview?.path ?? perm.risk?.deny_rule?.match(/^Edit\(\.\/(.+)\)$/)?.[1] ?? null;
 }
 
 /** Short name of what a card asked for, for the receipt line: first command line, the file, or the tool. */

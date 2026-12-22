@@ -6,8 +6,6 @@ export type PermissionRisk = {
   reasons: { code: string; title: string; detail: string }[];
   /** What "remember" stores, e.g. `npm install *`; absent = cannot be remembered. */
   pattern?: string;
-  /** Escalation card (repeated blocks); `stop_only` = only "Dừng" is offered. */
-  escalation?: { count: number; stop_only: boolean; blocked: string[] };
   /** Below: TS core permission modes only (protocol 0.1.20). */
   level?: RiskLevel;
   codes?: string[];

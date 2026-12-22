@@ -6,42 +6,19 @@ import { useRiskText, useT, type T } from "../i18n";
 import type { Perm } from "../models";
 import {
   alwaysAllowText,
-  permEscalation,
+  permEditPath,
   permKeyAction,
   permLayout,
   permMarks,
   scopeHint,
-  scopeLabels,
-  tierBadge,
   type PermMark,
-  type PermScope,
 } from "../permissionUi";
 import { languageFor, useTokens, type Tok } from "../syntax";
-import type { FilePreview, PermAnswer, RiskLevel } from "../types";
+import { vscodeTarget } from "../vscodeTarget";
+import type { FilePreview, PermAnswer, PermissionRisk, RiskLevel } from "../types";
 import { DiffTable, TokenLine } from "./CodeView";
 import { DiffStat, splitPath } from "./DiffCard";
-
-/**
- * Permission card docked above the composer (docs/frontend/chat.md "Card xin quyền"). TS core cards
- * (`risk.level`): full card (B) or one line (C, `permLayout`), dangerous pieces marked (`permMarks`).
- * Rust Engine cards keep the old layout (tier badge, escalation, session/workspace scopes).
- */
-export function PermissionCard(props: {
-  perm: Perm;
-  busy: boolean;
-  error: boolean;
-  /** TS core card. */
-  onAnswer: (a: PermAnswer) => void;
-  /** TS core card: "Deny with a note" (the composer takes the note). Absent = no such button. */
-  onDenyNote?: () => void;
-  /** Rust Engine card. */
-  onAllow: (scope: PermScope) => void;
-  onDeny: () => void;
-  /** Start with details open (tests, previews). Default: folded. */
-  detailsOpen?: boolean;
-}) {
-  return props.perm.risk?.level ? <CoreCard {...props} level={props.perm.risk.level} /> : <EngineCard {...props} />;
-}
+import { VsCodeButton } from "./VsCodeButton";
 
 const command = (perm: Perm) => (perm.input as { command?: unknown } | null | undefined)?.command;
 
@@ -338,18 +315,27 @@ function useCountdown(seconds: number | undefined): number | null {
   return seconds ? left : null;
 }
 
-function CoreCard(props: {
+/**
+ * Permission card docked above the composer (docs/frontend/chat.md "Card xin quyền"): full card (B) or one
+ * line (C, `permLayout`), dangerous pieces marked (`permMarks`). The core always sends `risk.level`; a card
+ * without it is drawn as dangerous, so it can still be answered.
+ */
+export function PermissionCard(props: {
   perm: Perm;
-  level: RiskLevel;
   busy: boolean;
   error: boolean;
   onAnswer: (a: PermAnswer) => void;
+  /** "Deny with a note" (the composer takes the note). Absent = no such button. */
   onDenyNote?: () => void;
+  /** Folders the edited file may be in, the chat's own first (`vscodeTarget`). None = no "Open in VS Code". */
+  roots?: (string | undefined)[];
+  /** Start with details open (tests, previews). Default: folded. */
   detailsOpen?: boolean;
 }) {
   const t = useT();
   const text = useRiskText();
-  const risk = props.perm.risk!;
+  const risk: PermissionRisk = props.perm.risk ?? { tier: "block", reasons: [] };
+  const level: RiskLevel = risk.level ?? "danger";
   const left = useCountdown(risk.countdown_s);
   const codes = risk.codes ?? risk.reasons.map((r) => r.code);
   // Reasons worth reading: the shown ones from the core that have words (a bare code is never shown).
@@ -362,7 +348,7 @@ function CoreCard(props: {
     return { title: r?.title ?? fb?.title ?? c, detail: r?.detail ?? fb?.detail ?? "", safer: r?.safer };
   };
   const first = shown[0] ? reason(shown[0]) : null;
-  const red = props.level === "danger" || props.level === "hard_block";
+  const red = level === "danger" || level === "hard_block";
   const isMcp = props.perm.name.startsWith("mcp__") && typeof command(props.perm) !== "string" && !props.perm.preview;
   const [expanded, setExpanded] = useState(false);
   const compact = !expanded && permLayout(props.perm) === "compact";
@@ -371,6 +357,8 @@ function CoreCard(props: {
   const [menu, setMenu] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const Icon = headIcon(props.perm);
+  const editPath = permEditPath(props.perm);
+  const target = editPath ? vscodeTarget(editPath, props.roots ?? []) : null;
   const title = props.perm.preview ? permHead(props.perm, t) : (first?.title ?? permHead(props.perm, t));
   const tool = risk.source && risk.source !== "agent" ? `${props.perm.name} · ${t(`perm.source.${risk.source}`)}` : props.perm.name;
   const more = shown.slice(1);
@@ -382,7 +370,7 @@ function CoreCard(props: {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") return; // useCardFocus denies
-    const a = permKeyAction(e.key, { level: props.level, hasRule: Boolean(risk.allow_rule), busy: props.busy, ...keyTarget(e) });
+    const a = permKeyAction(e.key, { level, hasRule: Boolean(risk.allow_rule), busy: props.busy, ...keyTarget(e) });
     if (!a) return;
     e.preventDefault();
     props.onAnswer(a);
@@ -420,7 +408,7 @@ function CoreCard(props: {
         ref={cardRef}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`perm-card perm-compact perm-level-${props.level}`}
+        className={`perm-card perm-compact perm-level-${level}`}
         role="alertdialog"
         aria-label={t("perm.cardLabel")}
       >
@@ -443,14 +431,14 @@ function CoreCard(props: {
       ref={cardRef}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      className={`perm-card perm-level-${props.level}`}
+      className={`perm-card perm-level-${level}`}
       role="alertdialog"
       aria-label={t("perm.cardLabel")}
     >
       <header className="perm-head">
         <Icon size={15} className="perm-icon" aria-hidden />
         <h4>{title}</h4>
-        <span className={`perm-risk perm-risk-${props.level}`}>{levelLabel(props.level, t)}</span>
+        <span className={`perm-risk perm-risk-${level}`}>{levelLabel(level, t)}</span>
         <span className="perm-tool">{tool}</span>
       </header>
       <div className="perm-main">
@@ -525,69 +513,9 @@ function CoreCard(props: {
             {json ? t("perm.table") : "JSON"}
           </button>
         ) : null}
+        {/* Not an answer: the file opens and the card keeps waiting (T-219). */}
+        {target ? <VsCodeButton key={props.perm.request_id} root={target.root} path={target.path} labeled="md" onlyExisting /> : null}
       </footer>
-    </div>
-  );
-}
-
-function EngineCard(props: { perm: Perm; busy: boolean; error: boolean; onAllow: (scope: PermScope) => void; onDeny: () => void }) {
-  const t = useT();
-  const scopes = scopeLabels(props.perm, t);
-  const permEsc = permEscalation(props.perm);
-  return (
-    <div className="banner warn perm-card" role="alertdialog" aria-label={permEsc ? t("perm.esc.label") : t("perm.cardLabel")}>
-      <h4>
-        <span className={`perm-tier ${tierBadge(permEsc ? "block" : props.perm.risk?.tier, t).cls}`}>
-          {tierBadge(permEsc ? "block" : props.perm.risk?.tier, t).label}
-        </span>
-        {permEsc
-          ? t("perm.esc.title", { count: permEsc.count })
-          : props.perm.risk?.reasons[0]?.title
-            ? t("perm.askWithReason", { reason: props.perm.risk.reasons[0].title, tool: props.perm.name })
-            : t("perm.ask", { tool: props.perm.name })}
-      </h4>
-      {permEsc ? <p className="perm-esc-desc">{permEsc.stop_only ? t("perm.esc.stopOnly") : t("perm.esc.desc")}</p> : null}
-      <CallText perm={props.perm} />
-      {permEsc && permEsc.blocked.length ? (
-        <>
-          <p className="perm-hosts-label">{t("perm.esc.blocked")}</p>
-          <ul className="perm-reasons">
-            {permEsc.blocked.map((b) => (
-              <li key={b}>{b}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {props.perm.risk?.reasons.length && !permEsc ? (
-        <ul className="perm-reasons">
-          {props.perm.risk.reasons.map((r) => (
-            <li key={r.code} title={r.code}>
-              <strong>{r.title}.</strong> {r.detail}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <SendError show={props.error} />
-      <div className="row perm-actions">
-        {permEsc?.stop_only ? null : (
-          <button type="button" className="perm-btn perm-allow" disabled={props.busy} onClick={() => props.onAllow("once")}>
-            {permEsc ? t("perm.esc.run") : t("perm.allowOnce")}
-          </button>
-        )}
-        {scopes ? (
-          <>
-            <button type="button" className="perm-btn perm-ghost" disabled={props.busy} title={t("perm.sessionTip")} onClick={() => props.onAllow("session")}>
-              {scopes.session}
-            </button>
-            <button type="button" className="perm-btn perm-ghost" disabled={props.busy} title={t("perm.workspaceTip")} onClick={() => props.onAllow("workspace")}>
-              {scopes.workspace}
-            </button>
-          </>
-        ) : null}
-        <button type="button" className={permEsc?.stop_only ? "perm-btn perm-allow" : "perm-btn perm-ghost"} disabled={props.busy} onClick={props.onDeny}>
-          {permEsc ? t("perm.esc.stop") : t("perm.deny")}
-        </button>
-      </div>
     </div>
   );
 }

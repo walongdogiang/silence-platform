@@ -66,7 +66,6 @@ function findText(root: HTMLElement | null, query: string): HTMLElement | null {
 import { escalationText, useT, type MsgKey, type T } from "../i18n";
 import type { SessionMode } from "../modes";
 import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from "../runStatus";
-import type { PermScope } from "../permissionUi";
 import type { CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
@@ -715,13 +714,12 @@ export function ChatPane(props: {
   mode?: SessionMode;
   permBusy?: boolean;
   permError?: boolean;
-  /** Rust Engine card. */
-  onAllow: (scope: PermScope) => void;
-  onDeny: () => void;
-  /** TS core card (`risk.level`): allow once / always, deny, deny + rule. */
+  /** Answer of the permission card: allow once / always, deny. */
   onAnswer?: (a: PermAnswer) => void;
-  /** TS core card: deny and send a note from the composer. */
+  /** Permission card: deny and send a note from the composer. */
   onDenyNote?: () => void;
+  /** Folders the file on the permission card may be in, the chat's own first; empty while that one is unknown. */
+  permRoots?: (string | undefined)[];
   onShowDiff: () => void;
   onForkChat?: (endLineInclusive: number) => void;
   onOpenWorkspace?: () => void;
@@ -1276,8 +1274,7 @@ export function ChatPane(props: {
             error={Boolean(props.permError)}
             onAnswer={props.onAnswer ?? (() => undefined)}
             onDenyNote={props.onDenyNote}
-            onAllow={props.onAllow}
-            onDeny={props.onDeny}
+            roots={props.permRoots}
           />
         </div>
       ) : props.question ? (

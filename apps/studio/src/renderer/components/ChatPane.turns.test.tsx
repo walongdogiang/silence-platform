@@ -19,8 +19,6 @@ const render = (lines: ChatLine[], perm: Perm | null = null) =>
         wsName="demo"
         onApprovePlan={noop}
         onRevisePlan={noop}
-        onAllow={noop}
-        onDeny={noop}
         onShowDiff={noop}
         onForkChat={noop}
         onRetry={noop}
@@ -113,8 +111,6 @@ describe("ChatPane turns", () => {
           hasSession
           wsName="demo"
           onApprovePlan={noop}
-          onAllow={noop}
-          onDeny={noop}
           onShowDiff={noop}
           onPinChapter={noop}
         />
