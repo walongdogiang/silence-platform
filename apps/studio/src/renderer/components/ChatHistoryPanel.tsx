@@ -34,6 +34,7 @@ import type { PrInfo } from "../types";
 import {
   archiveItem,
   attachPrItem,
+  detachPrItems,
   ChatMenu,
   copyMarkdownItem,
   copySessionIdItem,
@@ -413,6 +414,8 @@ export function ChatHistoryPanel(props: {
   onOpenPr?: (url: string) => void;
   /** ⋯ → Attach PR… (T-194): attach a PR opened outside the chat; missing = the core is off. */
   onAttachPr?: (id: string) => void;
+  /** ⋯ → Detach PR #n (T-259): take that PR off the chat at once; missing = the core is off. */
+  onDetachPr?: (id: string, url: string) => void;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -471,6 +474,7 @@ export function ChatHistoryPanel(props: {
     items.push(renameItem(tr, done(() => startRename(t))));
     if (props.onFork) items.push(forkItem(tr, props.forkDisabled, done(() => props.onFork?.(t.id))));
     if (props.onAttachPr) items.push(attachPrItem(t, tr, done(() => props.onAttachPr?.(t.id))));
+    if (props.onDetachPr) items.push(...detachPrItems(props.prs?.[t.id], tr, (url) => done(() => props.onDetachPr?.(t.id, url))));
     items.push(
       "divider",
       copyMarkdownItem(tr, done(() => copy(t.id, threadMarkdown({ title: shownTitle(t.title, tr), lines: t.lines })))),

@@ -37,6 +37,7 @@ const PASS = new Set([
   "models.list",
   "permissions.rules",
   "pr.attach",
+  "pr.detach",
   "pr.list",
   "profile.status",
   "session.abort",

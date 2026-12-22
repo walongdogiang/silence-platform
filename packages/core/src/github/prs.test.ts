@@ -259,6 +259,57 @@ describe("PrWatch", () => {
     expect(prs.map((p) => [p.url, p.sessions])).toEqual([[URL1, ["s2"]]]);
   });
 
+  it("detach takes a PR off one chat; the last chat takes it out of the book, also on disk (T-259)", async () => {
+    const w = mk({ file, gh });
+    await w.link("s1", firstPrUrl(URL1)!);
+    await w.link("s2", firstPrUrl(URL1)!);
+    await w.link("s1", firstPrUrl(URL2)!);
+    const got: { prs: { url: string }[] }[] = [];
+    await w.subscribe((_m, p) => got.push(p as { prs: { url: string }[] }));
+    await w.settle();
+    got.length = 0;
+
+    await expect(w.detach("s1", URL1)).resolves.toEqual({ detached: true });
+    expect((await w.list()).map((p) => [p.url, p.sessions])).toEqual([[URL1, ["s2"]], [URL2, ["s1"]]]);
+    await expect(w.detach("s2", URL1)).resolves.toEqual({ detached: true });
+    expect(got.map((g) => g.prs.map((p) => p.url))).toEqual([[URL1, URL2], [URL2]]);
+    await w.settle();
+    expect((await mk().list()).map((p) => p.url)).toEqual([URL2]);
+
+    // Not this chat's PR, or a PR nobody has: nothing changes, nobody is told.
+    await expect(w.detach("s2", URL2)).resolves.toEqual({ detached: false });
+    await expect(w.detach("s1", URL1)).resolves.toEqual({ detached: false });
+    expect(got).toHaveLength(2);
+  });
+
+  it("a PR detached while gh reads it stays gone; attached again meanwhile it keeps its own read (T-259)", async () => {
+    const w = mk({ file, gh });
+    let finish: (raw: string) => void = () => {};
+    const slow = () => new Promise<string>((r) => (finish = r));
+    answer = slow;
+    const linked = w.link("s1", firstPrUrl(URL1)!);
+    while (!calls.length) await new Promise((r) => setTimeout(r, 1));
+    await expect(w.detach("s1", URL1)).resolves.toEqual({ detached: true });
+    finish(view());
+    await linked;
+    expect(await w.list()).toEqual([]);
+
+    calls = [];
+    const again = w.link("s1", firstPrUrl(URL1)!);
+    while (!calls.length) await new Promise((r) => setTimeout(r, 1));
+    await w.detach("s1", URL1);
+    answer = async () => view({ url: URL1, title: "new" });
+    await expect(w.attach("s1", firstPrUrl(URL1)!)).resolves.toMatchObject({ ok: true, pr: { title: "new" } });
+    const got: unknown[] = [];
+    await w.subscribe((m) => got.push(m));
+    finish("not json");
+    await again;
+    await w.settle();
+    expect(got).toEqual([]);
+    expect(await w.list()).toEqual([expect.objectContaining({ title: "new", sessions: ["s1"] })]);
+    expect((await w.list())[0]!.error).toBeUndefined();
+  });
+
   it("polls open PRs only while someone listens", async () => {
     let t = 0;
     const w = mk({ file, gh, pollMs: 10, now: () => t });

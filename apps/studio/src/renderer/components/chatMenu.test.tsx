@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { translator } from "../i18n";
-import { archiveItem, attachPrItem, closeTargets, copySessionIdItem, forkItem, pinItem, type MenuItem } from "./chatMenu";
+import type { PrInfo } from "../types";
+import { archiveItem, attachPrItem, closeTargets, copySessionIdItem, detachPrItems, forkItem, pinItem, type MenuItem } from "./chatMenu";
 
 const tabs = ["a", "b", "c", "d"];
 const tr = translator("en");
@@ -62,5 +63,27 @@ describe("attachPrItem (T-194)", () => {
     on.run();
     expect(run).toHaveBeenCalledOnce();
     expect((attachPrItem({ sessionId: "" }, tr, run) as Exclude<MenuItem, "divider">).disabled).toBe(true);
+  });
+});
+
+describe("detachPrItems (T-259)", () => {
+  const pr = (repo: string, number: number) => ({ url: `https://github.com/${repo}/pull/${number}`, repo, number }) as PrInfo;
+  const labels = (prs?: PrInfo[]) => detachPrItems(prs, tr, () => () => {}).map((x) => item(x).label);
+
+  it("is one item per PR by number whatever order they come in, none without a PR", () => {
+    expect(labels()).toEqual([]);
+    expect(labels([])).toEqual([]);
+    expect(labels([pr("acme/app", 12)])).toEqual(["Detach PR #12"]);
+    expect(labels([pr("acme/app", 12), pr("acme/app", 9)])).toEqual(["Detach PR #9", "Detach PR #12"]);
+  });
+  it("adds the repo only to PRs that share a number", () => {
+    expect(labels([pr("me/app", 7), pr("acme/app", 7), pr("acme/app", 8)])).toEqual(["Detach PR acme/app#7", "Detach PR me/app#7", "Detach PR #8"]);
+  });
+  it("runs with the link of its own PR, at once and not in red", () => {
+    const run = vi.fn();
+    const second = item(detachPrItems([pr("acme/app", 9), pr("acme/app", 12)], tr, (url) => () => run(url))[1]!);
+    expect(second.danger).toBeUndefined();
+    second.run();
+    expect(run.mock.calls).toEqual([["https://github.com/acme/app/pull/12"]]);
   });
 });

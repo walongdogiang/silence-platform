@@ -17,7 +17,7 @@ import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
-import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult } from "./github/prs.js";
+import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult, type PrDetachResult } from "./github/prs.js";
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { defaultSlots, type CredentialSlot } from "./accounts/slots.js";
@@ -207,6 +207,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (!repos.length) return { ok: false, reason: "no_repo" };
     if (!repos.some((r) => r.toLowerCase() === found.repo.toLowerCase())) return { ok: false, reason: "other_repo", repos };
     return prs.attach(sessionId, found);
+  });
+  // Take a PR off one chat (T-259); nothing on GitHub changes.
+  server.register("pr.detach", async (p, ctx): Promise<PrDetachResult> => {
+    localOnly(ctx);
+    const q = params(p);
+    return prs.detach(text(q.session_id, "session_id"), text(q.url, "url"));
   });
   server.register("session.context", (p) => sessions.context(p));
   server.register("models.list", (p) => sessions.models(p));

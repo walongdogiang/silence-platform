@@ -83,6 +83,8 @@ export function readGithubRepos(dir: string): Promise<string[]> {
 /** Why `pr.attach` refused a link (`PrAttachResult` of `packages/protocol`). */
 export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
 export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };
+/** Answer of `pr.detach` (`packages/protocol`). */
+export type PrDetachResult = { detached: boolean };
 
 /** gh's answer for a PR or repo that does not exist (or that this account cannot see). */
 const GH_NOT_FOUND = /could not resolve to a|not found|HTTP 404/i;
@@ -283,7 +285,7 @@ export class PrWatch {
   /**
    * The user attached `found` to a chat by hand (T-194; the caller checked the link and the repo). Unlike
    * `link`, the PR is read first and only a PR gh can read enters the book: a mistyped number never shows a
-   * badge that cannot be removed. Already linked to this chat: nothing is read.
+   * badge. Already linked to this chat: nothing is read.
    */
   async attach(sessionId: string, found: { url: string; repo: string; number: number }): Promise<PrAttachResult> {
     await this.ready;
@@ -329,18 +331,33 @@ export class PrWatch {
     if (!sessionIds.length) return;
     const gone = new Set(sessionIds);
     let any = false;
-    for (const [url, p] of this.prs) {
-      const keep = p.sessions.filter((s) => !gone.has(s));
-      if (keep.length === p.sessions.length) continue;
-      any = true;
-      if (keep.length) p.sessions = keep;
-      else {
-        this.prs.delete(url);
-        this.due.delete(url);
-        this.stableSince.delete(url);
-      }
-    }
+    for (const p of this.prs.values()) if (this.unlink(p, gone)) any = true;
     if (any) this.changed();
+  }
+
+  /**
+   * The user took a PR off one chat (T-259), whoever linked it. Only this book changes, never GitHub; other
+   * chats keep the PR. The chat gets it back by `attach`, or by running `gh pr create` for it again.
+   */
+  async detach(sessionId: string, url: string): Promise<PrDetachResult> {
+    await this.ready;
+    const pr = this.prs.get(url);
+    if (!pr || !this.unlink(pr, new Set([sessionId]))) return { detached: false };
+    this.changed();
+    return { detached: true };
+  }
+
+  /** Take chats off a PR; without any chat left it leaves the book. False = none of them had it. */
+  private unlink(p: PrInfo, gone: Set<string>): boolean {
+    const keep = p.sessions.filter((s) => !gone.has(s));
+    if (keep.length === p.sessions.length) return false;
+    p.sessions = keep;
+    if (!keep.length) {
+      this.prs.delete(p.url);
+      this.due.delete(p.url);
+      this.stableSince.delete(p.url);
+    }
+    return true;
   }
 
   stop(): void {
@@ -387,7 +404,7 @@ export class PrWatch {
       if (!pr) continue;
       try {
         const view = parseView(await this.gh(["pr", "view", url, "--json", FIELDS]));
-        if (!this.prs.has(url)) continue; // forgotten while reading
+        if (this.prs.get(url) !== pr) continue; // unlinked while reading (and maybe linked again: that record has its own read)
         if (!view) {
           this.fail(pr, "gh_failed");
           continue;
@@ -399,7 +416,7 @@ export class PrWatch {
         this.schedule(pr, view.unknown, changed, pr.checked_at);
         if (changed) this.changed();
       } catch (e) {
-        if (!this.prs.has(url)) continue;
+        if (this.prs.get(url) !== pr) continue;
         this.fail(pr, e instanceof GhError && e.missing ? "gh_missing" : "gh_failed");
       }
     }
