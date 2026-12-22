@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-260
+Mã tiếp theo: T-262
 
 ## Now
 
@@ -78,14 +78,13 @@ Mã tiếp theo: T-260
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
-- T-157 Hook git `post-merge` trong `.githooks/`: sau `git pull`, nếu `package.json`, `pnpm-lock.yaml` hoặc `pnpm-workspace.yaml` đổi thì tự chạy `pnpm install` (báo một dòng; Studio đang mở làm cài lỗi thì báo đóng Studio rồi chạy lại). Thư mục chính hay quên cài thư viện mới (vd Playwright sau T-151). Đụng `.githooks/` (nhóm hỏi user: user đã đồng ý thêm vào Later 2026-12-08); cân nhắc thêm `post-rewrite` cho `pull --rebase`
 - T-158 [kit] Skill dự án "chạy/kiểm Studio" (Playwright, `docs/testing-e2e.md`) để skill `run` có sẵn của Claude Code chọn Playwright thay vì tự mở app hay điều khiển máy; thêm hook chặn computer use với Studio chỉ khi Claude vẫn dùng sai chỗ từ lần thứ hai (phát sinh T-154)
+- T-261 `scripts/install-hooks.mjs` cảnh báo thừa trong worktree do app Claude tạo: app đặt `core.hooksPath` là đường dẫn đầy đủ tới `.githooks` của thư mục chính nên hook vẫn chạy, nhưng `pnpm install` báo "không đổi… sẽ không chạy". Sửa: đường dẫn trỏ tới `.githooks` của chính repo này (kể cả thư mục chính) thì coi như đã bật, im lặng. Phát sinh T-157
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)
 - T-077 [kit] Ghi ý user cho mọi việc, gộp luật viết câu trả lời, luôn hiện dòng ➡️ Tiếp · [chi tiết](tasks/T-077-intent-reply-style.md)
 - T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì tra công cụ đa AI có sẵn (T3 Code, Orca…) và CLI của cả ba hãng (Claude qua `/search-claude`, Codex, agy) trước khi đưa phương án, để không làm lại thứ đã có ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md); viết lại 2026-12-03, trước đây đối chiếu danh mục clone desktop)
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
-- T-122 Báo cho AI cha ở lượt kế rằng việc nó giao (`dispatch`) đã chết khi lõi khởi động lại ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md) Decision 5; T-103.12 chỉ ghi `dispatch_end {ok: false}`), làm cùng delta lượt sau của T-103.5 · blocked-by: T-103.5
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
 - T-256 `ash -c "…"` / `dash -c "…"` (cả `busybox ash -c`) không được nhìn vào bên trong như `sh -c`, nên lệnh bị chặn cứng bên trong chỉ hỏi; thêm vào `risk/unwrap.ts` (`POSIX_SH`). Phát sinh T-240 · model: sonnet
 - T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet

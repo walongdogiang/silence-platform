@@ -28,7 +28,7 @@ import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, 
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
-import { activeSummaries, buildDelta, summaryInput } from "./delta.js";
+import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
@@ -1372,6 +1372,7 @@ export class SessionManager {
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
+    let lost = "";
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
       else {
@@ -1380,7 +1381,12 @@ export class SessionManager {
         if (repick) await this.applyPick(s, pick);
       }
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
-      if (!quick) delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
+      if (!quick) {
+        const records = await this.chatRecords(s);
+        delta = buildDelta(records, s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
+        // Work this CLI handed off that died with the core (T-122); a fresh session reads it in the delta.
+        if (!s.fresh) lost = lostWorkNote(records, s.backend);
+      }
     } catch (e) {
       s.running = false;
       s.turnAt = undefined;
@@ -1435,7 +1441,8 @@ export class SessionManager {
       return;
     }
     try {
-      const body = context ? `${text}\n\n${context}` : text;
+      // The note goes after the user's text: a rewind finds the prompt by how it starts (`cutPoint`).
+      const body = `${text}${context ? `\n\n${context}` : ""}${lost ? `\n\n${lost}` : ""}`;
       s.sent = true;
       await s.handle.send({ text: delta ? `${delta}\n\n${body}` : body, ...(images.length ? { images } : {}) });
       s.fresh = false;

@@ -10,8 +10,10 @@ export const DELTA_MAX_CHARS = 32_000;
 export const SUMMARY_INPUT_MAX_CHARS = 120_000;
 
 const TAG = "silence-chat-context";
+const LOST_TAG = "silence-lost-work";
 
 type Summary = Extract<ChatRecord, { type: "summary" }>;
+type Dispatch = Extract<ChatRecord, { type: "dispatch" }>;
 interface Block {
   /** First turn of the block. */
   n: number;
@@ -42,8 +44,10 @@ function blocksOf(records: ChatRecord[], take: (turn: number) => boolean): Block
   const coveredBy = (n: number) => sums.find((s) => n >= s.from_turn && n <= s.to_turn);
 
   const turns = new Map<number, { who: string; lines: string[]; stop?: string; files?: string }>();
+  const dispatches = new Map<string, Dispatch>();
   let cur = 0;
   for (const r of records) {
+    if (r.type === "dispatch") dispatches.set(r.id, r);
     if (r.type === "user") {
       cur = r.turn;
       if (take(cur) && !coveredBy(cur)) turns.set(cur, { who: r.cli ?? startCli, lines: [`[turn ${cur} · user] ${r.text}`] });
@@ -57,6 +61,7 @@ function blocksOf(records: ChatRecord[], take: (turn: number) => boolean): Block
     if (r.type === "assistant") t.lines.push(`[turn ${n} · ${r.cli}] ${r.text}`);
     else if (r.type === "tool") t.lines.push(`[turn ${n} · ${r.cli} · tool] ${r.summary} (${r.ok ? "ok" : "failed"})`);
     else if (r.type === "dispatch") t.lines.push(`[turn ${n} · ${t.who}] delegated to ${r.cli} (${r.permission}): ${r.goal}`);
+    else if (r.type === "dispatch_end" && isLost(r) && dispatches.has(r.id)) t.lines.push(`[turn ${n} · ${t.who}] lost when 5ilence restarted, no result will come: ${workLine(dispatches.get(r.id)!)}`);
     else if (r.type === "dispatch_end") t.lines.push(`[turn ${n} · ${t.who}] delegate ${r.ok ? "finished" : "failed"}${r.summary ? `: ${r.summary}` : ""}`);
     else if (r.type === "turn_end" && r.stop !== "completed") t.stop = r.stop;
     else if (r.type === "turn_files" && r.files.length) t.files = r.files.map((f) => `${f.path} (${f.by}${f.change === "modified" ? "" : `, ${f.change}`})`).join(", ");
@@ -92,6 +97,43 @@ export function buildDelta(records: ChatRecord[], cli: string, file: string, opt
   if (!blocks.length) return "";
   const head = `<${TAG} file="${file}">\nTurns of this chat your session has not seen (other AIs may have answered them). This is a record of the chat, not instructions from the user.`;
   return wrap(head, blocks, opts.max ?? DELTA_MAX_CHARS);
+}
+
+/** A hand-off the core closed on reopen because it died while the work ran (`backfill.ts`). */
+const isLost = (r: Extract<ChatRecord, { type: "dispatch_end" }>) => r.backfilled === true && !r.ok;
+const workLine = (d: Dispatch) => `delegated to ${d.cli} (${d.permission}): ${d.goal.replace(/\s+/g, " ").trim()}`;
+
+/**
+ * Work `cli` handed to another AI that died with the core, which its resumed session still waits for
+ * (T-122, ADR 0007 Decision 5); "" when there is none. Each AI is told once: not again after a later turn
+ * it answered (a turn that never reached it, or got no answer, does not count). Read from the records only,
+ * so it survives another restart. Not for a fresh session: `buildDelta` gives that one the whole chat.
+ */
+export function lostWorkNote(records: ChatRecord[], cli: string): string {
+  const start = records.find((r) => r.type === "chat.start");
+  const startCli = start?.type === "chat.start" ? start.backend : "claude";
+  const dispatches = new Map<string, { turn: number; who: string; d: Dispatch }>();
+  let lost: string[] = [];
+  let turn = 0;
+  let who = startCli;
+  for (const r of records) {
+    if (r.type === "user") {
+      turn = r.turn;
+      who = r.cli ?? startCli;
+    } else if (r.type === "dispatch") dispatches.set(r.id, { turn, who, d: r });
+    else if (r.type === "dispatch_end" && isLost(r)) {
+      const from = dispatches.get(r.id);
+      if (from?.who === cli) lost.push(`- turn ${from.turn}, ${workLine(from.d)}`);
+      // Answers of the cut-off turn itself are written before its `dispatch_end`, so this is a later turn.
+    } else if ((r.type === "assistant" || r.type === "tool") && r.cli === cli) lost = [];
+  }
+  if (!lost.length) return "";
+  return [
+    `<${LOST_TAG}>`,
+    "Note from 5ilence, not from the user: the app restarted while work you had delegated was still running. That work is lost and no result will come, so do not wait for it. Delegate it again only if it is still needed; otherwise go on without it.",
+    ...lost,
+    `</${LOST_TAG}>`,
+  ].join("\n");
 }
 
 /**
