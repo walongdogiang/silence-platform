@@ -52,7 +52,6 @@ Mã tiếp theo: T-267
 ## Later
 
 - T-252 Gỡ hẳn thẻ quyền cũ `EngineCard` (+ `onAllow`/`PermScope`/`scopeLabels`/`tierBadge`/`permEscalation`) trong `PermissionCard.tsx`/`permissionUi.ts`: lõi luôn gửi `risk.level` nên thẻ không bao giờ hiện; làm sau T-219. Phát sinh T-251 · blocked-by: T-219 · model: sonnet
-- T-253 Lời riêng cho mã lỗi của lõi trên thẻ lỗi: `auth_required` → hướng dẫn đăng nhập CLI, `rate_limited`/`overloaded` → chờ rồi thử lại, `backend_not_found` → cài CLI; hiện đều ra thẻ chung. Quyết định chữ user thấy. Phát sinh T-251 · model: opus, build sonnet
 - T-255 agy 1.6.0 không lưu được kế hoạch: agy giờ xin quyền khi ghi `<core>/agy/antigravity-cli/brain/`, `classify::inCoreData` (T-232) chặn cứng `POLICY_TAMPER`; cần ngoại lệ hẹp cho riêng phiên agy (đụng `docs/security/`). Phát sinh T-234 · model: opus
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
@@ -88,10 +87,7 @@ Mã tiếp theo: T-267
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
 - T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet
 - T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
-- T-259 Gỡ PR khỏi chat (gắn nhầm bằng Attach PR… hiện chỉ gỡ được khi xoá chat): mục gỡ ở menu/tooltip huy hiệu, lõi thêm `pr.detach` (bỏ chat khỏi `sessions`, PR không còn chat thì rời sổ). Phát sinh T-194, user chọn 2026-12-22
 - T-262 agy 1.6.0 đọc file mô tả `<agy>/antigravity-cli/mcp/<server của chat>/<tool>.json` trước khi gọi công cụ lõi nên lõi hiện thêm thẻ "đọc ngoài workspace" (kể cả Auto), chat không người trông thì từ chối; cần quyết định nới đúng đường đọc này (đụng quyền), hoặc thử đưa mô tả công cụ vào prompt đầu để agy khỏi đọc. Phát sinh T-254 · model: opus
-- T-263 Vé "cho phép" còn sót chạy được lệnh agy vừa bị từ chối: `coreToolPipe.ts::ticket` xếp vé cùng tên + tham số theo hàng, nên cho phép (agy không gọi) rồi từ chối cùng lệnh trong một lượt thì cầu nối lấy vé cũ; sửa: vé từ chối xoá vé cho cùng khoá, kèm test. Thấy khi đọc code, chưa gặp khi chạy thật. Phát sinh T-254 · model: opus, build sonnet
-- T-264 agy 1.5.x: máy chủ MCP tên `_silence_` ra tên `mcp__silence__<tool>` nên khớp luật "Always allow" của công cụ lõi (`agy/toolMap.ts::permissionCall`); agy 1.6.0 không bị. Phát sinh T-254 · model: opus, build sonnet
 - T-266 Lệnh gõ trần giấu được lệnh sau `\"`: `echo a\"; git push --force; echo a\"` tự chạy vì bộ tách lệnh `risk/command.ts` không hiểu `\"` của POSIX. Đọc thêm kiểu POSIX cho công cụ Bash (`risk/unwrap.ts` đã có sẵn hàm), giữ cách đọc cũ cho PowerShell; đo trên 3.311 lệnh thật đang tự chạy: 0 lệnh hỏi thêm. Phát sinh T-265, user chọn tách riêng 2026-12-22 · model: opus
 
 ## Ideas
