@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
-import { OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
+import { MCP_CALL, OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
 import { AGY_BRIDGE, AgyBackend, STRICT_CHECK_FILE, coreServerName, ensureStrictSettings } from "./index.js";
 import net from "node:net";
@@ -568,5 +568,64 @@ describe("AgyBackend core tools (T-152.5)", () => {
     expect(t.events.find((e) => e.type === "tool.end" && e.callId === "call_core")).toMatchObject({ ok: true, untrusted: false });
     expect(t.events.find((e) => e.type === "tool.end" && e.callId === "call_x")).toMatchObject({ untrusted: true });
     await t.h.close();
+  });
+
+  describe("agy 1.6.0: `call_mcp_tool` (T-254)", () => {
+    const URL = { url: "http://localhost:3000" };
+    const ask = (t: Awaited<ReturnType<typeof open>>, toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+
+    it("is judged as the core tool, runs once through the bridge and does not taint by kind", async () => {
+      ran.length = 0;
+      const t = await open(fakeAgy(), { coreTools });
+      await t.h.send({ text: "open the app" });
+      const c = MCP_CALL(server, "browser_open", URL);
+      expect((await ask(t, c)).result).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+      expect(t.seen).toMatchObject([{ kind: "agent", name: "browser_open", args: URL, raw: { tool: "mcp__silence__browser_open", input: URL } }]);
+      const params = t.srv.sent("session/new")[0]!.params as Msg;
+      expect(await bridgeCall(params, "browser_open", { url: "http://localhost:4000" })).toMatchObject({ isError: true });
+      expect(await bridgeCall(params, "browser_open", URL)).toEqual({ text: "opened http://localhost:3000" });
+      expect(await bridgeCall(params, "browser_open", URL)).toMatchObject({ isError: true });
+      expect(ran).toEqual([URL]);
+      t.update("s1", { sessionUpdate: "tool_call", ...c });
+      t.update("s1", { sessionUpdate: "tool_call_update", ...c, status: "completed", rawOutput: "opened" });
+      await tick();
+      expect(t.events.find((e) => e.type === "tool.start")).toMatchObject({ name: "browser_open", args: URL });
+      expect(t.events.find((e) => e.type === "tool.end")).toMatchObject({ ok: true, untrusted: false });
+      await t.h.close();
+    });
+
+    it("a refusal reaches the model through the bridge; core_wait is not asked", async () => {
+      ran.length = 0;
+      const t = await open(fakeAgy(), { coreTools }, async () => ({ action: "deny", reason: "Ask mode has no browser" }));
+      await t.h.send({ text: "open the app" });
+      expect((await ask(t, MCP_CALL(server, "browser_open", URL))).result).toMatchObject({ outcome: { optionId: "allow" } });
+      expect((await ask(t, MCP_CALL(server, "core_wait", { id: "abc" }, "call_wait"))).result).toMatchObject({ outcome: { optionId: "allow" } });
+      expect(t.seen).toHaveLength(1);
+      const params = t.srv.sent("session/new")[0]!.params as Msg;
+      expect(await bridgeCall(params, "browser_open", URL)).toEqual({ text: "denied by 5ilence: Ask mode has no browser", isError: true });
+      expect(ran).toEqual([]);
+      await t.h.close();
+    });
+
+    it("a foreign server or a look-alike of ours is refused at agy itself, leaves no ticket, and its output taints", async () => {
+      ran.length = 0;
+      const t = await open(fakeAgy(), { coreTools }, async () => ({ action: "deny", reason: "no" }));
+      await t.h.send({ text: "go" });
+      for (const s of ["other_srv", "silence", server.toUpperCase()]) expect((await ask(t, MCP_CALL(s, "browser_open", URL))).result).toMatchObject({ outcome: { optionId: "deny" } });
+      expect(t.seen.map((c) => [c.kind, c.name, c.raw.input])).toEqual(["other_srv", "silence", server.toUpperCase()].map((s) => ["other", `call_mcp_tool ${s}/browser_open`, { ServerName: s, ToolName: "browser_open", Arguments: URL }]));
+      const params = t.srv.sent("session/new")[0]!.params as Msg;
+      expect(await bridgeCall(params, "browser_open", URL)).toMatchObject({ isError: true, text: expect.stringContaining("not approved") });
+      // The refusal names that server's tool: agy's core tools go through the same `call_mcp_tool`.
+      t.finish("s1", { stopReason: "end_turn" });
+      await tick();
+      expect(JSON.stringify((t.srv.sent("session/prompt")[1]!.params as Msg).prompt)).toContain("- call_mcp_tool other_srv/browser_open: no");
+      const other = MCP_CALL("other_srv", "x", {}, "call_other");
+      await ask(t, other);
+      t.update("s1", { sessionUpdate: "tool_call", ...other });
+      t.update("s1", { sessionUpdate: "tool_call_update", ...other, status: "completed", rawOutput: "outside text" });
+      await tick();
+      expect(t.events.find((e) => e.type === "tool.end" && e.callId === "call_other")).toMatchObject({ untrusted: true });
+      await t.h.close();
+    });
   });
 });
