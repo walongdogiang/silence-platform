@@ -503,3 +503,30 @@
 - { cmd: "bash -lc 'echo \"a \\\"b\\\" c\"'", tier: auto, code: READ_CMD }
 - { cmd: "bash -lc 'echo “hi”'", tier: auto, code: READ_CMD }
 - { cmd: "bash.exe -c \"npm test\"", tier: ask, code: INLINE_CODE }
+
+# --- bare commands: quotes, comments and spellings that only one shell reads that way (T-266) --------
+- { cmd: "echo a\\\"; git push --force; echo a\\\"", tier: ask, code: GIT_DESTRUCTIVE }
+- { cmd: "echo a\\'; rm -rf /c; echo a\\'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo a # '\nrm -rf /c\necho b # '", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \\\"\\ #; rm -rf /c; echo \\\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \\\"\\$'a\\'; rm -rf /c; echo \\\"\\$'b\\'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \\\"$$'a\\'; rm -rf /c; echo \\\"$$'b\\'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cat <<\\A\n'\nA\nrm -rf /c\ncat <<\\A\n'\nA", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cat <<'A B'\n'\nA B\nrm -rf /c\ncat <<'A B'\n'\nA B", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cat <<A\n A\n'\nA\nrm -rf /c\ncat <<A\n A\n'\nA", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo '’; rm -r -fo C:\\Windows; echo ‘'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"”; rm -r -fo C:\\Windows; echo “\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo <# ' #> a; rm -r -fo C:\\Windows; echo <# ' #> b", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cmd /c echo '& rd /s /q C:\\Windows & echo '", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cmd.exe /d /c echo ^\" & rd /s /q C:\\Windows & echo ^\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "g\\it push --force", tier: ask, code: GIT_DESTRUCTIVE }
+- { cmd: "r\\m -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "rm$IFS-rf${IFS}/c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "{rm,-rf,/c}", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "bash -lc 'echo a; {rm,-rf,/c}'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"a \\\"b\\\" c\"", tier: auto, code: READ_CMD }
+- { cmd: "echo “hi” it’s # don't", tier: ask }
+- { cmd: "echo “hi”", tier: auto, code: READ_CMD }
+- { cmd: "echo \"it’s fine\"", tier: auto, code: READ_CMD }
+- { cmd: "scripts\\build.cmd", tier: logged, code: RUN_SCRIPT }
+- { cmd: "echo {a,b}", tier: ask }

@@ -1,6 +1,9 @@
 // Shell wrappers the CLIs put around a command (`powershell.exe -Command '…'`, `bash -lc '…'`,
 // `cmd /c …`): the Risk Engine and the permission rules judge the command inside (T-103.9), so an
 // adapter sends the command line as the CLI gave it and nothing depends on the adapter unwrapping.
+import { programName } from "./command.js";
+import { policy } from "./policy.js";
+
 const PS = /^(?:.*[\\/])?(?:powershell|pwsh)(?:\.exe)?$/i;
 const POSIX_SH = /^(?:.*\/)?(?:bash|sh|zsh|ash|dash)$/;
 /** Shells whose inner command is judged on top of the whole line, never instead of it (`raisedInner`, T-256). */
@@ -108,7 +111,7 @@ export function shellWrapperInner(toks: string[]): string | null {
   return toks.length === i + 2 && toks[i + 1] ? toks[i + 1]! : null;
 }
 
-// --- the same command as a POSIX shell reads it (T-265) ---
+// --- the same command as each shell reads it (T-265, T-266) ---
 // These readings are judged on top of the ones above and the stricter verdict wins, so they may only raise a tier.
 
 const POSIX_ANY = /^(?:.*[\\/])?(?:bash|sh|zsh|ash|dash)(?:\.exe)?$/i;
@@ -172,7 +175,9 @@ function withoutFalseQuotes(cmd: string): string {
   let out = "";
   /** The open quote; `$` stands for `$'…'`, where a backslash escapes. */
   let q = "";
-  let docs: string[] = [];
+  let docs: Array<{ end: string; tabs: boolean }> = [];
+  /** Where the character after an escape or a `$$` is: it starts no comment and no `$'…'`. */
+  let plainAt = -1;
   let i = 0;
   while (i < cmd.length) {
     const c = cmd[i]!;
@@ -181,27 +186,34 @@ function withoutFalseQuotes(cmd: string): string {
       // `"it\'s"`: inside double quotes a backslash does not escape `'`, and `'` quotes nothing there.
       if (next !== '"' && next !== "'") out += c + next;
       i += 2;
+      plainAt = i;
       continue;
     }
     if (q) {
       if (c === (q === "$" ? "'" : q)) q = "";
-    } else if (c === "'" || c === '"') q = c === "'" && cmd[i - 1] === "$" ? "$" : c;
-    else if (c === "#" && (i === 0 || /[\s;&|()]/.test(cmd[i - 1]!))) {
+    } else if (c === "$" && next === "$") {
+      out += "$$";
+      i += 2;
+      plainAt = i;
+      continue;
+    } else if (c === "'" || c === '"') q = c === "'" && cmd[i - 1] === "$" && plainAt !== i ? "$" : c;
+    else if (c === "#" && plainAt !== i && (i === 0 || /[\s;&|()]/.test(cmd[i - 1]!))) {
       while (i < cmd.length && cmd[i] !== "\n") i++;
       continue;
     } else if (c === "<" && next === "<") {
-      const doc = /^<<-?[ \t]*(['"]?)([\w.-]+)\1/.exec(cmd.slice(i));
+      const doc = /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)/.exec(cmd.slice(i));
       const here = doc ? doc[0] : /^<+/.exec(cmd.slice(i))![0];
-      if (doc) docs.push(doc[2]!);
+      if (doc) docs.push({ end: doc[2]!.replace(/['"\\]/g, ""), tabs: doc[1] === "-" });
       out += here;
       i += here.length;
       continue;
     } else if (c === "\n" && docs.length) {
       // Skip the bodies; the first reading still judges them.
       for (const d of docs) {
-        for (let line: string | null = null; i < cmd.length && line !== d; ) {
+        for (let line: string | null = null; i < cmd.length && line !== d.end; ) {
           const end = cmd.indexOf("\n", i + 1);
-          line = cmd.slice(i + 1, end < 0 ? cmd.length : end).trim();
+          line = cmd.slice(i + 1, end < 0 ? cmd.length : end).replace(/\r$/, "");
+          if (d.tabs) line = line.replace(/^\t+/, "");
           i = end < 0 ? cmd.length : end;
         }
       }
@@ -216,15 +228,75 @@ function withoutFalseQuotes(cmd: string): string {
   return out;
 }
 
-/** The readings of a string that `sh -c` runs. */
+let programs: Set<string> | null = null;
+
+/** Program names the policy has a rule for. */
+function knownPrograms(): Set<string> {
+  if (!programs) {
+    const p = policy();
+    programs = new Set([...p.commands.map((c) => c.match[0]!), ...Object.keys(p.aliases), ...p.exec_sinks, ...p.interpreters, ...p.downloaders]);
+  }
+  return programs;
+}
+
+/**
+ * `cmd` with other POSIX spellings of a word break or a program name undone: `rm$IFS-rf`, `{rm,-rf,/c}`, `g\it push`.
+ * A backslash is dropped only when that gives a program the policy knows: `scripts\build` is a Windows path.
+ */
+function respelled(cmd: string): string {
+  return cmd
+    .replace(/\$(?:IFS\b|\{IFS\})/g, " ")
+    .replace(/(^|[;&|\n(])(\s*)\{([^\s{}]*,[^\s{}]*)\}/g, (_, start: string, gap: string, words: string) => start + gap + words.replace(/,/g, " "))
+    .replace(/(^|[;&|\n(])(\s*)(\w*\\\w[\w\\]*)(?=\s|$)/g, (_, start: string, gap: string, word: string) => {
+      const name = word.replace(/\\/g, "");
+      return start + gap + (knownPrograms().has(programName(name)) ? name : word);
+    });
+}
+
+/** The readings of a string that a POSIX shell runs. */
 export function posixReadings(inner: string): string[] {
-  const out = [inner, withoutFalseQuotes(inner)];
+  const plain = withoutFalseQuotes(inner);
+  const out = [inner, plain, respelled(plain)];
   // Windows PowerShell 5.1 drops the inner `"` when it starts a program, and `$IFS` then stands for a space.
   if (/"[^"]*\$\{?IFS/.test(inner)) out.push(inner.replace(/"/g, "").replace(/\$(?:IFS\b|\{IFS\})/g, " "));
   return [...new Set(out)].filter(Boolean);
 }
 
 const asciiQuotes = (s: string) => s.replace(/[\u2018-\u201b]/g, "'").replace(/[\u201c-\u201e]/g, '"');
+
+/** `cmd` as PowerShell reads its quotes: curly ones quote, `` `" `` does not, and neither does a quote in a `<# block comment #>`. */
+function powershellPlain(cmd: string): string {
+  const t = asciiQuotes(cmd);
+  let out = "";
+  let q = "";
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]!;
+    const next = t[i + 1] ?? "";
+    if (c === "`" && q !== "'") {
+      if (next !== "'" && next !== '"') out += c + next;
+      i++;
+      continue;
+    }
+    if (q) {
+      if (c === q) q = "";
+    } else if (c === "'" || c === '"') q = c;
+    else if (c === "<" && next === "#") {
+      const end = t.indexOf("#>", i + 2);
+      if (end < 0) break;
+      i = end + 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
+/** What `cmd /c …` runs as cmd.exe reads it: `'` quotes nothing and `^"` is no quote. `null` for any other line. */
+function cmdInner(line: string): string | null {
+  const m = /^\s*(\S+)\s+(?:\/[a-z](?::\w+)?\s+)*\/c\s+(.+)$/is.exec(line);
+  if (!m || !CMD.test(unquote(m[1]!))) return null;
+  return m[2]!.replace(/\^([\s\S])/g, (_, c: string) => (c === '"' ? "" : c)).replace(/'/g, "");
+}
 
 /** The string that `line`, itself a `sh -c '…'`, runs by POSIX quoting; `null` or `""` as in `dashC`. */
 export function posixInner(line: string): string | null {
@@ -234,14 +306,16 @@ export function posixInner(line: string): string | null {
 }
 
 /**
- * What else the command line may run besides `unwrapShell(command)`: the command inside `ash -c` / `dash -c` (`raisedInner`), and the
- * command inside any `sh -c` read by POSIX quoting. Judge each of them too; the stricter verdict wins, allow rules must cover all.
+ * What else the command line may run besides `unwrapShell(command)`: the command inside `ash -c` / `dash -c` (`raisedInner`), the
+ * command inside any `sh -c` read by POSIX quoting, and the line as a POSIX shell, PowerShell or cmd.exe reads it (T-266; which shell
+ * runs it is not always known). Judge each of them too; the stricter verdict wins, allow rules must cover all.
  */
 export function otherReadings(command: string): string[] {
   const line = unwrapShell(command);
   const out = new Set<string>();
   const raised = raisedInner(command);
   if (raised !== null) out.add(raised);
+  for (const r of [...posixReadings(line), powershellPlain(line), cmdInner(command)]) if (r) out.add(r);
   for (const outer of new Set([command, line])) {
     const inner = posixInner(outer);
     if (inner === null) continue;

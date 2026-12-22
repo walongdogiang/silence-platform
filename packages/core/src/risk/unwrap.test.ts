@@ -152,7 +152,7 @@ describe("sh -c / bash -c read as a POSIX shell reads it (T-265)", () => {
   });
 
   it("a plainly quoted command has no other reading", () => {
-    for (const c of ["bash -lc 'npm test'", 'sh -c "git status"', "npm test", "bash x.sh", "bash -lc 'echo “hi”'"]) expect(otherReadings(c)).toEqual([]);
+    for (const c of ["bash -lc 'npm test'", 'sh -c "git status"', "npm test", "bash x.sh"]) expect(otherReadings(c)).toEqual([]);
   });
 
   it.each(['busybox sh -c "rm x"', 'cd src && sh -c "rm x"', 'timeout 5 bash -ec "ls; rm x"', 'sh -ec "rm x"', HIDDEN, 'A=1 bash -x -c "rm x"', "cd src && cmd /c rm x"])(
@@ -179,5 +179,28 @@ describe("sh -c / bash -c read as a POSIX shell reads it (T-265)", () => {
 
   it("a string that cannot be read never runs without asking", () => {
     for (const command of ["sh -ec", "sh -ec $X", 'sh -ec "$(cat x)"']) expect(classify("shell", { command }, ctx).tier).toBe("ask");
+  });
+});
+
+describe("bare commands read as each shell may read them (T-266)", () => {
+  const shell = (command: string): ToolCall => ({ callId: "c", kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: WS });
+  const rule = (behavior: Rule["behavior"], specifier: string): Rule => ({ behavior, tool: "Bash", specifier, text: `Bash(${specifier})`, source: "project" }) as Rule;
+
+  it.each([`echo a\\"; rm x; echo a\\"`, `echo '’; rm x; echo ‘'`, `echo <# ' #> a; rm x; echo <# ' #> b`, `cmd /c echo '& rm x & echo '`, `r\\m x`, "rm${IFS}x", "{rm,x}"])(
+    "rules see the hidden command: %s",
+    (cmd) => {
+      expect(ruleMatches(rule("deny", "rm:*"), shell(cmd))).toBe(true);
+      expect(ruleMatches(rule("allow", "echo:*"), shell(cmd))).toBe(false);
+      expect(shellPattern(cmd)).toBeNull();
+    },
+  );
+
+  it.each(["npm test", "git status --short", `git commit -m "a b"`, "cat <<'EOF'\nx\nEOF", "scripts\\build.cmd --fast", `rg "a|b" src`])("%j has one reading", (cmd) => {
+    expect(otherReadings(cmd).filter((r) => r !== "cat <<'EOF'\n")).toEqual([]);
+  });
+
+  it("an escaped quote or a curly one costs an allow rule nothing", () => {
+    expect(ruleMatches(rule("allow", "git commit:*"), shell(`git commit -m "say \\"hi\\" “now”"`))).toBe(true);
+    expect(shellPattern(`git commit -m "say \\"hi\\""`)).toBe("git commit *");
   });
 });
