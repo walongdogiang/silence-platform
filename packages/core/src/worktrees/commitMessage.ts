@@ -2,6 +2,7 @@
 // written by one short Claude call from the staged diff and the chat title. Anything wrong (call fails,
 // times out, empty or malformed answer) returns null and the caller keeps the old `5ilence: <title>`.
 import { looksLikeSecret } from "../sessions/personal.js";
+import { redactPem } from "../store/redactPem.js";
 
 /** Same shape as `SessionManagerOptions.oneShot` (the helper the lesson loop uses). */
 export type CommitOneShot = (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<{ text: string }>;
@@ -27,9 +28,9 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore. No quotes
 
 const FIRST_LINE = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([\w./ -]+\))?!?: \S/;
 
-/** Lines that look like secrets never reach the model. */
+/** Private key blocks (whole text first: only the BEGIN line looks like a secret) and lines that look like secrets never reach the model. */
 export function redactDiff(diff: string): string {
-  return diff.split("\n").map((l) => (looksLikeSecret(l) ? "[line removed: looks like a secret]" : l)).join("\n");
+  return redactPem(diff).split("\n").map((l) => (looksLikeSecret(l) ? "[line removed: looks like a secret]" : l)).join("\n");
 }
 
 /** Cut to `max` characters, saying so (the model should know it is not the whole diff). */
