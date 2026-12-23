@@ -64,6 +64,7 @@ describe("the project's checks", () => {
     await expect(setup().load("just words")).rejects.toBeInstanceOf(VerifyBroken);
   });
 
+  // Starts PowerShell three times, which takes 19 to 30 s in all on the CI machine (1.4 s here): over the usual limit on a slow day.
   it("run in the sandbox, stop at the first failing part, and say what they printed", async () => {
     const s = setup();
     const cfg = await s.load(yaml("Write-Output first; cmd /c exit 4; Write-Output never"));
@@ -76,7 +77,7 @@ describe("the project's checks", () => {
     expect(s.f.calls().every((c) => c.what === "run" && c.serve && c.cwd === s.f.sandbox.repo && c.env!.MARK === "1")).toBe(true);
     expect(await runAwayChecks(cfg, ["docs/a.md"], s.f.sandbox, {}, () => {})).toEqual([]);
     expect((await runAwayChecks(await s.load(yaml("cmd /c exit 0")), ["src/a.ts"], s.f.sandbox, {}, () => {}))[0]!.ok).toBe(true);
-  });
+  }, 120_000);
 
   it("stop the job when the wall is not whole", async () => {
     const s = setup();
