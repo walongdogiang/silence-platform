@@ -24,6 +24,8 @@ import { defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
 import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
+import type { Effort } from "./backends/types.js";
+import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -53,6 +55,8 @@ export interface CoreOptions {
   vault?: Vault;
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
+  /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
+  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "totalMs">>;
 }
 
 export interface Core {
@@ -61,6 +65,7 @@ export interface Core {
   accounts: Accounts;
   prs: PrWatch;
   remote: RemoteServer;
+  jobs: Jobs;
 }
 
 /**
@@ -234,8 +239,41 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("worktree.merge", (p) => sessions.worktreeMerge(p));
   server.register("worktree.discard", (p) => sessions.worktreeDiscard(p));
   server.register("core.set_limit", (p) => sessions.setLimit(p));
-  // Studio's tray Quit (T-007): main asks how many chats would be stopped.
-  server.register("session.running", () => sessions.runningCount());
+  // Away jobs (T-280.3): local clients only, none is in REMOTE_ALLOW. Only the real Studio core may use the installed
+  // sandbox: a test or fake-AI core would stop and empty the one of the user's running job.
+  const jobs = new Jobs({
+    dataDir,
+    home: opts.home ?? silenceHome(),
+    approvals: new RepoApprovals(dataDir),
+    audit,
+    ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
+    ...(opts.jobs ?? {}),
+    ...(opts.jobs?.sandbox || opts.host === "electron-utility" ? {} : { off: true }),
+  });
+  const jobCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T): Promise<T> => {
+    localOnly(ctx);
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof JobRefused) throw new RpcFailure(ErrorCodes.InvalidRequest, e.message, { problems: e.problems });
+      throw e;
+    }
+  };
+  const jobId = (p: unknown) => text(params(p).id, "id");
+  server.register("job.check", (p, ctx) => jobCall(ctx, () => jobs.check(text(params(p).workspace, "workspace"))));
+  server.register("job.start", (p, ctx) => jobCall(ctx, () => jobs.start(startJob(params(p)))));
+  // The caller gets `job.changed` from now on.
+  server.register("job.list", (_p, ctx) => jobCall(ctx, () => ({ jobs: jobs.list(ctx.notify) })));
+  server.register("job.get", (p, ctx) => jobCall(ctx, () => jobs.get(jobId(p))));
+  server.register("job.stop", (p, ctx) => jobCall(ctx, () => jobs.stop(jobId(p))));
+  server.register("job.discard", (p, ctx) =>
+    jobCall(ctx, async () => {
+      await jobs.discard(jobId(p), params(p).leftovers_only === true);
+      return { ok: true };
+    }),
+  );
+  // Studio's tray Quit (T-007): main asks how many chats would be stopped; a running away job counts too.
+  server.register("session.running", () => ({ count: sessions.runningCount().count + (jobs.running ? 1 : 0) }));
   // Studio's page reloaded (T-213): the turns still running and the cards still waiting. Studio only.
   server.register("session.pending", (_p, ctx) => {
     localOnly(ctx);
@@ -368,11 +406,29 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   const remoteOn = opts.remote !== undefined ? opts.remote !== false : opts.host === "electron-utility";
   if (remoteOn) void remote.start().catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
-  return { server, sessions, accounts, prs, remote };
+  return { server, sessions, accounts, prs, remote, jobs };
 }
 
 function params(p: unknown): Record<string, unknown> {
   return typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
+}
+
+/** `job.start`: a goal and 1–5 criteria. */
+function startJob(q: Record<string, unknown>): Parameters<Jobs["start"]>[0] {
+  const bad = (what: string) => new RpcFailure(ErrorCodes.InvalidParams, what);
+  const goal = text(q.goal, "goal").trim();
+  if (!goal || goal.length > 20_000) throw bad("goal must be 1 to 20000 characters");
+  const criteria = (Array.isArray(q.criteria) ? q.criteria : []).map((c) => (typeof c === "string" ? c.trim() : ""));
+  if (criteria.length < 1 || criteria.length > 5 || criteria.some((c) => !c || c.length > 500)) throw bad("criteria must be 1 to 5 texts of at most 500 characters");
+  if (q.effort !== undefined && !["low", "medium", "high", "xhigh", "max"].includes(q.effort as string)) throw bad("unknown effort");
+  return {
+    workspace: text(q.workspace, "workspace"),
+    goal,
+    criteria,
+    ...(typeof q.title === "string" && q.title.trim() ? { title: q.title } : {}),
+    ...(typeof q.model === "string" && q.model ? { model: q.model } : {}),
+    ...(q.effort !== undefined ? { effort: q.effort as Effort } : {}),
+  };
 }
 
 /** Terminal columns/rows: a positive number (capped so a bad value cannot ask node-pty for a huge grid). */

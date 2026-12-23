@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-284
+Mã tiếp theo: T-285
 
 ## Now
 
@@ -47,11 +47,14 @@ Mã tiếp theo: T-284
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
+- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; lõi đã chạy trọn việc thật với Claude trong sandbox, tiếp theo là màn giao việc ở Studio · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
-- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; sandbox đã cài được và chặn hết bộ tấn công, tiếp theo là giao một việc ở Studio · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
+
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
 ## Later
+
+- T-284 [kit] Sổ chủ thư mục (`scripts/todo-claims.mjs`) có mục ghi là `.` nên hook tưởng mọi thư mục ngoài repo thuộc chat đó và chặn `git reset`, `git commit` ở đó: ghi đường dẫn tuyệt đối, bỏ qua mục không tuyệt đối. Phát sinh T-280.3 · model: sonnet
 
 - T-255 agy 1.6.0 không lưu được kế hoạch: agy giờ xin quyền khi ghi `<core>/agy/antigravity-cli/brain/`, `classify::inCoreData` (T-232) chặn cứng `POLICY_TAMPER`; cần ngoại lệ hẹp cho riêng phiên agy (đụng `docs/security/`). Phát sinh T-234 · model: opus
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus

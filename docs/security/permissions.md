@@ -11,6 +11,8 @@ code:
   - packages/core/src/backends/codex/index.ts
   - packages/core/src/backends/agy/index.ts
   - native/sandbox/src/win/selfcheck.rs
+  - packages/core/src/jobs/awayPolicy.ts
+  - packages/core/src/jobs/runner.ts
 ---
 # Quyền của agent (permissions)
 
@@ -216,7 +218,7 @@ Phiên tạo với `unattended: true` (không có ai trả lời thẻ): lệnh 
 
 ## Sandbox (việc vắng mặt)
 
-Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (`native/sandbox`, [ADR 0008](../adr/0008-own-windows-sandbox.md)). **Chưa nối vào lõi** (T-280.3): chat thường và phiên `unattended` hiện không dùng nó.
+Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (`native/sandbox`, [ADR 0008](../adr/0008-own-windows-sandbox.md)). Chỉ **việc vắng mặt** dùng nó (mục dưới); chat thường và phiên `unattended` thì không.
 
 | Lệnh | Làm gì |
 | --- | --- |
@@ -250,6 +252,40 @@ Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49
 
 Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs`; job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
 
+## Việc vắng mặt (T-280.3)
+
+User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, kết quả là **một commit** ở `refs/silence/jobs/<id>`. Mã: `packages/core/src/jobs/`. Không đi qua `SessionManager`: chat chạy git, snapshot, terminal, đọc file trong thư mục của nó bằng tài khoản thật, còn thư mục này thuộc về AI.
+
+**Không ai trả lời thẻ**, nên `decideAway` chỉ có hai câu trả lời, theo hàng của mã rủi ro (`default_policy.yaml`; mỗi mã đúng một hàng, có test; mã lạ thì từ chối):
+
+| Hàng | Gồm | Xử lý |
+| --- | --- | --- |
+| `hard_block` | xoá hệ thống, phá đĩa, sửa file quyền, gửi bí mật | từ chối |
+| `away_deny` | `git push/fetch`, publish, `gh`, MCP, đường dẫn ngoài tường, file bí mật, công cụ trình duyệt | từ chối kèm lý do |
+| `away_allow` | còn lại, kể cả lệnh lạ, cài gói, xoá, `--no-verify` | tự chạy, tường giữ |
+
+- Luật deny của user vẫn thắng; luật ask thành từ chối; luật allow không mở thêm gì. Luật đọc một lần từ repo của user.
+- Một dòng gộp lệnh bị cấm thì từ chối cả dòng, lý do chỉ ra phần nào chạy lại riêng được (`git commit … && git push` → chạy lại phần commit).
+- Câu hỏi cho user và chế độ Plan bị từ chối; AI kết thúc bằng `stuck` kèm câu hỏi.
+- **Phân loại chỉ bằng chữ** (`RiskCtx.away`): không đọc `.git` hay đường dẫn nào trong clone, AI đổi được chúng thành liên kết. Đường dẫn không chắc là ở ngoài (`~/x`, `$TEMP/x`, `/tmp/x`, `/etc/hosts` của Git Bash) thì để tường quyết.
+
+**Tài khoản thật chỉ làm hai loại việc** (`jobs/proc.ts`): mở `silence-sandbox.exe` với biến môi trường tối thiểu, và chạy git trên repo của user hoặc kho riêng của lõi, không hook. Không đọc, ghi hay chạy gì theo đường dẫn trong `home`, `tmp` của sandbox. Tường hỏng (23526) hay sandbox lỗi (23525): thử lại một lần rồi dừng việc, không có đường chạy ra ngoài.
+
+- **Mã vào:** `git bundle` của commit cuối qua stdin; file chưa commit và file bị bỏ qua ở lại.
+- **Mã ra:** bundle đúng một commit qua stdout → kho của lõi (`fsckObjects`, cha phải là commit gốc, không submodule) → repo của user nhận commit cuối bằng một lần fetch, không tag, không hook, không prune. Xem diff bằng `git diff-tree --no-ext-diff --no-textconv`: `git diff` thường của Git cho Windows đưa file PDF, DOC cho chương trình khác đọc.
+- **Mạng** (`jobs/proxy.ts`): chỉ máy chủ của Claude theo tên đúng từng chữ (so cả tên trong gói TLS đầu, từ chối tên bị giấu), và tải gói từ npm, Electron. Không có đường gửi lên, không ghi gì xuống đĩa.
+- **Lệnh kiểm** (`jobs/checks.ts`): từ `~/.silence/projects/<repo>/verify.yaml`, không có thì từ `.silence/verify.yaml` ở **commit gốc**, chạy trong sandbox nên không hỏi duyệt. Không lệnh nào chạy thì kết quả ghi `unchecked`, không phải xanh.
+- **Một việc một lúc trên cả máy:** giữ cổng 47616. `stop` và `clean` ở đầu và cuối việc; `clean` cuối chỉ chạy khi file đã ra ngoài. Lấy không ra (tường hỏng, có repo lồng) thì file ở lại sandbox, việc sau thử cứu trước.
+- Cấu hình Claude của dự án phải đã được duyệt như với chat; đang sửa dở thì không giao được.
+- RPC `job.*` chỉ nhận client trong máy; điện thoại chưa gọi được (T-280.7).
+
+**Rủi ro còn lại:**
+
+- Lệnh kiểm chạy trong thư mục AI đã làm: sửa trong `node_modules` hay file bị bỏ qua có thể làm kiểm xanh mà commit thiếu. Kết quả liệt kê file bị bỏ qua (trừ `node_modules`).
+- Gộp kết quả xong thì code của AI chạy bằng tài khoản thật: xem diff trước, nhất là script, hook, cấu hình test.
+- Việc trước có thể thay file đăng nhập Claude trong sandbox; hồ sơ việc ghi tài khoản Claude báo về.
+- Máy chủ của hãng AI vẫn là đường gửi mã của dự án đang giao.
+
 ## Nạp hướng dẫn cho AI
 
 "Bắt AI đọc file trước khi làm" **không phải là cơ chế an toàn**: model có thể bỏ qua, hoặc bị prompt injection ghi đè. Vì vậy chia ba lớp:
@@ -267,7 +303,7 @@ Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49
 | | Claude Code | Cursor | Codex | VS Code / Copilot | 5ilence |
 | --- | --- | --- | --- | --- | --- |
 | Phân tầng | auto mode: classifier xét từng hành động | Auto-review (mặc định): allowlist, sandbox, rồi classifier | sandbox mode + approval policy | mức duyệt: Default / Bypass / Autopilot | Luật cứng (Risk Engine, 4 mức); classifier cho vùng xám là việc sau |
-| Sandbox | khuyên chạy bypass trong container/VM | chặn mạng mặc định, ghi trong workspace; macOS + Linux | `workspace-write`, tắt mạng mặc định; có Windows gốc | độc lập với mức duyệt; macOS, Linux, WSL2 | Lõi chưa có sandbox; Codex dùng sandbox của nó trên macOS/Linux |
+| Sandbox | khuyên chạy bypass trong container/VM | chặn mạng mặc định, ghi trong workspace; macOS + Linux | `workspace-write`, tắt mạng mặc định; có Windows gốc | độc lập với mức duyệt; macOS, Linux, WSL2 | Việc vắng mặt: sandbox riêng trên Windows; chat thường chưa có, Codex dùng sandbox của nó trên macOS/Linux |
 | Nhớ quyền | theo mẫu `Bash(npm test:*)` | allowlist lệnh | — | auto-approve theo lệnh | luật cú pháp Claude Code, lưu `.claude/settings.local.json` |
 | Chặn cứng | deny rules, hook PreToolUse | file-deletion / external-file protection | — | — | 4 mã chặn cứng trong lõi, ở mọi chế độ trừ Bypass |
 | Chế độ bỏ qua hết | `bypassPermissions`, công tắc "Allow bypass permissions mode"; admin tắt bằng `disableBypassPermissionsMode` | Run Everything (không sandbox, không classifier) | `--yolo` = `danger-full-access` + `never`, "not recommended" | Bypass Approvals / Autopilot | Bypass: công tắc user tự bật, cảnh báo, nhãn đỏ; xoá hệ thống / phá đĩa vẫn hỏi kèm đếm ngược, gửi bí mật ra ngoài vẫn hỏi; không chạy cho lượt từ xa |
@@ -276,7 +312,7 @@ Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49
 
 ## Chưa làm
 
-- Nối sandbox vào lõi (T-280.3), allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
+- Codex và agy trong sandbox (T-280.5), chat thường trong sandbox, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
 - Codex: MCP của máy chủ không ghi đè được chỉ bị phát hiện sau khi chạy (mục **CLI gửi yêu cầu duyệt về lõi**). Trên macOS/Linux Codex tự chạy lệnh chỉ đọc nên chat đã taint vẫn không hỏi lại những lệnh đó.
 - `gh issue view`, `gh pr view`, `gh api` đưa chữ người khác viết vào model mà không taint (mục **Taint**).

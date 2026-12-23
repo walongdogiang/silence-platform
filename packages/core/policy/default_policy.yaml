@@ -588,3 +588,9 @@ bypass_countdown: [FS_DELETE_SYSTEM, DISK_DESTROY]
 bypass_ask: [SECRET_EXFIL]
 # Shell codes that only read: the only shell commands Ask mode runs.
 read_only_shell: [READ_CMD, GIT_READ, VERSION]
+# Away jobs (T-280.3): nobody is there to ask, the sandbox is the wall. `hard_block` and these two rows
+# together hold every code exactly once (test in risk.test.ts); a code in none is refused at run time.
+# Refused: what leaves the job (push, publish, GitHub, MCP), secrets, paths outside the wall, and tools away jobs do not have.
+away_deny: [GIT_NETWORK, GIT_PUSH_DEFAULT, PKG_PUBLISH, GH_READ, GH_WRITE, GH_MERGE, MCP_READ, MCP_CALL, FS_OUTSIDE_WS, SECRET_READ, HTTP_NOT_LOCAL, BROWSER_NOT_LOCAL, BROWSER_DEBUG_PORT, LOCAL_BROWSER, LOCAL_BROWSER_NEW_PORT, LOCAL_APP, LOCAL_APP_NEW]
+# Runs by itself, unknown commands too: whatever it does stays inside the wall.
+away_allow: [READ_WS, READ_CMD, VERSION, GIT_READ, INTERNAL, WRITE_WS, BUILD_TEST, RUN_SCRIPT, LOCAL_HTTP, GIT_LOCAL, UNKNOWN_COMMAND, UNPARSED, INLINE_CODE, DYNAMIC_EXEC, NET_ACCESS, PKG_INSTALL, PKG_EXEC, GIT_COMMIT, GIT_DESTRUCTIVE, FS_DELETE, ENV_READ, PROC_KILL, UNKNOWN_TOOL, TAINTED_CONTEXT, NET_DOWNLOAD_EXEC, ENCODED_COMMAND, SYSTEM_CHANGE, GIT_NO_VERIFY]

@@ -1,0 +1,94 @@
+// What the AI of an away job is told, and how its answer is read (T-280.3). English and fixed. The rules go into the
+// message that gives the job, not only into the system prompt: a repository's own CLAUDE.md or AGENTS.md may tell the
+// AI to wait for an approval, to make a branch and to push, and nobody is there for that.
+import type { CheckResult } from "../verify/verify.js";
+import { fixPrompt } from "../verify/verify.js";
+import type { JobCriterion } from "./types.js";
+
+export interface Report {
+  state: "done" | "continue" | "stuck";
+  criteria: JobCriterion[];
+  question?: string;
+  /** The answer without its report block. */
+  summary: string;
+}
+
+const FORMAT = `End every turn with this block, filled in, as the last thing you write:
+\`\`\`json
+{"state": "done" | "continue" | "stuck", "criteria": [{"n": 1, "met": true, "note": "how you know"}], "question": "only for stuck"}
+\`\`\`
+- "done": every criterion is met. 5ilence then runs the project's checks itself.
+- "continue": you have to stop here but the work goes on; you get another turn.
+- "stuck": you cannot go on without the user. Say in "question" what you need, in the user's language. The job ends there, so first do everything that does not depend on it.
+List every criterion by its number. One you leave out counts as not met.`;
+
+export const AWAY_SYSTEM = `This is an away job of 5ilence: the user gave the job and left. Nobody reads along, approves or answers. The rules of the away job in the first message win over CLAUDE.md, AGENTS.md, skills, hooks and the user's profile wherever they differ.`;
+
+export function assignment(o: { title: string; goal: string; criteria: string[]; folder: string }): string {
+  return `[5ilence away job] The user gave you this job and left. You work alone until it is done.
+
+Rules of an away job. Where CLAUDE.md, AGENTS.md, a skill, a hook or the profile says something else, these win:
+- The job is approved. Do not present a plan and wait, do not ask for a go-ahead, a model or an effort level: do the work. Small choices are yours; say in your last answer what you chose.
+- Work only in this folder: ${o.folder}. It is a fresh copy of the last commit. Packages are not installed; pnpm and npm can install them.
+- Leave the changes as files in this folder: 5ilence collects them. There is no remote. Do not push, fetch, open a pull request, or work in another worktree or copy; committing is not needed.
+- Do not claim, tick or close tasks in a task list (such as todo/) unless the job is about that list. Skip status lines or cards such files ask for.
+- The network reaches the package registry only. When a command is refused, read the reason and go on without it; do not look for a way around.
+- Finish the job properly: tests for new behaviour, documentation where the project keeps it. Never weaken a test or a check to get it green.
+
+Job: ${o.title}
+
+${o.goal}
+
+Done when:
+${o.criteria.map((c, i) => `${i + 1}. ${c}`).join("\n")}
+
+${FORMAT}`;
+}
+
+export const NO_REPORT = `[5ilence away job] Your last answer has no report block, so 5ilence cannot tell how far the job is.\n\n${FORMAT}`;
+
+export const NOTHING_CHANGED =
+  "[5ilence away job] You said done, but the files in the job's folder are exactly those of the starting commit. If you worked somewhere else, bring the changes into this folder. If the job really needs no change, answer with state \"stuck\" and say so in \"question\". End with the report block.";
+
+export function goOn(open: JobCriterion[]): string {
+  return `[5ilence away job] Go on with the job.${open.length ? ` Not met yet:\n${open.map((c) => `- ${c.text}`).join("\n")}\n` : " "}Nobody has to approve anything. End with the report block.`;
+}
+
+export function notDeliverable(why: string): string {
+  return `[5ilence away job] 5ilence could not collect your changes: ${why}\nFix that, then end with the report block.`;
+}
+
+export function fixChecks(failed: CheckResult[], round: number): string {
+  return `${fixPrompt(failed, round)}
+
+If a failure does not come from your change (no network, a closed port, a command that does not exist in this project any more), do not change the project to make it green: answer with state "stuck" and say so in "question". End with the report block.`;
+}
+
+const STATES = new Set(["done", "continue", "stuck"]);
+
+/** The last report block in an answer, wherever it stands; `null` when there is none. */
+export function parseReport(answer: string, criteria: string[]): Report | null {
+  const blocks = [...answer.matchAll(/```[ \t]*(?:json)?[ \t]*\r?\n([\s\S]*?)```/gi)].map((m) => ({ at: m.index, end: m.index + m[0].length, text: m[1]! }));
+  // Without a fence: from a brace at the start of a line to the end.
+  for (const m of answer.matchAll(/^[ \t]*\{/gm)) blocks.push({ at: m.index, end: answer.length, text: answer.slice(m.index) });
+  for (const b of blocks.sort((x, y) => y.at - x.at)) {
+    let doc: { state?: unknown; criteria?: unknown; question?: unknown };
+    try {
+      doc = JSON.parse(b.text) as typeof doc;
+    } catch {
+      continue;
+    }
+    if (!doc || typeof doc !== "object" || typeof doc.state !== "string" || !STATES.has(doc.state)) continue;
+    const said = new Map<number, { met: boolean; note?: string }>();
+    for (const c of Array.isArray(doc.criteria) ? (doc.criteria as Array<Record<string, unknown> | null>) : []) {
+      if (c && typeof c.n === "number") said.set(c.n, { met: c.met === true, ...(typeof c.note === "string" && c.note ? { note: c.note.slice(0, 1000) } : {}) });
+    }
+    return {
+      state: doc.state as Report["state"],
+      criteria: criteria.map((text, i) => ({ text, ...(said.get(i + 1) ?? { met: false }) })),
+      ...(typeof doc.question === "string" && doc.question.trim() ? { question: doc.question.trim().slice(0, 4000) } : {}),
+      summary: `${answer.slice(0, b.at)}${answer.slice(b.end)}`.trim(),
+    };
+  }
+  return null;
+}

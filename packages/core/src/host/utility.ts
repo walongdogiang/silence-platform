@@ -38,7 +38,7 @@ const remotePort = Number(process.env.SILENCE_REMOTE_PORT) || undefined;
 // Key of the saved accounts (T-227): Studio main posts it before `connect`; never in the environment,
 // which the CLIs inherit.
 const vault = new Vault();
-const { server, sessions } = createCoreWithSessions({
+const { server, sessions, jobs } = createCoreWithSessions({
   vault,
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
@@ -55,8 +55,7 @@ parentPort.on("message", (e) => {
   // Studio quits (T-279): stop the running chats first, a CLI cut off mid-turn can leave its command running.
   // Studio bounds the wait and then kills this process.
   if (msg?.type === "shutdown") {
-    void sessions
-      .shutdown()
+    void Promise.all([sessions.shutdown(), jobs.shutdown()])
       .catch((err: unknown) => console.error("[core] shutdown:", err instanceof Error ? err.message : String(err)))
       .finally(() => process.exit(0));
     return;
@@ -67,3 +66,5 @@ parentPort.on("message", (e) => {
 });
 
 parentPort.postMessage({ type: "ready", pid: process.pid });
+// What a job cut off by a crash or a power cut left in the sandbox (T-280.3); does nothing when there is none.
+jobs.recover().catch((e: unknown) => console.error("[core] away job:", e instanceof Error ? e.message : String(e)));

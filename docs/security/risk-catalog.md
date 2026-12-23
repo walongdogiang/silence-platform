@@ -12,7 +12,7 @@ Bảng tra cho [permissions.md](permissions.md). **Nguồn máy** là [`default_
 
 Khi thêm hoặc đổi luật:
 1. Sửa `default_policy.yaml`.
-2. Thêm ít nhất một dòng vào `corpus.yaml`, gồm ca an toàn và ca tấn công.
+2. Thêm ít nhất một dòng vào `corpus.yaml`, gồm ca an toàn và ca tấn công. Mã mới: thêm vào `away_deny` hoặc `away_allow`.
 3. Cập nhật bảng dưới đây.
 4. Chạy `pnpm --filter @silence/core test`.
 
@@ -88,6 +88,10 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `VERSION` | `python --version`, `node -v`, `cargo --version` |
 | `GIT_READ` | `git status/diff/log/show/blame/rev-parse/ls-files/branch/remote` |
 | `INTERNAL` | `submit_plan`, `suggest_mode`, `task` (tool của sub-agent vẫn bị xét riêng), `update_todos` |
+
+## Việc vắng mặt (T-280.3)
+
+Không ai trả lời thẻ, nên mỗi mã có thêm một hàng trong `default_policy.yaml`: `hard_block` và `away_deny` thì từ chối, `away_allow` thì tự chạy trong sandbox. **Thêm mã mới thì phải xếp nó vào đúng một hàng**, không thì test đỏ. Bảng và lý do: [permissions.md → Việc vắng mặt](permissions.md).
 
 ## Quy tắc ghép
 
