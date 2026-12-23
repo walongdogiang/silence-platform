@@ -265,15 +265,23 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // The caller gets `job.changed` from now on.
   server.register("job.list", (_p, ctx) => jobCall(ctx, () => ({ jobs: jobs.list(ctx.notify) })));
   server.register("job.get", (p, ctx) => jobCall(ctx, () => jobs.get(jobId(p))));
+  server.register("job.diff", (p, ctx) =>
+    jobCall(ctx, async () => {
+      const index = params(p).index;
+      if (typeof index !== "number" || !Number.isInteger(index) || index < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "index is required");
+      const diff = await jobs.diff(jobId(p), index);
+      return diff === null ? { too_big: true } : { diff };
+    }),
+  );
+  server.register("job.branch", (p, ctx) => jobCall(ctx, () => jobs.branch(jobId(p), text(params(p).name, "name"))));
   server.register("job.stop", (p, ctx) => jobCall(ctx, () => jobs.stop(jobId(p))));
   server.register("job.discard", (p, ctx) =>
     jobCall(ctx, async () => {
-      await jobs.discard(jobId(p), params(p).leftovers_only === true);
-      return { ok: true };
+      return { ok: true, ...(await jobs.discard(jobId(p), params(p).leftovers_only === true)) };
     }),
   );
-  // Studio's tray Quit (T-007): main asks how many chats would be stopped; a running away job counts too.
-  server.register("session.running", () => ({ count: sessions.runningCount().count + (jobs.running ? 1 : 0) }));
+  // Studio's tray Quit (T-007): main asks how many chats and away jobs would be stopped.
+  server.register("session.running", () => ({ count: sessions.runningCount().count, jobs: jobs.active }));
   // Studio's page reloaded (T-213): the turns still running and the cards still waiting. Studio only.
   server.register("session.pending", (_p, ctx) => {
     localOnly(ctx);

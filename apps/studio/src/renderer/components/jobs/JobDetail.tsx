@@ -1,0 +1,347 @@
+import { CircleCheck, CircleDashed, CircleSlash, CircleX, FileWarning, GitBranch, Package } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useT, type MsgKey } from "../../i18n";
+import { checksShown, jobHeadline, jobTime, longTime, readEvents } from "../../jobs";
+import type { JobCriterion, JobEvent, JobRecord, JobSummary, JobWatchFile } from "../../types";
+import { CopyButton } from "../CodeView";
+import type { ConfirmRequest } from "../ConfirmDialog";
+import { checkTime } from "../VerifyCard";
+import { JobBranchDialog } from "./JobBranchDialog";
+import { JobDiff } from "./JobDiff";
+import { JobStatus, Said } from "./parts";
+import { errorText, type JobsState, useJob } from "./useJobs";
+
+const RECENT = 6;
+const WATCH_SHOWN = 8;
+
+export function JobDetail(props: { summary: JobSummary; state: JobsState; workspace: string; confirm: (r: ConfirmRequest) => Promise<boolean>; onNotice: (text: string) => void }) {
+  const t = useT();
+  const { summary: s, state, confirm } = props;
+  const { data, error, reload } = useJob(s);
+  const [now, setNow] = useState(Date.now());
+  const [stopping, setStopping] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [branching, setBranching] = useState(false);
+  const running = s.state === "running";
+  const { markSeen } = state;
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  useEffect(() => {
+    if (!running) markSeen(s.id);
+  }, [running, s.id, markSeen]);
+
+  const act = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+    setFailed("");
+    try {
+      return await window.silence.rpc(method, { id: s.id, ...params });
+    } catch (e) {
+      setFailed(t("jobs.actionFailed", { error: errorText(e) }));
+      return null;
+    }
+  };
+  const stop = async () => {
+    if (!(await confirm({ title: t("jobs.stop.title"), body: t("jobs.stop.body"), confirmLabel: t("jobs.stop.do"), danger: true }))) return;
+    setStopping(true);
+    const r = (await act("job.stop", {})) as { stopping: boolean } | null;
+    if (!r) setStopping(false);
+    else if (!r.stopping) setFailed(t("jobs.stop.late"));
+  };
+  const branch = data?.job.result?.branch;
+  const discard = async () => {
+    const body = s.in_sandbox ? t("jobs.discard.bodySandbox") : branch ? t("jobs.discard.bodyBranch", { branch }) : t("jobs.discard.body");
+    if (!(await confirm({ title: t("jobs.discard.title"), body, confirmLabel: t("jobs.discard.do"), danger: true }))) return;
+    const r = (await act("job.discard", {})) as { kept_ref?: string } | null;
+    if (r?.kept_ref) props.onNotice(t("jobs.discard.kept", { ref: r.kept_ref }));
+  };
+  const drop = async () => {
+    if (await confirm({ title: t("jobs.kept.dropTitle"), body: t("jobs.kept.dropBody"), confirmLabel: t("jobs.kept.dropDo"), danger: true })) await act("job.discard", { leftovers_only: true });
+  };
+  const create = async (name: string) => {
+    await window.silence.rpc("job.branch", { id: s.id, name });
+    reload();
+  };
+  const closeBranch = useCallback(() => setBranching(false), []);
+  const reuse = (job: JobRecord) => {
+    state.setDraft(props.workspace, { goal: job.goal, criteria: job.criteria.map((c) => c.text), model: "", effort: "auto" });
+    state.select("new");
+  };
+
+  const job = data?.job;
+  const here = samePath(s.root, props.workspace);
+  return (
+    <article className="job-detail" aria-label={s.title}>
+      <header className="job-head">
+        <div className="job-head-text">
+          <h2>
+            <Said text={s.title} />
+          </h2>
+          <p className="job-meta">
+            <JobStatus job={s} />
+            <span>{s.project}</span>
+            <span>{t(running ? "jobs.running.for" : "jobs.took", { time: longTime(jobTime(s, now)) })}</span>
+          </p>
+        </div>
+        <div className="job-actions">
+          {running ? (
+            <button type="button" className="btn-light" disabled={stopping} onClick={() => void stop()}>
+              {t(stopping ? "jobs.running.stopping" : "jobs.running.stop")}
+            </button>
+          ) : (
+            <>
+              <button type="button" className="btn-light" disabled={s.rescuing} onClick={() => void discard()}>
+                {t("jobs.discard")}
+              </button>
+              {job && s.state !== "done" && here ? (
+                <button type="button" className="btn-light" title={t("jobs.reuseHint")} onClick={() => reuse(job)}>
+                  {t("jobs.reuse")}
+                </button>
+              ) : null}
+              {job?.result && !branch ? (
+                <button type="button" className="btn-solid" onClick={() => setBranching(true)}>
+                  {t("jobs.branch")}
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+      </header>
+      {failed ? (
+        <p className="job-note bad" role="alert">
+          {failed}
+        </p>
+      ) : null}
+      {branch ? (
+        <p className="job-note ok">
+          <GitBranch size={14} aria-hidden />
+          <span>{t("jobs.branch.done", { branch })}</span>
+          <CopyButton text={branch} label={t("jobs.branch.copy")} />
+        </p>
+      ) : null}
+      {s.in_sandbox && !running ? (
+        <div className="job-note warn">
+          <Package size={14} aria-hidden />
+          <div>
+            <strong>{t("jobs.kept.title")}</strong>
+            <p>{t(s.rescuing ? "jobs.kept.saving" : "jobs.kept.body")}</p>
+            {s.rescuing ? null : (
+              <button type="button" className="btn-light danger" onClick={() => void drop()}>
+                {t("jobs.kept.drop")}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
+      {error ? (
+        <p className="job-note bad" role="alert">
+          <span>
+            {t("jobs.loadFailed", { error })}{" "}
+            <button type="button" className="link-btn" onClick={reload}>
+              {t("jobs.retry")}
+            </button>
+          </span>
+        </p>
+      ) : null}
+      {!data ? error ? null : <p className="muted">{t("common.loading")}</p> : running ? <Running job={data.job} events={data.events} /> : <Result job={data.job} kept={s.in_sandbox === true} events={data.events} watch={data.watch} />}
+      {branching && job ? <JobBranchDialog job={job} runs={data.watch.filter((w) => w.why === "runs").length} onCreate={create} onClose={closeBranch} /> : null}
+    </article>
+  );
+}
+
+const samePath = (a: string, b: string) => a.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase() === b.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+
+function Criteria(props: { criteria: JobCriterion[] }) {
+  const t = useT();
+  return (
+    <section aria-label={t("jobs.criteria")}>
+      <h3 className="job-h">{t("jobs.criteria")}</h3>
+      <ul className="job-lines">
+        {props.criteria.map((c, i) => (
+          <li key={i} className={c.met ? "ok" : ""}>
+            {c.met ? <CircleCheck size={14} aria-label={t("jobs.met")} /> : <CircleDashed size={14} aria-label={t("jobs.notMet")} />}
+            <div>
+              <Said text={c.text} />
+              {c.note ? <Said className="note" text={c.note} /> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Events(props: { list: JobEvent[]; brief?: boolean }) {
+  const t = useT();
+  return (
+    <ul className={`job-events${props.brief ? " brief" : ""}`}>
+      {props.list.map((e, i) => (
+        <li key={`${e.ts}-${i}`} className={e.kind}>
+          <time dateTime={e.ts}>{new Date(e.ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</time>
+          <span className="job-kind">{t(`jobs.event.${e.kind}`)}</span>
+          <Said text={e.kind === "step" ? t(`jobs.step.${e.text}` as MsgKey) : props.brief ? (e.text.split("\n").find((l) => l.trim()) ?? "") : e.text} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Running(props: { job: JobRecord; events: JobEvent[] }) {
+  const t = useT();
+  const { list } = readEvents(props.events);
+  return (
+    <>
+      <p className="muted">{t("jobs.form.awake")}</p>
+      <Criteria criteria={props.job.criteria} />
+      <section aria-label={t("jobs.running.recent")}>
+        <h3 className="job-h">{t("jobs.running.recent")}</h3>
+        {list.length ? <Events list={list.slice(-RECENT).reverse()} brief /> : <p className="muted">{t("jobs.running.nothing")}</p>}
+      </section>
+      <Fold title={t("jobs.goal")}>
+        <Said text={props.job.goal} />
+      </Fold>
+    </>
+  );
+}
+
+function Fold(props: { title: string; children: ReactNode }) {
+  return (
+    <details className="job-fold">
+      <summary>{props.title}</summary>
+      <div>{props.children}</div>
+    </details>
+  );
+}
+
+function Result(props: { job: JobRecord; kept: boolean; events: JobEvent[]; watch: JobWatchFile[] }) {
+  const t = useT();
+  const { job } = props;
+  const files = job.result?.files ?? [];
+  const { list, hosts } = readEvents(props.events);
+  const partial = job.state !== "done";
+  return (
+    <>
+      <p className="job-headline">
+        {jobHeadline(job, t)} {!partial ? null : job.result ? t("jobs.partial") : props.kept ? null : t("jobs.noChanges")}
+      </p>
+      {job.detail ? (
+        job.reason === "question" ? (
+          <section className="job-question" aria-label={t("jobs.question")}>
+            <h3 className="job-h">{t("jobs.question")}</h3>
+            <Said text={job.detail} />
+          </section>
+        ) : (
+          <Fold title={t("jobs.detail")}>
+            <Said text={job.detail} />
+          </Fold>
+        )
+      ) : null}
+      {props.watch.length ? <Watch files={props.watch} /> : null}
+      <div className="job-two">
+        <Criteria criteria={job.criteria} />
+        <Checks job={job} />
+      </div>
+      {job.result ? <JobDiff key={job.result.commit} id={job.id} commit={job.result.commit} files={files} watch={props.watch} /> : null}
+      <Fold title={t("jobs.goal")}>
+        <Said text={job.goal} />
+      </Fold>
+      <Fold title={t("jobs.activity")}>
+        {job.summary ? (
+          <>
+            <h4>{t("jobs.activity.summary")}</h4>
+            <Said text={job.summary} />
+          </>
+        ) : null}
+        {job.refused ? <p className="muted">{t("jobs.activity.refused", { n: job.refused })}</p> : null}
+        {hosts.length ? <p className="muted">{t("jobs.activity.hosts", { hosts: hosts.join(", ") })}</p> : null}
+        <Events list={list} />
+      </Fold>
+    </>
+  );
+}
+
+function Watch(props: { files: JobWatchFile[] }) {
+  const t = useT();
+  return (
+    <section className="job-watch" aria-label={t("jobs.watch.title")}>
+      <FileWarning size={16} aria-hidden />
+      <div>
+        <strong>{t("jobs.watch.title")}</strong>
+        <dl>
+          {(["runs", "link", "packages", "tests", "check_config"] as const).map((why) => {
+            const of = props.files.filter((f) => f.why === why);
+            if (!of.length) return null;
+            return (
+              <div key={why}>
+                <dt>{t(`jobs.watch.${why}`)}</dt>
+                <dd>
+                  {of.slice(0, WATCH_SHOWN).map((f) => (
+                    <code key={f.path}>
+                      <Said text={f.path} />
+                    </code>
+                  ))}
+                  {of.length > WATCH_SHOWN ? <span className="muted">{t("jobs.watch.more", { n: of.length - WATCH_SHOWN })}</span> : null}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+        <p className="muted">{t("jobs.watch.note")}</p>
+      </div>
+    </section>
+  );
+}
+
+function Checks(props: { job: JobRecord }) {
+  const t = useT();
+  const { checks, result } = props.job;
+  const shown = checksShown(checks);
+  return (
+    <section aria-label={t("jobs.checks")}>
+      <h3 className="job-h">{t("jobs.checks")}</h3>
+      {shown === "unchecked" ? (
+        <p className="job-lines-note">
+          <CircleSlash size={14} aria-hidden /> {t("jobs.checks.unchecked")}
+        </p>
+      ) : null}
+      {shown === "stale" ? <p className="job-warn-text">{t("jobs.checks.stale")}</p> : null}
+      <ul className={`verify-checks${shown === "stale" ? " job-stale" : ""}`}>
+        {checks?.results.map((c, i) => (
+          <li key={i} className={c.ok ? "ok" : "fail"}>
+            <span className="verify-row">
+              {c.ok ? <CircleCheck size={13} aria-label={t("verify.ok")} /> : <CircleX size={13} aria-label={t("verify.fail")} />}
+              <code>{c.command === "pairs" ? t("verify.pairs") : c.command}</code>
+              <span className="verify-time">{checkTime(c.ms)}</span>
+            </span>
+            {!c.ok && c.output ? (
+              <details>
+                <summary>{t("verify.output")}</summary>
+                <pre>
+                  <Said text={c.output} />
+                </pre>
+              </details>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {checks?.changed.length ? <Names title={t("jobs.checks.changed")} names={checks.changed} /> : null}
+      {result?.ignored.length ? <Names title={t("jobs.checks.ignored")} names={result.ignored} /> : null}
+    </section>
+  );
+}
+
+function Names(props: { title: string; names: string[] }) {
+  return (
+    <Fold title={`${props.title} ${props.names.length}`}>
+      <ul className="job-names">
+        {props.names.slice(0, 50).map((n) => (
+          <li key={n}>
+            <Said text={n} />
+          </li>
+        ))}
+      </ul>
+    </Fold>
+  );
+}

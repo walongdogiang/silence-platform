@@ -31,6 +31,14 @@ const PASS = new Set([
   "fs.unwatch",
   "fs.read",
   "fs.read_image",
+  // Away jobs (T-280.9): the core refuses them to remote clients. `job.start` has its own case below.
+  "job.branch",
+  "job.check",
+  "job.diff",
+  "job.discard",
+  "job.get",
+  "job.list",
+  "job.stop",
   "lesson.propose",
   "lesson.apply",
   "metrics.summary",
@@ -125,6 +133,11 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
         ...(typeof p.reopen_session_id === "string" ? { reopen_session_id: p.reopen_session_id } : {}),
       },
     };
+  }
+  if (method === "job.start") {
+    const { model: picked, ...rest } = p;
+    const model = toCoreModel(picked);
+    return { to: "core", method, params: { ...rest, ...(model ? { model } : {}) } };
   }
   // The chat's model per turn (T-132): Claude ids are mapped like `session.create`; Codex / agy ids pass as is.
   // Reviewers (T-133) likewise; a Claude reviewer whose model maps to none ("default") is dropped.

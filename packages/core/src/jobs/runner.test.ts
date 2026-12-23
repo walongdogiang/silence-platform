@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -82,7 +82,8 @@ describe.concurrent("a job from start to end", () => {
     expect(git(w.root, "show", `refs/silence/jobs/${id}:a.txt`)).toBe("two");
     expect(git(w.root, "log", "-1", "--format=%s", `refs/silence/jobs/${id}`)).toBe("Change a.txt");
     expect(stateOf(w.root)).toEqual(w.before);
-    expect((await jobs.get(id)).diff).toContain("+two");
+    expect(await jobs.diff(id, 0)).toContain("+two");
+    await expect(jobs.diff(id, 1)).rejects.toThrow("no such file");
 
     // Stop and clean at both ends, nothing in between.
     const calls = w.f.calls().map((c) => c.what);
@@ -204,11 +205,49 @@ describe.concurrent("a job that does not end well", () => {
     expect(git(w.root, "show", `refs/silence/jobs/${id}:a.txt`)).toBe("half");
     expect(readdirSync(path.join(w.f.root, "pids"))).toEqual([]);
     expect(jobs.stop(id)).toEqual({ stopping: false });
-    await jobs.discard(id);
+    expect(await jobs.discard(id)).toEqual({});
     expect(git(w.root, "for-each-ref", "refs/silence")).toBe("");
     expect(jobs.list()).toEqual([]);
     expect(existsSync(path.join(w.f.dataDir, "jobs", id))).toBe(false);
     expect(stateOf(w.root)).toEqual(w.before);
+  });
+
+  it("does not show checks of an earlier state as those of the result", async () => {
+    const w = world({ verify: `${NODE} -e "process.exit(1)"` });
+    let turn = 0;
+    const { jobs } = w.make([(t) => (t.write("a.txt", `${++turn}\n`), turn === 1 ? done() : new Promise<string>(() => {}))]);
+    const { id } = await jobs.start(order(w.root));
+    await until(() => turn === 2);
+    jobs.stop(id);
+    expect(await over(jobs, id)).toMatchObject({ state: "stopped", checks: { state: "failed", stale: true }, result: { finished: false } });
+  });
+
+  it("can be thrown away when the project's folder is gone", async () => {
+    const w = world({ files: { "scripts/x.js": "1\n" } });
+    const tree = path.join(w.f.base, "worktree");
+    git(w.root, "worktree", "add", "-q", "--detach", tree);
+    const { jobs } = w.make([(t) => (t.write("scripts/x.js", "2\n"), done())]);
+    const a = await jobs.start(order(tree));
+    await over(jobs, a.id);
+    expect((await jobs.get(a.id)).watch).toEqual([{ path: "scripts/x.js", why: "runs" }]);
+    expect(await jobs.branch(a.id, "taken")).toEqual({ branch: "taken" });
+    expect((await jobs.get(a.id)).job.result!.branch).toBe("taken");
+    const b = await jobs.start(order(w.root));
+    await over(jobs, b.id);
+
+    // The worktree is gone, its repository is not.
+    rmSync(tree, { recursive: true, force: true });
+    expect(await jobs.diff(a.id, 0)).toContain("+2");
+    git(w.root, "branch", "-D", "taken");
+    expect((await jobs.get(a.id)).job.result!.branch).toBeUndefined();
+    expect(await jobs.discard(a.id)).toEqual({});
+    expect(git(w.root, "for-each-ref", "--format=%(refname)", "refs/silence")).toBe(`refs/silence/jobs/${b.id}`);
+
+    renameSync(w.root, `${w.root}-moved`);
+    await expect(jobs.diff(b.id, 0)).rejects.toThrow("not there any more");
+    expect((await jobs.get(b.id)).watch).toHaveLength(1);
+    expect(await jobs.discard(b.id)).toEqual({ kept_ref: `refs/silence/jobs/${b.id}` });
+    expect(jobs.list()).toEqual([]);
   });
 
   it("runs out of time, quota or its sign-in", async () => {
@@ -270,7 +309,16 @@ describe.concurrent("a job that does not end well", () => {
 
     const b = w.make([() => done()]);
     expect(b.jobs.list()[0]).toMatchObject({ id, state: "interrupted", reason: "core_stopped", in_sandbox: true });
-    await b.jobs.recover();
+    const told: Array<{ id: string; job: { rescuing?: boolean; in_sandbox?: boolean } }> = [];
+    b.jobs.list((_m, p) => told.push(p as never));
+    const saving = b.jobs.recover();
+    expect(b.jobs.list()[0]).toMatchObject({ rescuing: true, in_sandbox: true });
+    expect((await b.jobs.check(w.root)).problems).toEqual([{ code: "busy", message: "5ilence is taking the files of an earlier job out of the sandbox" }]);
+    expect(b.jobs.active, "quitting stops no job").toBe(0);
+    await saving;
+    expect(told.at(-1)!.job.rescuing).toBeUndefined();
+    expect(told.at(-1)!.job.in_sandbox).toBe(false);
+    expect((await b.jobs.check(w.root)).ready).toBe(true);
     expect((await b.jobs.get(id)).job).toMatchObject({ state: "interrupted", in_sandbox: false, result: { finished: false } });
     expect(git(w.root, "show", `refs/silence/jobs/${id}:a.txt`)).toBe("half");
     expect(readdirSync(path.join(w.f.root, "tmp"))).toEqual([]);

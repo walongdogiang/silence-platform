@@ -26,6 +26,7 @@ export type MenuCmd =
   | "terminal"
   | "output"
   | "togglePreview"
+  | "toggleJobs"
   | "toggleMetrics"
   | "toggleEvals"
   | "nextTab"
@@ -150,6 +151,8 @@ export type MenuState = {
   agentsShown: boolean;
   panelOpen: boolean;
   previewOpen: boolean;
+  /** Away jobs page (T-280.9). Absent: the TS core is not running. */
+  jobs?: { open: boolean };
   /** Absent: the TS core is not running. */
   metrics?: { open: boolean };
   /** Absent: not a dev checkout. */
@@ -189,6 +192,7 @@ export const CMD_LABEL: Record<MenuCmd, MsgKey> = {
   terminal: "panel.terminal",
   output: "panel.output",
   togglePreview: "shell.previewMenu",
+  toggleJobs: "menu.jobs",
   toggleMetrics: "metrics.title",
   toggleEvals: "evals.menu",
   nextTab: "menu.nextTab",
@@ -255,6 +259,7 @@ export function buildMenus(s: MenuState): AppMenu[] {
         item("output"),
         item("togglePreview", { checked: s.previewOpen }),
         "sep",
+        s.jobs ? item("toggleJobs", { checked: s.jobs.open }) : null,
         s.metrics ? item("toggleMetrics", { checked: s.metrics.open }) : null,
         s.evals ? item("toggleEvals", { checked: s.evals.open }) : null,
       ]),

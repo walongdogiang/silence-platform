@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, FlaskConical, Globe, MessageSquare, Minus, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, FlaskConical, Globe, MessageSquare, Minus, Moon, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
 import type { AppMenu, MenuCmd, MenuId } from "../appMenu";
@@ -27,6 +27,8 @@ export function TitleBar(props: {
   onSettings: () => void;
   /** Evals page (dev checkout only: undefined hides the button). */
   evals?: { open: boolean; running: boolean; progress: string; onToggle: () => void };
+  /** Away jobs page (T-280.9); absent when the TS core is not running. `unseen`: jobs that ended and were not opened yet. */
+  jobs?: { open: boolean; running: boolean; unseen: number; onToggle: () => void };
   /** Metrics page (roadmap 1.10); absent when the TS core is not running. */
   metrics?: { open: boolean; onToggle: () => void };
   /** File / View / Go / Chat / Help (T-217, `appMenu.ts → buildMenus`). */
@@ -173,6 +175,18 @@ export function TitleBar(props: {
           >
             <FlaskConical size={15} />
             {props.evals.running ? <span className="chrome-evals-chip">{props.evals.progress}</span> : null}
+          </button>
+        ) : null}
+        {props.jobs ? (
+          <button
+            type="button"
+            className={`chrome-icon chrome-jobs ${props.jobs.open ? "on" : ""} ${props.jobs.running ? "running" : ""}`}
+            aria-pressed={props.jobs.open}
+            title={props.jobs.running ? t("jobs.buttonRunning") : props.jobs.unseen ? t("jobs.buttonUnseen", { n: props.jobs.unseen }) : t("jobs.button")}
+            onClick={props.jobs.onToggle}
+          >
+            <Moon size={15} />
+            {props.jobs.unseen ? <span className="chrome-jobs-dot" aria-hidden /> : null}
           </button>
         ) : null}
         {props.metrics ? (

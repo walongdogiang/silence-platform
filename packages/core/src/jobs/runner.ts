@@ -21,16 +21,18 @@ import { CLAUDE_HOSTS, openClaude, type AwayClaude } from "./claude.js";
 import { Procs } from "./proc.js";
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
 import { assignment, AWAY_SYSTEM, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport } from "./report.js";
-import { changedIn, type Checkpoint, dropResult, fileAt, inspect, JobRepo, jobRef, RepoError, type RepoFacts, resultDiff } from "./repo.js";
+import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts } from "./repo.js";
 import { findGitDir, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
 import { JobStore } from "./store.js";
 import { findTools, syncTools, type ToolSources } from "./tools.js";
 import type { JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobState, JobStep, JobSummary } from "./types.js";
+import { watchFiles, type WatchFile } from "./watch.js";
 
 /** Turns the AI may ask for with "continue". */
 export const MAX_CONTINUE = 10;
 /** From the moment the AI works; getting ready has limits of its own. */
 export const TOTAL_MS = 4 * 60 * 60_000;
+/** Characters of one file's diff; more is not something to read on a screen. */
 const DIFF_MAX = 400_000;
 
 export interface JobsOptions {
@@ -138,6 +140,10 @@ export class Jobs {
   private run: Run | null = null;
   /** Something of this core holds the sandbox: a job, or the rescue of an earlier one. */
   private claimed = false;
+  /** An order was given and its job has no record yet. */
+  private starting = false;
+  /** Jobs whose files are being taken out of the sandbox. */
+  private readonly rescuing = new Set<string>();
   private quitting = false;
   private readonly watchers = new Set<(method: string, params?: unknown) => void>();
   private readonly writes = new Set<Promise<unknown>>();
@@ -160,22 +166,60 @@ export class Jobs {
   /** `notify` gets `job.changed` from now on. */
   list(notify?: (method: string, params?: unknown) => void): JobSummary[] {
     if (notify) this.watchers.add(notify);
-    return [...this.records.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map(summary);
+    return [...this.records.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((r) => this.summary(r));
   }
 
-  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; diff?: string; diff_cut?: boolean }> {
+  /** `watch`: files of the result to read before taking it. */
+  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[] }> {
     const job = this.record(id);
     await this.settle();
     const events = await this.store.events(id, 300);
-    if (!job.result || !job.base) return { job, events };
+    if (!job.result) return { job, events, watch: [] };
+    const watch = watchFiles(job.result.files);
+    const { branch, ...result } = job.result;
+    if (!branch) return { job, events, watch };
     const place = this.place();
-    if ("problem" in place) return { job, events };
-    const d = await resultDiff(place.procs, job.root, job.base, job.result.commit, DIFF_MAX);
-    return { job, events, diff: d.diff, diff_cut: d.cut };
+    const repo = repoOf(job);
+    const there = !("problem" in place) && repo !== null && (await branchExists(place.procs, repo, branch));
+    return { job: there ? job : { ...job, result }, events, watch };
+  }
+
+  /** The changes of one file of a result (`index` in `result.files`); `null`: too long to show. */
+  async diff(id: string, index: number): Promise<string | null> {
+    const { job, procs, repo, result } = this.resultOf(id);
+    const file = result.files[index];
+    if (!file || !job.base) throw new Error("no such file in the result");
+    return fileDiff(procs, repo, job.base, result.commit, file.path, DIFF_MAX);
+  }
+
+  /** Take a result: a new branch at its commit. Nothing is checked out. */
+  async branch(id: string, name: string): Promise<{ branch: string }> {
+    if (this.run?.rec.id === id) throw refuse("busy", "the job is still running");
+    const { job, procs, repo, result } = this.resultOf(id);
+    await createBranch(procs, repo, name, result.commit);
+    result.branch = name;
+    this.audit(job, "job.branch", { branch: name, commit: result.commit });
+    this.save(job);
+    return { branch: name };
+  }
+
+  private resultOf(id: string) {
+    const job = this.record(id);
+    if (!job.result) throw new Error("the job has no result");
+    const place = this.place();
+    if ("problem" in place) throw refuse(place.problem, place.message);
+    const repo = repoOf(job);
+    if (!repo) throw new Error(`the project's folder is not there any more: ${job.root}`);
+    return { job, procs: place.procs, repo, result: job.result };
   }
 
   get running(): string | null {
     return this.run && !this.quitting ? this.run.rec.id : null;
+  }
+
+  /** Jobs that quitting would stop: the running one, or one that is about to start. */
+  get active(): number {
+    return !this.quitting && (this.run || this.starting) ? 1 : 0;
   }
 
   /** Can a job start here now, and if not, why. */
@@ -184,7 +228,7 @@ export class Jobs {
     const add = (code: JobProblemCode, message: string) => problems.push({ code, message });
     const out: JobCheck = { ready: false, problems, uncommitted: 0, checks: "none" };
     if (this.claimed) {
-      add("busy", "another away job is running");
+      add("busy", this.run || !this.rescuing.size ? "another away job is running" : "5ilence is taking the files of an earlier job out of the sandbox");
       if (this.run) out.job = this.run.rec.id;
     }
     const place = this.place();
@@ -199,7 +243,7 @@ export class Jobs {
     }
     try {
       const facts = await inspect(place.procs, workspace);
-      Object.assign(out, { root: facts.root, base: facts.base, uncommitted: facts.uncommitted });
+      Object.assign(out, { root: facts.root, base: facts.base, uncommitted: facts.uncommitted, git_dir: facts.gitDir });
       const review = await scanRepoConfig(facts.root);
       if (!(await this.o.approvals.isApproved(facts.root, review.hash)) && !(await this.o.approvals.isApproved(workspace, review.hash))) {
         add("config_unapproved", "the project's Claude configuration (hooks, MCP servers, commands) was not approved yet: open a chat in this project and approve it");
@@ -215,7 +259,7 @@ export class Jobs {
     return out;
   }
 
-  private async verifyOf(place: Place, facts: RepoFacts, dir: string): Promise<VerifyConfig | null> {
+  private async verifyOf(place: Place, facts: Pick<RepoFacts, "root" | "base">, dir: string): Promise<VerifyConfig | null> {
     return awayVerify(this.o.home, await projectName(facts.root), await fileAt(place.procs, facts.root, facts.base, REPO_VERIFY_FILE), dir);
   }
 
@@ -225,6 +269,7 @@ export class Jobs {
   async start(p: StartJob): Promise<{ id: string }> {
     if (this.claimed || this.quitting) throw refuse("busy", "another away job is running");
     this.claimed = true;
+    this.starting = true;
     let proxy: JobProxy | undefined;
     try {
       const c = await this.check(p.workspace);
@@ -238,6 +283,7 @@ export class Jobs {
         v: 1,
         id: `${now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}-${randomBytes(2).toString("hex")}`,
         root,
+        ...(c.git_dir ? { git_dir: c.git_dir } : {}),
         project,
         title: (p.title?.trim() || p.goal.trim().split("\n")[0]!).slice(0, 100),
         goal: p.goal.trim(),
@@ -256,8 +302,10 @@ export class Jobs {
         seen.add(e.target);
         this.event(rec, "problem", `network: ${e.target}: ${e.why ?? "refused"}`);
       });
-      await place.sandbox.stop();
-      await this.rescueKept(place);
+      await this.rescue(async () => {
+        await place.sandbox.stop();
+        await this.rescueKept(place);
+      });
       const rules = await loadRules(this.o.home, project, root, this.o.claudeDir);
       const run = new Run(rec, place, proxy);
       run.repo = new JobRepo(place.procs, place.sandbox, this.store.dir(rec.id), root);
@@ -276,6 +324,8 @@ export class Jobs {
       this.claimed = false;
       if (e instanceof SandboxError) throw refuse("sandbox_broken", e.message);
       throw e;
+    } finally {
+      this.starting = false;
     }
   }
 
@@ -289,12 +339,14 @@ export class Jobs {
 
   /**
    * Throw a job away: its result, its record, and its files when they are still in the sandbox. `leftoversOnly`: just
-   * those files, when they cannot be taken out and block the next job.
+   * those files, when they cannot be taken out and block the next job. `kept_ref`: the project's folder is not there, so
+   * the result stays in its repository under this name.
    */
-  async discard(id: string, leftoversOnly = false): Promise<void> {
+  async discard(id: string, leftoversOnly = false): Promise<{ kept_ref?: string }> {
     const rec = this.record(id);
     if (this.run?.rec.id === id) throw refuse("busy", "the job is still running: stop it first");
     const place = this.place();
+    let kept: string | undefined;
     if ("problem" in place) {
       if (rec.in_sandbox || rec.result) throw refuse(place.problem, place.message);
     } else {
@@ -305,14 +357,22 @@ export class Jobs {
           rec.in_sandbox = false;
         });
       }
-      if (rec.result && !leftoversOnly) await dropResult(place.procs, rec.root, id);
+      if (rec.result && !leftoversOnly) {
+        const repo = repoOf(rec);
+        if (repo) await dropResult(place.procs, repo, id);
+        else kept = rec.result.ref;
+      }
     }
-    if (leftoversOnly) return this.save(rec);
+    if (leftoversOnly) {
+      this.save(rec);
+      return {};
+    }
     await this.settle();
     await this.store.remove(id);
     this.records.delete(id);
-    this.audit(rec, "job.discard", {});
+    this.audit(rec, "job.discard", kept ? { kept_ref: kept } : {});
     this.tell(rec, true);
+    return kept ? { kept_ref: kept } : {};
   }
 
   /** At the start of the core: take out what a job cut off by a crash or a power cut left in the sandbox. */
@@ -320,11 +380,13 @@ export class Jobs {
     const place = this.place();
     if (this.claimed || "problem" in place || ![...this.records.values()].some((r) => r.in_sandbox)) return;
     try {
-      await this.alone(place, async () => {
-        await place.sandbox.stop();
-        await this.rescueKept(place);
-        await place.sandbox.clean();
-      });
+      await this.rescue(() =>
+        this.alone(place, async () => {
+          await place.sandbox.stop();
+          await this.rescueKept(place);
+          await place.sandbox.clean();
+        }),
+      );
     } catch (e) {
       // Kept in the sandbox; the next job tries again and says so.
       console.warn(`[core] away job: ${e instanceof Error ? e.message : String(e)}`);
@@ -413,6 +475,19 @@ export class Jobs {
     }
   }
 
+  /** While `work` runs, the jobs with files in the sandbox are shown as being taken care of. */
+  private async rescue(work: () => Promise<void>): Promise<void> {
+    const mine = [...this.records.values()].filter((r) => r.in_sandbox);
+    for (const r of mine) this.rescuing.add(r.id);
+    for (const r of mine) this.tell(r);
+    try {
+      await work();
+    } finally {
+      for (const r of mine) this.rescuing.delete(r.id);
+      for (const r of mine) this.tell(r);
+    }
+  }
+
   /** Take out what earlier jobs left in the sandbox; refuses when it cannot, nothing is deleted then. */
   private async rescueKept(place: Place): Promise<void> {
     for (const rec of this.records.values()) {
@@ -450,6 +525,8 @@ export class Jobs {
     const note = finished ? "" : "\n\nUnfinished: the job ended before it was done.";
     const commit = await repo.deliver(rec.id, c, `${rec.title}\n\n${rec.goal.slice(0, 2000)}${note}\n\n5ilence-job: ${rec.id}\n`);
     rec.result = { ref: jobRef(rec.id), commit, files: c.files, finished, ignored };
+    // Stopped after its last checks, the AI may have gone on: they say nothing about these files then.
+    if (rec.checks && rec.checks.tree !== c.tree) rec.checks.stale = true;
     this.save(rec);
   }
 
@@ -466,7 +543,7 @@ export class Jobs {
       this.save(rec);
       await run.do(run.repo.enter());
       rec.base = run.repo.base;
-      const verify = await run.do(this.verifyOf(place, { root: rec.root, base: rec.base, uncommitted: 0 }, this.store.dir(rec.id)));
+      const verify = await run.do(this.verifyOf(place, { root: rec.root, base: rec.base }, this.store.dir(rec.id)));
       end = await this.work(run, rules, verify);
     } catch (e) {
       end = this.endOf(run, e);
@@ -552,7 +629,7 @@ export class Jobs {
         runAwayChecks(verify, c.files.map((f) => f.path), place.sandbox, run.proxy.env, (r) => this.event(rec, "check", `${r.ok ? "passed" : "failed"} (${Math.round(r.ms / 1000)}s): ${r.command}${r.ok ? "" : `\n${r.output.slice(-1500)}`}`)),
       );
       const failed = results.filter((r) => !r.ok);
-      rec.checks = { state: failed.length ? "failed" : results.length ? "passed" : "unchecked", results, changed: [] };
+      rec.checks = { state: failed.length ? "failed" : results.length ? "passed" : "unchecked", results, changed: [], tree: c.tree };
       this.save(rec);
       if (failed.length) {
         back(fixChecks(failed, fixes + 1), stopWith("checks_failed", failed.map((r) => r.command).join("; ")));
@@ -691,11 +768,21 @@ export class Jobs {
   private tell(rec: JobRecord, gone = false): void {
     for (const w of this.watchers) {
       try {
-        w("job.changed", gone ? { id: rec.id, gone: true } : { id: rec.id, job: summary(rec) });
+        w("job.changed", gone ? { id: rec.id, gone: true } : { id: rec.id, job: this.summary(rec) });
       } catch {
         this.watchers.delete(w);
       }
     }
+  }
+
+  private summary(r: JobRecord): JobSummary {
+    const { goal: _g, summary: _s, checks, result, ...rest } = r;
+    return {
+      ...rest,
+      ...(checks ? { checks: checks.state } : {}),
+      ...(result ? { result: { ref: result.ref, commit: result.commit, finished: result.finished, files: result.files.length } } : {}),
+      ...(this.rescuing.has(r.id) ? { rescuing: true } : {}),
+    };
   }
 
   private event(rec: JobRecord, kind: JobEvent["kind"], text: string): void {
@@ -716,9 +803,10 @@ export class Jobs {
   }
 }
 
-function summary(r: JobRecord): JobSummary {
-  const { goal: _g, summary: _s, checks, result, ...rest } = r;
-  return { ...rest, ...(checks ? { checks: checks.state } : {}), ...(result ? { result: { ref: result.ref, commit: result.commit, finished: result.finished, files: result.files.length } } : {}) };
+/** Where the refs of a job are: its checkout, else the repository of a worktree that is gone. */
+function repoOf(rec: JobRecord): string | null {
+  if (existsSync(path.join(rec.root, ".git"))) return rec.root;
+  return rec.git_dir && existsSync(path.join(rec.git_dir, "HEAD")) ? rec.git_dir : null;
 }
 
 /** The note names a core that still runs, and it is not this one. */

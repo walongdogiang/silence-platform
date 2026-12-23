@@ -15,13 +15,23 @@ import { CORE_DOWN, routeRpc } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
 import { CORE_STOP_MS, QUIT_LIMIT_MS, startQuitGuard } from "./quitGuard";
-import { closeAction, crashReload, quitNeedsConfirm, quitPrompt, runningCount, trayPrefs, within } from "./tray";
+import { JobWatch } from "./jobWatch";
+import { closeAction, crashReload, quitNeedsConfirm, quitPrompt, type Running, runningCount, trayPrefs, within } from "./tray";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../../../");
 
 let win: BrowserWindow | null = null;
 let keepAwakeId: number | null = null;
+/** Away jobs keep the PC awake whatever the setting for chats says (T-280.9): the user is gone and the job may take hours. */
+let jobAwakeId: number | null = null;
+const jobWatch = new JobWatch((on) => {
+  if (on) jobAwakeId = powerSaveBlocker.start("prevent-app-suspension");
+  else if (jobAwakeId !== null) {
+    powerSaveBlocker.stop(jobAwakeId);
+    jobAwakeId = null;
+  }
+});
 /** Repo config cards waiting for the user (T-116); a closed or reloaded window cancels them. */
 const reviews = new ReviewBroker();
 /**
@@ -42,18 +52,18 @@ function showWindow() {
   win.focus();
 }
 
-/** Chats with a turn running, starting or queued; `null` = the core did not answer in time. */
-async function chatsRunning(): Promise<number | null> {
+/** What quitting would stop; `null` = the core did not answer in time. */
+async function running(): Promise<Running | null> {
   const c = core.current;
-  if (!c) return 0;
+  if (!c) return { chats: 0, jobs: 0 };
   return within(c.call("session.running").then(runningCount), 2_000, null);
 }
 
-/** Quit unless chats would be stopped and the user cancels. */
+/** Quit unless chats or an away job would be stopped and the user cancels. */
 async function quitAsked() {
-  const running = await chatsRunning();
-  if (quitNeedsConfirm(running)) {
-    const { message, detail } = quitPrompt(running);
+  const now = await running();
+  if (quitNeedsConfirm(now)) {
+    const { message, detail } = quitPrompt(now);
     const opts = { type: "warning" as const, buttons: ["Quit", "Cancel"], defaultId: 1, cancelId: 1, message, detail };
     const res = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
     if (res.response !== 0) return;
@@ -134,7 +144,7 @@ function createWindow() {
   // X / Alt+F4 / the title bar's close: hide to the tray so running chats go on (T-007). `preventDefault`
   // must run synchronously, before any core call or dialog.
   win.on("close", (e) => {
-    const action = closeAction({ quitting, closeToTray, running: closeToTray ? 0 : null });
+    const action = closeAction({ quitting, closeToTray, running: null });
     if (action === "allow") return;
     e.preventDefault();
     if (action === "hide") {
@@ -376,7 +386,20 @@ const core = new CoreSupervisor<CoreHandle>({
       else if (method === "pr.changed") sendToRenderer({ pr_changed: params });
       // Adding a CLI account (T-227): the sign-in link, then done / failed. Never a token.
       else if (method === "accounts.login") sendToRenderer({ accounts_login: params });
+      // Away jobs (T-280.9).
+      else if (method === "job.changed") {
+        jobWatch.changed(params);
+        sendToRenderer({ job_changed: params });
+      }
     });
+    // `job.list` also subscribes this connection to `job.changed`.
+    c.call("job.list").then(
+      (res) => {
+        jobWatch.list(res);
+        sendToRenderer({ jobs: res });
+      },
+      (err: unknown) => console.error("[core] job.list:", err instanceof Error ? err.message : String(err)),
+    );
     // Subscribe on every core start (a restarted core forgets its listeners); the renderer asks `pr.list` too.
     c.call("pr.list").then(
       (res) => sendToRenderer({ pr_changed: res }),
@@ -387,7 +410,10 @@ const core = new CoreSupervisor<CoreHandle>({
       (err: unknown) => reportCoreError(err instanceof Error ? err.message : String(err)),
     );
   },
-  onState: (state) => sendToRenderer({ core_state: state }),
+  onState: (state) => {
+    if (!state.running) jobWatch.down();
+    sendToRenderer({ core_state: state });
+  },
   onStartError: (err, auto) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[core] failed to start:", message);

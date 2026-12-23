@@ -6,28 +6,35 @@ export type CloseAction = "allow" | "hide" | "ask";
 
 /**
  * `quitting`: the app is already on its way out (`before-quit`, Windows shutdown/logoff), so the window
- * closes as before. `running`: chats with a turn running, starting or queued; `null` = unknown.
+ * closes as before. `running`: what quitting would stop; `null` = unknown.
  */
-export function closeAction(o: { quitting: boolean; closeToTray: boolean; running: number | null }): CloseAction {
+export function closeAction(o: { quitting: boolean; closeToTray: boolean; running: Running | null }): CloseAction {
   if (o.quitting) return "allow";
   if (o.closeToTray) return "hide";
-  return o.running === 0 ? "allow" : "ask";
+  return quitNeedsConfirm(o.running) ? "ask" : "allow";
 }
 
-/** Whether quitting from the tray needs a confirm: only when some chat may still be running. */
-export function quitNeedsConfirm(running: number | null): boolean {
-  return running !== 0;
+/** What quitting would stop: chats with a turn running, starting or queued, and away jobs (T-280.9). */
+export interface Running {
+  chats: number;
+  jobs: number;
+}
+
+/** Whether quitting from the tray needs a confirm: only when something may still be running. */
+export function quitNeedsConfirm(running: Running | null): boolean {
+  return running === null || running.chats + running.jobs > 0;
 }
 
 /** Text of the quit confirm. `null` = the core did not answer in time. */
-export function quitPrompt(running: number | null): { message: string; detail: string } {
-  const message =
-    running === null
-      ? "Chats may still be running."
-      : running === 1
-        ? "1 chat is still running."
-        : `${running} chats are still running.`;
-  return { message, detail: "Quitting 5ilence stops them." };
+export function quitPrompt(running: Running | null): { message: string; detail: string } {
+  if (!running) return { message: "Chats or an away job may still be running.", detail: "Quitting 5ilence stops them." };
+  const { chats, jobs } = running;
+  const chatText = chats === 1 ? "1 chat" : `${chats} chats`;
+  // One job at a time runs on this PC. It does not go on by itself; what it did is not lost.
+  const job = "What the job did so far is collected the next time 5ilence starts. The job does not go on by itself.";
+  if (!jobs) return { message: `${chatText} ${chats === 1 ? "is" : "are"} still running.`, detail: "Quitting 5ilence stops them." };
+  if (!chats) return { message: "An away job is still running.", detail: `Quitting 5ilence stops it. ${job}` };
+  return { message: `${chatText} and an away job are still running.`, detail: `Quitting 5ilence stops them. ${job}` };
 }
 
 /** `{ closeToTray }` from the renderer (Settings → General); anything else keeps the current value. */
@@ -36,10 +43,11 @@ export function trayPrefs(v: unknown, current: boolean): boolean {
   return typeof o.closeToTray === "boolean" ? o.closeToTray : current;
 }
 
-/** `{ count }` from the core's `session.running`; anything else is unknown. */
-export function runningCount(v: unknown): number | null {
+/** `{ count, jobs }` from the core's `session.running`; anything else is unknown. */
+export function runningCount(v: unknown): Running | null {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  return typeof o.count === "number" && Number.isInteger(o.count) && o.count >= 0 ? o.count : null;
+  const n = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0;
+  return n(o.count) && n(o.jobs) ? { chats: o.count, jobs: o.jobs } : null;
 }
 
 /** Resolves to `fallback` when `p` does not settle within `ms` or rejects. */
