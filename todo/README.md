@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-282
+Mã tiếp theo: T-284
 
 ## Now
 
@@ -89,6 +89,8 @@ Mã tiếp theo: T-282
 - T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421; đợt 2026-12-23: PR con chỉ sửa docs, 443, cũng huỷ lượt của PR 442 và lượt mới bỏ qua test, phải chạy lại tay) · model: sonnet
 - T-273 `src/sessions/splitOnWrite.test.ts` hết giờ chờ khi chạy toàn bộ test lõi ở máy (T-265: 1 test, T-266: 5 test, các lỗi `timed out waiting for …`), chạy riêng 12/12 xanh và CI xanh: tìm chỗ chậm (git/worktree khi nhiều file test chạy song song) rồi sửa, không chỉ nâng giờ chờ. Phát sinh T-266, user chọn 2026-12-22 · model: sonnet
 - T-274 Bấm Allow trên thẻ sửa file sau khi user đã tự sửa file đó (nút Open in VS Code, T-219): có thể ghi đè chỗ user vừa sửa, nhất là lệnh ghi lại cả file; diff trên thẻ cũng là bản lúc agent xin. Kiểm từng CLI (Claude, Codex, agy) trước, rồi mới chọn cách xử lý (vd báo trên thẻ "file đã đổi từ lúc xin"). Chưa tái hiện. Phát sinh T-219, user chọn 2026-12-23 · model: opus
+- T-282 Bấm nhanh hai file lúc lõi đang bận thì file bấm trước có thể hiện đè lên file bấm sau: `App.tsx::openFile` đặt file khi `fs.read` trả về, chỉ kiểm chat đã đổi thư mục chưa, không kiểm có lần bấm mới hơn. Sửa: chỉ nhận kết quả của lần bấm cuối, kèm test. Thấy khi đọc code, chưa tái hiện. Phát sinh T-281, user chọn 2026-12-23 · model: sonnet
+- T-283 agy: user bấm Allow cho một lệnh không phải của lõi sau khi lượt đã kết thúc hoặc bị ngắt thì `backends/agy/index.ts` (`onRequest`) vẫn trả "cho phép", trong khi công cụ của lõi trả `CANCELLED` (`promptGen`, T-263). Kiểm với agy thật xem nó có chạy lệnh đó không, rồi mới sửa. Thấy khi đọc code, chưa tái hiện. Phát sinh T-271, user chọn 2026-12-23 · model: opus
 
 ## Ideas
 
