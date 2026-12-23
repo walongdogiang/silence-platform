@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-296
+Mã tiếp theo: T-299
 
 ## Now
 
@@ -98,6 +98,9 @@ Mã tiếp theo: T-296
 - T-274 Bấm Allow trên thẻ sửa file sau khi user đã tự sửa file đó (nút Open in VS Code, T-219): có thể ghi đè chỗ user vừa sửa, nhất là lệnh ghi lại cả file; diff trên thẻ cũng là bản lúc agent xin. Kiểm từng CLI (Claude, Codex, agy) trước, rồi mới chọn cách xử lý (vd báo trên thẻ "file đã đổi từ lúc xin"). Chưa tái hiện. Phát sinh T-219, user chọn 2026-12-23 · model: opus
 - T-282 Bấm nhanh hai file lúc lõi đang bận thì file bấm trước có thể hiện đè lên file bấm sau: `App.tsx::openFile` đặt file khi `fs.read` trả về, chỉ kiểm chat đã đổi thư mục chưa, không kiểm có lần bấm mới hơn. Sửa: chỉ nhận kết quả của lần bấm cuối, kèm test. Thấy khi đọc code, chưa tái hiện. Phát sinh T-281, user chọn 2026-12-23 · model: sonnet
 - T-283 agy: user bấm Allow cho một lệnh không phải của lõi sau khi lượt đã kết thúc hoặc bị ngắt thì `backends/agy/index.ts` (`onRequest`) vẫn trả "cho phép", trong khi công cụ của lõi trả `CANCELLED` (`promptGen`, T-263). Kiểm với agy thật xem nó có chạy lệnh đó không, rồi mới sửa. Thấy khi đọc code, chưa tái hiện. Phát sinh T-271, user chọn 2026-12-23 · model: opus
+- T-296 Bảo mật, có từ trước T-295: backtick đóng ngay trước dấu ngoặc kép làm bộ tách lệnh bỏ sót phần sau của dòng (`packages/core/src/risk/command.ts` coi `` `" `` là ký tự thoát của PowerShell). ``echo "`date`"; rm -rf /`` chỉ bị hỏi thay vì chặn cứng, và luật deny `Bash(rm:*)` không bắt được. Đọc thêm dòng đó theo kiểu bash rồi lấy mức nặng hơn, cho cả Risk Engine và luật lệnh; T-295 chỉ vá cho luật có đường dẫn. Phát sinh T-295, user chọn 2026-12-24 · model: opus/xhigh
+- T-297 Thẻ hỏi do một luật (luật ask, hoặc luật deny có đường dẫn mà lệnh không nói rõ file) chưa nói vì luật nào: user thấy `Get-Content $f` bị hỏi mà không biết lý do, và thẻ vẫn mời "Luôn cho phép" dù luật đó sẽ hỏi lại lần sau. `matchRules` đã trả luật kèm `unsure`; cần đưa vào `askUser` (`packages/core/src/sessions/manager.ts`), protocol và `PermissionCard`. Phát sinh T-295, user chọn 2026-12-24 · model: opus
+- T-298 Bớt câu hỏi thừa của luật có đường dẫn (T-295): biến gán bằng chữ ngay trong dòng (`$p='a.ts'; gc $p`) và vòng lặp trên danh sách đã biết (`foreach ($f in 'a','b')`, `ls src | % { gc $_ }`) vẫn bị coi là không xác định nên hỏi. Chỉ thay biến khi mọi lần gán trong dòng là cùng một chữ; không chắc thì vẫn hỏi (`packages/core/src/risk/fileUses.ts`). Phát sinh T-295, user chọn 2026-12-24 · model: opus/high
 - T-293 Nhật ký chat và hồ sơ việc vắng mặt trên đĩa bỏ sót các dạng bí mật hay gặp: `"password": "…"`, `AWS_SECRET_ACCESS_KEY=…`, `postgres://user:pass@…` (`packages/core/src/store/redact.ts`). Bộ che cho điện thoại đã có mẫu rộng hơn (`WIDER` trong `jobs/phone.ts`); cân nhắc che nhầm và mốc rewind (so chữ đã che, `sessions/rewind.ts`) trước khi dùng chung. Phát sinh T-280.10, user chọn 2026-12-23 · model: opus
 - T-295 Luật deny / ask `Read(…)`, `Edit(…)` có đường dẫn chưa chặn lệnh shell đụng tới file đó (`Get-Content x`, `Set-Content x`), ở cả ba CLI; Codex đọc file bằng shell nên `Read(…)` chưa có tác dụng với nó. Lấy đường dẫn từ `packages/core/src/risk/classify.ts`, chỉ xét lệnh đọc / ghi đã biết để không chặn nhầm (`node node_modules/x` không phải đọc file). Tách từ T-294 (user đồng ý 2026-12-24) · model: opus/xhigh
 
