@@ -315,3 +315,272 @@ footer {
   gap: 8px;
   align-items: flex-end;
 }
+
+/* ---- Away jobs (T-280.10) ---- */
+:root {
+  --ok: #3fb950;
+  --add-bg: rgba(63, 185, 80, 0.14);
+  --del-bg: rgba(248, 81, 73, 0.14);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --ok: #1a7f37;
+  }
+}
+.small {
+  font-size: 13px;
+}
+.job-said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job-row .title .job-said {
+  white-space: nowrap;
+}
+.job-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  vertical-align: bottom;
+  color: var(--muted);
+}
+.job-status.running {
+  color: var(--accent);
+}
+.job-status.ok {
+  color: var(--ok);
+}
+.job-status.you {
+  color: var(--warn);
+}
+.job-status.bad {
+  color: var(--err);
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 0;
+}
+.card.warn {
+  border-color: var(--warn);
+}
+.card h3 {
+  margin: 0 0 6px;
+}
+.card p,
+.card ol,
+.card dl {
+  margin: 6px 0;
+}
+.card ol {
+  padding-left: 20px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.job h2.job-name {
+  font-size: 18px;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+  margin: 8px 0 4px;
+}
+.job h3,
+.card h3 {
+  font-size: 14px;
+}
+.job > h3 {
+  margin: 18px 0 6px;
+}
+.job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.job-headline {
+  font-weight: 600;
+}
+.note {
+  color: var(--warn);
+}
+.lines,
+.events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lines li {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0;
+}
+.lines li > div {
+  min-width: 0;
+  flex: 1;
+}
+.lines .small {
+  display: block;
+}
+.lines code + .small {
+  display: inline;
+}
+.lines .mark {
+  color: var(--muted);
+}
+.lines .ok .mark {
+  color: var(--ok);
+}
+.lines .bad .mark {
+  color: var(--err);
+}
+.lines.stale {
+  opacity: 0.6;
+}
+.job code,
+.job pre {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.job pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.job dt {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.job dd {
+  margin: 0;
+}
+.events li {
+  margin: 8px 0;
+}
+.events li > .small {
+  display: block;
+}
+.events.brief .job-said {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fold {
+  margin: 10px 0;
+}
+.fold summary {
+  padding: 8px 0;
+  color: var(--muted);
+}
+.file {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.file > button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+.file .path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file .letter {
+  font-weight: 600;
+  color: var(--warn);
+}
+.file .letter.added,
+.file .add {
+  color: var(--ok);
+}
+.file .letter.deleted,
+.file .del {
+  color: var(--err);
+}
+.changes {
+  border-top: 1px solid var(--line);
+}
+.changes > p,
+.changes > button {
+  margin: 8px 12px;
+}
+/* The markup is Studio's `DiffTable`. Long lines wrap: code after many spaces must not hide beyond the edge. */
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 12px/18px ui-monospace, "Cascadia Mono", Menlo, monospace;
+}
+.diff-table td {
+  padding: 0;
+  vertical-align: top;
+}
+.diff-table .mk {
+  width: 3px;
+}
+.diff-table .ln {
+  width: 1%;
+  padding: 0 6px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+.diff-table .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-right: 8px;
+}
+.diff-row.add {
+  background: var(--add-bg);
+}
+.diff-row.del {
+  background: var(--del-bg);
+}
+.diff-row.add .mk {
+  background: var(--ok);
+}
+.diff-row.del .mk {
+  background: var(--err);
+}
+.diff-row mark.chg {
+  color: inherit;
+  background: var(--add-bg);
+}
+.diff-row.del mark.chg {
+  background: var(--del-bg);
+}
+.diff-skip td {
+  padding: 3px 12px;
+  color: var(--muted);
+}
+.hidden-char {
+  unicode-bidi: isolate;
+  font-size: 0;
+  line-height: 0;
+}
+.hidden-char::before {
+  content: attr(data-code);
+  padding: 0 3px;
+  border: 1px solid var(--err);
+  border-radius: 3px;
+  color: var(--err);
+  font: 10px/0 ui-monospace, monospace;
+}

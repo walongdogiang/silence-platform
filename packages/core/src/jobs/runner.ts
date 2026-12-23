@@ -49,6 +49,8 @@ export interface JobsOptions {
   port?: number;
   queryFn?: QueryFn;
   totalMs?: number;
+  /** A job is over, said once for each. */
+  onEnd?: (state: Exclude<JobState, "running">) => void;
   /** This core may not touch the installed sandbox (a test or fake-AI core). */
   off?: boolean;
 }
@@ -147,6 +149,8 @@ export class Jobs {
   private quitting = false;
   private readonly watchers = new Set<(method: string, params?: unknown) => void>();
   private readonly writes = new Set<Promise<unknown>>();
+  /** How the jobs ended that ran when the last core died by itself; for `onEnd`, once somebody can be told. */
+  readonly cutOff: Array<Exclude<JobState, "running">> = [];
 
   constructor(private readonly o: JobsOptions) {
     this.store = new JobStore(o.dataDir);
@@ -155,6 +159,8 @@ export class Jobs {
       if (r.state === "running") {
         // Cut off while the sandbox was emptied, the job itself was done.
         Object.assign(r, { ended_at: new Date().toISOString(), ...(r.result?.finished ? { state: "done" } : { state: "interrupted", reason: "core_stopped" }) } satisfies Partial<JobRecord>);
+        if (!r.closed) this.cutOff.push(r.state as Exclude<JobState, "running">);
+        delete r.closed;
         this.store.save(r);
       }
       this.records.set(r.id, r);
@@ -397,6 +403,12 @@ export class Jobs {
   async shutdown(): Promise<void> {
     this.quitting = true;
     if (this.run) {
+      try {
+        this.run.rec.closed = true;
+        this.store.save(this.run.rec);
+      } catch {
+        /* the phone is told once too often then */
+      }
       clearTimeout(this.run.timer);
       this.run.abort({ state: "interrupted", reason: "core_stopped" });
       this.run.place.procs.killAll();
@@ -557,7 +569,22 @@ export class Jobs {
       this.claimed = false;
       this.run = null;
       Object.assign(rec, { state: "failed", reason: "internal", detail: e instanceof Error ? e.message : String(e), ended_at: new Date().toISOString() } satisfies Partial<JobRecord>);
+      if (this.quitting) return;
+      try {
+        this.store.save(rec); // else the next start of the core ends it again
+      } catch (x) {
+        console.error(`[core] away job ${rec.id}: ${x instanceof Error ? x.message : String(x)}`);
+      }
       this.tell(rec);
+      this.ended(end.state === "stopped" ? "stopped" : "failed");
+    }
+  }
+
+  private ended(state: Exclude<JobState, "running">): void {
+    try {
+      this.o.onEnd?.(state);
+    } catch (e) {
+      console.error(`[core] away job: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -744,6 +771,7 @@ export class Jobs {
     // Last: whoever sees the job over may give the next one.
     Object.assign(rec, { state: end.state, ended_at: new Date().toISOString(), ...(end.reason ? { reason: end.reason } : {}), ...(end.detail ? { detail: end.detail.slice(0, 4000) } : {}) });
     this.save(rec);
+    this.ended(end.state);
   }
 
   // ---- records -----------------------------------------------------------------------------

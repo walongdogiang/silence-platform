@@ -84,6 +84,8 @@ export interface JobRecord {
   result?: JobResult;
   /** Its files are still in the sandbox: they are taken out before the sandbox is emptied, or thrown away with `job.discard`. */
   in_sandbox?: boolean;
+  /** Only on the disk: Studio was closed while it ran, so its end is no news (T-280.10). */
+  closed?: true;
   /** Account Claude worked with. */
   account?: string;
   refused: number;

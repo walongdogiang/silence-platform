@@ -309,6 +309,7 @@ describe.concurrent("a job that does not end well", () => {
 
     const b = w.make([() => done()]);
     expect(b.jobs.list()[0]).toMatchObject({ id, state: "interrupted", reason: "core_stopped", in_sandbox: true });
+    expect(b.jobs.cutOff, "the user closed Studio: no news").toEqual([]);
     const told: Array<{ id: string; job: { rescuing?: boolean; in_sandbox?: boolean } }> = [];
     b.jobs.list((_m, p) => told.push(p as never));
     const saving = b.jobs.recover();
@@ -338,6 +339,29 @@ describe.concurrent("a job that does not end well", () => {
     writeFileSync(file, readFileSync(file, "utf8").replace('"state": "done"', '"state": "running"'));
     const b = w.make([() => done()]);
     expect(b.jobs.list()[0]).toMatchObject({ state: "done", in_sandbox: false, result: { finished: true } });
+    expect(b.jobs.cutOff).toEqual(["done"]);
+    expect(w.make([() => done()]).jobs.cutOff, "said once").toEqual([]);
+  });
+
+  it("says once how a job ended, whatever happens at the end", async () => {
+    const w = world();
+    const said: string[] = [];
+    const onEnd = (s: string) => (said.push(s), void (() => { throw new Error("nobody listens"); })());
+    const a = w.make([() => report({ state: "stuck", question: "?" })], { onEnd });
+    expect(await over(a.jobs, (await a.jobs.start(order(w.root))).id)).toMatchObject({ state: "needs_you", reason: "question" });
+    expect(said).toEqual(["needs_you"]);
+
+    // The core itself fails in the last steps: the record says so on the disk too, so the next start does not end it again.
+    const log = new AuditLog(w.f.dataDir);
+    const append = log.append.bind(log);
+    log.append = (e) => {
+      if (e.kind === "job.end") throw new Error("disk full");
+      return append(e);
+    };
+    const b = w.make([(t) => (t.write("a.txt", "two\n"), done())], { onEnd, audit: log });
+    expect(await over(b.jobs, (await b.jobs.start(order(w.root))).id)).toMatchObject({ state: "failed", reason: "internal", detail: "disk full" });
+    expect(said).toEqual(["needs_you", "failed"]);
+    expect(w.make([() => done()]).jobs.cutOff).toEqual([]);
   });
 });
 

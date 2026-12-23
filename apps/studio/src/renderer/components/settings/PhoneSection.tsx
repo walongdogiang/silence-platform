@@ -4,7 +4,7 @@ import { PairingQr } from "./PairingQr";
 import { SettingRow, Switch } from "./SettingRow";
 
 /** `remote.status` / `remote.set` of the core (T-014). */
-type RemoteStatus = { enabled: boolean; listening: boolean; port: number; error?: string; token?: string };
+type RemoteStatus = { enabled: boolean; listening: boolean; port: number; error?: string; token?: string; push?: { on: boolean; error?: string } };
 
 const BASE_KEY = "silence.remote.base";
 
@@ -118,6 +118,15 @@ export function PhoneSection() {
           }}
         />
       </SettingRow>
+      {status?.enabled && status.push ? (
+        <SettingRow
+          id="phone-notices"
+          label={t("phone.notices")}
+          desc={`${t(status.push.on ? "phone.notices.on" : "phone.notices.off")}${status.push.error ? ` ${t("phone.notices.error", { error: status.push.error })}` : ""}`}
+        >
+          {null}
+        </SettingRow>
+      ) : null}
       <SettingRow id="phone-pair" label={t("phone.pair")} desc={t("phone.pair.desc")}>
         <button
           type="button"

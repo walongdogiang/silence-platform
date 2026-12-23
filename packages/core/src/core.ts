@@ -26,6 +26,9 @@ import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
 import type { Effort } from "./backends/types.js";
 import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
+import { phoneDiff, phoneJob, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
+import type { JobState } from "./jobs/types.js";
+import { Push, type PushOptions } from "./push/push.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -57,6 +60,8 @@ export interface CoreOptions {
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
   jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "totalMs">>;
+  /** Tests: stands in for the push services of Apple and Google (T-280.10). */
+  sendPush?: PushOptions["send"];
 }
 
 export interface Core {
@@ -66,6 +71,7 @@ export interface Core {
   prs: PrWatch;
   remote: RemoteServer;
   jobs: Jobs;
+  push: Push;
 }
 
 /**
@@ -239,22 +245,31 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("worktree.merge", (p) => sessions.worktreeMerge(p));
   server.register("worktree.discard", (p) => sessions.worktreeDiscard(p));
   server.register("core.set_limit", (p) => sessions.setLimit(p));
-  // Away jobs (T-280.3): local clients only, none is in REMOTE_ALLOW. Only the real Studio core may use the installed
-  // sandbox: a test or fake-AI core would stop and empty the one of the user's running job.
+  // Away jobs (T-280.3). Only the real Studio core may use the installed sandbox: a test or fake-AI core would stop and
+  // empty the one of the user's running job. The phone looks at them and stops them (T-280.10): what it gets goes through
+  // `jobs/phone.ts`, chosen fields with secrets masked, errors too.
+  const push = new Push({ dataDir, allowed: () => remote.status().enabled, ...(opts.sendPush ? { send: opts.sendPush } : {}) });
+  const tellPhone = (state: JobState) => {
+    const what = ({ done: "done", needs_you: "need", failed: "fail", interrupted: "fail" } as const)[state as "done"];
+    // Stopped: by the user, who knows.
+    if (what) push.notify(what).catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
+  };
   const jobs = new Jobs({
     dataDir,
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),
     audit,
     ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
+    onEnd: tellPhone,
     ...(opts.jobs ?? {}),
     ...(opts.jobs?.sandbox || opts.host === "electron-utility" ? {} : { off: true }),
   });
-  const jobCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T): Promise<T> => {
-    localOnly(ctx);
+  const jobCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T, phoneToo = false): Promise<T> => {
+    if (!phoneToo) localOnly(ctx);
     try {
       return await fn();
     } catch (e) {
+      if (ctx.origin === "remote" && !(e instanceof RpcFailure)) throw new RpcFailure(ErrorCodes.InvalidRequest, phoneText(e instanceof Error ? e.message : String(e)));
       if (e instanceof JobRefused) throw new RpcFailure(ErrorCodes.InvalidRequest, e.message, { problems: e.problems });
       throw e;
     }
@@ -262,19 +277,32 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const jobId = (p: unknown) => text(params(p).id, "id");
   server.register("job.check", (p, ctx) => jobCall(ctx, () => jobs.check(text(params(p).workspace, "workspace"))));
   server.register("job.start", (p, ctx) => jobCall(ctx, () => jobs.start(startJob(params(p)))));
-  // The caller gets `job.changed` from now on.
-  server.register("job.list", (_p, ctx) => jobCall(ctx, () => ({ jobs: jobs.list(ctx.notify) })));
-  server.register("job.get", (p, ctx) => jobCall(ctx, () => jobs.get(jobId(p))));
+  // Studio gets `job.changed` from now on. The phone does not: it asks again while its screen is on.
+  server.register("job.list", (_p, ctx) => jobCall(ctx, () => (ctx.origin === "remote" ? { jobs: jobs.list().map(phoneSummary) } : { jobs: jobs.list(ctx.notify) }), true));
+  server.register("job.get", (p, ctx) =>
+    jobCall(ctx, async () => {
+      const got = await jobs.get(jobId(p));
+      return ctx.origin === "remote" ? phoneJob(got) : got;
+    }, true),
+  );
   server.register("job.diff", (p, ctx) =>
     jobCall(ctx, async () => {
       const index = params(p).index;
       if (typeof index !== "number" || !Number.isInteger(index) || index < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "index is required");
-      const diff = await jobs.diff(jobId(p), index);
-      return diff === null ? { too_big: true } : { diff };
-    }),
+      const id = jobId(p);
+      const phone = ctx.origin === "remote";
+      if (phone && staysHere((await jobs.get(id)).job.result?.files[index]?.path ?? "")) return { secret_file: true };
+      const diff = await jobs.diff(id, index);
+      return diff === null ? { too_big: true } : phone ? phoneDiff(diff) : { diff };
+    }, true),
   );
   server.register("job.branch", (p, ctx) => jobCall(ctx, () => jobs.branch(jobId(p), text(params(p).name, "name"))));
-  server.register("job.stop", (p, ctx) => jobCall(ctx, () => jobs.stop(jobId(p))));
+  server.register("job.stop", (p, ctx) =>
+    jobCall(ctx, () => {
+      if (ctx.origin === "remote") remoteAudit("job.stop", params(p).id);
+      return jobs.stop(jobId(p));
+    }, true),
+  );
   server.register("job.discard", (p, ctx) =>
     jobCall(ctx, async () => {
       return { ok: true, ...(await jobs.discard(jobId(p), params(p).leftovers_only === true)) };
@@ -400,21 +428,48 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const localOnly = (ctx: { origin?: string }) => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
   };
-  server.register("remote.status", (_p, ctx) => {
+  server.register("remote.status", async (_p, ctx) => {
     localOnly(ctx);
-    return remote.status();
+    return { ...remote.status(), push: await push.summary() };
   });
-  server.register("remote.set", (p, ctx) => {
+  server.register("remote.set", async (p, ctx) => {
     localOnly(ctx);
     const q = params(p);
-    return remote.set({
+    const res = await remote.set({
       ...(typeof q.enabled === "boolean" ? { enabled: q.enabled } : {}),
       ...(q.rotate === true ? { rotate: true } : {}),
     });
+    // A new code: the phone paired before is out, its notices too.
+    if (res.token) await push.forget();
+    return { ...res, push: await push.summary() };
   });
+  // Notices on the phone (T-280.10): the phone turns them on for itself.
+  const endpoint = (p: unknown) => text(params(p).endpoint, "endpoint");
+  server.register("push.status", (p) => push.status(typeof params(p).endpoint === "string" ? endpoint(p) : undefined));
+  server.register("push.subscribe", async (p) => {
+    try {
+      await push.subscribe(params(p).subscription);
+    } catch (e) {
+      throw new RpcFailure(ErrorCodes.InvalidParams, e instanceof Error ? e.message : String(e));
+    }
+    return { ok: true };
+  });
+  server.register("push.unsubscribe", async (p) => {
+    await push.forget(endpoint(p));
+    return { ok: true };
+  });
+  server.register("push.test", (p) => push.test(endpoint(p)));
   const remoteOn = opts.remote !== undefined ? opts.remote !== false : opts.host === "electron-utility";
-  if (remoteOn) void remote.start().catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
-  return { server, sessions, accounts, prs, remote, jobs };
+  // Only now is it known whether the phone may be told: about jobs the last core died with, else what it could not send.
+  if (remoteOn)
+    void remote
+      .start()
+      .then(async () => {
+        if (jobs.cutOff.length) tellPhone(jobs.cutOff.at(-1)!);
+        else await push.resume();
+      })
+      .catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
+  return { server, sessions, accounts, prs, remote, jobs, push };
 }
 
 function params(p: unknown): Record<string, unknown> {

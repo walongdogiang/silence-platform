@@ -1,5 +1,5 @@
 ---
-description: App điện thoại (PWA, T-015) — ghép mã, danh sách chat, khung chat; lõi phát trên cổng điều khiển từ xa; hành vi và giới hạn.
+description: App điện thoại (PWA, T-015) — cài một lần (Tailscale), ghép mã, chat, xem và dừng việc vắng mặt, thông báo đẩy; lõi phát trên cổng điều khiển từ xa; giới hạn.
 type: spec
 code:
   - apps/studio/src/remote
@@ -7,10 +7,26 @@ code:
   - apps/studio/src/renderer/components/settings/PhoneSection.tsx
   - apps/studio/src/renderer/components/settings/PairingQr.tsx
   - packages/core/src/api/remote.ts
+  - packages/core/src/push
+  - packages/core/src/jobs/phone.ts
 ---
 # App điện thoại
 
-Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `build`; `dev` chỉ build khi file nguồn đổi, theo danh sách `out/remote/.inputs.json` mà bản build ghi lại). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (T-017). Chữ trên app: tiếng Anh, viết thẳng trong code (app không dùng bảng `i18n.ts` của Studio).
+Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `build`; `dev` chỉ build khi file nguồn đổi, theo danh sách `out/remote/.inputs.json` mà bản build ghi lại). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (mục dưới). Chữ trên app: tiếng Anh, viết thẳng trong code; riêng việc vắng mặt lấy câu chữ của Studio (`renderer/jobs.ts`, `i18n.ts`) để hai nơi nói như nhau.
+
+## Cài một lần
+
+| Bước | Làm | Tự kiểm |
+| --- | --- | --- |
+| 1 | Mở Tailscale trên máy tính và điện thoại, cùng tài khoản | `tailscale status` thấy cả hai |
+| 2 | Studio → Settings → Phone: bật **Phone access** | dòng trạng thái ghi đang nghe `127.0.0.1:47615` |
+| 3 | PowerShell quyền quản trị: `tailscale serve --bg 47615`. Lần đầu nó đưa link để bật HTTPS; bật rồi thì **tên máy nằm trong sổ chứng chỉ công khai**, tên lộ điều riêng tư thì đổi trước | `tailscale serve status` thấy `https://….ts.net` trỏ về cổng đó |
+| 4 | `tailscale set --unattended=true` để Tailscale chạy cả khi đóng cửa sổ của nó | thoát Tailscale ở khay, `tailscale status` vẫn thấy cả hai |
+| 5 | Điền địa chỉ `https://….ts.net` vào **Phone address**, tạo mã, quét bằng điện thoại | chấm xanh ở góc app |
+| 6 | Thêm vào màn hình chính, mở từ đó. iPhone: chép mã ghép ở thẻ Notices **trước**, rồi dán trong app vừa thêm | thẻ Notices có nút **Turn on** |
+| 7 | **Turn on**, rồi **Send a test** và khoá màn hình | thông báo hiện |
+
+Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trên điện thoại phải đang bật thì mới mở được app; thông báo thì tới cả khi nó tắt.
 
 ## Ghép
 
@@ -28,6 +44,23 @@ Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studi
 
 `session.list {external:false}`, bỏ chat lưu trữ. **Open in Studio**: chat đang chạy trong lõi, bấm để mở. **Not open in Studio** (tối đa 20): mờ, ghi "open it in Studio first" (client từ xa chỉ gắn vào chat đang chạy, T-014).
 
+## Việc vắng mặt (T-280.10)
+
+- Mục **Away jobs** ở đầu màn chính (tối đa 20 việc). Bấm vào: đang chạy thì có bước, thời gian, tiêu chí, hoạt động gần nhất, nút **Stop…** (hỏi lại một lần); xong thì kết quả theo đúng thứ tự của Studio ([jobs.md](jobs.md) → Kết quả), diff từng file, bấm mới tải, không tô màu. Diff không khớp số dòng thì nói không hiện được, như Studio.
+- App hỏi lại `job.list`, `job.get` mỗi 5 giây khi đang hiện trên màn hình; lõi không đẩy `job.changed` cho điện thoại.
+- Không có: giao việc, trả lời, tạo nhánh, bỏ việc (làm ở Studio; T-280.7). Việc **Needs you** đã kết thúc: app chỉ người dùng về Studio → **Use as new job**.
+- **Che bí mật** (`packages/core/src/jobs/phone.ts`): lõi chỉ gửi các field đã chọn (không có tài khoản Claude, thư mục, ref), mọi chuỗi qua bộ che rộng hơn bộ của nhật ký, diff che theo từng dòng nên số dòng không đổi. File có tên trong `secret_patterns` (`.env`, `*.pem`…) không gửi diff. Còn hở: mật khẩu không theo mẫu nào (`const p = "abc"`).
+
+## Thông báo
+
+- Máy tính gửi thẳng tới dịch vụ đẩy của trình duyệt (Google, Apple, Mozilla, Microsoft), nội dung mã hoá, chỉ là một trong bốn chữ `done` / `need` / `fail` / `test`. Dịch vụ đẩy biết lúc nào có thông báo, không biết nó nói gì. Không có tên việc.
+- **Khi nào:** việc xong, cần bạn, hỏng, hoặc lõi tự chết giữa việc. Không gửi khi user bấm dừng hay thoát Studio. Gửi cả khi user đang ngồi ở máy.
+- **Không thể có thông báo** khi máy tắt, mất điện hay 5ilence đã đóng: không còn gì chạy để gửi. Thẻ Notices nói rõ điều này. Mất mạng thì lõi gửi lại tới 12 giờ, kể cả sau khi mở lại; thông báo mới thay thông báo đang chờ.
+- **Một điện thoại:** bật ở máy khác thì máy trước hết nhận. Mã ghép mới xoá luôn đăng ký; Phone access tắt thì không gửi. **Unpair** huỷ đăng ký ở cả hai phía.
+- Thẻ **Notices** (`notices.ts` → `inTheWay`) nói từng thứ đang vướng: chưa phải địa chỉ https, iPhone chưa thêm vào màn hình chính, trình duyệt không hỗ trợ, bị chặn trong cài đặt. Đang bật thì có **Send a test** / **Turn off**; hãng từ chối thì hiện nguyên lý do. Studio → Settings → Phone có một dòng trạng thái và lỗi gần nhất.
+- Bấm thông báo → mở việc **kết thúc gần nhất** (`#jobs`, hoặc tin từ service worker khi app đang mở).
+- Mỗi lần nối lại, app so đăng ký của mình với lõi (`push.status`): lõi quên thì gửi lại, khoá khác hay đăng ký đã chết thì huỷ và hiện **Turn on**.
+
 ## Khung chat
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).
@@ -40,8 +73,8 @@ Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studi
 
 ## Cài lên màn hình chính
 
-`manifest.webmanifest` (standalone, icon 192/512) + meta Apple + `apple-touch-icon`. Không có service worker: điều khiển từ xa không cần chạy offline, và không có bản cache cũ lệch giao thức với lõi.
+`manifest.webmanifest` (standalone, icon 192/512) + meta Apple + `apple-touch-icon`. Service worker (`public/sw.js`) chỉ để hiện thông báo và để nói vì sao không mở được app (máy tính tắt, 5ilence đóng, Tailscale trên điện thoại tắt). Nó **không cache gì**, nên không có bản cũ lệch giao thức với lõi.
 
 ## Chưa có
 
-Duyệt quyền (T-016), xem file (T-188), gửi ảnh, đổi AI/chế độ, tạo chat mới.
+Duyệt quyền (T-016), giao việc vắng mặt và trả lời nó (T-280.7), xem file (T-188), gửi ảnh, đổi AI/chế độ, tạo chat mới.

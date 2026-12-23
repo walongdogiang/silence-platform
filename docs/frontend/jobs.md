@@ -10,7 +10,7 @@ code:
 ---
 # Trang Away jobs
 
-Việc vắng mặt là gì, chạy thế nào, an toàn ra sao: [security/permissions.md](../security/permissions.md) → Việc vắng mặt. RPC `job.*`: [adapters/protocol.md](../adapters/protocol.md). File này chỉ nói về màn hình.
+Việc vắng mặt là gì, chạy thế nào, an toàn ra sao: [security/permissions.md](../security/permissions.md) → Việc vắng mặt. RPC `job.*`: [adapters/protocol.md](../adapters/protocol.md). Xem trên điện thoại và thông báo: [phone.md](phone.md) → Việc vắng mặt, Thông báo. File này chỉ nói về màn hình.
 
 ## Vào trang
 

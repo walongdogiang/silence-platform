@@ -94,13 +94,16 @@ function bodyStart(text: string, from: number, to: number): number {
   return start;
 }
 
-export function redactPem(text: string): string {
+/** What stands in the place of a secret. */
+export const masked = (secret: string, keepLines: boolean): string => (keepLines && /[\r\n]/.test(secret) ? secret.replace(/[^\r\n]+/g, "[REDACTED]") : "[REDACTED]");
+
+export function redactPem(text: string, keepLines = false): string {
   if (!text.includes("PRIVATE KEY")) return text;
   const marks = [...text.matchAll(MARKER)].map((m) => ({ at: m.index, end: m.index + m[0].length, kind: m[2]?.includes("PRIVATE KEY") ? m[1] : undefined }));
   let out = "";
   let done = 0;
   const mask = (start: number, end: number) => {
-    out += `${text.slice(done, start)}[REDACTED]`;
+    out += text.slice(done, start) + masked(text.slice(start, end), keepLines);
     done = end;
   };
   for (let i = 0; i < marks.length; i++) {

@@ -1,0 +1,84 @@
+// Notices from the core as Studio starts it (T-280.10): what the last core left behind, and who may have them.
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RpcClient } from "../api/jsonrpc.js";
+import { REMOTE_ALLOW } from "../api/remote.js";
+import { memoryPair } from "../api/transport.js";
+import { type Core, createCoreWithSessions } from "../core.js";
+import { browser } from "./push.testkit.js";
+import { newKeys } from "./webPush.js";
+
+const cores: Core[] = [];
+afterEach(async () => {
+  for (const c of cores.splice(0)) {
+    c.push.stop();
+    await c.remote.stop();
+  }
+});
+const PHONE = browser();
+
+function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean } = {}) {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), "push-core-"));
+  writeFileSync(path.join(dataDir, "remote.json"), JSON.stringify({ enabled: o.enabled !== false, tokenHash: "a".repeat(64) }));
+  writeFileSync(path.join(dataDir, "push.json"), JSON.stringify({ keys: newKeys(), ...(o.phone === false ? {} : { phone: PHONE.phone }), ...(o.waiting ? { waiting: o.waiting } : {}) }));
+  if (o.job) {
+    mkdirSync(path.join(dataDir, "jobs", "j1"), { recursive: true });
+    writeFileSync(path.join(dataDir, "jobs", "j1", "job.json"), JSON.stringify({ v: 1, id: "j1", state: "running", created_at: "2026-12-23T08:00:00.000Z", criteria: [], ...o.job }));
+  }
+  const sent: string[] = [];
+  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }) });
+  cores.push(core);
+  const client = (origin: "local" | "remote") => {
+    const [a, b] = memoryPair();
+    core.server.attach(b, origin === "remote" ? { origin, allow: REMOTE_ALLOW } : {});
+    return new RpcClient(a);
+  };
+  /** After everything the start does. */
+  const settled = async () => {
+    await core.remote.start();
+    await new Promise((r) => setTimeout(r, 50));
+    await core.push.summary();
+    return sent;
+  };
+  return { core, sent, client, settled, dataDir };
+}
+
+describe("notices of the core", () => {
+  it("tells of a job the last core died with", async () => {
+    const w = start({ job: {} });
+    await vi.waitFor(() => expect(w.sent).toEqual(["fail"]));
+    expect(await w.settled()).toEqual(["fail"]);
+  });
+
+  it("says nothing of one that ended because the user closed Studio, or while phone access is off", async () => {
+    expect(await start({ job: { closed: true } }).settled()).toEqual([]);
+    expect(await start({ job: {}, enabled: false }).settled()).toEqual([]);
+    expect(await start().settled()).toEqual([]);
+  });
+
+  it("sends what the last core could not", async () => {
+    expect(await start({ waiting: { what: "done", at: Date.now() - 60_000 } }).settled()).toEqual(["done"]);
+    expect(await start({ waiting: { what: "done", at: Date.now() - 13 * 60 * 60_000 } }).settled(), "too old").toEqual([]);
+  });
+
+  it("lets the phone turn them on and test them, and a new code turns them off", async () => {
+    const w = start({ phone: false });
+    await w.settled();
+    const [phone, studio] = [w.client("remote"), w.client("local")];
+    const { endpoint } = PHONE.subscription;
+    expect(await phone.call("push.status", { endpoint })).toMatchObject({ phone: "none", key: expect.stringMatching(/^[\w-]{87}$/) as string });
+    await expect(phone.call("push.subscribe", { subscription: { ...PHONE.subscription, endpoint: "https://evil.example/x" } })).rejects.toThrow("evil.example");
+    await phone.call("push.subscribe", { subscription: PHONE.subscription });
+    expect(await phone.call("push.test", { endpoint })).toEqual({ ok: true });
+    expect(w.sent).toEqual(["test"]);
+    expect(await studio.call("remote.status")).toMatchObject({ enabled: true, push: { on: true } });
+    await expect(phone.call("remote.status")).rejects.toMatchObject({ code: -32011 });
+    expect(await studio.call("remote.set", { rotate: true })).toMatchObject({ push: { on: false } });
+    expect(readFileSync(path.join(w.dataDir, "push.json"), "utf8")).not.toContain(endpoint);
+    await phone.call("push.subscribe", { subscription: PHONE.subscription });
+    await phone.call("push.unsubscribe", { endpoint });
+    expect(await studio.call("remote.status")).toMatchObject({ push: { on: false } });
+  });
+});
