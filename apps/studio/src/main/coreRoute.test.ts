@@ -21,12 +21,18 @@ describe("routeRpc (T-034: core only)", () => {
 
   it("passes core methods through, renames the Engine-era ones", () => {
     const p = { session_id: "s", keep_user_turns: 1 };
-    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.rewind_state", "session.search", "remote.status", "remote.set", "session.fork", "session.context", "session.folder", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "metrics.summary", "pr.list", "pr.attach", "pr.detach"]) {
+    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.rewind_state", "session.search", "remote.status", "remote.set", "session.fork", "session.context", "session.folder", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "metrics.summary", "pr.list", "pr.attach", "pr.detach", "job.check", "job.list", "job.get", "job.diff", "job.branch", "job.stop", "job.discard"]) {
       expect(routeRpc(m, p, true)).toEqual({ to: "core", method: m, params: p });
     }
     expect(routeRpc("chat.title", { session_id: "s", text: "x" }, true)).toEqual({ to: "core", method: "session.title", params: { session_id: "s" } });
     expect(routeRpc("engine.data_dir", undefined, true)).toEqual({ to: "core", method: "core.data_dir", params: {} });
     expect(routeRpc("session.set_model", { session_id: "s", model: "gpt-x" }, true)).toEqual({ to: "error", message: "session.set_model is not available" }); // removed in T-138
+  });
+
+  it("job.start: the picked model mapped, none for Claude's default (T-280.9)", () => {
+    const order = { workspace: "w", goal: "g", criteria: ["c"], effort: "high" };
+    expect(routeRpc("job.start", { ...order, model: "claude-opus@cli" }, true)).toEqual({ to: "core", method: "job.start", params: { ...order, model: "opus" } });
+    expect(routeRpc("job.start", { ...order, model: "default" }, true)).toEqual({ to: "core", method: "job.start", params: order });
   });
 
   it("session.turn_defaults: model ids and reviewers mapped like session.prompt (picker ids such as claude-haiku@cli, T-015)", () => {

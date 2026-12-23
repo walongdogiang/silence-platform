@@ -33,7 +33,7 @@ async function job(name: string, home: string, order: StartJob) {
   const at = (ts: string) => Math.round((Date.parse(ts) - t0) / 1000);
   writeFileSync(
     path.join(os.tmpdir(), `job-live-${name}.json`),
-    JSON.stringify({ ...got.job, events: got.events.map((e) => `${at(e.ts)}s ${e.kind}: ${e.text.slice(0, e.kind === "say" ? 1500 : 400)}`), diff: got.diff?.slice(0, 6000) }, null, 2),
+    JSON.stringify({ ...got.job, events: got.events.map((e) => `${at(e.ts)}s ${e.kind}: ${e.text.slice(0, e.kind === "say" ? 1500 : 400)}`), diff: got.job.result ? (await jobs.diff(id, 0))?.slice(0, 6000) : undefined }, null, 2),
   );
   expect(stateOf(order.workspace)).toEqual(before);
   return { ...got, id };

@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeSandbox, git, repoWith, stateOf } from "./jobs.testkit.js";
-import { dropResult, fileAt, inspect, JobRepo, jobRef, RepoError, resultDiff } from "./repo.js";
+import { branchExists, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError } from "./repo.js";
 
 /** A job whose clone the test edits directly (the fake sandbox has no wall). */
 async function inside(files: Record<string, string> = { "a.txt": "one\n" }, prepare?: (repo: string) => void) {
@@ -45,7 +45,8 @@ describe("a job's result", () => {
     expect(stateOf(root)).toEqual(before);
     expect(git(root, "tag")).toBe("");
     expect(git(root, "log", "--all", "--format=%s")).not.toContain("the AI's own commit");
-    expect((await resultDiff(f.procs, root, job.base, commit, 10_000)).diff).toContain("+two");
+    expect(await fileDiff(f.procs, root, job.base, commit, "a.txt", 10_000)).toContain("+two");
+    expect(await fileDiff(f.procs, root, job.base, commit, "a.txt", 20), "too long to show").toBeNull();
     await job.forget();
     expect(existsSync(job.work)).toBe(false);
     git(root, "fsck", "--connectivity-only");
@@ -140,9 +141,55 @@ describe("the user's repository", () => {
     });
     put("evil.pdf", "%PDF-1.4 hostile\n");
     const commit = await job.deliver("j1", await job.checkpoint(), "x");
-    expect((await resultDiff(f.procs, root, job.base, commit, 10_000)).diff).toContain("evil.pdf");
+    expect(await fileDiff(f.procs, root, job.base, commit, "evil.pdf", 10_000)).toContain("+%PDF-1.4 hostile");
+    await createBranch(f.procs, root, "job/one", commit);
     expect(existsSync(path.join(root, "ran.txt"))).toBe(false);
     expect(git(root, "tag")).toBe("mine");
+    expect(git(root, "rev-parse", "job/one")).toBe(commit);
+  });
+
+  it("gives one file's changes and no other's", async () => {
+    const f = fakeSandbox();
+    const root = repoWith({ "a.txt": "one\n", "b.txt": "b\n", "đường [1].txt": "x\n" });
+    const base = git(root, "rev-parse", "HEAD");
+    // `a.txt` becomes a folder and `b.txt` a link: git writes two parts for the link.
+    git(root, "config", "diff.suppressBlankEmpty", "true");
+    git(root, "rm", "-q", "--cached", "a.txt", "b.txt");
+    const blob = (text: string) => (writeFileSync(path.join(f.base, "blob"), text), git(root, "hash-object", "-w", "--no-filters", path.join(f.base, "blob")));
+    for (const [mode, name, text] of [["100644", "a.txt/in.txt", "inside\n"], ["120000", "b.txt", "a.txt/in.txt"], ["100644", "đường [1].txt", "y\n"], ["100644", "đường 1.txt", "other\n"]] as const) git(root, "update-index", "--add", "--cacheinfo", `${mode},${blob(text)},${name}`);
+    const commit = git(root, "commit-tree", git(root, "write-tree"), "-p", base, "-m", "x");
+    const diff = (file: string) => fileDiff(f.procs, root, base, commit, file, 10_000);
+    const a = (await diff("a.txt"))!;
+    expect(a).toContain("-one");
+    expect(a).not.toContain("inside");
+    const b = (await diff("b.txt"))!;
+    expect(b.match(/^diff --git/gm)).toHaveLength(2);
+    expect(b).toContain("new file mode 120000");
+    const c = (await diff("đường [1].txt"))!;
+    expect(c).toContain("+y");
+    expect(c).not.toContain("other");
+    await expect(fileDiff(f.procs, root, base, "0".repeat(40), "a.txt", 10_000)).rejects.toThrow("cannot be read");
+  });
+
+  it("gets a new branch, never a moved one", async () => {
+    const f = fakeSandbox();
+    const root = repoWith({ "a.txt": "one\n" });
+    git(root, "branch", "Feature/x");
+    git(root, "pack-refs", "--all");
+    git(root, "update-ref", "refs/other", git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "y"));
+    const commit = git(root, "rev-parse", "refs/other");
+    const before = stateOf(root);
+    const make = (name: string) => createBranch(f.procs, root, name, commit).then(() => "ok", (e: Error) => e.message);
+    for (const name of ["main", "Main", "feature/X", "feature", "main/sub"]) expect(await make(name), name).toContain("already there");
+    for (const name of ["", "-x", "HEAD", "a b", "a..b", "@{-1}", "x.lock", "../x"]) expect(await make(name), name).toContain("not a valid");
+    expect(stateOf(root)).toEqual(before);
+    expect(await make("job/việc-1")).toBe("ok");
+    expect(await make("job/việc-1")).toContain("already there");
+    expect(await branchExists(f.procs, root, "job/việc-1")).toBe(true);
+    expect(await branchExists(f.procs, root, "job")).toBe(false);
+    const after = stateOf(root) as { refs: string[] };
+    expect(after.refs.filter((r) => !(before.refs as string[]).includes(r))).toEqual([`refs/heads/job/việc-1 ${commit}`]);
+    expect({ ...after, refs: before.refs }).toEqual(before);
   });
 
   it("is refused when a job could not carry it whole", async () => {

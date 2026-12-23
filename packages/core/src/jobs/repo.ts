@@ -23,6 +23,8 @@ export interface RepoFacts {
   base: string;
   /** Files with changes that are not in the commit the job starts from. */
   uncommitted: number;
+  /** The repository itself: still there when `root` was a worktree that is gone. */
+  gitDir: string;
 }
 
 export interface FileChange {
@@ -30,6 +32,8 @@ export interface FileChange {
   change: "added" | "modified" | "deleted";
   added: number;
   removed: number;
+  /** `symlink`: it is or was a link to somewhere else. `mode`: only its permissions differ. */
+  kind?: "symlink" | "mode";
 }
 
 export interface Checkpoint {
@@ -60,13 +64,14 @@ export async function inspect(procs: Procs, folder: string): Promise<RepoFacts> 
   const top = await procs.git(folder, ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0 || !text(top)) throw new RepoError("not_git", "this folder is not in a git repository");
   const root = path.resolve(text(top));
-  const [head, shallow, partial, links, lfs, status] = await Promise.all([
+  const [head, shallow, partial, links, lfs, status, common] = await Promise.all([
     procs.git(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]),
     procs.git(root, ["rev-parse", "--is-shallow-repository"]),
     procs.git(root, ["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"]),
     procs.git(root, ["ls-files", "-s", "-z"], { maxBytes: BIG }),
     procs.git(root, ["grep", "-l", "-e", "filter=lfs", "HEAD", "--", ".gitattributes", "*/.gitattributes"]),
     procs.git(root, ["status", "--porcelain", "-z", "--untracked-files=all"], { maxBytes: BIG }),
+    procs.git(root, ["rev-parse", "--git-common-dir"]),
   ]);
   if (head.code !== 0) throw new RepoError("no_commit", "the repository has no commit yet");
   if (text(shallow) === "true") throw new RepoError("shallow", "the repository is a shallow clone; run `git fetch --unshallow` first");
@@ -75,7 +80,7 @@ export async function inspect(procs: Procs, folder: string): Promise<RepoFacts> 
   if (lfs.code === 0) throw new RepoError("lfs", "repositories with Git LFS are not supported yet");
   // With -z a rename is two entries, the second without a status.
   const uncommitted = status.stdout.toString("utf8").split("\0").filter((l) => /^[ MTADRCU?!]{2} /.test(l)).length;
-  return { root, base: text(head), uncommitted };
+  return { root, base: text(head), uncommitted, gitDir: path.resolve(root, text(common)) };
 }
 
 /** Tracked files under `paths` differ from the last commit. */
@@ -239,11 +244,13 @@ async function changes(procs: Procs, repo: string, from: string, to: string): Pr
   const parts = r.stdout.toString("utf8").split("\0");
   for (let i = 0; i < parts.length; i++) {
     // First ":<old mode> <new mode> <old id> <new id> <status>" and the path, then "<added>\t<removed>\t<path>".
-    const raw = /^:\d+ (\d+) \S+ \S+ ([A-Z])/.exec(parts[i]!);
+    const raw = /^:(\d+) (\d+) (\S+) (\S+) ([A-Z])/.exec(parts[i]!);
     if (raw) {
       const p = parts[++i]!;
-      if (raw[1] === "160000") repositories.push(p);
-      files.set(p, { path: p, change: raw[2] === "A" ? "added" : raw[2] === "D" ? "deleted" : "modified", added: 0, removed: 0 });
+      const [, was, is, a, b, how] = raw;
+      if (is === "160000") repositories.push(p);
+      const kind = was === "120000" || is === "120000" ? "symlink" : a === b ? "mode" : undefined;
+      files.set(p, { path: p, change: how === "A" ? "added" : how === "D" ? "deleted" : "modified", added: 0, removed: 0, ...(kind ? { kind } : {}) });
       continue;
     }
     const n = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(parts[i]!);
@@ -253,11 +260,40 @@ async function changes(procs: Procs, repo: string, from: string, to: string): Pr
   return { files: [...files.values()], repositories };
 }
 
-/** Unified diff of a delivered result, cut at `maxChars`. */
-export async function resultDiff(procs: Procs, root: string, from: string, to: string, maxChars: number): Promise<{ diff: string; cut: boolean }> {
-  const r = await procs.git(root, ["diff-tree", "-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", from, to], { maxBytes: BIG });
+/**
+ * Unified diff of one file of a delivered result; `null` when it is longer than `maxChars`. One file at a time: in the
+ * diff of a whole result git writes two parts for a file that became a link, so parts cannot be matched to names by order.
+ */
+export async function fileDiff(procs: Procs, repo: string, from: string, to: string, file: string, maxChars: number): Promise<string | null> {
+  // A path also matches what lies below it: `a` that became the folder `a/`.
+  const only = [`:(literal)${file}`, `:(exclude,literal)${file}/`];
+  const r = await procs.git(repo, ["-c", "diff.suppressBlankEmpty=false", "diff-tree", "-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", from, to, "--", ...only], { maxBytes: 4 * maxChars });
+  if (r.tooBig) return null;
+  if (r.code !== 0) throw new RepoError("git_failed", `the changes cannot be read: ${why(r)}`);
   const all = r.stdout.toString("utf8");
-  return { diff: all.slice(0, maxChars), cut: r.tooBig || all.length > maxChars };
+  return all.length > maxChars ? null : all;
+}
+
+export async function branchExists(procs: Procs, repo: string, name: string): Promise<boolean> {
+  return (await procs.git(repo, ["rev-parse", "--verify", "-q", `refs/heads/${name}`])).code === 0;
+}
+
+/** A new branch at `commit`. Changes no file, moves no existing branch, runs no hook. */
+export async function createBranch(procs: Procs, repo: string, name: string, commit: string): Promise<void> {
+  const ok = name.length <= 200 && !name.includes("@{") ? await procs.git(repo, ["check-ref-format", "--branch", name]) : null;
+  if (!ok || ok.code !== 0 || text(ok) !== name) throw new RepoError("rejected", `"${name}" is not a valid branch name`);
+  // Compared here, without case: on Windows `Main` is the same file as `main`, and git does not notice when `main` is packed.
+  const mine = name.toLowerCase();
+  const there = await procs.git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads"], { maxBytes: BIG });
+  if (there.code !== 0) throw new RepoError("git_failed", `the branches cannot be read: ${why(there)}`);
+  for (const ref of there.stdout.toString("utf8").split("\n")) {
+    const other = ref.trim().replace(/^refs\/heads\//, "");
+    const o = other.toLowerCase();
+    if (o && (o === mine || o.startsWith(`${mine}/`) || mine.startsWith(`${o}/`))) throw new RepoError("rejected", `the branch "${other}" is already there: choose another name`);
+  }
+  // The empty old value: only when no such branch exists.
+  const r = await procs.git(repo, ["update-ref", "-m", "5ilence: result of an away job", `refs/heads/${name}`, commit, ""]);
+  if (r.code !== 0) throw new RepoError("git_failed", `the branch could not be made: ${why(r)}`);
 }
 
 /** Delete a job's result from the user's repository. */

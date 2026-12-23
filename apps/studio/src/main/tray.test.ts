@@ -3,31 +3,38 @@ import { closeAction, crashReload, quitNeedsConfirm, quitPrompt, runningCount, t
 
 describe("closeAction", () => {
   it("lets the window close while the app quits", () => {
-    expect(closeAction({ quitting: true, closeToTray: true, running: 3 })).toBe("allow");
+    expect(closeAction({ quitting: true, closeToTray: true, running: { chats: 3, jobs: 0 } })).toBe("allow");
     expect(closeAction({ quitting: true, closeToTray: false, running: null })).toBe("allow");
   });
   it("hides to the tray when the setting is on", () => {
-    expect(closeAction({ quitting: false, closeToTray: true, running: 0 })).toBe("hide");
-    expect(closeAction({ quitting: false, closeToTray: true, running: 2 })).toBe("hide");
+    expect(closeAction({ quitting: false, closeToTray: true, running: { chats: 0, jobs: 0 } })).toBe("hide");
+    expect(closeAction({ quitting: false, closeToTray: true, running: { chats: 2, jobs: 0 } })).toBe("hide");
   });
   it("setting off: closes when nothing runs, asks otherwise", () => {
-    expect(closeAction({ quitting: false, closeToTray: false, running: 0 })).toBe("allow");
-    expect(closeAction({ quitting: false, closeToTray: false, running: 1 })).toBe("ask");
+    expect(closeAction({ quitting: false, closeToTray: false, running: { chats: 0, jobs: 0 } })).toBe("allow");
+    expect(closeAction({ quitting: false, closeToTray: false, running: { chats: 1, jobs: 0 } })).toBe("ask");
+    expect(closeAction({ quitting: false, closeToTray: false, running: { chats: 0, jobs: 1 } })).toBe("ask");
     expect(closeAction({ quitting: false, closeToTray: false, running: null })).toBe("ask");
   });
 });
 
 describe("quit confirm", () => {
   it("asks unless the core says nothing runs", () => {
-    expect(quitNeedsConfirm(0)).toBe(false);
-    expect(quitNeedsConfirm(1)).toBe(true);
+    expect(quitNeedsConfirm({ chats: 0, jobs: 0 })).toBe(false);
+    expect(quitNeedsConfirm({ chats: 1, jobs: 0 })).toBe(true);
+    expect(quitNeedsConfirm({ chats: 0, jobs: 1 })).toBe(true);
     expect(quitNeedsConfirm(null)).toBe(true);
   });
   it("words the count", () => {
-    expect(quitPrompt(1).message).toBe("1 chat is still running.");
-    expect(quitPrompt(4).message).toBe("4 chats are still running.");
-    expect(quitPrompt(null).message).toBe("Chats may still be running.");
-    expect(quitPrompt(2).detail).toMatch(/stops them/);
+    expect(quitPrompt({ chats: 1, jobs: 0 }).message).toBe("1 chat is still running.");
+    expect(quitPrompt({ chats: 4, jobs: 0 }).message).toBe("4 chats are still running.");
+    expect(quitPrompt(null).message).toBe("Chats or an away job may still be running.");
+    expect(quitPrompt({ chats: 2, jobs: 0 }).detail).toBe("Quitting 5ilence stops them.");
+  });
+  it("calls an away job by its name, and says what becomes of it (T-280.9)", () => {
+    expect(quitPrompt({ chats: 0, jobs: 1 }).message).toBe("An away job is still running.");
+    expect(quitPrompt({ chats: 1, jobs: 1 }).message).toBe("1 chat and an away job are still running.");
+    for (const chats of [0, 2]) expect(quitPrompt({ chats, jobs: 1 }).detail).toContain("does not go on by itself");
   });
 });
 
@@ -38,10 +45,11 @@ describe("IPC and RPC values", () => {
     expect(trayPrefs(null, false)).toBe(false);
   });
   it("takes a non-negative integer count, else unknown", () => {
-    expect(runningCount({ count: 2 })).toBe(2);
-    expect(runningCount({ count: 0 })).toBe(0);
-    expect(runningCount({ count: -1 })).toBeNull();
-    expect(runningCount({ count: 1.5 })).toBeNull();
+    expect(runningCount({ count: 2, jobs: 1 })).toEqual({ chats: 2, jobs: 1 });
+    expect(runningCount({ count: 0, jobs: 0 })).toEqual({ chats: 0, jobs: 0 });
+    expect(runningCount({ count: 2 })).toBeNull();
+    expect(runningCount({ count: -1, jobs: 0 })).toBeNull();
+    expect(runningCount({ count: 0, jobs: 1.5 })).toBeNull();
     expect(runningCount(undefined)).toBeNull();
   });
 });

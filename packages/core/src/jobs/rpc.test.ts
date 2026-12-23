@@ -36,14 +36,19 @@ describe("job.*", () => {
     expect(await client.call("job.list")).toEqual({ jobs: [] });
     expect(await client.call("job.check", { workspace: root })).toMatchObject({ ready: true, uncommitted: 0, checks: "none" });
     const { id } = (await client.call("job.start", { workspace: root, goal: "Do it", criteria: ["works"], effort: "low", model: "haiku" })) as { id: string };
-    expect(await client.call("session.running"), "quitting Studio asks first").toEqual({ count: 1 });
+    expect(await client.call("session.running"), "quitting Studio asks first").toEqual({ count: 0, jobs: 1 });
     await vi.waitFor(() => expect(changed.at(-1)?.job?.state).toBe("done"), { timeout: 100_000, interval: 100 });
-    expect(await client.call("session.running")).toEqual({ count: 0 });
-    const got = (await client.call("job.get", { id })) as { job: { result: { commit: string } }; diff: string };
-    expect(got.diff).toContain("+two");
+    expect(await client.call("session.running")).toEqual({ count: 0, jobs: 0 });
+    const got = (await client.call("job.get", { id })) as { job: { result: { commit: string } }; watch: unknown[] };
+    expect(got.watch).toEqual([]);
+    expect(await client.call("job.diff", { id, index: 0 })).toEqual({ diff: expect.stringContaining("+two") as string });
+    await expect(client.call("job.diff", { id, index: "0" })).rejects.toMatchObject({ message: "index is required" });
+    expect(await client.call("job.branch", { id, name: "job/do-it" })).toEqual({ branch: "job/do-it" });
+    await expect(client.call("job.branch", { id, name: "Main" })).rejects.toMatchObject({ message: expect.stringContaining("already there") as string });
     expect(git(root, "rev-parse", `refs/silence/jobs/${id}`)).toBe(got.job.result.commit);
     expect(((await client.call("job.list")) as { jobs: unknown[] }).jobs).toEqual([expect.objectContaining({ id, state: "done", model: "haiku", effort: "low", checks: "unchecked", result: expect.objectContaining({ files: 1, finished: true }) as unknown })]);
-    await client.call("job.discard", { id });
+    expect(await client.call("job.discard", { id })).toEqual({ ok: true });
+    expect(git(root, "rev-parse", "job/do-it"), "the branch stays").toBe(got.job.result.commit);
     expect(changed.at(-1)).toEqual({ id, gone: true });
     expect(git(root, "for-each-ref", "refs/silence")).toBe("");
   });
@@ -66,7 +71,7 @@ describe("job.*", () => {
     const [a, b] = memoryPair();
     c.server.attach(b, { origin: "remote", allow: REMOTE_ALLOW });
     const phone = new RpcClient(a);
-    for (const m of ["job.check", "job.start", "job.list", "job.get", "job.stop", "job.discard"]) await expect(phone.call(m, { workspace: root, id: "x" }), m).rejects.toThrow();
+    for (const m of ["job.check", "job.start", "job.list", "job.get", "job.diff", "job.branch", "job.stop", "job.discard"]) await expect(phone.call(m, { workspace: root, id: "x" }), m).rejects.toThrow();
   });
 
   it("never touches the installed sandbox from a test core", async () => {

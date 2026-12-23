@@ -57,6 +57,8 @@ import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExp
 import type { PermAnswer } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
+import { JobsPage } from "./components/jobs/JobsPage";
+import { useJobs } from "./components/jobs/useJobs";
 import { MetricsPage } from "./components/MetricsPage";
 import { WorktreeBanner, WorktreeCard, WorktreeMenu, type MergeOutcome, type WorktreeFile, type WorktreeMode, type WorktreeView } from "./components/Worktree";
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
@@ -491,8 +493,12 @@ export function App() {
   const [wtMerged, setWtMerged] = useState<WorktreeFile[]>([]);
   /** The diff card shown when the merge ran: its edit is in the base now, so it loses Undo. */
   const [wtMergedDiff, setWtMergedDiff] = useState<Diff | null>(null);
-  /** Metrics page (roadmap 1.10, TitleBar icon when the core runs). */
-  const [showMetrics, setShowMetrics] = useState(false);
+  /** A page in place of the conversation: Metrics (roadmap 1.10) or Away jobs (T-280.9). Opening a chat closes it. */
+  const [page, setPage] = useState<"metrics" | "jobs" | null>(null);
+  const jobs = useJobs(coreOn, (job) => {
+    const np = prefsRef.current;
+    if (np.notifyDone || np.flashTaskbar) void window.silence.notifyDone?.(t("jobs.notify", { title: job.title }), { notify: np.notifyDone, flash: np.flashTaskbar }).catch(() => undefined);
+  });
   /** Claude desktop / terminal sessions for the history panel, and the one open read-only. */
   const [externalItems, setExternalItems] = useState<ExternalItem[]>([]);
   const [externalView, setExternalView] = useState<ExternalItem | null>(null);
@@ -1977,6 +1983,7 @@ export function App() {
 
   async function newChat() {
     if (!workspace) return;
+    setPage(null);
     // Đang ở chat trống thì dùng lại, không đẻ thêm chat rỗng.
     if (activeThreadId && !activeStarted && threads.some((t) => t.id === activeThreadId)) {
       setShellView("chat");
@@ -2014,6 +2021,7 @@ export function App() {
     const t = threads.find((x) => x.id === id);
     if (!t) return;
     setShellView("chat");
+    setPage(null);
     rememberThread(id);
     if (t.unread || t.archived) patchThread(id, { unread: false, archived: false });
     if (id !== activeThreadId) {
@@ -2814,10 +2822,10 @@ export function App() {
     setHistoryHidden((v) => !v);
   }
 
-  function toggleMetrics() {
+  function togglePage(which: "metrics" | "jobs") {
     setExternalView(null);
     setShellView("chat");
-    setShowMetrics((v) => !(v && shellView === "chat"));
+    setPage((v) => (v === which && shellView === "chat" ? null : which));
   }
 
   /** File the file view shows (diff or picked file), as "Open File in VS Code" sends it. */
@@ -2864,7 +2872,8 @@ export function App() {
       case "terminal": return showPane("terminal");
       case "output": return showPane("output");
       case "togglePreview": return togglePreview();
-      case "toggleMetrics": return void (coreOn && toggleMetrics());
+      case "toggleJobs": return void (coreOn && togglePage("jobs"));
+      case "toggleMetrics": return void (coreOn && togglePage("metrics"));
       case "toggleEvals": return;
       case "nextTab": return void go(stepTab(tabIds, activeThreadId, 1));
       case "prevTab": return void go(stepTab(tabIds, activeThreadId, -1));
@@ -2895,7 +2904,7 @@ export function App() {
     agentsShown: !historyOff,
     panelOpen,
     previewOpen: panelOpen && panelTab === "preview",
-    ...(coreOn ? { metrics: { open: showMetrics && !chatHidden } } : {}),
+    ...(coreOn ? { jobs: { open: page === "jobs" && !chatHidden }, metrics: { open: page === "metrics" && !chatHidden } } : {}),
     needingYou: nextNeedingYou(attention.rows, activeThreadId) !== null,
     canStop: Boolean(sessionId && runs[sessionId]),
     mode,
@@ -2938,11 +2947,21 @@ export function App() {
         onTogglePreview={togglePreview}
         onToggleChatWorkspace={() => setShellView((v) => (v === "chat" ? "hidden" : "chat"))}
         onSettings={() => openSettings()}
+        jobs={
+          coreOn
+            ? {
+                open: page === "jobs" && !chatHidden,
+                running: jobs.running !== null,
+                unseen: jobs.unseen,
+                onToggle: () => togglePage("jobs"),
+              }
+            : undefined
+        }
         metrics={
           coreOn
             ? {
-                open: showMetrics && !chatHidden,
-                onToggle: toggleMetrics,
+                open: page === "metrics" && !chatHidden,
+                onToggle: () => togglePage("metrics"),
               }
             : undefined
         }
@@ -2988,8 +3007,19 @@ export function App() {
             />
           ) : null}
           <div className="work-body">
-            {chatHidden ? null : showMetrics ? (
-              <MetricsPage onClose={() => setShowMetrics(false)} />
+            {chatHidden ? null : page === "metrics" ? (
+              <MetricsPage onClose={() => setPage(null)} />
+            ) : page === "jobs" ? (
+              <JobsPage
+                state={jobs}
+                coreOn={coreOn}
+                workspace={workspace}
+                wsName={wsName}
+                models={modelsByCli.claude ?? []}
+                confirm={askConfirm}
+                onOpenWorkspace={() => void openWorkspace()}
+                onClose={() => setPage(null)}
+              />
             ) : externalView ? (
               <ExternalSessionView
                 item={externalView}
@@ -3047,7 +3077,7 @@ export function App() {
                     items: externalItems,
                     openId: externalView?.backend_session_id,
                     onOpen: (item) => {
-                      setShowMetrics(false);
+                      setPage(null);
                       setShellView("chat");
                       setExternalView(item);
                     },
