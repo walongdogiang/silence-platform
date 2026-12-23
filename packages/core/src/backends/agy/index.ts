@@ -86,6 +86,12 @@ const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with
  */
 export const MAX_DENIED_CONTINUES = 3;
 
+/** What agy should do about its refused calls: a file that changed is read and asked about again (T-274), the rest is left alone. */
+const deniedAdvice = (denied: ReadonlyArray<{ retry?: true }>) =>
+  denied.every((d) => d.retry)
+    ? "Do what each line says, then go on with the task and give your answer."
+    : `Do not retry them${denied.some((d) => d.retry) ? ", except a file that changed: do what its line says" : ""}. Continue the task without them and give your answer.`;
+
 /** Sent back to agy for a call refused by `hasReservedName`. */
 const RESERVED_NAME_REASON = "its MCP server's name starts with \"_\", which with this agy version gives a tool name reserved for 5ilence; rename the server or update agy";
 
@@ -367,7 +373,7 @@ class AgySession implements SessionHandle {
   private active = false;
   private worked = false;
   /** Calls the core refused in the current prompt (sent back to agy, see MAX_DENIED_CONTINUES). */
-  private denied: string[] = [];
+  private denied: Array<{ text: string; retry?: true }> = [];
   private continues = 0;
   private usage: Usage | undefined;
   /** Core tools (T-152.5): the pipe the MCP bridge talks to, and how agy names them. */
@@ -497,7 +503,7 @@ class AgySession implements SessionHandle {
     if (coreName) return this.coreToolPermission(coreName, t, options);
     const call = permissionCall(t, this.start.cwd);
     if (hasReservedName(t)) {
-      this.denied.push(`${call.name}: ${RESERVED_NAME_REASON}`);
+      this.denied.push({ text: `${call.name}: ${RESERVED_NAME_REASON}` });
       return selectOption(options, "reject_once");
     }
     if (isOwnFile(t, { dir: this.dir, conversation: this.sessionId, ...(this.core ? { core: this.core } : {}) })) call.ownFile = true;
@@ -512,7 +518,7 @@ class AgySession implements SessionHandle {
     const why = d.action === "deny" ? d.reason : "5ilence could not apply this call as asked";
     // A quiet deny (T-228: the chat moves to a worktree first) must not be followed by "continue without it".
     // A refusal that comes after its prompt ended is not the next prompt's to report (T-271).
-    if (this.promptGen === gen && !(d.action === "deny" && d.quiet)) this.denied.push(`${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`);
+    if (this.promptGen === gen && !(d.action === "deny" && d.quiet)) this.denied.push({ text: `${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`, ...(d.action === "deny" && d.retry ? { retry: true as const } : {}) });
     return selectOption(options, "reject_once");
   }
 
@@ -627,7 +633,7 @@ class AgySession implements SessionHandle {
     if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < MAX_DENIED_CONTINUES) {
       this.continues++;
       this.prompt(
-        `${DENIED_PROMPT_HEAD}\n${this.denied.map((d) => `- ${d}`).join("\n")}\n\nDo not retry them. Continue the task without them and give your answer.`,
+        `${DENIED_PROMPT_HEAD}\n${this.denied.map((d) => `- ${d.text}`).join("\n")}\n\n${deniedAdvice(this.denied)}`,
       );
       return;
     }

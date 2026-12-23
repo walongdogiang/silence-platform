@@ -11,6 +11,7 @@ import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
+import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { cliCut, cutPoint, type CliCut } from "./rewind.js";
@@ -67,7 +68,7 @@ export type ClientEvent =
   /** A permission card ended (countdown ran out, Stop, turn ended: T-193) or was answered by some client (T-213): every client closes it. */
   | { type: "permission_expired"; request_id: string }
   /** A write/edit was refused by a hard block, a deny rule or the user's Deny (T-218); `path` is absolute. */
-  | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" }
+  | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" | "changed" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
   /** The chat moved into its own worktree mid-turn, when it first changed the checkout (T-228). */
@@ -2639,6 +2640,13 @@ export class SessionManager {
         await this.record(s, call, v, level, "deny", "user", { stopped: true });
         return { action: "deny", reason: STOPPED_REASON, interrupt: true };
       }
+      // Allowed, but the file is no longer the one the agent asked about: nothing is written (T-274).
+      if (typeof answer === "object") {
+        const { path: file, how } = answer.changed;
+        this.emit(s, { type: "file_blocked", path: file, reason: `it was ${how} while the card waited`, by: "changed" });
+        await this.record(s, call, v, level, "deny", "policy", { file_changed: how, answer: answer.answer });
+        return { action: "deny", reason: changedReason(displayPath(s.cwd, file), how), retry: true };
+      }
       // Only an explicit allow runs the call; anything else is a refusal.
       if (answer !== "allow_once" && answer !== "allow_always") {
         this.fileBlocked(s, call, "you declined it", "user");
@@ -2730,9 +2738,10 @@ export class SessionManager {
   /**
    * Show a permission card and wait. Red calls never offer "Always allow"; a countdown ends in a refusal.
    * `expired` (T-107): the turn ended before an answer, or before the card could show (cards of
-   * generation `gen` were expired meanwhile; no `gen` = no such check).
+   * generation `gen` were expired meanwhile; no `gen` = no such check). `changed` (T-274): the user
+   * allowed it, but a file it writes is not what it was when the card was made.
    */
-  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number): Promise<PermAnswer | "expired"> {
+  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number): Promise<PermAnswer | "expired" | { changed: FileChange; answer: PermAnswer }> {
     const requestId = randomUUID();
     const cmd = call.kind === "shell" && typeof call.args.command === "string" ? call.args.command : null;
     const pattern = cmd ? shellPattern(cmd) : null;
@@ -2745,6 +2754,9 @@ export class SessionManager {
     const denyRule = isVerify ? null : (ruleFor(call, pattern, "deny") ?? (cmd ? `${denyShellTool(call)}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
     const ctx = { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir };
+    // Before the preview is read: what the card shows is never newer than what is compared later.
+    const files = changedPaths(call, call.cwd || s.cwd);
+    const changedSince = files.length ? await watchFiles(files) : null;
     // The card shows the file and its diff instead of the raw tool input.
     const change = call.kind === "write" || call.kind === "edit" ? await this.changeOf(s, call) : null;
     const preview: FilePreview | null = change ? { ...change, path: displayPath(s.cwd, change.path) } : null;
@@ -2788,6 +2800,13 @@ export class SessionManager {
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
     });
+    // An allow counts only while the files are still what the card was about; checked last, after any rule is saved (T-274).
+    const checked = async (a: PermAnswer | "expired") => {
+      if (!changedSince || (a !== "allow_once" && a !== "allow_always")) return a;
+      const changed = await changedSince();
+      if (gen !== undefined && s.cardGen !== gen) return "expired" as const; // Stop while reading the files
+      return changed ? { changed, answer: a } : a;
+    };
     // Save the rule the card offered; "Always allow" is ignored where it was not offered (red calls).
     const save = isVerify ? null : answer === "allow_always" ? always : answer === "deny_always" ? denyRule : null;
     if (save) {
@@ -2805,12 +2824,12 @@ export class SessionManager {
         const detail = { behavior, rule: save, file, reason, ...(code ? { code } : {}) };
         await this.o.audit.append({ session: s.id, kind: "rule.add_failed", path: file, detail });
         this.emit(s, { type: "trace", event: "rule_save_failed", detail });
-        return answer === "allow_always" ? "allow_once" : "deny";
+        return checked(answer === "allow_always" ? "allow_once" : "deny");
       }
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior, rule: save } });
     }
-    return answer === "allow_always" && !always ? "allow_once" : answer;
+    return checked(answer === "allow_always" && !always ? "allow_once" : answer);
   }
 
   // ---- delegate (ADR 0007, T-103.1) ---------------------------------------------------------

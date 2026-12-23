@@ -20,6 +20,12 @@ describe("agy toolMap", () => {
     expect(shown(wrapped).args).toEqual({ command: "Remove-Item x" });
   });
 
+  it("names a file that only `locations` gives, so the core can see it change (T-274)", () => {
+    expect(permissionCall(WRITE, "C:/repo")).not.toHaveProperty("alsoWrites");
+    expect(permissionCall({ kind: "edit", toolCallId: "e", rawInput: {}, locations: [{ path: "/C:/repo/a.ts" }] }, "C:/repo").alsoWrites).toEqual(["C:/repo/a.ts"]);
+    expect(permissionCall({ kind: "read", toolCallId: "r", rawInput: {}, locations: [{ path: "/C:/repo/a.ts" }] }, "C:/repo")).not.toHaveProperty("alsoWrites");
+  });
+
   it("an edit without content is an edit; delete, move, fetch, unknown kinds", () => {
     expect(neutral({ kind: "edit", rawInput: { TargetFile: "a.ts" } })).toMatchObject({ name: "edit", args: { path: "a.ts" } });
     // Emptying a file is a write, so a rule about `Write` sees it (T-294).

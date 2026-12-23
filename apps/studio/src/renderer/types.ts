@@ -27,8 +27,8 @@ export type RiskLevel = "safe" | "caution" | "danger" | "hard_block";
 /** Answer on the core's permission card (`session.permission.decision`). */
 export type PermAnswer = "allow_once" | "allow_always" | "deny" | "deny_always";
 
-/** Copy of `FileBlockedBy` (`packages/protocol`, T-218): who refused a file write. */
-export type FileBlockedBy = "policy" | "rule" | "user";
+/** Copy of `FileBlockedBy` (`packages/protocol`, T-218): why a file write was refused. */
+export type FileBlockedBy = "policy" | "rule" | "user" | "changed";
 
 /** File change a write/edit would make (TS core permission card). */
 export type FilePreview = { path: string; before: string; after: string };

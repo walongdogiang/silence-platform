@@ -153,6 +153,8 @@ export function shown(t: AcpToolCall, core?: AgyCoreTools): { name: string; args
   return n.kind === "shell" ? { name: n.name, args: { command: unwrapShell(str(n.args.command)) } } : { name: n.name, args: n.args };
 }
 
+const slashed = (p: unknown) => str(p).replace(/\\/g, "/");
+
 /** `session/request_permission` → ToolCall for `decide`. */
 export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools): ToolCall {
   const n = neutral(t, core);
@@ -161,7 +163,9 @@ export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools)
   const raw = coreToolOf(t, core)
     ? { tool: `mcp__${CORE_TOOL_SERVER}__${n.name}`, input: n.args }
     : { tool: agyName(t), input: isGateway(t) ? n.args : (t.rawInput ?? {}) };
-  return { callId: str(t.toolCallId), ...n, raw, cwd };
+  // A path agy names only in `locations` or a diff counts too when the core checks that the files did not change (T-274).
+  const more = n.kind === "write" || n.kind === "edit" ? callPaths(t).filter((p) => ![n.args.path, n.args.moveTo].some((a) => slashed(a) === slashed(p))) : [];
+  return { callId: str(t.toolCallId), ...n, raw, ...(more.length ? { alsoWrites: more } : {}), cwd };
 }
 
 /** Kinds that touch files, commands or the network: under `strict` agy must ask before each one. */

@@ -6,7 +6,8 @@ import { VsCodeButton } from "./VsCodeButton";
 
 /**
  * "The agent couldn't edit <file>" under a turn (T-218): a write the core refused (hard block, deny
- * rule, the user's Deny). Stays visible after the turn folds, so the user can fix the file in VS Code.
+ * rule, the user's Deny), or allowed after the file had changed (T-274; worded so that it stays true when
+ * the agent edits the file later in the turn). Stays visible after the turn folds, so the user can fix the file in VS Code.
  * A file outside the chat's folders shows its full path and no button (main opens only files inside).
  */
 export function BlockedFileCard(props: { file: BlockedFile; roots: (string | undefined)[] }) {
@@ -20,8 +21,16 @@ export function BlockedFileCard(props: { file: BlockedFile; roots: (string | und
       <Lock size={14} aria-hidden="true" />
       <div className="blocked-file-body">
         <div className="blocked-file-head">
-          <span>{t("blocked.title")}</span> <code title={props.file.path}>{shown}</code>
-          <span className="blocked-file-by"> · {t(props.file.by === "user" ? "blocked.byUser" : props.file.by === "rule" ? "blocked.byRule" : "blocked.byPolicy")}</span>
+          {props.file.by === "changed" ? (
+            <>
+              <code title={props.file.path}>{shown}</code> <span>{t("blocked.changed")}</span>
+            </>
+          ) : (
+            <>
+              <span>{t("blocked.title")}</span> <code title={props.file.path}>{shown}</code>
+              <span className="blocked-file-by"> · {t(props.file.by === "user" ? "blocked.byUser" : props.file.by === "rule" ? "blocked.byRule" : "blocked.byPolicy")}</span>
+            </>
+          )}
         </div>
         {/* Only a deny rule says more (which rule); the policy text is the risk catalog's, not UI copy. */}
         {reason && props.file.by === "rule" ? <p className="blocked-file-reason">{reason}</p> : null}

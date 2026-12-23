@@ -194,8 +194,8 @@ export interface FilePreview {
   after: string;
 }
 
-/** Who refused a file write in a `file_blocked` event (T-218). */
-export type FileBlockedBy = "policy" | "rule" | "user";
+/** Why a file write was refused in a `file_blocked` event (T-218). `changed` (T-274): the user allowed it, but the file changed while the card waited. */
+export type FileBlockedBy = "policy" | "rule" | "user" | "changed";
 
 export type CorePermissionMode = "auto" | "manual" | "accept_edits" | "bypass";
 /**
@@ -267,7 +267,7 @@ export type SessionEvent =
   | { type: "permission_expired"; request_id: string }
   /**
    * TS core (T-218): a write/edit of `path` was refused by a hard block (`policy`), the user's deny rule
-   * (`rule`) or the user's Deny (`user`). Clients show it with a way to fix the file themselves.
+   * (`rule`), the user's Deny (`user`), or because the file changed while its card waited (`changed`, T-274). Clients show it with a way to fix the file themselves.
    * Not sent for Stop, Ask/Plan, an expired card or an unattended chat.
    */
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }

@@ -107,13 +107,18 @@ export interface ToolCall {
    * (T-255, T-262). Set by the adapter from the call it checked, never from what the model wrote.
    */
   ownFile?: true;
+  /** Other files the same approval writes, `args.path` may be among them (T-274): a Codex patch over several files runs only once all its cards are allowed. */
+  alsoWrites?: string[];
   cwd: string;
 }
 
 export type Decision =
   | { action: "allow" }
-  /** `quiet`: do not push the model to go on without the call (agy's "continue without them", T-228). */
-  | { action: "deny"; reason: string; interrupt?: boolean; quiet?: boolean }
+  /**
+   * `quiet`: do not push the model to go on without the call (agy's "continue without them", T-228).
+   * `retry`: refused only because the file changed; `reason` tells the model to read it and ask again, so it must reach the model (T-274).
+   */
+  | { action: "deny"; reason: string; interrupt?: boolean; quiet?: boolean; retry?: true }
   | { action: "modify"; input: Record<string, unknown> }
   /** A `question` call answered by the user: question text → chosen label(s) ("a, b" when several). */
   | { action: "answer"; answers: Record<string, string> };
