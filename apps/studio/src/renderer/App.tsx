@@ -46,6 +46,7 @@ import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
 import { KeptWorktreeToast, type KeptReason } from "./components/KeptWorktreeToast";
 import { isImagePath, readWorkspaceImage } from "./workspaceImages";
+import { latestOnly } from "./latestOnly";
 import { routeText, type SessionMode } from "./modes";
 import { LangContext, translator } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
@@ -383,6 +384,10 @@ export function App() {
   const [restoredModes, setRestoredModes] = useState<NonNullable<PendingSnapshot["modes"]> | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
+  /** The file or image being opened: a newer click, or closing the view, drops it (T-282). */
+  const [opening] = useState(latestOnly);
+  /** Goes up when files on disk changed under the view (code rewind): the open file is read again. */
+  const [fileTick, setFileTick] = useState(0);
   /** Line a `file:12` reference asked the changes panel to scroll to. */
   const [reveal, setReveal] = useState<{ path: string; line: number; n: number } | null>(null);
   const revealSeqRef = useRef(0);
@@ -1721,19 +1726,12 @@ export function App() {
     }
   }
 
-  /** Files on disk changed under the editor: read the open one again. */
-  async function reloadOpenFile() {
-    if (!file) return;
-    const fr = (await window.silence.rpc("fs.read", { workspace: readRoot(file, diffRoots), path: file }).catch(() => null)) as { text?: string } | null;
-    if (typeof fr?.text === "string") setFileText(fr.text);
-  }
-
   /** After a code rewind: offer "Undo rewind" until the next message; drop the stale diff. */
   function codeRewound(r: RewindResult) {
     rewindSeqRef.current++;
     setRewound({ sessionId, text: t("rewind.done", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: true });
     setChatDiff(null);
-    void reloadOpenFile();
+    setFileTick((n) => n + 1);
   }
 
   /**
@@ -1877,7 +1875,7 @@ export function App() {
     try {
       const r = (await window.silence.rpc("session.rewind_undo", { session_id: sessionId })) as RewindResult;
       setRewound({ sessionId, text: t("rewind.undone", { restored: r.restored ?? 0, removed: r.removed ?? 0 }), undo: false });
-      void reloadOpenFile();
+      setFileTick((n) => n + 1);
     } catch (e) {
       const line = t("rewind.undoFailed", { message: e instanceof Error ? e.message : String(e) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
@@ -2153,11 +2151,14 @@ export function App() {
     if (!workspace) return;
     const dir = chatDir;
     const root = readRoot(rel, diffRoots);
+    const newest = opening.begin();
+    // Not when the user clicked something else, or moved to a chat in another folder, meanwhile (T-082).
+    const wanted = () => newest() && chatDirRef.current === dir;
     if (isImagePath(rel)) {
       // Ảnh không đọc được dạng chữ: mở lightbox (xem, copy, lưu).
       try {
         const img = await readWorkspaceImage(root, rel);
-        setLightbox({ images: [img.data_url], index: 0 });
+        if (wanted()) setLightbox({ images: [img.data_url], index: 0 });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("app.openImageFailed", { path: rel, message })}`]);
@@ -2167,8 +2168,7 @@ export function App() {
     try {
       // Đọc trước rồi mới đặt file: chip trong câu trả lời có thể trỏ tới file không tồn tại.
       const r = (await window.silence.rpc("fs.read", { workspace: root, path: rel })) as { text: string };
-      // The user moved to a chat in another folder meanwhile: this text is not its file (T-082).
-      if (chatDirRef.current !== dir) return;
+      if (!wanted()) return;
       fileFromRef.current = dir;
       setFile(rel);
       setReviewOpen(true);
@@ -2514,8 +2514,8 @@ export function App() {
   if (treeOpenRef.current.workspace !== workspace) treeOpenRef.current = { workspace, dirs: { current: new Set() } };
   const paneDiff = visibleDiff(diff, file, diffRoots);
   const paneLang = languageFor(paneDiff?.path ?? file ?? undefined);
-  // A file view stays put when a diff arrives (the agent may just have written it) or the chat's
-  // folder changes (T-082): read it again. A folder without that file closes the view. One effect, so
+  // A file view stays put when a diff arrives (the agent may just have written it), a rewind put files
+  // back, or the chat's folder changes (T-082): read it again. A folder without that file closes the view. One effect, so
   // an older read can never overwrite a newer one.
   useEffect(() => {
     if (!file || !chatDir || !folderKnown) return;
@@ -2538,7 +2538,7 @@ export function App() {
       stale = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diff, chatDir, folderKnown, file]);
+  }, [diff, chatDir, folderKnown, file, fileTick]);
   /** Explorer badges: the open chat's diff (`A` when the file is new), relative like the tree. */
   const explorerBadges = useMemo<Record<string, ExplorerBadge>>(
     () => (diff ? { [shownPath(diff.path, [chatDir])]: diff.before === "" ? "A" : "M" } : {}),
@@ -2689,6 +2689,7 @@ export function App() {
           }
           onLesson={coreOn ? (user, answer) => setLessonFor({ user, answer }) : undefined}
           onShowDiff={() => {
+            opening.cancel();
             setFile(null);
             setReviewOpen(true);
             setShowChangesSignal((n) => n + 1);
@@ -2785,6 +2786,7 @@ export function App() {
           roots={diffRoots}
           language={paneLang}
           onClose={() => {
+            opening.cancel();
             setReviewOpen(false);
             if (!diff) setFile(null);
           }}
