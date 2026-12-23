@@ -2,7 +2,7 @@
 id: T-281
 title: Hiển thị code và diff nhẹ hơn — Shiki và bảng diff của Studio thay Monaco
 type: feature
-status: todo
+status: done
 area: [studio, docs]
 size: M
 model: opus
@@ -10,6 +10,7 @@ model-build: sonnet
 effort: high
 effort-build: medium
 depends: []
+branch: feat/T-281-light-code-viewer
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -52,3 +53,11 @@ Mọi chỗ hiện code và diff trong Studio dùng một bộ tô màu và mộ
 5. Gỡ Monaco, cài đặt minimap, `optimizeDeps`; đo lại và so.
 
 Không dừng lâu sau bước 2: lúc đó app chứa cả hai bộ tô màu. Kế hoạch chi tiết và tiêu chí viết ở pha plan.
+
+## Kết quả
+
+PR 440 (merge 2026-12-23). Mọi tiêu chí đạt, CI xanh; số đo trước và sau, tiêu chí và cách kiểm nằm trong mô tả PR.
+
+- Dung lượng giao diện 26,6 → 5,6 MB; bộ nhớ sau khi xem file rồi diff 5.000 dòng ~336 → 206–218 MB. Cuộn cực nhanh khi máy bận có khung hình 33–50 ms.
+- Mất thêm so với Monaco: tô cặp ngoặc, Ctrl+G, cảnh báo chữ cái trông giống nhau.
+- Chưa kiểm: bản đóng gói cài đặt.

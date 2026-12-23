@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-282
+Mã tiếp theo: T-284
 
 ## Now
 
@@ -50,7 +50,6 @@ Mã tiếp theo: T-282
 
 
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; sandbox đã cài được và chặn hết bộ tấn công, tiếp theo là giao một việc ở Studio · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
-- T-281 Hiển thị code và diff nhẹ hơn: Shiki và bảng diff của Studio thay Monaco; giữ tìm trong file, bỏ hai cột, minimap, gập code; thay T-087 · model: opus, build sonnet · [chi tiết](tasks/T-281-light-code-viewer.md)
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
 ## Later
 
@@ -87,12 +86,11 @@ Mã tiếp theo: T-282
 - T-257 `start/b rm -rf /c` (switch dính tên lệnh) không được nhận là lớp vỏ vì `programName` ra `b`; chỉ hỏi, không chặn. Phát sinh T-240 · model: sonnet
 - T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
 - T-262 agy 1.6.0 đọc file mô tả `<agy>/antigravity-cli/mcp/<server của chat>/<tool>.json` trước khi gọi công cụ lõi nên lõi hiện thêm thẻ "đọc ngoài workspace" (kể cả Auto), chat không người trông thì từ chối; cần quyết định nới đúng đường đọc này (đụng quyền), hoặc thử đưa mô tả công cụ vào prompt đầu để agy khỏi đọc. Phát sinh T-254 · model: opus
-- T-271 agy: từ chối một lệnh không phải của lõi sau khi lượt đã kết thúc thì lượt sau gửi thừa một lời nhắc "5ilence refused these calls" (`backends/agy/index.ts`, `denied`); bỏ phán quyết về muộn như công cụ của lõi đã làm (`promptGen`, T-263). Phát sinh T-263 · model: sonnet
-- T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421) · model: sonnet
+- T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421; đợt 2026-12-23: PR con chỉ sửa docs, 443, cũng huỷ lượt của PR 442 và lượt mới bỏ qua test, phải chạy lại tay) · model: sonnet
 - T-273 `src/sessions/splitOnWrite.test.ts` hết giờ chờ khi chạy toàn bộ test lõi ở máy (T-265: 1 test, T-266: 5 test, các lỗi `timed out waiting for …`), chạy riêng 12/12 xanh và CI xanh: tìm chỗ chậm (git/worktree khi nhiều file test chạy song song) rồi sửa, không chỉ nâng giờ chờ. Phát sinh T-266, user chọn 2026-12-22 · model: sonnet
 - T-274 Bấm Allow trên thẻ sửa file sau khi user đã tự sửa file đó (nút Open in VS Code, T-219): có thể ghi đè chỗ user vừa sửa, nhất là lệnh ghi lại cả file; diff trên thẻ cũng là bản lúc agent xin. Kiểm từng CLI (Claude, Codex, agy) trước, rồi mới chọn cách xử lý (vd báo trên thẻ "file đã đổi từ lúc xin"). Chưa tái hiện. Phát sinh T-219, user chọn 2026-12-23 · model: opus
-- T-278 `docs/security/permissions.md` (dòng mô tả sự kiện `permission`) chưa nhắc trường `edit_path`: file của thẻ ghi/sửa, có cả khi không có `preview` (T-276). Chỉ sửa tài liệu, nhưng đụng `docs/security/` nên hỏi user trước khi merge. Phát sinh T-276, user chọn 2026-12-23 · model: sonnet
-- T-279 Đóng Studio khi lượt chat chưa xong có lúc rất chậm (một bài e2e có lần mất 43 giây; `e2e/vscode.spec.ts` phải chờ hết lượt rồi mới đóng để né): đo lại, tìm chỗ chờ lúc tắt (Studio hay lõi) rồi sửa. Chưa rõ nguyên nhân. Phát sinh T-276, user chọn 2026-12-23 · model: opus
+- T-282 Bấm nhanh hai file lúc lõi đang bận thì file bấm trước có thể hiện đè lên file bấm sau: `App.tsx::openFile` đặt file khi `fs.read` trả về, chỉ kiểm chat đã đổi thư mục chưa, không kiểm có lần bấm mới hơn. Sửa: chỉ nhận kết quả của lần bấm cuối, kèm test. Thấy khi đọc code, chưa tái hiện. Phát sinh T-281, user chọn 2026-12-23 · model: sonnet
+- T-283 agy: user bấm Allow cho một lệnh không phải của lõi sau khi lượt đã kết thúc hoặc bị ngắt thì `backends/agy/index.ts` (`onRequest`) vẫn trả "cho phép", trong khi công cụ của lõi trả `CANCELLED` (`promptGen`, T-263). Kiểm với agy thật xem nó có chạy lệnh đó không, rồi mới sửa. Thấy khi đọc code, chưa tái hiện. Phát sinh T-271, user chọn 2026-12-23 · model: opus
 
 ## Ideas
 
