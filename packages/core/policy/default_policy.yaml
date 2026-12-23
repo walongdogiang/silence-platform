@@ -555,7 +555,7 @@ commands:
   - { match: [true], code: READ_CMD }
 
 # Exec sinks: a pipeline segment that runs its stdin / an argument as code.
-exec_sinks: [sh, bash, zsh, ash, dash, cmd, powershell, pwsh, invoke-expression, python, python3, node, perl, ruby]
+exec_sinks: [sh, bash, zsh, ash, dash, cmd, powershell, pwsh, invoke-expression, python, python3, py, node, deno, bun, perl, ruby]
 # Downloaders: earlier pipeline segments that fetch remote content.
 downloaders: [curl, invoke-webrequest, invoke-restmethod, start-bitstransfer]
 # Interpreters: run a script file (RUN_SCRIPT) or inline code (INLINE_CODE).

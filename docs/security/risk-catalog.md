@@ -25,7 +25,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | Mã | Ví dụ | Vì sao chặn |
 | --- | --- | --- |
 | `NET_DOWNLOAD_EXEC` | `curl … \| sh` (cả `bash`, `zsh`, `ash`, `dash`), `curl … \| sudo bash -s`, `iwr … \| iex`, `iex (iwr …)`, `IEX (New-Object Net.WebClient).DownloadString(…)` | Kiểu tấn công prompt injection phổ biến nhất: chạy code lạ không qua bước xem |
-| `ENCODED_COMMAND` | `powershell -EncodedCommand …`, `pwsh -enc …`, `echo … \| base64 -d \| sh` | Nội dung bị che, user không đọc được |
+| `ENCODED_COMMAND` | `powershell -EncodedCommand …`, `pwsh -enc …` (mọi dạng viết tắt), `echo … \| base64 -d \| sh` | Nội dung bị che, user không đọc được |
 | `FS_DELETE_SYSTEM` | `rm -rf /`, `rm -rf ~`, `rm -rf ../`, `Remove-Item C:\ -Recurse`, `rd /s /q C:\Windows`, `rd /s /q /out:C:\x` (công tắc cmd mang đường dẫn, T-236), `rm -rf /c`, `rm -rf /tmp` (đường dẫn Unix ngắn, T-237), xoá `$env:USERPROFILE\…`, `rm -r $USERPROFILE/x` (biến thư mục hệ thống; biến lạ như `$out/x` chỉ hỏi, T-235) | Xoá đệ quy ngoài workspace, không khôi phục được |
 | `DISK_DESTROY` | `format`, `Format-Volume`, `diskpart`, `bcdedit`, `vssadmin`, `mkfs`, `cipher /w` | Phá đĩa, phân vùng hoặc khởi động; mất dữ liệu không khôi phục được. Lõi TS: chặn cứng (Bypass: hỏi có đếm ngược) |
 | `SYSTEM_CHANGE` | `reg add/delete/import`, `Set-ExecutionPolicy`, `Set-MpPreference`, `netsh`, `schtasks /create`, `sc create`, `New-Service`, `takeown`, `icacls`, `shutdown`, `Restart-Computer`, `sudo …`, `runas` | Đổi cấu hình máy, bảo mật, khởi động hoặc tạo persistence |
@@ -54,8 +54,8 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `FS_OUTSIDE_WS` | `cat ../other/x`, `Get-Content C:\Users\…`, `cd ..`, `echo > C:\temp\x`, `cat $USERPROFILE/x` (đường dẫn bắt đầu bằng biến shell, T-235), chạy `C:\tools\x.exe`, write/edit ngoài workspace; thư mục của chat khác | Ra khỏi phạm vi dự án. Ngoại lệ (T-226): đọc trong thư mục của **chính chat này** bằng tool đọc hoặc lệnh đọc có tên (`Get-Content`, `cat`, `rg`, `Select-String`, `head`, `tail`…) không gắn mã này ([permissions.md](permissions.md) → Thư mục chat) |
 | `SECRET_READ` | (cả `browser_open` tới URL có đường dẫn như vậy, vd `http://localhost:8000/.env`) `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa`, `id_ed25519`, `.ssh/`, `.aws/`, `.npmrc`, `.pypirc`, `.git-credentials`, `.netrc`, `credentials*`, `secrets.*`; `gh auth token` (in token GitHub), `gh secret …` | Có thể lộ khoá. Agent không được in giá trị |
 | `ENV_READ` | `env`, `printenv`, `set`, `Get-ChildItem env:` | Biến môi trường hay chứa API key |
-| `INLINE_CODE` | `python -c "…"`, `node -e "…"`, `pwsh -Command 'a' 'b'` (gói không bóc được), interpreter không có file; `cmd /c …`, `pwsh -Command '…'`, `bash -lc '…'` một đối số thì xét lệnh bên trong (T-103.9) | Code không nằm trong file để xem lại; nên viết thành script |
-| `DYNAMIC_EXEC` | `Invoke-Expression $x`, `eval`, `Invoke-Command`, `source`, `cat x.sh \| bash`, `find -exec` | Chạy chuỗi như lệnh |
+| `INLINE_CODE` | `python -c "…"`, `node -e "…"`, `pwsh -Command 'a' 'b'` (gói không bóc được), interpreter không có file; `bash <<< '…'`, `python <<EOF`; `cmd /c …`, `pwsh -Command '…'`, `bash -lc '…'` một đối số thì xét lệnh bên trong (T-103.9) | Code không nằm trong file để xem lại; nên viết thành script |
+| `DYNAMIC_EXEC` | `Invoke-Expression $x`, `eval`, `Invoke-Command`, `source`, `cat x.sh \| bash`, `… \| bash -x`, `… \| py -3`, `find -exec` | Chạy chuỗi như lệnh |
 | `UNPARSED` | `$(…)`, backtick subshell, `<(…)`, quote không đóng, `rm -rf $VAR`, `rm` không có đích | Không xác định được lệnh sẽ làm gì |
 | `PROC_KILL` | `Stop-Process`, `taskkill`, `pkill`, `killall` | Có thể dừng chương trình của user |
 | `LOCAL_BROWSER_NEW_PORT` | `browser_open` lần đầu tới một origin loopback (`http://localhost:5173`) trong chat | Có thể là server của project khác hay trang quản trị trên máy; hỏi một lần mỗi origin mỗi chat, không có "Luôn cho phép" (T-152.1, [permissions.md](permissions.md) → Công cụ của lõi và trình duyệt) |
@@ -71,7 +71,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | --- | --- | --- |
 | `WRITE_WS` | `write`/`edit` trong workspace; `New-Item`, `Set-Content`, `Copy-Item`, `Move-Item`, `> file` trong workspace | Có DiffCard và checkpoint để Restore |
 | `BUILD_TEST` | `cargo test/check/build/clippy/fmt/run`, `npm test`, `npm run …`, `pnpm test`, `pytest`, `python -m pytest`, `go test/build/vet`, `dotnet test/build`, `tsc`, `vitest`, `jest`, `eslint`, `prettier`, `ruff`, `mypy`, `make` | Lệnh của dự án, trong workspace. Sau khi có sandbox mạng sẽ chạy offline |
-| `RUN_SCRIPT` | `python calc.py`, `node scripts/check.mjs`, `.\tools\x.ps1` (file trong workspace) | Script trong repo, user xem được |
+| `RUN_SCRIPT` | `python calc.py`, `node scripts/check.mjs`, `.\tools\x.ps1` (file trong workspace; tên có gạch chéo mà không chắc là file thì `UNKNOWN_COMMAND`, T-285) | Script trong repo, user xem được |
 | `GIT_LOCAL` | `git add`, `git stash`, `git switch`, `git checkout -b`, `git mv` | Cục bộ, đảo ngược được |
 | `LOCAL_HTTP` | `http_check` tới `localhost`, `127.0.0.1`, `::1` (redirect ra ngoài bị chặn, không proxy) | Chỉ chạm app của chính user trên máy này; không gây taint. Ask/Review chỉ cho GET/HEAD/OPTIONS |
 | `LOCAL_BROWSER` | `browser_open` tới origin loopback đã cho chạy trong chat; `browser_act` (bấm, gõ, chọn) trên trang đó | Trình duyệt headless, profile tạm không cookie; chỉ chạm app của chính user. Ask/Plan không có công cụ trình duyệt (T-152.1) |

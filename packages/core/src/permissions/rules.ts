@@ -16,7 +16,7 @@ import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand, programName } from "../risk/command.js";
-import { dashC, otherReadings, posixReadings, shellWrapperInner, unwrapShell } from "../risk/unwrap.js";
+import { insideLimit, insideReadings, otherReadings, shellRuns, splitLines, unwrapShell } from "../risk/unwrap.js";
 import { unwrapWrapper } from "../risk/wrappers.js";
 
 export type RuleBehavior = "allow" | "ask" | "deny";
@@ -111,12 +111,6 @@ interface ShellView {
 /** `start .`, `start ../..`: surely a folder, not a command. */
 const DOT_FOLDER = /^\.{1,2}(?:[\\/]+\.{1,2})*[\\/]*$/;
 
-/**
- * How much text inside wrappers and shells `shellView` reads before it gives up. Only hundreds of nested wrappers get there: each
- * level is read again, so the time grows with the square of the length (20 s for 9 KB of `watch watch …`).
- */
-const MAX_INSIDE = 500_000;
-
 /** The last command read: every rule of a chat is checked against the same call. */
 let lastView: ShellView | null = null;
 
@@ -135,7 +129,16 @@ function shellView(command: string): ShellView {
   // than one way (`ash -c "…"`, odd quotes): allow must cover every reading, ask / deny any (T-256, T-265).
   // The loop also visits the lines it adds, each once.
   const lines = new Set([unwrapShell(command), ...otherReadings(command)]);
-  let left = MAX_INSIDE + 20 * command.length;
+  let left = insideLimit(command);
+  const readings = new Map<string, Set<string>>();
+  const read = (line: string): Set<string> => {
+    let all = readings.get(line);
+    if (!all) {
+      readings.set(line, (all = insideReadings(line)));
+      left -= line.length;
+    }
+    return all;
+  };
   for (const line of lines) {
     const inner = unwrapShell(line);
     seen.add(line).add(inner);
@@ -147,7 +150,8 @@ function shellView(command: string): ShellView {
       for (const l of layers) seen.add(l);
       const string = w?.split !== undefined && !DOT_FOLDER.test(w.split);
       if (!string) runs.add(layers.at(-1)!);
-      for (const l of string ? splitLines(programName(w.names.at(-1)!), w.split!) : shellLines(w ? w.inner : tokens)) {
+      const inside = string ? splitLines(programName(w.names.at(-1)!), w.split!) : shellLines(w ? w.inner : tokens);
+      for (const l of new Set(inside.flatMap((i) => [...read(i)]))) {
         if (lines.has(l)) continue;
         // What is inside is shorter than the line. An unclosed quote can glue several readings into a longer one, which would
         // grow for ever: only its own segments are looked at, and an allow rule must then match the wrapper itself too.
@@ -165,20 +169,10 @@ function shellView(command: string): ShellView {
   return (lastView = { command, runs, seen });
 }
 
-/** Every way to read the command string `split` of wrapper `name`: `unwrapWrapper` puts one reading per line, and a string may hold line breaks of its own. */
-function splitLines(name: string, split: string): Set<string> {
-  const lines = [split, ...split.split("\n")].map((l) => l.trim()).filter(Boolean);
-  // `env -S "-i A=1 rm x"`: the string is more arguments for `env`.
-  return new Set(lines.map((l) => (name === "env" ? `env ${l}` : l)).flatMap((l) => [l, ...otherReadings(l)]));
-}
-
-/** The lines that a shell started by these words runs (`cd src && sh -c "ls; rm x"` → `ls; rm x`; T-265). */
-function shellLines(toks: string[]): Set<string> {
+/** The lines that a shell started by these words runs (`cd src && sh -c "ls; rm x"` → `ls; rm x`; T-265), also from its stdin (`bash <<< 'rm x'`). */
+function shellLines(toks: string[]): string[] {
   const start = toks.findIndex((t) => !/^[A-Za-z_]\w*=/.test(t));
-  if (start < 0) return new Set();
-  const words = toks.slice(start);
-  const posix = dashC(words);
-  return new Set([shellWrapperInner(words), ...(posix ? posixReadings(posix) : [])].filter((l): l is string => !!l));
+  return start < 0 ? [] : shellRuns(toks.slice(start));
 }
 
 /**

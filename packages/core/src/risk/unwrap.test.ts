@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../backends/types.js";
 import { ruleMatches, shellSegments, type Rule } from "../permissions/rules.js";
 import { classify, shellPattern } from "./classify.js";
-import { dashC, otherReadings, raisedInner, unwrapShell } from "./unwrap.js";
+import { dashC, namesScript, otherReadings, raisedInner, shellRuns, stdinCode, unwrapShell } from "./unwrap.js";
 
 const PSH = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
@@ -202,5 +202,61 @@ describe("bare commands read as each shell may read them (T-266)", () => {
   it("an escaped quote or a curly one costs an allow rule nothing", () => {
     expect(ruleMatches(rule("allow", "git commit:*"), shell(`git commit -m "say \\"hi\\" “now”"`))).toBe(true);
     expect(shellPattern(`git commit -m "say \\"hi\\""`)).toBe("git commit *");
+  });
+});
+
+describe("what the words after a shell run (T-285)", () => {
+  const shell = (command: string): ToolCall => ({ callId: "c", kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: WS });
+  const rule = (behavior: Rule["behavior"], specifier: string): Rule => ({ behavior, tool: "Bash", specifier, text: `Bash(${specifier})`, source: "project" }) as Rule;
+
+  it("a quoted string with another command after it is not unwrapped", () => {
+    const cmd = `bash -lc 'echo "it'\\''s"'; git push 'origin'`;
+    expect(unwrapShell(cmd)).toBe(cmd);
+    expect(unwrapShell(`bash -lc 'echo "it'\\''s"'`)).toMatch(/^echo /);
+    expect(unwrapShell('bash -lc "ls src\\"')).toBe("ls src\\");
+  });
+
+  it.each([
+    [["cmd", "/k", "npm", "test"], "npm test"],
+    [["cmd.exe", "/q", "/r", "npm test"], "npm test"],
+    [["cmd", "//c", "dir"], "dir"],
+    [["cmd", "/s/c", "dir"], "dir"],
+    [["cmd", "/k", "/c", "dir"], "dir"],
+    [["powershell", "-NoProfile", "git", "push"], "git push"],
+    [["powershell", "-ep", "bypass", "-Command", "ls"], "ls"],
+    [["bash", "-x", "<<<", "ls"], "ls"],
+    [["bash", "-x<<<ls"], "ls"],
+    [["sh", "-ec", "ls"], "ls"],
+  ])("shellRuns(%j) has %s", (toks, want) => {
+    expect(shellRuns(toks)).toContain(want);
+  });
+
+  it.each([[["pwsh", "x.ps1"]], [["powershell", "-File", "x.ps1"]], [["cmd", "x", "/c", "y"]], [["bash", "x.sh"]], [["node", "x.js"]], [["cmd"]], [[]]])("shellRuns(%j) is empty", (toks) => {
+    expect(shellRuns(toks)).toEqual([]);
+  });
+
+  it("stdin is code only when no script is named", () => {
+    expect(stdinCode(["bash", "<<<", "ls"])).toBe("ls");
+    expect(stdinCode(["python", "<<EOF"])).toBe("");
+    expect(stdinCode(["bash", "x.sh", "<<<", "yes"])).toBeNull();
+    expect(stdinCode(["cat", "<<<", "ls"])).toBeNull();
+    for (const c of ["bash x.sh", "bash -c ls", "python -m json.tool", "python -X utf8 x.py", "node -e 1", "deno run x.ts", "cmd /c dir", "powershell -NoProfile -File x.ps1", "python --version"]) expect(namesScript(c.split(" ")), c).toBe(true);
+    for (const c of ["bash", "bash -s a", "python -", "python -X utf8", "node --import ./b.mjs", "deno run -", "cmd /q", "powershell -NoProfile -Command -"]) expect(namesScript(c.split(" ")), c).toBe(false);
+  });
+
+  it.each([
+    ["git push:*", `watch "echo it\\\\'s; git push --force; echo \\\\'"`],
+    ["git push:*", `bash <<< 'echo a\\"; git push --force; echo a\\"'`],
+    ["git push:*", `bash -lc 'echo "it'\\''s"'; git push 'origin'`],
+    ["git push:*", `cmd //c "git push --force"`],
+    ["npm publish:*", "cmd /k /c npm publish"],
+    ["npm publish:*", "wat\\ch npm publish"],
+    ["npm publish:*", "! npm publish"],
+    ["rd:*", "cd src && cmd /k rd/s/q x"],
+    ["npm publish:*", `sh -c 'sh -c "echo "a|b"; npm publish"'`],
+  ])("a deny rule %s sees the command inside, an allow rule for the outside does not cover it: %s", (spec, cmd) => {
+    expect(ruleMatches(rule("deny", spec), shell(cmd))).toBe(true);
+    for (const outer of ["echo:*", "bash:*", "cmd:*", "watch:*"]) expect(ruleMatches(rule("allow", outer), shell(cmd)), outer).toBe(false);
+    expect(shellPattern(cmd)).toBeNull();
   });
 });
