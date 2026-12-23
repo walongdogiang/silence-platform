@@ -1,7 +1,8 @@
 // Permission rules allow / ask / deny (docs/security/permissions.md), Claude Code syntax:
 //   Bash(npm test:*)  Bash(git status)  Edit(src/**)  Read(~/.ssh/**)  WebFetch(domain:example.com)
 //   mcp__github  mcp__github__create_issue  Write
-// Checked before the permission mode; deny wins over everything. Sources:
+// Checked before the permission mode; deny wins over everything. Ask / deny rules in Claude's tool names hold for every CLI,
+// allow rules only for the CLI whose tool they name (T-294). Sources:
 //   user     ~/.silence/permissions.yaml                    allow / ask / deny
 //   project  ~/.silence/projects/<repo>/permissions.yaml     allow / ask / deny ("Always allow" writes here)
 //   repo     <workspace>/.claude/settings.json permissions   ask / deny only: a repo may tighten, never loosen
@@ -52,6 +53,37 @@ const TOOL_FAMILY: Record<string, string[]> = {
   Read: ["Read", "Glob", "Grep", "NotebookRead"],
 };
 
+/**
+ * Claude's names for what a call does, whichever CLI makes it: agy's `write_file` is a `Write`, Codex's `commandExecution` a
+ * `Bash` (T-294). Read from the neutral kind, so a tool that a CLI renames stays covered. For ask / deny only: an allow rule
+ * the user gave Claude must not open agy or Codex.
+ */
+function claudeNames(call: ToolCall): string[] {
+  switch (call.kind) {
+    case "shell":
+      return ["Bash"];
+    case "read":
+      return ["Read"];
+    case "search":
+      // Claude has two search tools; the other CLIs' searches are not told apart.
+      return ["Glob", "Grep"].includes(call.raw.tool) ? [] : ["Glob", "Grep"];
+    case "write":
+      return ["Write"];
+    case "edit":
+      // A move also makes the file it lands on.
+      return call.args.moveTo === undefined ? ["Edit"] : ["Edit", "Write"];
+    case "fetch":
+      return [call.name === "web_search" ? "WebSearch" : "WebFetch"];
+    default:
+      return [];
+  }
+}
+
+/** The name a saved ask / deny rule gives the tool of a shell call: the call's own when it is Claude's `Bash` / `PowerShell`, else `Bash`. */
+export function denyShellTool(call: ToolCall): string {
+  return TOOL_FAMILY.Bash!.includes(call.raw.tool) ? call.raw.tool : "Bash";
+}
+
 function globToRegex(glob: string): RegExp {
   let re = "";
   for (let i = 0; i < glob.length; i++) {
@@ -69,6 +101,9 @@ function globToRegex(glob: string): RegExp {
 }
 
 const slash = (p: string) => p.replace(/\\/g, "/");
+
+/** agy may write a Windows path as a URI path: `/C:/x` is `C:/x`. */
+const drivePath = (p: string) => (process.platform === "win32" ? p.replace(/^\/(?=[A-Za-z]:[\\/])/, "") : p);
 
 /** Absolute, `/`-separated path pattern for a path specifier (relative = inside the workspace). */
 function pathPattern(spec: string, ws: string): string {
@@ -183,6 +218,8 @@ function shellLines(toks: string[]): string[] {
 /**
  * Whether `rule` covers `call`. For shell commands, allow needs every segment to match (so
  * `Bash(npm test:*)` does not allow `npm test && curl x | sh`); ask and deny need any segment.
+ * The same for the files of a move. Ask and deny also match by Claude's name for the call (`claudeNames`), and a call that
+ * does not say what it is about (a CLI that renamed an argument): it could be the forbidden one.
  */
 export function ruleMatches(rule: Rule, call: ToolCall): boolean {
   const tool = call.raw.tool;
@@ -192,21 +229,25 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
     const parts = rule.tool.split("__");
     return parts.length === 2 ? tool.startsWith(`${rule.tool}__`) : rule.tool.endsWith("__*") && tool.startsWith(rule.tool.slice(0, -1));
   }
+  const tightens = rule.behavior !== "allow";
+  const names = tightens ? [tool, ...claudeNames(call)] : [tool];
   const family = TOOL_FAMILY[rule.tool] ?? [rule.tool];
-  if (!family.includes(tool)) return false;
+  if (!names.some((n) => family.includes(n))) return false;
   const spec = rule.specifier;
   if (spec === undefined) return true;
   if (call.kind === "shell") {
-    const { runs, seen } = shellView(typeof call.args.command === "string" ? call.args.command : "");
+    const command = typeof call.args.command === "string" ? call.args.command : "";
+    if (tightens && !command.trim()) return true;
+    const { runs, seen } = shellView(command);
     // Allow: every segment must match on its own (a prefix match on the whole line would let
     // `npm test && curl x | sh` through), and a wrapper does not count: every command inside must match.
     // Ask / deny: any segment, any wrapper layer of it, or the whole line.
-    if (rule.behavior === "allow") return [...runs].every((r) => shellMatches(spec, r));
+    if (!tightens) return [...runs].every((r) => shellMatches(spec, r));
     // The command is compared with its blanks folded, so a whole line that "Always deny" saved is too (T-290). Not for allow: no saved rule may gain reach.
     const folded = spec.replace(/\s+/g, " ");
     return [...seen, ...runs].some((t) => shellMatches(folded, t));
   }
-  if (tool === "WebFetch" || tool === "WebSearch") {
+  if (names.includes("WebFetch") || names.includes("WebSearch")) {
     const url = typeof call.args.url === "string" ? call.args.url : "";
     if (spec.startsWith("domain:")) {
       try {
@@ -214,15 +255,19 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
         const d = spec.slice(7).toLowerCase();
         return host === d || host.endsWith(`.${d}`);
       } catch {
-        return false;
+        return tightens && names.includes("WebFetch");
       }
     }
     return shellMatches(spec, typeof call.args.query === "string" ? call.args.query : url);
   }
-  const p = typeof call.args.path === "string" ? call.args.path : "";
-  if (!p) return false;
-  const abs = slash(path.resolve(call.cwd, p));
-  return globToRegex(pathPattern(spec, call.cwd)).test(abs);
+  const files = call.args.moveTo === undefined ? [call.args.path] : [call.args.path, call.args.moveTo];
+  const re = globToRegex(pathPattern(spec, call.cwd));
+  const covers = (p: unknown) => {
+    // A search without a path looks through the whole folder.
+    if (typeof p !== "string" || !p) return tightens && call.kind !== "search";
+    return re.test(slash(path.resolve(call.cwd, tightens ? drivePath(p) : p)));
+  };
+  return tightens ? files.some(covers) : files.every(covers);
 }
 
 export interface RuleSet {
@@ -392,22 +437,25 @@ export async function addClaudeRule(file: string, behavior: RuleBehavior, text: 
  * Risk Engine's shell pattern, the tool for MCP/fetch. Files: allow covers the file's folder
  * (`Edit(src/**)`), or only the file when it sits at the project root (`Edit(./package.json)`), where the
  * folder would be the whole project (T-211); deny always names that file only (`Read(./.env)`, T-210).
+ * Deny is saved in Claude's names, so it holds for every CLI. Allow holds only for the CLI's own tool name: agy and Codex
+ * get a rule for commands (`run_command(npm test:*)`) and none for files, where `Edit(src/**)` would only open Claude (T-294).
  */
 export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "allow" | "deny" = "allow"): string | null {
   const tool = call.raw.tool;
   if (call.kind === "shell") {
     if (!shellPattern) return null;
-    const text = `${tool}(${shellPattern.replace(/ \*$/, ":*")})`;
+    const text = `${behavior === "deny" ? denyShellTool(call) : tool}(${shellPattern.replace(/ \*$/, ":*")})`;
     // A rule that does not cover this very call would be saved for nothing (T-290).
     const rule = parseRule(text, behavior, "project");
     return rule && ruleMatches(rule, call) ? text : null;
   }
   if (call.kind === "write" || call.kind === "edit" || call.kind === "read" || call.kind === "search") {
-    const p = typeof call.args.path === "string" ? call.args.path : "";
+    const p = typeof call.args.path === "string" ? drivePath(call.args.path) : "";
     if (!p) return null;
     const rel = slash(path.relative(call.cwd, path.resolve(call.cwd, p)));
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
     const family = call.kind === "write" || call.kind === "edit" ? "Edit" : "Read";
+    if (behavior === "allow" && !TOOL_FAMILY[family]!.includes(tool)) return null;
     // The workspace itself, or a search: its path is usually a folder, which a rule for one file would not cover.
     const folder = !rel || call.kind === "search";
     // Claude Code would read glob characters as a pattern: no exact rule.
@@ -417,7 +465,7 @@ export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "
     if (dir !== ".") return `${family}(${dir}/**)`;
     return folder ? `${family}(**)` : exact;
   }
-  if (tool === "WebFetch") {
+  if (tool === "WebFetch" || (behavior === "deny" && call.name === "web_fetch")) {
     try {
       return `WebFetch(domain:${new URL(String(call.args.url)).hostname})`;
     } catch {

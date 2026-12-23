@@ -26,7 +26,7 @@ import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type Check
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
+import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
@@ -2742,7 +2742,7 @@ export class SessionManager {
     // No pattern rule for a `never_remember` code (T-161); a verify command is one exact command, not a pattern.
     const always = level === "safe" || level === "caution" ? (isVerify ? (cmd?.trim() ?? null) : v.neverRemember() ? null : ruleFor(call, pattern)) : null;
     // Rules match the command inside a shell wrapper (T-103.9), so a whole-line deny rule saves that.
-    const denyRule = isVerify ? null : (ruleFor(call, pattern, "deny") ?? (cmd ? `${call.raw.tool}(${unwrapShell(cmd).trim()})` : null));
+    const denyRule = isVerify ? null : (ruleFor(call, pattern, "deny") ?? (cmd ? `${denyShellTool(call)}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
     const ctx = { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir };
     // The card shows the file and its diff instead of the raw tool input.

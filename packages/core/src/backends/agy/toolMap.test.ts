@@ -22,6 +22,8 @@ describe("agy toolMap", () => {
 
   it("an edit without content is an edit; delete, move, fetch, unknown kinds", () => {
     expect(neutral({ kind: "edit", rawInput: { TargetFile: "a.ts" } })).toMatchObject({ name: "edit", args: { path: "a.ts" } });
+    // Emptying a file is a write, so a rule about `Write` sees it (T-294).
+    expect(neutral({ kind: "edit", name: "write_file", rawInput: { Path: "a.ts", Content: "" } })).toEqual({ kind: "write", name: "write", args: { path: "a.ts", content: "" } });
     expect(neutral({ kind: "delete", rawInput: { Path: "a.ts" } })).toMatchObject({ name: "edit", args: { path: "a.ts", delete: true } });
     expect(neutral({ kind: "fetch", rawInput: { Url: "https://x" } })).toMatchObject({ kind: "fetch", name: "web_fetch", args: { url: "https://x" } });
     expect(neutral(SEARCH_WEB)).toEqual({ kind: "fetch", name: "web_search", args: { query: "Node.js 22 release date" } });
