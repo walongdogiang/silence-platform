@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-292
+Mã tiếp theo: T-293
 
 ## Now
 
@@ -68,6 +68,7 @@ Mã tiếp theo: T-292
 - T-289 Mã viết thẳng trên dòng lệnh vẫn tự chạy ở Auto: `perl -pe '…'`, `ruby -ne '…'`, `python -uc '…'`, `node --eval='…'`, `deno eval` bị coi là chạy script (`risk/classify.ts`, `inline_flags`; `python -c`, `node -e` thì đã hỏi). Quyết định sản phẩm: hỏi hết thì lệnh thay chữ hay dùng (`perl -i -pe 's/a/b/' f`) cũng hỏi; có thể tách riêng `s/…/…/` thuần. Phát sinh T-285 · model: opus
 - T-290 "Luôn cho phép" cho `ls`, `mkdir`, `cp`, `npm.cmd …`, `git -C …` lưu luật không bao giờ khớp lại (`ls` lưu `Bash(get-childitem:*)`) nên lần sau vẫn hỏi: `risk/classify.ts::shellPattern` dùng tên chuẩn hoá thay vì chữ đã gõ. Phát sinh T-285 · model: opus
 - T-291 Test "run in the sandbox, stop at the first failing part…" (`packages/core/src/jobs/report.test.ts`) mất 19–30 giây trên CI, 1,4 giây ở máy: tìm nguyên nhân (nghi PowerShell quét module vì môi trường của sandbox giả) rồi bỏ hạn riêng 120 giây. Phát sinh T-285 · model: sonnet
+- T-292 Tự review báo nhầm "người viết đã sửa test" khi test của người review có dòng bắt đầu bằng `++` (vd `++i;`): `packages/core/src/review/auto.ts::testTampered` bỏ mọi dòng `+++` vì tưởng là đầu file. Chỉ bỏ đầu file thật, test đỏ trước. Phát sinh T-288 · model: sonnet
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-191 [điện thoại, tạm ngưng] Màn chat điện thoại hiện AI · model · effort lượt kế (chỉ xem, lõi trả giá trị `session.turn_defaults`); danh sách chat: thu gọn mục "Not open in Studio", thêm giờ cập nhật, nút Refresh lên đầu (từ chạy thử trên iPhone 2026-12-12)
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
