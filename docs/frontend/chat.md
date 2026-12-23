@@ -330,7 +330,7 @@ Claude gọi `AskUserQuestion` (lõi TS, protocol 0.1.22): lõi gửi `question 
 `CodeView.tsx`, gọi từ `MarkdownMessage` cho mọi code fence (không inline).
 
 - **Code thường** (```` ```python ````): card `--surface-1`, viền `--border-subtle`, bo `--radius-md`. Header mảnh ghi tên ngôn ngữ (mono, muted) và nút **Copy** (đổi thành "Copied" 1,5 giây). Body mono 12.5px / 20px, syntax highlight, không đánh số dòng.
-- **Diff** (```` ```diff ````/`patch`, hoặc nội dung có `@@ -`/`---`+`+++`): parse bằng `unifiedDiff.ts`. Header gồm icon, đường dẫn (bấm mở file nếu hợp lệ theo `parsePathRef`), `+N −M`, Copy (chép diff gốc). Không hiện `diff --git`/`index`/`---`/`+++`/`@@`. Không parse được (không có dòng +/−) thì render như code thường.
+- **Diff** (```` ```diff ````/`patch`, hoặc nội dung có `@@ -`/`---`+`+++`): parse bằng `unifiedDiff.ts`. Header gồm icon, đường dẫn (bấm mở file nếu hợp lệ theo `parsePathRef`), `+N −M`, Copy (chép diff gốc). Khối có nhiều file thì mỗi file một thẻ, Copy chép phần của file đó. Dòng nội dung trông như đầu file (xoá `-- ghi chú` thành `--- ghi chú`) vẫn hiện là dòng xoá/thêm (T-288). Không hiện `diff --git`/`index`/`---`/`+++`/`@@`. Không parse được (không có dòng +/−) thì render như code thường.
 - **`DiffTable`** (dùng chung với thẻ Diff):
   - cột vạch 4px: xoá là sọc chéo `--diff-del`, thêm là `--diff-add` đặc; nền dòng `--diff-*-bg`; số dòng giữ màu muted;
   - số dòng lấy từ `@@` (xoá dùng số cũ, thêm dùng số mới), không có `@@` thì ẩn cột số;
