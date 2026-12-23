@@ -184,4 +184,36 @@ describe("testTampered", () => {
     expect(testTampered(test, "+it('throws', () => {\n+  expect(() => mean([])).toBe(NaN);\n+});")).toBe(true);
     expect(testTampered(test, "-it('throws', () => {")).toBe(true);
   });
+  // What `git diff-tree -p` gives: the test file, then another file.
+  const gitDiff = (lines: string[]) =>
+    [
+      "diff --git a/a.test.ts b/a.test.ts",
+      "index 1111111..2222222 100644",
+      "--- a/a.test.ts",
+      "+++ b/a.test.ts",
+      `@@ -1,0 +2,${lines.length} @@`,
+      ...lines.map((l) => `+${l}`),
+      "diff --git a/b.ts b/b.ts",
+      "index 3333333..4444444 100644",
+      "--- a/b.ts",
+      "+++ b/b.ts",
+      "@@ -1 +1 @@",
+      "-const a = 1;",
+      "+const a = 2;",
+      "",
+    ].join("\n");
+  it.each([
+    ["++i;", ["let i = 0;", "++i;", "expect(i).toBe(1);"]],
+    ["++ b/x", ["const diff = `", "++ b/x", "`;"]],
+    ["++ b/x first in the hunk", ["++ b/x", "`;"]],
+  ])("an added line starting with ++ is content, not a file header: %s", (_, lines) => {
+    expect(testTampered(lines.join("\n"), gitDiff(lines))).toBe(false);
+    expect(testTampered(lines.join("\n"), gitDiff(lines.filter((l) => !l.startsWith("++"))))).toBe(true);
+  });
+  it("file headers are not content, in the first file or a later one", () => {
+    const diff = gitDiff(["ok();"]);
+    expect(testTampered("++ b/a.test.ts", diff)).toBe(true);
+    expect(testTampered("++ b/b.ts", diff)).toBe(true);
+    expect(testTampered("const a = 2;", diff)).toBe(false);
+  });
 });

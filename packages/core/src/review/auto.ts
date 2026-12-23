@@ -251,15 +251,29 @@ export function parseDecisions(text: string, count: number): WriterDecision[] {
 const squash = (t: string) => t.replace(/\s+/g, "");
 
 /**
+ * Lines a git diff adds, without their `+`. `+++ …` is a file header only before the file's first hunk;
+ * inside a hunk it is an added line that starts with `++`.
+ */
+function addedLines(diff: string): string[] {
+  const added: string[] = [];
+  let header = true;
+  for (const l of diff.split(/\r?\n/)) {
+    if (l.startsWith("diff --git ")) header = true;
+    else if (header && l.startsWith("+++ ")) header = false;
+    else if (l.startsWith("@@ ")) header = false;
+    else if (l.startsWith("+")) {
+      header = false;
+      added.push(l.slice(1));
+    }
+  }
+  return added;
+}
+
+/**
  * True when the reviewer's test does not appear verbatim (whitespace aside) in the lines the writer
  * added, i.e. the writer changed or skipped it. `diff` is a unified diff of the writer's fix turn.
  */
 export function testTampered(test: string, diff: string): boolean {
-  const added = diff
-    .split(/\r?\n/)
-    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-    .map((l) => l.slice(1))
-    .join("\n");
   const want = squash(test);
-  return want !== "" && !squash(added).includes(want);
+  return want !== "" && !squash(addedLines(diff).join("\n")).includes(want);
 }
