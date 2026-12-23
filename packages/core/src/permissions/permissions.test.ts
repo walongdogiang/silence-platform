@@ -9,7 +9,8 @@ import { toToolCall } from "../backends/claude/toolMap.js";
 import { coreToolCall } from "../backends/codex/toolMap.js";
 import type { Backend, BackendHooks, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
-import { classify } from "../risk/classify.js";
+import { classify, shellPattern } from "../risk/classify.js";
+import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, BYPASS_COUNTDOWN_SEC, levelOf, modeAction, normalizeMode, type PermMode } from "./modes.js";
 import { execFileSync } from "node:child_process";
 import { addClaudeRule, addRule, loadRules, matchRules, parseRule, ruleFor, ruleMatches, type Rule } from "./rules.js";
@@ -201,6 +202,111 @@ describe("rules", () => {
     expect(ruleMatches(r("Bash(rm:*)", "deny"), sh("timeout 5 npm test"))).toBe(false);
   });
 
+  // Wrappers that take their command as one string or line. Each: the rule for the wrapper's own name, and how it wraps a command.
+  const STRING_WRAPPERS: Array<[string, (cmd: string) => string]> = [
+    ["env:*", (c) => `env -S "${c}"`],
+    ["env:*", (c) => `env -S "-i A=1 ${c}"`],
+    ["watch:*", (c) => `watch ${c}`],
+    ["watch:*", (c) => `watch -n 5 "${c}"`],
+    ["wsl:*", (c) => `wsl ${c}`],
+    ["wsl:*", (c) => `wsl -d Ubuntu -- ${c}`],
+    ["flock:*", (c) => `flock x.lock -c "${c}"`],
+    ["start:*", (c) => `start "" /b ${c}`],
+    ["Start-Process:*", (c) => `Start-Process ${c.split(" ")[0]} -ArgumentList "${c.split(" ").slice(1).join(" ")}"`],
+    ["saps:*", (c) => `saps ${c}`],
+    // With plain wrappers and shells around or inside.
+    ["timeout:*", (c) => `timeout 5 watch ${c}`],
+    ["watch:*", (c) => `timeout 5 watch ${c}`],
+    ["watch:*", (c) => `watch timeout 5 ${c}`],
+    ["watch:*", (c) => `watch flock x.lock -c "${c}"`],
+    ["watch:*", (c) => `watch 'bash -c "${c}"'`],
+    ["watch:*", (c) => `bash -lc 'watch ${c}'`],
+    ["start:*", (c) => `cmd /c start "" ${c}`],
+  ];
+
+  it.each(STRING_WRAPPERS)("a wrapper that takes a command string (%s): allow needs the command inside, ask and deny match any layer (T-258)", (self, wrap) => {
+    const evil = sh(wrap("npm install evil"));
+    // Attack: a rule for the wrapper, or for a harmless command, covers nothing else.
+    expect(ruleMatches(r(`Bash(${self})`), evil)).toBe(false);
+    expect(ruleMatches(r("Bash(npm test:*)"), evil)).toBe(false);
+    // Safe: the rule for the command inside covers it.
+    expect(ruleMatches(r("Bash(npm test:*)"), sh(wrap("npm test")))).toBe(true);
+    for (const b of ["ask", "deny"] as const) {
+      expect(ruleMatches(r("Bash(npm install:*)", b), evil)).toBe(true);
+      expect(ruleMatches(r(`Bash(${self})`, b), evil)).toBe(true);
+      // The whole line, as "Always deny" saves it (without an outer `bash -lc '…'`).
+      expect(ruleMatches(r(`Bash(${unwrapShell(evil.args.command as string)})`, b), evil)).toBe(true);
+      expect(ruleMatches(r("Bash(npm install:*)", b), sh(wrap("npm test")))).toBe(false);
+    }
+    // "Always allow" is not offered: a rule named after the wrapper would be useless.
+    expect(ruleFor(evil, shellPattern(evil.args.command as string))).toBeNull();
+  });
+
+  it("every command in a wrapper's string counts for allow, in every reading of it (T-258)", () => {
+    const allow = (spec: string, cmd: string) => ruleMatches(r(`Bash(${spec})`), sh(cmd));
+    const deny = (spec: string, cmd: string) => ruleMatches(r(`Bash(${spec})`, "deny"), sh(cmd));
+    for (const cmd of [
+      'watch "npm test; npm install evil"',
+      'watch "npm test && npm install evil"',
+      'watch "npm test\nnpm install evil"',
+      'flock x.lock -c "npm test | npm install evil"',
+      "watch npm test && npm install evil",
+      "watch npm test && watch npm install evil",
+      "timeout 5 watch 'npm test; flock x.lock -c \"npm install evil\"'",
+      // Quotes that the shell inside reads differently hide nothing.
+      `watch 'npm test a\\"; npm install evil; npm test a\\"'`,
+      `flock x.lock -c 'npm test a\\"; npm install evil; npm test a\\"'`,
+    ]) {
+      expect(allow("npm test:*", cmd), cmd).toBe(false);
+      expect(deny("npm install:*", cmd), cmd).toBe(true);
+    }
+    expect(allow("npm test:*", 'watch "npm test a; npm test b"')).toBe(true);
+    // `start`: the first word may be the window title, so the words after it are a command too.
+    expect(allow("echo:*", "start echo npm install evil")).toBe(false);
+    expect(deny("npm install:*", "start echo npm install evil")).toBe(true);
+    expect(deny("npm install:*", `start "it's" npm install evil`)).toBe(true);
+    // A rule without a specifier still covers everything.
+    expect(ruleMatches(r("Bash"), sh("watch npm install x"))).toBe(true);
+  });
+
+  it("a wrapper with no command inside is the command itself (T-258)", () => {
+    for (const cmd of ["start .", "start ..", "start ../..", "start", "watch", "wsl --list"]) {
+      const self = `Bash(${cmd.split(" ")[0]}:*)`;
+      expect(ruleMatches(r(self), sh(cmd)), cmd).toBe(true);
+      expect(ruleMatches(r(self, "deny"), sh(cmd)), cmd).toBe(true);
+    }
+    expect(ruleMatches(r("Bash(start:*)"), sh("start ./evil.cmd"))).toBe(false);
+  });
+
+  it("a shell behind a wrapper or in a chain: allow needs the commands it runs too (T-258)", () => {
+    for (const cmd of [
+      `flock f -c 'nohup bash -lc "npm install evil"'`,
+      `watch 'timeout 5 bash -lc "npm install evil"'`,
+      `nohup bash -lc "npm install evil"`,
+      `bash -lc "ls" && bash -lc "npm install evil"`,
+    ]) {
+      expect(ruleMatches(r("Bash(bash:*)"), sh(cmd)), cmd).toBe(false);
+      expect(ruleMatches(r("Bash(npm install:*)", "deny"), sh(cmd)), cmd).toBe(true);
+    }
+    expect(ruleMatches(r("Bash(bash:*)"), sh("nohup bash build.sh"))).toBe(true);
+  });
+
+  it("odd quotes and deep nesting are read in bounded time (T-258)", () => {
+    const at = Date.now();
+    expect(ruleMatches(r("Bash(rm:*)", "deny"), sh(`${"start ".repeat(40)}rm x`))).toBe(true);
+    // An unclosed quote glues the readings of `start` together: they must not grow at each level.
+    for (const cmd of ["start start \"y `\"' ", "saps saps start \"y `\"' ", "start start \"y `\"' npm install evil"]) {
+      expect(ruleMatches(r("Bash(start:*)", "deny"), sh(cmd)) || ruleMatches(r("Bash(saps:*)", "deny"), sh(cmd)), cmd).toBe(true);
+      expect(ruleMatches(r("Bash(npm test:*)"), sh(cmd)), cmd).toBe(false);
+    }
+    // A line break inside quotes: only the glued reading shows the command after it, for ask / deny.
+    expect(ruleMatches(r("Bash(npm install:*)", "deny"), sh(`start cmd /c "echo 'a\nb'; npm install x"`))).toBe(true);
+    // Every rule of a chat is checked against the same command: it is read once.
+    const long = sh(`${"watch ".repeat(100)}rm x`);
+    for (let i = 0; i < 200; i++) expect(ruleMatches(r("Bash(npm test:*)"), long)).toBe(false);
+    expect(Date.now() - at).toBeLessThan(10_000);
+  });
+
   it("ruleFor names the exact file for a deny rule, never a folder (T-210)", () => {
     expect(ruleFor(call("Read", { file_path: ".env" }), null, "deny")).toBe("Read(./.env)");
     expect(ruleFor(CALLS.edit, null, "deny")).toBe("Edit(./src/a.ts)");
@@ -213,6 +319,37 @@ describe("rules", () => {
     // Shell and other tools: the same rule as Always allow.
     expect(ruleFor(CALLS.install, "npm install *", "deny")).toBe("Bash(npm install:*)");
     expect(ruleFor(CALLS.mcp, null, "deny")).toBe("mcp__db__query");
+  });
+
+  it("ruleFor allows only the file itself when it sits at the project root (T-211)", () => {
+    const edit = (file: string) => call("Edit", { file_path: file, old_string: "a", new_string: "b" });
+    for (const [c, want] of [
+      [edit("package.json"), "Edit(./package.json)"],
+      [edit(path.join(WS, "package.json")), "Edit(./package.json)"],
+      [call("Write", { file_path: "a (1).txt", content: "" }), "Edit(./a (1).txt)"],
+      [call("NotebookEdit", { notebook_path: "n.ipynb", new_source: "" }), "Edit(./n.ipynb)"],
+      [call("Read", { file_path: "package.json" }), "Read(./package.json)"],
+    ] as const) {
+      const text = ruleFor(c, null);
+      expect(text).toBe(want);
+      const rule = r(text!);
+      // It covers the approved call again, and no other file.
+      expect(ruleMatches(rule, c)).toBe(true);
+      const tool = want.startsWith("Edit") ? edit : (file: string) => call("Read", { file_path: file });
+      for (const other of ["package-lock.json", "package.json.bak", "packageXjson", "src/package.json", "src/a.ts", "../package.json"]) expect(ruleMatches(rule, tool(other)), other).toBe(false);
+    }
+    // A file in a folder: the folder, as before.
+    expect(ruleFor(edit("src/a.ts"), null)).toBe("Edit(src/**)");
+    expect(ruleFor(edit("src/app/a.ts"), null)).toBe("Edit(src/app/**)");
+    // Glob characters in the name: a rule would be a pattern, so there is none.
+    for (const name of ["[id].tsx", "a*.ts", "a?.ts"]) {
+      expect(ruleFor(edit(name), null), name).toBeNull();
+      expect(ruleFor(call("Read", { file_path: name }), null), name).toBeNull();
+    }
+    // The project itself, or a search: as before.
+    expect(ruleFor(call("Grep", { pattern: "x", path: "." }), null)).toBe("Read(**)");
+    expect(ruleFor(call("Grep", { pattern: "x", path: "src" }), null)).toBe("Read(**)");
+    expect(ruleFor(call("Read", { file_path: "." }), null)).toBe("Read(**)");
   });
 
   it("ruleFor offers a pattern rule for the call", () => {
@@ -318,6 +455,44 @@ describe("decisions in a session", () => {
     await expect(first).resolves.toEqual({ action: "allow" });
     expect(JSON.parse(readFileSync(path.join(t.ws, ".claude", "settings.local.json"), "utf8"))).toEqual({ permissions: { allow: ["Bash(npm install:*)"] } });
     await expect(t.decide("Bash", { command: "npm install react" })).resolves.toEqual({ action: "allow" });
+  });
+
+  it("Always allow on a file at the project root covers that file only (T-211)", async () => {
+    const t = await setup("manual");
+    const edit = (file: string) => t.decide("Edit", { file_path: file, old_string: "a", new_string: "b" });
+    const first = edit("package.json");
+    expect((await t.answer("allow_always")).risk.allow_rule).toBe("Edit(./package.json)");
+    await expect(first).resolves.toEqual({ action: "allow" });
+    expect(JSON.parse(readFileSync(path.join(t.ws, ".claude", "settings.local.json"), "utf8"))).toEqual({ permissions: { allow: ["Edit(./package.json)"] } });
+    await expect(edit("package.json")).resolves.toEqual({ action: "allow" });
+    const other = edit("tsconfig.json");
+    await t.answer("deny");
+    await expect(other).resolves.toMatchObject({ action: "deny" });
+  });
+
+  it("a rule for a wrapper that takes a command string does not run what is inside; a deny rule stops it even in Bypass (T-258)", async () => {
+    const t = await setup("auto", { "permissions.yaml": "allow: ['Bash(watch:*)', 'Bash(flock:*)', 'Bash(pip install:*)']\ndeny: ['Bash(npm publish:*)']\n" });
+    for (const command of ["watch npm install evil", 'flock x.lock -c "npm install evil"']) {
+      const pending = t.decide("Bash", { command });
+      const card = await t.answer("allow_once");
+      expect(card.risk.level, command).toBe("caution");
+      expect(card.risk.allow_rule, command).toBeUndefined();
+      await expect(pending).resolves.toEqual({ action: "allow" });
+    }
+    await expect(t.decide("Bash", { command: "watch pip install requests" })).resolves.toEqual({ action: "allow" });
+    await t.client.call("session.set_permission", { session_id: t.session_id, permission: "bypass" });
+    for (const command of ["watch npm publish", "wsl npm publish", 'env -S "npm publish"', "Start-Process npm publish", "start npm publish"]) {
+      await expect(t.decide("Bash", { command }), command).resolves.toMatchObject({ action: "deny", reason: expect.stringContaining("Bash(npm publish:*)") });
+    }
+  });
+
+  it("a command nested too deep to check is refused, not run and not read for ever (T-258)", async () => {
+    const t = await setup("bypass", { "permissions.yaml": "deny: ['Bash(npm publish:*)']\n" });
+    const command = `${"watch ".repeat(1500)}npm test`;
+    expect(() => ruleMatches(parseRule("Bash(npm publish:*)", "deny", "user")!, sh(command))).toThrow(/too many wrappers/);
+    await expect(t.decide("Bash", { command })).resolves.toMatchObject({ action: "deny", reason: expect.stringContaining("harness error") });
+    // A long command that is not nested is fine.
+    await expect(t.decide("Bash", { command: `bash -lc "echo ${"a ".repeat(100_000)}"` })).resolves.toEqual({ action: "allow" });
   });
 
   it("Always allow / Always deny with a broken settings.local.json run or refuse once, leave the file alone and say why (T-206)", async () => {

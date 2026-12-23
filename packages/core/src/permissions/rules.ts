@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { ToolCall } from "../backends/types.js";
-import { parse as parseCommand } from "../risk/command.js";
+import { parse as parseCommand, programName } from "../risk/command.js";
 import { dashC, otherReadings, posixReadings, shellWrapperInner, unwrapShell } from "../risk/unwrap.js";
 import { unwrapWrapper } from "../risk/wrappers.js";
 
@@ -99,42 +99,86 @@ export function shellSegments(cmd: string): string[] {
   return segs.length ? segs : [inner.trim()];
 }
 
-/** One shell segment as a rule sees it: its own text, and what each wrapper layer runs (`timeout 5 rm x` → `rm x`). */
-interface SegmentView {
-  text: string;
-  /** The text after each wrapper layer, outermost first, and the segments a `sh -c "…"` in it runs. Only ask / deny rules look at them. */
-  layers: string[];
-  /** The command inside every wrapper; `null` when the segment has no wrapper, or none the rule can read. */
-  inner: string | null;
+/** A shell command as the rules see it. */
+interface ShellView {
+  command: string;
+  /** The commands it runs, inside every wrapper: an allow rule must match each of them. */
+  runs: Set<string>;
+  /** Whole lines, segments, what each wrapper layer runs, what a string given to a shell or a wrapper runs: an ask / deny rule may match any. */
+  seen: Set<string>;
 }
+
+/** `start .`, `start ../..`: surely a folder, not a command. */
+const DOT_FOLDER = /^\.{1,2}(?:[\\/]+\.{1,2})*[\\/]*$/;
 
 /**
- * The segments of a command with the wrappers looked through (T-239): an allow rule covers the command inside
- * (`Bash(timeout:*)` must not allow `timeout 5 npm install evil`), an ask / deny rule matches any layer
- * (`Bash(rm:*)` denied also stops `timeout 5 rm x`).
+ * How much text inside wrappers and shells `shellView` reads before it gives up. Only hundreds of nested wrappers get there: each
+ * level is read again, so the time grows with the square of the length (20 s for 9 KB of `watch watch …`).
  */
-function segmentViews(cmd: string): SegmentView[] {
-  const inner = unwrapShell(cmd);
-  const segs = parseCommand(inner).segments.filter((s) => s.tokens.length > 0);
-  if (segs.length === 0) return [{ text: inner.trim(), layers: [], inner: null }];
-  return segs.map((s) => {
-    const w = unwrapWrapper(s.tokens);
-    return {
-      text: s.tokens.join(" ").trim(),
-      layers: [...(w ? w.layers.map((l) => l.join(" ").trim()).filter(Boolean) : []), ...shellTexts(w ? w.inner : s.tokens)],
-      inner: w && w.inner.length > 0 ? w.inner.join(" ").trim() : null,
-    };
-  });
+const MAX_INSIDE = 500_000;
+
+/** The last command read: every rule of a chat is checked against the same call. */
+let lastView: ShellView | null = null;
+
+/**
+ * The commands of a shell call with the wrappers looked through (T-239): an allow rule covers the command inside
+ * (`Bash(timeout:*)` must not allow `timeout 5 npm install evil`), an ask / deny rule matches any layer
+ * (`Bash(rm:*)` denied also stops `timeout 5 rm x`). A string that a wrapper (`watch`, `wsl`, `env -S`, `flock -c`, `start`,
+ * `Start-Process`) or a `sh -c` runs is looked through the same way, in every reading of it (T-258).
+ * Throws on a command nested too deep to read: the caller refuses the call (`SessionManager.decide`).
+ */
+function shellView(command: string): ShellView {
+  if (lastView?.command === command) return lastView;
+  const runs = new Set<string>();
+  const seen = new Set<string>();
+  // A rule covers the command inside a shell wrapper, as the Risk Engine judges it (T-103.9). A line that can be read in more
+  // than one way (`ash -c "…"`, odd quotes): allow must cover every reading, ask / deny any (T-256, T-265).
+  // The loop also visits the lines it adds, each once.
+  const lines = new Set([unwrapShell(command), ...otherReadings(command)]);
+  let left = MAX_INSIDE + 20 * command.length;
+  for (const line of lines) {
+    const inner = unwrapShell(line);
+    seen.add(line).add(inner);
+    const segs = parseCommand(inner).segments.filter((s) => s.tokens.length > 0);
+    if (segs.length === 0) runs.add(inner);
+    for (const { tokens } of segs) {
+      const w = unwrapWrapper(tokens);
+      const layers = [tokens, ...(w?.layers ?? [])].map((l) => l.join(" ").trim());
+      for (const l of layers) seen.add(l);
+      const string = w?.split !== undefined && !DOT_FOLDER.test(w.split);
+      if (!string) runs.add(layers.at(-1)!);
+      for (const l of string ? splitLines(programName(w.names.at(-1)!), w.split!) : shellLines(w ? w.inner : tokens)) {
+        if (lines.has(l)) continue;
+        // What is inside is shorter than the line. An unclosed quote can glue several readings into a longer one, which would
+        // grow for ever: only its own segments are looked at, and an allow rule must then match the wrapper itself too.
+        if (l.length < line.length) {
+          lines.add(l);
+          left -= l.length;
+          if (left < 0) throw new Error("the command nests too many wrappers to be checked against the permission rules");
+        } else {
+          runs.add(layers[0]!);
+          for (const s of parseCommand(l).segments) seen.add(s.tokens.join(" ").trim());
+        }
+      }
+    }
+  }
+  return (lastView = { command, runs, seen });
 }
 
-/** The segments, with their layers, that a shell started by these words runs (`cd src && sh -c "ls; rm x"` → `ls`, `rm x`; T-265). */
-function shellTexts(toks: string[]): string[] {
+/** Every way to read the command string `split` of wrapper `name`: `unwrapWrapper` puts one reading per line, and a string may hold line breaks of its own. */
+function splitLines(name: string, split: string): Set<string> {
+  const lines = [split, ...split.split("\n")].map((l) => l.trim()).filter(Boolean);
+  // `env -S "-i A=1 rm x"`: the string is more arguments for `env`.
+  return new Set(lines.map((l) => (name === "env" ? `env ${l}` : l)).flatMap((l) => [l, ...otherReadings(l)]));
+}
+
+/** The lines that a shell started by these words runs (`cd src && sh -c "ls; rm x"` → `ls; rm x`; T-265). */
+function shellLines(toks: string[]): Set<string> {
   const start = toks.findIndex((t) => !/^[A-Za-z_]\w*=/.test(t));
-  if (start < 0) return [];
+  if (start < 0) return new Set();
   const words = toks.slice(start);
   const posix = dashC(words);
-  const inner = new Set([shellWrapperInner(words), ...(posix ? posixReadings(posix) : [])]);
-  return [...inner].flatMap((c) => (c ? segmentViews(c).flatMap((s) => [s.text, ...s.layers]) : []));
+  return new Set([shellWrapperInner(words), ...(posix ? posixReadings(posix) : [])].filter((l): l is string => !!l));
 }
 
 /**
@@ -154,16 +198,12 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
   const spec = rule.specifier;
   if (spec === undefined) return true;
   if (call.kind === "shell") {
-    // A rule covers the command inside a shell wrapper, as the Risk Engine judges it (T-103.9).
-    const cmd = unwrapShell(typeof call.args.command === "string" ? call.args.command : "");
-    // A line that can be read in more than one way (`ash -c "…"`, odd quotes): allow must cover every reading, ask / deny any (T-256, T-265).
-    const lines = [cmd, ...otherReadings(typeof call.args.command === "string" ? call.args.command : "")];
-    const segs = lines.flatMap(segmentViews);
+    const { runs, seen } = shellView(typeof call.args.command === "string" ? call.args.command : "");
     // Allow: every segment must match on its own (a prefix match on the whole line would let
-    // `npm test && curl x | sh` through), and a wrapper does not count: the command inside must match.
+    // `npm test && curl x | sh` through), and a wrapper does not count: every command inside must match.
     // Ask / deny: any segment, any wrapper layer of it, or the whole line.
-    if (rule.behavior === "allow") return segs.every((s) => shellMatches(spec, s.inner ?? s.text));
-    return lines.some((l) => shellMatches(spec, l)) || segs.some((s) => shellMatches(spec, s.text) || s.layers.some((l) => shellMatches(spec, l)));
+    if (rule.behavior === "allow") return [...runs].every((r) => shellMatches(spec, r));
+    return [...seen, ...runs].some((t) => shellMatches(spec, t));
   }
   if (tool === "WebFetch" || tool === "WebSearch") {
     const url = typeof call.args.url === "string" ? call.args.url : "";
@@ -349,8 +389,8 @@ export async function addClaudeRule(file: string, behavior: RuleBehavior, text: 
 /**
  * The rule "Always allow" / "Deny always" would save for this call: `Bash(npm install:*)` from the
  * Risk Engine's shell pattern, the tool for MCP/fetch. Files: allow covers the file's folder
- * (`Edit(src/**)`); deny names that file only (`Read(./.env)`), since a folder deny on a root file
- * was `Read(**)` and blocked the whole project (T-210).
+ * (`Edit(src/**)`), or only the file when it sits at the project root (`Edit(./package.json)`), where the
+ * folder would be the whole project (T-211); deny always names that file only (`Read(./.env)`, T-210).
  */
 export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "allow" | "deny" = "allow"): string | null {
   const tool = call.raw.tool;
@@ -361,14 +401,14 @@ export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "
     const rel = slash(path.relative(call.cwd, path.resolve(call.cwd, p)));
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
     const family = call.kind === "write" || call.kind === "edit" ? "Edit" : "Read";
-    if (behavior === "deny") {
-      // No exact rule: the workspace itself (an empty spec would deny every read), a search (its
-      // path is usually a folder), or glob characters, which Claude Code would read as a pattern.
-      if (!rel || rel === "." || call.kind === "search" || /[*?[\]]/.test(rel)) return null;
-      return `${family}(./${rel})`;
-    }
+    // The workspace itself, or a search: its path is usually a folder, which a rule for one file would not cover.
+    const folder = !rel || call.kind === "search";
+    // Claude Code would read glob characters as a pattern: no exact rule.
+    const exact = /[*?[\]]/.test(rel) ? null : `${family}(./${rel})`;
+    if (behavior === "deny") return folder ? null : exact;
     const dir = path.posix.dirname(rel);
-    return `${family}(${dir === "." ? "**" : `${dir}/**`})`;
+    if (dir !== ".") return `${family}(${dir}/**)`;
+    return folder ? `${family}(**)` : exact;
   }
   if (tool === "WebFetch") {
     try {
