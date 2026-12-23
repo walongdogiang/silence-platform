@@ -14,7 +14,7 @@ const HELP: &str = "silence-sandbox (trial, T-280.1)
       --env KEY=VALUE          set a variable (repeatable)
       --serve                  stop the command when stdin closes
       --profile                load the Windows profile of the sandbox user
-      --without <part>         lock | station | logon-sid | ui | names (trial only)
+      --without <part>         lock | station | logon-sid | names (trial only)
   probe <name> [arg]           attack probe, to be started through `run`
   close <dir> | reopen <dir>   no reading or writing there for the sandbox user
   wall-on | wall-off           local ports, file sharing, inbound (elevated prompt)

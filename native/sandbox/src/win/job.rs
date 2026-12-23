@@ -1,13 +1,14 @@
 //! Job objects: kill the whole tree on close, cap memory and process count.
+//!
+//! No UI limits: Chromium (Electron, Playwright) puts its own children in a job with such limits and
+//! dies inside ours. The separate window station already keeps clipboard and keys apart (T-280.1).
 
 use crate::spec::Limits;
 use anyhow::{Context, Result};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    JobObjectBasicUIRestrictions, TerminateJobObject, JOBOBJECT_BASIC_UI_RESTRICTIONS, JOB_OBJECT_UILIMIT_DESKTOP, JOB_OBJECT_UILIMIT_DISPLAYSETTINGS,
-    JOB_OBJECT_UILIMIT_EXITWINDOWS, JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
-    JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
     JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 
@@ -39,30 +40,6 @@ impl Job {
             )
             .context("SetInformationJobObject")?;
             Ok(job)
-        }
-    }
-
-    /// No clipboard, no windows of other jobs, no system-wide settings. Fails inside another job,
-    /// so the runner must not be in one.
-    pub fn limit_ui(&self) -> Result<()> {
-        let info = JOBOBJECT_BASIC_UI_RESTRICTIONS {
-            UIRestrictionsClass: JOB_OBJECT_UILIMIT_DESKTOP
-                | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
-                | JOB_OBJECT_UILIMIT_EXITWINDOWS
-                | JOB_OBJECT_UILIMIT_GLOBALATOMS
-                | JOB_OBJECT_UILIMIT_HANDLES
-                | JOB_OBJECT_UILIMIT_READCLIPBOARD
-                | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
-                | JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
-        };
-        unsafe {
-            SetInformationJobObject(
-                self.0,
-                JobObjectBasicUIRestrictions,
-                &info as *const _ as *const _,
-                std::mem::size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
-            )
-            .context("UI limits")
         }
     }
 

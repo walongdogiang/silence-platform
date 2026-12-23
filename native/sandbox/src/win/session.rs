@@ -160,9 +160,6 @@ fn runner() -> Result<i32> {
         let _ = std::fs::create_dir_all(tmp); // here, as the sandbox user: the real user never writes in this area
     }
     let job = Job::new(&session.run.limits)?;
-    if !without("ui") {
-        job.limit_ui()?;
-    }
     let (cin, out, err) = unsafe {
         (
             dup_inheritable(stdin)?,
