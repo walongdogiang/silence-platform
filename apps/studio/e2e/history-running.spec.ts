@@ -70,6 +70,7 @@ test("a tip that is on screen when the turn ends goes away on its own", async ({
   await runningDot(win).hover();
   await expect(win.locator(".app-tip")).toHaveText(/Running/, { timeout: 5_000 });
   await expect(win.getByText("Fake reply after a pause.")).toBeVisible({ timeout: 10_000 });
-  await expect(win.locator(".app-tip")).toHaveCount(0);
+  // Only that tip: the row may move under the pointer when the chat gets its title, and then the title's own tip shows.
+  await expect(win.locator(".app-tip", { hasText: "Running" })).toHaveCount(0);
   await expectIdle(win);
 });
