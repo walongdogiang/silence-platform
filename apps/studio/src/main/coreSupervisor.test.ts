@@ -3,9 +3,10 @@ import { CoreSupervisor, type CoreState } from "./coreSupervisor";
 
 /** A fake core: each `start` makes one handle the test can crash; `fail` makes the next start reject. */
 function fakeCores() {
-  const handles: Array<{ id: number; stopped: boolean; exit: (code: number) => void; stop(): void }> = [];
+  const handles: Array<{ id: number; stopped: boolean; exit: (code: number) => void; quit(): Promise<void>; stop(): void }> = [];
   let failNext = 0;
   let hold: Array<() => void> | null = null;
+  let quit: () => Promise<void> = async () => {};
   const start = vi.fn(async (onExit: (code: number) => void) => {
     if (hold) await new Promise<void>((r) => hold!.push(r));
     if (failNext > 0) {
@@ -16,6 +17,7 @@ function fakeCores() {
       id: handles.length + 1,
       stopped: false,
       exit: (code: number) => onExit(code),
+      quit: () => quit(),
       stop() {
         h.stopped = true;
       },
@@ -28,6 +30,10 @@ function fakeCores() {
     handles,
     fail(n = 1) {
       failNext = n;
+    },
+    /** What the core does when asked to quit. */
+    onQuit(fn: () => Promise<void>) {
+      quit = fn;
     },
     /** Starts wait until `release()` (a slow core). */
     holdStarts() {
@@ -194,6 +200,43 @@ describe("CoreSupervisor (T-155)", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(cores.start).toHaveBeenCalledTimes(1);
     await expect(sup.ready()).resolves.toBeUndefined();
+  });
+
+  it("shutdown waits for the core to stop its chats, and that exit is no crash (T-279)", async () => {
+    const cores = fakeCores();
+    const { sup, states } = make(cores);
+    await sup.connect();
+    cores.onQuit(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+      expect(cores.handles[0]!.stopped).toBe(false);
+      cores.handles[0]!.exit(0);
+    });
+    let done = false;
+    const p = sup.shutdown(3_000).then((ended) => {
+      expect(ended).toBe(true);
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(cores.start).toHaveBeenCalledTimes(1);
+    expect(states.some((s) => s.restarting)).toBe(false);
+  });
+
+  it("shutdown stops a core that does not answer in time or fails (T-279)", async () => {
+    for (const quit of [() => new Promise<void>(() => {}), () => Promise.reject(new Error("port closed"))]) {
+      const cores = fakeCores();
+      const { sup } = make(cores);
+      await sup.connect();
+      cores.onQuit(quit);
+      const p = sup.shutdown(3_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await p).toBe(false);
+      expect(cores.handles[0]!.stopped).toBe(true);
+      expect(sup.current).toBeNull();
+    }
   });
 
   it("dispose during a start stops the core that comes up late", async () => {

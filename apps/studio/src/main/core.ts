@@ -13,6 +13,8 @@ export interface CoreHandle {
   client: RpcClient;
   /** `client.call`, rejected with `CORE_STOPPED (exit code N)` if the process ends before it answers. */
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
+  /** Ask the core to stop the running chats and exit (T-279); resolves when the process is gone. */
+  quit(): Promise<void>;
   stop(): void;
 }
 
@@ -117,6 +119,12 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
       pending.add(reject);
       client.call<T>(method, params).then(resolve, reject).finally(() => pending.delete(reject));
     });
+  const quit = () =>
+    new Promise<void>((resolve) => {
+      stopping = true;
+      proc.once("exit", () => resolve());
+      proc.postMessage({ type: "shutdown" });
+    });
   const stop = () => {
     stopping = true;
     port1.close();
@@ -138,5 +146,5 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
     clearTimeout(timer);
   }
 
-  return { client, call, stop };
+  return { client, call, quit, stop };
 }

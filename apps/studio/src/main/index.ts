@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, session, shell, Tray } from "electron";
 import { doneNotice, noticeOpts, permissionNotice, shouldNotify, type Notice } from "./notify";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +14,7 @@ import { secondStudioNotice, studioUserData } from "./singleStudio";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
+import { CORE_STOP_MS, QUIT_LIMIT_MS, startQuitGuard } from "./quitGuard";
 import { closeAction, crashReload, quitNeedsConfirm, quitPrompt, runningCount, trayPrefs, within } from "./tray";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -443,7 +444,37 @@ app.on("before-quit", () => {
   quitting = true;
 });
 
-app.on("window-all-closed", () => {
-  core.dispose();
-  app.quit();
+app.on("window-all-closed", () => app.quit());
+
+/**
+ * The windows are closed; before Electron ends (T-279): the core stops the running chats, so no CLI goes on
+ * without Studio, and the guard ends this process if Electron takes too long to go. `app.quit()` does not
+ * emit `window-all-closed`, so this is the one place every way of quitting passes (not Windows logoff).
+ */
+let quit: "no" | "stopping" | "done" = "no";
+app.on("will-quit", (e) => {
+  if (quit === "done" || !primary) return;
+  e.preventDefault();
+  if (quit === "no") void quitNow();
 });
+
+async function quitNow() {
+  quit = "stopping";
+  startQuitGuard(Date.now() + QUIT_LIMIT_MS);
+  try {
+    tray?.destroy();
+    tray = null;
+    // The chat list and settings live in localStorage: write them now, not in Electron's own slow end.
+    session.defaultSession.flushStorageData();
+  } catch (err) {
+    console.error("[studio] quit:", err instanceof Error ? err.message : String(err));
+  }
+  try {
+    console.log(`[core] ${(await core.shutdown(CORE_STOP_MS)) ? "stopped" : "cut off: it did not stop in time"}`);
+  } catch (err) {
+    console.error("[studio] quit:", err instanceof Error ? err.message : String(err));
+  } finally {
+    quit = "done";
+    app.quit();
+  }
+}

@@ -146,8 +146,6 @@ test("opens `app/[id]/page.tsx` from a card that has no preview, as Codex and ag
     expect(file).toBe(path.join(root, "app", "[id]", "page.tsx"));
     await card.getByRole("button", { name: /^Deny ?Esc$/ }).click();
     await expect(win.getByText("Fake reply: page not edited.", { exact: true })).toBeVisible();
-    // The turn is over: closing Studio while one still runs can take very long.
-    await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 15_000 });
   } finally {
     await studio.dispose();
     await removeTemp(dir);

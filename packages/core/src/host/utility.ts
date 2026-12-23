@@ -2,7 +2,7 @@
 // Studio posts `{ type: "connect" }` with a MessagePortMain; each port is one client.
 // Runs as plain Node inside Electron; must not import "electron".
 import { writeSync } from "node:fs";
-import { createCore } from "../core.js";
+import { createCoreWithSessions } from "../core.js";
 import { portTransport, type PortLike } from "../api/transport.js";
 import { fakeAiSessions } from "../testing/fakeClaude.js";
 import { Vault } from "../accounts/vault.js";
@@ -38,7 +38,7 @@ const remotePort = Number(process.env.SILENCE_REMOTE_PORT) || undefined;
 // Key of the saved accounts (T-227): Studio main posts it before `connect`; never in the environment,
 // which the CLIs inherit.
 const vault = new Vault();
-const server = createCore({
+const { server, sessions } = createCoreWithSessions({
   vault,
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
@@ -50,6 +50,15 @@ parentPort.on("message", (e) => {
   const msg = e.data as { type?: string; key?: unknown } | undefined;
   if (msg?.type === "vault-key" && typeof msg.key === "string" && /^[0-9a-f]{64}$/.test(msg.key)) {
     vault.setKey(Buffer.from(msg.key, "hex"));
+    return;
+  }
+  // Studio quits (T-279): stop the running chats first, a CLI cut off mid-turn can leave its command running.
+  // Studio bounds the wait and then kills this process.
+  if (msg?.type === "shutdown") {
+    void sessions
+      .shutdown()
+      .catch((err: unknown) => console.error("[core] shutdown:", err instanceof Error ? err.message : String(err)))
+      .finally(() => process.exit(0));
     return;
   }
   if (msg?.type === "connect" && e.ports[0]) {

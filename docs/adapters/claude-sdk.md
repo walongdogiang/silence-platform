@@ -32,7 +32,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | `interrupt` | `query.interrupt()` |
 | `setMode` | `agent` → `setPermissionMode('default')`; `plan` → `'plan'`; `ask` → giữ `'default'`, lõi trả `deny` cho mọi `write`/`edit`/`shell` có tác dụng phụ |
 | `setModel` | `query.setModel(model)` + `query.applyFlagSettings({ effortLevel })` (T-132; thiếu effort = `null`, mặc định của Claude Code); lúc start là option `effort` |
-| `close` | kết thúc iterable input, rồi `query.close()` |
+| `close` | đang có lượt: `query.interrupt()` trước, chờ tối đa 2 giây (`CLOSE_INTERRUPT_MS`), rồi kết thúc iterable input và `query.close()`. Đóng thẳng thì trên Windows lệnh Claude đang chạy (và có khi cả `claude.exe`) sống tiếp (đo 2026-12-23, T-279). Studio thoát (`close({ quit: true })`): báo dừng cả khi rảnh, để lệnh nền dừng theo; đóng chat, quay lại hay đổi tài khoản thì không đụng lệnh nền |
 | `exited` (T-268) | vòng đọc `query` kết thúc hay ném lỗi mà lõi không gọi `close`. Đã có `init` → nối phiên đó. Chưa có `init`: đang rảnh → mở lại đúng như lúc đầu (giữ điểm cắt của rewind); chết ngay ở tin đầu → phiên mới, vì thường là phiên cũ không nối được (Claude chỉ báo khi có tin đầu, `start` không ném lỗi) |
 
 Không bao giờ dùng `acceptEdits`, `bypassPermissions`, `dontAsk`, `auto`: các mode này cho phép ở bước 4 của thứ tự đánh giá, bỏ qua `canUseTool`.

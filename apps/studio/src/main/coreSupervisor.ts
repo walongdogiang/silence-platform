@@ -24,7 +24,7 @@ export interface CoreSupervisorOpts<H> {
   delayMs?: number;
 }
 
-export class CoreSupervisor<H extends { stop(): void }> {
+export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
   private handle: H | null = null;
   /** Start counter; an exit only counts when it comes from the core that is up (`upGen`). */
   private gen = 0;
@@ -73,7 +73,24 @@ export class CoreSupervisor<H extends { stop(): void }> {
     return this.begin(0, false).then(() => this.state());
   }
 
-  /** App quits: stop the core, cancel a planned restart, stop a core that comes up late. */
+  /**
+   * App quits: let the core stop its chats for at most `ms`, then stop it for good. Never rejects;
+   * `false` = it did not end by itself in time and was cut off.
+   */
+  async shutdown(ms: number): Promise<boolean> {
+    this.disposed = true; // before the core exits: that exit is no crash to recover from
+    const quit = this.handle?.quit().then(
+      () => true,
+      () => false,
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = quit ? await Promise.race([quit, new Promise<false>((r) => (timer = setTimeout(() => r(false), ms)))]) : true;
+    clearTimeout(timer);
+    this.dispose();
+    return ended;
+  }
+
+  /** Stop the core at once, cancel a planned restart, stop a core that comes up late. */
   dispose(): void {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);

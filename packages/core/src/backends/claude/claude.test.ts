@@ -1,8 +1,8 @@
 // Adapter tests with a scripted fake `query` (record/replay): no model call, no quota.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendEvent, CoreTool, Decision, ToolCall } from "../types.js";
-import { ClaudeBackend, toSdkMode, type QueryFn } from "./index.js";
+import { ClaudeBackend, CLOSE_INTERRUPT_MS, toSdkMode, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
 import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, markRecommended, toToolCall } from "./toolMap.js";
 import { toQuestions } from "../../sessions/manager.js";
@@ -70,6 +70,86 @@ async function run(script: Script, decide: (c: ToolCall) => Promise<Decision>, e
 
 const init = { type: "system", subtype: "init", session_id: "b-1", model: "claude-haiku-5-5", tools: ["Bash"], claude_code_version: "2.1.327", apiKeySource: "none" };
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 40000 }, total_cost_usd: 0.009, duration_ms: 1234, stop_reason: "end_turn" };
+
+describe("closing (T-279)", () => {
+  /** A chat whose turn runs a command until it is told to stop; `order` = what the CLI was asked, in order. */
+  async function midTurn(onInterrupt: () => Promise<void>) {
+    const order: string[] = [];
+    const events: BackendEvent[] = [];
+    let running!: () => void;
+    const started = new Promise<void>((r) => (running = r));
+    let stop!: () => void;
+    const stopped = new Promise<void>((r) => (stop = r));
+    let late: unknown;
+    const fq = fakeQuery(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      running();
+      await stopped;
+      late = await hook("Bash", { command: "echo late" }, "t-late");
+      yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "Interrupted by user", is_error: true }] } };
+      yield { ...result, stop_reason: "tool_use" };
+    });
+    const queryFn: QueryFn = (p) =>
+      Object.assign(fq.fn(p), {
+        interrupt: async () => {
+          order.push("interrupt");
+          stop();
+          await onInterrupt();
+        },
+        close: () => void order.push("close"),
+      });
+    const h = await new ClaudeBackend({ queryFn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: (e) => events.push(e) });
+    await h.send({ text: "hi" });
+    await started;
+    return { h, order, events, late: () => late };
+  }
+
+  it("stops the running turn before it ends Claude, so its command does not go on; nothing it still says counts", async () => {
+    const { h, order, events, late } = await midTurn(() => new Promise((r) => setTimeout(r, 20)));
+    const before = events.length;
+    await h.close();
+    expect(order).toEqual(["interrupt", "close"]);
+    expect(events.slice(before)).toEqual([]);
+    expect(late()).toMatchObject({ continue: false, hookSpecificOutput: { permissionDecision: "deny" } });
+    await h.close();
+    expect(order).toEqual(["interrupt", "close"]);
+  });
+
+  it("does not wait for a Claude that does not answer, or fails", async () => {
+    const stuck = await midTurn(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const p = stuck.h.close();
+      await vi.advanceTimersByTimeAsync(CLOSE_INTERRUPT_MS);
+      await p;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(stuck.order).toEqual(["interrupt", "close"]);
+    const broken = await midTurn(() => Promise.reject(new Error("not running")));
+    await broken.h.close();
+    expect(broken.order).toEqual(["interrupt", "close"]);
+  });
+
+  it("an idle chat closes at once; only when Studio quits are its background commands stopped", async () => {
+    for (const quit of [false, true]) {
+      const fq = fakeQuery(async function* ({ input }) {
+        await input.next();
+        yield init;
+        yield result;
+        await input.next();
+      });
+      let ended!: () => void;
+      const end = new Promise<void>((r) => (ended = r));
+      const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: (e) => void (e.type === "turn.end" && ended()) });
+      await h.send({ text: "hi" });
+      await end;
+      await h.close({ quit });
+      expect(fq.calls).toMatchObject({ interrupt: quit ? 1 : 0, close: 1 });
+    }
+  });
+});
 
 describe("ClaudeBackend options", () => {
   it("setModel changes model and effort mid-session; no effort clears it (T-132)", async () => {

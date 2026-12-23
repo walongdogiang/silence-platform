@@ -765,6 +765,7 @@ export class SessionManager {
 
   /** Start (or restart, after a rewind) the backend session of `s`. */
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
+    if (this.quitting) return Promise.reject(new Error("Studio is quitting"));
     s.fresh = !resume;
     s.inSync = false;
     // Read now, set once the start worked: a start that fails leaves the old (stale) epoch, so the next
@@ -2511,16 +2512,33 @@ export class SessionManager {
     return summarize(core, external, days);
   }
 
-  /** End every session (core shutting down): pending decisions become deny. */
+  /** Studio quits: `shutdown` ran, nothing starts, runs or is written for a turn any more. */
+  private quitting = false;
+
+  /**
+   * End every CLI, the side ones too, and wait for the log writes under way (Studio quits, T-279). Unlike
+   * `closeSession` it writes nothing about it: a turn cut off here stays open in `chat.jsonl`, as when the core
+   * is killed, so reopening the chat fills it in from the CLI's own history (`backfill`). Never rejects.
+   */
   async shutdown(): Promise<void> {
-    await Promise.all([...this.sessions.values()].map((s) => this.closeSession(s, "core shutdown")));
-    await this.browser.shutdown();
+    this.quitting = true;
+    this.queue.length = 0;
+    const closing: Array<Promise<unknown>> = [this.browser.shutdown()];
+    for (const s of this.sessions.values()) {
+      this.denyPending(s);
+      // A chat still being created has no handle yet.
+      const handles: Array<SessionHandle | undefined> = [s.handle, ...s.children];
+      for (const h of handles) if (h) closing.push(h.close({ quit: true }));
+    }
+    await Promise.allSettled(closing);
+    await this.settle();
   }
 
   // ---- decisions ---------------------------------------------------------------------------
 
   /** The core's answer to one tool call. Any failure is a deny, never an allow. */
   async decide(s: Session, call: ToolCall): Promise<Decision> {
+    if (this.quitting) return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     let d: Decision;
     const gen = s.cardGen; // read before any await: the turn this call belongs to
     try {
@@ -2918,7 +2936,7 @@ export class SessionManager {
       let settled = false;
       const timer = o.timeoutMs ? setTimeout(() => end(new Error(SIDE_TIMEOUT)), o.timeoutMs) : undefined;
       const end = (err?: Error) => {
-        if (settled) return;
+        if (settled || this.quitting) return; // quitting: the hand-off stays open, `backfill` closes it as lost
         settled = true;
         this.sideRuns.set(o.cli, Math.max(0, (this.sideRuns.get(o.cli) ?? 1) - 1));
         if (timer) clearTimeout(timer);
@@ -2948,6 +2966,7 @@ export class SessionManager {
           {
             decide: o.decide,
             emit: (ev) => {
+              if (this.quitting) return;
               if (ev.type === "message" && ev.role === "assistant") {
                 const t = assistantText(ev.content);
                 if (t) last = t;
@@ -2979,7 +2998,7 @@ export class SessionManager {
         )
         .then(async (h) => {
           handle = h;
-          if (settled) return void h.close().catch(() => {});
+          if (settled || this.quitting) return void h.close().catch(() => {});
           // Stop pressed while this CLI was starting: it was not in s.children to be interrupted.
           if (o.abortable && s.aborted) return end(new Error("the other AI was stopped"));
           s.children.add(h);
@@ -3023,6 +3042,7 @@ export class SessionManager {
    * that came first (and a render between the two events) lost the note.
    */
   private finishTurn(s: Session, stop: string): void {
+    if (this.quitting) return;
     void this.o.prs?.turnEnded(s.id).catch(() => undefined);
     if (s.openTurn !== undefined) {
       const turn = s.openTurn;
@@ -3486,6 +3506,7 @@ export class SessionManager {
   // ---- events ------------------------------------------------------------------------------
 
   private onEvent(s: Session, ev: BackendEvent): void {
+    if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
     this.toChat(s, ev);
     const out = this.toClient(s, ev);
     if (out) this.emit(s, out);
