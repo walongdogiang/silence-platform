@@ -240,6 +240,17 @@ describe("classify", () => {
     expect(sh(`cat ${core}/audit.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
   });
 
+  it("a file the adapter marked as the CLI's own is bookkeeping, for a file read, write or edit only (T-255, T-262)", () => {
+    const core = mkdtempSync(path.join(os.tmpdir(), "risk-core-")).replace(/\\/g, "/");
+    const plan = `${core}/agy/antigravity-cli/brain/s1/plan.md`;
+    const codes = (tool: string, args: Record<string, unknown>, own = true) => classify(tool, args, ctx(ws(), { coreDir: core, ...(own ? { ownFile: true } : {}) })).codes;
+    for (const tool of ["read", "write", "edit"]) expect(codes(tool, { path: plan }), tool).toEqual(["INTERNAL"]);
+    expect(codes("write", { path: plan }, false)).toContain("POLICY_TAMPER");
+    expect(codes("shell", { command: `echo x > ${plan}` })).toContain("POLICY_TAMPER");
+    expect(codes("grep", { path: plan })).toContain("FS_OUTSIDE_WS");
+    expect(codes("mcp__x__write", { path: plan })).toEqual(["MCP_CALL"]);
+  });
+
   it("MCP is ask unless read-only", () => {
     const dir = ws();
     expect(classify("mcp__gh__create_issue", {}, ctx(dir)).tier).toBe("ask");

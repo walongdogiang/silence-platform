@@ -102,6 +102,11 @@ export interface ToolCall {
   parentCallId?: string;
   /** Not from the model: a check the core runs after a turn (`verify`) or a hook (`hook`). */
   origin?: "verify" | "hook";
+  /**
+   * The file in `args.path` is the CLI's own for this chat, used without a card: agy's plan, the description of a core tool
+   * (T-255, T-262). Set by the adapter from the call it checked, never from what the model wrote.
+   */
+  ownFile?: true;
   cwd: string;
 }
 
