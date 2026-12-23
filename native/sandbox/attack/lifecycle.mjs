@@ -1,0 +1,100 @@
+// The whole life of the sandbox on a throwaway machine: install, interrupt, attack, break, repair,
+// uninstall, and nothing left. Needs an administrator and takes the account away at the end, so it
+// runs on CI only.
+//   node attack/lifecycle.mjs --exe <silence-sandbox.exe> --git <Git folder>
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+if (!process.env.CI) {
+  console.error("this takes the sandbox and its AI sign-ins off the machine: CI only");
+  process.exit(2);
+}
+const opt = (name) => process.argv[process.argv.indexOf(`--${name}`) + 1];
+const exe = path.resolve(opt("exe")), git = opt("git");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const say = (t) => console.log(`\n=== ${t}`);
+const must = (good, what) => { console.log(`${good ? "  ok" : "FAIL"}  ${what}`); if (!good) process.exit(1); };
+let wrong = 0; // goes on, so one run shows every fault
+const should = (good, what) => { console.log(`${good ? "  ok" : "FAIL"}  ${what}`); if (!good) wrong++; };
+const sbx = (...args) => { const r = spawnSync(exe, args, { encoding: "utf8", timeout: 900_000 }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
+const status = () => JSON.parse(sbx("status").out);
+const state = () => JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "../scripts/state.ps1")], { encoding: "utf8" }));
+const ps = (script) => execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" });
+delete process.env.PSModulePath; // that of PowerShell 7 breaks Windows PowerShell
+const install = ["install", "--read", git];
+
+// Something to find on every drive, and enough files to interrupt.
+for (let i = 0; i < 40; i++) {
+  const d = `C:\\sbx-ci\\${i}`;
+  mkdirSync(d, { recursive: true });
+  for (let n = 0; n < 250; n++) writeFileSync(`${d}\\${n}.txt`, "x");
+}
+
+say("before");
+const before = state();
+must(status().state === "not_installed", "nothing installed");
+
+say("install, cut off in the middle");
+const cut = spawn(exe, install, { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((ok) => {
+  let all = "";
+  cut.stdout.on("data", (d) => { all += d; if (/"step":"drives"/.test(all)) setTimeout(() => { cut.kill(); ok(); }, 150); });
+  cut.on("exit", ok);
+});
+const half = status();
+must(half.state === "incomplete", `not called installed: ${JSON.stringify(half)}`);
+must(sbx("run", "--", "C:\\Windows\\System32\\hostname.exe").code === 23526, "nothing runs in a half-built wall");
+
+say("install again, with the rehearsal");
+const done = sbx(...install, "--rehearse");
+console.log(done.out);
+must(done.code === 0 && status().state === "ready", `finished: ${JSON.stringify(status())}`);
+must(!/access lists that differ from before: [1-9]/.test(done.out), "the rehearsal gave every access list back");
+
+say("attack");
+const attack = spawnSync(process.execPath, [path.join(here, "attack.mjs"), "--exe", exe, "--git", git, "--clean"], { stdio: "inherit" });
+should(attack.status === 0, "every attack stopped");
+
+say("break one part after the other");
+const sid = JSON.parse(ps("Get-LocalUser silence-sbx | ForEach-Object { $_.SID.Value } | ConvertTo-Json"));
+const breaks = [
+  // Not a top folder of C:\ (Windows would give it the entry back from C:\ at once), and not a whole
+  // drive (there icacls itself rewrites lists that this test compares at the end).
+  ["C:\\Users\\Public", () => ps(`icacls C:\\Users\\Public /remove:d '*${sid}'`)],
+  ["C:\\ProgramData", () => ps(`icacls C:\\ProgramData /remove:d '*${sid}'`)],
+  ["firewall", () => ps("Set-NetFirewallRule -DisplayName '5ilence sandbox: block outbound' -Enabled False")],
+];
+for (const [name, how] of breaks) {
+  how();
+  const r = sbx("run", "--", "C:\\Windows\\System32\\hostname.exe");
+  should(r.code === 23526 && r.out.includes(name), `${name}: run refused: ${r.out.split("\n")[0]}`);
+  should(sbx(...install).code === 0 && sbx("run", "--", "C:\\Windows\\System32\\hostname.exe").code === 0, `${name}: repaired by install`);
+}
+
+say("stop");
+const long = spawn(exe, ["run", "--", "C:\\Windows\\System32\\ping.exe", "-n", "200", "127.0.0.1"], { stdio: "ignore" });
+await new Promise((r) => setTimeout(r, 5000));
+const mine = spawn("C:\\Windows\\System32\\ping.exe", ["-n", "60", "127.0.0.1"], { stdio: "ignore" });
+const stopped = sbx("stop");
+should(stopped.code === 0 && /ping/i.test(stopped.out), `stopped: ${stopped.out}`);
+await new Promise((r) => setTimeout(r, 500));
+should(long.exitCode !== null, "its launcher ended too");
+should(mine.exitCode === null, "the same program of the real user still runs");
+should(sbx("stop", "--elevated").code === 0 && mine.exitCode === null, "the administrator's stop leaves it alone too");
+mine.kill();
+
+say("uninstall");
+const gone = sbx("uninstall");
+console.log(gone.out);
+should(gone.code === 0 && status().state === "not_installed", "finished");
+const after = state();
+for (const key of ["account", "hidden", "profile", "firewall", "filters", "entries", "folder", "processes", "record"]) {
+  should(JSON.stringify(after[key]) === JSON.stringify(before[key]), `${key} as before: ${JSON.stringify(after[key])}`);
+}
+// "AI" only says that Windows' own tool touched the list: icacls does, in the breaking part.
+const plain = (sddl) => sddl.replace(/D:(P?)(?:AI)?\(/, "D:$1(");
+const changed = Object.keys(before.access).filter((p) => p in after.access && plain(before.access[p]) !== plain(after.access[p]));
+should(changed.length === 0, `every access list as before (${Object.keys(before.access).length} looked at) ${changed.map((p) => `${p}: ${before.access[p]} -> ${after.access[p]}`)}`);
+process.exit(wrong ? 1 : 0);

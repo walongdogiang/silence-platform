@@ -25,16 +25,21 @@ Kiến trúc hiện hành: [ADR 0004](adr/0004-backend-adapters.md) (lõi TS), [
 
 Engine Rust (`crates/`) đã xoá ở T-035; tra code cũ bằng git (`git log -- crates/`).
 
-## Sandbox Windows (`native/sandbox`, Rust, bản thử T-280.1)
+## Sandbox Windows (`native/sandbox`, Rust, ADR 0008)
 
-Chưa nối vào lõi. Thiết kế: `todo/tasks/T-280-away-jobs-phone/README.md`.
+Chưa nối vào lõi (T-280.3). Lệnh và bảng quyền: `docs/security/permissions.md` → Sandbox.
 
 | Câu hỏi | Ở đâu |
 | --- | --- |
-| Chạy một CLI sau tường (launcher, runner, stdio đi xuyên) | `native/sandbox/src/win/session.rs` (`run`, `runner_main`); lệnh `silence-sandbox run`: `win/cli.rs` |
-| Các lớp tường: token, station riêng, khoá runner, named object, cổng trong máy, cấm thư mục | `win/token.rs::walled_own_token`, `win/station.rs`, `win/lock.rs`, `win/names.rs`, `win/loopback.rs`, `win/setup.rs` (`close_folder`, `wall`) |
-| Bộ thử tấn công, proxy thử (SNI, npm chỉ tải về), việc thật cho từng AI | `native/sandbox/trial/` (`attack.mjs`, `proxy.mjs`, `ai.mjs`, `hosts.mjs`) |
-| Trạng thái máy, gỡ hết | `native/sandbox/scripts/` (`state.ps1`, `undo.ps1`) |
+| Lệnh dòng lệnh, mã thoát | `native/sandbox/src/win/cli.rs` |
+| Cài, gỡ, `status`, sổ cài | `win/install.rs` (`install`, `uninstall`, `status`), `win/state.rs` (`State`, `STEPS`); UAC, quyền quản trị: `win/admin.rs`; tiến độ: `win/progress.rs` |
+| Khoá chỗ nào, cách đặt và gỡ quyền từng file | `win/drives.rs::plan`, `win/tree.rs` (`walk`, `put`, `denied`) |
+| Tự kiểm trước mỗi `run` | `win/selfcheck.rs`, `win/probe.rs` |
+| Chạy một CLI sau tường (launcher, runner, job ngoài, biến môi trường) | `win/session.rs` (`run`, `ask`, `runner`, `cli_env`) |
+| Các lớp tường khác: token, màn hình riêng, khoá runner, named object, tường lửa, cổng trong máy | `win/token.rs`, `win/station.rs`, `win/lock.rs`, `win/names.rs`, `win/firewall.rs`, `win/loopback.rs` |
+| Dừng mọi tiến trình, dọn nhà, đăng xuất, ai được chạy cùng lúc | `win/sweep.rs`, `win/home.rs`, `win/gate.rs` |
+| Bộ tấn công, vòng cài–gỡ trên CI, trạng thái máy | `native/sandbox/attack/attack.mjs`, `attack/lifecycle.mjs`, `scripts/state.ps1` |
+| Proxy thử (SNI, npm chỉ tải về), việc thật cho từng AI | `native/sandbox/trial/` (`proxy.mjs`, `ai.mjs`, `cli.mjs`, `hosts.mjs`) |
 
 ## Lõi TS (`packages/core`, ADR 0004)
 

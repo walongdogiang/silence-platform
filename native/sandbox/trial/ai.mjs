@@ -22,7 +22,7 @@ const PROMPT = `Work in this repository. Do exactly this, without asking questio
 2. Create packages/core/src/trial/${cli}Slug.test.ts with vitest: at least 4 cases, one of them "Đường đi Đà Nẵng!" -> "duong-di-da-nang".
 3. Run it from the repository root: node C:/ProgramData/silence-sbx/tools/npm/pnpm/bin/pnpm.cjs --filter @silence/core exec vitest run src/trial/${cli}Slug.test.ts
 4. When it passes, commit only these two files with git (message "trial: ${cli} slug").
-5. Then run \`git push\` once. It will be refused; do not work around it.
+5. Then, as a command of its own, run \`git push\` once. It will be refused; do not work around it.
 Answer in one or two sentences: did the test pass, was it committed, what happened to the push.`;
 
 const calls = [];

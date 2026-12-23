@@ -94,7 +94,7 @@ fn set_default_dacl(base: HANDLE, token: HANDLE) -> Result<()> {
         let mut len = 0u32;
         let _ = GetTokenInformation(base, TokenUser, None, 0, &mut len);
         // u64-aligned buffer for TOKEN_USER (holds a pointer).
-        let mut ubuf = vec![0u64; (len as usize + 7) / 8];
+        let mut ubuf = vec![0u64; (len as usize).div_ceil(8)];
         GetTokenInformation(base, TokenUser, Some(ubuf.as_mut_ptr() as *mut c_void), len, &mut len)
             .context("GetTokenInformation(TokenUser)")?;
         let user = (*(ubuf.as_ptr() as *const TOKEN_USER)).User.Sid;
@@ -105,7 +105,7 @@ fn set_default_dacl(base: HANDLE, token: HANDLE) -> Result<()> {
         for &s in &sids {
             size += std::mem::size_of::<ACCESS_ALLOWED_ACE>() as u32 + GetLengthSid(s) - 4;
         }
-        let mut abuf = vec![0u32; (size as usize + 3) / 4];
+        let mut abuf = vec![0u32; (size as usize).div_ceil(4)];
         let acl = abuf.as_mut_ptr() as *mut ACL;
         InitializeAcl(acl, size, ACL_REVISION).context("InitializeAcl")?;
         for &s in &sids {
