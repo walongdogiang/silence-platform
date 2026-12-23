@@ -104,9 +104,9 @@ Lõi push commit đã gộp từ repo chính sau khi quét bí mật trong commi
 
 ### 11. Điện thoại
 - Điện thoại **chỉ mở được việc trong sandbox**, ở dự án user đã bật "cho phép giao từ điện thoại". Không mở chat thường, không Bypass. Studio có công tắc tắt riêng quyền nhắn chat thường từ điện thoại, mặc định tắt khi bật việc vắng mặt.
-- RPC từ xa mới: `job.projects`, `job.start`, `job.list`, `job.get` (tiến độ, tóm tắt), `job.diff` (diff từng file, đã che bí mật), `job.stop`, `job.resume`, `job.approve`.
+- RPC từ xa: `job.list`, `job.get`, `job.diff` (đã che bí mật), `job.stop` xong ở .10; còn `job.projects`, `job.start`, `job.resume`, `job.approve`.
 - `job.approve` cần mã PIN: lõi giữ hash scrypt, sai 5 lần thì khoá tới khi mở lại ở Studio. Token ghép máy không đủ để duyệt.
-- Thông báo: Web Push gửi từ lõi, nội dung chỉ "Việc xong / cần bạn / lỗi". Cần service worker (app hiện chưa có), HTTPS của `tailscale serve` (T-017) và app cài lên màn hình chính.
+- Thông báo: Web Push gửi từ lõi, nội dung chỉ "xong / cần bạn / lỗi" (xong ở .10; cài đặt và hành vi: `docs/frontend/phone.md`).
 - Duyệt thẻ quyền của **chat thường** từ điện thoại vẫn là T-016, làm sau.
 
 ### 12. Đường lui
@@ -121,7 +121,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.2 `silence-sandbox.exe`: cài, gỡ, chạy tiến trình sống lâu, chặn đọc, mạng, bộ thử tấn công · [chi tiết](T-280.2-sandbox-program.md)
 - [x] T-280.3 Lát mỏng, phần lõi: chạy trọn một việc với Claude, mã vào sandbox → AI làm → kiểm → ra một commit · [chi tiết](T-280.3-first-away-job.md)
 - [x] T-280.9 Lát mỏng, màn Studio: giao việc, xem tiến độ, xem kết quả · [chi tiết](T-280.9-studio-job-screen.md)
-- [ ] T-280.10 Điện thoại, phần xem: tiến độ, kết quả, dừng việc, thông báo đẩy "xong / cần bạn / lỗi" · [chi tiết](T-280.10-phone-watch-job.md) · blocked-by: T-280.9
+- [x] T-280.10 Điện thoại, phần xem: tiến độ, kết quả, dừng việc, thông báo đẩy "xong / cần bạn / lỗi" · [chi tiết](T-280.10-phone-watch-job.md)
 - [ ] T-280.4 Chạy bền: ngân sách, chờ quota, làm tiếp sau khởi động lại, dọn sau việc, kho gói phía proxy
 - [ ] T-280.5 Hai CLI còn lại
 - [ ] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp · blocked-by: T-280.4

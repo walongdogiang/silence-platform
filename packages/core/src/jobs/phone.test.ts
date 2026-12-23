@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { phoneDiff, phoneJob, phoneSummary, phoneText } from "./phone.js";
+import type { JobRecord, JobSummary } from "./types.js";
+
+// Put together here so that no key-shaped text is in the repo.
+const PW = "hunter2" + "hunter2";
+const BEGIN = `-----${"BEGIN"} PRIVATE KEY-----`;
+const END = `-----${"END"} PRIVATE KEY-----`;
+const BODY = Array.from({ length: 4 }, (_, i) => `FakeBody0NotAKey+/${i}`.repeat(4).slice(0, 64));
+
+describe("phoneText", () => {
+  it.each([
+    `"password": "${PW}"`,
+    `\\"password\\": \\"${PW}\\"`,
+    `password: ${PW}`,
+    `DB_PASS=${PW}`,
+    `AWS_SECRET_ACCESS_KEY=${PW}`,
+    `SECRET_KEY = "${PW}"`,
+    `apiKey: '${PW}',`,
+    `Server=db;Password=${PW};`,
+    `<add><dbPassword>${PW}</dbPassword></add>`,
+    `postgres://app:${PW}@db.local/shop`,
+    `redis://:${PW}@db.local`,
+    `use ${"sk_"}live_${PW}${PW} here`,
+    `${"xox"}b-1234567890-${PW}`,
+    `password:\n  ${PW}`,
+  ])("masks %s", (text) => {
+    const out = phoneText(text);
+    expect(out).toContain("[REDACTED]");
+    expect(out).not.toContain(PW);
+    expect(out.split("\n")).toHaveLength(text.split("\n").length);
+  });
+
+  it.each(["https://example.com:8080/a@b", "const rows = rows.map(line)", "compass: northwest-by-north", "pnpm test passes: everything works", "token: string", "Sửa mật khẩu ở màn Settings"])("leaves %s", (text) => {
+    expect(phoneText(text)).toBe(text);
+  });
+
+  it("is quick on one long line", () => {
+    const t = Date.now();
+    phoneText(`${"tokenpass".repeat(40_000)} ${"a:".repeat(20_000)}`);
+    expect(Date.now() - t).toBeLessThan(3000);
+  });
+});
+
+const head = "diff --git a/x b/x\nindex 1111111..2222222 100644\n--- a/x\n+++ b/x\n";
+const signs = (d: string) => d.split("\n").map((l) => l[0] ?? "");
+
+describe("phoneDiff", () => {
+  it("gives a diff without secrets as it is", () => {
+    const d = `${head}@@ -1,2 +1,2 @@\n a\n-b\n+c\n`;
+    expect(phoneDiff(d)).toEqual({ diff: d });
+  });
+
+  it("masks a key of many lines, a value on the next line and both sides, and keeps every line", () => {
+    const d = `${head}@@ -1,3 +1,${4 + BODY.length + 2} @@ password = "${PW}"\n password:\n-  ${PW}\n+  ${PW}x\n+${BEGIN}\n${BODY.map((l) => `+${l}\n`).join("")}+${END}\n+plain\n end\n`;
+    const out = phoneDiff(d);
+    expect(out.masked).toBe(true);
+    expect(out.diff).not.toContain(PW);
+    expect(out.diff).not.toContain("NotAKey");
+    expect(out.diff).toContain("\n+plain\n end\n");
+    expect(signs(out.diff)).toEqual(signs(d));
+  });
+
+  it("masks the middle of a key", () => {
+    const d = `${head}@@ -5,3 +5,3 @@\n ${BODY[0]}\n-${BODY[1]}\n+${BODY[2]}\n ${BODY[3]}\n\\ No newline at end of file\n`;
+    const out = phoneDiff(d).diff;
+    expect(out).not.toContain("NotAKey");
+    expect(signs(out)).toEqual(signs(d));
+  });
+
+  it("does not take a line of the file for the end of a hunk", () => {
+    const d = `${head}@@ -1,3 +1,1 @@\n---- a\n-@@ -1 +1 @@\n password=${PW}\n`;
+    expect(phoneDiff(d).diff).toBe(d.replace(`password=${PW}`, "[REDACTED]"));
+  });
+});
+
+const rec = {
+  v: 1, id: "j1", root: "C:\\Users\\me\\shop", project: "shop", title: `Use password=${PW}`, goal: "g", criteria: [{ text: "c", met: true, note: `token: ${PW}` }], state: "needs_you", step: "cleaning", created_at: "2026-12-23T08:00:00.000Z", ended_at: "2026-12-23T09:00:00.000Z",
+  base: "abc", git_dir: "C:\\Users\\me\\shop\\.git", reason: "question", detail: `Is "password": "${PW}" right?`, summary: "s", account: "me@example.com", refused: 2, usage: { input: 1, output: 2, usd: 3 },
+  checks: { state: "passed", stale: true, tree: "t", changed: ["snap"], results: [{ command: "pnpm test", ok: true, ms: 1, output: `password=${PW}` }] },
+  result: { ref: "refs/silence/jobs/j1", commit: "c1", finished: false, ignored: ["dist/a"], files: Array.from({ length: 400 }, (_, i) => ({ path: `f${i}`, change: "added", added: 1, removed: 0 })) },
+} as unknown as JobRecord;
+
+describe("phoneJob", () => {
+  const events = Array.from({ length: 60 }, (_, i) => ({ ts: "t", kind: "say" as const, text: `${i} ${"x".repeat(990)} password=${PW}` }));
+  const got = phoneJob({ job: rec, events, watch: [{ path: "scripts/a.ps1", why: "runs" }] });
+
+  it("sends chosen fields, masked", () => {
+    const all = JSON.stringify(got);
+    for (const no of [PW, "me@example.com", "Users", "refs/silence", '"base"', '"usage"', '"tree"', '"v"']) expect(all, no).not.toContain(no);
+    expect(got.job).toMatchObject({ id: "j1", reason: "question", refused: 2, checks: { state: "passed", stale: true, changed: ["snap"] }, result: { finished: false, total: 400, ignored: ["dist/a"] } });
+    expect(got.watch).toEqual([{ path: "scripts/a.ps1", why: "runs" }]);
+  });
+
+  it("cuts long lists, and texts only after masking", () => {
+    expect(got.job.result!.files).toHaveLength(300);
+    expect(got.events).toHaveLength(40);
+    expect(got.events[0]!.text.length).toBe(1001);
+    expect(got.events[0]!.text).not.toContain("hunter2");
+  });
+
+  it("does the same for a line of the list", () => {
+    const { goal: _g, summary: _s, checks: _c, result: _r, ...rest } = rec;
+    expect(phoneSummary({ ...rest, checks: "passed", result: { ref: "r", commit: "c", finished: true, files: 2 } } as JobSummary)).toEqual({
+      id: "j1", project: "shop", title: "Use [REDACTED]", state: "needs_you", step: "cleaning", reason: "question", created_at: rec.created_at, ended_at: rec.ended_at, checks: "passed", result: { finished: true, files: 2 },
+    });
+  });
+});

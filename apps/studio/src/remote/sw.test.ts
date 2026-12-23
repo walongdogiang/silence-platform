@@ -1,0 +1,67 @@
+// The service worker as the browser runs it (T-280.10): a plain script with `self`.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vitest";
+
+const CODE = readFileSync(fileURLToPath(new URL("./public/sw.js", import.meta.url)), "utf8");
+
+function worker(open: Array<{ postMessage: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn> }> = [], net: () => Promise<unknown> = async () => new Response("app")) {
+  const on: Record<string, (e: unknown) => void> = {};
+  const self = {
+    addEventListener: (name: string, fn: (e: unknown) => void) => void (on[name] = fn),
+    skipWaiting: vi.fn(),
+    registration: { showNotification: vi.fn(async () => {}) },
+    clients: { claim: vi.fn(async () => {}), matchAll: vi.fn(async () => open), openWindow: vi.fn(async () => null) },
+  };
+  runInNewContext(CODE, { self, fetch: net, Response });
+  const fire = async (name: string, e: Record<string, unknown>) => {
+    let work: unknown;
+    on[name]!({ waitUntil: (p: unknown) => (work = p), respondWith: (p: unknown) => (work = p), ...e });
+    return (await work) as Response | undefined;
+  };
+  return { self, fire };
+}
+
+describe("service worker of the phone app", () => {
+  it.each([
+    ["done", "Away job done."],
+    ["need", "Away job needs you."],
+    ["fail", "Away job failed."],
+    ["constructor", "There is news about an away job."],
+  ])("shows a notice for %s", async (what, body) => {
+    const { self, fire } = worker();
+    await fire("push", { data: { text: () => what } });
+    expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body, renotify: true, tag: "away-job" }));
+  });
+
+  it("shows something even for a message without text", async () => {
+    const { self, fire } = worker();
+    await fire("push", { data: null });
+    expect(self.registration.showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the app that is open, else opens it at the jobs", async () => {
+    const close = vi.fn();
+    const app = { postMessage: vi.fn(), focus: vi.fn(async () => {}) };
+    const a = worker([app]);
+    await a.fire("notificationclick", { notification: { close } });
+    expect(app.postMessage).toHaveBeenCalledWith({ open: "jobs" });
+    expect(app.focus).toHaveBeenCalled();
+    expect(a.self.clients.openWindow).not.toHaveBeenCalled();
+    const b = worker();
+    await b.fire("notificationclick", { notification: { close } });
+    expect(b.self.clients.openWindow).toHaveBeenCalledWith("./#jobs");
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it("says why the app cannot be opened, and leaves everything else to the network", async () => {
+    const page = { request: { mode: "navigate" } };
+    const text = async (net: () => Promise<unknown>) => (await worker([], net).fire("fetch", page))!.text();
+    expect(await text(async () => new Response("app"))).toBe("app");
+    expect(await text(async () => new Response("no", { status: 404 }))).toBe("no");
+    expect(await text(async () => Promise.reject(new TypeError("offline")))).toContain("Tailscale is off");
+    expect(await text(async () => new Response("bad gateway", { status: 502 }))).toContain("5ilence is closed");
+    expect(await worker().fire("fetch", { request: { mode: "cors" } })).toBeUndefined();
+  });
+});

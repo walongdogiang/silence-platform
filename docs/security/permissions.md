@@ -323,7 +323,8 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
 - **Lệnh kiểm** (`jobs/checks.ts`): từ `~/.silence/projects/<repo>/verify.yaml`, không có thì từ `.silence/verify.yaml` ở **commit gốc**, chạy trong sandbox nên không hỏi duyệt. Không lệnh nào chạy thì kết quả ghi `unchecked`, không phải xanh.
 - **Một việc một lúc trên cả máy:** giữ cổng 47616. `stop` và `clean` ở đầu và cuối việc; `clean` cuối chỉ chạy khi file đã ra ngoài. Lấy không ra (tường hỏng, có repo lồng) thì file ở lại sandbox, việc sau thử cứu trước.
 - Cấu hình Claude của dự án phải đã được duyệt như với chat; đang sửa dở thì không giao được.
-- RPC `job.*` chỉ nhận client trong máy; điện thoại chưa gọi được (T-280.7).
+- **Điện thoại** (T-280.10) chỉ xem và dừng: `job.list`, `job.get`, `job.diff`, `job.stop` (audit `remote`). Giao việc, tạo nhánh, bỏ việc chỉ nhận client trong máy. Thứ gửi đi do `jobs/phone.ts` dựng từ danh sách field được phép, che bí mật cả trong câu lỗi; file tên như `.env` không gửi nội dung. Mật khẩu không theo mẫu nào vẫn lọt.
+- **Thông báo đẩy** (`push/`): đi qua máy chủ của Google hoặc Apple, đã mã hoá, chỉ một trong bốn chữ (xong, cần bạn, lỗi, thử). Địa chỉ gửi do điện thoại đưa nên lõi chỉ nhận máy chủ đẩy của trình duyệt, không theo chuyển hướng. `push.json` trong dữ liệu lõi giữ khoá gửi: ai đọc được thì gửi được thông báo giả tới điện thoại, không đọc được gì.
 
 **Rủi ro còn lại:**
 

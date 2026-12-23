@@ -1,20 +1,20 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
-import { done, fakeClaude, fakeSandbox, git, IDLE_CLAUDE, repoWith } from "./jobs.testkit.js";
+import { type AiScript, done, fakeClaude, fakeSandbox, git, IDLE_CLAUDE, repoWith } from "./jobs.testkit.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 
-function core(fake = true) {
+function core(fake = true, script: AiScript = [(t) => (t.write("a.txt", "two\n"), done())]) {
   const f = fakeSandbox();
   writeFileSync(path.join(f.root, "claude.mjs"), IDLE_CLAUDE);
   const claude = path.join(f.base, "claude.exe");
   writeFileSync(claude, "x");
-  const ai = fakeClaude([(t) => (t.write("a.txt", "two\n"), done())]);
+  const ai = fakeClaude(script);
   const c = createCoreWithSessions({
     host: "test",
     dataDir: f.dataDir,
@@ -66,12 +66,48 @@ describe("job.*", () => {
     expect(e).toMatchObject({ data: { problems: [{ code: "sandbox_missing" }] } });
   });
 
-  it("is closed to remote clients", async () => {
-    const { c, root } = core();
+  it("lets the phone look and stop, with secrets masked, and nothing else", async () => {
+    const secret = "hunter2" + "hunter2";
+    let go!: () => void;
+    const held = new Promise<void>((r) => (go = r));
+    const { c, f, client, root } = core(true, [async (t) => (t.write("a.txt", `"password": "${secret}"\n`), t.write(".env", "PIN=1\n"), await held, done())]);
     const [a, b] = memoryPair();
     c.server.attach(b, { origin: "remote", allow: REMOTE_ALLOW });
     const phone = new RpcClient(a);
-    for (const m of ["job.check", "job.start", "job.list", "job.get", "job.diff", "job.branch", "job.stop", "job.discard"]) await expect(phone.call(m, { workspace: root, id: "x" }), m).rejects.toThrow();
+    const heard: string[] = [];
+    phone.onNotification((m) => heard.push(m));
+    for (const m of ["job.check", "job.start", "job.branch", "job.discard"]) await expect(phone.call(m, { workspace: root, id: "x", name: "n" }), m).rejects.toMatchObject({ code: -32011 });
+    const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: `Use password=${secret}`, criteria: ["works"] });
+
+    const list = await phone.call("job.list");
+    expect(list).toEqual({ jobs: [expect.objectContaining({ id, state: "running", title: "Use [REDACTED]" })] });
+    await vi.waitFor(async () => expect(((await phone.call("job.get", { id })) as { job: { step: string } }).job.step).toBe("working"), { timeout: 60_000, interval: 200 });
+    go();
+    await vi.waitFor(async () => expect(((await phone.call("job.get", { id })) as { job: { state: string } }).job.state).toBe("done"), { timeout: 100_000, interval: 200 });
+
+    const got = await phone.call<{ job: { result: { files: Array<{ path: string }> } } }>("job.get", { id });
+    const files = got.job.result.files.map((x) => x.path);
+    expect(files.sort()).toEqual([".env", "a.txt"]);
+    const at = (name: string) => got.job.result.files.findIndex((x) => x.path === name);
+    expect(await phone.call("job.diff", { id, index: at(".env") })).toEqual({ secret_file: true });
+    expect(await phone.call("job.diff", { id, index: at("a.txt") })).toEqual({ diff: expect.stringContaining('+"password": [REDACTED]') as string, masked: true });
+    expect(await client.call("job.diff", { id, index: at("a.txt") }), "Studio sees it").toEqual({ diff: expect.stringContaining(secret) as string });
+    for (const x of [list, got]) for (const no of [secret, "me@example.com", '"root"', '"git_dir"']) expect(JSON.stringify(x), no).not.toContain(no);
+    await expect(phone.call("job.get", { id: "nope" })).rejects.toThrow("no such job");
+    expect(await phone.call("job.stop", { id })).toEqual({ stopping: false });
+    await vi.waitFor(() => expect(readFileSync(path.join(f.dataDir, "audit.jsonl"), "utf8")).toContain('"job.stop"'));
+    expect(heard, "nothing is pushed over the socket").toEqual([]);
+  });
+
+  it("stops a running job for the phone", async () => {
+    const { c, client, root } = core(true, [() => new Promise<string>(() => {})]);
+    const [a, b] = memoryPair();
+    c.server.attach(b, { origin: "remote", allow: REMOTE_ALLOW });
+    const phone = new RpcClient(a);
+    const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: "g", criteria: ["c"] });
+    await vi.waitFor(async () => expect(((await phone.call("job.get", { id })) as { job: { step: string } }).job.step).toBe("working"), { timeout: 60_000, interval: 200 });
+    expect(await phone.call("job.stop", { id })).toEqual({ stopping: true });
+    await vi.waitFor(async () => expect(((await phone.call("job.get", { id })) as { job: { state: string } }).job.state).toBe("stopped"), { timeout: 60_000, interval: 200 });
   });
 
   it("never touches the installed sandbox from a test core", async () => {

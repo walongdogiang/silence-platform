@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.28";
+export const PROTOCOL_VERSION = "0.1.29";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -570,7 +570,7 @@ export type AccountsLoginEvent = { cli: CliId; login_id: string } & ({ status: "
 /** Error `data.code` of a refused `accounts.*` call. */
 export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in";
 
-// ---- Away jobs (T-280.3): local clients only. One job at a time; the AI works in the Windows sandbox, the core runs the checks ----
+// ---- Away jobs (T-280.3): local clients; what the phone gets is further down. One job at a time; the AI works in the Windows sandbox, the core runs the checks ----
 
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
@@ -617,3 +617,23 @@ export type JobDiscardParams = { id: string; leftovers_only?: boolean };
 /** `kept_ref`: the project's folder is not there any more, so the result stays in its repository under this ref. */
 export type JobDiscardResult = { ok: true; kept_ref?: string };
 export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; gone: true };
+
+// ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
+// Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.
+
+export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing"> & { result?: { finished: boolean; files: number } };
+export type PhoneJobListResult = { jobs: PhoneJobSummary[] };
+/** `result.files`: the first 300 of `total`; the place in the list is the `index` of `job.diff`. */
+export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch"> & { total: number } };
+/** `events`: the last 40, each cut at 1000 characters. */
+export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[] };
+/** `masked`: something in it is hidden, line for line. `secret_file`: a file such as `.env`, whose changes stay on the computer. */
+export type PhoneJobDiffResult = { diff: string; masked?: true } | { too_big: true } | { secret_file: true };
+
+/** `push.status { endpoint? }`: `key` = the core's public key for `pushManager.subscribe`; `phone` = who gets the notices, seen from the caller; `gone` = its subscription is dead. */
+export type PushStatusResult = { key: string; phone: "this" | "other" | "none" | "gone" };
+/** `push.subscribe`: `PushSubscription.toJSON()`; takes the place of the phone before. Refused for hosts that are no browser's push service. */
+export type PushSubscribeParams = { subscription: { endpoint: string; keys: { p256dh: string; auth: string } } };
+/** `push.unsubscribe`, `push.test`. */
+export type PushEndpointParams = { endpoint: string };
+export type PushTestResult = { ok: true } | { ok: false; error: string };

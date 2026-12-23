@@ -22,7 +22,7 @@ const ICON: Record<JobTone, ReactNode> = {
   quiet: <Ban size={13} aria-hidden />,
 };
 
-export function JobStatus(props: { job: JobSummary }) {
+export function JobStatus(props: { job: Pick<JobSummary, "state" | "step" | "rescuing"> }) {
   const t = useT();
   const tone = jobTone(props.job);
   return (

@@ -2,7 +2,8 @@
 // `tailscale serve` exposes on the user's tailnet; the same port serves that web app's files (T-015.2). Off by default; listens on 127.0.0.1 only, never the LAN.
 // A client must send the token as a WebSocket subprotocol (`auth.<token>`) next to `silence.v1`; the core
 // keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
-// is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass.
+// is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
+// look and stop (T-280.10), not give one, take its result or throw it away.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -38,6 +39,14 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.abort",
   "session.answer",
   "session.history",
+  "job.list",
+  "job.get",
+  "job.diff",
+  "job.stop",
+  "push.status",
+  "push.subscribe",
+  "push.unsubscribe",
+  "push.test",
 ]);
 
 interface RemoteConfig {

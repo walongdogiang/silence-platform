@@ -47,7 +47,7 @@ Mã tiếp theo: T-296
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao, theo dõi và nhận kết quả ở Studio đã chạy với Claude trong sandbox, tiếp theo là xem và nhận thông báo trên điện thoại · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
+- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, tiếp theo là chạy bền (hết quota, khởi động lại) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
 

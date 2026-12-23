@@ -1,5 +1,5 @@
 // Mask secrets before anything is written to logs (ported from the Rust Engine, removed in T-035).
-import { redactPem } from "./redactPem.js";
+import { masked, redactPem } from "./redactPem.js";
 
 const PATTERNS = [
   /(api[_-]?key|secret|token|password|bearer)\s*[:=]\s*\S{8,}/gi,
@@ -14,9 +14,10 @@ const PATTERNS = [
   /bearer\s+[A-Za-z0-9\-._~+/]+=*/gi,
 ];
 
-export function redact(text: string): string {
-  let out = redactPem(text); // first: `secret: -----BEGIN …` must not lose its BEGIN line to the first pattern
-  for (const re of PATTERNS) out = out.replace(re, "[REDACTED]");
+/** `keepLines`: what is masked keeps its line breaks, so that the text has as many lines as before (a diff, T-280.10). */
+export function redact(text: string, keepLines = false): string {
+  let out = redactPem(text, keepLines); // first: `secret: -----BEGIN …` must not lose its BEGIN line to the first pattern
+  for (const re of PATTERNS) out = out.replace(re, (m) => masked(m, keepLines));
   return out;
 }
 
