@@ -272,7 +272,9 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
 **Tài khoản thật chỉ làm hai loại việc** (`jobs/proc.ts`): mở `silence-sandbox.exe` với biến môi trường tối thiểu, và chạy git trên repo của user hoặc kho riêng của lõi, không hook. Không đọc, ghi hay chạy gì theo đường dẫn trong `home`, `tmp` của sandbox. Tường hỏng (23526) hay sandbox lỗi (23525): thử lại một lần rồi dừng việc, không có đường chạy ra ngoài.
 
 - **Mã vào:** `git bundle` của commit cuối qua stdin; file chưa commit và file bị bỏ qua ở lại.
-- **Mã ra:** bundle đúng một commit qua stdout → kho của lõi (`fsckObjects`, cha phải là commit gốc, không submodule) → repo của user nhận commit cuối bằng một lần fetch, không tag, không hook, không prune. Xem diff bằng `git diff-tree --no-ext-diff --no-textconv`: `git diff` thường của Git cho Windows đưa file PDF, DOC cho chương trình khác đọc.
+- **Mã ra:** bundle đúng một commit qua stdout → kho của lõi (`fsckObjects`, cha phải là commit gốc, không submodule) → repo của user nhận commit cuối bằng một lần fetch, không tag, không hook, không prune. Xem diff chỉ qua `job.diff` (từng file, `git diff-tree --no-ext-diff --no-textconv`): `git diff` thường của Git cho Windows đưa file PDF, DOC cho chương trình khác đọc. Mỗi file một lần gọi, không đoán diff nào của file nào.
+- **Lấy về** (`job.branch`): một nhánh mới tại commit kết quả. Không checkout, không hook, không đè nhánh có sẵn, kể cả tên chỉ khác hoa thường (`Main` và `main` là một trên Windows). Đây là lần ghi thứ hai vào repo của user, chỉ khi user bấm.
+- **File nên đọc trước** (`jobs/watch.ts`): file tự chạy (hook, CI, script, cấu hình agent), liên kết, gói cài, test, cấu hình kiểm; xét theo đường dẫn, không phân biệt hoa thường. Là gợi ý để đọc, không phải danh sách đầy đủ.
 - **Mạng** (`jobs/proxy.ts`): chỉ máy chủ của Claude theo tên đúng từng chữ (so cả tên trong gói TLS đầu, từ chối tên bị giấu), và tải gói từ npm, Electron. Không có đường gửi lên, không ghi gì xuống đĩa.
 - **Lệnh kiểm** (`jobs/checks.ts`): từ `~/.silence/projects/<repo>/verify.yaml`, không có thì từ `.silence/verify.yaml` ở **commit gốc**, chạy trong sandbox nên không hỏi duyệt. Không lệnh nào chạy thì kết quả ghi `unchecked`, không phải xanh.
 - **Một việc một lúc trên cả máy:** giữ cổng 47616. `stop` và `clean` ở đầu và cuối việc; `clean` cuối chỉ chạy khi file đã ra ngoài. Lấy không ra (tường hỏng, có repo lồng) thì file ở lại sandbox, việc sau thử cứu trước.
@@ -282,7 +284,7 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
 **Rủi ro còn lại:**
 
 - Lệnh kiểm chạy trong thư mục AI đã làm: sửa trong `node_modules` hay file bị bỏ qua có thể làm kiểm xanh mà commit thiếu. Kết quả liệt kê file bị bỏ qua (trừ `node_modules`).
-- Gộp kết quả xong thì code của AI chạy bằng tài khoản thật: xem diff trước, nhất là script, hook, cấu hình test.
+- Gộp kết quả xong thì code của AI chạy bằng tài khoản thật: xem diff trước, nhất là script, hook, cấu hình test. Repo dùng thư mục hook trong chính nó (`core.hooksPath`) thì hook mới chạy ngay lúc **đổi sang nhánh**, chưa cần gộp.
 - Việc trước có thể thay file đăng nhập Claude trong sandbox; hồ sơ việc ghi tài khoản Claude báo về.
 - Máy chủ của hãng AI vẫn là đường gửi mã của dự án đang giao.
 

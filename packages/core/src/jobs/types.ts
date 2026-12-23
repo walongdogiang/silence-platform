@@ -38,6 +38,10 @@ export interface JobChecks {
   results: CheckResult[];
   /** Files the checks themselves changed; they are not in the result. */
   changed: string[];
+  /** Tree the checks ran on. */
+  tree?: string;
+  /** The result holds a later state of the files than the one the checks saw. */
+  stale?: boolean;
 }
 
 export interface JobResult {
@@ -48,6 +52,8 @@ export interface JobResult {
   finished: boolean;
   /** Ignored files in the AI's folder besides `node_modules`: checks may have used them, the commit has not. */
   ignored: string[];
+  /** Branch the user made from it. */
+  branch?: string;
 }
 
 export interface JobRecord {
@@ -67,6 +73,8 @@ export interface JobRecord {
   ended_at?: string;
   /** Commit the job started from. */
   base?: string;
+  /** The repository `root` belongs to, which outlives a worktree. */
+  git_dir?: string;
   reason?: JobReason;
   /** More on `reason`: the question, the parts of the wall, git's words. */
   detail?: string;
@@ -86,6 +94,8 @@ export interface JobRecord {
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & {
   checks?: JobChecks["state"];
   result?: Pick<JobResult, "ref" | "commit" | "finished"> & { files: number };
+  /** The core is taking its files out of the sandbox right now. */
+  rescuing?: boolean;
 };
 
 export interface JobEvent {
@@ -117,6 +127,7 @@ export interface JobCheck {
   ready: boolean;
   problems: Array<{ code: JobProblemCode; message: string }>;
   root?: string;
+  git_dir?: string;
   base?: string;
   /** Files whose changes would stay behind. */
   uncommitted: number;

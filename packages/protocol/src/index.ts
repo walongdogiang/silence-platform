@@ -579,30 +579,41 @@ export type JobStep = "preparing" | "copying" | "working" | "checking" | "collec
 export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "quota" | "auth" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
 /** `met` is what the AI says; `JobChecks` is what the core saw. */
 export type JobCriterion = { text: string; met: boolean; note?: string };
-export type JobFileChange = { path: string; change: "added" | "modified" | "deleted"; added: number; removed: number };
-/** `unchecked`: no command ran, so nothing is proven. `changed`: files the checks themselves changed, not in the result. */
-export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[] };
-/** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch. `ignored`: ignored files the checks may have used besides `node_modules`. */
-export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[] };
+/** `symlink`: it is or was a link to somewhere else. `mode`: only its permissions differ. */
+export type JobFileChange = { path: string; change: "added" | "modified" | "deleted"; added: number; removed: number; kind?: "symlink" | "mode" };
+/** `unchecked`: no command ran, so nothing is proven. `changed`: files the checks themselves changed, not in the result. `stale`: the result is a later state of the files than the one checked. */
+export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; tree?: string; stale?: boolean };
+/** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. */
+export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string };
 /** `in_sandbox`: its files could not be taken out yet; the next job tries again, `job.discard { leftovers_only: true }` lets go of them. */
 export type JobRecord = {
-  v: 1; id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string; base?: string;
+  v: 1; id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string; base?: string; git_dir?: string;
   reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; account?: string; refused: number; usage: { input: number; output: number; usd: number };
 };
-export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number } };
+export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; /** Its files are being taken out of the sandbox right now. */ rescuing?: boolean };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
 export type JobProblemCode = "sandbox_missing" | "sandbox_broken" | "git_missing" | "node_missing" | "not_git" | "no_commit" | "shallow" | "partial" | "submodules" | "lfs" | "git_failed" | "config_unapproved" | "config_changed" | "verify_broken" | "busy" | "work_kept";
 export type JobProblem = { code: JobProblemCode; message: string };
 /** `job.check { workspace }`: `uncommitted` = files whose changes stay behind; `checks` = where the check commands come from. */
-export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; base?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };
+export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; git_dir?: string; base?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };
 /** `job.start`: 1–5 criteria. Refused: error with `data.problems: JobProblem[]`. */
 export type JobStartParams = { workspace: string; goal: string; criteria: string[]; title?: string; model?: string; effort?: EffortLevel };
 export type JobStartResult = { id: string };
 /** `job.list`: newest first; the caller gets `job.changed` from then on. */
 export type JobListResult = { jobs: JobSummary[] };
-/** `job.get { id }`: `diff` is cut at 400000 characters (`diff_cut`). */
-export type JobGetResult = { job: JobRecord; events: JobEvent[]; diff?: string; diff_cut?: boolean };
+/** Why a file of a result should be read before taking it; judged by its path, not a complete list. */
+export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "tests" | "check_config" };
+/** `job.get { id }`: `result.branch` only while that branch exists. */
+export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[] };
+/** `job.diff { id, index }`: unified diff of `result.files[index]`; `too_big` over 400000 characters. The only safe way to read it: plain `git diff` may hand the AI's files to other programs. */
+export type JobDiffParams = { id: string; index: number };
+export type JobDiffResult = { diff: string } | { too_big: true };
+/** `job.branch { id, name }`: a new branch at the result's commit; refuses a name that is taken, checks nothing out. */
+export type JobBranchParams = { id: string; name: string };
+export type JobBranchResult = { branch: string };
 /** `job.stop { id }`: its files so far still come out. */
 export type JobStopResult = { stopping: boolean };
 export type JobDiscardParams = { id: string; leftovers_only?: boolean };
+/** `kept_ref`: the project's folder is not there any more, so the result stays in its repository under this ref. */
+export type JobDiscardResult = { ok: true; kept_ref?: string };
 export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; gone: true };
