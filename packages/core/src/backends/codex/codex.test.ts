@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, CoreTool, Decision, StartOptions, ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
-import { CodexBackend, PLAN_TURN_NOTE, sandboxOf, sandboxPolicyOf } from "./index.js";
+import { CodexBackend, PLAN_TURN_NOTE, REFUSED_HEAD, sandboxOf, sandboxPolicyOf } from "./index.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
@@ -156,6 +156,41 @@ describe("CodexBackend approvals go through decide", () => {
     // Unknown item: nothing to judge → decline without asking.
     expect((await srv.request("item/fileChange/requestApproval", { itemId: "zz" })).result).toEqual({ decision: "decline" });
     expect(seen).toHaveLength(2);
+  });
+
+  it("a change refused because the file changed: Codex gets the reason in the running turn, then the decline (T-274)", async () => {
+    const { h, srv, seen } = await open({ mode: "agent" }, async () => ({ action: "deny", reason: "a.ts was changed; read it again", retry: true }));
+    const order: string[] = [];
+    srv.handlers.set("turn/steer", async () => {
+      await tick();
+      order.push("steer taken");
+      return { turnId: "tu1" };
+    });
+    await h.send({ text: "go" });
+    srv.notify("item/started", { item: { type: "fileChange", id: "f1", changes: [{ path: "a.ts", kind: { type: "update", move_path: "c.ts" }, diff: "" }, { path: "b.ts", kind: { type: "add" }, diff: "" }] } });
+    await tick();
+    const res = await srv.request("item/fileChange/requestApproval", { itemId: "f1" });
+    order.push("answered");
+    expect(res.result).toEqual({ decision: "decline" });
+    expect(order).toEqual(["steer taken", "answered"]);
+    expect(srv.sent("turn/steer").map((m) => m.params)).toEqual([{ threadId: "th1", expectedTurnId: "tu1", input: [{ type: "text", text: `${REFUSED_HEAD} a.ts was changed; read it again` }] }]);
+    // Codex applies the patch only after all its cards, so each call names every file of it.
+    expect(seen[0]!.alsoWrites).toEqual(["a.ts", "c.ts", "b.ts"]);
+  });
+
+  it("Codex does not take that reason: the turn is stopped, so the old patch cannot come again; a plain refusal sends nothing (T-274)", async () => {
+    const answers: Decision[] = [{ action: "deny", reason: "changed", retry: true }, { action: "deny", reason: "no" }];
+    const { h, srv, seen } = await open({ mode: "agent" }, async () => answers.shift()!);
+    srv.handlers.set("turn/steer", () => {
+      throw new Error("no active turn");
+    });
+    await h.send({ text: "go" });
+    srv.notify("item/started", { item: { type: "fileChange", id: "f1", changes: [{ path: "a.ts", kind: { type: "update" }, diff: "" }] } });
+    await tick();
+    expect((await srv.request("item/fileChange/requestApproval", { itemId: "f1" })).result).toEqual({ decision: "cancel" });
+    expect((await srv.request("item/fileChange/requestApproval", { itemId: "f1" })).result).toEqual({ decision: "decline" });
+    expect(srv.sent("turn/steer")).toHaveLength(1);
+    expect(seen[0]).not.toHaveProperty("alsoWrites");
   });
 
   it("sandbox widening is never granted; unknown requests get a JSON-RPC error", async () => {
@@ -442,6 +477,8 @@ describe("CodexBackend model and effort (T-132)", () => {
               { type: "agentMessage", id: "msg_1", text: "Looking." },
               { type: "commandExecution", id: "exec-1", command: "\"powershell.exe\" -Command 'git status'", status: "completed", exitCode: 0 },
               { type: "fileChange", id: "fc-1", status: "completed", changes: [{ path: "a.ts", kind: { type: "update" }, diff: "" }] },
+              // The adapter's own text in the running turn (T-274): not a message of the user.
+              { type: "userMessage", id: "u1b", content: [{ type: "text", text: `${REFUSED_HEAD} a.ts was changed` }] },
               { type: "dynamicToolCall", id: "dt-1", tool: "submit_plan", arguments: { markdown: "# Plan" }, status: "completed", success: true },
               { type: "agentMessage", id: "msg_2", text: "Done." },
             ],

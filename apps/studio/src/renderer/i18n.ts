@@ -908,6 +908,7 @@ const en = {
   "blocked.byPolicy": "blocked by a safety rule",
   "blocked.byRule": "your deny rule",
   "blocked.byUser": "you declined",
+  "blocked.changed": "changed while you were deciding. That edit was not applied; the agent was told to read the file again.",
   "blocked.outside": "Outside this chat's folder: open it yourself to edit.",
   "explorer.filter": "Filter files",
   "explorer.clearFilter": "Clear filter",

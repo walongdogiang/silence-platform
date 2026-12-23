@@ -105,7 +105,7 @@ export class CodexBackend implements Backend {
       await rpc.request("initialize", { clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" }, capabilities: { experimentalApi: true } });
       rpc.notify("initialized");
       const res = await rpc.request<{ thread?: { turns?: unknown } }>("thread/read", { threadId: backendSessionId, includeTurns: true });
-      return toCodexHistory(res?.thread?.turns, (t) => t === PLAN_TURN_NOTE);
+      return toCodexHistory(res?.thread?.turns, (t) => t === PLAN_TURN_NOTE || t.startsWith(REFUSED_HEAD));
     } finally {
       rpc.close();
     }
@@ -138,6 +138,12 @@ export const SUBMIT_PLAN_TOOL = {
     additionalProperties: false,
   },
 };
+
+/** Starts the text that tells Codex why a file change did not run (`tellWhy`, T-274); `toCodexHistory` leaves it out. */
+export const REFUSED_HEAD = "[5ilence] Your last file change did not run, and the user did not refuse it:";
+
+/** How long a declined change waits for Codex to take that text. */
+const STEER_WAIT_MS = 5000;
 
 /** Sent before the user's text in a Plan turn: Codex has no Plan mode of its own to tell it. */
 export const PLAN_TURN_NOTE =
@@ -298,6 +304,19 @@ class CodexSession implements SessionHandle {
     }
   }
 
+  /**
+   * `decline` has no room for a reason and Codex tells its model the user said no, so a refusal the model
+   * should act on (T-274) goes into the running turn as text, before the answer. False when Codex did not take it.
+   */
+  private async tellWhy(reason: string): Promise<boolean> {
+    if (!this.turnId) return false;
+    const sent = this.rpc.request("turn/steer", { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: "text", text: `${REFUSED_HEAD} ${reason}` }] });
+    let timer: NodeJS.Timeout | undefined;
+    const told = await Promise.race([sent.then(() => true, () => false), new Promise<boolean>((r) => (timer = setTimeout(() => r(false), STEER_WAIT_MS)))]);
+    clearTimeout(timer);
+    return told;
+  }
+
   // ---- server → client requests --------------------------------------------------------------
 
   private async onRequest(method: string, p: Record<string, unknown>): Promise<unknown> {
@@ -313,7 +332,11 @@ class CodexSession implements SessionHandle {
         if (!changes.length) return { decision: "decline" };
         for (const call of fileChangeCalls(itemId, changes, this.start.cwd)) {
           const d = await this.decide(call);
-          if (d.action === "deny") return { decision: d.interrupt ? "cancel" : "decline" };
+          if (d.action === "deny") {
+            // Not told, Codex could send the same patch again, which an "Always allow" would let through: end the turn.
+            const told = !d.retry || (await this.tellWhy(d.reason));
+            return { decision: d.interrupt || !told ? "cancel" : "decline" };
+          }
         }
         return { decision: "accept" };
       }

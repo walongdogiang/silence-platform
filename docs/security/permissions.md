@@ -93,6 +93,7 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 9. Luật ask khớp → hỏi. Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161).
 10. Còn lại → theo bảng chế độ. Ở Manual, `delegate` luôn hỏi (Decision 6), trừ khi một luật allow đã khớp.
 11. Cần hỏi mà phiên không người trông → từ chối (mục **Không người trông**); có người → thẻ hỏi. Chỉ "Cho phép" rõ ràng mới chạy; mọi câu trả lời khác là từ chối.
+12. User bấm Cho phép mà file của lệnh ghi/sửa đã khác lúc lõi dựng thẻ → từ chối, không ghi (T-274, mục **Thẻ hỏi** → File đổi trong lúc thẻ chờ).
 
 Lỗi trong lúc quyết định (harness error) → từ chối. Mọi quyết định ghi audit (mức, mã, ai quyết: `policy` / `remembered` / `user` / `unattended`).
 
@@ -183,6 +184,11 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 
 - **Đếm ngược Bypass** hết giờ → từ chối (audit ghi như user từ chối), thẻ được gỡ.
 - **Hết hạn** (T-107): lượt kết thúc trước khi user trả lời (CLI chết, lỗi) → từ chối, thẻ được gỡ kèm câu giải thích ([chat.md](../frontend/chat.md) → Card xin quyền). Lõi không hiện thẻ cho lượt đã kết thúc (thế hệ thẻ `cardGen`).
+- **File đổi trong lúc thẻ chờ** (T-274): nút Open in VS Code cho user sửa file khi thẻ vẫn chờ, nên lệnh dựng từ bản cũ có thể đè lên chỗ vừa sửa. Kiểm thật 2026-12-24: Claude 2.1.354 và Codex 0.178.0 đè file user vừa tạo; Codex ghi lại cả file thì xoá bản user vừa sửa; Claude tự từ chối khi ghi lại file nó đã đọc; sửa một đoạn thì cả ba CLI giữ chỗ user sửa ở dòng khác. agy 1.6.0 mới kiểm được ca sửa một đoạn.
+  - Lõi nhớ nội dung file (băm SHA-256, mọi cỡ; `sessions/fileState.ts`) ngay trước khi dựng thẻ, và so lại sau khi user cho phép. Khác, mất, hay vừa được tạo → từ chối (`retry: true`), giữ nguyên bản trên đĩa. Tính mọi file của lời gọi: đích chuyển (`moveTo`) và các file cùng một patch của Codex (`alsoWrites`: Codex chỉ ghi khi mọi thẻ của patch được cho phép). Không cần thẻ có `preview`.
+  - "Luôn cho phép" vẫn lưu luật, nhưng lần này vẫn không ghi. Lưu lại y nguyên nội dung thì không tính là đổi. Lõi không phân biệt ai đổi file (user, công cụ định dạng, agent phụ).
+  - Agent nhận lý do và được bảo đọc lại rồi xin lại: Claude qua kết quả công cụ, agy qua lời nhắc sau lượt, Codex qua `turn/steer` (không gửi được thì dừng lượt). User thấy dòng báo dưới lượt (sự kiện `file_blocked`, `by: "changed"`; [chat.md](../frontend/chat.md) → Dòng báo chặn file). Audit: `deny`, `by: policy`, kèm `file_changed` và `answer`.
+  - **Còn hở:** từ lúc lõi so xong tới lúc CLI ghi (lõi còn ghi nhật ký và dựng diff, rồi CLI mới ghi; thường rất ngắn); chỗ sửa giữa lúc agent đọc file và lúc thẻ hiện ra; lời gọi tự chạy không qua thẻ, kể cả lần xin lại sau khi đã "Luôn cho phép"; lệnh shell và công cụ MCP, vì lõi không biết chúng ghi file nào; thư mục chỉ so theo giờ sửa, không so nội dung bên trong.
 - **Thông báo desktop** (`silence-notify-permission`): chỉ khi cửa sổ không ở phía trước, theo cài đặt Thông báo. Nội dung chỉ gồm **lý do**, không bao giờ có lệnh hay đường dẫn, vì thông báo hiện cả trên màn hình khoá.
 - Chặn cứng và từ chối theo luật không hiện thẻ: bước trong chat thành bị chặn, model nhận lý do bằng tiếng Anh (mục **Nạp hướng dẫn cho AI**).
 

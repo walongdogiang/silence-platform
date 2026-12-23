@@ -308,6 +308,25 @@ describe("AgyBackend turn", () => {
     expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 
+  it("a call refused because the file changed is asked again, not given up; other refusals still are (T-274)", async () => {
+    const t = await open(fakeAgy(), {}, async (c) => (c.kind === "write" ? { action: "deny", reason: "the file was changed; read it again", retry: true } : { action: "deny", reason: "the user declined" }));
+    const last = () => ((t.srv.sent("session/prompt").at(-1)!.params as Msg).prompt as Array<{ text: string }>)[0]!.text;
+    const ask = (toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+    await t.h.send({ text: "write it" });
+    await tick();
+    await ask(WRITE);
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(last()).toContain(`${DENIED_PROMPT_HEAD}\n- write C:\\repo\\edit.txt: the file was changed; read it again`);
+    expect(last()).not.toMatch(/Do not retry|without them/);
+    await ask(WRITE);
+    await ask(SHELL);
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(last()).toMatch(/the user declined\n\nDo not retry them, except a file that changed/);
+    await t.h.close();
+  });
+
   for (const end of ["ended", "was interrupted"] as const) {
     it(`a refusal that comes after its turn ${end} is answered but not repeated in the next turn (T-271)`, async () => {
       const waiting: Array<(d: Decision) => void> = [];

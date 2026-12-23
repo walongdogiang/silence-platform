@@ -6,7 +6,7 @@ import { itemEnd, itemStart } from "./toolMap.js";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** Note the adapter puts before the typed text in Plan mode (`PLAN_TURN_NOTE`): not the user's prompt. */
+/** Text the adapter sent itself, not the user: the note before a Plan prompt (`PLAN_TURN_NOTE`), why a file change was refused (`REFUSED_HEAD`). */
 export type IsAdapterText = (text: string) => boolean;
 
 /** History items of a thread's turns, in order. A completed turn ends with `stop: "end_turn"`. */
@@ -24,6 +24,8 @@ export function toCodexHistory(turns: unknown, isAdapterText: IsAdapterText = ()
           .filter((c) => c.type === "text" && !isAdapterText(str(c.text)))
           .map((c) => str(c.text))
           .join("\n");
+        // Nothing but the adapter's own text: not a message of the user (T-274).
+        if (content.length && content.every((c) => c.type === "text" && isAdapterText(str(c.text)))) continue;
         out.push({ kind: "user", text, ...(id ? { ref: id } : {}) });
         lastWasAnswer = false;
         continue;
