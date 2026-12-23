@@ -1,21 +1,53 @@
-export type DiffLine = { kind: "add" | "del"; text: string };
-export type DiffSummary = { added: number; removed: number; lines: DiffLine[] };
 export type DiffRow = { kind: "ctx" | "add" | "del"; text: string; oldNo?: number; newNo?: number };
 export type DiffHunk = { rows: DiffRow[]; skippedBefore: number };
+/** Rows `from`..`to` (inclusive) of a diff: shown, or a gap of unchanged rows that is folded away. */
+export type DiffPart = { from: number; to: number; gap: boolean };
 
-type Op = { kind: "eq" | "add" | "del"; text: string };
+/** Past this many changed lines the diff is "all removed, all added": the search costs its square. */
+const MAX_EDITS = 3000;
 
-const LCS_LIMIT = 4_000_000;
-
-function splitLines(s: string): string[] {
+/** Lines as every code view shows them: no `\r`, no empty line for the newline at the end. */
+export function splitLines(s: string): string[] {
   if (s === "") return [];
   const xs = s.replace(/\r\n/g, "\n").split("\n");
   if (xs[xs.length - 1] === "") xs.pop();
   return xs;
 }
 
-/** Chuỗi op theo dòng trên toàn file (LCS sau khi cắt prefix/suffix chung). */
-function lineOps(before: string, after: string): Op[] {
+/** Shortest edit script of two line lists (Myers): which lines of `x` go and which of `y` come. Null = all of them (one side is empty, or too many changes). */
+function shortestEdit(x: string[], y: string[]): { gone: boolean[]; come: boolean[] } | null {
+  const n = x.length;
+  const m = y.length;
+  if (!n || !m) return null;
+  const limit = Math.min(n + m, MAX_EDITS);
+  const mid = limit + 1;
+  const reach = new Int32Array(2 * limit + 3);
+  /** `reach` before each round, only the diagonals it can read: −d−1 … d+1. */
+  const trace: Int32Array[] = [];
+  const down = (v: Int32Array, at: number, k: number, d: number) => k === -d || (k !== d && v[at + k - 1]! < v[at + k + 1]!);
+  for (let d = 0; d <= limit; d++) {
+    trace.push(reach.slice(mid - d - 1, mid + d + 2));
+    for (let k = -d; k <= d; k += 2) {
+      let i = down(reach, mid, k, d) ? reach[mid + k + 1]! : reach[mid + k - 1]! + 1;
+      while (i < n && i - k < m && x[i] === y[i - k]) i++;
+      reach[mid + k] = i;
+      if (i < n || i - k < m) continue;
+      const gone = new Array<boolean>(n).fill(false);
+      const come = new Array<boolean>(m).fill(false);
+      let at = k;
+      for (let e = d; e > 0; e--) {
+        const v = trace[e]!;
+        if (down(v, e + 1, at, e)) come[v[e + 1 + ++at]! - at] = true;
+        else gone[v[e + 1 + --at]!] = true;
+      }
+      return { gone, come };
+    }
+  }
+  return null;
+}
+
+/** Every line of both versions, in order; in a changed block the removed lines come first. */
+export function diffRows(before: string, after: string): DiffRow[] {
   const a = splitLines(before);
   const b = splitLines(after);
   let start = 0;
@@ -26,79 +58,64 @@ function lineOps(before: string, after: string): Op[] {
     endA--;
     endB--;
   }
-  const ops: Op[] = a.slice(0, start).map((text) => ({ kind: "eq", text }));
-  const x = a.slice(start, endA);
-  const y = b.slice(start, endB);
-
-  if (x.length * y.length > LCS_LIMIT) {
-    for (const t of x) ops.push({ kind: "del", text: t });
-    for (const t of y) ops.push({ kind: "add", text: t });
-  } else {
-    const n = x.length;
-    const m = y.length;
-    const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        dp[i][j] = x[i] === y[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
-    let i = 0;
-    let j = 0;
-    while (i < n && j < m) {
-      if (x[i] === y[j]) {
-        ops.push({ kind: "eq", text: x[i] });
-        i++;
-        j++;
-      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-        ops.push({ kind: "del", text: x[i++] });
-      } else {
-        ops.push({ kind: "add", text: y[j++] });
-      }
-    }
-    while (i < n) ops.push({ kind: "del", text: x[i++] });
-    while (j < m) ops.push({ kind: "add", text: y[j++] });
-  }
-  for (const t of a.slice(endA)) ops.push({ kind: "eq", text: t });
-  return ops;
-}
-
-/** Tóm tắt thay đổi theo dòng (+N −M) và danh sách dòng đổi, không thêm dependency. */
-export function summarizeDiff(before: string, after: string): DiffSummary {
-  const lines = lineOps(before, after).filter((o): o is DiffLine => o.kind !== "eq");
-  return {
-    added: lines.filter((l) => l.kind === "add").length,
-    removed: lines.filter((l) => l.kind === "del").length,
-    lines,
-  };
-}
-
-/** Diff unified chia hunk, mỗi hunk có `context` dòng không đổi hai bên và số dòng cũ/mới. */
-export function diffHunks(before: string, after: string, context = 3): DiffHunk[] {
-  const ops = lineOps(before, after);
+  const edit = shortestEdit(a.slice(start, endA), b.slice(start, endB));
+  const gone = (i: number) => i >= start && i < endA && (!edit || edit.gone[i - start]!);
+  const come = (j: number) => j >= start && j < endB && (!edit || edit.come[j - start]!);
   const rows: DiffRow[] = [];
-  let oldNo = 0;
-  let newNo = 0;
-  for (const o of ops) {
-    if (o.kind === "eq") rows.push({ kind: "ctx", text: o.text, oldNo: ++oldNo, newNo: ++newNo });
-    else if (o.kind === "del") rows.push({ kind: "del", text: o.text, oldNo: ++oldNo });
-    else rows.push({ kind: "add", text: o.text, newNo: ++newNo });
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (gone(i)) rows.push({ kind: "del", text: a[i]!, oldNo: ++i });
+    else if (come(j)) rows.push({ kind: "add", text: b[j]!, newNo: ++j });
+    else rows.push({ kind: "ctx", text: a[i]!, oldNo: ++i, newNo: ++j });
   }
-  const changed = rows.flatMap((r, i) => (r.kind === "ctx" ? [] : [i]));
-  if (changed.length === 0) return [];
+  return rows;
+}
 
-  // Gom các khoảng [from, to] quanh dòng đổi; khoảng chồng/liền nhau thì gộp.
-  const ranges: [number, number][] = [];
-  for (const i of changed) {
-    const from = Math.max(0, i - context);
-    const to = Math.min(rows.length - 1, i + context);
-    const last = ranges[ranges.length - 1];
-    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
-    else ranges.push([from, to]);
+/** `+N −M` of a diff. */
+export function countRows(rows: DiffRow[]): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const r of rows) {
+    if (r.kind === "add") added++;
+    else if (r.kind === "del") removed++;
   }
-  let prevEnd = -1;
-  return ranges.map(([from, to]) => {
-    const hunk = { rows: rows.slice(from, to + 1), skippedBefore: from - prevEnd - 1 };
-    prevEnd = to;
-    return hunk;
+  return { added, removed };
+}
+
+/**
+ * The changed rows with `context` unchanged ones around them; the rest are gaps. A gap of one line is
+ * shown instead (folding it saves nothing). No change → no parts.
+ */
+export function foldRows(rows: DiffRow[], context = 3): DiffPart[] {
+  const parts: DiffPart[] = [];
+  let shownTo = -1;
+  const show = (from: number, to: number) => {
+    const last = parts[parts.length - 1];
+    if (from - shownTo > 2) parts.push({ from: shownTo + 1, to: from - 1, gap: true }, { from, to, gap: false });
+    else if (last) last.to = to;
+    else parts.push({ from: 0, to, gap: false });
+    shownTo = to;
+  };
+  rows.forEach((r, i) => {
+    if (r.kind !== "ctx") show(Math.max(shownTo + 1, i - context), Math.max(shownTo, Math.min(rows.length - 1, i + context)));
+  });
+  if (parts.length === 0) return [];
+  if (rows.length - 1 - shownTo === 1) parts[parts.length - 1]!.to++;
+  else if (shownTo < rows.length - 1) parts.push({ from: shownTo + 1, to: rows.length - 1, gap: true });
+  return parts;
+}
+
+/** The shown parts of a diff, each with the number of rows folded away before it. The rows are the same objects. */
+export function hunksOf(rows: DiffRow[], context = 3): DiffHunk[] {
+  let skipped = 0;
+  return foldRows(rows, context).flatMap((p) => {
+    if (p.gap) {
+      skipped = p.to - p.from + 1;
+      return [];
+    }
+    const hunk = { rows: rows.slice(p.from, p.to + 1), skippedBefore: skipped };
+    skipped = 0;
+    return [hunk];
   });
 }

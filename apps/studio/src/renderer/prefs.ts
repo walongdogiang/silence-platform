@@ -25,7 +25,6 @@ export type Prefs = {
   closeToTray: boolean;
   codeFont: string;
   codeFontSize: number;
-  minimap: boolean;
   notifyPermission: boolean;
   notifyDone: boolean;
   flashTaskbar: boolean;
@@ -56,7 +55,6 @@ export const DEFAULT_PREFS: Prefs = {
   closeToTray: true,
   codeFont: DEFAULT_CODE_FONT,
   codeFontSize: 13,
-  minimap: false,
   notifyPermission: true,
   notifyDone: true,
   flashTaskbar: true,
@@ -92,7 +90,6 @@ export function normalizePrefs(raw: unknown): Prefs {
     closeToTray: bool(p.closeToTray, d.closeToTray),
     codeFont: font || d.codeFont,
     codeFontSize: pick(p.codeFontSize, CODE_FONT_SIZES as readonly number[], d.codeFontSize),
-    minimap: bool(p.minimap, d.minimap),
     notifyPermission: bool(p.notifyPermission, d.notifyPermission),
     notifyDone: bool(p.notifyDone, d.notifyDone),
     flashTaskbar: bool(p.flashTaskbar, d.flashTaskbar),

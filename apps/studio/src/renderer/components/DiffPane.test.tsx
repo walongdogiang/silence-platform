@@ -1,18 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { LangContext } from "../i18n";
 import type { Diff } from "../models";
 import { DiffPane } from "./DiffPane";
 
-// Monaco needs a browser; only the pane around the editor is under test.
-vi.mock("@monaco-editor/react", () => ({ default: () => null, DiffEditor: () => null }));
-vi.mock("../monaco", () => ({ useMonacoTheme: () => "silence-dark" }));
-
-const code = { font: "monospace", size: 13, minimap: false };
-const render = (diff: Diff | null, file: string | null) =>
+const code = { font: "monospace", size: 13 };
+const render = (diff: Diff | null, file: string | null, fileText = "x\n", language = "plaintext") =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <DiffPane file={file} fileText="" diff={diff} roots={["D:/proj"]} language="plaintext" code={code} />
+      <DiffPane file={file} fileText={fileText} diff={diff} roots={["D:/proj"]} language={language} code={code} />
     </LangContext.Provider>,
   );
 
@@ -31,5 +27,21 @@ describe("diff pane", () => {
     expect(view).toContain('<span class="name">README.md</span>');
     expect(view).not.toContain("diff-badge");
     expect(view).not.toContain("diff-stat");
+  });
+
+  it("says why there is no code, without a find button", () => {
+    const none = render(null, null);
+    expect(none).toContain("Pick a file or wait for the agent to make a diff");
+    const empty = render(null, "a.txt", "");
+    expect(empty).toContain("This file is empty.");
+    expect(empty).not.toContain("Find in file");
+    expect(render({ path: "D:/proj/a.ts", before: "a\r\n", after: "a\n" } as Diff, null)).toContain("No content changes.");
+    expect(render(null, "a.txt")).toContain("Find in file");
+  });
+
+  it("tells when a file is too large for colours, or cut", () => {
+    expect(render(null, "a.ts", "let a;\n".repeat(20_001), "typescript")).toContain("Large file: shown without colors.");
+    expect(render(null, "a.log", "x\n".repeat(20_001))).not.toContain("Large file");
+    expect(render(null, "a.log", "x\n".repeat(200_001))).toContain("Showing the first 200,000 lines.");
   });
 });
