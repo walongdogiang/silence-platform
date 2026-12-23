@@ -45,6 +45,14 @@ describe("MarkdownMessage render", () => {
     expect(out).not.toContain("+++");
   });
 
+  it("khối diff nhiều file: mỗi file một thẻ có tên riêng (T-288)", () => {
+    const part = (name: string) => `--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-a\n+b\n`;
+    const out = html(`\`\`\`diff\n${part("x.ts")}${part("y.ts")}\`\`\``, () => {});
+    expect(out.split('class="code-card diff-block"')).toHaveLength(3);
+    expect(out).toContain('<span class="name">x.ts</span>');
+    expect(out).toContain('<span class="name">y.ts</span>');
+  });
+
   it("code block thường: card có tên ngôn ngữ, nút Copy, không lồng <pre>", () => {
     const out = html("```python\nprint(1)\n```");
     expect(out).toContain('<span class="code-lang">python</span>');

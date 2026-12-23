@@ -35,7 +35,7 @@ Thứ tự: câu kết luận (mỗi `reason` một câu, `jobs.ts` → `jobHead
 
 - `unchecked` không bao giờ hiện như đã qua. `stale`: lệnh kiểm chạy trước những thay đổi cuối của AI, trang nói rõ chúng không nói gì về kết quả này.
 - **Chữ của AI là chữ thường** (`Said`): không Markdown, không link, không ảnh; ký tự ẩn hiện mã. Áp dụng cho tên file, ghi chú, câu hỏi, output.
-- **Diff** (`JobDiff.tsx`): lấy từng file bằng `job.diff` khi mở file; 5 file đầu tự mở nếu ngắn. `gitPatch.ts` đọc đúng số dòng ghi ở `@@`; đọc không khớp, hoặc số dòng không bằng số git đếm, thì nói không hiện được, **không bao giờ** hiện một phần như thể đủ. Dòng dài xuống dòng để code giấu sau dấu cách không nằm ngoài màn. Không dùng `parseUnifiedDiff` (dành cho diff AI gõ trong chat, nó đoán).
+- **Diff** (`JobDiff.tsx`): lấy từng file bằng `job.diff` khi mở file; 5 file đầu tự mở nếu ngắn. `gitPatch.ts` đọc đúng số dòng ghi ở `@@`; đọc không khớp, hoặc số dòng không bằng số git đếm, thì nói không hiện được, **không bao giờ** hiện một phần như thể đủ. Dòng dài xuống dòng để code giấu sau dấu cách không nằm ngoài màn. Không dùng `parseUnifiedDiffs` (dành cho diff AI gõ trong chat, nó đoán).
 - **Create branch…** (`job.branch`): tên điền sẵn `job/<tên việc không dấu>`; nhắc khi có file tự chạy hoặc kết quả chưa xong. Không đổi file hay nhánh đang mở.
 - **Use as new job**: việc chưa xong, đúng dự án đang mở → chép goal và tiêu chí vào form (trả lời để chạy tiếp là T-280.6).
 - **Discard…**: xoá việc và kết quả; nhánh đã tạo ở lại. Thư mục dự án không còn thì kết quả nằm lại trong repo, trang ghi tên ref.
