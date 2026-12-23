@@ -25,6 +25,17 @@ Kiến trúc hiện hành: [ADR 0004](adr/0004-backend-adapters.md) (lõi TS), [
 
 Engine Rust (`crates/`) đã xoá ở T-035; tra code cũ bằng git (`git log -- crates/`).
 
+## Sandbox Windows (`native/sandbox`, Rust, bản thử T-280.1)
+
+Chưa nối vào lõi. Thiết kế: `todo/tasks/T-280-away-jobs-phone/README.md`.
+
+| Câu hỏi | Ở đâu |
+| --- | --- |
+| Chạy một CLI sau tường (launcher, runner, stdio đi xuyên) | `native/sandbox/src/win/session.rs` (`run`, `runner_main`); lệnh `silence-sandbox run`: `win/cli.rs` |
+| Các lớp tường: token, station riêng, khoá runner, named object, cổng trong máy, cấm thư mục | `win/token.rs::walled_own_token`, `win/station.rs`, `win/lock.rs`, `win/names.rs`, `win/loopback.rs`, `win/setup.rs` (`close_folder`, `wall`) |
+| Bộ thử tấn công, proxy thử (SNI, npm chỉ tải về), việc thật cho từng AI | `native/sandbox/trial/` (`attack.mjs`, `proxy.mjs`, `ai.mjs`, `hosts.mjs`) |
+| Trạng thái máy, gỡ hết | `native/sandbox/scripts/` (`state.ps1`, `undo.ps1`) |
+
 ## Lõi TS (`packages/core`, ADR 0004)
 
 Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035). Không import Electron.

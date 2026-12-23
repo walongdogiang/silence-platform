@@ -36,19 +36,21 @@ User giao một việc (ở Studio hoặc điện thoại) rồi đi. AI tự l�
 ### 1. Một bức tường cho cả CLI
 Cả cây tiến trình của CLI chạy dưới tài khoản Windows ẩn `silence-sbx`, không chỉ câu lệnh shell: CLI tự sửa file và tự chạy lệnh. Lõi gọi `silence-sandbox.exe` (Rust, `native/sandbox/`) ở đúng chỗ đang spawn CLI (`codex/index.ts::defaultSpawn`, `agy/index.ts::defaultSpawn`, `spawnClaudeCodeProcess` của Agent SDK); stdio đi xuyên qua.
 - Lấy lại từ `git show c8cba37^:crates/sandbox/`: tài khoản, token deny-only, tường lửa, proxy, Job Object.
-- Viết mới: tiến trình sống lâu với stdio hai chiều, lọc loopback, chặn đọc, và **cách ly màn hình**: `CreateProcessWithLogonW` đưa logon SID của user vào token, nên window station riêng thôi là chưa đủ (mở lại được `WinSta0`). Cần đủ ba thứ: logon SID thành deny-only, station riêng (tên NULL, cấp quyền cho chính `silence-sbx`), giới hạn clipboard và handle của Job. Giới hạn đó không dùng được trong Job lồng nhau, nên chỉ có một Job.
+- Viết mới: tiến trình sống lâu với stdio hai chiều, lọc loopback, chặn đọc, và **cách ly màn hình**: `CreateProcessWithLogonW` đưa logon SID của user vào token, nên window station riêng thôi là chưa đủ (mở lại được `WinSta0`). Cần cả hai: logon SID thành deny-only và station riêng (tên NULL, cấp quyền cho chính `silence-sbx`). **Không** đặt giới hạn UI cho Job: Chromium (Electron, Playwright) chết vì nó, còn clipboard hai bên vẫn tách riêng khi không có nó (đã thử đọc và ghi).
 - **Runner không được là đường thoát.** Không tiến trình nào của `silence-sbx` còn token chưa hạ mà tiến trình con mở được: khoá quyền trên tiến trình và token của runner (cả `OWNER RIGHTS`) trước khi chạy CLI, hoặc runner hạ token xong thì thoát. Áp dụng cho cả runner ngắn chạy git và bundle. Không khoá thì tiến trình con mượn token runner và mở lại được `WinSta0` (đã thử).
-- Bỏ logon SID làm Git Bash và named mutex hỏng (thiếu quyền ở `\Sessions\<n>\BaseNamedObjects`). Hướng sửa, chưa thử: mỗi lần user đăng nhập Windows, launcher cấp quyền tạo đối tượng ở đó cho `silence-sbx`. Quyền trên station phải đặt lại **sau** khi tạo.
+- Bỏ logon SID làm Git Bash và named mutex hỏng (thiếu quyền ở `\Sessions\<n>\BaseNamedObjects`). Đã thử, chạy được: launcher (không cần quyền quản trị) cấp quyền tạo đối tượng ở đó cho `silence-sbx` trước mỗi lần chạy; Windows quên quyền này khi đăng xuất. Ống stdin/stdout cũng phải do launcher tạo và cấp quyền cho tài khoản ẩn, vì Git Bash mở lại chúng. Quyền trên station phải đặt lại **sau** khi tạo.
+- Launcher chết (kể cả bị tắt ngang) thì runner dừng CLI: runner chỉ có quyền chờ trên tiến trình launcher.
 - Kết thúc hay dừng việc: runner diệt **mọi** tiến trình của `silence-sbx`, không chỉ cây con (tiến trình tạo qua WMI nằm ngoài cây).
 - **Codex:** phiên vắng mặt gửi `sandboxPolicy: { type: "externalSandbox" }`, để nó không dựng sandbox lồng bên trong (lồng nhau tắt mạng, và từng treo, T-145).
 
 ### 2. Chặn đọc và ghi ngoài vùng
-Token cũ vẫn đọc được mọi chỗ nhóm `Users` đọc được, tức gần như cả ổ D:. Lúc cài, đặt quyền **cấm đọc và ghi, có thừa kế** cho `silence-sbx` ở: gốc mỗi ổ ngoài ổ hệ thống (thư mục tạo sau cũng dính); mọi thư mục gốc của C: trừ `Windows`, `Program Files*`, `ProgramData`, `Users`. Cấp đọc riêng cho công cụ nằm trong vùng cấm (Git ở `D:\Git-work\Git`). Vùng sandbox (clone, nhà, tmp) nằm ở `%ProgramData%\silence-sbx` và ngắt thừa kế; không đặt dưới thư mục bị cấm, vì Node cần đọc thư mục cha.
+Token cũ vẫn đọc được mọi chỗ nhóm `Users` đọc được, tức gần như cả ổ D:. Lúc cài, đặt quyền **cấm đọc và ghi, có thừa kế** cho `silence-sbx` ở: gốc mỗi ổ ngoài ổ hệ thống (thư mục tạo sau cũng dính); mọi thư mục gốc của C: trừ `Windows`, `Program Files*`, `ProgramData`, `Users`. Cấp đọc riêng cho công cụ nằm trong vùng cấm (Git ở `D:\Git-work\Git`). Đây cũng là lớp **duy nhất** chặn được chia sẻ file trong máy: qua `\\localhost\D$`, máy chủ file dùng đủ nhóm của tài khoản nên token đã hạ không còn tác dụng, và quyền cấm đăng nhập mạng không chặn được (đã thử). Vì vậy lệnh cấm phải ghi đích danh tài khoản và gồm cả gốc `C:\`.
+Vùng sandbox (clone, nhà, tmp) nằm ở `%ProgramData%\silence-sbx` và ngắt thừa kế; không đặt dưới thư mục bị cấm, vì Node cần đọc thư mục cha.
 Ổ D: có ~5,7 triệu mục: đặt ước tính ~14 phút, gỡ ~34 phút (chưa đo). Bộ cài hiện tiến độ, ngắt giữa chừng thì chạy lại được, chỉ ghi "đã cài" khi đặt xong; tự kiểm trước mỗi việc thử đọc vài thư mục thật ở D: và thư mục gốc mới của C:.
 Bộ cài quét và báo thư mục có quyền đặt riêng (lệnh cấm thừa kế không thắng được chúng). Gỡ cài đặt phải trả lại hết.
 
 ### 3. Công cụ trong sandbox
-`claude`, `codex`, `agy`, `pnpm` nằm trong hồ sơ user nên tài khoản ẩn không thấy. Bộ cài chép bản lõi đang dùng vào `%ProgramData%\silence-sbx\tools` (sandbox chỉ đọc), ghi phiên bản; trước mỗi việc lõi so phiên bản và chép lại nếu lệch. Mỗi adapter nhận thư mục dữ liệu riêng trong nhà sandbox, không trỏ `~/.claude`, `~/.codex` hay `--gemini-dir` của user. agy cần `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, đặt **sau** bước lọc biến môi trường.
+`claude`, `codex`, `agy`, `pnpm` nằm trong hồ sơ user nên tài khoản ẩn không thấy. Bộ cài chép bản lõi đang dùng vào `%ProgramData%\silence-sbx\tools` (sandbox chỉ đọc), ghi phiên bản; trước mỗi việc lõi so phiên bản và chép lại nếu lệch. Mỗi adapter nhận thư mục dữ liệu riêng trong nhà sandbox, không trỏ `~/.claude`, `~/.codex` hay `--gemini-dir` của user. Codex phải có `CODEX_HOME` trong nhà sandbox: nó bỏ qua `USERPROFILE` và tự dùng `C:\Users\silence-sbx\.codex`. agy cần `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, đặt **sau** bước lọc biến môi trường.
 
 ### 4. Mã nguồn vào và ra
 **Luật chung:** tài khoản thật không đọc, ghi, xoá hay chạy gì theo đường dẫn trong vùng sandbox. AI đổi được một thư mục thành junction, khi đó lõi ghi "vào sandbox" là ghi đè file thật của user. Mọi thao tác trong vùng đi qua `silence-sandbox.exe` chạy dưới `silence-sbx`; dữ liệu qua lại bằng stdin/stdout.
@@ -58,14 +60,15 @@ Bộ cài quét và báo thư mục có quyền đặt riêng (lệnh cấm th�
 
 ### 5. Đăng nhập và nhà của sandbox
 Mỗi CLI đăng nhập một lần **bên trong** sandbox, do chính CLI giữ; lõi không đọc, chép hay cất. Sau mỗi việc xoá sạch nhà sandbox, chỉ giữ file đăng nhập theo danh sách (chỉ nhận file thường, không nhận liên kết); cấu hình CLI và git được ghi lại trước mỗi việc. Nút **Đăng xuất sandbox** xoá cả nhà và Credential Manager của `silence-sbx`.
-**Không để gì sống sang việc sau.** Hồ sơ Windows thật của `silence-sbx` (HKCU, `C:\Users\silence-sbx`) cũng ghi được; ví dụ khoá `AutoRun` của `cmd.exe` sẽ chạy ở việc kế. Ưu tiên chạy CLI **không nạp hồ sơ**; .1 thấy không được thì `silence-sandbox.exe` dọn HKCU, thư mục hồ sơ và tác vụ đã lên lịch sau mỗi việc.
+**Không để gì sống sang việc sau.** Hồ sơ Windows thật của `silence-sbx` (HKCU, `C:\Users\silence-sbx`) cũng ghi được; ví dụ khoá `AutoRun` của `cmd.exe` sẽ chạy ở việc kế. CLI chạy **không nạp hồ sơ** (đã thử với cả ba): khi đó HKCU không ghi được. Thư mục hồ sơ vẫn ghi được nên dọn cùng nhà.
 **Một việc một lúc:** việc đang **Cần bạn** vẫn giữ chỗ (nhà của nó chứa hội thoại để làm tiếp); việc mới xếp hàng và báo rõ đang chờ việc nào.
 
 ### 6. Mạng
-Tường lửa chặn mọi kết nối của `silence-sbx` ra ngoài máy **và từ máy khác vào** (dev server nghe `0.0.0.0` không được lộ ra Wi-Fi), kể cả đường đi nhờ dịch vụ hệ thống (UNC/SMB cổng 445, 139, WebDAV và BITS; .1 phải thử, không chặn được thì ghi vào Rủi ro còn lại). Proxy của lõi ở **một cổng cố định dưới 49152** là đường ra duy nhất, mật khẩu theo việc:
+Tường lửa chặn mọi kết nối của `silence-sbx` ra ngoài máy **và từ máy khác vào** (dev server nghe `0.0.0.0` không được lộ ra Wi-Fi), kể cả đường đi nhờ dịch vụ hệ thống (.1 đã thử: BITS, WMI, tạo tác vụ bị từ chối; WebDAV không khởi động; SMB do System gửi hộ nên phải chặn cổng 445, 139 ra internet cho **cả máy**). Proxy của lõi ở **một cổng cố định dưới 49152** là đường ra duy nhất, mật khẩu theo việc:
 - `CONNECT` chỉ tới máy chủ ghi **đích danh** của hãng AI đang chạy (không dùng `*.googleapis.com`) và tên miền user đã cho riêng dự án đó trong Studio. Proxy đọc SNI trong gói TLS đầu tiên, từ chối khi thiếu hoặc khác tên trong `CONNECT`: không có bước này thì qua máy chủ của OpenAI, Google vẫn tới được trang khác cùng hạ tầng (đã thử: `discord.com`, `script.google.com`).
 - npm qua **registry nội bộ chỉ GET**: cấu hình `registry` trỏ về proxy, proxy viết lại `dist.tarball` (không thì lockfile bị thêm địa chỉ). Electron và bản phát hành GitHub qua mirror cùng kiểu, proxy tự theo chuyển hướng. Kho khác (PyPI, crates.io, NuGet) thêm khi có dự án dùng. Không có đường publish.
-- Loopback: bộ lọc WFP theo tài khoản chỉ mở cổng proxy và dải 49152–65535, để test tự mở server cổng ngẫu nhiên vẫn chạy. Cổng thấp (lõi 47615, dev server, DB của user) bị chặn; dự án test cần cổng cố định thì chưa hỗ trợ.
+- Kho gói đã tải giữ ở phía proxy, ngoài tường: nhà bị xoá sau mỗi việc nên không có kho này thì mỗi việc cài lại từ đầu (đo: 4 phút 40 giây so với 24 giây).
+- Loopback (gồm cả địa chỉ LAN của chính máy, vì Windows coi đó là loopback): bộ lọc WFP theo tài khoản chỉ mở cổng proxy và dải 49152–65535, để test tự mở server cổng ngẫu nhiên vẫn chạy. Cổng thấp (lõi 47615, dev server, DB của user) bị chặn; dự án test cần cổng cố định thì chưa hỗ trợ.
 
 ### 7. Quyền trong việc vắng mặt
 Nhánh riêng trong `decideInner`, chỉ khi sandbox vừa qua bài tự kiểm của lần chạy này. "Trong tường" = clone + nhà + tmp của việc (đọc ghi) và công cụ + skill (chỉ đọc); CLI đọc ghi file tạm và output dài ở đó, nên không tính là ngoài workspace.
@@ -96,7 +99,7 @@ Danh sách `away_deny` nằm trong `default_policy.yaml`; test bắt buộc mọ
 Chỉ hai loại: trả lời câu hỏi của AI, và cho đẩy nhánh + mở PR **nháp**.
 Lõi push commit đã gộp từ repo chính sau khi quét bí mật trong commit đó. **Commit chưa push:** đếm `git rev-list <commit> --not --remotes=origin`; nhiều hơn một (nhánh gốc có commit user chưa đẩy) thì chỉ duyệt được ở Studio, liệt kê và quét bí mật tất cả. Đụng file tự chạy thì chỉ duyệt được ở Studio, so không phân biệt hoa thường: `.github/`, `.githooks/`, `scripts/`, `.claude/`, `.codex/`, `.agents/`, `.vscode/`, `.silence/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, phần `scripts`/`pnpm` của `package.json`, `pnpm-workspace.yaml`, `.npmrc`, `.gitattributes`. Màn kết quả cũng cảnh báo các file này trước khi user gộp ở máy: gộp xong thì code chạy bằng tài khoản thật.
 
-**Rủi ro còn lại, chấp nhận:** DNS và URL của lệnh GET vẫn rò được lượng dữ liệu nhỏ; máy chủ hãng AI vẫn là đường gửi ra: mã độc có thể gửi mã của **dự án đang giao** và đăng nhập AI trong sandbox vào tài khoản của kẻ khác ở cùng hãng; dịch vụ của user nghe ở cổng ≥ 49152 gọi được; phần còn đọc được ở `Program Files`, `ProgramData`; lỗ hổng leo quyền của Windows; ai có token ghép máy vẫn nhắn được vào chat thường đang mở ở Studio (có từ T-014, không qua PIN hay sandbox).
+**Rủi ro còn lại, chấp nhận:** DNS và URL của lệnh GET vẫn rò được lượng dữ liệu nhỏ; máy chủ hãng AI vẫn là đường gửi ra: mã độc có thể gửi mã của **dự án đang giao** và đăng nhập AI trong sandbox vào tài khoản của kẻ khác ở cùng hãng; dịch vụ của user nghe ở cổng ≥ 49152 gọi được; phần còn đọc được ở `Program Files`, `ProgramData`; chia sẻ file tới máy khác **trong mạng nhà** (luật 445/139 chỉ chặn ra internet); lỗ hổng leo quyền của Windows; ai có token ghép máy vẫn nhắn được vào chat thường đang mở ở Studio (có từ T-014, không qua PIN hay sandbox).
 
 ### 11. Điện thoại
 - Điện thoại **chỉ mở được việc trong sandbox**, ở dự án user đã bật "cho phép giao từ điện thoại". Không mở chat thường, không Bypass. Studio có công tắc tắt riêng quyền nhắn chat thường từ điện thoại, mặc định tắt khi bật việc vắng mặt.
@@ -113,7 +116,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 
 ## Việc con
 
-- [ ] T-280.1 Phép thử: ba CLI đăng nhập và làm việc trong sandbox (đi tiếp hay dừng) · [chi tiết](T-280.1-sandbox-trial.md)
+- [x] T-280.1 Phép thử: ba CLI đăng nhập và làm việc trong sandbox (đi tiếp hay dừng) · [chi tiết](T-280.1-sandbox-trial.md)
 - [ ] T-280.2 `silence-sandbox.exe`: cài, gỡ, chạy tiến trình sống lâu, chặn đọc, mạng, bộ thử tấn công · blocked-by: T-280.1
 - [ ] T-280.3 Lát mỏng chạy trọn với một CLI: giao ở Studio → AI làm → kiểm → ra nhánh · blocked-by: T-280.2
 - [ ] T-280.4 Chạy bền: ngân sách, chờ quota, khởi động lại, dọn sau việc · blocked-by: T-280.3
@@ -139,3 +142,4 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - Đã bỏ: worktree (chung `.git`), `git clone` theo đường dẫn (hardlink), AI làm phần khác trong lúc chờ duyệt, thẻ mở tên miền giữa việc.
 - Chưa biết, chờ .1: mọi thứ chạy thật dưới `silence-sbx`; WFP trên loopback; SMB, WebDAV, BITS; CLI chạy không nạp hồ sơ. Cần user gõ `/search-claude`: đăng nhập Claude không có terminal, đầu ra có cấu trúc của Agent SDK, tool Bash khi không có Git Bash.
 - User duyệt thiết kế và danh sách việc con (2026-12-23), kèm T-281. T-011 bỏ (thay bằng sandbox riêng), T-017 gộp vào T-280.8.
+- T-280.1 đạt cả ba CLI, user chọn đi tiếp (2026-12-23). Máy user đang có: tài khoản `silence-sbx`, bộ lọc WFP, luật chặn chiều vào và luật chặn 445/139 ra internet (`wall-on`), ~1,1 GB công cụ ở `%ProgramData%\silence-sbx\tools`, đăng nhập của ba CLI, `D:\5ilence-sbx-trial`. .2 cài đè lên và dọn phần thừa.
