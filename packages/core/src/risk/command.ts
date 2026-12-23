@@ -10,6 +10,8 @@ export interface Segment {
   tokens: string[];
   /** stdin of this segment is the stdout of the previous one (`a | b`). */
   piped: boolean;
+  /** It runs only when the previous one succeeded (`a && b`), or is a part of it (`a (b)`). */
+  and?: true;
 }
 
 export interface Parsed {
@@ -18,6 +20,10 @@ export interface Parsed {
   dynamic: boolean;
   /** Targets of `>`/`>>` (and `2>`), except null devices. */
   redirects: string[];
+  /** For each of `redirects`, the index of the segment it stands in (one past the last when nothing follows). */
+  redirectAt: number[];
+  /** Unquoted parentheses, each with the index of the segment that follows it. */
+  parens: Array<{ at: number; open: boolean }>;
   /** Words with a backslash outside quotes → the word as Git Bash reads it, without that backslash (`.e\nv` → `.env`, T-285). */
   unescaped: Map<string, string>;
 }
@@ -33,13 +39,14 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "
 const PROPERTY_READ = /^(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?=[ \t\r]*(?:$|[|;&)}>\n]))/;
 
 export function parse(cmd: string): Parsed {
-  const p: Parsed = { segments: [], dynamic: false, redirects: [], unescaped: new Map() };
+  const p: Parsed = { segments: [], dynamic: false, redirects: [], redirectAt: [], parens: [], unescaped: new Map() };
   let cur: string[] = [];
   let word = "";
   let hasWord = false;
   /** Where in `word` the backslashes outside quotes are; the second of two is escaped itself. */
   let escapes: number[] = [];
   let pipedNext = false;
+  let andNext = false;
   let pendingRedirect = false;
   const chars = Array.from(cmd);
   let single = false;
@@ -54,7 +61,10 @@ export function parse(cmd: string): Parsed {
       escapes = [];
     }
     if (pendingRedirect) {
-      if (!isNullDevice(word)) p.redirects.push(word);
+      if (!isNullDevice(word)) {
+        p.redirects.push(word);
+        p.redirectAt.push(p.segments.length);
+      }
       word = "";
       pendingRedirect = false;
     } else {
@@ -66,8 +76,9 @@ export function parse(cmd: string): Parsed {
   const endSegment = () => {
     // `a | (b)`, `a |& b`, `a |` with `b` on the next line: `b` still reads the pipe.
     if (cur.length) {
-      p.segments.push({ tokens: cur, piped: pipedNext });
+      p.segments.push({ tokens: cur, piped: pipedNext, ...(andNext ? { and: true as const } : {}) });
       pipedNext = false;
+      andNext = false;
     }
     cur = [];
   };
@@ -138,18 +149,29 @@ export function parse(cmd: string): Parsed {
       case ")":
         endWord();
         endSegment();
+        p.parens.push({ at: p.segments.length, open: false });
         if (next === ".") {
           const read = PROPERTY_READ.exec(chars.slice(i + 1).join(""));
           if (read) i += Array.from(read[0]).length;
         }
         break;
+      case "(":
+        // `a && b $(c)`: `c` runs with `b`.
+        endWord();
+        if (cur.length) {
+          endSegment();
+          andNext = true;
+        }
+        p.parens.push({ at: p.segments.length, open: true });
+        break;
       case "\n":
       case ";":
-      case "(":
       case "{":
       case "}":
         endWord();
         endSegment();
+        // `a &&` with `b` on the next line still belongs together.
+        if (c === ";") andNext = false;
         break;
       case "|":
         endWord();
@@ -165,6 +187,7 @@ export function parse(cmd: string): Parsed {
         } else {
           endWord();
           endSegment();
+          andNext = next === "&";
           if (next === "&") i++;
         }
         break;

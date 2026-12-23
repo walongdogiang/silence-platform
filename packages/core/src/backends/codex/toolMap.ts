@@ -22,6 +22,7 @@ export function commandCall(p: Record<string, unknown>, cwd: string): ToolCall {
     args: { command },
     raw: { tool: "commandExecution", input: p },
     cwd: str(p.cwd) || cwd,
+    ...(str(p.cwd) ? { root: cwd } : {}),
   };
 }
 

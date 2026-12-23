@@ -56,6 +56,7 @@ export function decideAway(call: ToolCall, s: AwayScope): AwayAnswer {
   if (call.kind === "plan") return deny(`There is no Plan mode in an away job: the work is approved, do it. ${NO_ONE}`);
   const rule = matchRules(s.rules, call);
   if (rule && rule.behavior !== "allow") {
+    if (rule.unsure) return deny(`this command may touch a file of the user's rule ${rule.text}: which file it uses cannot be read from its text, and nobody is there to ask. Write the file names out, without variables, wildcards or a list from a pipe.`);
     return deny(rule.behavior === "deny" ? `denied by the user's rule ${rule.text}. Do not retry it.` : `the user's rule ${rule.text} asks before this, and nobody is there to ask. Go on without it.`);
   }
   const refused = refusedCodes(verdict);

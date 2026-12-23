@@ -196,7 +196,7 @@ function posixWords(s: string): string[] {
  * `cmd` without the quote characters that do not quote in a POSIX shell: escaped ones (`a\"`), those in a comment and in a
  * here-document. The command splitter (`command.ts`) takes them for quotes, which can hide what comes after them.
  */
-function withoutFalseQuotes(cmd: string): string {
+export function withoutFalseQuotes(cmd: string): string {
   let out = "";
   /** The open quote; `$` stands for `$'…'`, where a backslash escapes. */
   let q = "";

@@ -477,7 +477,7 @@ function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
 }
 
 /** `$PWD` / `${PWD}` at the start of a path: the one shell variable whose value is known (the workspace). */
-const PWD_VAR = /^\$(?:pwd|\{pwd\})(?=$|[\\/])/i;
+export const PWD_VAR = /^\$(?:pwd|\{pwd\})(?=$|[\\/])/i;
 
 /**
  * Lexically resolve a command-line path against the workspace. `null` = unknowable: home, any path that starts with a shell
@@ -571,7 +571,7 @@ interface ArgShape {
   plain: number;
 }
 
-function argShape(toks: string[]): ArgShape {
+export function argShape(toks: string[]): ArgShape {
   const args = toks.slice(1);
   return { unixOption: args.some((x) => /^-[A-Za-z]/.test(x)), plain: args.filter((x) => !/^[/-]/.test(x)).length };
 }
@@ -581,7 +581,7 @@ function argShape(toks: string[]): ArgShape {
  * The shape alone cannot tell (T-237): it depends on the program. One with a path value (`/log:C:\x`) is read as that path by the
  * argument loop (T-236). A program outside both tables is not known to take switches, so its `/x` is a path (rules only raise a tier).
  */
-function isCmdSwitch(t: string, prog: string, toks: string[], i: number, shape: ArgShape): boolean {
+export function isCmdSwitch(t: string, prog: string, toks: string[], i: number, shape: ArgShape): boolean {
   if (!t.startsWith("/")) return false;
   const rest = t.slice(1);
   const name = (rest.split(":")[0] ?? "").toLowerCase();
@@ -634,7 +634,7 @@ function looksLikePath(t0: string): boolean {
  * (`Get-Content -Path a,b`), and a whole value such as `a.txt,C:\x\secret` would read as one path inside the workspace. An empty piece is dropped, and so is
  * one that starts with `%` but is no `%VAR%` (`git log --pretty=format:%h,%an`).
  */
-function commaPieces(val: string): string[] {
+export function commaPieces(val: string): string[] {
   if (!val.includes(",")) return [];
   return val.split(",").filter((s) => s !== "" && (!s.startsWith("%") || isWinVarStart(s)));
 }
@@ -668,7 +668,7 @@ function hasFlag(tokens: string[], flags: string[]): boolean {
   });
 }
 
-function canonical(tok: string): string {
+export function canonical(tok: string): string {
   const name = programName(tok);
   return policy().aliases[name] ?? name;
 }
@@ -722,7 +722,7 @@ export function urlHosts(tokens: string[]): string[] {
 const isHooksKey = (s: string) => s.toLowerCase().includes("core.hookspath");
 
 /** `git` global options before the subcommand: returns `[git, sub, args…]` and the directory it runs in. */
-function gitGlobals(toks: string[], ws: string, v: Verdict): [string[], string] {
+export function gitGlobals(toks: string[], ws: string, v: Verdict): [string[], string] {
   let dir = ws;
   let i = 1;
   while (i < toks.length) {
@@ -890,10 +890,10 @@ function ghApiCode(t: string[]): string {
 }
 
 const NETWORK_CODES = ["NET_ACCESS", "GIT_NETWORK", "PKG_INSTALL", "PKG_EXEC", "PKG_PUBLISH"];
-const NAV = ["cd", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"];
+export const NAV = ["cd", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"];
 
 /** `NAME=value` before a command (POSIX: `CI=1 npm test`). A value with `/` counts when the name is a plain variable name. */
-function isAssignment(t: string): boolean {
+export function isAssignment(t: string): boolean {
   return ASSIGNMENT.test(t) || (t.includes("=") && !t.startsWith("-") && !t.includes("/"));
 }
 
