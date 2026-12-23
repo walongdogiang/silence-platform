@@ -128,8 +128,9 @@ export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["
       return { kind: "search", name: "grep", args: { pattern: pick(input, "Query", "Pattern", "SearchPattern"), ...(p ? { path: p } : {}) } };
     case "edit": {
       const content = pick(input, "Content", "CodeContent");
-      // A whole-file write carries its content; anything else is an edit of an existing file.
-      return content || input.Overwrite === true ? { kind: "write", name: "write", args: { path: p, content } } : { kind: "edit", name: "edit", args: { path: p } };
+      // A whole-file write carries its content, which may be empty (T-294); anything else is an edit of an existing file.
+      const whole = ["Content", "content", "CodeContent", "codeContent"].some((k) => typeof input[k] === "string");
+      return whole || input.Overwrite === true ? { kind: "write", name: "write", args: { path: p, content } } : { kind: "edit", name: "edit", args: { path: p } };
     }
     case "delete":
       return { kind: "edit", name: "edit", args: { path: p, delete: true } };

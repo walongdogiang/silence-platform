@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-294
+Mã tiếp theo: T-296
 
 ## Now
 
@@ -99,6 +99,7 @@ Mã tiếp theo: T-294
 - T-282 Bấm nhanh hai file lúc lõi đang bận thì file bấm trước có thể hiện đè lên file bấm sau: `App.tsx::openFile` đặt file khi `fs.read` trả về, chỉ kiểm chat đã đổi thư mục chưa, không kiểm có lần bấm mới hơn. Sửa: chỉ nhận kết quả của lần bấm cuối, kèm test. Thấy khi đọc code, chưa tái hiện. Phát sinh T-281, user chọn 2026-12-23 · model: sonnet
 - T-283 agy: user bấm Allow cho một lệnh không phải của lõi sau khi lượt đã kết thúc hoặc bị ngắt thì `backends/agy/index.ts` (`onRequest`) vẫn trả "cho phép", trong khi công cụ của lõi trả `CANCELLED` (`promptGen`, T-263). Kiểm với agy thật xem nó có chạy lệnh đó không, rồi mới sửa. Thấy khi đọc code, chưa tái hiện. Phát sinh T-271, user chọn 2026-12-23 · model: opus
 - T-293 Nhật ký chat và hồ sơ việc vắng mặt trên đĩa bỏ sót các dạng bí mật hay gặp: `"password": "…"`, `AWS_SECRET_ACCESS_KEY=…`, `postgres://user:pass@…` (`packages/core/src/store/redact.ts`). Bộ che cho điện thoại đã có mẫu rộng hơn (`WIDER` trong `jobs/phone.ts`); cân nhắc che nhầm và mốc rewind (so chữ đã che, `sessions/rewind.ts`) trước khi dùng chung. Phát sinh T-280.10, user chọn 2026-12-23 · model: opus
+- T-295 Luật deny / ask `Read(…)`, `Edit(…)` có đường dẫn chưa chặn lệnh shell đụng tới file đó (`Get-Content x`, `Set-Content x`), ở cả ba CLI; Codex đọc file bằng shell nên `Read(…)` chưa có tác dụng với nó. Lấy đường dẫn từ `packages/core/src/risk/classify.ts`, chỉ xét lệnh đọc / ghi đã biết để không chặn nhầm (`node node_modules/x` không phải đọc file). Tách từ T-294 (user đồng ý 2026-12-24) · model: opus/xhigh
 
 ## Ideas
 
