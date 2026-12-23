@@ -57,8 +57,16 @@ const EVENTS = [
   { ts: minutes(5), kind: "check", text: "passed (41s): pnpm test" },
 ];
 
-/** Put the table between the page and the core. */
+const explorer = (win: Page) => win.getByRole("complementary", { name: "Explorer" });
+
+/**
+ * Put the table between the page and the core. The window gets its smallest size and no Explorer, so that the page has
+ * its wide layout (list and job side by side) on every screen: CI's is smaller than a desk's.
+ */
 async function fake({ app, win }: Studio, start: Partial<Fake> = {}) {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 720));
+  await win.keyboard.press("Control+B");
+  await expect(explorer(win)).toBeHidden();
   await app.evaluate(({ ipcMain }, first) => {
     type Handler = (e: unknown, method: string, params?: Record<string, unknown>) => Promise<unknown>;
     const g = globalThis as unknown as { jobsFake: Fake };
@@ -409,7 +417,7 @@ test("every other way a job can end", async ({ studio }, info) => {
 });
 
 test("light, narrow, and without the core", async ({ studio }, info) => {
-  const { win, app } = studio;
+  const { win } = studio;
   const shot = camera(win, info);
   const f = await fake(studio, { diff: { "j1:0": { diff: PATCH } } });
   await f.jobs({ ...job("j1", { checks: PASSED, result: RESULT }), watch: [{ path: "package.json", why: "packages" }] }, job("j2", { state: "running", step: "working", ended_at: undefined, title: "Upgrade the router", created_at: new Date().toISOString() }));
@@ -426,8 +434,9 @@ test("light, narrow, and without the core", async ({ studio }, info) => {
   await shot("light-form");
   await win.evaluate(() => (document.documentElement.dataset.theme = "dark"));
 
-  // The smallest window: the list or one job.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 720));
+  // With the Explorer there is less room: the list or one job.
+  await win.keyboard.press("Control+B");
+  await expect(explorer(win)).toBeVisible();
   const back = page.getByRole("button", { name: "All jobs" });
   await expect(back).toBeVisible();
   await shot("narrow-form");
