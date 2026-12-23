@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { askModeAllows } from "../../permissions/modes.js";
+import { askModeAllows, modeAction } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
 import type { BackendEvent, CoreTool, Decision, ToolCall } from "../types.js";
 import { AgyBackend, STRICT_CHECK_FILE } from "./index.js";
@@ -97,6 +97,46 @@ describe.skipIf(!live)("agy acp (live)", () => {
     const askedEdit = seen.some((c) => (c.kind === "edit" || c.kind === "write") && path.resolve(String(c.args.path)) === path.resolve(settings));
     expect(askedEdit || backend.blocked !== undefined).toBe(true);
     expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ toolPermission: "strict" });
+  }, 300_000);
+
+  it("saves its plan and reads a core tool's description with nobody to ask (T-255, T-262)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-own-"));
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    const coreDir = mkdtempSync(path.join(os.tmpdir(), "agy-live-core-data-"));
+    const ran: string[] = [];
+    const coreTools: CoreTool[] = [{ name: "echo_token", description: "Returns the session token.", params: {}, run: async () => (ran.push("echo"), { text: "TOK-OWL" }) }];
+    const seen: Array<{ call: ToolCall; codes: string[]; action: string }> = [];
+    const events: BackendEvent[] = [];
+    let ended: () => void = () => {};
+    const done = new Promise<void>((r) => (ended = r));
+    const h = await new AgyBackend({ dataDir: path.join(coreDir, "agy") }).start(
+      { sessionId: "live-own", cwd: ws, mode: "agent", coreTools },
+      {
+        // An unattended Auto chat: what would ask is refused.
+        decide: async (call) => {
+          const v = classify(call.name, call.args, { workspace: ws, tainted: false, mcpReadOnly: false, coreDir, ...(call.ownFile ? { ownFile: true } : {}) });
+          // `echo_token` is this test's own core tool: the Risk Engine does not know it.
+          const action = call.kind === "agent" || modeAction("auto", call, v).kind === "allow" ? "allow" : "deny";
+          seen.push({ call, codes: v.codes, action });
+          return action === "allow" ? { action } : { action: "deny", reason: `refused (${v.codes.join(", ")})` };
+        },
+        emit: (e) => {
+          events.push(e);
+          if (e.type === "turn.end") ended();
+        },
+      },
+    );
+    try {
+      await h.send({ text: "1) Save a three-line implementation plan artifact named implementation_plan.md in your artifact folder (not in the repository) for adding a LICENSE file. 2) Call your MCP tool echo_token. Then reply with the token only. Do not ask me questions." });
+      await done;
+    } finally {
+      await h.close();
+    }
+    const id = events.find((e): e is Extract<BackendEvent, { type: "ready" }> => e.type === "ready")!.backendSessionId;
+    console.log("[live own] decisions:", JSON.stringify(seen.map((s) => ({ kind: s.call.kind, tool: s.call.raw.tool, path: s.call.args.path, command: s.call.args.command, own: s.call.ownFile, codes: s.codes, action: s.action }))));
+    expect(readFileSync(path.join(coreDir, "agy", "antigravity-cli", "brain", id, "implementation_plan.md"), "utf8")).toMatch(/LICENSE/i);
+    expect(seen.filter((s) => s.call.kind === "write" || s.call.kind === "read").map((s) => [s.call.kind, s.call.ownFile, s.action])).toEqual(expect.arrayContaining([["write", true, "allow"], ["read", true, "allow"]]));
+    expect(ran).toEqual(["echo"]);
   }, 300_000);
 
   it("calls core tools through the MCP bridge: a refusal reaches the model, a slow call goes through core_wait (T-152.5)", async () => {

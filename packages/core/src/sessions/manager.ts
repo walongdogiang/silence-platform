@@ -2563,7 +2563,7 @@ export class SessionManager {
   }
 
   private async decideInner(s: Session, call: ToolCall, gen: number): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -2593,15 +2593,16 @@ export class SessionManager {
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
+    // `ownFile` is no change to the project, even when the core data sits inside the repo.
     // 2b. T-228: after a split the main checkout is the user's again, in every permission mode (Bypass too).
-    if (s.splitFrom && (await this.touchesMain(s, call))) {
+    if (s.splitFrom && !call.ownFile && (await this.touchesMain(s, call))) {
       await this.record(s, call, v, level, "deny", "policy", { moved: true });
       return { action: "deny", reason: movedReason(s.splitFrom, s.cwd), quiet: true };
     }
     // 2c. An Auto chat in the main checkout: the first call that would change it stops softly; the turn
     //     goes on in a new worktree when the CLI ends it (`splitAndContinue`). Before hard blocks and Bypass:
     //     a worktree is about isolation, not permission.
-    if (await this.splitWanted(s, call, v)) {
+    if (!call.ownFile && (await this.splitWanted(s, call, v))) {
       s.splitPending = true;
       s.splitDenies = (s.splitDenies ?? 0) + 1;
       const interrupt = s.splitDenies >= SPLIT_INTERRUPT_AT;
@@ -3470,7 +3471,7 @@ export class SessionManager {
     const codes = v?.codes ?? ["INTERNAL_ERROR"];
     await this.o.log.append(s.id, { type: "decision", callId: call.callId, tool: call.raw.tool, tier, codes, action, by });
     const p = typeof call.args.path === "string" ? call.args.path : undefined;
-    await this.o.audit.append({ session: s.id, kind: "decision", tool: call.name, ...(p ? { path: p } : {}), detail: { tier, level, codes, action, by, mode: this.modeOf(s), ...(s.remoteTurn ? { remote: true } : {}), callId: call.callId, ...extra } });
+    await this.o.audit.append({ session: s.id, kind: "decision", tool: call.name, ...(p ? { path: p } : {}), detail: { tier, level, codes, action, by, mode: this.modeOf(s), ...(s.remoteTurn ? { remote: true } : {}), ...(call.ownFile ? { own_file: true } : {}), callId: call.callId, ...extra } });
   }
 
   /** The file `call` writes or edits, relative to the chat's folder; null for other calls and for a file outside it (T-276). */

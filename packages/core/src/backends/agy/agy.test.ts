@@ -347,6 +347,62 @@ describe("AgyBackend turn", () => {
     });
   }
 
+  for (const end of ["ended", "was interrupted"]) {
+    it(`an approval that comes after its turn ${end} is answered as cancelled, not as an approval (T-283)`, async () => {
+      const waiting: Array<(d: Decision) => void> = [];
+      const t = await open(fakeAgy(), {}, () => new Promise<Decision>((r) => waiting.push(r)));
+      const ask = (toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+      const CANCELLED = { outcome: { outcome: "cancelled" } };
+      await t.h.send({ text: "one" });
+      const [beforeNext, duringNext] = [ask(SHELL), ask(WRITE)];
+      await tick();
+      if (end === "was interrupted") {
+        await t.h.interrupt();
+        const third = ask({ ...SHELL, toolCallId: "asked after Stop" });
+        expect((await third).result).toEqual(CANCELLED); // not even asked
+        expect(waiting).toHaveLength(2);
+      }
+      t.finish("s1", { stopReason: end === "ended" ? "end_turn" : "cancelled" });
+      await tick();
+      expect(t.events.at(-1)).toMatchObject({ type: "turn.end" });
+      waiting[0]!({ action: "allow" });
+      expect((await beforeNext).result).toEqual(CANCELLED);
+
+      await t.h.send({ text: "two" });
+      waiting[1]!({ action: "allow" });
+      expect((await duringNext).result).toEqual(CANCELLED);
+      // An approval in the running turn still counts.
+      const now = ask({ ...SHELL, toolCallId: "in time" });
+      await tick();
+      waiting[2]!({ action: "allow" });
+      expect((await now).result).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+      await t.h.close();
+    });
+  }
+
+  it("an approval between Stop and the end of the turn, or after the adapter's own next prompt, is cancelled too (T-283)", async () => {
+    const waiting: Array<(d: Decision) => void> = [];
+    const t = await open(fakeAgy(), {}, () => new Promise<Decision>((r) => waiting.push(r)));
+    const ask = (toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+    await t.h.send({ text: "go" });
+    const [refused, held] = [ask(SHELL), ask(WRITE)];
+    await tick();
+    waiting[0]!({ action: "deny", reason: "no" });
+    await refused;
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.srv.sent("session/prompt")).toHaveLength(2); // "5ilence refused these calls": the turn goes on
+    waiting[1]!({ action: "allow" });
+    expect((await held).result).toEqual({ outcome: { outcome: "cancelled" } });
+
+    const stopping = ask({ ...SHELL, toolCallId: "stopping" });
+    await tick();
+    await t.h.interrupt();
+    waiting[2]!({ action: "allow" });
+    expect((await stopping).result).toEqual({ outcome: { outcome: "cancelled" } });
+    await t.h.close();
+  });
+
   /** A chat whose agy process has its own log; `log` adds a line to it. */
   async function openWithLog() {
     const dir = dataDir();

@@ -44,6 +44,8 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | khác (think, MCP khác…) | `kind: "other"`, tên agy; Risk Engine coi là công cụ lạ. Tên agy bắt đầu bằng `mcp__` (tới 1.5.x, máy chủ có tên bắt đầu bằng `_`, vd `_silence_`) trùng dạng tên của lõi mà luật quyền so khớp → adapter **từ chối luôn, không hỏi** (cả ở Bypass; không qua `decide` nên nhật ký không có bản ghi `decision`, lý do chỉ gửi cho model), và dòng tool trong chat ghi `call_mcp_tool _silence__<tool>` (`toolMap.ts::hasReservedName`, `agyName`, T-264) |
 
 - allow → `allow_once`. deny, `modify`, `answer`, `decide` ném lỗi → `reject_once` (ACP không chạy được input đã sửa). **Không bao giờ** chọn `allow_always`; thiếu `allow_once` thì từ chối.
+- **File riêng của agy** (T-255, T-262, `ownFiles.ts::isOwnFile`): adapter đánh dấu `ToolCall.ownFile` khi agy ghi kế hoạch `.md` vào `<thư mục agy>/antigravity-cli/brain/<sessionId ACP>/` hoặc đọc mô tả một công cụ lõi của chính chat; lõi cho chạy không hỏi (điều kiện: [permissions.md](../security/permissions.md) → File riêng của agy). Kiểm thật 1.6.0 (2026-12-23): tên thư mục trong `brain/` đúng bằng `sessionId`, giữ nguyên sau `session/load`; `write_file` và `edit_file` nêu cùng một đường dẫn ở `rawInput.Path`, `locations` và diff; sửa kế hoạch cũ sau khi mở lại phiên không đọc file trước.
+- **Cho phép tới muộn** (T-283): prompt đã kết thúc hoặc đang bị ngắt → `CANCELLED`, như công cụ của lõi. Kiểm thật 1.6.0: "cho phép" muộn (sau khi ngắt, cùng lúc với ngắt, khi prompt sau đang chạy) không làm lệnh chạy; `CANCELLED` muộn không làm hỏng prompt sau; agy hỏi từng lệnh một, bị từ chối thì bỏ luôn các lệnh còn lại của bước đó.
 - **Gửi lý do từ chối:** agy kết thúc lượt ngay khi bị từ chối, không cho model biết vì sao (thấy khi chạy thật: lượt rỗng). Lượt kết thúc `end_turn` mà có lệnh bị từ chối → adapter gửi prompt mới "5ilence refused these calls: … Do not retry them. Continue the task without them and give your answer.", tối đa 3 lần mỗi lượt user. Từ chối về sau khi prompt đó đã kết thúc vẫn được trả cho agy, nhưng không vào lời nhắc của prompt sau (T-271). Claude và Codex nhận lý do qua kết quả công cụ nên không cần.
 - Request khác (`fs/*`, `terminal/*`…) → lỗi JSON-RPC `-32601`.
 
@@ -77,7 +79,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 ## Giới hạn hiện tại
 
 - Giao agy sửa file qua `delegate` (agy làm phiên con có quyền sửa): hoãn (ADR 0007 Decision 10, T-136). agy làm AI chính của chat có đủ công cụ của lõi (T-152.5).
-- agy 1.6.0 đọc file mô tả trước khi gọi một công cụ lõi. File đó nằm ngoài workspace nên lõi hỏi (`FS_OUTSIDE_WS`, kể cả ở Auto, không có "Always allow"); chat không người trông thì từ chối. Bỏ lượt hỏi này là nới quyền, chưa quyết (T-254 → Phát sinh).
+- agy 1.6.0 đôi khi liệt kê thư mục mô tả công cụ bằng lệnh shell (`Get-ChildItem …\mcp\<server>`), hoặc ghi file nháp vào `brain/<sessionId>/scratch/`: không thuộc **File riêng của agy** nên lõi vẫn hỏi (lệnh đọc) hoặc chặn (ghi).
 - Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Không có `contextUsage` (agy có `usage_update` `used`/`size`), fork, ảnh, báo quota.
 - Model + mức suy nghĩ (T-132, thử agy 1.5.23): `configOptions` của `session/new` có `model` và `thought_level` (low/medium/high/xhigh, không có max); `setModel` gửi `session/set_config_option` chỉ khi giá trị đổi, thiếu = giá trị phiên mới bắt đầu. Danh sách chỉ có trên phiên: `AgyBackend.listModels` mở `session/new` ở thư mục tạm (không prompt) rồi `session/close`.
 - Không dùng mode ACP của agy: mode `plan` ghi file kế hoạch vào thư mục agy rồi chờ phản hồi, không phải chế độ chỉ đọc. Ask/Plan do lõi cưỡng chế qua `decide`.
@@ -87,6 +89,6 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 
 ## Kiểm
 
-- `toolMap.test.ts`, `agy.test.ts`: agy giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`, mẫu payload thật `fixtures.testkit.ts`), không tốn quota.
+- `toolMap.test.ts`, `ownFiles.test.ts`, `agy.test.ts`, `sessions/agyOwnFiles.test.ts` (qua cả lõi): agy giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`, mẫu payload thật `fixtures.testkit.ts`), không tốn quota.
 - Tầng: `acp.ts` = phần giao thức ACP không riêng agy (`initializeParams`, `AcpToolCall`, `selectOption`, `stopOf`, `addUsage`); `index.ts` = luật riêng agy (`strict`, `--gemini-dir`, gửi lý do từ chối); `toolMap.ts` = tên tool của agy. JSON-RPC: `../shared/jsonRpc.ts`. Chưa dùng `@agentclientprotocol/sdk` (T-103.9). Mode `plan` của agy không bật: lõi cưỡng chế Plan/Ask ở `decide`; agy không có công cụ nộp plan nên câu trả lời cuối của lượt Plan là plan.
 - `agy.live.test.ts`: chạy thật khi `SILENCE_LIVE_AGY=1` (lệnh thử `strict` + hai lượt ngắn, tốn ít quota Gemini). Kết quả 2026-12-04: `strict` đạt, đọc `math.ts` được cho, câu trả lời chỉ ra `add` trừ thay vì cộng; tạo `fix.txt` bị từ chối, file không được tạo, agy trả lời tiếp sau khi nhận lý do.

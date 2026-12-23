@@ -32,6 +32,11 @@ export interface RiskCtx {
    */
   coreDir?: string;
   /**
+   * The file this read or write names is the CLI's own for this chat (`ToolCall.ownFile`, T-255, T-262): bookkeeping, like
+   * its to-do list. The adapter checked the path; the only way past `POLICY_TAMPER` for a file in `coreDir`.
+   */
+  ownFile?: true;
+  /**
    * An away job (T-280.3): the command runs in the sandbox, whose folders belong to the AI. `roots` = the folders it can
    * reach there. Judged by text alone: this process never opens a path in there, the AI may have turned it into a link.
    * Do not pass `chatDir` or `coreDir` with it: they look at the disk.
@@ -158,6 +163,10 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
   const v = new Verdict();
   if (ctx.away) v.away = ctx.away.roots.map((r) => normalize(r));
   const str = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
+  if (ctx.ownFile && ["read", "write", "edit"].includes(tool)) {
+    v.add("INTERNAL");
+    return v.finish();
+  }
   switch (tool) {
     case "shell":
     case "proc_start": {

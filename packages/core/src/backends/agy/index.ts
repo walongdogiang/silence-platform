@@ -21,6 +21,7 @@ import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
+import { isOwnFile } from "./ownFiles.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
 import { breaksStrict, callFiles, callOutput, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
@@ -499,8 +500,12 @@ class AgySession implements SessionHandle {
       this.denied.push(`${call.name}: ${RESERVED_NAME_REASON}`);
       return selectOption(options, "reject_once");
     }
+    if (isOwnFile(t, { dir: this.dir, conversation: this.sessionId, ...(this.core ? { core: this.core } : {}) })) call.ownFile = true;
     const gen = this.promptGen;
     const d = await this.decide(call);
+    // An approval that comes after its prompt ended or was stopped runs nothing (T-283): agy 1.6.0 drops the call by
+    // itself, a later version might not.
+    if (d.action === "allow" && (this.interrupting || this.closed || this.promptGen !== gen)) return CANCELLED;
     // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
     // `allow_always` is never chosen: every call comes back to the core.
     if (d.action === "allow" && options.some((o) => o.kind === "allow_once")) return selectOption(options, "allow_once");

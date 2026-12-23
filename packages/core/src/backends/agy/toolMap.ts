@@ -174,7 +174,7 @@ const GATED = new Set(["read", "search", "edit", "delete", "move", "execute", "f
 const BRAIN_KINDS = new Set(["edit", "read"]);
 
 /** Every argument that names a path, whatever the kind (a move's destination included). */
-const PATH_KEYS = ["Path", "AbsolutePath", "FilePath", "TargetFile", "File", "Destination", "NewPath", "To"];
+export const PATH_KEYS = ["Path", "AbsolutePath", "FilePath", "TargetFile", "File", "Destination", "NewPath", "To"];
 
 /** Every path a call names: its path arguments, its locations and its diffs (`/C:/x` → `C:/x`). */
 function callPaths(t: AcpToolCall): string[] {
