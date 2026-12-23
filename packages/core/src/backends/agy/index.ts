@@ -499,13 +499,15 @@ class AgySession implements SessionHandle {
       this.denied.push(`${call.name}: ${RESERVED_NAME_REASON}`);
       return selectOption(options, "reject_once");
     }
+    const gen = this.promptGen;
     const d = await this.decide(call);
     // ACP cannot run a changed input: `modify` and `answer` are not an approval of this call.
     // `allow_always` is never chosen: every call comes back to the core.
     if (d.action === "allow" && options.some((o) => o.kind === "allow_once")) return selectOption(options, "allow_once");
     const why = d.action === "deny" ? d.reason : "5ilence could not apply this call as asked";
     // A quiet deny (T-228: the chat moves to a worktree first) must not be followed by "continue without it".
-    if (!(d.action === "deny" && d.quiet)) this.denied.push(`${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`);
+    // A refusal that comes after its prompt ended is not the next prompt's to report (T-271).
+    if (this.promptGen === gen && !(d.action === "deny" && d.quiet)) this.denied.push(`${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`);
     return selectOption(options, "reject_once");
   }
 

@@ -308,6 +308,45 @@ describe("AgyBackend turn", () => {
     expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 
+  for (const end of ["ended", "was interrupted"] as const) {
+    it(`a refusal that comes after its turn ${end} is answered but not repeated in the next turn (T-271)`, async () => {
+      const waiting: Array<(d: Decision) => void> = [];
+      const t = await open(fakeAgy(), {}, () => new Promise<Decision>((r) => waiting.push(r)));
+      const ask = (toolCall: unknown) => t.srv.request("session/request_permission", { sessionId: "s1", toolCall, options: OPTIONS });
+      const REFUSED = { outcome: { outcome: "selected", optionId: "deny" } };
+      await t.h.send({ text: "one" });
+      const late = ask(WRITE);
+      await tick();
+      if (end === "was interrupted") await t.h.interrupt();
+      t.finish("s1", { stopReason: end === "ended" ? "end_turn" : "cancelled" });
+      await tick();
+      expect(t.events.at(-1)).toMatchObject({ type: "turn.end" });
+
+      await t.h.send({ text: "two" });
+      waiting[0]!({ action: "deny", reason: "too late" });
+      expect((await late).result).toEqual(REFUSED);
+      t.finish("s1", { stopReason: "end_turn" });
+      await tick();
+      expect(t.srv.sent("session/prompt")).toHaveLength(2); // no "5ilence refused these calls" prompt
+      expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+
+      // A refusal in the running turn is still reported.
+      await t.h.send({ text: "three" });
+      const now = ask(SHELL);
+      await tick();
+      waiting[1]!({ action: "deny", reason: "in time" });
+      expect((await now).result).toEqual(REFUSED);
+      t.finish("s1", { stopReason: "end_turn" });
+      await tick();
+      expect(t.srv.sent("session/prompt")).toHaveLength(4);
+      const text = JSON.stringify((t.srv.sent("session/prompt")[3]!.params as Msg).prompt);
+      expect(text).toContain(DENIED_PROMPT_HEAD);
+      expect(text).toContain("in time");
+      expect(text).not.toContain("too late");
+      await t.h.close();
+    });
+  }
+
   /** A chat whose agy process has its own log; `log` adds a line to it. */
   async function openWithLog() {
     const dir = dataDir();
