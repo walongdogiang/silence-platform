@@ -426,7 +426,9 @@ describe.concurrent("one job at a time", () => {
     other.kill();
     await new Promise((r) => other.once("exit", r));
 
-    // The core of that note is gone, but something in the sandbox holds the port.
+    // The core of that note is gone, but something in the sandbox holds the port. Not `other.pid`: Windows gives the id of
+    // a process that ended to a new one within seconds while the other tests start theirs, and the note then names a living one.
+    writeFileSync(path.join(w.f.base, "user", "job.json"), JSON.stringify({ pid: 2 ** 31 - 4 }));
     const left = w.f.sandbox.start([process.execPath, ...listen]);
     await new Promise((r) => left.stdout!.once("data", r));
     const { id } = await jobs.start(order(w.root));
