@@ -521,3 +521,52 @@ describe("wrapper commands (T-239)", () => {
     }
   });
 });
+
+describe("lines nested in lines (T-285)", () => {
+  // Wide limits for a busy machine: together these take about two seconds alone. Nested `start` and many blank lines used to block for 10 s and more.
+  it("reads nested wrappers in bounded time", () => {
+    const dir = ws();
+    const timed = (cmd: string) => {
+      const at = performance.now();
+      let tier = "refused";
+      try {
+        tier = shell(cmd, dir).tier;
+      } catch {
+        // Nested too deep: the caller refuses the call.
+      }
+      return { tier, ms: performance.now() - at };
+    };
+    for (const n of [26, 120]) {
+      const r = timed(`${"start ".repeat(n)}x`);
+      expect(r.tier).toBe("ask");
+      expect(r.ms).toBeLessThan(5000);
+    }
+    expect(timed(`echo a${"\n".repeat(50_000)}echo b`)).toMatchObject({ tier: "auto" });
+    for (const cmd of [`echo a${"\n".repeat(50_000)}echo b`, `cat <<EOF\n${"7".repeat(50_000)}\nEOF`, `cmd /c rd${",/s".repeat(10_000)}`, `{${",".repeat(50_000)}`, `${"start cmd /c ".repeat(300)}x`, "cmd /c ".repeat(800) + "x", "cd a;".repeat(400) + "a/b;".repeat(400), "start aN b\\'c ; ".repeat(300)]) {
+      expect(timed(cmd).ms, cmd.slice(0, 30)).toBeLessThan(10_000);
+    }
+  }, 60_000);
+
+  it("refuses a command nested too deep", () => {
+    expect(() => shell(`${"watch ".repeat(1500)}npm test`, ws())).toThrow(/nests too many/);
+  });
+
+  it("a program name with a slash is a script when the file is there", () => {
+    const dir = ws();
+    mkdirSync(path.join(dir, "sub", "bin"), { recursive: true });
+    writeFileSync(path.join(dir, "sub", "bin", "tool"), "");
+    writeFileSync(path.join(dir, "sub", "bin", "win.cmd"), "");
+    for (const cmd of ["sub/bin/tool x", "sub\\bin\\tool x", "sub/bin/win x", "cd sub && bin/tool x", "cd -- sub && timeout 5 bash -lc 'bin/tool x'"]) expect(shell(cmd, dir).tier, cmd).toBe("logged");
+    for (const cmd of ["tools/tool x", "sub/bin/other x", "sub/bin x"]) expect(shell(cmd, dir).tier, cmd).toBe("ask");
+  });
+
+  it("the Git Bash reading of a path is for shell commands only", () => {
+    const dir = ws();
+    const file = `${dir}\\.claude/settings.json`;
+    if (process.platform === "win32") {
+      expect(classify("edit", { path: file }, ctx(dir)).tier).toBe("logged");
+      expect(shell(`echo x > "${dir}/.claude\\settings.json"`, dir).codes).not.toContain("POLICY_TAMPER");
+      expect(shell(`echo x > "${file}"`, dir).codes).not.toContain("POLICY_TAMPER");
+    }
+  });
+});

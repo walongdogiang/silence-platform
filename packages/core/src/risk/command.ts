@@ -18,6 +18,8 @@ export interface Parsed {
   dynamic: boolean;
   /** Targets of `>`/`>>` (and `2>`), except null devices. */
   redirects: string[];
+  /** Words with a backslash outside quotes → the word as Git Bash reads it, without that backslash (`.e\nv` → `.env`, T-285). */
+  unescaped: Map<string, string>;
 }
 
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -31,10 +33,12 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "
 const PROPERTY_READ = /^(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?=[ \t\r]*(?:$|[|;&)}>\n]))/;
 
 export function parse(cmd: string): Parsed {
-  const p: Parsed = { segments: [], dynamic: false, redirects: [] };
+  const p: Parsed = { segments: [], dynamic: false, redirects: [], unescaped: new Map() };
   let cur: string[] = [];
   let word = "";
   let hasWord = false;
+  /** Where in `word` the backslashes outside quotes are; the second of two is escaped itself. */
+  let escapes: number[] = [];
   let pipedNext = false;
   let pendingRedirect = false;
   const chars = Array.from(cmd);
@@ -44,6 +48,11 @@ export function parse(cmd: string): Parsed {
 
   const endWord = () => {
     if (!hasWord) return;
+    if (escapes.length) {
+      const at = new Set(escapes);
+      p.unescaped.set(word, [...Array(word.length).keys()].filter((k) => !at.has(k)).map((k) => word[k]).join(""));
+      escapes = [];
+    }
     if (pendingRedirect) {
       if (!isNullDevice(word)) p.redirects.push(word);
       word = "";
@@ -55,9 +64,12 @@ export function parse(cmd: string): Parsed {
     hasWord = false;
   };
   const endSegment = () => {
-    if (cur.length) p.segments.push({ tokens: cur, piped: pipedNext });
+    // `a | (b)`, `a |& b`, `a |` with `b` on the next line: `b` still reads the pipe.
+    if (cur.length) {
+      p.segments.push({ tokens: cur, piped: pipedNext });
+      pipedNext = false;
+    }
     cur = [];
-    pipedNext = false;
   };
 
   while (i < chars.length) {
@@ -182,6 +194,7 @@ export function parse(cmd: string): Parsed {
         break;
       }
       default:
+        if (c === "\\" && escapes.at(-1) !== word.length - 1) escapes.push(word.length);
         word += c;
         hasWord = true;
     }

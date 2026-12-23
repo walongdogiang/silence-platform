@@ -188,23 +188,31 @@ function resolveLong(name: string, spec: WrapperSpec, given: string): string | n
   return hits.length === 1 ? hits[0]! : null;
 }
 
+/** A split word back in quotes when it needs them: `env -S sh -c "rm x"` hands `rm x` on as one word. */
+const requote = (w: string) => (/^[^\s'"`$&|;<>(){}\\]+$/.test(w) ? w : !w.includes("'") ? `'${w}'` : !w.includes('"') ? `"${w}"` : w);
+
 const newLayer = (unparsed: boolean): Layer => ({ rest: [], assigns: [], optionValues: [], unparsed, placeholders: [] });
 
 /** One wrapper: skip its options, duration, positional words and assignments. `null` when no command follows or the form is not a wrapper's (`command -v`, `timeout /t 5`). */
 function peel(name: string, spec: WrapperSpec, toks: string[]): Layer | null {
   if (name === "start" || name === "start-process" || name === "saps") return peelStart(name, toks);
-  const seen: { valueSkip?: number } = {};
+  const seen: Seen = {};
   const main = peelOne(name, spec, toks, seen);
+  const layers = [main];
+  const strings = [seen.string];
   const skip = seen.valueSkip;
-  if (skip === undefined || skip >= toks.length) return main;
-  // `env -P /bin rm -rf /c` (BSD): an option this table does not know may take the next word. Judge that reading too.
-  const alt = peelOne(name, spec, toks.filter((_, k) => k !== skip), {});
-  const layers = [main, alt].filter((l): l is Layer => l !== null);
-  const lines = [...new Set(layers.map((l) => l.split ?? l.rest.join(" ").trim()).filter(Boolean))];
+  if (skip !== undefined && skip < toks.length) {
+    // `env -P /bin rm -rf /c` (BSD): an option this table does not know may take the next word. Judge that reading too.
+    const alt: Seen = {};
+    layers.push(peelOne(name, spec, toks.filter((_, k) => k !== skip), alt));
+    strings.push(alt.string);
+  } else if (seen.string === undefined || seen.string === main?.split) return main;
+  const read = layers.filter((l): l is Layer => l !== null);
+  const lines = [...new Set([...read.map((l) => l.split ?? l.rest.join(" ").trim()), ...strings])].filter(Boolean);
   if (lines.length === 0) return null;
   const out = newLayer(true);
   out.split = lines.join("\n");
-  for (const l of layers) {
+  for (const l of read) {
     out.assigns.push(...l.assigns);
     out.optionValues.push(...l.optionValues);
     out.placeholders.push(...l.placeholders);
@@ -212,7 +220,15 @@ function peel(name: string, spec: WrapperSpec, toks: string[]): Layer | null {
   return out;
 }
 
-function peelOne(name: string, spec: WrapperSpec, toks: string[], seen: { valueSkip?: number }): Layer | null {
+/** What `peelOne` noticed on the way that allows another reading of the same words. */
+interface Seen {
+  /** Index of the word after an option the table does not know: it may be that option's value. */
+  valueSkip?: number;
+  /** `env -S rm -rf /c`: the string with every word after it as its command, since `env` reads no option of its own after the string's first word. */
+  string?: string;
+}
+
+function peelOne(name: string, spec: WrapperSpec, toks: string[], seen: Seen): Layer | null {
   const out = newLayer(spec.unparsed === true);
   const take = (opt: string, value: string) => {
     if (spec.assignOpts?.includes(opt) && ASSIGNMENT.test(value)) out.assigns.push(value);
@@ -247,6 +263,7 @@ function peelOne(name: string, spec: WrapperSpec, toks: string[], seen: { valueS
       if (spec.noCommand?.includes(opt)) return null;
       if (opt === "--split-string") {
         splitValue = eq === -1 ? toks[++i] ?? "" : t.slice(eq + 1);
+        seen.string ??= [splitValue, ...toks.slice(i + 1).map(requote)].join(" ").trim();
       } else if (opt === "--replace" || opt === "--replace-str") {
         out.placeholders.push(eq === -1 ? "{}" : t.slice(eq + 1));
       } else if (spec.exec?.includes(opt)) {
@@ -268,6 +285,7 @@ function peelOne(name: string, spec: WrapperSpec, toks: string[], seen: { valueS
       if (spec.noCommand?.includes(opt)) return null;
       if (name === "env" && opt === "-S") {
         splitValue = value();
+        seen.string ??= [splitValue, ...toks.slice(i + 1).map(requote)].join(" ").trim();
         break;
       }
       if (name === "xargs" && (opt === "-i" || opt === "-I")) {

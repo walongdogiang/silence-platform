@@ -3,20 +3,23 @@
 // adapter sends the command line as the CLI gave it and nothing depends on the adapter unwrapping.
 import { programName } from "./command.js";
 import { policy } from "./policy.js";
+import { isWrapper } from "./wrappers.js";
 
 const PS = /^(?:.*[\\/])?(?:powershell|pwsh)(?:\.exe)?$/i;
 const POSIX_SH = /^(?:.*\/)?(?:bash|sh|zsh|ash|dash)$/;
 /** Shells whose inner command is judged on top of the whole line, never instead of it (`raisedInner`, T-256). */
 const RAISE_ONLY = /^(?:.*\/)?(?:ash|dash)$/;
 const CMD = /^(?:.*[\\/])?cmd(?:\.exe)?$/i;
+/** `/c <line>` among the words after `cmd`: `/k` and `/r` run a line too, other switches may stand before it or against it, Git Bash doubles the slash. Of several, the last one counts (T-285). */
+const CMD_RUN = /^\s*(?:\/{1,2}[a-z?](?::[^\s/]*)?\s*)*\/{1,2}([ckr])\s*(\S.*)$/is;
 /** PowerShell switches that only change the host, not what runs. */
 const PS_HOST_FLAGS = new Set(["-noprofile", "-nologo", "-noninteractive", "-nop", "-noni"]);
 
-/** Split a command line on spaces outside quotes; quotes stay on the token. */
-function tokens(cmd: string): Array<{ text: string; start: number }> {
+/** Split a command line on spaces outside quotes; quotes stay on the token. Only the first `max` words. */
+function tokens(cmd: string, max = Infinity): Array<{ text: string; start: number }> {
   const out: Array<{ text: string; start: number }> = [];
   let i = 0;
-  while (i < cmd.length) {
+  while (i < cmd.length && out.length < max) {
     while (i < cmd.length && /\s/.test(cmd[i]!)) i++;
     if (i >= cmd.length) break;
     const start = i;
@@ -41,11 +44,28 @@ function unquote(s: string): string {
   return t;
 }
 
-/** The shell and the command line it runs; `null` when `command` is no shell wrapper this file reads. */
-function readWrapper(command: string): { exe: string; inner: string } | null {
+/**
+ * `s` is one word up to its end as a POSIX shell reads it: no space or separator outside its quotes. `'a "it'\\''s"'; rm 'b'` starts
+ * and ends with a quote but is two commands (T-285).
+ */
+function isOneWord(s: string): boolean {
+  let q = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (c === "\\" && q !== "'") i++;
+    else if (q) q = c === q ? "" : q;
+    else if (c === "'" || c === '"') q = c;
+    else if (/[\s;&|<>()]/.test(c)) return false;
+  }
+  return true;
+}
+
+/** The shell and the command line it runs; `null` when `command` is no shell wrapper this file reads. `whole`: nothing but that line runs. */
+function readWrapper(command: string): { exe: string; inner: string; whole: boolean } | null {
+  const exe = unquote(tokens(command, 1)[0]?.text ?? "");
+  if (!PS.test(exe) && !POSIX_SH.test(exe) && !CMD.test(exe)) return null;
   const t = tokens(command);
   if (t.length < 3) return null;
-  const exe = unquote(t[0]!.text);
   let i = 1;
   if (PS.test(exe)) {
     while (i < t.length && PS_HOST_FLAGS.has(t[i]!.text.toLowerCase())) i++;
@@ -63,7 +83,7 @@ function readWrapper(command: string): { exe: string; inner: string } | null {
   // `-Command 'a' 'b'` would join arguments: only one (quoted) argument is unwrapped.
   if (t.length > i + 2 && /^['"]/.test(rest.text)) return null;
   const out = unquote(inner);
-  return out ? { exe, inner: out } : null;
+  return out ? { exe, inner: out, whole: !/^['"]/.test(rest.text) || isOneWord(inner.trim()) } : null;
 }
 
 /**
@@ -73,7 +93,7 @@ function readWrapper(command: string): { exe: string; inner: string } | null {
  */
 export function unwrapShell(command: string): string {
   const r = readWrapper(command);
-  return r && !RAISE_ONLY.test(r.exe) ? r.inner : command;
+  return r?.whole && !RAISE_ONLY.test(r.exe) ? r.inner : command;
 }
 
 /**
@@ -103,9 +123,7 @@ export function shellWrapperInner(toks: string[]): string | null {
     const flag = toks[i];
     if (flag !== "-c" && flag !== "-lc") return null;
   } else if (CMD.test(exe)) {
-    if (toks[i]?.toLowerCase() !== "/c") return null;
-    const rest = toks.slice(i + 1).join(" ").trim();
-    return rest || null;
+    return CMD_RUN.exec(toks.slice(1).join(" "))?.[2]?.trim() || null;
   } else return null;
   // `-Command 'a' 'b'` would join arguments: only a single word is taken.
   return toks.length === i + 2 && toks[i + 1] ? toks[i + 1]! : null;
@@ -116,13 +134,10 @@ export function shellWrapperInner(toks: string[]): string | null {
 
 const POSIX_ANY = /^(?:.*[\\/])?(?:bash|sh|zsh|ash|dash)(?:\.exe)?$/i;
 
-/**
- * The string a POSIX shell runs for `-c`, from split words: `sh -ec X`, `bash -x -o pipefail -c X`, `sh -c -- X name` → `X`.
- * `""` when `-c` is there and the string is not; `null` when this is no shell or it has no `-c` (`sh x.sh -c y`).
- */
-export function dashC(toks: string[]): string | null {
+/** The options of a POSIX shell: `-c` and `-s` given, and the words after them. `null` when `toks` start no such shell. */
+function shOptions(toks: string[]): { c: boolean; s: boolean; rest: string[] } | null {
   if (!POSIX_ANY.test(toks[0] ?? "")) return null;
-  let found = false;
+  const out = { c: false, s: false };
   let i = 1;
   for (; i < toks.length; i++) {
     const t = toks[i]!;
@@ -133,12 +148,22 @@ export function dashC(toks: string[]): string | null {
     if (t.startsWith("--")) {
       if (t === "--rcfile" || t === "--init-file") i++;
     } else if (/^[-+]./.test(t)) {
-      if (t.startsWith("-") && t.includes("c")) found = true;
+      if (t.startsWith("-") && t.includes("c")) out.c = true;
+      if (t.startsWith("-") && t.includes("s")) out.s = true;
       // Each `o` / `O` in the cluster takes the next word (`-euo pipefail`).
       i += t.match(/[oO]/g)?.length ?? 0;
     } else break;
   }
-  return found ? (toks[i] ?? "") : null;
+  return { ...out, rest: toks.slice(i) };
+}
+
+/**
+ * The string a POSIX shell runs for `-c`, from split words: `sh -ec X`, `bash -x -o pipefail -c X`, `sh -c -- X name` → `X`.
+ * `""` when `-c` is there and the string is not; `null` when this is no shell or it has no `-c` (`sh x.sh -c y`).
+ */
+export function dashC(toks: string[]): string | null {
+  const o = shOptions(toks);
+  return o?.c ? (o.rest[0] ?? "") : null;
 }
 
 /** Words of the first simple command of `s`: quoted pieces joined, backslash escapes undone. */
@@ -228,6 +253,34 @@ function withoutFalseQuotes(cmd: string): string {
   return out;
 }
 
+/**
+ * `cmd` with the escapes of a POSIX shell written as quotes, which the splitter reads as that shell does: `it\'s` → `it"'"s`,
+ * `npm\ x` → `npm' 'x`, `"a\"b"` → `"a"'"'"b"`; comments are dropped. A backslash before a letter, digit, `_`, `.` or `-` stays: it may
+ * be a Windows path (`.\build.ps1`), and `Parsed.unescaped` has the other reading.
+ */
+function escapesQuoted(cmd: string): string {
+  let out = "";
+  let q = "";
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]!;
+    const next = cmd[i + 1] ?? "";
+    if (c === "\\" && q !== "'" && (q ? /["\\$`]/.test(next) : /[^\w.\n-]/.test(next))) {
+      i++;
+      if (q) out += next === '"' ? `"'"'"` : next;
+      else out += next === "'" ? `"'"` : `'${next}'`;
+      continue;
+    }
+    if (q) q = c === q ? "" : q;
+    else if (c === "'" || c === '"') q = c;
+    else if (c === "#" && (i === 0 || /[\s;&|()]/.test(cmd[i - 1]!))) {
+      while (i + 1 < cmd.length && cmd[i + 1] !== "\n") i++;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
 let programs: Set<string> | null = null;
 
 /** Program names the policy has a rule for. */
@@ -239,6 +292,20 @@ function knownPrograms(): Set<string> {
   return programs;
 }
 
+const isKnown = (name: string) => knownPrograms().has(programName(name)) || isWrapper(name);
+
+/**
+ * `text`, which cmd.exe runs, with what it lets a program name carry set apart: `rd/s/q x`, `rd,/s,/q,x` → `rd /s /q x`; `start/b x`,
+ * `cmd/c x` (T-257), and switches written against each other (`rd /s/q x`). Only for a program the policy knows.
+ */
+function cmdWords(text: string): string {
+  return text
+    .replace(/(^|[;&|\n(])([ \t\r]*@?)([A-Za-z][\w-]*(?:\.exe)?)([/,;=][^\s&|"]*)/g, (all, start: string, gap: string, name: string, rest: string) =>
+      isKnown(name) ? `${start}${gap}${[name, ...rest.split(/[,;=]+|(?=\/)/).filter(Boolean)].join(" ")} ` : all,
+    )
+    .replace(/(\s)((?:\/[a-z?](?::[^\s/]*)?){2,})(?=\s|$)/gi, (_, gap: string, switches: string) => gap + switches.replace(/(?=\/)/g, " "));
+}
+
 /**
  * `cmd` with other POSIX spellings of a word break or a program name undone: `rm$IFS-rf`, `{rm,-rf,/c}`, `g\it push`.
  * A backslash is dropped only when that gives a program the policy knows: `scripts\build` is a Windows path.
@@ -246,10 +313,12 @@ function knownPrograms(): Set<string> {
 function respelled(cmd: string): string {
   return cmd
     .replace(/\$(?:IFS\b|\{IFS\})/g, " ")
-    .replace(/(^|[;&|\n(])(\s*)\{([^\s{}]*,[^\s{}]*)\}/g, (_, start: string, gap: string, words: string) => start + gap + words.replace(/,/g, " "))
-    .replace(/(^|[;&|\n(])(\s*)(\w*\\\w[\w\\]*)(?=\s|$)/g, (_, start: string, gap: string, word: string) => {
+    // `! cmd` only turns the exit code around.
+    .replace(/(^|[;&|\n(])([ \t\r]*)(?:![ \t]+)+/g, "$1$2")
+    .replace(/(^|[;&|\n(])([ \t\r]*)\{([^\s{},]*,[^\s{}]*)\}/g, (_, start: string, gap: string, words: string) => start + gap + words.replace(/,/g, " "))
+    .replace(/(^|[;&|\n(])([ \t\r]*)([\w-]*\\[\w-][\w.\\-]*)(?=\s|$)/g, (_, start: string, gap: string, word: string) => {
       const name = word.replace(/\\/g, "");
-      return start + gap + (knownPrograms().has(programName(name)) ? name : word);
+      return start + gap + (isKnown(name) ? name : word);
     });
 }
 
@@ -291,16 +360,33 @@ function powershellPlain(cmd: string): string {
   return out;
 }
 
-/** What `cmd /c …` runs as cmd.exe reads it: `'` quotes nothing and `^"` is no quote. `null` for any other line. */
-function cmdInner(line: string): string | null {
-  const m = /^\s*(\S+)\s+(?:\/[a-z](?::\w+)?\s+)*\/c\s+(.+)$/is.exec(line);
-  if (!m || !CMD.test(unquote(m[1]!))) return null;
-  return m[2]!.replace(/\^([\s\S])/g, (_, c: string) => (c === '"' ? "" : c)).replace(/'/g, "");
+/**
+ * What cmd.exe runs for the words after its name (`/q /c …`), as it reads them: `'` quotes nothing, `^"` is no quote, quotes around the
+ * whole line are dropped, and the program in it takes `\"` for a quote.
+ */
+function cmdRuns(args: string): string[] {
+  const m = CMD_RUN.exec(args);
+  if (!m) return [];
+  const run = m[2]!.replace(/\^([\s\S])/g, (_, c: string) => (c === '"' ? "" : c)).replace(/'/g, "").trimEnd();
+  const bare = run.length > 1 && run.startsWith('"') && run.endsWith('"') ? run.slice(1, -1) : null;
+  const lines = bare === null ? [run] : [bare.replace(/\\"/g, '"')];
+  // Only `/c` was read with its quotes before: that reading stays, it may be stricter. So does one with more quotes inside.
+  if (bare !== null && (/c/i.test(m[1]!) || bare.replace(/\\"/g, "").includes('"'))) lines.push(run);
+  return lines.flatMap((l) => [l, cmdWords(l)]);
+}
+
+/** `cmdRuns` for a whole line that starts with cmd: `cmd /c …`, `cmd.exe/c …`. Empty for any other line. */
+function cmdInner(line: string): string[] {
+  const first = tokens(line, 1)[0];
+  if (!first) return [];
+  const glued = /^(["']?(?:[^"'/]*\\)?cmd(?:\.exe)?["']?)(\/.*)$/is.exec(first.text);
+  const after = line.slice(first.start + first.text.length);
+  return CMD.test(unquote(glued ? glued[1]! : first.text)) ? cmdRuns(glued ? glued[2]! + after : after) : [];
 }
 
 /** The string that `line`, itself a `sh -c '…'`, runs by POSIX quoting; `null` or `""` as in `dashC`. */
 export function posixInner(line: string): string | null {
-  const first = tokens(line)[0];
+  const first = tokens(line, 1)[0];
   // The program as written: `C:\Git\bin\bash.exe` has backslashes that are no escapes.
   return first ? dashC([unquote(first.text), ...posixWords(line).slice(1)]) : null;
 }
@@ -315,8 +401,14 @@ export function otherReadings(command: string): string[] {
   const out = new Set<string>();
   const raised = raisedInner(command);
   if (raised !== null) out.add(raised);
-  for (const r of [...posixReadings(line), powershellPlain(line), cmdInner(command)]) if (r) out.add(r);
-  for (const outer of new Set([command, line])) {
+  const lines = [line];
+  // Also what lies between the first quote and the last one, a few shells deep, whether or not more follows it (`whole`). The lines
+  // inside are read again on their own, so deeper levels are not lost.
+  for (let r = readWrapper(command); r && lines.length < 5; r = readWrapper(r.inner)) lines.push(r.inner);
+  // Without any of these characters every shell reads the line alike.
+  for (const l of lines) if (/[\\'"`#$<{!\u2018-\u201e]/.test(l)) for (const r of [...posixReadings(l), escapesQuoted(l), powershellPlain(l)]) if (r) out.add(r);
+  for (const r of cmdInner(command)) if (r) out.add(r);
+  for (const outer of new Set([command, ...lines])) {
     const inner = posixInner(outer);
     if (inner === null) continue;
     for (const r of posixReadings(inner)) out.add(r);
@@ -326,4 +418,108 @@ export function otherReadings(command: string): string[] {
   }
   out.delete(line);
   return [...out];
+}
+
+/**
+ * Every way to read a line that a wrapper or a shell inside the command runs. The splitter keeps a backslash that the shell around the
+ * line takes away inside double quotes (`watch "echo it\\\\'s; rm x"`), so the line without it is read too.
+ */
+export function insideReadings(line: string): Set<string> {
+  const bare = line.replace(/\\([\\"$`])/g, "$1");
+  return new Set([line, bare].flatMap((l) => [l, ...otherReadings(l)]));
+}
+
+/**
+ * How much text inside wrappers and shells is read before the reader gives up and throws: the caller then refuses the call. Only
+ * hundreds of nested wrappers get there: each level is read again, so the time grows with the square of the length.
+ */
+export const insideLimit = (command: string): number => 500_000 + 12 * command.length;
+
+/** The lines in the command string `split` of wrapper `name`: `unwrapWrapper` puts one reading per line, and a string may hold line breaks of its own. */
+export function splitLines(name: string, split: string): string[] {
+  const lines = [split, ...split.split("\n")].map((l) => l.trim()).filter(Boolean);
+  // `env -S "-i A=1 rm x"`: the string is more arguments for `env`.
+  return [...new Set(name === "env" ? lines.map((l) => `env ${l}`) : lines)];
+}
+
+/** What the words after `powershell` / `pwsh` say it runs. A parameter may be shortened, start with `/` or a dash, and carry its value after `:`. */
+function powershellCall(toks: string[]): { run: string | null; script: boolean; encoded: boolean } {
+  const out = { run: null as string | null, script: false, encoded: false };
+  for (let i = 1; i < toks.length; i++) {
+    const m = /^(?:--?|[/\u2013-\u2015])([a-z?]+)(?::(.*))?$/is.exec(toks[i]!);
+    if (!m) {
+      // `powershell git push` runs the words, `pwsh x.ps1` a script. `-` alone reads stdin.
+      if (toks[i] === "-") return out;
+      return programName(toks[0]!) === "pwsh" ? { ...out, script: true } : { ...out, run: toks.slice(i).join(" ") };
+    }
+    const name = m[1]!.toLowerCase();
+    if ("command".startsWith(name) || name === "cwa" || (name.startsWith("commandw") && "commandwithargs".startsWith(name))) {
+      const run = [m[2] ?? "", ...toks.slice(i + 1)].join(" ").trim();
+      return run === "-" || run === "" ? out : { ...out, run };
+    }
+    if ("file".startsWith(name)) return { ...out, script: (m[2] ?? toks[i + 1]) !== "-" };
+    if (name === "ec" || "encodedcommand".startsWith(name)) return { ...out, encoded: true };
+    // Every other parameter but these takes a value (`-ExecutionPolicy Bypass`).
+    if (m[2] === undefined && !/^(?:no.*|sta|mta|l|login|i|interactive)$/.test(name)) i++;
+  }
+  return out;
+}
+
+/** `powershell -EncodedCommand …` in any shortened form. */
+export const runsEncoded = (toks: string[]): boolean => PS.test(toks[0] ?? "") && powershellCall(toks).encoded;
+
+/** Code or a module on the command line (`-c`, `-uc`, `-mjson.tool`, `-ne'print'`, `--eval=1`), or a run that reads no code at all (`--version`). */
+const NO_STDIN_CODE = /^(?:-[uBbdEiIOqsSvPwnplatTU0-9]*[cem]|-p$|--(?:eval|print|test|help|version|check)\b|-[hV]$)/;
+/** Options that take the next word as their value, even one that looks like a script (`node -r ./a.js`). */
+const VALUE_OPTION = /^(?:-[rXWIC]|--(?:require|import|loader|experimental-loader|env-file|conditions))$/;
+/** Options without a value. After any other one, a word may be its value (`python -X utf8`). */
+const FLAG = /^(?:-[uBbdEiIOqsSvPwnplatTU]+|-\d[\d.]*|--no-[\w-]+|--(?:enable-source-maps|expose-gc|inspect|inspect-brk|trace-warnings|experimental-vm-modules|silent)|--?[^=]+=.*)$/s;
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|pyw?|pl|rb)$/i;
+
+/** `toks` start an interpreter with a script, a module or code to run, so its stdin is only data. Not when that is unsure. */
+export function namesScript(toks: string[]): boolean {
+  const program = toks[0] ?? "";
+  const sh = shOptions(toks);
+  if (sh) return sh.c || (!sh.s && sh.rest.length > 0);
+  // `cmd /k x` goes on reading stdin after `x`.
+  if (CMD.test(program)) return /[cr]/i.test(CMD_RUN.exec(toks.slice(1).join(" "))?.[1] ?? "");
+  if (PS.test(program)) {
+    const call = powershellCall(toks);
+    return call.run !== null || call.script || call.encoded;
+  }
+  const words = toks.slice(/^(?:deno|bun)$/.test(programName(program)) && toks[1] === "run" ? 2 : 1);
+  for (const [i, w] of words.entries()) {
+    if (w === "-") return false;
+    if (NO_STDIN_CODE.test(w)) return true;
+    if (w.startsWith("-")) continue;
+    const before = words[i - 1] ?? "";
+    if (!before.startsWith("-") || FLAG.test(before) || (SCRIPT_FILE.test(w) && !VALUE_OPTION.test(before))) return true;
+  }
+  return false;
+}
+
+/**
+ * The code that `bash <<< 'npm publish'` or `python <<EOF` runs from its stdin (T-285): the here-string, or `""` for a here-document
+ * (its lines are commands of their own to the parser). `null` when stdin is only data (`bash x.sh <<< yes`, `cat <<< x`) or there is none.
+ */
+export function stdinCode(toks: string[]): string | null {
+  // `bash<<<x`, `bash -x<<<x`: glued to the word before it.
+  const all = toks.flatMap((t) => (t.includes("<<") ? (/^([^<]*[^<\d])\d*(<<.*)$/s.exec(t)?.slice(1) ?? [t]) : [t]));
+  const at = all.findIndex((t, i) => i > 0 && /^\d*<</.test(t));
+  if (at < 0) return null;
+  const name = programName(all[0]!);
+  const p = policy();
+  if (!(p.interpreters.includes(name) || p.exec_sinks.includes(name) || /^python[\d.]+$/.test(name)) || namesScript(all.slice(0, at))) return null;
+  const here = /^\d*<<<(.*)$/s.exec(all[at]!);
+  // The quotes are gone, so where the string ends is not known: everything after `<<<` is read as code.
+  return here ? [here[1]!, ...all.slice(at + 1)].join(" ").trim().replace(/\\ /g, " ") : "";
+}
+
+/** Every line that the shell or interpreter started by these words runs. `raw`: the caller reads the `sh -c` of this line from its raw text (`otherReadings`). */
+export function shellRuns(toks: string[], raw = false): string[] {
+  const program = toks[0] ?? "";
+  const lines = [shellWrapperInner(toks), raw ? null : dashC(toks), stdinCode(toks)];
+  if (CMD.test(program)) lines.push(...cmdRuns(toks.slice(1).join(" ")));
+  if (PS.test(program)) lines.push(powershellCall(toks).run);
+  return [...new Set(lines)].filter((l): l is string => !!l);
 }

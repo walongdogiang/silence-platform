@@ -211,3 +211,12 @@ describe("shellWrapperInner", () => {
     expect(shellWrapperInner(toks)).toBeNull();
   });
 });
+
+describe("env -S (T-285)", () => {
+  it("the words after the string belong to its command", () => {
+    const lines = (toks: string[]) => unwrapWrapper(toks)?.split?.split("\n");
+    expect(lines(["env", "-S", "rm", "-rf", "/c"])).toContain("rm -rf /c");
+    expect(lines(["env", "-S", "bash", "-c", "rm x"])).toContain("bash -c 'rm x'");
+    expect(lines(["env", "-S", "rm -rf /c"])).toEqual(["rm -rf /c"]);
+  });
+});

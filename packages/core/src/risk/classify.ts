@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
-import { dashC, otherReadings, posixInner, posixReadings, shellWrapperInner, unwrapShell } from "./unwrap.js";
+import { dashC, insideLimit, insideReadings, namesScript, otherReadings, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
@@ -163,8 +163,9 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "proc_start": {
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; other ways to read the line are judged on top of it (T-256, T-265).
       const line = unwrapShell(str("command"));
-      classifyCommand(line, ctx.workspace, v, ctx.chatDir, ctx.coreDir, !!posixInner(line));
-      for (const other of otherReadings(str("command"))) classifyCommand(other, ctx.workspace, v, ctx.chatDir, ctx.coreDir);
+      const cx: Judging = { ws: ctx.workspace, v, chatDir: ctx.chatDir, coreDir: ctx.coreDir, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, left: insideLimit(str("command")) };
+      classifyCommand(line, cx, !!posixInner(line));
+      for (const other of otherReadings(str("command"))) classifyCommand(other, cx);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     }
@@ -383,16 +384,36 @@ function losesTheJob(p0: string, abs: string | null, ws: string, v: Verdict): bo
   return abs === "/" || withinDir(normalize(ws), abs) || v.away!.includes(abs);
 }
 
-function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess, coreDir?: string): void {
-  const p = policy();
-  const p0 = raw.replace(/^["']+|["']+$/g, "").replace(/^@+/, "");
+/**
+ * A shell word as Git Bash reads it, where a backslash escapes (`Parsed.unescaped`): `.claude/settings.l\ocal.json` and `.e\nv` name the
+ * protected file, `C\:/x` leaves the workspace. Only what that reading names for sure is checked: `src\a.ts` is `srca.ts` there (T-285).
+ */
+function checkEscaped(typed: string, word: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess, coreDir?: string): void {
+  // A full Windows path (`C:\x`, `\\host\x`) is not meant for Git Bash.
+  if (/^(?:[A-Za-z]:|\\)\\/.test(typed)) return;
+  const leaves = (p: string) => /^(?:[A-Za-z]:\/|[/~])|(?:^|\/)\.\.(?:\/|$)/.test(p);
+  const parts = [word.replace(/^@/, ""), ...word.split("=").slice(1), gluedValue(word, "") ?? ""].filter(Boolean);
+  for (const p of new Set(parts)) {
+    if (leaves(p) && !leaves(typed)) checkPath(p, ws, how, v, chat, coreDir);
+    else if (how !== "read" && isPolicyFile(p, ws, chat, coreDir)) v.add("POLICY_TAMPER");
+    if (isSecret(p)) v.add("SECRET_READ");
+  }
+}
+
+/** `p0` names a file that only the core or the user may write: permission rules, verify commands, chat records, the core's data. */
+function isPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: string): boolean {
   const norm = p0.replace(/\\/g, "/").toLowerCase();
   // Per-project permission rules live in ~/.silence/projects/<repo>/permissions.yaml (TS core).
   // and the trusted verify commands in ~/.silence/projects/<repo>/verify.yaml (they run without asking).
   const projectRules = norm.includes(".silence/projects/") && (norm.endsWith("/permissions.yaml") || norm.endsWith("/verify.yaml"));
   // The chat folders hold `chat.jsonl` (with its `taint` records) and the rest of the core data holds the decision log, the
   // audit and the approval files: only the core writes them (T-226, T-232).
-  if (how !== "read" && (projectRules || p.policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws) || inChats(p0, norm, ws, chat?.dir) || inCoreData(p0, norm, ws, coreDir))) {
+  return projectRules || policy().policy_files.some((f) => norm.endsWith(f)) || isClaudeRulesFile(p0, norm, ws) || inChats(p0, norm, ws, chat?.dir) || inCoreData(p0, norm, ws, coreDir);
+}
+
+function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess, coreDir?: string): void {
+  const p0 = raw.replace(/^["']+|["']+$/g, "").replace(/^@+/, "");
+  if (how !== "read" && isPolicyFile(p0, ws, chat, coreDir)) {
     v.add("POLICY_TAMPER");
     return;
   }
@@ -532,12 +553,25 @@ const UNIX_ROOTS = new Set(["tmp", "usr", "etc", "bin", "var", "dev", "opt", "li
 /** Options whose next token is a folder: what follows is a path, not a switch (`dotnet publish -o /c`). */
 const PATH_OPTIONS = new Set(["-o", "--output", "-output", "--out", "-out", "--outdir", "-outdir", "--dest", "--destination", "-destination", "--prefix", "--target-dir"]);
 
+/** What `isCmdSwitch` asks about all arguments, counted once per command: a long line has thousands of them. */
+interface ArgShape {
+  /** One is a Unix-style option (`-name`). */
+  unixOption: boolean;
+  /** How many are neither a switch nor an option. */
+  plain: number;
+}
+
+function argShape(toks: string[]): ArgShape {
+  const args = toks.slice(1);
+  return { unixOption: args.some((x) => /^-[A-Za-z]/.test(x)), plain: args.filter((x) => !/^[/-]/.test(x)).length };
+}
+
 /**
  * `toks[i]` (= `t`) is a cmd.exe switch of `prog` (`/s`, `/q`, `/F`, `/IM`, `/w:C`) and not a short Unix / Git Bash path (`/c`, `/tmp`).
  * The shape alone cannot tell (T-237): it depends on the program. One with a path value (`/log:C:\x`) is read as that path by the
  * argument loop (T-236). A program outside both tables is not known to take switches, so its `/x` is a path (rules only raise a tier).
  */
-function isCmdSwitch(t: string, prog: string, toks: string[], i: number): boolean {
+function isCmdSwitch(t: string, prog: string, toks: string[], i: number, shape: ArgShape): boolean {
   if (!t.startsWith("/")) return false;
   const rest = t.slice(1);
   const name = (rest.split(":")[0] ?? "").toLowerCase();
@@ -553,10 +587,10 @@ function isCmdSwitch(t: string, prog: string, toks: string[], i: number): boolea
   if (all) return true;
   if (name.length !== 1 || !names!.includes(name)) return false;
   // A Unix-style option (`find /c -name x`) means Git Bash, where `/c` is a folder.
-  if (toks.slice(1).some((x) => /^-[A-Za-z]/.test(x))) return false;
+  if (shape.unixOption) return false;
   // `cd /d` alone is drive D; `cd /d src` is the switch. `move a.txt /y` moves a file to \y in PowerShell; `copy /y a b` is the switch.
   if ((prog === "cd" || prog === "chdir" || prog === "pushd") && i === toks.length - 1) return false;
-  if ((prog === "copy" || prog === "move") && toks.slice(1).filter((x) => !/^[/-]/.test(x)).length < 2) return false;
+  if ((prog === "copy" || prog === "move") && shape.plain < 2) return false;
   return true;
 }
 
@@ -883,8 +917,68 @@ function isPlaceholder(t: string, placeholders: string[]): boolean {
   return placeholders.some((p) => p !== "" && (t === p || (!/[A-Za-z0-9._~$\\/-]/.test(p) && t.startsWith(p))));
 }
 
-/** Classify a shell command line into `v`. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). */
-export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: string, coreDir?: string, headRead = false): void {
+const SCRIPT_EXT = /\.(?:sh|bash|zsh|ps1|cmd|bat|py|[cm]?[jt]s|rb|pl|php|lua)$/i;
+const RUN_EXTS = ["", ".exe", ".cmd", ".bat", ".ps1", ".com"];
+
+/**
+ * A program given with a slash is a script of the project when it can be nothing else: `./x`, a full path, a script extension,
+ * `node_modules/…`, a build output that may not be there yet (`target/debug/app`), or a file that is there (from one of `dirs`). Else the slash may be something a shell takes away: `rd/s/q src` and
+ * `start/b x` in cmd.exe, `dock\er push` in Git Bash, `</dev/null npm publish` (T-257, T-285).
+ */
+function isScriptPath(first: string, cx: Judging): boolean {
+  if (/^\d*</.test(first)) return false;
+  // A whole line in quotes read as one program name (`cmd /c "node scripts/x.mjs list"`): the reading without the quotes judges it.
+  if (/\s/.test(first)) return true;
+  if (/^(?:\.{1,2}[\\/]|[\\/~$%]|[A-Za-z]:)|(?:^|[\\/])node_modules[\\/]|^(?:target|build|dist|out|bin)[\\/]/.test(first) || SCRIPT_EXT.test(first)) return true;
+  return cx.dirs.some((d) => RUN_EXTS.some((ext) => cx.lookups-- > 0 && isFile(path.join(d, first + ext))));
+}
+
+/** What one `classify` call shares while it judges a command line and every line inside it. */
+interface Judging {
+  ws: string;
+  v: Verdict;
+  chatDir?: string;
+  coreDir?: string;
+  /** Lines judged so far, as they are written → how many codes the verdict had then. With no new code since, judging one again adds nothing. */
+  judged: Map<string, number>;
+  /** The same for lines judged in every reading. Not one map: a line judged as a reading of another line has readings of its own still to come. */
+  expanded: Map<string, number>;
+  /** The folders the command may be in: the workspace, then those it changes to. */
+  dirs: string[];
+  /** How many more files `isScriptPath` may look for on the disk. */
+  lookups: number;
+  /** How much text inside may still be read (`insideLimit`). */
+  left: number;
+}
+
+/** Length without what a reading may add or take away: blanks, quotes, backslashes. */
+const size = (s: string) => s.replace(/[\s'"\\]+/g, "").length;
+
+/**
+ * Judge a line that a wrapper or a shell inside the command runs, in every reading of it. Each line once: `start start … x` has two
+ * readings per level, so judging them all again took time that doubled with every `start` (T-285). `room`: the size of the line around it. Throws on a command nested too deep.
+ */
+function judgeInside(line: string, room: number, cx: Judging): void {
+  if (cx.expanded.get(line) === cx.v.codes.length) return;
+  cx.expanded.set(line, cx.v.codes.length);
+  for (const l of insideReadings(line)) {
+    if (cx.judged.get(l) === cx.v.codes.length) continue;
+    // An unclosed quote can glue the readings of `start` into a line longer than the one around it, which would grow at each level:
+    // ask instead of reading on.
+    if (l !== line && size(l) >= room) {
+      cx.v.add("UNPARSED");
+      continue;
+    }
+    cx.judged.set(l, cx.v.codes.length);
+    cx.left -= l.length;
+    if (cx.left < 0) throw new Error("the command nests too many commands to be judged");
+    classifyCommand(l, cx);
+  }
+}
+
+/** Classify a shell command line. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). */
+function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
+  const { ws, v, chatDir, coreDir } = cx;
   const p = policy();
   const parsed = parse(cmd);
   if (parsed.segments.length === 0) {
@@ -902,6 +996,8 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
   const decodes = lower.includes("frombase64string") || lower.includes("base64 -d") || lower.includes("base64 --decode") || lower.includes("certutil -decode");
   let hasNetwork = false;
   const root = normalize(ws);
+  let ownSize = -1;
+  const room = () => (ownSize < 0 ? (ownSize = size(cmd)) : ownSize);
 
   for (const seg of parsed.segments) {
     // Skip POSIX `VAR=value cmd` assignments; a value that names a path or runs code is checked (T-239).
@@ -923,7 +1019,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       for (const a of wrapped.assigns) checkAssignment(a, ws, v, coreDir);
       for (const o of wrapped.optionValues) if (looksLikePath(o.value)) checkPath(o.value, ws, o.write ? "write" : "read", v, undefined, coreDir);
       // `env -S "rm -rf /c"`: the string is a command line of its own.
-      if (wrapped.split !== undefined) classifyCommand(wrapped.split, ws, v, chatDir, coreDir);
+      if (wrapped.split !== undefined) for (const l of [wrapped.split, ...splitLines(programName(wrapped.names.at(-1)!), wrapped.split)]) judgeInside(l, room(), cx);
       placeholders = wrapped.placeholders;
       k += wrapped.assigns.length;
       toks = wrapped.inner;
@@ -941,11 +1037,11 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
 
     // Exec sinks fed from a pipe.
     if (p.exec_sinks.includes(prog)) {
-      const readsStdin = prog === "invoke-expression" || toks.length === 1 || toks.slice(1).some((t) => ["-", "-s", "-Command", "-command"].includes(t));
+      const readsStdin = prog === "invoke-expression" || toks.length === 1 || toks.slice(1).some((t) => ["-", "-s", "-Command", "-command"].includes(t)) || !namesScript(toks);
       if (seg.piped && readsStdin) v.add(downloaded ? "NET_DOWNLOAD_EXEC" : decodes ? "ENCODED_COMMAND" : "DYNAMIC_EXEC");
     }
     if (prog === "invoke-expression" && anyDownloader) v.add("NET_DOWNLOAD_EXEC");
-    if ((prog === "powershell" || prog === "pwsh") && hasFlag(toks, p.encoded_flags)) v.add("ENCODED_COMMAND");
+    if ((prog === "powershell" || prog === "pwsh") && (hasFlag(toks, p.encoded_flags) || runsEncoded(toks))) v.add("ENCODED_COMMAND");
 
     // Version queries are always harmless.
     if (toks.length === 2 && (["--version", "-v", "-version", "version"].includes(toks[1]!.toLowerCase()) || toks[1] === "-V")) {
@@ -962,20 +1058,24 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     else if (rule) code = rule.code;
     else if (p.interpreters.includes(prog)) code = hasFlag(toks, p.inline_flags) || toks.length === 1 ? "INLINE_CODE" : "RUN_SCRIPT";
     else if (NAV.includes(prog)) code = "READ_CMD";
-    else if (first.includes("/") || first.includes("\\")) code = "RUN_SCRIPT";
+    else if (first.includes("/") || first.includes("\\")) code = v.away || isScriptPath(first, cx) ? "RUN_SCRIPT" : "UNKNOWN_COMMAND";
     else code = "UNKNOWN_COMMAND";
+
+    if (NAV.includes(prog)) {
+      const to = resolvePath(toks.slice(1).find((t) => !/^(?:[-/]\w*|--)$/.test(t)) ?? ".", cx.dirs.at(-1)!, true);
+      // Only inside the workspace: the disk is looked at there, never on a network share.
+      if (to !== null && cx.dirs.length < 8 && !cx.dirs.includes(to) && withinDir(normalize(to), root)) cx.dirs.push(to);
+    }
 
     if (NETWORK_CODES.includes(code)) hasNetwork = true;
     if (p.downloaders.includes(prog)) downloaded = true;
     v.add(code);
-    // `bash -c "…"` behind a wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`): the word it runs is judged too; it can only raise the tier.
-    const shellInner = shellWrapperInner(toks);
-    if (shellInner !== null) classifyCommand(shellInner, ws, v, chatDir, coreDir);
-    // The same for every spelling of `sh -c` (`sh -ec "…"`, `bash.exe -x -c "…"`), read as a POSIX shell does (T-265).
-    // Not for a line read from its raw text already: the splitter cuts `'a '\''b'\'' c'` in the wrong place, which would only add noise.
-    const run = headRead && seg === parsed.segments[0] && !wrapped ? null : dashC(toks);
-    if (run === "") v.add("INLINE_CODE");
-    else if (run !== null) for (const r of posixReadings(run)) if (r !== shellInner) classifyCommand(r, ws, v, chatDir, coreDir);
+    // `bash -c "…"` behind a wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`), `sh -ec "…"`, `cmd /k …`, `bash <<< '…'`: the line it runs is judged
+    // too; it can only raise the tier (T-239, T-265, T-285). A `sh -c` read from its raw text already is left out: the splitter cuts `'a '\''b'\'' c'` in the
+    // wrong place, which would only add noise.
+    const raw = headRead && seg === parsed.segments[0] && !wrapped;
+    if ((!raw && dashC(toks) === "") || stdinCode(toks) !== null) v.add("INLINE_CODE");
+    for (const l of shellRuns(toks, raw)) judgeInside(l, room(), cx);
     if (gitCwd !== null) gitGuard(ruleToks, gitCwd, v);
     if (code === "NET_ACCESS") {
       const hosts = urlHosts(toks);
@@ -991,9 +1091,12 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     const how: PathUse = isDelete(prog) || code === "FS_DELETE" ? { delete: { recursive: isRecursive(toks) } } : code === "WRITE_WS" ? "write" : "read";
     let deleteTargets = 0;
     const progName = programName(first);
+    const shape = argShape(toks);
     for (let ti = 1; ti < toks.length; ti++) {
       const t = toks[ti]!;
       if (isPlaceholder(t, placeholders)) continue;
+      const escaped = parsed.unescaped.get(t);
+      if (escaped !== undefined) checkEscaped(t, escaped, ws, how, v, chatDir ? { dir: chatDir, reads: false } : undefined, coreDir);
       // cmd.exe `/log:C:\x`, `/out:C:\x`, `/EXCLUDE:.env`: the value after the first colon is checked like the bare path, and before the
       // `=` split (`/g:C:\x\a=b`). `/w:5`, `/t:Build`, `/g:list.txt` are no path and stay switches. agy's `/C:/x` is a path, not a switch (T-236).
       const sw = /^\/[A-Za-z?]+:(.+)$/.exec(t);
@@ -1014,6 +1117,9 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
         if (AWK_PROGRAMS.has(progName) && /^[\\/]+$/.test(after)) continue;
         values.push(after);
       }
+      // `cat <.env`: the file read is glued to the `<`.
+      const input = /^\d*<([^<&(].*)$/s.exec(t)?.[1];
+      if (input && !values.includes(input)) values.push(input);
       // A short option with its value glued on (`sort -o/tmp/x`, `curl -d@.env`) is checked as that value too, whatever the `=` and `:` forms above did (T-241).
       const glued = gluedValue(t, progName);
       if (glued !== null && !values.includes(glued)) values.push(glued);
@@ -1021,7 +1127,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       for (const val of [...values]) for (const piece of commaPieces(val)) if (!values.includes(piece)) values.push(piece);
       for (const val of values) {
         // A value after `=` or `-Path:` is never a switch; a bare `/x` is one only for programs that take switches (T-237).
-        if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti))) continue;
+        if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti, shape))) continue;
         if (looksLikePath(val)) {
           deleteTargets++;
           checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
@@ -1039,6 +1145,8 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
   }
 
   for (const target of parsed.redirects) {
+    const escaped = parsed.unescaped.get(target);
+    if (escaped !== undefined) checkEscaped(target, escaped, ws, "write", v, chatDir ? { dir: chatDir, reads: false } : undefined, coreDir);
     checkPath(target, ws, "write", v, chatDir ? { dir: chatDir, reads: false } : undefined, coreDir);
     v.add("WRITE_WS");
   }
@@ -1081,7 +1189,7 @@ function plainWords(line: string): string[] | null {
   const toks = parsed.segments[0]!.tokens;
   const first = toks[0];
   if (first === undefined || first.includes("=")) return null;
-  if (isWrapper(first)) return null;
+  if (isWrapper(first) || stdinCode(toks) !== null) return null;
   const prog = canonical(first);
   const words = [prog];
   if (policy().subcommand_programs.includes(prog)) {
