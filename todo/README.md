@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-299
+Mã tiếp theo: T-305
 
 ## Now
 
@@ -57,6 +57,9 @@ Mã tiếp theo: T-299
 - T-284 [kit] Sổ chủ thư mục (`scripts/todo-claims.mjs`) có mục ghi là `.` nên hook tưởng mọi thư mục ngoài repo thuộc chat đó và chặn `git reset`, `git commit` ở đó: ghi đường dẫn tuyệt đối, bỏ qua mục không tuyệt đối. Phát sinh T-280.3 · model: sonnet
 
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
+- T-302 Bảo mật, làm trước T-303 và T-304: AI tự ghi được file quyền của mình ở Auto khi tên file có ký tự đại diện. `cp x .claude/settings.loc?l.json` là `WRITE_WS` (tự chạy), còn viết đủ tên thì `POLICY_TAMPER` (chặn cứng). `risk/classify.ts::isPolicyFile` chỉ so chữ; đích ghi có `?`, `*`, `[…]` (và `{a,b}` của bash) mà khớp được một file được bảo vệ thì chặn. Đã chạy thử bộ chấm 2026-12-24. Đụng `docs/security/`. Phát sinh T-290 · model: opus
+- T-303 Lệnh chạy chương trình khác hoặc cài gói vẫn tự chạy ở Auto vì bị coi là chạy script (`RUN_SCRIPT`): `bun run rm -rf src`, `python -m pip install x`, `bun add x` (trong khi `pip install x`, `npm install x` thì hỏi). Chấm lệnh bên trong `bun run`, coi `python -m pip` và `bun add` như cài gói. Đã chạy thử bộ chấm 2026-12-24. Đụng `docs/security/`. Phát sinh T-290 · model: opus
+- T-304 Lệnh chỉ đọc nhưng có cờ chạy chương trình khác vẫn tự chạy ở Auto: `git -c core.pager='…' log` là `GIT_READ`, `rg --pre ./x.sh foo` là `READ_CMD`. Tìm cả các cờ và khoá cấu hình cùng loại rồi hỏi. Đã chạy thử bộ chấm 2026-12-24. Đụng `docs/security/`. Phát sinh T-290 · model: opus
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
