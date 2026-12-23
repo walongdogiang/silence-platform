@@ -44,7 +44,7 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 | khác (think, MCP khác…) | `kind: "other"`, tên agy; Risk Engine coi là công cụ lạ. Tên agy bắt đầu bằng `mcp__` (tới 1.5.x, máy chủ có tên bắt đầu bằng `_`, vd `_silence_`) trùng dạng tên của lõi mà luật quyền so khớp → adapter **từ chối luôn, không hỏi** (cả ở Bypass; không qua `decide` nên nhật ký không có bản ghi `decision`, lý do chỉ gửi cho model), và dòng tool trong chat ghi `call_mcp_tool _silence__<tool>` (`toolMap.ts::hasReservedName`, `agyName`, T-264) |
 
 - allow → `allow_once`. deny, `modify`, `answer`, `decide` ném lỗi → `reject_once` (ACP không chạy được input đã sửa). **Không bao giờ** chọn `allow_always`; thiếu `allow_once` thì từ chối.
-- **Gửi lý do từ chối:** agy kết thúc lượt ngay khi bị từ chối, không cho model biết vì sao (thấy khi chạy thật: lượt rỗng). Lượt kết thúc `end_turn` mà có lệnh bị từ chối → adapter gửi prompt mới "5ilence refused these calls: … Do not retry them. Continue the task without them and give your answer.", tối đa 3 lần mỗi lượt user. Claude và Codex nhận lý do qua kết quả công cụ nên không cần.
+- **Gửi lý do từ chối:** agy kết thúc lượt ngay khi bị từ chối, không cho model biết vì sao (thấy khi chạy thật: lượt rỗng). Lượt kết thúc `end_turn` mà có lệnh bị từ chối → adapter gửi prompt mới "5ilence refused these calls: … Do not retry them. Continue the task without them and give your answer.", tối đa 3 lần mỗi lượt user. Từ chối về sau khi prompt đó đã kết thúc vẫn được trả cho agy, nhưng không vào lời nhắc của prompt sau (T-271). Claude và Codex nhận lý do qua kết quả công cụ nên không cần.
 - Request khác (`fs/*`, `terminal/*`…) → lỗi JSON-RPC `-32601`.
 
 ## Công cụ của lõi (T-152.5)
