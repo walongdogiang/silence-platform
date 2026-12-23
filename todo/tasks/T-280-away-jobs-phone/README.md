@@ -2,7 +2,7 @@
 id: T-280
 title: Chạy việc khi user vắng mặt (sandbox Rust) và điều khiển từ điện thoại
 type: feature
-status: in-progress
+status: todo
 area: [native, core, protocol, studio, remote, docs]
 size: L
 model: opus
@@ -116,7 +116,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 
 ## Việc con
 
-- [ ] T-280.1 Phép thử: ba CLI đăng nhập và làm việc trong sandbox (đi tiếp hay dừng) · [chi tiết](T-280.1-sandbox-trial.md)
+- [x] T-280.1 Phép thử: ba CLI đăng nhập và làm việc trong sandbox (đi tiếp hay dừng) · [chi tiết](T-280.1-sandbox-trial.md)
 - [ ] T-280.2 `silence-sandbox.exe`: cài, gỡ, chạy tiến trình sống lâu, chặn đọc, mạng, bộ thử tấn công · blocked-by: T-280.1
 - [ ] T-280.3 Lát mỏng chạy trọn với một CLI: giao ở Studio → AI làm → kiểm → ra nhánh · blocked-by: T-280.2
 - [ ] T-280.4 Chạy bền: ngân sách, chờ quota, khởi động lại, dọn sau việc · blocked-by: T-280.3
@@ -142,3 +142,4 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - Đã bỏ: worktree (chung `.git`), `git clone` theo đường dẫn (hardlink), AI làm phần khác trong lúc chờ duyệt, thẻ mở tên miền giữa việc.
 - Chưa biết, chờ .1: mọi thứ chạy thật dưới `silence-sbx`; WFP trên loopback; SMB, WebDAV, BITS; CLI chạy không nạp hồ sơ. Cần user gõ `/search-claude`: đăng nhập Claude không có terminal, đầu ra có cấu trúc của Agent SDK, tool Bash khi không có Git Bash.
 - User duyệt thiết kế và danh sách việc con (2026-12-23), kèm T-281. T-011 bỏ (thay bằng sandbox riêng), T-017 gộp vào T-280.8.
+- T-280.1 đạt cả ba CLI, user chọn đi tiếp (2026-12-23). Máy user đang có: tài khoản `silence-sbx`, bộ lọc WFP, luật chặn chiều vào và luật chặn 445/139 ra internet (`wall-on`), ~1,1 GB công cụ ở `%ProgramData%\silence-sbx\tools`, đăng nhập của ba CLI, `D:\5ilence-sbx-trial`. .2 cài đè lên và dọn phần thừa.
