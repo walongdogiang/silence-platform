@@ -27,6 +27,9 @@ import path from "node:path";
 /** API errors caused by the history itself (T-172): every later turn fails the same way until it is repaired. */
 const BROKEN_HISTORY = /text content blocks must|image exceeds|image\.source\.base64|could not process image/i;
 
+/** How long closing a chat waits for Claude to stop its running turn (usually ~0.5 s). */
+export const CLOSE_INTERRUPT_MS = 2_000;
+
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
 export interface ClaudeBackendOptions {
@@ -110,6 +113,7 @@ class ClaudeSession implements SessionHandle {
   /** A message was sent and its `result` has not come yet. */
   private turnOpen = false;
   private closed = false;
+  private closing: Promise<void> | undefined;
   /** The process ended by itself: nobody reads `input` any more (T-268). */
   private exit: { resume?: StartOptions["resume"] } | undefined;
   /** This turn reported `auth_required`, `rate_limited` or `overloaded` (Claude may still recover from it). */
@@ -189,6 +193,7 @@ class ClaudeSession implements SessionHandle {
   private async decide(toolName: string, input: Record<string, unknown>, toolUseId: string, agentId?: string, mcpServer?: { name: string; source: string }): Promise<Decision> {
     const cached = this.decided.get(toolUseId);
     if (cached) return cached;
+    if (this.closed) return { action: "deny", reason: "the chat was closed", interrupt: true };
     const off = disallowedReason(toolName);
     if (off) {
       const d: Decision = { action: "deny", reason: `${toolName} is turned off in 5ilence: ${off}` };
@@ -229,6 +234,8 @@ class ClaudeSession implements SessionHandle {
       try {
         for await (const m of this.q) {
           if (this.refused) break;
+          // Closing: what Claude still says while it stops belongs to nobody (the turn stays open in the log).
+          if (this.closed) continue;
           this.onMessage(m);
         }
         // Ended with a turn still open (the CLI exited without a result): the turn and its cards end below (T-107).
@@ -432,9 +439,24 @@ class ClaudeSession implements SessionHandle {
     return (await this.q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName }));
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
+  /** A second call waits for the first: the session is free to resume only once Claude was told to end. */
+  close(opts?: { quit?: boolean }): Promise<void> {
+    return (this.closing ??= this.end(opts?.quit === true));
+  }
+
+  private async end(quit: boolean): Promise<void> {
     this.closed = true;
+    // Closed in the middle of a turn, Claude leaves the command it runs behind, and itself with it (measured on
+    // Windows, T-279). Stop the turn first, as the Stop button does: that ends the command. Bounded: a stuck
+    // CLI must not hold up closing the chat or quitting Studio.
+    // Idle, only when Studio quits: the same request also ends the commands it left in the background, which
+    // closing, rewinding or switching a chat must not do. Before its first message Claude has none.
+    if ((this.turnOpen || (quit && this.backendSessionId)) && !this.exit && !this.refused) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stopped = (async () => this.q.interrupt())().then(() => {}, () => {});
+      await Promise.race([stopped, new Promise<void>((resolve) => (timer = setTimeout(resolve, CLOSE_INTERRUPT_MS)))]);
+      clearTimeout(timer);
+    }
     this.input.close();
     this.q.close();
   }

@@ -67,6 +67,8 @@ Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.sile
 
 Giết lõi giữa chừng (T-155, `e2e/core-exit.spec.ts`): `app.evaluate` tìm tiến trình `Utility` tên `5ilence core` trong `app.getAppMetrics()` rồi `process.kill(pid)`; không cần biến môi trường riêng.
 
+Thoát Studio (T-279, `e2e/quit.spec.ts`): thoát khi lượt đang chạy rồi mở lại; và làm main đứng hẳn sau sự kiện `quit` (`Atomics.wait`) để kiểm tiến trình canh kết thúc Studio đúng hạn mà không mất `localStorage`.
+
 Tài khoản CLI (T-227.2, `e2e/accounts.spec.ts`, chỉ Windows): đặt `CODEX_HOME` vào thư mục tạm và một `codex.cmd` giả đứng đầu `PATH`, nên không đọc đăng nhập Codex thật. Danh tính trong test là bịa.
 
 ## Chốt chặn quota

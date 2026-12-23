@@ -200,7 +200,8 @@ export interface SessionHandle {
    * turns (T-268). `resume` = where its replacement goes on from; missing = nothing to resume, start anew.
    */
   exited?(): { resume?: StartOptions["resume"] } | undefined;
-  close(): Promise<void>;
+  /** `quit`: Studio quits, so commands the CLI left running in the background end too (T-279). */
+  close(opts?: { quit?: boolean }): Promise<void>;
 }
 
 /**
