@@ -109,6 +109,8 @@ export function parse(cmd: string): Parsed {
         continue;
       }
     }
+    // `node --ev{al=x,al=y}`: bash makes several options of it (T-289).
+    if (c === "{" && hasWord && word.startsWith("-")) p.dynamic = true;
     switch (c) {
       case "'":
         single = true;

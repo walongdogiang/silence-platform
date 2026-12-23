@@ -6,6 +6,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
+import { inlineCode } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { dashC, insideLimit, insideReadings, namesScript, otherReadings, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, unwrapWrapper } from "./wrappers.js";
@@ -899,10 +900,13 @@ function isAssignment(t: string): boolean {
 /** Variables whose value is run or loaded as code by the program they are set for. */
 const CODE_VARS = new Set([
   "path", "ld_library_path", "node_options", "git_pager", "pager", "editor", "visual", "git_editor", "git_external_diff", "git_ssh",
-  "git_ssh_command", "git_askpass", "ssh_askpass", "pythonstartup", "perl5opt", "rubyopt",
+  "git_ssh_command", "git_askpass", "ssh_askpass", "pythonstartup", "rubyopt",
 ]);
-/** Variables that load code whatever the value is. */
-const ALWAYS_CODE_VARS = new Set(["ld_preload", "dyld_insert_libraries", "bash_env", "env", "prompt_command"]);
+/** Variables that load code whatever the value is. `PERL5OPT='-Mstrict;…'` and `BUN_OPTIONS='--eval=…'` are code themselves (T-289). */
+const ALWAYS_CODE_VARS = new Set(["ld_preload", "dyld_insert_libraries", "bash_env", "env", "prompt_command", "perl5opt", "perl5db", "bun_options"]);
+
+/** The drives on which PowerShell keeps environment variables, functions and aliases: `env:X`, `-Path:env:X`, `Environment::X`, `function:ls`. */
+const CODE_DRIVE = /(?:^|[:,\\/])(?:env|environment|function|alias)::?(?:\S|$)/i;
 
 /**
  * `NAME=value` set for one command (`OUT=C:\\x npm run build`, `env GIT_PAGER="sh -c x" git log`): a value that names a path is
@@ -915,7 +919,10 @@ function checkAssignment(tok: string, ws: string, v: Verdict, coreDir?: string):
   const val = tok.slice(eq + 1);
   const pathy = looksLikePath(val);
   if (pathy) checkPath(val, ws, "read", v, undefined, coreDir);
-  if (ALWAYS_CODE_VARS.has(name) || (CODE_VARS.has(name) && (pathy || /\s/.test(val)))) v.add("UNPARSED");
+  // PowerShell: `$env:X=…`, `${env:X}+=…`, `[string]$env:X=…`, `$env:X,$y=…`, and `$p='env:X'` for a later `Set-Content $p`.
+  const envNames = [...tok.slice(0, tok.lastIndexOf("=")).matchAll(/\$\{?env:(\w+)/gi)].map((m) => m[1]!.toLowerCase());
+  if (CODE_DRIVE.test(val)) v.add("UNPARSED");
+  if ([name.replace(/\+$/, ""), ...envNames].some((n) => ALWAYS_CODE_VARS.has(n)) || (CODE_VARS.has(name) && (pathy || /\s/.test(val)))) v.add("UNPARSED");
 }
 
 /**
@@ -1062,10 +1069,12 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     let gitCwd: string | null = null;
     if (prog === "git") [ruleToks, gitCwd] = gitGlobals(toks, ws, v);
     const rule = p.commands.find((r) => ruleMatches(r, prog, ruleToks));
+    // `python \-uc '…'`: Git Bash takes the backslash away.
+    const inline = inlineCode(toks) || inlineCode(toks.map((t) => parsed.unescaped.get(t) ?? t));
     let code: string;
     if (prog === "gh" && ruleToks[1]?.toLowerCase() === "api") code = ghApiCode(ruleToks);
     else if (rule) code = rule.code;
-    else if (p.interpreters.includes(prog)) code = hasFlag(toks, p.inline_flags) || toks.length === 1 ? "INLINE_CODE" : "RUN_SCRIPT";
+    else if (p.interpreters.includes(prog)) code = inline || hasFlag(toks, p.inline_flags) || toks.length === 1 ? "INLINE_CODE" : "RUN_SCRIPT";
     else if (NAV.includes(prog)) code = "READ_CMD";
     else if (first.includes("/") || first.includes("\\")) code = v.away || isScriptPath(first, cx) ? "RUN_SCRIPT" : "UNKNOWN_COMMAND";
     else code = "UNKNOWN_COMMAND";
@@ -1079,6 +1088,8 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     if (NETWORK_CODES.includes(code)) hasNetwork = true;
     if (p.downloaders.includes(prog)) downloaded = true;
     v.add(code);
+    // Also for a name the policy does not list (`python3.11 -uc '…'`).
+    if (inline) v.add("INLINE_CODE");
     // `bash -c "…"` behind a wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`), `sh -ec "…"`, `cmd /k …`, `bash <<< '…'`: the line it runs is judged
     // too; it can only raise the tier (T-239, T-265, T-285). A `sh -c` read from its raw text already is left out: the splitter cuts `'a '\''b'\'' c'` in the
     // wrong place, which would only add noise.
@@ -1104,6 +1115,8 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     for (let ti = 1; ti < toks.length; ti++) {
       const t = toks[ti]!;
       if (isPlaceholder(t, placeholders)) continue;
+      // `Set-Content env:PERL5OPT '…'`, `Set-Content function:ls '…'`, `cd env:`: sets what the commands after it run as code (T-289).
+      if ((how === "write" || NAV.includes(prog)) && CODE_DRIVE.test(t)) v.add("UNPARSED");
       const escaped = parsed.unescaped.get(t);
       if (escaped !== undefined) checkEscaped(t, escaped, ws, how, v, chatDir ? { dir: chatDir, reads: false } : undefined, coreDir);
       // cmd.exe `/log:C:\x`, `/out:C:\x`, `/EXCLUDE:.env`: the value after the first colon is checked like the bare path, and before the
@@ -1182,41 +1195,59 @@ function namesDownloader(lower: string): boolean {
   return new RegExp(`(?:^|[;&|({\`\\n"'=]|\\$\\(|\\s-command\\s|\\s-c\\s|\\s/c\\s)\\s*(?:&\\s*)?(?:${alt})(?:\\.exe)?(?=$|[\\s"';|)&])`, "m").test(lower);
 }
 
-/**
- * Words of a single plain shell command used for "remember"; null for pipelines, chains, redirects, dynamic syntax, and when the line
- * can be read as another command too: `ash -c "npm test"` would be remembered as `ash *`, which covers any command (T-256, T-265).
- */
-function shellWords(cmd: string): string[] | null {
-  const words = plainWords(unwrapShell(cmd));
-  const same = (w: string[] | null) => w !== null && w.join(" ") === words?.join(" ");
-  return words && otherReadings(cmd).every((r) => same(plainWords(r))) ? words : null;
+/** What "remember" keeps of a command: its words as typed (a rule is matched against the typed text, T-290), and whether anything may follow them. */
+interface Remembered {
+  words: string[];
+  open: boolean;
 }
 
-function plainWords(line: string): string[] | null {
+/**
+ * A single plain shell command as "remember" keeps it; null for pipelines, chains, redirects, dynamic syntax, and when the line
+ * can be read as another command too: `ash -c "npm test"` would be remembered as `ash *`, which covers any command (T-256, T-265).
+ */
+function remembered(cmd: string): Remembered | null {
+  const first = plainWords(unwrapShell(cmd));
+  const same = (r: Remembered | null) => r !== null && r.open === first?.open && r.words.join(" ") === first.words.join(" ");
+  return first && otherReadings(cmd).every((r) => same(plainWords(r))) ? first : null;
+}
+
+/** A word that means the same with and without quotes and is no pattern: only such words go into a saved rule. */
+const RULE_WORD = /^[\p{L}\p{M}\p{N}_@+=:,.\/\\~-]+$/u;
+/** `git` options before the subcommand: these take the next word, those take none. After any other one the subcommand is not sure. */
+const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
+const GIT_FLAGS = /^(?:-[pP]|--(?:paginate|bare|(?:no|literal|glob|noglob|icase)-[a-z-]+|(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path)=.+))$/;
+
+/** How many words name the program and its subcommand (`git -C sub status` → 4); null when the subcommand is missing or not sure. */
+function subcommandEnd(prog: string, toks: string[]): number | null {
+  if (!policy().subcommand_programs.includes(prog)) return 1;
+  let i = 1;
+  if (prog === "git") while (GIT_VALUE_OPTIONS.has(toks[i] ?? "") || GIT_FLAGS.test(toks[i] ?? "")) i += GIT_VALUE_OPTIONS.has(toks[i]!) ? 2 : 1;
+  // `pnpm --filter x publish`, `cargo +nightly publish`: the word after an option may be its value.
+  return toks[i] === undefined || /^[-+]/.test(toks[i]!) ? null : i + 1;
+}
+
+function plainWords(line: string): Remembered | null {
   const parsed = parse(line);
   if (parsed.dynamic || parsed.redirects.length || parsed.segments.length !== 1) return null;
   const toks = parsed.segments[0]!.tokens;
   const first = toks[0];
   if (first === undefined || first.includes("=")) return null;
   if (isWrapper(first) || stdinCode(toks) !== null) return null;
-  const prog = canonical(first);
-  const words = [prog];
-  if (policy().subcommand_programs.includes(prog)) {
-    const sub = toks.slice(1).find((t) => !t.startsWith("-"));
-    if (sub !== undefined) words.push(sub.toLowerCase());
-  }
-  return words;
+  const end = subcommandEnd(canonical(first), toks);
+  // Without a sure subcommand only this very command is remembered.
+  const words = end === null ? toks : toks.slice(0, end);
+  return words.every((w) => RULE_WORD.test(w)) ? { words, open: end !== null } : null;
 }
 
-/** Pattern stored when the user remembers a shell approval: `npm install *`. */
+/** What is stored when the user remembers a shell approval: `npm install *`, `git -C sub status *`, or one exact command (`pnpm --filter x test`). */
 export function shellPattern(cmd: string): string | null {
-  const w = shellWords(cmd);
-  return w ? `${w.join(" ")} *` : null;
+  const r = remembered(cmd);
+  return r ? `${r.words.join(" ")}${r.open ? " *" : ""}` : null;
 }
 
 /** Does a remembered shell pattern (`npm install *`) cover this command? */
 export function shellMatches(pattern: string, cmd: string): boolean {
   const want = pattern.replace(/\*+$/, "").trim().split(/\s+/).filter(Boolean);
-  const words = shellWords(cmd);
+  const words = remembered(cmd)?.words;
   return !!words && want.length > 0 && words.length === want.length && words.every((w, i) => w === want[i]);
 }
