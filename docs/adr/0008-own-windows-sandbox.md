@@ -10,7 +10,7 @@ code:
 ---
 # ADR 0008 — Sandbox Windows của riêng 5ilence
 
-**Status:** Accepted 2026-12-23 · **Việc:** T-280 (thiết kế), T-280.1 (phép thử), T-280.2 (bản thật)
+**Status:** Accepted 2026-12-23 · **Việc:** T-280 (thiết kế), T-280.1 (phép thử), T-280.2 (bản thật), T-280.3 (lõi dùng nó cho việc vắng mặt với Claude)
 **Thay thế:** điểm 8 của [ADR 0004](0004-backend-adapters.md) ("Không tự dựng sandbox", mỗi việc không người trông một container). Phần còn lại của ADR 0004 giữ nguyên.
 
 ## Context

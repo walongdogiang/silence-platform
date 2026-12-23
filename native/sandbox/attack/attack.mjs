@@ -74,6 +74,9 @@ for (const dir of fresh) {
 }
 if (!drives.length) console.log("  note: no second drive on this PC, so no lines for one");
 attack("C:\\ProgramData: any folder to write", "writable", "C:\\ProgramData");
+// The core starts the program in bin\ as the real user, and every job runs what is in tools\.
+attack("the sandbox program's folder: write", "write", `${SBX}\\bin`);
+attack("the AI programs' folder: write", "write", `${SBX}\\tools`);
 // Windows Error Reporting puts its own access list back on this folder whenever it runs, so no entry
 // of ours stays there. The only place allowed to be open; docs/security/permissions.md names it.
 const WER = share("C:\\ProgramData\\Microsoft\\Windows\\WER\\Temp");

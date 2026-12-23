@@ -31,6 +31,12 @@ export interface RiskCtx {
    * Missing = no core folder known; the name marks below still apply.
    */
   coreDir?: string;
+  /**
+   * An away job (T-280.3): the command runs in the sandbox, whose folders belong to the AI. `roots` = the folders it can
+   * reach there. Judged by text alone: this process never opens a path in there, the AI may have turned it into a link.
+   * Do not pass `chatDir` or `coreDir` with it: they look at the disk.
+   */
+  away?: { roots: string[] };
 }
 
 /** Ports of debuggers and daemons a page must never reach: Chrome DevTools, Node inspector, Docker API. */
@@ -82,6 +88,8 @@ export class Verdict {
   fetchHidden = false;
   /** A network command reaches more than this machine, or cannot be shown not to (`localOnly`), T-203. */
   netNotLocal = false;
+  /** Away job (T-280.3): the folders inside the wall, normalized. Set = judge by text alone (`RiskCtx.away`). */
+  away: string[] | null = null;
 
   add(code: string): void {
     const t = tierOf(code);
@@ -148,6 +156,7 @@ export class Verdict {
 /** Classify one tool call (neutral tool names, see docs/adapters/claude-sdk.md). */
 export function classify(tool: string, args: Record<string, unknown>, ctx: RiskCtx): Verdict {
   const v = new Verdict();
+  if (ctx.away) v.away = ctx.away.roots.map((r) => normalize(r));
   const str = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
   switch (tool) {
     case "shell":
@@ -358,6 +367,22 @@ function inOwnChat(abs: string, p0: string, ws: string, chatDir: string): boolea
   return withinDir(abs, s.own) && withinDir(realOf(resolvePath(p0, ws, true)!), s.ownReal);
 }
 
+/**
+ * Away job (T-280.3): `p0` (resolved: `abs`) does not surely lead out of the sandbox, so it is left to the wall. Unknowable
+ * paths (`~/x`, `$TEMP/x`) are the sandbox account's own; `/tmp`, `/dev`, `/usr` are Git Bash's tree; `\\\\host\\share` is outside.
+ */
+function insideWall(p0: string, abs: string | null, v: Verdict): boolean {
+  if (!v.away || /^[\\/]{2}[^\\/]+[\\/]/.test(p0)) return false;
+  if (abs === null || abs.startsWith("/")) return true;
+  return v.away.some((r) => withinDir(abs, r));
+}
+
+/** Away job: deleting this whole folder would take the job's own copy or the sign-ins with it (`~`, `$HOME`, `..`, a root). */
+function losesTheJob(p0: string, abs: string | null, ws: string, v: Verdict): boolean {
+  if (abs === null) return /^(~|\$[^\\/]+|%[^%]+%)[\\/]*\*?$/.test(p0);
+  return abs === "/" || withinDir(normalize(ws), abs) || v.away!.includes(abs);
+}
+
 function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess, coreDir?: string): void {
   const p = policy();
   const p0 = raw.replace(/^["']+|["']+$/g, "").replace(/^@+/, "");
@@ -378,6 +403,8 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: Cha
   const root = normalize(ws);
   if (abs !== null && withinDir(abs, root)) {
     if (typeof how === "object" && how.delete.recursive && abs === root) v.add("FS_DELETE");
+  } else if (insideWall(p0, abs, v) && !(typeof how === "object" && how.delete.recursive && losesTheJob(p0, abs, ws, v))) {
+    if (typeof how === "object") v.add("FS_DELETE");
   } else if (typeof how === "object" && how.delete.recursive) {
     // A variable of ours we do not know (`$out/x`, `$PSScriptRoot\dist`) may well be a build folder: ask, never refuse (T-235).
     if (abs === null && p0.startsWith("$") && !isSystemVar(p0)) {
@@ -692,7 +719,8 @@ function gitGuard(g: string[], dir: string, v: Verdict): void {
     const reads = args.some((a) => ["--get", "--get-all", "--get-regexp", "--list", "-l"].includes(a.toLowerCase()));
     if (!reads && args.some(isHooksKey)) v.add("GIT_NO_VERIFY");
   } else if (sub === "push") {
-    if (pushesDefaultBranch(args, dir)) v.add("GIT_PUSH_DEFAULT");
+    // Away job: the branch is not looked up, `.git` belongs to the AI there (it may be a link to anywhere).
+    if (v.away || pushesDefaultBranch(args, dir)) v.add("GIT_PUSH_DEFAULT");
   }
 }
 
@@ -890,7 +918,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
       for (const name of wrapped.names) {
         if (!name.includes("/") && !name.includes("\\")) continue;
         const abs = resolvePath(name, ws);
-        v.add(abs !== null && withinDir(abs, root) ? "RUN_SCRIPT" : "FS_OUTSIDE_WS");
+        v.add((abs !== null && withinDir(abs, root)) || insideWall(name, abs, v) ? "RUN_SCRIPT" : "FS_OUTSIDE_WS");
       }
       for (const a of wrapped.assigns) checkAssignment(a, ws, v, coreDir);
       for (const o of wrapped.optionValues) if (looksLikePath(o.value)) checkPath(o.value, ws, o.write ? "write" : "read", v, undefined, coreDir);
@@ -908,7 +936,7 @@ export function classifyCommand(cmd: string, ws: string, v: Verdict, chatDir?: s
     // Program given as a path: a script/binary inside the workspace or outside it.
     if (first.includes("/") || first.includes("\\")) {
       const abs = resolvePath(first, ws);
-      if (!(abs !== null && withinDir(abs, root))) v.add("FS_OUTSIDE_WS");
+      if (!(abs !== null && withinDir(abs, root)) && !insideWall(first, abs, v)) v.add("FS_OUTSIDE_WS");
     }
 
     // Exec sinks fed from a pipe.

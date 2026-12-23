@@ -3,6 +3,7 @@ paths:
   - "packages/core/src/risk/**"
   - "packages/core/policy/**"
   - "packages/core/src/permissions/**"
+  - "packages/core/src/jobs/**"
   - "packages/core/src/sessions/manager.ts"
   - "packages/protocol/**"
 ---
@@ -21,4 +22,5 @@ Read `docs/security/permissions.md` before changing permission flow; look up cod
 - Permission card shows the real command; model-written text is never the basis for approval. Highlights in it come only from `risk.segments`, found verbatim (`permissionUi.ts::permMarks`); the client never guesses what is dangerous.
 - New tool: add it to `risk/classify.ts` (or it falls into `UNKNOWN_TOOL`); a core tool that returns outside content must report `untrusted`.
 - Changing a rule: edit `packages/core/policy/default_policy.yaml` + add cases to `corpus.yaml` (safe and attack) + update `risk-catalog.md`, then `pnpm --filter @silence/core test`.
+- Away jobs (T-280.3, `packages/core/src/jobs/`): nobody answers a card, so every risk code is in exactly one of `hard_block`, `away_deny`, `away_allow` (a new code: pick a row). The folders in the sandbox belong to the AI: the core never opens, reads or starts anything by a path in there, processes start only in `jobs/proc.ts`, and nothing falls back to running outside.
 - Changing the decision flow (`decide` / `decideInner`): add core tests in `sessions/` or `permissions/` and update `docs/security/permissions.md` → Thứ tự quyết định.

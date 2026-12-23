@@ -42,6 +42,10 @@ export interface Policy {
   bypass_ask: string[];
   /** The only shell codes Ask mode runs. */
   read_only_shell: string[];
+  /** Away job (T-280.3): refused with the reason. Every code is in exactly one of `hard_block`, `away_deny`, `away_allow`. */
+  away_deny: string[];
+  /** Away job: runs by itself, the sandbox holds it. */
+  away_allow: string[];
 }
 
 /** URL of the policy file; resolves from both `src/risk` and `dist/risk`. */
@@ -67,7 +71,7 @@ export function loadPolicy(text: string): Policy {
     r.match = str(r.match);
     if (r.flags_any) r.flags_any = str(r.flags_any);
   }
-  for (const key of ["exec_sinks", "downloaders", "interpreters", "inline_flags", "encoded_flags", "upload_flags", "secret_patterns", "policy_files", "never_remember", "taint_codes", "subcommand_programs", "hard_block", "bypass_countdown", "bypass_ask", "read_only_shell"] as const) {
+  for (const key of ["exec_sinks", "downloaders", "interpreters", "inline_flags", "encoded_flags", "upload_flags", "secret_patterns", "policy_files", "never_remember", "taint_codes", "subcommand_programs", "hard_block", "bypass_countdown", "bypass_ask", "read_only_shell", "away_deny", "away_allow"] as const) {
     p[key] = str(p[key]);
   }
   p.aliases = Object.fromEntries(Object.entries(p.aliases).map(([k, v]) => [String(k), String(v)]));

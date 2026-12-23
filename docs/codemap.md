@@ -27,7 +27,7 @@ Engine Rust (`crates/`) đã xoá ở T-035; tra code cũ bằng git (`git log -
 
 ## Sandbox Windows (`native/sandbox`, Rust, ADR 0008)
 
-Chưa nối vào lõi (T-280.3). Lệnh và bảng quyền: `docs/security/permissions.md` → Sandbox.
+Lõi gọi nó cho việc vắng mặt (`packages/core/src/jobs/`, bảng Lõi TS). Lệnh và bảng quyền: `docs/security/permissions.md` → Sandbox.
 
 | Câu hỏi | Ở đâu |
 | --- | --- |
@@ -86,6 +86,11 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | Trình duyệt: ảnh chụp cho model (T-152.4) | `CoreToolResult.images` (`backends/types.ts`) → `claude/coreTools.ts::mcpResult`, `codex/index.ts::runCoreTool`, `agy/coreToolPipe.ts` + `bridge/agy-mcp-bridge.mjs` |
 | Trình duyệt: luật rủi ro, tab Browser của Studio | luật `risk/classify.ts` (`case "browser_open"`, `case "browser_open_app"`, `appKey`); tab Browser `apps/studio/src/renderer/browserView.ts`, `components/SidePanel.tsx::BrowserPane` |
 | Giao việc cho AI khác (`delegate`, ADR 0007): công cụ của lõi, phiên con chỉ đọc, giới hạn 2 lần/lượt, `dispatch` trong log | `packages/core/src/delegate/delegate.ts` (`parseDelegateArgs`, `childPrompt`, `workspaceDiff`, `wrapResult`), `sessions/manager.ts::runDelegate` / `runChild`; chiếu sang Claude: `backends/claude/coreTools.ts` (`coreToolServer`); bước trong chat `apps/studio/src/renderer/chatMeta.ts::narrateToolLive` |
+| Việc vắng mặt (`job.*`, T-280.3): vòng làm, một việc một lúc, dừng, cứu việc dở, hồ sơ | `packages/core/src/jobs/runner.ts` (`Jobs`: `start`, `work`, `finish`, `takeOut`, `rescueKept`, `recover`), `jobs/store.ts` (`<dataDir>/jobs/<id>/`), `jobs/types.ts`; RPC ở `core.ts`; test với sandbox giả `jobs/fakeSandbox.testkit.mjs` + Claude giả `jobs/jobs.testkit.ts`; chạy thật `jobs/job.live.test.ts` |
+| Việc vắng mặt: lệnh nào được chạy, lý do từ chối | `packages/core/src/jobs/awayPolicy.ts` (`decideAway`), `risk/classify.ts` (`RiskCtx.away`, `insideWall`), hàng `away_deny` / `away_allow` trong `default_policy.yaml` |
+| Việc vắng mặt: gọi `silence-sandbox.exe`, mã thoát, chép công cụ | `jobs/proc.ts` (`Procs`: nơi duy nhất mở tiến trình), `jobs/sandbox.ts` (`Sandbox`, `sandboxFailure`, `findSandboxExe`), `jobs/tools.ts` (`syncTools`), `jobs/claude.ts` (`openClaude`) |
+| Việc vắng mặt: mã vào, kết quả ra, mạng | `jobs/repo.ts` (`inspect`, `JobRepo`: `enter`, `checkpoint`, `deliver`), `jobs/proxy.ts` (`startProxy`, `readHello`) |
+| Việc vắng mặt: lời dặn AI, khối báo cáo, lệnh kiểm | `jobs/report.ts` (`assignment`, `parseReport`), `jobs/checks.ts` (`awayVerify`, `runAwayChecks`) |
 | Kiểm chứng sau mỗi lượt (`verify.yaml`, file đổi, vòng sửa tối đa 2, duyệt lệnh của repo) | `packages/core/src/verify/verify.ts` (`loadVerify`, `planChecks`, `runCheck`, `splitSequence`, `VerifyApprovals`), `git/snapshot.ts::changedSince`, `sessions/manager.ts::afterTurn` / `gateVerify`; thẻ `apps/studio/src/renderer/components/VerifyCard.tsx` |
 | Review tự động sau kiểm chứng (T-103.8, T-133): khi nào review, chạy song song, gộp góp ý, phát hiện kèm test, người viết xử lý, đúng/sai | `packages/core/src/review/auto.ts` (`shouldReview`, `parseReviewers`, `mergeFindings`, `reviewPrompt`, `parseFindings`, `writerPrompt`, `parseDecisions`, `testTampered`), `git/snapshot.ts::turnDiff` |
 | Review tự động: bỏ qua AI hết quota, số liệu | `sessions/manager.ts::reviewTurn` / `closeReview` / `noteQuota` / `reviewFeedback` / `reviewStats` |

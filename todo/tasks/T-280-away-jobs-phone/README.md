@@ -54,9 +54,9 @@ Bộ cài tự đi từng file và đặt mục cấm lên trước ở chỗ c�
 
 ### 4. Mã nguồn vào và ra
 **Luật chung:** tài khoản thật không đọc, ghi, xoá hay chạy gì theo đường dẫn trong vùng sandbox. AI đổi được một thư mục thành junction, khi đó lõi ghi "vào sandbox" là ghi đè file thật của user. Mọi thao tác trong vùng đi qua `silence-sandbox.exe` chạy dưới `silence-sbx`; dữ liệu qua lại bằng stdin/stdout.
-- **Vào:** lõi tạo ref tạm `refs/silence/jobs/<id>-base` ở commit gốc (user chọn, mặc định HEAD), đóng `git bundle` từ ref đó, sandbox tự clone. Không `git clone` thẳng từ đường dẫn (cùng ổ thì hardlink object của repo chính) và không dùng worktree (chung `.git`). File chưa commit và file git bỏ qua (`.env`) không vào; Studio báo số file chưa commit trước khi giao.
-- **Trong lúc chạy:** việc vắng mặt có hàm tạo phiên **riêng**, nhận tên dự án, commit gốc, cấu hình từ repo chính; không qua các bước chạy git trong thư mục phiên (`repoRoot`, `projectName`, `restoreWorktree`). Tắt snapshot, rewind, worktree, công cụ lõi (`browser_*`, `delegate`), review tự động. Git và kiểm chứng đi qua một hàm `runInSandbox`; cuối mỗi lượt nó commit một mốc trong clone.
-- **Ra:** bundle đi ra bằng stdout → lõi ghi vào thư mục của lõi → `git bundle verify` → fetch đúng một refspec, `--no-tags`, `fsckObjects`, vào ref tạm → gộp thành **một** commit mới (`commit-tree`) ở `refs/silence/jobs/<id>` → xoá ref tạm. Không checkout, không hook, không tag, không lịch sử commit của AI.
+- **Vào:** lõi đóng `git bundle` của HEAD (không cần ref tạm trong repo), sandbox `git init` rồi fetch từ nó (`git clone` từ bundle chỉ lấy nhánh). Không `git clone` thẳng từ đường dẫn (cùng ổ thì hardlink object của repo chính) và không dùng worktree (chung `.git`). File chưa commit và file git bỏ qua (`.env`) không vào; Studio báo số file chưa commit trước khi giao.
+- **Trong lúc chạy:** việc vắng mặt có **bộ chạy riêng** (`packages/core/src/jobs/`), không đi qua `SessionManager`; tên dự án, luật, cấu hình đọc từ repo chính. Không snapshot, rewind, worktree, công cụ lõi, review tự động. Lấy file ra khi AI báo xong và khi việc kết thúc; sandbox chỉ được dọn sau đó.
+- **Ra:** bundle một commit đi ra bằng stdout → kho trung gian của lõi (đúng một refspec, `--no-tags`, `fsckObjects`, cha phải là commit gốc) → **một** commit mới (`commit-tree`) → repo chính fetch nó vào `refs/silence/jobs/<id>`, lần ghi duy nhất vào repo chính. Không checkout, không hook, không tag, không lịch sử commit của AI.
 
 ### 5. Đăng nhập và nhà của sandbox
 Mỗi CLI đăng nhập một lần **bên trong** sandbox, do chính CLI giữ; lõi không đọc, chép hay cất. Sau mỗi việc xoá sạch nhà sandbox, chỉ giữ file đăng nhập theo danh sách (chỉ nhận file thường, không nhận liên kết); cấu hình CLI và git được ghi lại trước mỗi việc. Nút **Đăng xuất sandbox** xoá cả nhà và Credential Manager của `silence-sbx`.
@@ -71,7 +71,7 @@ Tường lửa chặn mọi kết nối của `silence-sbx` ra ngoài máy **và
 - Loopback (gồm cả địa chỉ LAN của chính máy, vì Windows coi đó là loopback): bộ lọc WFP theo tài khoản chỉ mở cổng proxy và dải 49152–65535, để test tự mở server cổng ngẫu nhiên vẫn chạy. Cổng thấp (lõi 47615, dev server, DB của user) bị chặn; dự án test cần cổng cố định thì chưa hỗ trợ.
 
 ### 7. Quyền trong việc vắng mặt
-Nhánh riêng trong `decideInner`, chỉ khi sandbox vừa qua bài tự kiểm của lần chạy này. "Trong tường" = clone + nhà + tmp của việc (đọc ghi) và công cụ + skill (chỉ đọc); CLI đọc ghi file tạm và output dài ở đó, nên không tính là ngoài workspace.
+Hàm riêng `decideAway` (không nằm trong `decideInner`). "Trong tường" = clone + nhà + tmp của việc (đọc ghi) và công cụ + skill (chỉ đọc); CLI đọc ghi file tạm và output dài ở đó, nên không tính là ngoài workspace.
 
 | Loại lệnh | Xử lý |
 | --- | --- |
@@ -118,9 +118,10 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 
 - [x] T-280.1 Phép thử: ba CLI đăng nhập và làm việc trong sandbox (đi tiếp hay dừng) · [chi tiết](T-280.1-sandbox-trial.md)
 - [x] T-280.2 `silence-sandbox.exe`: cài, gỡ, chạy tiến trình sống lâu, chặn đọc, mạng, bộ thử tấn công · [chi tiết](T-280.2-sandbox-program.md)
-- [ ] T-280.3 Lát mỏng chạy trọn với một CLI: giao ở Studio → AI làm → kiểm → ra nhánh · blocked-by: T-280.2
-- [ ] T-280.4 Chạy bền: ngân sách, chờ quota, khởi động lại, dọn sau việc · blocked-by: T-280.3
-- [ ] T-280.5 Hai CLI còn lại · blocked-by: T-280.3
+- [x] T-280.3 Lát mỏng, phần lõi: chạy trọn một việc với Claude, mã vào sandbox → AI làm → kiểm → ra một commit · [chi tiết](T-280.3-first-away-job.md)
+- [ ] T-280.9 Lát mỏng, màn Studio: giao việc, xem tiến độ, xem kết quả · [chi tiết](T-280.9-studio-job-screen.md)
+- [ ] T-280.4 Chạy bền: ngân sách, chờ quota, làm tiếp sau khởi động lại, dọn sau việc, kho gói phía proxy
+- [ ] T-280.5 Hai CLI còn lại
 - [ ] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp · blocked-by: T-280.4
 - [ ] T-280.7 Điện thoại: giao, xem, dừng, duyệt bằng PIN · blocked-by: T-280.6
 - [ ] T-280.8 Thông báo Web Push + hướng dẫn `tailscale serve` (gộp T-017: bật HTTPS ở trang quản trị Tailscale, `tailscale serve --bg 47615`, điền địa chỉ ở Settings → Phone) · blocked-by: T-280.7
