@@ -1,51 +1,13 @@
 // Ask / deny rules written with Claude's tool names hold for agy and Codex too; allow rules do not (T-294).
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { RpcClient } from "../api/jsonrpc.js";
-import { memoryPair } from "../api/transport.js";
-import { permissionCall } from "../backends/agy/toolMap.js";
-import { toToolCall } from "../backends/claude/toolMap.js";
-import { commandCall, coreToolCall, fileChangeCalls, mcpCall } from "../backends/codex/toolMap.js";
-import type { Backend, BackendHooks, ToolCall } from "../backends/types.js";
-import { createCoreWithSessions } from "../core.js";
+import { commandCall, coreToolCall, mcpCall } from "../backends/codex/toolMap.js";
+import type { ToolCall } from "../backends/types.js";
 import { shellPattern } from "../risk/classify.js";
+import { at, chat, clis, tmp } from "./rules.testkit.js";
 import { parseRule, ruleFor, ruleMatches, type RuleBehavior } from "./rules.js";
 
-const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const WS = tmp("rules-ws-");
-const at = (ws: string, rel: string) => path.join(ws, ...rel.split("/"));
-
-/** The same work as each CLI asks for it, built by the adapters themselves. */
-function clis(ws: string) {
-  const agy = (kind: string, name: string, rawInput: Record<string, unknown>) => permissionCall({ toolCallId: "a", kind, name, rawInput }, ws);
-  const codexFile = (type: "add" | "delete" | "update", rel: string, to?: string) => fileChangeCalls("c", [{ path: at(ws, rel), kind: { type, ...(to ? { move_path: at(ws, to) } : {}) }, diff: "" }], ws)[0]!;
-  const claude = (toolName: string, input: Record<string, unknown>) => toToolCall({ toolName, input, toolUseId: "t", cwd: ws });
-  return {
-    claude,
-    agy: {
-      write: (rel: string, content = "x") => agy("edit", "write_file", { Path: at(ws, rel), Content: content }),
-      edit: (rel: string) => agy("edit", "edit_file", { Path: at(ws, rel), Target: "a", Replacement: "b" }),
-      remove: (rel: string) => agy("delete", "delete_file", { Path: at(ws, rel) }),
-      move: (rel: string, to: string) => agy("move", "move_file", { Path: at(ws, rel), Destination: at(ws, to) }),
-      read: (rel: string) => agy("read", "read_file", { Path: at(ws, rel) }),
-      search: (rel: string) => agy("search", "grep_search", { Query: "x", Path: at(ws, rel) }),
-      sh: (command: string) => agy("execute", "run_command", { CommandLine: command }),
-      fetch: (url: string) => agy("fetch", "read_url", { Url: url }),
-      raw: agy,
-    },
-    codex: {
-      write: (rel: string) => codexFile("add", rel),
-      edit: (rel: string) => codexFile("update", rel),
-      remove: (rel: string) => codexFile("delete", rel),
-      move: (rel: string, to: string) => codexFile("update", rel, to),
-      sh: (command: string) => commandCall({ itemId: "c", command }, ws),
-      /** As Codex sends it on Windows. */
-      pwsh: (command: string) => commandCall({ itemId: "c", command: `"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command '${command}'` }, ws),
-    },
-  };
-}
 const { claude, agy, codex } = clis(WS);
 const hit = (rule: string, c: ToolCall, behavior: RuleBehavior = "deny") => ruleMatches(parseRule(rule, behavior, "user")!, c);
 const patternOf = (c: ToolCall) => (c.kind === "shell" ? shellPattern(String(c.args.command)) : null);
@@ -206,31 +168,6 @@ describe("the rule a card saves (T-294)", () => {
 });
 
 describe("in a chat (T-294)", () => {
-  async function chat(permission: string, rules = "") {
-    const home = tmp("rules-home-");
-    const ws = tmp("rules-chat-");
-    writeFileSync(path.join(home, "permissions.yaml"), rules);
-    let hooks!: BackendHooks;
-    const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
-      start: async (_o, h) => ((hooks = h), { send: async () => {}, interrupt: async () => {}, close: async () => {} }),
-    };
-    const core = createCoreWithSessions({ host: "test", dataDir: tmp("rules-data-"), home, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
-    const [a, b] = memoryPair();
-    core.server.attach(a);
-    const client = new RpcClient(b);
-    let answer = "deny";
-    const cards: Array<{ risk: { allow_rule?: string; deny_rule?: string } }> = [];
-    client.onNotification((m, p) => {
-      const { session_id, event } = p as { session_id: string; event: { type: string; request_id: string } };
-      if (m !== "session.event" || event.type !== "permission") return;
-      cards.push(event as never);
-      void client.call("session.permission", { session_id, request_id: event.request_id, decision: answer });
-    });
-    await client.call("session.create", { workspace: ws, permission });
-    return { ...clis(ws), ws, cards, decide: (c: ToolCall) => hooks.decide(c), answerWith: (a: string) => (answer = a), saved: path.join(ws, ".claude", "settings.local.json") };
-  }
-
   it.each(["auto", "bypass"])("deny refuses without a card in %s, other files and commands go on", async (mode) => {
     const t = await chat(mode, "deny: ['Edit(./keep.txt)', 'Read(./private/**)', 'Bash(npm test:*)']\n");
     for (const c of [t.agy.write("keep.txt"), t.agy.edit("keep.txt"), t.agy.move("a.txt", "keep.txt"), t.agy.read("private/a.txt"), t.agy.sh("git status && npm test"), t.codex.edit("keep.txt"), t.codex.remove("keep.txt"), t.codex.pwsh("git status; npm test")]) {

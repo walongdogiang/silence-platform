@@ -4,6 +4,7 @@ type: spec
 code:
   - packages/core/src/risk/classify.ts
   - packages/core/src/risk/command.ts
+  - packages/core/src/risk/fileUses.ts
   - packages/core/src/permissions/modes.ts
   - packages/core/src/permissions/rules.ts
   - packages/core/src/sessions/manager.ts
@@ -90,7 +91,7 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 6. Chat đã tách sang worktree (T-228) mà lệnh ghi/sửa vào checkout chính, hoặc lệnh shell có đường dẫn checkout chính → từ chối, không thẻ (`quiet`, lý do `movedReason`), ở mọi chế độ kể cả Bypass (lịch sử phiên còn đầy đường dẫn cũ).
 7. Chat Agent, công tắc Worktree = Auto, chưa ở worktree nào, repo git có commit, không phải AI con, mà lệnh sẽ đổi checkout (write/edit có đường dẫn thật trong repo; shell có mã ngoài `read_only_shell` và `GH_READ`) → **dừng mềm**: từ chối kèm `SPLIT_STOP_REASON` và `quiet` (agy không tự gửi "làm tiếp khi thiếu lệnh đó"), không thẻ, audit `split: true`; lần thứ 6 trong lượt thì kèm ngắt CLI. MCP, `fetch`, công cụ của lõi, kind `other`, ghi ra ngoài repo không dừng mềm. Hết lượt (hoàn tất, hoặc chính lõi ngắt) lõi tách worktree, mở lại phiên CLI ở đó và làm tiếp trong cùng lượt (`SessionManager.splitAndContinue`, `docs/adapters/protocol.md` → worktree); Dừng, lỗi, hết quota thì không tách. Đứng trước chặn cứng và Bypass vì worktree là chuyện cách ly, không phải quyền.
 8. Chặn cứng (ngoài Bypass) hoặc ngoại lệ của Bypass → theo bảng chế độ.
-9. Luật ask khớp → hỏi. Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161).
+9. Luật ask khớp, hoặc luật deny có đường dẫn mà lệnh shell không nói rõ file nào (T-295) → hỏi. Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161).
 10. Còn lại → theo bảng chế độ. Ở Manual, `delegate` luôn hỏi (Decision 6), trừ khi một luật allow đã khớp.
 11. Cần hỏi mà phiên không người trông → từ chối (mục **Không người trông**); có người → thẻ hỏi. Chỉ "Cho phép" rõ ràng mới chạy; mọi câu trả lời khác là từ chối.
 12. User bấm Cho phép mà file của lệnh ghi/sửa đã khác lúc lõi dựng thẻ → từ chối, không ghi (T-274, mục **Thẻ hỏi** → File đổi trong lúc thẻ chờ).
@@ -107,7 +108,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 | --- | --- | --- |
 | `Edit`, `Edit(…)` | ghi, sửa, xoá, chuyển file | thêm, sửa, xoá, chuyển file |
 | `Write`, `Write(…)` | ghi cả file, đích của chuyển file | file mới, đích của chuyển file (không gồm bản sửa file có sẵn: viết `Edit`) |
-| `Read`, `Read(…)`, `Glob`, `Grep` | đọc file; tìm kiếm | không có công cụ đọc (mục **Chưa làm**) |
+| `Read`, `Read(…)`, `Glob`, `Grep` | đọc file; tìm kiếm | không có công cụ đọc: `Read(…)` có đường dẫn chặn lệnh shell đọc file đó |
 | `Bash(…)`, `PowerShell(…)` | lệnh shell | lệnh shell |
 | `WebFetch(…)` | tải trang | không có |
 
@@ -115,7 +116,27 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - **Chuyển file:** deny / ask khớp khi nguồn **hoặc** đích khớp; allow cần cả hai.
 - **Không đọc được** file, lệnh hay URL từ lời gọi (CLI đổi tên tham số): luật deny / ask có điều kiện coi là khớp, vì có thể chính là thứ bị cấm. Tìm kiếm không ghi đường dẫn thì không tính.
 - **"Luôn từ chối"** lưu theo tên của Claude nên bấm ở CLI nào cũng áp cho cả ba. **"Luôn cho phép"** ở agy và Codex chỉ có cho lệnh shell (`run_command(npm test:*)`, `commandExecution(npm test:*)`, chỉ cho CLI đó); thẻ đọc / sửa file của hai CLI này không có mục đó, vì `Edit(src/**)` chỉ mở quyền cho Claude.
+- **Luật có đường dẫn cũng xét lệnh shell**, ở cả ba CLI: mục **Luật có đường dẫn và lệnh shell** ngay dưới.
 - **File riêng của agy** (dưới đây) cũng chịu luật này: deny `Edit` chặn agy lưu kế hoạch, deny `Read` chặn agy đọc mô tả công cụ của lõi nên nó không gọi được các công cụ đó.
+
+**Luật có đường dẫn và lệnh shell** (T-295, `risk/fileUses.ts`, `rules.ts::shellFileMatch`). Deny / ask `Read(p)` xét lệnh shell **đọc** `p`; `Edit(p)` và `Write(p)` xét lệnh **ghi, xoá, chuyển** `p` và đích của `>`. Chỉ siết: luật allow không đổi, chặn cứng và thứ tự quyết định giữ nguyên.
+
+| Lệnh | Với luật deny `Read(./.env)`, `Edit(src/**)` |
+| --- | --- |
+| `Get-Content .env`, `cat .env`, `node x.js < .env`, `cp .env a`, `git show HEAD:.env` | từ chối |
+| `Set-Content src/a.ts x`, `echo x > src/a.ts`, `rm -rf src`, `mv x src/`, `sed -i … src/a.ts` | từ chối |
+| `Get-Content $f`, `ls \| gc`, `Get-Content (Join-Path $PWD .env)`, `cat .e*` | **hỏi** (user chốt 2026-12-24) |
+| `node node_modules/x`, `npm test`, `git status`, `cat a.txt` | không đụng tới |
+
+- **Chỉ lệnh đọc / ghi đã biết** (bảng `PROGRAMS`): lệnh PowerShell và tên tắt (`Get-Content`, `Select-String`, `Set-Content`, `Out-File`, `Copy-Item`, `Remove-Item`…), lệnh POSIX (`cat`, `head`, `sed`, `awk`, `grep`, `rg`, `sort`, `jq`, `tee`, `cp`, `mv`, `rm`, `touch`, `dd`, `rsync`…), `findstr`, `xcopy`, `robocopy`, `curl` / `iwr` với file gửi hay lưu, `[IO.File]::Read…` / `Write…`, và `git show / diff / log -p / blame / grep / rm / mv / restore / checkout / clean`. Bảng ghi rõ chữ nào là file: mẫu tìm của `grep`, nội dung của `Set-Content`, giá trị của `-n` không phải file. Với lệnh bất kỳ, `> file` là ghi, `< file` là đọc.
+- **Cùng bộ đọc với Risk Engine:** lệnh ghép, lớp vỏ (`sudo`, `timeout`, `bash -lc`, `powershell -Command`…), mọi cách đọc dấu ngoặc; thêm `$x = lệnh`, `then` / `do`, `$(…)` và ngoặc tròn làm đối số. Thân heredoc, here-string và chú thích là chữ, không phải lệnh.
+- **Thư mục của luật** tính cả chính nó: `ls private`, `grep -r x private`, `rm -rf private` khớp `private/**`. Chuyển file đi cũng tính là đọc nó (đọc được ở tên mới). Xoá hay chuyển **thư mục cha** cũng khớp luật ghi (`rm -rf .` với `Edit(./keep.txt)`); `cp -r`, `git restore` trên thư mục cha thì hỏi.
+- **Thư mục hiện hành:** `cd private && cat key` tính từ `private`, cả lệnh nằm trong `bash -c '…'` hay `$(…)` sau đó. `cd a; cat .env` thì hỏi: nếu `cd` hỏng, lệnh đọc `.env` của thư mục trước (`cd a && cat .env` thì không). `~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%` là thư mục nhà, `$PWD` là thư mục hiện hành. Codex chạy lệnh ở thư mục con thì luật vẫn tính từ thư mục của chat (`ToolCall.root`).
+- **Không xác định được file thì hỏi**, khi có luật deny hoặc ask có đường dẫn cho đúng loại việc đó: biến, tên tính ra, danh sách từ ống nối hay `xargs`, chữ trong backtick hay `eval`. Mẫu `*` chỉ hỏi khi có chữ trùng với tên trong luật (`.e*` và `.env`), hoặc khi lệnh lấy hết (`cat *`, `rm *`); `cat *.json`, `ls *`, `rg x *` thì không.
+- **Hỏi ở mọi chế độ, kể cả Bypass:** `matchRules` trả luật deny đó với `behavior: "ask"`, `unsure: true`. Phiên không người trông và việc vắng mặt thì từ chối; việc vắng mặt kèm lời dặn viết rõ tên file.
+- **`Write(p)` rộng hơn ở lệnh shell:** chặn cả sửa và xoá, còn với công cụ file của agy, Codex thì chỉ ghi cả file và đích của chuyển file (bảng trên).
+- **Có thể hỏi thừa:** vòng lặp trên biến (`foreach ($f in …) { gc $f }`), `git diff docs/x` khi `docs/x` là tên nhánh và luật là `Read(docs/**)`.
+- **Chưa chặn:** mục **Chưa làm**.
 
 | Nguồn | File | Được dùng |
 | --- | --- | --- |
@@ -365,7 +386,12 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
 
 ## Chưa làm
 
-- **Luật đọc / sửa file chưa xét lệnh shell** (T-294): deny `Read(./x)`, `Edit(./x)` chỉ chặn công cụ file, không chặn `Get-Content x`, `Set-Content x`, ở cả ba CLI. Codex đọc file bằng lệnh shell nên `Read(…)` chưa có tác dụng với Codex; tên bí mật (`.env`) thì vẫn hỏi (`SECRET_READ`). Hiện muốn chặn thì viết thêm luật lệnh (`Bash(cat:*)`).
+- **Luật có đường dẫn chưa chặn được mọi lệnh shell** (T-295). Còn hở, những lệnh này vẫn theo Risk Engine như thường:
+  - **Lệnh không nhận ra là đọc / ghi:** mã và script (`python -c`, `node x.js`, `npm run …`, `node --env-file=.env`), `source .env`, `tar`, `zip`, `openssl`, `patch`, trình soạn thảo, bộ định dạng (`prettier --write`), `git stash` / `reset --hard` / `apply`, `[IO.StreamReader]`, `npx rimraf`. `Test-Path`, `stat`, `wc`, `sha256sum` không cho ra nội dung nên không tính; `ls` thì tính, như công cụ tìm file.
+  - **Tìm hay liệt kê cả thư mục cha** (`grep -r x .`, `rg x`, `ls -R`): không tính, như công cụ tìm kiếm.
+  - **Chỉ xét chữ trong một lệnh:** `cd` ở lệnh trước (Claude giữ thư mục giữa hai lệnh), liên kết, junction, tên ngắn 8.3.
+  - **Luật viết bằng tên riêng của một CLI** (`write_file(src/**)`, `fileChange(…)`) và luật không có đường dẫn (`Edit`, `Read`) chỉ xét công cụ file.
+  - Muốn chặn hẳn một chương trình thì thêm luật lệnh (`Bash(tar:*)`).
 - **MCP của agy và luật `mcp__…`:** agy gọi mọi MCP ngoài dưới tên `call_mcp_tool <server>/<tool>`, nên deny `mcp__<server>` không khớp; ở Auto những lời gọi này hỏi, ở Bypass thì tự chạy.
 - Codex và agy trong sandbox (T-280.5), chat thường trong sandbox, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
