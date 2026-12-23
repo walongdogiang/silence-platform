@@ -1,7 +1,7 @@
 import type { DiffHunk, DiffRow } from "./diffSummary";
 
 /**
- * One file's `git diff-tree -p` (T-280.9). Unlike `parseUnifiedDiff`, which guesses at diffs an AI typed into a chat,
+ * One file's `git diff-tree -p` (T-280.9). Unlike `parseUnifiedDiffs`, which guesses at diffs an AI typed into a chat,
  * this follows git's format exactly: a hunk holds as many lines as its `@@` line says, so a line of the file that looks
  * like a header (`--- x`, `+++ x`, `diff --git`) is still shown as what it is. Anything unexpected gives `null`: the
  * caller then says that the changes cannot be shown, never a part of them as if it were all.

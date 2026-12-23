@@ -1,7 +1,7 @@
 import { useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { looksLikeDiff, parseUnifiedDiff } from "../unifiedDiff";
+import { looksLikeDiff, parseUnifiedDiffs } from "../unifiedDiff";
 import { CodeBlock, DiffBlock } from "./CodeView";
 import { parsePathRef } from "../pathRef";
 import { workspaceImageSrc } from "../workspaceImages";
@@ -118,18 +118,25 @@ export function MarkdownMessage(props: {
           if (lang?.toLowerCase() === "svg") return (
               <VisualBlock text={text} streaming={streaming} onOpenImage={onOpenImage} onEdit={onEditImage} />
             );
-          const parsed = looksLikeDiff(lang, text) ? parseUnifiedDiff(text) : null;
-          if (parsed) {
-            const ref = parsed.path ? parsePathRef(parsed.path) : null;
+          const files = looksLikeDiff(lang, text) ? parseUnifiedDiffs(text) : [];
+          if (files.length > 0) {
             return (
-              <DiffBlock
-                text={text}
-                parsed={parsed}
-                fenceLang={lang}
-                openPath={ref?.path ?? null}
-                openLine={ref?.line}
-                onOpenFile={onOpenFile}
-              />
+              <>
+                {files.map((file, i) => {
+                  const ref = file.path ? parsePathRef(file.path) : null;
+                  return (
+                    <DiffBlock
+                      key={i}
+                      text={file.text}
+                      parsed={file}
+                      fenceLang={lang}
+                      openPath={ref?.path ?? null}
+                      openLine={ref?.line}
+                      onOpenFile={onOpenFile}
+                    />
+                  );
+                })}
+              </>
             );
           }
           return <CodeBlock lang={lang} text={text} />;
