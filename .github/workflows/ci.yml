@@ -30,6 +30,7 @@ jobs:
       pull-requests: read
     outputs:
       studio_docs: ${{ steps.filter.outputs.studio_docs }}
+      sandbox: ${{ steps.filter.outputs.sandbox }}
       code: ${{ steps.code.outputs.code }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -41,6 +42,10 @@ jobs:
             # risk-catalog.md: packages/core/src/risk/risk.test.ts.
             studio_docs:
               - "docs/security/risk-catalog.md"
+            # Chương trình sandbox (Rust, T-280.2): job riêng, chỉ chạy khi phần này đổi.
+            sandbox:
+              - "native/sandbox/**"
+              - ".github/workflows/ci.yml"
       # `code`: có file nào ngoài docs/ và *.md không (every = file phải khớp mọi mẫu).
       - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
         id: code
@@ -119,9 +124,33 @@ jobs:
             apps/studio/test-results
           retention-days: 7
 
+  # Chương trình sandbox Windows (native/sandbox, ADR 0008). Cài, tấn công, gỡ thật trên máy ảo: đây là
+  # chỗ duy nhất gỡ trọn vẹn mà không đụng đăng nhập AI của user. Không cần secret, không gọi model.
+  sandbox:
+    name: sandbox (Rust, install + attack + uninstall)
+    needs: changes
+    if: needs.changes.outputs.sandbox == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: native/sandbox
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Unit tests
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Trial proxy tests
+        run: node --test trial/proxy.test.mjs
+      - name: Install, attack, uninstall
+        run: node attack/lifecycle.mjs --exe target/release/silence-sandbox.exe --git "C:\Program Files\Git"
+
   ci-ok:
     name: ci-ok
-    needs: [changes, studio, studio-e2e]
+    needs: [changes, studio, studio-e2e, sandbox]
     if: always()
     runs-on: ubuntu-latest
     steps:

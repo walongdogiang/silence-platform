@@ -46,11 +46,11 @@ Cả cây tiến trình của CLI chạy dưới tài khoản Windows ẩn `sile
 ### 2. Chặn đọc và ghi ngoài vùng
 Token cũ vẫn đọc được mọi chỗ nhóm `Users` đọc được, tức gần như cả ổ D:. Lúc cài, đặt quyền **cấm đọc và ghi, có thừa kế** cho `silence-sbx` ở: gốc mỗi ổ ngoài ổ hệ thống (thư mục tạo sau cũng dính); mọi thư mục gốc của C: trừ `Windows`, `Program Files*`, `ProgramData`, `Users`. Cấp đọc riêng cho công cụ nằm trong vùng cấm (Git ở `D:\Git-work\Git`). Đây cũng là lớp **duy nhất** chặn được chia sẻ file trong máy: qua `\\localhost\D$`, máy chủ file dùng đủ nhóm của tài khoản nên token đã hạ không còn tác dụng, và quyền cấm đăng nhập mạng không chặn được (đã thử). Vì vậy lệnh cấm phải ghi đích danh tài khoản và gồm cả gốc `C:\`.
 Vùng sandbox (clone, nhà, tmp) nằm ở `%ProgramData%\silence-sbx` và ngắt thừa kế; không đặt dưới thư mục bị cấm, vì Node cần đọc thư mục cha.
-Ổ D: có ~5,7 triệu mục: đặt ước tính ~14 phút, gỡ ~34 phút (chưa đo). Bộ cài hiện tiến độ, ngắt giữa chừng thì chạy lại được, chỉ ghi "đã cài" khi đặt xong; tự kiểm trước mỗi việc thử đọc vài thư mục thật ở D: và thư mục gốc mới của C:.
-Bộ cài quét và báo thư mục có quyền đặt riêng (lệnh cấm thừa kế không thắng được chúng). Gỡ cài đặt phải trả lại hết.
+Ổ D: có 951 nghìn mục (không phải 5,7 triệu như lần đếm đầu): khoá lần đầu 16 phút, mở 3 phút (đo ở .2, ổ cứng cơ). Bộ cài hiện tiến độ, ngắt giữa chừng thì chạy lại được, chỉ ghi "đã cài" khi đặt xong; tự kiểm trước mỗi việc thử đọc vài thư mục thật ở D: và thư mục gốc mới của C:.
+Bộ cài tự đi từng file và đặt mục cấm lên trước ở chỗ có quyền đặt riêng (lệnh cấm thừa kế không thắng được chúng); không dùng cách lan quyền của Windows. Gỡ cài đặt phải trả lại hết.
 
 ### 3. Công cụ trong sandbox
-`claude`, `codex`, `agy`, `pnpm` nằm trong hồ sơ user nên tài khoản ẩn không thấy. Bộ cài chép bản lõi đang dùng vào `%ProgramData%\silence-sbx\tools` (sandbox chỉ đọc), ghi phiên bản; trước mỗi việc lõi so phiên bản và chép lại nếu lệch. Mỗi adapter nhận thư mục dữ liệu riêng trong nhà sandbox, không trỏ `~/.claude`, `~/.codex` hay `--gemini-dir` của user. Codex phải có `CODEX_HOME` trong nhà sandbox: nó bỏ qua `USERPROFILE` và tự dùng `C:\Users\silence-sbx\.codex`. agy cần `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, đặt **sau** bước lọc biến môi trường.
+`claude`, `codex`, `agy`, `pnpm` nằm trong hồ sơ user nên tài khoản ẩn không thấy. Lõi chép bản đang dùng vào `%ProgramData%\silence-sbx\tools` (sandbox chỉ đọc), ghi phiên bản; trước mỗi việc so phiên bản và chép lại nếu lệch (làm ở .3; `install` chỉ báo thiếu). Mỗi adapter nhận thư mục dữ liệu riêng trong nhà sandbox, không trỏ `~/.claude`, `~/.codex` hay `--gemini-dir` của user. Codex phải có `CODEX_HOME` trong nhà sandbox: nó bỏ qua `USERPROFILE` và tự dùng `C:\Users\silence-sbx\.codex`. agy cần `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, đặt **sau** bước lọc biến môi trường.
 
 ### 4. Mã nguồn vào và ra
 **Luật chung:** tài khoản thật không đọc, ghi, xoá hay chạy gì theo đường dẫn trong vùng sandbox. AI đổi được một thư mục thành junction, khi đó lõi ghi "vào sandbox" là ghi đè file thật của user. Mọi thao tác trong vùng đi qua `silence-sandbox.exe` chạy dưới `silence-sbx`; dữ liệu qua lại bằng stdin/stdout.
@@ -117,7 +117,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 ## Việc con
 
 - [x] T-280.1 Phép thử: ba CLI đăng nhập và làm việc trong sandbox (đi tiếp hay dừng) · [chi tiết](T-280.1-sandbox-trial.md)
-- [ ] T-280.2 `silence-sandbox.exe`: cài, gỡ, chạy tiến trình sống lâu, chặn đọc, mạng, bộ thử tấn công · blocked-by: T-280.1
+- [x] T-280.2 `silence-sandbox.exe`: cài, gỡ, chạy tiến trình sống lâu, chặn đọc, mạng, bộ thử tấn công · [chi tiết](T-280.2-sandbox-program.md)
 - [ ] T-280.3 Lát mỏng chạy trọn với một CLI: giao ở Studio → AI làm → kiểm → ra nhánh · blocked-by: T-280.2
 - [ ] T-280.4 Chạy bền: ngân sách, chờ quota, khởi động lại, dọn sau việc · blocked-by: T-280.3
 - [ ] T-280.5 Hai CLI còn lại · blocked-by: T-280.3

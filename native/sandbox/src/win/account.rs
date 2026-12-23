@@ -107,6 +107,36 @@ fn group_name(sid_str: &str) -> Result<String> {
     }
 }
 
+/// Switch the account on or off. Off: nothing new can start as it. Needs admin.
+pub fn set_enabled(name: &str, on: bool) -> Result<()> {
+    use windows::Win32::NetworkManagement::NetManagement::{UF_ACCOUNTDISABLE, USER_INFO_1008};
+    let w = wide(name);
+    let mut flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD | UF_PASSWD_CANT_CHANGE;
+    if !on {
+        flags |= UF_ACCOUNTDISABLE;
+    }
+    let info = USER_INFO_1008 { usri1008_flags: flags };
+    let rc = unsafe { NetUserSetInfo(PCWSTR::null(), PCWSTR(w.as_ptr()), 1008, &info as *const _ as *const u8, None) };
+    if rc != NERR_SUCCESS {
+        bail!("NetUserSetInfo(flags) failed: {rc}");
+    }
+    Ok(())
+}
+
+pub fn password_works(name: &str, password: &str) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{LogonUserW, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT};
+    let (n, d, p) = (wide(name), wide("."), wide(password));
+    let mut token = HANDLE::default();
+    unsafe {
+        let ok = LogonUserW(PCWSTR(n.as_ptr()), PCWSTR(d.as_ptr()), PCWSTR(p.as_ptr()), LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &mut token).is_ok();
+        if ok {
+            let _ = CloseHandle(token);
+        }
+        ok
+    }
+}
+
 pub fn delete(name: &str) -> Result<()> {
     let w = wide(name);
     let rc = unsafe { NetUserDel(PCWSTR::null(), PCWSTR(w.as_ptr())) };

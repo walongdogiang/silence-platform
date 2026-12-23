@@ -11,6 +11,7 @@ code:
 **Spec:** [../adapters/protocol.md](../adapters/protocol.md) (API lõi và adapter), [../adapters/claude-sdk.md](../adapters/claude-sdk.md) (adapter Claude, backend sau), [../adapters/migration.md](../adapters/migration.md) (lộ trình).
 **Thay thế:** phần Engine Rust của [ADR 0001](0001-architecture.md) và vòng agent tự viết của [ADR 0002](0002-harness-architecture.md).
 **Bị thay một phần (2026-12-03):** mục **Mục đích** tầng 1 (đồng bộ hai chiều với phiên Claude CLI) và tầng 2 (clone desktop app) được thay bởi [ADR 0007](0007-multi-ai-orchestration.md) — 5ilence điều phối nhiều AI coding qua CLI. Các Decision còn lại vẫn hiệu lực.
+**Bị thay một phần (2026-12-23):** Decision 8 (container cho việc không người trông) được thay bởi [ADR 0008](0008-own-windows-sandbox.md): sandbox Windows tự làm.
 
 ## Context
 
@@ -89,7 +90,7 @@ Studio (Electron: main + renderer)          Điện thoại (PWA)
    - `env`: giữ toàn bộ môi trường, chỉ bỏ biến khoá API/nhà cung cấp và biến của app chủ.
    - Hồ sơ và skill cá nhân: Claude CLI tự nạp qua `~/.claude` (lõi nối, `sessions/personal.ts::linkPersonalToCli`, T-091); lõi không truyền `systemPrompt.append` hay `plugins` cá nhân.
 7. **Duyệt cấu hình repo:** hook, `env`, `apiKeyHelper` trong `.claude/settings.json`, server trong `.mcp.json`, lệnh slash của project chạy ngoài tool call hoặc đổi môi trường. Lõi đọc trước khi mở session và hỏi người dùng một lần cho mỗi nội dung (theo hash).
-8. **Không tự dựng sandbox.** Tương tác: Risk Engine + sandbox của hãng khi có (Claude: option `sandbox`, `failIfUnavailable: true`, chỉ macOS/Linux/WSL2) + snapshot git theo lượt. Không người trông: mỗi job một **container** (mẫu Dev Container + firewall), dùng chung cho mọi backend. Hệ quả: trên Windows native, khi tương tác **không có sandbox**.
+8. *(Đã bị thay bởi [ADR 0008](0008-own-windows-sandbox.md) cho việc không người trông.)* **Không tự dựng sandbox.** Tương tác: Risk Engine + sandbox của hãng khi có (Claude: option `sandbox`, `failIfUnavailable: true`, chỉ macOS/Linux/WSL2) + snapshot git theo lượt. Không người trông: mỗi job một **container** (mẫu Dev Container + firewall), dùng chung cho mọi backend. Hệ quả: trên Windows native, khi tương tác **không có sandbox**.
 9. **Chạy nền:** lịch và theo dõi PR chạy khi lõi đang chạy (máy thức). Lượt lỡ do máy ngủ thì **chạy bù một lần** khi thức dậy. Máy tắt thì không chạy; trạng thái trên GitHub vẫn đúng ([ADR 0003](0003-pr-watch.md)). Không có runner trên cloud.
 10. **Điều khiển từ xa:** lõi chỉ nghe trên loopback; `tailscale serve` đưa ra mạng riêng của người dùng; điện thoại dùng web app (PWA) dựng từ renderer. Duyệt lệnh rủi ro từ xa cần xác nhận thêm (PIN hoặc sinh trắc học của trình duyệt). Không bind LAN, không mở ra internet.
 11. **Nguồn sự thật của session:** event log của lõi phục vụ UI, audit, số liệu; jsonl của Claude (`~/.claude/projects/`) phục vụ resume. Studio đọc được cả session tạo từ Claude desktop hay terminal (`listSessions`, `getSessionMessages`).
