@@ -202,13 +202,6 @@ export function AppearanceSection(props: {
           options={CODE_FONT_SIZES.map((n) => ({ id: String(n), label: String(n) }))}
         />
       </SettingRow>
-      <SettingRow id="code-minimap" label={t("code.minimap")} desc={t("code.minimap.desc")}>
-        <Switch
-          label={t("code.minimap")}
-          checked={props.prefs.minimap}
-          onChange={(minimap) => props.onPrefs({ ...props.prefs, minimap })}
-        />
-      </SettingRow>
       <SettingRow id="appearance-reset" label={t("appear.reset")} desc={t("appear.resetDesc")}>
         <button
           type="button"

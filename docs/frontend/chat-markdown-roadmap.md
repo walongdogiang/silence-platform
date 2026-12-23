@@ -23,7 +23,7 @@ Cố ý **chưa** làm — mở lại khi cần.
 - [x] Ảnh trong workspace (`![](path)`, dải ảnh được nhắc tới) hiện qua lõi `fs.read_image` (`workspaceFs.ts::readImage`); công cụ `view_image` của Engine Rust không còn, agent xem ảnh bằng cách của từng CLI.
 - [x] Renderer hỗ trợ GFM: prompt đã đổi sang “GitHub-flavored Markdown”.
 - [ ] Chip `path:line` cuộn tới dòng (hiện chỉ mở file).
-- [x] Syntax highlight trong code fence (`syntax.ts`, tokenizer Monaco, màu `--syn-*`).
+- [x] Syntax highlight trong code fence (`syntax.ts`, Shiki, màu `--syn-*`).
 - [x] Copy từng code block riêng (`CopyButton` trong `CodeView.tsx`).
 - [x] Khối ```diff render như diff (vạch màu, số dòng, tô phần chữ đổi).
 - [x] Thẻ xin quyền: tô đoạn nguy hiểm trong lệnh theo `risk.segments` (lõi), tìm nguyên văn; client không tự đoán (`chat.md` → "Card xin quyền").

@@ -1,5 +1,5 @@
 // T-224: Ctrl+K opens a quick box that jumps to a chat by its title (accents ignored) or runs a command,
-// also while the file view (Monaco, which keeps Ctrl+K as a chord prefix) has focus.
+// also while the file view has focus.
 import { expect, test, newChatButton } from "./fixtures";
 
 test("Ctrl+K jumps to a chat by title without accents, runs a command, and closes with Esc", async ({ studio }) => {
@@ -51,7 +51,7 @@ test("Ctrl+K still opens while the file view has focus", async ({ studio }) => {
   await studio.send("hello quick open");
   await expect(win.getByText("Fake reply: hello quick open")).toBeVisible();
   await win.getByRole("complementary", { name: "Explorer" }).getByRole("treeitem", { name: "README.md" }).click();
-  const editor = win.locator(".monaco-editor").first();
+  const editor = win.getByRole("region", { name: "Code of README.md" });
   await expect(editor).toBeVisible({ timeout: 20_000 });
   await editor.click();
   await win.keyboard.press("Control+K");

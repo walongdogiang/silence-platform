@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, FileCode2, FilePen, FilePlus2, Globe, Info, MessageSquare, Plug, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { diffHunks, summarizeDiff } from "../diffSummary";
+import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { useRiskText, useT, type T } from "../i18n";
 import type { Perm } from "../models";
 import {
@@ -12,10 +12,10 @@ import {
   scopeHint,
   type PermMark,
 } from "../permissionUi";
-import { languageFor, useTokens, type Tok } from "../syntax";
+import { languageFor, useTokens } from "../syntax";
 import { vscodeTarget } from "../vscodeTarget";
 import type { FilePreview, PermAnswer, PermissionRisk, RiskLevel } from "../types";
-import { DiffTable, TokenLine } from "./CodeView";
+import { DiffTable, TokenLine, type LineMark } from "./CodeView";
 import { DiffStat, splitPath } from "./DiffCard";
 import { VsCodeButton } from "./VsCodeButton";
 
@@ -51,7 +51,7 @@ function CallText(props: { perm: Perm; markTitle?: (m: PermMark) => string }) {
           {isCmd ? <span className="perm-prompt">$ </span> : null}
           {lines.map((l, i) => (
             <Fragment key={i}>
-              <MarkedLine text={l} tokens={tokens?.[i]} marks={lineMarks(marks, starts[i]!, l.length)} markTitle={props.markTitle ?? (() => "")} />
+              <TokenLine text={l} tokens={tokens?.[i]} marks={lineMarks(marks, starts[i]!, l.length, props.markTitle ?? (() => ""))} />
               {i < lines.length - 1 ? "\n" : null}
             </Fragment>
           ))}
@@ -67,48 +67,10 @@ function CallText(props: { perm: Perm; markTitle?: (m: PermMark) => string }) {
 }
 
 /** Marks of one line, moved to the line's own offsets (a mark may span lines). */
-function lineMarks(marks: PermMark[], start: number, length: number): PermMark[] {
+function lineMarks(marks: PermMark[], start: number, length: number, title: (m: PermMark) => string): LineMark[] {
   return marks
     .filter((m) => m.end > start && m.start < start + length)
-    .map((m) => ({ ...m, start: Math.max(0, m.start - start), end: Math.min(length, m.end - start) }));
-}
-
-/** A line of the command with syntax colours, cut at mark edges; marked pieces sit in `<mark>`. */
-function MarkedLine(props: { text: string; tokens?: Tok[] | null; marks: PermMark[]; markTitle: (m: PermMark) => string }) {
-  if (!props.marks.length) return <TokenLine text={props.text} tokens={props.tokens} />;
-  const toks = props.tokens ?? [{ text: props.text, cls: "" }];
-  const out: ReactNode[] = [];
-  let pos = 0;
-  toks.forEach((tok, i) => {
-    const s = pos;
-    const e = pos + tok.text.length;
-    pos = e;
-    if (!tok.text) return;
-    const cuts = [s, e, ...props.marks.flatMap((m) => [m.start, m.end]).filter((x) => x > s && x < e)].sort((a, b) => a - b);
-    const parts: ReactNode[] = [];
-    for (let k = 0; k < cuts.length - 1; k++) {
-      const a = cuts[k]!;
-      const b = cuts[k + 1]!;
-      if (a === b) continue;
-      const piece = tok.text.slice(a - s, b - s);
-      const m = props.marks.find((x) => x.start <= a && b <= x.end);
-      parts.push(
-        m ? (
-          <mark key={k} className={`perm-mark perm-mark-${m.level}`} title={props.markTitle(m) || undefined}>
-            {piece}
-          </mark>
-        ) : (
-          piece
-        ),
-      );
-    }
-    out.push(
-      <span key={i} className={tok.cls || undefined}>
-        {parts}
-      </span>,
-    );
-  });
-  return <>{out}</>;
+    .map((m) => ({ start: Math.max(0, m.start - start), end: Math.min(length, m.end - start), className: `perm-mark perm-mark-${m.level}`, title: title(m) || undefined }));
 }
 
 /**
@@ -189,7 +151,7 @@ function CompactCmd(props: { perm: Perm; markTitle: (m: PermMark) => string }) {
   const marks = permMarks(cmd, props.perm.risk);
   return (
     <code className="perm-cmd1" title={cmd}>
-      {marks.length ? <MarkedLine text={cmd} marks={marks} markTitle={props.markTitle} /> : cmd}
+      <TokenLine text={cmd} marks={lineMarks(marks, 0, cmd.length, props.markTitle)} />
     </code>
   );
 }
@@ -230,8 +192,9 @@ export function PermPreview(props: { preview: FilePreview }) {
   const t = useT();
   const { path, before, after } = props.preview;
   const [all, setAll] = useState(false);
-  const sum = useMemo(() => summarizeDiff(before, after), [before, after]);
-  const hunks = useMemo(() => diffHunks(before, after), [before, after]);
+  const rows = useMemo(() => diffRows(before, after), [before, after]);
+  const sum = countRows(rows);
+  const hunks = useMemo(() => hunksOf(rows), [rows]);
   const total = hunks.reduce((n, h) => n + h.rows.length, 0);
   let budget = all ? Infinity : PREVIEW_ROWS;
   const shown = hunks
@@ -256,7 +219,7 @@ export function PermPreview(props: { preview: FilePreview }) {
         <DiffStat added={sum.added} removed={sum.removed} />
       </header>
       <div className="diff-card-body">
-        <DiffTable hunks={shown} lang={languageFor(path)} />
+        <DiffTable hunks={shown} rows={rows} lang={languageFor(path)} />
         {total > PREVIEW_ROWS ? (
           <button type="button" className="diff-more" onClick={() => setAll((v) => !v)}>
             {all ? t("diff.collapse") : t("diff.showMore", { n: total - PREVIEW_ROWS })}

@@ -11,10 +11,9 @@ describe("prefs", () => {
   });
 
   it("keeps valid fields", () => {
-    const p = normalizePrefs({ transcript: "verbose", codeFontSize: 15, minimap: true, codeFont: " Fira Code ", retentionDays: 30 });
+    const p = normalizePrefs({ transcript: "verbose", codeFontSize: 15, codeFont: " Fira Code ", retentionDays: 30 });
     expect(p.transcript).toBe("verbose");
     expect(p.codeFontSize).toBe(15);
-    expect(p.minimap).toBe(true);
     expect(p.codeFont).toBe("Fira Code");
     expect(p.retentionDays).toBe(30);
     expect(DEFAULT_PREFS.codeFont).toBe(DEFAULT_CODE_FONT);

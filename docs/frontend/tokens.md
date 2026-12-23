@@ -44,7 +44,7 @@ Giao diện sáng có bản riêng của `--success` `--warning` `--error` `--in
 
 `silence.appearance.v2`: theme, palette, accent, density, wallpaper, blur, reduceMotion. Chỉnh ở Settings → **Appearance** (`settings/AppearanceSection.tsx`), áp dụng ngay; "Reset to default" cuối mục (nút duy nhất để reset giao diện; bấm hai lần trong 4 giây mới đặt lại) chỉ đặt lại giao diện, giữ ngôn ngữ, model và quyền. Nút phụ `.btn-light` theo theme (nền `--surface-2`, viền `--border-strong`), nút chính `.btn-solid` màu accent. Settings dùng scrollbar mảnh theo token `--scroll-thumb-idle`.
 
-**Code & terminal** (cuối mục Giao diện, lưu ở `silence.prefs.v1`): font code (mặc định `Cascadia Code, Consolas, monospace`), cỡ chữ 12–15, minimap. Monaco (`DiffPane.tsx`) và xterm đọc từ `prefs`; xterm lấy `--workspace` / `--text-primary` / `--accent` / `--surface-hover` nên theme Sáng có terminal sáng. Đổi tuỳ chọn cập nhật `term.options`, không tạo lại terminal. Công tắc dùng `.switch` (nền `--accent`, núm trắng), chấm màu có dấu ✓ khi chọn.
+**Code & terminal** (cuối mục Giao diện, lưu ở `silence.prefs.v1`): font code (mặc định `Cascadia Code, Consolas, monospace`), cỡ chữ 12–15. Khung xem file/diff (`CodeViewer.tsx`) và xterm đọc từ `prefs`; xterm lấy `--workspace` / `--text-primary` / `--accent` / `--surface-hover` nên theme Sáng có terminal sáng. Đổi tuỳ chọn cập nhật `term.options`, không tạo lại terminal. Công tắc dùng `.switch` (nền `--accent`, núm trắng), chấm màu có dấu ✓ khi chọn.
 
 ## Scrollbar (Cursor-like)
 
@@ -67,8 +67,8 @@ Viết nhãn như cũ bằng `title={t(...)}`. Đuôi `(Ctrl+J)` trong chuỗi i
 | Token | Vai trò |
 | --- | --- |
 | `--link` / `--link-hover` | Link http(s) và đường dẫn file trong câu trả lời |
-| `--diff-add` `--diff-del` `--diff-*-bg` `--diff-*-chg` | Màu diff (vạch, nền dòng, phần chữ đổi) kiểu GitHub/Claude, dùng cho bảng diff và Monaco; tách khỏi `--success`/`--error` của UI |
+| `--diff-add` `--diff-del` `--diff-*-bg` `--diff-*-chg` | Màu diff (vạch, nền dòng, phần chữ đổi) kiểu GitHub/Claude, dùng cho bảng diff trong chat và khung xem diff; tách khỏi `--success`/`--error` của UI |
 | `--pr-merged` | Huy hiệu PR đã merge ở lịch sử chat (tím kiểu GitHub, T-101); các trạng thái khác dùng `--success` / `--error` / `--text-muted` |
-| `--syn-keyword` `--syn-string` `--syn-comment` `--syn-number` `--syn-type` `--syn-tag` `--syn-attr` `--syn-regexp` `--syn-punct` | Màu syntax trong code block và diff (`.tk-*`) và trong Monaco (luật `rules` của theme ở `monaco.ts`), để một file trông giống nhau ở mọi chỗ |
+| `--syn-keyword` `--syn-string` `--syn-comment` `--syn-number` `--syn-type` `--syn-tag` `--syn-attr` `--syn-regexp` `--syn-punct` | Màu syntax (`.tk-*`) của mọi chỗ hiện code: code block, diff, khung xem file, thẻ duyệt (scope nào ra class nào: `shiki.ts → RULES`) |
 
 Cả hai nhóm có bản dark (`:root`) và light (`[data-theme="light"]`) trong `theme/tokens.css`. Number và tag dùng tông copper cho hợp palette.

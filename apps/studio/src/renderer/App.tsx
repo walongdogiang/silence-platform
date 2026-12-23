@@ -1,12 +1,13 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel, type PanelTab } from "./components/SidePanel";
 import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
 import { shownPath, visibleDiff } from "./components/DiffCard";
+import { DiffPane } from "./components/DiffPane";
 import { restorePlan, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, readRoot } from "./chatFolder";
 import { languageFor } from "./syntax";
@@ -110,9 +111,6 @@ function flushHistory(pending: { current: ChatThread[] | null }) {
     // Out of localStorage quota: keep the previously saved copy rather than crash the app.
   }
 }
-
-// Monaco (~10 MB, 100+ modules in dev) loads only when the diff/editor pane or the Evals page opens.
-const DiffPane = lazy(() => import("./components/DiffPane").then((m) => ({ default: m.DiffPane })));
 
 /** xterm colours from the theme tokens, so the light theme gets a light terminal. */
 function terminalTheme() {
@@ -1523,10 +1521,11 @@ export function App() {
       const cmd = shortcutFor(e, Boolean(el?.closest(".xterm")), capture);
       if (!cmd || document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
-      if (capture) e.stopPropagation(); // Monaco would take Ctrl+K as the start of a chord
+      if (capture) e.stopPropagation(); // it is taken: the focused control must not act on it too
       menuRef.current(cmd);
     };
-    // Two passes over one shortcut table: `capture` shortcuts run before the file view (Monaco) sees the key.
+    // Two passes over one shortcut table: `capture` shortcuts run before the focused control sees the key
+    // (the model search box keeps every key to itself).
     const onKey = onKeyIn(false);
     const onKeyCapture = onKeyIn(true);
     window.addEventListener("keydown", onKey);
@@ -2778,7 +2777,6 @@ export function App() {
         ) : null}
       </div>
       {showReview ? (
-        <Suspense fallback={null}>
         <DiffPane
           file={file}
           fileText={fileText}
@@ -2792,9 +2790,8 @@ export function App() {
           }}
           onReviewTab={setReviewSub}
           showChangesSignal={showChangesSignal}
-          code={{ font: prefs.codeFont, size: prefs.codeFontSize, minimap: prefs.minimap }}
+          code={{ font: prefs.codeFont, size: prefs.codeFontSize }}
         />
-        </Suspense>
       ) : null}
     </div>
   );

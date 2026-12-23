@@ -59,7 +59,7 @@ export function QuickOpen(props: {
     r.run();
   };
 
-  // Capture phase: App's own key handler stands down while a modal is open, and Monaco must not see these keys.
+  // Capture phase: App's own key handler stands down while a modal is open, and the focused control must not see these keys.
   const runRef = useRef(run);
   runRef.current = run;
   const stateRef = useRef({ sel, n: rows.length });

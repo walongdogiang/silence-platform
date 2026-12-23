@@ -337,7 +337,11 @@ Claude gọi `AskUserQuestion` (lõi TS, protocol 0.1.22): lõi gửi `question 
   - phần chữ khác nhau giữa cặp dòng xoá/thêm (nới tới ranh giới từ) tô `mark.chg` màu `--diff-*-chg`;
   - hàng "⋯ N dòng không đổi" giữa các hunk;
   - không hiện ký tự `+`/`−`, có `aria-label` "thêm"/"xoá".
-- **Syntax highlight**: `syntax.ts` nạp Monaco động và dùng `monaco.editor.tokenize`, ánh xạ sang class `tk-*` với màu `--syn-*`. Không dùng `innerHTML`. Đang stream thì debounce 120ms; dòng chưa có token hiện chữ thường.
+- **Syntax highlight** (T-281): `syntax.ts` gọi Shiki (`shiki.ts`, nạp khi gặp code đầu tiên; engine JavaScript, không WASM, không `eval`; mỗi ngôn ngữ một chunk, nạp khi gặp). Scope TextMate ánh xạ sang class `tk-*` với màu `--syn-*` (bảng `RULES`). Không dùng `innerHTML`.
+  - Tô theo lát ~12 ms rồi nhường, nên file dài không làm đứng cửa sổ; lần đầu tô ngay, đang stream thì đợi 120 ms sau lần đổi cuối; dòng chưa có token hiện chữ thường.
+  - Token chỉ được dùng khi ghép lại đúng bằng chữ của dòng (`TokenLine`): màu đến muộn không bao giờ đổi nội dung hiện ra, kể cả trên thẻ duyệt.
+  - Diff: bản cũ và bản mới tô riêng (`codeRows.ts → sidesOf`), nên chuỗi hoặc chú thích nhiều dòng bị xoá không làm sai màu các dòng sau. Thẻ Diff, thẻ duyệt và Lesson tô từ đầu file (tới 2.000 hàng; xa hơn thì từng hunk); ```` ```diff ```` tô từng hunk.
+- **Ký tự ẩn** (điều khiển, rộng 0, đảo chiều chữ như `U+202E`) hiện thành ô đỏ ghi mã, ở mọi chỗ hiện code kể cả lệnh trên thẻ duyệt: code có thể đọc khác với thứ thật sự chạy. Copy vẫn đúng nguyên văn.
 
 ## Link và đường dẫn file
 

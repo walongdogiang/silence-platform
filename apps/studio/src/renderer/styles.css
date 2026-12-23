@@ -3357,6 +3357,92 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 .diff-filehead-actions { margin-left: auto; display: flex; gap: 6px; }
 .diff-editor { flex: 1; min-width: 0; min-height: 0; background: var(--workspace); }
+.code-note { flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--surface-1); color: var(--text-secondary); font-size: var(--font-size-xs); }
+
+/* ---- File and diff view (CodeViewer). Every row is exactly --code-line high: places are computed, not measured. ---- */
+.code-viewer { position: relative; height: 100%; }
+/* No scroll anchoring: lines opened from a gap must appear where the gap was, not above the view. */
+.code-scroll { height: 100%; overflow: auto; overflow-anchor: none; outline: none; tab-size: 4; }
+.code-scroll:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.code-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+.code-scroll::-webkit-scrollbar-track, .code-scroll::-webkit-scrollbar-corner { background: transparent; }
+.code-scroll::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9999px; background: var(--scroll-thumb-idle); background-clip: padding-box; }
+.code-scroll::-webkit-scrollbar-thumb:hover { background-color: var(--text-muted); }
+/* As wide as the longest row (counted, not measured), so a changed row's colour reaches the end when scrolled sideways. */
+.code-lines { position: relative; width: calc((var(--ln) + var(--cols)) * 1ch + 56px); min-width: 100%; padding: 8px 0; }
+.code-near { position: relative; contain: layout style; }
+.code-scroll .diff-table { table-layout: fixed; font: inherit; padding: 0; }
+.code-scroll .diff-table tr { height: var(--code-line); }
+.code-scroll .diff-table tr td { padding-top: 0; padding-bottom: 0; }
+/* The gutter is as wide as the file's largest line number, the same in every block. */
+.code-scroll .diff-table .ln { box-sizing: border-box; width: calc(var(--ln) * 1ch + 24px); min-width: calc(var(--ln) * 1ch + 24px); padding: 0 14px 0 10px; }
+.code-scroll .diff-table .mk { width: 4px; }
+.code-scroll .diff-table .code { width: auto; padding-right: 24px; }
+.code-scroll.is-file .diff-table .mk { background: none; }
+.code-far { box-sizing: border-box; margin: 0; padding: 0 24px 0 calc(var(--ln) * 1ch + 28px); font: inherit; color: var(--text-primary); white-space: pre; overflow: hidden; content-visibility: auto; }
+.code-here { position: absolute; left: 0; right: 0; height: var(--code-line); background: color-mix(in srgb, var(--text-primary) 6%, transparent); pointer-events: none; }
+.code-gap {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--code-line);
+  padding: 0 12px;
+  border: 0;
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: var(--font-size-xs);
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+}
+.code-gap:hover, .code-gap:focus-visible { background: var(--surface-hover); color: var(--text-primary); outline: none; }
+.code-find {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 30px);
+  padding: 4px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+}
+.code-find input {
+  flex: 1 1 180px;
+  width: 180px;
+  min-width: 60px;
+  height: var(--control-h-sm);
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--workspace);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+.code-find-count { flex: none; min-width: 68px; padding: 0 6px; color: var(--text-muted); font-size: var(--font-size-xs); text-align: right; white-space: nowrap; }
+.code-find .icon-btn { flex: none; width: var(--control-h-sm); height: var(--control-h-sm); }
+mark.find-hit { color: inherit; border-radius: 2px; background: color-mix(in srgb, var(--warning) 20%, transparent); }
+mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent); outline: 1.5px solid var(--warning); }
+
+/* A character that shows nothing or reorders text (control, zero-width, bidirectional): its code in a box instead. */
+.hidden-char { unicode-bidi: isolate; font-size: 0; line-height: 0; }
+.hidden-char::before {
+  content: attr(data-code);
+  padding: 0 3px;
+  border: 1px solid var(--error);
+  border-radius: 3px;
+  color: var(--error);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-style: normal;
+  line-height: 0;
+}
 
 /* ---------- Ảnh trong chat: thanh thao tác khi hover (ImageFrame) ---------- */
 .img-frame { position: relative; display: inline-block; max-width: 100%; vertical-align: top; line-height: 0; }

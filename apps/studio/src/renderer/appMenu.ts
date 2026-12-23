@@ -54,7 +54,7 @@ type Shortcut = {
   native?: boolean;
   /** Also while the terminal has focus (only the keys that worked there before T-217). */
   inTerminal?: boolean;
-  /** Matched in the capture phase, before Monaco (the file view keeps Ctrl+K as a chord prefix). */
+  /** Matched in the capture phase, before the focused control (the model search box keeps every key to itself). */
   capture?: boolean;
 };
 

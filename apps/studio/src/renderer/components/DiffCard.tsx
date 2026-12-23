@@ -1,6 +1,6 @@
 import { Check, FileCode2, Maximize2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { diffHunks, summarizeDiff } from "../diffSummary";
+import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { useT } from "../i18n";
 import type { Diff } from "../models";
 import { languageFor } from "../syntax";
@@ -77,8 +77,9 @@ export function DiffCard(props: {
   const svg = isSvgPath(diff.path) && diff.after.trim().length > 0;
   const [view, setView] = useState<"preview" | "code">("preview");
   const showPreview = svg && view === "preview";
-  const sum = useMemo(() => summarizeDiff(diff.before, diff.after), [diff]);
-  const hunks = useMemo(() => diffHunks(diff.before, diff.after), [diff]);
+  const rows = useMemo(() => diffRows(diff.before, diff.after), [diff]);
+  const sum = countRows(rows);
+  const hunks = useMemo(() => hunksOf(rows), [rows]);
   const total = hunks.reduce((n, h) => n + h.rows.length, 0);
   const { dir, name } = splitPath(shownPath(diff.path, props.roots ?? []));
 
@@ -143,7 +144,7 @@ export function DiffCard(props: {
         </div>
       ) : total > 0 ? (
         <div className="diff-card-body">
-          <DiffTable hunks={shown} lang={lang} />
+          <DiffTable hunks={shown} rows={rows} lang={lang} />
           {total > PREVIEW_ROWS && (
             <button type="button" className="diff-more" onClick={() => setExpanded((v) => !v)}>
               {expanded ? t("diff.collapse") : t("diff.showMore", { n: total - PREVIEW_ROWS })}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GraduationCap } from "lucide-react";
 import { useT, type T } from "../i18n";
-import { diffHunks, summarizeDiff } from "../diffSummary";
+import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { DiffTable } from "./CodeView";
 import { DiffStat } from "./DiffCard";
 
@@ -32,8 +32,9 @@ export function appliedText(r: LessonApplied, t: T): string {
 export function LessonEditView(props: { edit: LessonEdit; checked: boolean; onToggle: () => void; disabled?: boolean }) {
   const t = useT();
   const e = props.edit;
-  const sum = useMemo(() => summarizeDiff(e.before, e.after), [e]);
-  const hunks = useMemo(() => diffHunks(e.before, e.after), [e]);
+  const rows = useMemo(() => diffRows(e.before, e.after), [e]);
+  const sum = countRows(rows);
+  const hunks = useMemo(() => hunksOf(rows), [rows]);
   return (
     <li className="lesson-edit">
       <label className="lesson-edit-head">
@@ -44,7 +45,7 @@ export function LessonEditView(props: { edit: LessonEdit; checked: boolean; onTo
       </label>
       {e.reason ? <p className="lesson-reason">{e.reason}</p> : null}
       <div className="lesson-diff">
-        <DiffTable hunks={hunks} lang={lang(e.file)} />
+        <DiffTable hunks={hunks} rows={rows} lang={lang(e.file)} />
       </div>
     </li>
   );

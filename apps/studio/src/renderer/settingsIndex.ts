@@ -74,7 +74,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "background", section: "appearance", label: "appear.background", desc: "appear.background.desc", keywords: "wallpaper" },
   { id: "code-font", section: "appearance", label: "code.font", desc: "code.font.desc", keywords: "font editor terminal monospace" },
   { id: "code-size", section: "appearance", label: "code.size", desc: "code.size.desc", keywords: "font size zoom editor terminal" },
-  { id: "code-minimap", section: "appearance", label: "code.minimap", desc: "code.minimap.desc", keywords: "minimap editor" },
   { id: "chat-view", section: "chat", label: "chat.view", desc: "chat.view.desc", keywords: "transcript thinking verbose tool" },
   { id: "chat-style", section: "chat", label: "chat.style", desc: "chat.style.desc", keywords: "style concise explanatory output" },
   { id: "chat-new-pick", section: "chat", label: "chat.newPick", desc: "chat.newPick.desc", keywords: "default model effort thinking claude codex agy opus new chat" },
