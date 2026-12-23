@@ -42,13 +42,5 @@ pub struct RunOutput {
 pub const RUNNER_FAILED: i32 = 0x5BE5;
 pub const RUNNER_PREFIX: &str = "silence-sbx-runner:";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", content = "reason", rename_all = "snake_case")]
-pub enum SandboxStatus {
-    /// Not Windows (macOS/Linux backends come later).
-    Unsupported,
-    NotInstalled,
-    Ready,
-    /// Installed but something is missing or broken; never auto-run in this state.
-    Degraded(String),
-}
+/// Exit code of `run` when the wall is not whole: nothing was started. stderr names the parts.
+pub const WALL_FAILED: i32 = 0x5BE6;

@@ -30,8 +30,6 @@ export function runArgs(cli, args, { password, cwd, serve = false }) {
     npm_config_registry: `http://127.0.0.1:${PORT}/npm/`,
     pnpm_config_registry: `http://127.0.0.1:${PORT}/npm/`,
     ELECTRON_MIRROR: `http://127.0.0.1:${PORT}/gh/electron/electron/releases/download/`,
-    ...(cli === "codex" ? { CODEX_HOME: "C:\\Users\\silence-sbx\\.codex" } : {}), // it ignores USERPROFILE; T-280.2 moves this into the sandbox home
-    ...(cli === "agy" ? { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" } : {}),
   };
   return ["run", ...(serve ? ["--serve"] : []), ...(cwd ? ["--cwd", cwd] : []), "--path", `D:\\Git-work\\Git\\cmd;C:\\Program Files\\nodejs;${TOOLS}\\bin`, ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "--", EXE[cli], ...args];
 }

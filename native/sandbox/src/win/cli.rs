@@ -1,56 +1,73 @@
 //! Command line of `silence-sandbox.exe`.
 
-use super::session::{self, Session};
-use super::{probe, setup, state};
-use crate::spec::{Limits, RunSpec};
+use super::install::{self, Options, Status};
+use super::progress::Progress;
+use super::session::{self, cli_env, Order};
+use super::state::{self, State};
+use super::{admin, gate, home, probe, selfcheck, sweep};
+use crate::spec::{Limits, RunSpec, RUNNER_FAILED, WALL_FAILED};
 use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
+use std::time::Duration;
 
-const HELP: &str = "silence-sandbox (trial, T-280.1)
-  status                       what is installed on this PC
-  run [options] -- <command>   run a command behind the wall, stdio passed through
+const HELP: &str = "silence-sandbox
+  status                       installed or not, and what is wrong (JSON)
+  install [--read <dir>]…      put the wall up, or repair it (one Windows prompt, progress as JSON lines)
+      --read <dir>             a tool folder that stays readable on a closed drive (default: Git)
+      --rehearse               close the other drives, open them, compare, then close them
+  uninstall                    take everything back (one Windows prompt)
+  run [options] -- <command>   test the wall, then run a command behind it, stdio passed through
       --cwd <dir>              folder to start in (default: the sandbox home)
       --path <dirs>            put these folders first in PATH
       --env KEY=VALUE          set a variable (repeatable)
       --serve                  stop the command when stdin closes
-      --profile                load the Windows profile of the sandbox user
-      --without <part>         lock | station | logon-sid | names (trial only)
-  probe <name> [arg]           attack probe, to be started through `run`
-  close <dir> | reopen <dir>   no reading or writing there for the sandbox user
-  wall-on | wall-off           local ports, file sharing, inbound (elevated prompt)
-  setup | uninstall            install or take away everything (elevated prompt)";
+  stop [--elevated]            end every process of the sandbox account; --elevated also finds
+                               one that hides (Windows prompt)
+  clean                        empty the sandbox home and temp folder, keep the AI sign-ins
+  sign-out                     the same, sign-ins too
+Exit codes of run: the command's own; 23526 = the wall is not whole, nothing was started;
+23525 = the sandbox itself failed.";
 
 pub fn main(args: &[String]) -> i32 {
     match dispatch(args) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("silence-sandbox: {e:#}");
-            1
+            if args.first().is_some_and(|a| a == "run") { RUNNER_FAILED } else { 1 }
         }
     }
 }
 
 fn dispatch(args: &[String]) -> Result<i32> {
+    let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {
         Some("status") => {
-            println!("{}", serde_json::to_string(&setup::status())?);
-            Ok(0)
+            let s = install::status()?;
+            println!("{}", serde_json::to_string_pretty(&s)?);
+            Ok(if matches!(s, Status::Ready { .. }) { 0 } else { 3 })
         }
-        Some("run") => run(&args[1..]),
+        Some(what @ ("install" | "uninstall")) => {
+            let mut o = options(rest)?.0;
+            if what == "install" && o.readable.is_empty() {
+                o.readable.extend(install::find_git());
+            }
+            install::ask(what, &o)
+        }
+        Some("elevated") => elevated(rest),
+        Some("run") => run(rest),
+        Some("stop") => stop(rest.iter().any(|a| a == "--elevated")),
+        Some(what @ ("clean" | "sign-out")) => {
+            let door = gate::close_door()?;
+            let _alone = door.empty(Duration::from_secs(1))?;
+            let answer = session::ask(&std::env::current_exe()?, &Order::Clean { keep_sign_ins: what == "clean" }, b"", Duration::from_secs(300))?;
+            let c: home::Cleaned = serde_json::from_str(answer.trim())?;
+            println!("{}", serde_json::to_string(&c)?);
+            Ok(if c.left.is_empty() { 0 } else { 3 })
+        }
+        // Inside the sandbox.
         Some("probe") => Ok(probe::main(args.get(1).context("probe name")?, args.get(2).map(String::as_str))),
+        Some("probe-all") => probe::main_all(),
         Some(session::RUNNER_ARG) => Ok(session::runner_main()),
-        Some(what @ ("wall-on" | "wall-off")) => {
-            setup::wall(what == "wall-on")?;
-            println!("{what}: done");
-            Ok(0)
-        }
-        Some(what @ ("close" | "reopen")) => {
-            let dir = PathBuf::from(args.get(1).context("folder")?);
-            println!("{} ms", setup::close_folder(&dir, what == "close")?.as_millis());
-            Ok(0)
-        }
-        Some("setup") => setup::setup_elevated().map(|_| 0),
-        Some("uninstall") => setup::uninstall_elevated().map(|_| 0),
         _ => {
             println!("{HELP}");
             Ok(2)
@@ -58,9 +75,55 @@ fn dispatch(args: &[String]) -> Result<i32> {
     }
 }
 
+/// Options of install, plus `--for` and `--progress` of its administrator side.
+fn options(args: &[String]) -> Result<(Options, Option<String>, Option<PathBuf>)> {
+    let (mut o, mut owner, mut progress) = (Options::default(), None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().cloned().with_context(|| format!("{a} needs a value"));
+        match a.as_str() {
+            "--read" => o.readable.push(value()?.into()),
+            "--rehearse" => o.rehearse = true,
+            "--for" => owner = Some(value()?),
+            "--progress" => progress = Some(value()?.into()),
+            _ => bail!("unknown option {a}"),
+        }
+    }
+    Ok((o, owner, progress))
+}
+
+/// The administrator side, started by `install::ask` or `stop`.
+fn elevated(args: &[String]) -> Result<i32> {
+    let what = args.first().context("work")?;
+    let (o, owner, progress) = options(&args[1..])?;
+    let say = Progress::to_file(&progress.context("--progress")?)?;
+    if what == "stop" {
+        let st = State::load()?.context("the sandbox is not installed")?;
+        let swept = admin::end_all(&st.user_sid)?;
+        say.note(serde_json::to_string(&swept)?);
+        return Ok(if swept.left.is_empty() { 0 } else { 3 });
+    }
+    Ok(install::work(what, &owner.context("--for")?, &o, &say))
+}
+
+fn stop(elevated: bool) -> Result<i32> {
+    if elevated && !admin::is_elevated() {
+        return install::ask("stop", &Options::default());
+    }
+    let door = gate::close_door()?; // no new runs from here on
+    let swept: sweep::Swept = if elevated {
+        admin::end_all(&State::load()?.context("the sandbox is not installed")?.user_sid)?
+    } else {
+        let order = Order::Sweep { caller: crate::owner_only::current_user_sid()? };
+        serde_json::from_str(session::ask(&std::env::current_exe()?, &order, b"", Duration::from_secs(20))?.trim())?
+    };
+    println!("{}", serde_json::to_string(&swept)?);
+    let _alone = door.empty(Duration::from_secs(10))?; // their launchers are gone too
+    Ok(if swept.left.is_empty() { 0 } else { 3 })
+}
+
 fn run(args: &[String]) -> Result<i32> {
-    let (mut cwd, mut path, mut extra) = (state::home_dir(), None::<String>, Vec::<(String, String)>::new());
-    let (mut serve, mut profile, mut without) = (false, false, Vec::new());
+    let (mut cwd, mut path, mut extra, mut serve) = (state::home_dir(), None::<String>, Vec::<(String, String)>::new(), false);
     let mut it = args.iter();
     let command: Vec<&String> = loop {
         let Some(a) = it.next() else { bail!("missing -- <command>") };
@@ -75,35 +138,41 @@ fn run(args: &[String]) -> Result<i32> {
                 extra.push((k.into(), v.into()));
             }
             "--serve" => serve = true,
-            "--profile" => profile = true,
-            "--without" => without.push(value()?),
             _ => bail!("unknown option {a}"),
         }
     };
     if command.is_empty() {
         bail!("missing command");
     }
-    let mut env = setup::default_env(&cwd, std::env::vars_os());
+    let mut env = cli_env(&cwd, std::env::vars_os());
     if let Some(first) = path {
-        for (k, v) in env.iter_mut().filter(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
-            let _ = k;
+        for (_, v) in env.iter_mut().filter(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
             *v = format!("{first};{v}");
         }
     }
     env.retain(|(k, _)| !extra.iter().any(|(e, _)| e.eq_ignore_ascii_case(k)));
     env.extend(extra);
-    let session = Session {
-        launcher: 0,
-        run: RunSpec {
-            command_line: command.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" "),
-            cwd,
-            env,
-            limits: Limits { memory_mb: Some(8192), max_processes: Some(256) },
+
+    let _shared = gate::share()?;
+    let exe = std::env::current_exe()?;
+    let wrong = match State::load()? {
+        None => vec!["the sandbox is not installed".into()],
+        Some(st) => match st.missing_step() {
+            Some(step) => vec![format!("the installation stopped at \"{step}\": run install again")],
+            None => selfcheck::check(&exe, &st),
         },
-        stop_on_eof: serve,
-        without,
     };
-    session::run(&std::env::current_exe()?, &session, profile)
+    if !wrong.is_empty() {
+        wrong.iter().for_each(|w| eprintln!("silence-sandbox: wall: {w}"));
+        return Ok(WALL_FAILED);
+    }
+    let run = RunSpec {
+        command_line: command.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" "),
+        cwd,
+        env,
+        limits: Limits { memory_mb: Some(8192), max_processes: Some(256) },
+    };
+    session::run(&exe, &Order::Cli { run, stop_on_eof: serve })
 }
 
 /// One argument, quoted the way the Windows C runtime reads it back.
@@ -130,7 +199,7 @@ fn quote(arg: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::quote;
+    use super::*;
 
     #[test]
     fn quotes_like_the_c_runtime() {
@@ -139,5 +208,12 @@ mod tests {
         assert_eq!(quote(r#"a"b"#), r#""a\"b""#);
         assert_eq!(quote(r"C:\a b\"), r#""C:\a b\\""#);
         assert_eq!(quote(""), "\"\"");
+    }
+
+    #[test]
+    fn unknown_options_are_refused() {
+        assert!(options(&["--rehearse".into(), "--read".into(), "D:\\Git".into()]).unwrap().0.rehearse);
+        assert!(options(&["--skip-check".into()]).is_err());
+        assert!(run(&["--without".into(), "lock".into(), "--".into(), "x".into()]).is_err());
     }
 }

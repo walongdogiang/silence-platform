@@ -117,7 +117,7 @@ pub fn read_thread(h: Handle) -> std::thread::JoinHandle<Vec<u8>> {
 /// `KEY=VALUE\0…\0\0` in UTF-16 for CREATE_UNICODE_ENVIRONMENT.
 pub fn env_block(env: &[(String, String)]) -> Vec<u16> {
     let mut sorted: Vec<&(String, String)> = env.iter().collect();
-    sorted.sort_by(|a, b| a.0.to_uppercase().cmp(&b.0.to_uppercase()));
+    sorted.sort_by_key(|a| a.0.to_uppercase());
     let mut out = Vec::new();
     for (k, v) in sorted {
         out.extend(format!("{k}={v}").encode_utf16());

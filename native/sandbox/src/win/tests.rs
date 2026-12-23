@@ -78,19 +78,18 @@ fn authenticated_users_grant_no_longer_lets_the_sandbox_write() {
 }
 
 #[test]
-fn deny_ace_blocks_the_user_even_with_a_group_grant() {
+fn a_closed_folder_shuts_out_the_user_even_with_a_group_grant() {
     let dir = tempfile::tempdir().unwrap();
     let me = crate::owner_only::current_user_sid().unwrap();
-    protect(dir.path(), Entry { sid: &me, mode: Mode::Grant, mask: MODIFY, inherit: Inherit::Tree });
-    // Same kind of ACE setup puts on C:\ProgramData and C:\Windows\Temp for silence-sbx.
-    acl::apply(dir.path(), &[Entry { sid: &me, mode: Mode::Deny, mask: super::setup::DENY_CREATE, inherit: Inherit::None }]).unwrap();
+    protect(dir.path(), Entry { sid: super::sid::USERS, mode: Mode::Grant, mask: MODIFY, inherit: Inherit::Tree });
+    std::fs::write(dir.path().join("a.txt"), "x").unwrap();
     let token = sandbox_like_token();
-    let out = run_with_token(token.0, &cmd(dir.path(), "echo hi> x.txt"), None).unwrap();
-    assert_ne!(out.code, 0);
-    assert!(!dir.path().join("x.txt").exists());
-    // Clean up: the test dir still has to be removable by us.
-    acl::apply(dir.path(), &[Entry { sid: &me, mode: Mode::Revoke, mask: 0, inherit: Inherit::None }]).unwrap();
-    protect(dir.path(), Entry { sid: &me, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree });
+    let run = |script: &str| run_with_token(token.0, &cmd(dir.path(), script), None).unwrap().code;
+    assert_eq!(run("type a.txt"), 0);
+    super::tree::put(dir.path(), &me, &[super::tree::tree(super::tree::NO_WRITE)]).unwrap();
+    assert_eq!(run("type a.txt"), 0, "still readable");
+    assert_ne!(run("echo hi> x.txt"), 0);
+    super::tree::own(dir.path()).unwrap();
 }
 
 #[test]
@@ -127,13 +126,13 @@ fn tmp_dir_is_stable_and_case_insensitive() {
 }
 
 #[test]
-fn default_env_has_no_secrets_and_points_temp_at_sandbox() {
+fn the_clis_environment_has_no_secrets_and_points_temp_at_sandbox() {
     let base = vec![
         ("PATH".into(), r"C:\Windows".into()),
         ("SILENCE_API_KEY".into(), "sk".into()),
         ("TEMP".into(), r"C:\Users\me\AppData\Local\Temp".into()),
     ];
-    let env = super::setup::default_env(Path::new(r"D:\nope-ws"), base);
+    let env = super::session::cli_env(Path::new(r"D:\nope-ws"), base);
     assert!(!env.iter().any(|(k, _)| k == "SILENCE_API_KEY"));
     let temp = env.iter().find(|(k, _)| k == "TEMP").map(|(_, v)| v.clone()).unwrap();
     assert!(temp.to_lowercase().contains("silence-sbx"), "{temp}");
@@ -151,19 +150,4 @@ fn schannel_tls_works_with_the_sandbox_token() {
     let out = run_with_token(token.0, &spec, Some(Duration::from_secs(30))).unwrap();
     assert_eq!(out.code, 0, "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stdout).contains("http=200"));
-}
-
-/// Full path through the sandbox user. Needs `silence-engine sandbox setup` first and a built
-/// Engine exe; run with `cargo test -p silence-sandbox -- --ignored`.
-#[test]
-#[ignore = "needs `silence-engine sandbox setup` (admin once) and SILENCE_ENGINE_EXE"]
-fn runs_as_sandbox_user() {
-    let exe = std::env::var("SILENCE_ENGINE_EXE").expect("SILENCE_ENGINE_EXE");
-    let ws = tempfile::tempdir_in(std::env::var("SANDBOX_TEST_ROOT").unwrap_or_else(|_| r"D:\".into())).unwrap();
-    super::setup::grant_workspace(ws.path()).unwrap();
-    let mut spec = cmd(ws.path(), "whoami && echo hi> ok.txt");
-    spec.env = super::setup::default_env(ws.path(), std::env::vars_os());
-    let out = super::launch::run(&spec, Path::new(&exe), Some(Duration::from_secs(30))).unwrap();
-    assert_eq!(out.code, 0, "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("silence-sbx"));
 }

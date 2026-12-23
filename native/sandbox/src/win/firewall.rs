@@ -27,49 +27,43 @@ fn powershell(script: &str) -> Result<String> {
     Ok(stdout)
 }
 
-/// (Re)create the rule for `user_sid`. Needs admin.
+/// Nobody on the network reaches a server the CLI started.
+pub const INBOUND: &str = "5ilence sandbox: block inbound";
+/// Windows file sharing is sent by the system itself, so rules for one user miss it: off the
+/// internet for the whole PC.
+pub const SHARING: &str = "5ilence sandbox: no file sharing to the internet";
+const ALL: [&str; 3] = [RULE_NAME, INBOUND, SHARING];
+/// A rule of the 2026-11 trials, taken away together with ours.
+const OLD: &str = "5ilence spike: block sandbox outbound";
+
+/// (Re)create the rules for `user_sid`. Needs admin.
 pub fn install(user_sid: &str) -> Result<()> {
     if !user_sid.starts_with("S-1-5-") || user_sid.contains(['\'', ';', ')']) {
         bail!("unexpected SID {user_sid}");
     }
+    remove()?;
     powershell(&format!(
         "$ErrorActionPreference='Stop'; \
-         Get-NetFirewallRule -DisplayName '{RULE_NAME}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; \
          New-NetFirewallRule -DisplayName '{RULE_NAME}' -Direction Outbound -Action Block -Profile Any \
            -LocalUser 'D:(A;;CC;;;{user_sid})' -RemoteAddress @({REMOTE}) \
-           -Description 'Blocks network access of the 5ilence sandbox user; its allowed traffic goes through the 5ilence proxy on loopback.' | Out-Null"
-    ))
-    .context("create firewall rule")?;
-    Ok(())
-}
-
-/// Rules added by the trial: nobody on the network reaches a server the CLI started, and Windows
-/// file sharing (sent by the system itself, so rules for one user miss it) stays off the internet.
-pub const INBOUND: &str = "5ilence sandbox: block inbound";
-pub const SHARING: &str = "5ilence sandbox: no file sharing to the internet";
-
-pub fn install_extra(user_sid: &str) -> Result<()> {
-    remove_extra()?;
-    powershell(&format!(
-        "$ErrorActionPreference='Stop'; \
+           -Description 'Blocks network access of the 5ilence sandbox user; its allowed traffic goes through the 5ilence proxy on loopback.' | Out-Null; \
          New-NetFirewallRule -DisplayName '{INBOUND}' -Direction Inbound -Action Block -Profile Any \
            -LocalUser 'D:(A;;CC;;;{user_sid})' | Out-Null; \
          New-NetFirewallRule -DisplayName '{SHARING}' -Direction Outbound -Action Block -Profile Any \
            -Protocol TCP -RemotePort 445,139 -RemoteAddress Internet | Out-Null"
     ))
-    .context("create firewall rules")
-    .map(|_| ())
+    .context("create firewall rules")?;
+    Ok(())
 }
 
-pub fn remove_extra() -> Result<()> {
-    powershell(&format!("Get-NetFirewallRule -DisplayName '{INBOUND}','{SHARING}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; exit 0")).map(|_| ())
-}
-
-/// Remove the rule. Needs admin.
+/// Remove the rules. Needs admin.
 pub fn remove() -> Result<()> {
+    let names = ALL.iter().chain([&OLD]).map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
     powershell(&format!(
-        "Get-NetFirewallRule -DisplayName '{RULE_NAME}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
+        "Get-NetFirewallRule -DisplayName {names} -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop; \
+         if (Get-NetFirewallRule -DisplayName {names} -ErrorAction SilentlyContinue) {{ exit 1 }}; exit 0"
     ))
+    .context("remove firewall rules")
     .map(|_| ())
 }
 
@@ -81,11 +75,17 @@ const PROFILES: [&str; 3] = ["DomainProfile", "StandardProfile", "PublicProfile"
 /// service runs. Reads the registry: `Get-NetFirewallRule` is "Access is denied" for a normal
 /// user (found on a real machine), and the registry is also ~100× faster than the cmdlets.
 pub fn check(user_sid: &str) -> std::result::Result<(), String> {
-    let rule = find_rule().map_err(|e| format!("cannot read firewall rules: {e:#}"))?;
-    let Some(rule) = rule else {
-        return Err("firewall rule is missing (run sandbox setup again)".into());
-    };
-    rule_ok(&rule, user_sid)?;
+    let rules = our_rules().map_err(|e| format!("cannot read firewall rules: {e:#}"))?;
+    for name in ALL {
+        let Some(rule) = rules.iter().find(|r| r.contains(&format!("|Name={name}|"))) else {
+            return Err(format!("firewall rule \"{name}\" is missing: run install again"));
+        };
+        match name {
+            RULE_NAME => rule_ok(rule, user_sid)?,
+            INBOUND => blocks(rule, "In").and_then(|_| targets(rule, user_sid))?,
+            _ => blocks(rule, "Out")?,
+        }
+    }
     for p in PROFILES {
         if !profile_enabled(p) {
             return Err(format!("Windows Firewall is off ({p})"));
@@ -99,37 +99,49 @@ pub fn check(user_sid: &str) -> std::result::Result<(), String> {
 
 /// Checks one rule string from the registry (`v2.30|Action=Block|Active=TRUE|Dir=Out|…`).
 pub(crate) fn rule_ok(rule: &str, user_sid: &str) -> std::result::Result<(), String> {
-    let fields: Vec<(&str, &str)> = rule.split('|').filter_map(|f| f.split_once('=')).collect();
-    let has = |k: &str, v: &str| fields.iter().any(|(fk, fv)| fk.eq_ignore_ascii_case(k) && fv.eq_ignore_ascii_case(v));
-    if !has("Active", "TRUE") {
-        return Err("firewall rule is disabled".into());
-    }
-    if !has("Action", "Block") || !has("Dir", "Out") {
-        return Err("firewall rule was changed (not an outbound block)".into());
-    }
-    if !fields.iter().any(|(k, v)| k.eq_ignore_ascii_case("LUAuth") && v.contains(&format!(";{user_sid})"))) {
-        return Err("firewall rule does not target the sandbox user (run sandbox setup again)".into());
-    }
+    blocks(rule, "Out")?;
+    targets(rule, user_sid)?;
     for ra in ["0.0.0.0-126.255.255.255", "128.0.0.0-255.255.255.255"] {
-        if !has("RA4", ra) {
-            return Err("firewall rule address ranges were changed".into());
+        if !has(rule, "RA4", ra) {
+            return Err("firewall rule address ranges were changed: run install again".into());
         }
     }
     Ok(())
 }
 
-fn find_rule() -> Result<Option<String>> {
+fn has(rule: &str, key: &str, value: &str) -> bool {
+    rule.split('|').filter_map(|f| f.split_once('=')).any(|(k, v)| k.eq_ignore_ascii_case(key) && v.eq_ignore_ascii_case(value))
+}
+
+fn blocks(rule: &str, dir: &str) -> std::result::Result<(), String> {
+    if !has(rule, "Active", "TRUE") {
+        return Err("a firewall rule of the sandbox is switched off: run install again".into());
+    }
+    if !has(rule, "Action", "Block") || !has(rule, "Dir", dir) {
+        return Err("a firewall rule of the sandbox was changed: run install again".into());
+    }
+    Ok(())
+}
+
+fn targets(rule: &str, user_sid: &str) -> std::result::Result<(), String> {
+    let mark = format!(";{user_sid})");
+    match rule.split('|').any(|f| f.to_ascii_uppercase().starts_with("LUAUTH=") && f.contains(&mark)) {
+        true => Ok(()),
+        false => Err("a firewall rule does not target the sandbox account: run install again".into()),
+    }
+}
+
+fn our_rules() -> Result<Vec<String>> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::ERROR_NO_MORE_ITEMS;
     use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ};
     let path = super::sid::wide(&format!(r"{POLICY}\FirewallRules"));
-    let needle = format!("|Name={RULE_NAME}|");
     unsafe {
         let mut key = HKEY::default();
         RegOpenKeyExW(HKEY_LOCAL_MACHINE, windows::core::PCWSTR(path.as_ptr()), 0, KEY_READ, &mut key)
             .ok()
             .context("open FirewallRules")?;
-        let mut found = None;
+        let mut found = vec![];
         let mut i = 0u32;
         loop {
             let mut name = vec![0u16; 512];
@@ -153,11 +165,10 @@ fn find_rule() -> Result<Option<String>> {
             if rc.is_err() {
                 continue; // value larger than our buffer: not ours
             }
-            let wide: Vec<u16> = data[..data_len as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let wide: Vec<u16> = data[..data_len as usize].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let s = String::from_utf16_lossy(&wide).trim_end_matches('\0').to_string();
-            if s.contains(&needle) {
-                found = Some(s);
-                break;
+            if s.contains("|Name=5ilence sandbox: ") {
+                found.push(s);
             }
         }
         let _ = RegCloseKey(key);

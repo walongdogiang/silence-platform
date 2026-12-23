@@ -10,6 +10,7 @@ code:
   - packages/core/src/backends/claude/index.ts
   - packages/core/src/backends/codex/index.ts
   - packages/core/src/backends/agy/index.ts
+  - native/sandbox/src/win/selfcheck.rs
 ---
 # Quyền của agent (permissions)
 
@@ -213,6 +214,42 @@ Repo clone về có thể mang theo thứ chạy lệnh ngay khi mở chat (hook
 
 Phiên tạo với `unattended: true` (không có ai trả lời thẻ): lệnh nào cần hỏi thì bị từ chối (model nhận "needs human approval; the call was logged for review…", audit `by: "unattended"`), câu hỏi cho user bị từ chối kèm lời dặn tự quyết và nói giả định.
 
+## Sandbox (việc vắng mặt)
+
+Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (`native/sandbox`, [ADR 0008](../adr/0008-own-windows-sandbox.md)). **Chưa nối vào lõi** (T-280.3): chat thường và phiên `unattended` hiện không dùng nó.
+
+| Lệnh | Làm gì |
+| --- | --- |
+| `install` | Dựng hoặc sửa tường, một lần UAC, tiến độ từng dòng JSON. Ngắt thì chạy lại; `status` chỉ báo `ready` khi mọi bước xong |
+| `uninstall` | Trả lại hết: tắt tài khoản, diệt tiến trình của nó, mở lại ổ đĩa, gỡ luật mạng, xoá tài khoản |
+| `run -- <lệnh>` | Tự kiểm rồi mới chạy. Tường không nguyên vẹn: không chạy gì, mã thoát 23526, stderr nêu từng chỗ. Không có tuỳ chọn bỏ qua |
+| `stop` | Diệt mọi tiến trình của `silence-sbx`, chạy dưới chính tài khoản đó; so mã tài khoản (SID) của mình và của từng tiến trình, không chọn theo tên. `--elevated` (UAC) tìm cả tiến trình tự khoá |
+| `clean` / `sign-out` | Xoá nhà và thư mục tạm của sandbox; `clean` giữ bốn file đăng nhập của ba CLI, `sign-out` không giữ gì (chỉ trên máy, không thu hồi ở phía hãng) |
+
+**Bên trong tường:**
+
+| Chỗ | Đọc | Ghi |
+| --- | --- | --- |
+| Nhà và thư mục tạm của sandbox (`%ProgramData%\silence-sbx\home`, `tmp`) | có | có |
+| Chương trình AI (`…\tools`), công cụ user cho đọc (Git) | có | không |
+| `C:\Windows`, `Program Files` | có | không, trừ ~20 thư mục Windows để mở cho mọi tài khoản |
+| Phần còn lại của `ProgramData` | có | không, trừ `Microsoft\Windows\WER\Temp` qua chia sẻ file |
+| Hồ sơ user, `C:\Users\Public`, các ổ khác, thư mục khác ở gốc `C:\` (cả cái tạo sau) | không | không |
+
+Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49152 bị chặn (lõi 47615, dev server, database); máy khác không gọi vào được. Luật chặn chia sẻ file (445, 139) ra internet áp cho **cả máy**.
+
+**Rủi ro còn lại, đã chấp nhận:**
+
+- Điểm khôi phục Windows tạo **trước** khi cài giữ quyền cũ: thư mục gốc của `C:\` ở bản cũ vẫn đọc được. `status` liệt kê (`old_snapshots`).
+- `C:\ProgramData\Microsoft\Windows\WER\Temp` ghi được qua `\\localhost\C$`: dịch vụ báo lỗi của Windows đặt lại quyền thư mục này mỗi lần chạy nên lệnh cấm không giữ được. Bộ tấn công in nó riêng; chỗ thứ hai ghi được thì trượt.
+- Biết trước đường dẫn thì xem được ngày giờ và kích thước file ở chỗ đã khoá (chương trình cần quyền này để khởi động).
+- File mà chương trình khác tạo sau khi cài, với danh sách quyền riêng, không dính lệnh cấm. Tự kiểm chỉ thử mẫu ngẫu nhiên.
+- USB cắm giữa lúc đang chạy chưa bị khoá; lần `run` kế từ chối tới khi rút ra hoặc cài lại.
+- Tên miền tra qua DNS, máy chủ của hãng AI, chia sẻ file trong mạng nhà, cổng từ 49152 trở lên của user: xem thiết kế T-280 → mục 10.
+- Lỗ hổng leo quyền của Windows.
+
+Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs`; job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
+
 ## Nạp hướng dẫn cho AI
 
 "Bắt AI đọc file trước khi làm" **không phải là cơ chế an toàn**: model có thể bỏ qua, hoặc bị prompt injection ghi đè. Vì vậy chia ba lớp:
@@ -239,7 +276,7 @@ Phiên tạo với `unattended: true` (không có ai trả lời thẻ): lệnh 
 
 ## Chưa làm
 
-- Sandbox lệnh cho lõi TS, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
+- Nối sandbox vào lõi (T-280.3), allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
 - Codex: MCP của máy chủ không ghi đè được chỉ bị phát hiện sau khi chạy (mục **CLI gửi yêu cầu duyệt về lõi**). Trên macOS/Linux Codex tự chạy lệnh chỉ đọc nên chat đã taint vẫn không hỏi lại những lệnh đó.
 - `gh issue view`, `gh pr view`, `gh api` đưa chữ người khác viết vào model mà không taint (mục **Taint**).
