@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-289
+Mã tiếp theo: T-292
 
 ## Now
 
@@ -60,12 +60,14 @@ Mã tiếp theo: T-289
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 
-- T-211 "Luôn cho phép" trên file ở gốc dự án (vd `package.json`) lưu `Edit(**)`/`Read(**)`, tức cho cả dự án; nên chỉ cho đúng file đó như "Luôn từ chối" ở T-210. Quyết định sản phẩm: an toàn hơn nhưng hiện thẻ hỏi nhiều hơn. Phát sinh T-210 · model: opus
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-286 Studio: nút cài sandbox của việc vắng mặt và nút đăng nhập lại Claude trong đó; giờ hết hạn đăng nhập thì phải chạy lệnh (`node native/sandbox/trial/cli.mjs claude auth login`), trang Away jobs chỉ báo lỗi. Phát sinh T-280.9 · model: opus
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
 - T-288 Diff trong câu trả lời chat nuốt dòng đầu khối bắt đầu bằng `-- ` hoặc `++ ` vì tưởng là đầu file (`apps/studio/src/renderer/unifiedDiff.ts` → `parseUnifiedDiff`); test đỏ trước. Phát sinh T-280.9 · model: sonnet
+- T-289 Mã viết thẳng trên dòng lệnh vẫn tự chạy ở Auto: `perl -pe '…'`, `ruby -ne '…'`, `python -uc '…'`, `node --eval='…'`, `deno eval` bị coi là chạy script (`risk/classify.ts`, `inline_flags`; `python -c`, `node -e` thì đã hỏi). Quyết định sản phẩm: hỏi hết thì lệnh thay chữ hay dùng (`perl -i -pe 's/a/b/' f`) cũng hỏi; có thể tách riêng `s/…/…/` thuần. Phát sinh T-285 · model: opus
+- T-290 "Luôn cho phép" cho `ls`, `mkdir`, `cp`, `npm.cmd …`, `git -C …` lưu luật không bao giờ khớp lại (`ls` lưu `Bash(get-childitem:*)`) nên lần sau vẫn hỏi: `risk/classify.ts::shellPattern` dùng tên chuẩn hoá thay vì chữ đã gõ. Phát sinh T-285 · model: opus
+- T-291 Test "run in the sandbox, stop at the first failing part…" (`packages/core/src/jobs/report.test.ts`) mất 19–30 giây trên CI, 1,4 giây ở máy: tìm nguyên nhân (nghi PowerShell quét module vì môi trường của sandbox giả) rồi bỏ hạn riêng 120 giây. Phát sinh T-285 · model: sonnet
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-191 [điện thoại, tạm ngưng] Màn chat điện thoại hiện AI · model · effort lượt kế (chỉ xem, lõi trả giá trị `session.turn_defaults`); danh sách chat: thu gọn mục "Not open in Studio", thêm giờ cập nhật, nút Refresh lên đầu (từ chạy thử trên iPhone 2026-12-12)
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
@@ -89,7 +91,6 @@ Mã tiếp theo: T-289
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
 - T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
-- T-258 Luật allow với lớp vỏ dạng chuỗi (`env -S`, `watch`, `wsl`, `flock -c`, `start`, `Start-Process`) so với chữ cả dòng chứ không với lệnh bên trong (`permissions/rules.ts` → `segmentViews`): `Bash(watch:*)` cho qua mọi lệnh sau `watch`. Phát sinh T-240 · model: opus
 - T-262 agy 1.6.0 đọc file mô tả `<agy>/antigravity-cli/mcp/<server của chat>/<tool>.json` trước khi gọi công cụ lõi nên lõi hiện thêm thẻ "đọc ngoài workspace" (kể cả Auto), chat không người trông thì từ chối; cần quyết định nới đúng đường đọc này (đụng quyền), hoặc thử đưa mô tả công cụ vào prompt đầu để agy khỏi đọc. Phát sinh T-254 · model: opus
 - T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421; đợt 2026-12-23: PR con chỉ sửa docs, 443, cũng huỷ lượt của PR 442 và lượt mới bỏ qua test, phải chạy lại tay) · model: sonnet
 - T-273 `src/sessions/splitOnWrite.test.ts` hết giờ chờ khi chạy toàn bộ test lõi ở máy (T-265: 1 test, T-266: 5 test, các lỗi `timed out waiting for …`), chạy riêng 12/12 xanh và CI xanh: tìm chỗ chậm (git/worktree khi nhiều file test chạy song song) rồi sửa, không chỉ nâng giờ chờ. Phát sinh T-266, user chọn 2026-12-22 · model: sonnet
