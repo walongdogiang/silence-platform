@@ -146,3 +146,80 @@ test("a diff: old and new are coloured apart, folded parts open, VS Code gets th
   await expect(code.locator("mark.find-cur")).toBeInViewport();
   await expect(gaps).toHaveCount(0);
 });
+
+/** Hold the first `fs.read` / `fs.read_image` of each path, so a test decides in which order they answer. */
+async function holdReads({ app }: Studio, ...names: string[]) {
+  await app.evaluate(({ ipcMain }, names) => {
+    type Handler = (e: unknown, method: string, params?: { path?: string }) => Promise<unknown>;
+    const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers.get("silence-rpc")!;
+    const waiting = new Set(names);
+    const held = ((globalThis as Record<string, unknown>).heldReads = new Map<string, (fail: boolean) => void>());
+    ipcMain.removeHandler("silence-rpc");
+    ipcMain.handle("silence-rpc", async (e, method: string, params?: { path?: string }) => {
+      const name = params?.path ?? "";
+      if (!method.startsWith("fs.read") || !waiting.delete(name)) return real(e, method, params);
+      const fail = await new Promise<boolean>((resolve) => held.set(name, resolve));
+      return fail ? { error: "read failed late" } : real(e, method, params);
+    });
+  }, names);
+  const isHeld = (name: string) => app.evaluate((_e, n) => ((globalThis as Record<string, unknown>).heldReads as Map<string, unknown>).has(n), name);
+  return {
+    held: (name: string) => expect.poll(() => isHeld(name)).toBe(true),
+    release: (name: string, fail = false) =>
+      app.evaluate((_e, [n, f]) => ((globalThis as Record<string, unknown>).heldReads as Map<string, (fail: boolean) => void>).get(n)!(f), [name, fail] as const),
+  };
+}
+
+test("only the last file clicked is shown, whatever order the reads answer in (T-282)", async ({ studio }) => {
+  const { win, repo } = studio;
+  for (const n of ["one", "two", "three", "four", "five"]) writeFileSync(path.join(repo, `${n}.ts`), `const ${n} = 1;\n`);
+  writeFileSync(path.join(repo, "pic.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  const reads = await holdReads(studio, "one.ts", "two.ts", "three.ts", "four.ts", "five.ts", "pic.png");
+  const image = win.getByRole("dialog", { name: "Image viewer" });
+  const settle = () => win.waitForTimeout(400); // a late answer that wrongly shows does so within this time
+  const showsTwo = async () => {
+    await settle();
+    await expect(view(win, "two.ts")).toContainText("const two = 1;");
+    await expect(image).toHaveCount(0);
+  };
+
+  // The first click answers last.
+  await openFile(win, "one.ts");
+  await reads.held("one.ts");
+  await openFile(win, "two.ts");
+  await reads.held("two.ts");
+  await reads.release("two.ts");
+  await expect(view(win, "two.ts")).toBeVisible();
+  await reads.release("one.ts");
+  await showsTwo();
+
+  // An old click that fails late changes nothing.
+  await openFile(win, "three.ts");
+  await reads.held("three.ts");
+  await openFile(win, "two.ts");
+  await reads.release("three.ts", true);
+  await showsTwo();
+
+  // An image clicked before a file does not pop up over it, and the other way round.
+  await openFile(win, "pic.png");
+  await reads.held("pic.png");
+  await openFile(win, "two.ts");
+  await reads.release("pic.png");
+  await showsTwo();
+  await openFile(win, "four.ts");
+  await reads.held("four.ts");
+  await openFile(win, "pic.png");
+  await expect(image).toBeVisible();
+  await reads.release("four.ts");
+  await settle();
+  await win.keyboard.press("Escape");
+  await showsTwo();
+
+  // Closing the view also drops a file still being read.
+  await openFile(win, "five.ts");
+  await reads.held("five.ts");
+  await win.getByRole("button", { name: "Close the Changes panel" }).click();
+  await reads.release("five.ts");
+  await settle();
+  await expect(win.locator(".code-scroll")).toHaveCount(0);
+});
