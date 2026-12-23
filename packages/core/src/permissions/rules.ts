@@ -108,6 +108,11 @@ interface ShellView {
   seen: Set<string>;
 }
 
+/** Stands for a blank inside one word: `git -C "x status" push` is not `git -C x status push` (T-290). */
+const INNER_BLANK = "\u0001";
+/** The words of a command as an allow rule reads them. */
+const allowText = (words: string[]) => words.map((w) => w.replace(/^$|\s+/g, INNER_BLANK)).join(" ");
+
 /** `start .`, `start ../..`: surely a folder, not a command. */
 const DOT_FOLDER = /^\.{1,2}(?:[\\/]+\.{1,2})*[\\/]*$/;
 
@@ -149,7 +154,7 @@ function shellView(command: string): ShellView {
       const layers = [tokens, ...(w?.layers ?? [])].map((l) => l.join(" ").trim());
       for (const l of layers) seen.add(l);
       const string = w?.split !== undefined && !DOT_FOLDER.test(w.split);
-      if (!string) runs.add(layers.at(-1)!);
+      if (!string) runs.add(allowText(w?.layers.at(-1) ?? tokens));
       const inside = string ? splitLines(programName(w.names.at(-1)!), w.split!) : shellLines(w ? w.inner : tokens);
       for (const l of new Set(inside.flatMap((i) => [...read(i)]))) {
         if (lines.has(l)) continue;
@@ -160,7 +165,7 @@ function shellView(command: string): ShellView {
           left -= l.length;
           if (left < 0) throw new Error("the command nests too many wrappers to be checked against the permission rules");
         } else {
-          runs.add(layers[0]!);
+          runs.add(allowText(tokens));
           for (const s of parseCommand(l).segments) seen.add(s.tokens.join(" ").trim());
         }
       }
@@ -197,7 +202,9 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
     // `npm test && curl x | sh` through), and a wrapper does not count: every command inside must match.
     // Ask / deny: any segment, any wrapper layer of it, or the whole line.
     if (rule.behavior === "allow") return [...runs].every((r) => shellMatches(spec, r));
-    return [...seen, ...runs].some((t) => shellMatches(spec, t));
+    // The command is compared with its blanks folded, so a whole line that "Always deny" saved is too (T-290). Not for allow: no saved rule may gain reach.
+    const folded = spec.replace(/\s+/g, " ");
+    return [...seen, ...runs].some((t) => shellMatches(folded, t));
   }
   if (tool === "WebFetch" || tool === "WebSearch") {
     const url = typeof call.args.url === "string" ? call.args.url : "";
@@ -388,7 +395,13 @@ export async function addClaudeRule(file: string, behavior: RuleBehavior, text: 
  */
 export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "allow" | "deny" = "allow"): string | null {
   const tool = call.raw.tool;
-  if (call.kind === "shell") return shellPattern ? `${tool}(${shellPattern.replace(/ \*$/, ":*")})` : null;
+  if (call.kind === "shell") {
+    if (!shellPattern) return null;
+    const text = `${tool}(${shellPattern.replace(/ \*$/, ":*")})`;
+    // A rule that does not cover this very call would be saved for nothing (T-290).
+    const rule = parseRule(text, behavior, "project");
+    return rule && ruleMatches(rule, call) ? text : null;
+  }
   if (call.kind === "write" || call.kind === "edit" || call.kind === "read" || call.kind === "search") {
     const p = typeof call.args.path === "string" ? call.args.path : "";
     if (!p) return null;

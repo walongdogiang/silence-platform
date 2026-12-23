@@ -326,12 +326,17 @@ function respelled(cmd: string): string {
 export function posixReadings(inner: string): string[] {
   const plain = withoutFalseQuotes(inner);
   const out = [inner, plain, respelled(plain)];
+  // A backslash at the end of a line joins the next one, in the middle of a word too: `node --\⏎eval=x`.
+  if (/\\\r?\n/.test(inner)) out.push(inner.replace(/\\\r?\n/g, ""));
   // Windows PowerShell 5.1 drops the inner `"` when it starts a program, and `$IFS` then stands for a space.
   if (/"[^"]*\$\{?IFS/.test(inner)) out.push(inner.replace(/"/g, "").replace(/\$(?:IFS\b|\{IFS\})/g, " "));
   return [...new Set(out)].filter(Boolean);
 }
 
-const asciiQuotes = (s: string) => s.replace(/[\u2018-\u201b]/g, "'").replace(/[\u201c-\u201e]/g, '"');
+/** Blanks that separate words in PowerShell and not in the splitter (`command.ts`): no-break space, vertical tab, em space… */
+const ODD_BLANK = /[\v\f\u0085\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g;
+/** `s` with the curly quotes and odd blanks that PowerShell takes for quotes and blanks. */
+const asciiQuotes = (s: string) => s.replace(/[\u2018-\u201b]/g, "'").replace(/[\u201c-\u201e]/g, '"').replace(ODD_BLANK, " ");
 
 /** `cmd` as PowerShell reads its quotes: curly ones quote, `` `" `` does not, and neither does a quote in a `<# block comment #>`. */
 function powershellPlain(cmd: string): string {
@@ -406,7 +411,7 @@ export function otherReadings(command: string): string[] {
   // inside are read again on their own, so deeper levels are not lost.
   for (let r = readWrapper(command); r && lines.length < 5; r = readWrapper(r.inner)) lines.push(r.inner);
   // Without any of these characters every shell reads the line alike.
-  for (const l of lines) if (/[\\'"`#$<{!\u2018-\u201e]/.test(l)) for (const r of [...posixReadings(l), escapesQuoted(l), powershellPlain(l)]) if (r) out.add(r);
+  for (const l of lines) if (/[\\'"`#$<{!\u2018-\u201e]/.test(l) || l.search(ODD_BLANK) >= 0) for (const r of [...posixReadings(l), escapesQuoted(l), powershellPlain(l)]) if (r) out.add(r);
   for (const r of cmdInner(command)) if (r) out.add(r);
   for (const outer of new Set([command, ...lines])) {
     const inner = posixInner(outer);

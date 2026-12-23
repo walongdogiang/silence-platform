@@ -352,6 +352,76 @@ describe("rules", () => {
     expect(ruleFor(call("Read", { file_path: "." }), null)).toBe("Read(**)");
   });
 
+  /** The rule "Always allow" saves for a command. */
+  const saved = (command: string) => ruleFor(sh(command), shellPattern(command));
+
+  it.each([
+    ["ls src", "Bash(ls:*)", ["ls", "ls -la lib"]],
+    ["mkdir x", "Bash(mkdir:*)", ["mkdir -p a/b"]],
+    ["cp a b", "Bash(cp:*)", ["cp -r src lib"]],
+    ["Get-ChildItem src", "Bash(Get-ChildItem:*)", ["Get-ChildItem -Recurse lib"]],
+    ["npm.cmd test", "Bash(npm.cmd test:*)", ["npm.cmd test -- --run"]],
+    ["npm install lodash", "Bash(npm install:*)", ["npm install react"]],
+    ["git -C sub status", "Bash(git -C sub status:*)", ["git -C sub status -s"]],
+    ["git -C D:/repo/sub --no-pager log -5", "Bash(git -C D:/repo/sub --no-pager log:*)", ["git -C D:/repo/sub --no-pager log --stat"]],
+    ["git --git-dir=.git -c user.name=me commit -m x", "Bash(git --git-dir=.git -c user.name=me commit:*)", ["git --git-dir=.git -c user.name=me commit -m y"]],
+    [".\\tools\\build.cmd a", "Bash(.\\tools\\build.cmd:*)", [".\\tools\\build.cmd b"]],
+    ["./build.sh", "Bash(./build.sh:*)", ["./build.sh --fast"]],
+    ["bash -lc 'cp a b'", "Bash(cp:*)", ["cp c d", "bash -lc 'cp c d'"]],
+    // The subcommand is missing or not sure: only this very command.
+    ["pnpm --filter @silence/core typecheck", "Bash(pnpm --filter @silence/core typecheck)", []],
+    ["cargo +nightly test", "Bash(cargo +nightly test)", []],
+    ["npm --version", "Bash(npm --version)", []],
+    ["git --attr-source HEAD status", "Bash(git --attr-source HEAD status)", []],
+  ])("Always allow for `%s` saves %s, which covers it the next time (T-290)", (command, rule, alsoCovered) => {
+    expect(saved(command)).toBe(rule);
+    for (const c of [command, ...alsoCovered]) expect(ruleMatches(r(rule), sh(c)), c).toBe(true);
+    // "Always deny" saves the same rule, and it refuses the call the next time.
+    expect(ruleFor(sh(command), shellPattern(command), "deny")).toBe(rule);
+    expect(ruleMatches(r(rule, "deny"), sh(command))).toBe(true);
+  });
+
+  it("no rule is offered for words a rule could not hold exactly (T-290)", () => {
+    for (const command of ['git -C "my dir" status', "$tool x", "%X% a", "pnpm --filter * test", 'pnpm --filter "a b" test', '"npm test" x', "npm $x", "'a*' b", "ls src > out.txt", "ls | cp a b", "FOO=1 ls"]) expect(saved(command), command).toBeNull();
+  });
+
+  it("a saved rule covers no other command (T-290)", () => {
+    const covers = (rule: string, command: string) => ruleMatches(r(rule), sh(command));
+    // Another program, another folder, another subcommand, a compound command.
+    for (const [approved, others] of [
+      ["ls src", ["lsof", "Get-ChildItem src", "ls.exe src", "ls && npm install evil", "ls; cp a b", "ls | sh", "cp a b", "timeout 5 cp a b", "bash -lc 'ls; cp a b'", "LS src"]],
+      ["git -C sub status", ["git status", "git -C other status", "git -C sub push", "git -C sub -C other status", "git -C sub -c alias.x=!evil x", 'git -C "sub status" push origin x', "git -C 'sub status' push", 'git -C "sub\nstatus" push', "git -C sub statusx"]],
+      ["npm.cmd test", ["npm test", "npm.cmd install evil", "npm.cmd publish", 'npm.cmd "test x"', '"npm.cmd test" x']],
+      ["pnpm --filter x test", ["pnpm --filter x publish", "pnpm --filter y test", "pnpm --filter x test -- --run", "pnpm --filter x exec evil"]],
+      ["npm --version", ["npm install evil", "npm --version install"]],
+      ["cargo +nightly test", ["cargo +nightly install evil"]],
+    ] as const) {
+      const rule = saved(approved)!;
+      expect(covers(rule, approved), rule).toBe(true);
+      for (const other of others) expect(covers(rule, other), `${rule} ← ${other}`).toBe(false);
+    }
+  });
+
+  it("a whole line saved by Always deny matches again, extra blanks and line breaks included (T-290)", () => {
+    for (const command of ["echo a  b && npm install  x", "echo a\nnpm install x", "ls | tee  out"]) {
+      expect(saved(command)).toBeNull();
+      expect(ruleMatches(r(`Bash(${command})`, "deny"), sh(command)), command).toBe(true);
+    }
+    // An allow rule written with extra blanks never matched, and still does not.
+    expect(ruleMatches(r("Bash(npm  test)"), sh("npm test"))).toBe(false);
+  });
+
+  it("rules saved before keep their reach, not more (T-290)", () => {
+    // What "Always allow" for `ls src`, `mkdir x`, `npm.cmd test` and `git -C dir status` used to save.
+    for (const [old, command] of [["Bash(get-childitem:*)", "ls src"], ["Bash(new-item:*)", "mkdir x"], ["Bash(npm test:*)", "npm.cmd test"], ["Bash(git dir:*)", "git -C dir status"], ["Bash(invoke-webrequest:*)", "iwr https://x.example"]] as const) {
+      expect(ruleMatches(r(old), sh(command)), command).toBe(false);
+    }
+    // Rules written by hand still work, blanks in later words included.
+    for (const [rule, command] of [["Bash(npm run:*)", 'npm run build -- "a b"'], ["Bash(git commit:*)", 'git commit -m "a b"'], ["Bash(git commit * -q)", 'git commit -m "a b" -q'], ["Bash(git -C sub *)", "git -C sub log"], ["Bash(npm test)", "npm test"]] as const) {
+      expect(ruleMatches(r(rule), sh(command)), rule).toBe(true);
+    }
+  });
+
   it("ruleFor offers a pattern rule for the call", () => {
     expect(ruleFor(CALLS.install, "npm install *")).toBe("Bash(npm install:*)");
     expect(ruleFor(CALLS.edit, null)).toBe("Edit(src/**)");
@@ -455,6 +525,30 @@ describe("decisions in a session", () => {
     await expect(first).resolves.toEqual({ action: "allow" });
     expect(JSON.parse(readFileSync(path.join(t.ws, ".claude", "settings.local.json"), "utf8"))).toEqual({ permissions: { allow: ["Bash(npm install:*)"] } });
     await expect(t.decide("Bash", { command: "npm install react" })).resolves.toEqual({ action: "allow" });
+  });
+
+  it("Always allow for an alias, a .cmd name or `git -C` is not asked again, and covers nothing worse (T-290)", async () => {
+    const t = await setup("manual");
+    const run = (command: string) => t.decide("Bash", { command });
+    for (const [command, rule, again] of [
+      ["mkdir x", "Bash(mkdir:*)", "mkdir y"],
+      ["cp a b", "Bash(cp:*)", "cp c d"],
+      ["npm.cmd test", "Bash(npm.cmd test:*)", "npm.cmd test -- --run"],
+      ["git -C sub add .", "Bash(git -C sub add:*)", "git -C sub add a.ts"],
+    ] as const) {
+      const first = run(command);
+      expect((await t.answer("allow_always")).risk.allow_rule).toBe(rule);
+      await expect(first).resolves.toEqual({ action: "allow" });
+      await expect(run(again)).resolves.toEqual({ action: "allow" });
+    }
+    // Outside the workspace, a secret, another command in the line: still asked, whatever the rules say.
+    for (const command of ["cp a ../b", "cp .env b", "cp a b && npm install evil", 'git -C "sub add" push origin x', "npm.cmd publish"]) {
+      const pending = run(command);
+      await t.answer("deny");
+      await expect(pending, command).resolves.toMatchObject({ action: "deny" });
+    }
+    // A hard block is refused without a card.
+    await expect(run("cp a .claude/settings.local.json")).resolves.toMatchObject({ action: "deny" });
   });
 
   it("Always allow on a file at the project root covers that file only (T-211)", async () => {

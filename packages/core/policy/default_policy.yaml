@@ -560,7 +560,8 @@ exec_sinks: [sh, bash, zsh, ash, dash, cmd, powershell, pwsh, invoke-expression,
 downloaders: [curl, invoke-webrequest, invoke-restmethod, start-bitstransfer]
 # Interpreters: run a script file (RUN_SCRIPT) or inline code (INLINE_CODE).
 interpreters: [python, python3, py, node, deno, bun, ruby, perl, powershell, pwsh, bash, sh, cmd]
-# Flags that mean "inline code follows" for interpreters.
+# Flags that mean "inline code follows" for interpreters, as a word of their own. Clusters and glued forms (`-uc`, `--eval=…`,
+# `deno eval`) are read in code (risk/inline.ts, T-289).
 inline_flags: ["-c", "-e", "--eval", "-command", "/c", "-p"]
 # Flags that mean "encoded command" for powershell/pwsh.
 encoded_flags: ["-encodedcommand", "-enc", "-ec", "-en", "-encoded"]

@@ -490,7 +490,7 @@ describe("remembered shell patterns", () => {
   it("builds patterns only for single plain commands", () => {
     expect(shellPattern("npm install left-pad")).toBe("npm install *");
     expect(shellPattern("cargo test -p x")).toBe("cargo test *");
-    expect(shellPattern("ls src")).toBe("get-childitem *");
+    expect(shellPattern("ls src")).toBe("ls *");
     expect(shellPattern("npm test | tee out")).toBeNull();
     expect(shellPattern("npm test > out.log")).toBeNull();
     expect(shellPattern("echo $(whoami)")).toBeNull();
