@@ -1,7 +1,7 @@
 // T-228: an Auto chat reads in the main checkout; the first call that would change it stops softly, and the
 // same turn goes on in a new worktree (CLI session reopened there by resume). Fake backend, real git.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,9 +18,17 @@ import { CONTINUE_TAG, DIRTY_LIST_MAX, splitContinueText, splitTrigger } from ".
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
-function repo(commit = true): string {
-  const root = path.join(tmp("sow-parent-"), "shop");
-  mkdirSync(root);
+// Under parallel load each git process takes 0.15-2 s here and one test runs up to ~70 of them one after
+// another (T-273: the rewind test passed 30 s, a single step took 8 s against a 300-poll ~6-9 s limit).
+const STEP_TIMEOUT_MS = 20_000;
+const TEST_TIMEOUT_MS = 90_000;
+
+// The sample repo is built once and copied: building it in every test cost 5-6 more git processes each.
+const templates = new Map<boolean, string>();
+function template(commit: boolean): string {
+  const made = templates.get(commit);
+  if (made) return made;
+  const root = tmp("sow-template-");
   sh(root, "init", "-q", "-b", "main");
   sh(root, "config", "user.name", "t");
   sh(root, "config", "user.email", "t@t");
@@ -30,6 +38,13 @@ function repo(commit = true): string {
     sh(root, "add", ".");
     sh(root, "commit", "-q", "-m", "init");
   }
+  templates.set(commit, root);
+  return root;
+}
+
+function repo(commit = true): string {
+  const root = path.join(tmp("sow-parent-"), "shop");
+  cpSync(template(commit), root, { recursive: true });
   return root;
 }
 
@@ -66,7 +81,7 @@ function setup(opts: { realSnapshots?: boolean; base?: string } = {}) {
   client.onNotification((m, p) => m === "session.event" && events.push({ sid: (p as { session_id: string }).session_id, ev: (p as { event: Record<string, unknown> }).event }));
   const of = (sid: string, type: string) => events.filter((e) => e.sid === sid && e.ev.type === type).map((e) => e.ev);
   const until = async (f: () => boolean, what: string) => {
-    for (let i = 0; i < 300; i++) {
+    for (const end = Date.now() + STEP_TIMEOUT_MS; Date.now() < end; ) {
       if (f()) return;
       await new Promise((r) => setTimeout(r, 20));
     }
@@ -97,7 +112,7 @@ async function splitOnce(t: ReturnType<typeof setup>, root: string, create: Reco
   return { c, first, second: t.starts.at(-1)!, split };
 }
 
-describe("split on first write (T-228)", () => {
+describe("split on first write (T-228)", { timeout: TEST_TIMEOUT_MS }, () => {
   it("reads in the main checkout, soft-stops the first edit, and goes on in a new worktree in the same turn", async () => {
     const root = repo();
     const t = setup();
