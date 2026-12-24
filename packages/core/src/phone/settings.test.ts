@@ -41,7 +41,8 @@ describe("what the phone may do", () => {
     expect(second.git_dir.toLowerCase()).toBe(first.git_dir.toLowerCase());
     expect((await s.projects()).map((p) => p.folder)).toEqual([tree]);
     expect(inProject({ root, git_dir: first.git_dir.toUpperCase() }, second)).toBe(true);
-    expect(inProject({ root }, first), "a record without git_dir").toBe(true);
+    // `first.root`, as git names it: the record of a job has that too, and the temp folder may have a short name (CI).
+    expect(inProject({ root: first.root }, first), "a record without git_dir").toBe(true);
     expect(inProject({ root: tree, git_dir: path.join(tree, ".git") }, second)).toBe(false);
   });
 
