@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -60,6 +60,17 @@ describe("running in the sandbox", () => {
     f.behave({ status: { state: "broken", problems: ["x"] }, clean: { code: 3 } });
     expect(await f.sandbox.status()).toEqual({ state: "broken", problems: ["x"] });
     await expect(f.sandbox.clean()).rejects.toThrow("clean: silence-sandbox: could not delete");
+  });
+
+  it("empties its folders without taking them away, like the real one: `status` of another call can come in between (T-311)", async () => {
+    const f = fakeSandbox();
+    const dirs = ["home", "tmp"].map((d) => path.join(f.root, d));
+    for (const d of dirs) mkdirSync(path.join(d, "a", "b"), { recursive: true });
+    const ids = () => dirs.map((d) => statSync(d, { bigint: true }).ino);
+    const before = ids();
+    await f.sandbox.clean();
+    expect(dirs.flatMap((d) => readdirSync(d))).toEqual([]);
+    expect(ids()).toEqual(before);
   });
 });
 

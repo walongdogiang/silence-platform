@@ -46,10 +46,8 @@ if (what === "clean") {
     console.error("silence-sandbox: could not delete");
     process.exit(behave.clean.code);
   }
-  for (const d of ["home", "tmp"]) {
-    rmSync(dir(d), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    mkdirSync(dir(d));
-  }
+  // What is in them, not the folders: `jobs.check` runs `status` meanwhile, whose mkdir above would make a mkdir here fail (T-311).
+  for (const d of ["home", "tmp"]) for (const f of readdirSync(dir(d))) rmSync(path.join(dir(d), f), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   console.log("{}");
   process.exit(0);
 }
