@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-315
+Mã tiếp theo: T-319
 
 ## Now
 
@@ -47,6 +47,7 @@ Mã tiếp theo: T-315
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
+- T-315 Bảo mật: AI vẫn tự ghi được file ở Auto khi bộ chấm không thấy đích ghi. (1) File quyền của chính nó: `cp e/settings.local.json .claude/`, `cd .claude; cp b settings.local.json`, `cp -r e/.claude .`. (2) Lệnh mang nhãn chỉ đọc nhưng ghi hoặc xoá file, kể cả ở chế độ Ask: `sort -o`, `uniq a b`, `git diff --output=`, `… | ForEach-Object Delete`. Hướng: cho Risk Engine (`risk/classify.ts`) dùng `risk/fileUses.ts`, chỗ đó đã biết đích thật của phần lớn lệnh; đợi T-298 merge vì cùng sửa file này. Làm kèm: nhờ agent độc lập rà lại phần đọc backtick của T-296 (`risk/unwrap.ts`), viết lại sau vòng rà cuối nên chưa ai rà. Đã chạy thử bộ chấm 2026-12-24; danh sách đủ ở `docs/security/permissions.md`. Đụng `docs/security/`. Phát sinh T-302 (PR 471), user chọn 2026-12-24 · model: opus/xhigh
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio; tiếp theo là giao việc và trả lời từ điện thoại (T-280.7), rồi Codex và agy (T-280.5) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
@@ -57,7 +58,10 @@ Mã tiếp theo: T-315
 
 - T-284 [kit] Sổ chủ thư mục (`scripts/todo-claims.mjs`) có mục ghi là `.` nên hook tưởng mọi thư mục ngoài repo thuộc chat đó và chặn `git reset`, `git commit` ở đó: ghi đường dẫn tuyệt đối, bỏ qua mục không tuyệt đối. Phát sinh T-280.3 · model: sonnet
 
+- T-318 [kit] Sổ giữ việc (`scripts/todo-claims.mjs`) có thể mất lượt nhận nên hai chat nhận trùng việc: `claim` báo đã nhận nhưng lúc trả thì sổ ghi không ai giữ (T-299), kèm lỗi `EPERM` khi đổi tên file tạm. `save` không có khoá hay thử lại, hai tiến trình cùng đọc rồi ghi thì bản sau đè bản trước (chưa tái hiện); còn sót hơn 100 file `.git/todo-claims.json.*.tmp`. Làm cùng T-284. Phát sinh T-299, user chọn 2026-12-24 · model: opus
 - T-245 `.env*` (có dấu `*`) không khớp `secret_patterns` (chỉ `.env`, `.env.*`) nên glob như `rg -g.env*` hay `rg -g .env*` không báo `SECRET_READ`: quyết định sản phẩm có coi mẫu glob chứa tên bí mật là bí mật không. Phát sinh T-243 · model: opus
+- T-316 Bảo mật: cài gói và chạy mã từ mạng vẫn không bị hỏi ở Auto: `deno add x`, `deno install`, `deno run https://…`, `deno run npm:…` bị coi là chạy script (`RUN_SCRIPT`); luật allow đã lưu `Bash(bun run:*)`, `Bash(python:*)` vẫn cho `bun run npm install x`, `python -m pip install x` vì luật chỉ so chữ. Đã chạy thử `deno add` và `deno run https://…` 2026-12-24. Đụng `docs/security/`. Phát sinh T-303 (PR 471), user chọn 2026-12-24 · model: opus
+- T-317 Lệnh trong `verify.yaml` đã duyệt vẫn chạy dù khớp luật ask, hoặc luật deny có đường dẫn mà lệnh không nói rõ file (`gateVerify` trong `packages/core/src/sessions/manager.ts` chỉ xét luật deny khớp chắc), còn `docs/security/permissions.md` ghi trường hợp deny đó là hỏi ở mọi chế độ. Quyết định sản phẩm: sửa code cho hỏi, hay sửa tài liệu. Phát sinh T-297, user chọn 2026-12-24 · model: opus
 - T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
