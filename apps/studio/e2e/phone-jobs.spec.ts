@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Studio } from "./fixtures";
-import type { PhoneJobCheckResult, PhoneJobGetResult, PhoneJobStartParams, PhoneProjectsResult } from "../../../packages/protocol/src/index";
+import type { PhoneJobCheckResult, PhoneJobGetResult, PhoneJobStartParams, PhoneProjectsResult, PhonePushPlan } from "../../../packages/protocol/src/index";
 import { camera, CUT, faintTexts, openPhone, refused, rpc, withPhoneStudio, type Json, type PhoneOptions } from "./phoneApp";
 
 const PORT = 47696;
@@ -305,6 +305,223 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await expect(page.getByText("Claude · default model")).toBeVisible();
     await shot("warnings");
     expect(await wide()).toBe(0);
+  });
+});
+
+test("a result to GitHub: what goes there, the PIN, what is refused, and what became of it (T-280.14)", async ({}, info) => {
+  await withStudio(async (studio) => {
+    const REPO = { repo: "acme/shop", branch: "job/20261223-0800-aaaa", base: "main" };
+    const pr = { url: "https://github.com/acme/shop/pull/7", number: 7 };
+    const plain: PhonePushPlan = { ready: true, ...REPO, public: false, unpushed: [], more: 0, runs: [], secrets: [], pin: "set", token: "ab".repeat(32), title: "Add CSV export", body: "Add a CSV export to the order list.\n\n**Done when** (what the AI says)\n\n- [x] token: undefined is handled" };
+    const stopped = (problem: PhonePushPlan["problem"], over: Partial<PhonePushPlan> = {}): PhonePushPlan => ({ ...plain, ready: false, problem, token: undefined, title: undefined, body: undefined, ...over });
+    const at = (result: Json = {}, over: Json = {}): Json => ({ job: job({ result: { ...(job().result as Json), ...result } }), events: EVENTS, watch: [], allowed: true, ...over });
+    let now = at();
+    let plan: unknown = plain;
+    let push: unknown = refused("pin_wrong", { left: 2 });
+    const { page, calls } = await phone(studio, {
+      answers: { "job.list": () => ({ jobs: [line(now.job as Json)] }), "job.get": () => now, "job.push_check": () => plan, "job.push": () => push },
+    });
+    const shot = camera(page, info);
+    const both = async (name: string) => {
+      for (const colorScheme of ["dark", "light"] as const) {
+        await page.emulateMedia({ colorScheme });
+        expect(await faintTexts(page), name).toEqual([]);
+        await shot(`${name}-${colorScheme}`);
+      }
+      expect(await page.evaluate(() => Array.from(document.querySelectorAll(".list *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length), name).toBe(0);
+    };
+    const card = page.getByRole("region", { name: "GitHub" });
+    const button = (name: string) => card.getByRole("button", { name, exact: true });
+    const pin = card.getByLabel("PIN from Studio");
+    const count = (method: string) => calls.filter((c) => c.method === method).length;
+    const visit = async (get: Json) => {
+      now = get;
+      if (await page.getByRole("button", { name: "Back" }).isVisible()) await page.getByRole("button", { name: "Back" }).click();
+      await page.getByRole("button", { name: /Add CSV export/ }).click();
+      await expect(card).toBeVisible();
+    };
+    await visit(at());
+    await both("push-start");
+    expect(count("job.push_check"), "not asked before the tap").toBe(0);
+    await button("Open draft PR…").click();
+    await expect(card).toContainText("acme/shop");
+    await expect(card).not.toContainText("Public");
+    await expect(card.getByText(/GitHub gets the real content/)).toBeVisible();
+    await card.getByText("Text of the pull request").click();
+    await expect(card.getByText("token: undefined is handled"), "word for word").toBeVisible();
+    await expect(button("Push and open draft PR")).toBeDisabled();
+    expect(await pin.evaluate((e: HTMLInputElement) => [e.type, e.inputMode, e.autocomplete, getComputedStyle(e).getPropertyValue("-webkit-text-security")])).toEqual(["text", "numeric", "off", "disc"]);
+    await pin.pressSequentially("31a41-59");
+    await expect(pin).toHaveValue("314159");
+    await both("push-plan");
+
+    // The PIN: wrong, wrong for the last time but one, locked, none.
+    await button("Push and open draft PR").click();
+    await expect(card.getByRole("alert")).toHaveText("Wrong PIN. 2 tries left, then it is locked.");
+    expect(calls.filter((c) => c.method === "job.push").at(-1)!.params).toEqual({ id: "20261223-0800-aaaa", token: plain.token, pin: "314159" });
+    await expect(pin, "typed anew").toHaveValue("");
+    await both("push-pin-wrong");
+    push = refused("pin_wrong", { left: 1 });
+    await pin.fill("314159");
+    await pin.press("Enter");
+    await expect(card.getByRole("alert")).toHaveText("Wrong PIN. 1 try left, then it is locked.");
+    push = refused("pin_locked");
+    await pin.fill("314159");
+    await button("Push and open draft PR").click();
+    await expect(card.getByRole("alert")).toContainText("locked after 5 wrong tries. Set a new one in Studio");
+    await expect(pin).toHaveCount(0);
+    await both("push-pin-locked");
+    plan = { ...plain, pin: "none" };
+    await button("Check again").click();
+    await expect(card.getByRole("alert")).toContainText("There is no PIN yet");
+    await expect(pin).toHaveCount(0);
+    await both("push-pin-none");
+    await button("Close").click();
+    await expect(button("Open draft PR…")).toBeVisible();
+
+    // Left while GitHub is asked: the late answer does not open it again.
+    let late!: (p: PhonePushPlan) => void;
+    plan = new Promise<PhonePushPlan>((r) => (late = r));
+    await button("Open draft PR…").click();
+    await expect(card.getByRole("status")).toContainText("This sends nothing");
+    await shot("push-looking");
+    await button("Cancel").click();
+    late(plain);
+    await page.waitForTimeout(300);
+    await expect(card.getByText("acme/shop")).toHaveCount(0);
+    await expect(button("Open draft PR…")).toBeVisible();
+
+    // A public repository, a result that is not finished, commits the pull request shows as well.
+    plan = { ...plain, public: true, more: 3 };
+    await visit(at({ finished: false }));
+    await button("Open draft PR…").click();
+    await expect(card.getByText("Public: everyone can read it")).toBeVisible();
+    await expect(card.getByText("token: undefined is handled"), "open by itself").toBeVisible();
+    await expect(card.getByText(/also shows 3 commit/)).toBeVisible();
+    await expect(card.getByText("This result is unfinished.")).toBeVisible();
+    await both("push-plan-public");
+    await button("Cancel").click();
+
+    // What only Studio may push, and what is in the way.
+    const sha = "0123456789abcdef".repeat(3).slice(0, 40);
+    const mine = Array.from({ length: 10 }, (_, i) => ({ commit: sha, title: `Mine ${i}`, date: AT }));
+    for (const [name, p, text] of [
+      ["unpushed", stopped("phone_unpushed", { unpushed: mine }), /0123456 Mine 0.*Mine 7.*2 more/s],
+      ["runs", stopped("phone_runs", { runs: [".github/workflows/ci.yml", "scripts/a-script-with-quite-a-long-name-in-a-folder.ps1"] }), /run by themselves.*ci\.yml/s],
+      ["files", stopped("phone_files"), /more than 300 files/],
+      ["secrets", stopped("secrets", { secrets: [{ file: "src/a.ts", line: 3, commit: sha, kind: "API key" }, { commit: sha, kind: "password or key" }, { kind: "password or key" }] }), /src\/a\.ts:3 · API key.*text of commit 0123456.*text of the pull request/s],
+      ["refused", stopped("github_failed"), /Check it in Studio to see why/],
+      ["offline", stopped("offline", { repo: undefined, branch: undefined, base: undefined, public: undefined }), /could not reach GitHub/],
+    ] as const) {
+      plan = p;
+      await visit(at());
+      await button("Open draft PR…").click();
+      await expect(card, name).toContainText(text);
+      await expect(pin).toHaveCount(0);
+      await expect(button("Push and open draft PR")).toHaveCount(0);
+      await both(`push-${name}`);
+    }
+    plan = plain;
+    await button("Check again").click();
+    await expect(pin).toBeVisible();
+
+    // Another plan by now: why, and the new one.
+    push = refused("changed");
+    const looked = count("job.push_check");
+    await pin.fill("314159");
+    await button("Push and open draft PR").click();
+    await expect(card.getByRole("alert")).toContainText("Something changed since you looked at it");
+    await expect(pin).toHaveValue("");
+    expect(count("job.push_check")).toBe(looked + 1);
+
+    // The connection is cut in the middle: the job says what became of it.
+
+    now = at({}, { pushing: true });
+    const cut = () => ((push = CUT), pin.fill("314159").then(() => button("Push and open draft PR").click()));
+    await cut();
+    await expect(card.getByText("Pushing…")).toBeVisible({ timeout: 15_000 });
+    await both("push-doing");
+    now = at({ push: { ...REPO, pushed: true, pr } });
+    await expect(card.getByRole("link", { name: "Pull request #7" })).toHaveAttribute("href", pr.url, { timeout: 15_000 });
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await both("push-done");
+
+    // It never arrived.
+    await visit(at());
+    await button("Open draft PR…").click();
+    await cut();
+    await expect(card.getByText(/so far it knows of no new push/)).toBeVisible({ timeout: 15_000 });
+    await shot("push-lost");
+    // It came late after all: the page still asks.
+    now = at({}, { pushing: true });
+    await expect(card.getByText("Pushing…")).toBeVisible({ timeout: 15_000 });
+    now = at({ push_error: "offline" });
+    await expect(card).toContainText("The last try did not work. The computer could not reach GitHub.", { timeout: 15_000 });
+    // The same failure once more: a new one, not "no new push".
+    await button("Open draft PR…").click();
+    await expect(pin).toBeVisible();
+    now = at({ push_error: "offline" }, { events: [...EVENTS, { ts: minutes(80), kind: "problem", text: "not pushed: GitHub could not be reached" }] });
+    await cut();
+    await expect(card).toContainText("The last try did not work. The computer could not reach GitHub.", { timeout: 15_000 });
+    await expect(card).not.toContainText("no new push");
+    // Seen on its way (the app came back to the front), then the core is gone: not "no new push".
+    await visit(at());
+    await button("Open draft PR…").click();
+    let end!: (x: unknown) => void;
+    push = new Promise((r) => (end = r));
+    await pin.fill("314159");
+    now = at({ push: REPO }, { pushing: true });
+    await button("Push and open draft PR").click();
+    await expect(card.getByText("Pushing…")).toBeVisible();
+    const seen = count("job.get");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => count("job.get")).toBeGreaterThan(seen);
+    now = at({ push: REPO });
+    end(CUT);
+    await expect(card).toContainText("The last push did not come to an end", { timeout: 15_000 });
+    // Studio opened it while this page was open.
+    await visit(at());
+    now = at({ push: { ...REPO, pushed: true, pr } });
+    await button("Open draft PR…").click();
+    await expect(card.getByRole("link", { name: "Pull request #7" })).toBeVisible();
+    await expect(pin).toHaveCount(0);
+    // It works at once.
+    await visit(at());
+    await button("Open draft PR…").click();
+    push = { ...REPO, pushed: true, pr };
+    await pin.fill("314159");
+    now = at({ push: { ...REPO, pushed: true, pr } });
+    await button("Push and open draft PR").click();
+    await expect(card.getByRole("link", { name: "Pull request #7" })).toBeVisible();
+
+    // Found like this: half of it is there, it failed, nobody knows.
+    await visit(at({ push: { ...REPO, pushed: true }, push_error: "github_failed" }));
+    await expect(card).toContainText("its pull request is not open yet. GitHub refused.");
+    await expect(card.getByRole("link")).toHaveAttribute("href", "https://github.com/acme/shop/compare/job/20261223-0800-aaaa?expand=1");
+    await both("push-half");
+    plan = { ...plain, pushed: true };
+    await button("Open draft PR…").click();
+    await expect(button("Open draft PR")).toBeVisible();
+    await visit(at({ push: REPO, push_error: "push_failed" }));
+    await expect(card).toContainText("The last try did not work. The branch could not be pushed.");
+    await both("push-failed");
+    await visit(at({ push: REPO }));
+    await expect(card).toContainText("The last push did not come to an end");
+    await both("push-unknown");
+    await button("Look again").click();
+    await expect(card.getByText(/Only the pull request is missing/)).toBeVisible();
+
+    await visit(at({}, { allowed: false }));
+    await expect(card.getByText(/To push from here, allow it in Studio/)).toBeVisible();
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await both("push-not-allowed");
+    // Not over: nothing to push.
+    now = at({}, {});
+    (now.job as Json).in_sandbox = true;
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: /Add CSV export/ }).click();
+    await expect(page.getByText("Its files are still in the sandbox.")).toBeVisible();
+    await expect(card).toHaveCount(0);
   });
 });
 

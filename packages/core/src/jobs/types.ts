@@ -1,6 +1,6 @@
 // Records of away jobs (T-280.3), as stored and as sent to Studio. Copy for clients: packages/protocol → "Away jobs".
 import type { CheckResult } from "../verify/verify.js";
-import type { JobPush } from "./publish.js";
+import type { JobPush, PushProblemCode } from "./publish.js";
 import type { FileChange } from "./repo.js";
 
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
@@ -60,6 +60,8 @@ export interface JobResult {
   branch?: string;
   /** What of it is on GitHub (T-280.6). */
   push?: JobPush;
+  /** Why the last try to get it there ended early (T-280.14). Without it and without `pushed`, `push` is a try the core died in. */
+  push_error?: PushProblemCode | "internal";
 }
 
 /** The job waits for Claude (`step: "waiting"`). */

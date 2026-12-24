@@ -85,7 +85,7 @@ describe("job.*", () => {
     const phone = new RpcClient(a);
     const heard: string[] = [];
     phone.onNotification((m) => heard.push(m));
-    for (const m of ["job.check", "job.start", "job.branch", "job.discard", "job.push_check", "job.push", "phone.settings", "phone.set"]) await expect(phone.call(m, { workspace: root, id: "x", name: "n", answer: "a", token: "t" }), m).rejects.toMatchObject({ code: -32011 });
+    for (const m of ["job.check", "job.start", "job.branch", "job.discard", "phone.settings", "phone.set"]) await expect(phone.call(m, { workspace: root, id: "x", name: "n", answer: "a", token: "t" }), m).rejects.toMatchObject({ code: -32011 });
     const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: `Use password=${secret}`, criteria: ["works"] });
 
     const list = await phone.call("job.list");
@@ -133,8 +133,7 @@ describe("job.*", () => {
   it("takes an answer and pushes for Studio, not for a phone that was allowed nothing (T-280.6)", async () => {
     const { c, client, root, hub } = core(true, [(t) => (t.write("a.txt", "two\n"), report({ state: "stuck", question: "Which?" })), () => done()], true);
     const [a, b] = memoryPair();
-    // Even a list that lets it through: the call itself looks who asks.
-    c.server.attach(b, { origin: "remote", allow: new Set([...REMOTE_ALLOW, "job.push_check", "job.push"]) });
+    c.server.attach(b, { origin: "remote", allow: REMOTE_ALLOW });
     const phone = new RpcClient(a);
     const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: "g", criteria: ["c"] });
     const job = async () => ((await phone.call("job.get", { id })) as { job: { state: string } }).job;
@@ -147,14 +146,93 @@ describe("job.*", () => {
     expect(await client.call("job.resume", { id, answer: "that" })).toEqual({ ok: true });
     await vi.waitFor(async () => expect((await job()).state).toBe("done"), { timeout: 60_000, interval: 200 });
 
-    for (const m of ["job.push_check", "job.push"]) await expect(phone.call(m, { id, token: "t" }), m).rejects.toMatchObject({ code: -32011 });
+    await expect(phone.call("job.push_check", { id })).rejects.toMatchObject({ code: -32011, data: { code: "not_allowed" } });
+    await client.call("phone.set", { pin: "314159" });
+    await expect(phone.call("job.push", { id, token: "t", pin: "314159" })).rejects.toMatchObject({ code: -32011, data: { code: "not_allowed" } });
     const plan = await client.call<{ ready: boolean; token: string }>("job.push_check", { id });
     expect(plan.ready).toBe(true);
     await expect(client.call("job.push", { id })).rejects.toThrow("token is required");
     expect(hub!.state().pulls).toEqual([]);
     expect(await client.call("job.push", { id, token: plan.token })).toMatchObject({ pushed: true, pr: { number: 7 } });
-    const got = JSON.stringify(await phone.call("job.get", { id }));
-    expect(got).not.toMatch(/"push"|"answers"|"unsent"/);
+    const got = await phone.call("job.get", { id });
+    expect(JSON.stringify(got)).not.toMatch(/"answers"|"unsent"/);
+    expect(got, "where it is, for looking").toMatchObject({ allowed: false, job: { result: { push: { repo: "acme/shop", pr: { number: 7 } } } } });
+  });
+
+  it("pushes for the phone: in an allowed project, with the PIN, what it was shown (T-280.14)", async () => {
+    const PIN = "314159";
+    const WRONG = "271828";
+    const { c, f, client, root, hub, open } = core(true, [(t) => (t.write("a.txt", "two\n"), done())], true);
+    let phone = phoneOf(c);
+    const project = (await client.call<{ projects: Array<{ id: string }> }>("phone.set", { allow: root })).projects[0]!.id;
+    const no = (p: Promise<unknown>) => p.then(() => "ok", (e: { data?: unknown }) => e.data);
+    const goal = "Use the token: undefined is fine\nand say so.";
+    const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal, criteria: ["works"] });
+    await vi.waitFor(async () => expect(((await phone.call("job.get", { id })) as { job: { state: string } }).job.state).toBe("done"), { timeout: 60_000, interval: 200 });
+    const asked = () => hub!.state().calls.filter((x) => x.method === "GET" && x.path === "repos/acme/shop").length;
+
+    // Ten looks at once are one; Studio always asks GitHub again.
+    const looks = await Promise.all(Array.from({ length: 10 }, () => phone.call<{ token: string }>("job.push_check", { id })));
+    expect(asked()).toBe(1);
+    const plan = looks[0]!;
+    expect(new Set(looks.map((x) => x.token)).size).toBe(1);
+    expect(plan).toMatchObject({ ready: true, repo: "acme/shop", public: false, branch: `job/${id}`, base: "main", unpushed: [], runs: [], secrets: [], pin: "none", token: expect.stringMatching(/^[0-9a-f]{64}$/) as string });
+    expect((plan as unknown as { body: string }).body, "word for word").toContain(goal);
+    await Promise.all([client.call("job.push_check", { id }), client.call("job.push_check", { id })]);
+    expect(asked()).toBe(3);
+
+    const push = (over: Record<string, unknown> = {}) => phone.call("job.push", { id, token: plan.token, pin: PIN, ...over });
+    expect(await no(push())).toEqual({ code: "pin_missing" });
+    await expect(phone.call("phone.set", { pin: PIN })).rejects.toMatchObject({ code: -32011 });
+    expect(await client.call("phone.set", { pin: PIN })).toMatchObject({ pin: "set" });
+    expect(await no(client.call("phone.set", { pin: "111111" }))).toBeUndefined();
+    for (const pin of [undefined, "", "abc", 314159]) expect(await no(push({ pin })), String(pin)).toEqual({ code: "pin_format" });
+    // The PIN comes first: without it nobody learns whether there is such a job.
+    expect(await no(push({ pin: WRONG, id: "nope", token: undefined }))).toEqual({ code: "pin_wrong", left: 4 });
+    expect(await no(push({ id: "nope" }))).toEqual({ code: "no_job" });
+    expect(await no(push({ token: undefined }))).toEqual({ code: "invalid" });
+    expect(await no(push({ token: "x" }))).toEqual({ code: "changed" });
+    expect(await phone.call("job.get", { id })).toMatchObject({ job: { result: { push_error: "changed" } } });
+    await client.call("phone.set", { remove: project });
+    expect(await no(push())).toEqual({ code: "not_allowed" });
+    expect(await no(phone.call("job.push_check", { id }))).toEqual({ code: "not_allowed" });
+    await client.call("phone.set", { allow: root });
+    expect(hub!.state().pulls).toEqual([]);
+
+    // Many at once, and the core started again: five wrong ones, then the right one does not help either.
+    const many = await Promise.all(Array.from({ length: 12 }, () => no(push({ pin: WRONG }))));
+    expect(many.filter((x) => (x as { code: string }).code === "pin_wrong")).toHaveLength(4);
+    expect(await no(push())).toEqual({ code: "pin_locked" });
+    await c.jobs.shutdown();
+    const next = open();
+    phone = phoneOf(next);
+    expect(await no(push())).toEqual({ code: "pin_locked" });
+    expect(await phone.call("job.push_check", { id })).toMatchObject({ pin: "locked" });
+    const [a, b] = memoryPair();
+    next.server.attach(b);
+    const studio = new RpcClient(a);
+    expect(await studio.call("phone.settings")).toMatchObject({ pin: "locked" });
+    await studio.call("phone.set", { pin: PIN });
+    expect(Object.keys(hub!.heads())).toEqual(["refs/heads/main"]);
+
+    const done_ = await push();
+    expect(done_).toEqual({ repo: "acme/shop", branch: `job/${id}`, base: "main", pushed: true, pr: { url: "https://github.com/acme/shop/pull/7", number: 7 } });
+    expect(Object.keys(hub!.heads())).toEqual([`refs/heads/job/${id}`, "refs/heads/main"]);
+    expect(hub!.state().pulls).toMatchObject([{ draft: true, body: (plan as unknown as { body: string }).body }]);
+    expect(await no(push({ pin: WRONG })), "also when all is done").toEqual({ code: "pin_wrong", left: 4 });
+    expect(await push()).toEqual(done_);
+    expect(hub!.state().pulls).toHaveLength(1);
+    const got = await phone.call("job.get", { id });
+    expect(got).toMatchObject({ job: { result: { push: done_ } } });
+    expect(JSON.stringify(got)).not.toMatch(/"push_error"|"pushing"/);
+
+    await vi.waitFor(() => expect(readFileSync(path.join(f.dataDir, "audit.jsonl"), "utf8")).toContain('"step":"pull_request"'));
+    const audit = readFileSync(path.join(f.dataDir, "audit.jsonl"), "utf8");
+    const pins = audit.split("\n").filter((l) => l.includes('"phone.pin"')).map((l) => (JSON.parse(l) as { detail: unknown }).detail);
+    expect(pins, "one line for each wrong try, none for a locked one").toEqual([{ result: "wrong", left: 4 }, ...[4, 3, 2, 1].map((left) => ({ result: "wrong", left })), { result: "locked" }, { result: "wrong", left: 4 }]);
+    expect(audit).toContain('"kind":"remote","detail":{"method":"job.push"');
+    for (const file of ["audit.jsonl", "phone.json", `jobs/${id}/job.json`, `jobs/${id}/events.jsonl`]) for (const pin of [PIN, WRONG]) expect(readFileSync(path.join(f.dataDir, file), "utf8"), file).not.toContain(pin);
+    await next.jobs.shutdown();
   });
 
   it("stops a running job for the phone", async () => {

@@ -12,6 +12,8 @@ export class RpcError extends Error {
     readonly code: number,
     /** The core's word for why (`PhoneErrorCode` of packages/protocol). */
     readonly reason?: string,
+    /** With `pin_wrong`: tries that are left. */
+    readonly left?: number,
   ) {
     super(message);
   }
@@ -189,7 +191,7 @@ export class RemoteClient {
   }
 
   private receive(data: string): void {
-    let msg: { id?: number | null; result?: unknown; error?: { code: number; message: string; data?: { code?: unknown } }; method?: string; params?: unknown };
+    let msg: { id?: number | null; result?: unknown; error?: { code: number; message: string; data?: { code?: unknown; left?: unknown } }; method?: string; params?: unknown };
     try {
       msg = JSON.parse(data);
     } catch {
@@ -203,8 +205,8 @@ export class RemoteClient {
     const p = this.pending.get(msg.id);
     if (!p) return;
     this.pending.delete(msg.id);
-    const reason = msg.error?.data?.code;
-    if (msg.error) p.reject(new RpcError(msg.error.message, msg.error.code, typeof reason === "string" ? reason : undefined));
+    const { code: reason, left } = msg.error?.data ?? {};
+    if (msg.error) p.reject(new RpcError(msg.error.message, msg.error.code, typeof reason === "string" ? reason : undefined, typeof left === "number" ? left : undefined));
     else p.resolve(msg.result);
   }
 

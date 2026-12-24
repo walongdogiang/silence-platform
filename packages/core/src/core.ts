@@ -26,7 +26,7 @@ import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
 import type { Effort } from "./backends/types.js";
 import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
-import { phoneCheck, phoneDiff, phoneError, phoneJob, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
+import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
 import { inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
@@ -305,6 +305,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const projects = await phone.projects();
     return jobs.is(id, (job) => projects.some((x) => inProject(job, x)));
   };
+  const askPin = async (pin: unknown): Promise<void> => {
+    const tried = await phone.tryPin(pin);
+    if ("ok" in tried) return;
+    // One line for each wrong try; a locked PIN is not tried any more.
+    if (tried.code === "pin_wrong" || (tried.code === "pin_locked" && tried.now)) {
+      void audit.append({ session: "", kind: "phone.pin", detail: tried.code === "pin_wrong" ? { result: "wrong", left: tried.left } : { result: "locked" } }).catch(() => undefined);
+    }
+    throw new RpcFailure(ErrorCodes.InvalidRequest, "the PIN was not accepted", { code: tried.code, ...(tried.code === "pin_wrong" ? { left: tried.left } : {}) });
+  };
   /** Model and effort of a job from the phone: those of the last job there. Its record has Claude's own names; the lists of Studio do not. */
   const pickFor = (x: PhoneProject): Pick<JobRecord, "model" | "effort"> => {
     const { model, effort } = jobs.latest((job) => inProject(job, x)) ?? {};
@@ -379,9 +388,27 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       return { ok: true };
     }, true),
   );
-  // To GitHub, and only for the user at this PC (T-280.6): first what would go there, then the push of just that.
-  server.register("job.push_check", (p, ctx) => jobCall(ctx, () => jobs.pushCheck(jobId(p))));
-  server.register("job.push", (p, ctx) => jobCall(ctx, () => jobs.push(jobId(p), text(params(p).token, "token"))));
+  // To GitHub (T-280.6): first what would go there, then the push of just that. The phone does it in allowed projects, with
+  // the PIN of the user every time, and not everything (T-280.14, `publish.ts`).
+  server.register("job.push_check", (p, ctx) =>
+    jobCall(ctx, async () => {
+      const id = jobId(p);
+      if (ctx.origin !== "remote") return jobs.pushCheck(id);
+      if (!(await isAllowed(id))) throw notAllowed();
+      return phonePlan(await jobs.pushCheck(id, { phone: true }), (await phone.view()).pin);
+    }, true),
+  );
+  server.register("job.push", (p, ctx) =>
+    jobCall(ctx, async () => {
+      const { id, token, pin } = params(p);
+      if (ctx.origin !== "remote") return jobs.push(text(id, "id"), text(token, "token"));
+      await askPin(pin); // before anything else: without it the answers tell nothing
+      if (!(await isAllowed(text(id, "id")))) throw notAllowed();
+      const wanted = text(token, "token");
+      remoteAudit("job.push", id);
+      return phonePush(await jobs.push(text(id, "id"), wanted, { phone: true }));
+    }, true),
+  );
   server.register("job.discard", (p, ctx) =>
     jobCall(ctx, async () => {
       return { ok: true, ...(await jobs.discard(jobId(p), params(p).leftovers_only === true)) };
@@ -529,7 +556,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   server.register("phone.set", async (p, ctx) => {
     localOnly(ctx);
-    const { chats, allow, remove, reset } = params(p);
+    const { chats, allow, remove, reset, pin } = params(p);
     const note = (detail: Record<string, unknown>) => void audit.append({ session: "", kind: "phone.set", detail }).catch(() => undefined);
     try {
       if (reset === true) {
@@ -544,6 +571,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       if (remove !== undefined) {
         await phone.remove(text(remove, "remove"));
         note({ remove });
+      }
+      if (pin !== undefined) {
+        await phone.setPin(pin);
+        note({ new_pin: true });
       }
     } catch (e) {
       throw e instanceof RpcFailure ? e : new RpcFailure(ErrorCodes.InvalidRequest, e instanceof Error ? e.message : String(e));

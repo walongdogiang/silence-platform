@@ -1,5 +1,5 @@
 ---
-description: App điện thoại (PWA, T-015) — cài một lần (Tailscale), ghép mã, chat, giao, trả lời, xem và dừng việc vắng mặt, thông báo đẩy; lõi phát trên cổng điều khiển từ xa; giới hạn.
+description: App điện thoại (PWA, T-015) — cài (Tailscale), ghép mã, chat; giao, trả lời, xem, dừng việc vắng mặt, đẩy lên GitHub bằng PIN; thông báo đẩy; lõi phát trên cổng điều khiển từ xa; giới hạn.
 type: spec
 code:
   - apps/studio/src/remote
@@ -36,7 +36,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
   - **Phone address**: địa chỉ điện thoại mở (tên `tailscale serve`), lưu ở `localStorage` `silence.remote.base`, chỉ nhận http(s) không user:pass, query hay `#`.
   - **New pairing code**: bấm hai lần (lần hai: "Disconnect the paired phone and make a new code?") → `remote.set {enabled:true, rotate:true}`.
   - Lần bật đầu tiên hoặc mã mới: hàng **Pair your phone** hiện link `<địa chỉ>/#k=<mã>` (chưa có địa chỉ thì chỉ có mã), nút **Copy link** / **Copy code** / **Hide**. Có địa chỉ thì kèm mã QR của link (T-189, `PairingQr.tsx`, thư viện `qrcode-generator`, mức sửa lỗi M, vẽ bằng SVG đen trên nền trắng dù theme tối) để quét bằng camera điện thoại. Mã chỉ nằm trong state của mục này, đóng Settings là mất; muốn ghép lại thì tạo mã mới.
-  - **Jobs from the phone** và **Messages to chats** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
+  - **Jobs from the phone**, **Messages to chats** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
 - Link ghép `<địa chỉ>/#k=<token>`: app lưu token vào `localStorage` của origin đó rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`).
 - Không có token → màn **Pair**: dán cả link hoặc chỉ mã. iOS: app đã "Add to Home Screen" có kho lưu riêng với Safari, nên dán mã trong app là đường chính.
 - Token sai (vd Studio vừa tạo mã mới): WebSocket bị từ chối 2 lần liền trong khi trang vẫn tải được `manifest.webmanifest` → xoá token, về màn Pair với dòng "The computer refused the last code…". Lõi tắt (không tải được trang) thì chỉ thử lại.
@@ -46,9 +46,10 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 
 User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json` (`packages/core/src/phone/settings.ts`, RPC `phone.settings`, `phone.set`, chỉ Studio gọi được):
 
-- **Jobs from the phone:** danh sách dự án được giao việc và trả lời AI từ điện thoại. Nút **Allow «dự án đang mở»**; mỗi repo git một dòng, các worktree của nó tính chung. Bỏ dòng thì cả giao lẫn trả lời đều hết; xem và dừng việc thì luôn được.
+- **Jobs from the phone:** danh sách dự án được giao việc và trả lời AI từ điện thoại. Nút **Allow «dự án đang mở»**; mỗi repo git một dòng, các worktree của nó tính chung. Bỏ dòng thì giao, trả lời và đẩy lên GitHub đều hết; xem và dừng việc thì luôn được.
 - **Messages to chats:** nhắn và trả lời câu hỏi trong chat thường. Mặc định bật (user chọn 2026-12-24), cho phép dự án không đổi nó. Tắt thì app ẩn ô nhập, thẻ câu hỏi chỉ để đọc; xem và **Stop** vẫn được. App hỏi lại (`core.info`) mỗi khi nối lại, hiện lại hay mở chat.
-- File hỏng: không dự án nào, không nhắn được, không bị ghi đè. Settings nói rõ và có **Reset**; reset xong thì nhắn chat vẫn tắt.
+- **PIN for GitHub** (T-280.14): 6–12 chữ số, không nhận dãy một chữ số hay dãy liên tiếp. Chưa đặt thì điện thoại không đẩy được gì. Sai 5 lần thì khoá, hàng này nói rõ; đặt PIN mới là mở. Lúc gõ thì đọc được (đây là máy của user, gõ nhầm chỉ lộ ra trên điện thoại), lưu xong thì không xem lại được.
+- File hỏng: không dự án nào, không nhắn được, không PIN, không bị ghi đè. Settings nói rõ và có **Reset**; reset xong thì nhắn chat vẫn tắt, PIN phải đặt lại.
 
 ## Danh sách chat
 
@@ -68,9 +69,20 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 - **Việc tạm dừng:** AI hỏi thì có ô trả lời và **Answer and continue**; còn lại **Continue**; cả hai có **End…** (hỏi lại một lần). Câu trả lời đi kèm lần hỏi đang thấy, nên không rơi nhầm vào câu hỏi sau. Hết đăng nhập Claude thì phải đăng nhập ở máy tính trước.
 - **Bản nháp** (`drafts.ts`, `localStorage`): đề bài theo dự án, câu trả lời theo lần hỏi; còn nguyên khi iPhone đóng app nền.
 - Lõi trả lỗi bằng **mã**, câu chữ ở `jobErrors.ts`: câu của lõi có tên thư mục trên máy.
-- Không có: tạo nhánh, mở PR (T-280.14), bỏ việc (làm ở Studio). Việc **Needs you** đã kết thúc hẳn: app chỉ người dùng về Studio → **Use as new job**.
+- Không có: tạo nhánh, bỏ việc (làm ở Studio). Việc **Needs you** đã kết thúc hẳn: app chỉ người dùng về Studio → **Use as new job**.
 - Đang chờ hạn mức của Claude, chờ mạng hay Claude quá tải (T-280.11): cùng câu với Studio, có giờ hạn mức có lại hoặc giờ thử lại; vẫn dừng được.
 - **Che bí mật** (`packages/core/src/jobs/phone.ts`): lõi chỉ gửi các field đã chọn (không có tài khoản Claude, thư mục, ref), mọi chuỗi qua bộ che rộng hơn bộ của nhật ký, diff che theo từng dòng nên số dòng không đổi. File có tên trong `secret_patterns` (`.env`, `*.pem`…) không gửi diff. Còn hở: mật khẩu không theo mẫu nào (`const p = "abc"`).
+
+### Đẩy lên GitHub (`JobPush.tsx`, T-280.14)
+
+Thẻ **GitHub** ở đầu kết quả, khi việc đã kết thúc hẳn. Lõi chặn gì và vì sao: [security/permissions.md](../security/permissions.md) → Việc vắng mặt.
+
+1. **Open draft PR…** gọi `job.push_check`, chưa gửi gì. Thứ tự và câu chữ như Studio ([jobs.md](jobs.md) → Đẩy lên GitHub): repo (nhãn **công khai**), nhánh, nhánh đích, commit PR hiện thêm, chữ của PR **nguyên văn**, workflow có thể chạy ngay. Thêm một câu cố định: chỗ diff trên app hiện `[REDACTED]` và file app không hiện được vẫn lên GitHub nguyên văn.
+2. Chỉ duyệt được ở Studio, app nói vì sao và kể tên: commit của user chưa ở GitHub, file tự chạy, quá 300 file. Có chữ giống mật khẩu, không nối được GitHub… thì như Studio, có **Check again**.
+3. Ô **PIN from Studio**: bàn phím số, chữ bị che, không phải ô mật khẩu để điện thoại không mời lưu. Hỏi mỗi lần, gửi xong là xoá khỏi ô, không lưu ở điện thoại. Sai thì nói còn mấy lần; khoá hay chưa đặt thì chỉ về Studio, không có ô.
+4. Đẩy xong hay hỏng, thẻ đọc từ hồ sơ việc nên mất kết nối giữa chừng vẫn biết. Năm trạng thái, xét theo thứ tự: đang đẩy (`pushing`, hỏi lại mỗi 5 giây) · xong, có link PR · nhánh đã lên mà chưa có PR · hỏng, vì sao (`push_error`) · không rõ (lõi tắt giữa chừng: có `push` mà không gì khác) → **Look again**, lần xem đó hỏi GitHub.
+
+Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộn: app không nói "chưa đẩy gì", mà hỏi lại mỗi 5 giây trong một phút. Đẩy hỏng thì lý do nguyên văn của git và GitHub nằm ở **What the AI said and did**, đã che; lần xem hỏng thì phải xem ở Studio.
 
 ## Thông báo
 
@@ -109,4 +121,4 @@ Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/re
 
 ## Chưa có
 
-Duyệt quyền (T-016), đẩy kết quả lên GitHub (T-280.14), xem file (T-188), gửi ảnh, đổi AI/chế độ, tạo chat mới.
+Duyệt quyền (T-016), xem file (T-188), gửi ảnh, đổi AI/chế độ, tạo chat mới.

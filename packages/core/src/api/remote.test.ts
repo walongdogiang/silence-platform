@@ -412,7 +412,7 @@ describe("phone support in the core (T-015)", () => {
     const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
     const r = await remoteClient(port, token);
     for (const m of ["phone.settings", "phone.set"]) expect(await code(r.client.call(m, { chats: true })), m).toBe(NOT_ALLOWED);
-    expect(await t.local.call("phone.set", { chats: false })).toEqual({ projects: [], chats: false });
+    expect(await t.local.call("phone.set", { chats: false })).toEqual({ projects: [], chats: false, pin: "none" });
     expect(await r.client.call("core.info")).toMatchObject({ chats: false });
     for (const [m, p] of [["session.prompt", { text: "hi" }], ["session.answer", { request_id: "q", cancel: true }]] as const) {
       await expect(r.client.call(m, { session_id, ...p }), m).rejects.toMatchObject({ code: NOT_ALLOWED, data: { code: "chats_off" } });
@@ -427,7 +427,7 @@ describe("phone support in the core (T-015)", () => {
     // Damaged: nobody knows what the user chose.
     const again = setup();
     writeFileSync(path.join(again.dataDir, "phone.json"), "{");
-    expect(await again.local.call("phone.settings")).toEqual({ projects: [], chats: false, broken: true });
+    expect(await again.local.call("phone.settings")).toEqual({ projects: [], chats: false, pin: "none", broken: true });
   });
 
   it("core.info tells a remote client only the version and what it may do", async () => {

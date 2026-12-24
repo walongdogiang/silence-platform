@@ -153,6 +153,23 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     await expect(chats, "allowing a project leaves it as it was").toBeChecked();
     await win.screenshot({ path: info.outputPath("settings-phone.png"), animations: "disabled" });
 
+    // The PIN (T-280.14): the real core keeps it, and locks it.
+    const row = dialog.locator('[data-setting="phone-pin"]');
+    await expect(row).toContainText("Not set, so the phone cannot push anything.");
+    const field = row.getByLabel("PIN for GitHub");
+    await expect(row.getByRole("button", { name: "Set PIN" })).toBeDisabled();
+    await field.fill("123456");
+    await row.getByRole("button", { name: "Set PIN" }).click();
+    await expect(row.getByRole("alert")).toContainText("too easy to guess");
+    await row.scrollIntoViewIfNeeded();
+    await win.screenshot({ path: info.outputPath("settings-pin-easy.png"), animations: "disabled" });
+    await field.fill("314159");
+    await field.press("Enter");
+    await expect(row.getByRole("status")).toHaveText("PIN saved.");
+    await expect(field).toHaveValue("");
+    await expect(row.getByRole("button", { name: "Change PIN" })).toBeVisible();
+    await win.screenshot({ path: info.outputPath("settings-pin-set.png"), animations: "disabled" });
+
     const { page } = await openPhone(studio, PORT);
     await page.getByRole("button", { name: "New job" }).click();
     await expect(page.locator(".field strong")).toHaveText((await project.locator("strong").textContent()) ?? "");

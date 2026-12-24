@@ -733,3 +733,21 @@ button.plain {
 .job-form {
   padding-bottom: 24px;
 }
+
+/* ---- A result to GitHub (T-280.14) ---- */
+.push a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.push dd {
+  overflow-wrap: anywhere;
+}
+.push ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+/* Hidden like a password, without being one for the phone's password store. */
+.pin {
+  -webkit-text-security: disc;
+  letter-spacing: 0.3em;
+}

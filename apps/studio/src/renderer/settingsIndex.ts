@@ -92,6 +92,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "phone-address", section: "phone", label: "phone.address", desc: "phone.address.desc", keywords: "phone tailscale serve url address" },
   { id: "phone-jobs", section: "phone", label: "phone.jobs", desc: "phone.jobs.desc", keywords: "phone away jobs project allow sandbox" },
   { id: "phone-chats", section: "phone", label: "phone.chats", desc: "phone.chats.desc", keywords: "phone chat message prompt off" },
+  { id: "phone-pin", section: "phone", label: "phone.pin", desc: "phone.pin.desc", keywords: "phone pin github push pull request lock unlock" },
   { id: "phone-pair", section: "phone", label: "phone.pair", desc: "phone.pair.desc", keywords: "phone pair token code link" },
   { id: "data-retention", section: "data", label: "data.retention", desc: "data.retention.desc", keywords: "history retention delete days" },
   { id: "data-clear", section: "data", label: "data.clear", desc: "data.clear.desc", keywords: "clear delete history privacy" },

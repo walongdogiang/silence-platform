@@ -1,7 +1,8 @@
 // What the user lets the phone do beyond looking (T-280.7, docs/frontend/phone.md): the projects it may give away jobs
-// in, and whether it may write in chats. `<dataDir>/phone.json`, next to `remote.json`; changed in Studio only.
+// in, whether it may write in chats, and the PIN it needs to push a result to GitHub (T-280.14). `<dataDir>/phone.json`, next
+// to `remote.json`; changed in Studio only.
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { projectName } from "../sessions/personal.js";
@@ -17,18 +18,40 @@ export interface PhoneProject {
   git_dir: string;
 }
 
+/** `wrong`: tries since the last right one. Hex. */
+interface StoredPin {
+  salt: string;
+  hash: string;
+  wrong: number;
+}
+
 interface Stored {
   projects: PhoneProject[];
   /** Not there: never chosen, so as before there was a switch. */
   chats?: boolean;
+  pin?: StoredPin;
 }
+
+/** `locked`: too many wrong tries; only a new PIN, set in Studio, ends that. */
+export type PhonePinState = "none" | "set" | "locked";
+export type PinTry = { ok: true } | { code: "pin_missing" | "pin_format" } | { code: "pin_wrong"; left: number } | { code: "pin_locked"; /** This try was the last one. */ now?: true };
 
 export interface PhoneSettingsView {
   projects: Array<Pick<PhoneProject, "id" | "name" | "folder">>;
   chats: boolean;
+  pin: PhonePinState;
   /** The file is there but cannot be read: nothing is allowed until it can be, or until `reset`. */
   broken?: true;
 }
+
+/** Wrong tries until the PIN is locked. */
+const PIN_TRIES = 5;
+const PIN = /^[0-9]{6,12}$/;
+const pinState = (s: Stored | null): PhonePinState => (!s?.pin ? "none" : s.pin.wrong >= PIN_TRIES ? "locked" : "set");
+const pinHash = (pin: string, salt: string) =>
+  new Promise<Buffer>((resolve, reject) => scrypt(pin, Buffer.from(salt, "hex"), 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (err, key) => (err ? reject(err) : resolve(key))));
+/** `111111`, `123456`, `987654`, `7890123`. */
+const easyPin = (pin: string) => [0, 1, 9].some((step) => [...pin].every((d, i) => i === 0 || (Number(d) - Number(pin[i - 1]) + 10) % 10 === step));
 
 const READS = 4;
 const READ_AGAIN_MS = 60;
@@ -44,11 +67,18 @@ const git = (cwd: string, args: string[]) =>
   });
 
 function parse(text: string): Stored {
-  const raw = JSON.parse(text) as { projects?: unknown; chats?: unknown };
+  const raw = JSON.parse(text) as { projects?: unknown; chats?: unknown; pin?: unknown };
   const isProject = (p: unknown): p is PhoneProject => typeof p === "object" && p !== null && ["id", "name", "folder", "root", "git_dir"].every((k) => typeof (p as Record<string, unknown>)[k] === "string" && (p as Record<string, unknown>)[k] !== "");
-  if (!Array.isArray(raw.projects) || !raw.projects.every(isProject) || (raw.chats !== undefined && typeof raw.chats !== "boolean")) throw new Error("not the settings of the phone");
-  return { projects: raw.projects, ...(raw.chats === undefined ? {} : { chats: raw.chats }) };
+  const isPin = (p: unknown): p is StoredPin => {
+    const { salt, hash, wrong } = (p ?? {}) as Partial<Record<keyof StoredPin, unknown>>;
+    return typeof salt === "string" && /^[0-9a-f]{32}$/.test(salt) && typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) && Number.isInteger(wrong) && (wrong as number) >= 0;
+  };
+  const { projects, chats, pin } = raw;
+  if (!Array.isArray(projects) || !projects.every(isProject) || (chats !== undefined && typeof chats !== "boolean") || (pin !== undefined && !isPin(pin))) throw new Error("not the settings of the phone");
+  return { projects, ...(chats === undefined ? {} : { chats }), ...(pin === undefined ? {} : { pin }) };
 }
+
+const UNREADABLE = "the settings of the phone cannot be read. Reset them first";
 
 export class PhoneSettings {
   private readonly file: string;
@@ -63,8 +93,8 @@ export class PhoneSettings {
   view(): Promise<PhoneSettingsView> {
     return this.with(async () => {
       const s = await this.read();
-      if (!s) return { projects: [], chats: false, broken: true };
-      return { projects: s.projects.map(({ id, name, folder }) => ({ id, name, folder })), chats: s.chats ?? true };
+      if (!s) return { projects: [], chats: false, pin: "none", broken: true };
+      return { projects: s.projects.map(({ id, name, folder }) => ({ id, name, folder })), chats: s.chats ?? true, pin: pinState(s) };
     });
   }
 
@@ -83,6 +113,40 @@ export class PhoneSettings {
 
   setChats(chats: boolean): Promise<void> {
     return this.change((s) => ({ ...s, chats }));
+  }
+
+  /** A new PIN; it also ends a lock. What it may not be is said without repeating it. */
+  setPin(pin: unknown): Promise<void> {
+    return this.with(async () => {
+      if (typeof pin !== "string" || !PIN.test(pin)) throw new Error("a PIN has 6 to 12 digits and nothing else");
+      if (easyPin(pin)) throw new Error("this PIN is too easy to guess: do not repeat one digit or count up or down");
+      const s = await this.read();
+      if (!s) throw new Error(UNREADABLE);
+      const salt = randomBytes(16).toString("hex");
+      await this.save({ ...s, pin: { salt, hash: (await pinHash(pin, salt)).toString("hex"), wrong: 0 } });
+    });
+  }
+
+  /**
+   * One try, one at a time. It is counted on the disk before anything is compared: many tries at once, or ending the core in
+   * the middle, give no more than five. Throws when it could not be counted.
+   */
+  tryPin(pin: unknown): Promise<PinTry> {
+    return this.with(async () => {
+      const s = await this.read();
+      if (!s?.pin) return { code: "pin_missing" };
+      if (pinState(s) === "locked") return { code: "pin_locked" };
+      if (typeof pin !== "string" || !PIN.test(pin)) return { code: "pin_format" };
+      const { salt, hash } = s.pin;
+      const wrong = s.pin.wrong + 1;
+      await this.save({ ...s, pin: { salt, hash, wrong } });
+      if (timingSafeEqual(await pinHash(pin, salt), Buffer.from(hash, "hex"))) {
+        const right: Stored = { ...s, pin: { salt, hash, wrong: 0 } };
+        await this.save(right).catch(() => void (this.state = right)); // the disk keeps one try too many: no reason to refuse
+        return { ok: true };
+      }
+      return wrong >= PIN_TRIES ? { code: "pin_locked", now: true } : { code: "pin_wrong", left: PIN_TRIES - wrong };
+    });
   }
 
   /** Allow the project of a folder. One line for each repository: allowed from another worktree, that one takes its place. */
@@ -117,7 +181,7 @@ export class PhoneSettings {
   private change(to: (s: Stored) => Stored): Promise<void> {
     return this.with(async () => {
       const s = await this.read();
-      if (!s) throw new Error("the settings of the phone cannot be read. Reset them first");
+      if (!s) throw new Error(UNREADABLE);
       await this.save(to(s));
     });
   }

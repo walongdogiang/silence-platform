@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { phoneCheck, phoneDiff, phoneError, phoneJob, phoneSummary, phoneText } from "./phone.js";
+import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phoneSummary, phoneText } from "./phone.js";
+import { PushError } from "./publish.js";
 import { RpcFailure } from "../api/jsonrpc.js";
 import { JobError, JobRefused } from "./runner.js";
 import type { JobRecord, JobSummary } from "./types.js";
@@ -141,5 +142,28 @@ describe("phoneJob", () => {
     expect(phoneSummary({ ...rest, checks: "passed", result: { ref: "r", commit: "c", finished: true, files: 2 } } as JobSummary)).toEqual({
       id: "j1", project: "shop", title: "Use [REDACTED]", state: "needs_you", step: "cleaning", reason: "question", created_at: rec.created_at, ended_at: rec.ended_at, checks: "passed", result: { finished: true, files: 2 },
     });
+  });
+});
+
+describe("a push for the phone (T-280.14)", () => {
+  const sha = "0123456789abcdef".repeat(3).slice(0, 40);
+  const plan = { ready: true, repo: "acme/shop", public: true, branch: "job/x", base: "main", unpushed: [], more: 0, runs: [], secrets: [], title: "Use token: undefined", body: "password: getPassword()", token: "ab".repeat(32) };
+
+  it("shows the text of the pull request word for word, and only when it may go out", () => {
+    expect(phonePlan(plan, "set")).toEqual({ ...plan, pin: "set" });
+    const bad = phonePlan({ ...plan, ready: false, token: undefined, problem: { code: "offline", message: "C:\\Users\\me" } }, "locked");
+    expect(bad).toMatchObject({ ready: false, problem: "offline", pin: "locked" });
+    expect(JSON.stringify(bad)).not.toMatch(/title|body|token|Users/);
+  });
+
+  it("masks the rest, but not a commit", () => {
+    const got = phonePlan({ ...plan, ready: false, problem: { code: "secrets", message: "" }, unpushed: [{ commit: sha, title: `password=${PW}`, date: "d" }], runs: [`scripts/token=${PW}`], secrets: [{ file: `a/password=${PW}`, line: 3, commit: sha, kind: "API key" }] }, "none");
+    expect(got.unpushed).toEqual([{ commit: sha, title: "[REDACTED]", date: "d" }]);
+    expect(got.secrets).toEqual([{ file: "a/[REDACTED]", line: 3, commit: sha, kind: "API key" }]);
+    expect(JSON.stringify(got)).not.toContain(PW);
+  });
+
+  it("says no with a code", () => {
+    expect(phoneError(new PushError("push_failed", "C:\\Users\\me"))).toMatchObject({ message: "see Studio on the computer", data: { code: "push_failed" } });
   });
 });
