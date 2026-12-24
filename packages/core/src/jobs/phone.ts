@@ -42,8 +42,8 @@ function phoneValue<T>(v: T): T {
   return v;
 }
 
-export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing" | "wait" | "paused"> & { result?: { finished: boolean; files: number } };
-export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & {
+export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "cli" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing" | "wait" | "paused"> & { result?: { finished: boolean; files: number } };
+export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "cli" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & {
   checks?: Pick<NonNullable<JobRecord["checks"]>, "state" | "stale" | "results" | "changed">;
   /** `files`: the first ones of `total`; the place in the list is the `index` of `job.diff`. */
   result?: Pick<NonNullable<JobRecord["result"]>, "finished" | "files" | "ignored" | "branch" | "push" | "push_error"> & { total: number };
@@ -56,7 +56,7 @@ function pick<T extends object, K extends keyof T>(from: T, ...keys: K[]): Pick<
 
 export function phoneSummary(j: JobSummary): PhoneJobSummary {
   return phoneValue({
-    ...pick(j, "id", "project", "title", "state", "step", "reason", "created_at", "ended_at", "checks", "in_sandbox", "rescuing", "wait", "paused"),
+    ...pick(j, "id", "project", "title", "cli", "state", "step", "reason", "created_at", "ended_at", "checks", "in_sandbox", "rescuing", "wait", "paused"),
     ...(j.result ? { result: pick(j.result, "finished", "files") } : {}),
   });
 }
@@ -81,7 +81,7 @@ export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: Watch
   const here = (text: string) => [j.root, j.git_dir].reduce<string>((t, dir) => (dir ? t.replaceAll(dir, j.project).replaceAll(dir.replaceAll("\\", "/"), j.project) : t), text);
   const { checks, result } = j;
   const job: PhoneJob = {
-    ...pick(j, "id", "project", "title", "goal", "criteria", "model", "effort", "state", "step", "reason", "detail", "summary", "created_at", "ended_at", "in_sandbox", "refused", "wait", "paused"),
+    ...pick(j, "id", "project", "title", "goal", "criteria", "cli", "model", "effort", "state", "step", "reason", "detail", "summary", "created_at", "ended_at", "in_sandbox", "refused", "wait", "paused"),
     ...(checks ? { checks: pick(checks, "state", "stale", "results", "changed") } : {}),
     ...(result ? { result: { ...pick(result, "finished", "ignored", "branch", "push_error"), files: result.files.slice(0, PHONE_FILES), total: result.files.length } } : {}),
   };

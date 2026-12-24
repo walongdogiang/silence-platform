@@ -1,7 +1,8 @@
 // What the screens say about an away job (T-280.9). Pure, no React and no Studio window: the phone app shows the same
 // sentences (T-280.10).
 import type { MsgKey, T } from "./i18n";
-import type { JobChecks, JobEvent, JobReason, JobRecord, JobState, JobSummary, JobWait } from "./types";
+import { cliName } from "./reviewView";
+import type { JobChecks, JobCli, JobEvent, JobReason, JobRecord, JobState, JobSummary, JobWait } from "./types";
 
 export type JobTone = "running" | "ok" | "you" | "bad" | "quiet";
 
@@ -13,24 +14,29 @@ const TONE: Record<JobState, JobTone> = { running: "running", done: "ok", needs_
 
 export const jobTone = (j: { state: JobState }): JobTone => TONE[j.state];
 
+/** The AIs a job can be given to; the first one unless the user picks. */
+export const JOB_CLIS: readonly JobCli[] = ["claude", "codex"];
+/** "Claude": the AI of a job. */
+export const jobAi = (j: { cli?: JobCli }): string => cliName(j.cli ?? "claude");
+
 /** A few words for a list: the step while it runs, else how it ended. */
-export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing" | "wait">, t: T): string {
-  if (jobWaits(j) && j.wait) return t(`jobs.waiting.${j.wait.why ?? "quota"}`);
+export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing" | "wait"> & { cli?: JobCli }, t: T): string {
+  if (jobWaits(j) && j.wait) return t(`jobs.waiting.${j.wait.why ?? "quota"}`, { ai: jobAi(j) });
   if (j.state === "running") return t(`jobs.step.${j.step}` as MsgKey);
   if (j.rescuing) return t("jobs.rescuing");
   return t(`jobs.state.${j.state}` as MsgKey);
 }
 
-/** It runs, but only waits for Claude: its usage limit (T-280.4), or an outage (T-280.11). */
+/** It runs, but only waits for its AI: its usage limit (T-280.4), or an outage (T-280.11). */
 export const jobWaits = (j: Pick<JobSummary, "state" | "step">): boolean => j.state === "running" && j.step === "waiting";
 
 const PAUSED = ["question", "quota", "network", "overloaded", "auth", "core_stopped"] as const;
 
 /** The sentence on top of a job that is over, or paused. */
-export function jobHeadline(j: Pick<JobRecord, "state" | "reason" | "paused"> & { checks?: JobChecks | JobSummary["checks"] }, t: T): string {
-  if (j.paused) return t(`jobs.paused.${PAUSED.find((r) => r === j.reason) ?? "other"}`);
+export function jobHeadline(j: Pick<JobRecord, "state" | "reason" | "paused"> & { cli?: JobCli; checks?: JobChecks | JobSummary["checks"] }, t: T): string {
+  if (j.paused) return t(`jobs.paused.${PAUSED.find((r) => r === j.reason) ?? "other"}`, { ai: jobAi(j) });
   if (j.state === "done") return t((typeof j.checks === "string" ? j.checks : j.checks?.state) === "passed" ? "jobs.end.done" : "jobs.end.unchecked");
-  return t(`jobs.end.${j.reason ?? ("internal" satisfies JobReason)}` as MsgKey);
+  return t(`jobs.end.${j.reason ?? ("internal" satisfies JobReason)}` as MsgKey, { ai: jobAi(j) });
 }
 
 /** What 5ilence's own checks say about the result as it is. */
@@ -55,13 +61,14 @@ export function jobDay(iso: string): string {
 }
 
 /** What a waiting job waits for, and until when. */
-export function waitText(w: JobWait, now: number, t: T): string {
+export function waitText(w: JobWait, job: { cli?: JobCli }, now: number, t: T): string {
+  const ai = jobAi(job);
   const retry = clockTime(w.retry_at, now);
-  if (w.why) return t(`jobs.wait.${w.why}`, { retry });
-  if (!w.until) return t("jobs.wait.unknown", { retry });
+  if (w.why) return t(`jobs.wait.${w.why}`, { ai, retry });
+  if (!w.until) return t("jobs.wait.unknown", { ai, retry });
   const time = clockTime(w.until, now);
   // Later than the job may wait: it will not go on then.
-  return Date.parse(w.retry_at) < Date.parse(w.until) ? t("jobs.wait.late", { time, retry }) : t("jobs.wait.until", { time });
+  return Date.parse(w.retry_at) < Date.parse(w.until) ? t("jobs.wait.late", { ai, time, retry }) : t("jobs.wait.until", { ai, time });
 }
 
 /** `45s`, `12m`, `1h 05m`. */
@@ -85,7 +92,7 @@ export function branchName(j: { id: string; title: string }): string {
   return `job/${slug || j.id}`;
 }
 
-/** Events for reading: hosts the proxy refused become one entry at the end, they are mostly Claude's own telemetry. */
+/** Events for reading: hosts the proxy refused become one entry at the end, they are mostly the AI's own telemetry. */
 export function readEvents(events: JobEvent[]): { list: JobEvent[]; hosts: string[] } {
   const hosts: string[] = [];
   const list = events.filter((e) => {

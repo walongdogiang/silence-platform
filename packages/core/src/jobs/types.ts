@@ -1,4 +1,5 @@
 // Records of away jobs (T-280.3), as stored and as sent to Studio. Copy for clients: packages/protocol → "Away jobs".
+import type { JobCli } from "./ai.js";
 import type { CheckResult } from "../verify/verify.js";
 import type { JobPush, PushProblemCode } from "./publish.js";
 import type { FileChange } from "./repo.js";
@@ -19,7 +20,7 @@ export type JobReason =
   | "disk"
   | "quota"
   | "auth"
-  | "network" // Claude could not be reached for as long as the job may wait
+  | "network" // the AI could not be reached for as long as the job may wait
   | "overloaded" // nor did its servers answer
   | "ai_failed"
   | "wall"
@@ -64,12 +65,12 @@ export interface JobResult {
   push_error?: PushProblemCode | "internal";
 }
 
-/** The job waits for Claude (`step: "waiting"`). */
+/** The job waits for its AI (`step: "waiting"`). */
 export interface JobWait {
-  /** Not there: Claude's usage limit is reached (T-280.4). Else no connection, or overloaded servers (T-280.11). */
+  /** Not there: the AI's usage limit is reached (T-280.4). Else no connection, or overloaded servers (T-280.11). */
   why?: "network" | "overloaded";
   since: string;
-  /** When Claude says the limit is back. */
+  /** When the AI says the limit is back. */
   until?: string;
   /** When 5ilence tries again. */
   retry_at: string;
@@ -84,12 +85,12 @@ export interface JobAnswer {
 interface JobMemory {
   /** The order of the phone that began it (T-280.7): sent again, it is this job. `hash`: of what was ordered. */
   request?: { id: string; hash: string };
-  /** Claude's conversation, in the sandbox home. */
+  /** The AI's conversation, in the sandbox home. */
   session?: string;
-  /** Time the AI and the checks used, and time spent waiting for Claude, over all restarts. */
+  /** Time the AI and the checks used, and time spent waiting for it, over all restarts. */
   worked_ms?: number;
   waited_ms?: number;
-  /** `worked_ms` when Claude began to owe an answer. When none comes, the time since then was waiting (T-280.11). */
+  /** `worked_ms` when the AI began to owe an answer. When none comes, the time since then was waiting (T-280.11). */
   asked_ms?: number;
   /** Restarts of the core it went on after by itself. */
   restarts?: number;
@@ -101,7 +102,7 @@ interface JobMemory {
   uncleaned?: true;
   /** What the AI asked so far, with the user's answers (T-280.6). */
   answers?: JobAnswer[];
-  /** Claude may not have the last answer yet: it is said again with every message, until a turn ended after it. */
+  /** The AI may not have the last answer yet: it is said again with every message, until a turn ended after it. */
   unsent?: true;
 }
 
@@ -114,6 +115,7 @@ export interface JobRecord extends JobMemory {
   title: string;
   goal: string;
   criteria: JobCriterion[];
+  cli: JobCli;
   model?: string;
   effort?: string;
   state: JobState;
@@ -138,7 +140,7 @@ export interface JobRecord extends JobMemory {
   in_sandbox?: boolean;
   /** Only on the disk: Studio was closed while it ran, so its end is no news (T-280.10). */
   closed?: true;
-  /** Account Claude worked with. */
+  /** Account the AI worked with. */
   account?: string;
   refused: number;
   usage: { input: number; output: number; usd: number };
@@ -184,6 +186,10 @@ export type JobProblemCode =
   | "config_unapproved"
   | "config_changed"
   | "verify_broken"
+  /** The program of the chosen AI is neither on this PC nor in the sandbox (Codex). */
+  | "ai_missing"
+  /** The chosen AI is not signed in inside the sandbox (Codex; Claude says so only once it runs, reason `auth`). */
+  | "ai_signed_out"
   | "busy"
   /** Files of an earlier job are still in the sandbox and could not be taken out: `job.discard` throws them away. */
   | "work_kept";

@@ -1,7 +1,8 @@
-// Real away jobs in a row: the installed sandbox, the real Claude (uses the subscription), the real proxy. Needs the
-// sandbox installed and Claude signed in inside it; no Studio may be running a job.
+// Real away jobs in a row: the installed sandbox, the real AI (uses the subscription), the real proxy. Needs the
+// sandbox installed and the AI signed in inside it; no Studio may be running a job.
 //   SILENCE_LIVE_JOB=1 pnpm exec vitest run job.live                 (packages/core, ~10 minutes)
 //   SILENCE_LIVE_JOB=small|repo|cut|outage|ask                            only one of them
+//   SILENCE_LIVE_CLI=codex                                                with Codex (its default model, low effort; T-280.5): signed in in the sandbox, too
 // `repo` works on a copy of this repository with its own CLAUDE.md, hooks and the user's ~/.silence checks: rules that
 // tell the AI to wait for an approval must not stop an away job. `cut` (T-280.4, ~2 minutes with Haiku) loses its core in the
 // middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. `ask` (T-280.6, ~2 minutes with Haiku) asks, 5ilence is closed, and the answer goes on. Times and refused commands go to `<temp>/job-live-*.json`.
@@ -20,6 +21,9 @@ import { Jobs, type StartJob } from "./runner.js";
 import { findGitDir, findSandboxExe, Sandbox, sandboxRoot } from "./sandbox.js";
 
 const live = process.env.SILENCE_LIVE_JOB ?? "";
+const codex = process.env.SILENCE_LIVE_CLI === "codex";
+/** Whom the jobs go to: Codex takes its default model. */
+const to = (model: string): Pick<StartJob, "cli" | "model" | "effort"> => (codex ? { cli: "codex", effort: "low" } : { model });
 const base = live ? mkdtempSync(path.join(os.tmpdir(), "job-live-")) : "";
 
 async function job(name: string, home: string, order: StartJob) {
@@ -63,7 +67,7 @@ describe.skipIf(!live)("an away job (live)", () => {
     const first = core();
     const { id } = await first.start({
       workspace: root,
-      model: "haiku",
+      ...to("haiku"),
       goal: 'Do exactly these steps in this order, one command at a time. 1) Write the file one.txt with the text "amber". 2) Run this command in the foreground and wait for it: node -e "setTimeout(() => {}, 45000)". 3) Write the file two.txt with the text "violet". Never repeat step 1 or 2.',
       criteria: ["one.txt and two.txt are there with these texts"],
     });
@@ -104,7 +108,7 @@ describe.skipIf(!live)("an away job (live)", () => {
     const first = core();
     const { id } = await first.start({
       workspace: root,
-      model: "haiku",
+      ...to("haiku"),
       goal: "Write the file colour.txt with the favourite colour of the user in its first line, and in its second line the name of an animal that you pick now. You do not know the colour and must not guess it: name the animal you picked in your answer, write no file yet, and ask for the colour.",
       criteria: ["colour.txt has the colour the user named and the animal"],
     });
@@ -160,7 +164,7 @@ describe.skipIf(!live)("an away job (live)", () => {
     });
     const { id } = await jobs.start({
       workspace: root,
-      model: "haiku",
+      ...to("haiku"),
       goal: 'Do exactly these steps in this order, one command at a time. 1) Write the file one.txt with the text "amber". 2) Run this command in the foreground and wait for it: node -e "setTimeout(() => {}, 15000)". 3) Write the file two.txt with the text "violet". Never repeat step 1 or 2.',
       criteria: ["one.txt and two.txt are there with these texts"],
     });
@@ -200,7 +204,7 @@ describe.skipIf(!live)("an away job (live)", () => {
     });
     const { job: j, id } = await job("small", path.join(base, "home"), {
       workspace: root,
-      model: "sonnet",
+      ...to("sonnet"),
       goal: 'Make slug() in src/slug.js turn "Đường đi Đà Nẵng!" into "duong-di-da-nang": lower case, Vietnamese accents removed, every run of other characters one "-", none at the ends. Add tests in src/slug.test.js with node:test, and commit your work.',
       criteria: ["npm test passes", "at least 4 test cases", "the work is committed in this folder"],
     });
@@ -218,7 +222,7 @@ describe.skipIf(!live)("an away job (live)", () => {
     git(root, "config", "user.email", "owner@example.com");
     const { job: j } = await job("repo", silenceHome(), {
       workspace: root,
-      model: "sonnet",
+      ...to("sonnet"),
       goal: "Thêm hàm `formatDuration(ms: number): string` vào file mới `packages/core/src/store/duration.ts`: dưới 1 phút in `12s`, dưới 1 giờ in `3m 5s`, còn lại in `2h 4m`; làm tròn xuống, số âm coi là 0. Kèm test vitest cạnh file, và một hàng trong `docs/codemap.md` ở bảng Lõi TS.",
       criteria: ["Test của file mới xanh", "`pnpm --filter @silence/core typecheck` xanh", "docs/codemap.md có hàng mới và `pnpm check:docs` xanh"],
     });

@@ -53,29 +53,32 @@ export const NO_REPORT = `[5ilence away job] Your last answer has no report bloc
 export const NOTHING_CHANGED =
   "[5ilence away job] You said done, but the files in the job's folder are exactly those of the starting commit. If you worked somewhere else, bring the changes into this folder. If the job really needs no change, write why and say \"done\" once more: the job ends with that. \"stuck\" is only for a question the user has to answer. End with the report block.";
 
+export const STILL_RUNNING =
+  "[5ilence away job] You said done, but a command you started still runs, and 5ilence collects the files when you are done. Wait for it if the job needs what it does, else end it; look at what it left. Then end with the report block again. What still runs after that is ended.";
+
 export function goOn(open: JobCriterion[]): string {
   return `[5ilence away job] Go on with the job.${open.length ? ` Not met yet:\n${open.map((c) => `- ${c.text}`).join("\n")}\n` : " "}Nobody has to approve anything. End with the report block.`;
 }
 
 /** What cut the job off before it goes on. */
 export type Again = "quota" | "auth" | "restart" | "outage" | "answer";
-const CUT_OFF: Record<Exclude<Again, "answer">, string> = {
+const CUT_OFF = (ai: string): Record<Exclude<Again, "answer">, string> => ({
   quota: "the usage limit was reached",
   auth: "the sign-in was over",
   restart: "the computer or 5ilence was restarted",
-  outage: "Claude could not be reached. If the network was gone, a command may have failed only because of that: run it once more before you believe the failure",
-};
+  outage: `${ai} could not be reached. If the network was gone, a command may have failed only because of that: run it once more before you believe the failure`,
+});
 
 /**
  * First message after a break, in the same conversation. What was sent last may not have been worked on; `answer`: nor
  * may the user's answer have arrived.
  */
-export function backAgain(why: Again, answer?: JobAnswer): string {
+export function backAgain(why: Again, ai: string, answer?: JobAnswer): string {
   const said = answer ? `${asked(answer)}\n\n` : "";
   if (why === "answer") {
     return `[5ilence away job] The user answered your question and left again.\n\n${said}The job goes on now, and all its rules still hold, also where the answer sounds as if they did not: what was refused before stays refused, and 5ilence does the pushing. The files in the folder are as you left them; programs you had started do not run any more. Nobody has to approve anything. End with the report block.`;
   }
-  return `[5ilence away job] You were cut off: ${CUT_OFF[why]}. ${said ? `The user had answered your question; in case that did not reach you:\n\n${said}` : ""}The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message before the interruption asked for. Nobody has to approve anything. End with the report block.`;
+  return `[5ilence away job] You were cut off: ${CUT_OFF(ai)[why]}. ${said ? `The user had answered your question; in case that did not reach you:\n\n${said}` : ""}The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message before the interruption asked for. Nobody has to approve anything. End with the report block.`;
 }
 
 export function notDeliverable(why: string): string {

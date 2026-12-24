@@ -3,7 +3,7 @@ import { askModeAllows } from "../../permissions/modes.js";
 import { parseRule, ruleMatches } from "../../permissions/rules.js";
 import { classify } from "../../risk/classify.js";
 import type { ToolCall } from "../types.js";
-import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, planCall } from "./toolMap.js";
+import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, oneQuotedScript, planCall } from "./toolMap.js";
 
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
 const verdict = (c: ToolCall) => classify(c.name, c.args, { workspace: c.cwd, tainted: false, mcpReadOnly: c.mcp?.readOnly ?? false });
@@ -129,5 +129,14 @@ describe("Codex submit_plan (T-113)", () => {
     expect(c).toMatchObject({ callId: "p1", kind: "plan", name: "submit_plan", args: { markdown: "1. sửa a.ts" } });
     expect(verdict(c).tier).toBe("auto");
     expect(askModeAllows(c, verdict(c))).toBe(true);
+  });
+});
+
+describe("oneQuotedScript (T-280.5)", () => {
+  it("writes the script as one quoted piece, and leaves everything else alone", () => {
+    expect(oneQuotedScript(`${PSH} -Command '$env:CI='"'1'; git push"`)).toBe(`${PSH} -Command '$env:CI=''1''; git push'`);
+    expect(oneQuotedScript(`${PSH} -Command "it's \\"x\\" C:\\\\a \\$b"`)).toBe(`${PSH} -Command 'it''s "x" C:\\a $b'`);
+    for (const same of [`${PSH} -Command 'git status'`, "git status", `${PSH} -Command ls`, `${PSH} -NoExit`, "", `${PSH} -Command 'open`, `${PSH} -Command '$p='a.ts'; gc $p'`, `${PSH} -Command 'gc ''a b'''`, 'bash -c "p=a; cat $p"']) expect(oneQuotedScript(same)).toBe(same);
+    expect(itemStart({ type: "commandExecution", id: "c", command: `${PSH} -Command '$env:CI='"'1'; git push"` })!.args).toEqual({ command: "$env:CI='1'; git push" });
   });
 });

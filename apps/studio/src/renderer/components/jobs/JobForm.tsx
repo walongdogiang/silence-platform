@@ -2,28 +2,28 @@ import { CircleAlert, CircleCheck, Loader, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { effortOptions } from "../../effort";
 import { useT, type T } from "../../i18n";
-import { CRITERION_MAX, GOAL_MAX, MAX_CRITERIA } from "../../jobs";
+import { CRITERION_MAX, GOAL_MAX, JOB_CLIS, jobAi, MAX_CRITERIA } from "../../jobs";
 import { latestOnly } from "../../latestOnly";
-import type { JobCheckResult, ModelInfo } from "../../types";
+import type { JobCheckResult, JobCli, ModelInfo } from "../../types";
 import { EMPTY_DRAFT, errorText, type JobDraft, type JobsState } from "./useJobs";
 
 /** The core's sentence as one, plus what to do where it does not say it. */
 function problemText(p: { code: string; message: string }, t: T): string {
   const s = `${p.message.charAt(0).toUpperCase()}${p.message.slice(1)}`;
-  return `${/[.!?)]$/.test(s) ? s : `${s}.`}${p.code === "sandbox_missing" ? ` ${t("jobs.fix.sandbox_missing")}` : ""}`;
+  return `${/[.!?)]$/.test(s) ? s : `${s}.`}${p.code === "sandbox_missing" || p.code === "ai_signed_out" ? ` ${t(`jobs.fix.${p.code}`)}` : ""}`;
 }
 
-/** Can a job start in this folder: asked when the form opens, when the window comes back, and again while another job ends. */
-function useCheck(workspace: string, refused: boolean) {
+/** Can a job with this AI start in this folder: asked when the form opens, when the window comes back, and again while another job ends. */
+function useCheck(workspace: string, cli: JobCli, refused: boolean) {
   const [state, setState] = useState<{ res?: JobCheckResult; error?: string }>({});
   const gate = useRef(latestOnly());
   const ask = useCallback(() => {
     const newest = gate.current.begin();
-    window.silence.rpc("job.check", { workspace }).then(
+    window.silence.rpc("job.check", { workspace, cli }).then(
       (r) => newest() && setState({ res: r as JobCheckResult }),
       (e: unknown) => newest() && setState({ error: errorText(e) }),
     );
-  }, [workspace]);
+  }, [workspace, cli]);
   useEffect(() => {
     setState({});
     ask();
@@ -46,7 +46,7 @@ function useCheck(workspace: string, refused: boolean) {
   return { ...state, ask };
 }
 
-export function JobForm(props: { workspace: string; wsName: string; state: JobsState; models: ModelInfo[]; onOpenWorkspace: () => void }) {
+export function JobForm(props: { workspace: string; wsName: string; state: JobsState; models: Partial<Record<JobCli, ModelInfo[]>>; onModels: (cli: JobCli) => void; onOpenWorkspace: () => void }) {
   const t = useT();
   const { workspace } = props;
   if (!workspace)
@@ -62,16 +62,18 @@ export function JobForm(props: { workspace: string; wsName: string; state: JobsS
   return <Form key={workspace} {...props} />;
 }
 
-function Form(props: { workspace: string; wsName: string; state: JobsState; models: ModelInfo[] }) {
+function Form(props: { workspace: string; wsName: string; state: JobsState; models: Partial<Record<JobCli, ModelInfo[]>>; onModels: (cli: JobCli) => void }) {
   const t = useT();
   const { workspace, state } = props;
   const d = state.drafts[workspace] ?? EMPTY_DRAFT;
   const set = (more: Partial<JobDraft>) => state.setDraft(workspace, { ...d, ...more });
   const mine = state.start?.workspace === workspace ? state.start : null;
   const busy = state.start?.busy ?? false;
-  const { res, error, ask } = useCheck(workspace, Boolean(mine?.error));
+  const { res, error, ask } = useCheck(workspace, d.cli, Boolean(mine?.error));
   const list = useRef<HTMLOListElement>(null);
-  const models = props.models.filter((m) => m.available !== false && m.id !== "default" && m.id !== "auto");
+  const { onModels } = props;
+  useEffect(() => onModels(d.cli), [d.cli]); // eslint-disable-line react-hooks/exhaustive-deps
+  const models = (props.models[d.cli] ?? []).filter((m) => m.available !== false && m.id !== "default" && m.id !== "auto");
   const efforts = effortOptions(d.model || "auto", models);
   const filled = d.goal.trim() !== "" && d.criteria.some((c) => c.trim());
   const can = filled && !busy && res?.ready === true;
@@ -93,6 +95,19 @@ function Form(props: { workspace: string; wsName: string; state: JobsState; mode
       <div className="job-project">
         <span className="job-label">{t("jobs.form.project")}</span>
         <strong>{props.wsName}</strong> <code>{workspace}</code>
+      </div>
+      {/* Above the check, which depends on it. */}
+      <div className="job-pick">
+        <label>
+          <span className="job-label">{t("jobs.form.ai")}</span>
+          <select value={d.cli} disabled={busy} onChange={(e) => set({ cli: e.target.value as JobCli, model: "", effort: "auto" })}>
+            {JOB_CLIS.map((cli) => (
+              <option key={cli} value={cli}>
+                {jobAi({ cli })}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <div className="job-ready" aria-live="polite">
         {error ? (

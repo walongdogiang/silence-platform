@@ -246,9 +246,11 @@ export type JobPushPlan = {
 };
 export type JobWait = { why?: "network" | "overloaded"; since: string; until?: string; retry_at: string };
 export type JobRecord = {
-  id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string;
+  id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; cli: JobCli; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string;
   reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; wait?: JobWait; paused?: true; refused: number;
 };
+/** The AIs an away job can be given to (T-280.5). */
+export type JobCli = "claude" | "codex";
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; rescuing?: boolean; expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
 export type JobProblem = { code: string; message: string };

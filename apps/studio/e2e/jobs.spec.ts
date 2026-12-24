@@ -176,10 +176,53 @@ test("give a job: what is in the way, the order, and that a slow start survives 
   await f.set({ answers: { "job.start": { id: "j1" } } });
   await expect(page.getByRole("heading", { name: "Add a CSV export" })).toBeVisible();
   const orders = await f.calls("job.start");
-  expect(orders.at(-1)).toEqual({ workspace: repo, goal: "Add a CSV export", criteria: ["pnpm test passes", "criterion 2", "criterion 3"], effort: "high" });
+  expect(orders.at(-1)).toEqual({ workspace: repo, goal: "Add a CSV export", criteria: ["pnpm test passes", "criterion 2", "criterion 3"], cli: "claude", effort: "high" });
   // The draft is used up.
   await page.getByRole("button", { name: "New job" }).click();
   await expect(page.getByLabel("What should be done?")).toHaveValue("");
+});
+
+test("give a job to Codex: checked for that AI, and all sentences name it (T-280.5)", async ({ studio }, info) => {
+  const { win, repo } = studio;
+  const shot = camera(win, info);
+  const f = await fake(studio);
+  await f.open();
+  const { page } = f;
+  await expect(page.getByText("Ready. The job starts from the last commit.")).toBeVisible();
+  const ai = page.getByRole("combobox", { name: "AI" });
+  await expect(ai).toHaveValue("claude");
+  await page.getByLabel("What should be done?").fill("Add a CSV export");
+  await page.getByLabel("Criterion 1").fill("pnpm test passes");
+  await page.getByRole("combobox", { name: "Effort" }).selectOption("high");
+
+  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Codex is not signed in inside the sandbox, which has a sign-in of its own" }], uncommitted: 0, checks: "user" } });
+  await ai.selectOption("Codex");
+  await expect(page.getByText("Codex is not signed in inside the sandbox, which has a sign-in of its own. Sign in there once:")).toBeVisible();
+  const start = page.getByRole("button", { name: "Start job" });
+  await expect(start).toBeDisabled();
+  await shot("codex-signed-out");
+  expect((await f.calls("job.check")).at(-1)).toEqual({ workspace: repo, cli: "codex" });
+  await f.set({ check: READY, answers: { "job.start": "wait" } });
+  await win.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(start).toBeEnabled();
+  await shot("codex-ready");
+
+  await start.click();
+  const wait = { since: AT, retry_at: minutes(60) };
+  await f.jobs(job("c1", { cli: "codex", state: "running", step: "waiting", wait, ended_at: undefined, title: "Add a CSV export" }));
+  await f.set({ answers: { "job.start": { id: "c1" } } });
+  const detail = page.getByRole("article");
+  await expect(detail.getByText(/Codex's usage limit is reached, and Codex did not say/)).toBeVisible();
+  // The effort chosen for Claude did not come along.
+  expect((await f.calls("job.start")).at(-1)).toEqual({ workspace: repo, goal: "Add a CSV export", criteria: ["pnpm test passes"], cli: "codex" });
+  await expect(page.getByRole("list").getByText("shop · Codex")).toBeVisible();
+  await shot("codex-waits");
+
+  // Ended for good: the text goes into a new job for the same AI.
+  await f.jobs(job("c1", { cli: "codex", root: repo, state: "failed", reason: "ai_failed", title: "Add a CSV export", detail: "internal: x" }));
+  await expect(detail.getByText("Codex stopped with an error.").first()).toBeVisible();
+  await detail.getByRole("button", { name: "Use as new job" }).click();
+  await expect(ai).toHaveValue("codex");
 });
 
 test("watch a job, stop it, and be told that it ended", async ({ studio }, info) => {

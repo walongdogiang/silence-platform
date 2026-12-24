@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { fakeSandbox } from "./jobs.testkit.js";
 import { launcherEnv } from "./proc.js";
 import { sandboxFailure, SandboxError } from "./sandbox.js";
-import { syncTools } from "./tools.js";
+import { CODEX_BIN, codexExe, findTools, syncTools } from "./tools.js";
 
 const node = process.execPath;
 
@@ -83,21 +83,21 @@ describe("tools", () => {
     mkdirSync(path.join(pnpm, "bin"), { recursive: true });
     writeFileSync(path.join(pnpm, "bin", "pnpm.cjs"), "1");
     writeFileSync(path.join(pnpm, "package.json"), '{"version":"1"}');
-    return { d, to: path.join(d, "tools"), from: { claude, pnpm } };
+    return { d, to: path.join(d, "tools"), from: { claude, codex: null, pnpm } };
   }
   const read = (...p: string[]) => readFileSync(path.join(...p), "utf8");
 
   it("copies once, and again when the version differs", async () => {
     const { to, from } = sources();
     mkdirSync(to);
-    expect(await syncTools(to, from)).toEqual(["claude", "pnpm"]);
-    expect(await syncTools(to, from)).toEqual([]);
+    expect(await syncTools(to, from, "claude")).toEqual(["claude", "pnpm"]);
+    expect(await syncTools(to, from, "claude")).toEqual([]);
     writeFileSync(from.claude, "v2!");
-    expect(await syncTools(to, from)).toEqual(["claude"]);
+    expect(await syncTools(to, from, "claude")).toEqual(["claude"]);
     expect(read(to, "claude", "claude.exe")).toBe("v2!");
     writeFileSync(path.join(from.pnpm, "package.json"), '{"version":"22"}');
     writeFileSync(path.join(from.pnpm, "bin", "pnpm.cjs"), "2");
-    expect(await syncTools(to, from)).toEqual(["pnpm"]);
+    expect(await syncTools(to, from, "claude")).toEqual(["pnpm"]);
     expect(read(to, "npm", "pnpm", "bin", "pnpm.cjs")).toBe("2");
     expect(read(to, "bin", "pnpm.cmd")).toContain("pnpm.cjs");
   });
@@ -105,15 +105,42 @@ describe("tools", () => {
   it("does not trust a copy that was cut off", async () => {
     const { to, from } = sources();
     mkdirSync(to);
-    await syncTools(to, from);
+    await syncTools(to, from, "claude");
     // Power went while version 2 was being written: the new file is there, its record is not.
     writeFileSync(from.claude, "v2!");
     writeFileSync(path.join(to, "claude", "claude.exe.new"), "v2");
-    expect(await syncTools(to, from)).toEqual(["claude"]);
+    expect(await syncTools(to, from, "claude")).toEqual(["claude"]);
     expect(read(to, "claude", "claude.exe")).toBe("v2!");
     writeFileSync(path.join(to, "versions.json"), "{ not json");
-    expect(await syncTools(to, from)).toEqual(["claude", "pnpm"]);
+    expect(await syncTools(to, from, "claude")).toEqual(["claude", "pnpm"]);
     utimesSync(from.claude, 1, 1);
-    expect(await syncTools(to, from)).toEqual(["claude"]);
+    expect(await syncTools(to, from, "claude")).toEqual(["claude"]);
+  });
+
+  it("copies Codex for a job with Codex, by its program, and needs the user's own no more after that (T-280.5)", async () => {
+    const { to, from, d } = sources();
+    mkdirSync(to);
+    const codex = path.join(d, "codex-win32-x64");
+    mkdirSync(path.dirname(path.join(codex, CODEX_BIN)), { recursive: true });
+    writeFileSync(path.join(codex, CODEX_BIN), "v1");
+    writeFileSync(path.join(codex, "package.json"), "{}");
+    await expect(syncTools(to, from, "codex")).rejects.toThrow("not installed");
+    expect(await syncTools(to, { ...from, codex, pnpm: null }, "codex")).toEqual(["codex"]);
+    expect(existsSync(path.join(to, "claude"))).toBe(false);
+    expect(await syncTools(to, { ...from, codex, pnpm: null }, "codex")).toEqual([]);
+    expect(read(codexExe(to))).toBe("v1");
+    writeFileSync(path.join(codex, CODEX_BIN), "v2!");
+    expect(await syncTools(to, { ...from, codex, pnpm: null }, "codex")).toEqual(["codex"]);
+    expect(read(codexExe(to))).toBe("v2!");
+    expect(await syncTools(to, { ...from, codex: null, pnpm: null }, "codex")).toEqual([]);
+  });
+
+  it("finds the Codex that npm installed for the user", () => {
+    const d = mkdtempSync(path.join(os.tmpdir(), "npm-"));
+    const pkg = path.join(d, "node_modules", "@openai", "codex", "node_modules", "@openai", "codex-win32-x64");
+    expect(findTools({ Path: d }).codex).toBeNull();
+    mkdirSync(path.dirname(path.join(pkg, CODEX_BIN)), { recursive: true });
+    writeFileSync(path.join(pkg, CODEX_BIN), "x");
+    expect(findTools({ Path: `C:\\nowhere${path.delimiter}${d}` }).codex).toBe(pkg);
   });
 });

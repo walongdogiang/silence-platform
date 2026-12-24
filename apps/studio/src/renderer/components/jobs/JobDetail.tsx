@@ -1,7 +1,7 @@
 import { CircleCheck, CircleDashed, CircleSlash, CircleX, ExternalLink, FileWarning, GitBranch, Hourglass, Package, Upload } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useT, type MsgKey } from "../../i18n";
-import { checksShown, GOAL_MAX, jobDay, jobHeadline, jobTime, longTime, readEvents, waitText } from "../../jobs";
+import { checksShown, GOAL_MAX, jobAi, jobDay, jobHeadline, jobTime, longTime, readEvents, waitText } from "../../jobs";
 import type { JobCriterion, JobEvent, JobRecord, JobSummary, JobWatchFile } from "../../types";
 import { CopyButton } from "../CodeView";
 import type { ConfirmRequest } from "../ConfirmDialog";
@@ -92,7 +92,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
   const closeBranch = useCallback(() => setBranching(false), []);
   const closePush = useCallback(() => setPushing(false), []);
   const reuse = (job: JobRecord) => {
-    state.setDraft(props.workspace, { goal: job.goal, criteria: job.criteria.map((c) => c.text), model: "", effort: "auto" });
+    state.setDraft(props.workspace, { goal: job.goal, criteria: job.criteria.map((c) => c.text), cli: job.cli, model: "", effort: "auto" });
     state.select("new");
   };
 
@@ -111,6 +111,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
           <p className="job-meta">
             <JobStatus job={s} />
             <span>{s.project}</span>
+            <span>{jobAi(s)}</span>
             <span>{t(running ? "jobs.running.for" : "jobs.took", { time: longTime(jobTime(s, now)) })}</span>
             {s.expires_at ? <span>{t("jobs.expires", { date: jobDay(s.expires_at) })}</span> : null}
           </p>
@@ -191,7 +192,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
         <div className="job-note warn">
           <Hourglass size={14} aria-hidden />
           <div>
-            <strong>{waitText(s.wait, now, t)}</strong>
+            <strong>{waitText(s.wait, s, now, t)}</strong>
             <p>{t("jobs.wait.note")}</p>
           </div>
         </div>

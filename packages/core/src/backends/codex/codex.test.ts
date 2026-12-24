@@ -6,14 +6,14 @@ import { CodexBackend, PLAN_TURN_NOTE, REFUSED_HEAD, sandboxOf, sandboxPolicyOf 
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
-async function open(opts: Partial<StartOptions> = {}, decide: (c: ToolCall) => Promise<Decision> = async () => ({ action: "allow" }), srv = new FakeServer()) {
+async function open(opts: Partial<StartOptions> = {}, decide: (c: ToolCall) => Promise<Decision> = async () => ({ action: "allow" }), srv = new FakeServer(), away?: true) {
   srv.handlers.set("initialize", () => ({ userAgent: "codex/0.173.0" }));
   if (!srv.handlers.has("thread/start")) srv.handlers.set("thread/start", () => ({ thread: { id: "th1" }, model: "gpt-5.5-codex" }));
   if (!srv.handlers.has("thread/resume")) srv.handlers.set("thread/resume", (p) => ({ thread: { id: p.threadId }, model: "gpt-5.5-codex" }));
   srv.handlers.set("turn/start", () => ({ turn: { id: "tu1", items: [], status: "inProgress" } }));
   const events: BackendEvent[] = [];
   const seen: ToolCall[] = [];
-  const h = await new CodexBackend({ spawnFn: () => srv.proc() }).start(
+  const h = await new CodexBackend({ spawnFn: () => srv.proc(), ...(away ? { away } : {}) }).start(
     { sessionId: "s1", cwd: "/repo", mode: "ask", ...opts },
     {
       decide: async (c) => {
@@ -500,5 +500,152 @@ describe("CodexBackend model and effort (T-132)", () => {
       { kind: "user", text: "more", ref: "u2" },
       { kind: "assistant", text: "On it", ref: "msg_3" },
     ]);
+  });
+});
+
+// What the real Codex does with these settings: `away.live.test.ts`.
+describe("an away job (T-280.5)", () => {
+  const away = async (decide?: (c: ToolCall) => Promise<Decision>, opts: Partial<StartOptions> = {}) => {
+    const srv = new FakeServer();
+    srv.handlers.set("account/read", () => ({ account: { type: "chatgpt", email: "me@example.com" } }));
+    const o = await open({ mode: "agent", ...opts }, decide, srv, true);
+    await o.h.send({ text: "go" });
+    return o;
+  };
+  const errors = (events: BackendEvent[]) => events.flatMap((e) => (e.type === "error" ? [e.message] : []));
+  const command = (id: string, status: string) => ({ item: { type: "commandExecution", id, command: "node x.js", status } });
+
+  it("opens the thread read-only, so that the repository is not trusted, and says with every turn that the sandbox is outside", async () => {
+    for (const resume of [undefined, { backendSessionId: "old", fork: false }]) {
+      const { h, srv, events } = await away(undefined, resume ? { resume } : {});
+      await h.send({ text: "more" });
+      const thread = srv.sent(resume ? "thread/resume" : "thread/start")[0]!.params;
+      expect(thread).toMatchObject({ sandbox: "read-only", approvalPolicy: "untrusted" });
+      expect(JSON.stringify(thread)).not.toContain("submit_plan");
+      expect(srv.sent("turn/start").map((m) => (m.params as { sandboxPolicy: unknown }).sandboxPolicy)).toEqual(Array(2).fill({ type: "externalSandbox", networkAccess: "enabled" }));
+      expect(events[0]).toMatchObject({ type: "ready", tools: [], auth: { source: "codex", account: "me@example.com" } });
+    }
+    const chat = await open({ mode: "agent" });
+    await chat.h.send({ text: "go" });
+    expect(chat.srv.sent("turn/start")[0]!.params).not.toHaveProperty("sandboxPolicy");
+  });
+
+  it("every refusal comes with its reason, before the answer", async () => {
+    const { srv, events } = await away(async (c) => ({ action: "deny", reason: `no ${c.kind}` }));
+    expect((await srv.request("item/commandExecution/requestApproval", { itemId: "c1", command: "git push" })).result).toEqual({ decision: "decline" });
+    srv.notify("item/started", { item: { type: "fileChange", id: "f1", changes: [{ path: "a.ts", kind: { type: "update" }, diff: "" }] } });
+    expect((await srv.request("item/fileChange/requestApproval", { itemId: "f1" })).result).toEqual({ decision: "decline" });
+    expect(srv.sent("turn/steer").map((m) => (m.params as { input: Array<{ text: string }> }).input[0]!.text)).toEqual([expect.stringMatching(/did not run.*no shell$/), expect.stringMatching(/did not run.*no edit$/)]);
+    srv.notify("error", { threadId: "th1", willRetry: false, error: { message: "bad", codexErrorInfo: "badRequest" } });
+    // Codex does not take it: refused all the same.
+    expect(events.at(-1), "a job asks once more after that").toMatchObject({ type: "error", code: "api_error" });
+    srv.handlers.set("turn/steer", () => {
+      throw new Error("no turn");
+    });
+    expect((await srv.request("item/commandExecution/requestApproval", { itemId: "c2", command: "git push" })).result).toEqual({ decision: "decline" });
+  });
+
+  it("a command, a file change or typed text that it did not ask about stops the turn", async () => {
+    for (const [method, params] of [
+      ["item/completed", command("c9", "completed")],
+      ["item/completed", { item: { type: "fileChange", id: "f9", changes: [], status: "completed" } }],
+      ["item/commandExecution/terminalInteraction", { itemId: "c1", stdin: "git push\r" }],
+    ] as const) {
+      const { srv, events } = await away();
+      srv.notify(method, params);
+      await srv.waitSent("turn/interrupt");
+      expect(errors(events)).toEqual([expect.stringContaining("without asking 5ilence")]);
+    }
+    // Text for a running program: its command line, which the request shows, is not what would run.
+    const { srv, seen } = await away();
+    expect((await srv.request("item/commandExecution/requestApproval", { itemId: "c1", kind: "writeStdin", command: "bash" })).result).toEqual({ decision: "decline" });
+    expect(seen).toEqual([]);
+  });
+
+  it("asked, declined or only read again: nothing is wrong", async () => {
+    const { srv, events } = await away();
+    await srv.request("item/commandExecution/requestApproval", { itemId: "c1", command: "node x.js" });
+    srv.notify("item/commandExecution/terminalInteraction", { itemId: "c1", stdin: "" });
+    srv.notify("item/commandExecution/terminalInteraction", { itemId: "c1", stdin: "\u0003" });
+    srv.notify("item/completed", command("c1", "completed"));
+    srv.notify("item/completed", command("c2", "declined"));
+    await tick();
+    expect(errors(events)).toEqual([]);
+    // In a chat Codex may run what it knows to be safe by itself (macOS, Linux).
+    const chat = await open({ mode: "agent" });
+    await chat.h.send({ text: "go" });
+    chat.srv.notify("item/completed", command("c1", "completed"));
+    await tick();
+    expect(errors(chat.events)).toEqual([]);
+  });
+});
+
+describe("how a turn ended (T-280.5)", () => {
+  it("says when Codex gave up on its API, and why", async () => {
+    const http = (kind: string, httpStatusCode: number | null) => ({ [kind]: { httpStatusCode } });
+    for (const [codexErrorInfo, outage, message] of [
+      [http("httpConnectionFailed", null), "network"],
+      [http("responseStreamDisconnected", null), "network"],
+      ["internalServerError", "overloaded"],
+      ["serverOverloaded", "overloaded"],
+      [http("httpConnectionFailed", 529), "overloaded"],
+      [http("responseTooManyFailedAttempts", 429), "overloaded"],
+      [http("httpConnectionFailed", 401), undefined],
+      ["other", undefined, '{"error":{"message":"bad"}}'],
+      ["usageLimitExceeded", undefined],
+      ["contextWindowExceeded", undefined],
+      [{ activeTurnNotSteerable: { turnKind: "review" } }, undefined],
+      [null, undefined],
+    ] as const) {
+      const { h, srv, events } = await open();
+      await h.send({ text: "go" });
+      srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "failed", error: { message: message ?? "x", codexErrorInfo } } });
+      await tick();
+      const end = events.find((e) => e.type === "turn.end")!;
+      expect(end.type === "turn.end" && end.outage, JSON.stringify(codexErrorInfo)).toBe(outage);
+    }
+  });
+
+  it("a failure without a name is what it tried again for, unless something went on since", async () => {
+    const again = (httpStatusCode: number | null) => ({ threadId: "th1", willRetry: true, error: { message: "Reconnecting... 5/5", codexErrorInfo: { responseStreamDisconnected: { httpStatusCode } } } });
+    for (const [status, wentOn, outage] of [[null, false, "network"], [529, false, "overloaded"], [401, false, undefined], [null, true, undefined]] as const) {
+      const { h, srv, events } = await open();
+      await h.send({ text: "go" });
+      srv.notify("error", again(status));
+      if (wentOn) srv.notify("item/completed", { threadId: "th1", item: { type: "agentMessage", id: "m", text: "back" } });
+      srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "failed", error: { message: "workspace routing discovery failed", codexErrorInfo: "other" } } });
+      await tick();
+      expect(events.at(-1), `${status} ${wentOn}`).toMatchObject({ type: "turn.end", stop: "error" });
+      expect((events.at(-1) as { outage?: string }).outage, `${status} ${wentOn}`).toBe(outage);
+    }
+  });
+
+  it("does not count the turns before a resume again", async () => {
+    const { h, srv, events } = await open({ resume: { backendSessionId: "old", fork: false } });
+    await h.send({ text: "go" });
+    const used = (turnId: string, inputTokens: number) => srv.notify("thread/tokenUsage/updated", { threadId: "old", turnId, tokenUsage: { total: { inputTokens, cachedInputTokens: 0, outputTokens: 1 } } });
+    used("earlier", 1000);
+    used("tu1", 1100);
+    srv.notify("turn/completed", { threadId: "old", turn: { id: "tu1", status: "completed" } });
+    await tick();
+    expect(events.find((e) => e.type === "usage")).toMatchObject({ inputTokens: 100, outputTokens: 0 });
+  });
+
+  it("an agent that Codex started does not end the turn or speak in it, but its calls count", async () => {
+    const { h, srv, events, seen } = await open();
+    await h.send({ text: "go" });
+    const kid = { threadId: "th2" };
+    srv.notify("item/started", { ...kid, item: { type: "fileChange", id: "k1", changes: [{ path: "a.ts", kind: { type: "add" }, diff: "" }] } });
+    await tick();
+    expect((await srv.request("item/fileChange/requestApproval", { ...kid, itemId: "k1" })).result).toEqual({ decision: "accept" });
+    expect(seen).toHaveLength(1);
+    srv.notify("item/completed", { ...kid, item: { type: "agentMessage", id: "m1", text: "I am the kid" } });
+    srv.notify("error", { ...kid, willRetry: false, error: { message: "x" } });
+    srv.notify("turn/completed", { ...kid, turn: { id: "k", status: "completed" } });
+    await tick();
+    expect(events.map((e) => e.type)).toEqual(["ready", "tool.start"]);
+    srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "completed" } });
+    await tick();
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 });

@@ -27,6 +27,7 @@ import type { LoginSpawn } from "./accounts/login.js";
 import type { Effort } from "./backends/types.js";
 import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
 import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
+import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
 import { inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
@@ -60,7 +61,7 @@ export interface CoreOptions {
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
-  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "clock" | "github">>;
+  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "codexTalk" | "clock" | "github">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
   sendPush?: PushOptions["send"];
 }
@@ -314,23 +315,24 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }
     throw new RpcFailure(ErrorCodes.InvalidRequest, "the PIN was not accepted", { code: tried.code, ...(tried.code === "pin_wrong" ? { left: tried.left } : {}) });
   };
-  /** Model and effort of a job from the phone: those of the last job there. Its record has Claude's own names; the lists of Studio do not. */
-  const pickFor = (x: PhoneProject): Pick<JobRecord, "model" | "effort"> => {
-    const { model, effort } = jobs.latest((job) => inProject(job, x)) ?? {};
+  /** Model and effort of a job from the phone: those of the last job there with this AI. Its record has Claude's own names; the lists of Studio do not. */
+  const pickFor = (x: PhoneProject, cli: JobCli): Pick<JobRecord, "model" | "effort"> => {
+    const { model, effort } = jobs.latest((job) => job.cli === cli && inProject(job, x)) ?? {};
     return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
   };
   server.register("job.projects", (_p, ctx) =>
     jobCall(ctx, async () => {
       const projects = await phone.projects();
+      const codex = (x: PhoneProject) => ((pick) => (Object.keys(pick).length ? { codex: pick } : {}))(pickFor(x, "codex"));
       const twice = (name: string) => projects.filter((x) => x.name === name).length > 1;
-      return { projects: projects.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (${basename(dirname(x.root))}/${basename(x.root)})` : x.name, ...pickFor(x) })) };
+      return { projects: projects.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (${basename(dirname(x.root))}/${basename(x.root)})` : x.name, ...pickFor(x, "claude"), ...codex(x) })) };
     }, true),
   );
   server.register("job.check", (p, ctx) =>
     jobCall(ctx, async () => {
-      if (ctx.origin !== "remote") return jobs.check(text(params(p).workspace, "workspace"));
+      if (ctx.origin !== "remote") return jobs.check(text(params(p).workspace, "workspace"), jobCli(p));
       const { folder } = await projectOf(p);
-      const [check, start] = await Promise.all([jobs.check(folder), jobs.startPoint(folder)]);
+      const [check, start] = await Promise.all([jobs.check(folder, jobCli(p)), jobs.startPoint(folder)]);
       return phoneCheck(check, start);
     }, true),
   );
@@ -341,8 +343,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const { goal, criteria, request_id, default_model } = params(p);
       if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
       const usual = default_model === true;
-      const order = startJob({ workspace: x.folder, goal, criteria });
-      const res = await jobs.startOnce({ ...order, ...(usual ? {} : (pickFor(x) as Pick<typeof order, "model" | "effort">)), request_id, same: [x.git_dir.toLowerCase(), order.goal, order.criteria, usual] });
+      const cli = jobCli(p);
+      const order = startJob({ workspace: x.folder, goal, criteria, cli });
+      const res = await jobs.startOnce({ ...order, ...(usual ? {} : (pickFor(x, cli) as Pick<typeof order, "model" | "effort">)), request_id, same: [x.git_dir.toLowerCase(), order.goal, order.criteria, usual, ...(cli === "claude" ? [] : [cli])] });
       remoteAudit("job.start", res.id);
       return res;
     }, true),
@@ -620,6 +623,13 @@ function params(p: unknown): Record<string, unknown> {
   return typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
 }
 
+/** The AI of an away job; not said: Claude. */
+function jobCli(p: unknown): JobCli {
+  const { cli = "claude" } = params(p);
+  if (!isJobCli(cli)) throw new RpcFailure(ErrorCodes.InvalidParams, `cli must be one of: ${JOB_CLIS.join(", ")}`);
+  return cli;
+}
+
 /** `job.start`: a goal and 1–5 criteria. */
 function startJob(q: Record<string, unknown>): Parameters<Jobs["start"]>[0] {
   const bad = (what: string) => new RpcFailure(ErrorCodes.InvalidParams, what);
@@ -632,6 +642,7 @@ function startJob(q: Record<string, unknown>): Parameters<Jobs["start"]>[0] {
     workspace: text(q.workspace, "workspace"),
     goal,
     criteria,
+    cli: jobCli(q),
     ...(typeof q.title === "string" && q.title.trim() ? { title: q.title } : {}),
     ...(typeof q.model === "string" && q.model ? { model: q.model } : {}),
     ...(q.effort !== undefined ? { effort: q.effort as Effort } : {}),

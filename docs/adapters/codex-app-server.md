@@ -54,7 +54,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 **Tên dành riêng (T-267).** Luật quyền so theo `raw.tool`, nên máy chủ MCP tên `silence` từng khớp luật "Always allow" đã lưu cho công cụ lõi (`mcp__silence__delegate`). Adapter từ chối luôn thay vì chỉ đổi tên, vì đổi tên thì lời gọi thoát luật deny `mcp__silence…` của user (`toolMap.ts::hasReservedName`, cùng cách với agy ở T-264). Dòng tool trong chat, lịch sử và câu báo lỗi ghi `mcp <server>/<tool>` (`mcpToolName`), dạng không luật nào gọi tên được; kết quả của dòng đó là lý do từ chối của 5ilence thay cho câu "user rejected" của Codex. Nhật ký không có bản ghi `decision`; model chỉ nhận câu từ chối của Codex. Máy chủ loại này chạy mà không gửi elicitation thì gặp lưới an toàn T-204 như mọi máy chủ khác: dừng lượt, báo lỗi, taint. Chạy thật 2026-12-22 trên Codex 0.178.0 với hai máy chủ `silence`, `silence__x`: cả hai bị từ chối, lượt chạy tiếp, công cụ lõi vẫn chạy.
 
-**Bóc vỏ lệnh.** Codex trên Windows gửi `"C:\…\powershell.exe" -Command 'Get-Content -Raw math.ts'` (thấy khi chạy thật). Adapter gửi nguyên dòng lệnh; Risk Engine tự bóc `powershell|pwsh [-NoProfile…] -Command|-c '<lệnh>'`, `bash|sh|zsh -c|-lc '<lệnh>'`, `cmd /c <lệnh>` và chấm lệnh bên trong (`risk/unwrap.ts`, T-103.9; luật và mẫu "Luôn cho phép" cũng vậy); nhờ vậy Ask/Plan cho đọc file, chặn sửa. Vỏ lạ (`-EncodedCommand`, `-File`, nhiều đối số) giữ nguyên, Risk Engine chấm cả dòng. Dòng tool trong chat (`tool.start`) hiện lệnh đã bóc cho dễ đọc. Chế độ: Agent → sandbox `workspace-write`, Plan/Ask → `read-only` (tường thứ hai, lõi cưỡng chế ở `decide`).
+**Bóc vỏ lệnh.** Lệnh có cả `'` lẫn `$` thì Codex ghép nhiều mảnh trích dẫn (`'$env:CI='"'1'; git push"`): `toolMap.ts::oneQuotedScript` viết lại thành một mảnh trước khi gửi, vì phần bóc vỏ chỉ đọc một cặp dấu; không có nó thì `git push` ở đó lọt qua (T-280.5). Chuỗi gốc vẫn ở `raw.input.command`. Codex trên Windows gửi `"C:\…\powershell.exe" -Command 'Get-Content -Raw math.ts'` (thấy khi chạy thật). Ngoài chỗ đó adapter gửi nguyên dòng lệnh; Risk Engine tự bóc `powershell|pwsh [-NoProfile…] -Command|-c '<lệnh>'`, `bash|sh|zsh -c|-lc '<lệnh>'`, `cmd /c <lệnh>` và chấm lệnh bên trong (`risk/unwrap.ts`, T-103.9; luật và mẫu "Luôn cho phép" cũng vậy); nhờ vậy Ask/Plan cho đọc file, chặn sửa. Vỏ lạ (`-EncodedCommand`, `-File`, nhiều đối số) giữ nguyên, Risk Engine chấm cả dòng. Dòng tool trong chat (`tool.start`) hiện lệnh đã bóc cho dễ đọc. Chế độ: Agent → sandbox `workspace-write`, Plan/Ask → `read-only` (tường thứ hai, lõi cưỡng chế ở `decide`).
 
 ## Sự kiện
 
@@ -70,8 +70,27 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `thread/tokenUsage/updated` | gộp, phát `usage` (chênh lệch `total` trong lượt, `usdKind: "none"`) khi lượt xong |
 | `account/rateLimits/updated` | `quota`: cửa sổ dùng nhiều nhất, `utilization` = `usedPercent / 100`, `≥ 80%` warning, `rateLimitReachedType` hoặc 100% exhausted |
 | `error` (`willRetry: false`) | `error` (`usageLimitExceeded` → `quota_exhausted`, `rateLimitExceeded` → `rate_limited`, `serverOverloaded` → `overloaded`, `unauthorized` → `auth_required`) |
-| `turn/completed` | `turn.end` (`completed` / `interrupted` / `quota` / `error`) |
+| `turn/completed` | `turn.end` (`completed` / `interrupted` / `quota` / `error`). `outage` (T-280.5, chỉ việc vắng mặt đọc): `network` khi `codexErrorInfo` là lỗi kết nối không có mã HTTP; `overloaded` khi `serverOverloaded`, `internalServerError`, HTTP 429 hay 5xx. Lỗi cuối chỉ ghi `other` (vd `stream disconnected…`, hay `workspace routing discovery failed` với tài khoản ChatGPT) thì lấy theo lý do của lần thử lại cuối (`willRetry: true`) |
+| Thông báo có `threadId` khác | agent con do Codex mở: chỉ tính lệnh, sửa file, MCP của nó; chữ, lỗi, token và kết thúc lượt của nó thì bỏ qua (T-280.5) |
 | Tiến trình thoát giữa lượt | `error backend_crashed` + `turn.end error`; lượt kế mở lại bằng `thread/resume` (T-268) |
+
+## Việc vắng mặt (T-280.5)
+
+`CodexBackendOptions.away` chỉ do `packages/core/src/jobs/codex.ts` bật; quy tắc an toàn: [permissions.md](../security/permissions.md) → Việc vắng mặt. Đo trên Codex 0.178.0 với API giả (`away.live.test.ts`); cập nhật Codex thì chạy lại file đó.
+
+| Codex làm gì | Vì vậy |
+| --- | --- |
+| `thread/start` ở `workspace-write` / `danger-full-access` ghi `trust_level = "trusted"` cho repo: `.codex/config.toml`, `rules`, MCP của repo được nạp; luật `allow` cho lệnh chạy **không hỏi** | mở ở `sandbox: "read-only"`, mỗi `turn/start` gửi `sandboxPolicy: { type: "externalSandbox", networkAccess: "enabled" }`: không tin repo, ghi được, mọi lệnh đều hỏi |
+| `write_stdin` có chữ vào lệnh đang chạy không hỏi, chỉ báo `item/commandExecution/terminalInteraction` | `features.unified_exec_tty=false`: không mở terminal, đầu vào đóng; đọc tiếp output của lệnh dài vẫn được. Vẫn thấy thông báo đó có chữ (trừ Ctrl-C, chỉ để dừng lệnh) → dừng lượt. Yêu cầu duyệt `kind: "writeStdin"` → `decline` |
+| Mất mạng thì thử lại mãi, lượt không bao giờ kết thúc | `features.unbounded_connection_retries=false`: 5 lần (~30–90 giây) rồi báo lỗi |
+| Lời từ chối chỉ nói "rejected by user" | mọi lý do từ chối đi trước bằng `turn/steer` (như T-274), câu mở đầu nói không phải người từ chối |
+| Lệnh, sửa file xong mà chưa qua `decide` (và không phải `declined`) | dừng lượt như T-204 |
+| Lệnh dài trả về sau ~10 giây như một phiên còn chạy, và chạy tiếp cả khi lượt đã xong | việc báo xong mà còn lệnh chạy: nhắc một lần, rồi đóng Codex trước khi lấy file |
+| Tài khoản có thể mặc định để AI của Codex duyệt thay | gửi `approvalsReviewer: "user"` |
+| Hội thoại chưa có lượt nào thì không mở lại được (`no rollout found for thread id`) | `ready` chỉ báo cho việc khi gửi tin đầu; câu lỗi đó → mở hội thoại mới với file đang có |
+| stdin đóng → tự thoát dưới 0,5 giây, hội thoại đã ghi xong | đóng stdin rồi chờ, không giết ngay |
+
+Không có `submit_plan`; `thread/resume` gửi `excludeTurns: true`; `ready.auth.account` = email từ `account/read` (chờ tối đa 5 giây). Lỗi `internal` thành `api_error` để việc hỏi lại một lần như với Claude (T-307). Các công tắc `-c` khác (agent con, hook, plugin, app, ảnh): `CODEX_AWAY_CONFIG`. Bản Codex không biết công tắc nào thì bỏ qua nó, còn lưới dừng lượt.
 
 ## Giới hạn hiện tại
 
@@ -86,4 +105,5 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 
 - `codex.test.ts`, `toolMap.test.ts`, `../shared/jsonRpc.test.ts`: app-server giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`), không tốn quota. JSON-RPC dùng chung với agy: `backends/shared/jsonRpc.ts`.
 - `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi. Ca Plan (T-113, 2026-12-05, ~1 phút): Codex nộp plan bằng `submit_plan`, và vẫn nộp được sau `thread/resume` ở tiến trình mới.
+- `away.live.test.ts` (T-280.5): Codex thật, API giả ở máy, `CODEX_HOME` mới: `SILENCE_LIVE_CODEX_AWAY=1 pnpm exec vitest run away.live`, ~1–2 phút, không tốn quota.
 - `shellHang.live.test.ts` (T-145): một lệnh `Get-Content README.md` đi qua cả lõi (session manager → Risk Engine → adapter → `codex app-server` thật), kiểm lệnh xong và lượt `done`. Chạy: `SILENCE_LIVE_CODEX=1 pnpm exec vitest run shellHang.live` (tuỳ chọn `WS=<thư mục>`, `MODEL=<model>`).

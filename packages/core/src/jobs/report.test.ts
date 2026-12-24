@@ -11,8 +11,8 @@ const block = (o: unknown) => `\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
 
 describe("after an outage (T-280.11)", () => {
   it("a command that failed for want of a network is run again before the AI gives up", () => {
-    expect(backAgain("outage")).toMatch(/could not be reached\..*run it once more/);
-    expect(backAgain("quota")).not.toContain("network");
+    expect(backAgain("outage", "Codex")).toMatch(/Codex could not be reached\..*run it once more/);
+    expect(backAgain("quota", "Codex")).not.toContain("network");
     const text = fixChecks([{ command: "pnpm install", ok: false, exit_code: 1, ms: 1, output: "ENOTFOUND" }], 1);
     expect(text.indexOf("run that command once more")).toBeGreaterThan(0);
     expect(text.indexOf("run that command once more")).toBeLessThan(text.indexOf('"stuck"'));

@@ -40,7 +40,7 @@ function shop(files: Record<string, string | Buffer>, o: { project?: Record<stri
   git(w.root, "update-ref", `refs/silence/jobs/${ID}`, result);
   git(w.root, "switch", "-q", branch);
   const rec: JobRecord = {
-    v: 1, id: ID, root: w.root, project: "shop", title: "Add CSV export", goal: "Add a CSV export.\nWith a header line.", criteria: [{ text: "pnpm test passes", met: true, note: "@everyone I ran it" }],
+    v: 1, id: ID, cli: "claude", root: w.root, project: "shop", title: "Add CSV export", goal: "Add a CSV export.\nWith a header line.", criteria: [{ text: "pnpm test passes", met: true, note: "@everyone I ran it" }],
     state: "done", step: "cleaning", created_at: "2026-12-24T20:00:00.000Z", ended_at: "2026-12-24T21:00:00.000Z", base, summary: "Closes #1", refused: 0, usage: { input: 0, output: 0, usd: 0 },
     checks: { state: "passed", changed: [], results: [{ command: "pnpm test", ok: true, exit_code: 0, ms: 1, output: "" }] },
     result: { ref: `refs/silence/jobs/${ID}`, commit: result, finished: true, ignored: [], files: git(w.root, "diff-tree", "-r", "--no-renames", "--name-status", "-z", base, result).split("\0").reduce<FileChange[]>((all, x, i, parts) => (i % 2 ? [...all, { path: x, change: parts[i - 1] === "A" ? "added" : "modified", added: 1, removed: 0 }] : all), []) },
