@@ -3454,16 +3454,20 @@ export class SessionManager {
 
   /**
    * A command from the repo's own verify.yaml (untrusted, decision 4d): approved and unchanged → run;
-   * otherwise the same flow as a tool call (deny rules, hard blocks, Bypass) and a permission card.
+   * otherwise the same flow as a tool call (deny rules, hard blocks, Bypass) and a permission card. An ask rule, or a deny rule
+   * that may cover it (T-295), asks every time: the approval and Bypass do not answer it (T-317).
    * Unattended → refused. Returns "run" or why it was skipped.
    */
   private async gateVerify(s: Session, command: string): Promise<"run" | string> {
-    const call = { ...toToolCall({ toolName: "Bash", input: { command }, toolUseId: `verify-${randomUUID()}`, cwd: s.cwd }), origin: "verify" as const };
+    // Named after the shell `runCheck` starts, so that the rules read the line as that shell does.
+    const call = { ...toToolCall({ toolName: process.platform === "win32" ? "PowerShell" : "Bash", input: { command }, toolUseId: `verify-${randomUUID()}`, cwd: s.cwd }), origin: "verify" as const };
     const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
+    const askRule = rule?.behavior === "ask" ? (rule.maybeDeny ?? rule) : undefined;
+    const detail = { origin: "verify", ...(askRule ? { rule: askRule.text } : {}) };
     const deny = async (why: string, by: DecisionBy) => {
-      await this.record(s, call, v, level, "deny", by, { origin: "verify" });
+      await this.record(s, call, v, level, "deny", by, detail);
       return why;
     };
     if (rule?.behavior === "deny") return deny(`denied by rule ${rule.text}`, "remembered");
@@ -3472,22 +3476,22 @@ export class SessionManager {
     if (level === "hard_block" && permMode !== "bypass") return deny(v.blockMessage(), "policy");
     let countdown: number | undefined;
     if (special?.kind === "ask") countdown = special.countdownSec;
-    else if (level !== "hard_block" && (await this.o.verifyApprovals.isApproved(this.localDir(s), command))) {
-      await this.record(s, call, v, level, "allow", "remembered", { origin: "verify" });
-      return "run";
-    } else if (permMode === "bypass" && special?.kind === "allow") {
-      await this.record(s, call, v, level, "allow", "policy", { origin: "verify" });
-      return "run";
+    else if (!askRule) {
+      const approved = level !== "hard_block" && (await this.o.verifyApprovals.isApproved(this.localDir(s), command));
+      if (approved || special?.kind === "allow") {
+        await this.record(s, call, v, level, "allow", approved ? "remembered" : "policy", detail);
+        return "run";
+      }
     }
-    if (s.unattended) return deny("needs approval (unattended)", "unattended");
-    const answer = await this.askUser(s, call, v, level, countdown);
+    if (s.unattended) return deny(askRule ? `needs approval: the rule ${askRule.text} asks (unattended)` : "needs approval (unattended)", "unattended");
+    const answer = await this.askUser(s, call, v, level, countdown, undefined, askRule);
     if (answer === "expired") return deny("expired", "policy");
     if (answer !== "allow_once" && answer !== "allow_always") return deny("declined", "user");
     if (answer === "allow_always" && level !== "danger" && level !== "hard_block") {
       await this.o.verifyApprovals.approve(this.localDir(s), command);
       this.track(this.o.audit.append({ session: s.id, kind: "verify.approve", detail: { command } }));
     }
-    await this.record(s, call, v, level, "allow", "user", { origin: "verify" });
+    await this.record(s, call, v, level, "allow", "user", detail);
     return "run";
   }
 
