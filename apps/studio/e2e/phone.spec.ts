@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import path from "node:path";
 import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
-import { camera, faintTexts, openPhone, type Json } from "./phoneApp";
+import { camera, faintTexts, openPhone, rpc, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
 const PORT = 47695;
@@ -132,6 +132,46 @@ test("a phone turn runs the model picked in Studio even before Studio sent a tur
     } finally {
       await rpc("remote.set", { enabled: false });
     }
+  });
+});
+
+// What the phone may do beyond looking (T-280.7), set in Studio and kept by the real core.
+test("Settings → Phone: projects the phone may use, and messages to chats", async ({}, info) => {
+  await withStudio(async (studio) => {
+    const { win } = studio;
+    await openNewChat(win);
+    await win.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = win.getByRole("dialog", { name: "Settings" });
+    await dialog.getByRole("button", { name: "Phone" }).click();
+    await expect(dialog.getByText("Jobs from the phone")).toHaveCount(0);
+    await dialog.getByRole("switch", { name: "Phone access" }).click();
+    await dialog.getByRole("button", { name: /^Allow / }).click();
+    const project = dialog.locator(".phone-projects li");
+    await expect(project).toHaveCount(1);
+    await expect(dialog.getByRole("button", { name: /^Allow / })).toHaveCount(0);
+    const chats = dialog.getByRole("switch", { name: "Messages to chats" });
+    await expect(chats, "allowing a project leaves it as it was").toBeChecked();
+    await win.screenshot({ path: info.outputPath("settings-phone.png"), animations: "disabled" });
+
+    const { page } = await openPhone(studio, PORT);
+    await page.getByRole("button", { name: "New job" }).click();
+    await expect(page.locator(".field strong")).toHaveText((await project.locator("strong").textContent()) ?? "");
+    // The real core of a fake-AI run has no sandbox, and says so.
+    await expect(page.getByText("The sandbox is not installed on the computer yet.")).toBeVisible();
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.locator(".chat-row:not(.job-row)").first().click();
+    await expect(page.getByPlaceholder("Message")).toBeVisible();
+    await page.getByRole("button", { name: "Back" }).click();
+    await chats.click();
+    await expect(chats).not.toBeChecked();
+    await page.locator(".chat-row:not(.job-row)").first().click();
+    await expect(page.getByText("Messages from the phone to chats are off.")).toBeVisible();
+    await expect(page.getByPlaceholder("Message")).toHaveCount(0);
+    await camera(page, info)("chat-off");
+
+    await dialog.getByRole("button", { name: /^Remove / }).click();
+    await expect(project).toHaveCount(0);
+    await rpc(win, "remote.set", { enabled: false });
   });
 });
 

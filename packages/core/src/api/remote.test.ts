@@ -406,11 +406,35 @@ describe("phone support in the core (T-015)", () => {
     expect(await code(t.local.call("session.turn_defaults", { session_id, cli: "nope" }))).not.toBe("ok");
   });
 
-  it("core.info tells a remote client only the version", async () => {
+  it("writes in chats for the phone only while the user lets it; looking and stopping stay (T-280.7)", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const r = await remoteClient(port, token);
+    for (const m of ["phone.settings", "phone.set"]) expect(await code(r.client.call(m, { chats: true })), m).toBe(NOT_ALLOWED);
+    expect(await t.local.call("phone.set", { chats: false })).toEqual({ projects: [], chats: false });
+    expect(await r.client.call("core.info")).toMatchObject({ chats: false });
+    for (const [m, p] of [["session.prompt", { text: "hi" }], ["session.answer", { request_id: "q", cancel: true }]] as const) {
+      await expect(r.client.call(m, { session_id, ...p }), m).rejects.toMatchObject({ code: NOT_ALLOWED, data: { code: "chats_off" } });
+    }
+    expect(t.sent).toEqual([]);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    expect(await r.client.call("session.history", { session_id })).toMatchObject({ running: false });
+    expect(await code(r.client.call("session.abort", { session_id }))).toBe("ok");
+    await t.local.call("phone.set", { chats: true });
+    await r.client.call("session.prompt", { session_id, text: "hi" });
+    expect(t.sent).toHaveLength(1);
+    // Damaged: nobody knows what the user chose.
+    const again = setup();
+    writeFileSync(path.join(again.dataDir, "phone.json"), "{");
+    expect(await again.local.call("phone.settings")).toEqual({ projects: [], chats: false, broken: true });
+  });
+
+  it("core.info tells a remote client only the version and what it may do", async () => {
     const t = setup();
     const { token, port } = await enable(t);
     const r = await remoteClient(port, token);
-    expect(Object.keys(await r.client.call<object>("core.info"))).toEqual(["version"]);
+    expect(Object.keys(await r.client.call<object>("core.info"))).toEqual(["version", "chats"]);
     expect(await t.local.call<object>("core.info")).toHaveProperty("dataDir");
   });
 

@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { clearDrafts, dropDraft, EMPTY_DRAFT, loadAnswer, loadDraft, newRequestId, saveAnswer, saveDraft } from "./drafts";
+
+function memory(): Storage {
+  const s = {} as Record<string, unknown>;
+  const hide = (name: string, value: unknown) => Object.defineProperty(s, name, { value, enumerable: false });
+  hide("getItem", (k: string) => (k in s ? s[k] : null));
+  hide("setItem", (k: string, v: string) => (s[k] = v));
+  hide("removeItem", (k: string) => delete s[k]);
+  return s as unknown as Storage;
+}
+
+describe("drafts of away jobs (T-280.7)", () => {
+  it("are there again after the app was closed, one for each project", () => {
+    const store = memory();
+    const d = { goal: "Do it", criteria: ["a", ""], defaultModel: true, sent: { id: "ab12", at: 5 } };
+    saveDraft(store, "p1", d);
+    expect(loadDraft(store, "p1")).toEqual(d);
+    expect(loadDraft(store, "p2")).toEqual(EMPTY_DRAFT);
+    dropDraft(store, "p1");
+    expect(loadDraft(store, "p1")).toEqual(EMPTY_DRAFT);
+    for (const bad of ["{", "5", '{"goal":1}', '{"goal":"x","criteria":[]}']) {
+      store.setItem("silence.remote.draft.job.p1", bad);
+      expect(loadDraft(store, "p1"), bad).toEqual(EMPTY_DRAFT);
+    }
+  });
+
+  it("never put the answer to one question under the next", () => {
+    const store = memory();
+    saveAnswer(store, "j1", "t1", "the blue one");
+    expect(loadAnswer(store, "j1", "t1")).toBe("the blue one");
+    expect(loadAnswer(store, "j1", "t2")).toBe("");
+  });
+
+  it("go with the pairing, and nothing else does", () => {
+    const store = memory();
+    saveDraft(store, "p1", EMPTY_DRAFT);
+    saveAnswer(store, "j1", "t1", "x");
+    store.setItem("other", "stays");
+    clearDrafts(store);
+    expect(Object.keys(store)).toEqual(["other"]);
+  });
+
+  it("get ids the core takes", () => {
+    const id = newRequestId();
+    expect(id).toMatch(/^[0-9a-f-]{8,64}$/);
+    expect(newRequestId()).not.toBe(id);
+  });
+});

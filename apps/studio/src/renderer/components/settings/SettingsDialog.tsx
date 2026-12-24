@@ -235,7 +235,7 @@ export function SettingsDialog(props: {
                 {section === "notifications" ? (
                   <NotificationsSection prefs={props.prefs} onPrefs={props.onPrefs} />
                 ) : null}
-                {section === "phone" ? <PhoneSection /> : null}
+                {section === "phone" ? <PhoneSection workspace={props.workspace} /> : null}
                 {section === "permissions" ? (
                   <PermissionsSection
                     workspace={props.workspace}

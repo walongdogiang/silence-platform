@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
@@ -26,8 +26,9 @@ import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
 import type { Effort } from "./backends/types.js";
 import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
-import { phoneDiff, phoneJob, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
-import type { JobState } from "./jobs/types.js";
+import { phoneCheck, phoneDiff, phoneError, phoneJob, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
+import type { JobRecord, JobState } from "./jobs/types.js";
+import { inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
 
 export const CORE_VERSION = "0.1.0";
@@ -130,8 +131,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.reviewDailyLimit !== undefined ? { reviewDailyLimit: opts.sessions.reviewDailyLimit } : {}),
   });
   server.register("core.ping", () => "pong");
-  // A remote client (the phone) gets only the version: not the data folder, pid or method list (T-015).
-  server.register("core.info", (_p, ctx) => (ctx.origin === "remote" ? { version: CORE_VERSION } : {
+  // What the user lets the phone do (T-280.7); changed in Studio only.
+  const phone = new PhoneSettings(dataDir);
+  // A remote client (the phone) gets only the version and what it may do: not the data folder, pid or method list (T-015).
+  server.register("core.info", async (_p, ctx) => (ctx.origin === "remote" ? { version: CORE_VERSION, chats: await phone.chats() } : {
     version: CORE_VERSION,
     host: opts.host,
     node: process.versions.node,
@@ -156,8 +159,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "remote clients can only open a chat that is running in Studio");
     return sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
   });
+  /** Writing in a chat, which has no sandbox around it, is a switch of its own. Looking and stopping are not behind it. */
+  const mayWrite = async () => {
+    if (!(await phone.chats())) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "messages from the phone to chats are off: turn them on in Studio, Settings, Phone", { code: "chats_off" });
+  };
   server.register("session.prompt", async (p, ctx) => {
     if (ctx.origin !== "remote") return sessions.prompt(p, ctx);
+    await mayWrite();
     // Only the text and images: the AI, reviewers and model stay as Studio set them.
     const q = params(p);
     const res = await sessions.prompt({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx);
@@ -169,8 +177,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return sessions.abort(p);
   });
   server.register("session.permission", (p) => sessions.permission(p));
-  server.register("session.answer", (p, ctx) => {
-    if (ctx.origin === "remote") remoteAudit("session.answer", params(p).session_id);
+  server.register("session.answer", async (p, ctx) => {
+    if (ctx.origin === "remote") {
+      await mayWrite();
+      remoteAudit("session.answer", params(p).session_id);
+    }
     return sessions.answer(p);
   });
   // History + waiting questions for a client that attaches late (the phone, T-015); live chats only.
@@ -246,8 +257,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("worktree.discard", (p) => sessions.worktreeDiscard(p));
   server.register("core.set_limit", (p) => sessions.setLimit(p));
   // Away jobs (T-280.3). Only the real Studio core may use the installed sandbox: a test or fake-AI core would stop and
-  // empty the one of the user's running job. The phone looks at them and stops them (T-280.10): what it gets goes through
-  // `jobs/phone.ts`, chosen fields with secrets masked, errors too.
+  // empty the one of the user's running job. The phone looks at them and stops them (T-280.10), and in projects the
+  // user allowed it gives them and answers (T-280.7): what it gets goes through `jobs/phone.ts`, chosen fields with secrets
+  // masked, and codes for errors.
   const push = new Push({ dataDir, allowed: () => remote.status().enabled, ...(opts.sendPush ? { send: opts.sendPush } : {}) });
   const tellPhone = (state: JobState) => {
     const what = ({ done: "done", needs_you: "need", failed: "fail", interrupted: "fail" } as const)[state as "done"];
@@ -271,20 +283,68 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     try {
       return await fn();
     } catch (e) {
-      if (ctx.origin === "remote" && !(e instanceof RpcFailure)) throw new RpcFailure(ErrorCodes.InvalidRequest, phoneText(e instanceof Error ? e.message : String(e)));
+      if (ctx.origin === "remote") {
+        const told = phoneError(e);
+        if ((told.data as { code: string }).code === "internal") console.error(`[core] remote: ${e instanceof Error ? e.message : String(e)}`);
+        throw told;
+      }
       if (e instanceof JobRefused) throw new RpcFailure(ErrorCodes.InvalidRequest, e.message, { problems: e.problems });
       throw e;
     }
   };
   const jobId = (p: unknown) => text(params(p).id, "id");
-  server.register("job.check", (p, ctx) => jobCall(ctx, () => jobs.check(text(params(p).workspace, "workspace"))));
-  server.register("job.start", (p, ctx) => jobCall(ctx, () => jobs.start(startJob(params(p)))));
+  // The phone names a project the user allowed, never a folder.
+  const notAllowed = () => new RpcFailure(ErrorCodes.NotAllowedRemotely, "this project may not be used from the phone: allow it in Studio, Settings, Phone", { code: "not_allowed" });
+  const projectOf = async (p: unknown): Promise<PhoneProject> => {
+    const { project } = params(p);
+    const found = (await phone.projects()).find((x) => x.id === project);
+    if (!found) throw notAllowed();
+    return found;
+  };
+  const isAllowed = async (id: string): Promise<boolean> => {
+    const projects = await phone.projects();
+    return jobs.is(id, (job) => projects.some((x) => inProject(job, x)));
+  };
+  /** Model and effort of a job from the phone: those of the last job there. Its record has Claude's own names; the lists of Studio do not. */
+  const pickFor = (x: PhoneProject): Pick<JobRecord, "model" | "effort"> => {
+    const { model, effort } = jobs.latest((job) => inProject(job, x)) ?? {};
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  };
+  server.register("job.projects", (_p, ctx) =>
+    jobCall(ctx, async () => {
+      const projects = await phone.projects();
+      const twice = (name: string) => projects.filter((x) => x.name === name).length > 1;
+      return { projects: projects.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (${basename(dirname(x.root))}/${basename(x.root)})` : x.name, ...pickFor(x) })) };
+    }, true),
+  );
+  server.register("job.check", (p, ctx) =>
+    jobCall(ctx, async () => {
+      if (ctx.origin !== "remote") return jobs.check(text(params(p).workspace, "workspace"));
+      const { folder } = await projectOf(p);
+      const [check, start] = await Promise.all([jobs.check(folder), jobs.startPoint(folder)]);
+      return phoneCheck(check, start);
+    }, true),
+  );
+  server.register("job.start", (p, ctx) =>
+    jobCall(ctx, async () => {
+      if (ctx.origin !== "remote") return jobs.start(startJob(params(p)));
+      const x = await projectOf(p);
+      const { goal, criteria, request_id, default_model } = params(p);
+      if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
+      const usual = default_model === true;
+      const order = startJob({ workspace: x.folder, goal, criteria });
+      const res = await jobs.startOnce({ ...order, ...(usual ? {} : (pickFor(x) as Pick<typeof order, "model" | "effort">)), request_id, same: [x.git_dir.toLowerCase(), order.goal, order.criteria, usual] });
+      remoteAudit("job.start", res.id);
+      return res;
+    }, true),
+  );
   // Studio gets `job.changed` from now on. The phone does not: it asks again while its screen is on.
   server.register("job.list", (_p, ctx) => jobCall(ctx, () => (ctx.origin === "remote" ? { jobs: jobs.list().map(phoneSummary) } : { jobs: jobs.list(ctx.notify) }), true));
   server.register("job.get", (p, ctx) =>
     jobCall(ctx, async () => {
-      const got = await jobs.get(jobId(p));
-      return ctx.origin === "remote" ? phoneJob(got) : got;
+      const id = jobId(p);
+      const got = await jobs.get(id);
+      return ctx.origin === "remote" ? phoneJob(got, await isAllowed(id)) : got;
     }, true),
   );
   server.register("job.diff", (p, ctx) =>
@@ -309,9 +369,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     jobCall(ctx, async () => {
       const { answer } = params(p);
       if (answer !== undefined && (typeof answer !== "string" || !answer.trim() || answer.length > 20_000)) throw new RpcFailure(ErrorCodes.InvalidParams, "answer must be 1 to 20000 characters");
-      await jobs.resume(jobId(p), answer);
+      const id = jobId(p);
+      if (ctx.origin === "remote") {
+        // An answer is free text that the AI follows, and the phone reads what came of it: as much as giving a job.
+        if (!(await isAllowed(id))) throw notAllowed();
+        remoteAudit("job.resume", id);
+        await jobs.resume(id, answer, { asked: params(p).asked });
+      } else await jobs.resume(id, answer);
       return { ok: true };
-    }),
+    }, true),
   );
   // To GitHub, and only for the user at this PC (T-280.6): first what would go there, then the push of just that.
   server.register("job.push_check", (p, ctx) => jobCall(ctx, () => jobs.pushCheck(jobId(p))));
@@ -455,6 +521,34 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     // A new code: the phone paired before is out, its notices too.
     if (res.token) await push.forget();
     return { ...res, push: await push.summary() };
+  });
+  // What the phone may do beyond looking (T-280.7).
+  server.register("phone.settings", (_p, ctx) => {
+    localOnly(ctx);
+    return phone.view();
+  });
+  server.register("phone.set", async (p, ctx) => {
+    localOnly(ctx);
+    const { chats, allow, remove, reset } = params(p);
+    const note = (detail: Record<string, unknown>) => void audit.append({ session: "", kind: "phone.set", detail }).catch(() => undefined);
+    try {
+      if (reset === true) {
+        await phone.reset();
+        note({ reset });
+      }
+      if (typeof chats === "boolean") {
+        await phone.setChats(chats);
+        note({ chats });
+      }
+      if (allow !== undefined) note({ allow: (await phone.allow(text(allow, "allow"))).root });
+      if (remove !== undefined) {
+        await phone.remove(text(remove, "remove"));
+        note({ remove });
+      }
+    } catch (e) {
+      throw e instanceof RpcFailure ? e : new RpcFailure(ErrorCodes.InvalidRequest, e instanceof Error ? e.message : String(e));
+    }
+    return phone.view();
   });
   // Notices on the phone (T-280.10): the phone turns them on for itself.
   const endpoint = (p: unknown) => text(params(p).endpoint, "endpoint");

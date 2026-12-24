@@ -52,7 +52,7 @@ Chế độ quyết định theo mức (`modeAction`):
 | `accept_edits` | chạy | chạy | hỏi | hỏi | hỏi | từ chối |
 | `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`: hỏi; `POLICY_TAMPER`: chạy |
 
-- **Bypass** chỉ bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Luật deny và work mode Ask/Plan vẫn thắng Bypass. Lượt do client từ xa (điện thoại) gửi không bao giờ chạy Bypass: chat đang Bypass từ chối prompt từ xa, chat bị bật Bypass giữa lượt từ xa thì lượt đó quyết định như Auto (`modeOf`, [protocol.md](../adapters/protocol.md) → Kênh WebSocket).
+- **Bypass** chỉ bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Luật deny và work mode Ask/Plan vẫn thắng Bypass. Lượt do client từ xa (điện thoại) gửi không bao giờ chạy Bypass: chat đang Bypass từ chối prompt từ xa, chat bị bật Bypass giữa lượt từ xa thì lượt đó quyết định như Auto (`modeOf`, [protocol.md](../adapters/protocol.md) → Kênh WebSocket). User tắt được hẳn việc nhắn vào chat từ điện thoại (Settings → Phone → **Messages to chats**, T-280.7), vì chat không có sandbox.
 - **Giá trị đã lưu:** `balanced`/`autonomous` → `auto`, `allowlist` → `manual`, `ask` (chế độ quyền chỉ đọc cũ) → `auto` + work mode Ask (lõi: `session.create`/`session.set_permission`; Studio: `takeLegacyAskMode`). `yolo` bị từ chối qua RPC.
 - Đổi chế độ áp dụng từ lệnh gọi kế tiếp (`session.set_permission`).
 
@@ -389,7 +389,11 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
   - **File tự chạy** (`runs`): các file ở `jobs/watch.ts` loại tự chạy và liên kết, cùng `package.json` khi phần `scripts` hay `pnpm` đổi. Kể tên trước khi hỏi, không chặn.
   - **Làm lại được:** nhánh đã lên mà PR hỏng thì lần bấm sau chỉ mở PR; PR đã có thì nhận PR đó. Mỗi bước ghi audit `job.push`.
 - Cấu hình Claude của dự án phải đã được duyệt như với chat; đang sửa dở thì không giao được.
-- **Điện thoại** (T-280.10) chỉ xem và dừng: `job.list`, `job.get`, `job.diff`, `job.stop` (audit `remote`). Giao việc, trả lời, làm tiếp, tạo nhánh, đẩy lên GitHub, bỏ việc chỉ nhận client trong máy. Thứ gửi đi do `jobs/phone.ts` dựng từ danh sách field được phép, che bí mật cả trong câu lỗi; file tên như `.env` không gửi nội dung. Bộ che này rộng hơn bộ của nhật ký trên đĩa: nhật ký chừa code như `password: getPassword()` ([threat-model.md](../threat-model.md) → **Mật khẩu và khoá có tên trong log**). Mật khẩu không theo mẫu nào vẫn lọt.
+- **Điện thoại** xem và dừng mọi việc (T-280.10: `job.list`, `job.get`, `job.diff`, `job.stop`). Giao, trả lời, làm tiếp (T-280.7: `job.start`, `job.resume`) chỉ trong **dự án user đã cho phép ở Studio** (`phone.json`, `phone/settings.ts`), kiểm ở lõi mỗi lần gọi:
+  - Điện thoại nêu mã dự án, không nêu được thư mục hay model. Trả lời ngang quyền với giao: câu trả lời là chữ tự do AI sẽ làm theo, và kết quả đọc được từ điện thoại. Vì vậy việc giao ở Studio cho dự án chưa cho phép thì không trả lời được từ xa.
+  - Không cần PIN: việc vẫn chạy trong tường, theo `decideAway`, cấu hình Claude của dự án vẫn phải được duyệt ở Studio. Mỗi lần gọi có audit `remote`.
+  - Tạo nhánh, đẩy lên GitHub, bỏ việc, đổi chính các cài đặt này: chỉ nhận client trong máy.
+  - File hỏng thì không cho phép gì và không bị ghi đè. Thứ gửi đi do `jobs/phone.ts` dựng từ danh sách field được phép, che bí mật cả trong câu lỗi; file tên như `.env` không gửi nội dung; lỗi chỉ là mã. Bộ che này rộng hơn bộ của nhật ký trên đĩa: nhật ký chừa code như `password: getPassword()` ([threat-model.md](../threat-model.md) → **Mật khẩu và khoá có tên trong log**). Mật khẩu không theo mẫu nào vẫn lọt.
 - **Thông báo đẩy** (`push/`): đi qua máy chủ của Google hoặc Apple, đã mã hoá, chỉ một trong bốn chữ (xong, cần bạn, lỗi, thử). Địa chỉ gửi do điện thoại đưa nên lõi chỉ nhận máy chủ đẩy của trình duyệt, không theo chuyển hướng. `push.json` trong dữ liệu lõi giữ khoá gửi: ai đọc được thì gửi được thông báo giả tới điện thoại, không đọc được gì.
 
 **Rủi ro còn lại:**

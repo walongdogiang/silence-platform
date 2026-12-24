@@ -9,7 +9,7 @@ model: opus
 effort: xhigh
 depends: []
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 ## Ý bạn
@@ -103,9 +103,9 @@ Lõi push commit đã gộp từ repo chính sau khi quét bí mật trong commi
 **Rủi ro còn lại, chấp nhận:** DNS và URL của lệnh GET vẫn rò được lượng dữ liệu nhỏ; máy chủ hãng AI vẫn là đường gửi ra: mã độc có thể gửi mã của **dự án đang giao** và đăng nhập AI trong sandbox vào tài khoản của kẻ khác ở cùng hãng; dịch vụ của user nghe ở cổng ≥ 49152 gọi được; phần còn đọc được ở `Program Files`, `ProgramData`; chia sẻ file tới máy khác **trong mạng nhà** (luật 445/139 chỉ chặn ra internet); lỗ hổng leo quyền của Windows; ai có token ghép máy vẫn nhắn được vào chat thường đang mở ở Studio (có từ T-014, không qua PIN hay sandbox).
 
 ### 11. Điện thoại
-- Điện thoại **chỉ mở được việc trong sandbox**, ở dự án user đã bật "cho phép giao từ điện thoại". Không mở chat thường, không Bypass. Studio có công tắc tắt riêng quyền nhắn chat thường từ điện thoại, mặc định tắt khi bật việc vắng mặt.
-- RPC từ xa: `job.list`, `job.get`, `job.diff` (đã che bí mật), `job.stop` xong ở .10; còn `job.projects`, `job.start`, `job.resume`, `job.approve`.
-- `job.approve` cần mã PIN: lõi giữ hash scrypt, sai 5 lần thì khoá tới khi mở lại ở Studio. Token ghép máy không đủ để duyệt.
+- Điện thoại **chỉ mở được việc trong sandbox**, ở dự án user đã bật "cho phép giao từ điện thoại". Không mở chat thường, không Bypass. Studio có công tắc tắt riêng quyền nhắn chat thường từ điện thoại, mặc định bật (user chọn 2026-12-24; trước đó: mặc định tắt khi bật việc vắng mặt).
+- RPC từ xa: `job.list`, `job.get`, `job.diff` (đã che bí mật), `job.stop` xong ở .10; `job.projects`, `job.check`, `job.start`, `job.resume` xong ở .7; còn đẩy lên GitHub (`job.push_check`, `job.push` kèm PIN) ở .14.
+- Đẩy lên GitHub cần mã PIN: lõi giữ hash scrypt, sai 5 lần thì khoá tới khi mở lại ở Studio. Token ghép máy không đủ để duyệt.
 - Thông báo: Web Push gửi từ lõi, nội dung chỉ "xong / cần bạn / lỗi" (xong ở .10; cài đặt và hành vi: `docs/frontend/phone.md`).
 - Duyệt thẻ quyền của **chat thường** từ điện thoại vẫn là T-016, làm sau.
 
@@ -125,8 +125,9 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.4 Chạy bền: ngân sách, chờ quota, làm tiếp sau khởi động lại, dọn sau việc (PR 470; kho gói tách sang T-280.12, mở cùng Windows sang T-280.13)
 - [ ] T-280.5 Hai CLI còn lại
 - [x] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp (PR 487; chưa thử đẩy lên GitHub thật)
-- [ ] T-280.7 Điện thoại, phần làm: giao việc, trả lời, duyệt bằng PIN (xem và dừng: T-280.10)
-- [ ] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code (Web Push và `tailscale serve`: T-280.10) · blocked-by: T-280.7
+- [x] T-280.7 Điện thoại, phần làm: giao việc, trả lời, làm tiếp, kết thúc (xem và dừng: T-280.10) · [chi tiết](T-280.7-phone-act.md)
+- [ ] T-280.14 Điện thoại: đẩy kết quả lên GitHub thành PR nháp, duyệt bằng PIN (tách từ T-280.7) · [chi tiết](T-280.14-phone-push-pin.md)
+- [ ] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code (Web Push và `tailscale serve`: T-280.10) · blocked-by: T-280.14
 - [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
 - [ ] T-280.12 Kho gói phía proxy: không tải lại thư viện mỗi việc (mục 6; tách từ T-280.4, user chọn 2026-12-24)
 - [ ] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4, user chọn 2026-12-24)

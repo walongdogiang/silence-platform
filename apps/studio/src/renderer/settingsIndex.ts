@@ -90,6 +90,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "notif-test", section: "notifications", label: "notif.test", desc: "notif.test.desc", keywords: "test notification" },
   { id: "phone-access", section: "phone", label: "phone.access", desc: "phone.access.desc", keywords: "phone mobile remote tailscale pwa" },
   { id: "phone-address", section: "phone", label: "phone.address", desc: "phone.address.desc", keywords: "phone tailscale serve url address" },
+  { id: "phone-jobs", section: "phone", label: "phone.jobs", desc: "phone.jobs.desc", keywords: "phone away jobs project allow sandbox" },
+  { id: "phone-chats", section: "phone", label: "phone.chats", desc: "phone.chats.desc", keywords: "phone chat message prompt off" },
   { id: "phone-pair", section: "phone", label: "phone.pair", desc: "phone.pair.desc", keywords: "phone pair token code link" },
   { id: "data-retention", section: "data", label: "data.retention", desc: "data.retention.desc", keywords: "history retention delete days" },
   { id: "data-clear", section: "data", label: "data.clear", desc: "data.clear.desc", keywords: "clear delete history privacy" },

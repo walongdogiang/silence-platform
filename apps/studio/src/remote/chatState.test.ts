@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, toolSummary, updatedAgo, type ChatItem, type ChatView, sameMessage } from "./chatState";
 
 const Q = [{ question: "Which?", header: "", options: [{ label: "A", description: "" }], multiSelect: false }];
 
@@ -188,5 +188,15 @@ describe("Claude tries again (T-312)", () => {
     expect(runLine(asked)).toBe("Working…");
     expect(runLine(applyEvent(asked, { type: "question_resolved", request_id: "r" }))).toBe("No connection. Trying again (attempt 3)");
     expect(runLine(applyEvent(down, { type: "permission", name: "Bash" }))).toBe("Working…");
+  });
+});
+
+describe("sameMessage", () => {
+  it("knows a sent message in the history, masked or not (T-280.7)", () => {
+    expect(sameMessage("hi", "hi")).toBe(true);
+    expect(sameMessage("hi", "hi there")).toBe(false);
+    expect(sameMessage("hi", undefined)).toBe(false);
+    expect(sameMessage("use password=abc now", "use [REDACTED] now")).toBe(true);
+    expect(sameMessage("something else", "use [REDACTED] now")).toBe(false);
   });
 });

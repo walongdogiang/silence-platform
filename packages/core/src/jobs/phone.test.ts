@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { phoneDiff, phoneJob, phoneSummary, phoneText } from "./phone.js";
+import { phoneCheck, phoneDiff, phoneError, phoneJob, phoneSummary, phoneText } from "./phone.js";
+import { RpcFailure } from "../api/jsonrpc.js";
+import { JobError, JobRefused } from "./runner.js";
 import type { JobRecord, JobSummary } from "./types.js";
 
 // Put together here so that no key-shaped text is in the repo.
@@ -92,7 +94,7 @@ const rec = {
 
 describe("phoneJob", () => {
   const events = Array.from({ length: 60 }, (_, i) => ({ ts: "t", kind: "say" as const, text: `${i} ${"x".repeat(990)} password=${PW}` }));
-  const got = phoneJob({ job: rec, events, watch: [{ path: "scripts/a.ps1", why: "runs" }] });
+  const got = phoneJob({ job: rec, events, watch: [{ path: "scripts/a.ps1", why: "runs" }] }, true);
 
   it("sends chosen fields, masked", () => {
     const all = JSON.stringify(got);
@@ -112,10 +114,26 @@ describe("phoneJob", () => {
     const wait = { since: "2026-12-24T20:00:00.000Z", until: "2026-12-24T23:00:00.000Z", retry_at: "2026-12-24T23:01:00.000Z" };
     const job = { ...rec, wait, paused: true, session: "5e55104e-0000-4000-8000-000000000001", worked_ms: 1, waited_ms: 2, restarts: 1, collected: true } as JobRecord;
     const { goal: _g, summary: _s, checks: _c, result: _r, ...rest } = job;
-    for (const sent of [phoneJob({ job, events: [], watch: [] }).job, phoneSummary(rest as unknown as JobSummary)]) {
+    for (const sent of [phoneJob({ job, events: [], watch: [] }, true).job, phoneSummary(rest as unknown as JobSummary)]) {
       expect(sent).toMatchObject({ wait, paused: true });
       expect(JSON.stringify(sent)).not.toMatch(/session|_ms|restarts|collected/);
     }
+  });
+
+  it("says what the phone may do, and names no folder of the user (T-280.7)", () => {
+    const job = { ...rec, detail: `not there any more: ${rec.root}`, reason: "core_stopped" } as JobRecord;
+    const sent = phoneJob({ job, events: [{ ts: "t", kind: "problem", text: `git in C:/Users/me/shop/.git failed` }], watch: [], left_ms: 5, rescuing: true }, false);
+    expect(sent).toMatchObject({ allowed: false, left_ms: 5, rescuing: true, job: { detail: "not there any more: shop" }, events: [{ text: "git in shop/.git failed" }] });
+    const told = (e: unknown) => {
+      const { message, data } = phoneError(e);
+      return { message, data };
+    };
+    const folder = "C:\\Users\\me\\shop";
+    for (const e of [new Error(folder), new JobRefused([{ code: "verify_broken", message: folder }]), new JobError("folder_gone", folder)]) expect(JSON.stringify(told(e))).not.toContain("Users");
+    expect(told(new Error("x")).data).toEqual({ code: "internal" });
+    expect(told(new JobRefused([{ code: "busy", message: "x" }])).data).toEqual({ code: "busy" });
+    expect(told(new RpcFailure(-32602, "goal is required"))).toEqual({ message: "goal is required", data: { code: "invalid" } });
+    expect(phoneCheck({ ready: false, problems: [{ code: "busy", message: folder }], uncommitted: 1, checks: "none", root: folder, base: "abc", job: "j" }, { branch: "main", title: `password=${PW}`, on_github: true })).toEqual({ ready: false, problems: ["busy"], uncommitted: 1, checks: "none", job: "j", start: { branch: "main", title: "[REDACTED]", on_github: true } });
   });
 
   it("does the same for a line of the list", () => {

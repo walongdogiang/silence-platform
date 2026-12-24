@@ -3,7 +3,9 @@
 import { isSecret } from "../risk/classify.js";
 import { redactBroad } from "../store/redact.js";
 import { redactNamed } from "../store/redactNamed.js";
-import type { JobEvent, JobRecord, JobSummary } from "./types.js";
+import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
+import { JobError, JobRefused } from "./runner.js";
+import type { JobCheck, JobEvent, JobRecord, JobStartPoint, JobSummary } from "./types.js";
 import type { WatchFile } from "./watch.js";
 
 const FILES = 300;
@@ -58,8 +60,20 @@ export function phoneSummary(j: JobSummary): PhoneJobSummary {
   });
 }
 
-export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: WatchFile[] }): { job: PhoneJob; events: JobEvent[]; watch: WatchFile[] } {
+interface PhoneJobGet {
+  job: PhoneJob;
+  events: JobEvent[];
+  watch: WatchFile[];
+  /** Its project may be used from the phone. */
+  allowed: boolean;
+  left_ms?: number;
+  rescuing?: true;
+}
+
+export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number; rescuing?: true }, allowed: boolean): PhoneJobGet {
   const { job: j } = got;
+  // The core's own words name the project's folder, and with it the user.
+  const here = (text: string) => [j.root, j.git_dir].reduce<string>((t, dir) => (dir ? t.replaceAll(dir, j.project).replaceAll(dir.replaceAll("\\", "/"), j.project) : t), text);
   const { checks, result } = j;
   const job: PhoneJob = {
     ...pick(j, "id", "project", "title", "goal", "criteria", "model", "effort", "state", "step", "reason", "detail", "summary", "created_at", "ended_at", "in_sandbox", "refused", "wait", "paused"),
@@ -68,10 +82,38 @@ export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: Watch
   };
   // Masked before it is cut: half a key fits no pattern.
   const events = got.events.slice(-EVENTS).map((e) => {
-    const text = phoneText(e.text);
+    const text = phoneText(here(e.text));
     return { ...e, text: text.length > EVENT_CHARS ? `${text.slice(0, EVENT_CHARS)}…` : text };
   });
-  return { job: phoneValue(job), events, watch: phoneValue(got.watch) };
+  if (job.detail) job.detail = here(job.detail);
+  return { job: phoneValue(job), events, watch: phoneValue(got.watch), allowed, ...pick(got, "left_ms", "rescuing") };
+}
+
+/** Can a job start, for the phone: codes only, the core's sentences have folders in them. */
+export function phoneCheck(c: JobCheck, start: JobStartPoint | null) {
+  return {
+    ready: c.ready,
+    problems: c.problems.map((p) => p.code),
+    uncommitted: c.uncommitted,
+    checks: c.checks,
+    ...(c.job ? { job: c.job } : {}),
+    ...(start ? { start: phoneValue(start) } : {}),
+  };
+}
+
+/**
+ * What the phone hears when an order fails: a code, for which the app has a sentence. Words go along only where they are
+ * known to name no folder: those of the core about the order itself.
+ */
+export function phoneError(e: unknown): RpcFailure {
+  const fail = (code: string, message = "see Studio on the computer", rpc: number = ErrorCodes.InvalidRequest) => new RpcFailure(rpc, message, { code });
+  if (e instanceof RpcFailure) {
+    const known = (e.data as { code?: unknown } | undefined)?.code;
+    return typeof known === "string" ? e : new RpcFailure(e.code, phoneText(e.message), { code: "invalid" });
+  }
+  if (e instanceof JobRefused) return fail(e.problems[0]?.code ?? "internal");
+  if (e instanceof JobError) return e.code === "folder_gone" ? fail(e.code) : fail(e.code, phoneText(e.message));
+  return fail("internal");
 }
 
 /** Files whose name says that they hold secrets: their changes stay on the computer. */

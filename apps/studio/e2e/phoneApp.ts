@@ -8,6 +8,11 @@ export const rpc = <T>(win: Page, method: string, params?: unknown) => win.evalu
 
 export type PhoneOptions = { answers?: Record<string, unknown>; init?: () => void; hash?: string };
 
+/** Instead of an answer the connection is cut. */
+export const CUT = Symbol("cut");
+/** The core says no, with its word for why (`PhoneErrorCode`). */
+export const refused = (code: string) => Object.assign(new Error("see Studio on the computer"), { reason: code });
+
 /** The phone app in its own window. `answers`: instead of the core's; a function sees the params. */
 export async function openPhone({ app, win }: Studio, port: number, o: PhoneOptions = {}): Promise<{ page: Page; calls: Array<{ method: string; params: Json }>; answers: Record<string, unknown> }> {
   const { token } = await rpc<{ token: string }>(win, "remote.set", { enabled: true, rotate: true });
@@ -24,7 +29,9 @@ export async function openPhone({ app, win }: Studio, port: number, o: PhoneOpti
       if (!(m.method in answers)) return core.send(raw);
       const a = answers[m.method];
       const result = typeof a === "function" ? (a as (p: Json) => unknown)(m.params ?? {}) : a;
-      ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(result instanceof Error ? { error: { code: -32600, message: result.message } } : { result }) }));
+      if (result === CUT) return void ws.close();
+      const reason = (result as { reason?: string } | null)?.reason;
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(result instanceof Error ? { error: { code: -32600, message: result.message, ...(reason ? { data: { code: reason } } : {}) } } : { result }) }));
     });
   });
   if (o.init) await page.addInitScript(o.init);

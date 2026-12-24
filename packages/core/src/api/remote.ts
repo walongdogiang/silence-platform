@@ -3,7 +3,8 @@
 // A client must send the token as a WebSocket subprotocol (`auth.<token>`) next to `silence.v1`; the core
 // keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
 // is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
-// look and stop (T-280.10), not give one, take its result or throw it away.
+// look and stop (T-280.10), and give one, answer and go on in projects the user allowed in Studio (T-280.7, `phone/settings.ts`);
+// not push, take a result or throw it away. Whether it may write in chats is the user's switch there too.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -43,6 +44,10 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "job.get",
   "job.diff",
   "job.stop",
+  "job.projects",
+  "job.check",
+  "job.start",
+  "job.resume",
   "push.status",
   "push.subscribe",
   "push.unsubscribe",
