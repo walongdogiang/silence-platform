@@ -25,9 +25,10 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `mode` `ask` / `plan` | `sandbox: "read-only"` |
 | `mode` `agent` | `sandbox: "workspace-write"` |
 | `setMode` | `sandboxPolicy` ở `turn/start` kế tiếp |
-| `systemAppend` | `developerInstructions` |
-| `projectConfig: false` | `config.project_doc_max_bytes = 0` (không nạp `AGENTS.md` của repo) |
-| (luôn có, start và resume, T-204) | `config.web_search = "disabled"` (tìm web của Codex không gửi yêu cầu duyệt nào); `config["apps._default.default_tools_approval_mode"] = "prompt"`; `config/read { cwd }` trước, rồi mỗi máy chủ trong `mcp_servers` có tên `[A-Za-z0-9_-]` thêm `config["mcp_servers.<tên>.default_tools_approval_mode"] = "prompt"`: không có nó, tool có `readOnlyHint` chạy không hỏi (kiểm thật 0.173.0). Chỉ ghi đè tên đang có: tên lạ làm `thread/start` lỗi `invalid transport`. `config/read` lỗi → mở không ghi đè máy chủ |
+| `systemAppend` | `developerInstructions`; ở chat, thêm `AGENTS.md` của repo ngay sau (T-321, mục **Repo không được tin**) |
+| `projectConfig: false` | `config.project_doc_max_bytes = 0`, và lõi không gửi `AGENTS.md` của repo |
+| (luôn có, T-321) | `approvalsReviewer: "user"` (tài khoản có thể mặc định để AI của Codex duyệt thay); `config["features.unified_exec_tty"] = false`; chat: `config.projects` ghi repo là `untrusted` |
+| (luôn có, start và resume, T-204) | `config.web_search = "disabled"` (tìm web của Codex không gửi yêu cầu duyệt nào); `config["apps._default.default_tools_approval_mode"] = "prompt"`; `config/read {}` trước (không gửi `cwd`: máy chủ của repo không được nạp nữa, ghi đè tên của nó làm `thread/start` lỗi), rồi mỗi máy chủ trong `mcp_servers` có tên `[A-Za-z0-9_-]` thêm `config["mcp_servers.<tên>.default_tools_approval_mode"] = "prompt"`: không có nó, tool có `readOnlyHint` chạy không hỏi (kiểm thật 0.173.0). Chỉ ghi đè tên đang có: tên lạ làm `thread/start` lỗi `invalid transport`. `config/read` lỗi → mở không ghi đè máy chủ |
 | `model` | `model` (khi có); `delegate` sang Codex không gửi model của chat Claude |
 | `coreTools` | `dynamicTools` (`type: "function"`, JSON Schema từ `params`) |
 | (luôn có) | `dynamicTools` thêm `submit_plan { markdown }` của adapter (T-113). `thread/resume` không gửi lại công cụ, nhưng Codex vẫn giữ (kiểm thật 0.173.0) |
@@ -55,6 +56,21 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 **Tên dành riêng (T-267).** Luật quyền so theo `raw.tool`, nên máy chủ MCP tên `silence` từng khớp luật "Always allow" đã lưu cho công cụ lõi (`mcp__silence__delegate`). Adapter từ chối luôn thay vì chỉ đổi tên, vì đổi tên thì lời gọi thoát luật deny `mcp__silence…` của user (`toolMap.ts::hasReservedName`, cùng cách với agy ở T-264). Dòng tool trong chat, lịch sử và câu báo lỗi ghi `mcp <server>/<tool>` (`mcpToolName`), dạng không luật nào gọi tên được; kết quả của dòng đó là lý do từ chối của 5ilence thay cho câu "user rejected" của Codex. Nhật ký không có bản ghi `decision`; model chỉ nhận câu từ chối của Codex. Máy chủ loại này chạy mà không gửi elicitation thì gặp lưới an toàn T-204 như mọi máy chủ khác: dừng lượt, báo lỗi, taint. Chạy thật 2026-12-22 trên Codex 0.178.0 với hai máy chủ `silence`, `silence__x`: cả hai bị từ chối, lượt chạy tiếp, công cụ lõi vẫn chạy.
 
 **Bóc vỏ lệnh.** Lệnh có cả `'` lẫn `$` thì Codex ghép nhiều mảnh trích dẫn (`'$env:CI='"'1'; git push"`): `toolMap.ts::oneQuotedScript` viết lại thành một mảnh trước khi gửi, vì phần bóc vỏ chỉ đọc một cặp dấu; không có nó thì `git push` ở đó lọt qua (T-280.5). Chuỗi gốc vẫn ở `raw.input.command`. Codex trên Windows gửi `"C:\…\powershell.exe" -Command 'Get-Content -Raw math.ts'` (thấy khi chạy thật). Ngoài chỗ đó adapter gửi nguyên dòng lệnh; Risk Engine tự bóc `powershell|pwsh [-NoProfile…] -Command|-c '<lệnh>'`, `bash|sh|zsh -c|-lc '<lệnh>'`, `cmd /c <lệnh>` và chấm lệnh bên trong (`risk/unwrap.ts`, T-103.9; luật và mẫu "Luôn cho phép" cũng vậy); nhờ vậy Ask/Plan cho đọc file, chặn sửa. Vỏ lạ (`-EncodedCommand`, `-File`, nhiều đối số) giữ nguyên, Risk Engine chấm cả dòng. Dòng tool trong chat (`tool.start`) hiện lệnh đã bóc cho dễ đọc. Chế độ: Agent → sandbox `workspace-write`, Plan/Ask → `read-only` (tường thứ hai, lõi cưỡng chế ở `decide`).
+
+## Repo không được tin (T-321)
+
+Mọi lệnh và sửa file của chat phải qua `decide` **trước khi** chạy. Đo trên Codex 0.178.0 với API giả (`chat.live.test.ts`; cập nhật Codex thì chạy lại file đó):
+
+| Codex làm gì | Vì vậy |
+| --- | --- |
+| `thread/start` ở `workspace-write` ghi `trust_level = "trusted"` cho repo vào `~/.codex/config.toml`. Repo đã tin: lệnh khớp `allow` trong `.codex/rules` chạy **không hỏi**, máy chủ MCP trong `.codex/config.toml` tự khởi động | chat gửi `config.projects` (`untrusted()`): thư mục của chat và mọi thư mục cha là `untrusted`, viết nguyên và viết thường. Thắng cả dòng đã ghi trong `~/.codex/config.toml`. Trên Windows chỉ khoá viết thường mới thắng; thiếu thư mục cha thì chat mở ở thư mục con của repo đã tin vẫn lọt |
+| Repo `untrusted` thì Codex bỏ cả `AGENTS.md` của repo; `trust_level` không nhận giá trị nào khác | lõi tự đọc và gửi trong `developerInstructions` (`agentsMd.ts`): từ gốc repo xuống thư mục của chat, `AGENTS.override.md` thay `AGENTS.md`, tối đa 32 KiB. Không đọc `project_doc_fallback_filenames` và `project_doc_max_bytes` của user. `~/.codex/AGENTS.md` vẫn do Codex nạp |
+| Chữ gõ vào lệnh đang chạy (`write_stdin`) không hỏi, chỉ báo `terminalInteraction`; chỉ hỏi (`kind: "writeStdin"`) khi lệnh đó do luật của repo cho chạy | tắt terminal (`features.unified_exec_tty`): lệnh cần gõ trả lời giữa chừng không dùng được. Yêu cầu `writeStdin` → `decline`; thông báo có chữ (trừ Ctrl-C) → dừng lượt |
+| Lệnh hay sửa file xong mà chưa qua `decide` (và không phải `declined`) | dừng lượt như T-204, chỉ biết **sau khi** nó chạy. Với lệnh chỉ bật trên Windows: macOS/Linux, Codex tự chạy lệnh nó coi là an toàn |
+
+Hệ quả: `.codex/` của repo (MCP, chỉ dẫn, luật, hook) không có tác dụng trong chat. Dòng `trust_level` mà các chat trước T-321 đã ghi vẫn nằm trong `~/.codex/config.toml`, có hiệu lực khi user tự chạy Codex ngoài 5ilence.
+
+Chưa đo được: gõ vào terminal ở sandbox `workspace-write` khi **chưa** tắt terminal (PowerShell trong sandbox đó treo ở môi trường thử, như T-145).
 
 ## Sự kiện
 
@@ -106,4 +122,5 @@ Không có `submit_plan`; `thread/resume` gửi `excludeTurns: true`; `ready.aut
 - `codex.test.ts`, `toolMap.test.ts`, `../shared/jsonRpc.test.ts`: app-server giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`), không tốn quota. JSON-RPC dùng chung với agy: `backends/shared/jsonRpc.ts`.
 - `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi. Ca Plan (T-113, 2026-12-05, ~1 phút): Codex nộp plan bằng `submit_plan`, và vẫn nộp được sau `thread/resume` ở tiến trình mới.
 - `away.live.test.ts` (T-280.5): Codex thật, API giả ở máy, `CODEX_HOME` mới: `SILENCE_LIVE_CODEX_AWAY=1 pnpm exec vitest run away.live`, ~1–2 phút, không tốn quota.
+- `chat.live.test.ts` (T-321): cùng cách, với cấu hình của chat: `SILENCE_LIVE_CODEX_CHAT=1 pnpm exec vitest run codex/chat.live`, ~1 phút.
 - `shellHang.live.test.ts` (T-145): một lệnh `Get-Content README.md` đi qua cả lõi (session manager → Risk Engine → adapter → `codex app-server` thật), kiểm lệnh xong và lượt `done`. Chạy: `SILENCE_LIVE_CODEX=1 pnpm exec vitest run shellHang.live` (tuỳ chọn `WS=<thư mục>`, `MODEL=<model>`).

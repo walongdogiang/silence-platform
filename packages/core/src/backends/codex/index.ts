@@ -3,9 +3,12 @@
 // file change is a server → client approval request that waits for `hooks.decide`. A failure is a decline,
 // an unknown request is a JSON-RPC error, never an approval.
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
+import { agentsMd } from "./agentsMd.js";
 import { toCodexHistory } from "./history.js";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
 import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, mcpToolName, planCall, type CodexFileChange } from "./toolMap.js";
@@ -128,6 +131,25 @@ export const sandboxOf = (mode: Mode) => (mode === "agent" ? "workspace-write" :
 export const sandboxPolicyOf = (mode: Mode) => (mode === "agent" ? { type: "workspaceWrite" } : { type: "readOnly" });
 
 /**
+ * `projects` of the thread's config: the repository is not trusted, whatever `~/.codex/config.toml` says (T-321). In a trusted one
+ * its `.codex/rules` let commands run without a question, and its MCP servers start. Codex itself writes that trust down when a
+ * thread opens with a sandbox that may write. It looks folders up in lower case on Windows, and those above the chat's too.
+ */
+export function untrusted(cwd: string): Record<string, { trust_level: "untrusted" }> {
+  const start = [path.resolve(cwd)];
+  try {
+    start.push(realpathSync.native(cwd));
+  } catch {
+    /* no such folder: Codex says so */
+  }
+  const out: Record<string, { trust_level: "untrusted" }> = {};
+  for (const from of start) {
+    for (let dir = from, last = ""; dir !== last; last = dir, dir = path.dirname(dir)) for (const key of [dir, dir.toLowerCase()]) out[key] = { trust_level: "untrusted" };
+  }
+  return out;
+}
+
+/**
  * The adapter's own plan tool (T-113), like Claude's `ExitPlanMode`: the core sees `submit_plan { markdown }`
  * and shows the plan for approval. Declared on every thread, so a chat switched to Plan later has it.
  */
@@ -217,7 +239,7 @@ class CodexSession implements SessionHandle {
   private readonly reservedMcp = new Set<string>();
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
-  /** Commands and file changes sent to `decide`, until the item completes (away jobs). */
+  /** Commands and file changes sent to `decide`, until the item completes. */
   private readonly decidedItems = new Set<string>();
   private readonly away: boolean;
   /** `codexErrorInfo` of the last failure after which Codex tried again; not there once something went on. */
@@ -263,15 +285,17 @@ class CodexSession implements SessionHandle {
       });
       this.version = str(init?.userAgent);
       this.rpc.notify("initialized");
+      // Codex leaves AGENTS.md out of a repository it does not trust; an away job does not say so and has it from Codex.
+      const instructions = [s.systemAppend, this.away || s.projectConfig === false ? "" : agentsMd(s.cwd)].filter(Boolean).join("\n\n");
       const common = {
         cwd: s.cwd,
         approvalPolicy: "untrusted",
         // Not an AI of Codex's own, which some accounts have as the default.
-        ...(this.away ? { approvalsReviewer: "user" } : {}),
+        approvalsReviewer: "user",
         // Opened with a sandbox that may write, Codex trusts the repository and takes its rules, which let commands run unasked.
         sandbox: this.away ? "read-only" : sandboxOf(s.mode),
         ...(s.model ? { model: s.model } : {}),
-        ...(s.systemAppend ? { developerInstructions: s.systemAppend } : {}),
+        ...(instructions ? { developerInstructions: instructions } : {}),
         config: await this.threadConfig(),
       };
       const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: coreToolSchema(t) })), ...(this.away ? [] : [SUBMIT_PLAN_TOOL])] };
@@ -296,6 +320,7 @@ class CodexSession implements SessionHandle {
    * search or for MCP tools with `readOnlyHint`, so: web search off, and every MCP server the user configured
    * (plus ChatGPT apps) asks before each tool call. Only names Codex has can be overridden (an unknown name
    * fails the thread), so they come from `config/read`; a failure there leaves the safety net in `onNotify`.
+   * Without `cwd`: the repository's own servers are not loaded (`untrusted`), so their names are unknown ones.
    */
   private async threadConfig(): Promise<Record<string, unknown>> {
     const s = this.start;
@@ -304,9 +329,13 @@ class CodexSession implements SessionHandle {
       ...(s.projectConfig === false ? { project_doc_max_bytes: 0 } : {}),
       web_search: "disabled",
       "apps._default.default_tools_approval_mode": "prompt",
+      // What is typed into a running command is not asked about: `bash`, and then `git push`. Without a terminal its input is closed.
+      "features.unified_exec_tty": false,
+      // An away job has a CODEX_HOME without trust, and opens read-only so that none is written.
+      ...(this.away ? {} : { projects: untrusted(s.cwd) }),
     };
     try {
-      const res = await this.rpc.request<{ config?: { mcp_servers?: Record<string, unknown> | null } }>("config/read", { cwd: s.cwd });
+      const res = await this.rpc.request<{ config?: { mcp_servers?: Record<string, unknown> | null } }>("config/read", {});
       // Codex server names are [A-Za-z0-9_-]; a name a dotted key cannot address is left to the safety net.
       for (const name of Object.keys(res?.config?.mcp_servers ?? {})) if (/^[\w-]+$/.test(name)) config[`mcp_servers.${name}.default_tools_approval_mode`] = "prompt";
     } catch {
@@ -365,7 +394,7 @@ class CodexSession implements SessionHandle {
         const call = commandCall(p, this.start.cwd);
         this.decidedItems.add(str(p.itemId));
         // Text for a program that runs already: whatever the command line says, it is not what would be run.
-        if (this.away && p.kind === "writeStdin") return { decision: "decline" };
+        if (p.kind === "writeStdin") return { decision: "decline" };
         const d = await this.decide(call);
         if (this.away && d.action === "deny" && !d.interrupt) await this.tellWhy(d.reason, AWAY_REFUSED);
         return { decision: d.action === "deny" ? (d.interrupt ? "cancel" : "decline") : "accept" };
@@ -487,16 +516,16 @@ class CodexSession implements SessionHandle {
         const reserved = this.reservedMcp.delete(str(item.id));
         if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
         // Safety net (T-204): an MCP call the core never decided, or web search (turned off), still ran.
-        // The same for an away job, where every command and file change is decided.
-        const ran = (item.type === "commandExecution" || item.type === "fileChange") && item.status !== "declined";
-        if (!this.decidedItems.delete(str(item.id)) && ran && this.away) this.stopUndecided(item.type === "fileChange" ? "a file change" : `a command (${str(item.command).slice(0, 200)})`);
+        // The same for commands and file changes (T-321). Outside Windows, Codex runs a command it knows to be safe without asking.
+        const asks = item.type === "fileChange" || (item.type === "commandExecution" && (this.away || process.platform === "win32"));
+        if (!this.decidedItems.delete(str(item.id)) && asks && item.status !== "declined") this.stopUndecided(item.type === "fileChange" ? "a file change" : `a command (${str(item.command).slice(0, 200)})`);
         if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(mcpToolName(str(item.server), str(item.tool)));
         else if (item.type === "webSearch") this.stopUndecided("web_search");
         return;
       }
       case "item/commandExecution/terminalInteraction":
         // Ctrl-C only ends the command.
-        if (this.away && str(p.stdin).replaceAll("\u0003", "")) this.stopUndecided("input for a running command");
+        if (str(p.stdin).replaceAll("\u0003", "")) this.stopUndecided("input for a running command");
         return;
       case "thread/tokenUsage/updated": {
         const u = (p.tokenUsage as { total?: Usage } | undefined)?.total;
