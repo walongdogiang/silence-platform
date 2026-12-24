@@ -17,6 +17,8 @@ const SENTENCES: Record<string, string> = {
   git_failed: "Git could not read the project on the computer.",
   config_unapproved: "The project's Claude configuration was not approved yet. Open a chat in this project in Studio and approve it.",
   config_changed: "The project's Claude configuration has uncommitted changes. Commit or undo them on the computer first.",
+  ai_missing: "Codex is not installed on the computer.",
+  ai_signed_out: "Codex is not signed in inside the sandbox on the computer. Sign in there first; Studio says how, on the page Away jobs.",
   verify_broken: "The project's check commands (verify.yaml) cannot be read.",
   work_kept: "Files of an earlier job are still in the sandbox. In Studio, open that job and take or drop them.",
   no_job: "This job is not there any more. It was discarded on the computer.",

@@ -1,11 +1,12 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
-import { type AiScript, done, fakeClaude, fakeGitHub, fakeSandbox, git, IDLE_CLAUDE, repoWith, report } from "./jobs.testkit.js";
+import { type AiScript, done, fakeClaude, fakeCodex, fakeGitHub, fakeSandbox, git, IDLE_CLAUDE, IDLE_CODEX, repoWith, report } from "./jobs.testkit.js";
+import { codexExe } from "./tools.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -17,18 +18,22 @@ function core(fake = true, script: AiScript = [(t) => (t.write("a.txt", "two\n")
   const claude = path.join(f.base, "claude.exe");
   writeFileSync(claude, "x");
   const ai = fakeClaude(script);
+  const codex = fakeCodex(script, path.join(f.root, "home"));
+  writeFileSync(path.join(f.root, "codex.mjs"), IDLE_CODEX);
+  mkdirSync(path.dirname(codexExe(path.join(f.root, "tools"))), { recursive: true });
+  writeFileSync(codexExe(path.join(f.root, "tools")), "x"); // copied there by an earlier job
   const open = () => createCoreWithSessions({
     host: "test",
     dataDir: f.dataDir,
     home: path.join(f.base, "home"),
     remote: false,
     sessions: { claudeDir: path.join(f.base, "none") },
-    ...(fake ? { jobs: { sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") }, tools: { claude, pnpm: null }, port: 0, queryFn: ai.queryFn, ...(hub ? { github: hub.options } : {}) } } : {}),
+    ...(fake ? { jobs: { sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") }, tools: { claude, codex: null, pnpm: null }, port: 0, queryFn: ai.queryFn, codexTalk: codex.talkTo, ...(hub ? { github: hub.options } : {}) } } : {}),
   });
   const c = open();
   const [a, b] = memoryPair();
   c.server.attach(b);
-  return { f, c, ai, client: new RpcClient(a), root, hub, /** The core again, on the same data. */ open };
+  return { f, c, ai, codex, client: new RpcClient(a), root, hub, /** The core again, on the same data. */ open };
 }
 
 function phoneOf(c: ReturnType<typeof createCoreWithSessions>): RpcClient {
@@ -70,6 +75,8 @@ describe("job.*", () => {
     expect(await start({ criteria: ["a", " "] })).toContain("1 to 5");
     expect(await start({ goal: "  " })).toContain("goal");
     expect(await start({ effort: "extreme" })).toContain("effort");
+    expect(await start({ cli: "agy" })).toContain("cli must be one of: claude, codex");
+    await expect(client.call("job.check", { workspace: root, cli: "agy" })).rejects.toMatchObject({ message: expect.stringContaining("cli must be") as string });
     f.behave({ status: { state: "not_installed" } });
     const e = await client.call("job.start", { workspace: root, goal: "g", criteria: ["c"] }).then(() => null, (x: unknown) => x);
     expect(e).toMatchObject({ data: { problems: [{ code: "sandbox_missing" }] } });
@@ -233,6 +240,29 @@ describe("job.*", () => {
     expect(audit).toContain('"kind":"remote","detail":{"method":"job.push"');
     for (const file of ["audit.jsonl", "phone.json", `jobs/${id}/job.json`, `jobs/${id}/events.jsonl`]) for (const pin of [PIN, WRONG]) expect(readFileSync(path.join(f.dataDir, file), "utf8"), file).not.toContain(pin);
     await next.jobs.shutdown();
+  });
+
+  it("gives a job to Codex, for Studio and for the phone, each AI with its own last model (T-280.5)", async () => {
+    const { c, codex, client, root } = core();
+    const phone = phoneOf(c);
+    const ended = (id: string) => vi.waitFor(async () => expect(((await client.call("job.get", { id })) as { job: { state: string } }).job.state).toBe("done"), { timeout: 60_000, interval: 200 });
+    expect(await client.call("job.check", { workspace: root, cli: "codex" })).toMatchObject({ ready: true });
+    const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: "g", criteria: ["c"], cli: "codex", model: "gpt-x" });
+    await ended(id);
+    expect(((await client.call("job.list")) as { jobs: unknown[] }).jobs).toEqual([expect.objectContaining({ id, cli: "codex", model: "gpt-x" })]);
+    const project = (await client.call<{ projects: Array<{ id: string }> }>("phone.set", { allow: root })).projects[0]!.id;
+    expect(await phone.call("job.projects")).toEqual({ projects: [{ id: project, name: path.basename(root), codex: { model: "gpt-x" } }] });
+    expect(await phone.call("job.check", { project, cli: "codex" })).toMatchObject({ ready: true });
+    const order = { project, goal: "Do it", criteria: ["works"], request_id: "bbbb-0001" };
+    const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { data?: { code?: string } }) => e.data?.code);
+    expect(await code(phone.call("job.start", { ...order, cli: "other" }))).toBe("invalid");
+    const second = await phone.call<{ id: string }>("job.start", { ...order, cli: "codex" });
+    await ended(second.id);
+    expect(codex.seen.threads.at(-1)).toMatchObject({ model: "gpt-x" });
+    expect(await phone.call("job.get", { id: second.id })).toMatchObject({ job: { cli: "codex", model: "gpt-x" } });
+    expect(((await phone.call("job.list")) as { jobs: Array<{ cli: string }> }).jobs.map((j) => j.cli)).toEqual(["codex", "codex"]);
+    expect(await phone.call("job.start", { ...order, cli: "codex" }), "the same order").toEqual(second);
+    expect(await code(phone.call("job.start", order)), "for the other AI it is another one").toBe("request_reused");
   });
 
   it("stops a running job for the phone", async () => {

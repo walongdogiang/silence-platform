@@ -1,8 +1,8 @@
 import { ArrowLeft, Moon, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
-import { jobTime, longTime } from "../../jobs";
-import type { ModelInfo } from "../../types";
+import { jobAi, jobTime, longTime } from "../../jobs";
+import type { JobCli, ModelInfo } from "../../types";
 import type { ConfirmRequest } from "../ConfirmDialog";
 import { JobDetail } from "./JobDetail";
 import { JobForm } from "./JobForm";
@@ -18,7 +18,9 @@ export function JobsPage(props: {
   coreOn: boolean;
   workspace: string;
   wsName: string;
-  models: ModelInfo[];
+  models: Partial<Record<JobCli, ModelInfo[]>>;
+  /** The user looks at the models of this AI. */
+  onModels: (cli: JobCli) => void;
   confirm: (r: ConfirmRequest) => Promise<boolean>;
   onOpenWorkspace: () => void;
   onClose: () => void;
@@ -86,7 +88,9 @@ export function JobsPage(props: {
                         <span>{longTime(jobTime(j, now))}</span>
                         {j.state !== "running" && !state.seen.includes(j.id) ? <span className="chrome-jobs-dot" aria-hidden /> : null}
                       </span>
-                      <span className="jobs-item-row muted">{j.project}</span>
+                      <span className="jobs-item-row muted">
+                        {j.project} · {jobAi(j)}
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -110,7 +114,7 @@ export function JobsPage(props: {
             {shown ? (
               <JobDetail key={shown.id} summary={shown} state={state} workspace={props.workspace} confirm={props.confirm} onNotice={setNotice} />
             ) : (
-              <JobForm workspace={props.workspace} wsName={props.wsName} state={state} models={props.models} onOpenWorkspace={props.onOpenWorkspace} />
+              <JobForm workspace={props.workspace} wsName={props.wsName} state={state} models={props.models} onModels={props.onModels} onOpenWorkspace={props.onOpenWorkspace} />
             )}
           </div>
         </div>

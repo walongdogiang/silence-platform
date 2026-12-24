@@ -3017,7 +3017,10 @@ export function App() {
                 coreOn={coreOn}
                 workspace={workspace}
                 wsName={wsName}
-                models={modelsByCli.claude ?? []}
+                models={modelsByCli}
+                onModels={(cli) => {
+                  if (needsModelList(modelsByCli[cli], modelsLoading[cli])) loadModels(cli);
+                }}
                 confirm={askConfirm}
                 onOpenWorkspace={() => void openWorkspace()}
                 onClose={() => setPage(null)}

@@ -1,11 +1,11 @@
-// Away jobs (T-280.3, docs/security/permissions.md → Việc vắng mặt): one at a time, Claude works in the sandbox, the core
+// Away jobs (T-280.3, docs/security/permissions.md → Việc vắng mặt): one at a time, an AI (Claude, Codex) works in the sandbox, the core
 // checks, the result is one commit at `refs/silence/jobs/<id>`. Not a chat: SessionManager runs git, snapshots, terminals
 // and file reads in the chat's folder as the real user, and this folder belongs to the AI.
 //
 // The files of a job stay in the sandbox until they were taken out (`in_sandbox`). Whatever ends a job — done, stopped,
 // out of time, a broken wall, a power cut — they are collected first and the sandbox is emptied after.
 //
-// Nights without anybody (T-280.4). Out of quota, without a network or with an overloaded Claude (T-280.11), the job waits
+// Nights without anybody (T-280.4). Out of quota, without a network or with an overloaded AI (T-280.11), the job waits
 // (`wait`) and goes on in the same conversation. Cut off by a restart, it goes on by itself once (`takeUp`). What needs the
 // user first — the AI asks something (T-280.6), what it waited for did not come back, the sign-in is over, a second
 // restart — pauses the job: its files are collected, but they and the conversation stay in the sandbox, and `resume` goes
@@ -21,6 +21,7 @@ import type { QueryFn } from "../backends/claude/index.js";
 import type { BackendEvent, BackendHooks, Effort, StopReason } from "../backends/types.js";
 import { loadRules, type RuleSet } from "../permissions/rules.js";
 import { type RepoApprovals, scanRepoConfig } from "../repoConfig/review.js";
+import { unwrapShell } from "../risk/unwrap.js";
 import { looksLikeSecret, projectName } from "../sessions/personal.js";
 import type { AuditLog } from "../store/audit.js";
 import { toolSummary } from "../store/chatLog.js";
@@ -28,15 +29,17 @@ import { redact, redactValue } from "../store/redact.js";
 import { MAX_FIX_ROUNDS, type VerifyConfig } from "../verify/verify.js";
 import { decideAway } from "./awayPolicy.js";
 import { awayVerify, REPO_VERIFY_FILE, runAwayChecks, VerifyBroken } from "./checks.js";
-import { CLAUDE_HOSTS, isConversation, NoConversation, openClaude, type AwayClaude } from "./claude.js";
+import { AI_NAME, type AwayAi, type AwayAiOptions, isConversation, type JobCli, NoConversation } from "./ai.js";
+import { CLAUDE_HOSTS, openClaude } from "./claude.js";
+import { type AwayCodexOptions, CODEX_HOSTS, codexSignedIn, openCodex } from "./codex.js";
 import { Procs } from "./proc.js";
 import { type JobPush, planPush, PushError, type PushJob, type PushPlan, pushResult } from "./publish.js";
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
-import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport } from "./report.js";
+import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport, STILL_RUNNING } from "./report.js";
 import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts, startPoint } from "./repo.js";
 import { findGitDir, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
 import { JobStore, readRecord } from "./store.js";
-import { findTools, syncTools, type ToolSources } from "./tools.js";
+import { codexExe, findTools, syncTools, type ToolSources } from "./tools.js";
 import type { JobAnswer, JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobStartPoint, JobState, JobStep, JobSummary, JobWait } from "./types.js";
 import { watchFiles, type WatchFile } from "./watch.js";
 
@@ -46,13 +49,13 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Work of the AI and the checks, over all restarts; getting ready has limits of its own, and waiting does not count. */
 export const TOTAL_MS = 4 * HOUR;
-/** Waiting for Claude, all waits together: its usage limit, and outages with the tries that failed. */
+/** Waiting for the AI, all waits together: its usage limit, and outages with the tries that failed. */
 export const WAIT_MS = 8 * HOUR;
-/** Between two tries when Claude does not say when its limit is back. */
+/** Between two tries when the AI does not say when its limit is back. */
 export const RETRY_MS = HOUR;
-/** The same after an outage: Claude itself tried for some minutes each time. */
+/** The same after an outage: the AI itself tried for a while each time. */
 export const OUTAGE_RETRY_MS = 15 * MINUTE;
-/** Past `TOTAL_MS`, how long a Claude that owes an answer may still take: it may be an outage, which is known only at the end. */
+/** Past `TOTAL_MS`, how long an AI that owes an answer may still take: it may be an outage, which is known only at the end. */
 const OWED_MS = 2 * HOUR;
 /** Its clock is not ours. */
 const RESET_MARGIN_MS = MINUTE;
@@ -60,6 +63,8 @@ const RESET_MARGIN_MS = MINUTE;
 export const DISK_MAX = 20 * 1024 ** 3;
 /** Less than this on the drive ends the job too, whoever filled it. */
 export const DISK_LOW = 2 * 1024 ** 3;
+/** What the proxy opens for a job, by the AI it was given to. */
+const HOSTS: Record<JobCli, readonly string[]> = { claude: CLAUDE_HOSTS, codex: CODEX_HOSTS };
 /** At night one failure of a busy PC, while a job goes on, must not leave it waiting until the morning. */
 const TRIES = 3;
 const TRY_AGAIN_MS = 5 * MINUTE;
@@ -82,6 +87,7 @@ export interface JobsOptions {
   tools?: ToolSources;
   port?: number;
   queryFn?: QueryFn;
+  codexTalk?: AwayCodexOptions["talkTo"];
   /** Tests: the proxy's connections out, to cut them. */
   connect?: (host: string) => Socket;
   /** Tests: time as jobs see it. */
@@ -114,6 +120,8 @@ export interface StartJob {
   goal: string;
   criteria: string[];
   title?: string;
+  /** Default Claude. */
+  cli?: JobCli;
   model?: string;
   effort?: Effort;
 }
@@ -168,10 +176,10 @@ interface Turn {
   error?: Extract<BackendEvent, { type: "error" }>;
   outage?: JobWait["why"];
 }
-/** Instead of an answer: the usage limit is reached, or (`why`) Claude is not to be had. */
+/** Instead of an answer: the usage limit is reached, or (`why`) the AI is not to be had. */
 interface Limit {
   why?: JobWait["why"];
-  /** Epoch ms, when Claude says so. */
+  /** Epoch ms, when the AI says so. */
   resetsAt?: number;
 }
 type Say = (text: string) => Promise<string | Limit>;
@@ -188,8 +196,8 @@ class Run {
   /** Its processes are over; what runs now is the core collecting. */
   finishing = false;
   repo!: JobRepo;
-  /** Claude, while it is open. */
-  ai?: AwayClaude;
+  /** The AI, while it is open. */
+  ai?: AwayAi;
   say?: Say;
   last?: Checkpoint;
   /** The code was copied in by this run: before a conversation begins, nothing in the sandbox is the AI's. */
@@ -201,7 +209,7 @@ class Run {
   /** Set while the time counts as work: stop that, or bring `worked_ms` up to now. */
   stopWork?: () => void;
   noteWork?: () => void;
-  /** Commands of Claude that run now, but no subagents: those need Claude's servers themselves. */
+  /** Commands of the AI that run now, but no subagents: those need its servers themselves. */
   readonly commands = new Set<string>();
   /** Bytes in the sandbox when they were counted last, and the free ones on the drive then. */
   disk?: { used: number; free: number };
@@ -267,6 +275,8 @@ export class Jobs {
   readonly cutOff: Array<Exclude<JobState, "running">> = [];
   private readonly clock: Clock;
   private cancelSweep?: () => void;
+  /** Codex is being asked in the sandbox whether it is signed in: one answer for all who ask meanwhile. */
+  private asking?: Promise<JobCheck["problems"]>;
 
   constructor(private readonly o: JobsOptions) {
     this.clock = o.clock ?? REAL_CLOCK;
@@ -445,8 +455,13 @@ export class Jobs {
     return !this.quitting && (this.run || this.starting) ? 1 : 0;
   }
 
-  /** Can a job start here now, and if not, why. */
-  async check(workspace: string): Promise<JobCheck> {
+  /** Can a job with this AI start here now, and if not, why. */
+  check(workspace: string, cli: JobCli = "claude"): Promise<JobCheck> {
+    return this.look(workspace, cli, false);
+  }
+
+  /** `mine`: asked by the job that holds the sandbox now. */
+  private async look(workspace: string, cli: JobCli, mine: boolean): Promise<JobCheck> {
     const problems: JobCheck["problems"] = [];
     const add = (code: JobProblemCode, message: string) => problems.push({ code, message });
     const out: JobCheck = { ready: false, problems, uncommitted: 0, checks: "none" };
@@ -488,8 +503,26 @@ export class Jobs {
       else if (e instanceof VerifyBroken) add("verify_broken", `the check commands cannot be read: ${e.message}`);
       else throw e;
     }
+    // Last, and only while nothing else is wrong: it starts a program in the sandbox, which no job may be using.
+    if (cli === "codex" && !problems.some((p) => p.code !== "busy") && (mine || !this.claimed)) {
+      this.asking ??= this.codexProblems(place).finally(() => (this.asking = undefined));
+      problems.push(...(await this.asking));
+    }
     out.ready = problems.length === 0;
     return out;
+  }
+
+  /** Why Codex could not work in the sandbox. A job of Claude finds that out only when it runs, and pauses (`auth`). */
+  private async codexProblems(place: Place): Promise<JobCheck["problems"]> {
+    try {
+      if (!existsSync(codexExe(place.sandbox.tools))) {
+        if (!(this.o.tools ?? findTools()).codex) return [{ code: "ai_missing", message: "Codex is not installed on this PC: npm i -g @openai/codex" }];
+        await syncTools(place.sandbox.tools, this.o.tools ?? findTools(), "codex");
+      }
+      return (await codexSignedIn(place.sandbox)) ? [] : [{ code: "ai_signed_out", message: "Codex is not signed in inside the sandbox, which has a sign-in of its own" }];
+    } catch (e) {
+      return [{ code: "sandbox_broken", message: e instanceof Error ? e.message : String(e) }];
+    }
   }
 
   /** Where a job in this folder would begin; `null`: nobody can say. */
@@ -542,7 +575,8 @@ export class Jobs {
     this.starting = true;
     let proxy: JobProxy | undefined;
     try {
-      const c = await this.check(p.workspace);
+      const cli = p.cli ?? "claude";
+      const c = await this.look(p.workspace, cli, true);
       const problems = c.problems.filter((x) => x.code !== "busy"); // the claim above is this one
       if (problems.length) throw new JobRefused(problems);
       const place = this.place() as Place;
@@ -558,6 +592,7 @@ export class Jobs {
         title: (p.title?.trim() || p.goal.trim().split("\n")[0]!).slice(0, 100),
         goal: p.goal.trim(),
         criteria: p.criteria.map((text) => ({ text, met: false })),
+        cli,
         ...(p.model ? { model: p.model } : {}),
         ...(p.effort ? { effort: p.effort } : {}),
         state: "running",
@@ -567,7 +602,7 @@ export class Jobs {
         usage: { input: 0, output: 0, usd: 0 },
         ...(request ? { request } : {}),
       };
-      proxy = await this.acquire(place, this.networkLog(rec));
+      proxy = await this.acquire(place, HOSTS[cli], this.networkLog(rec));
       await this.rescue(async () => {
         await place.sandbox.stop();
         await this.rescueKept(place);
@@ -578,7 +613,7 @@ export class Jobs {
       this.save(rec); // first: when it cannot be written, there is no job
       this.records.set(rec.id, rec);
       this.run = run;
-      this.audit(rec, "job.start", { root, title: rec.title, criteria: rec.criteria.length, ...(request ? { by: "phone" } : {}) });
+      this.audit(rec, "job.start", { root, title: rec.title, cli, criteria: rec.criteria.length, ...(request ? { by: "phone" } : {}) });
       if (request) this.event(rec, "message", "given from the phone");
       void this.drive(run, rules);
       return { id: rec.id };
@@ -634,12 +669,12 @@ export class Jobs {
     if (!existsSync(path.join(rec.root, ".git"))) throw refuse("not_git", `the project's folder is not there any more: ${rec.root}`);
     if (!rec.session) {
       // Cut off before the AI began: as good as a new job, so it must be able to start like one.
-      const problems = (await this.check(rec.root)).problems.filter((x) => x.code !== "busy");
+      const problems = (await this.look(rec.root, rec.cli, true)).problems.filter((x) => x.code !== "busy");
       if (problems.length) throw new JobRefused(problems);
     }
     const rules = await loadRules(this.o.home, rec.project, rec.root, this.o.claudeDir);
     const before = { ...rec };
-    const run = new Run(rec, place, await this.acquire(place, this.networkLog(rec)));
+    const run = new Run(rec, place, await this.acquire(place, HOSTS[rec.cli], this.networkLog(rec)));
     if (this.quitting) {
       await this.release(place, run.proxy);
       throw refuse("busy", "5ilence is closing");
@@ -880,10 +915,11 @@ export class Jobs {
    * write. A busy port whose note names a living core is another Studio's job, which `stop` would kill; otherwise some
    * process left in the sandbox listens there, and `stop` ends it.
    */
-  private async acquire(place: Place, log: (e: ProxyEvent) => void = () => {}): Promise<JobProxy> {
+  private async acquire(place: Place, hosts: readonly string[], log: (e: ProxyEvent) => void = () => {}): Promise<JobProxy> {
+    await this.asking?.catch(() => undefined); // what comes now ends and empties everything in the sandbox
     for (let again = true; ; again = false) {
       try {
-        const proxy = await startProxy({ hosts: CLAUDE_HOSTS, log, ...(this.o.port !== undefined ? { port: this.o.port } : {}), ...(this.o.connect ? { connect: this.o.connect } : {}) });
+        const proxy = await startProxy({ hosts, log, ...(this.o.port !== undefined ? { port: this.o.port } : {}), ...(this.o.connect ? { connect: this.o.connect } : {}) });
         const other = this.heldElsewhere(place);
         if (other) {
           await proxy.close();
@@ -948,7 +984,7 @@ export class Jobs {
     this.claimed = true;
     let proxy: JobProxy;
     try {
-      proxy = await this.acquire(place);
+      proxy = await this.acquire(place, []); // no AI runs
     } catch (e) {
       this.claimed = false;
       throw e;
@@ -1071,7 +1107,7 @@ export class Jobs {
       }
       if (rec.session) this.note(place, rec);
       if (!rec.session) await run.do(this.clean(place));
-      await this.patiently(run, () => run.do(syncTools(place.sandbox.tools, this.o.tools ?? findTools())));
+      await this.patiently(run, () => run.do(syncTools(place.sandbox.tools, this.o.tools ?? findTools(), rec.cli)));
       if (!rec.session) {
         this.step(rec, "copying");
         this.note(place, rec);
@@ -1133,9 +1169,9 @@ export class Jobs {
     const { rec, repo, place } = run;
     const criteria = rec.criteria.map((c) => c.text);
     const baseTree = await run.do(repo.baseTree());
-    let message = again ? backAgain(again, unsent(rec)) : assignment(this.task(run));
+    let message = again ? backAgain(again, AI_NAME[rec.cli], unsent(rec)) : assignment(this.task(run));
     // Without a change after an answer, the job needs none: it is not asked about once more.
-    let [continues, fixes, noReport, nothing] = [0, 0, false, again === "answer"];
+    let [continues, fixes, noReport, nothing, busy] = [0, 0, false, again === "answer", false];
     /** Send the work back to the AI, at most `MAX_FIX_ROUNDS` times. */
     const back = (text: string, or: Ended) => {
       if (++fixes > MAX_FIX_ROUNDS) throw or;
@@ -1161,6 +1197,18 @@ export class Jobs {
         message = goOn(open);
         continue;
       }
+
+      // A command of Codex goes on when its turn is over: what it writes later would be missing.
+      if (run.commands.size && !busy) {
+        busy = true;
+        message = STILL_RUNNING;
+        continue;
+      }
+      if (busy) {
+        await this.closeAi(run);
+        this.startWork(run); // the checks count, too
+      }
+      busy = false;
 
       this.step(rec, "collecting");
       let c: Checkpoint;
@@ -1218,7 +1266,7 @@ export class Jobs {
       await this.closeAi(run); // counts the last minutes, so the time is put right only after it
       if (said.why) noWork(rec);
       rec.wait = this.nextTry(rec, said);
-      message = backAgain(said.why ? "outage" : "quota", unsent(rec));
+      message = backAgain(said.why ? "outage" : "quota", AI_NAME[rec.cli], unsent(rec));
     }
   }
 
@@ -1242,7 +1290,7 @@ export class Jobs {
     await run.do(Promise.race([over, run.aborted])).finally(() => cancel());
   }
 
-  /** When to ask Claude again; pauses the job when it has waited long enough. */
+  /** When to ask the AI again; pauses the job when it has waited long enough. */
   private nextTry(rec: JobRecord, { why, resetsAt }: Limit): JobWait {
     const now = this.clock.now();
     const last = now + WAIT_MS - (rec.waited_ms ?? 0);
@@ -1264,7 +1312,7 @@ export class Jobs {
     this.step(rec, "preparing");
   }
 
-  /** End Claude but not the job: nothing of it runs while it waits. */
+  /** End the AI but not the job: nothing of it runs while it waits. */
   private async closeAi(run: Run): Promise<void> {
     const { ai, rec, place } = run;
     run.ai = run.say = undefined;
@@ -1275,7 +1323,7 @@ export class Jobs {
     await run.do(place.sandbox.stop().catch((e: unknown) => this.event(rec, "problem", e instanceof Error ? e.message : String(e))));
   }
 
-  /** Claude owes an answer from now on: after a message, and after its last command that ran. */
+  /** The AI owes an answer from now on: after a message, and after its last command that ran. */
   private ask(run: Run): void {
     run.noteWork?.();
     run.rec.asked_ms = run.rec.worked_ms ?? 0;
@@ -1338,7 +1386,7 @@ export class Jobs {
     }
   }
 
-  /** Start Claude, in the conversation of before when there is one; when Claude does not have it any more, in a new one. */
+  /** Start the AI, in the conversation of before when there is one; when it does not have that any more, in a new one. */
   private async openAi(run: Run, rules: RuleSet): Promise<Say> {
     try {
       const say = await this.converse(run, rules);
@@ -1346,8 +1394,9 @@ export class Jobs {
       return say;
     } catch (e) {
       if (!(e instanceof NoConversation) || run.ended) throw e;
-      if (masked(run.rec)) throw new Ended({ state: "interrupted", reason: "core_stopped", detail: "Claude does not have its conversation any more, and the text of the job held a password or key that 5ilence does not store: give the job again." });
-      this.event(run.rec, "problem", "Claude does not have its conversation any more: a new one goes on with the files");
+      const ai = AI_NAME[run.rec.cli];
+      if (masked(run.rec)) throw new Ended({ state: "interrupted", reason: "core_stopped", detail: `${ai} does not have its conversation any more, and the text of the job held a password or key that 5ilence does not store: give the job again.` });
+      this.event(run.rec, "problem", `${ai} does not have its conversation any more: a new one goes on with the files`);
       run.anew = true;
       return this.openAi(run, rules);
     }
@@ -1366,12 +1415,14 @@ export class Jobs {
       decide: async (call) => {
         if (run.ended || run.finishing) return { action: "deny", reason: "the job was stopped", interrupt: true };
         const a = decideAway(call, scope);
-        const what = toolSummary(call.name, call.args);
+        const full = toolSummary(call.name, call.args);
+        // Codex puts every command into a call of PowerShell: people read what is in it.
+        const what = rec.cli === "codex" && typeof call.args.command === "string" ? toolSummary(call.name, { command: unwrapShell(call.args.command) }) : full;
         if (a.decision.action === "deny") {
           rec.refused++;
           this.event(rec, "refused", `${what}\n${a.decision.reason}`);
         } else this.event(rec, "tool", what);
-        this.audit(rec, "job.decision", { tool: call.name, summary: what, codes: a.verdict.codes, action: a.decision.action });
+        this.audit(rec, "job.decision", { tool: call.name, summary: full, codes: a.verdict.codes, action: a.decision.action });
         return a.decision;
       },
       emit: (e) => {
@@ -1384,14 +1435,14 @@ export class Jobs {
           run.noteWork?.();
           delete rec.asked_ms;
         } else if (e.type === "tool.end") {
-          if (run.commands.delete(e.callId) && !run.commands.size) this.ask(run);
+          if (run.commands.delete(e.callId) && !run.commands.size && turnEnd) this.ask(run);
         } else if (e.type === "error") {
           error = e;
           this.event(rec, "problem", `${e.code}: ${e.message}`);
         } else if (e.type === "usage") {
           rec.usage.input += e.inputTokens + e.cacheRead + e.cacheWrite;
           rec.usage.output += e.outputTokens;
-          rec.usage.usd = usd + e.usd; // Claude reports the total since its start
+          rec.usage.usd = usd + e.usd; // Claude reports the total since its start, Codex nothing
         } else if (e.type === "quota") {
           if (e.status === "exhausted") resetsAt = e.resetsAt;
         } else if (e.type === "ready") {
@@ -1399,19 +1450,33 @@ export class Jobs {
           if (!isConversation(e.backendSessionId) || rec.session === e.backendSessionId) return;
           rec.session = e.backendSessionId;
           this.save(rec);
-        } else if (e.type === "turn.end") turnEnd?.({ answer: answer.join("\n\n"), stop: e.stop, ...(error ? { error } : {}), ...(e.outage ? { outage: e.outage } : {}) });
+        } else if (e.type === "turn.end") {
+          const end = turnEnd;
+          turnEnd = null; // a command that ends later is no reason to wait for an answer
+          end?.({ answer: answer.join("\n\n"), stop: e.stop, ...(error ? { error } : {}), ...(e.outage ? { outage: e.outage } : {}) });
+        }
       },
     };
-    const ai = await run.do(
-      openClaude({ sandbox: place.sandbox, sessionId: rec.id, env: run.proxy.env, hooks, systemAppend: this.system(), stopped: () => run.ended !== null, ...(rec.session && !run.anew ? { resume: rec.session } : {}), ...(rec.model ? { model: rec.model } : {}), ...(rec.effort ? { effort: rec.effort as Effort } : {}), ...(this.o.queryFn ? { queryFn: this.o.queryFn } : {}) }),
-    );
+    const o: AwayAiOptions = {
+      sandbox: place.sandbox,
+      sessionId: rec.id,
+      env: run.proxy.env,
+      hooks,
+      systemAppend: this.system(),
+      stopped: () => run.ended !== null,
+      ...(rec.session && !run.anew ? { resume: rec.session } : {}),
+      ...(rec.model ? { model: rec.model } : {}),
+      ...(rec.effort ? { effort: rec.effort as Effort } : {}),
+    };
+    const ai = await run.do(rec.cli === "codex" ? openCodex({ ...o, ...(this.o.codexTalk ? { talkTo: this.o.codexTalk } : {}) }) : openClaude({ ...o, ...(this.o.queryFn ? { queryFn: this.o.queryFn } : {}) }));
     run.ai = ai;
+    run.commands.clear();
     if (ai.account) rec.account = ai.account;
 
     return async (text) => {
       [answer, error, resetsAt] = [[], undefined, undefined];
       const end = new Promise<Turn>((r) => (turnEnd = r));
-      run.commands.clear();
+      if (rec.cli !== "codex") run.commands.clear(); // those of Codex go on from one turn to the next
       this.ask(run);
       await run.do(ai.handle.send({ text }));
       const t = await run.do(Promise.race([end, run.aborted.then(() => ({ answer: "", stop: "interrupted" }) as Turn)]));
@@ -1434,7 +1499,7 @@ export class Jobs {
       if (t.stop === "completed") return t.answer;
       // The API refused the request (T-307): an answer without a report, so the job asks once more.
       if (refused) return [t.answer, t.error!.message].filter((s) => s.trim()).join("\n\n");
-      if (t.error?.code === "auth_required") throw pauseWith("auth"); // not the adapter's words: they send the user to their own Claude, not to the one in the sandbox
+      if (t.error?.code === "auth_required") throw pauseWith("auth"); // not the adapter's words: they send the user to their own AI, not to the one in the sandbox
       const failure = t.error?.code === "backend_crashed" ? await ai.failure() : null;
       if (run.ended) throw run.ended;
       if (failure) throw failure;
@@ -1457,7 +1522,7 @@ export class Jobs {
     const { rec, place, repo } = run;
     run.stopWork?.();
     run.finishing = true;
-    // Not awaited: closing Claude in an open turn waits for its answer, and its process ends right here.
+    // Not awaited: closing the AI in an open turn waits for its answer, and its process ends right here.
     void run.ai?.handle.close().catch(() => {});
     if (end.pause) await run.ai?.failure(); // some seconds to write down the conversation that is to go on
     place.procs.killAll();
@@ -1562,7 +1627,7 @@ export class Jobs {
 /** An end as the record keeps it. */
 const ending = (e: End): NonNullable<JobRecord["ending"]> => ({ state: e.state, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail.slice(0, 4000) } : {}), ...(e.pause ? { paused: true } : {}) });
 
-/** The time since Claude was asked was waiting, not work: no answer came. */
+/** The time since the AI was asked was waiting, not work: no answer came. */
 function noWork(rec: JobRecord): void {
   if (rec.asked_ms === undefined) return;
   rec.waited_ms = (rec.waited_ms ?? 0) + Math.max(0, (rec.worked_ms ?? 0) - rec.asked_ms);
@@ -1579,7 +1644,7 @@ function textOf(content: unknown): string {
 /** Its text came from the disk, where passwords and keys are masked: no good for a conversation that never saw it. */
 const masked = (r: JobRecord) => JSON.stringify([r.goal, r.criteria, r.answers?.map((a) => a.answer)]).includes("[REDACTED]");
 
-/** The answer Claude may not have yet. */
+/** The answer the AI may not have yet. */
 const unsent = (r: JobRecord) => (r.unsent ? r.answers?.at(-1) : undefined);
 
 /** When a job goes by itself; `null`: it runs, can go on, or still has files in the sandbox. */

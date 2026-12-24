@@ -6,7 +6,7 @@ import { DiffTable, TokenLine } from "../renderer/components/CodeView";
 import { JobStatus, Said } from "../renderer/components/jobs/parts";
 import { firstRows, parseGitPatch } from "../renderer/gitPatch";
 import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
-import { checksShown, GOAL_MAX, jobHeadline, jobTime, longTime, readEvents, waitText } from "../renderer/jobs";
+import { checksShown, GOAL_MAX, jobAi, jobHeadline, jobTime, longTime, readEvents, waitText } from "../renderer/jobs";
 import type { JobCriterion, JobEvent, JobFileChange, JobWatchFile } from "../renderer/types";
 import type { ConnState, RemoteClient } from "./client";
 import { dropAnswer, loadAnswer, saveAnswer } from "./drafts";
@@ -85,7 +85,7 @@ export function JobList({ client, conn, onOpen, onNew }: { client: RemoteClient;
             <Said text={j.title} />
           </span>
           <span className="sub">
-            <JobStatus job={j} /> · {j.project} · {longTime(jobTime(j, Date.now()))}
+            <JobStatus job={j} /> · {j.project} · {jobAi(j)} · {longTime(jobTime(j, Date.now()))}
           </span>
         </button>
       ))}
@@ -125,6 +125,7 @@ function Job({ client, conn, got, reload }: { client: RemoteClient; conn: ConnSt
       <p className="job-meta">
         <JobStatus job={job} />
         <span>{job.project}</span>
+        <span>{jobAi(job)}</span>
         <span>{t(running ? "jobs.running.for" : "jobs.took", { time: longTime(jobTime(job, now)) })}</span>
       </p>
       {running ? <Running client={client} conn={conn} job={job} events={events} reload={reload} /> : <Result client={client} conn={conn} got={got} reload={reload} />}
@@ -138,7 +139,7 @@ function Running({ client, conn, job, events, reload }: { client: RemoteClient; 
     <>
       {job.wait && (
         <p className="note">
-          {waitText(job.wait, Date.now(), t)} {t("jobs.wait.note")}
+          {waitText(job.wait, job, Date.now(), t)} {t("jobs.wait.note")}
         </p>
       )}
       <Stop client={client} conn={conn} id={job.id} reload={reload} />

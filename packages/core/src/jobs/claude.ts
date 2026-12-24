@@ -7,59 +7,24 @@ import { query as sdkQuery, type Options, type Query } from "@anthropic-ai/claud
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
-import type { BackendHooks, Effort, SessionHandle } from "../backends/types.js";
-import { sandboxFailure, SandboxError, type Sandbox } from "./sandbox.js";
+import { type AwayAi, type AwayAiOptions, NoConversation, openTwice, START_MS } from "./ai.js";
+import { sandboxFailure, SandboxError } from "./sandbox.js";
 
 /** Hosts Claude Code needs, by exact name (T-280.1: found by running it and reading the proxy's log). */
 export const CLAUDE_HOSTS = ["api.anthropic.com", "claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com"] as const;
-/** The self-test (up to 30 s) and Claude's own start. */
-const START_MS = 90_000;
 /** Variables of the SDK its process needs; the rest of the environment is the sandbox's. */
 const SDK_VARS = /^CLAUDE_(CODE_ENTRYPOINT$|AGENT_SDK_)/;
-/** Claude's id of a conversation. It comes out of the sandbox and becomes an argument, so nothing else is taken for one. */
-export const isConversation = (id: string): boolean => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
 
-/** Claude does not have the conversation it should go on in (seen with 2.1.327: it says so and ends, before any message). */
-export class NoConversation extends Error {}
-
-export interface AwayClaude {
-  handle: SessionHandle;
-  /** Account it is signed in with, as Claude says. */
-  account?: string;
-  /** Why the process ended, when the sandbox was the cause. */
-  failure(): Promise<SandboxError | null>;
-}
-
-export interface AwayClaudeOptions {
-  sandbox: Sandbox;
-  sessionId: string;
-  /** The job's proxy. */
-  env: Record<string, string>;
-  hooks: BackendHooks;
-  systemAppend: string;
-  model?: string;
-  effort?: Effort;
-  /** Go on in this conversation; it is in the sandbox home. */
-  resume?: string;
-  /** The job was stopped: no second try. */
-  stopped: () => boolean;
+export interface AwayClaudeOptions extends AwayAiOptions {
   /** Tests; default the SDK's `query`. */
   queryFn?: QueryFn;
 }
 
-/** Start Claude and wait until it answers. The sandbox's own failure is tried once more, then thrown (`SandboxError`). */
-export async function openClaude(o: AwayClaudeOptions): Promise<AwayClaude> {
-  try {
-    return await open(o);
-  } catch (e) {
-    if (!(e instanceof SandboxError) || o.stopped()) throw e;
-    return open(o);
-  }
-}
+/** Start Claude. That it does not have a conversation (seen with 2.1.327) it says on stderr and ends, before any message. */
+export const openClaude = (o: AwayClaudeOptions): Promise<AwayAi> => openTwice(o, open);
 
-async function open(o: AwayClaudeOptions): Promise<AwayClaude> {
+async function open(o: AwayClaudeOptions): Promise<AwayAi> {
   const { sandbox } = o;
-  if (o.resume && !isConversation(o.resume)) throw new Error("not a conversation of Claude");
   const exe = path.join(sandbox.tools, "claude", "claude.exe");
   let child: ChildProcess | undefined;
   let stderr = "";

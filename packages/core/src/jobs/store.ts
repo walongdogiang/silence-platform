@@ -16,7 +16,7 @@ export function readRecord(dataDir: string, id: string): JobRecord | null {
   for (const name of ["job.json", "job.json.new"]) {
     try {
       const r = JSON.parse(readFileSync(path.join(dataDir, "jobs", id, name), "utf8")) as JobRecord;
-      if (r.v === 1 && r.id === id) return r;
+      if (r.v === 1 && r.id === id) return { ...r, cli: r.cli ?? "claude" }; // before T-280.5 there was only Claude
     } catch {
       /* no record, or half a one */
     }

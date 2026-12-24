@@ -1,9 +1,9 @@
-// Give an away job from the phone (T-280.7): a project the user allowed in Studio, a goal, 1–5 criteria. Where the job
+// Give an away job from the phone (T-280.7): a project the user allowed in Studio, the AI, a goal, 1–5 criteria. Where the job
 // would begin stands above the form: the user cannot see the checkout.
 import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Said } from "../renderer/components/jobs/parts";
-import { CRITERION_MAX, GOAL_MAX, MAX_CRITERIA } from "../renderer/jobs";
+import { CRITERION_MAX, GOAL_MAX, JOB_CLIS, jobAi, MAX_CRITERIA } from "../renderer/jobs";
 import { DEFAULT_LANG, translator } from "../renderer/i18n";
 import { nextLabel } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
@@ -82,8 +82,10 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
   /** Sent, the connection was lost, and nobody knows whether it arrived. */
   const lost = useRef<{ order: PhoneJobStart; at: number } | null>(null);
   const list = useRef<HTMLOListElement>(null);
-  const load = useCallback(() => client.call<PhoneJobCheck>("job.check", { project: project.id }), [client, project.id]);
-  const { data: check, error: checkError, reload } = usePoll(load, conn === "open" && !busy, (c) => c.problems.includes("busy"));
+  const cli = d.cli ?? "claude";
+  const load = useCallback(() => client.call<PhoneJobCheck>("job.check", { project: project.id, cli }).then((c) => ({ ...c, cli })), [client, project.id, cli]);
+  const { data: checked, error: checkError, reload } = usePoll(load, conn === "open" && !busy, (c) => c.problems.includes("busy"));
+  const check = checked?.cli === cli ? checked : null; // the last answer may be about the other AI
 
   const keep = (next: JobDraft) => {
     setD(next);
@@ -138,13 +140,15 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
     const at = Date.now();
     const sent = { id: d.sent?.id ?? newRequestId(), at };
     keep({ ...d, sent }); // first: the app can end before the answer
-    void send({ project: project.id, goal: d.goal, criteria, request_id: sent.id, ...(d.defaultModel ? { default_model: true } : {}) }, at);
+    void send({ project: project.id, goal: d.goal, criteria, request_id: sent.id, ...(d.defaultModel ? { default_model: true } : {}), ...(d.cli ? { cli: d.cli } : {}) }, at);
   };
   const add = () => {
     set({ criteria: [...d.criteria, ""] });
     requestAnimationFrame(() => list.current?.querySelector<HTMLInputElement>("li:last-child input")?.focus());
   };
-  const usual = { cli: "claude", ...(project.model ? { model: project.model } : {}), ...(project.effort ? { effort: project.effort } : {}) };
+  const { model, effort } = (cli === "codex" ? project.codex : project) ?? {};
+  const usual = { cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  const ai = jobAi({ cli });
 
   return (
     <form
@@ -155,6 +159,23 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
       }}
     >
       {d.sent && !busy && <p className="card warn">This may not have been sent: the connection was lost. Look for it under Away jobs, or send it again below. It will not start twice.</p>}
+      <label className="field">
+        <span>{t("jobs.form.ai")}</span>
+        <select
+          value={cli}
+          disabled={busy !== ""}
+          onChange={(e) => {
+            const { cli: _other, defaultModel: _its, sent: _changed, ...rest } = d;
+            keep({ ...rest, ...(e.target.value === "codex" ? { cli: "codex" } : {}) });
+          }}
+        >
+          {JOB_CLIS.map((c) => (
+            <option key={c} value={c}>
+              {jobAi({ cli: c })}
+            </option>
+          ))}
+        </select>
+      </label>
       <Ready check={check} error={checkError} reload={reload} onJob={onJob} />
       <label className="field">
         <span>{t("jobs.form.goal")}</span>
@@ -193,16 +214,16 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
           </button>
         )}
       </fieldset>
-      {project.model || project.effort ? (
+      {model || effort ? (
         <label className="check">
           <input type="checkbox" checked={!d.defaultModel} disabled={busy !== ""} onChange={(e) => set({ defaultModel: !e.target.checked })} />
           <span>
             {nextLabel(usual)}
-            <span className="muted small">As the last job in this project. Off: Claude's default model.</span>
+            <span className="muted small">As the last job with {ai} in this project. Off: {ai}'s default model.</span>
           </span>
         </label>
       ) : (
-        <p className="muted small">{nextLabel(usual)}. To use another one, give the first job in Studio: later ones follow it.</p>
+        <p className="muted small">{nextLabel(usual)}. To use another one, give the first job with {ai} in Studio: later ones follow it.</p>
       )}
       {error && (
         <p className="err" role="alert">

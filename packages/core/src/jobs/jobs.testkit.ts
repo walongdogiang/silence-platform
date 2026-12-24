@@ -7,11 +7,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import type { QueryFn } from "../backends/claude/index.js";
+import { FakeServer } from "../backends/shared/fakeServer.testkit.js";
+import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import { RepoApprovals } from "../repoConfig/review.js";
 import { AuditLog } from "../store/audit.js";
 import { Procs } from "./proc.js";
 import { JobRefused, Jobs, type JobsOptions } from "./runner.js";
 import { findGitDir, Sandbox } from "./sandbox.js";
+import { CODEX_BIN } from "./tools.js";
 import type { JobRecord } from "./types.js";
 
 export const FAKE = fileURLToPath(new URL("./fakeSandbox.testkit.mjs", import.meta.url));
@@ -239,6 +242,97 @@ process.stdin.resume();
 process.stdin.on("end", () => process.exit(0));
 `;
 
+// ---- a scripted Codex (T-280.5) ----------------------------------------------------------------
+
+/** What the fake sandbox runs for `codex.exe`: signed in, and an `app-server` that lives until its input closes. */
+export const IDLE_CODEX = `
+if (process.argv.includes("login")) {
+  console.log("Logged in using ChatGPT");
+  process.exit(0);
+}
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+`;
+/** How a turn of Codex ends that failed, from the real one (`backends/codex/away.live.test.ts`). */
+const failed = (message: string, info: unknown, retried?: unknown) => ({ failed: { message, codexErrorInfo: info }, ...(retried ? { retried: { message: "Reconnecting... 5/5", codexErrorInfo: retried } } : {}) });
+export const CODEX_END = {
+  network: failed("Connection failed: error sending request", { httpConnectionFailed: { httpStatusCode: null } }),
+  cut: failed("stream disconnected before completion: Transport error: network error: error decoding response body", "other", { responseStreamDisconnected: { httpStatusCode: null } }),
+  overloaded: failed("Selected model is at capacity. Please try a different model.", "serverOverloaded"),
+  limit: (resetsAt?: number) => ({ ...failed("You’ve hit your usage limit.", "usageLimitExceeded"), limits: { primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: resetsAt === undefined ? null : resetsAt / 1000 }, secondary: null } }),
+  signedOut: failed("unexpected status 401 Unauthorized: no auth", { httpConnectionFailed: { httpStatusCode: 401 } }),
+};
+
+/**
+ * `codex app-server` with a script instead of a model, for the same scripts as `fakeClaude`: `tool("Bash" | "Write", …)` asks like
+ * Codex does and gives the words it was told as the reason. A turn that returns one of `CODEX_END` ends with that. It keeps its
+ * conversation in the sandbox home, and cannot go on in one that is not there; it lives as long as its process of the fake sandbox.
+ */
+export function fakeCodex(script: AiScript, home: string) {
+  const sent: string[] = [];
+  const seen = { resumed: [] as Array<string | undefined>, threads: [] as Array<Record<string, unknown>>, turns: [] as Array<Record<string, unknown>> };
+  const kept = path.join(home, ".codex", "sessions", CONVERSATION);
+  let n = 0;
+  const talkTo = (child: ChildProcess): RpcProcess => {
+    const srv = new FakeServer();
+    let gone = false;
+    child.on("close", (code) => ((gone = true), srv.exit(code)));
+    child.stdout?.resume();
+    const thread = (params: Record<string, unknown>) => {
+      seen.resumed.push(params.threadId as string | undefined);
+      seen.threads.push(params);
+      if (params.threadId) {
+        if (!existsSync(kept)) throw new Error(`no rollout found for thread id ${String(params.threadId)}`);
+      } else n = 0;
+      return { thread: { id: CONVERSATION }, model: "fake" };
+    };
+    srv.handlers.set("initialize", () => ({ userAgent: "codex/0" }));
+    srv.handlers.set("account/read", () => ({ account: { type: "chatgpt", email: "codex@example.com" } }));
+    srv.handlers.set("thread/start", thread);
+    srv.handlers.set("thread/resume", thread);
+    const reasons: string[] = [];
+    srv.handlers.set("turn/steer", (p) => void reasons.push((p.input as Array<{ text: string }>)[0]!.text));
+    srv.handlers.set("turn/start", (p) => {
+      seen.turns.push(p);
+      const text = (p.input as Array<{ text: string }>).map((i) => i.text).join("\n");
+      sent.push(text);
+      mkdirSync(path.dirname(kept), { recursive: true });
+      writeFileSync(kept, "x");
+      const turnId = `turn-${n}`;
+      const at = { threadId: CONVERSATION, turnId };
+      const repo = seen.threads.at(-1)!.cwd as string;
+      const write = (name: string, body: string) => {
+        mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+        writeFileSync(path.join(repo, name), body);
+      };
+      const tool: AiTurn["tool"] = async (name, input, during) => {
+        const id = `item-${Math.random()}`;
+        const item = name === "Bash" ? { type: "commandExecution", id, command: `"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '${String(input.command)}'`, cwd: input.cwd ?? repo, source: "agent" } : { type: "fileChange", id, changes: [{ path: input.file_path, kind: { type: "add" }, diff: "" }] };
+        srv.notify("item/started", { ...at, item: { ...item, status: "inProgress" } });
+        const before = reasons.length;
+        const { result } = (await srv.request(`item/${item.type}/requestApproval`, { ...at, itemId: id, ...(name === "Bash" ? { command: item.command, cwd: item.cwd } : {}) })) as { result: { decision: string } };
+        const ok = result.decision === "accept";
+        if (ok) await during?.();
+        srv.notify("item/completed", { ...at, item: { ...item, status: ok ? "completed" : "declined", ...(ok ? { exitCode: 0 } : {}) } });
+        return ok ? null : (reasons.slice(before).join("\n") || "rejected by user");
+      };
+      void Promise.resolve(script[Math.min(n++, script.length - 1)]!({ text, repo, write, tool })).then((said) => {
+        if (gone) return;
+        const end = typeof said === "string" ? {} : (said as { failed?: Record<string, unknown>; retried?: Record<string, unknown>; limits?: Record<string, unknown> });
+        if (typeof said === "string") srv.notify("item/completed", { ...at, item: { type: "agentMessage", id: `m${n}`, text: said } });
+        srv.notify("thread/tokenUsage/updated", { ...at, tokenUsage: { total: { inputTokens: 10 * n, outputTokens: 5 * n, cachedInputTokens: 0 } } });
+        if (end.limits) srv.notify("account/rateLimits/updated", { rateLimits: end.limits });
+        if (end.retried) srv.notify("error", { ...at, willRetry: true, error: end.retried });
+        if (end.failed) srv.notify("error", { ...at, willRetry: false, error: end.failed });
+        srv.notify("turn/completed", { threadId: CONVERSATION, turn: { id: turnId, status: end.failed ? "failed" : "completed", error: end.failed ?? null } });
+      });
+      return { turn: { id: turnId } };
+    });
+    return { ...srv.proc(), on: srv.proc().on, kill: () => void child.stdin?.end() } as RpcProcess;
+  };
+  return { talkTo, sent, seen };
+}
+
 // ---- jobs ------------------------------------------------------------------------------------
 
 /** A `verify.yaml` with one command for every file; it runs in PowerShell. */
@@ -255,25 +349,35 @@ export function world(o: { files?: Record<string, string>; verify?: string } = {
   writeFileSync(path.join(f.root, "claude.mjs"), IDLE_CLAUDE);
   const claudeExe = path.join(f.base, "claude.exe");
   writeFileSync(claudeExe, "x");
-  const make = (script: AiScript, over: Partial<JobsOptions> & { spawn?: boolean } = {}) => {
-    const ai = fakeClaude(script, over);
-    const jobs = new Jobs({
+  writeFileSync(path.join(f.root, "codex.mjs"), IDLE_CODEX);
+  const codexPackage = path.join(f.base, "codex-win32-x64");
+  mkdirSync(path.dirname(path.join(codexPackage, CODEX_BIN)), { recursive: true });
+  writeFileSync(path.join(codexPackage, CODEX_BIN), "x");
+  const core = (over: Partial<JobsOptions>) =>
+    new Jobs({
       dataDir: f.dataDir,
       home,
       approvals: new RepoApprovals(f.dataDir),
       audit: new AuditLog(f.dataDir),
       claudeDir: path.join(f.base, "no-claude"),
       sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user"), onStart: (file, args, cwd) => f.starts.push({ file, args, cwd }) },
-      tools: { claude: claudeExe, pnpm: null },
+      tools: { claude: claudeExe, codex: codexPackage, pnpm: null },
       port: 0,
-      queryFn: ai.queryFn,
       ...over,
     });
-    return { jobs, ai };
+  const make = (script: AiScript, over: Partial<JobsOptions> & { spawn?: boolean } = {}) => {
+    const ai = fakeClaude(script, over);
+    return { jobs: core({ queryFn: ai.queryFn, ...over }), ai };
   };
-  return { f, root, make, before: stateOf(root) };
+  /** The same with Codex, for orders of `codexOrder`; a job for Claude would start the real one, which is not there. */
+  const makeCodex = (script: AiScript, over: Partial<JobsOptions> = {}) => {
+    const ai = fakeCodex(script, path.join(f.root, "home"));
+    return { jobs: core({ codexTalk: ai.talkTo, ...over }), ai };
+  };
+  return { f, root, make, makeCodex, before: stateOf(root) };
 }
 export const order = (root: string, criteria = ["it works"]) => ({ workspace: root, goal: "Change a.txt\nto two", criteria });
+export const codexOrder = (root: string, criteria?: string[]) => ({ ...order(root, criteria), cli: "codex" as const });
 
 /** Wait until the job is over. */
 export async function over(jobs: Jobs, id: string): Promise<JobRecord> {

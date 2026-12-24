@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestOnly } from "../../latestOnly";
 import { unseenJobs } from "../../jobs";
-import type { JobChangedEvent, JobGetResult, JobSummary } from "../../types";
+import type { JobChangedEvent, JobCli, JobGetResult, JobSummary } from "../../types";
 
-export type JobDraft = { goal: string; criteria: string[]; model: string; effort: string };
-export const EMPTY_DRAFT: JobDraft = { goal: "", criteria: [""], model: "", effort: "auto" };
+export type JobDraft = { goal: string; criteria: string[]; cli: JobCli; model: string; effort: string };
+export const EMPTY_DRAFT: JobDraft = { goal: "", criteria: [""], cli: "claude", model: "", effort: "auto" };
 const SEEN_KEY = "silence.jobs.seen";
 
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -108,7 +108,7 @@ export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
     setStart({ workspace, busy: true });
     try {
       const criteria = d.criteria.map((c) => c.trim()).filter(Boolean);
-      const { id } = (await window.silence.rpc("job.start", { workspace, goal: d.goal.trim(), criteria, ...(d.model ? { model: d.model } : {}), ...(d.effort !== "auto" ? { effort: d.effort } : {}) })) as { id: string };
+      const { id } = (await window.silence.rpc("job.start", { workspace, goal: d.goal.trim(), criteria, cli: d.cli, ...(d.model ? { model: d.model } : {}), ...(d.effort !== "auto" ? { effort: d.effort } : {}) })) as { id: string };
       setStart(null);
       setDrafts(({ [workspace]: _done, ...rest }) => rest);
       // Show it, unless the user went on to another job or the list. (What was selected may be a job thrown away since.)

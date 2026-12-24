@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.36";
+export const PROTOCOL_VERSION = "0.1.37";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -594,11 +594,13 @@ export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switch
 
 // ---- Away jobs (T-280.3): local clients; what the phone gets is further down. One job at a time; the AI works in the Windows sandbox, the core runs the checks ----
 
+/** The AI of an away job (0.1.37; before that always Claude). */
+export type JobCli = "claude" | "codex";
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
-/** `waiting`: for Claude (`JobRecord.wait` says why); the job still runs. */
+/** `waiting`: for the AI (`JobRecord.wait` says why); the job still runs. */
 export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checking" | "collecting" | "cleaning";
-/** Why a job is over without being done, or paused. `question` (paused since 0.1.34): `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. `network`, `overloaded` (0.1.31, paused): Claude was not back in the 8 hours a job may wait. */
+/** Why a job is over without being done, or paused. `question` (paused since 0.1.34): `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. `network`, `overloaded` (0.1.31, paused): the AI was not back in the 8 hours a job may wait. */
 export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "disk" | "quota" | "auth" | "network" | "overloaded" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
 /** `met` is what the AI says; `JobChecks` is what the core saw. */
 export type JobCriterion = { text: string; met: boolean; note?: string };
@@ -610,24 +612,25 @@ export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Arr
 export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string; push?: JobPush; push_error?: JobPushProblemCode | "internal" };
 /** `repo`: `owner/name`. Not `pushed`: a push that was tried. `pushed` without `pr`: the branch is there, its pull request is not yet; `job.push` once more opens it. */
 export type JobPush = { repo: string; branch: string; base: string; pushed?: true; pr?: { url: string; number: number } };
-/** `why` (0.1.31): no connection to Claude, or its servers are overloaded or do not answer; not there: its usage limit. `until`: when Claude says its limit is back; `retry_at`: when 5ilence tries again (the limit: every hour when Claude does not say; else every 15 minutes). ISO times. */
+/** `why` (0.1.31): no connection to the AI, or its servers are overloaded or do not answer; not there: its usage limit. `until`: when the AI says its limit is back; `retry_at`: when 5ilence tries again (the limit: every hour when the AI does not say; else every 15 minutes). ISO times. */
 export type JobWait = { why?: "network" | "overloaded"; since: string; until?: string; retry_at: string };
 /**
  * `in_sandbox`: its files could not be taken out yet; the next job tries again, `job.discard { leftovers_only: true }` lets go of them.
  * `paused` (0.1.30, always with `needs_you` and `in_sandbox`): the job can go on with `job.resume`; until then it keeps the sandbox and no other job starts.
  */
 export type JobRecord = {
-  v: 1; id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string; base?: string; git_dir?: string;
+  v: 1; id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; /** 0.1.37 */ cli: JobCli; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string; base?: string; git_dir?: string;
   reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; wait?: JobWait; paused?: true; account?: string; refused: number; usage: { input: number; output: number; usd: number };
 };
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; /** Its files are being taken out of the sandbox right now. */ rescuing?: boolean; /** When the core removes the job and its result by itself. */ expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
-export type JobProblemCode = "sandbox_missing" | "sandbox_broken" | "git_missing" | "node_missing" | "not_git" | "no_commit" | "shallow" | "partial" | "submodules" | "lfs" | "git_failed" | "config_unapproved" | "config_changed" | "verify_broken" | "busy" | "work_kept";
+/** `ai_missing`, `ai_signed_out` (0.1.37): the program of the chosen AI is not on this PC, or it is not signed in inside the sandbox. Said of Codex only; Claude pauses with `auth` once it runs. */
+export type JobProblemCode = "sandbox_missing" | "sandbox_broken" | "git_missing" | "node_missing" | "not_git" | "no_commit" | "shallow" | "partial" | "submodules" | "lfs" | "git_failed" | "config_unapproved" | "config_changed" | "verify_broken" | "ai_missing" | "ai_signed_out" | "busy" | "work_kept";
 export type JobProblem = { code: JobProblemCode; message: string };
-/** `job.check { workspace }`: `uncommitted` = files whose changes stay behind; `checks` = where the check commands come from. */
+/** `job.check { workspace, cli? }`: `cli` (0.1.37) = the AI the job would go to, default Claude; `uncommitted` = files whose changes stay behind; `checks` = where the check commands come from. */
 export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; git_dir?: string; base?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };
-/** `job.start`: 1–5 criteria. Refused: error with `data.problems: JobProblem[]`. */
-export type JobStartParams = { workspace: string; goal: string; criteria: string[]; title?: string; model?: string; effort?: EffortLevel };
+/** `job.start`: 1–5 criteria; `cli` (0.1.37), default Claude; `model` and `effort` are that AI's. Refused: error with `data.problems: JobProblem[]`. */
+export type JobStartParams = { workspace: string; goal: string; criteria: string[]; title?: string; cli?: JobCli; model?: string; effort?: EffortLevel };
 export type JobStartResult = { id: string };
 /** `job.list`: newest first; the caller gets `job.changed` from then on. */
 export type JobListResult = { jobs: JobSummary[] };
@@ -677,10 +680,10 @@ export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string;
 // ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
 // Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.
 
-export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing" | "wait" | "paused"> & { result?: { finished: boolean; files: number } };
+export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "cli" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing" | "wait" | "paused"> & { result?: { finished: boolean; files: number } };
 export type PhoneJobListResult = { jobs: PhoneJobSummary[] };
 /** `result.files`: the first 300 of `total`; the place in the list is the `index` of `job.diff`. */
-export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch" | "push" | "push_error"> & { total: number } };
+export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "cli" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch" | "push" | "push_error"> & { total: number } };
 /** `events`: the last 40, each cut at 1000 characters. `allowed` (0.1.35): its project may be used from the phone; without it `job.resume`, `job.push_check` and `job.push` are refused. */
 export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[]; allowed: boolean; left_ms?: number; rescuing?: true; pushing?: true };
 /** `masked`: something in it is hidden, line for line. `secret_file`: a file such as `.env`, whose changes stay on the computer. */
@@ -688,12 +691,12 @@ export type PhoneJobDiffResult = { diff: string; masked?: true } | { too_big: tr
 
 /** `core.info` of a remote client (`chats`: 0.1.35). */
 export type PhoneCoreInfo = { version: string; chats: boolean };
-/** `job.projects` (0.1.35, remote): the projects the user allowed, and the model and effort a job there would get: those of the last one. */
-export type PhoneProjectsResult = { projects: Array<{ id: string; name: string; model?: string; effort?: string }> };
-/** `job.check { project }` of a remote client (0.1.35). `start`: the commit a job would begin from; `on_github`: a hint, as of the last fetch. */
+/** `job.projects` (0.1.35, remote): the projects the user allowed, and the model and effort a job there would get: those of the last one with Claude, and (`codex`, 0.1.37) with Codex. */
+export type PhoneProjectsResult = { projects: Array<{ id: string; name: string; model?: string; effort?: string; codex?: { model?: string; effort?: string } }> };
+/** `job.check { project, cli? }` of a remote client (0.1.35; `cli`: 0.1.37). `start`: the commit a job would begin from; `on_github`: a hint, as of the last fetch. */
 export type PhoneJobCheckResult = { ready: boolean; problems: JobProblemCode[]; uncommitted: number; checks: "user" | "repo" | "none"; job?: string; start?: { branch?: string; title: string; on_github: boolean } };
-/** `job.start` of a remote client (0.1.35): the same `request_id` (hex and `-`, 8–64) with the same order is the same job, with another it is refused. `default_model`: not the model of the last job. */
-export type PhoneJobStartParams = { project: string; goal: string; criteria: string[]; request_id: string; default_model?: true };
+/** `job.start` of a remote client (0.1.35): the same `request_id` (hex and `-`, 8–64) with the same order is the same job, with another it is refused. `default_model`: not the model of the last job. `cli` (0.1.37): default Claude. */
+export type PhoneJobStartParams = { project: string; goal: string; criteria: string[]; request_id: string; default_model?: true; cli?: JobCli };
 /** `job.resume` of a remote client (0.1.35): `asked` = `ended_at` of the pause on the screen. */
 export type PhoneJobResumeParams = { id: string; asked?: string; answer?: string };
 /** `job.push_check` of a remote client (0.1.36). `title`, `body`: only when `ready`, word for word; all other texts are masked. `runs`: the first 300. */

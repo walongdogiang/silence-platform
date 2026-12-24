@@ -63,15 +63,15 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 
 - Mục **Away jobs** ở đầu màn chính (tối đa 20 việc). Bấm vào: đang chạy thì có bước, thời gian, tiêu chí, hoạt động gần nhất, nút **Stop…** (hỏi lại một lần); xong thì kết quả theo đúng thứ tự của Studio ([jobs.md](jobs.md) → Kết quả), diff từng file, bấm mới tải, không tô màu. Diff không khớp số dòng thì nói không hiện được, như Studio.
 - App hỏi lại `job.list`, `job.get` mỗi 5 giây khi đang hiện trên màn hình; lõi không đẩy `job.changed` cho điện thoại.
-- **Giao việc** (`JobForm.tsx`, nút **New job**): dự án → tình trạng → Goal, 1–5 tiêu chí. Vì user không thấy máy tính, tình trạng nói việc sẽ bắt đầu từ nhánh và commit nào, commit đó đã ở GitHub chưa (theo lần fetch cuối, chỉ là gợi ý), bao nhiêu file chưa commit ở lại. Bận vì việc khác thì có **Show that job**, hỏi lại mỗi 5 giây.
-  - **Model và effort** theo việc gần nhất của dự án đó; bỏ dấu tích thì dùng mặc định của Claude. Đổi sang model khác thì giao một việc ở Studio trước.
+- **Giao việc** (`JobForm.tsx`, nút **New job**): dự án → AI (Claude mặc định, hoặc Codex, T-280.5) → tình trạng của AI đó → Goal, 1–5 tiêu chí. Vì user không thấy máy tính, tình trạng nói việc sẽ bắt đầu từ nhánh và commit nào, commit đó đã ở GitHub chưa (theo lần fetch cuối, chỉ là gợi ý), bao nhiêu file chưa commit ở lại. Bận vì việc khác thì có **Show that job**, hỏi lại mỗi 5 giây.
+  - **Model và effort** theo việc gần nhất của dự án đó với cùng AI; bỏ dấu tích thì dùng mặc định của AI. Đổi sang model khác thì giao một việc ở Studio trước.
   - **Mất kết nối giữa lúc giao:** app tự gửi lại đúng yêu cầu đó khi có mạng lại, trong 2 phút và khi trang chưa tải lại. Ngoài ra thì hiện "This may not have been sent" và **Send again**. Mỗi yêu cầu có mã (`request_id`), lõi không chạy nó hai lần; sửa chữ nào thì thành yêu cầu mới.
-- **Việc tạm dừng:** AI hỏi thì có ô trả lời và **Answer and continue**; còn lại **Continue**; cả hai có **End…** (hỏi lại một lần). Câu trả lời đi kèm lần hỏi đang thấy, nên không rơi nhầm vào câu hỏi sau. Hết đăng nhập Claude thì phải đăng nhập ở máy tính trước.
+- **Việc tạm dừng:** AI hỏi thì có ô trả lời và **Answer and continue**; còn lại **Continue**; cả hai có **End…** (hỏi lại một lần). Câu trả lời đi kèm lần hỏi đang thấy, nên không rơi nhầm vào câu hỏi sau. Hết đăng nhập AI thì phải đăng nhập ở máy tính trước.
 - **Bản nháp** (`drafts.ts`, `localStorage`): đề bài theo dự án, câu trả lời theo lần hỏi; còn nguyên khi iPhone đóng app nền.
 - Lõi trả lỗi bằng **mã**, câu chữ ở `jobErrors.ts`: câu của lõi có tên thư mục trên máy.
 - Không có: tạo nhánh, bỏ việc (làm ở Studio). Việc **Needs you** đã kết thúc hẳn: app chỉ người dùng về Studio → **Use as new job**.
-- Đang chờ hạn mức của Claude, chờ mạng hay Claude quá tải (T-280.11): cùng câu với Studio, có giờ hạn mức có lại hoặc giờ thử lại; vẫn dừng được.
-- **Che bí mật** (`packages/core/src/jobs/phone.ts`): lõi chỉ gửi các field đã chọn (không có tài khoản Claude, thư mục, ref), mọi chuỗi qua bộ che rộng hơn bộ của nhật ký, diff che theo từng dòng nên số dòng không đổi. File có tên trong `secret_patterns` (`.env`, `*.pem`…) không gửi diff. Còn hở: mật khẩu không theo mẫu nào (`const p = "abc"`).
+- Đang chờ hạn mức của AI, chờ mạng hay AI quá tải (T-280.11): cùng câu với Studio, có giờ hạn mức có lại hoặc giờ thử lại; vẫn dừng được.
+- **Che bí mật** (`packages/core/src/jobs/phone.ts`): lõi chỉ gửi các field đã chọn (không có tài khoản AI, thư mục, ref), mọi chuỗi qua bộ che rộng hơn bộ của nhật ký, diff che theo từng dòng nên số dòng không đổi. File có tên trong `secret_patterns` (`.env`, `*.pem`…) không gửi diff. Còn hở: mật khẩu không theo mẫu nào (`const p = "abc"`).
 
 ### Đẩy lên GitHub (`JobPush.tsx`, T-280.14)
 

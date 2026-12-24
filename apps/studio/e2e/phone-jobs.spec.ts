@@ -56,7 +56,7 @@ test("a finished job of the real core: list, result, and nothing that belongs on
 
     const { page, calls } = await phone(studio);
     const row = page.getByRole("button", { name: /Use the new key/ });
-    await expect(row).toContainText("Done · shop · 1h 12m");
+    await expect(row).toContainText("Done · shop · Claude · 1h 12m");
     await camera(page, info)("home");
     await row.click();
     await expect(page.getByText("Done. The checks passed.")).toBeVisible();
@@ -242,8 +242,8 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await expect(page.getByText("No project is allowed yet")).toBeVisible();
     await shot("no-project");
     // Allowed in Studio meanwhile: the page notices.
-    projects = { projects: [{ id: "p1", name: "shop", model: "opus", effort: "high" }, { id: "p2", name: "a-project-with-quite-a-long-name-in-a-folder" }] };
-    await expect(page.getByRole("combobox")).toBeVisible({ timeout: 15_000 });
+    projects = { projects: [{ id: "p1", name: "shop", model: "opus", effort: "high", codex: { model: "gpt-x" } }, { id: "p2", name: "a-project-with-quite-a-long-name-in-a-folder" }] };
+    await expect(page.getByRole("combobox", { name: /^Project/ })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Starts from main: Fix the login redirect")).toBeVisible();
     await expect(page.getByText("Claude · Opus · High")).toBeVisible();
     const goal = page.getByLabel("What should be done?");
@@ -254,6 +254,19 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await page.getByRole("textbox", { name: "Criterion 1" }).press("Enter");
     await page.getByRole("textbox", { name: "Criterion 2" }).fill("The export button downloads a file");
     await shot("form");
+    // The other AI has a last model of its own, and a check of its own.
+    check = { ...free, ready: false, problems: ["ai_signed_out"] };
+    await page.getByRole("combobox", { name: /^AI/ }).selectOption("Codex");
+    await expect(page.getByText("Codex · gpt-x")).toBeVisible();
+    await expect(page.getByText("As the last job with Codex in this project. Off: Codex's default model.")).toBeVisible();
+    await expect(page.getByText(/Codex is not signed in inside the sandbox/)).toBeVisible();
+    await expect(go).toBeDisabled();
+    await shot("form-codex");
+    expect(await wide()).toBe(0);
+    check = free;
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(go).toBeEnabled();
+    expect(calls.filter((c) => c.method === "job.check").at(-1)!.params).toMatchObject({ project: "p1", cli: "codex" });
     expect(await wide()).toBe(0);
     for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme });
@@ -271,6 +284,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     const [first, second, third] = orders();
     expect(second!.request_id).not.toBe(first!.request_id);
     expect(third).toEqual(second);
+    expect(second!.cli).toBe("codex");
     expect(second).toMatchObject({ project: "p1", goal: "Add a CSV export to the order list.", criteria: ["pnpm test passes", "The export button downloads a file"] });
     // iPhone closes the app in the middle: the text is there, nothing is sent by itself.
     const before = orders().at(-1)!;
@@ -299,7 +313,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await page.getByRole("button", { name: "Back" }).click();
     check = { ready: true, problems: [], uncommitted: 3, checks: "none", start: { title: "Try another layout", on_github: false } };
     await page.getByRole("button", { name: "New job" }).click();
-    await page.getByRole("combobox").selectOption({ index: 1 });
+    await page.getByRole("combobox", { name: /^Project/ }).selectOption({ index: 1 });
     await expect(page.getByText(/can then only be opened in Studio/)).toBeVisible();
     await expect(page.getByText(/Starts from a commit on no branch/)).toBeVisible();
     await expect(page.getByText("Claude · default model")).toBeVisible();

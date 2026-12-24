@@ -3,6 +3,7 @@
 // folders it names belong to the AI, and this process must never open them.
 import type { Decision, ToolCall } from "../backends/types.js";
 import { matchRules, shellSegments, type RuleSet } from "../permissions/rules.js";
+import path from "node:path";
 import { classify, type Verdict } from "../risk/classify.js";
 import { policy } from "../risk/policy.js";
 
@@ -46,12 +47,20 @@ const WHY: Record<string, string> = {
 };
 const NO_ONE = "Nobody is there to answer. Decide yourself; if you really cannot go on, end your turn with state \"stuck\" and the question.";
 
-const judge = (call: ToolCall, args: ToolCall["args"], s: AwayScope): Verdict => classify(call.name, args, { workspace: s.workspace, tainted: false, mcpReadOnly: call.mcp?.readOnly ?? false, away: { roots: s.roots } });
+/** Where a command starts, when it is not the clone: Codex can name a folder for each (T-280.5). */
+const elsewhere = (call: ToolCall, s: AwayScope): string | null => (call.root !== undefined && path.win32.relative(s.workspace, call.cwd) !== "" ? call.cwd : null);
+/** Relative paths count from the folder the command starts in. */
+const judge = (call: ToolCall, args: ToolCall["args"], s: AwayScope): Verdict => classify(call.name, args, { workspace: elsewhere(call, s) ?? s.workspace, tainted: false, mcpReadOnly: call.mcp?.readOnly ?? false, away: { roots: s.roots } });
 const refusedCodes = (v: Verdict): string[] => v.codes.filter((c) => awayRow(c) !== "away_allow");
 
 export function decideAway(call: ToolCall, s: AwayScope): AwayAnswer {
   const verdict = judge(call, call.args, s);
   const deny = (reason: string, refused: string[] = []): AwayAnswer => ({ decision: { action: "deny", reason }, verdict, refused });
+  const at = elsewhere(call, s);
+  const below = (dir: string, to: string) => ((r) => r !== "" && !r.startsWith("..") && !path.win32.isAbsolute(r))(path.win32.relative(dir, to));
+  // The top of the sandbox's own folders does not count: `rm -r .` there takes the sign-in, or the whole job.
+  if (at !== null && !s.roots.some((dir) => below(dir, at))) return deny(`refused in an away job (FS_OUTSIDE_WS): it would start in ${at}. Start commands in the job's folder.`, ["FS_OUTSIDE_WS"]);
+  if (call.kind === "shell" && (typeof call.args.command !== "string" || !call.args.command.trim())) return deny("refused in an away job: 5ilence did not see which command this is.");
   if (call.kind === "question") return deny(NO_ONE);
   if (call.kind === "plan") return deny(`There is no Plan mode in an away job: the work is approved, do it. ${NO_ONE}`);
   const rule = matchRules(s.rules, call);

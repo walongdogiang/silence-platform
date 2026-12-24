@@ -13,7 +13,7 @@ function memory(): Storage {
 describe("drafts of away jobs (T-280.7)", () => {
   it("are there again after the app was closed, one for each project", () => {
     const store = memory();
-    const d = { goal: "Do it", criteria: ["a", ""], defaultModel: true, sent: { id: "ab12", at: 5 } };
+    const d = { goal: "Do it", criteria: ["a", ""], cli: "codex" as const, defaultModel: true, sent: { id: "ab12", at: 5 } };
     saveDraft(store, "p1", d);
     expect(loadDraft(store, "p1")).toEqual(d);
     expect(loadDraft(store, "p2")).toEqual(EMPTY_DRAFT);

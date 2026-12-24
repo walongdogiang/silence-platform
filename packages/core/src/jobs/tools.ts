@@ -1,15 +1,24 @@
 // Programs the sandbox runs but may not change: `%ProgramData%\silence-sbx\tools` (T-280.3). Compared before each job and
 // copied again when the source is another version. Claude is the one inside the Agent SDK, which ordinary chats run too,
-// so its version moves with the SDK and not on its own.
+// so its version moves with the SDK and not on its own. Codex is the one the user installed with npm (T-280.5).
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import type { JobCli } from "./ai.js";
+
+/** Codex's program in its npm package for this PC, and that package's place in `tools` (`native/sandbox` looks there too). */
+export const CODEX_BIN = path.join("vendor", "x86_64-pc-windows-msvc", "bin", "codex.exe");
+const CODEX_PACKAGE = path.join("node_modules", "@openai", "codex-win32-x64");
+const codexIn = (tools: string) => path.join(tools, "npm", "codex", CODEX_PACKAGE);
+export const codexExe = (tools: string): string => path.join(codexIn(tools), CODEX_BIN);
 
 export interface ToolSources {
   /** `claude.exe`. */
-  claude: string;
+  claude: string | null;
+  /** The folder of Codex's package for this PC, when the user has one. */
+  codex: string | null;
   /** The folder of the pnpm package, when the user has one. */
   pnpm: string | null;
 }
@@ -23,14 +32,23 @@ export interface ToolRecord {
 
 const VERSIONS = "versions.json";
 
-/** Where today's programs are; throws when Claude's is missing. */
+function findClaude(): string | null {
+  try {
+    const here = createRequire(import.meta.url);
+    const sdk = createRequire(here.resolve("@anthropic-ai/claude-agent-sdk"));
+    return sdk.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude${process.platform === "win32" ? ".exe" : ""}`);
+  } catch {
+    return null;
+  }
+}
+
+/** Where today's programs are. */
 export function findTools(env: NodeJS.ProcessEnv = process.env): ToolSources {
-  const here = createRequire(import.meta.url);
-  const sdk = createRequire(here.resolve("@anthropic-ai/claude-agent-sdk"));
-  const claude = sdk.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude${process.platform === "win32" ? ".exe" : ""}`);
   const dirs = (Object.entries(env).find(([k]) => k.toUpperCase() === "PATH")?.[1] ?? "").split(path.delimiter).filter(Boolean);
   const pnpm = dirs.map((d) => path.join(d, "node_modules", "pnpm")).find((d) => existsSync(path.join(d, "bin", "pnpm.cjs"))) ?? null;
-  return { claude, pnpm };
+  const global = dirs.map((d) => path.join(d, "node_modules"));
+  const codex = global.flatMap((d) => [path.join(d, "@openai", "codex", CODEX_PACKAGE), path.join(d, "@openai", "codex-win32-x64")]).find((d) => existsSync(path.join(d, CODEX_BIN))) ?? null;
+  return { claude: findClaude(), codex, pnpm };
 }
 
 async function fingerprint(file: string): Promise<Pick<ToolRecord, "size" | "mtimeMs">> {
@@ -45,8 +63,8 @@ function sha256(file: string): Promise<string> {
   });
 }
 
-/** Bring `tools` up to date; returns the names that were copied. */
-export async function syncTools(tools: string, from: ToolSources): Promise<string[]> {
+/** Bring `tools` up to date for a job with this AI; returns the names that were copied. */
+export async function syncTools(tools: string, from: ToolSources, cli: JobCli): Promise<string[]> {
   const file = path.join(tools, VERSIONS);
   let known: Record<string, ToolRecord> = {};
   try {
@@ -70,17 +88,40 @@ export async function syncTools(tools: string, from: ToolSources): Promise<strin
     await writeFile(file, `${JSON.stringify(known, null, 2)}\n`);
   };
 
-  const exe = path.join(tools, "claude", "claude.exe");
-  const now = await fingerprint(from.claude);
-  if (!same("claude", now) || !existsSync(exe)) {
-    await forget("claude");
-    await mkdir(path.dirname(exe), { recursive: true });
-    const next = `${exe}.new`;
-    await copyFile(from.claude, next);
-    const [a, b] = await Promise.all([sha256(from.claude), sha256(next)]);
-    if (a !== b) throw new Error("claude.exe changed while it was copied into the sandbox tools; start the job again");
-    await rename(next, exe);
-    await remember("claude", { source: from.claude, ...now, sha256: a });
+  const changed = (name: string) => new Error(`${name} changed while it was copied into the sandbox tools; start the job again`);
+
+  if (cli === "claude") {
+    if (!from.claude) throw new Error("Claude's program was not found next to the Agent SDK");
+    const exe = path.join(tools, "claude", "claude.exe");
+    const now = await fingerprint(from.claude);
+    if (!same("claude", now) || !existsSync(exe)) {
+      await forget("claude");
+      await mkdir(path.dirname(exe), { recursive: true });
+      const next = `${exe}.new`;
+      await copyFile(from.claude, next);
+      const [a, b] = await Promise.all([sha256(from.claude), sha256(next)]);
+      if (a !== b) throw changed("claude.exe");
+      await rename(next, exe);
+      await remember("claude", { source: from.claude, ...now, sha256: a });
+    }
+  } else if (!from.codex) {
+    // The user took it off their PC since: the copy still works.
+    if (!existsSync(codexExe(tools))) throw new Error("Codex is not installed on this PC");
+  } else {
+    const source = path.join(from.codex, CODEX_BIN);
+    const now = await fingerprint(source);
+    const to = codexIn(tools);
+    if (!same("codex", now) || !existsSync(codexExe(tools))) {
+      await forget("codex");
+      await mkdir(path.dirname(to), { recursive: true });
+      await rm(`${to}.new`, { recursive: true, force: true });
+      await cp(from.codex, `${to}.new`, { recursive: true, dereference: true });
+      const [a, b] = await Promise.all([sha256(source), sha256(path.join(`${to}.new`, CODEX_BIN))]);
+      if (a !== b) throw changed("Codex");
+      await rm(to, { recursive: true, force: true });
+      await rename(`${to}.new`, to);
+      await remember("codex", { source: from.codex, ...now, sha256: a });
+    }
   }
 
   if (from.pnpm) {

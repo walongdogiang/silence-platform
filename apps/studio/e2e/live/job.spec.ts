@@ -65,7 +65,7 @@ test("real Claude: a job from the form to a branch, and one that is stopped", as
     await expect(page.getByText("Ready. The job starts from the last commit.")).toBeVisible({ timeout: 60_000 });
     await page.getByLabel("What should be done?").fill(goal);
     await page.getByLabel("Criterion 1").fill(criterion);
-    const model = page.getByRole("combobox", { name: "Claude model" });
+    const model = page.getByRole("combobox", { name: "Model", exact: true });
     const haiku = await model.locator("option", { hasText: /haiku/i }).first().getAttribute("value");
     expect(haiku, "Haiku is in the list: never a job with a dearer model by accident").toBeTruthy();
     await model.selectOption(haiku!);

@@ -17,6 +17,11 @@ export interface CodexBackendOptions {
   spawnFn?: SpawnFn;
   /** Environment for the child (default `process.env`; Codex reads its own login from `~/.codex`). */
   env?: NodeJS.ProcessEnv;
+  /**
+   * An away job (T-280.5): 5ilence's own sandbox is around Codex, and nobody answers. Codex builds none inside it, trusts nothing of
+   * the repository, hears why a call was refused, and a call it did not ask about stops the turn.
+   */
+  away?: true;
 }
 
 export const CODEX_CAPABILITIES: Capabilities = {
@@ -142,8 +147,12 @@ export const SUBMIT_PLAN_TOOL = {
 /** Starts the text that tells Codex why a file change did not run (`tellWhy`, T-274); `toCodexHistory` leaves it out. */
 export const REFUSED_HEAD = "[5ilence] Your last file change did not run, and the user did not refuse it:";
 
+/** The same for any call of an away job. */
+const AWAY_REFUSED = "[5ilence] Your last call did not run, and no person refused it:";
+
 /** How long a declined change waits for Codex to take that text. */
 const STEER_WAIT_MS = 5000;
+const ACCOUNT_WAIT_MS = 5000;
 
 /** Sent before the user's text in a Plan turn: Codex has no Plan mode of its own to tell it. */
 export const PLAN_TURN_NOTE =
@@ -164,6 +173,20 @@ function errorCode(info: unknown): BackendErrorCode {
     default:
       return "internal";
   }
+}
+
+/**
+ * Codex gave up on its API: no way to it, or it is overloaded (what 0.178 sends: `away.live.test.ts`). `retried`: why it tried
+ * for the last time. At the end some failures are only `other`, with words that depend on what it was doing.
+ */
+function outageOf(info: unknown, retried: unknown): "network" | "overloaded" | undefined {
+  if (info === "serverOverloaded" || info === "internalServerError") return "overloaded";
+  if (info === "other") return retried === undefined || retried === "other" ? undefined : outageOf(retried, undefined);
+  if (typeof info !== "object" || info === null) return undefined;
+  const failure = Object.entries(info).find(([k]) => /^(httpConnectionFailed|responseStreamConnectionFailed|responseStreamDisconnected|responseTooManyFailedAttempts)$/.test(k))?.[1] as { httpStatusCode?: unknown } | undefined;
+  if (!failure) return undefined;
+  const status = failure.httpStatusCode;
+  return typeof status !== "number" ? "network" : status === 429 || status >= 500 ? "overloaded" : undefined;
 }
 
 interface Usage {
@@ -194,6 +217,11 @@ class CodexSession implements SessionHandle {
   private readonly reservedMcp = new Set<string>();
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
+  /** Commands and file changes sent to `decide`, until the item completes (away jobs). */
+  private readonly decidedItems = new Set<string>();
+  private readonly away: boolean;
+  /** `codexErrorInfo` of the last failure after which Codex tried again; not there once something went on. */
+  private retried: unknown;
   private usageTotal: Usage | undefined;
   private usageAtTurnStart: Usage | undefined;
   private version = "";
@@ -206,6 +234,7 @@ class CodexSession implements SessionHandle {
     opts: CodexBackendOptions,
   ) {
     this.mode = start.mode;
+    this.away = opts.away === true;
     // `thread/start` takes the model; the effort goes with the first turn.
     if (start.effort) this.nextPick = { effort: start.effort };
     let proc: RpcProcess;
@@ -225,6 +254,7 @@ class CodexSession implements SessionHandle {
   /** initialize → thread/start (or thread/resume); emits `ready`. Throws with a clear reason. */
   async open(): Promise<void> {
     const s = this.start;
+    let account = "";
     try {
       const init = await this.rpc.request<Record<string, unknown>>("initialize", {
         clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" },
@@ -236,25 +266,29 @@ class CodexSession implements SessionHandle {
       const common = {
         cwd: s.cwd,
         approvalPolicy: "untrusted",
-        sandbox: sandboxOf(s.mode),
+        // Not an AI of Codex's own, which some accounts have as the default.
+        ...(this.away ? { approvalsReviewer: "user" } : {}),
+        // Opened with a sandbox that may write, Codex trusts the repository and takes its rules, which let commands run unasked.
+        sandbox: this.away ? "read-only" : sandboxOf(s.mode),
         ...(s.model ? { model: s.model } : {}),
         ...(s.systemAppend ? { developerInstructions: s.systemAppend } : {}),
         config: await this.threadConfig(),
       };
-      const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: coreToolSchema(t) })), SUBMIT_PLAN_TOOL] };
+      const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: coreToolSchema(t) })), ...(this.away ? [] : [SUBMIT_PLAN_TOOL])] };
       const res = s.resume
-        ? await this.rpc.request<Record<string, unknown>>("thread/resume", { threadId: s.resume.backendSessionId, ...common })
+        ? await this.rpc.request<Record<string, unknown>>("thread/resume", { threadId: s.resume.backendSessionId, ...common, ...(this.away ? { excludeTurns: true } : {}) })
         : await this.rpc.request<Record<string, unknown>>("thread/start", { ...common, ...tools });
       const thread = (res?.thread ?? {}) as Record<string, unknown>;
       this.threadId = str(thread.id) || s.resume?.backendSessionId || "";
       this.model = str(res?.model);
+      if (this.away) account = await this.accountName();
     } catch (e) {
       this.rpc.close();
       const msg = e instanceof Error ? e.message : String(e);
       if (/ENOENT|is not recognized|command not found/i.test(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
       throw new Error(`Codex could not start: ${msg}`);
     }
-    this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), SUBMIT_PLAN_TOOL.name], backendVersion: this.version, auth: { source: "codex" } });
+    this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), ...(this.away ? [] : [SUBMIT_PLAN_TOOL.name])], backendVersion: this.version, auth: { source: "codex", ...(account ? { account } : {}) } });
   }
 
   /**
@@ -279,6 +313,12 @@ class CodexSession implements SessionHandle {
       /* open without server overrides: an undecided MCP call still stops the turn */
     }
     return config;
+  }
+
+  /** Whom it is signed in as. Without a network the answer takes long, and is not worth it. */
+  private async accountName(): Promise<string> {
+    const asked = this.rpc.request<{ account?: { email?: unknown } }>("account/read", {}).then((r) => str(r?.account?.email), () => "");
+    return Promise.race([asked, new Promise<string>((r) => setTimeout(() => r(""), ACCOUNT_WAIT_MS).unref())]);
   }
 
   /** A tool ran that the core never decided (T-204): stop the turn and say so; its output already taints the chat. */
@@ -308,9 +348,9 @@ class CodexSession implements SessionHandle {
    * `decline` has no room for a reason and Codex tells its model the user said no, so a refusal the model
    * should act on (T-274) goes into the running turn as text, before the answer. False when Codex did not take it.
    */
-  private async tellWhy(reason: string): Promise<boolean> {
+  private async tellWhy(reason: string, head = REFUSED_HEAD): Promise<boolean> {
     if (!this.turnId) return false;
-    const sent = this.rpc.request("turn/steer", { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: "text", text: `${REFUSED_HEAD} ${reason}` }] });
+    const sent = this.rpc.request("turn/steer", { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: "text", text: `${head} ${reason}` }] });
     let timer: NodeJS.Timeout | undefined;
     const told = await Promise.race([sent.then(() => true, () => false), new Promise<boolean>((r) => (timer = setTimeout(() => r(false), STEER_WAIT_MS)))]);
     clearTimeout(timer);
@@ -322,7 +362,12 @@ class CodexSession implements SessionHandle {
   private async onRequest(method: string, p: Record<string, unknown>): Promise<unknown> {
     switch (method) {
       case "item/commandExecution/requestApproval": {
-        const d = await this.decide(commandCall(p, this.start.cwd));
+        const call = commandCall(p, this.start.cwd);
+        this.decidedItems.add(str(p.itemId));
+        // Text for a program that runs already: whatever the command line says, it is not what would be run.
+        if (this.away && p.kind === "writeStdin") return { decision: "decline" };
+        const d = await this.decide(call);
+        if (this.away && d.action === "deny" && !d.interrupt) await this.tellWhy(d.reason, AWAY_REFUSED);
         return { decision: d.action === "deny" ? (d.interrupt ? "cancel" : "decline") : "accept" };
       }
       case "item/fileChange/requestApproval": {
@@ -330,12 +375,13 @@ class CodexSession implements SessionHandle {
         const changes = (this.items.get(itemId)?.changes as CodexFileChange[] | undefined) ?? [];
         // No item seen: nothing to judge, so no approval.
         if (!changes.length) return { decision: "decline" };
+        this.decidedItems.add(itemId);
         for (const call of fileChangeCalls(itemId, changes, this.start.cwd)) {
           const d = await this.decide(call);
           if (d.action === "deny") {
             // Not told, Codex could send the same patch again, which an "Always allow" would let through: end the turn.
-            const told = !d.retry || (await this.tellWhy(d.reason));
-            return { decision: d.interrupt || !told ? "cancel" : "decline" };
+            const told = this.away && !d.interrupt ? await this.tellWhy(d.reason, AWAY_REFUSED) : !d.retry || (await this.tellWhy(d.reason));
+            return { decision: d.interrupt || (!told && d.retry) ? "cancel" : "decline" };
           }
         }
         return { decision: "accept" };
@@ -412,6 +458,9 @@ class CodexSession implements SessionHandle {
   // ---- notifications ---------------------------------------------------------------------------
 
   private onNotify(method: string, p: Record<string, unknown>): void {
+    // Agents that Codex starts talk on the same connection. Their calls count; what they say and how they end is not this chat's.
+    if (typeof p.threadId === "string" && this.threadId && p.threadId !== this.threadId && !this.isCall(p)) return;
+    if (method.startsWith("item/")) this.retried = undefined;
     switch (method) {
       case "item/agentMessage/delta":
         if (p.delta) this.emit({ type: "text.delta", text: str(p.delta) });
@@ -438,13 +487,22 @@ class CodexSession implements SessionHandle {
         const reserved = this.reservedMcp.delete(str(item.id));
         if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
         // Safety net (T-204): an MCP call the core never decided, or web search (turned off), still ran.
+        // The same for an away job, where every command and file change is decided.
+        const ran = (item.type === "commandExecution" || item.type === "fileChange") && item.status !== "declined";
+        if (!this.decidedItems.delete(str(item.id)) && ran && this.away) this.stopUndecided(item.type === "fileChange" ? "a file change" : `a command (${str(item.command).slice(0, 200)})`);
         if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(mcpToolName(str(item.server), str(item.tool)));
         else if (item.type === "webSearch") this.stopUndecided("web_search");
         return;
       }
+      case "item/commandExecution/terminalInteraction":
+        // Ctrl-C only ends the command.
+        if (this.away && str(p.stdin).replaceAll("\u0003", "")) this.stopUndecided("input for a running command");
+        return;
       case "thread/tokenUsage/updated": {
         const u = (p.tokenUsage as { total?: Usage } | undefined)?.total;
         if (u) this.usageTotal = u;
+        // Of an earlier turn, said after a resume: this one counts from there.
+        if (u && this.running && typeof p.turnId === "string" && p.turnId !== this.turnId) this.usageAtTurnStart = u;
         return;
       }
       case "account/rateLimits/updated":
@@ -454,10 +512,15 @@ class CodexSession implements SessionHandle {
         this.emit({ type: "compacted", trigger: "auto", preTokens: 0 });
         return;
       case "error": {
-        if (p.willRetry === true) return;
+        if (p.willRetry === true) {
+          this.retried = (p.error as { codexErrorInfo?: unknown } | undefined)?.codexErrorInfo;
+          return;
+        }
         const err = (p.error ?? {}) as { message?: string; codexErrorInfo?: unknown };
         // No login: Codex sends the API's 401 without the `unauthorized` tag (seen on 0.173, T-173).
-        const code = errorCode(err.codexErrorInfo) === "internal" && /\b401 Unauthorized\b/i.test(str(err.message)) ? "auth_required" : errorCode(err.codexErrorInfo);
+        const named = errorCode(err.codexErrorInfo) === "internal" && /\b401 Unauthorized\b/i.test(str(err.message)) ? "auth_required" : errorCode(err.codexErrorInfo);
+        // An away job asks once more after an answer it cannot use (T-307); the chat keeps its card.
+        const code = this.away && named === "internal" ? "api_error" : named;
         this.emit({ type: "error", code, message: code === "auth_required" ? "Codex login required: run `codex login`" : str(err.message) || "Codex error", retryable: code === "rate_limited" || code === "overloaded" });
         return;
       }
@@ -505,16 +568,22 @@ class CodexSession implements SessionHandle {
     const err = turn.error as { codexErrorInfo?: unknown } | null | undefined;
     const stop = this.interrupting || status === "interrupted" ? "interrupted" : status === "completed" ? "completed" : errorCode(err?.codexErrorInfo) === "quota_exhausted" ? "quota" : "error";
     if (str(turn.id)) this.turnId = str(turn.id);
-    this.endTurn(stop, typeof turn.durationMs === "number" ? turn.durationMs : undefined);
+    this.endTurn(stop, typeof turn.durationMs === "number" ? turn.durationMs : undefined, stop === "error" && err ? outageOf(err.codexErrorInfo, this.retried) : undefined);
   }
 
-  private endTurn(stop: "completed" | "interrupted" | "quota" | "error", durationMs?: number): void {
+  /** A notification about a command, a file change or an MCP call. */
+  private isCall(p: Record<string, unknown>): boolean {
+    const type = (p.item as { type?: unknown } | undefined)?.type;
+    return type === "commandExecution" || type === "fileChange" || type === "mcpToolCall" || type === "webSearch" || typeof p.stdin === "string";
+  }
+
+  private endTurn(stop: "completed" | "interrupted" | "quota" | "error", durationMs?: number, outage?: "network" | "overloaded"): void {
     if (!this.running) return;
     this.running = false;
     this.interrupting = false;
     const ref = this.turnId;
     this.turnId = "";
-    this.emit({ type: "turn.end", stop, durationMs: durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt : 0), ...(ref ? { ref } : {}) });
+    this.emit({ type: "turn.end", stop, durationMs: durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt : 0), ...(ref ? { ref } : {}), ...(outage ? { outage } : {}) });
   }
 
   private onExit(reason: string): void {
@@ -537,10 +606,11 @@ class CodexSession implements SessionHandle {
     this.turnStartedAt = Date.now();
     this.running = true;
     this.usageAtTurnStart = this.usageTotal;
+    this.retried = undefined;
     const params = {
       threadId: this.threadId,
       input: [...(this.mode === "plan" ? [{ type: "text", text: PLAN_TURN_NOTE }] : []), { type: "text", text: msg.text }],
-      ...(this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
+      ...(this.away ? { sandboxPolicy: { type: "externalSandbox", networkAccess: "enabled" } } : this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
       ...this.nextPick,
     };
     this.modeChanged = false;
