@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -145,7 +145,7 @@ describe("verify after a turn", () => {
     const until = async (pred: () => boolean) => {
       for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 25));
     };
-    return { client, session_id, events, sent, calls, until, ws };
+    return { client, session_id, events, sent, calls, until, ws, dataDir };
   }
 
   it("passes: one verify event, then done", async () => {
@@ -307,6 +307,19 @@ describe("verify after a turn", () => {
     expect(v.ok).toBe(true);
     expect(v.checks[0]!.skipped).toContain("unattended");
     expect(t.sent).toHaveLength(1);
+  }, 30_000);
+
+  it("some checks skipped, the rest pass: no fix round, and the log counts the skipped ones (T-320)", async () => {
+    const other = node("process.exit(1)");
+    const t = await setup({ unattended: true, repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(plain)}\n  - when: ['*.txt']\n    run: ${JSON.stringify(other)}\n`, approved: plain });
+    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+    await t.until(() => t.events.some((e) => e.type === "done"));
+    const v = t.events.find((e) => e.type === "verify") as { ok: boolean; final: boolean; checks: Array<{ ok: boolean; skipped?: string }> };
+    expect(v).toMatchObject({ ok: true, final: true });
+    expect(v.checks.map((c) => [c.ok, !!c.skipped])).toEqual([[true, false], [false, true]]);
+    expect(t.sent).toHaveLength(1);
+    const log = readFileSync(path.join(t.dataDir, "sessions", t.session_id, "events.jsonl"), "utf8");
+    expect(log).toContain('"skipped":1');
   }, 30_000);
 
   it("Ask mode does not verify", async () => {

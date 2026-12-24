@@ -3175,9 +3175,10 @@ export class SessionManager {
         checks.push(await runCheck(c.run, s.cwd, c.timeoutSec));
       }
       const failed = checks.filter((r) => !r.ok && !r.skipped);
-      const ok = failed.length === 0;
+      const ok = failed.length === 0; // nothing failed: skipped checks start no fix round, clients tell them from passed ones
+      const skipped = checks.filter((r) => r.skipped).length;
       const round = s.verifyRound;
-      await this.o.log.append(s.id, { type: "verify", ok, round, commands: checks.map((r) => r.command), ...(ok ? {} : { output: failed.map((r) => `$ ${r.command}\n${r.output}`).join("\n\n").slice(0, 8000) }) });
+      await this.o.log.append(s.id, { type: "verify", ok, round, commands: checks.map((r) => r.command), ...(skipped ? { skipped } : {}), ...(ok ? {} : { output: failed.map((r) => `$ ${r.command}\n${r.output}`).join("\n\n").slice(0, 8000) }) });
       // After the last await: a Stop pressed while the checks ran sends no fix round (T-143).
       const retry = !ok && round < MAX_FIX_ROUNDS && s.running && !s.aborted;
       this.track(this.o.audit.append({ session: s.id, kind: "verify", detail: { ok, round, source: cfg.source, changed: changed.length, checks: checks.map((r) => ({ command: r.command, ok: r.ok, skipped: r.skipped, ms: r.ms })) } }));
