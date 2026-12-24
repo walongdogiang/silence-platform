@@ -54,6 +54,44 @@ describe("VerifyCard", () => {
     expect(out).toContain("Earlier rounds (1)");
   });
 
+  // T-320: a check that did not run is not a pass, though the core sends `ok` (nothing failed).
+  const passed = { command: "npm test", ok: true, ms: 1200, output: "" };
+  const skipped = (why: string, command = "npm run lint") => ({ command, ok: false, skipped: why, ms: 0, output: "" });
+  const of = (checks: VerifyLine["checks"], r = 0): VerifyLine => ({ ...round(r, true, true), checks });
+
+  it("all skipped: says nothing was checked, without the pass colour or icon, and why for each command", () => {
+    const out = html([of([skipped("declined"), skipped("needs approval: the rule Bash(npm:*) asks (unattended)", "npm test"), skipped("needs approval (unattended)", "npm run e2e"), skipped("expired", "npm run build")])]);
+    expect(out).toContain("<strong>Nothing was checked</strong>");
+    expect(out).not.toContain("passed");
+    expect(out).not.toContain("verify-ok");
+    expect(out).not.toContain("lucide-circle-check");
+    expect(out).toContain("not run: you declined it");
+    expect(out).toContain("not run: your rule Bash(npm:*) asks first, nobody was watching");
+    expect(out).toContain("not run: needs approval, nobody was watching");
+    expect(out).toContain("not run: the approval expired");
+  });
+
+  it("partly skipped: counts what passed and what did not run, without the pass colour", () => {
+    const out = html([of([passed, skipped("declined")])]);
+    expect(out).toContain("<strong>1 check(s) passed, 1 not run</strong>");
+    expect(out).toContain("verify-partial");
+    expect(out).not.toContain("verify-ok");
+  });
+
+  it("skipped after a fix round: does not say the fix passed", () => {
+    expect(verifyTitle(of([skipped("declined")], 1), en)).toBe("Not checked again after 1 fix round(s)");
+    expect(verifyTitle(of([passed, skipped("declined")], 2), en)).toBe("1 check(s) passed, 1 not run, after 2 fix round(s)");
+  });
+
+  it("all passed, or one failed next to a skipped one: as before", () => {
+    const ok = html([of([passed])]);
+    expect(ok).toContain("verify-ok");
+    expect(ok).toContain("<strong>Checks passed</strong>");
+    const fail = html([round(0, false, true)]);
+    expect(fail).toContain("verify-fail");
+    expect(fail).toContain("<strong>Checks failed</strong>");
+  });
+
   it("formats durations", () => {
     expect(checkTime(400)).toBe("0.4s");
     expect(checkTime(12_000)).toBe("12s");

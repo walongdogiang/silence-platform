@@ -250,8 +250,8 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 
 `components/VerifyCard.tsx`, cuối lượt, khi lõi TS gửi `verify` (roadmap 1.8, `docs/adapters/protocol.md` → Sau mỗi lượt: kiểm chứng):
 
-- Tiêu đề theo trạng thái: **Checks passed** (xanh) · **Kiểm chứng chưa đạt, agent đang sửa (lần n/2)** (vàng) · **Vẫn chưa đạt sau n lần sửa** / **Checks failed** (đỏ) · **Kiểm chứng đạt sau n lần sửa**. Dòng phụ: số file đổi · nguồn (verify.yaml của bạn / của repo).
-- Mỗi lệnh một hàng: icon đạt / lỗi / không chạy, lệnh (mono, cắt bằng `…`), thời gian; lệnh lỗi có **Output** thu gọn (`<details>`, cao ≤ 220px); lệnh không chạy ghi lý do (từ chối, không người trông). Kiểm cặp file hợp đồng hiện là một hàng riêng.
+- Tiêu đề theo trạng thái: **Checks passed** (xanh) · **Kiểm chứng chưa đạt, agent đang sửa (lần n/2)** (vàng) · **Vẫn chưa đạt sau n lần sửa** / **Checks failed** (đỏ) · **Kiểm chứng đạt sau n lần sửa** · có lệnh không chạy, còn lại đạt: **n check(s) passed, m not run** (xám, icon gạch chéo; sau vòng sửa thì thêm "after n fix round(s)") · mọi lệnh không chạy: **Nothing was checked** (xám, icon gạch chéo; sau vòng sửa là **Not checked again after n fix round(s)**). `ok` của lõi chỉ nghĩa là không lệnh nào trượt, nên thẻ tự đếm `skipped` (T-320); lệnh không chạy không gây vòng sửa. Dòng phụ: số file đổi · nguồn (verify.yaml của bạn / của repo).
+- Mỗi lệnh một hàng: icon đạt / lỗi / không chạy, lệnh (mono, cắt bằng `…`), thời gian; lệnh lỗi có **Output** thu gọn (`<details>`, cao ≤ 220px); lệnh không chạy ghi lý do (từ chối, không người trông, luật nào bắt hỏi hay cấm, thẻ xin quyền hết hạn). Kiểm cặp file hợp đồng hiện là một hàng riêng.
 - Các vòng trước gom trong **Các lần trước (n)** thu gọn dưới vòng mới nhất.
 - Câu trả lời của agent ở vòng sửa nằm trong cùng lượt, bắt đầu bằng đoạn mới (`addReplyBlock`).
 - Lệnh của repo chưa duyệt hiện thẻ xin quyền như tool call, nguồn **The repo's verify command**; "Luôn cho phép" duyệt đúng lệnh đó.

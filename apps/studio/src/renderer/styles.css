@@ -1802,6 +1802,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .verify-card header strong { color: var(--text-primary); }
 .verify-meta { color: var(--text-secondary); }
 .verify-ok header svg { color: var(--success); }
+.verify-none header svg, .verify-partial header svg { color: var(--text-secondary); }
 .verify-fail { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
 .verify-fail header svg { color: var(--error); }
 .verify-fixing { border-color: color-mix(in srgb, var(--warning) 45%, transparent); }

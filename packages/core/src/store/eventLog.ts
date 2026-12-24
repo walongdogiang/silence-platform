@@ -18,8 +18,11 @@ export type LogBody =
   /** `cli` = whose session it is (T-103.5); missing in older logs: `session.start.backend`. */
   | { type: "session.backend"; backendSessionId: string; cli?: string }
   | { type: "decision"; callId: string; tool: string; tier: string; codes: string[]; action: string; by: "policy" | "user" | "remembered" | "unattended" }
-  /** `round` 0 = first check of a turn, then one per fix round (absent in logs before T-032.6). */
-  | { type: "verify"; ok: boolean; commands: string[]; output?: string; round?: number }
+  /**
+   * `ok` = nothing failed. `round` 0 = first check of a turn, then one per fix round (absent in logs before
+   * T-032.6). `skipped` = how many of `commands` did not run (T-320; absent = none, or an older log).
+   */
+  | { type: "verify"; ok: boolean; commands: string[]; output?: string; round?: number; skipped?: number }
   /** Quota report of the backend: not in Claude's transcript. */
   | { type: "quota"; status: string; utilization?: number; window?: string; resetsAt?: number }
   | { type: "lesson"; text: string }

@@ -68,6 +68,7 @@ export function coreSessionMetrics(id: string, recs: LogRecord[], from: { messag
     const b = r.body;
     if (b.type === "verify") {
       if (!b.round) {
+        if (b.skipped === b.commands.length) continue; // every check was skipped: nothing was checked (T-320)
         t.verifiedTurns++;
         if (!b.ok) t.falseDone++;
       } else t.fixRounds++;

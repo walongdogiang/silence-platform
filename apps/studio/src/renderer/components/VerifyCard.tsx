@@ -11,16 +11,35 @@ export function checkTime(ms: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
+type VerifyState = "ok" | "partial" | "none" | "fixing" | "fail";
+
+/**
+ * State of a round, read from its checks: the core's `ok` only says that nothing failed, so it is also true
+ * when checks were skipped (T-320). `none` = every check was skipped, `partial` = some were, the rest passed.
+ */
+function verifyState(last: VerifyLine): VerifyState {
+  if (!last.ok) return last.final ? "fail" : "fixing";
+  if (!last.checks.some((c) => c.skipped)) return "ok";
+  return last.checks.every((c) => c.skipped) ? "none" : "partial";
+}
+
 /** Headline of the latest round. */
 export function verifyTitle(last: VerifyLine, t: T): string {
-  if (last.ok) return last.round > 0 ? t("verify.passedAfter", { n: last.round }) : t("verify.passed");
+  const state = verifyState(last);
+  if (state === "none") return last.round > 0 ? t("verify.noneAfter", { n: last.round }) : t("verify.none");
+  if (state === "partial") {
+    const skipped = last.checks.filter((c) => c.skipped).length;
+    const counts = { ok: last.checks.length - skipped, skipped };
+    return last.round > 0 ? t("verify.partialAfter", { ...counts, n: last.round }) : t("verify.partial", counts);
+  }
+  if (state === "ok") return last.round > 0 ? t("verify.passedAfter", { n: last.round }) : t("verify.passed");
   if (!last.final) return t("verify.fixing", { n: last.round + 1, max: 2 });
   return last.round > 0 ? t("verify.stillFailing", { n: last.round }) : t("verify.failed");
 }
 
 /**
  * "Checks" card at the end of a turn (roadmap 1.8, docs/frontend/chat.md): every command that ran
- * for the files the turn changed, pass / fail / skipped, failing output folded; earlier fix rounds
+ * for the files the turn changed, pass / fail / skipped (a skipped one never counts as passed), failing output folded; earlier fix rounds
  * folded under the latest one.
  */
 export function VerifyCard(props: { rounds: VerifyLine[] }) {
@@ -28,11 +47,12 @@ export function VerifyCard(props: { rounds: VerifyLine[] }) {
   const last = props.rounds[props.rounds.length - 1];
   if (!last) return null;
   const earlier = props.rounds.slice(0, -1);
-  const state = last.ok ? "ok" : last.final ? "fail" : "fixing";
+  const state = verifyState(last);
+  const Icon = state === "ok" ? CircleCheck : state === "none" || state === "partial" ? CircleSlash : CircleX;
   return (
     <section className={`verify-card verify-${state}`} aria-label={t("verify.label")}>
       <header>
-        {last.ok ? <CircleCheck size={15} aria-hidden="true" /> : <CircleX size={15} aria-hidden="true" />}
+        <Icon size={15} aria-hidden="true" />
         <strong>{verifyTitle(last, t)}</strong>
         <span className="verify-meta">
           {t("verify.meta", { n: last.changed })} · {t(last.source === "repo" ? "verify.sourceRepo" : "verify.sourceUser")}
@@ -57,6 +77,9 @@ export function VerifyCard(props: { rounds: VerifyLine[] }) {
 /** Why a check did not run, in the UI language (the core sends fixed English reasons). */
 export function skippedText(why: string, t: T): string {
   if (why === "declined") return t("verify.why.declined");
+  if (why === "expired") return t("verify.why.expired");
+  const asks = /^needs approval: the rule (.+) asks \(unattended\)$/.exec(why);
+  if (asks) return t("verify.why.unattendedRule", { rule: asks[1]! });
   if (why.startsWith("needs approval")) return t("verify.why.unattended");
   if (why.startsWith("denied by rule")) return t("verify.why.rule", { rule: why.replace(/^denied by rule\s*/, "") });
   if (why.startsWith("blocked by policy")) return t("verify.why.blocked");

@@ -42,6 +42,18 @@ describe("coreSessionMetrics", () => {
     expect(coreSessionMetrics("s1", recs)!.totals).toMatchObject({ sessions: 1, turns: 0, verifiedTurns: 2, falseDone: 1, usd: 0 });
   });
 
+  it("a turn whose checks were all skipped is not a checked turn (T-320)", () => {
+    const recs = [
+      rec({ type: "session.start", cwd: "D:/w/shop", backend: "claude", mode: "agent" }),
+      rec({ type: "session.backend", backendSessionId: "b-1" }),
+      rec({ type: "verify", ok: true, round: 0, commands: ["npm test", "npm run lint"], skipped: 2 }),
+      rec({ type: "verify", ok: true, round: 0, commands: ["npm test", "npm run lint"], skipped: 1 }),
+      rec({ type: "verify", ok: false, round: 0, commands: ["npm test"] }),
+      rec({ type: "verify", ok: true, round: 1, commands: ["npm test"], skipped: 1 }),
+    ];
+    expect(coreSessionMetrics("s1", recs)!.totals).toMatchObject({ verifiedTurns: 2, falseDone: 1, fixRounds: 1 });
+  });
+
   it("counts a log written before T-032.6 (copy of the chat) from the log alone", () => {
     const recs = [
       rec({ type: "session.start", cwd: "D:/w/shop", backend: "claude", mode: "agent" }),
