@@ -255,6 +255,9 @@ export class Jobs {
   /** Jobs whose result is on its way to GitHub, and those that are being thrown away. */
   private readonly pushing = new Set<string>();
   private readonly discarding = new Set<string>();
+  /** Looks at what a push would send, for the phone. */
+  private readonly looks = new Map<string, Promise<PushPlan>>();
+  private lastLook: Promise<unknown> = Promise.resolve();
   /** Orders of the phone that are being carried out. */
   private readonly orders = new Map<string, { hash: string; done: Promise<{ id: string }> }>();
   private quitting = false;
@@ -324,13 +327,13 @@ export class Jobs {
     return [...this.records.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((r) => this.summary(r));
   }
 
-  /** `watch`: files of the result to read before taking it. `left_ms`: work time a paused job still has. `rescuing`: its files are being taken out. */
-  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number; rescuing?: true }> {
+  /** `watch`: files of the result to read before taking it. `left_ms`: work time a paused job still has. `rescuing`: its files are being taken out. `pushing`: its result is on its way to GitHub. */
+  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number; rescuing?: true; pushing?: true }> {
     const job = this.record(id);
     await this.settle();
     const events = await this.store.events(id, 300);
     // Going on does not start the hours anew: the user should know when few are left.
-    const left = { ...(job.paused ? { left_ms: Math.max(0, TOTAL_MS - (job.worked_ms ?? 0)) } : {}), ...(this.rescuing.has(id) ? { rescuing: true as const } : {}) };
+    const left = { ...(job.paused ? { left_ms: Math.max(0, TOTAL_MS - (job.worked_ms ?? 0)) } : {}), ...(this.rescuing.has(id) ? { rescuing: true as const } : {}), ...(this.pushing.has(id) ? { pushing: true as const } : {}) };
     if (!job.result) return { job, events, watch: [], ...left };
     const watch = watchFiles(job.result.files);
     const { branch, ...result } = job.result;
@@ -360,19 +363,33 @@ export class Jobs {
     return { branch: name };
   }
 
-  /** What `push` would send to GitHub, and what is in the way (T-280.6). Changes nothing. */
-  async pushCheck(id: string): Promise<PushPlan> {
-    return planPush(this.pushJob(id));
+  /**
+   * What `push` would send to GitHub, and what is in the way (T-280.6). Changes nothing. The phone needs no PIN for it, so
+   * its calls at the same time are one look, and those for other jobs wait: each may read 100 MB. Studio always gets a new one.
+   */
+  async pushCheck(id: string, o: { phone?: true } = {}): Promise<PushPlan> {
+    const p = this.pushJob(id);
+    if (!o.phone) return planPush(p);
+    const running = this.looks.get(id);
+    if (running) return running;
+    const look = this.lastLook.then(() => planPush({ ...p, phone: true })).finally(() => this.looks.delete(id));
+    this.looks.set(id, look);
+    this.lastLook = look.catch(() => undefined);
+    return look;
   }
 
   /** Push the result to a branch of its own and open a draft pull request. `token`: of the plan the user said yes to. */
-  async push(id: string, token: string): Promise<JobPush> {
-    const p = this.pushJob(id);
+  async push(id: string, token: string, o: { phone?: true } = {}): Promise<JobPush> {
+    const p = { ...this.pushJob(id), ...o };
     const { job } = p;
     if (job.result.push?.pr) return job.result.push;
     if (this.pushing.has(id)) throw refuse("busy", "this result is being pushed already");
     this.pushing.add(id);
     try {
+      if (job.result.push_error) {
+        delete job.result.push_error;
+        this.save(job);
+      }
       return await pushResult(p, token, (push, commits) => {
         const step = push.pr ? "pull_request" : push.pushed ? "pushed" : "start";
         job.result.push = push;
@@ -382,7 +399,9 @@ export class Jobs {
       });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      this.audit(job, "job.push", { step: "failed", code: e instanceof PushError ? e.code : "internal", error: why });
+      job.result.push_error = e instanceof PushError ? e.code : "internal";
+      this.saveQuietly(job);
+      this.audit(job, "job.push", { step: "failed", code: job.result.push_error, error: why });
       this.event(job, "problem", `${job.result.push?.pushed ? "no pull request yet" : "not pushed"}: ${why}`);
       throw e;
     } finally {

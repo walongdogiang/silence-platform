@@ -419,6 +419,72 @@ describe.concurrent("what is in the way", () => {
   });
 });
 
+describe.concurrent("for the phone (T-280.14)", () => {
+  const phone = { phone: true } as const;
+  const cases: Array<[string, () => ReturnType<typeof shop>]> = [
+    ["phone_unpushed", () => shop({ "a.txt": "two\n" }, { before: (root) => void commit(root, { "b.txt": "1\n" }, "Mine") })],
+    ["phone_runs", () => shop({ "a.txt": "two\n", ".github/workflows/ci.yml": "on: push\n" })],
+    ["phone_runs", () => shop({ "package.json": '{"scripts":{"test":"y"}}' })],
+    ["phone_files", () => shop(Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`f/${i}.txt`, "1\n"])))],
+  ];
+  it.each(cases)("%s: refused, also with the token of Studio's plan", async (code, make) => {
+    const s = make();
+    const plan = await s.jobs.pushCheck(ID, phone);
+    expect(plan).toMatchObject({ ready: false, problem: { code } });
+    expect(plan.token).toBeUndefined();
+    const { ready, token } = await s.jobs.pushCheck(ID);
+    expect(ready, "Studio may").toBe(true);
+    await expect(s.jobs.push(ID, token!, phone)).rejects.toMatchObject({ code });
+    expect(Object.keys(s.hub.heads())).not.toContain(HEAD);
+    expect(s.hub.state().pulls).toEqual([]);
+    expect(s.onDisk().result!.push_error).toBe(code);
+    expect((await s.jobs.push(ID, token!)).pr!.number).toBe(7);
+    expect(s.onDisk().result).not.toHaveProperty("push_error");
+  });
+
+  it("just 300 files, with commits that are on GitHub in another branch: one branch, one draft pull request", async () => {
+    const s = shop(Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`f/${i}.txt`, "1\n"])), { before: (root) => (git(root, "switch", "-q", "-c", "side"), commit(root, { "b.txt": "1\n" }, "One"), git(root, "push", "-q", "origin", "side")) });
+    const plan = await s.jobs.pushCheck(ID, phone);
+    expect(plan).toMatchObject({ ready: true, more: 1 });
+    await s.jobs.push(ID, plan.token!, phone);
+    expect(Object.keys(s.hub.heads())).toEqual([HEAD, "refs/heads/main", "refs/heads/side"]);
+    expect(s.hub.state().pulls).toMatchObject([{ draft: true, title: plan.title, body: plan.body }]);
+  });
+
+  it("opens the pull request of a branch that Studio pushed", async () => {
+    const s = shop({ "a.txt": "two\n" }, { before: (root) => void commit(root, { "b.txt": "1\n" }, "Mine") });
+    s.hub.set({ fail: { "POST pulls": "no" } });
+    await expect(s.jobs.push(ID, (await s.jobs.pushCheck(ID)).token!)).rejects.toThrow("no");
+    expect(s.onDisk().result).toMatchObject({ push: { pushed: true }, push_error: "github_failed" });
+    s.hub.set({ fail: {} });
+    const plan = await s.jobs.pushCheck(ID, phone);
+    expect(plan).toMatchObject({ ready: true, pushed: true });
+    expect((await s.jobs.push(ID, plan.token!, phone)).pr!.number).toBe(7);
+  });
+
+  it("looks for one job after the other", async () => {
+    const s = shop({ "a.txt": "two\n" });
+    const rec = s.onDisk();
+    new JobStore(s.w.f.dataDir).save({ ...rec, id: "20261224-2000-cd34", title: "Other" });
+    const jobs = s.core();
+    const order: string[] = [];
+    await Promise.all([jobs.pushCheck("20261224-2000-cd34", phone).then(() => order.push("first")), jobs.pushCheck(ID, phone).then(() => order.push("second"))]);
+    expect(order).toEqual(["first", "second"]);
+    const paths = s.hub.state().calls.map((c) => c.path);
+    expect(paths.filter((p) => p === "repos/acme/shop")).toHaveLength(2);
+    expect(paths.lastIndexOf("repos/acme/shop"), "the second begins when the first is through").toBe(paths.length / 2);
+  });
+
+  it("says that it is on its way, from any client", async () => {
+    const s = shop({ "a.txt": "two\n" });
+    const { token } = await s.jobs.pushCheck(ID);
+    const push = s.jobs.push(ID, token!);
+    expect((await s.jobs.get(ID)).pushing).toBe(true);
+    await push;
+    expect(await s.jobs.get(ID)).not.toHaveProperty("pushing");
+  });
+});
+
 describe.concurrent("a pull request that was not made", () => {
   it("comes with the next try, on the same branch, also after a restart", async () => {
     const s = shop({ "a.txt": "two\n" }, { before: (root) => void commit(root, { "b.txt": "1\n" }, "Mine") });

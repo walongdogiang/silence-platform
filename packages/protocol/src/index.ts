@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.35";
+export const PROTOCOL_VERSION = "0.1.36";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -606,8 +606,8 @@ export type JobCriterion = { text: string; met: boolean; note?: string };
 export type JobFileChange = { path: string; change: "added" | "modified" | "deleted"; added: number; removed: number; kind?: "symlink" | "mode" };
 /** `unchecked`: no command ran, so nothing is proven. `changed`: files the checks themselves changed, not in the result. `stale`: the result is a later state of the files than the one checked. */
 export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; tree?: string; stale?: boolean };
-/** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. `push` (0.1.34): what of it is on GitHub. */
-export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string; push?: JobPush };
+/** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. `push` (0.1.34): what of it is on GitHub. `push_error` (0.1.36): why the last try ended early; with neither it nor `pushed`, `push` is a try the core died in. */
+export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string; push?: JobPush; push_error?: JobPushProblemCode | "internal" };
 /** `repo`: `owner/name`. Not `pushed`: a push that was tried. `pushed` without `pr`: the branch is there, its pull request is not yet; `job.push` once more opens it. */
 export type JobPush = { repo: string; branch: string; base: string; pushed?: true; pr?: { url: string; number: number } };
 /** `why` (0.1.31): no connection to Claude, or its servers are overloaded or do not answer; not there: its usage limit. `until`: when Claude says its limit is back; `retry_at`: when 5ilence tries again (the limit: every hour when Claude does not say; else every 15 minutes). ISO times. */
@@ -633,8 +633,8 @@ export type JobStartResult = { id: string };
 export type JobListResult = { jobs: JobSummary[] };
 /** Why a file of a result should be read before taking it; judged by its path, not a complete list. */
 export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "tests" | "check_config" };
-/** `job.get { id }`: `result.branch` only while that branch exists. `left_ms` (0.1.34): work time a paused job still has; going on does not start it anew. `rescuing` (0.1.35): its files are being taken out of the sandbox right now. */
-export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number; rescuing?: true };
+/** `job.get { id }`: `result.branch` only while that branch exists. `left_ms` (0.1.34): work time a paused job still has; going on does not start it anew. `rescuing` (0.1.35): its files are being taken out of the sandbox right now. `pushing` (0.1.36): its result is on its way to GitHub. */
+export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number; rescuing?: true; pushing?: true };
 /** `job.diff { id, index }`: unified diff of `result.files[index]`; `too_big` over 400000 characters. The only safe way to read it: plain `git diff` may hand the AI's files to other programs. */
 export type JobDiffParams = { id: string; index: number };
 export type JobDiffResult = { diff: string } | { too_big: true };
@@ -646,7 +646,8 @@ export type JobStopResult = { stopping: boolean };
 /** `job.resume` (0.1.30): go on with a paused job in the same conversation. `answer` (0.1.34, at most 20000 characters): needed when `reason` is `question`, refused else. Refused: error with `data.problems`. */
 export type JobResumeParams = { id: string; answer?: string };
 export type JobResumeResult = { ok: true };
-export type JobPushProblemCode = "no_origin" | "not_github" | "gh_missing" | "gh_signed_out" | "no_access" | "offline" | "github_failed" | "empty_repository" | "branch_taken" | "nothing_new" | "too_many_commits" | "too_large" | "push_failed" | "changed" | "secrets";
+/** `phone_*` (0.1.36): only for the phone, what the user has to see in Studio first: own commits that go along, files that run by themselves, more files than it lists. */
+export type JobPushProblemCode = "no_origin" | "not_github" | "gh_missing" | "gh_signed_out" | "no_access" | "offline" | "github_failed" | "empty_repository" | "branch_taken" | "nothing_new" | "too_many_commits" | "too_large" | "push_failed" | "changed" | "secrets" | "phone_unpushed" | "phone_runs" | "phone_files";
 /** Where something that looks like a secret is, never what. No `file`: in the text of the commit; no `commit` either: in that of the pull request. */
 export type JobPushSecret = { file?: string; line?: number; commit?: string; kind: string };
 /**
@@ -666,10 +667,12 @@ export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; go
 
 // ---- What the phone may do (0.1.35, T-280.7): `phone.settings`, `phone.set`, local clients only ----
 
+/** `pin` (0.1.36): what the phone needs to push a result; `locked` after 5 wrong tries, until a new one is set. */
+export type PhonePinState = "none" | "set" | "locked";
 /** `chats`: the phone may write in chats that are open in Studio. `broken`: the file cannot be read, so nothing is allowed until it can be or `reset`. */
-export type PhoneSettingsResult = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; broken?: true };
-/** `allow`: a folder of the project (one line for each repository); `remove`: the `id` of a line. Answers with `PhoneSettingsResult`. */
-export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string; reset?: true };
+export type PhoneSettingsResult = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; pin: PhonePinState; broken?: true };
+/** `allow`: a folder of the project (one line for each repository); `remove`: the `id` of a line; `pin`: 6 to 12 digits, not `111111` or `123456`. Answers with `PhoneSettingsResult`. */
+export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string; reset?: true; pin?: string };
 
 // ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
 // Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.
@@ -677,9 +680,9 @@ export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string;
 export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing" | "wait" | "paused"> & { result?: { finished: boolean; files: number } };
 export type PhoneJobListResult = { jobs: PhoneJobSummary[] };
 /** `result.files`: the first 300 of `total`; the place in the list is the `index` of `job.diff`. */
-export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch"> & { total: number } };
-/** `events`: the last 40, each cut at 1000 characters. `allowed` (0.1.35): its project may be used from the phone; without it `job.resume` is refused. */
-export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[]; allowed: boolean; left_ms?: number; rescuing?: true };
+export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch" | "push" | "push_error"> & { total: number } };
+/** `events`: the last 40, each cut at 1000 characters. `allowed` (0.1.35): its project may be used from the phone; without it `job.resume`, `job.push_check` and `job.push` are refused. */
+export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[]; allowed: boolean; left_ms?: number; rescuing?: true; pushing?: true };
 /** `masked`: something in it is hidden, line for line. `secret_file`: a file such as `.env`, whose changes stay on the computer. */
 export type PhoneJobDiffResult = { diff: string; masked?: true } | { too_big: true } | { secret_file: true };
 
@@ -693,8 +696,14 @@ export type PhoneJobCheckResult = { ready: boolean; problems: JobProblemCode[]; 
 export type PhoneJobStartParams = { project: string; goal: string; criteria: string[]; request_id: string; default_model?: true };
 /** `job.resume` of a remote client (0.1.35): `asked` = `ended_at` of the pause on the screen. */
 export type PhoneJobResumeParams = { id: string; asked?: string; answer?: string };
+/** `job.push_check` of a remote client (0.1.36). `title`, `body`: only when `ready`, word for word; all other texts are masked. `runs`: the first 300. */
+export type PhonePushPlan = Pick<JobPushPlan, "ready" | "repo" | "public" | "branch" | "base" | "unpushed" | "more" | "runs" | "secrets" | "pushed" | "token"> & { problem?: JobPushProblemCode; title?: string; body?: string; pin: PhonePinState };
+/** `job.push` of a remote client (0.1.36): the PIN every time, looked at before all else. */
+export type PhonePushParams = { id: string; token: string; pin: string };
+/** With `pin_wrong`, `data.left` says how many tries are left. */
+export type PhonePinErrorCode = "pin_missing" | "pin_format" | "pin_wrong" | "pin_locked";
 /** `data.code` of an error of `job.*`, `session.prompt` (`chats_off`) for a remote client (0.1.35). The message is for people who read logs; it names no folder. */
-export type PhoneErrorCode = JobProblemCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "invalid" | "internal";
+export type PhoneErrorCode = JobProblemCode | JobPushProblemCode | PhonePinErrorCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "invalid" | "internal";
 
 /** `push.status { endpoint? }`: `key` = the core's public key for `pushManager.subscribe`; `phone` = who gets the notices, seen from the caller; `gone` = its subscription is dead. */
 export type PushStatusResult = { key: string; phone: "this" | "other" | "none" | "gone" };

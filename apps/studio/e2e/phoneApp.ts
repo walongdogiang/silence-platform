@@ -11,9 +11,9 @@ export type PhoneOptions = { answers?: Record<string, unknown>; init?: () => voi
 /** Instead of an answer the connection is cut. */
 export const CUT = Symbol("cut");
 /** The core says no, with its word for why (`PhoneErrorCode`). */
-export const refused = (code: string) => Object.assign(new Error("see Studio on the computer"), { reason: code });
+export const refused = (code: string, more: Json = {}) => Object.assign(new Error("see Studio on the computer"), { reason: code, more });
 
-/** The phone app in its own window. `answers`: instead of the core's; a function sees the params. */
+/** The phone app in its own window. `answers`: instead of the core's; a function sees the params, and may answer late. */
 export async function openPhone({ app, win }: Studio, port: number, o: PhoneOptions = {}): Promise<{ page: Page; calls: Array<{ method: string; params: Json }>; answers: Record<string, unknown> }> {
   const { token } = await rpc<{ token: string }>(win, "remote.set", { enabled: true, rotate: true });
   const opened = app.waitForEvent("window");
@@ -28,10 +28,14 @@ export async function openPhone({ app, win }: Studio, port: number, o: PhoneOpti
       calls.push({ method: m.method, params: m.params ?? {} });
       if (!(m.method in answers)) return core.send(raw);
       const a = answers[m.method];
+      const answer = (result: unknown): void => {
+        if (result === CUT) return void ws.close();
+        const { reason, more } = (result ?? {}) as { reason?: string; more?: Json };
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(result instanceof Error ? { error: { code: -32600, message: result.message, ...(reason ? { data: { code: reason, ...more } } : {}) } } : { result }) }));
+      };
       const result = typeof a === "function" ? (a as (p: Json) => unknown)(m.params ?? {}) : a;
-      if (result === CUT) return void ws.close();
-      const reason = (result as { reason?: string } | null)?.reason;
-      ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(result instanceof Error ? { error: { code: -32600, message: result.message, ...(reason ? { data: { code: reason } } : {}) } } : { result }) }));
+      if (result instanceof Promise) void result.then(answer);
+      else answer(result);
     });
   });
   if (o.init) await page.addInitScript(o.init);

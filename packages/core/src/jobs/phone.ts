@@ -4,11 +4,12 @@ import { isSecret } from "../risk/classify.js";
 import { redactBroad } from "../store/redact.js";
 import { redactNamed } from "../store/redactNamed.js";
 import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
+import type { PhonePinState } from "../phone/settings.js";
+import { type JobPush, PHONE_FILES, PushError, type PushPlan, type PushProblemCode, type PushSecret } from "./publish.js";
 import { JobError, JobRefused } from "./runner.js";
 import type { JobCheck, JobEvent, JobRecord, JobStartPoint, JobSummary } from "./types.js";
 import type { WatchFile } from "./watch.js";
 
-const FILES = 300;
 const EVENTS = 40;
 const EVENT_CHARS = 1000;
 
@@ -45,7 +46,7 @@ export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "sta
 export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & {
   checks?: Pick<NonNullable<JobRecord["checks"]>, "state" | "stale" | "results" | "changed">;
   /** `files`: the first ones of `total`; the place in the list is the `index` of `job.diff`. */
-  result?: Pick<NonNullable<JobRecord["result"]>, "finished" | "files" | "ignored" | "branch"> & { total: number };
+  result?: Pick<NonNullable<JobRecord["result"]>, "finished" | "files" | "ignored" | "branch" | "push" | "push_error"> & { total: number };
 };
 
 /** The named fields that are there. */
@@ -68,9 +69,13 @@ interface PhoneJobGet {
   allowed: boolean;
   left_ms?: number;
   rescuing?: true;
+  pushing?: true;
 }
 
-export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number; rescuing?: true }, allowed: boolean): PhoneJobGet {
+/** Where a result is on GitHub. Names GitHub gave, and the link must work: only the branch of the project is masked. */
+export const phonePush = (p: JobPush): JobPush => ({ ...pick(p, "repo", "branch", "pushed", "pr"), base: phoneText(p.base) });
+
+export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number; rescuing?: true; pushing?: true }, allowed: boolean): PhoneJobGet {
   const { job: j } = got;
   // The core's own words name the project's folder, and with it the user.
   const here = (text: string) => [j.root, j.git_dir].reduce<string>((t, dir) => (dir ? t.replaceAll(dir, j.project).replaceAll(dir.replaceAll("\\", "/"), j.project) : t), text);
@@ -78,7 +83,7 @@ export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: Watch
   const job: PhoneJob = {
     ...pick(j, "id", "project", "title", "goal", "criteria", "model", "effort", "state", "step", "reason", "detail", "summary", "created_at", "ended_at", "in_sandbox", "refused", "wait", "paused"),
     ...(checks ? { checks: pick(checks, "state", "stale", "results", "changed") } : {}),
-    ...(result ? { result: { ...pick(result, "finished", "ignored", "branch"), files: result.files.slice(0, FILES), total: result.files.length } } : {}),
+    ...(result ? { result: { ...pick(result, "finished", "ignored", "branch", "push_error"), files: result.files.slice(0, PHONE_FILES), total: result.files.length } } : {}),
   };
   // Masked before it is cut: half a key fits no pattern.
   const events = got.events.slice(-EVENTS).map((e) => {
@@ -86,7 +91,36 @@ export function phoneJob(got: { job: JobRecord; events: JobEvent[]; watch: Watch
     return { ...e, text: text.length > EVENT_CHARS ? `${text.slice(0, EVENT_CHARS)}…` : text };
   });
   if (job.detail) job.detail = here(job.detail);
-  return { job: phoneValue(job), events, watch: phoneValue(got.watch), allowed, ...pick(got, "left_ms", "rescuing") };
+  const out = phoneValue(job);
+  if (result?.push) out.result!.push = phonePush(result.push);
+  return { job: out, events, watch: phoneValue(got.watch), allowed, ...pick(got, "left_ms", "rescuing", "pushing") };
+}
+
+export type PhonePushPlan = Pick<PushPlan, "ready" | "repo" | "public" | "branch" | "base" | "unpushed" | "more" | "runs" | "secrets" | "pushed" | "token"> & {
+  problem?: PushProblemCode;
+  /** Only when `ready`: word for word what will be public. */
+  title?: string;
+  body?: string;
+  pin: PhonePinState;
+};
+
+/**
+ * What a push would send, for the phone (T-280.14). The text of the pull request is not masked: a plan that is `ready` was
+ * looked through for secrets, and the user has to read just what will stand there. All else is masked as everywhere.
+ */
+export function phonePlan(plan: PushPlan, pin: PhonePinState): PhonePushPlan {
+  const { title, body, problem, base, ready } = plan;
+  return {
+    ...pick(plan, "ready", "repo", "public", "branch", "more", "pushed", "token"),
+    ...(base === undefined ? {} : { base: phoneText(base) }),
+    unpushed: plan.unpushed.map((c) => ({ ...c, title: phoneText(c.title) })),
+    runs: phoneValue(plan.runs.slice(0, PHONE_FILES)),
+    // Not the commit: a bare one looks like a key.
+    secrets: plan.secrets.map((s): PushSecret => ({ ...phoneValue(s), ...pick(s, "commit") })),
+    ...(problem ? { problem: problem.code } : {}),
+    ...(ready ? { title, body } : {}),
+    pin,
+  };
 }
 
 /** Can a job start, for the phone: codes only, the core's sentences have folders in them. */
@@ -112,6 +146,7 @@ export function phoneError(e: unknown): RpcFailure {
     return typeof known === "string" ? e : new RpcFailure(e.code, phoneText(e.message), { code: "invalid" });
   }
   if (e instanceof JobRefused) return fail(e.problems[0]?.code ?? "internal");
+  if (e instanceof PushError) return fail(e.code); // git's and GitHub's words are in the job's events
   if (e instanceof JobError) return e.code === "folder_gone" ? fail(e.code) : fail(e.code, phoneText(e.message));
   return fail("internal");
 }

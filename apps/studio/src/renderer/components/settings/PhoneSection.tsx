@@ -7,8 +7,8 @@ import { SettingRow, Switch } from "./SettingRow";
 /** `remote.status` / `remote.set` of the core (T-014). */
 type RemoteStatus = { enabled: boolean; listening: boolean; port: number; error?: string; token?: string; push?: { on: boolean; error?: string } };
 
-/** `phone.settings` / `phone.set` (T-280.7). */
-type PhoneMay = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; broken?: true };
+/** `phone.settings` / `phone.set` (T-280.7, T-280.14). */
+type PhoneMay = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; pin: "none" | "set" | "locked"; broken?: true };
 
 const BASE_KEY = "silence.remote.base";
 
@@ -174,7 +174,7 @@ export function PhoneSection(props: { workspace: string }) {
 
 const sameFolder = (a: string, b: string) => a.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase() === b.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 
-/** What the phone may do beyond looking (T-280.7): give jobs in chosen projects, write in chats. */
+/** What the phone may do beyond looking (T-280.7): give jobs in chosen projects, write in chats, push with a PIN (T-280.14). */
 function PhoneMayDo({ workspace }: { workspace: string }) {
   const t = useT();
   const [may, setMay] = useState<PhoneMay | null>(null);
@@ -239,6 +239,57 @@ function PhoneMayDo({ workspace }: { workspace: string }) {
       <SettingRow id="phone-chats" label={t("phone.chats")} desc={t("phone.chats.desc")}>
         <Switch checked={may.chats} label={t("phone.chats")} onChange={(v) => !busy && call("phone.set", { chats: v })} />
       </SettingRow>
+      <PhonePin state={may.pin} onSet={setMay} />
     </>
+  );
+}
+
+/** The PIN is readable while it is typed: this is the user's own computer, and a slip would only show on the phone. */
+function PhonePin({ state, onSet }: { state: PhoneMay["pin"]; onSet: (may: PhoneMay) => void }) {
+  const t = useT();
+  const [pin, setPin] = useState("");
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setSaid(null);
+    try {
+      onSet((await window.silence.rpc("phone.set", { pin })) as PhoneMay);
+      setPin("");
+      setSaid({ ok: true, text: t("phone.pin.saved") });
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      setSaid({ ok: false, text: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` });
+    }
+    setBusy(false);
+  };
+  return (
+    <SettingRow
+      id="phone-pin"
+      label={t("phone.pin")}
+      desc={
+        <>
+          {t("phone.pin.desc")} <span role={state === "locked" ? "alert" : undefined}>{t(`phone.pin.${state}`)}</span>
+          {said ? (
+            <div role={said.ok ? "status" : "alert"} className={said.ok ? undefined : "phone-pin-bad"}>
+              {said.text}
+            </div>
+          ) : null}
+        </>
+      }
+    >
+      <form
+        className="phone-pin"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pin.length >= 6 && !busy) void save();
+        }}
+      >
+        <input className="set-input" inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={12} aria-label={t("phone.pin")} placeholder={t("phone.pin.hint")} value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))} />
+        <button type="submit" className="btn-light" disabled={busy || pin.length < 6}>
+          {t(state === "none" ? "phone.pin.do" : "phone.pin.change")}
+        </button>
+      </form>
+    </SettingRow>
   );
 }

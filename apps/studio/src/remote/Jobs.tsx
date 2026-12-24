@@ -1,5 +1,5 @@
 // Away jobs on the phone: look at them and stop one (T-280.10), answer the AI, let a paused one go on or end it (T-280.7; to
-// give one: `JobForm.tsx`). Taking a result happens in Studio. The sentences and the order of the result are Studio's (`renderer/jobs.ts`, `JobDetail.tsx`).
+// give one: `JobForm.tsx`; its result to GitHub: `JobPush.tsx`). Taking a result happens in Studio. The sentences and the order of the result are Studio's (`renderer/jobs.ts`, `JobDetail.tsx`).
 import { Plus } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiffTable, TokenLine } from "../renderer/components/CodeView";
@@ -11,6 +11,7 @@ import type { JobCriterion, JobEvent, JobFileChange, JobWatchFile } from "../ren
 import type { ConnState, RemoteClient } from "./client";
 import { dropAnswer, loadAnswer, saveAnswer } from "./drafts";
 import { errorText, isLost } from "./jobErrors";
+import { JobPush } from "./JobPush";
 import type { PhoneJob, PhoneJobDiff, PhoneJobGet, PhoneJobSummary } from "./jobTypes";
 
 const t = translator(DEFAULT_LANG);
@@ -94,7 +95,7 @@ export function JobList({ client, conn, onOpen, onNew }: { client: RemoteClient;
 
 export function JobScreen({ client, conn, id }: { client: RemoteClient; conn: ConnState; id: string }) {
   const load = useCallback(() => client.call<PhoneJobGet>("job.get", { id }), [client, id]);
-  const { data, error, reload } = usePoll(load, conn === "open", (g) => g.job.state === "running" || g.job.in_sandbox === true);
+  const { data, error, reload } = usePoll(load, conn === "open", (g) => g.job.state === "running" || g.job.in_sandbox === true || g.pushing === true);
   return (
     <main className="list job">
       {error && conn === "open" && (
@@ -286,6 +287,7 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
         </p>
       )}
       {watch.length > 0 && <Watch files={watch} />}
+      <JobPush client={client} conn={conn} got={got} reload={reload} />
       <Criteria criteria={job.criteria} />
       <Checks job={job} />
       {result && (

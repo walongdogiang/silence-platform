@@ -25,7 +25,11 @@ export type PushProblemCode =
   | "too_large"
   | "push_failed"
   | "changed"
-  | "secrets";
+  | "secrets"
+  /** Only for the phone (T-280.14): what the user has to see in Studio first. */
+  | "phone_unpushed"
+  | "phone_runs"
+  | "phone_files";
 
 export class PushError extends Error {
   constructor(
@@ -86,7 +90,12 @@ export interface PushJob {
   /** Tests: which GitHub repository a remote is, and smaller limits. */
   repoOf?: (url: string) => string | null;
   limits?: { bytes?: number; ms?: number };
+  /** The phone asks (T-280.14). */
+  phone?: true;
 }
+
+/** Files of a result the phone lists; what it cannot list it cannot push. */
+export const PHONE_FILES = 300;
 
 /** Notes about branches that are asked about: each is a request. */
 const MAX_NOTES = 5;
@@ -426,6 +435,12 @@ export async function planPush(p: PushJob): Promise<PushPlan> {
     plan.unpushed = commits.filter((c) => c.id !== result.commit).map((c) => ({ commit: c.id, title: c.message.split("\n")[0]!.slice(0, 300), date: c.date }));
     plan.secrets = await secretsIn(p, commits, `${title}\n${body}`);
     if (plan.secrets.length) throw new PushError("secrets", "there is something in it that looks like a password or key, so 5ilence does not push it");
+    // Here, so that `push` refuses too: anybody who knows the plan can work out its token.
+    if (p.phone) {
+      if (plan.unpushed.length) throw new PushError("phone_unpushed", "commits of the user that are not on GitHub yet would go along. Push it in Studio, which shows them");
+      if (plan.runs.length) throw new PushError("phone_runs", "it changes files that run by themselves. Read them and push it in Studio");
+      if (result.files.length > PHONE_FILES) throw new PushError("phone_files", `it changes more than ${PHONE_FILES} files, more than the phone lists. Push it in Studio`);
+    }
     plan.token = createHash("sha256")
       .update(JSON.stringify([repo, there.public, branch, base, has ?? null, commits.map((c) => c.id), plan.more, plan.runs, title, body]))
       .digest("hex");

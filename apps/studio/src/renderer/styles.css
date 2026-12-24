@@ -3912,6 +3912,9 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .phone-projects ul { list-style: none; margin: 0; padding: 0; width: 100%; }
 .phone-projects li { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .phone-projects code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.phone-pin { display: flex; gap: 8px; }
+.phone-pin .set-input { width: 130px; }
+.phone-pin-bad { color: var(--error); }
 /* Settings → Accounts (T-227.2). */
 .accounts { outline: none; }
 .set-row.acct { justify-content: flex-start; align-items: center; gap: 12px; }

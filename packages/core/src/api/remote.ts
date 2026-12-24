@@ -4,7 +4,8 @@
 // keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
 // is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
 // look and stop (T-280.10), and give one, answer and go on in projects the user allowed in Studio (T-280.7, `phone/settings.ts`);
-// not push, take a result or throw it away. Whether it may write in chats is the user's switch there too.
+// push a result to GitHub only with the user's PIN as well (T-280.14); not take a result or throw it away. Whether it may
+// write in chats is the user's switch there too.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -48,6 +49,8 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "job.check",
   "job.start",
   "job.resume",
+  "job.push_check",
+  "job.push",
   "push.status",
   "push.subscribe",
   "push.unsubscribe",
