@@ -1,4 +1,7 @@
 // Adapter tests against an in-memory app-server (no Codex process, no model, no quota).
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, CoreTool, Decision, StartOptions, ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
@@ -71,12 +74,15 @@ describe("CodexBackend start", () => {
       const srv = new FakeServer();
       srv.handlers.set("config/read", () => ({ config: { mcp_servers: { docs: { command: "node" }, "my.srv": { url: "http://x" } } } }));
       await open({ projectConfig: false, ...(resume ? { resume } : {}) }, undefined, srv);
-      expect(srv.sent("config/read")[0]!.params).toEqual({ cwd: "/repo" });
+      // Not of this folder: the repository's own servers are not loaded, and naming one of them fails the thread (T-321).
+      expect(srv.sent("config/read")[0]!.params).toEqual({});
       const sent = srv.sent(resume ? "thread/resume" : "thread/start")[0]!.params as { config: Record<string, unknown> };
       expect(sent.config).toEqual({
         project_doc_max_bytes: 0,
         web_search: "disabled",
         "apps._default.default_tools_approval_mode": "prompt",
+        "features.unified_exec_tty": false,
+        projects: expect.any(Object),
         "mcp_servers.docs.default_tools_approval_mode": "prompt",
         // "my.srv" cannot be addressed by a dotted key: left to the safety net.
       });
@@ -89,7 +95,7 @@ describe("CodexBackend start", () => {
       throw new Error("bad toml");
     });
     const { events } = await open({}, undefined, srv);
-    expect((srv.sent("thread/start")[0]!.params as { config: unknown }).config).toEqual({ web_search: "disabled", "apps._default.default_tools_approval_mode": "prompt" });
+    expect((srv.sent("thread/start")[0]!.params as { config: unknown }).config).toEqual({ web_search: "disabled", "apps._default.default_tools_approval_mode": "prompt", "features.unified_exec_tty": false, projects: expect.any(Object) });
     expect(events[0]).toMatchObject({ type: "ready" });
   });
 
@@ -269,6 +275,7 @@ describe("CodexBackend events", () => {
     expect(srv.sent("turn/start")[0]!.params).toMatchObject({ threadId: "th1", input: [{ type: "text", text: "review" }] });
     srv.notify("item/agentMessage/delta", { delta: "Lo" });
     srv.notify("item/started", { item: { type: "commandExecution", id: "c1", command: "bash -lc 'cat a'", status: "inProgress" } });
+    await srv.request("item/commandExecution/requestApproval", { itemId: "c1", command: "bash -lc 'cat a'" });
     srv.notify("item/completed", { item: { type: "commandExecution", id: "c1", command: "bash -lc 'cat a'", status: "completed", exitCode: 0, aggregatedOutput: "x" } });
     srv.notify("item/completed", { item: { type: "agentMessage", id: "m1", text: "Looks fine." } });
     srv.notify("thread/tokenUsage/updated", { tokenUsage: { total: { inputTokens: 100, cachedInputTokens: 40, outputTokens: 20, reasoningOutputTokens: 5, totalTokens: 120 }, last: {} } });
@@ -571,12 +578,68 @@ describe("an away job (T-280.5)", () => {
     srv.notify("item/completed", command("c2", "declined"));
     await tick();
     expect(errors(events)).toEqual([]);
-    // In a chat Codex may run what it knows to be safe by itself (macOS, Linux).
-    const chat = await open({ mode: "agent" });
-    await chat.h.send({ text: "go" });
-    chat.srv.notify("item/completed", command("c1", "completed"));
+  });
+});
+
+// What the real Codex does with these settings: `chat.live.test.ts`.
+describe("a chat: nothing runs that the core was not asked about (T-321)", () => {
+  const on = async (platform: string, run: () => Promise<void>) => {
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...real, value: platform });
+    try {
+      await run();
+    } finally {
+      Object.defineProperty(process, "platform", real);
+    }
+  };
+  const command = { item: { type: "commandExecution", id: "c9", command: "node x.js", status: "completed" } };
+  const unasked = async (method: string, params: Record<string, unknown>) => {
+    const { h, srv, events } = await open({ mode: "agent" });
+    await h.send({ text: "go" });
+    srv.notify(method, params);
     await tick();
-    expect(errors(chat.events)).toEqual([]);
+    return { stopped: srv.sent("turn/interrupt").length, errors: events.flatMap((e) => (e.type === "error" ? [e.message] : [])) };
+  };
+
+  it("trusts neither the folder nor one above it, in both spellings, on a new and a resumed thread", async () => {
+    const cwd = path.resolve("/Some/Repo/Sub");
+    for (const resume of [undefined, { backendSessionId: "old", fork: false }]) {
+      const { srv } = await open({ mode: "agent", cwd, ...(resume ? { resume } : {}) });
+      const sent = srv.sent(resume ? "thread/resume" : "thread/start")[0]!.params as { config: { projects: Record<string, unknown> } };
+      expect(sent).toMatchObject({ approvalsReviewer: "user", sandbox: "workspace-write" });
+      for (const dir of [cwd, path.dirname(cwd), path.dirname(path.dirname(cwd))]) for (const key of [dir, dir.toLowerCase()]) expect(sent.config.projects[key], key).toEqual({ trust_level: "untrusted" });
+    }
+  });
+
+  it("hands over the repository's AGENTS.md, which Codex leaves out then; not one the user did not approve", async () => {
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "codex-agents-"));
+    writeFileSync(path.join(cwd, "AGENTS.md"), "MARK-AGENTS");
+    const sent = async (o: Partial<StartOptions>, away?: true) => (await open({ cwd, systemAppend: "be brief", ...o }, undefined, undefined, away)).srv.sent("thread/start")[0]!.params as { developerInstructions: string; config: object };
+    expect((await sent({})).developerInstructions).toMatch(/^be brief\n\n[^]*MARK-AGENTS/);
+    expect((await sent({ projectConfig: false })).developerInstructions).toBe("be brief");
+    const job = await sent({}, true);
+    expect(job.developerInstructions).toBe("be brief");
+    expect(job.config).not.toHaveProperty("projects");
+  });
+
+  it("a command, a file change or typed text that it did not ask about stops the turn", async () => {
+    await on("win32", async () => {
+      for (const [method, params] of [
+        ["item/completed", command],
+        ["item/completed", { item: { type: "fileChange", id: "f9", changes: [], status: "completed" } }],
+        ["item/commandExecution/terminalInteraction", { itemId: "c1", stdin: "git push\r" }],
+      ] as const) expect(await unasked(method, params)).toEqual({ stopped: 1, errors: [expect.stringContaining("without asking 5ilence")] });
+    });
+  });
+
+  it("text for a running program is refused without a question", async () => {
+    const { srv, seen } = await open({ mode: "agent" });
+    expect((await srv.request("item/commandExecution/requestApproval", { itemId: "c1", kind: "writeStdin", command: "write_stdin --session-id 1 x" })).result).toEqual({ decision: "decline" });
+    expect(seen).toEqual([]);
+  });
+
+  it("on macOS and Linux Codex runs what it knows to be safe by itself: such a command does not stop the turn", async () => {
+    await on("linux", async () => expect(await unasked("item/completed", command)).toEqual({ stopped: 0, errors: [] }));
   });
 });
 
