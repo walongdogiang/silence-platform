@@ -37,7 +37,7 @@ Dạng dòng trong mục lục:
 
 ## Nguyên tắc
 
-- Chỉ đọc `todo/README.md` rồi **đúng file của việc đang bàn**. Không mở các file task khác.
+- Chỉ đọc `todo/README.md` rồi **đúng file của việc đang bàn**. Không mở các file task khác, trừ lúc **Tra việc cũ**.
 - **Một phiên một việc; một việc một phiên.** Việc do phiên khác giữ thì không đụng (kể cả file task của nó); nói với user việc đó đang ở chat nào và hỏi có muốn **Chuyển giao** không. Không bao giờ tự lấy việc, kể cả khi phiên kia im lâu.
 - Không tự xếp lại Next, không tự chuyển việc giữa các nhóm, không tự thêm/đóng việc khi user chưa nói: đề xuất kèm lý do rồi chờ user chọn rõ (AGENTS.md → Tự chủ).
 - Mã `T-xxx` cố định, không dùng lại. Thứ tự ưu tiên là **vị trí** trong Next.
@@ -107,6 +107,10 @@ Sau cổng, **chỉ dừng lại hỏi** khi:
 
 Mọi thứ khác (việc ngoài phạm vi, ý tưởng, nợ kỹ thuật) ghi vào **Phát sinh**, không ngắt user.
 
+- **Tra việc cũ** (pha `design`; việc không có file thì lúc lập kế hoạch): khi đổi hành vi hay thiết kế của phần đã có, tìm lý do cũ trước khi đưa phương án. Bỏ qua với code mới hoàn toàn và việc máy móc.
+  1. `git grep -l "<tên hàm hoặc file>" -- todo/tasks/archive` → chỉ đọc mục Thiết kế và Nhật ký.
+  2. `git log origin/main --oneline -8 -- <file>` → số PR ở cuối dòng; việc không có file trong archive thì `gh pr view <n> --json title,body`.
+  3. Đọc tối đa 3 việc gần nhất với chỗ sắp sửa. Việc nào ảnh hưởng tới phương án thì ghi mã hoặc số PR vào **Đọc trước**. Muốn làm lại cách đã bị bỏ thì nêu điều gì đã khác.
 - `type: research` dừng ở cuối `design`: kết luận vào Thiết kế, đề xuất ADR hoặc việc mới; không có build.
 - Kế hoạch phải đủ để một phiên mới, chỉ đọc file task, làm được mà không thiết kế lại: *cái gì / ở đâu / ràng buộc / kiểm bằng gì*, không dạy cách code.
 - `fix`: bước đầu Kế hoạch là test tái hiện lỗi, chạy thấy **đỏ** trước khi sửa.
