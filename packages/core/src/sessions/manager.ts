@@ -71,6 +71,8 @@ export type ClientEvent =
   | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" | "changed" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
+  /** What a turn sent from the phone would run on changed (`session.turn_defaults`, T-191). */
+  | ({ type: "next_turn" } & NextTurn)
   /** The chat moved into its own worktree mid-turn, when it first changed the checkout (T-228). */
   | { type: "worktree_split"; folder: string; worktree: PublicWorktree }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
@@ -412,7 +414,11 @@ const EFFORT_LEVELS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max
 
 /** The chat's model pick for a turn (T-132): `""` = the CLI's default model, missing effort = its default level. */
 type TurnPick = { model?: string; effort?: Effort };
+/** AI, model and effort of the next turn that names none; no `model` = the CLI's default model (T-191). */
+type NextTurn = { cli: string } & TurnPick;
 type TurnDefaults = { cli?: string; pick?: TurnPick; autoReview?: AutoReviewSetting; reviewers?: Reviewer[] };
+
+const shortLine = (line: string) => (line.length > 40 ? `${line.slice(0, 40).trimEnd()}…` : line);
 
 /** `session.prompt` `model` / `effort`; null when the client sent neither (keep what the session has). */
 function turnPick(p: Record<string, unknown>): TurnPick | null {
@@ -1303,7 +1309,8 @@ export class SessionManager {
       // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
       s.aborted = false;
       // The AI that takes this turn (T-103.5); missing = what Studio's picker shows (`turn_defaults`), else the chat's current one.
-      cli = str(p.cli) ?? s.defaults?.cli ?? s.backend;
+      const next = this.nextTurn(s, str(p.cli));
+      cli = next.cli;
       if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
       // Before the first await: an account switch checks it to see whether this CLI is busy (T-227).
       s.turnCli = cli;
@@ -1318,7 +1325,7 @@ export class SessionManager {
         if (s.defaults?.reviewers) s.reviewers = s.defaults.reviewers;
       }
       s.userText = text;
-      pick = turnPick(p) ?? s.defaults?.pick ?? null;
+      pick = turnPick(p) ?? next.pick;
       images = parseImages(p.images);
       if (s.projectConfig) {
         // The repo config may have changed since the session started (the agent or a pull edited it).
@@ -2024,9 +2031,7 @@ export class SessionManager {
 
   /** The first line of a chat's first message, shortened; "" when it has none. */
   private async firstMessage(id: string): Promise<string> {
-    const first = (await this.o.chats.read(id).catch(() => [])).find((r) => r.type === "user");
-    const line = first?.type === "user" ? (first.text.trim().split("\n")[0] ?? "").trim() : "";
-    return line.length > 40 ? `${line.slice(0, 40).trimEnd()}…` : line;
+    return shortLine((await this.chatState(id))?.first ?? "");
   }
 
   /**
@@ -2103,8 +2108,21 @@ export class SessionManager {
     if (pick) next.pick = pick;
     if (p.auto_review !== undefined) next.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
     if (p.reviewers !== undefined) next.reviewers = parseReviewers(p.reviewers);
+    const before = this.shownNext(s);
     s.defaults = next;
+    const now = this.shownNext(s);
+    if (before.cli !== now.cli || before.model !== now.model || before.effort !== now.effort) this.emit(s, { type: "next_turn", ...now });
     return { ok: true };
+  }
+
+  /** What a turn runs on when it names no model, and no AI unless `cli` does. A model name belongs to one CLI: another one starts on its default. */
+  private nextTurn(s: Session, cli = s.defaults?.cli ?? s.backend): { cli: string; pick: TurnPick } {
+    return { cli, pick: s.defaults?.pick ?? (cli === s.backend ? s.pick : {}) };
+  }
+
+  private shownNext(s: Session): NextTurn {
+    const { cli, pick } = this.nextTurn(s);
+    return { cli, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
   }
 
   /**
@@ -2112,8 +2130,9 @@ export class SessionManager {
    * draw a running chat: the last conversation records of `chat.jsonl` (redacted when written), whether a
    * turn runs, and the questions waiting for an answer. Live chats only, like a remote `session.create`.
    * The current turn's answer is not in `chat.jsonl` until the turn ends: fetch again on `done`.
+   * `next`: what a turn sent from the phone would run on (T-191).
    */
-  async history(params: unknown): Promise<{ records: ChatRecord[]; running: boolean; questions: Array<{ request_id: string; questions: Question[] }> }> {
+  async history(params: unknown): Promise<{ records: ChatRecord[]; running: boolean; questions: Array<{ request_id: string; questions: Question[] }>; next: NextTurn }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     const limit = typeof p.limit === "number" && p.limit >= 1 ? Math.min(Math.floor(p.limit), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
@@ -2130,7 +2149,7 @@ export class SessionManager {
     }
     records.reverse();
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
-    return { records, running: s.running, questions };
+    return { records, running: s.running, questions, next: this.shownNext(s) };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -2174,7 +2193,8 @@ export class SessionManager {
     await this.o.chats.append(id, body);
   }
 
-  async list(params: unknown): Promise<{ sessions: unknown[]; external: unknown[] }> {
+  /** `mask`: also give `first_message` of chats without a name, passed through it (the phone, T-191). */
+  async list(params: unknown, mask?: (text: string) => string): Promise<{ sessions: unknown[]; external: unknown[] }> {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     await this.settle();
     const ours = await this.o.log.list();
@@ -2185,13 +2205,16 @@ export class SessionManager {
     const sessions = ours
       .map((r) => {
         const st = states.get(r.id);
+        const title = st?.title || (r.backendSessionId && titles.get(r.backendSessionId)) || r.title || "";
         const updated = st?.updatedAt && st.updatedAt > r.updatedAt ? st.updatedAt : r.updatedAt;
         return {
           session_id: r.id,
           workspace: r.cwd,
           // The CLI of the last turn (T-103.5): the one a reopened chat goes on with.
           backend: st?.cli ?? r.backend,
-          title: st?.title || (r.backendSessionId && titles.get(r.backendSessionId)) || r.title || "",
+          title,
+          // Masked before it is cut: half a key fits no pattern.
+          ...(mask && !title && st?.first ? { first_message: shortLine(mask(st.first)) } : {}),
           created_at: r.startedAt,
           updated_at: updated,
           archived: st?.archived ?? false,

@@ -39,6 +39,16 @@ describe("ChatLog", () => {
     expect(await log.read("none")).toEqual([]);
   });
 
+  it("state: the first line of the first message that has text (T-191)", async () => {
+    const log = new ChatLog(tmp());
+    await log.append("c1", { type: "chat.start", cwd: "D:/x", backend: "codex", mode: "agent" });
+    expect((await log.state("c1")).first).toBeUndefined();
+    await log.append("c1", { type: "user", turn: 1, text: "  " });
+    await log.append("c1", { type: "user", turn: 2, text: "\n Fix the login \nmore" });
+    await log.append("c1", { type: "user", turn: 3, text: "later" });
+    expect((await log.state("c1")).first).toBe("Fix the login");
+  });
+
   it("state: folder, last turn, latest link per CLI", async () => {
     const log = new ChatLog(tmp());
     expect(await log.state("c1")).toEqual({ turns: 0, links: new Map(), started: false, archived: false, tainted: false });

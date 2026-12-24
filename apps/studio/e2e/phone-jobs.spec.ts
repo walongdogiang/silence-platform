@@ -1,15 +1,14 @@
 // Away jobs and notices in the phone app (T-280.10), in a window of a phone's size. The page, the pairing and the socket
 // are the real core's. A fake-AI core has no sandbox, so it can show a job that is over but not a running one, a diff or a
 // stop: those answers come from a table here. What the real core answers is tested in `packages/core/src/jobs/rpc.test.ts`.
-import type { Page, TestInfo } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, launchStudio, test, type Studio } from "./fixtures";
+import { expect, test, type Studio } from "./fixtures";
+import { camera, openPhone, rpc, withPhoneStudio, type Json, type PhoneOptions } from "./phoneApp";
 
 const PORT = 47696;
-type Json = Record<string, unknown>;
-type Rpc = <T>(method: string, params?: unknown) => Promise<T>;
-const rpc = <T>(win: Page, method: string, params?: unknown) => win.evaluate(([m, p]) => (window as unknown as { silence: { rpc: Rpc } }).silence.rpc(m as string, p), [method, params] as const) as Promise<T>;
+const withStudio = (run: (studio: Studio) => Promise<void>) => withPhoneStudio(PORT, run);
+const phone = (studio: Studio, o?: PhoneOptions) => openPhone(studio, PORT, o);
 
 const AT = "2026-12-23T08:00:00.000Z";
 const minutes = (n: number) => new Date(Date.parse(AT) + n * 60_000).toISOString();
@@ -40,47 +39,6 @@ const job = (over: Json = {}) => ({
   ...over,
 });
 const line = ({ result, checks, goal: _g, criteria: _c, refused: _r, ...rest }: Json) => ({ ...rest, ...(checks ? { checks: (checks as Json).state } : {}), ...(result ? { result: { finished: true, files: 3 } } : {}) });
-
-/** The phone app in its own window. `answers`: instead of the core's; a function sees the params. */
-async function phone({ app, win }: Studio, o: { answers?: Record<string, unknown>; init?: () => void; hash?: string } = {}): Promise<{ page: Page; calls: Array<{ method: string; params: Json }>; answers: Record<string, unknown> }> {
-  const { token } = await rpc<{ token: string }>(win, "remote.set", { enabled: true, rotate: true });
-  const opened = app.waitForEvent("window");
-  await app.evaluate(({ BrowserWindow }) => void new BrowserWindow({ width: 390, height: 844, useContentSize: true, show: true, webPreferences: { partition: `phone-${Date.now()}` } }).loadURL("about:blank"));
-  const page = await opened;
-  const calls: Array<{ method: string; params: Json }> = [];
-  const answers = o.answers ?? {};
-  await page.routeWebSocket(/\/rpc$/, (ws) => {
-    const core = ws.connectToServer();
-    ws.onMessage((raw) => {
-      const m = JSON.parse(String(raw)) as { id: number; method: string; params?: Json };
-      calls.push({ method: m.method, params: m.params ?? {} });
-      if (!(m.method in answers)) return core.send(raw);
-      const a = answers[m.method];
-      const result = typeof a === "function" ? (a as (p: Json) => unknown)(m.params ?? {}) : a;
-      ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(result instanceof Error ? { error: { code: -32600, message: result.message } } : { result }) }));
-    });
-  });
-  if (o.init) await page.addInitScript(o.init);
-  await page.goto(`http://127.0.0.1:${PORT}/#k=${token}`);
-  if (o.hash) {
-    await page.goto("about:blank");
-    await page.goto(`http://127.0.0.1:${PORT}/${o.hash}`);
-  }
-  await expect(page.getByLabel("Connection: open")).toBeVisible();
-  return { page, calls, answers };
-}
-
-/** One picture per state, kept with the test's results: they are looked at when the page changes. */
-const camera = (page: Page, info: TestInfo) => async (name: string) => void (await info.attach(name, { body: await page.screenshot({ path: info.outputPath(`${name}.png`), animations: "disabled", fullPage: true }), contentType: "image/png" }));
-
-async function withStudio(run: (studio: Studio) => Promise<void>): Promise<void> {
-  const studio = await launchStudio({ fakeAi: true, env: { SILENCE_REMOTE_PORT: String(PORT) } });
-  try {
-    await run(studio);
-  } finally {
-    await studio.dispose();
-  }
-}
 
 test("a finished job of the real core: list, result, and nothing that belongs on the computer", async ({}, info) => {
   await withStudio(async (studio) => {
@@ -244,11 +202,34 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
     await card.getByRole("button", { name: "Send a test" }).click();
     await expect(card.getByRole("status")).toContainText("Sent.");
     await shot("notices-on");
+    // It was turned on in this visit: the card stays where it was tapped.
+    await expect(card.locator("details")).toHaveCount(0);
     answers["push.test"] = { ok: false, error: 'the push service answered 403: {"reason":"BadJwtToken"}' };
     await card.getByRole("button", { name: "Send a test" }).click();
     await expect(card.getByRole("alert")).toContainText("BadJwtToken");
+    const revisit = async () => {
+      await page.getByRole("button", { name: /Ended last/ }).click();
+      await page.getByRole("button", { name: "Back" }).click();
+    };
+    // An error keeps the whole card on the next visit too.
+    await revisit();
+    await expect(card.getByRole("alert")).toContainText("BadJwtToken");
+    answers["push.test"] = { ok: true };
+    await card.getByRole("button", { name: "Send a test" }).click();
+    await expect(card.getByRole("alert")).toHaveCount(0);
+    // Then it is one line below the chats, with everything still in it.
+    await revisit();
+    await expect(card.locator("summary")).toHaveText("Notices about away jobsOn");
+    await expect(card.getByText(/No notice can come while the computer is off or 5ilence is closed/)).toBeHidden();
+    expect(await page.evaluate(() => [...document.querySelectorAll(".list > *")].findIndex((e) => e.getAttribute("aria-label") === "Notices") > [...document.querySelectorAll(".list > *")].findIndex((e) => e.textContent === "Chats"))).toBe(true);
+    await shot("notices-line");
+    await card.locator("summary").click();
+    await expect(card.getByText(/No notice can come while the computer is off or 5ilence is closed/)).toBeVisible();
+    await expect(card.getByRole("button", { name: "Send a test" })).toBeVisible();
+    await shot("notices-line-open");
     await card.getByRole("button", { name: "Turn off" }).click();
     await expect(card.getByRole("button", { name: "Turn on" })).toBeVisible();
+    await expect(card.locator("summary")).toContainText("Off");
 
     // The app is open and a notice is tapped (`public/sw.js` sends this).
     await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open: "jobs" } })));

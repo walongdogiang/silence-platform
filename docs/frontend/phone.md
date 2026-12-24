@@ -38,11 +38,15 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 - Link ghép `<địa chỉ>/#k=<token>`: app lưu token vào `localStorage` của origin đó rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`).
 - Không có token → màn **Pair**: dán cả link hoặc chỉ mã. iOS: app đã "Add to Home Screen" có kho lưu riêng với Safari, nên dán mã trong app là đường chính.
 - Token sai (vd Studio vừa tạo mã mới): WebSocket bị từ chối 2 lần liền trong khi trang vẫn tải được `manifest.webmanifest` → xoá token, về màn Pair với dòng "The computer refused the last code…". Lõi tắt (không tải được trang) thì chỉ thử lại.
-- **Unpair this phone** xoá token khỏi điện thoại (mã trên máy vẫn dùng được tới khi tạo mã mới).
+- **Unpair this phone…** nằm riêng ở cuối màn chính và hỏi lại một lần; xoá token khỏi điện thoại, làm được cả khi mất kết nối (mã trên máy vẫn dùng được tới khi tạo mã mới, thẻ hỏi lại nói rõ điều này).
 
 ## Danh sách chat
 
-`session.list {external:false}`, bỏ chat lưu trữ. **Open in Studio**: chat đang chạy trong lõi, bấm để mở. **Not open in Studio** (tối đa 20): mờ, ghi "open it in Studio first" (client từ xa chỉ gắn vào chat đang chạy, T-014).
+`session.list {external:false}`, bỏ chat lưu trữ; mỗi hàng có thư mục và giờ cập nhật. Tải lại khi nối, khi về màn chính, khi app hiện lại và khi bấm **Refresh** ở thanh trên (T-191).
+
+- **Chats**: chat đang mở trong lõi, bấm để vào.
+- **Not started in Studio (n)**: đóng sẵn, chỉ để xem. Client từ xa chỉ gắn vào chat đang mở trong lõi (T-014); chat của lần chạy trước chỉ mở lại khi user **gửi một tin** ở Studio, xem nó ở Studio là chưa đủ. Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm ("N more are not shown").
+- Tên: tên chat → dòng đầu của tin đầu tiên (`first_message`, lõi che bí mật rồi cắt 40 ký tự; Codex và agy không tự đặt tên chat) → "Untitled chat".
 
 ## Việc vắng mặt (T-280.10)
 
@@ -58,6 +62,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 - **Khi nào:** việc xong, cần bạn (kể cả tạm dừng), hoặc hỏng. Lõi tự chết giữa việc lần đầu thì việc tự làm tiếp nên không gửi; lần hai thì gửi "cần bạn". Không gửi khi bắt đầu chờ hạn mức hay chờ mạng, khi user bấm dừng hay thoát Studio. Gửi cả khi user đang ngồi ở máy.
 - **Không thể có thông báo** khi máy tắt, mất điện hay 5ilence đã đóng: không còn gì chạy để gửi. Thẻ Notices nói rõ điều này. Mất mạng thì lõi gửi lại tới 12 giờ, kể cả sau khi mở lại; thông báo mới thay thông báo đang chờ.
 - **Một điện thoại:** bật ở máy khác thì máy trước hết nhận. Mã ghép mới xoá luôn đăng ký; Phone access tắt thì không gửi. **Unpair** huỷ đăng ký ở cả hai phía.
+- Chỗ của thẻ **Notices** chọn một lần cho mỗi lần vào màn chính, để nút không chạy khỏi ngón tay: đang bật và không lỗi thì là một dòng dưới các chat, mở ra mới thấy lời nhắc và nút; còn lại là thẻ đầy đủ dưới Away jobs. Dòng đó tự mở khi có gì sai, không bao giờ tự đóng.
 - Thẻ **Notices** (`notices.ts` → `inTheWay`) nói từng thứ đang vướng: chưa phải địa chỉ https, iPhone chưa thêm vào màn hình chính, trình duyệt không hỗ trợ, bị chặn trong cài đặt. Đang bật thì có **Send a test** / **Turn off**; hãng từ chối thì hiện nguyên lý do. Studio → Settings → Phone có một dòng trạng thái và lỗi gần nhất.
 - Bấm thông báo → mở việc **kết thúc gần nhất** (`#jobs`, hoặc tin từ service worker khi app đang mở).
 - Mỗi lần nối lại, app so đăng ký của mình với lõi (`push.status`): lõi quên thì gửi lại, khoá khác hay đăng ký đã chết thì huỷ và hiện **Turn on**.
@@ -66,7 +71,8 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).
 - Dòng: tin user (bong bóng phải), câu trả lời AI (Markdown như Studio: không HTML thô, không tải ảnh, chỉ mở link http(s)), dòng tool (tên + lệnh/đường dẫn), lỗi.
-- Lượt gửi từ điện thoại chạy AI · model · effort và review đang chọn ở Studio cho chat đó (Studio gửi `session.turn_defaults` khi bộ chọn đổi), kể cả khi Studio chưa gửi lượt nào.
+- Lượt gửi từ điện thoại chạy AI · model · effort và review đang chọn ở Studio cho chat đó (Studio gửi `session.turn_defaults` khi bộ chọn đổi), kể cả khi Studio chưa gửi lượt nào. Dòng **Next turn: Claude · Opus · High** trên ô nhập nói trước điều đó (`next` của `session.history`, rồi sự kiện `next_turn`); chỉ xem, đổi ở Studio. Ẩn khi lượt đang chạy hay chờ, vì tin đang chờ giữ lựa chọn lúc gửi.
+- Lượt gửi từ Studio không có `user_prompt`: điện thoại biết nó đang chạy từ sự kiện đầu tiên.
 - Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`. Đang có lượt chạy → nút **Stop** (`session.abort`), lỗi "already running" hiện câu dễ hiểu. Lượt chờ slot → "Waiting for a free slot…".
 - Câu hỏi của AI: thẻ với nút lựa chọn, ô Other, **Send answer** / **Skip** (`session.answer`, cùng định dạng `questionAnswers` của Studio). Trả lời ở Studio thì thẻ trên điện thoại đóng (`question_resolved`); lõi tự đóng thẻ (Dừng, lượt kết thúc) cũng gửi `question_resolved`, và thẻ quyền hết hạn gửi `permission_expired` (T-193).
 - Thẻ quyền: chỉ hiện "Waiting for your approval on the computer (tool)"; duyệt từ xa là T-016. Banner tắt khi AI chạy tiếp.
@@ -77,6 +83,10 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 `manifest.webmanifest` (standalone, icon 192/512) + meta Apple + `apple-touch-icon`. Service worker (`public/sw.js`) chỉ để hiện thông báo và để nói vì sao không mở được app (máy tính tắt, 5ilence đóng, Tailscale trên điện thoại tắt). Nó **không cache gì**, nên không có bản cũ lệch giao thức với lõi.
 
 Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/resources/icon.png`, giữ nguyên, trên nền **Xanh đêm** (xanh băng ở giữa, xanh than ở viền; user chọn 2026-12-24). Nền phải đặc: icon trong suốt thì iPhone tô nền trắng. Bản dự phòng **Hồng đỏ đậm** nằm ở `apps/studio/resources/phone-icon-rose/`; muốn đổi thì chép ba file đó đè lên `public/`. iPhone có thể giữ icon cũ tới khi xoá app khỏi màn hình chính rồi thêm lại.
+
+**Thanh trạng thái iPhone (T-191):** `apple-mobile-web-app-status-bar-style` là `default`, không dùng `black-translucent`. Với kiểu trong suốt, iOS làm trang thấp hơn màn hình đúng bằng thanh trạng thái (dải trống ở đáy, CSS không vẽ tới: [WebKit 313800](https://bugs.webkit.org/show_bug.cgi?id=313800)) và có bản phủ lớp mờ lên đầu trang ([301994](https://bugs.webkit.org/show_bug.cgi?id=301994)). iOS chỉ đọc thẻ này lúc thêm icon: đổi nó thì phải xoá app khỏi màn hình chính và thêm lại (chép mã ghép trong Safari trước, rồi dán lại và bật lại Notices).
+
+**Cỡ chữ ô nhập** tối thiểu 16px: nhỏ hơn thì iPhone phóng to trang khi chạm vào.
 
 ## Chưa có
 

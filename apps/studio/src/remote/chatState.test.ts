@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, EMPTY_VIEW, fromHistory, toolSummary, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
 
 const Q = [{ question: "Which?", header: "", options: [{ label: "A", description: "" }], multiSelect: false }];
 
@@ -72,5 +72,41 @@ describe("phone chat view (T-015.2)", () => {
     expect(toolSummary({ command: "npm   test\n --watch" })).toBe("npm test --watch");
     expect(toolSummary({ path: "a".repeat(300) })).toHaveLength(120);
     expect(toolSummary(null)).toBe("");
+  });
+});
+
+describe("next turn, names and times (T-191)", () => {
+  const next = { cli: "claude", model: "opus", effort: "high" };
+
+  it("a turn sent from Studio runs from its first event, whatever that is", () => {
+    const idle = fromHistory({ records: [], running: false, questions: [], next });
+    for (const ev of [{ type: "token", text: "a" }, { type: "thinking", text: "a" }, { type: "tool_start", name: "Read" }, { type: "permission", name: "Bash" }, { type: "question", request_id: "r", questions: Q }, { type: "trace", event: "queued" }, { type: "trace", event: "dequeued" }])
+      expect(applyEvent(idle, ev).running, ev.type).toBe(true);
+    for (const ev of [{ type: "trace", event: "compact" }, { type: "tool_end", call_id: "x" }, { type: "next_turn", cli: "codex" }]) expect(applyEvent(idle, ev).running, ev.type).toBe(false);
+  });
+
+  it("keeps the choice of Studio: from the history, then from its event", () => {
+    let v = fromHistory({ records: [], running: false, questions: [], next });
+    expect(v.next).toEqual(next);
+    v = applyEvent(v, { type: "next_turn", cli: "codex" });
+    expect(v.next).toEqual({ cli: "codex" });
+    expect(applyEvent(v, { type: "done", stop: "completed" }).next).toEqual({ cli: "codex" });
+  });
+
+  it("names AI, model and effort", () => {
+    expect(nextLabel(next)).toBe("Claude · Opus · High");
+    expect(nextLabel({ cli: "codex", model: "gpt-5.5", effort: "xhigh" })).toBe("Codex · gpt-5.5 · Extra");
+    expect(nextLabel({ cli: "agy" })).toBe("Antigravity · default model");
+    expect(nextLabel({ cli: "claude", model: "claude-opus-5-6" })).toBe("Claude · claude-opus-5-6");
+  });
+
+  it("a chat goes by its title, else its first message, and says when it was used", () => {
+    const c: ChatItem = { session_id: "a", title: "", workspace: "D:/x", live: false, archived: false, updated_at: "2026-12-24T08:00:00.000Z" };
+    expect(chatName(c)).toBeNull();
+    expect(chatName({ ...c, first_message: "Fix it" })).toBe("Fix it");
+    expect(chatName({ ...c, title: "Login", first_message: "Fix it" })).toBe("Login");
+    const at = Date.parse(c.updated_at);
+    expect(updatedAgo(c, at + 5_000)).toBe("just now");
+    expect(updatedAgo(c, at + 3 * 3_600_000)).toBe("3 hours ago");
   });
 });

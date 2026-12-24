@@ -116,6 +116,8 @@ export interface ChatState {
   cli?: string;
   /** Last user turn number (0 = none yet). */
   turns: number;
+  /** First line of the first user message. */
+  first?: string;
   /** Latest session per CLI. */
   links: Map<string, string>;
   /** Has a `chat.start` record (false: a chat made before `chat.jsonl`, or none at all). */
@@ -175,6 +177,7 @@ export class ChatLog {
         out.cli ??= r.backend;
       } else if (r.type === "user") {
         if (r.turn > out.turns) out.turns = r.turn;
+        out.first ||= r.text.trim().split("\n")[0]!.trim();
         if (r.cli && !r.undelivered) out.cli = r.cli;
       }
       else if (r.type === "link") {
