@@ -289,6 +289,8 @@ export type SessionEvent =
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
+  /** What a turn sent from the phone would run on changed (T-191); no `model` = the CLI's default. Studio ignores it. */
+  | { type: "next_turn"; cli: string; model?: string; effort?: string }
   /**
    * TS core (T-228): the chat moved into its own worktree mid-turn, when the AI first changed the checkout
    * (worktree switch Auto). `folder` = where it works now; `worktree` as in `session.create`.

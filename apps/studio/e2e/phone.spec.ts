@@ -1,9 +1,10 @@
 // Settings → Phone (T-015.3) end to end: turn phone access on, get the pairing link, and check that the real
 // core serves the phone web app (T-015.2) and accepts that code on its WebSocket. Port 47615 is fixed (T-014).
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import path from "node:path";
 import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
+import { camera, faintTexts, openPhone, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
 const PORT = 47695;
@@ -131,5 +132,133 @@ test("a phone turn runs the model picked in Studio even before Studio sent a tur
     } finally {
       await rpc("remote.set", { enabled: false });
     }
+  });
+});
+
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+const chat = (id: string, over: Json) => ({ session_id: id, title: "", workspace: "D:\\code\\shop", live: false, archived: false, updated_at: minutesAgo(200), ...over });
+
+test("the home screen: chats that work here first, the others folded, Refresh and Unpair (T-191)", async ({}, info) => {
+  await withStudio(async (studio) => {
+    let sessions = [
+      chat("a", { title: "Fix the login redirect", live: true, updated_at: minutesAgo(3) }),
+      chat("b", { live: true, updated_at: minutesAgo(45) }),
+      chat("c", { title: "Add CSV export" }),
+      chat("d", { first_message: "Why does the tray icon disappear after a…" }),
+      chat("e", {}),
+      chat("f", {}),
+      chat("g", { title: "Put away", archived: true }),
+    ];
+    const { page, calls } = await openPhone(studio, PORT, { answers: { "session.list": () => ({ sessions, external: [] }) } });
+    const shot = camera(page, info);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.getByRole("button", { name: /Fix the login redirect/ })).toContainText("shop · 3 minutes ago");
+    await expect(page.getByRole("button", { name: /Untitled chat/ })).toContainText("45 minutes ago");
+    const closed = page.locator("details", { hasText: "Not started in Studio" });
+    await expect(closed.locator("summary")).toContainText("4");
+    await expect(page.getByText("Add CSV export")).toBeHidden();
+    await shot("home-dark");
+    await closed.locator("summary").click();
+    await expect(page.getByText("To use one here, send a message in it in Studio first.")).toBeVisible();
+    await expect(closed.locator(".closed-row")).toHaveText([/^Add CSV exportshop · 3 hours ago$/, /^Why does the tray icon/]);
+    await expect(page.getByText("2 more are not shown. See them in Studio.")).toBeVisible();
+    await expect(page.getByText("Put away")).toHaveCount(0);
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect(await faintTexts(page)).toEqual([]);
+      await shot(`home-open-${colorScheme}`);
+    }
+
+    // Refresh, and the app coming back to the screen, read the list again.
+    sessions = [chat("a", { title: "Renamed", live: true })];
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(page.getByRole("button", { name: /Renamed/ })).toBeVisible();
+    sessions = [chat("a", { title: "Renamed again", live: true })];
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByRole("button", { name: /Renamed again/ })).toBeVisible();
+
+    // Unpair asks first; it also works while the computer cannot be reached.
+    const paired = () => page.evaluate(() => localStorage.getItem("silence.remote.token") !== null);
+    await page.getByRole("button", { name: "Unpair this phone…" }).click();
+    const sure = page.getByRole("alertdialog", { name: "Unpair this phone?" });
+    await expect(sure).toContainText("The code keeps working until you make a new one in Studio.");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect(await faintTexts(page)).toEqual([]);
+      await shot(`unpair-${colorScheme}`);
+    }
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await expect(sure).toHaveCount(0);
+    expect(await paired()).toBe(true);
+    await studio.win.evaluate(() => (window as unknown as { silence: { rpc: (m: string, p: unknown) => Promise<unknown> } }).silence.rpc("remote.set", { enabled: false }));
+    await expect(page.getByText(/Not connected\. Retrying/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    await page.getByRole("button", { name: "Unpair this phone…" }).click();
+    await sure.getByRole("button", { name: "Unpair", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Pair with 5ilence" })).toBeVisible();
+    expect(await paired()).toBe(false);
+    expect(await page.getByPlaceholder("Pairing link or code").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
+    expect(await faintTexts(page)).toEqual([]);
+    await shot("pair-light");
+    expect(calls.filter((c) => c.method === "session.list").length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+test("the chat screen names what the next turn runs on, and it runs on that (T-191)", async ({}, info) => {
+  await withStudio(async (studio) => {
+    const { win, send, dataDir } = studio;
+    await openNewChat(win);
+    const { page } = await openPhone(studio, PORT);
+    const shot = camera(page, info);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.locator("button.chat-row").first().click();
+    const line = page.locator(".next-turn");
+    await expect(line).toHaveText(/^Next turn: Claude · \S+.* · \w+$/);
+    const was = await line.textContent();
+
+    await win.getByRole("button", { name: "AI, model and effort" }).click();
+    // Before the first turn: then the fake AI's own list, with no real model, takes over.
+    await win.locator(".model-list .model-row:not(.model-auto):not(.off):not(.active):not(.effort-row)").first().click();
+    await expect(line).not.toHaveText(was!);
+    const shown = (await line.textContent())!;
+    await win.keyboard.press("Escape");
+
+    const users = () => {
+      const [id] = readdirSync(path.join(dataDir, "chats"));
+      return readFileSync(path.join(dataDir, "chats", id!, "chat.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { type: string; text?: string; cli?: string; model?: string; effort?: string }).filter((r) => r.type === "user");
+    };
+    const box = page.getByPlaceholder("Message");
+    await box.fill("from the phone");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Fake reply: from the phone")).toBeVisible();
+    const ran = users().find((u) => u.text === "from the phone")!;
+    expect(ran.model).toBeTruthy();
+    expect(shown.toLowerCase()).toBe(`next turn: claude · ${ran.model} · ${ran.effort}`.toLowerCase());
+    await expect(line).toHaveText(/^Next turn: Claude · /);
+    expect(await box.evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
+    await box.fill("draft");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect(await faintTexts(page)).toEqual([]);
+      await shot(`chat-${colorScheme}`);
+    }
+
+    // A turn sent from Studio: the phone knows that it runs, and can stop it.
+    await send("slow one");
+    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(page.locator(".tool").last()).toBeVisible();
+    await shot("chat-running");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await expect(line).toHaveText(/^Next turn: Claude · /);
+
+    // The "Other" field, and the lines of tools in a chat longer than the screen.
+    await send("question please");
+    await expect(page.getByPlaceholder("Other")).toBeVisible();
+    expect(await page.getByPlaceholder("Other").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
+    expect(await faintTexts(page)).toEqual([]);
+    await shot("chat-question");
+    await page.setViewportSize({ width: 390, height: 420 });
+    expect(await page.locator(".tool").evaluateAll((els) => Math.min(...els.map((e) => e.getBoundingClientRect().height)))).toBeGreaterThan(14);
   });
 });

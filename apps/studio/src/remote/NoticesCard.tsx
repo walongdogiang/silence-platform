@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConnState, RemoteClient } from "./client";
 import { inTheWay, type NoticeState, phoneFacts, syncNotices, testNotice, turnOff, turnOn } from "./notices";
 
@@ -39,10 +40,18 @@ export function useNotices(client: RemoteClient, conn: ConnState): NoticesState 
   return { ...s, set };
 }
 
-export function NoticesCard({ client, token, notices }: { client: RemoteClient; token: string; notices: NoticesState }) {
+const SHORT: Record<NoticeState, string> = { insecure: "Off", home_screen: "Off", unsupported: "Off", denied: "Blocked", off: "Off", other: "On another phone", on: "On" };
+
+/** `folded`: one line that opens; it opens itself when something is wrong and never closes itself. */
+export function NoticesCard({ client, token, notices, folded }: { client: RemoteClient; token: string; notices: NoticesState; folded: boolean }) {
   const { state, key, error, set } = notices;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const fold = useRef<HTMLDetailsElement>(null);
+  const wrong = state !== "on" || error !== "";
+  useEffect(() => {
+    if (wrong && fold.current) fold.current.open = true;
+  }, [wrong]);
   const call = <T,>(m: string, p?: unknown) => client.call<T>(m, p);
   /** `work` starts inside the tap. */
   const run = (work: Promise<NoticeState>) => {
@@ -62,9 +71,8 @@ export function NoticesCard({ client, token, notices }: { client: RemoteClient; 
       () => setNote("Copied. Paste it in the app on your home screen."),
       () => setNote("Could not copy. Copy the code from Studio → Settings → Phone instead."),
     );
-  return (
-    <section className="card" aria-label="Notices">
-      <h3>Notices about away jobs</h3>
+  const body = (
+    <>
       {state === "insecure" && <p>Notices need the https address that tailscale serve gives your computer. Open the app through that address.</p>}
       {state === "home_screen" && (
         <>
@@ -119,6 +127,23 @@ export function NoticesCard({ client, token, notices }: { client: RemoteClient; 
       )}
       {note && <p className="muted" role="status">{note}</p>}
       {error && <p className="err" role="alert">That did not work: {error}</p>}
+    </>
+  );
+  return folded ? (
+    <section aria-label="Notices">
+      <details className="more" ref={fold}>
+        <summary>
+          <ChevronRight size={18} aria-hidden />
+          <span>Notices about away jobs</span>
+          <span className="muted">{SHORT[state]}</span>
+        </summary>
+        {body}
+      </details>
+    </section>
+  ) : (
+    <section className="card" aria-label="Notices">
+      <h3>Notices about away jobs</h3>
+      {body}
     </section>
   );
 }

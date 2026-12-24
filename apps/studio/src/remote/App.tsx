@@ -1,15 +1,14 @@
+import { ChevronRight, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Question } from "../renderer/types";
 import { questionAnswers } from "../renderer/components/QuestionCard";
-import { applyEvent, EMPTY_VIEW, fromHistory, type ChatView, type History, type QuestionReq } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, updatedAgo, type ChatItem, type ChatView, type History, type QuestionReq } from "./chatState";
 import { RemoteClient, RpcError, type ConnState } from "./client";
 import { forgetToken, loadToken, parseToken, rpcUrl, saveToken } from "./pairing";
 import { JobList, JobScreen, lastEnded, listJobs } from "./Jobs";
 import { Markdown } from "./Markdown";
-import { NoticesCard, useNotices } from "./NoticesCard";
+import { NoticesCard, type NoticesState, useNotices } from "./NoticesCard";
 import { turnOff } from "./notices";
-
-type ChatItem = { session_id: string; title: string; workspace: string; live: boolean; archived: boolean; updated_at: string };
 
 const store = window.localStorage;
 
@@ -25,6 +24,8 @@ const serverUp = () => fetch("manifest.webmanifest", { cache: "no-store" }).then
 
 /** A notice opens the app here (`public/sw.js`). */
 const JOBS_HASH = "#jobs";
+
+const UNTITLED = "Untitled chat";
 
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 
@@ -102,6 +103,7 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
   const [chats, setChats] = useState<ChatItem[] | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const [listError, setListError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const notices = useNotices(client, conn);
   const jumped = useRef(0);
 
@@ -156,8 +158,17 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
   }, [client]);
 
   useEffect(() => {
-    if (conn === "open" && !open) void loadList();
+    if (conn !== "open" || open) return;
+    const look = () => document.visibilityState === "visible" && void loadList();
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
   }, [conn, open, loadList]);
+
+  const refresh = () => {
+    setRefreshing(true);
+    void loadList().finally(() => setRefreshing(false));
+  };
 
   return (
     <div className="app">
@@ -169,7 +180,12 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
         ) : (
           <img src="icon-192.png" alt="" width={24} height={24} />
         )}
-        <h1>{!open ? "5ilence" : open.kind === "job" ? "Away job" : open.chat.title || "Untitled chat"}</h1>
+        <h1>{!open ? "5ilence" : open.kind === "job" ? "Away job" : (chatName(open.chat) ?? UNTITLED)}</h1>
+        {!open && (
+          <button className="icon" onClick={refresh} disabled={refreshing || conn !== "open"} aria-label="Refresh">
+            <RotateCw size={18} aria-hidden />
+          </button>
+        )}
         <span className={`dot ${conn}`} title={conn} aria-label={`Connection: ${conn}`} />
       </header>
       {conn !== "open" && <div className="banner">{conn === "connecting" ? "Connecting to your computer…" : "Not connected. Retrying… (is 5ilence running, with Phone access on?)"}</div>}
@@ -178,49 +194,132 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
       ) : open ? (
         <JobScreen key={open.id} client={client} conn={conn} id={open.id} />
       ) : (
-        <main className="list">
-          <JobList client={client} conn={conn} onOpen={openJob} />
-          <NoticesCard client={client} token={token} notices={notices} />
-          <ChatList chats={chats} error={listError} onOpen={(chat) => setOpen({ kind: "chat", chat })} />
-          <div className="list-actions">
-            <button onClick={() => void loadList()}>Refresh</button>
-            <button onClick={unpair}>Unpair this phone</button>
-          </div>
-        </main>
+        <Home client={client} conn={conn} token={token} notices={notices} chats={chats} error={listError} onJob={openJob} onChat={(chat) => setOpen({ kind: "chat", chat })} onUnpair={unpair} />
       )}
     </div>
   );
 }
 
+interface HomeProps {
+  client: RemoteClient;
+  conn: ConnState;
+  token: string;
+  notices: NoticesState;
+  chats: ChatItem[] | null;
+  error: string;
+  onJob: (id: string) => void;
+  onChat: (c: ChatItem) => void;
+  onUnpair: () => void;
+}
+
+/** Mounted for each visit to the home screen. */
+function Home({ client, conn, token, notices, chats, error, onJob, onChat, onUnpair }: HomeProps) {
+  // Notices that work take one line below the chats. Decided once per visit, so that nothing moves away under the finger.
+  const folded = useRef<boolean | null>(null);
+  if (folded.current === null && notices.state) folded.current = notices.state === "on" && !notices.error;
+  const card = folded.current === null ? null : <NoticesCard client={client} token={token} notices={notices} folded={folded.current} />;
+  return (
+    <main className="list">
+      <JobList client={client} conn={conn} onOpen={onJob} />
+      {folded.current === false && card}
+      <ChatList chats={chats} error={error} onOpen={onChat} />
+      {folded.current && card}
+      <Unpair onUnpair={onUnpair} />
+    </main>
+  );
+}
+
+const CLOSED_SHOWN = 20;
+
 function ChatList(props: { chats: ChatItem[] | null; error: string; onOpen: (c: ChatItem) => void }) {
   const { chats } = props;
+  const now = Date.now();
   const live = chats?.filter((c) => c.live) ?? [];
   const other = chats?.filter((c) => !c.live) ?? [];
+  // A chat without a name or a message says nothing here: only counted.
+  const closed = other.filter(chatName).slice(0, CLOSED_SHOWN);
+  const rest = other.length - closed.length;
+  const row = (c: ChatItem) => (
+    <>
+      <span className="title">{chatName(c) ?? UNTITLED}</span>
+      <span className="sub">
+        {baseName(c.workspace)} · {updatedAgo(c, now)}
+      </span>
+    </>
+  );
   return (
     <>
+      <h2>Chats</h2>
       {props.error && <p className="err">{props.error}</p>}
       {!chats ? (
-        <p className="muted">Loading chats…</p>
+        props.error ? null : <p className="muted">Loading chats…</p>
       ) : (
         <>
-          <h2>Chats open in Studio</h2>
-          {live.length === 0 && <p className="muted">No chat is open in Studio. Open one on the computer first.</p>}
+          {live.length === 0 && <p className="muted">No chat is ready to use here. Send a message in one in Studio first.</p>}
           {live.map((c) => (
             <button key={c.session_id} className="chat-row" onClick={() => props.onOpen(c)}>
-              <span className="title">{c.title || "Untitled chat"}</span>
-              <span className="sub">{baseName(c.workspace)}</span>
+              {row(c)}
             </button>
           ))}
-          {other.length > 0 && <h2>Chats not open in Studio</h2>}
-          {other.slice(0, 20).map((c) => (
-            <div key={c.session_id} className="chat-row off" title="Open this chat in Studio first">
-              <span className="title">{c.title || "Untitled chat"}</span>
-              <span className="sub">{baseName(c.workspace)} · open it in Studio first</span>
-            </div>
-          ))}
+          {other.length > 0 && (
+            <details className="more">
+              <summary>
+                <ChevronRight size={18} aria-hidden />
+                <span>Not started in Studio</span>
+                <span className="muted">{other.length}</span>
+              </summary>
+              <p className="muted">To use one here, send a message in it in Studio first.</p>
+              {closed.map((c) => (
+                <div key={c.session_id} className="closed-row">
+                  {row(c)}
+                </div>
+              ))}
+              {rest > 0 && (
+                <p className="muted">
+                  {rest} {closed.length ? "more " : ""}
+                  {rest === 1 ? "is" : "are"} not shown. See {rest === 1 ? "it" : "them"} in Studio.
+                </p>
+              )}
+            </details>
+          )}
         </>
       )}
     </>
+  );
+}
+
+function Unpair({ onUnpair }: { onUnpair: () => void }) {
+  const [step, setStep] = useState<"" | "sure" | "leaving">("");
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (step === "sure") card.current?.scrollIntoView({ block: "nearest" });
+  }, [step]);
+  if (!step)
+    return (
+      <div className="unpair">
+        <button onClick={() => setStep("sure")}>Unpair this phone…</button>
+      </div>
+    );
+  return (
+    <section ref={card} className="card unpair-card" role="alertdialog" aria-label="Unpair this phone?">
+      <h3>Unpair this phone?</h3>
+      <p>This removes the code from this phone. The code keeps working until you make a new one in Studio. Notices on this phone end too.</p>
+      <div className="actions">
+        <button disabled={step === "leaving"} onClick={() => setStep("")}>
+          Cancel
+        </button>
+        <button
+          className="stop"
+          disabled={step === "leaving"}
+          onClick={() => {
+            setStep("leaving");
+            onUnpair();
+          }}
+        >
+          {step === "leaving" ? "Unpairing…" : "Unpair"}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -293,7 +392,16 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
     }
   }
 
-  const stop = () => void client.call("session.abort", { session_id: id }).catch((e: Error) => setError(e.message));
+  const stop = async () => {
+    try {
+      await client.call("session.abort", { session_id: id });
+      // Not every end comes with a `done` (a summary has none): do not stay on "Working…".
+      const h = await client.call<History>("session.history", { session_id: id });
+      if (!h.running) setView((v) => fromHistory(h, v));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   return (
     <>
@@ -326,10 +434,11 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
       </main>
       <footer>
         {error && <p className="err">{error}</p>}
+        {view.next && !view.running && <p className="next-turn">Next turn: {nextLabel(view.next)}</p>}
         <div className="composer">
           <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={view.running ? "A turn is running…" : "Message"} rows={2} disabled={conn !== "open"} />
           {view.running ? (
-            <button className="stop" onClick={stop} disabled={conn !== "open"}>
+            <button className="stop" onClick={() => void stop()} disabled={conn !== "open"}>
               Stop
             </button>
           ) : (

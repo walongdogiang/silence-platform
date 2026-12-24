@@ -49,7 +49,7 @@ function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string): Setu
     home: tmp("remote-home-"),
     remote: { port: 0, ...opts },
     ...(remoteWebDir ? { remoteWebDir } : {}),
-    sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null },
+    sessions: { backends: { claude: fake, codex: fake }, listExternal: async () => [], snapshot: async () => null },
   });
   cores.push(core);
   const [a, b] = memoryPair();
@@ -352,6 +352,48 @@ describe("phone support in the core (T-015)", () => {
     expect(user).toMatchObject({ cli: "claude", model: "haiku", effort: "medium" });
     expect(sess(t, session_id).autoReview).toBe("every");
     expect(sess(t, session_id).reviewers).toEqual([{ cli: "codex", model: "gpt-5.5" }]);
+  });
+
+  it("the phone is told what its next turn runs on, and the turn runs on that (T-191)", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws, model: "opus", effort: "high" });
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: session_id });
+    type H = { next: unknown; records: Array<{ type: string; model?: string; effort?: string; cli?: string }> };
+    const next = async () => (await r.client.call<H>("session.history", { session_id })).next;
+    const told = () => r.events.filter((e) => e.event.type === "next_turn").map((e) => e.event);
+    // Studio has not said anything yet: what the chat was made with.
+    expect(await next()).toEqual({ cli: "claude", model: "opus", effort: "high" });
+    // Only another AI: the model of the first one does not go along.
+    await t.local.call("session.turn_defaults", { session_id, cli: "codex" });
+    expect(await next()).toEqual({ cli: "codex" });
+    await t.local.call("session.turn_defaults", { session_id, cli: "claude", model: "haiku", effort: "low" });
+    await t.local.call("session.turn_defaults", { session_id, cli: "claude", model: "haiku", effort: "low", auto_review: "every" });
+    expect(await next()).toEqual({ cli: "claude", model: "haiku", effort: "low" });
+    expect(told()).toEqual([
+      { type: "next_turn", cli: "codex" },
+      { type: "next_turn", cli: "claude", model: "haiku", effort: "low" },
+    ]);
+    await r.client.call("session.prompt", { session_id, text: "go" });
+    const h = await r.client.call<H>("session.history", { session_id });
+    expect(h.records.find((x) => x.type === "user")).toMatchObject({ cli: "claude", model: "haiku", effort: "low" });
+  });
+
+  it("a chat without a name shows the phone its first message, secrets masked before it is cut (T-191)", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const secret = "hunter2" + "hunter2".repeat(8);
+    await t.local.call("session.prompt", { session_id, text: `log in with "password": "${secret}"\nplease` });
+    const r = await remoteClient(port, token);
+    type L = { sessions: Array<{ title: string; first_message?: string }> };
+    const row = async (c: RpcClient) => (await c.call<L>("session.list", { external: false })).sessions[0]!;
+    expect((await row(r.client)).first_message).toBe('log in with "password": [REDACTED]');
+    expect(await row(t.local)).not.toHaveProperty("first_message");
+    await t.local.call("session.rename", { session_id, title: "Login" });
+    expect(await row(r.client)).toMatchObject({ title: "Login" });
+    expect(await row(r.client)).not.toHaveProperty("first_message");
   });
 
   it("new turn defaults never change a turn that is already running", async () => {
