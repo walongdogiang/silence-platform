@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brief, suggestModel, modelFor, modelHint, suggestEffort, effortFor } from "./todo-brief.mjs";
-import { emptyBook, touchSession, claim, release, doctor, transcriptTail, isStale, holdingLine } from "./todo-claims.mjs";
+import "./todo-store.test.mjs"; // CI chỉ gọi file này
+import { emptyBook } from "./todo-store.mjs";
+import { touchSession, claim, release, doctor, transcriptTail, isStale, holdingLine } from "./todo-claims.mjs";
 
 const t0 = new Date("2026-11-25T10:00:00Z");
 const hours = (h) => new Date(t0.getTime() + h * 36e5);
