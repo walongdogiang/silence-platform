@@ -122,12 +122,14 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.3 Lát mỏng, phần lõi: chạy trọn một việc với Claude, mã vào sandbox → AI làm → kiểm → ra một commit · [chi tiết](T-280.3-first-away-job.md)
 - [x] T-280.9 Lát mỏng, màn Studio: giao việc, xem tiến độ, xem kết quả · [chi tiết](T-280.9-studio-job-screen.md)
 - [x] T-280.10 Điện thoại, phần xem: tiến độ, kết quả, dừng việc, thông báo đẩy "xong / cần bạn / lỗi" · [chi tiết](T-280.10-phone-watch-job.md)
-- [x] T-280.4 Chạy bền: ngân sách, chờ quota, làm tiếp sau khởi động lại, dọn sau việc, kho gói phía proxy (PR 470)
+- [x] T-280.4 Chạy bền: ngân sách, chờ quota, làm tiếp sau khởi động lại, dọn sau việc (PR 470; kho gói tách sang T-280.12, mở cùng Windows sang T-280.13)
 - [ ] T-280.5 Hai CLI còn lại
 - [x] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp (PR 487; chưa thử đẩy lên GitHub thật)
 - [ ] T-280.7 Điện thoại, phần làm: giao việc, trả lời, duyệt bằng PIN (xem và dừng: T-280.10)
 - [ ] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code (Web Push và `tailscale serve`: T-280.10) · blocked-by: T-280.7
 - [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
+- [ ] T-280.12 Kho gói phía proxy: không tải lại thư viện mỗi việc (mục 6; tách từ T-280.4, user chọn 2026-12-24)
+- [ ] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4, user chọn 2026-12-24)
 
 ## Tiêu chí xong
 
