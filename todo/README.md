@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-319
+Mã tiếp theo: T-320
 
 ## Now
 
@@ -66,6 +66,7 @@ Mã tiếp theo: T-319
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-286 Studio: nút cài sandbox của việc vắng mặt và nút đăng nhập lại Claude trong đó; giờ hết hạn đăng nhập thì phải chạy lệnh (`node native/sandbox/trial/cli.mjs claude auth login`), trang Away jobs chỉ báo lỗi. Phát sinh T-280.9 · model: opus
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
+- T-319 Studio: nút gỡ PIN (Settings → Phone), để tắt riêng việc đẩy lên GitHub từ điện thoại mà vẫn giao việc và trả lời AI được; giờ phải đổi PIN thành một dãy không ai nhớ (`phone.set` trong `packages/core/src/core.ts`, `PhonePin` trong `PhoneSection.tsx`). Phát sinh T-280.14, user chọn 2026-12-25 · model: sonnet
 - T-291 Test "run in the sandbox, stop at the first failing part…" (`packages/core/src/jobs/report.test.ts`) mất 19–30 giây trên CI, 1,4 giây ở máy: tìm nguyên nhân (nghi PowerShell quét module vì môi trường của sandbox giả) rồi bỏ hạn riêng 120 giây. Phát sinh T-285 · model: sonnet
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-310 [điện thoại] Giao diện sáng: thanh trên cùng của điện thoại có thể vẫn tối vì `theme-color` trong `apps/studio/src/remote/index.html` là một màu cố định; xem trên máy thật trước, đúng thì đổi theo giao diện. Phát sinh T-191 · model: sonnet
