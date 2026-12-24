@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, readlink, realpath, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { holdsSecret } from "../store/redactNamed.js";
 
 /** `SILENCE_HOME` or `~/.silence`. */
 export function silenceHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -24,7 +25,7 @@ export function coreDataDir(env: NodeJS.ProcessEnv = process.env): string {
 export const PROFILE_MAX_LINES = 60;
 const MAX_PROFILE_BYTES = 64 * 1024;
 
-/** Secrets never go into a prompt. Stricter than log redaction: no false alarm on "bearer token". */
+/** Secrets never go into a prompt. Fewer than the logs mask, as one find refuses a whole profile: no false alarm on "bearer token". */
 const SECRET_PATTERNS = [
   /(api[_-]?key|secret|token|password)\s*[:=]\s*["']?[A-Za-z0-9_\-./+=]{16,}/i,
   /\bsk-[A-Za-z0-9_-]{16,}/,
@@ -34,7 +35,7 @@ const SECRET_PATTERNS = [
 ];
 
 export function looksLikeSecret(text: string): boolean {
-  return SECRET_PATTERNS.some((re) => re.test(text));
+  return SECRET_PATTERNS.some((re) => re.test(text)) || holdsSecret(text);
 }
 
 export interface ProfileFile {

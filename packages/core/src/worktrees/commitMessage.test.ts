@@ -125,6 +125,24 @@ describe("AI commit message for worktree merge (T-174)", () => {
     expect(prompt).toContain("+fine");
     expect(prompt).toContain("Chat title: chat changes");
 
+    // T-313: by the name in quotes, in an address, and what only the logs mask. Fake.
+    const pw = "hunter2" + "hunter2";
+    const code = ["+  password: getPassword(),", "+  token: string;", "+Use Bearer authentication"];
+    const lines = [`+  "password": "${pw}",`, `-  url: postgres://app:${pw}@db.local/shop`, `+  "password": "${"qwe" + "rty"}"`, `+  password: ${pw}`, `+curl -H "Authorization: Bearer ${"xy" + "z"}"`];
+    const sent = commitPrompt("t", "s", [...code, ...lines].join("\n"));
+    expect(sent).not.toMatch(/hunter2|qwerty|xyz/);
+    expect(sent.split("[line removed: looks like a secret]")).toHaveLength(lines.length + 1);
+    for (const l of code) expect(sent).toContain(l);
+    for (const l of lines) expect(commitPrompt(l, "s", "d")).toContain("Chat title: chat changes");
+    expect(commitPrompt("Use Bearer authentication", "s", "d")).toContain("Chat title: Use Bearer authentication");
+
+    // Wherever the cap falls, and no time for what is cut off.
+    const diff = lines.join("\n");
+    for (let max = 0; max <= diff.length; max++) expect(commitPrompt("t", "s", diff, max)).not.toMatch(/hunter|qwerty|xyz/);
+    const t0 = performance.now();
+    commitPrompt("t", "s", `+const token = getToken(user, 1);\n`.repeat(480_000));
+    expect(performance.now() - t0).toBeLessThan(2000); // 16 MB, 0.1 s here; 7 s when every line is looked at
+
     const root = repo();
     const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), "c9");
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
