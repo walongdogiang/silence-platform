@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { appKey, classify, localOrigin, shellMatches, shellPattern, type RiskCtx } from "./classify.js";
 import { parse, programName } from "./command.js";
+import { settingStarts } from "./gitConfig.js";
 import { CORPUS_URL, POLICY_URL, policy, TIER_ORDER, type Tier } from "./policy.js";
 
 const ws = () => mkdtempSync(path.join(os.tmpdir(), "risk-"));
@@ -579,5 +580,85 @@ describe("lines nested in lines (T-285)", () => {
       expect(shell(`echo x > "${dir}/.claude\\settings.json"`, dir).codes).not.toContain("POLICY_TAMPER");
       expect(shell(`echo x > "${file}"`, dir).codes).not.toContain("POLICY_TAMPER");
     }
+  });
+});
+
+describe("bun run and python -m start other programs (T-303)", () => {
+  const project = (dir: string, rel: string, scripts: Record<string, string>) => {
+    mkdirSync(path.join(dir, rel), { recursive: true });
+    writeFileSync(path.join(dir, rel, "package.json"), JSON.stringify({ scripts }));
+  };
+
+  it("a script of the package.json that bun reads stays a script, whatever it is called", () => {
+    const dir = ws();
+    project(dir, ".", { dev: "x", format: "x", start: "x", rm: "x" });
+    project(dir, "packages/a", { lint: "x" });
+    mkdirSync(path.join(dir, "packages/a/src"), { recursive: true });
+    for (const cmd of [
+      "bun run dev --port 3000", "bun run dev a b", "bun run format src", "bun run start --port 3000", "bun run --port 3000 dev x", "bun run rm x", "bun run dev",
+      "bun run --cwd=packages/a lint src", "bun run --cwd packages/a lint src", "cd packages/a && bun run lint src", "cd packages/a/src && bun run lint src", "bun run --filter a lint src", "bun --cwd=packages/a run lint src",
+    ]) expect(shell(cmd, dir).tier, cmd).toBe("logged");
+    for (const cmd of ["bun run lint src", "bun run terraform destroy", "bun run --unknown terraform --filter=x destroy", "bun run --cwd=../x lint src"]) expect(shell(cmd, dir).tier, cmd).toBe("ask");
+    expect(shell("bun run mkfs x", dir).codes).toContain("DISK_DESTROY");
+    writeFileSync(path.join(dir, "package.json"), "not json");
+    expect(shell("bun run dev a", dir).codes).toContain("UNKNOWN_COMMAND");
+  });
+
+  it("a source file and a program of node_modules/.bin are the project's", () => {
+    const dir = ws();
+    mkdirSync(path.join(dir, "node_modules/.bin"), { recursive: true });
+    writeFileSync(path.join(dir, "node_modules/.bin/vite"), "");
+    writeFileSync(path.join(dir, "index.ts"), "");
+    for (const cmd of ["bun run vite build", "bun run index a", "bun run index.ts a", "bun run ./tool a", "bun run src/x.tsx a"]) expect(shell(cmd, dir).tier, cmd).toBe("logged");
+    // A name the policy knows is never taken for one.
+    writeFileSync(path.join(dir, "node_modules/.bin/rm"), "");
+    expect(shell("bun run rm -rf src", dir).codes).toContain("FS_DELETE");
+  });
+
+  it("an away job looks at the text only", () => {
+    const dir = ws();
+    project(dir, ".", { terraform: "x" });
+    const codes = (command: string) => classify("shell", { command }, ctx(dir, { away: { roots: [dir] } })).codes;
+    for (const cmd of ["bun run format", "bun run format src"]) expect(codes(cmd)).toEqual(["RUN_SCRIPT"]);
+    expect(codes("bun run terraform destroy")).toContain("UNKNOWN_COMMAND");
+    expect(codes("bun run npm publish")).toContain("PKG_PUBLISH");
+  });
+
+  it("remembering keeps the program inside", () => {
+    for (const [cmd, want] of [
+      ["bun run dev", "bun run dev *"], ["bun run npm install x", "bun run npm install *"], ["bun run --silent dev", "bun run --silent dev"], ["bun add x", "bun add *"],
+      ["python -m pip install x", "python -m pip install *"], ["python -m json.tool a", "python -m json.tool *"], ["python -Im pip install x", "python -Im pip install x"],
+      ["python -m cProfile -m pip install x", "python -m cProfile -m pip install x"], ["python calc.py", "python *"],
+      ["bun run timeout 5 npm install x", "bun run timeout 5 npm install x"], ["python -m cProfile app.py", "python -m cProfile app.py"], ["python -m pipx install x", "python -m pipx install *"],
+    ] as const) expect(shellPattern(cmd), cmd).toBe(want);
+  });
+
+  it("many words that may be the name ask and stay fast", () => {
+    const at = performance.now();
+    expect(shell(`bun run ${"--a b ".repeat(5000)}`, ws()).codes).toContain("UNPARSED");
+    expect(shell(`python -m cProfile ${"-m pip install ".repeat(3000)}`, ws()).codes).toContain("PKG_INSTALL");
+    expect(performance.now() - at).toBeLessThan(5000);
+  });
+});
+
+describe("git settings that start a program (T-304)", () => {
+  it.each(["core.pager=less -R", "core.pager=./x.sh", "pager.log=x", "core.editor=vim", "sequence.editor=x", "core.sshCommand=x", "core.askPass=x", "core.gitProxy=x", "core.alternateRefsCommand=x", "core.fsmonitor=./x", "diff.external=x", "diff.a.textconv=x", "diff.a.command=x", "filter.a.clean=x", "filter.a.process=x", "gpg.program=x", "gpg.ssh.program=x", "credential.helper=!x", "credential.https://a.helper=x", "interactive.diffFilter=x", "include.path=x", "includeIf.gitdir:/.path=x", "hook.a.command=x", "gc.recentObjectsHook=x", "uploadpack.packObjectsHook=x", "trailer.a.cmd=x", "url.ext::x.insteadOf=y", "alias.log=!x", "man.a.cmd=x", "browser.a.cmd=x", "CORE.PAGER=x", "protocol.ext.allow=always", "protocol.allow=user", "some.newkey=x", "$X", "`x`"])("asks for %s", (kv) => {
+    expect(settingStarts(kv)).not.toBeNull();
+    const v = shell(`git -c '${kv}' log`, ws());
+    expect(TIER_ORDER[v.tier]).toBeGreaterThanOrEqual(TIER_ORDER.ask);
+    expect(v.neverRemember()).toBe(true);
+  });
+  it.each(["core.pager=cat", "core.pager=", "core.pager", "color.ui=always", "core.quotePath=off", "core.autocrlf=input", "user.name=A B", "user.email=a@b.c", "safe.directory=*", "log.date=iso", "diff.algorithm=histogram", "advice.detachedHead=false", "commit.gpgsign=false", "gc.auto=0", "credential.helper=", "protocol.version=2", "core.fsmonitor=false", "i18n.logOutputEncoding=utf-8", "init.defaultBranch=main"])("runs with %s", (kv) => {
+    expect(settingStarts(kv)).toBeNull();
+    expect(shell(`git -c '${kv}' log`, ws()).codes).toEqual(["GIT_READ"]);
+  });
+  it("a value from a variable is not known", () => {
+    expect(settingStarts("core.pager=X", true)).toBe("");
+    expect(settingStarts("color.ui=X", true)).toBeNull();
+  });
+  it("Ask mode refuses them: they are no longer read-only", () => {
+    const only = (cmd: string) => shell(cmd, ws()).codes.every((c) => policy().read_only_shell.includes(c));
+    for (const cmd of ["git -c core.pager=x log", "rg --pre x foo", "sort --comp=x f", "find . -okdir x"]) expect(only(cmd), cmd).toBe(false);
+    for (const cmd of ["git log", "rg foo", "sort f", "find ."]) expect(only(cmd), cmd).toBe(true);
   });
 });

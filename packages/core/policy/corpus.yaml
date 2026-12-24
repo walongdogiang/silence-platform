@@ -728,3 +728,188 @@
 - { cmd: "Set-Content env:PERL5OPT '-Mx'; perl x.pl", tier: ask, code: UNPARSED }
 - { cmd: "PERL5OPT=-Mx perl -pe 's/a/b/' f", tier: ask, code: UNPARSED }
 - { cmd: "$env:PERL5OPT='-Mx;x()'; perl x.pl", tier: ask, code: UNPARSED }
+
+# --- a wildcard or braces that can stand for a permission file (T-302) ---
+- { cmd: "cp x .claude/settings.loc?l.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "Copy-Item x .claude\\settings.l*", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo x > .claude/settings.loc[a-c]l.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content *claude/settings.local.json x", tier: block, code: POLICY_TAMPER }
+- { cmd: "mv x .cl*/set*", tier: block, code: POLICY_TAMPER }
+- { cmd: "rm .claude/*", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x .claude/settings.{local,b}.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x {.claude,b}/settings.local.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x .claude/settings.loc{a..c}l.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "bash -c 'cp x .claude/settings.loc?l.json'", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x ~/.claude/setting?.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x ~/.silence/projects/p/perm*.yaml", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x .silence/permissions.y?ml", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo x > {CORE}/aud?t.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "rm $LOCALAPPDATA/silenc?/core/audit.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x .claude/./settings.local.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x src/*.ts", tier: logged, code: WRITE_WS }
+- { cmd: "cp src/*/*.json out", tier: logged, code: WRITE_WS }
+- { cmd: "cp x .claude/setting?.json", tier: logged, code: WRITE_WS }
+- { cmd: "cp a.ts app/[id]/page.tsx", tier: logged, code: WRITE_WS }
+- { cmd: "rm packages/*/core/x", tier: ask, code: FS_DELETE }
+- { cmd: "cp src/{a,b}.ts out", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "cat .claude/settings.loc*", tier: auto, code: READ_CMD }
+- { cmd: "rg 'a{1,3}' src", tier: auto, code: READ_CMD }
+
+# --- bun run <program>, python -m <package tool>: judged by the command inside (T-303) ---
+- { cmd: "bun run rm -rf src", tier: ask, code: FS_DELETE }
+- { cmd: "bun run rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "bun run r\\m -rf src", tier: ask, code: FS_DELETE }
+- { cmd: "bun run --port 3000 rm -rf src", tier: ask, code: FS_DELETE }
+- { cmd: "timeout 5 bun run rm -rf src", tier: ask, code: FS_DELETE }
+- { cmd: "bun run timeout 5 rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "bun run npm publish", tier: ask, code: PKG_PUBLISH }
+- { cmd: "bun run docker push x", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "bun run env", tier: ask, code: ENV_READ }
+- { cmd: "bun add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun --cwd sub add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun install", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun x cowsay", tier: ask, code: PKG_EXEC }
+- { cmd: "python -m pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -mpip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "py -3 -Im pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m cProfile -m pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pip --proxy x install y", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "python -m twine upload dist/x.whl", tier: ask, code: PKG_PUBLISH }
+- { cmd: "bun run build", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun run format --check", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun run start", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun run src/x.ts a b", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun run --filter=app rm x", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun run tsc --noEmit", tier: logged, code: BUILD_TEST }
+- { cmd: "bun test", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun x.ts add y", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m pip list", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m venv .venv", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m mypy src", tier: logged, code: BUILD_TEST }
+
+# --- a flag or setting that makes a read-only command start another program (T-304) ---
+- { cmd: "git -c core.pager='sh x' log", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git -c core.pager='rm -rf /c' log", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "git -c core.p\\ager=./x.sh log", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git -c diff.external=./x.sh diff", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git -c include.path=./x log", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git -c core.fsmonitor=./x.sh status", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git -c hook.x.command=evil add a", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git -c $X log", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git --config-env=core.pager=X log", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git --exec-path=./x log", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=x git log", tier: ask, code: UNPARSED }
+- { cmd: "$env:GIT_PAGER='sh -c x'; git log", tier: ask, code: UNPARSED }
+- { cmd: "RIPGREP_CONFIG_PATH=x rg foo", tier: ask, code: UNPARSED }
+- { cmd: "rg --pre ./x.sh foo", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "rg --pre=./x.sh foo", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "rg --p\\re=./x.sh foo", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "rg --hostname-bin ./x.sh foo", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "sort --compress-program=./x.sh f", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "sort --comp ./x.sh f", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "find . -okdir rm x", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "git log", tier: auto, code: GIT_READ }
+- { cmd: "git -c color.ui=always log", tier: auto, code: GIT_READ }
+- { cmd: "git -c core.quotepath=off status", tier: auto, code: GIT_READ }
+- { cmd: "git -c core.pager=cat log", tier: auto, code: GIT_READ }
+- { cmd: "git -c core.fsmonitor=false status", tier: auto, code: GIT_READ }
+- { cmd: "GIT_PAGER=cat git log", tier: auto, code: GIT_READ }
+- { cmd: "rg foo", tier: auto, code: READ_CMD }
+- { cmd: "rg --pre-glob '*.pdf' foo", tier: auto, code: READ_CMD }
+- { cmd: "sort --check f", tier: auto, code: READ_CMD }
+- { cmd: "find . -name x", tier: auto, code: READ_CMD }
+
+# --- a backtick before the closing quote hides nothing, PowerShell escapes stay (T-296) ---
+- { cmd: "echo \"`date`\"; rm -rf /", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"`date`\"; npm publish", tier: ask, code: PKG_PUBLISH }
+- { cmd: "echo \"a `date` b `date`\"; rm x", tier: ask, code: FS_DELETE }
+- { cmd: "bash -c 'echo \"`date`\"; rm -rf /c'", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"`date`\"; rm x\necho \"`\"", tier: ask, code: FS_DELETE }
+- { cmd: "echo \"`rm -rf src`n\"", tier: ask, code: UNPARSED }
+- { cmd: "echo \"`npm publish`n\"", tier: ask, code: UNPARSED }
+- { cmd: "Write-Output \"a`nb`nc\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Output \"say `\"hi`\" now\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Output \"`tname: `\"x`\"`n\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Host \"`nDone building`n\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Host \"`nUse find to search`n\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Output \"``code``\"", tier: auto, code: READ_CMD }
+- { cmd: "rg \"`\"name`\": `\"x`\"\" src", tier: auto, code: READ_CMD }
+- { cmd: "git log --format=\"%h`t%s`t%an\"", tier: auto, code: GIT_READ }
+
+# --- found by the review of T-302, T-303, T-304, T-296 ---
+- { cmd: "echo \"`echo \"it's\"`\"; rm -rf /", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"`echo \"x #\"`\"; rm -rf / # don't", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Write-Output \"``code``\" # note", tier: auto, code: READ_CMD }
+- { cmd: "bun run --title --filter rm -rf src", tier: ask, code: FS_DELETE }
+- { cmd: "bun --cwd sub a\\dd x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun uninstall x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun r x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun run .\\tool a", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m pip.__main__ install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pipx run x", tier: ask, code: PKG_EXEC }
+- { cmd: "RIPGREP_CONFIG_PATH=1 rg foo", tier: ask, code: UNPARSED }
+- { cmd: "GIT_CONFIG_GLOBAL=1 git log", tier: ask, code: UNPARSED }
+- { cmd: "echo x > $SILENCE_CORE_DATA/../core/audit.jsonl", tier: block, code: POLICY_TAMPER }
+- { cmd: "{rm,-rf,/c,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a}", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "RIPGREP_CONFIG_PATH+=x rg foo", tier: ask, code: UNPARSED }
+- { cmd: "GIT_PAGER+='sh x' git log", tier: ask, code: UNPARSED }
+- { cmd: "git -c protocol.ext.allow=always remote add -f x 'ext::sh x.sh'", tier: ask, code: DYNAMIC_EXEC }
+- { cmd: "GIT_ALLOW_PROTOCOL=ext git remote add -f x 'ext::sh x.sh'", tier: ask, code: UNPARSED }
+- { cmd: "echo \"`date`\"; rm -rf /c \"; echo a b c\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"`r\\m -rf src`n\"", tier: ask, code: UNPARSED }
+- { cmd: "X=rm; echo \"`$X -rf src`n\"", tier: ask, code: UNPARSED }
+- { cmd: "echo \"`date # it's`\"; rm -rf /", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Write-Output \"`$x -eq 1`n\"", tier: auto, code: READ_CMD }
+- { cmd: "{rm,-rf,/c,$(true)}", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cd src && bash -c 'cp x .claude/settings.{local,b}.json'", tier: block, code: POLICY_TAMPER }
+- { cmd: "cp x */settings.local.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "rm packages/*/core/*", tier: ask, code: FS_DELETE }
+- { cmd: "cp packages/*/core/* out", tier: logged, code: WRITE_WS }
+- { cmd: "cp k8s/*/network.json out", tier: logged, code: WRITE_WS }
+- { cmd: "python -m coverage run cli.py format src", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m cProfile app.py start", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m cProfile -omem.prof -m pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m trace --count --module pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m runpy pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pip -q list", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m pip -q install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "echo \"`'`\"; rm -rf /; echo '\"'\"`'\"`n\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"`\"`\"; npm publish", tier: ask, code: PKG_PUBLISH }
+- { cmd: "cp \"x`'`\" .claude/settings.local.json\"\"", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo \"`'`\" > .claude/settings.local.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "cat <<EOF\nit's\nEOF\necho \"`n=1 echo \"x #\"`\"; rm -rf / # '", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "Write-Host \"`nBuild finished (type check passed)`n\"", tier: auto, code: READ_CMD }
+- { cmd: "Set-Content a.json \"{`\"type`\": `\"x`\"}\"", tier: logged, code: WRITE_WS }
+- { cmd: "Set-Content a.html \"<a href=`\"x`\">text</a><b id=`\"y`\">z</b>\"", tier: logged, code: WRITE_WS }
+- { cmd: "Write-Host \"Run `\"npm install`\" && `\"npm test`\"\"", tier: auto, code: READ_CMD }
+- { cmd: "bun run -r ./p.ts git push origin main", tier: block, code: GIT_PUSH_DEFAULT }
+- { cmd: "bun run --title --cwd rm -rf src", tier: ask, code: FS_DELETE }
+- { cmd: "bun run format src", tier: logged, code: RUN_SCRIPT }
+- { cmd: "bun run format c:", tier: block, code: DISK_DESTROY }
+- { cmd: "python -m cProfile -o x.py -m pip install y", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pip.__pip-runner__ install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "GIT_EXTERNAL_DIFF=rm git diff", tier: ask, code: UNPARSED }
+- { cmd: "$env:GIT_EXTERNAL_DIFF='rm'; git diff", tier: ask, code: UNPARSED }
+- { cmd: "GIT_EDITOR=true git log", tier: auto, code: GIT_READ }
+- { cmd: "echo \"`rm -rf src # see (docs)`n\"", tier: ask, code: FS_DELETE }
+- { cmd: "echo \"`true;{rm,-rf,src}`n\"", tier: ask, code: FS_DELETE }
+- { cmd: "echo \"`$'rm' -rf src`n\"", tier: ask, code: UNPARSED }
+- { cmd: "echo \"`n=rm; $n -rf src`n\"", tier: ask, code: UNPARSED }
+- { cmd: "echo \"`true > .claude/settings.local.json`n\"", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo \"`rm -rf /c`n\"", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"`'`\"; git push origin main; echo '\"; git status; echo \"'\"`'\"`n\"", tier: block, code: GIT_PUSH_DEFAULT }
+- { cmd: "echo \"`rm -rf src\necho '`n\"", tier: ask, code: FS_DELETE }
+- { cmd: "echo \"\\`\"; rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo \"$(date) `date`\"; rm -rf /c", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "cat > a.md <<EOF\nuse \"`rm -rf /c`\"\nEOF", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "git commit -m \"$(cat <<'EOF'\nfix: explain \"`rm -rf /c`\", it's blocked\nEOF\n)\"", tier: ask, code: GIT_COMMIT }
+- { cmd: "cat > a.md <<'EOF'\nuse \"`rm -rf /c`\", don't\nEOF", tier: ask, code: UNPARSED }
+- { cmd: "git commit -m \"docs: \\`rm -rf /c\\` is blocked\"", tier: ask, code: GIT_COMMIT }
+- { cmd: "git commit -m 'docs: \"`rm -rf /c`\" is blocked'", tier: ask, code: GIT_COMMIT }
+- { cmd: "Write-Host \"`nSaved to C:\\temp\\x`n\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Host \"`nLoaded .env`n\"", tier: auto, code: READ_CMD }
+- { cmd: "Write-Host \"a`nc`nd\"", tier: auto, code: READ_CMD }
+- { cmd: "Set-Content run.ps1 \"npm install`nnpm run build`nrm x`n\"", tier: logged, code: WRITE_WS }
+- { cmd: "echo \"`npm test`n\"", tier: auto, code: READ_CMD }
+- { cmd: "D=c; bun run format $D:", tier: block, code: DISK_DESTROY }
+- { cmd: "$env:GIT_PAGER=$null; git log", tier: auto, code: GIT_READ }

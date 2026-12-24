@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { argShape, canonical, commaPieces, gitGlobals, isAssignment, isCmdSwitch, NAV, PWD_VAR, resolvePath, Verdict } from "./classify.js";
 import { parse, programName } from "./command.js";
-import { insideLimit, insideReadings, shellRuns, splitLines, stdinCode, withoutFalseQuotes } from "./unwrap.js";
+import { closing, insideLimit, insideReadings, shellRuns, splitLines, stdinCode, tickReadings, withoutFalseQuotes } from "./unwrap.js";
 import { unwrapWrapper } from "./wrappers.js";
 
 export interface FileUse {
@@ -584,36 +584,6 @@ function withoutBraces(text: string): string {
   });
 }
 
-/** Where the parenthesis that opens at `open` closes, as both shells read quotes in it; the text of a here-document is passed over (`$(cat <<'EOF' … EOF)`). */
-function closing(s: string, open: number): number {
-  const stack = ["("];
-  let docs = 0;
-  for (let j = open + 1; j < s.length; j++) {
-    const c = s[j]!;
-    if (stack.at(-1) === '"') {
-      if (c === "\\" || c === "`") j++;
-      else if (c === '"') stack.pop();
-      else if (c === "$" && s[j + 1] === "(") {
-        stack.push("(");
-        j++;
-      }
-    } else if (c === "'") {
-      j = s.indexOf("'", j + 1);
-      if (j < 0) return s.length;
-    } else if (c === '"' || c === "(") stack.push(c);
-    else if (c === ")") {
-      stack.pop();
-      if (stack.length === 0) return j;
-    } else if (c === "<" && s[j + 1] === "<" && docs < 20) {
-      docs++;
-      const word = /^<<-?[ \t]*['"\\]?([\w-]+)/.exec(s.slice(j, j + 100))?.[1];
-      const end = word ? new RegExp(`\\n[ \\t]*${word}[ \\t\\r]*(?=\\n|\\)|$)`).exec(s.slice(j)) : null;
-      j += end ? end.index + end[0].length - 1 : 1;
-    }
-  }
-  return s.length;
-}
-
 /** PowerShell here-strings (`@'⏎…⏎'@`) that hold their own quote character, without it: the splitter would end the string there. */
 function withoutHereStrings(text: string): string {
   let s = text;
@@ -882,8 +852,12 @@ export function fileUses(command: string, cwd: string, root: string, linesOf: (c
     to.set(text, sure);
     return true;
   };
-  for (const [c, sure] of queue) {
-    for (const l of linesOf(c)) {
+  for (const [c, runs] of queue) {
+    const lines = [...linesOf(c)];
+    // Right only if a POSIX shell runs the line: a backtick is an escape in PowerShell.
+    const guessed = new Set(lines.flatMap(tickReadings));
+    for (const l of lines) {
+      const sure = runs && !guessed.has(l);
       // PowerShell goes on after a backtick at the end of a line. The body of a here-document is only text, unless a shell runs it.
       const whole = l.replace(/(?<=\s)`[ \t]*\r?\n/g, " ").replace(/\\([()])(?=\s)/g, (_, p: string) => ` ${p === "(" ? OPEN : CLOSE}`).replace(HERE, "$$PWD").replace(TOP, () => TOP_VAR);
       const line = whole.includes("<<") && !runsStdin(withoutFalseQuotes(whole)) ? withoutFalseQuotes(whole) : whole;

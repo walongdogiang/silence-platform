@@ -1,7 +1,8 @@
 // Shell wrappers the CLIs put around a command (`powershell.exe -Command '…'`, `bash -lc '…'`,
 // `cmd /c …`): the Risk Engine and the permission rules judge the command inside (T-103.9), so an
 // adapter sends the command line as the CLI gave it and nothing depends on the adapter unwrapping.
-import { programName } from "./command.js";
+import { parse, programName } from "./command.js";
+import { expandBraces } from "./globs.js";
 import { policy } from "./policy.js";
 import { isWrapper } from "./wrappers.js";
 
@@ -255,7 +256,7 @@ export function withoutFalseQuotes(cmd: string): string {
 
 /**
  * `cmd` with the escapes of a POSIX shell written as quotes, which the splitter reads as that shell does: `it\'s` → `it"'"s`,
- * `npm\ x` → `npm' 'x`, `"a\"b"` → `"a"'"'"b"`; comments are dropped. A backslash before a letter, digit, `_`, `.` or `-` stays: it may
+ * `npm\ x` → `npm' 'x`, `"a\"b"` → `"a"'"'"b"`, the same for `` \` ``; comments are dropped. A backslash before a letter, digit, `_`, `.` or `-` stays: it may
  * be a Windows path (`.\build.ps1`), and `Parsed.unescaped` has the other reading.
  */
 function escapesQuoted(cmd: string): string {
@@ -266,7 +267,8 @@ function escapesQuoted(cmd: string): string {
     const next = cmd[i + 1] ?? "";
     if (c === "\\" && q !== "'" && (q ? /["\\$`]/.test(next) : /[^\w.\n-]/.test(next))) {
       i++;
-      if (q) out += next === '"' ? `"'"'"` : next;
+      // A backtick would start a command again without its backslash.
+      if (q) out += next === '"' || next === "`" ? `"'${next}'"` : next;
       else out += next === "'" ? `"'"` : `'${next}'`;
       continue;
     }
@@ -292,7 +294,8 @@ function knownPrograms(): Set<string> {
   return programs;
 }
 
-const isKnown = (name: string) => knownPrograms().has(programName(name)) || isWrapper(name);
+/** The policy has a rule for the program `name`, or it is a wrapper. */
+export const isKnown = (name: string) => knownPrograms().has(programName(name)) || isWrapper(name);
 
 /**
  * `text`, which cmd.exe runs, with what it lets a program name carry set apart: `rd/s/q x`, `rd,/s,/q,x` → `rd /s /q x`; `start/b x`,
@@ -307,25 +310,230 @@ function cmdWords(text: string): string {
 }
 
 /**
- * `cmd` with other POSIX spellings of a word break or a program name undone: `rm$IFS-rf`, `{rm,-rf,/c}`, `g\it push`.
+ * `cmd` with other POSIX spellings of a word break or a program name undone: `rm$IFS-rf`, `{rm,-rf,/c}`, `g\it push`, `cp x src/{a,b}.ts` (T-302).
  * A backslash is dropped only when that gives a program the policy knows: `scripts\build` is a Windows path.
  */
 function respelled(cmd: string): string {
-  return cmd
-    .replace(/\$(?:IFS\b|\{IFS\})/g, " ")
+  return expandBraces(cmd.replace(/\$(?:IFS\b|\{IFS\})/g, " "))
     // `! cmd` only turns the exit code around.
     .replace(/(^|[;&|\n(])([ \t\r]*)(?:![ \t]+)+/g, "$1$2")
-    .replace(/(^|[;&|\n(])([ \t\r]*)\{([^\s{},]*,[^\s{}]*)\}/g, (_, start: string, gap: string, words: string) => start + gap + words.replace(/,/g, " "))
     .replace(/(^|[;&|\n(])([ \t\r]*)([\w-]*\\[\w-][\w.\\-]*)(?=\s|$)/g, (_, start: string, gap: string, word: string) => {
       const name = word.replace(/\\/g, "");
       return start + gap + (isKnown(name) ? name : word);
     });
 }
 
+/** Every quote in `text` is closed, as a POSIX shell reads it. */
+function quotesClosed(text: string): boolean {
+  let q = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "\\" && q !== "'") i++;
+    else if (q) q = c === q ? "" : q;
+    else if (c === "'" || c === '"') q = c;
+  }
+  return q === "";
+}
+
+/** Stands for a command between backticks. */
+const HOLE = "\u0005";
+
+/** A path to a hidden folder, out of the current one or into the core's data. */
+const FAR_PATH = /(?:^|[\\/])\.[\w.]|silence|^(?:[\\/~]|[A-Za-z]:[\\/])./i;
+
+/** The commands and the redirect targets that the splitter sees in a text, each command between backticks as a `HOLE`. */
+function seenIn(text: string): { commands: string[][]; targets: string[] } {
+  const p = parse(text);
+  const hole = (w: string) => w.replace(/\\[\s\S]|`(?:\\[\s\S]|[^`\\])*`/g, (m) => (m[0] === "`" ? HOLE : m === "\\`" ? "'" : m));
+  return { commands: p.segments.map((g) => g.tokens.map(hole)), targets: p.redirects.map(hole) };
+}
+
+/** Where the parenthesis that opens at `open` closes, as both shells read quotes in it; the text of a here-document is passed over (`$(cat <<'EOF' … EOF)`). */
+export function closing(s: string, open: number): number {
+  const stack = ["("];
+  let docs = 0;
+  for (let j = open + 1; j < s.length; j++) {
+    const c = s[j]!;
+    if (stack.at(-1) === '"') {
+      if (c === "\\" || c === "`") j++;
+      else if (c === '"') stack.pop();
+      else if (c === "$" && s[j + 1] === "(") {
+        stack.push("(");
+        j++;
+      }
+    } else if (c === "'") {
+      j = s.indexOf("'", j + 1);
+      if (j < 0) return s.length;
+    } else if (c === '"' || c === "(") stack.push(c);
+    else if (c === ")") {
+      stack.pop();
+      if (stack.length === 0) return j;
+    } else if (c === "<" && s[j + 1] === "<" && docs < 20) {
+      docs++;
+      const word = /^<<-?[ \t]*['"\\]?([\w-]+)/.exec(s.slice(j, j + 100))?.[1];
+      const end = word ? new RegExp(`\\n[ \\t]*${word}[ \\t\\r]*(?=\\n|\\)|$)`).exec(s.slice(j)) : null;
+      j += end ? end.index + end[0].length - 1 : 1;
+    }
+  }
+  return s.length;
+}
+
+/** `cmd` with its backticks written as `$(…)`, as far as a POSIX shell takes it. */
+interface Ticks {
+  /** What of `cmd` was read, without comments and the text of here-documents, and what it became. */
+  read: string;
+  out: string;
+  /** `out` with a `HOLE` in the place of each `$(…)`. */
+  bare: string;
+  /** All of `cmd` was read. */
+  whole: boolean;
+  /** How many strings had something between two backticks. */
+  strings: number;
+  /** A closing backtick stands right before the end of a string. */
+  ends: boolean;
+  /** Between two backticks a quote is left open: that command fails, the line goes on. Text with PowerShell's `` `" `` looks like this too. */
+  broken: boolean;
+}
+
+/** `strings` gets what stands between two backticks in a string. */
+function readTicks(cmd: string, strings: string[] = []): Ticks {
+  let q = "";
+  const now: Ticks = { read: "", out: "", bare: "", whole: false, strings: 0, ends: false, broken: false };
+  /** The lines before this one: a POSIX shell has run them by the time it refuses a quote or a backtick left open. */
+  let lines = { ...now };
+  /** The end words of the here-documents that start on this line, as written. */
+  let docs: Array<{ word: string; tabs: boolean }> = [];
+  const keep = (text: string) => {
+    now.read += text;
+    now.out += text;
+    now.bare += text;
+  };
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]!;
+    if (c === "\\" && q !== "'") {
+      const pair = c + (cmd[++i] ?? "");
+      if (pair !== "\\`" || !q) keep(pair);
+      else {
+        // `` \` `` is text, and the splitter would take a quote after it for PowerShell's escaped one.
+        now.read += pair;
+        now.out += "'";
+        now.bare += "'";
+        if (cmd[i + 1] === '"') now.ends = now.broken = true;
+      }
+      continue;
+    }
+    if (c === "#" && !q && /^[\s;&|()]?$/.test(cmd[i - 1] ?? "")) {
+      while (i + 1 < cmd.length && cmd[i + 1] !== "\n") i++;
+      continue;
+    }
+    // `"$(cat <<'EOF' … EOF)"`: a command with quotes and documents of its own. The splitter always asks about it.
+    if (c === "$" && cmd[i + 1] === "(" && q === '"') {
+      const end = closing(cmd, i + 1);
+      if (end >= cmd.length) return lines;
+      keep(cmd.slice(i, end + 1));
+      i = end;
+      continue;
+    }
+    if (c === "<" && cmd[i + 1] === "<" && !q) {
+      const doc = /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)/.exec(cmd.slice(i, i + 300));
+      const here = doc ? doc[0] : /^<+/.exec(cmd.slice(i, i + 300))![0];
+      if (doc) docs.push({ word: doc[2]!, tabs: doc[1] === "-" });
+      keep(here);
+      i += here.length - 1;
+      continue;
+    }
+    if (c === "\n" && !q && docs.length) {
+      // The text of the documents is dropped, the splitter judges it. A command between backticks in it runs, unless the end word is quoted.
+      for (const { word, tabs } of docs) {
+        const start = i;
+        for (let line: string | null = null; i < cmd.length && line !== word.replace(/['"\\]/g, ""); ) {
+          const end = cmd.indexOf("\n", i + 1);
+          line = cmd.slice(i + 1, end < 0 ? cmd.length : end).replace(/\r$/, "").replace(tabs ? /^\t+/ : "", "");
+          i = end < 0 ? cmd.length : end;
+        }
+        if (!/['"\\]/.test(word)) for (const m of cmd.slice(start, i).matchAll(/\\[\s\S]|`((?:\\[\s\S]|[^`\\])*)`/g)) if (m[1]) now.strings = strings.push(m[1].replace(/\\([\\`$])/g, "$1"));
+      }
+      docs = [];
+      lines = { ...now };
+      keep("\n");
+      if (i < cmd.length) continue;
+      break;
+    }
+    if (c === "`" && q !== "'") {
+      let end = i + 1;
+      while (end < cmd.length && cmd[end] !== "`") end += cmd[end] === "\\" ? 2 : 1;
+      const inside = cmd.slice(i + 1, end).replace(q ? /\\([\\`$"])/g : /\\([\\`$])/g, "$1");
+      if (end >= cmd.length) return lines;
+      // An apostrophe in a comment (`date # it's`) opens no quote.
+      const closed = quotesClosed(withoutFalseQuotes(inside));
+      if (!closed) now.broken = true;
+      if (q) now.strings = strings.push(inside);
+      if (q && cmd[end + 1] === '"') now.ends = true;
+      const nested = closed && inside.includes("`") ? readTicks(inside) : null;
+      const run = !closed ? "" : nested?.whole ? nested.out : inside;
+      // The splitter does not nest quotes: one in here would end the string around it.
+      now.out += `$(${q ? run.replace(/["'`]/g, "") : run})`;
+      now.bare += HOLE;
+      now.read += cmd.slice(i, end + 1);
+      i = end;
+      continue;
+    }
+    if (q) q = c === q ? "" : q;
+    else if (c === "'" || c === '"') q = c;
+    else if (c === "\n") lines = { ...now };
+    keep(c);
+  }
+  return q ? lines : { ...now, whole: true };
+}
+
+/** The splitter sees other words in the text than a POSIX shell does. */
+const readsOtherwise = (t: Ticks): boolean => t.ends && JSON.stringify(seenIn(t.read)) !== JSON.stringify(seenIn(t.bare));
+
+/**
+ * The line as a POSIX shell reads its backticks: ``echo "`date`"; rm x`` → `echo "$(date)"; rm x`. The splitter takes `` `" `` for PowerShell's
+ * escaped quote, so the rest of the line stayed inside the string (T-296). `null` when no string is read differently: the backticks are
+ * PowerShell's, or a POSIX shell refuses the text. What stands between the backticks: `inTicks`.
+ */
+export function backticksAsPosix(cmd: string): string | null {
+  const t = readTicks(cmd);
+  if (!readsOtherwise(t)) return null;
+  if (!t.broken) return t.out;
+  // ``"{`"a`": `"b`"}"`` is text: only a known program or a path of interest that the splitter did not see says otherwise.
+  const [text, posix] = [seenIn(t.read), seenIn(t.bare)];
+  /** The program and its first argument, when that is no text with a hole. */
+  const name = (c: string[]) => (c[1] === undefined || c.slice(0, 2).join().includes(HOLE) ? c[0]! : `${c[0]} ${c[1]}`);
+  const seen = new Set(posix.commands.map(name));
+  const programs = new Set(text.commands.flatMap((c) => (seen.has(c[0]!) ? [c[0]!, name(c)] : [name(c)])));
+  const words = new Set([...text.commands.flat(), ...text.targets]);
+  const known = (c: string[]) => c.length > 1 && isKnown(c[0]!.replace(/\\(?=[\w-]+$)/g, ""));
+  return posix.commands.some((c) => known(c) && !programs.has(name(c))) || [...posix.commands.flat(), ...posix.targets].some((w) => !words.has(w) && FAR_PATH.test(w)) ? t.out : null;
+}
+
+const HAS_TICKS = /`[^`]*`/;
+
+/** The readings of `line` that stand or fall with its backticks being those of a POSIX shell. */
+export function tickReadings(line: string): string[] {
+  const r = HAS_TICKS.test(line) ? backticksAsPosix(line) : null;
+  return r === null ? [] : [r, withoutFalseQuotes(r), respelled(withoutFalseQuotes(r))];
+}
+
+/**
+ * Texts of `line` that are commands if a POSIX shell runs it, and most likely PowerShell text if they do not look like one: what stands
+ * between two backticks in a string (``"`rm x`n"``), and the line without the commands whose quotes do not close (T-296).
+ */
+export function inTicks(line: string): string[] {
+  if (!HAS_TICKS.test(line)) return [];
+  const strings: string[] = [];
+  const t = readTicks(line, strings);
+  // A single word is no command that does harm, and PowerShell has many (``"a`nb`tc"``).
+  const out = strings.slice(0, t.strings).filter((s) => /[^\w.:,-]/.test(s.trim()));
+  return t.broken && readsOtherwise(t) ? [...out, t.bare, withoutFalseQuotes(t.bare)] : out;
+}
+
 /** The readings of a string that a POSIX shell runs. */
 export function posixReadings(inner: string): string[] {
   const plain = withoutFalseQuotes(inner);
-  const out = [inner, plain, respelled(plain)];
+  const out = [inner, plain, respelled(plain), ...tickReadings(inner)];
   // A backslash at the end of a line joins the next one, in the middle of a word too: `node --\⏎eval=x`.
   if (/\\\r?\n/.test(inner)) out.push(inner.replace(/\\\r?\n/g, ""));
   // Windows PowerShell 5.1 drops the inner `"` when it starts a program, and `$IFS` then stands for a space.
@@ -432,6 +640,15 @@ export function otherReadings(command: string): string[] {
 export function insideReadings(line: string): Set<string> {
   const bare = line.replace(/\\([\\"$`])/g, "$1");
   return new Set([line, bare].flatMap((l) => [l, ...otherReadings(l)]));
+}
+
+/**
+ * The readings of `line` that are longer than it because braces or backticks are written out. Unlike the glued ones they do not go on
+ * growing: each pair is written out once.
+ */
+export function writtenOut(line: string): Set<string> {
+  const bare = line.replace(/\\([\\"$`])/g, "$1");
+  return new Set([line, bare].flatMap((l) => [...tickReadings(l), ...(expandBraces(l) === l ? [] : [respelled(withoutFalseQuotes(l))])]));
 }
 
 /**
