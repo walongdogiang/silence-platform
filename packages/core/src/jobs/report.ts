@@ -56,12 +56,17 @@ export function goOn(open: JobCriterion[]): string {
 }
 
 /** What cut the job off before it goes on. */
-export type Again = "quota" | "auth" | "restart";
-const CUT_OFF: Record<Again, string> = { quota: "the usage limit was reached", auth: "the sign-in was over", restart: "the computer or 5ilence was restarted" };
+export type Again = "quota" | "auth" | "restart" | "outage";
+const CUT_OFF: Record<Again, string> = {
+  quota: "the usage limit was reached",
+  auth: "the sign-in was over",
+  restart: "the computer or 5ilence was restarted",
+  outage: "Claude could not be reached. If the network was gone, a command may have failed only because of that: run it once more before you believe the failure",
+};
 
 /** First message after a break, in the same conversation. What was sent last may not have been worked on. */
 export function backAgain(why: Again): string {
-  return `[5ilence away job] You were cut off: ${CUT_OFF[why]}. The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message asked for. Nobody has to approve anything. End with the report block.`;
+  return `[5ilence away job] You were cut off: ${CUT_OFF[why]}. The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message before the interruption asked for. Nobody has to approve anything. End with the report block.`;
 }
 
 export function notDeliverable(why: string): string {
@@ -71,7 +76,7 @@ export function notDeliverable(why: string): string {
 export function fixChecks(failed: CheckResult[], round: number): string {
   return `${fixPrompt(failed, round)}
 
-If a failure does not come from your change (no network, a closed port, a command that does not exist in this project any more), do not change the project to make it green: answer with state "stuck" and say so in "question". End with the report block.`;
+A download may have failed because the network was gone for a while: run that command once more first. If a failure does not come from your change (no network, a closed port, a command that does not exist in this project any more), do not change the project to make it green: answer with state "stuck" and say so in "question". End with the report block.`;
 }
 
 const STATES = new Set(["done", "continue", "stuck"]);

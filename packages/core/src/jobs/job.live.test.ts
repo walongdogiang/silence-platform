@@ -1,11 +1,12 @@
 // Real away jobs in a row: the installed sandbox, the real Claude (uses the subscription), the real proxy. Needs the
 // sandbox installed and Claude signed in inside it; no Studio may be running a job.
 //   SILENCE_LIVE_JOB=1 pnpm exec vitest run job.live                 (packages/core, ~10 minutes)
-//   SILENCE_LIVE_JOB=small|repo|cut                                  only one of them
+//   SILENCE_LIVE_JOB=small|repo|cut|outage                                only one of them
 // `repo` works on a copy of this repository with its own CLAUDE.md, hooks and the user's ~/.silence checks: rules that
 // tell the AI to wait for an approval must not stop an away job. `cut` (T-280.4, ~2 minutes with Haiku) loses its core in the
-// middle of a command and goes on in a second one. Times and refused commands go to `<temp>/job-live-*.json`.
+// middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. Times and refused commands go to `<temp>/job-live-*.json`.
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +51,7 @@ async function leftInside(): Promise<string[]> {
 
 /** What may not be there: all but the sign-ins and the settings every job starts with. */
 const unexpected = (left: string[]) => left.filter((f) => !/\.credentials\.json$|auth\.json$|antigravity-oauth-token|\.curlrc$|\.gitconfig$/.test(f));
-const only = (name: string) => live !== name && ["small", "repo", "cut"].includes(live);
+const only = (name: string) => live !== name && ["small", "repo", "cut", "outage"].includes(live);
 
 describe.skipIf(!live)("an away job (live)", () => {
   it.skipIf(only("cut"))("goes on after a restart in the conversation it had", { timeout: 15 * 60_000 }, async () => {
@@ -92,6 +93,68 @@ describe.skipIf(!live)("an away job (live)", () => {
     await second.discard(id);
     expect(git(root, "for-each-ref", "refs/silence")).toBe("");
     await second.shutdown();
+  });
+
+  it.skipIf(only("outage"))("waits for the network and goes on in the conversation it had", { timeout: 15 * 60_000 }, async () => {
+    const root = repoWith({ "readme.txt": "Two words.\n" });
+    const dataDir = path.join(base, "core-outage");
+    const approvals = new RepoApprovals(dataDir);
+    await approvals.approve(root, (await scanRepoConfig(root)).hash);
+    let down = false;
+    let ahead = 0;
+    const open = new Set<net.Socket>();
+    const jobs = new Jobs({
+      dataDir,
+      home: path.join(base, "home"),
+      approvals,
+      audit: new AuditLog(dataDir),
+      claudeDir: path.join(base, "no-claude"),
+      connect: (host) => {
+        const s = down ? net.connect(1, "127.0.0.1") : net.connect(443, host); // nobody listens on port 1
+        open.add(s);
+        s.on("close", () => open.delete(s));
+        return s;
+      },
+      clock: {
+        now: () => Date.now() + ahead,
+        after: (ms, fn) => {
+          const timer = setTimeout(fn, ms);
+          return () => clearTimeout(timer);
+        },
+      },
+    });
+    const { id } = await jobs.start({
+      workspace: root,
+      model: "haiku",
+      goal: 'Do exactly these steps in this order, one command at a time. 1) Write the file one.txt with the text "amber". 2) Run this command in the foreground and wait for it: node -e "setTimeout(() => {}, 15000)". 3) Write the file two.txt with the text "violet". Never repeat step 1 or 2.',
+      criteria: ["one.txt and two.txt are there with these texts"],
+    });
+    const seen = async () => (await jobs.get(id)).events;
+    const until = async (what: () => boolean | Promise<boolean>) => {
+      while (!(await what())) {
+        if (!jobs.running) throw new Error(`it ended before: ${JSON.stringify((await jobs.get(id)).job)}`);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    };
+    await until(async () => (await seen()).some((e) => e.kind === "tool" && e.text.includes("15000")));
+    down = true;
+    for (const s of open) s.destroy();
+    await until(() => jobs.list()[0]!.wait !== undefined);
+    const waiting = jobs.list()[0]!;
+    down = false;
+    ahead = 16 * 60_000; // not to sit here for a quarter of an hour
+    while (jobs.running) await new Promise((r) => setTimeout(r, 500));
+    const { job: j } = await jobs.get(id);
+    writeFileSync(path.join(os.tmpdir(), "job-live-outage.json"), JSON.stringify({ ...j, waiting, events: (await seen()).map((e) => `${e.ts} ${e.kind}: ${e.text.slice(0, 600)}`) }, null, 2));
+    expect(waiting).toMatchObject({ state: "running", step: "waiting", wait: { why: "network" } });
+    expect(j).toMatchObject({ state: "done", in_sandbox: false, result: { finished: true } });
+    expect(git(root, "show", `refs/silence/jobs/${id}:two.txt`)).toBe("violet");
+    expect(git(root, "show", `refs/silence/jobs/${id}:one.txt`)).toBe("amber");
+    expect((await seen()).some((e) => e.text.includes("a new one goes on")), "the same conversation").toBe(false);
+    expect(j.worked_ms!, "Claude's own tries were no work").toBeLessThan(150_000);
+    expect(unexpected(await leftInside())).toEqual([]);
+    await jobs.discard(id);
+    await jobs.shutdown();
   });
 
   it.skipIf(only("small"))("does a small job and leaves nothing for the next one", { timeout: 15 * 60_000 }, async () => {

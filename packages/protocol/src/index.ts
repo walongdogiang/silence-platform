@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.30";
+export const PROTOCOL_VERSION = "0.1.31";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -590,10 +590,10 @@ export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switch
 
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
-/** `waiting`: for Claude's usage limit (`JobRecord.wait`); the job still runs. */
+/** `waiting`: for Claude (`JobRecord.wait` says why); the job still runs. */
 export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checking" | "collecting" | "cleaning";
-/** Why a job is over without being done, or paused. `question`: `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. */
-export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "disk" | "quota" | "auth" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
+/** Why a job is over without being done, or paused. `question`: `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. `network`, `overloaded` (0.1.31, paused): Claude was not back in the 8 hours a job may wait. */
+export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "disk" | "quota" | "auth" | "network" | "overloaded" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
 /** `met` is what the AI says; `JobChecks` is what the core saw. */
 export type JobCriterion = { text: string; met: boolean; note?: string };
 /** `symlink`: it is or was a link to somewhere else. `mode`: only its permissions differ. */
@@ -602,8 +602,8 @@ export type JobFileChange = { path: string; change: "added" | "modified" | "dele
 export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; tree?: string; stale?: boolean };
 /** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. */
 export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string };
-/** `until`: when Claude says its limit is back; `retry_at`: when 5ilence tries again (every hour when it does not say). ISO times. */
-export type JobWait = { since: string; until?: string; retry_at: string };
+/** `why` (0.1.31): no connection to Claude, or its servers are overloaded or do not answer; not there: its usage limit. `until`: when Claude says its limit is back; `retry_at`: when 5ilence tries again (the limit: every hour when Claude does not say; else every 15 minutes). ISO times. */
+export type JobWait = { why?: "network" | "overloaded"; since: string; until?: string; retry_at: string };
 /**
  * `in_sandbox`: its files could not be taken out yet; the next job tries again, `job.discard { leftovers_only: true }` lets go of them.
  * `paused` (0.1.30, always with `needs_you` and `in_sandbox`): the job can go on with `job.resume`; until then it keeps the sandbox and no other job starts.

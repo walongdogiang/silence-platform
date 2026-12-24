@@ -179,6 +179,10 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
     await expect(page.getByText(/Claude's usage limit is reached\. It is back at \w{3} \d+ \w+, \d\d:\d\d/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Stop…" })).toBeVisible();
     await shot("waiting");
+    now = { ...now, wait: { why: "network", since: soon, retry_at: soon } };
+    await expect(page.getByText(/5ilence has no connection to Claude\. It tries again at/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("No connection", { exact: true }).first()).toBeVisible();
+    await shot("waiting-network");
 
     now = job({ state: "failed", reason: "wall", detail: "network", checks: undefined, result: undefined, in_sandbox: true });
     watch = [];

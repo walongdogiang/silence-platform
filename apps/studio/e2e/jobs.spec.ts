@@ -437,6 +437,15 @@ test("a job that waits for Claude's limit, and one that waits for the user (T-28
   await f.jobs(running({ wait: { since: at(0, 1), retry_at: at(23, 40) } }));
   await expect(detail.getByText("Claude did not say when it is back. 5ilence tries again at 23:40.")).toBeVisible();
   await shot("waiting-hourly");
+  // Not the limit: no network, or a Claude that does not answer (T-280.11).
+  await f.jobs(running({ wait: { why: "network", since: at(0, 1), retry_at: at(23, 40) } }));
+  await expect(detail.getByText("No connection", { exact: true }).first()).toBeVisible();
+  await expect(detail.getByText("5ilence has no connection to Claude. It tries again at 23:40, and the job goes on once that works.")).toBeVisible();
+  await expect(page.getByText(/usage limit/i)).toHaveCount(0);
+  await shot("waiting-network");
+  await f.jobs(running({ wait: { why: "overloaded", since: at(0, 1), retry_at: at(23, 40) } }));
+  await expect(detail.getByText("Claude is overloaded or does not answer. 5ilence tries again at 23:40, and the job goes on once that works.")).toBeVisible();
+  await shot("waiting-overloaded");
 
   // The limit did not come back: it needs the user, and says so in the title bar until it is opened.
   const paused = (over: Json = {}) => job("j1", { state: "needs_you", reason: "quota", paused: true, in_sandbox: true, step: "collecting", criteria: [{ text: "pnpm test passes", met: false }], result: { ...RESULT, finished: false }, ...over });
@@ -479,6 +488,11 @@ test("a job that waits for Claude's limit, and one that waits for the user (T-28
   await win.getByRole("button", { name: "Away jobs: 1 finished since you last looked" }).click();
   await expect(detail.getByText("Claude is not signed in inside the sandbox any more. Sign in there, then continue.")).toBeVisible();
   await shot("paused-auth");
+  await f.jobs(paused({ reason: "network" }));
+  await expect(detail.getByText("There was still no connection to Claude after the 8 hours this job may wait.")).toBeVisible();
+  await shot("paused-network");
+  await f.jobs(paused({ reason: "overloaded" }));
+  await expect(detail.getByText("Claude was still overloaded or not answering after the 8 hours this job may wait.")).toBeVisible();
   await f.jobs(paused({ reason: "core_stopped" }));
   await expect(detail.getByText("5ilence or the PC was restarted while this job ran, and now it waits for you.")).toBeVisible();
   await f.jobs(paused({ reason: "wall", detail: "drive E:\\ cannot be closed: unplug it" }));

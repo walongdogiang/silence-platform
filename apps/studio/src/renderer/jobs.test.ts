@@ -4,7 +4,7 @@ import { branchName, checksShown, clockTime, jobHeadline, jobStatus, longTime, r
 import type { JobReason, JobSummary } from "./types";
 
 const t = translator("en");
-const REASONS: JobReason[] = ["question", "no_report", "too_many_rounds", "nothing_changed", "not_deliverable", "checks_failed", "time", "disk", "quota", "auth", "ai_failed", "wall", "sandbox", "repository", "user", "core_stopped", "internal"];
+const REASONS: JobReason[] = ["question", "no_report", "too_many_rounds", "nothing_changed", "not_deliverable", "checks_failed", "time", "disk", "quota", "auth", "network", "overloaded", "ai_failed", "wall", "sandbox", "repository", "user", "core_stopped", "internal"];
 
 describe("what a job says", () => {
   it("has a sentence of its own for every reason and step", () => {
@@ -16,8 +16,8 @@ describe("what a job says", () => {
   });
 
   it("tells a paused job from one that is over (T-280.4)", () => {
-    const said = (["quota", "auth", "core_stopped", "wall"] as const).map((reason) => jobHeadline({ state: "needs_you", reason, paused: true }, t));
-    expect(new Set(said).size).toBe(4);
+    const said = (["quota", "network", "overloaded", "auth", "core_stopped", "wall"] as const).map((reason) => jobHeadline({ state: "needs_you", reason, paused: true }, t));
+    expect(new Set(said).size).toBe(6);
     for (const s of said) expect(s).not.toMatch(/ended|jobs\./);
     expect(jobHeadline({ state: "needs_you", reason: "internal", paused: true }, t)).toBe(jobHeadline({ state: "needs_you", reason: "wall", paused: true }, t));
   });
@@ -34,6 +34,21 @@ describe("what a job says", () => {
     expect(late).toMatch(/until Sat 26 Dec, 12:00.*tries again at 21:00/);
     expect(late, "it will not").not.toContain("goes on by itself");
     expect(waitText({ since: at(20), retry_at: at(21) }, now, t)).toMatch(/did not say.*tries again at 21:00/);
+  });
+
+  it("says what a job waits for when it is not the limit (T-280.11)", () => {
+    const at = (h: number, m = 0) => new Date(2026, 11, 24, h, m).toISOString();
+    const texts = (["network", "overloaded"] as const).map((why) => {
+      const wait = { why, since: at(20), retry_at: at(20, 15) };
+      return [jobStatus({ state: "running", step: "waiting", wait }, t), waitText(wait, Date.parse(at(20)), t)];
+    });
+    for (const [status, text] of texts) {
+      expect(`${status} ${text}`).not.toMatch(/limit|jobs\./);
+      expect(text).toContain("tries again at 20:15");
+    }
+    expect(texts[0]).not.toEqual(texts[1]);
+    expect(jobStatus({ state: "running", step: "waiting", wait: { since: at(20), retry_at: at(21) } }, t)).toBe("Usage limit reached");
+    expect(t("jobs.step.waiting"), "in the list of what happened, where the reason is not known").not.toMatch(/limit/);
   });
 
   it("never calls an unchecked result checked", () => {

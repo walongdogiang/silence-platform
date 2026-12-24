@@ -4,10 +4,20 @@ import { describe, expect, it } from "vitest";
 import { awayVerify, runAwayChecks, VerifyBroken } from "./checks.js";
 import { fakeSandbox } from "./jobs.testkit.js";
 import { SandboxError } from "./sandbox.js";
-import { assignment, parseReport } from "./report.js";
+import { assignment, backAgain, fixChecks, parseReport } from "./report.js";
 
 const two = ["tests pass", "docs updated"];
 const block = (o: unknown) => `\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
+
+describe("after an outage (T-280.11)", () => {
+  it("a command that failed for want of a network is run again before the AI gives up", () => {
+    expect(backAgain("outage")).toMatch(/could not be reached\..*run it once more/);
+    expect(backAgain("quota")).not.toContain("network");
+    const text = fixChecks([{ command: "pnpm install", ok: false, exit_code: 1, ms: 1, output: "ENOTFOUND" }], 1);
+    expect(text.indexOf("run that command once more")).toBeGreaterThan(0);
+    expect(text.indexOf("run that command once more")).toBeLessThan(text.indexOf('"stuck"'));
+  });
+});
 
 describe("reading the AI's report", () => {
   it("takes the last block, wherever it stands", () => {
