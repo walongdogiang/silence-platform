@@ -183,7 +183,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.set_mode", (p) => sessions.setMode(p));
   server.register("session.set_permission", (p) => sessions.setPermission(p));
   server.register("session.close", (p) => sessions.close(p));
-  server.register("session.list", (p) => sessions.list(p));
+  server.register("session.list", (p, ctx) => sessions.list(p, ctx.origin === "remote" ? phoneText : undefined));
   // The folder a chat works in (T-082); Studio only, not in REMOTE_ALLOW.
   server.register("session.folder", (p) => sessions.folder(p));
   server.register("session.title", (p) => sessions.title(p));

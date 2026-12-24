@@ -1,0 +1,80 @@
+// The phone app in a window of a phone's size, for the phone specs (T-280.10, T-191).
+import type { Page, TestInfo } from "@playwright/test";
+import { expect, launchStudio, type Studio } from "./fixtures";
+
+export type Json = Record<string, unknown>;
+type Rpc = <T>(method: string, params?: unknown) => Promise<T>;
+export const rpc = <T>(win: Page, method: string, params?: unknown) => win.evaluate(([m, p]) => (window as unknown as { silence: { rpc: Rpc } }).silence.rpc(m as string, p), [method, params] as const) as Promise<T>;
+
+export type PhoneOptions = { answers?: Record<string, unknown>; init?: () => void; hash?: string };
+
+/** The phone app in its own window. `answers`: instead of the core's; a function sees the params. */
+export async function openPhone({ app, win }: Studio, port: number, o: PhoneOptions = {}): Promise<{ page: Page; calls: Array<{ method: string; params: Json }>; answers: Record<string, unknown> }> {
+  const { token } = await rpc<{ token: string }>(win, "remote.set", { enabled: true, rotate: true });
+  const opened = app.waitForEvent("window");
+  await app.evaluate(({ BrowserWindow }) => void new BrowserWindow({ width: 390, height: 844, useContentSize: true, show: true, webPreferences: { partition: `phone-${Date.now()}` } }).loadURL("about:blank"));
+  const page = await opened;
+  const calls: Array<{ method: string; params: Json }> = [];
+  const answers = o.answers ?? {};
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const core = ws.connectToServer();
+    ws.onMessage((raw) => {
+      const m = JSON.parse(String(raw)) as { id: number; method: string; params?: Json };
+      calls.push({ method: m.method, params: m.params ?? {} });
+      if (!(m.method in answers)) return core.send(raw);
+      const a = answers[m.method];
+      const result = typeof a === "function" ? (a as (p: Json) => unknown)(m.params ?? {}) : a;
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(result instanceof Error ? { error: { code: -32600, message: result.message } } : { result }) }));
+    });
+  });
+  if (o.init) await page.addInitScript(o.init);
+  await page.goto(`http://127.0.0.1:${port}/#k=${token}`);
+  if (o.hash) {
+    await page.goto("about:blank");
+    await page.goto(`http://127.0.0.1:${port}/${o.hash}`);
+  }
+  await expect(page.getByLabel("Connection: open")).toBeVisible();
+  return { page, calls, answers };
+}
+
+/** One picture per state, kept with the test's results: they are looked at when the page changes. */
+export const camera = (page: Page, info: TestInfo) => async (name: string) => void (await info.attach(name, { body: await page.screenshot({ path: info.outputPath(`${name}.png`), animations: "disabled", fullPage: true }), contentType: "image/png" }));
+
+export async function withPhoneStudio(port: number, run: (studio: Studio) => Promise<void>): Promise<void> {
+  const studio = await launchStudio({ fakeAi: true, env: { SILENCE_REMOTE_PORT: String(port) } });
+  try {
+    await run(studio);
+  } finally {
+    await studio.dispose();
+  }
+}
+
+/** Texts on screen with less contrast than 4.5:1 to what is behind them; buttons that are off do not count. */
+export const faintTexts = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = (c: number[]) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => sum + k * ((c[i]! /= 255) <= 0.03928 ? c[i]! / 12.92 : ((c[i]! + 0.055) / 1.055) ** 2.4), 0);
+    const out: string[] = [];
+    const check = (el: Element, color: string, text: string) => {
+      let opacity = 1;
+      let behind: number[] | null = null;
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        opacity *= Number(s.opacity);
+        const b = rgba(s.backgroundColor);
+        if (!behind && (b[3] ?? 1) === 1) behind = b.slice(0, 3);
+      }
+      const back = behind ?? [255, 255, 255];
+      const front = rgba(color).slice(0, 3).map((v, i) => v * opacity + back[i]! * (1 - opacity));
+      const [a, b] = [lum(front), lum([...back])];
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 4.5) out.push(`${ratio.toFixed(2)} ${text.slice(0, 40)}`);
+    };
+    for (const el of document.querySelectorAll("#root *")) {
+      if (!el.getClientRects().length || el.closest(":disabled")) continue;
+      const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+      if (text) check(el, getComputedStyle(el).color, text);
+      if ((el as HTMLInputElement).placeholder) check(el, getComputedStyle(el, "::placeholder").color, (el as HTMLInputElement).placeholder);
+    }
+    return out;
+  });

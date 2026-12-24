@@ -1,7 +1,33 @@
 // What the phone shows for one chat (T-015.2). The history (`session.history`) is the source of truth: it is
 // fetched when the phone attaches, after every `done`, and after a reconnect. Live events only draw the turn
 // that runs now (`chat.jsonl` gets the answer when the turn ends).
+import { formatAgo } from "../renderer/components/MessageTime";
+import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
+import { cliName } from "../renderer/reviewView";
 import type { Question } from "../renderer/types";
+
+const t = translator(DEFAULT_LANG);
+
+/** Row of `session.list`. `first_message`: only when it has no title. */
+export type ChatItem = { session_id: string; title: string; first_message?: string; workspace: string; live: boolean; archived: boolean; updated_at: string };
+
+/** What a chat goes by, or null: nothing in it tells it from another one. */
+export const chatName = (c: ChatItem): string | null => c.title || c.first_message || null;
+
+export const updatedAgo = (c: ChatItem, now: number): string => formatAgo(Date.parse(c.updated_at), now, "en-US", t);
+
+/** What a message sent from here runs on: Studio's choice for the chat. No `model` = the default one of that AI. */
+export interface NextTurn {
+  cli: string;
+  model?: string;
+  effort?: string;
+}
+
+/** "Claude · Opus · High". Claude's short names get a capital; other ids stay as they are. */
+export function nextLabel({ cli, model, effort }: NextTurn): string {
+  const name = !model ? "default model" : /^(opus|sonnet|haiku|fable)\b/.test(model) ? model[0]!.toUpperCase() + model.slice(1) : model;
+  return [cliName(cli), name, ...(effort ? [t(`effort.${effort}` as MsgKey)] : [])].join(" · ");
+}
 
 export type Line =
   | { kind: "user"; text: string }
@@ -23,15 +49,18 @@ export interface ChatView {
   permission: string | null;
   /** The turn waits for a free slot (Settings → turns at once). */
   queued: boolean;
+  /** null until the history came. */
+  next: NextTurn | null;
 }
 
-export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permission: null, queued: false };
+export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permission: null, queued: false, next: null };
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
   records: Array<{ type: string; text?: string; name?: string; summary?: string; ok?: boolean }>;
   running: boolean;
   questions: QuestionReq[];
+  next?: NextTurn;
 }
 
 export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
@@ -48,6 +77,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     // A permission card is only known from its live event: keep it while the turn still runs.
     permission: h.running ? prev.permission : null,
     queued: h.running ? prev.queued : false,
+    next: h.next ?? prev.next,
   };
 }
 
@@ -64,7 +94,12 @@ export function toolSummary(input: unknown): string {
 
 type Ev = { type: string; [k: string]: unknown };
 
-export function applyEvent(prev: ChatView, ev: Ev): ChatView {
+/** A turn sent from Studio has no `user_prompt`: its first event says that it runs. */
+const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question"]);
+const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
+
+export function applyEvent(before: ChatView, ev: Ev): ChatView {
+  const prev = runs(ev) && !before.running ? { ...before, running: true } : before;
   // The AI moved on (text or a tool): a permission card it waited on was answered on the computer.
   const view = prev.permission && (ev.type === "token" || ev.type === "tool_start" || ev.type === "tool_end") ? { ...prev, permission: null } : prev;
   switch (ev.type) {
@@ -89,6 +124,8 @@ export function applyEvent(prev: ChatView, ev: Ev): ChatView {
       return { ...view, permission: null };
     case "permission":
       return { ...view, permission: String(ev.name ?? "") || "tool" };
+    case "next_turn":
+      return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "user_prompt":
       return { ...view, running: true, lines: [...view.lines, { kind: "user", text: String(ev.text ?? "") }] };
     case "trace":
