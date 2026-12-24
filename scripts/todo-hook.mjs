@@ -7,7 +7,8 @@
 // Mọi lỗi → exit 0, không in gì: hook không được làm hỏng phiên (docs: lỗi hook không chặn công cụ).
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { load, save, touchSession, readHookInput, recordEvent } from "./todo-claims.mjs";
+import { touchSession, readHookInput, recordEvent } from "./todo-claims.mjs";
+import { updateOrPeek } from "./todo-store.mjs";
 import { ensureChat, touchChat, parseGitCommand, toplevelOf, mainRootOf, branchOf, findGit, guardGit, setOwner, wtKey, normPath } from "./todo-owner.mjs";
 
 const SHELLS = new Set(["Bash", "PowerShell"]);
@@ -15,14 +16,16 @@ const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 const realDeps = { toplevelOf, mainRootOf, branchOf };
 
-/** Lệnh git đổi trạng thái → [{ op, wt }] với wt là gốc worktree (null nếu là thư mục chính / không phải git). */
+/**
+ * Lệnh git đổi trạng thái → [{ op, wt }] với wt là gốc worktree (null nếu là thư mục chính / không phải git).
+ * "Thư mục chính" tính theo repo của từng lệnh: thư mục chính của repo khác (vd repo thử) cũng không có chủ (T-284).
+ */
 export function gitTargets(command, cwd, deps = realDeps) {
   const ops = parseGitCommand(command, cwd);
   if (!ops.length) return [];
-  const main = wtKey(deps.mainRootOf(cwd));
   return ops.map(({ op, dir }) => {
     const wt = op.startsWith("worktree ") ? normPath(dir) : deps.toplevelOf(dir);
-    return { op, wt: wt && wtKey(wt) !== main ? wt : null };
+    return { op, wt: wt && wtKey(wt) !== wtKey(deps.mainRootOf(dir)) ? wt : null };
   });
 }
 
@@ -85,11 +88,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const g = findGit(path.dirname(fileURLToPath(import.meta.url)));
     const file = g ? path.join(g.commonDir, "todo-claims.json") : null;
     if (file && input.session_id) {
-      const book = load(file);
-      const { output, events } = handle(kind, input, book);
-      save(file, book);
-      for (const e of events) recordEvent(e, file);
+      const { out, error } = updateOrPeek(file, (book) => handle(kind, input, book));
+      const { output, events } = out;
       if (output) process.stdout.write(JSON.stringify(output));
+      if (!error) for (const e of events) recordEvent(e, file);
     }
   } catch {
     // im lặng: không làm hỏng phiên

@@ -99,6 +99,9 @@ export function normPath(p) {
   return s.length > 3 ? s.replace(/\/+$/, "") : s;
 }
 
+/** Đường dẫn (đã qua `normPath`) có tuyệt đối không: `D:`, `D:/x`, `/x`. */
+export const isAbs = (p) => /^([A-Z]:(\/|$)|\/)/.test(p ?? "");
+
 /** Khoá so sánh (Windows không phân biệt hoa thường). */
 export const wtKey = (p) => normPath(p)?.toLowerCase() ?? null;
 
@@ -146,7 +149,7 @@ export function splitCommand(command) {
 const resolveDir = (dir, base) => {
   const d = normPath(dir);
   if (!d) return base;
-  if (/^[A-Z]:/.test(d)) return d;
+  if (isAbs(d)) return d;
   return base ? normPath(path.posix.join(base, d)) : d;
 };
 
@@ -190,11 +193,12 @@ export function parseGitCommand(command, cwd) {
 
 /**
  * Tìm repo git chứa `dir` bằng cách đọc `.git` trên đĩa — không chạy `git` (mỗi lần ~100 ms trên Windows, hook chạy mỗi lệnh).
+ * `dir` phải tuyệt đối. Dừng ở gốc ổ đĩa: đi tiếp thì `C:` thành `.`, tức thư mục hook đang chạy (T-284).
  * Trả { toplevel, gitdir, commonDir } hoặc null. Worktree phụ: `.git` là file "gitdir: …", trong gitdir có file `commondir`.
  */
 export function findGit(dir) {
   let d = normPath(dir);
-  for (let i = 0; d && i < 64; i++) {
+  for (let i = 0; isAbs(d) && i < 64; i++) {
     const dotgit = `${d}/.git`;
     if (existsSync(dotgit)) {
       try {
@@ -207,7 +211,7 @@ export function findGit(dir) {
       }
     }
     const up = normPath(path.posix.dirname(d));
-    if (!up || up === d) break;
+    if (up === d) break;
     d = up;
   }
   return null;
@@ -298,10 +302,10 @@ export function touchChat(book, session, state = "running", now = new Date()) {
 
 /**
  * Ghi chat này làm chủ worktree `wt` (sau lệnh git đã được phép, hoặc khi sửa file). Không cướp chủ của chat khác
- * trừ khi `transfer` (lệnh đã qua hỏi/được phép). Trả { took, from } — from: chủ cũ nếu vừa chuyển.
+ * trừ khi `transfer` (lệnh đã qua hỏi/được phép). Đường dẫn không tuyệt đối → không ghi (T-284). Trả { took, from } — from: chủ cũ nếu vừa chuyển.
  */
 export function setOwner(book, { session, wt, branch = null, transfer = false }, now = new Date()) {
-  if (!wt) return { took: false };
+  if (!isAbs(normPath(wt))) return { took: false };
   book.worktrees ??= {};
   const key = wtKey(wt);
   const cur = book.worktrees[key];

@@ -10,7 +10,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { claimsPath, load, save } from "./todo-claims.mjs";
+import { claimsPath } from "./todo-claims.mjs";
+import { readBook, update } from "./todo-store.mjs";
 import { isIdle, mainRootOf, normPath, sameOwner, toplevelOf, worktreesHome, wtKey } from "./todo-owner.mjs";
 
 /**
@@ -112,10 +113,11 @@ export function cleanWorktrees({ onlyBranch = null, session = null, dryRun = fal
   const mainRoot = mainRootOf(cwd);
   if (!mainRoot) return [];
   const file = claimsPath(mainRoot);
-  const book = load(file);
+  const book = readBook(file); // không đọc được sổ → dừng: coi như trống thì sẽ xoá worktree chat khác đang giữ
   const here = wtKey(toplevelOf(cwd));
   const [main, ...others] = parseWorktrees(git(mainRoot, ["worktree", "list", "--porcelain"]) ?? "");
   const results = [];
+  const gone = [];
   for (const w of others) {
     if (onlyBranch && w.branch !== onlyBranch) continue;
     const key = wtKey(w.path);
@@ -144,7 +146,7 @@ export function cleanWorktrees({ onlyBranch = null, session = null, dryRun = fal
         // Xoá phần sót (liên kết node_modules): rmSync không đi theo liên kết, dữ liệu thật không bị đụng (đã thử).
         if (existsSync(w.path)) rmSync(w.path, { recursive: true, force: true });
         if (w.branch) git(mainRoot, ["branch", "-D", w.branch]);
-        delete book.worktrees?.[key];
+        gone.push(key);
       }
     }
     results.push(r);
@@ -172,7 +174,15 @@ export function cleanWorktrees({ onlyBranch = null, session = null, dryRun = fal
       }
     }
   }
-  if (results.some((r) => r.done)) save(file, book);
+  // Sửa trên bản mới nhất: từ lúc đọc `book` đã qua nhiều lệnh git, gh; chat khác có thể vừa nhận việc (T-318).
+  if (gone.length)
+    try {
+      update(file, (b) => {
+        for (const key of gone) delete b.worktrees[key];
+      });
+    } catch (e) {
+      console.error(`Đã dọn nhưng chưa xoá được chủ worktree khỏi sổ: ${e?.message ?? e}`);
+    }
   return results;
 }
 

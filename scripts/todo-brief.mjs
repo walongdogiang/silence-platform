@@ -6,7 +6,8 @@
 // Chạy: node scripts/todo-brief.mjs   (hook truyền JSON có session_id qua stdin)
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { claimsPath, load, save, touchSession, short, ago, isStale, readHookInput, pullEvents, syncMain, children, nextChild, childPath } from "./todo-claims.mjs";
+import { claimsPath, touchSession, short, ago, isStale, readHookInput, pullEvents, mainNews, applyNews, children, nextChild, childPath } from "./todo-claims.mjs";
+import { load, updateOrPeek, cleanTmp, START_WAIT_MS } from "./todo-store.mjs";
 import { eventsPathFor, readEvents, TASK_ID, taskIdsIn, isChildId, parentOf } from "./todo-events.mjs";
 import { ensureChat, mainRootOf, worktreesHome, strayWorktrees } from "./todo-owner.mjs";
 import path from "node:path";
@@ -225,20 +226,31 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           };
       const input = readHookInput();
       const file = claimsPath(root);
-      const book = file ? load(file) : null;
+      let book = file ? load(file) : null;
       let events = [];
       const notes = [];
       if (book && input.session_id) {
-        touchSession(book, { session: input.session_id, transcript: input.transcript_path, cwd: input.cwd });
-        ensureChat(book, { session: input.session_id, transcript: input.transcript_path, source: input.source });
+        // Việc chậm (git) làm trước, trên bản đọc tạm; khoá sổ chỉ để ghi.
         try {
           notes.push(strayLine(findStrays(book)));
         } catch {
           // không liệt kê được thì thôi
         }
-        syncMain(book, eventsPathFor(file), root);
-        events = pullEvents(book, readEvents(eventsPathFor(file)), input.session_id);
-        save(file, book);
+        try {
+          cleanTmp(file);
+        } catch {
+          // không dọn được thì lần sau
+        }
+        const evFile = eventsPathFor(file);
+        const news = mainNews(book.mainSeen, root);
+        const { out, error } = updateOrPeek(file, (b) => {
+          touchSession(b, { session: input.session_id, transcript: input.transcript_path, cwd: input.cwd });
+          ensureChat(b, { session: input.session_id, transcript: input.transcript_path, source: input.source });
+          applyNews(b, news, evFile);
+          return { book: b, events: pullEvents(b, readEvents(evFile), input.session_id) };
+        }, { wait: START_WAIT_MS });
+        ({ book, events } = out);
+        if (error) notes.push(`[todo] Chưa ghi được sổ giữ việc: ${error.message}`);
       }
       if (fromOrigin) notes.push(behindLine(ab.behind));
       const md = fromOrigin ? gitShow("README.md") : readFileSync(readme, "utf8");

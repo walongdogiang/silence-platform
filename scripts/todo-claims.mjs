@@ -20,7 +20,7 @@
 // Hook (đọc JSON của Claude Code ở stdin):
 //   node scripts/todo-claims.mjs heartbeat          UserPromptSubmit: cập nhật lastSeen, cảnh báo nếu việc đã chuyển đi,
 //                                                   in ≤3 sự kiện mới liên quan tới phiên này
-import { readFileSync, writeFileSync, existsSync, renameSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import {
   eventsPathFor,
   makeEvent,
@@ -40,6 +40,7 @@ import {
   isChildId,
   parentOf,
 } from "./todo-events.mjs";
+import { readBook, load, update, updateOrPeek } from "./todo-store.mjs";
 import { chatOf, inherits, isIdle, toplevelOf, mainRootOf, setOwner, ensureChat, wtKey, worktreesHome, normPath } from "./todo-owner.mjs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -58,25 +59,6 @@ export function claimsPath(cwd = root) {
   } catch {
     return null;
   }
-}
-
-export function emptyBook() {
-  return { claims: {}, sessions: {}, moved: {}, master: null, worktrees: {} };
-}
-
-export function load(file) {
-  if (!file || !existsSync(file)) return emptyBook();
-  try {
-    return { ...emptyBook(), ...JSON.parse(readFileSync(file, "utf8")) };
-  } catch {
-    return emptyBook();
-  }
-}
-
-export function save(file, book) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(book, null, 2));
-  renameSync(tmp, file);
 }
 
 /** Ghi nhận một phiên (SessionStart / heartbeat). */
@@ -438,20 +420,18 @@ function arg(args, name) {
 export const SYNC_MAX_COMMITS = 30;
 
 /**
- * Quét commit mới trên `origin/main` (ref đã fetch, dùng chung mọi worktree) → sự kiện `merged`.
- * Lần đầu chỉ ghi mốc, không sinh sự kiện. Mốc không còn là tổ tiên (force-push) → đặt lại mốc.
- * Trả số sự kiện đã ghi.
+ * Commit mới trên `origin/main` (ref đã fetch, dùng chung mọi worktree) kể từ mốc `prev`; không có gì mới → null.
+ * Gọi git nhiều lần nên chạy **trước** khi khoá sổ; ghi vào sổ bằng `applyNews`.
+ * Chưa có mốc, hoặc mốc không còn là tổ tiên (force-push) → chỉ đặt lại mốc, không có commit.
  */
-export function syncMain(book, evFile, cwd = root, now = new Date()) {
+export function mainNews(prev, cwd = root) {
   const head = git(cwd, ["rev-parse", "--verify", "-q", "refs/remotes/origin/main"]);
-  if (!head || head === book.mainSeen) return 0;
-  const prev = book.mainSeen;
-  book.mainSeen = head;
-  if (!prev) return 0;
+  if (!head || head === prev) return null;
+  if (!prev) return { prev, head, commits: [] };
   try {
     execFileSync("git", ["merge-base", "--is-ancestor", prev, head], { cwd, stdio: "ignore" });
   } catch {
-    return 0;
+    return { prev, head, commits: [] };
   }
   const log = git(cwd, ["log", "--first-parent", "--reverse", `-${SYNC_MAX_COMMITS}`, "--format=%H%x09%s", `${prev}..${head}`]);
   const commits = log
@@ -461,9 +441,14 @@ export function syncMain(book, evFile, cwd = root, now = new Date()) {
       const [sha, ...s] = l.split("\t");
       return { sha, subject: s.join("\t"), files: git(cwd, ["diff-tree", "--no-commit-id", "--name-only", "-r", sha]).split("\n").filter(Boolean) };
     });
-  const evs = mergeEventsFromCommits(commits, readEvents(evFile), now);
-  for (const e of evs) appendEvent(evFile, e);
-  return evs.length;
+  return { prev, head, commits };
+}
+
+/** Dời mốc và ghi sự kiện `merged` từ `mainNews`. Phiên khác đã dời mốc trong lúc đó → bỏ qua, lượt sau quét lại từ mốc mới. */
+export function applyNews(book, news, evFile, now = new Date()) {
+  if (!news || book.mainSeen !== news.prev) return;
+  book.mainSeen = news.head;
+  for (const e of mergeEventsFromCommits(news.commits, readEvents(evFile), now)) appendEvent(evFile, e);
 }
 
 /** Giữ chỗ mã việc mới trong sổ chung. Trả mã. */
@@ -507,7 +492,6 @@ function main(argv) {
   const [cmd, ...rest] = argv;
   const file = claimsPath();
   if (!file) return 0;
-  const book = load(file);
   const task = rest.find((a) => TASK_ID_FULL.test(a));
   const evFile = eventsPathFor(file);
   switch (cmd) {
@@ -515,21 +499,26 @@ function main(argv) {
       const input = readHookInput();
       const session = input.session_id;
       if (!session) return 0;
-      touchSession(book, { session, transcript: input.transcript_path, cwd: input.cwd });
-      ensureChat(book, { session, transcript: input.transcript_path });
-      const moved = book.moved[session];
-      if (moved) {
-        console.log(`[todo] ${moved.task} đã chuyển sang phiên ${short(moved.to)} (${ago(moved.at)}). Phiên này không sửa ${moved.task} nữa; báo user.`);
-        delete book.moved[session];
-      }
-      syncMain(book, evFile);
+      const news = mainNews(load(file).mainSeen);
       const todoAt = path.join(input.cwd || root, "todo");
       const readmeAt = path.join(todoAt, "README.md");
       const readAt = (rel) => (existsSync(path.join(todoAt, rel)) ? readFileSync(path.join(todoAt, rel), "utf8") : null);
-      const hold = holdingLine(book, session, existsSync(readmeAt) ? readFileSync(readmeAt, "utf8") : "", readAt);
-      if (hold) console.log(hold);
-      for (const l of pullEvents(book, readEvents(evFile), session)) console.log(l);
-      save(file, book);
+      const readme = existsSync(readmeAt) ? readFileSync(readmeAt, "utf8") : "";
+      const { out: lines } = updateOrPeek(file, (book) => {
+        const out = [];
+        touchSession(book, { session, transcript: input.transcript_path, cwd: input.cwd });
+        ensureChat(book, { session, transcript: input.transcript_path });
+        const moved = book.moved[session];
+        if (moved) {
+          out.push(`[todo] ${moved.task} đã chuyển sang phiên ${short(moved.to)} (${ago(moved.at)}). Phiên này không sửa ${moved.task} nữa; báo user.`);
+          delete book.moved[session];
+        }
+        applyNews(book, news, evFile);
+        const hold = holdingLine(book, session, readme, readAt);
+        if (hold) out.push(hold);
+        return [...out, ...pullEvents(book, readEvents(evFile), session)];
+      });
+      for (const l of lines) console.log(l);
       return 0;
     }
     case "worktree": {
@@ -553,10 +542,16 @@ function main(argv) {
       } catch (e) {
         return console.log(`Không tạo được worktree: ${String(e.stderr ?? e.message).trim()}`), 1;
       }
-      ensureChat(book, { session });
-      setOwner(book, { session, wt: dest, branch: branchName });
-      save(file, book);
-      console.log(`Đã tạo ${normPath(dest)} (nhánh ${branchName} từ origin/main), chat này là chủ. Chạy lệnh trong thư mục đó; cần thì pnpm install.`);
+      let owner = "chat này là chủ";
+      try {
+        update(file, (book) => {
+          ensureChat(book, { session });
+          setOwner(book, { session, wt: dest, branch: branchName });
+        });
+      } catch (e) {
+        owner = `chưa ghi được chủ (${e?.message ?? e}); chạy claim trong thư mục đó để ghi`;
+      }
+      console.log(`Đã tạo ${normPath(dest)} (nhánh ${branchName} từ origin/main), ${owner}. Chạy lệnh trong thư mục đó; cần thì pnpm install.`);
       return 0;
     }
     case "reserve-id": {
@@ -575,23 +570,23 @@ function main(argv) {
         const local = findTaskFile(path.join(cwd, "todo"), parent);
         if (!local?.endsWith("README.md")) return console.log(`${parent} chưa có thư mục việc cha (todo/tasks/${parent}-slug/README.md). Tạo từ todo/tasks/_template-parent.md trước.`), 1;
         const rel = path.relative(cwd, local).replaceAll("\\", "/");
-        const id = reserveChildId(book, session, parent, {
+        const sources = {
           parentLocal: readFileSync(local, "utf8"),
           parentMain: git(cwd, ["show", `refs/remotes/origin/main:${rel}`]),
           refNames: git(cwd, ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin", "refs/heads"]),
-        });
-        save(file, book);
+        };
+        const id = update(file, (book) => reserveChildId(book, session, parent, sources));
         recordEvent({ kind: "id_reserved", session, task: id }, file);
         console.log(`${id} — đã giữ chỗ. Thêm dòng "- [ ] ${id} <tên> · [chi tiết](${id}-slug.md)" vào ## Việc con của ${rel}.`);
         return 0;
       }
       const readmeAt = path.join(cwd, "todo", "README.md");
-      const id = reserveId(book, session, {
+      const sources = {
         readmeLocal: existsSync(readmeAt) ? readFileSync(readmeAt, "utf8") : "",
         readmeMain: git(cwd, ["show", "refs/remotes/origin/main:todo/README.md"]),
         refNames: git(cwd, ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin", "refs/heads"]),
-      });
-      save(file, book);
+      };
+      const id = update(file, (book) => reserveId(book, session, sources));
       recordEvent({ kind: "id_reserved", session, task: id }, file);
       console.log(`${id} — đã giữ chỗ. Ghi "Mã tiếp theo: T-${String(Number(id.slice(2)) + 1).padStart(3, "0")}" vào todo/README.md của nhánh.`);
       return 0;
@@ -600,36 +595,41 @@ function main(argv) {
       const session = arg(rest, "--session");
       const cwd = process.cwd();
       const areas = list(arg(rest, "--areas"));
-      const prev = book.claims[task];
-      ensureChat(book, { session });
+      const takeover = rest.includes("--takeover");
       // Worktree thật (T-020): gốc git của thư mục đang chạy lệnh; thư mục chính là của user, không ghi làm worktree của việc.
       const wt = toplevelOf(cwd);
       const inMain = !wt || wtKey(wt) === wtKey(mainRootOf(cwd));
       const branch = git(cwd, ["branch", "--show-current"]) || null;
-      const r = claim(book, task, session, {
-        takeover: rest.includes("--takeover"),
-        force: rest.includes("--force"),
-        worktree: inMain ? null : wt,
-        branch: inMain ? null : branch,
-        areas,
+      // Chỉ báo sau khi đã ghi xong: ghi hỏng thì `update` ném lỗi, không có dòng "Đã nhận" (T-318).
+      const { r, prev, took, saved, warnings } = update(file, (book) => {
+        const prev = book.claims[task]?.session;
+        ensureChat(book, { session });
+        const r = claim(book, task, session, {
+          takeover,
+          force: rest.includes("--force"),
+          worktree: inMain ? null : wt,
+          branch: inMain ? null : branch,
+          areas,
+        });
+        if (!r.ok) return { r };
+        const took = inMain || takeWorktree(book, { session, wt, branch, takeover }).took;
+        const saved = book.claims[task].areas;
+        return { r, prev, took, saved, warnings: overlaps(book, task, saved) };
       });
       console.log(r.msg);
       if (!r.ok) return 1;
       if (inMain) console.log(`Lưu ý: đang ở thư mục chính, chưa ghi worktree. Tạo worktree cho việc: node scripts/todo-claims.mjs worktree ${task} --branch <type>/${task}-slug --session <id>, rồi chạy lại claim trong đó.`);
-      else if (!takeWorktree(book, { session, wt, branch, takeover: rest.includes("--takeover") }).took) console.log(`Cảnh báo: ${wt} đang thuộc một chat khác (node scripts/todo-claims.mjs list). Báo user.`);
-      for (const w of overlaps(book, task, book.claims[task].areas)) console.log(w);
-      save(file, book);
-      if (prev && prev.session !== session) recordEvent({ kind: "handoff", session, task }, file);
-      else if (!prev || areas.length) recordEvent({ kind: "claim", session, task, areas: book.claims[task].areas }, file);
+      else if (!took) console.log(`Cảnh báo: ${wt} đang thuộc một chat khác (node scripts/todo-claims.mjs list). Báo user.`);
+      for (const w of warnings) console.log(w);
+      if (prev && prev !== session) recordEvent({ kind: "handoff", session, task }, file);
+      else if (!prev || areas.length) recordEvent({ kind: "claim", session, task, areas: saved }, file);
       return 0;
     }
     case "release": {
       const session = arg(rest, "--session");
-      const had = book.claims[task];
-      const r = release(book, task, session);
-      if (r.ok) save(file, book);
-      if (r.ok && had) recordEvent({ kind: "release", session: session ?? had.session, task }, file);
+      const { r, had } = update(file, (book) => ({ had: book.claims[task], r: release(book, task, session) }));
       console.log(r.msg);
+      if (r.ok && had) recordEvent({ kind: "release", session: session ?? had.session, task }, file);
       return r.ok ? 0 : 1;
     }
     case "event": {
@@ -637,7 +637,7 @@ function main(argv) {
       const session = arg(rest, "--session");
       if (!session) return console.log('Thiếu --session (dòng "[todo] Phiên này:" ở đầu phiên).'), 1;
       const r = recordEvent(
-        { kind, session, task: task ?? heldBy(book, session) ?? undefined, pr: arg(rest, "--pr"), areas: arg(rest, "--areas"), to: arg(rest, "--to"), text: arg(rest, "--text") },
+        { kind, session, task: task ?? heldBy(readBook(file), session) ?? undefined, pr: arg(rest, "--pr"), areas: arg(rest, "--areas"), to: arg(rest, "--to"), text: arg(rest, "--text") },
         file,
       );
       console.log(r.ok ? `Đã ghi: ${formatEvent(r.event)}` : r.msg);
@@ -654,17 +654,23 @@ function main(argv) {
     case "master": {
       const session = arg(rest, "--session");
       if (rest.includes("--clear")) {
-        book.master = null;
-        save(file, book);
+        update(file, (book) => {
+          book.master = null;
+        });
         console.log("Đã bỏ master.");
       } else if (session) {
-        book.master = { session, since: new Date().toISOString() };
-        save(file, book);
+        update(file, (book) => {
+          book.master = { session, since: new Date().toISOString() };
+        });
         console.log(`Phiên ${short(session)} là master: nhận mọi sự kiện và note --to master.`);
-      } else console.log(book.master ? `Master: phiên ${short(book.master.session)} (từ ${ago(book.master.since)}).` : "Chưa có master.");
+      } else {
+        const { master } = readBook(file);
+        console.log(master ? `Master: phiên ${short(master.session)} (từ ${ago(master.since)}).` : "Chưa có master.");
+      }
       return 0;
     }
     case "list": {
+      const book = readBook(file);
       const entries = Object.entries(book.claims);
       if (!entries.length) console.log("Không có việc nào đang được giữ.");
       for (const [t, c] of entries)
@@ -678,7 +684,7 @@ function main(argv) {
     }
     case "handoff":
       if (!task) return console.log("Cần mã việc: handoff T-xxx"), 1;
-      console.log(handoff(book, task));
+      console.log(handoff(readBook(file), task));
       return 0;
     case "doctor": {
       const todoDir = path.join(root, "todo");
@@ -687,7 +693,7 @@ function main(argv) {
         const p = path.join(todoDir, rel);
         return existsSync(p) ? readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })) : null;
       };
-      const issues = doctor(readFileSync(path.join(todoDir, "README.md"), "utf8"), book, readTask, new Date(), listDir);
+      const issues = doctor(readFileSync(path.join(todoDir, "README.md"), "utf8"), readBook(file), readTask, new Date(), listDir);
       console.log(issues.length ? issues.map((i) => `- ${i}`).join("\n") : "Không thấy gì lệch.");
       return issues.length ? 1 : 0;
     }
