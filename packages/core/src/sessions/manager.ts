@@ -14,7 +14,7 @@ import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisio
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
-import { cliCut, cutPoint, type CliCut } from "./rewind.js";
+import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
@@ -1106,7 +1106,7 @@ export class SessionManager {
     const turns = records.flatMap((r) => (r.type === "user" ? [r.turn] : []));
     const at = turnAfter(records, keep);
     const picked = records.find((r) => r.type === "user" && r.turn === at);
-    if (text && (picked?.type !== "user" || !picked.text.trim().startsWith(text.trim()))) {
+    if (text && (picked?.type !== "user" || !startsAlike(picked.text, text))) {
       throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
     }
     let from = range === "from" ? at : 1;

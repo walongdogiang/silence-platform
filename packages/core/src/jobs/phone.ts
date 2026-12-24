@@ -1,7 +1,8 @@
 // What the phone gets of an away job (T-280.10): chosen fields only, so that a new field of the record does not go out by
 // itself, and every text masked. The record in memory is not masked (`JobStore` does that on the way to the disk).
 import { isSecret } from "../risk/classify.js";
-import { redact } from "../store/redact.js";
+import { redactBroad } from "../store/redact.js";
+import { redactNamed } from "../store/redactNamed.js";
 import type { JobEvent, JobRecord, JobSummary } from "./types.js";
 import type { WatchFile } from "./watch.js";
 
@@ -10,7 +11,7 @@ const EVENTS = 40;
 const EVENT_CHARS = 1000;
 
 /**
- * Shapes the logs' `redact` lets through. Only for the phone: masking too much costs nothing there, Studio shows it all.
+ * Values the logs keep because they may be code. Only for the phone: masking too much costs nothing there, Studio shows it all.
  * `keep` is the part before the secret, which stays.
  */
 const WIDER: RegExp[] = [
@@ -20,15 +21,15 @@ const WIDER: RegExp[] = [
   /(?<keep>\b[a-z][a-z0-9+.-]{1,20}:\/\/)[^\s:@/"']{0,100}:[^\s@/"']{1,200}(?=@)/gi,
   /\b(?:[srp]k_(?:live|test)_|whsec_|xox[a-z]-|xapp-|glpat-|npm_|hf_|SG\.|ya29\.)[\w.-]{10,}/g,
   /\bAIza[\w-]{30,}/g,
-  /\beyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?/g,
+  /\beyJ[\w-]{10,4096}\.[\w-]{10,}(?:\.[\w-]*)?/g,
 ];
 /** A line of nothing but base64: the middle of a key whose BEGIN line is not in this part of the diff. */
 const BARE_KEY = /^([ \t]*)[A-Za-z0-9+/]{40,}={0,2}[ \t\r]*$/gm;
 
 export function phoneText(text: string): string {
-  let out = redact(text, true);
+  let out = redactBroad(text, true);
   for (const re of WIDER) out = out.replace(re, (...m: unknown[]) => `${(m.at(-1) as { keep?: string }).keep ?? ""}[REDACTED]`);
-  return out.replace(BARE_KEY, "$1[REDACTED]");
+  return redactNamed(out.replace(BARE_KEY, "$1[REDACTED]")); // last, so that it only adds to the above
 }
 
 function phoneValue<T>(v: T): T {

@@ -7,6 +7,7 @@ import path from "node:path";
 import type { Backend, HistoryItem } from "../backends/types.js";
 import { hasSnapshot } from "../git/snapshot.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
+import { maskings } from "../store/redact.js";
 import { turnFiles, type SnapshotFn } from "./turnFiles.js";
 
 export const LOST_DISPATCH = "lost: the core restarted";
@@ -51,20 +52,22 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
   // Skip what the core already wrote: records appear in the history's order, except that tool calls
   // of one message may finish in another order, so a tool matches any written tool of the same
   // summary in the run of tool records at the head of what is left.
+  // The records are masked, the history is not.
   const left = [...written];
   const out: ChatBody[] = [];
   for (const it of items) {
     if (it.kind === "assistant") {
       const w = left[0];
       // Same id, or same text when the CLI's history has other ids than its live stream (agy).
-      if (w?.type === "assistant" && (w.ref === it.ref || w.text.trim() === it.text.trim())) left.shift();
+      if (w?.type === "assistant" && (w.ref === it.ref || maskings(it.text).some((t) => t.trim() === w.text.trim()))) left.shift();
       else out.push({ type: "assistant", turn, cli, text: it.text, ref: it.ref, backfilled: true });
       continue;
     }
     if (it.kind !== "tool") continue;
     const summary = toolSummary(it.name, it.args);
+    const same = maskings(summary);
     let j = 0;
-    while (j < left.length && left[j]!.type === "tool" && (left[j] as { summary: string }).summary !== summary) j++;
+    while (j < left.length && left[j]!.type === "tool" && !same.includes((left[j] as { summary: string }).summary)) j++;
     if (j < left.length && left[j]!.type === "tool") {
       left.splice(j, 1);
       continue;
@@ -95,7 +98,7 @@ function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?
     const want = text.trim();
     for (let k = history.length - 1; k >= 0 && start < 0; k--) {
       const h = history[k]!;
-      if (h.kind === "user" && want && h.text.includes(want)) start = k;
+      if (h.kind === "user" && want && maskings(h.text).some((t) => t.includes(want))) start = k;
     }
   }
   if (start < 0) return null;
