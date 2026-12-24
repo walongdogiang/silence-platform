@@ -77,6 +77,8 @@ export type ClientEvent =
   | { type: "worktree_split"; folder: string; worktree: PublicWorktree }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
   | { type: "mode_changed"; mode: Mode }
+  /** The CLI tries its API again (Claude, T-306); `null` = that is over. Sent before the turn ends, not kept. */
+  | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; cache_read_tokens?: number; cache_write_tokens?: number }
@@ -433,7 +435,7 @@ function cliName(cli: string): string {
 }
 
 /** Errors Studio's card names the AI for (T-103.7, T-253). */
-const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "network", "backend_not_found"]);
+const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "network", "api_error", "backend_not_found"]);
 
 /** Stand-in for the handle of a reopened chat whose CLI could not start (T-253); `Session.reopen` replaces it. */
 const closedHandle: SessionHandle = {
@@ -3720,6 +3722,8 @@ export class SessionManager {
         if (ev.status === "exhausted" && s.running) s.quotaOut = true;
         this.noteQuota(s.backend, ev);
         return quotaEvent(s.backend, ev);
+      case "retrying":
+        return ev;
       case "compacted":
       case "subagent": {
         const { type, ...detail } = ev;

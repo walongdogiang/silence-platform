@@ -144,6 +144,8 @@ export type BackendErrorCode =
   | "overloaded"
   /** The API could not be reached (T-305). */
   | "network"
+  /** The API refused the request, e.g. 400 (T-307). */
+  | "api_error"
   | "backend_crashed"
   | "backend_not_found"
   | "unsupported"
@@ -158,6 +160,8 @@ export type BackendEvent =
   | { type: "tool.end"; callId: string; ok: boolean; output: string; files?: string[]; untrusted: boolean }
   | { type: "usage"; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number; usdKind: "exact" | "estimate" | "none"; model: string }
   | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string }
+  /** The CLI cannot reach its API, or it is overloaded, and tries again (Claude, T-306); `null` = that is over. */
+  | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   | { type: "compacted"; trigger: "auto" | "manual"; preTokens: number }
   | { type: "subagent"; callId: string; state: "start" | "end"; summary?: string }
   /** The CLI's own history was repaired before resuming it (T-172): blocks the API would reject. */

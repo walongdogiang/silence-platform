@@ -125,3 +125,24 @@ describe("next turn, names and times (T-191)", () => {
     expect(updatedAgo(c, at + 3 * 3_600_000)).toBe("3 hours ago");
   });
 });
+
+describe("the error of the last turn (T-307)", () => {
+  const history = (turn: number, count = 1) => ({ records: Array.from({ length: count }, (_, i) => ({ type: "user", text: `m${turn - count + 1 + i}`, turn: turn - count + 1 + i })), running: false, questions: [] });
+  const errors = (v: ChatView) => v.lines.flatMap((l) => (l.kind === "error" ? [l.text] : []));
+  const fail = (v: ChatView, message: string) => applyEvent(applyEvent(v, { type: "error", message }), { type: "done", stop: "error" });
+
+  it("stays when the phone draws the chat from its history again, until the next turn", () => {
+    let v = fail(applyEvent(fromHistory(history(1)), { type: "user_prompt", text: "m2" }), "API Error: 400");
+    // The history is cut to its last records: the first message is out of it now.
+    for (let i = 0; i < 2; i++) v = fromHistory(history(2), v);
+    expect(v.lines).toEqual([{ kind: "user", text: "m2" }, { kind: "error", text: "API Error: 400" }]);
+    expect(errors(fromHistory(history(3, 2), v)), "a turn went by unseen").toEqual([]);
+    expect(errors(fromHistory(history(2), applyEvent(v, { type: "token", text: "a" }))), "a new turn runs").toEqual([]);
+  });
+
+  it("is the one of a turn sent from Studio, which the phone is not told of", () => {
+    let v = fromHistory(history(1), fail(fromHistory(history(1)), "first"));
+    v = fromHistory(history(2, 2), fail(v, "second"));
+    expect(errors(v)).toEqual(["second"]);
+  });
+});

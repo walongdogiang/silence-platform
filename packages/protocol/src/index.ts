@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.32";
+export const PROTOCOL_VERSION = "0.1.33";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -298,6 +298,8 @@ export type SessionEvent =
   | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */
   | { type: "mode_changed"; mode: SessionMode }
+  /** 0.1.33 (T-306): Claude has no connection to its API, or it is overloaded, and tries again for the `attempt`th time; `null` = that is over (always sent before the turn ends). Not logged. */
+  | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
@@ -516,6 +518,7 @@ export type ErrorCode =
   | "rate_limited"
   | "overloaded"
   | "network"
+  | "api_error"
   | "backend_crashed"
   | "backend_not_found"
   | "unsupported"
@@ -527,7 +530,7 @@ export type ErrorInfo = {
   code: ErrorCode | string;
   retryable: boolean;
   detail: string;
-  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32). */
+  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32), `api_error` (0.1.33: the API refused the request). */
   cli?: string;
 };
 

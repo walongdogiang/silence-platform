@@ -21,6 +21,9 @@
 //   "signed-out" → fails as not signed in, again and again in the process that said it first (it keeps the old
 //            login); a new process says "Fake reply: signed in now." (T-253);
 //   "rate-limited" / "overloaded" / "no-network" → that API error ends the turn ("overloaded" after 2 s) (T-253, T-305);
+//   "bad-request" → the API refuses the request (400), which ends the turn (T-307);
+//   "retry-net" / "retry-busy" → Claude tries its API again, 3 times in 2 s: no connection, or overloaded (T-306). The
+//            first then waits for "Stop"; the second gets through 3 s later and says "Fake reply: back again.";
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -137,6 +140,23 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       await new Promise((r) => setTimeout(r, 2000)); // time to type the next message
       return yield* apiError("server_error", "API Error: 529 Overloaded", { api_error_status: 529, api_error_type: "overloaded_error" });
     }
+    const retry = /\bretry-(net|busy)\b/i.exec(text)?.[1]?.toLowerCase();
+    if (retry) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        yield { type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: 1000, ...(retry === "net" ? { error_status: null, error: "unknown" } : { error_status: 529, error: "overloaded" }) };
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 1000));
+      }
+      if (retry === "net") {
+        if (!stopped) await new Promise<void>((resolve) => (stopTurn = resolve));
+        stopTurn = null;
+        return yield { ...result("end_turn"), subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_streaming" };
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+      yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: {} } };
+      yield* say("Fake reply: back again.", `fake-msg-${n}-a`);
+      return yield result("end_turn");
+    }
+    if (/\bbad-request\b/i.test(text)) return yield* apiError("unknown", "API Error: 400 messages: something is wrong", { api_error_status: 400, api_error_type: "invalid_request_error" });
     if (/\bno-network\b/i.test(text)) return yield* apiError("server_error", "API Error: Connection dropped (ECONNRESET)", { api_error: "connection_failed" });
     if (/\blater\b/i.test(text)) {
       yield* say("Waiting a moment.", `fake-msg-${n}-a`);

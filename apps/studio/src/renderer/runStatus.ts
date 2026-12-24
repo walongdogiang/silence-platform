@@ -12,7 +12,11 @@ export type RunMeter = {
   usd: number;
   /** User đã bấm Stop, đang chờ `done{stop:"abort"}`. */
   stopping: boolean;
+  /** Claude không nối được hoặc quá tải và đang tự thử lại (T-306). */
+  retry?: Retry;
 };
+
+export type Retry = { why: "network" | "overloaded"; attempt: number };
 
 export type RunPhase = "working" | "awaiting_permission" | "stopping";
 
@@ -31,6 +35,11 @@ export function addCost(
     outputTokens: m.outputTokens + ev.output_tokens,
     usd: m.usd + ev.usd,
   };
+}
+
+/** Sự kiện `retrying` của lõi; `null` = hết thử lại. */
+export function setRetry(m: RunMeter | null, retry: Retry | null): RunMeter | null {
+  return m && { ...m, retry: retry ?? undefined };
 }
 
 export function markStopping(m: RunMeter | null): RunMeter | null {
@@ -62,11 +71,14 @@ const PHASE_LABEL: Record<RunPhase, MsgKey> = {
   stopping: "run.stopping",
 };
 
+const RETRY_LABEL: Record<Retry["why"], MsgKey> = { network: "run.retry.network", overloaded: "run.retry.overloaded" };
+
 /** Dòng summary của lượt live: `Working · 1m 12s · 5.9K tokens`. Token = output (model sinh ra). */
 export function pulseLabel(m: RunMeter | null, now: number, awaitingPermission: boolean, t: T): string {
   const phase = runPhase(m, awaitingPermission);
   if (!m) return phase === "working" ? t("run.workingDots") : t(PHASE_LABEL[phase]);
-  const parts = [t(PHASE_LABEL[phase]), formatDuration(now - m.startedAt)];
+  const what = phase === "working" && m.retry ? t(RETRY_LABEL[m.retry.why], { n: m.retry.attempt }) : t(PHASE_LABEL[phase]);
+  const parts = [what, formatDuration(now - m.startedAt)];
   if (m.outputTokens > 0) parts.push(t("run.tokens", { n: fmtTok(m.outputTokens) }));
   return parts.join(" · ");
 }

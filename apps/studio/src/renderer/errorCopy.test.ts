@@ -37,8 +37,17 @@ describe("errorCopy", () => {
     }
   });
 
+  it("api_error: Claude's own reason without its prefix, retry (T-307)", () => {
+    const card = (said: string) => errorCopy({ code: "api_error", retryable: true, detail: `Claude returned an error: ${said}`, cli: "claude" }, enT);
+    expect(card("API Error: 400 messages: something is wrong")).toMatchObject({ title: "Claude returned an error", body: "messages: something is wrong", canRetry: true });
+    expect(card("Prompt is too long · the request is ~250000 tokens").body).toBe("Prompt is too long · the request is ~250000 tokens");
+    // Raw JSON is for "Technical details" only; so is nothing at all.
+    for (const said of ['API Error: 400 {"type":"error"}', "API Error: 400", ""]) expect(card(said).body).toBe("Claude did not accept the request.");
+    expect(errorCopy({ code: "api_error", retryable: true, detail: "Claude returned an error", cli: "claude" }, enT).body).toBe("Claude did not accept the request.");
+  });
+
   it("rate_limited / overloaded in a turn that ran out of quota (the core turns retryable off): the quota card, no retry", () => {
-    for (const code of ["rate_limited", "overloaded"]) {
+    for (const code of ["rate_limited", "overloaded", "api_error"]) {
       expect(errorCopy({ code, retryable: false, detail: "rate limited", cli: "claude" }, enT)).toMatchObject({ title: "Claude usage limit reached", canRetry: false });
     }
   });
