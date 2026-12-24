@@ -52,7 +52,7 @@ import { LangContext, translator } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
 import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
-import { addCost, markStopping, startRun, type RunMeter } from "./runStatus";
+import { addCost, markStopping, setRetry, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
 import type { PermAnswer } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
@@ -1227,6 +1227,8 @@ export function App() {
       } else if (ev.type === "mode_changed") {
         // Claude switched itself (EnterPlanMode, plan approved): the mode menu follows the open thread.
         if (here && (ev.mode === "plan" || ev.mode === "agent")) setMode(ev.mode);
+      } else if (ev.type === "retrying") {
+        updateRunFor(sid, (m) => setRetry(m, ev.retry));
       } else if (ev.type === "permission") {
         if (here) setPermError(false);
         setPermFor(sid || sessionIdRef.current, {

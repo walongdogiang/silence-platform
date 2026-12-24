@@ -403,8 +403,10 @@ describe("ClaudeBackend events", () => {
       expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
     }
     expect((await failing("rate_limit", false)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
-    // Errors without words of their own keep ending as before.
-    expect((await failing("invalid_request", true)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    // No money left there: the quota card, and not a finished turn either (T-307).
+    const billing = (await failing("billing_error", true)).events;
+    expect(billing.filter((e) => e.type === "error")).toMatchObject([{ code: "quota_exhausted" }]);
+    expect(billing.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
   });
 
   it("a turn in which Claude gave up on its API ends as an error that says why (T-280.11, T-305)", async () => {
@@ -427,11 +429,17 @@ describe("ClaudeBackend events", () => {
     expect(await turn("server_error", { api_error_status: 503 })).toEqual(gone("overloaded"));
     expect(await turn("server_error", {}), "timed out").toEqual(gone("overloaded"));
     expect(await turn("unknown", {}), "stopped in the middle").toEqual(gone("overloaded"));
-    // Not an outage: ends as before, and what Claude Code said is shown as before.
+    // Any other API error (T-307): no outage, so away jobs do not wait for it, but no finished turn either.
+    const refused = { stop: "error", outage: undefined, errors: [{ type: "error", code: "api_error", message: "Claude returned an error: API Error", retryable: true }], said: [] };
+    expect(await turn("unknown", { api_error_status: 400, api_error_type: "invalid_request_error" })).toEqual(refused);
+    expect(await turn("model_not_found", { api_error_status: 404 })).toEqual(refused);
+    expect(await turn("invalid_request", { api_error_status: 413, terminal_reason: "image_error" })).toEqual(refused);
+    expect(await turn("invalid_request", { api_error_status: 400, terminal_reason: "prompt_too_long" })).toEqual(refused);
+    expect(await turn("invalid_request", {}), "no status").toEqual(refused);
+    expect(await turn("unknown", { api_error_status: 400 }, { before: { type: "rate_limit_event", rate_limit_info: { status: "rejected" } } }), "out of quota as well").toMatchObject({ stop: "quota", errors: [] });
+    // Claude recovered, or no error of the turn itself: ends as before, and what Claude Code said is shown as before.
     const before = { stop: "completed", outage: undefined, errors: [], said: ["m"] };
-    expect(await turn("invalid_request", { api_error_status: 400 })).toEqual(before);
-    expect(await turn("invalid_request", {})).toEqual(before);
-    expect(await turn("server_error", { terminal_reason: "max_turns" })).toEqual(before);
+    expect(await turn("unknown", { is_error: false })).toEqual(before);
     expect(await turn("server_error", { is_error: false }), "Claude recovered").toEqual(before);
     expect(await turn("server_error", { is_error: false }, { later: { parent_tool_use_id: null } }), "and went on: in the order it was said").toEqual({ ...before, said: ["m", "m2"] });
     expect(await turn(undefined, {}, { later: { parent_tool_use_id: "sub", error: "server_error" } }), "only a subagent").toEqual(before);
@@ -456,6 +464,45 @@ describe("ClaudeBackend events", () => {
     interrupted();
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" }));
     expect(events.filter((e) => e.type === "error" || e.type === "message")).toEqual([]);
+  });
+
+  it("says that Claude tries its API again, and when that is over (T-306)", async () => {
+    // Shapes of 2.1.327, see `apiErrors.live.test.ts`.
+    const retry = (attempt: number, error_status: number | null, error: string) => ({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: 1, error_status, error });
+    const starts = { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: {} } };
+    const seen = async (...msgs: Array<Record<string, unknown>>) => {
+      const { events } = await run(async function* ({ input }) {
+        await input.next();
+        yield init;
+        yield* msgs;
+        yield result;
+      }, async () => ({ action: "allow" }));
+      return events.flatMap((e): unknown[] => (e.type === "retrying" ? [e.retry] : e.type === "text.delta" ? [e.text] : e.type === "turn.end" ? ["end"] : []));
+    };
+    const text = { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: "Hi" } } };
+    const net = (attempt: number) => ({ why: "network", attempt });
+    const busy = (attempt: number) => ({ why: "overloaded", attempt });
+    // Gone as soon as the API answers: Claude may think for a while before the first word.
+    expect(await seen(retry(1, null, "unknown"), retry(2, null, "unknown"), starts, text)).toEqual([net(1), net(2), null, "Hi", "end"]);
+    expect(await seen(retry(1, 529, "overloaded"), retry(2, 500, "server_error"), starts, text)).toEqual([busy(1), busy(2), null, "Hi", "end"]);
+    expect(await seen(retry(1, null, "unknown"), retry(2, 529, "overloaded")), "gave up").toEqual([net(1), busy(2), null, "end"]);
+    // Neither: the turn just works on, as before.
+    expect(await seen(retry(1, 401, "authentication_failed"), retry(2, 429, "rate_limit"), starts, text)).toEqual(["Hi", "end"]);
+    expect(await seen(retry(1, null, "unknown"), retry(2, 429, "rate_limit"), starts, text), "no longer true").toEqual([net(1), null, "Hi", "end"]);
+    // Not of a turn: a subagent goes on after it.
+    expect((await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield result;
+      yield retry(1, null, "unknown");
+    }, async () => ({ action: "allow" }))).events.filter((e) => e.type === "retrying")).toEqual([]);
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield retry(1, null, "unknown");
+      throw new Error("process exited");
+    }, async () => ({ action: "allow" }));
+    expect(events.slice(-4)).toMatchObject([{ type: "retrying", retry: net(1) }, { type: "error", code: "backend_crashed" }, { type: "retrying", retry: null }, { type: "turn.end" }]);
   });
 
   it("reports a crashed stream as an error and ends the turn", async () => {

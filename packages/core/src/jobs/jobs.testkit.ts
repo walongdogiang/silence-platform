@@ -134,6 +134,8 @@ export const OUTAGE = {
   overloaded: gaveUp("529 Overloaded", "server_error", { api_error_status: 529, api_error_type: "overloaded_error" }),
   silent: gaveUp("stream idle: no bytes for 300000ms", "unknown", {}),
 };
+/** An API that refused the request: no outage. */
+export const REFUSED = gaveUp("400 messages: something is wrong", "unknown", { api_error_status: 400, api_error_type: "invalid_request_error" });
 export const done = (n = 1) => report({ state: "done", criteria: Array.from({ length: n }, (_, i) => ({ n: i + 1, met: true })) });
 
 /**

@@ -78,11 +78,13 @@ Vị trí: dòng summary của lượt live (`AgentMeta` trong `ChatPane.tsx`), 
 | Pha | Hiển thị | Màu |
 | --- | --- | --- |
 | working | `Working · 1m 12s · 5.9K tokens` | `--text-secondary` |
+| working, Claude đang tự thử lại (T-306) | `No connection. Trying again (attempt 3) · 1m 12s · …`, hoặc `Claude is overloaded. Trying again (attempt 3) · …` | `--text-secondary` |
 | awaiting_permission | `Waiting for approval · 1m 12s · …` | `--accent` |
 | stopping | `Stopping… · 1m 12s · …` | `--text-muted` |
 
 Quy tắc:
 
+- Dòng thử lại theo sự kiện `retrying` của lõi (`RunMeter.retry`), số lần là số Claude báo. Hết khi API trả lời (trước cả chữ đầu tiên: Claude có thể còn suy nghĩ), khi lượt xong, hay khi Claude thử lại vì lý do khác (429, chưa đăng nhập: vẫn là Working). Stopping và Waiting for approval thắng. Không lưu cùng chat; tải lại trang giữa chừng thì hiện lại ở lần thử kế. Máy chủ nhận mà không trả lời cũng ghi "No connection" vì Claude không báo khác. Chỉ có ở Claude; điện thoại chưa hiện.
 - Elapsed tính từ lúc gửi (`turnStartedAtRef`). Đồng hồ tick 1s **chỉ khi lượt live**, dùng `font-variant-numeric: tabular-nums` để chữ không nhảy ngang.
 - Token = **output** của lượt, format bằng `fmtTok`. Chưa có `cost` thì không hiện phần token.
 - Tooltip: `This turn: 12K input · 800 output · $0.0042` (VI: `Lượt này: …`). Input cộng qua nhiều call nên lớn hơn kích thước context; đó là số đã tính phí, không phải context.

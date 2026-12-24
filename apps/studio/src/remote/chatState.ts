@@ -51,13 +51,15 @@ export interface ChatView {
   queued: boolean;
   /** null until the history came. */
   next: NextTurn | null;
+  /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
+  errors?: { texts: string[]; turn?: number };
 }
 
 export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permission: null, queued: false, next: null };
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
-  records: Array<{ type: string; text?: string; name?: string; summary?: string; ok?: boolean }>;
+  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean }>;
   running: boolean;
   questions: QuestionReq[];
   next?: NextTurn;
@@ -70,8 +72,11 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     else if (r.type === "assistant" && typeof r.text === "string") lines.push({ kind: "assistant", text: r.text });
     else if (r.type === "tool" && typeof r.name === "string") lines.push({ kind: "tool", name: r.name, summary: r.summary ?? "", ok: r.ok !== false });
   }
+  const turn = h.records.filter((r) => r.type === "user").at(-1)?.turn;
+  const errors = prev.errors && (prev.errors.turn ?? turn) === turn ? { ...prev.errors, turn } : undefined;
   return {
-    lines,
+    lines: [...lines, ...(errors?.texts ?? []).map((text) => ({ kind: "error" as const, text }))],
+    errors,
     running: h.running,
     questions: h.questions,
     // A permission card is only known from its live event: keep it while the turn still runs.
@@ -99,7 +104,7 @@ const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question
 const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
-  const prev = runs(ev) && !before.running ? { ...before, running: true } : before;
+  const prev = runs(ev) && !before.running ? { ...before, running: true, errors: undefined } : before;
   // The AI moved on (text or a tool): a permission card it waited on was answered on the computer.
   const view = prev.permission && (ev.type === "token" || ev.type === "tool_start" || ev.type === "tool_end") ? { ...prev, permission: null } : prev;
   switch (ev.type) {
@@ -127,13 +132,16 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
     case "next_turn":
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "user_prompt":
-      return { ...view, running: true, lines: [...view.lines, { kind: "user", text: String(ev.text ?? "") }] };
+      return { ...view, running: true, errors: undefined, lines: [...view.lines, { kind: "user", text: String(ev.text ?? "") }] };
     case "trace":
       if (ev.event === "queued") return { ...view, queued: true };
       if (ev.event === "dequeued") return { ...view, queued: false };
       return view;
-    case "error":
-      return { ...view, lines: [...view.lines, { kind: "error", text: String(ev.message ?? "") }] };
+    case "error": {
+      const text = String(ev.message ?? "");
+      const errors = view.running && view.errors ? { ...view.errors, texts: [...view.errors.texts, text] } : { texts: [text] };
+      return { ...view, errors, lines: [...view.lines, { kind: "error", text }] };
+    }
     case "done":
       return {
         ...view,

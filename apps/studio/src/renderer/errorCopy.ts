@@ -18,6 +18,13 @@ export function errorReason(info: ErrorInfo | undefined, message: string): strin
   return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX - 1).trimEnd()}…` : line;
 }
 
+/** `api_error`: what Claude said, without the core's and Claude Code's prefix; "" when that is only JSON (T-307). */
+function apiReason(info: ErrorInfo, message: string): string {
+  const said = (info.detail || message).replace(/^\S+ returned an error(:\s*|$)/, "").replace(/^API Error:\s*(\d{3}\b\s*)?/, "");
+  const reason = errorReason(undefined, said);
+  return /^[{[]/.test(reason) ? "" : reason;
+}
+
 /** "You've hit your 5-hour limit · resets 12pm (Asia/Bangkok)" → "12pm (Asia/Bangkok)". */
 export function resetTime(detail: string): string {
   const m = detail.match(/resets?\s+(?:at\s+|on\s+)?([^·\n]+)/i);
@@ -83,6 +90,9 @@ export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): Erro
     }
     case "network":
       return { title: t("err.NETWORK.title", { cli }), body: t("err.NETWORK.body", { cli }), hint: t("err.NETWORK.hint"), canRetry: true };
+    case "api_error":
+      if (!info.retryable) return quotaCopy(info, t, message);
+      return { title: t("err.API.title", { cli }), body: apiReason(info, message) || t("err.API.body", { cli }), hint: t("err.GENERIC.hint"), canRetry: true };
     case "backend_not_found":
       return { title: t("err.NOT_FOUND.title", { cli }), body: t("err.NOT_FOUND.body", { cli }), hint: t("err.NOT_FOUND.hint", { cli }), canRetry: true };
   }
