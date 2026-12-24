@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
 
 const Q = [{ question: "Which?", header: "", options: [{ label: "A", description: "" }], multiSelect: false }];
 
@@ -144,5 +144,49 @@ describe("the error of the last turn (T-307)", () => {
     let v = fromHistory(history(1), fail(fromHistory(history(1)), "first"));
     v = fromHistory(history(2, 2), fail(v, "second"));
     expect(errors(v)).toEqual(["second"]);
+  });
+});
+
+describe("Claude tries again (T-312)", () => {
+  const retrying = (why: string, attempt: number) => ({ type: "retrying", retry: { why, attempt } });
+  const running = applyEvent(EMPTY_VIEW, { type: "user_prompt", text: "hi" });
+  const down = applyEvent(running, retrying("network", 3));
+
+  it("says why and which attempt, then works again", () => {
+    expect(runLine(running)).toBe("Working…");
+    expect(runLine(down)).toBe("No connection. Trying again (attempt 3)");
+    const busy = applyEvent(down, retrying("overloaded", 4));
+    expect(runLine(busy)).toBe("Claude is overloaded. Trying again (attempt 4)");
+    expect(runLine(applyEvent(busy, { type: "retrying", retry: null }))).toBe("Working…");
+  });
+
+  it("is gone when the turn ends, is stopped or fails, and in the next turn", () => {
+    const failed = applyEvent(down, { type: "error", message: "API Error" });
+    for (const [v, stop] of [[down, "end_turn"], [down, "abort"], [failed, "error"]] as const) {
+      const over = applyEvent(v, { type: "done", stop });
+      expect(over.running, stop).toBe(false);
+      expect(runLine(applyEvent(over, { type: "user_prompt", text: "again" })), stop).toBe("Working…");
+    }
+  });
+
+  it("shows a turn from Studio that starts with it; its end starts none", () => {
+    const v = applyEvent(EMPTY_VIEW, retrying("network", 1));
+    expect(v.running).toBe(true);
+    expect(runLine(v)).toBe("No connection. Trying again (attempt 1)");
+    expect(applyEvent(EMPTY_VIEW, { type: "retrying", retry: null }).running).toBe(false);
+  });
+
+  it("is not kept over a new history: the phone may have missed its end", () => {
+    const again = fromHistory({ records: [], running: true, questions: [] }, down);
+    expect(runLine(again)).toBe("Working…");
+    expect(runLine(applyEvent(again, retrying("network", 4)))).toBe("No connection. Trying again (attempt 4)");
+  });
+
+  it("gives way to a wait for a slot or for the user", () => {
+    expect(runLine(applyEvent(down, { type: "trace", event: "queued" }))).toBe("Waiting for a free slot…");
+    const asked = applyEvent(down, { type: "question", request_id: "r", questions: Q });
+    expect(runLine(asked)).toBe("Working…");
+    expect(runLine(applyEvent(asked, { type: "question_resolved", request_id: "r" }))).toBe("No connection. Trying again (attempt 3)");
+    expect(runLine(applyEvent(down, { type: "permission", name: "Bash" }))).toBe("Working…");
   });
 });

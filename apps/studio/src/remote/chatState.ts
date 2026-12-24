@@ -4,6 +4,7 @@
 import { formatAgo } from "../renderer/components/MessageTime";
 import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
 import { cliName } from "../renderer/reviewView";
+import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
 import type { Question } from "../renderer/types";
 
 const t = translator(DEFAULT_LANG);
@@ -49,6 +50,8 @@ export interface ChatView {
   permission: string | null;
   /** The turn waits for a free slot (Settings → turns at once). */
   queued: boolean;
+  /** Claude has no connection or is overloaded, and tries again (T-312). */
+  retry?: Retry;
   /** null until the history came. */
   next: NextTurn | null;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
@@ -56,6 +59,13 @@ export interface ChatView {
 }
 
 export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permission: null, queued: false, next: null };
+
+/** The line under a running turn. As in Studio, a wait for the user wins over a retry. */
+export function runLine(v: ChatView): string {
+  if (v.queued) return "Waiting for a free slot…";
+  if (v.retry && !v.permission && !v.questions.length) return t(RETRY_LABEL[v.retry.why], { n: v.retry.attempt });
+  return t("run.workingDots");
+}
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
@@ -77,6 +87,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
   }
   const turn = h.records.filter((r) => r.type === "user").at(-1)?.turn;
   const errors = prev.errors && (prev.errors.turn ?? turn) === turn ? { ...prev.errors, turn } : undefined;
+  // No `retry`: its end may have been missed while the phone was away. The next attempt says it again.
   return {
     lines: [...lines, ...(errors?.texts ?? []).map((text) => ({ kind: "error" as const, text }))],
     errors,
@@ -104,7 +115,7 @@ type Ev = { type: string; [k: string]: unknown };
 
 /** A turn sent from Studio has no `user_prompt`: its first event says that it runs. */
 const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question"]);
-const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
+const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "retrying" && ev.retry !== null) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
   const prev = runs(ev) && !before.running ? { ...before, running: true, errors: undefined } : before;
@@ -134,6 +145,8 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return { ...view, permission: String(ev.name ?? "") || "tool" };
     case "next_turn":
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
+    case "retrying":
+      return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
     case "user_prompt":
       return { ...view, running: true, errors: undefined, lines: [...view.lines, { kind: "user", text: String(ev.text ?? "") }] };
     case "trace":
@@ -150,6 +163,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
         ...view,
         running: false,
         queued: false,
+        retry: undefined,
         permission: null,
         questions: [],
         lines: view.lines.map((l) => (l.kind === "assistant" && l.streaming ? { kind: "assistant", text: l.text } : l)),

@@ -2,7 +2,7 @@ import { ChevronRight, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Question } from "../renderer/types";
 import { questionAnswers } from "../renderer/components/QuestionCard";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, updatedAgo, type ChatItem, type ChatView, type History, type QuestionReq } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, updatedAgo, type ChatItem, type ChatView, type History, type QuestionReq } from "./chatState";
 import { RemoteClient, RpcError, type ConnState } from "./client";
 import { forgetToken, loadToken, parseToken, rpcUrl, saveToken } from "./pairing";
 import { JobList, JobScreen, lastEnded, listJobs } from "./Jobs";
@@ -396,6 +396,7 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
   }
 
   const stop = async () => {
+    setView((v) => ({ ...v, retry: undefined }));
     try {
       await client.call("session.abort", { session_id: id });
       // Not every end comes with a `done` (a summary has none): do not stay on "Working…".
@@ -428,7 +429,7 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
             </div>
           ),
         )}
-        {view.running && <div className="muted running">{view.queued ? "Waiting for a free slot…" : "Working…"}</div>}
+        {view.running && <div className="muted running">{runLine(view)}</div>}
         {view.permission && <div className="banner warn">Waiting for your approval on the computer ({view.permission}).</div>}
         {view.questions.map((q) => (
           <QuestionForm key={q.request_id} req={q} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />
