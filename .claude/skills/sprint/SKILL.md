@@ -53,10 +53,10 @@ User duyệt = cổng duyệt của `todo` cho **mọi việc trong bảng**, g�
 Bạn là chat con của một đợt /sprint. User đã duyệt việc này ở chat điều phối; đừng xin duyệt lại kế hoạch.
 Đọc skill `todo` và `task-git`; khối này thắng khi khác nhau.
 1. git fetch origin main; git switch -c <type>/T-xxx-slug origin/main (dùng worktree app vừa tạo, không tạo cái mới); claim kèm --areas; pnpm install.
-2. Báo một dòng xếp loại. Lập kế hoạch và tự kiểm theo loại, rồi làm luôn. Hoá ra khó hơn loại được giao thì theo cách của loại trên.
+2. Báo một dòng xếp loại. Tra việc cũ (`todo`), lập kế hoạch và tự kiểm theo loại, rồi làm luôn. Hoá ra khó hơn loại được giao thì theo cách của loại trên.
 3. KHÔNG sửa `todo/` và `docs/codemap.md` (chat nào cũng sửa nên hay xung đột). Ngoại lệ: `pnpm check:docs` đỏ vì chính thay đổi của bạn.
 4. Test theo phạm vi trong AGENTS.md. Check không phụ thuộc nhau thì chạy cùng lúc.
-5. Xong hẳn mới commit, push, mở PR, bật Auto-fix. Tiêu chí và kết quả kiểm ghi trong mô tả PR.
+5. Xong hẳn mới commit, push, mở PR, bật Auto-fix. Tiêu chí, kết quả kiểm và mục `## Why` (`task-git` → Push + PR) ghi trong mô tả PR: việc không có file thì đây là chỗ duy nhất giữ lý do.
 6. Chạy nền (run_in_background): node scripts/pr-merge.mjs <số PR> --wait --session <id>. Thêm --user-approved chỉ khi mọi file rủi ro cao trong diff nằm trong danh sách đã duyệt. Rồi kết thúc lượt, không tự hỏi CI.
    - Exit 0: release việc, báo cáo.
    - Exit 1 (CI đỏ, xung đột): sửa, commit thêm (xung đột thì merge origin/main vào nhánh, không rebase), push, chạy lại. Quá 2 lần thì hỏi user. Auto-fix có thể gọi bạn cùng lúc: xem trạng thái PR trước khi làm.

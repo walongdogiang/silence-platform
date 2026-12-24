@@ -43,6 +43,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 ## Push + PR
 - `git push -u origin <nhánh>`.
 - `gh pr create --base main` (mô tả qua `--body-file`): tiêu đề Conventional Commits; mô tả gồm `T-xxx`, tiêu chí đã đạt, cách đã kiểm (lệnh + kết quả), phần chưa chạy.
+- Mô tả có mục `## Why` 1–4 dòng, để phiên sau hiểu mà không cần chat gốc: nguyên nhân hoặc nhu cầu, và vì sao chọn cách này. Có phương án đã thử hay đã cân nhắc rồi bỏ thì thêm dòng `Rejected: … because …`; không có thì không ghi, không bịa cho đủ. Việc có file trong `todo/tasks/` thì chỉ tóm một dòng và ghi đường dẫn file.
 - Sau khi mở: `mcp__ccd_pr__get_status`, chưa gắn thì `bind_pr`. Không tự poll CI.
 - Ghi vào sổ chung (ADR 0006): `node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>`.
 - **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (release, báo cáo, dọn) trong lúc CI chạy. **Không poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
