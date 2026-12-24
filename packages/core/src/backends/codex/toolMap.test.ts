@@ -136,7 +136,7 @@ describe("oneQuotedScript (T-280.5)", () => {
   it("writes the script as one quoted piece, and leaves everything else alone", () => {
     expect(oneQuotedScript(`${PSH} -Command '$env:CI='"'1'; git push"`)).toBe(`${PSH} -Command '$env:CI=''1''; git push'`);
     expect(oneQuotedScript(`${PSH} -Command "it's \\"x\\" C:\\\\a \\$b"`)).toBe(`${PSH} -Command 'it''s "x" C:\\a $b'`);
-    for (const same of [`${PSH} -Command 'git status'`, "git status", `${PSH} -Command ls`, `${PSH} -NoExit`, "", `${PSH} -Command 'open`]) expect(oneQuotedScript(same)).toBe(same);
+    for (const same of [`${PSH} -Command 'git status'`, "git status", `${PSH} -Command ls`, `${PSH} -NoExit`, "", `${PSH} -Command 'open`, `${PSH} -Command '$p='a.ts'; gc $p'`, `${PSH} -Command 'gc ''a b'''`, 'bash -c "p=a; cat $p"']) expect(oneQuotedScript(same)).toBe(same);
     expect(itemStart({ type: "commandExecution", id: "c", command: `${PSH} -Command '$env:CI='"'1'; git push"` })!.args).toEqual({ command: "$env:CI='1'; git push" });
   });
 });
