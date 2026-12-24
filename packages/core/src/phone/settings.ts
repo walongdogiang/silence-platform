@@ -32,7 +32,7 @@ interface Stored {
   pin?: StoredPin;
 }
 
-/** `locked`: too many wrong tries; only a new PIN, set in Studio, ends that. */
+/** `locked`: too many wrong tries; setting a new PIN or removing it, in Studio only, ends that. */
 export type PhonePinState = "none" | "set" | "locked";
 export type PinTry = { ok: true } | { code: "pin_missing" | "pin_format" } | { code: "pin_wrong"; left: number } | { code: "pin_locked"; /** This try was the last one. */ now?: true };
 
@@ -125,6 +125,11 @@ export class PhoneSettings {
       const salt = randomBytes(16).toString("hex");
       await this.save({ ...s, pin: { salt, hash: (await pinHash(pin, salt)).toString("hex"), wrong: 0 } });
     });
+  }
+
+  /** Forget the PIN, its lock too: the phone can push nothing until there is a new one (T-319). */
+  removePin(): Promise<void> {
+    return this.change(({ pin: _gone, ...rest }) => rest);
   }
 
   /**

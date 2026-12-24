@@ -1,6 +1,6 @@
 // Settings → Phone (T-015.3) end to end: turn phone access on, get the pairing link, and check that the real
 // core serves the phone web app (T-015.2) and accepts that code on its WebSocket. Port 47615 is fixed (T-014).
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import path from "node:path";
 import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
@@ -168,7 +168,78 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     await expect(row.getByRole("status")).toHaveText("PIN saved.");
     await expect(field).toHaveValue("");
     await expect(row.getByRole("button", { name: "Change PIN" })).toBeVisible();
+    await expect(row.getByRole("status")).toBeInViewport({ ratio: 1 });
     await win.screenshot({ path: info.outputPath("settings-pin-set.png"), animations: "disabled" });
+
+    // Removing it (T-319): asked first, and the row is then as before there was one.
+    const remove = row.getByRole("button", { name: "Remove PIN…" });
+    const ask = win.getByRole("alertdialog", { name: "Remove the PIN?" });
+    const pin = async () => (await rpc<{ pin: string }>(win, "phone.settings")).pin;
+    await remove.click();
+    await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await win.screenshot({ path: info.outputPath("settings-pin-remove.png"), animations: "disabled" });
+    await win.keyboard.press("Escape");
+    await expect(ask).toHaveCount(0);
+    await expect(remove, "Esc closed the question, not Settings").toBeFocused();
+    expect(await pin()).toBe("set");
+    await field.fill("2718");
+    await remove.click();
+    await ask.getByRole("button", { name: "Remove PIN" }).click();
+    await expect(row.getByRole("status")).toHaveText("PIN removed.");
+    await expect(row).toContainText("Not set, so the phone cannot push anything.");
+    await expect(remove).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Set PIN" })).toBeDisabled();
+    await expect(field).toHaveValue("");
+    await expect(field).toBeFocused();
+    expect(await pin()).toBe("none");
+    await win.screenshot({ path: info.outputPath("settings-pin-removed.png"), animations: "disabled" });
+
+    // Locked by five wrong tries of a phone: it can be removed all the same, also after the disk refused once.
+    await field.fill("314159");
+    await field.press("Enter");
+    await expect(row.getByRole("status")).toHaveText("PIN saved.");
+    const { token } = await rpc<{ token: string }>(win, "remote.set", { enabled: true, rotate: true });
+    const tries = await win.evaluate(
+      ([url, tok]) =>
+        new Promise<string[]>((resolve, reject) => {
+          const ws = new WebSocket(url!, ["silence.v1", `auth.${tok}`]);
+          const said: string[] = [];
+          const send = () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: said.length, method: "job.push", params: { id: "x", token: "x", pin: "271828" } }));
+          ws.onopen = send;
+          ws.onmessage = (e) => {
+            const m = JSON.parse(String(e.data)) as { id?: number; error?: { data?: { code?: string } } };
+            if (m.id === undefined) return;
+            said.push(m.error?.data?.code ?? "?");
+            if (said.length < 5) send();
+            else (ws.close(), resolve(said));
+          };
+          ws.onerror = () => reject(new Error("refused"));
+        }),
+      [`ws://127.0.0.1:${PORT}/rpc`, token],
+    );
+    expect(tries).toEqual([...Array<string>(4).fill("pin_wrong"), "pin_locked"]);
+    await dialog.getByRole("button", { name: "About" }).click();
+    await dialog.getByRole("button", { name: "Phone" }).click();
+    await expect(row.getByRole("alert")).toContainText("Locked after 5 wrong tries.");
+    await row.scrollIntoViewIfNeeded();
+    await win.screenshot({ path: info.outputPath("settings-pin-locked.png"), animations: "disabled" });
+    const file = path.join((await rpc<{ path: string }>(win, "core.data_dir")).path, "phone.json");
+    const kept = readFileSync(file, "utf8");
+    rmSync(file);
+    mkdirSync(file); // nothing can be written there
+    await remove.click();
+    await ask.getByRole("button", { name: "Remove PIN" }).click();
+    await expect(row.locator(".phone-pin-bad")).toBeInViewport({ ratio: 1 });
+    await expect(remove).toBeFocused();
+    expect(await pin()).toBe("locked");
+    await win.screenshot({ path: info.outputPath("settings-pin-remove-failed.png"), animations: "disabled" });
+    rmdirSync(file);
+    writeFileSync(file, kept);
+    await remove.click();
+    await ask.getByRole("button", { name: "Remove PIN" }).click();
+    await expect(row.getByRole("status")).toHaveText("PIN removed.");
+    await expect(row).toContainText("Not set, so the phone cannot push anything.");
+    expect(await pin()).toBe("none");
 
     const { page } = await openPhone(studio, PORT);
     await page.getByRole("button", { name: "New job" }).click();
