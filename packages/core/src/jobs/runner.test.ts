@@ -306,6 +306,8 @@ describe.concurrent("one job at a time", () => {
     expect(await refusal(jobs.start(order(w.root)))).toEqual(["busy"]);
     const { id } = await first;
     expect((await jobs.check(w.root)).problems.map((p) => p.code)).toEqual(["busy"]);
+    const { job } = await jobs.get(id);
+    expect(job.state, `it ended by itself: ${job.reason} ${job.detail}`).toBe("running");
     expect(await refusal(jobs.discard(id))).toEqual(["busy"]);
     await jobs.stop(id);
     await over(jobs, id);
