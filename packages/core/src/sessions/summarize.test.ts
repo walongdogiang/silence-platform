@@ -74,6 +74,17 @@ const main = (s: Started[]) => s.filter((x) => !x.opts.sessionId.includes("~"));
 const side = (s: Started[]) => s.filter((x) => x.opts.sessionId.includes("~sum-"));
 
 describe("session.summarize (T-103.13)", () => {
+  it("finds a message whose copy in chat.jsonl is masked (T-293)", async () => {
+    const t = setup({ claude: fakeCli("claude").backend });
+    const { session_id: sid } = await t.client.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    const typed = `is "password": "${"hunter2".repeat(2)}" right`;
+    await t.turn(sid, "one");
+    await t.turn(sid, typed);
+    expect(JSON.stringify(await t.chat(sid))).not.toContain("hunter2");
+    await expect(t.client.call("session.summarize", { session_id: sid, keep_user_turns: 1, text: "two", range: "upto" })).rejects.toThrow(/message not found/);
+    await expect(t.client.call("session.summarize", { session_id: sid, keep_user_turns: 1, text: typed, range: "upto" })).resolves.toMatchObject({ from_turn: 1, to_turn: 1 });
+  });
+
   it("up to here: summarizes the turns before the message, keeps them in chat.jsonl, the next turn is a new session with the summary", async () => {
     const claude = fakeCli("claude");
     const t = setup({ claude: claude.backend });
