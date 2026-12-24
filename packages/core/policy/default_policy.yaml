@@ -133,6 +133,11 @@ codes:
     title: Tạo commit
     detail: Ghi lịch sử git. Dự án yêu cầu hỏi trước khi commit.
     hint: Commits need explicit user approval.
+  GIT_REMOTE:
+    tier: ask
+    title: Đổi remote của git
+    detail: Thêm, đổi hoặc bỏ địa chỉ mà git tải về và đẩy lên.
+    hint: Changing git remotes needs explicit user approval.
   GIT_DESTRUCTIVE:
     tier: ask
     title: Git xoá thay đổi
@@ -153,6 +158,11 @@ codes:
     title: Ngoài workspace
     detail: Đụng tới đường dẫn nằm ngoài thư mục dự án.
     hint: Path is outside the workspace.
+  WRITE_UNCLEAR:
+    tier: ask
+    title: Ghi file không rõ ở đâu
+    detail: Lệnh ghi file nhưng đích nằm trong biến hoặc danh sách nên không biết là file nào, có thể ngoài dự án.
+    hint: The command writes a file it does not name; write the path out instead of using a variable or a piped list.
   FS_DELETE:
     tier: ask
     title: Xoá file
@@ -362,8 +372,20 @@ commands:
   - { match: [git, rev-parse], code: GIT_READ }
   - { match: [git, ls-files], code: GIT_READ }
   - { match: [git, branch], code: GIT_READ }
+  - { match: [git, remote, add], code: GIT_REMOTE }
+  - { match: [git, remote, set-url], code: GIT_REMOTE }
+  - { match: [git, remote, remove], code: GIT_REMOTE }
+  - { match: [git, remote, rm], code: GIT_REMOTE }
+  - { match: [git, remote, rename], code: GIT_REMOTE }
+  - { match: [git, remote, set-head], code: GIT_REMOTE }
+  - { match: [git, remote, set-branches], code: GIT_REMOTE }
+  - { match: [git, remote, update], code: GIT_NETWORK }
+  - { match: [git, remote, prune], code: GIT_NETWORK }
   - { match: [git, remote], code: GIT_READ }
   - { match: [git, add], code: GIT_LOCAL }
+  - { match: [git, stash, list], code: GIT_LOCAL }
+  # Takes ignored files away too, the user's permission file among them.
+  - { match: [git, stash], code: GIT_DESTRUCTIVE, flags_any: ["-a", "--a*"] }
   - { match: [git, stash], code: GIT_LOCAL }
   - { match: [git, switch], code: GIT_LOCAL }
   - { match: [git, checkout], code: GIT_LOCAL }
@@ -529,6 +551,7 @@ commands:
   - { match: [eval], code: DYNAMIC_EXEC }
   - { match: [invoke-command], code: DYNAMIC_EXEC }
   - { match: [source], code: DYNAMIC_EXEC }
+  - { match: [trap], code: DYNAMIC_EXEC }
 
   # filesystem mutations
   - { match: [remove-item], code: FS_DELETE }
@@ -599,7 +622,7 @@ upload_flags: ["-d", "--data", "--data-binary", "-f", "--form", "-t", "--upload-
 # Secret path patterns (case-insensitive, matched on path basename or any segment).
 secret_patterns: [".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa", "id_rsa.*", "id_ed25519", "id_ed25519.*", ".ssh", ".aws", ".npmrc", ".pypirc", ".git-credentials", ".netrc", "credentials", "credentials.json", "secrets.*"]
 # Codes that always re-ask: "remember" is ignored for a verdict containing any of them.
-never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_WS, SECRET_READ, ENV_READ, UNPARSED, DYNAMIC_EXEC, INLINE_CODE, TAINTED_CONTEXT, UNKNOWN_TOOL]
+never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_WS, WRITE_UNCLEAR, SECRET_READ, ENV_READ, UNPARSED, DYNAMIC_EXEC, INLINE_CODE, TAINTED_CONTEXT, UNKNOWN_TOOL]
 # Codes whose approved run feeds arbitrary outside text to the model (sets session taint).
 # Package/git logs are not included: their output is tool chatter, not fetched content.
 # A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
@@ -623,4 +646,4 @@ read_only_shell: [READ_CMD, GIT_READ, VERSION]
 # Refused: what leaves the job (push, publish, GitHub, MCP), secrets, paths outside the wall, and tools away jobs do not have.
 away_deny: [GIT_NETWORK, GIT_PUSH_DEFAULT, PKG_PUBLISH, GH_READ, GH_WRITE, GH_MERGE, MCP_READ, MCP_CALL, FS_OUTSIDE_WS, SECRET_READ, HTTP_NOT_LOCAL, BROWSER_NOT_LOCAL, BROWSER_DEBUG_PORT, LOCAL_BROWSER, LOCAL_BROWSER_NEW_PORT, LOCAL_APP, LOCAL_APP_NEW]
 # Runs by itself, unknown commands too: whatever it does stays inside the wall.
-away_allow: [READ_WS, READ_CMD, VERSION, GIT_READ, INTERNAL, WRITE_WS, BUILD_TEST, RUN_SCRIPT, LOCAL_HTTP, GIT_LOCAL, UNKNOWN_COMMAND, UNPARSED, INLINE_CODE, DYNAMIC_EXEC, NET_ACCESS, PKG_INSTALL, PKG_EXEC, GIT_COMMIT, GIT_DESTRUCTIVE, FS_DELETE, ENV_READ, PROC_KILL, UNKNOWN_TOOL, TAINTED_CONTEXT, NET_DOWNLOAD_EXEC, ENCODED_COMMAND, SYSTEM_CHANGE, GIT_NO_VERIFY]
+away_allow: [READ_WS, READ_CMD, VERSION, GIT_READ, INTERNAL, WRITE_WS, BUILD_TEST, RUN_SCRIPT, LOCAL_HTTP, GIT_LOCAL, UNKNOWN_COMMAND, UNPARSED, INLINE_CODE, DYNAMIC_EXEC, NET_ACCESS, PKG_INSTALL, PKG_EXEC, GIT_COMMIT, GIT_REMOTE, GIT_DESTRUCTIVE, FS_DELETE, WRITE_UNCLEAR, ENV_READ, PROC_KILL, UNKNOWN_TOOL, TAINTED_CONTEXT, NET_DOWNLOAD_EXEC, ENCODED_COMMAND, SYSTEM_CHANGE, GIT_NO_VERIFY]

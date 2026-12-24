@@ -1518,6 +1518,8 @@ const RISK_EN: Record<string, RiskText> = {
   GIT_DESTRUCTIVE: { title: "Git discards changes", detail: "reset --hard, clean, a full checkout/restore or push --force can lose unsaved work.", safer: "Stash or commit first, or use a narrower path." },
   GH_WRITE: { title: "Change something on GitHub", detail: "gh creates or edits a PR, issue, comment, release or workflow with your account." },
   GH_MERGE: { title: "Merge a pull request", detail: "Merges a PR; without branch protection GitHub does not stop a red CI.", safer: "Check gh pr checks first." },
+  GIT_REMOTE: { title: "Change a git remote", detail: "Adds, changes or removes an address that git fetches from and pushes to.", safer: "Check the address: later pushes and fetches go there." },
+  WRITE_UNCLEAR: { title: "Writes a file it does not name", detail: "The target is in a variable or a list, so it may be any file, also outside the project.", safer: "Ask the agent to write the path out." },
   FS_OUTSIDE_WS: { title: "Outside the workspace", detail: "Touches a path outside the project folder.", safer: "Keep the change inside the project, or name the exact path you expect." },
   FS_DELETE: { title: "Delete files", detail: "Deletes files or folders; no checkpoint brings them back.", safer: "Commit or back up first; delete the narrowest path." },
   SECRET_READ: { title: "Touches a secret", detail: "The file may hold keys, tokens or passwords (.env, *.pem, id_rsa…).", safer: "Use a placeholder or an example file instead of the real secret." },

@@ -190,7 +190,7 @@ describe("classify", () => {
     };
     expect(sh(`cat ${own}/chat.jsonl`)).toEqual(["auto", "READ_CMD"]);
     expect(sh(`cd ${own}`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
-    expect(sh(`sort -o ${own}/chat.jsonl ${own}/chat.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
+    expect(sh(`sort -o ${own}/chat.jsonl ${own}/chat.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
     expect(sh(`cat ${chats}/c2/chat.jsonl`)).toEqual(["ask", "FS_OUTSIDE_WS"]);
     expect(sh(`echo x > ${own}/chat.jsonl`)).toEqual(["block", "POLICY_TAMPER"]);
   });

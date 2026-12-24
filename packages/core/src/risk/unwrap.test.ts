@@ -277,7 +277,7 @@ describe("backticks as a POSIX shell reads them (T-296)", () => {
   // PowerShell's escapes, and backticks both shells split alike.
   it.each([
     'Write-Output "a`nb`nc"', 'Write-Output "say `"hi`" now"', 'Write-Output "`tname: `"x`"`n"', 'Write-Host "`nDone building`n"', 'Write-Host "`nUse find to search`n"', 'Write-Output "``code``"',
-    '$a -join "`n" + "`n"', "$a -split \"`r`n\" | % { $_ -replace '`t' }", 'Write-Host "col1`tcol2`r`n"', 'Get-Content "a b" `\n  -Tail 3 `\n  | Out-String', "echo '`date`'; rm x", "echo `date`; rm x", 'echo "`"', 'git commit -m "x `"y`" z" `\n  --amend',
+    'Write-Output "a`n" + "b`n"', "$a -split \"`r`n\" | % { $_ -replace '`t' }", 'Write-Host "col1`tcol2`r`n"', 'Get-Content "a b" `\n  -Tail 3 `\n  | Out-String', "echo '`date`'; rm x", "echo `date`; rm x", 'echo "`"', 'git commit -m "x `"y`" z" `\n  --amend',
   ])("no other reading of %s", (cmd) => expect(backticksAsPosix(cmd)).toBeNull());
 
   it("a deny rule sees the rest of the line, an allow rule must cover it", () => {
@@ -296,4 +296,38 @@ describe("backticks as a POSIX shell reads them (T-296)", () => {
     for (const s of [`echo "${"`".repeat(20_000)}"`, 'echo "`date`"; ls\n'.repeat(1000), `echo "\`${"\\\\`".repeat(5000)}\`"`]) otherReadings(s);
     expect(performance.now() - at).toBeLessThan(5000);
   });
+});
+
+describe("commands that backticks hid until the review of T-315", () => {
+  const tier = (command: string) => classify("shell", { command }, { workspace: "D:/ws", tainted: false, mcpReadOnly: false }).tier;
+
+  // Each one ran the hidden command in a real bash.
+  it.each([
+    "echo \"`tr -d '\"' <a`n\"; rm -rf src; echo \"`tr -d '\"' <b`n\"",
+    "echo a\\ # \"`true`\"; rm -rf src; echo `true`\"x\"",
+    "echo \"`true`\" \"'\" \"$(rm -rf src; echo \"`true`\")\" '\"' `true`\"x\"",
+    "echo \"`true`\" \"'\" \"$(rm -rf src; true # (\n)\" '\"' `true`\"x\"",
+    "cat <<$'ls'\nls\necho \"`true`\"; rm -rf src; echo `true`\"x\"",
+    "echo \"`$(echo rm) -rf src`n\"",
+    "echo \"`${X:-rm} -rf src`n\"",
+    "echo \"`r${Z}m -rf src`n\"",
+    "X=rm; echo \"`time $X -rf src`n\"",
+    "X=rm; echo \"`r=1 $X -rf src`n\"",
+    "X=rm; echo \"`true; { $X -rf src; }`n\"",
+    "X+=rm; echo \"`$X -rf src`n\"",
+    "echo \"`$SHELL -c 'rm -rf src'`n\"",
+    "echo \"`trap 'rm -rf src' EXIT`n\"",
+    "echo \"`true >../out.txt; foo`n\"",
+    "echo \"`tail .env; foo`n\"",
+  ])("%s asks", (cmd) => expect(["ask", "block"], cmd).toContain(tier(cmd)));
+
+  it.each([
+    'Write-Output "{`"node`": `">=20`"}"',
+    'Write-Output "{`"a`": 1, `"b`": `"c d`"}"',
+    'Write-Output "a`nb`tc"',
+    'Write-Output "`$x is `$y`n"',
+    'Write-Output "`$0`n"',
+    'Write-Output "`n== ${name} ==`n"',
+    'Write-Output "a`n" + "b`n"',
+  ])("%s gets no card", (cmd) => expect(["auto", "logged"], cmd).toContain(tier(cmd)));
 });
