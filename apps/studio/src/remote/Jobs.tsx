@@ -197,7 +197,7 @@ function Result({ client, job, events, watch }: { client: RemoteClient; job: Pho
           <Said text={job.detail} />
         </section>
       )}
-      {job.paused && <p className="note">This job can go on: on the computer, open it in Away jobs and choose Continue. Until then no other job can start.</p>}
+      {job.paused && <p className="note">This job can go on: on the computer, open it in Away jobs and {job.reason === "question" ? "answer the question" : "choose Continue"}. Until then no other job can start.</p>}
       {job.state === "needs_you" && !job.paused && <p className="muted">This job is over. On the computer, open it in Away jobs and choose Use as new job to add your answer or try again.</p>}
       {job.detail && job.reason !== "question" && (
         <Fold title={t("jobs.detail")}>

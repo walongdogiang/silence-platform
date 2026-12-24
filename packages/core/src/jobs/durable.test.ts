@@ -851,13 +851,4 @@ describe.concurrent("afterwards", () => {
       expect(inside(w), how).toEqual([]);
     }
   });
-
-  it("the AI's question still ends the job (T-280.6 is to answer it)", async () => {
-    const w = world();
-    const { jobs } = w.make([() => report({ state: "stuck", question: "Which?" })]);
-    const { id } = await jobs.start(order(w.root));
-    const job = await over(jobs, id);
-    expect(job).toMatchObject({ state: "needs_you", reason: "question", in_sandbox: false });
-    expect(job.paused).toBeUndefined();
-  });
 });

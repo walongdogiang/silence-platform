@@ -59,7 +59,7 @@ export interface CoreOptions {
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
-  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "clock">>;
+  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "clock" | "github">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
   sendPush?: PushOptions["send"];
 }
@@ -307,10 +307,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   );
   server.register("job.resume", (p, ctx) =>
     jobCall(ctx, async () => {
-      await jobs.resume(jobId(p));
+      const { answer } = params(p);
+      if (answer !== undefined && (typeof answer !== "string" || !answer.trim() || answer.length > 20_000)) throw new RpcFailure(ErrorCodes.InvalidParams, "answer must be 1 to 20000 characters");
+      await jobs.resume(jobId(p), answer);
       return { ok: true };
     }),
   );
+  // To GitHub, and only for the user at this PC (T-280.6): first what would go there, then the push of just that.
+  server.register("job.push_check", (p, ctx) => jobCall(ctx, () => jobs.pushCheck(jobId(p))));
+  server.register("job.push", (p, ctx) => jobCall(ctx, () => jobs.push(jobId(p), text(params(p).token, "token"))));
   server.register("job.discard", (p, ctx) =>
     jobCall(ctx, async () => {
       return { ok: true, ...(await jobs.discard(jobId(p), params(p).leftovers_only === true)) };

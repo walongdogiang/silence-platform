@@ -86,7 +86,7 @@ describe.concurrent("a job from start to end", () => {
     expect(git(w.root, "show", `refs/silence/jobs/${id}:a.txt`), "the first job's result stays").toBe("two");
   });
 
-  it("asks once for a missing report, and ends with the AI's question", async () => {
+  it("asks once for a missing report", async () => {
     const w = world();
     const a = w.make([() => "All good!", () => "Really."]);
     const first = await a.jobs.start(order(w.root));
@@ -94,9 +94,6 @@ describe.concurrent("a job from start to end", () => {
     expect(job).toMatchObject({ state: "needs_you", reason: "no_report", summary: "Really." });
     expect(job.result).toBeUndefined();
     expect(a.ai.sent[1]).toContain("no report block");
-    const b = w.make([() => "Hm.", () => report({ state: "stuck", question: "Which colour?" })]);
-    const second = await b.jobs.start(order(w.root));
-    expect(await over(b.jobs, second.id)).toMatchObject({ state: "needs_you", reason: "question", detail: "Which colour?" });
   });
 
   it("does not take done for an unchanged folder", async () => {
@@ -222,7 +219,7 @@ describe.concurrent("a job that does not end well", () => {
 
   it("can let go of files nobody can take out, and keep the rest", async () => {
     const w = world();
-    const b = w.make([(t) => (repoWith({ "x.txt": "x" }, path.join(t.repo, "nested")), report({ state: "stuck", question: "?" }))]);
+    const b = w.make([(t) => (repoWith({ "x.txt": "x" }, path.join(t.repo, "nested")), "no report"), () => "no report"]);
     const second = await b.jobs.start(order(w.root));
     expect(await over(b.jobs, second.id)).toMatchObject({ state: "needs_you", in_sandbox: true });
     expect(await refusal(b.jobs.start(order(w.root)))).toEqual(["work_kept"]);
@@ -251,8 +248,8 @@ describe.concurrent("a job that does not end well", () => {
     const w = world();
     const said: string[] = [];
     const onEnd = (s: string) => (said.push(s), void (() => { throw new Error("nobody listens"); })());
-    const a = w.make([() => report({ state: "stuck", question: "?" })], { onEnd });
-    expect(await over(a.jobs, (await a.jobs.start(order(w.root))).id)).toMatchObject({ state: "needs_you", reason: "question" });
+    const a = w.make([() => "no report"], { onEnd });
+    expect(await over(a.jobs, (await a.jobs.start(order(w.root))).id)).toMatchObject({ state: "needs_you", reason: "no_report" });
     expect(said).toEqual(["needs_you"]);
 
     // The core itself fails in the last steps: the record says so on the disk too, so the next start does not end it again.

@@ -1,5 +1,5 @@
-// Every process of an away job starts here (T-280.3). Two doors only: `silence-sandbox.exe`, and git on a repository of
-// the user or of the core. Nothing the AI wrote is ever a program, a folder to start in, or git's repository here.
+// Every process of an away job starts here (T-280.3). Three doors only: `silence-sandbox.exe`, git on a repository of the
+// user or of the core, and `gh` for a pull request the user asked for (T-280.6). Nothing the AI wrote is ever a program, a folder to start in, or git's repository here.
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -89,6 +89,8 @@ export interface ProcsOptions {
   gitDir: string;
   /** A folder of the core: where the launcher starts, and the empty hooks folder. */
   dataDir: string;
+  /** Tests: a stand-in for `gh`. */
+  gh?: string[];
   /** Tests: sees every start. */
   onStart?: (file: string, args: string[], cwd: string) => void;
   env?: NodeJS.ProcessEnv;
@@ -125,6 +127,13 @@ export class Procs {
     const config = [`core.hooksPath=${this.noHooks}`, "core.fsmonitor=false", "gc.auto=0", "maintenance.auto=false", "core.longpaths=true"].flatMap((c) => ["-c", c]);
     const child = this.open(path.join(this.o.gitDir, "cmd", process.platform === "win32" ? "git.exe" : "git"), [...config, ...args], repo, { ...env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", ...o.env });
     return collect(child, { timeoutMs: o.timeoutMs ?? 60_000, input: o.input ?? Buffer.alloc(0), ...(o.maxBytes ? { maxBytes: o.maxBytes } : {}) });
+  }
+
+  /** The user's `gh`, with their sign-in. It starts in a folder of the core, where no repository tells it anything, and never asks. */
+  gh(args: string[], o: Partial<CollectOptions> = {}): Promise<Done> {
+    const [exe, ...first] = this.o.gh ?? ["gh"];
+    const child = this.open(exe!, [...first, ...args], this.o.dataDir, { ...(this.o.env ?? process.env), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" });
+    return collect(child, { timeoutMs: o.timeoutMs ?? 60_000, input: o.input ?? Buffer.alloc(0) });
   }
 
   /** End everything this job runs now. */

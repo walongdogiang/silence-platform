@@ -1,5 +1,5 @@
 ---
-description: Trang Away jobs (T-280.9) — giao việc vắng mặt, xem tiến độ, chờ hạn mức hay mạng, làm tiếp việc tạm dừng, dừng, đọc kết quả từng file, lấy về bằng nhánh, bỏ việc; giữ máy thức, câu hỏi khi thoát.
+description: Trang Away jobs (T-280.9) — giao việc vắng mặt, tiến độ, trả lời câu hỏi, làm tiếp, đọc kết quả, lấy về bằng nhánh, mở PR nháp, bỏ việc; giữ máy thức, câu hỏi khi thoát.
 type: spec
 code:
   - apps/studio/src/renderer/components/jobs
@@ -35,13 +35,22 @@ Tên bước, giao từ lúc nào ("started 1h 05m ago", tính cả lúc chờ),
 
 ## Việc tạm dừng (T-280.4)
 
-`needs_you` kèm `paused`: hạn mức, mạng hay Claude không có lại sau 8 giờ chờ, hết đăng nhập Claude trong sandbox, lõi khởi động lại lần hai, hoặc không mở lại được hội thoại. File và hội thoại còn trong sandbox nên việc khác chưa giao được.
+`needs_you` kèm `paused`: AI hỏi (mục dưới), hạn mức, mạng hay Claude không có lại sau 8 giờ chờ, hết đăng nhập Claude trong sandbox, lõi khởi động lại lần hai, hoặc không mở lại được hội thoại. File và hội thoại còn trong sandbox nên việc khác chưa giao được.
 
 - Khung trên cùng: vì sao dừng, và làm tiếp được. Dưới nó là phần đã làm được, như một kết quả chưa xong.
 - **Continue** (`job.resume`): làm tiếp trong đúng hội thoại cũ; hạn 8 giờ chờ và lần tự làm tiếp tính lại từ đầu, 4 giờ làm thì không. Hết đăng nhập thì phải đăng nhập lại trong sandbox trước; chưa có nút, chạy `node native/sandbox/trial/cli.mjs claude auth login` (T-286).
 - **End…** (`job.stop`): không làm tiếp nữa, giữ kết quả chưa xong, trả sandbox cho việc khác. **Discard…** bỏ hết. **Create branch…** lấy phần đã làm.
 - Không có **Use as new job**: việc mới chưa chạy được. Đang gọi thì các nút mờ ("Continuing…", "Ending…").
 - Việc làm tiếp rồi lại kết thúc thì được coi là chưa xem (`useJobs.ts`).
+
+## AI hỏi (T-280.6)
+
+Việc tạm dừng với `reason: "question"`. Khung **The AI asks** có câu hỏi, ô **Your answer** và nút **Answer and continue** (Ctrl+Enter); đầu trang không có **Continue**. Gửi xong thì AI làm tiếp trong đúng hội thoại và thư mục cũ.
+
+- Chữ đang gõ giữ theo việc trong App (`useJobs` → `answers`), nên rời trang không mất; lõi từ chối (vd có chữ giống mật khẩu) thì chữ vẫn còn để sửa.
+- Còn dưới 30 phút giờ làm (`left_ms`) thì báo: trả lời không làm mới 4 giờ.
+- AI không nói cần gì thì ghi rõ điều đó và chỉ tới lời cuối của nó.
+- Việc cũ kết thúc vì câu hỏi (không `paused`) thì vẫn chỉ có **Use as new job**.
 
 ## Kết quả (`JobDetail.tsx`)
 
@@ -53,9 +62,21 @@ Thứ tự: câu kết luận (mỗi `reason` một câu, `jobs.ts` → `jobHead
 - **Chữ của AI là chữ thường** (`Said`): không Markdown, không link, không ảnh; ký tự ẩn hiện mã. Áp dụng cho tên file, ghi chú, câu hỏi, output.
 - **Diff** (`JobDiff.tsx`): lấy từng file bằng `job.diff` khi mở file; 5 file đầu tự mở nếu ngắn. `gitPatch.ts` đọc đúng số dòng ghi ở `@@`; đọc không khớp, hoặc số dòng không bằng số git đếm, thì nói không hiện được, **không bao giờ** hiện một phần như thể đủ. Dòng dài xuống dòng để code giấu sau dấu cách không nằm ngoài màn. Không dùng `parseUnifiedDiffs` (dành cho diff AI gõ trong chat, nó đoán).
 - **Create branch…** (`job.branch`): tên điền sẵn `job/<tên việc không dấu>`; nhắc khi có file tự chạy hoặc kết quả chưa xong. Không đổi file hay nhánh đang mở.
-- **Use as new job**: việc chưa xong, đúng dự án đang mở → chép goal và tiêu chí vào form (trả lời để chạy tiếp là T-280.6).
-- **Discard…**: xoá việc và kết quả; nhánh đã tạo ở lại. Thư mục dự án không còn thì kết quả nằm lại trong repo, trang ghi tên ref.
+- **Use as new job**: việc chưa xong, đúng dự án đang mở → chép goal và tiêu chí vào form .
+- **Open draft PR…** (T-280.6): mục dưới.
+- **Discard…**: xoá việc và kết quả; nhánh đã tạo, nhánh và PR trên GitHub ở lại. Thư mục dự án không còn thì kết quả nằm lại trong repo, trang ghi tên ref.
 - `in_sandbox`: file còn kẹt trong sandbox, có **Drop these files…**. Khi lõi đang lấy ra (`rescuing`) thì không có nút này và Discard bị mờ.
+
+## Đẩy lên GitHub và mở PR nháp (`JobPushDialog.tsx`, T-280.6)
+
+Nút **Open draft PR…** là nút chính của việc đã kết thúc và có kết quả, kể cả kết quả chưa xong. Không có khi việc đang chạy, tạm dừng hay còn file kẹt (kết quả còn đổi được), và khi đã có PR. Lõi làm gì, chặn gì: [security/permissions.md](../security/permissions.md) → Việc vắng mặt.
+
+1. Mở hộp thoại thì gọi `job.push_check`; chưa gửi gì. Đang vướng thì nói vướng gì và cách gỡ, có **Check again**: không có `origin`, không phải GitHub, thiếu `gh` hay chưa đăng nhập, không có quyền, mất mạng.
+2. Có chữ giống mật khẩu hay khoá: liệt kê file, dòng, loại (không giá trị), không có nút đẩy.
+3. Được thì nói: repo (có nhãn khi **công khai**), nhánh mới, nhánh đích; **commit của user** chưa có trên GitHub sẽ đi cùng, kể tên từng cái; **file tự chạy**; PR hiện thêm bao nhiêu commit đã có trên GitHub; workflow có thể chạy ngay, hook của dự án thì không; chữ của PR (gập, mở sẵn khi repo công khai).
+4. **Push and open draft PR** gọi `job.push` với `token` của bản đang xem. Đang đẩy thì không đóng được hộp thoại. Hỏng thì hiện lỗi và xem lại từ đầu.
+
+Xong: dòng xanh có tên nhánh và link **Pull request #n** (mở trình duyệt ngoài). Nhánh đã lên mà chưa có PR (vd GitHub không cho PR nháp ở repo riêng của gói miễn phí): dòng vàng, có link mở trang tạo PR trên GitHub, và nút **Open draft PR…** vẫn còn để thử lại, lần này chỉ mở PR.
 
 ## Phần ở main
 

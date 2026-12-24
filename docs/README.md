@@ -86,7 +86,7 @@ Mục lục chi tiết UI: [frontend/README.md](frontend/README.md).
 | [frontend/chat.md](frontend/chat.md) | Hội thoại Cursor-like, Copy, checkpoint | Sửa ChatPane / hợp đồng tin nhắn |
 | [frontend/composer.md](frontend/composer.md) | Ô nhập, mode, Auto, tools | Sửa Composer |
 | [frontend/status.md](frontend/status.md) | Chỉ báo phiên (elapsed, token, chờ duyệt, gộp Read, duyệt plan 4 nút, description lệnh, rail, todo, background) | Sửa run pulse / bước narrate / duyệt plan / session rail / task list |
-| [frontend/jobs.md](frontend/jobs.md) | Trang Away jobs (T-280.9): giao, theo dõi, đọc kết quả, tạo nhánh, bỏ việc vắng mặt | Sửa trang việc vắng mặt, giữ máy thức, câu hỏi khi thoát |
+| [frontend/jobs.md](frontend/jobs.md) | Trang Away jobs (T-280.9): giao, theo dõi, trả lời câu hỏi, đọc kết quả, tạo nhánh, mở PR nháp, bỏ việc vắng mặt | Sửa trang việc vắng mặt, giữ máy thức, câu hỏi khi thoát |
 | [frontend/tokens.md](frontend/tokens.md) | Token màu, appearance | Sửa theme / appearance |
 | [frontend/i18n.md](frontend/i18n.md) | Chữ giao diện chỉ tiếng Anh (T-117), bảng chữ `i18n.ts`, cách thêm chữ, tên không dịch, dữ liệu cũ tiếng Việt | Thêm hoặc sửa chữ hiển thị trên UI |
 | [frontend/chat-markdown-roadmap.md](frontend/chat-markdown-roadmap.md) | Việc Markdown chat cố ý chưa làm | Tránh làm sớm / mở lại backlog Markdown |

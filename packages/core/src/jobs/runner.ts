@@ -7,8 +7,11 @@
 //
 // Nights without anybody (T-280.4). Out of quota, without a network or with an overloaded Claude (T-280.11), the job waits
 // (`wait`) and goes on in the same conversation. Cut off by a restart, it goes on by itself once (`takeUp`). What needs the
-// user first — what it waited for did not come back, the sign-in is over, a second restart — pauses the job: its files are collected, but they and the conversation stay in the sandbox, and
-// `resume` goes on. So a paused job keeps the sandbox, and no other starts.
+// user first — the AI asks something (T-280.6), what it waited for did not come back, the sign-in is over, a second
+// restart — pauses the job: its files are collected, but they and the conversation stay in the sandbox, and `resume` goes
+// on. So a paused job keeps the sandbox, and no other starts.
+//
+// Out to GitHub a result goes only by `push`, for the user (T-280.6, `publish.ts`).
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
@@ -21,18 +24,20 @@ import { type RepoApprovals, scanRepoConfig } from "../repoConfig/review.js";
 import { looksLikeSecret, projectName } from "../sessions/personal.js";
 import type { AuditLog } from "../store/audit.js";
 import { toolSummary } from "../store/chatLog.js";
+import { redact } from "../store/redact.js";
 import { MAX_FIX_ROUNDS, type VerifyConfig } from "../verify/verify.js";
 import { decideAway } from "./awayPolicy.js";
 import { awayVerify, REPO_VERIFY_FILE, runAwayChecks, VerifyBroken } from "./checks.js";
 import { CLAUDE_HOSTS, isConversation, NoConversation, openClaude, type AwayClaude } from "./claude.js";
 import { Procs } from "./proc.js";
+import { type JobPush, planPush, PushError, type PushJob, type PushPlan, pushResult } from "./publish.js";
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
 import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport } from "./report.js";
 import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts } from "./repo.js";
 import { findGitDir, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
 import { JobStore, readRecord } from "./store.js";
 import { findTools, syncTools, type ToolSources } from "./tools.js";
-import type { JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobState, JobStep, JobSummary, JobWait } from "./types.js";
+import type { JobAnswer, JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobState, JobStep, JobSummary, JobWait } from "./types.js";
 import { watchFiles, type WatchFile } from "./watch.js";
 
 /** Turns the AI may ask for with "continue". */
@@ -85,6 +90,8 @@ export interface JobsOptions {
   diskFree?: () => Promise<number>;
   /** A job is over, said once for each. */
   onEnd?: (state: Exclude<JobState, "running">) => void;
+  /** Tests: a stand-in for `gh`, and what counts as a repository on GitHub. */
+  github?: { gh: string[]; repoOf: (url: string) => string | null; limits?: PushJob["limits"] };
   /** This core may not touch the installed sandbox (a test or fake-AI core). */
   off?: boolean;
 }
@@ -226,6 +233,9 @@ export class Jobs {
   private starting = false;
   /** Jobs whose files are being taken out of the sandbox. */
   private readonly rescuing = new Set<string>();
+  /** Jobs whose result is on its way to GitHub, and those that are being thrown away. */
+  private readonly pushing = new Set<string>();
+  private readonly discarding = new Set<string>();
   private quitting = false;
   private readonly watchers = new Set<(method: string, params?: unknown) => void>();
   private readonly writes = new Set<Promise<unknown>>();
@@ -293,19 +303,21 @@ export class Jobs {
     return [...this.records.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((r) => this.summary(r));
   }
 
-  /** `watch`: files of the result to read before taking it. */
-  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[] }> {
+  /** `watch`: files of the result to read before taking it. `left_ms`: work time a paused job still has. */
+  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number }> {
     const job = this.record(id);
     await this.settle();
     const events = await this.store.events(id, 300);
-    if (!job.result) return { job, events, watch: [] };
+    // Going on does not start the hours anew: the user should know when few are left.
+    const left = job.paused ? { left_ms: Math.max(0, TOTAL_MS - (job.worked_ms ?? 0)) } : {};
+    if (!job.result) return { job, events, watch: [], ...left };
     const watch = watchFiles(job.result.files);
     const { branch, ...result } = job.result;
-    if (!branch) return { job, events, watch };
+    if (!branch) return { job, events, watch, ...left };
     const place = this.place();
     const repo = repoOf(job);
     const there = !("problem" in place) && repo !== null && (await branchExists(place.procs, repo, branch));
-    return { job: there ? job : { ...job, result }, events, watch };
+    return { job: there ? job : { ...job, result }, events, watch, ...left };
   }
 
   /** The changes of one file of a result (`index` in `result.files`); `null`: too long to show. */
@@ -325,6 +337,43 @@ export class Jobs {
     this.audit(job, "job.branch", { branch: name, commit: result.commit });
     this.save(job);
     return { branch: name };
+  }
+
+  /** What `push` would send to GitHub, and what is in the way (T-280.6). Changes nothing. */
+  async pushCheck(id: string): Promise<PushPlan> {
+    return planPush(this.pushJob(id));
+  }
+
+  /** Push the result to a branch of its own and open a draft pull request. `token`: of the plan the user said yes to. */
+  async push(id: string, token: string): Promise<JobPush> {
+    const p = this.pushJob(id);
+    const { job } = p;
+    if (job.result.push?.pr) return job.result.push;
+    if (this.pushing.has(id)) throw refuse("busy", "this result is being pushed already");
+    this.pushing.add(id);
+    try {
+      return await pushResult(p, token, (push, commits) => {
+        const step = push.pr ? "pull_request" : push.pushed ? "pushed" : "start";
+        job.result.push = push;
+        this.audit(job, "job.push", { step, repo: push.repo, branch: push.branch, commit: job.result.commit, commits, ...(push.pr ? { url: push.pr.url } : {}) });
+        this.event(job, "message", push.pr ? `draft pull request: ${push.pr.url}` : push.pushed ? `on GitHub: ${push.repo}, branch ${push.branch}` : `pushing to ${push.repo}, branch ${push.branch}`);
+        this.save(job);
+      });
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      this.audit(job, "job.push", { step: "failed", code: e instanceof PushError ? e.code : "internal", error: why });
+      this.event(job, "problem", `not pushed: ${why}`);
+      throw e;
+    } finally {
+      this.pushing.delete(id);
+    }
+  }
+
+  private pushJob(id: string): PushJob {
+    const { job, procs, repo } = this.resultOf(id);
+    // Its result can still become another one.
+    if (job.state === "running" || job.paused || job.in_sandbox || this.discarding.has(id)) throw refuse("busy", "this job is not over yet, so its result can still change");
+    return { procs, repo, job: job as PushJob["job"], ...(this.o.github ? { repoOf: this.o.github.repoOf, limits: this.o.github.limits } : {}) };
   }
 
   private resultOf(id: string) {
@@ -459,18 +508,23 @@ export class Jobs {
     }
   }
 
-  /** Go on with a paused job, in the conversation it had. Resolves once it runs. */
-  async resume(id: string): Promise<void> {
+  /** Go on with a paused job, in the conversation it had; one that asks needs an answer. Resolves once it runs. */
+  async resume(id: string, answer?: string): Promise<void> {
     const rec = this.record(id);
     if (!rec.paused) throw new Error("this job cannot go on");
+    const asks = rec.reason === "question";
+    if (asks && !answer?.trim()) throw new Error("the AI waits for an answer to its question");
+    if (!asks && answer !== undefined) throw new Error("this job did not ask anything");
+    // On the disk only its mask would stand, and a job that goes on alone at night could not say it again.
+    if (answer !== undefined && redact(answer) !== answer) throw new Error("this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words, without the value");
     if (this.claimed || this.quitting) throw refuse("busy", "5ilence is busy with an away job: try again in a moment");
     this.claimed = true;
     this.starting = true;
     try {
       const place = this.place();
       if ("problem" in place) throw refuse(place.problem, place.message);
-      const why = rec.reason === "network" || rec.reason === "overloaded" ? "outage" : rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart";
-      await this.takeUp(rec, place, why, true);
+      const why = asks ? "answer" : rec.reason === "network" || rec.reason === "overloaded" ? "outage" : rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart";
+      await this.takeUp(rec, place, why, true, asks ? { question: rec.detail ?? "", answer: answer!.trim() } : undefined);
     } catch (e) {
       this.claimed = false;
       if (e instanceof SandboxError) throw refuse("sandbox_broken", e.message);
@@ -484,7 +538,7 @@ export class Jobs {
    * Hold the sandbox for a job of before and let it go on. `byUser`: what it may wait, and how often it goes on by itself,
    * starts anew. The time it worked does not.
    */
-  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean): Promise<void> {
+  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean, answer?: JobAnswer): Promise<void> {
     if (!existsSync(path.join(rec.root, ".git"))) throw refuse("not_git", `the project's folder is not there any more: ${rec.root}`);
     if (!rec.session) {
       // Cut off before the AI began: as good as a new job, so it must be able to start like one.
@@ -504,17 +558,18 @@ export class Jobs {
     noWork(rec); // cut off in the middle of an answer
     if (byUser) for (const k of ["restarts", "waited_ms", "wait"] as const) delete rec[k];
     // Whatever it does from here on has to come out again.
-    Object.assign(rec, { state: "running", step: "preparing", ...(rec.session ? { in_sandbox: true } : {}) } satisfies Partial<JobRecord>);
+    Object.assign(rec, { state: "running", step: "preparing", ...(rec.session ? { in_sandbox: true } : {}), ...(answer ? { answers: [...(rec.answers ?? []), answer], unsent: true } : {}) } satisfies Partial<JobRecord>);
     try {
       this.save(rec);
     } catch (e) {
+      for (const k of ["answers", "unsent"] as const) delete rec[k];
       Object.assign(rec, before); // a full disk: as it was
       await this.release(place, run.proxy);
       throw e;
     }
     this.run = run;
     this.audit(rec, "job.resume", { why, by: byUser ? "user" : "core" });
-    this.event(rec, "message", byUser ? "going on: the user said so" : "going on after a restart");
+    this.event(rec, "message", answer ? `the user answered: ${answer.answer}` : byUser ? "going on: the user said so" : "going on after a restart");
     void this.drive(run, rules, why);
   }
 
@@ -563,6 +618,16 @@ export class Jobs {
    * the result stays in its repository under this name.
    */
   async discard(id: string, leftoversOnly = false): Promise<{ kept_ref?: string }> {
+    if (this.pushing.has(id)) throw refuse("busy", "its result is on its way to GitHub: try again in a moment");
+    this.discarding.add(id);
+    try {
+      return await this.throwAway(id, leftoversOnly);
+    } finally {
+      this.discarding.delete(id);
+    }
+  }
+
+  private async throwAway(id: string, leftoversOnly: boolean): Promise<{ kept_ref?: string }> {
     const rec = this.record(id);
     if (this.run?.rec.id === id) {
       // One that only waits for the usage limit has nothing to interrupt.
@@ -711,7 +776,7 @@ export class Jobs {
     const gitDir = t?.gitDir ?? findGitDir(userDir);
     if (!gitDir) return { problem: "git_missing", message: "Git for Windows was not found" };
     const root = t?.root ?? sandboxRoot();
-    const procs = new Procs({ sandbox: exe, gitDir, dataDir: this.o.dataDir, ...(t?.onStart ? { onStart: t.onStart } : {}) });
+    const procs = new Procs({ sandbox: exe, gitDir, dataDir: this.o.dataDir, ...(t?.onStart ? { onStart: t.onStart } : {}), ...(this.o.github ? { gh: this.o.github.gh } : {}) });
     return { procs, sandbox: new Sandbox(procs, root, gitDir), userDir };
   }
 
@@ -882,7 +947,7 @@ export class Jobs {
 
   private async deliver(rec: JobRecord, repo: JobRepo, c: Checkpoint, finished: boolean, ignored: string[] = []): Promise<void> {
     const note = finished ? "" : "\n\nUnfinished: the job ended before it was done.";
-    const commit = await repo.deliver(rec.id, c, `${rec.title}\n\n${rec.goal.slice(0, 2000)}${note}\n\n5ilence-job: ${rec.id}\n`);
+    const commit = await repo.deliver(rec.id, c, redact(`${rec.title}\n\n${rec.goal.slice(0, 2000)}${note}\n\n5ilence-job: ${rec.id}\n`)); // others read it once it is pushed
     rec.result = { ref: jobRef(rec.id), commit, files: c.files, finished, ignored };
     // Stopped after its last checks, the AI may have gone on: they say nothing about these files then.
     if (rec.checks && rec.checks.tree !== c.tree) rec.checks.stale = true;
@@ -975,8 +1040,9 @@ export class Jobs {
     const { rec, repo, place } = run;
     const criteria = rec.criteria.map((c) => c.text);
     const baseTree = await run.do(repo.baseTree());
-    let message = again ? backAgain(again) : assignment(this.task(run));
-    let [continues, fixes, noReport, nothing] = [0, 0, false, false];
+    let message = again ? backAgain(again, unsent(rec)) : assignment(this.task(run));
+    // Without a change after an answer, the job needs none: it is not asked about once more.
+    let [continues, fixes, noReport, nothing] = [0, 0, false, again === "answer"];
     /** Send the work back to the AI, at most `MAX_FIX_ROUNDS` times. */
     const back = (text: string, or: Ended) => {
       if (++fixes > MAX_FIX_ROUNDS) throw or;
@@ -995,7 +1061,7 @@ export class Jobs {
       noReport = false;
       Object.assign(rec, { criteria: report.criteria, summary: report.summary.slice(-4000) });
       this.save(rec);
-      if (report.state === "stuck") throw stopWith("question", report.question ?? report.summary.slice(-2000));
+      if (report.state === "stuck") throw pauseWith("question", report.question ?? report.summary.slice(-2000));
       const open = report.criteria.filter((c) => !c.met);
       if (report.state === "continue" || open.length) {
         if (++continues > MAX_CONTINUE) throw stopWith("too_many_rounds");
@@ -1015,7 +1081,7 @@ export class Jobs {
       }
       run.last = c;
       if (c.tree === baseTree) {
-        if (nothing) throw stopWith("nothing_changed");
+        if (nothing) throw stopWith("nothing_changed", report.summary.slice(-2000));
         nothing = true;
         message = NOTHING_CHANGED;
         continue;
@@ -1050,13 +1116,16 @@ export class Jobs {
       run.say ??= await this.patiently(run, () => this.openAi(run, rules));
       this.step(rec, "working");
       this.startWork(run);
-      const said = await run.say(run.anew ? assignment({ ...this.task(run), begun: true }) : message);
+      const said = await run.say(run.anew ? assignment({ ...this.task(run), begun: true, ...(rec.answers ? { answers: rec.answers } : {}) }) : message);
       run.anew = false;
-      if (typeof said === "string") return said;
+      if (typeof said === "string") {
+        delete rec.unsent; // on the disk with the next step; until then it would only be said twice
+        return said;
+      }
       await this.closeAi(run); // counts the last minutes, so the time is put right only after it
       if (said.why) noWork(rec);
       rec.wait = this.nextTry(rec, said);
-      message = backAgain(said.why ? "outage" : "quota");
+      message = backAgain(said.why ? "outage" : "quota", unsent(rec));
     }
   }
 
@@ -1365,7 +1434,7 @@ export class Jobs {
   }
 
   private summary(r: JobRecord): JobSummary {
-    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, asked_ms: _8, restarts: _4, ending: _5, collected: _6, uncleaned: _7, ...rest } = r;
+    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, asked_ms: _8, restarts: _4, ending: _5, collected: _6, uncleaned: _7, answers: _9, unsent: _10, ...rest } = r;
     const gone = expires(r);
     return {
       ...rest,
@@ -1412,7 +1481,10 @@ function textOf(content: unknown): string {
 }
 
 /** Its text came from the disk, where passwords and keys are masked: no good for a conversation that never saw it. */
-const masked = (r: JobRecord) => JSON.stringify([r.goal, r.criteria]).includes("[REDACTED]");
+const masked = (r: JobRecord) => JSON.stringify([r.goal, r.criteria, r.answers?.map((a) => a.answer)]).includes("[REDACTED]");
+
+/** The answer Claude may not have yet. */
+const unsent = (r: JobRecord) => (r.unsent ? r.answers?.at(-1) : undefined);
 
 /** When a job goes by itself; `null`: it runs, can go on, or still has files in the sandbox. */
 function expires(r: JobRecord): number | null {

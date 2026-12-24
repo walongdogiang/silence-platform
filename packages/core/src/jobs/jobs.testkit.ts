@@ -289,3 +289,34 @@ export const refusal = async (p: Promise<unknown>) => {
   expect(e).toBeInstanceOf(JobRefused);
   return (e as JobRefused).problems.map((x) => x.code);
 };
+
+// ---- GitHub ----------------------------------------------------------------------------------
+
+export interface FakeGitHub {
+  repo: Record<string, unknown>;
+  pulls: Array<{ number: number; draft: boolean; title: string; body: string; base: { ref: string }; head: { ref: string } }>;
+  calls: Array<{ method: string; path: string; body?: Record<string, unknown>; cwd: string }>;
+}
+
+/** `origin` of a project: a bare repository on this PC that counts as `acme/shop` on GitHub, and a `gh` that knows it. */
+export function fakeGitHub(root: string) {
+  const base = mkdtempSync(path.join(os.tmpdir(), "job-gh-"));
+  const bare = path.join(base, "shop.git");
+  git(base, "init", "-q", "--bare", "-b", "main", bare);
+  git(root, "remote", "add", "origin", bare);
+  git(root, "push", "-q", "origin", "main");
+  const file = path.join(base, "gh.json");
+  const start: FakeGitHub = { repo: { full_name: "acme/shop", default_branch: "main", private: true, archived: false, permissions: { push: true } }, pulls: [], calls: [] };
+  writeFileSync(file, JSON.stringify({ ...start, bare }));
+  const state = () => JSON.parse(readFileSync(file, "utf8")) as FakeGitHub;
+  return {
+    bare,
+    state,
+    /** Change how it behaves (`fakeGh.testkit.mjs`). */
+    set: (more: Record<string, unknown>) => writeFileSync(file, JSON.stringify({ ...state(), ...more })),
+    /** Branches on it, with their commits. */
+    heads: () => Object.fromEntries(git(bare, "for-each-ref", "--format=%(refname) %(objectname)").split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string])),
+    /** `core.jobs` with it. */
+    options: { gh: [process.execPath, fileURLToPath(new URL("./fakeGh.testkit.mjs", import.meta.url)), file], repoOf: (url: string) => (path.resolve(url) === path.resolve(bare) ? "acme/shop" : null) },
+  };
+}
