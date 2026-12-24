@@ -1,4 +1,5 @@
-// The files a shell command reads or writes, for permission rules with a path: `Read(.env)`, `Edit(src/**)` (T-295).
+// The files a shell command reads or writes, for permission rules with a path: `Read(.env)`, `Edit(src/**)` (T-295), and for the Risk
+// Engine, which judges where a command writes (`classify.ts::judgeWrites`, T-315).
 // Only programs known to read or write the files they are given count: running a script is neither. The lines, wrappers and words
 // come from the readers the Risk Engine uses (`command.ts`, `unwrap.ts`, `wrappers.ts`, `classify.ts`). Text only: the disk is
 // never looked at, the folders of an away job belong to the AI.
@@ -6,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { argShape, canonical, commaPieces, gitGlobals, isAssignment, isCmdSwitch, NAV, PWD_VAR, resolvePath, Verdict } from "./classify.js";
 import { parse, programName } from "./command.js";
+import { canName, hasWildcard } from "./globs.js";
 import { closing, insideLimit, insideReadings, shellRuns, splitLines, stdinCode, tickReadings, withoutFalseQuotes } from "./unwrap.js";
 import { type Shell, withKnownVars } from "./shellVars.js";
 import { unwrapWrapper } from "./wrappers.js";
@@ -20,6 +22,14 @@ export interface FileUse {
   search?: true;
   /** `false`: only right in one reading of the text, or in another of the folders the line was in (`(cd a); cat x`). */
   sure: boolean;
+  /** The file is deleted. */
+  gone?: true;
+  /** Git puts its own copy back. */
+  restored?: true;
+  /** A folder that goes there, or away, with all that is in it. `it`: `path` is that folder; `new`: only when there is no folder `path` yet (`mv e .claude`). */
+  carries?: "it" | "new";
+  /** `path` ends in a wildcard, the names come from the files of this folder: `cp e/* out`. `null` = nor is the folder known (`cp $f out`). */
+  from?: string | null;
 }
 
 /**
@@ -47,12 +57,16 @@ interface Program {
   fed?: "listing" | "any";
   /** Lists or searches a folder: the current one when none is given. */
   folder?: true;
+  /** A word that is a cluster of short options, though it looks like a PowerShell name (`-Rbfuo x`). */
+  cluster?: RegExp;
 }
 
 /** Parameters of many cmdlets whose value is no file. */
 const PS_COMMON: Record<string, string> = Object.fromEntries(
-  ["erroraction", "ea", "warningaction", "errorvariable", "outvariable", "encoding", "filter", "include", "exclude", "delimiter", "tail", "last", "totalcount", "head", "first", "readcount", "stream", "depth", "attributes", "width", "value", "inputobject", "credential", "itemtype", "type", "variable", "culture"].map((n) => [n, "-"]),
+  ["erroraction", "ea", "warningaction", "errorvariable", "outvariable", "encoding", "filter", "include", "exclude", "delimiter", "tail", "last", "totalcount", "head", "first", "readcount", "stream", "depth", "attributes", "width", "value", "inputobject", "credential", "itemtype", "type", "variable", "culture", "warningvariable", "informationaction", "informationvariable", "pipelinevariable", "outbuffer"].map((n) => [n, "-"]),
 );
+/** Their short names, for a cmdlet written in full only: `cp -iv a b` is no `-InformationVariable`. */
+const PS_SHORT: Record<string, string> = Object.fromEntries(["ov", "ev", "wv", "iv", "pv", "ob", "wa", "infa"].map((n) => [n, "-"]));
 const PATH = (role: Role) => ({ path: role, literalpath: role, pspath: role });
 
 const READS: Program = { words: "r" };
@@ -60,24 +74,25 @@ const GREP: Program = {
   words: "r", pattern: true, folder: true,
   opts: { e: "!-", f: "!r", A: "-", B: "-", C: "-", m: "-", d: "-", D: "-", regexp: "!-", file: "!r", include: "-", exclude: "-", "exclude-dir": "-", "after-context": "-", "before-context": "-", context: "-", "max-count": "-" },
 };
-/** What comes through the pipe is the content, not a path. */
-const WRITE_CONTENT: Program = { words: "w-", ps: true, opts: PATH("w") };
+/** What comes through the pipe is the content, unless no path is given: `Get-Item a | Set-Content -Value x` writes `a`. */
+const WRITE_CONTENT: Program = { words: "w-", ps: true, fed: "any", opts: PATH("w") };
 const TARGET_DIR = { t: "w", "target-directory": "w" };
 
 /** Programs that show or pass on what is in a file, list a folder, or change files. Not those that only say something about it (`Test-Path`, `stat`, `wc`, `sha256sum`). */
 const PROGRAMS: Record<string, Program> = {
+  "foreach-object": { words: "-", ps: true, opts: { membername: "-", argumentlist: "-", process: "-", begin: "-", end: "-", parallel: "-", throttlelimit: "-" } },
   "get-content": { words: "r", ps: true, fed: "any", opts: PATH("r") },
   head: { words: "r", opts: { n: "-", c: "-", lines: "-", bytes: "-" } },
   tail: { words: "r", opts: { n: "-", c: "-", s: "-", lines: "-", bytes: "-", pid: "-" } },
-  uniq: { words: "rw", opts: { f: "-", s: "-", w: "-" } },
-  sort: { words: "r", opts: { o: "w", k: "-", t: "-", S: "-", T: "-", output: "w", key: "-", "field-separator": "-", "/o": "w" } },
+  uniq: { words: "rw", opts: { f: "-", s: "-", w: "-", "skip-fields": "-", "skip-chars": "-", "check-chars": "-" } },
+  sort: { words: "r", opts: { o: "w", k: "-", t: "-", S: "-", T: "-", output: "w", key: "-", "field-separator": "-", "/o": "w" }, cluster: /^-[bdfgiMhnRrVcCmsuz]+o/ },
   diff: { words: "r", opts: { x: "-", I: "-", U: "-", C: "-", exclude: "-" } },
   xxd: { words: "rw", opts: { s: "-", l: "-", c: "-", g: "-" } },
   base64: { words: "r", opts: { o: "w", i: "r", w: "-", b: "-", input: "r", output: "w", wrap: "-" } },
   cut: { words: "r", opts: { d: "-", f: "-", c: "-", b: "-" } },
   "import-csv": { words: "r", ps: true, opts: PATH("r") },
   "get-childitem": { words: "r", ps: true, folder: true, opts: { ...PATH("r"), I: "-" } },
-  tree: { words: "r", folder: true, opts: { L: "-", I: "-", P: "-", o: "w" } },
+  tree: { words: "r", folder: true, opts: { L: "-", I: "-", P: "-", o: "w" }, cluster: /^-/ },
   "select-string": { words: "r", pattern: true, ps: true, fed: "listing", opts: { ...PATH("r"), pattern: "!-", context: "-" } },
   grep: GREP,
   rg: {
@@ -100,8 +115,8 @@ const PROGRAMS: Record<string, Program> = {
   touch: { words: "w", opts: { r: "-", d: "-", t: "-", reference: "-", date: "-" } },
   truncate: { words: "w", opts: { s: "-", r: "-", size: "-", reference: "-" } },
   "remove-item": { words: "d", ps: true, fed: "any", opts: PATH("d") },
-  "copy-item": { words: "r", into: true, ps: true, fed: "any", opts: { ...PATH("r"), destination: "w", ...TARGET_DIR, S: "-" } },
-  "move-item": { words: "m", into: true, ps: true, fed: "any", opts: { ...PATH("m"), destination: "w", ...TARGET_DIR, S: "-" } },
+  "copy-item": { words: "r", into: true, ps: true, fed: "any", opts: { ...PATH("r"), destination: "w", ...TARGET_DIR, S: "-", suffix: "-" } },
+  "move-item": { words: "m", into: true, ps: true, fed: "any", opts: { ...PATH("m"), destination: "w", ...TARGET_DIR, S: "-", suffix: "-" } },
   "rename-item": { words: "m-", ps: true, fed: "any", opts: { ...PATH("m"), newname: "-" } },
   ln: { words: "r", into: true, opts: { ...TARGET_DIR, S: "-" } },
   install: { words: "r", into: true, opts: { ...TARGET_DIR, m: "-", o: "-", g: "-", mode: "-", owner: "-", group: "-" } },
@@ -125,6 +140,7 @@ for (const n of ["ag", "ack"]) PROGRAMS[n] = GREP;
 
 /** Names besides the policy's aliases. */
 const ALIASES: Record<string, string> = {
+  "%": "foreach-object", foreach: "foreach-object",
   ac: "add-content", sc: "set-content", clc: "clear-content", rni: "rename-item", ren: "rename-item", rename: "rename-item", tee: "tee-object", ipcsv: "import-csv", epcsv: "export-csv",
   egrep: "grep", fgrep: "grep", zgrep: "grep", gawk: "awk", mawk: "awk", nawk: "awk", gsed: "sed", yq: "jq",
 };
@@ -135,6 +151,12 @@ const DOTNET_FILE: Array<[RegExp, string]> = [
   [/^delete/, "d-"],
   [/^copy/, "rw-"],
   [/^move/, "mw-"],
+];
+
+/** Methods of a file or folder that change the disk, for `Get-Item a | ForEach-Object Delete` (T-315): what is done with it, and with an argument. */
+const METHODS: Array<[name: string, role: Role, argument: Role]> = [
+  ["delete", "d", "-"], ["moveto", "m", "w"], ["copyto", "r", "w"], ["replace", "b", "w"],
+  ...["create", "createtext", "appendtext", "open", "openwrite", "encrypt", "decrypt", "setaccesscontrol", "createsubdirectory", "createassymboliclink"].map((n): [string, Role, Role] => [n, "w", "-"]),
 ];
 
 /** Words that may stand before a command and are none. */
@@ -164,6 +186,8 @@ interface State extends Place {
   root: string;
   /** The lines that run inside this one (`$(…)`, `bash -c '…'`) → where. */
   places: Map<string, Place>;
+  /** The words are read without their backslashes: `$PWD\dist` is no variable then. */
+  bare: boolean;
   /** The wrapper may run it in another folder (`env -C x`, `chroot`). */
   loose: boolean;
   /** This text is one reading of several, and not the likely one. */
@@ -197,7 +221,7 @@ function absolute(st: State, p0: string, dir: string | null): string | null {
 }
 
 function add(st: State, u: FileUse): void {
-  const key = `${u.kind} ${u.tree ?? ""} ${u.search ?? ""} ${u.path ?? UNKNOWN}`;
+  const key = `${u.kind} ${u.tree ?? ""} ${u.search ?? ""} ${u.gone ?? ""} ${u.restored ?? ""} ${u.carries ?? ""} ${u.from ?? (u.from === null ? UNKNOWN : "")} ${u.path ?? UNKNOWN}`;
   const sure = u.sure && st.sure;
   const had = st.out.get(key);
   if (had) had.sure ||= sure;
@@ -210,11 +234,13 @@ interface UseOptions {
   /** The word may be no file at all, so one that is not known says nothing. */
   maybe?: boolean;
   unsure?: boolean;
+  carries?: "it" | "new";
+  from?: string | null;
 }
 
 /** Notes that the file `raw` names is used as `role` says. */
 function use(st: State, role: Role, raw: string, o: UseOptions = {}): void {
-  if (role === "-" || raw === "" || raw === "-") return;
+  if (role === "-" || raw === "" || raw === "-" || (role === "w" && /^(?:\$null|nul|\/dev\/null)$/i.test(raw))) return;
   if (role === "@") {
     const at = /^(?:[^=@]*=)?[@<](.+)$/s.exec(raw)?.[1]?.replace(/;(?:type|filename)=.*$/s, "");
     const named = /^[^=@\s]+@(.+)$/s.exec(raw)?.[1];
@@ -224,19 +250,20 @@ function use(st: State, role: Role, raw: string, o: UseOptions = {}): void {
   }
   if (role === "x") use(st, "w", `${raw}/**`, o);
   const some = role === "g" ? "some" : o.tree;
-  const kinds: Array<Pick<FileUse, "kind" | "tree">> = [];
+  const kinds: Array<Pick<FileUse, "kind" | "tree" | "gone" | "restored" | "carries" | "from">> = [];
   if ("rbm".includes(role)) kinds.push({ kind: "read", tree: role === "m" ? "some" : some });
-  if (role !== "r") kinds.push({ kind: "write", tree: "dm".includes(role) ? "all" : some });
+  if (role !== "r") kinds.push({ kind: "write", tree: "dm".includes(role) ? "all" : some, ...(role === "d" ? { gone: true as const } : {}), ...(role === "g" ? { restored: true as const } : {}), ...(role === "m" ? { carries: "it" as const } : o.carries ? { carries: o.carries } : {}), ...(o.from !== undefined ? { from: o.from } : {}) });
   // PowerShell passes an array as `a,b`; the whole word may be one odd file name too.
   const pieces = commaPieces(raw);
   // PowerShell reads `/w/x` as a path on the current drive.
   const rooted = process.platform === "win32" ? [raw, ...pieces].filter((p) => /^\/[^/]/.test(p)).map((p) => driveOf(st) + p) : [];
   for (const p of new Set([raw, ...pieces, ...rooted])) {
     const here = absolute(st, p, st.cwd);
-    if (here === null && (o.maybe || (p === raw && pieces.length > 0))) continue;
+    if (here === null && (o.maybe || (st.bare && DYNAMIC.test(p)) || (p === raw && pieces.length > 0))) continue;
     for (const k of kinds) {
       const u = { ...k, ...(o.search ? { search: true as const } : {}) };
-      add(st, { ...u, path: here, sure: !o.unsure });
+      // `/c/x` is most likely Git Bash's drive C.
+      add(st, { ...u, path: here, sure: !o.unsure && !(rooted.includes(p) && /^.:\/[a-z]\//i.test(p)) });
       if (here === null) continue;
       for (const d of st.dirs) if (d !== st.cwd) add(st, { ...u, path: absolute(st, p, d), sure: false });
       if (st.loose) add(st, { ...u, path: null, sure: false });
@@ -273,11 +300,12 @@ const TEXT_PARAMS = new Set(["value", "pattern", "inputobject", "delimiter"]);
 function readWords(spec: Program, toks: string[], typed: string): Words {
   const res: Words = { words: [], values: [], given: false, inPlace: false };
   const opts = spec.opts ?? {};
-  const long = { ...(spec.ps ? PS_COMMON : {}), ...opts };
-  const names = Object.keys(long).filter((n) => n.length > 1 && !n.startsWith("/"));
   const cmdlet = spec.ps === true && typed.includes("-");
+  const long = { ...(spec.ps ? PS_COMMON : {}), ...(cmdlet ? PS_SHORT : {}), ...opts };
+  const names = Object.keys(long).filter((n) => n.length > 1 && !n.startsWith("/"));
   // `ls -las x` in Git Bash is `-l -a -s`, not `-Last`: under a name that both have, a parameter keeps four letters or more.
-  const find = (g: string) => (names.includes(g) ? g : g.length >= (cmdlet ? 2 : 4) ? names.find((n) => n.startsWith(g)) : undefined);
+  // GNU takes any beginning of a long name: `sort --o f`.
+  const find = (g: string, gnu: boolean) => (names.includes(g) ? g : g.length >= (gnu ? 1 : cmdlet ? 2 : 4) ? names.find((n) => n.startsWith(g)) : undefined);
   const shape = argShape(toks);
   let i = 1;
   const take = (name: string, roles: string, inline: string | undefined) => {
@@ -292,7 +320,11 @@ function readWords(spec: Program, toks: string[], typed: string): Words {
   };
   for (; i < toks.length; i++) {
     const t = toks[i]!;
-    if (t === "-") continue;
+    if (t === "-") {
+      // Stands for a file: in `uniq - out` the second word is where it writes.
+      if (spec.words.length > 1) res.words.push(t);
+      continue;
+    }
     if (t === "") {
       // `grep '' f`: the pattern. `sed -i '' s/a/b/ f`: no suffix for the copy.
       if (!res.words.length && !res.inPlace) res.given = true;
@@ -314,11 +346,11 @@ function readWords(spec: Program, toks: string[], typed: string): Words {
       i = end;
       continue;
     }
-    const named = t.startsWith("--") || spec.ps ? /^--?([A-Za-z][\w-]+)(?:[=:](.*))?$/s.exec(t) : null;
-    const name = named ? find(named[1]!.toLowerCase()) : undefined;
+    const named = t.startsWith("--") || spec.ps ? /^--?([A-Za-z][\w-]*)(?:[=:](.*))?$/s.exec(t) : null;
+    const name = named ? find(named[1]!.toLowerCase(), t.startsWith("--")) : undefined;
     if (name !== undefined) take(name, long[name]!, named![2]);
     // `sort -Property x` is one PowerShell name, not `-P -r -o`.
-    if (name !== undefined || cmdlet || t.startsWith("--") || /^-[A-Z][a-z]{3}/.test(t)) continue;
+    if (name !== undefined || cmdlet || t.startsWith("--") || (/^-[A-Z][a-z]{3}/.test(t) && !spec.cluster?.test(t))) continue;
     for (let j = 1; j < t.length; j++) {
       if (!/[A-Za-z]/.test(t[j]!) || !Object.hasOwn(opts, t[j]!)) continue;
       take(t[j]!, opts[t[j]!]!, j + 1 < t.length ? t.slice(j + 1) : undefined);
@@ -333,6 +365,12 @@ function readWords(spec: Program, toks: string[], typed: string): Words {
 function baseName(p: string): string {
   const b = path.posix.basename(slash(p));
   return b === "" || b === "." || b === ".." ? "**" : DYNAMIC.test(b) || /^[A-Za-z]:$/.test(b) ? "*" : b;
+}
+
+/** What `cp p into` says about the names it makes there: `from` when `p` does not say them. */
+function namesFrom(st: State, p: string): Pick<UseOptions, "from"> {
+  if (!hasWildcard(baseName(p))) return {};
+  return { from: absolute(st, /[*?[]/.test(path.posix.basename(slash(p))) ? path.posix.dirname(slash(p)) : p, st.cwd) };
 }
 
 const programOf = (tok: string): { typed: string; name: string } => {
@@ -364,7 +402,24 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
   // `perl x.pl a`: a script, and what it does with `a` is its own business.
   if (name === "perl" && !given) return null;
   const value = (...of: string[]) => values.find((v) => of.includes(v.name))?.value;
-  const named = values.filter((v) => ["path", "literalpath", "pspath"].includes(v.name)).map((v) => v.value);
+  const named = values.filter((v) => ["path", "literalpath", "pspath", "filepath"].includes(v.name)).map((v) => v.value);
+  if (name === "foreach-object") {
+    const member = (value("membername") ?? words.shift())?.toLowerCase();
+    if (member === undefined) return null;
+    const args = [...values.filter((v) => v.name === "argumentlist").map((v) => v.value), ...words];
+    // `% $m`: any of them. PowerShell also takes a wildcard: `% Del*`.
+    if (DYNAMIC.test(member)) use(st, "w", UNKNOWN);
+    // Text has a `Replace` too.
+    const method = METHODS.find(([n]) => canName([member], [n]) && (n !== "replace" || listed));
+    if (!method) {
+      if (/^set_/.test(member)) use(st, "w", UNKNOWN);
+      return null;
+    }
+    // `Delete $true` takes what is in the folder too.
+    for (const f of listed ?? [UNKNOWN]) use(st, method[1], method[1] === "d" && args.length ? `${f}/**` : f);
+    for (const a of args.slice(0, 1)) use(st, method[2], a);
+    return null;
+  }
   // `ls x | gc`, `$files | Remove-Item`. `cat` and `type` alone read what comes through the pipe, unless that is a listing.
   if (spec.fed && listed !== undefined && !fed.length && !words.length && !named.length) fed = listed ?? (spec.fed === "listing" || typed === "cat" || typed === "type" ? [] : [UNKNOWN]);
   words.unshift(...fed);
@@ -376,24 +431,41 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     use(st, "m", from);
     // `rename s/a/b/ *.js` and `rename .js .ts *.js` in a POSIX shell: the files come last.
     if (typed === "rename") for (const w of [to, ...words]) if (w !== undefined) use(st, "m", w);
-    if (to !== undefined) use(st, "w", `${path.posix.dirname(slash(from))}/${to}`);
+    // The new name is only a name: it stays in the folder, whatever `$x` or `{ … }` makes of it.
+    const known = to !== undefined && !DYNAMIC.test(to);
+    use(st, "w", `${path.posix.dirname(slash(from))}/${known ? to : "*"}`, known ? { carries: "it" } : { from: null });
     return null;
   }
   const child = value("name");
+  if (name === "new-item" && /^['"]?(?:sym|junc|hard)/i.test(value("itemtype", "type") ?? "")) {
+    // Writing through the link writes there. A relative target may count from the folder of the link.
+    const target = value("target", "value");
+    for (const dir of target === undefined ? [] : [".", ...[...named, ...words].map((w) => path.posix.dirname(slash(w)))]) use(st, "w", /^(?:[\\/~$%]|[A-Za-z]:)/.test(target!) ? target! : `${dir}/${target}`, { carries: "it" });
+  }
   if (name === "new-item" && child !== undefined) {
     for (const dir of [...named, ...words].length ? [...named, ...words] : ["."]) use(st, "w", `${dir}/${child}`);
     return null;
   }
   if (spec.into) {
-    const from = [...named, ...words];
+    const all = [...named, ...words];
     // `Copy-Item -Path a b`: with the source named, a word is where it goes.
-    const into = value("destination", "t", "target-directory") ?? (from.length > 1 ? from.pop()! : ".");
+    const into = value("destination", "t", "target-directory") ?? (all.length > 1 ? all.pop()! : ".");
+    // `Copy-Item a,b dir`
+    const from = spec.ps ? all.flatMap((p) => { const pieces = commaPieces(p); return pieces.length ? pieces : [p]; }) : all;
     const whole = name === "xcopy" || toks.some((t) => /^-[A-Za-z]*[rRa]|^--(?:recursive|archive)/.test(t));
     for (const p of from) use(st, spec.words as Role, p, whole ? { tree: "some" } : {});
     for (const v of values) if (!["destination", "t", "target-directory", "path", "literalpath", "pspath"].includes(v.name)) use(st, v.role, v.value);
-    if (into !== ".") use(st, "w", into);
+    // `-Force` and `-Destination` have those letters too, but take no folder along.
+    const carries = spec.words === "m" || name === "xcopy" || toks.some((t) => /^-[abdfilnprstuvxzHLPRST]*[rRa][abdfilnprstuvxzHLPRST]*$|^--(?:recursive|archive)/.test(t) || /^-r(?:e\w*)?$/i.test(t));
+    // `cp -rT e .claude` and `-Container:$false` fill a folder that is there too.
+    if (into !== ".") use(st, "w", into, carries ? { carries: toks.some((t) => /^-[abdfilnprsuvxzHLPR]*T|^--no-t/.test(t) || /^-cont\w*:\$false/i.test(t)) ? "it" : "new" } : {});
+    // `cp -b -S .local.json x .claude/settings` keeps the old file under another name.
+    const suffix = value("S", "suffix");
+    if (suffix !== undefined) for (const w of [into, ...from.map((p) => `${into}/${baseName(p)}`)]) use(st, "w", w + suffix);
+    // `cp -al .claude x`: writing to such a link writes to the file itself.
+    if (name === "copy-item" && toks.some((t) => /^-[abdfilnprsuvxzHLPRT]*[ls][abdfilnprsuvxzHLPRT]*$|^--(?:link|sym)/.test(t))) for (const p of from) use(st, "w", p, { carries: "it" });
     // The files keep their names in the folder they go to.
-    for (const p of from) use(st, "w", `${into}/${baseName(p)}`, { tree: "some" });
+    for (const p of from) use(st, "w", `${into}/${baseName(p)}`, { tree: "some", ...namesFrom(st, p), ...(carries ? { carries: "it" } : {}) });
     return null;
   }
   const how: UseOptions = spec.folder || spec.pattern ? { search: true } : {};
@@ -401,7 +473,8 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
   // `Set-Content -Path a $x`: with the first one named, the words start at the second.
   const skip = values.some((v) => ["path", "literalpath", "pspath", "filepath"].includes(v.name)) ? 1 : 0;
   for (const [k, w] of words.entries()) {
-    const role = spec.words[Math.min(k + skip, spec.words.length - 1)] as Role;
+    // A cmdlet does the same with each path from the pipe.
+    const role = spec.words[Math.min(spec.ps ? Math.max(0, k - Math.max(0, fed.length - 1)) + skip : k + skip, spec.words.length - 1)] as Role;
     use(st, inPlace && role === "r" ? "b" : role, w, how);
   }
   if (!spec.folder) return null;
@@ -423,9 +496,14 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
   return folders.flatMap((d) => (/^[./\\]+$/.test(d) ? [`${d}/**`] : [d, `${d}/**`]));
 }
 
+/** Names that one `find` may look for before it counts as not known. */
+const MAX_FOUND = 100;
+
 /** `find <folders> <tests>`: it lists the folders; `-delete` and `-exec` do something with what is in them. */
 function find(st: State, toks: string[]): string[] {
   const at = toks.findIndex((t, i) => i > 0 && /^[-(!]/.test(t));
+  // `-fprint f`, `-fprintf f '%p'`, `-fls f` write what they find.
+  for (const [i, t] of toks.entries()) if (/^-f(?:print0?|printf|ls)$/.test(t) && toks[i + 1] !== undefined) use(st, "w", toks[i + 1]!);
   const dirs = toks.slice(1, at < 0 ? undefined : at).filter((t) => t !== "");
   const tests = at < 0 ? [] : toks.slice(at).map((t) => (t === "(" ? OPEN : t === ")" ? CLOSE : t));
   // `\( -name a -o -name b \) -prune`: the whole group is left out. Other groups only join tests.
@@ -450,6 +528,8 @@ function find(st: State, toks: string[]): string[] {
     const names = side.filter((t, i) => i > 0 && /^-i?name$/.test(side[i - 1]!) && !/^(?:\\?!|-not)$/.test(side[i - 2] ?? ""));
     for (const d of dirs) found.push(...(names.length ? names.map((n) => `${d}/**/${n}`) : [`${d}/**`]));
   }
+  // Each of them goes through each `-exec`: with so many, the text says nothing.
+  if (found.length > MAX_FOUND) found.splice(0, found.length, UNKNOWN);
   if (tests.includes("-delete")) for (const f of found) use(st, "d", f);
   for (let i = 0; i < tests.length; i++) {
     if (!/^-(?:exec|ok)(?:dir)?$/.test(tests[i]!)) continue;
@@ -476,6 +556,11 @@ function git(st: State, toks: string[]): void {
   // `git -C dir show …`
   const globals = toks.slice(1, toks.length - g.length + 1);
   for (const [i, t] of globals.entries()) if (t === "-C" && globals[i + 1] !== undefined) st.cwd = absolute(st, globals[i + 1]!, st.cwd);
+  // Its files are then somewhere else, and counted from there.
+  if (globals.some((t) => /^--work-tree(?:=|$)/.test(t))) {
+    st.cwd = null;
+    if (/^(?:checkout|switch|restore|reset|stash|mv|rm|clean|merge|pull)$/.test(sub)) use(st, "w", UNKNOWN);
+  }
   const args = g.slice(2);
   const dashes = args.indexOf("--");
   const opts = (dashes < 0 ? args : args.slice(0, dashes)).filter((a) => a.startsWith("-"));
@@ -490,7 +575,11 @@ function git(st: State, toks: string[]): void {
     for (const w of words) use(st, role, w, { maybe: true, unsure: !/\.[A-Za-z]\w*$/.test(w) });
     for (const w of after) use(st, role, w);
   };
-  for (const a of opts) if (a.startsWith("--output=")) use(st, "w", a.slice("--output=".length));
+  for (const [i, a] of args.entries()) {
+    if (dashes >= 0 && i > dashes) break;
+    if (a.startsWith("--output=")) use(st, "w", a.slice("--output=".length));
+    else if (a === "--output" && args[i + 1] !== undefined) use(st, "w", args[i + 1]!);
+  }
   if (sub === "show" || sub === "cat-file") {
     for (const w of before) {
       const file = /^[^:]*:(.+)$/s.exec(w)?.[1];
@@ -512,7 +601,10 @@ function git(st: State, toks: string[]): void {
     const words = [...before, ...after];
     const into = words.length > 1 ? words.pop()! : undefined;
     for (const w of words) use(st, "m", w);
-    if (into !== undefined) for (const p of [into, ...words.map((w) => `${into}/${baseName(w)}`)]) use(st, "w", p);
+    if (into !== undefined) {
+      use(st, "w", into, { carries: "new" });
+      for (const w of words) use(st, "w", `${into}/${baseName(w)}`, { carries: "it", ...namesFrom(st, w) });
+    }
   } else if (sub === "restore") {
     // `--staged` alone only changes the index.
     if (!has(/^(?:--staged|-S)$/) || has(/^(?:--worktree|-W)$/)) all("g");
@@ -795,6 +887,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
     let next: Place | undefined;
     for (const tokens of spelled.some((t, i) => t !== seg.tokens[i]) ? [seg.tokens, spelled] : [seg.tokens]) {
       st.cwd = cwd;
+      st.bare = tokens !== seg.tokens;
       let toks = withoutInput(st, programWords(tokens));
       const w = unwrapWrapper(toks);
       let fed: string[] = [];
@@ -822,6 +915,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
       }
     }
     st.cwd = cwd;
+    st.bare = false;
     if (next) {
       previous = cwd;
       ({ cwd: st.cwd, dirs: st.dirs } = next);
@@ -890,7 +984,7 @@ export function fileUses(asSent: string, cwd: string, root: string, linesOf: (co
     }
   }
   const start = slash(path.resolve(cwd));
-  const st: State = { start, root, cwd: start, dirs: new Set(), places: new Map(), loose: false, sure: true, out: new Map() };
+  const st: State = { start, root, cwd: start, dirs: new Set(), places: new Map(), bare: false, loose: false, sure: true, out: new Map() };
   /** Lines that change folders. The ones around a line are read before it. */
   const moves: Array<[line: string, dirs: Set<string>]> = [];
   for (const [text, sure] of texts) {

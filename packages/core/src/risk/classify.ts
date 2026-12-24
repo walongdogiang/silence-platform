@@ -6,11 +6,14 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
+import { type FileUse, fileUses } from "./fileUses.js";
 import { settingStarts } from "./gitConfig.js";
 import { canName, hasWildcard, spellsName } from "./globs.js";
 import { bunCommands, bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, runsModules } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
-import { dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
+import { shellView } from "./shellView.js";
+import type { Shell } from "./shellVars.js";
+import { dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, requote, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
@@ -39,6 +42,8 @@ export interface RiskCtx {
    * its to-do list. The adapter checked the path; the only way past `POLICY_TAMPER` for a file in `coreDir`.
    */
   ownFile?: true;
+  /** The shell that runs the command, when the call says so: only then is it sure what `$x` inside a longer word stands for. */
+  shell?: Shell;
   /**
    * An away job (T-280.3): the command runs in the sandbox, whose folders belong to the AI. `roots` = the folders it can
    * reach there. Judged by text alone: this process never opens a path in there, the AI may have turned it into a link.
@@ -164,6 +169,7 @@ export class Verdict {
 /** Classify one tool call (neutral tool names, see docs/adapters/claude-sdk.md). */
 export function classify(tool: string, args: Record<string, unknown>, ctx: RiskCtx): Verdict {
   const v = new Verdict();
+  roots.clear();
   if (ctx.away) v.away = ctx.away.roots.map((r) => normalize(r));
   const str = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
   if (ctx.ownFile && ["read", "write", "edit"].includes(tool)) {
@@ -175,9 +181,10 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "proc_start": {
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; other ways to read the line are judged on top of it (T-256, T-265).
       const line = unwrapShell(str("command"));
-      const cx: Judging = { ws: ctx.workspace, v, chatDir: ctx.chatDir, coreDir: ctx.coreDir, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), left: insideLimit(str("command")) };
+      const cx: Judging = { ws: ctx.workspace, v, shell: ctx.shell, chatDir: ctx.chatDir, coreDir: ctx.coreDir, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), left: insideLimit(str("command")) };
       classifyCommand(line, cx, !!posixInner(line));
       for (const other of otherReadings(str("command"))) classifyCommand(other, cx);
+      for (const command of [str("command"), ...cx.started]) judgeWrites(command, cx);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     }
@@ -321,6 +328,14 @@ const CHAT_READERS = new Set(["get-content", "get-childitem", "get-item", "test-
 /** Where the core keeps chats under its data dir; seen in a path that cannot be resolved (`$env:LOCALAPPDATA\silence\core\chats\…`). */
 const CHATS_MARK = "silence/core/chats";
 
+/** `realOf` of the folders that every path of a call is compared with; emptied by each `classify`. */
+const roots = new Map<string, string>();
+function rootOf(dir: string): string {
+  let real = roots.get(dir);
+  if (real === undefined) roots.set(dir, (real = realOf(normalize(dir, true))));
+  return real;
+}
+
 /** Absolute `p` as the file system sees it: links and short names resolved as far as the path exists. */
 function realOf(abs: string): string {
   let cur = abs;
@@ -340,7 +355,7 @@ function realOf(abs: string): string {
 /** The chat's own folder and the folder of all chats, as written and as the file system sees them. */
 function chatScope(chatDir: string) {
   const own = normalize(chatDir);
-  const ownReal = realOf(normalize(chatDir, true));
+  const ownReal = rootOf(chatDir);
   const up = (s: string) => s.slice(0, Math.max(s.lastIndexOf("/"), 0));
   return { own, ownReal, chats: up(own), chatsReal: up(ownReal) };
 }
@@ -371,7 +386,7 @@ function inCoreData(p0: string, norm: string, ws: string, coreDir: string | unde
   if (abs === null) return false;
   const root = normalize(coreDir);
   if (withinDir(normalize(ws), root)) return false;
-  return mayReach(abs, root) || mayReach(realOf(resolvePath(p0, ws, true)!), realOf(normalize(coreDir, true)));
+  return mayReach(abs, root) || mayReach(realOf(resolvePath(p0, ws, true)!), rootOf(coreDir));
 }
 
 /** `p0` is in the chat's own folder, by its name and by where the file system puts it (a link out of it does not count). */
@@ -451,8 +466,35 @@ function globHitsPolicyFile(p0: string, norm: string, ws: string, away: boolean)
   return (!!config && canName(whole, normalize(path.join(config, "settings.json")).split("/"))) || knownPolicyFiles(ws).some((f) => canName(whole, f.names) && (away || existsSync(f.probe)));
 }
 
+/**
+ * `p` without what Windows drops from a name: dots and blanks at its end, and a stream (`settings.local.json::$DATA` is the file itself). Not
+ * only on Windows: a rule may be too strict.
+ */
+function plainNames(p: string): string {
+  if (!/[. ](?:[\\/]|$)|:/.test(p)) return p;
+  return p.split(/([\\/])/).map((s) => (/^\$|^\.*$|^[A-Za-z]:/.test(s) ? s : s.replace(/(?<=..):.*$/s, "").replace(/(?<=[^. ])[. ]+$/, ""))).join("");
+}
+
+/** `p0` leads to a permission file through a link or a short name (`CLAUDE~1\\SETTIN~1.JSO`) that is there now (T-315). */
+function linksToPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: string): boolean {
+  // No file has a path that long.
+  if (p0.length > 4000) return false;
+  const abs = resolvePath(p0.replace(HOME, () => os.homedir()), ws, true);
+  // A share is not looked at: that would go over the network.
+  if (abs === null || /^[\\/]{2}/.test(p0)) return false;
+  const real = realOf(abs);
+  if (real === normalize(abs)) return false;
+  // Everything as the disk has it, the workspace may be behind a link itself. In it only the path from there counts: a folder above it may be called `silence`.
+  const home = rootOf(ws);
+  const file = withinDir(real, home) ? `.${real.slice(home.length)}` : real;
+  return namesPolicyFile(file, normalize(file), home, chat, coreDir === undefined ? undefined : rootOf(coreDir));
+}
+
 /** `p0` names a file that only the core or the user may write: permission rules, verify commands, chat records, the core's data. */
 function isPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: string, away = false): boolean {
+  const plain = plainNames(p0);
+  if (plain !== p0 && isPolicyFile(plain, ws, chat, coreDir, away)) return true;
+  if (!away && linksToPolicyFile(p0, ws, chat, coreDir)) return true;
   // `.claude/./settings.local.json` and `.claude//x` are the same file. `$SILENCE_CORE_DATA/../core/x` says where it is only as written.
   const norm = normalize(p0);
   const typed = p0.replace(/\\/g, "/").toLowerCase();
@@ -490,6 +532,99 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: Cha
       v.add("FS_OUTSIDE_WS");
     } else v.add("FS_DELETE_SYSTEM");
   } else v.add("FS_OUTSIDE_WS");
+}
+
+/**
+ * The folder `p` leads to a permission file by its name (`.claude`, `.silence/projects`): what is copied or moved there whole, or away from there,
+ * may hold one (T-315). `ours`: of this workspace or the home folder. A wildcard must spell a piece of the name, as in `globHitsPolicyFile`.
+ */
+function holdsPolicyFile(p: string, ws: string): "ours" | "other" | null {
+  const parts = normalize(plainNames(p)).split("/");
+  const at = dotted().flatMap((n) => n.flatMap((_, k) => (k > 0 && canName(parts.slice(-k), n.slice(0, k)) && spellsName(parts.at(-1)!) ? [parts.slice(0, -k).join("/")] : [])));
+  return at.length === 0 ? null : at.some((d) => d === normalize(ws) || d === normalize(os.homedir())) ? "ours" : "other";
+}
+
+/** Files that one command may write before it asks. */
+const MAX_WRITES = 200;
+
+/** The permission files under a folder of their own (`.claude`, `.silence`). */
+const dotted = () => policyNames().filter((n) => n[0]!.startsWith("."));
+
+/** The folder `from` has a permission file that `cp -r from/<names> .` takes along. */
+const bringsPolicyFile = (from: string, names: string): boolean => dotted().some((n) => canName([names.toLowerCase()], [n[0]!]) && existsSync([from, ...n.slice(0, n.includes(null) ? n.indexOf(null) : undefined)].join("/")));
+
+/**
+ * Judges where a command writes, as `fileUses` reads it: the argument loop of `classifyCommand` sees each word alone, not the folder of a `cd`, the
+ * name a file keeps in the folder it is copied to, nor that `uniq a b` writes at all (T-315).
+ */
+function judgeWrites(command: string, cx: Judging): void {
+  const { ws, v } = cx;
+  const away = v.away !== null;
+  const chat = cx.chatDir ? { dir: cx.chatDir, reads: false } : undefined;
+  const readOnly = () => v.codes.every((c) => policy().read_only_shell.includes(c));
+  const unclear = (code = "WRITE_UNCLEAR") => {
+    // A card that nothing saved can answer is there already, and says more.
+    if (!v.codes.some((c) => TIER_ORDER[tierOf(c)] >= TIER_ORDER.ask && policy().never_remember.includes(c))) v.add(code);
+  };
+  const root = normalize(ws);
+  // As the user would write it: the folders above the workspace say nothing about the file.
+  const inWs = (p: string) => (withinDir(normalize(p), root) ? `./${p.slice(root.length)}` : null);
+  /** `p` may be a permission file, or a folder that has one. */
+  const holds = (p: string, sure: boolean) => {
+    const whose = holdsPolicyFile(p, ws);
+    if (whose === "ours" && sure) v.add("POLICY_TAMPER");
+    else if (whose) unclear();
+    return whose !== null;
+  };
+  /** Files of the folder `from` go to the names of `to`, which ends in a wildcard: the names say what may come, the disk what is there. */
+  const takes = (from: string | null, to: string, sure: boolean) => {
+    // A share is not looked at.
+    if (from === null || away || /^[\\/]{2}/.test(from) || !isDir(from)) return void holds(to, false);
+    const at = to.lastIndexOf("/");
+    const names = to.slice(at + 1);
+    if (!bringsPolicyFile(from, names)) return;
+    const ours = [root, normalize(os.homedir())].includes(normalize(to.slice(0, at)));
+    // `*` leaves `.claude` out in Git Bash and takes it along in PowerShell.
+    if (ours && sure && (names === "**" || names.startsWith("."))) v.add("POLICY_TAMPER");
+    else if (ours || names === "**" || names.startsWith(".")) unclear();
+  };
+  // No shell takes a line that long, and reading it takes seconds.
+  if (command.length > 100_000) return unclear();
+  let uses: FileUse[];
+  try {
+    uses = fileUses(command, ws, ws, (c) => shellView(c).lines, cx.shell).filter((u) => u.kind === "write");
+  } catch {
+    // Nested too deep to read.
+    return unclear();
+  }
+  // Each one is looked up on the disk.
+  if (uses.length > MAX_WRITES) unclear();
+  for (const u of uses.slice(0, MAX_WRITES)) {
+    if (u.path === null) {
+      unclear(u.gone ? "FS_DELETE" : undefined);
+      continue;
+    }
+    if (readOnly()) v.add("WRITE_WS");
+    if (u.from !== undefined) {
+      const dir = u.path.slice(0, u.path.lastIndexOf("/"));
+      if (u.sure && !away) checkPath(inWs(dir) ?? dir, ws, "write", v, chat, cx.coreDir);
+      if (holds(dir, false) || !u.carries) continue;
+      takes(u.from, u.path, u.sure);
+      continue;
+    }
+    const file = inWs(u.path) ?? u.path;
+    if (isPolicyFile(file, ws, chat, cx.coreDir, away)) {
+      // Braces and a `cd` make wildcards that nobody typed, a reading may not be sure, and git's own copy is not the AI's text: no reason to refuse.
+      if (u.sure && !u.restored && !hasWildcard(file)) v.add("POLICY_TAMPER");
+      else unclear();
+    } else if (u.sure && !away) checkPath(file, ws, "write", v, chat, cx.coreDir);
+    // The shell of Claude stays in the folder of the last call, which nobody tells the core: after `cd .claude` this is the permission file.
+    if (/^\.\/+settings\.local\.json$/i.test(file)) unclear();
+    // `mv e .claude` goes into the folder when there is one, else `e` gets its name.
+    if (u.carries && hasWildcard(u.path)) takes(u.path.slice(0, u.path.lastIndexOf("/")), u.path, false);
+    else if (u.carries && !(u.carries === "new" && !away && inWs(u.path) !== null && isDir(u.path))) holds(u.path, u.sure && u.carries === "it");
+    if (u.gone && hasWildcard(u.path)) unclear("FS_DELETE");
+  }
 }
 
 /** Variables that hold a folder outside every project (home, app data, system, temp, the core's own). Lowercase. */
@@ -967,7 +1102,7 @@ const PROGRAM_VARS = [
 /** Variables whose value is run or loaded as code by the program they are set for. */
 const CODE_VARS = new Set(["path", "ld_library_path", "node_options", "pythonstartup", "rubyopt", ...PROGRAM_VARS]);
 /** Variables that hand git a setting, or name a file or folder that git or rg takes settings and programs from (T-304). */
-const SETTING_VARS = /^(?:git_config(?:_global|_system|_parameters|_count|_(?:key|value)_\d+)?|git_exec_path|git_allow_protocol|ripgrep_config_path)$/;
+const SETTING_VARS = /^(?:git_work_tree|git_config(?:_global|_system|_parameters|_count|_(?:key|value)_\d+)?|git_exec_path|git_allow_protocol|ripgrep_config_path)$/;
 /** Variables that load code whatever the value is. `PERL5OPT='-Mstrict;…'` and `BUN_OPTIONS='--eval=…'` are code themselves (T-289). */
 const ALWAYS_CODE_VARS = new Set(["ld_preload", "dyld_insert_libraries", "bash_env", "env", "prompt_command", "perl5opt", "perl5db", "bun_options"]);
 
@@ -1095,6 +1230,7 @@ function startedPrograms(toks: string[], cx: Judging): string[][] {
 /** What one `classify` call shares while it judges a command line and every line inside it. */
 interface Judging {
   ws: string;
+  shell?: Shell;
   v: Verdict;
   chatDir?: string;
   coreDir?: string;
@@ -1110,6 +1246,8 @@ interface Judging {
   ticked: Set<string>;
   /** Folder → scripts of its package.json. */
   scripts: Map<string, string[]>;
+  /** Commands that another program starts (`bun run cp a b`): `shellView` does not know them. */
+  started: Set<string>;
   /** How much text inside may still be read (`insideLimit`). */
   left: number;
 }
@@ -1148,16 +1286,34 @@ const TEXT_CODES = new Set(["UNKNOWN_COMMAND", "UNPARSED", "FS_OUTSIDE_WS", "SEC
  * PowerShell's `` `n `` around it (T-296). The judge itself says so, so every spelling it knows counts.
  */
 function isHiddenCommand(text: string, line: string, room: number, cx: Judging): boolean {
-  // `X=rm; … $X -rf y`: a variable that is set the POSIX way (PowerShell writes `$X=`), and `$'rm'`.
-  const program = /(?:^|[;&|(\n]|\b(?:then|do|else)\b)\s*\$(?:'|\{?(\w+))/.exec(text);
-  if (program && (program[1] === undefined || new RegExp(`(?:^|[\\s;&|(\`])${program[1]}=`).test(line))) return true;
+  if (/(?:^|[;&|({!\n]|\b(?:then|do|else|if|elif|while|until)\b)\s*\$'/.test(text) || parse(text).segments.some((s) => expandedProgram(s.tokens, line))) return true;
   const own: Judging = { ...cx, v: new Verdict(), judged: new Map(), expanded: new Map(), ticked: new Set(cx.ticked), dirs: [...cx.dirs] };
   own.v.away = cx.v.away;
   judgeInside(text, room, own);
   cx.left = own.left;
   cx.lookups = own.lookups;
   const more = own.v.codes.filter((c) => TIER_ORDER[tierOf(c)] >= TIER_ORDER.ask && !cx.v.codes.includes(c) && c !== "UNPARSED" && c !== "UNKNOWN_COMMAND");
-  return more.some((c) => !TEXT_CODES.has(c)) || (more.length > 0 && !own.v.codes.includes("UNKNOWN_COMMAND"));
+  if (more.some((c) => !TEXT_CODES.has(c)) || (more.length > 0 && !own.v.codes.includes("UNKNOWN_COMMAND"))) return true;
+  // `tail .env; foo`: only the part with the unknown word may be text.
+  const parts = more.length > 0 ? text.split(/[;&|\n]+/).filter((p) => p.trim()) : [];
+  return parts.length > 1 && (parts.length > 50 || parts.some((p) => isHiddenCommand(p, line, room, cx)));
+}
+
+/** Shell words that may stand before a program. */
+const BEFORE = new Set(["then", "do", "else", "if", "elif", "while", "until", "!"]);
+
+/**
+ * The program of the command `toks` comes from an expansion that a POSIX shell makes: `$(echo rm) -rf y`, `${X:-rm} -rf y`, `r${Z}m -rf y`,
+ * `$SHELL -c …`, and `$X -rf y` when `line` sets `X` the POSIX way (PowerShell writes `$X=`).
+ */
+function expandedProgram(toks: string[], line: string): boolean {
+  const own = (words: string[]) => words.slice(Math.max(0, words.findIndex((t) => !BEFORE.has(t) && !isAssignment(t))));
+  const words = own(toks);
+  const [first = "", second = ""] = own(unwrapWrapper(words)?.inner ?? words);
+  // `$0` alone is a regex replacement of PowerShell, and in bash a shell with nothing to run.
+  if (/^\$$|^\$\{\w+[^\w}]/.test(first) || (second !== "" && /^\$\{?(?:SHELL|BASH|0)\b/.test(first)) || (/\$\{\w+\}\w/.test(first) && /^-\w/.test(second))) return true;
+  const name = /^\$\{?(\w+)/.exec(first)?.[1];
+  return name !== undefined && new RegExp(`(?:^|[\\s;&|(\`])${name}\\+?=`).test(line);
 }
 
 /** Classify a shell command line. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). */
@@ -1228,7 +1384,9 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     if ((prog === "powershell" || prog === "pwsh") && (hasFlag(toks, p.encoded_flags) || runsEncoded(toks))) v.add("ENCODED_COMMAND");
 
     // Version queries are always harmless.
-    if (toks.length === 2 && (["--version", "-v", "-version", "version"].includes(toks[1]!.toLowerCase()) || toks[1] === "-V")) {
+    // `rm version` is none.
+    const changes = toks[1]?.toLowerCase() === "version" && ["FS_DELETE", "WRITE_WS", "DYNAMIC_EXEC"].includes(p.commands.find((r) => ruleMatches(r, prog, toks))?.code ?? "");
+    if (toks.length === 2 && !changes && (["--version", "-v", "-version", "version"].includes(toks[1]!.toLowerCase()) || toks[1] === "-V")) {
       v.add("VERSION");
       continue;
     }
@@ -1284,7 +1442,11 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     if (starts.length) v.add("DYNAMIC_EXEC");
     for (const l of new Set(starts)) if (l.trim()) judgeInside(l, room(), cx);
     // Without its backslashes `.\tool` is no name any more: that spelling counts for a program the policy knows.
-    for (const words of [...startedPrograms(toks, cx), ...(spellings.length > 1 ? startedPrograms(unescaped, cx).filter((w) => isKnown(w[0]!)) : [])]) judgeInside(words.map(requote).join(" "), room(), cx);
+    for (const words of [...startedPrograms(toks, cx), ...(spellings.length > 1 ? startedPrograms(unescaped, cx).filter((w) => isKnown(w[0]!)) : [])]) {
+      const line = words.map(requote).join(" ");
+      if (cx.started.size < MAX_NAMES) cx.started.add(line);
+      judgeInside(line, room(), cx);
+    }
     if (gitCwd !== null) gitGuard(ruleToks, gitCwd, v);
     if (code === "NET_ACCESS") {
       const hosts = urlHosts(toks);
@@ -1362,7 +1524,11 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     v.add("WRITE_WS");
   }
 
-  for (const text of inTicks(cmd)) {
+  if (passesOver(cmd)) v.add("UNPARSED");
+  const hidden = inTicks(cmd);
+  // Each is judged on its own.
+  if (hidden.length > 1000) v.add("UNPARSED");
+  for (const text of hidden.slice(0, 1000)) {
     if (cx.ticked.has(text)) continue;
     cx.ticked.add(text);
     if (!isHiddenCommand(text, cmd, room(), cx)) continue;

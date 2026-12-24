@@ -27,7 +27,7 @@ import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type Check
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
+import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
@@ -2589,7 +2589,7 @@ export class SessionManager {
   }
 
   private async decideInner(s: Session, call: ToolCall, gen: number): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, ...(call.ownFile ? { ownFile: true } : {}) });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {

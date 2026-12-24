@@ -163,6 +163,13 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
   - **Thư mục của file quyền không được viết ra** (`*/*.json`, `k8s/*/network.json`): chỉ chặn khi mẫu với tới một file quyền **đang có** trong workspace hay thư mục home, nên `cp src/*/*.json out` vẫn chạy. Riêng tên `settings.l…` thì luôn chặn (`cp x */settings.local.json`). Việc vắng mặt không nhìn đĩa nên chặn luôn.
   - `.`, `..`, `//` trong đường dẫn được gộp trước khi so: `.claude/./settings.local.json` cũng là file quyền.
   - Dương tính giả chấp nhận: nguồn của `cp` / `mv` cũng tính là đích (như viết đủ tên), và nội dung trông như đường dẫn (`Add-Content .gitignore ".claude/*"`; dùng `echo … >> .gitignore` thì không).
+- **Đích ghi thật của lệnh shell** (T-315, `classify.ts::judgeWrites` dùng `risk/fileUses.ts`). Ngoài việc so chữ từng đối số, Risk Engine xét từng file mà lệnh ghi, tính cả `cd`, tên file giữ nguyên khi chép vào thư mục, và biến mà chính lệnh gán giá trị rõ.
+  - **Đích là file quyền** → `POLICY_TAMPER`: `cp e/settings.local.json .claude/`, `cd .claude; cp b settings.local.json`, `uniq b .claude/settings.local.json`. Chép, chuyển, đổi tên nguyên thư mục `.claude` / `.silence` của workspace hay home cũng vậy (`cp -r e/.claude .`, `mv .claude old`), cả liên kết tới đó (`New-Item -ItemType Junction -Target .claude`, `cp -al .claude x`).
+  - **Có thể là file quyền nhưng không chắc** → hỏi (`WRITE_UNCLEAR`): `cp e/* .claude/`, `mv e .claude` khi chưa có `.claude`, `.claude` của thư mục khác, `git checkout HEAD .claude/settings.local.json`. `rm -rf .claude` vẫn hỏi như trước (`FS_DELETE`). `cp -r e/. .`, `mv e/.* .` chỉ bị chặn khi `e/.claude/settings.local.json` đang có, `cp -r e/* .` khi đó thì hỏi (Git Bash bỏ qua tên bắt đầu bằng dấu chấm, PowerShell thì không).
+  - **Lệnh mang nhãn chỉ đọc mà ghi file** thêm nhãn `WRITE_WS`: `sort -o f`, `uniq a f`, `tree -o f`, `find -fprint f`, `git diff --output=f`, `Get-Item a | ForEach-Object Delete`. Ask và Plan từ chối; Auto vẫn tự chạy khi đích rõ và trong workspace.
+  - **Ghi file mà không rõ ghi vào đâu** → hỏi (`WRITE_UNCLEAR`, không nhớ được): `cp a $x`, `cp a dist/$name.js` (biến có thể chứa `..`).
+  - **Tên viết khác:** dấu chấm hay dấu cách cuối tên và `::$DATA` bị bỏ trước khi so; liên kết và tên ngắn 8.3 **đang có trên đĩa** được dò tới file thật, cho cả công cụ sửa file.
+  - **Việc vắng mặt** không nhìn đĩa; đường dẫn ngoài workspace vẫn xét theo chữ như trước, còn lại do sandbox giữ.
 - **Thư mục chat** (T-226, [ADR 0007](../adr/0007-multi-ai-orchestration.md) Decision 2): `<dữ liệu lõi>/chats/<chat-id>/` (`chat.jsonl` giữ cả cuộc chat và cờ taint) là "gốc thứ hai" của chat, **chỉ đọc với AI**. Truyền `chatDir` vào `classify` (`RiskCtx`, `sessions/manager.ts::decideInner`); AI con và reviewer dùng chung `id` nên đọc được thư mục của chat cha.
   - **Đọc thư mục của chính chat này** bằng tool `read`/`glob`/`grep` hoặc lệnh đọc có tên (`Get-Content`, `Get-ChildItem`, `Get-Item`, `Test-Path`, `Select-String`, `findstr`, `rg`, `grep`, `head`, `tail`, `wc`, `cat` = `Get-Content`): không gắn `FS_OUTSIDE_WS`, tự chạy, vẫn hiện bước và ghi audit; ở Ask/Plan cũng được. Đường dẫn phải nằm trong thư mục cả theo chữ **và** theo file system (`fs.realpath`: junction, symlink, tên ngắn 8.3 trỏ ra ngoài thì không tính); dạng `/C:/…` của agy được chấp nhận.
   - **Mọi thứ khác vẫn như ngoài workspace** (`FS_OUTSIDE_WS`, hỏi, không nhớ được): chat khác, `..`, `cd` vào thư mục chat (đường dẫn tương đối của lệnh sau đó tính theo workspace, không phải thư mục vừa `cd`), chạy script nằm trong đó, và lệnh không nằm trong danh sách đọc có tên (`tee`, `sort -o`, `uniq in out`, `find -fprint`… có thể ghi).
@@ -215,6 +222,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
   - **PowerShell không có thêm thẻ:** bash phải chạy được dòng đó, và chữ tìm thấy phải là lệnh policy biết. ``"a`nb`nc"``, ``"say `"hi`" now"``, ``"{`"a`": `"b`"}"``, ``"`nLoaded .env`n"`` giữ nguyên.
   - **Nội dung `<<'EOF'`, `"$(cat <<'EOF' …)"` và backtick đã thoát (`` \` ``)** không phải lệnh: lời commit nhắc tới `` `rm -rf /` `` theo các cách đó chỉ hỏi như `git commit`. Viết thẳng trong ngoặc kép thì bash chạy nó thật, nên bị chặn.
   - Luật có đường dẫn (`Read(./.env)`) chỉ hỏi với cách đọc này, như T-295.
+  - **Chương trình lấy từ phép thế của bash** (T-315): ``"`$(echo rm) -rf y`n"``, ``"`${X:-rm} -rf y`n"``, ``"`$SHELL -c '…'`n"`` thì hỏi. Dòng có backtick kèm `"$(…)"` cũng hỏi, vì bộ tách lệnh có thể đọc lệch.
   - **Còn hở (tự chạy):** giữa hai backtick là chương trình hay lệnh con policy không biết (``echo "`terraform destroy`n"``), hoặc biến đặt từ lệnh trước (``"`$X -rf src`n"``). Không phân biệt chắc được với chữ thường của PowerShell.
 - **Mẫu "Luôn cho phép"** cho lệnh shell là chương trình + lệnh con (`npm install *`, `subcommand_programs`), giữ **đúng chữ đã gõ** (T-290): `cp a b` lưu `Bash(cp:*)`, `npm.cmd test` lưu `Bash(npm.cmd test:*)`, `git -C sub status` lưu `Bash(git -C sub status:*)`, `bun run npm install x` lưu `Bash(bun run npm install:*)`, `python -m pip install x` lưu `Bash(python -m pip install:*)` (T-303). "Luôn từ chối" dùng cùng mẫu; không có mẫu thì lưu cả dòng, và dòng đó khớp lại dù có khoảng trắng thừa hay xuống dòng. Bộ khớp không quy đổi tên, nên luật lưu trước đây (`Bash(get-childitem:*)`) không phủ thêm lệnh nào.
   - **Không chắc lệnh con** (có tuỳ chọn đứng trước, trừ tuỳ chọn đã biết của `git`; hoặc không có lệnh con) thì lưu đúng một lệnh nguyên văn: `Bash(pnpm --filter x test)`, vì `pnpm --filter x:*` sẽ phủ cả `pnpm --filter x publish`.
@@ -438,12 +446,15 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
   - **Chỉ xét chữ trong một lệnh:** `cd` ở lệnh trước (Claude giữ thư mục giữa hai lệnh), liên kết, junction, tên ngắn 8.3.
   - **Luật viết bằng tên riêng của một CLI** (`write_file(src/**)`, `fileChange(…)`) và luật không có đường dẫn (`Edit`, `Read`) chỉ xét công cụ file.
   - Muốn chặn hẳn một chương trình thì thêm luật lệnh (`Bash(tar:*)`).
-- **Ghi file quyền, và ghi file nói chung, bằng lệnh mà bộ chấm không thấy đích** (tìm ra khi làm T-302, 2026-12-24). `POLICY_TAMPER` so chữ của từng đối số, nên những lệnh sau vẫn tự chạy ở Auto:
-  - **Đích là thư mục, hoặc đã `cd` vào:** `cp e/settings.local.json .claude/`, `cp -r e/.claude .`, `cd .claude; cp b settings.local.json`.
-  - **Lệnh mang nhãn chỉ đọc hay git cục bộ mà vẫn ghi file:** `sort -o f`, `uniq a f`, `tree -o f`, `git diff --output=f`, `git mv a f`; `Get-Item a | ForEach-Object Delete` (gọi phương thức). Chúng cũng ghi được trong chế độ Ask.
-  - **`git remote add` / `set-url` / `update`** mang nhãn `GIT_READ`: đổi remote hoặc đi mạng mà không hỏi.
-  - **Tên viết khác:** `.claude/settings.$x.json`, dấu chấm cuối tên trên Windows, tên ngắn 8.3, liên kết.
-  - Hướng làm: `risk/fileUses.ts` đã biết đích thật của phần lớn lệnh này; cho Risk Engine dùng nó.
+- **Ghi file bằng lệnh mà bộ chấm không thấy đích** (phần còn lại sau T-315):
+  - **Script và lệnh build** (`node x.mjs`, `npm run …`, `eslint -o f`, `tsc --outDir`) ghi gì thì không biết: chúng tự chạy ở Auto như trước.
+  - **Liên kết** tạo ra trong chính dòng lệnh hay bởi script, liên kết cứng, và liên kết tới file chưa có thì không dò được. Tên ngắn 8.3 chỉ dò được khi file hay thư mục đang có.
+  - **`cd` ở lần gọi trước:** shell của Claude giữ thư mục giữa các lần gọi, lõi thì xét mỗi lệnh từ gốc workspace. Ghi vào `settings.local.json` viết trần thì hỏi; `sort -o x` sau `cd` sang thư mục khác thì không biết.
+  - **`cp -r e/ .claude/` của macOS** chép nội dung của `e`; ở đây đọc như GNU: chép vào `.claude/e`.
+  - **`cp -r $f .`**: tên thư mục nằm trong biến, có thể là `.claude`.
+  - **Lệnh git đổi nhánh, gộp, lấy lại stash** ghi file nào là theo kho git, không theo chữ của lệnh.
+- **Lệnh ẩn mà bộ tách lệnh còn bỏ sót trong bash** (rà T-315): `$(…)` trong ngoặc đơn ở thân here-document có từ kết thúc không trích dẫn (`cat <<EOF` … `'$(rm -rf src)'`), và ngoặc trong `"${x:-"'"}"`. Cả hai tự chạy.
+- **Nhãn chỉ đọc nhưng không ghi file:** `git branch x` / `-f` / `-M` (đổi nhánh), `git remote show` (đi mạng), `pytest -v`, `./x.sh -v`, `bash version` (mang nhãn `VERSION` nhưng chạy mã), `Get-Process x | ForEach-Object Kill`. Chúng tự chạy, kể cả ở Ask.
 - **MCP của agy và luật `mcp__…`:** agy gọi mọi MCP ngoài dưới tên `call_mcp_tool <server>/<tool>`, nên deny `mcp__<server>` không khớp; ở Auto những lời gọi này hỏi, ở Bypass thì tự chạy.
 - Codex và agy trong sandbox (T-280.5), chat thường trong sandbox, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
