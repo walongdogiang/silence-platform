@@ -192,18 +192,21 @@ describe.concurrent("before a job with Codex", () => {
     expect(runs(none), "nothing was tried").toEqual([]);
   });
 
-  it("a job waits for a look that is still going on in the sandbox, and two looks are one", async () => {
+  it("a job waits for a look that is still going on in the sandbox", async () => {
     const w = world();
-    writeFileSync(path.join(w.f.root, "codex.mjs"), IDLE_CODEX.replace("process.exit(0);\n}", "setTimeout(() => process.exit(0), 3000);\n} else {").replace(/$/, "}"));
+    const release = path.join(w.f.root, "release");
+    writeFileSync(path.join(w.f.root, "codex.mjs"), `import { existsSync } from "node:fs";\nif (process.argv.includes("status")) while (!existsSync(${JSON.stringify(release)})) await new Promise((r) => setTimeout(r, 50));\n${IDLE_CODEX}`);
     const { jobs } = w.makeCodex([(t) => (t.write("a.txt", "two\n"), done())]);
+    const calls = (what: string) => w.f.calls().filter((c) => c.what === what).length;
     const looks = [jobs.check(w.root, "codex"), jobs.check(w.root, "codex")];
     await until(() => runs(w).some((c) => c.command!.includes("status")));
-    const { id } = await jobs.start(codexOrder(w.root));
+    const starting = jobs.start(codexOrder(w.root));
+    await until(() => calls("status") === 3);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect([calls("stop"), calls("clean"), runs(w).length], "one look for all, and nothing ends it").toEqual([0, 0, 1]);
+    writeFileSync(release, "");
     expect((await Promise.all(looks)).map((c) => c.problems)).toEqual([[], []]);
-    expect(await over(jobs, id)).toMatchObject({ state: "done" });
-    const calls = w.f.calls().map((c) => (c.what === "run" && c.command!.includes("status") ? "look" : c.what)).filter((c) => c === "look" || c === "stop" || c === "clean");
-    expect(calls.slice(0, 2)).toEqual(["look", "stop"]);
-    expect(calls.filter((c) => c === "look")).toHaveLength(1);
+    expect(await over(jobs, (await starting).id)).toMatchObject({ state: "done" });
   });
 
   it("starts no program in the sandbox while a job is there", async () => {
