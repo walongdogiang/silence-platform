@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-313
+Mã tiếp theo: T-315
 
 ## Now
 
@@ -93,6 +93,8 @@ Mã tiếp theo: T-313
 - T-298 Bớt câu hỏi thừa của luật có đường dẫn (T-295): biến gán bằng chữ ngay trong dòng (`$p='a.ts'; gc $p`) và vòng lặp trên danh sách đã biết (`foreach ($f in 'a','b')`, `ls src | % { gc $_ }`) vẫn bị coi là không xác định nên hỏi. Chỉ thay biến khi mọi lần gán trong dòng là cùng một chữ; không chắc thì vẫn hỏi (`packages/core/src/risk/fileUses.ts`). Phát sinh T-295, user chọn 2026-12-24 · model: opus/high
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file, file bị xoá, file vừa được tạo trong lúc thẻ chờ): trong `packages/core`, đặt `SILENCE_LIVE_CHANGED=agy` rồi `pnpm exec vitest run src/sessions/changedWhileAsking.live.test.ts`; hỏng thì sửa. Phần chặn ở lõi đã có test. Phát sinh T-274 · model: sonnet
+- T-313 Bảo mật: `looksLikeSecret` (`packages/core/src/sessions/personal.ts`) chưa nhận `"password": "…"` và `postgres://user:pass@…`, nên dòng như vậy trong diff vẫn được gửi cho AI viết commit message, và hồ sơ hay bài học chứa nó vẫn được nhận. Nhật ký đã nhận các dạng này từ T-293 (`redactNamed` trong `store/redactNamed.ts`): xét dùng chung, giữ mức bắt nhầm thấp vì bắt nhầm là bỏ cả hồ sơ. Phát sinh T-293, user chọn 2026-12-24 · model: opus
+- T-314 Bộ che nhật ký coi "bearer" kèm một từ bất kỳ là khoá (`packages/core/src/store/redact.ts`): câu trả lời cho việc vắng mặt như "Use Bearer authentication" bị từ chối, và việc có tên như vậy ra `[REDACTED]` trong commit. Chỉ che khi phần sau trông như khoá thật. Là nới một luật che nên phải hỏi user mức nới trước khi làm; xem mốc rewind và bản che cũ (`redactBroad`, `maskings`). Phát sinh T-280.6, user chọn 2026-12-24 · model: opus
 
 ## Ideas
 
