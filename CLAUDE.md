@@ -12,7 +12,7 @@
   - User báo đã làm xong bước 👉 cuối cùng → lượt sau tự kiểm, rồi báo `🏁` kèm kết quả kiểm.
   - Lượt chỉ hỏi đáp thì không cần dòng này; không có mã việc thì bỏ mã.
 - **Icon chú ý** (user đọc lướt đầu dòng). Mỗi dòng tối đa một icon, ở đầu dòng, theo sau là nhãn in đậm; không dùng icon trang trí chỗ khác:
-  - `⚠️ **Lưu ý**`: rủi ro, mất dữ liệu, không hoàn tác được, chưa kiểm, kết quả khác điều user nghĩ. Gần đầu tin, tối đa 3 dòng.
+  - `⚠️ **Lưu ý**`: rủi ro, mất dữ liệu, không hoàn tác được, chưa kiểm, kết quả khác điều user nghĩ. Cuối tin (user thường chỉ đọc mấy dòng cuối), ngay trước 👉 và dòng trạng thái, tối đa 3 dòng.
   - `👉 **Bạn làm**`: việc user phải tự làm tay (chạy lệnh, kiểm trên app, bật cài đặt). Cuối tin, trước dòng trạng thái.
   - `➡️ **Tiếp:**`: bước tiếp nên làm, luôn ngay sau dòng 🏁 (mẫu ở **Kết thúc lượt**).
   - `❓ **Bạn chọn:** 1) … 2) …`: cần user quyết định. Luôn là dòng cuối cùng.

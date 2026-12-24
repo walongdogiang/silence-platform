@@ -42,6 +42,26 @@ test("ci-ok: thiếu, đang chạy, đỏ đều chặn; check khác xanh không
   assert.equal(evaluate(okPr({ statusCheckRollup: other }), policy).blockers.length, 1);
 });
 
+test("check ngoài ci-ok (docs-check): đỏ, bị huỷ, đang chạy đều chặn dù ci-ok xanh; bỏ qua, trung tính thì không", () => {
+  const ciOk = { name: "ci-ok", status: "COMPLETED", conclusion: "SUCCESS" };
+  const docs = (conclusion, startedAt = "2026-01-01T00:00:00Z") => ({ name: "docs-check", workflowName: "docs-check", status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, startedAt });
+  const run = (...checks) => {
+    const pr = okPr({ statusCheckRollup: [ciOk, ...checks] });
+    return { blockers: evaluate(pr, policy).blockers, wait: shouldWait(pr) };
+  };
+  assert.deepEqual(run(docs("FAILURE")), { blockers: ["check đỏ: docs-check"], wait: false });
+  assert.deepEqual(run(docs("CANCELLED")), { blockers: ["check đỏ: docs-check"], wait: false });
+  assert.deepEqual(run(docs("")), { blockers: ["check đang chạy: docs-check"], wait: true });
+  for (const c of ["SUCCESS", "SKIPPED", "NEUTRAL"]) assert.deepEqual(run(docs(c)), { blockers: [], wait: false });
+  // Chạy lại: chỉ lần mới nhất tính, theo giờ chứ không theo thứ tự trong danh sách.
+  assert.deepEqual(run(docs("SUCCESS", "2026-01-01T00:05:00Z"), docs("FAILURE")), { blockers: [], wait: false });
+  // Status kiểu cũ (`context` / `state`).
+  assert.deepEqual(run({ context: "ext", state: "PENDING" }), { blockers: ["check đang chạy: ext"], wait: true });
+  assert.deepEqual(run({ context: "ext", state: "FAILURE" }), { blockers: ["check đỏ: ext"], wait: false });
+  // Check khác đỏ khi ci-ok còn chạy: dừng ngay, không chờ hết CI.
+  assert.equal(shouldWait(okPr({ statusCheckRollup: [{ name: "ci-ok", status: "IN_PROGRESS", conclusion: "" }, docs("FAILURE")] })), false);
+});
+
 test("ngưỡng file/dòng: đúng ngưỡng thì qua, vượt thì hỏi user", () => {
   const files = (n) => Array.from({ length: n }, (_, i) => ({ path: `apps/studio/src/f${i}.ts` }));
   assert.equal(evaluate(okPr({ files: files(policy.maxFilesAutoMerge) }), policy).needsUser.length, 0);

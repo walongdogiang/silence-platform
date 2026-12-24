@@ -19,6 +19,28 @@ import { cleanWorktrees, describe } from "./worktree-clean.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
+ * Check ngoài `ci-ok` chưa đạt (vd `docs-check`, workflow riêng nên `ci-ok` không gồm): red = đỏ hoặc bị huỷ,
+ * pending = đang chạy. Cùng một check chạy lại thì chỉ xét lần mới nhất.
+ */
+export function otherChecks(pr) {
+  const latest = new Map();
+  for (const c of pr.statusCheckRollup ?? []) {
+    const name = c.name ?? c.context;
+    if (name === "ci-ok") continue;
+    const key = `${c.workflowName ?? ""}/${name}`;
+    const prev = latest.get(key);
+    if (!prev || (c.startedAt ?? "") >= (prev.startedAt ?? "")) latest.set(key, { name, startedAt: c.startedAt, result: c.conclusion || c.state || "" });
+  }
+  const red = [];
+  const pending = [];
+  for (const { name, result } of latest.values()) {
+    if (["SUCCESS", "SKIPPED", "NEUTRAL"].includes(result)) continue;
+    (["", "PENDING", "EXPECTED"].includes(result) ? pending : red).push(name);
+  }
+  return { red, pending };
+}
+
+/**
  * Đánh giá PR theo chính sách. Trả { blockers: string[], needsUser: string[] }.
  * blockers: không merge được dù user duyệt (CI, xung đột…). needsUser: phải hỏi user.
  */
@@ -34,6 +56,9 @@ export function evaluate(pr, policy) {
   const ci = (pr.statusCheckRollup ?? []).find((c) => (c.name ?? c.context) === "ci-ok");
   if (!ci) blockers.push("chưa thấy check ci-ok");
   else if ((ci.conclusion ?? ci.state) !== "SUCCESS") blockers.push(`ci-ok chưa xanh (${ci.status ?? ""} ${ci.conclusion ?? ci.state ?? ""})`.trim());
+  const { red, pending } = otherChecks(pr);
+  if (red.length) blockers.push(`check đỏ: ${red.join(", ")}`);
+  if (pending.length) blockers.push(`check đang chạy: ${pending.join(", ")}`);
 
   const files = pr.files ?? [];
   const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
@@ -58,8 +83,10 @@ export function shouldWait(pr) {
   if (pr.state !== "OPEN" || pr.isDraft || pr.baseRefName !== "main" || pr.mergeable === "CONFLICTING") return false;
   const ci = (pr.statusCheckRollup ?? []).find((c) => (c.name ?? c.context) === "ci-ok");
   const ciDone = Boolean(ci && (ci.conclusion || (ci.state && ci.state !== "PENDING" && ci.state !== "EXPECTED")));
+  const { red, pending } = otherChecks(pr);
+  if (red.length) return false;
   if (!ciDone) return true;
-  return (ci.conclusion || ci.state) === "SUCCESS" && pr.mergeable === "UNKNOWN";
+  return (ci.conclusion || ci.state) === "SUCCESS" && (pending.length > 0 || pr.mergeable === "UNKNOWN");
 }
 
 /**
