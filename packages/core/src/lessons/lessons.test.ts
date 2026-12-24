@@ -88,6 +88,13 @@ describe("parseProposal", () => {
     expect(p.warnings).toEqual(["not allowed: permissions.yaml", "looks like it contains a secret: profile.md"]);
     expect(() => parseProposal("no json here", "shop", targets)).toThrow(/not JSON/);
   });
+
+  it("drops a password by its name or in an address, and keeps a lesson about passwords (T-313)", () => {
+    const pw = "hunter2" + "hunter2"; // fake
+    const propose = (content: string) => parseProposal(JSON.stringify({ summary: "x", edits: [{ file: "profile.md", content }] }), "shop", targets);
+    for (const bad of [`Config: {"password": "${pw}"}`, `DB: postgres://app:${pw}@db.local/shop`]) expect(propose(bad)).toMatchObject({ edits: [], warnings: ["looks like it contains a secret: profile.md"] });
+    expect(propose('Never log `password: getPassword()` or `"password": "Password"`; use Bearer authentication.')).toMatchObject({ edits: [{ file: "profile.md" }], warnings: [] });
+  });
 });
 
 describe("applyLesson", () => {

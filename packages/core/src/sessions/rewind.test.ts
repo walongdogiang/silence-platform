@@ -13,7 +13,7 @@ import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatRecord } from "../store/chatLog.js";
-import { redact, redactBroad } from "../store/redact.js";
+import { redact, redactBefore314, redactBroad } from "../store/redact.js";
 import { cliCut, cutPoint, startsAlike } from "./rewind.js";
 import { turnFiles } from "./turnFiles.js";
 
@@ -86,6 +86,23 @@ describe("startsAlike: a message and its masked copy (T-293)", () => {
       expect(cutPoint([user("u1", OTHER)], 0, copy)).toBeNull();
       expect(cliCut([record], 1, 0, OTHER)).toBe("mismatch");
     }
+  });
+});
+
+describe("startsAlike: a message and its copy from before T-314", () => {
+  const typed = "Use Bearer authentication, not password: getPassword()";
+
+  it.each([
+    ["before T-293", redactBroad(typed), "Use [REDACTED], not [REDACTED]"],
+    ["before T-314", redactBefore314(typed), "Use [REDACTED], not password: getPassword()"],
+    ["before T-293, then copied by a fork before T-314", redactBefore314(redactBroad(typed)), "Use [REDACTED], not [REDACTED]"],
+    ["today", redact(typed), typed],
+  ])("%s", (_when, copy, expected) => {
+    expect(copy).toBe(expected);
+    expect(cutPoint([user("u1", `${typed}\n\n<context from 5ilence>`)], 0, copy)).toEqual({ userUuid: "u1" });
+    const record: ChatRecord = { v: 1, seq: 1, ts: "", type: "user", turn: 1, text: copy, undelivered: true };
+    expect(cliCut([record], 1, 0, typed)).toBeNull();
+    expect(cutPoint([user("u1", "Use Bearer tokens instead")], 0, copy)).toBeNull();
   });
 });
 
