@@ -1,4 +1,5 @@
 // Test cho .githooks/post-merge và post-rewrite: pull thật trong repo tạm, với `pnpm` giả chỉ ghi lại lần gọi.
+// Cuối file: scripts/install-hooks.mjs chỉ cảnh báo khi core.hooksPath không trỏ tới .githooks của repo.
 // Chạy: pnpm test:git-hooks
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -52,7 +53,7 @@ function setup(t, { installExit = 0, installed = true } = {}) {
     const r = run(work, "pull", "-q", ...args);
     return { status: r.status, log: r.stderr, calls: count() };
   };
-  return { up, work, commit, git, pull, count };
+  return { up, work, env, commit, git, pull, count };
 }
 
 for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "apps/studio/package.json"]) {
@@ -129,4 +130,27 @@ test("merge trong worktree phụ: cài ở chính worktree đó", (t) => {
   r.git(r.work, "fetch", "-q");
   r.git(wt, "merge", "-q", "origin/main");
   assert.deepEqual(r.count(), ["install dir=wt gitdir="]);
+});
+
+test("install-hooks: đường dẫn đầy đủ tới .githooks của repo thì im lặng, chỗ khác thì cảnh báo", (t) => {
+  const r = setup(t);
+  r.commit(r.work, ".githooks/pre-push", "#!/bin/sh\n");
+  r.git(r.work, "worktree", "add", "-q", "-b", "task", "../wt");
+  const wt = path.join(r.work, "..", "wt");
+  const script = fileURLToPath(new URL("install-hooks.mjs", import.meta.url));
+  const install = (cwd, hooksPath) => {
+    r.git(r.work, "config", "core.hooksPath", hooksPath);
+    const p = spawnSync(process.execPath, [script], { cwd, env: r.env, encoding: "utf8" });
+    assert.equal(p.status, 0, p.stderr);
+    assert.equal(r.git(r.work, "config", "core.hooksPath").stdout.trim(), hooksPath, "không ghi đè");
+    return p.stderr;
+  };
+  for (const cwd of [r.work, wt]) {
+    assert.equal(install(cwd, path.join(r.work, ".githooks")), "");
+    assert.match(install(cwd, hooks), /có thể không chạy/); // .githooks của repo khác
+    assert.match(install(cwd, path.join(r.work, "missing", ".githooks")), /có thể không chạy/);
+  }
+  assert.equal(install(wt, path.join(wt, ".githooks")), "");
+  rmSync(path.join(r.work, ".githooks"), { recursive: true });
+  assert.match(install(wt, path.join(r.work, ".githooks")), /có thể không chạy/); // thư mục hook đã mất
 });
