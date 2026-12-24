@@ -131,6 +131,82 @@ describe("PermissionCard", () => {
     expect(card(undefined)).toContain("perm-level-danger");
   });
 
+  describe("asked by a rule (T-297)", () => {
+    const ask = (rule: PermissionRisk["rule"], more: Partial<PermissionRisk> = {}, extra: Partial<Perm> = {}) =>
+      card({ tier: "auto", reasons: [], level: "safe", codes: ["READ_CMD"], rule, ...more }, "en", { input: { command: "cat $f" }, ...extra });
+    const plain = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+
+    it("ask rule: full card, the rule and its file, no Always allow, Allow and Deny stay", () => {
+      const out = ask({ text: "Bash(npm install:*)", behavior: "ask", source: "claude-user" });
+      expect(plain(out)).toContain("The rule Bash(npm install:*) in your Claude user settings asks every time.");
+      expect(out).toContain('<code class="perm-rule">Bash(npm install:*)</code>');
+      expect(out).toContain("<h4>Allow running this command?</h4>");
+      expect(out).not.toContain("perm-compact");
+      expect(out).not.toContain("perm-caret");
+      expect(out).toContain("Allow<kbd>Enter</kbd></button>");
+      expect(out).toContain("Deny<kbd>Esc</kbd></button>");
+      expect(out.indexOf("perm-rule")).toBeLessThan(out.indexOf("lucide-info"));
+    });
+
+    it.each(["deny", "ask"] as const)("file not sure, %s rule: says it may touch a file of the rule", (behavior) => {
+      const out = plain(ask({ text: "Read(.env)", behavior, source: "repo", unsure: true }));
+      expect(out).toContain(`This command may touch a file covered by the ${behavior} rule Read(.env) in this repo's .claude/settings.json. 5ilence cannot tell for sure from the command's text, so it asks every time.`);
+    });
+
+    it("every source names a file, and none says whose rule it is", () => {
+      const files = {
+        user: "5ilence's permissions.yaml",
+        project: "5ilence's permissions.yaml for this project",
+        repo: "this repo's .claude/settings.json",
+        "claude-user": "your Claude user settings",
+        "claude-local": "this project's .claude/settings.local.json",
+      } as const;
+      for (const [source, file] of Object.entries(files)) {
+        const out = plain(ask({ text: "Bash(npm:*)", behavior: "ask", source: source as keyof typeof files }));
+        expect(out).toContain(`The rule Bash(npm:*) in ${file} asks every time.`);
+        expect(out).not.toContain("our rule");
+      }
+    });
+
+    it("a green call that leaves a trace (tier logged): the rule comes first too", () => {
+      const out = ask({ text: "Bash(npm test:*)", behavior: "ask", source: "user" }, { tier: "logged", codes: ["BUILD_TEST"] });
+      expect(out).toContain("<h4>Allow running this command?</h4>");
+      expect(out.indexOf("perm-rule")).toBeLessThan(out.indexOf("lucide-info"));
+    });
+
+    it.each([
+      ["PKG_INSTALL", "Install a package"],
+      ["FS_DELETE", "Delete files"],
+    ])("a yellow call that asks on its own (%s) keeps its heading and first reason, the rule comes after", (code, title) => {
+      const out = ask({ text: "Bash", behavior: "ask", source: "repo" }, { tier: "ask", level: "caution", codes: [code] });
+      expect(out).toContain(`<h4>${title}</h4>`);
+      expect(out.indexOf("perm-rule")).toBeGreaterThan(out.indexOf("lucide-info"));
+      expect(out).not.toContain("perm-caret");
+    });
+
+    it("red card: the danger stays the heading and the first reason, the rule comes after", () => {
+      const out = card({ ...red, rule: { text: "Bash(git push:*)", behavior: "ask", source: "user" } });
+      expect(out).toContain("<h4>Push straight to the main branch</h4>");
+      expect(out.indexOf("perm-rule")).toBeGreaterThan(out.indexOf("lucide-info"));
+      expect(out).toContain(">Allow</button>");
+    });
+
+    it("a file card keeps its preview and heading", () => {
+      const out = ask({ text: "Edit(src/**)", behavior: "ask", source: "repo" }, { tier: "logged", codes: ["WRITE_WS"] }, { name: "Write", input: {}, preview: { path: "src/a.ts", before: "", after: "x\n" } });
+      expect(out).toContain("<h4>Allow creating a.ts?</h4>");
+      expect(out).toContain("diff-row add");
+      expect(out).toContain('<code class="perm-rule">Edit(src/**)</code>');
+    });
+
+    it("rule text is plain text: markup escaped, hidden characters boxed, placeholders left alone, no tooltip", () => {
+      const out = ask({ text: "Read(<b>safe</b>\u202e{file}{rule})", behavior: "deny", source: "repo", unsure: true });
+      expect(out).toContain("Read(&lt;b&gt;safe&lt;/b&gt;");
+      expect(out).toContain('data-code="U+202E"');
+      expect(out).toContain("{file}{rule})</code>");
+      expect(out).not.toMatch(/title="[^"]*safe/);
+    });
+  });
+
   it("marks the flagged segment of the real command, with the reason as tooltip", () => {
     const out = card(red);
     expect(out).toContain('<mark class="perm-mark perm-mark-danger" title="Push straight to the main branch">git push origin main</mark>');

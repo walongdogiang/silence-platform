@@ -215,6 +215,19 @@ export type SetPermissionParams = { session_id: string; permission: PermissionMo
 
 export type RiskTier = "auto" | "logged" | "ask" | "block";
 export type RiskReason = { code: string; title: string; detail: string };
+/**
+ * The rule that asks (T-297): an ask rule that matches, or a rule with a path when the shell command does not say
+ * for sure which file it uses (`unsure`; `behavior` is then what the file says, ask or deny). It is matched before
+ * every allow rule, so the card has no `allow_rule`. `text` is copied from the settings file `source`, which the
+ * repo may have written: show it as plain text, never as a sign that the call is safe.
+ */
+export type PermissionRule = {
+  text: string;
+  behavior: "ask" | "deny";
+  /** `repo`: `.claude/settings.json`; `claude-local`: `.claude/settings.local.json` (the repo's too when git tracks it). */
+  source: "user" | "project" | "repo" | "claude-user" | "claude-local";
+  unsure?: true;
+};
 /** Why the core asks: tier + reason codes; `pattern` is what "remember" stores (e.g. `npm install *`). */
 export type PermissionRisk = {
   tier: RiskTier;
@@ -228,8 +241,11 @@ export type PermissionRisk = {
   source?: "agent" | "subagent" | "delegate" | "verify" | "hook";
   tainted?: boolean;
   mode?: CorePermissionMode;
+  /** Absent when "Always allow" would change nothing: red calls, `never_remember` codes, a `rule` below. */
   allow_rule?: string;
   deny_rule?: string;
+  /** Only when a rule asks. With `unsure`, `level` is at least `caution`, whatever `tier` says. */
+  rule?: PermissionRule;
   countdown_s?: number;
 };
 

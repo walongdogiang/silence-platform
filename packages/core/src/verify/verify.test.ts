@@ -99,11 +99,12 @@ describe("changedSince", () => {
 
 describe("verify after a turn", () => {
   /** Fake backend: each send ends a turn; the first one "edits" a.txt. */
-  async function setup(opts: { permission?: string; unattended?: boolean; userVerify?: string; repoVerify?: string }) {
+  async function setup(opts: { permission?: string; unattended?: boolean; userVerify?: string; repoVerify?: string; userRules?: string }) {
     const home = tmp("v-home-");
     const ws = tmp("v-ws-");
     if (opts.userVerify) write(home, `projects/${path.basename(ws)}/verify.yaml`, opts.userVerify);
     if (opts.repoVerify) write(ws, ".silence/verify.yaml", opts.repoVerify);
+    if (opts.userRules) write(home, "permissions.yaml", opts.userRules);
     const sent: UserMessage[] = [];
     const calls = { interrupt: 0 };
     let hooks: BackendHooks | undefined;
@@ -243,6 +244,16 @@ describe("verify after a turn", () => {
     await t.until(() => t.events.some((e) => e.type === "done"));
     expect(t.events.some((e) => e.type === "permission")).toBe(false);
     expect(t.events.find((e) => e.type === "verify")).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("an ask rule that matches a verify command is not why it asks: no rule on the card, Always allow stays (T-297)", async () => {
+    const cmd = node("console.log('repo')");
+    const t = await setup({ repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(cmd)}\n`, userRules: "ask:\n  - Bash\n" });
+    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+    await t.until(() => t.events.some((e) => e.type === "permission"));
+    const card = t.events.find((e) => e.type === "permission") as { risk: Record<string, unknown> };
+    expect(card.risk).toMatchObject({ source: "verify", allow_rule: cmd });
+    expect(card.risk).not.toHaveProperty("rule");
   }, 60_000);
 
   it("unattended: an unapproved repo command is skipped, not run", async () => {

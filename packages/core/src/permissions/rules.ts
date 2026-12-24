@@ -35,6 +35,10 @@ export interface Rule {
   text: string;
   /** Set by `matchRules` on what it returns: the command may touch a file of this rule, its text does not say which file (T-295). It asks. */
   unsure?: true;
+  /** Set together with `unsure`, whose `behavior` is always ask: what the rule says in its file (T-297). */
+  written?: RuleBehavior;
+  /** Set by `matchRules` on an ask rule: a deny rule that is not sure (`unsure`) covers the call too. The card names that one (T-297). */
+  maybeDeny?: Rule;
 }
 
 /** `Bash(npm test:*)` → tool + specifier; null when it is not a rule. */
@@ -413,15 +417,19 @@ export interface RuleSet {
   errors: string[];
 }
 
-/** First matching rule by precedence: deny, then ask, then allow. A deny rule that covers the call but not surely comes back as an ask rule. */
+/**
+ * First matching rule by precedence: deny, then ask, then allow. A deny rule that covers the call but not surely comes back as an
+ * ask rule; when an ask rule surely matches, that one comes back, with the deny rule in `maybeDeny`.
+ */
 export function matchRules(set: RuleSet, call: ToolCall): Rule | null {
   let unsure: Rule | null = null;
+  const asks = (r: Rule): Rule => ({ ...r, behavior: "ask", unsure: true, written: r.behavior });
   for (const b of ["deny", "ask", "allow"] as const) {
-    if (b === "allow" && unsure) return { ...unsure, behavior: "ask", unsure: true };
+    if (b === "allow" && unsure) return asks(unsure);
     for (const r of set.rules) {
       if (r.behavior !== b) continue;
       const m = covers(r, call);
-      if (m === true) return r;
+      if (m === true) return b === "ask" && unsure?.behavior === "deny" ? { ...r, maybeDeny: asks(unsure) } : r;
       if (m === "unsure") unsure ??= r;
     }
   }
