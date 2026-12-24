@@ -52,6 +52,7 @@ Mã tiếp theo: T-312
 
 
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
+- T-311 Test `packages/core/src/jobs/runner.test.ts` ("one job at a time > in this core") lúc đỏ lúc xanh trên CI: đỏ ở lượt đầu của PR #480 (run 51537818001, attempt 1), chạy lại cùng commit thì xanh, ở máy xanh 3/3. Dòng 312: `discard` việc đang chạy phải bị từ chối `busy` nhưng lại được nhận, dù `check` ngay trước đó còn báo `busy`. Nghi (chưa tái hiện): việc đang ở trạng thái chờ (`rec.wait`) nên `discard` được phép, hoặc lượt chạy vừa kết thúc sớm trên máy chậm (`discard` trong `jobs/runner.ts`). Tìm nguyên nhân trước, vì có thể là lỗi thật bỏ mất việc đang chạy; không nới test để lấy xanh. Phát sinh T-308 · model: opus
 ## Later
 
 - T-284 [kit] Sổ chủ thư mục (`scripts/todo-claims.mjs`) có mục ghi là `.` nên hook tưởng mọi thư mục ngoài repo thuộc chat đó và chặn `git reset`, `git commit` ở đó: ghi đường dẫn tuyệt đối, bỏ qua mục không tuyệt đối. Phát sinh T-280.3 · model: sonnet
@@ -103,7 +104,6 @@ Mã tiếp theo: T-312
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file, file bị xoá, file vừa được tạo trong lúc thẻ chờ): trong `packages/core`, đặt `SILENCE_LIVE_CHANGED=agy` rồi `pnpm exec vitest run src/sessions/changedWhileAsking.live.test.ts`; hỏng thì sửa. Phần chặn ở lõi đã có test. Phát sinh T-274 · model: sonnet
 - T-293 Nhật ký chat và hồ sơ việc vắng mặt trên đĩa bỏ sót các dạng bí mật hay gặp: `"password": "…"`, `AWS_SECRET_ACCESS_KEY=…`, `postgres://user:pass@…` (`packages/core/src/store/redact.ts`). Bộ che cho điện thoại đã có mẫu rộng hơn (`WIDER` trong `jobs/phone.ts`); cân nhắc che nhầm và mốc rewind (so chữ đã che, `sessions/rewind.ts`) trước khi dùng chung. Phát sinh T-280.10, user chọn 2026-12-23 · model: opus
-- T-311 Test `packages/core/src/jobs/runner.test.ts` ("one job at a time > in this core") lúc đỏ lúc xanh trên CI: đỏ ở lượt đầu của PR #480 (run 51537818001, attempt 1), chạy lại cùng commit thì xanh, ở máy xanh 3/3. Dòng 312: `discard` việc đang chạy phải bị từ chối `busy` nhưng lại được nhận, dù `check` ngay trước đó còn báo `busy`. Nghi (chưa tái hiện): việc đang ở trạng thái chờ (`rec.wait`) nên `discard` được phép, hoặc lượt chạy vừa kết thúc sớm trên máy chậm (`discard` trong `jobs/runner.ts`). Tìm nguyên nhân trước, vì có thể là lỗi thật bỏ mất việc đang chạy; không nới test để lấy xanh. Phát sinh T-308 · model: opus
 
 ## Ideas
 
