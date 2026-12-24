@@ -41,9 +41,9 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 
 | Mã | Ví dụ | Tác động user cần biết |
 | --- | --- | --- |
-| `PKG_INSTALL` | `npm install x`, `npm ci`, `pnpm add`, `bun add/install/remove/update`, `pip install`, `python -m pip install` (T-303), `uv add`, `cargo add/install`, `go get`, `winget`, `choco`, `scoop`, `Install-Module` | Mạng, chạy install script, sửa lock file và thư mục dependency |
-| `PKG_EXEC` | `npx …`, `pnpm dlx`, `bunx`, `bun x`, `bun create`, `uvx`, `npm exec` | Tải package rồi chạy ngay |
-| `PKG_PUBLISH` | `npm/pnpm/yarn/bun publish`, `cargo publish`, `twine upload`, `poetry/uv publish`, `dotnet nuget push`, `gem push` | Đẩy lên registry công khai, không thu hồi được hoàn toàn. Không bao giờ nhớ được (`never_remember`) |
+| `PKG_INSTALL` | `npm install x`, `npm ci`, `pnpm add`, `bun add/install/remove/update`, `deno add/install/remove/update/upgrade` (T-316), `pip install/download`, `python -m pip install` (T-303), `uv add/sync`, `poetry add/install`, `cargo add/install`, `go get`, `winget`, `choco`, `scoop`, `Install-Module` | Mạng, chạy install script, sửa lock file và thư mục dependency |
+| `PKG_EXEC` | `npx …`, `pnpm dlx`, `bunx`, `bun x`, `bun create`, `uvx`, `npm exec`, `npm create`, `yarn dlx`, `deno x`, `deno run https://…`, `deno run npm:…` (T-316) | Tải package rồi chạy ngay |
+| `PKG_PUBLISH` | `npm/pnpm/yarn/bun publish`, `cargo publish`, `twine upload`, `poetry/uv publish`, `deno publish`, `deno deploy`, `dotnet nuget push`, `gem push` | Đẩy lên registry công khai, không thu hồi được hoàn toàn. Không bao giờ nhớ được (`never_remember`) |
 | `NET_ACCESS` | `curl`, `Invoke-WebRequest`, `Invoke-RestMethod`, `ssh`, `scp`, `nc`, `ping`, `Test-NetConnection` | Kết nối ra ngoài máy; cho chạy là taint chat, trừ khi mọi URL là `localhost` / `127.0.0.1` / `::1` (T-203, [permissions.md](permissions.md) → Taint) |
 | `GIT_NETWORK` | `git push/pull/fetch/clone/submodule`, `npm publish` | Đổi hoặc lấy dữ liệu từ remote |
 | `GIT_COMMIT` | `git commit/merge/tag/cherry-pick/revert/config` | Ghi lịch sử. Repo yêu cầu hỏi trước khi commit |
@@ -73,7 +73,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | --- | --- | --- |
 | `WRITE_WS` | `write`/`edit` trong workspace; `New-Item`, `Set-Content`, `Copy-Item`, `Move-Item`, `> file` trong workspace; lệnh đọc có ghi file: `sort -o f`, `uniq a f`, `tree -o f`, `find -fprint f`, `git diff --output=f`, `Get-Item a \| ForEach-Object Delete` (T-315) | Có DiffCard và checkpoint để Restore |
 | `BUILD_TEST` | `cargo test/check/build/clippy/fmt/run`, `npm test`, `npm run …`, `pnpm test`, `pytest`, `python -m pytest`, `go test/build/vet`, `dotnet test/build`, `tsc`, `vitest`, `jest`, `eslint`, `prettier`, `ruff`, `mypy`, `make` | Lệnh của dự án, trong workspace. Sau khi có sandbox mạng sẽ chạy offline |
-| `RUN_SCRIPT` | `python calc.py`, `node scripts/check.mjs`, `bun run dev` (script của `package.json`; `bun run <chương trình>` xét lệnh bên trong, T-303), `.\tools\x.ps1` (file trong workspace; tên có gạch chéo mà không chắc là file thì `UNKNOWN_COMMAND`, T-285) | Script trong repo, user xem được |
+| `RUN_SCRIPT` | `python calc.py`, `node scripts/check.mjs`, `bun run dev` (script của `package.json`; `bun run <chương trình>` xét lệnh bên trong, T-303), `deno run x.ts`, `deno task build`, `.\tools\x.ps1` (file trong workspace; tên có gạch chéo mà không chắc là file thì `UNKNOWN_COMMAND`, T-285) | Script trong repo, user xem được |
 | `GIT_LOCAL` | `git add`, `git stash`, `git switch`, `git checkout -b`, `git mv` | Cục bộ, đảo ngược được |
 | `LOCAL_HTTP` | `http_check` tới `localhost`, `127.0.0.1`, `::1` (redirect ra ngoài bị chặn, không proxy) | Chỉ chạm app của chính user trên máy này; không gây taint. Ask/Review chỉ cho GET/HEAD/OPTIONS |
 | `LOCAL_BROWSER` | `browser_open` tới origin loopback đã cho chạy trong chat; `browser_act` (bấm, gõ, chọn) trên trang đó | Trình duyệt headless, profile tạm không cookie; chỉ chạm app của chính user. Ask/Plan không có công cụ trình duyệt (T-152.1) |
@@ -104,7 +104,7 @@ Không ai trả lời thẻ, nên mỗi mã có thêm một hàng trong `default
 - Lệnh trong mọi `sh -c` được đọc thêm theo ngoặc và cờ POSIX, chỉ để nâng tầng (T-265): `sh -ec "rm -rf /c"`, `bash.exe -x -c "rm -rf /c"`, `bash -lc r'm -rf /c'` là `FS_DELETE_SYSTEM`; `sh -ec` không có chuỗi là `INLINE_CODE`.
 - Lệnh gõ trần cũng được đọc thêm theo cách của POSIX, PowerShell và `cmd /c`, chỉ để nâng tầng (T-266): `echo a\"; rm -rf /c; echo a\"`, `r\m -rf /c`, `{rm,-rf,/c}` là `FS_DELETE_SYSTEM`; `g\it push --force` là `GIT_DESTRUCTIVE`.
 - ``echo "`date`"; rm -rf /`` được đọc thêm theo backtick của bash, chỉ để nâng tầng (T-296): `FS_DELETE_SYSTEM`. Chuỗi PowerShell thật (``"a`nb`nc"``) giữ tầng cũ.
-- `bun run <chương trình> …` và `python -m <công cụ gói> …` được xét thêm lệnh bên trong, chỉ để nâng tầng (T-303): `bun run rm -rf /c` là `FS_DELETE_SYSTEM`.
+- `bun run <chương trình> …` và `python -m <công cụ gói> …` được xét thêm lệnh bên trong, chỉ để nâng tầng (T-303): `bun run rm -rf /c` là `FS_DELETE_SYSTEM`. Luật allow chỉ phủ `PKG_INSTALL` / `PKG_EXEC` nằm bên trong khi nó viết rõ lệnh đó (T-316).
 - `git` được bóc option toàn cục (`-C dir`, `-c k=v`, `--git-dir`, `--work-tree`…) trước khi khớp luật, nên `git -C dir push` được xét như `git push` (`classify.ts::gitGlobals`); khoá `-c` có thể chạy chương trình thì hỏi (T-304).
 - Mỗi tham số trông như đường dẫn đều được xét: ngoài workspace, secrets, policy file.
 - Nhớ quyền: chỉ lệnh đơn có mẫu, theo đúng chữ đã gõ (`npm install *`, `ls *`, `git -C sub status *`; T-290); mã trong `never_remember` luôn hỏi lại; tầng 3 không bao giờ được nhớ.

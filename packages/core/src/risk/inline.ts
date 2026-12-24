@@ -125,8 +125,12 @@ function bunCode(words: string[]): boolean {
 /** Places that are looked at for the name of what bun or `python -m` starts. The functions below return one more when there are more. */
 export const MAX_NAMES = 4;
 
-/** Each place in `bun …` where its subcommand may be, with the words from there on: `bun --cwd x add y` → `x add y`, `add y`. */
-export const bunCommands = (toks: string[]): string[][] => subcommands(toks.slice(1)).slice(0, MAX_NAMES + 1).map((i) => toks.slice(i + 1));
+/** Each place in `bun …` or `deno …` where its subcommand may be, with the words from there on: `bun --cwd x add y` → `x add y`, `add y`. */
+export const runtimeCommands = (toks: string[]): string[][] =>
+  subcommands(toks.slice(1), programName(toks[0] ?? "") === "deno" ? DENO_FLAG : undefined).slice(0, MAX_NAMES + 1).map((i) => toks.slice(i + 1));
+
+/** The same for any other program, whose options are not known: only the places after an option that may take the word before (`npm --prefix sub install x` → `install x`). */
+export const optionValues = (toks: string[]): string[][] => subcommands(toks.slice(1)).slice(1, MAX_NAMES + 2).map((i) => toks.slice(i + 1));
 
 /** Options of `bun run` that take the next word, whatever it looks like (bun 1.4.5). After one that is not here, the word may be the name or a value. */
 const BUN_RUN_VALUE = /^(?:-r|-F|--(?:filter|preload|require|import|cwd|env-file|port|title|shell|install|elide-lines))$/;
@@ -217,6 +221,40 @@ function denoCode(words: string[]): boolean {
   if (words[at] === "repl") return rest.some((w) => w.startsWith("--eval"));
   const script = subcommands(rest, DENO_FLAG).at(-1) ?? rest.length - 1;
   return rest.slice(0, script + 1).some((w) => isDataUrl(w) || (words[at] === "run" && isUnsure(w)));
+}
+
+/** Code that deno fetches: `https://…`, `npm:x`, `jsr:@a/b`. The URL parser skips blanks and control characters around it. */
+const REMOTE = /^(?:https?|npm|jsr):/i;
+const isRemote = (w: string) => REMOTE.test(w.replace(/[\0-\x20]+/g, ""));
+/** Options of deno whose value is loaded as code or says where code comes from. */
+const DENO_LOADS = /^(?:--(?:import-map|preload|import|require|config)|-c)=/;
+/** As `DENO_FLAG`, and those that take a value only with `=`; for places of addresses alone, where a word too many would be a script's data. */
+const DENO_ALONE = /^(?:-[AqrRWNESIPh]+(?:=.*)?|--(?:allow|deny|unstable|reload|quiet|cached-only|frozen|env-file|vendor|node-modules-dir|watch|check|inspect)\b.*)$/;
+
+/**
+ * Where in `deno …` the addresses stand that it loads code from (T-316): the script of `deno run|serve|compile` and of a bare `deno <script>`,
+ * every file of `deno test|bench|cache|…`, the value of an option such as `--import-map=`. Not the arguments of the script or of a task.
+ */
+export function denoRemote(toks: string[]): number[] {
+  if (programName(toks[0] ?? "") !== "deno") return [];
+  const words = toks.slice(1);
+  const subs = subcommands(words, DENO_ALONE);
+  const files = subs.find((i) => /^(?:test|bench|cache|check|bundle|doc|info)$/.test(words[i]!));
+  const script = subs.find((i) => /^(?:run|serve|compile)$/.test(words[i]!));
+  const dashes = words.indexOf("--");
+  let named = subs;
+  let end = (subs.at(-1) ?? words.length - 1) + 1;
+  if (files !== undefined && (script === undefined || files < script)) {
+    end = dashes > files ? dashes : words.length;
+    named = [...words.keys()].slice(files + 1, end).filter((i) => !words[i]!.startsWith("-"));
+  } else if (script !== undefined) {
+    named = subcommands(words.slice(script + 1), DENO_ALONE).map((i) => i + script + 1);
+    end = (named.at(-1) ?? words.length - 1) + 1;
+  }
+  const option = (w: string) => DENO_LOADS.test(w) && isRemote(w.slice(w.indexOf("=") + 1));
+  // `--location https://x` only says what the script sees as its address.
+  const at = [...named.filter((i) => isRemote(words[i]!) && words[i - 1] !== "--location"), ...[...words.keys()].slice(0, end).filter((i) => option(words[i]!))];
+  return at.map((i) => i + 1).sort((a, b) => a - b);
 }
 
 /** `python -m timeit '…'`, also behind a module that runs it; `python -m pdb '-cp x'`. `words`: the module and its arguments. */
