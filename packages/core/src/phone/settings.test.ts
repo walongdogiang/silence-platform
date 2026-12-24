@@ -158,11 +158,31 @@ describe("the PIN (T-280.14)", () => {
     expect(await s.tryPin(WRONG), "the try that went well does not count").toEqual({ code: "pin_wrong", left: 4 });
   });
 
+  it("is forgotten when it is removed, locked or not, and nothing else is (T-319)", async () => {
+    for (const locked of [false, true]) {
+      const { dir, s } = await withPin();
+      await s.setChats(false);
+      const p = await s.allow(repoWith({ "a.txt": "1\n" }));
+      for (let i = 0; i < (locked ? 5 : 2); i++) await s.tryPin(WRONG);
+      expect((await s.view()).pin).toBe(locked ? "locked" : "set");
+      await s.removePin();
+      expect(JSON.parse(readFileSync(file(dir), "utf8")), "no salt, no hash, no count").toEqual({ projects: [p], chats: false });
+      for (const x of [s, new PhoneSettings(dir)]) {
+        for (const pin of [PIN, WRONG, "", undefined]) expect(await x.tryPin(pin)).toEqual({ code: "pin_missing" });
+        expect(await x.view()).toMatchObject({ projects: [{ id: p.id }], chats: false, pin: "none" });
+      }
+      await s.removePin();
+      await s.setPin(PIN);
+      expect(await s.tryPin(WRONG), "counts from the start").toEqual({ code: "pin_wrong", left: 4 });
+    }
+  });
+
   it("goes with a reset of the broken file", async () => {
     const dir = data();
     writeFileSync(file(dir), "{");
     const s = new PhoneSettings(dir);
     await expect(s.setPin(PIN)).rejects.toThrow("Reset them first");
+    await expect(s.removePin()).rejects.toThrow("Reset them first");
     expect(await s.tryPin(PIN)).toEqual({ code: "pin_missing" });
     await s.reset();
     await s.setPin(PIN);

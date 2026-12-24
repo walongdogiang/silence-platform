@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { PairingQr } from "./PairingQr";
 import { SettingRow, Switch } from "./SettingRow";
 
@@ -244,19 +245,26 @@ function PhoneMayDo({ workspace }: { workspace: string }) {
   );
 }
 
+/** What became of it is the last line of a tall row, often below the edge of Settings. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 /** The PIN is readable while it is typed: this is the user's own computer, and a slip would only show on the phone. */
 function PhonePin({ state, onSet }: { state: PhoneMay["pin"]; onSet: (may: PhoneMay) => void }) {
   const t = useT();
   const [pin, setPin] = useState("");
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const save = async () => {
+  const [asking, setAsking] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const change = async (params: { pin: string } | { remove_pin: true }) => {
     setBusy(true);
     setSaid(null);
     try {
-      onSet((await window.silence.rpc("phone.set", { pin })) as PhoneMay);
+      onSet((await window.silence.rpc("phone.set", params)) as PhoneMay);
       setPin("");
-      setSaid({ ok: true, text: t("phone.pin.saved") });
+      setSaid({ ok: true, text: t("pin" in params ? "phone.pin.saved" : "phone.pin.removed") });
+      // Its button is gone with the PIN, and Esc needs the focus inside Settings.
+      if ("remove_pin" in params) field.current?.focus();
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       setSaid({ ok: false, text: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` });
@@ -271,7 +279,7 @@ function PhonePin({ state, onSet }: { state: PhoneMay["pin"]; onSet: (may: Phone
         <>
           {t("phone.pin.desc")} <span role={state === "locked" ? "alert" : undefined}>{t(`phone.pin.${state}`)}</span>
           {said ? (
-            <div role={said.ok ? "status" : "alert"} className={said.ok ? undefined : "phone-pin-bad"}>
+            <div ref={intoView} role={said.ok ? "status" : "alert"} className={said.ok ? undefined : "phone-pin-bad"}>
               {said.text}
             </div>
           ) : null}
@@ -282,14 +290,31 @@ function PhonePin({ state, onSet }: { state: PhoneMay["pin"]; onSet: (may: Phone
         className="phone-pin"
         onSubmit={(e) => {
           e.preventDefault();
-          if (pin.length >= 6 && !busy) void save();
+          if (pin.length >= 6 && !busy) void change({ pin });
         }}
       >
-        <input className="set-input" inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={12} aria-label={t("phone.pin")} placeholder={t("phone.pin.hint")} value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))} />
+        <input ref={field} className="set-input" inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={12} aria-label={t("phone.pin")} placeholder={t("phone.pin.hint")} value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))} />
         <button type="submit" className="btn-light" disabled={busy || pin.length < 6}>
           {t(state === "none" ? "phone.pin.do" : "phone.pin.change")}
         </button>
+        {state === "none" ? null : (
+          <button type="button" className="btn-light danger" onClick={() => !busy && setAsking(true)}>
+            {t("phone.pin.remove")}
+          </button>
+        )}
       </form>
+      {asking ? (
+        <ConfirmDialog
+          title={t("phone.pin.remove.title")}
+          body={t("phone.pin.remove.body")}
+          confirmLabel={t("phone.pin.remove.do")}
+          danger
+          onResult={(ok) => {
+            setAsking(false);
+            if (ok) void change({ remove_pin: true });
+          }}
+        />
+      ) : null}
     </SettingRow>
   );
 }

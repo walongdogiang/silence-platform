@@ -667,12 +667,12 @@ export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; go
 
 // ---- What the phone may do (0.1.35, T-280.7): `phone.settings`, `phone.set`, local clients only ----
 
-/** `pin` (0.1.36): what the phone needs to push a result; `locked` after 5 wrong tries, until a new one is set. */
+/** `pin` (0.1.36): what the phone needs to push a result; `locked` after 5 wrong tries, until a new one is set or it is removed. */
 export type PhonePinState = "none" | "set" | "locked";
 /** `chats`: the phone may write in chats that are open in Studio. `broken`: the file cannot be read, so nothing is allowed until it can be or `reset`. */
 export type PhoneSettingsResult = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; pin: PhonePinState; broken?: true };
-/** `allow`: a folder of the project (one line for each repository); `remove`: the `id` of a line; `pin`: 6 to 12 digits, not `111111` or `123456`. Answers with `PhoneSettingsResult`. */
-export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string; reset?: true; pin?: string };
+/** `allow`: a folder of the project (one line for each repository); `remove`: the `id` of a line; `pin`: 6 to 12 digits, not `111111` or `123456`; `remove_pin` (T-319): forget it, its lock too. Answers with `PhoneSettingsResult`. */
+export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string; reset?: true; pin?: string; remove_pin?: true };
 
 // ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
 // Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.

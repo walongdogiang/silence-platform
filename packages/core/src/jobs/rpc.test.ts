@@ -212,6 +212,12 @@ describe("job.*", () => {
     next.server.attach(b);
     const studio = new RpcClient(a);
     expect(await studio.call("phone.settings")).toMatchObject({ pin: "locked" });
+    // Removed (T-319), in Studio only: the lock is gone with it, but the way to GitHub stays shut until there is a new one.
+    await expect(phone.call("phone.set", { remove_pin: true })).rejects.toMatchObject({ code: -32011 });
+    expect(await studio.call("phone.settings")).toMatchObject({ pin: "locked" });
+    expect(await studio.call("phone.set", { remove_pin: true })).toMatchObject({ pin: "none", projects: [{}] });
+    expect(await no(push())).toEqual({ code: "pin_missing" });
+    expect(await phone.call("job.push_check", { id })).toMatchObject({ pin: "none" });
     await studio.call("phone.set", { pin: PIN });
     expect(Object.keys(hub!.heads())).toEqual(["refs/heads/main"]);
 
@@ -231,6 +237,7 @@ describe("job.*", () => {
     const pins = audit.split("\n").filter((l) => l.includes('"phone.pin"')).map((l) => (JSON.parse(l) as { detail: unknown }).detail);
     expect(pins, "one line for each wrong try, none for a locked one").toEqual([{ result: "wrong", left: 4 }, ...[4, 3, 2, 1].map((left) => ({ result: "wrong", left })), { result: "locked" }, { result: "wrong", left: 4 }]);
     expect(audit).toContain('"kind":"remote","detail":{"method":"job.push"');
+    expect(audit).toContain('"kind":"phone.set","detail":{"remove_pin":true}');
     for (const file of ["audit.jsonl", "phone.json", `jobs/${id}/job.json`, `jobs/${id}/events.jsonl`]) for (const pin of [PIN, WRONG]) expect(readFileSync(path.join(f.dataDir, file), "utf8"), file).not.toContain(pin);
     await next.jobs.shutdown();
   });
@@ -260,6 +267,9 @@ describe("job.*", () => {
 
     const { projects } = await client.call<{ projects: Array<{ id: string }> }>("phone.set", { allow: root });
     const project = projects[0]!.id;
+    // A PIN that was set and removed (T-319) takes nothing of what follows.
+    await client.call("phone.set", { pin: "314159" });
+    expect(await client.call("phone.set", { remove_pin: true })).toEqual({ projects, chats: true, pin: "none" });
     expect(await phone.call("job.projects")).toEqual({ projects: [{ id: project, name: path.basename(root), model: "opus", effort: "low" }] });
     writeFileSync(path.join(root, "a.txt"), "mine\n");
     const check = await phone.call("job.check", { project });
