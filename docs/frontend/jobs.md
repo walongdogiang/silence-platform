@@ -1,5 +1,5 @@
 ---
-description: Trang Away jobs (T-280.9) — giao việc vắng mặt, xem tiến độ, chờ hạn mức, làm tiếp việc tạm dừng, dừng, đọc kết quả theo từng file, lấy về bằng nhánh, bỏ việc; giữ máy thức, câu hỏi khi thoát.
+description: Trang Away jobs (T-280.9) — giao việc vắng mặt, xem tiến độ, chờ hạn mức hay mạng, làm tiếp việc tạm dừng, dừng, đọc kết quả từng file, lấy về bằng nhánh, bỏ việc; giữ máy thức, câu hỏi khi thoát.
 type: spec
 code:
   - apps/studio/src/renderer/components/jobs
@@ -31,9 +31,11 @@ Tên bước, giao từ lúc nào ("started 1h 05m ago", tính cả lúc chờ),
 
 **Hết hạn mức của Claude** (T-280.4): việc vẫn là đang chạy, trạng thái **Usage limit reached** với biểu tượng đứng yên. Khung vàng nói giờ hạn mức có lại, hoặc giờ 5ilence thử lại khi Claude không báo (`jobs.ts` → `waitText`; khác ngày thì có thêm ngày). Hạn mức có lại muộn hơn 8 giờ được chờ thì nói cả hai giờ, vì 5ilence vẫn thử mỗi giờ.
 
+**Mất mạng, hoặc Claude quá tải hay không trả lời** (T-280.11): cũng là chờ, với trạng thái **No connection** hoặc **Claude is overloaded** (`wait.why`; không có = hạn mức). Khung vàng nói giờ thử lại, 15 phút một lần. Chung hạn 8 giờ với chờ hạn mức. Lúc đang thử thì trạng thái là **Getting ready**, **AI is working**: Claude tự thử vài phút rồi mới chịu thua, nên khung vàng có thể hiện lại.
+
 ## Việc tạm dừng (T-280.4)
 
-`needs_you` kèm `paused`: hạn mức không có lại sau 8 giờ chờ, hết đăng nhập Claude trong sandbox, lõi khởi động lại lần hai, hoặc không mở lại được hội thoại. File và hội thoại còn trong sandbox nên việc khác chưa giao được.
+`needs_you` kèm `paused`: hạn mức, mạng hay Claude không có lại sau 8 giờ chờ, hết đăng nhập Claude trong sandbox, lõi khởi động lại lần hai, hoặc không mở lại được hội thoại. File và hội thoại còn trong sandbox nên việc khác chưa giao được.
 
 - Khung trên cùng: vì sao dừng, và làm tiếp được. Dưới nó là phần đã làm được, như một kết quả chưa xong.
 - **Continue** (`job.resume`): làm tiếp trong đúng hội thoại cũ; hạn 8 giờ chờ và lần tự làm tiếp tính lại từ đầu, 4 giờ làm thì không. Hết đăng nhập thì phải đăng nhập lại trong sandbox trước; chưa có nút, chạy `node native/sandbox/trial/cli.mjs claude auth login` (T-286).
@@ -57,7 +59,7 @@ Thứ tự: câu kết luận (mỗi `reason` một câu, `jobs.ts` → `jobHead
 
 ## Phần ở main
 
-- **Giữ máy thức** (`jobWatch.ts`): một `powerSaveBlocker` riêng từ lúc có việc chạy tới lúc hết, kể cả lúc chờ hạn mức (việc tạm dừng thì không), không theo tuỳ chọn "Keep the computer awake" (tuỳ chọn đó cho chat) và không cần trang đang mở. Màn hình vẫn tắt được.
+- **Giữ máy thức** (`jobWatch.ts`): một `powerSaveBlocker` riêng từ lúc có việc chạy tới lúc hết, kể cả lúc chờ hạn mức hay chờ mạng (việc tạm dừng thì không), không theo tuỳ chọn "Keep the computer awake" (tuỳ chọn đó cho chat) và không cần trang đang mở. Màn hình vẫn tắt được.
 - **Thoát** (`tray.ts` → `quitPrompt`): `session.running` trả `{ count, jobs }`; câu hỏi gọi việc là "an away job" và nói việc tự làm tiếp ở lần mở 5ilence sau; đã bị cắt một lần rồi thì lần sau nó chờ user.
 - Việc kết thúc khi cửa sổ không ở trước: thông báo desktop như "agent xong", theo tuỳ chọn thông báo.
 

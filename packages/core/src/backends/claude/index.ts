@@ -118,6 +118,8 @@ class ClaudeSession implements SessionHandle {
   private exit: { resume?: StartOptions["resume"] } | undefined;
   /** This turn reported `auth_required`, `rate_limited` or `overloaded` (Claude may still recover from it). */
   private apiError = false;
+  /** `error` of the last assistant message of the turn itself, not of a subagent. */
+  private lastError: string | undefined;
   /** Not on the subscription login: the turn was ended here, whatever Claude still sends is ignored. */
   private refused = false;
 
@@ -291,6 +293,7 @@ class ClaudeSession implements SessionHandle {
         const msg = any.message as { id?: string; content?: unknown } | undefined;
         if (any.parent_tool_use_id == null) this.emit({ type: "message", role: "assistant", content: msg?.content ?? [], messageId: String(msg?.id ?? any.uuid ?? "") });
         const err = any.error as string | undefined;
+        if (any.parent_tool_use_id == null) this.lastError = err;
         if (err === "rate_limit" || err === "authentication_failed" || err === "overloaded") this.apiError = true;
         if (err === "rate_limit") this.emit({ type: "error", code: "rate_limited", message: "rate limited", retryable: true });
         else if (err === "authentication_failed") this.emit({ type: "error", code: "auth_required", message: "Claude login required: run `claude` then /login", retryable: false });
@@ -388,9 +391,11 @@ class ClaudeSession implements SessionHandle {
     const stop = this.quotaOut ? "quota" : sub === "success" ? (failed ? "error" : "completed") : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
     this.quotaOut = false;
     this.turnOpen = false;
+    const outage = outageOf(m, this.lastError);
     this.emit({
       type: "turn.end",
       stop: this.interrupting ? "interrupted" : stop,
+      ...(outage ? { outage } : {}),
       ...(m.stop_reason ? { backendStop: String(m.stop_reason) } : {}),
       durationMs: typeof m.duration_ms === "number" ? m.duration_ms : this.turnStartedAt ? Date.now() - this.turnStartedAt : 0,
     });
@@ -407,6 +412,7 @@ class ClaudeSession implements SessionHandle {
     this.turnStartedAt = Date.now();
     this.turnOpen = true;
     this.apiError = false;
+    this.lastError = undefined;
     // Sent to a process that just went (a round inside a turn): the turn ends, it must not wait for an answer (T-268).
     if (this.exit) return this.crashed("Claude Code is not running");
     const content: Array<Record<string, unknown>> = [];
@@ -460,6 +466,18 @@ class ClaudeSession implements SessionHandle {
     this.input.close();
     this.q.close();
   }
+}
+
+/**
+ * Did Claude give up on its API (T-280.11)? Measured with 2.1.327 (`apiErrors.live.test.ts`): after its own tries, some
+ * minutes, it ends the turn as a success with `is_error`. A server that times out or stops in the middle leaves no status
+ * and no kind, only the label of the last message, which is never "overloaded" then. A 4xx is no outage.
+ */
+function outageOf(m: Record<string, unknown>, lastError: string | undefined): "network" | "overloaded" | undefined {
+  if (m.is_error !== true || m.terminal_reason !== "api_error") return undefined;
+  const status = typeof m.api_error_status === "number" ? m.api_error_status : null;
+  if (status !== null ? status < 500 : !["server_error", "unknown", "overloaded"].includes(lastError ?? "")) return undefined;
+  return m.api_error === "connection_failed" ? "network" : "overloaded";
 }
 
 /** Input the tool runs with: the core's rewrite, or the question plus the user's answers. */

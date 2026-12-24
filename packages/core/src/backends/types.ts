@@ -165,7 +165,7 @@ export type BackendEvent =
   /** The backend changed its own work mode (Claude: `EnterPlanMode`, plan approved). */
   | { type: "mode"; mode: Mode }
   /** `ref` = the CLI's own id of the turn (Codex), kept in `chat.jsonl` to cut its thread on rewind. */
-  | { type: "turn.end"; stop: StopReason; backendStop?: string; durationMs: number; ref?: string }
+  | { type: "turn.end"; stop: StopReason; backendStop?: string; durationMs: number; ref?: string; /** The CLI gave up on its API, whatever `stop` says: no connection, or an API that is overloaded or does not answer (Claude, T-280.11). */ outage?: "network" | "overloaded" }
   | { type: "error"; code: BackendErrorCode; message: string; retryable: boolean; retryAfterMs?: number };
 
 export interface BackendHooks {

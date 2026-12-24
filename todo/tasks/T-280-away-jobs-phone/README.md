@@ -127,6 +127,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [ ] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp · blocked-by: T-280.4
 - [ ] T-280.7 Điện thoại, phần làm: giao việc, trả lời, duyệt bằng PIN (xem và dừng: T-280.10) · blocked-by: T-280.6
 - [ ] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code (Web Push và `tailscale serve`: T-280.10) · blocked-by: T-280.7
+- [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
 
 ## Tiêu chí xong
 

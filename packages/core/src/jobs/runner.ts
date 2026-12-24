@@ -5,13 +5,14 @@
 // The files of a job stay in the sandbox until they were taken out (`in_sandbox`). Whatever ends a job — done, stopped,
 // out of time, a broken wall, a power cut — they are collected first and the sandbox is emptied after.
 //
-// Nights without anybody (T-280.4). Out of quota, the job waits (`wait`) and goes on in the same conversation. Cut off by a
-// restart, it goes on by itself once (`takeUp`). What needs the user first — the limit did not come back, the sign-in is
-// over, a second restart — pauses the job: its files are collected, but they and the conversation stay in the sandbox, and
+// Nights without anybody (T-280.4). Out of quota, without a network or with an overloaded Claude (T-280.11), the job waits
+// (`wait`) and goes on in the same conversation. Cut off by a restart, it goes on by itself once (`takeUp`). What needs the
+// user first — what it waited for did not come back, the sign-in is over, a second restart — pauses the job: its files are collected, but they and the conversation stay in the sandbox, and
 // `resume` goes on. So a paused job keeps the sandbox, and no other starts.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
+import type { Socket } from "node:net";
 import path from "node:path";
 import type { QueryFn } from "../backends/claude/index.js";
 import type { BackendEvent, BackendHooks, Effort, StopReason } from "../backends/types.js";
@@ -40,10 +41,14 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Work of the AI and the checks, over all restarts; getting ready has limits of its own, and waiting does not count. */
 export const TOTAL_MS = 4 * HOUR;
-/** Waiting for the usage limit, all waits together. */
+/** Waiting for Claude, all waits together: its usage limit, and outages with the tries that failed. */
 export const WAIT_MS = 8 * HOUR;
 /** Between two tries when Claude does not say when its limit is back. */
 export const RETRY_MS = HOUR;
+/** The same after an outage: Claude itself tried for some minutes each time. */
+export const OUTAGE_RETRY_MS = 15 * MINUTE;
+/** Past `TOTAL_MS`, how long a Claude that owes an answer may still take: it may be an outage, which is known only at the end. */
+const OWED_MS = 2 * HOUR;
 /** Its clock is not ours. */
 const RESET_MARGIN_MS = MINUTE;
 /** What a job may put into the sandbox. */
@@ -72,6 +77,8 @@ export interface JobsOptions {
   tools?: ToolSources;
   port?: number;
   queryFn?: QueryFn;
+  /** Tests: the proxy's connections out, to cut them. */
+  connect?: (host: string) => Socket;
   /** Tests: time as jobs see it. */
   clock?: Clock;
   /** Tests: free bytes on the sandbox's drive. */
@@ -133,9 +140,11 @@ interface Turn {
   answer: string;
   stop: StopReason;
   error?: Extract<BackendEvent, { type: "error" }>;
+  outage?: JobWait["why"];
 }
-/** Instead of an answer: the usage limit is reached. */
+/** Instead of an answer: the usage limit is reached, or (`why`) Claude is not to be had. */
 interface Limit {
+  why?: JobWait["why"];
   /** Epoch ms, when Claude says so. */
   resetsAt?: number;
 }
@@ -163,8 +172,11 @@ class Run {
   anew = false;
   /** How often to try what can fail on a busy PC. A new job fails at once, and so does one the user waits for. */
   tries = 1;
-  /** Set while the time counts as work. */
+  /** Set while the time counts as work: stop that, or bring `worked_ms` up to now. */
   stopWork?: () => void;
+  noteWork?: () => void;
+  /** Commands of Claude that run now, but no subagents: those need Claude's servers themselves. */
+  readonly commands = new Set<string>();
   /** Bytes in the sandbox when they were counted last, and the free ones on the drive then. */
   disk?: { used: number; free: number };
   measuring = false;
@@ -457,7 +469,8 @@ export class Jobs {
     try {
       const place = this.place();
       if ("problem" in place) throw refuse(place.problem, place.message);
-      await this.takeUp(rec, place, rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart", true);
+      const why = rec.reason === "network" || rec.reason === "overloaded" ? "outage" : rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart";
+      await this.takeUp(rec, place, why, true);
     } catch (e) {
       this.claimed = false;
       if (e instanceof SandboxError) throw refuse("sandbox_broken", e.message);
@@ -488,6 +501,7 @@ export class Jobs {
     run.repo = this.repo(place, rec);
     if (!byUser) run.tries = TRIES;
     for (const k of ["paused", "reason", "detail", "ended_at", "collected"] as const) delete rec[k];
+    noWork(rec); // cut off in the middle of an answer
     if (byUser) for (const k of ["restarts", "waited_ms", "wait"] as const) delete rec[k];
     // Whatever it does from here on has to come out again.
     Object.assign(rec, { state: "running", step: "preparing", ...(rec.session ? { in_sandbox: true } : {}) } satisfies Partial<JobRecord>);
@@ -711,7 +725,7 @@ export class Jobs {
   private async acquire(place: Place, log: (e: ProxyEvent) => void = () => {}): Promise<JobProxy> {
     for (let again = true; ; again = false) {
       try {
-        const proxy = await startProxy({ hosts: CLAUDE_HOSTS, log, ...(this.o.port !== undefined ? { port: this.o.port } : {}) });
+        const proxy = await startProxy({ hosts: CLAUDE_HOSTS, log, ...(this.o.port !== undefined ? { port: this.o.port } : {}), ...(this.o.connect ? { connect: this.o.connect } : {}) });
         const other = this.heldElsewhere(place);
         if (other) {
           await proxy.close();
@@ -1028,7 +1042,7 @@ export class Jobs {
 
   private task = ({ rec, place }: Run) => ({ title: rec.title, goal: rec.goal, criteria: rec.criteria.map((c) => c.text), folder: place.sandbox.repo });
 
-  /** Send a message and give the answer. Out of quota, the job waits and then goes on in the same conversation. */
+  /** Send a message and give the answer. Out of quota or in an outage, the job waits and then goes on in the same conversation. */
   private async talk(run: Run, rules: RuleSet, message: string): Promise<string> {
     const { rec } = run;
     for (;;) {
@@ -1039,9 +1053,10 @@ export class Jobs {
       const said = await run.say(run.anew ? assignment({ ...this.task(run), begun: true }) : message);
       run.anew = false;
       if (typeof said === "string") return said;
-      await this.closeAi(run);
-      rec.wait = this.nextTry(rec, said.resetsAt);
-      message = backAgain("quota");
+      await this.closeAi(run); // counts the last minutes, so the time is put right only after it
+      if (said.why) noWork(rec);
+      rec.wait = this.nextTry(rec, said);
+      message = backAgain(said.why ? "outage" : "quota");
     }
   }
 
@@ -1066,14 +1081,14 @@ export class Jobs {
   }
 
   /** When to ask Claude again; pauses the job when it has waited long enough. */
-  private nextTry(rec: JobRecord, resetsAt?: number): JobWait {
+  private nextTry(rec: JobRecord, { why, resetsAt }: Limit): JobWait {
     const now = this.clock.now();
     const last = now + WAIT_MS - (rec.waited_ms ?? 0);
-    if (last <= now) throw pauseWith("quota");
+    if (last <= now) throw pauseWith(why ?? "quota");
     // Known, but later than this job may wait: the limit can still be lifted before (extra usage, another plan).
     const known = resetsAt !== undefined && resetsAt > now;
-    const at = known && resetsAt + RESET_MARGIN_MS <= last ? resetsAt + RESET_MARGIN_MS : Math.min(now + RETRY_MS, last);
-    return { since: this.iso(now), ...(known ? { until: this.iso(resetsAt) } : {}), retry_at: this.iso(at) };
+    const at = known && resetsAt + RESET_MARGIN_MS <= last ? resetsAt + RESET_MARGIN_MS : Math.min(now + (why ? OUTAGE_RETRY_MS : RETRY_MS), last);
+    return { ...(why ? { why } : {}), since: this.iso(now), ...(known ? { until: this.iso(resetsAt) } : {}), retry_at: this.iso(at) };
   }
 
   private async waitOut(run: Run, wait: JobWait): Promise<void> {
@@ -1084,6 +1099,7 @@ export class Jobs {
     for (let now; (now = this.clock.now()) < at; ) await this.nap(run, Math.min(MINUTE, at - now));
     rec.waited_ms = (rec.waited_ms ?? 0) + Math.max(0, at - since);
     delete rec.wait;
+    this.step(rec, "preparing");
   }
 
   /** End Claude but not the job: nothing of it runs while it waits. */
@@ -1095,6 +1111,12 @@ export class Jobs {
     await run.do(Promise.resolve(ai?.failure())); // by itself, for some seconds: it still writes the conversation down
     place.procs.killAll();
     await run.do(place.sandbox.stop().catch((e: unknown) => this.event(rec, "problem", e instanceof Error ? e.message : String(e))));
+  }
+
+  /** Claude owes an answer from now on: after a message, and after its last command that ran. */
+  private ask(run: Run): void {
+    run.noteWork?.();
+    run.rec.asked_ms = run.rec.worked_ms ?? 0;
   }
 
   /** From here on the time counts. Every minute it is noted, for a power cut, and the disk is looked at. */
@@ -1109,10 +1131,11 @@ export class Jobs {
       rec.worked_ms = (rec.worked_ms ?? 0) + Math.max(0, Math.min(now - last, 2 * MINUTE));
       last = now;
     };
-    const next = () => (cancel = this.clock.after(Math.min(MINUTE, Math.max(0, TOTAL_MS - (rec.worked_ms ?? 0))), tick));
+    const max = () => TOTAL_MS + (rec.asked_ms === undefined ? 0 : OWED_MS);
+    const next = () => (cancel = this.clock.after(Math.min(MINUTE, Math.max(0, max() - (rec.worked_ms ?? 0))), tick));
     const tick = () => {
       note();
-      if (rec.worked_ms! >= TOTAL_MS) return run.abort({ state: "needs_you", reason: "time" });
+      if (rec.worked_ms! >= max()) return run.abort({ state: "needs_you", reason: "time" });
       next();
       try {
         this.store.save(rec);
@@ -1122,10 +1145,11 @@ export class Jobs {
       this.watchDisk(run).catch((e: unknown) => console.warn(`[core] away job ${rec.id}: ${e instanceof Error ? e.message : String(e)}`));
     };
     next();
+    run.noteWork = note;
     run.stopWork = () => {
       cancel();
       note();
-      run.stopWork = undefined;
+      run.stopWork = run.noteWork = undefined;
     };
   }
 
@@ -1170,7 +1194,8 @@ export class Jobs {
   private async converse(run: Run, rules: RuleSet): Promise<Say> {
     const { rec, place } = run;
     const scope = { workspace: place.sandbox.repo, roots: place.sandbox.roots(), rules };
-    let answer = "";
+    // Whole messages, not the text as it streams: after a cut Claude streams the same text again.
+    let answer: string[] = [];
     let error: Turn["error"];
     let resetsAt: number | undefined;
     const usd = rec.usage.usd;
@@ -1188,9 +1213,17 @@ export class Jobs {
         return a.decision;
       },
       emit: (e) => {
-        if (e.type === "text.delta") answer += e.text;
-        else if (e.type === "message" && e.role === "assistant") answer += "\n\n";
-        else if (e.type === "error") {
+        if (e.type === "message" && e.role === "assistant") {
+          const text = textOf(e.content);
+          if (text.trim()) answer.push(text);
+        } else if (e.type === "tool.start") {
+          if (e.name === "task") return;
+          run.commands.add(e.callId);
+          run.noteWork?.();
+          delete rec.asked_ms;
+        } else if (e.type === "tool.end") {
+          if (run.commands.delete(e.callId) && !run.commands.size) this.ask(run);
+        } else if (e.type === "error") {
           error = e;
           this.event(rec, "problem", `${e.code}: ${e.message}`);
         } else if (e.type === "usage") {
@@ -1204,7 +1237,7 @@ export class Jobs {
           if (!isConversation(e.backendSessionId) || rec.session === e.backendSessionId) return;
           rec.session = e.backendSessionId;
           this.save(rec);
-        } else if (e.type === "turn.end") turnEnd?.({ answer, stop: e.stop, ...(error ? { error } : {}) });
+        } else if (e.type === "turn.end") turnEnd?.({ answer: answer.join("\n\n"), stop: e.stop, ...(error ? { error } : {}), ...(e.outage ? { outage: e.outage } : {}) });
       },
     };
     const ai = await run.do(
@@ -1214,18 +1247,31 @@ export class Jobs {
     if (ai.account) rec.account = ai.account;
 
     return async (text) => {
-      [answer, error, resetsAt] = ["", undefined, undefined];
+      [answer, error, resetsAt] = [[], undefined, undefined];
       const end = new Promise<Turn>((r) => (turnEnd = r));
+      run.commands.clear();
+      this.ask(run);
       await run.do(ai.handle.send({ text }));
       const t = await run.do(Promise.race([end, run.aborted.then(() => ({ answer: "", stop: "interrupted" }) as Turn)]));
-      this.event(rec, "say", t.answer.trim().slice(-6000));
+      const spent = t.stop === "quota" || t.error?.code === "quota_exhausted";
+      const why = spent ? undefined : t.outage;
+      if (why) {
+        // The last thing in such a turn is not from the AI: it is Claude Code saying what went wrong.
+        this.event(rec, "problem", `Claude could not be reached: ${answer.pop()?.trim().slice(0, 1000) ?? "it did not say why"}`);
+        t.answer = answer.join("\n\n");
+      } else delete rec.asked_ms;
+      if (!why || t.answer.trim()) this.event(rec, "say", t.answer.trim().slice(-6000));
       this.save(rec);
       // First: Claude calls a turn that ended on its limit a finished one. `rate_limited` is one only when it ended the turn:
       // Claude's own tries were not enough then.
-      const limit = t.stop === "quota" || t.error?.code === "quota_exhausted" || (t.stop !== "completed" && t.error?.code === "rate_limited");
-      // It said all it had to say before the limit came: nothing to wait for.
-      if (limit && !parseReport(t.answer, [])) return resetsAt === undefined ? {} : { resetsAt };
-      if (limit) return t.answer;
+      const limit = spent || why !== undefined || (t.stop !== "completed" && t.error?.code === "rate_limited");
+      // It said all it had to say before that: nothing to wait for.
+      if (limit && parseReport(t.answer, [])) {
+        run.noteWork?.();
+        noWork(rec);
+        return t.answer;
+      }
+      if (limit) return why ? { why } : resetsAt === undefined ? {} : { resetsAt };
       if (t.stop === "completed") return t.answer;
       if (t.error?.code === "auth_required") throw pauseWith("auth"); // not the adapter's words: they send the user to their own Claude, not to the one in the sandbox
       const failure = t.error?.code === "backend_crashed" ? await ai.failure() : null;
@@ -1323,7 +1369,7 @@ export class Jobs {
   }
 
   private summary(r: JobRecord): JobSummary {
-    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, restarts: _4, ending: _5, collected: _6, uncleaned: _7, ...rest } = r;
+    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, asked_ms: _8, restarts: _4, ending: _5, collected: _6, uncleaned: _7, ...rest } = r;
     const gone = expires(r);
     return {
       ...rest,
@@ -1354,6 +1400,20 @@ export class Jobs {
 
 /** An end as the record keeps it. */
 const ending = (e: End): NonNullable<JobRecord["ending"]> => ({ state: e.state, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail.slice(0, 4000) } : {}), ...(e.pause ? { paused: true } : {}) });
+
+/** The time since Claude was asked was waiting, not work: no answer came. */
+function noWork(rec: JobRecord): void {
+  if (rec.asked_ms === undefined) return;
+  rec.waited_ms = (rec.waited_ms ?? 0) + Math.max(0, (rec.worked_ms ?? 0) - rec.asked_ms);
+  rec.worked_ms = rec.asked_ms;
+  delete rec.asked_ms;
+}
+
+/** The text of a message, without its tool calls and thoughts. */
+function textOf(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return (content as Array<{ type?: unknown; text?: unknown }>).map((b) => (b.type === "text" && typeof b.text === "string" ? b.text : "")).join("");
+}
 
 /** Its text came from the disk, where passwords and keys are masked: no good for a conversation that never saw it. */
 const masked = (r: JobRecord) => JSON.stringify([r.goal, r.criteria]).includes("[REDACTED]");

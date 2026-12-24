@@ -14,16 +14,17 @@ const TONE: Record<JobState, JobTone> = { running: "running", done: "ok", needs_
 export const jobTone = (j: { state: JobState }): JobTone => TONE[j.state];
 
 /** A few words for a list: the step while it runs, else how it ended. */
-export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing">, t: T): string {
+export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing" | "wait">, t: T): string {
+  if (jobWaits(j) && j.wait) return t(`jobs.waiting.${j.wait.why ?? "quota"}`);
   if (j.state === "running") return t(`jobs.step.${j.step}` as MsgKey);
   if (j.rescuing) return t("jobs.rescuing");
   return t(`jobs.state.${j.state}` as MsgKey);
 }
 
-/** It runs, but only waits for Claude's usage limit (T-280.4). */
+/** It runs, but only waits for Claude: its usage limit (T-280.4), or an outage (T-280.11). */
 export const jobWaits = (j: Pick<JobSummary, "state" | "step">): boolean => j.state === "running" && j.step === "waiting";
 
-const PAUSED = ["quota", "auth", "core_stopped"] as const;
+const PAUSED = ["quota", "network", "overloaded", "auth", "core_stopped"] as const;
 
 /** The sentence on top of a job that is over, or paused. */
 export function jobHeadline(j: Pick<JobRecord, "state" | "reason" | "paused"> & { checks?: JobChecks | JobSummary["checks"] }, t: T): string {
@@ -56,6 +57,7 @@ export function jobDay(iso: string): string {
 /** What a waiting job waits for, and until when. */
 export function waitText(w: JobWait, now: number, t: T): string {
   const retry = clockTime(w.retry_at, now);
+  if (w.why) return t(`jobs.wait.${w.why}`, { retry });
   if (!w.until) return t("jobs.wait.unknown", { retry });
   const time = clockTime(w.until, now);
   // Later than the job may wait: it will not go on then.

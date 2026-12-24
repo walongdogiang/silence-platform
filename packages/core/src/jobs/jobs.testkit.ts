@@ -90,6 +90,8 @@ export function fakeClock(start = Date.parse("2026-12-24T20:00:00.000Z")) {
       timers.push(timer);
       return () => (timers = timers.filter((x) => x !== timer));
     },
+    /** The PC sleeps: time goes on, no timer runs. */
+    sleep: (ms: number) => void (now += ms),
     /** Timers that wait now. */
     waiting: () => timers.length,
     /** Let time pass; what a timer starts gets a moment to run, so that it can set the next one. */
@@ -118,19 +120,27 @@ export interface AiTurn {
   text: string;
   /** The clone (the fake sandbox has no wall). */
   repo: string;
-  /** Ask for a tool like Claude does; `null` = allowed, else the reason. */
-  tool(name: string, input: Record<string, unknown>): Promise<string | null>;
+  /** Ask for a tool like Claude does; `null` = allowed, else the reason. It ends after `during`. */
+  tool(name: string, input: Record<string, unknown>, during?: () => Promise<unknown>): Promise<string | null>;
   write(name: string, text: string): void;
 }
 export type AiScript = Array<(t: AiTurn) => string | Record<string, unknown> | Promise<string | Record<string, unknown>>>;
 
 export const report = (o: Record<string, unknown>, words = "Did it.") => `${words}\n\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
+/** How Claude ends a turn when it gave up on its API (`backends/claude/apiErrors.live.test.ts` has the real ones). */
+const gaveUp = (words: string, error: string, result: Record<string, unknown>) => ({ words: `API Error: ${words}`, error, result: { terminal_reason: "api_error", api_error_status: null, ...result } });
+export const OUTAGE = {
+  network: gaveUp("Connection dropped (ECONNRESET)", "server_error", { api_error: "connection_failed" }),
+  overloaded: gaveUp("529 Overloaded", "server_error", { api_error_status: 529, api_error_type: "overloaded_error" }),
+  silent: gaveUp("stream idle: no bytes for 300000ms", "unknown", {}),
+};
 export const done = (n = 1) => report({ state: "done", criteria: Array.from({ length: n }, (_, i) => ({ n: i + 1, met: true })) });
 
 /**
  * `query` of the Agent SDK with a script instead of a model: turn `i` runs `script[i]` (the last one again after that);
  * the script goes on when a later start names the conversation. A turn that returns an object ends with these fields in
- * Claude's result (`quota`: out of it, with `resetsAt` in ms when it says). Its process is a real one, started the way
+ * Claude's result (`quota`: out of it, with `resetsAt` in ms when it says; `result`: fields as they are, see `OUTAGE`;
+ * `replayed`: text that was streamed before a cut, and again after it). Its process is a real one, started the way
  * the options say, and the stream ends with it.
  */
 export function fakeClaude(script: AiScript, o: { spawn?: boolean } = {}) {
@@ -164,7 +174,9 @@ export function fakeClaude(script: AiScript, o: { spawn?: boolean } = {}) {
         const text = ((next.value.message as { content: Array<{ text: string }> }).content[0]!).text;
         sent.push(text);
         yield { type: "system", subtype: "init", session_id: CONVERSATION, model: "fake", tools: [], claude_code_version: "0", apiKeySource: "none" };
-        const said = await Promise.race([
+        const results: Array<Record<string, unknown>> = [];
+        let wake = () => {};
+        const turn = Promise.race([
           Promise.resolve(
             script[Math.min(n, script.length - 1)]!({
               text,
@@ -173,22 +185,34 @@ export function fakeClaude(script: AiScript, o: { spawn?: boolean } = {}) {
                 mkdirSync(path.dirname(path.join(options.cwd!, name)), { recursive: true });
                 writeFileSync(path.join(options.cwd!, name), body);
               },
-              tool: async (tool_name, tool_input) => {
-                const out = (await options.hooks!.PreToolUse![0]!.hooks[0]!({ hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: `t${n}-${Math.random()}`, session_id: "s", transcript_path: "", cwd: "" } as never, "t", { signal: new AbortController().signal })) as {
+              tool: async (tool_name, tool_input, during) => {
+                const tool_use_id = `t${n}-${Math.random()}`;
+                const out = (await options.hooks!.PreToolUse![0]!.hooks[0]!({ hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id, session_id: "s", transcript_path: "", cwd: "" } as never, "t", { signal: new AbortController().signal })) as {
                   hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string };
                 };
+                await during?.();
+                results.push({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id, content: "" }] } });
+                wake();
+                while (results.length) await new Promise((r) => setImmediate(r));
+                await new Promise((r) => setImmediate(r));
                 return out.hookSpecificOutput.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : null;
               },
             }),
           ),
           over,
         ]);
+        let said: Awaited<typeof turn> | "more";
+        do {
+          said = await Promise.race([turn, new Promise<"more">((r) => (wake = () => r("more")))]);
+          while (results.length) yield results.shift()!;
+        } while (said === "more");
         if (said === "over") return;
         const words = typeof said === "string" ? said : String(said.words ?? "");
+        if (typeof said === "object" && said.replayed) yield { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: said.replayed } } };
         yield { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: words } } };
         yield { type: "assistant", parent_tool_use_id: null, message: { id: `m${n}`, content: [{ type: "text", text: words }] }, ...(typeof said === "object" && said.error ? { error: said.error } : {}) };
         if (typeof said === "object" && said.quota) yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", ...(said.resetsAt ? { resetsAt: (said.resetsAt as number) / 1000 } : {}) } };
-        yield { type: "result", subtype: "success", usage: { input_tokens: 10, output_tokens: 5 }, total_cost_usd: 0.01, duration_ms: 1, stop_reason: "end_turn", ...(typeof said === "object" && said.error ? { is_error: true } : {}) };
+        yield { type: "result", subtype: "success", usage: { input_tokens: 10, output_tokens: 5 }, total_cost_usd: 0.01, duration_ms: 1, stop_reason: "end_turn", ...(typeof said === "object" && said.error ? { is_error: true } : {}), ...(typeof said === "object" ? (said.result as object | undefined) : {}) };
       }
     }
     return Object.assign(run(), { interrupt: async () => {}, close: () => void child?.stdin?.end(), supportedModels: () => up.then(() => []), accountInfo: async () => ({ email: "me@example.com" }) }) as unknown as Query;

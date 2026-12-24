@@ -407,6 +407,33 @@ describe("ClaudeBackend events", () => {
     expect((await failing("invalid_request", true)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 
+  it("says that Claude gave up on its API, and why; the turn ends as before (T-280.11)", async () => {
+    // Shapes of 2.1.327, see `apiErrors.live.test.ts`.
+    const ends = async (error: string | undefined, fields: Record<string, unknown>, later?: Record<string, unknown>) => {
+      const { events } = await run(async function* ({ input }) {
+        await input.next();
+        yield init;
+        yield { type: "assistant", parent_tool_use_id: null, ...(error ? { error } : {}), message: { id: "m", content: [{ type: "text", text: "API Error" }] } };
+        if (later) yield { type: "assistant", message: { id: "m2", content: [] }, ...later };
+        yield { ...result, is_error: true, terminal_reason: "api_error", api_error_status: null, ...fields };
+      }, async () => ({ action: "allow" }));
+      const end = events.at(-1) as Extract<BackendEvent, { type: "turn.end" }>;
+      expect(end).toMatchObject({ type: "turn.end", stop: "completed" });
+      return end.outage;
+    };
+    expect(await ends("server_error", { api_error: "connection_failed" })).toBe("network");
+    expect(await ends("server_error", { api_error_status: 529, api_error_type: "overloaded_error" })).toBe("overloaded");
+    expect(await ends("server_error", { api_error_status: 503 })).toBe("overloaded");
+    expect(await ends("server_error", {}), "timed out").toBe("overloaded");
+    expect(await ends("unknown", {}), "stopped in the middle").toBe("overloaded");
+    // Not to be waited for.
+    expect(await ends("invalid_request", { api_error_status: 400 })).toBeUndefined();
+    expect(await ends("invalid_request", {})).toBeUndefined();
+    expect(await ends("server_error", { terminal_reason: "max_turns" })).toBeUndefined();
+    expect(await ends("server_error", { is_error: false }), "Claude recovered").toBeUndefined();
+    expect(await ends(undefined, {}, { parent_tool_use_id: "sub", error: "server_error" }), "only a subagent").toBeUndefined();
+  });
+
   it("reports a crashed stream as an error and ends the turn", async () => {
     const { events } = await run(async function* ({ input }) {
       await input.next();

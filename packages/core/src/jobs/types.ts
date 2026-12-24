@@ -18,6 +18,8 @@ export type JobReason =
   | "disk"
   | "quota"
   | "auth"
+  | "network" // Claude could not be reached for as long as the job may wait
+  | "overloaded" // nor did its servers answer
   | "ai_failed"
   | "wall"
   | "sandbox"
@@ -57,8 +59,10 @@ export interface JobResult {
   branch?: string;
 }
 
-/** Claude's usage limit is reached and the job waits for it (`step: "waiting"`, T-280.4). */
+/** The job waits for Claude (`step: "waiting"`). */
 export interface JobWait {
+  /** Not there: Claude's usage limit is reached (T-280.4). Else no connection, or overloaded servers (T-280.11). */
+  why?: "network" | "overloaded";
   since: string;
   /** When Claude says the limit is back. */
   until?: string;
@@ -70,9 +74,11 @@ export interface JobWait {
 interface JobMemory {
   /** Claude's conversation, in the sandbox home. */
   session?: string;
-  /** Time the AI and the checks used, and time spent waiting for the usage limit, over all restarts. */
+  /** Time the AI and the checks used, and time spent waiting for Claude, over all restarts. */
   worked_ms?: number;
   waited_ms?: number;
+  /** `worked_ms` when Claude began to owe an answer. When none comes, the time since then was waiting (T-280.11). */
+  asked_ms?: number;
   /** Restarts of the core it went on after by itself. */
   restarts?: number;
   /** How it ends, known while its files are still being collected: cut off there, it does not go on. */

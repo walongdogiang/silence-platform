@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CONVERSATION, done, fakeClock, git, order, over, refusal, report, until, world, type AiTurn } from "./jobs.testkit.js";
+import { CONVERSATION, done, fakeClock, git, order, OUTAGE, over, refusal, report, until, world, type AiTurn } from "./jobs.testkit.js";
 import { DISK_LOW, DISK_MAX, type Jobs, KEEP_MS, RETRY_MS, TOTAL_MS, WAIT_MS } from "./runner.js";
 import type { JobRecord } from "./types.js";
 
@@ -139,6 +139,179 @@ describe.concurrent("out of quota", () => {
       expect([programs(w), inside(w), remembers(w)], how).toEqual([[], [], false]);
       expect((await jobs.check(w.root)).ready).toBe(true);
     }
+  });
+});
+
+describe.concurrent("no way to Claude (T-280.11)", () => {
+  const QUARTER = HOUR / 4;
+  const diskFree = async () => 1e12;
+  const next = async (clock: ReturnType<typeof fakeClock>, jobs: Jobs, ms = QUARTER) => {
+    await waits(jobs);
+    await until(() => clock.waiting() > 0);
+    await clock.pass(ms);
+  };
+  /** A command that runs this long. */
+  const command = (t: AiTurn, during?: () => Promise<unknown>) => t.tool("Bash", { command: "pnpm test" }, during);
+
+  it("a network that comes back: tries every 15 minutes and goes on in the same conversation", async () => {
+    const w = world();
+    const clock = fakeClock();
+    let turn = 0;
+    const { jobs, ai } = w.make([(t) => (++turn === 1 ? (t.write("a.txt", "half\n"), OUTAGE.network) : turn === 2 ? OUTAGE.network : (t.write("b.txt", "rest\n"), done()))], { clock });
+    const { id } = await jobs.start(order(w.root));
+    await waits(jobs);
+    expect(jobs.list()[0]).toMatchObject({ state: "running", wait: { why: "network", retry_at: new Date(clock.now() + QUARTER).toISOString() } });
+    await until(() => clock.waiting() > 0);
+    expect(programs(w), "nothing of it runs while it waits").toEqual([]);
+    const steps: string[] = [];
+    jobs.list((_m, p) => void steps.push(((p as { job: { step: string; wait?: unknown } }).job.wait ? "wait " : "") + (p as { job: { step: string } }).job.step));
+    await clock.pass(QUARTER);
+    await until(() => ai.sent.length === 2);
+    expect(steps[0], "it does not say that it waits while it tries").toBe("preparing");
+    await next(clock, jobs);
+    const job = await over(jobs, id);
+    expect(job).toMatchObject({ state: "done", in_sandbox: false, result: { finished: true }, waited_ms: 2 * QUARTER });
+    expect(job.wait).toBeUndefined();
+    expect(ai.seen.resumed).toEqual([undefined, CONVERSATION, CONVERSATION]);
+    expect(ai.sent[1]).toContain("Claude could not be reached");
+    expect([result(w, id), result(w, id, "b.txt")]).toEqual(["half", "rest"]);
+    const { events } = await jobs.get(id);
+    expect(events.filter((e) => e.kind === "problem" && e.text.includes("ECONNRESET"))).toHaveLength(2);
+    expect(events.some((e) => e.kind === "say" && e.text.includes("API Error")), "not the AI's words").toBe(false);
+  });
+
+  it("one that does not: pauses after 8 hours with the tries in them, and goes on when the user says so", async () => {
+    const w = world();
+    const clock = fakeClock();
+    let down = true;
+    // Claude's own tries take their time, too.
+    const { jobs, ai } = w.make([async (t) => (t.write("a.txt", "half\n"), down ? (await clock.pass(7 * QUARTER), OUTAGE.network) : done())], { clock, diskFree });
+    const start = clock.now();
+    const { id } = await jobs.start(order(w.root));
+    for (let n = 1; n <= 4; n++) {
+      await next(clock, jobs);
+      await until(() => ai.sent.length === n + 1 || jobs.list()[0]!.state !== "running");
+    }
+    const job = await over(jobs, id);
+    expect(job).toMatchObject({ state: "needs_you", reason: "network", paused: true, in_sandbox: true, result: { finished: false } });
+    expect(job.worked_ms, "none of it was work").toBe(0);
+    expect(clock.now() - start).toBeLessThanOrEqual(10 * HOUR);
+    expect(result(w, id)).toBe("half");
+    expect([remembers(w), programs(w)]).toEqual([true, []]);
+    down = false;
+    await jobs.resume(id);
+    expect(await over(jobs, id)).toMatchObject({ state: "done", result: { finished: true } });
+    expect(ai.seen.resumed.at(-1)).toBe(CONVERSATION);
+    expect(ai.sent.at(-1)).toContain("Claude could not be reached");
+  });
+
+  it("an overloaded Claude, or one that does not answer: says so, and goes on", async () => {
+    for (const how of ["overloaded", "silent"] as const) {
+      const w = world();
+      const clock = fakeClock();
+      let turn = 0;
+      const { jobs } = w.make([(t) => (t.write("a.txt", "two\n"), ++turn === 1 ? OUTAGE[how] : done())], { clock });
+      const { id } = await jobs.start(order(w.root));
+      await waits(jobs);
+      expect(jobs.list()[0]!.wait, how).toMatchObject({ why: "overloaded" });
+      await next(clock, jobs);
+      expect((await over(jobs, id)).state).toBe("done");
+    }
+  });
+
+  it("shares the 8 hours with the usage limit, and names what was last", async () => {
+    const w = world();
+    const clock = fakeClock();
+    let turn = 0;
+    const { jobs } = w.make([() => (++turn === 1 ? { quota: true, resetsAt: clock.now() + 7.75 * HOUR } : OUTAGE.overloaded)], { clock });
+    const { id } = await jobs.start(order(w.root));
+    await waits(jobs);
+    expect(jobs.list()[0]!.wait!.why, "the limit").toBeUndefined();
+    await next(clock, jobs, 7.75 * HOUR + 60_000);
+    await until(() => jobs.list()[0]!.wait?.why === "overloaded");
+    await next(clock, jobs, QUARTER - 60_000);
+    expect(await over(jobs, id)).toMatchObject({ state: "needs_you", reason: "overloaded", paused: true, waited_ms: WAIT_MS });
+  });
+
+  it("does not use up the 4 hours of work, also when the first failure takes an hour, in a subagent, or while the PC sleeps", async () => {
+    for (const how of ["plain", "subagent", "sleep"] as const) {
+      const w = world();
+      const clock = fakeClock();
+      let turn = 0;
+      const { jobs } = w.make(
+        [
+          async (t) => {
+            t.write("a.txt", "two\n");
+            if (++turn > 1) return command(t).then(() => done());
+            expect(await command(t, () => clock.pass(3.5 * HOUR))).toBeNull();
+            if (how === "subagent") void t.tool("Task", { description: "look", prompt: "look", subagent_type: "general-purpose" }, forever);
+            if (how === "subagent") await new Promise((r) => setTimeout(r, 200));
+            if (how === "sleep") clock.sleep(7 * HOUR);
+            else await clock.pass(HOUR);
+            return OUTAGE.network;
+          },
+        ],
+        { clock, diskFree },
+      );
+      const { id } = await jobs.start(order(w.root));
+      await waits(jobs);
+      const spent = how === "sleep" ? 2 * 60_000 : HOUR;
+      expect(onDisk(w, id), how).toMatchObject({ worked_ms: 3.5 * HOUR, waited_ms: spent });
+      await next(clock, jobs);
+      expect(await over(jobs, id), how).toMatchObject({ state: "done", waited_ms: spent + QUARTER });
+    }
+  });
+
+  it("a restart in the middle of a try: that time was no work either", async () => {
+    const w = world();
+    const clock = fakeClock();
+    let silent = false;
+    const a = w.make([async (t) => (t.write("a.txt", "half\n"), await command(t, () => clock.pass(3.5 * HOUR)), (silent = true), forever())], { clock, diskFree });
+    const { id } = await a.jobs.start(order(w.root));
+    await until(() => silent);
+    await clock.pass(HOUR);
+    expect(a.jobs.list()[0]!.state, "4 hours are over, but Claude owes an answer").toBe("running");
+    await a.jobs.shutdown();
+    const b = w.make([async (t) => (await command(t, () => clock.pass(5 * 60_000)), done())], { clock, diskFree });
+    await b.jobs.recover();
+    expect(await over(b.jobs, id)).toMatchObject({ state: "done", waited_ms: HOUR, worked_ms: 3.5 * HOUR + 5 * 60_000 });
+  });
+
+  it("while it waits: a restart goes on waiting", async () => {
+    const w = world();
+    const clock = fakeClock();
+    const a = w.make([(t) => (t.write("a.txt", "two\n"), OUTAGE.network)], { clock });
+    const { id } = await a.jobs.start(order(w.root));
+    await waits(a.jobs);
+    await until(() => clock.waiting() > 0);
+    await a.jobs.shutdown();
+    const b = w.make([() => done()], { clock });
+    await b.jobs.recover();
+    await until(() => b.jobs.list()[0]!.step === "waiting" && clock.waiting() > 1);
+    expect(b.jobs.list()[0]!.wait).toMatchObject({ why: "network" });
+    expect(b.ai.sent).toEqual([]);
+    await clock.pass(QUARTER);
+    expect((await over(b.jobs, id)).state).toBe("done");
+  });
+
+  it("checks that failed because the network was gone do not end the job", async () => {
+    const w = world({ verify: "if (-not (Test-Path up.txt)) { Write-Output ENOTFOUND; exit 1 }" });
+    const clock = fakeClock();
+    let turn = 0;
+    const { jobs, ai } = w.make([(t) => (t.write("a.txt", "two\n"), ++turn === 2 ? OUTAGE.network : (turn === 3 && t.write("up.txt", "x"), done()))], { clock });
+    const { id } = await jobs.start(order(w.root));
+    await next(clock, jobs);
+    expect(await over(jobs, id)).toMatchObject({ state: "done", checks: { state: "passed" } });
+    expect(ai.sent[1]).toContain("ENOTFOUND");
+    expect(ai.sent[2]).toContain("Claude could not be reached");
+  });
+
+  it("a cut Claude recovers from does not cost the report", async () => {
+    const w = world();
+    const { jobs, ai } = w.make([(t) => (t.write("a.txt", "two\n"), { words: done(), replayed: 'Did it.\n```json\n{"state": "do' })]);
+    const { id } = await jobs.start(order(w.root));
+    expect((await over(jobs, id)).state).toBe("done");
+    expect(ai.sent).toHaveLength(1);
   });
 });
 
@@ -522,7 +695,9 @@ describe.concurrent("the budgets", () => {
     const w = world();
     const clock = fakeClock();
     let turn = 0;
-    const a = w.make([(t) => (t.write("a.txt", "half\n"), ++turn, turn === 1 ? { quota: true } : forever())], { clock, diskFree: async () => 1e12 });
+    // Working is a command that runs: an answer Claude owes may be an outage.
+    const works = (t: AiTurn) => t.tool("Bash", { command: "pnpm test" }, forever).then(String);
+    const a = w.make([(t) => (t.write("a.txt", "half\n"), ++turn, turn === 1 ? { quota: true } : works(t))], { clock, diskFree: async () => 1e12 });
     const { id } = await a.jobs.start(order(w.root));
     await waits(a.jobs);
     await until(() => clock.waiting() > 0);
@@ -532,7 +707,7 @@ describe.concurrent("the budgets", () => {
     expect(onDisk(w, id).worked_ms, "noted for a power cut").toBe(3 * HOUR);
     await a.jobs.shutdown();
     let going = false;
-    const b = w.make([() => ((going = true), forever())], { clock, diskFree: async () => 1e12 });
+    const b = w.make([(t) => ((going = true), works(t))], { clock, diskFree: async () => 1e12 });
     await b.jobs.recover();
     await until(() => going);
     await clock.pass(HOUR - 60_000);
@@ -541,6 +716,19 @@ describe.concurrent("the budgets", () => {
     const job = await over(b.jobs, id);
     expect(job).toMatchObject({ state: "needs_you", reason: "time", worked_ms: TOTAL_MS, in_sandbox: false, result: { finished: false } });
     expect(job.paused).toBeUndefined();
+  });
+
+  it("and two more at most for a Claude that owes an answer and never ends its turn", async () => {
+    const w = world();
+    const clock = fakeClock();
+    let asked = false;
+    const { jobs } = w.make([(t) => (t.write("a.txt", "half\n"), (asked = true), forever())], { clock, diskFree: async () => 1e12 });
+    const { id } = await jobs.start(order(w.root));
+    await until(() => asked);
+    await clock.pass(TOTAL_MS + HOUR);
+    expect(jobs.list()[0]!.state).toBe("running");
+    await clock.pass(HOUR);
+    expect(await over(jobs, id)).toMatchObject({ state: "needs_you", reason: "time", in_sandbox: false, result: { finished: false } });
   });
 
   it("the disk, counted inside the sandbox and only when the drive says so", async () => {
