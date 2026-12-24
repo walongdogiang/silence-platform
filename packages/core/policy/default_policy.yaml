@@ -296,7 +296,8 @@ aliases:
   md: new-item
 
 # Ordered command rules: first match by token prefix (canonical program + following words, lowercase).
-# `flags_any`: rule applies only if one of these flags appears anywhere in the segment.
+# `flags_any`: rule applies only if one of these flags appears anywhere in the segment. One that ends in `=` or `:` also counts with a value
+# glued on; `*` at the end stands for the rest of the name.
 commands:
   # system changes (block)
   - { match: [format], code: DISK_DESTROY }
@@ -404,7 +405,11 @@ commands:
   - { match: [npx], code: PKG_EXEC }
   - { match: [pnpm, dlx], code: PKG_EXEC }
   - { match: [bunx], code: PKG_EXEC }
+  - { match: [bun, x], code: PKG_EXEC }
+  - { match: [bun, create], code: PKG_EXEC }
+  - { match: [bun, c], code: PKG_EXEC }
   - { match: [uvx], code: PKG_EXEC }
+  - { match: [pipx, run], code: PKG_EXEC }
   - { match: [npm, install], code: PKG_INSTALL }
   - { match: [npm, i], code: PKG_INSTALL }
   - { match: [npm, ci], code: PKG_INSTALL }
@@ -428,8 +433,28 @@ commands:
   - { match: [pnpm, add], code: PKG_INSTALL }
   - { match: [yarn, add], code: PKG_INSTALL }
   - { match: [yarn, install], code: PKG_INSTALL }
+  - { match: [bun, install], code: PKG_INSTALL }
+  - { match: [bun, i], code: PKG_INSTALL }
+  - { match: [bun, add], code: PKG_INSTALL }
+  - { match: [bun, a], code: PKG_INSTALL }
+  - { match: [bun, update], code: PKG_INSTALL }
+  - { match: [bun, remove], code: PKG_INSTALL }
+  - { match: [bun, rm], code: PKG_INSTALL }
+  - { match: [bun, r], code: PKG_INSTALL }
+  - { match: [bun, uninstall], code: PKG_INSTALL }
+  - { match: [bun, link], code: PKG_INSTALL }
+  - { match: [bun, unlink], code: PKG_INSTALL }
+  - { match: [bun, patch], code: PKG_INSTALL }
+  - { match: [bun, patch-commit], code: PKG_INSTALL }
+  - { match: [bun, dedupe], code: PKG_INSTALL }
+  - { match: [bun, prune], code: PKG_INSTALL }
+  - { match: [bun, init], code: PKG_INSTALL }
+  - { match: [bun, upgrade], code: PKG_INSTALL }
+  - { match: [bun, pm, trust], code: PKG_INSTALL }
+  # `bun run <program>` and `python -m <module>` are judged by the command inside, in code (T-303).
   - { match: [pip, install], code: PKG_INSTALL }
   - { match: [pip3, install], code: PKG_INSTALL }
+  - { match: [pipx, install], code: PKG_INSTALL }
   - { match: [uv, add], code: PKG_INSTALL }
   - { match: [uv, pip], code: PKG_INSTALL }
   - { match: [poetry, add], code: PKG_INSTALL }
@@ -541,14 +566,18 @@ commands:
   - { match: [findstr], code: READ_CMD }
   - { match: [where], code: READ_CMD }
   - { match: [which], code: READ_CMD }
+  # Read-only programs with a flag that starts another program ask (T-304). For `git -c <key>=…` see risk/gitConfig.ts.
+  - { match: [rg], code: DYNAMIC_EXEC, flags_any: ["--pre", "--pre=", "--hostname-bin", "--hostname-bin="] }
   - { match: [rg], code: READ_CMD }
   - { match: [grep], code: READ_CMD }
   - { match: [find], code: FS_DELETE, flags_any: ["-delete"] }
-  - { match: [find], code: DYNAMIC_EXEC, flags_any: ["-exec", "-execdir", "-ok"] }
+  - { match: [find], code: DYNAMIC_EXEC, flags_any: ["-exec", "-execdir", "-ok", "-okdir"] }
   - { match: [find], code: READ_CMD }
   - { match: [head], code: READ_CMD }
   - { match: [tail], code: READ_CMD }
   - { match: [wc], code: READ_CMD }
+  # `--compress-program`, in any shortened form.
+  - { match: [sort], code: DYNAMIC_EXEC, flags_any: ["--co*"] }
   - { match: [sort], code: READ_CMD }
   - { match: [uniq], code: READ_CMD }
   - { match: [tree], code: READ_CMD }
@@ -576,7 +605,7 @@ never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_W
 # A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
 taint_codes: [NET_ACCESS, NET_DOWNLOAD_EXEC, MCP_CALL, MCP_READ]
 # Programs whose first non-flag argument is part of the remembered pattern (`npm install *`).
-subcommand_programs: [git, npm, pnpm, yarn, bun, cargo, pip, pip3, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
+subcommand_programs: [git, npm, pnpm, yarn, bun, cargo, pip, pip3, pipx, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
 # Files the agent may never write or delete (POLICY_TAMPER): permission config and the core's approval ledgers.
 policy_files: [".silence/permissions.json", ".silence/policy.yaml", ".silence/policy.toml", ".silence/network.json", ".silence/permissions.yaml", "silence/core/repo-config-approvals.jsonl", "silence/core/verify-approvals.jsonl"]
 

@@ -189,7 +189,7 @@ function resolveLong(name: string, spec: WrapperSpec, given: string): string | n
 }
 
 /** A split word back in quotes when it needs them: `env -S sh -c "rm x"` hands `rm x` on as one word. */
-const requote = (w: string) => (/^[^\s'"`$&|;<>(){}\\]+$/.test(w) ? w : !w.includes("'") ? `'${w}'` : !w.includes('"') ? `"${w}"` : w);
+export const requote = (w: string) => (/^[^\s'"`$&|;<>(){}\\]+$/.test(w) ? w : !w.includes("'") ? `'${w}'` : !w.includes('"') ? `"${w}"` : w);
 
 const newLayer = (unparsed: boolean): Layer => ({ rest: [], assigns: [], optionValues: [], unparsed, placeholders: [] });
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../backends/types.js";
 import { ruleMatches, shellSegments, type Rule } from "../permissions/rules.js";
 import { classify, shellPattern } from "./classify.js";
-import { dashC, namesScript, otherReadings, raisedInner, shellRuns, stdinCode, unwrapShell } from "./unwrap.js";
+import { backticksAsPosix, dashC, namesScript, otherReadings, raisedInner, shellRuns, stdinCode, unwrapShell } from "./unwrap.js";
 
 const PSH = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
 const WS = process.platform === "win32" ? "C:\\repo" : "/repo";
@@ -258,5 +258,42 @@ describe("what the words after a shell run (T-285)", () => {
     expect(ruleMatches(rule("deny", spec), shell(cmd))).toBe(true);
     for (const outer of ["echo:*", "bash:*", "cmd:*", "watch:*"]) expect(ruleMatches(rule("allow", outer), shell(cmd)), outer).toBe(false);
     expect(shellPattern(cmd)).toBeNull();
+  });
+});
+
+describe("backticks as a POSIX shell reads them (T-296)", () => {
+  const rule = (behavior: Rule["behavior"], specifier: string): Rule => ({ behavior, tool: "Bash", specifier, source: "user", text: `Bash(${specifier})` });
+  const shell = (command: string): ToolCall => ({ name: "shell", kind: "shell", args: { command }, raw: { tool: "Bash", input: {} }, cwd: "." }) as unknown as ToolCall;
+  it.each([
+    ['echo "`date`"; rm x', 'echo "$(date)"; rm x'],
+    ['echo "a `date` b `date`"; rm x', 'echo "a $(date) b $(date)"; rm x'],
+    ['echo "`echo \\"a\\"`"; rm x', 'echo "$(echo a)"; rm x'],
+    ['echo "`\'`"; rm x', 'echo "$()"; rm x'],
+    ['echo "`echo "it\'s"`"; rm x # don\'t', 'echo "$(echo its)"; rm x '],
+    // The shell refuses the last line and has run the first one by then.
+    ['echo "`date`"; rm x\necho "`"', 'echo "$(date)"; rm x'],
+  ])("%s", (cmd, want) => expect(backticksAsPosix(cmd)).toBe(want));
+
+  // PowerShell's escapes, and backticks both shells split alike.
+  it.each([
+    'Write-Output "a`nb`nc"', 'Write-Output "say `"hi`" now"', 'Write-Output "`tname: `"x`"`n"', 'Write-Host "`nDone building`n"', 'Write-Host "`nUse find to search`n"', 'Write-Output "``code``"',
+    '$a -join "`n" + "`n"', "$a -split \"`r`n\" | % { $_ -replace '`t' }", 'Write-Host "col1`tcol2`r`n"', 'Get-Content "a b" `\n  -Tail 3 `\n  | Out-String', "echo '`date`'; rm x", "echo `date`; rm x", 'echo "`"', 'git commit -m "x `"y`" z" `\n  --amend',
+  ])("no other reading of %s", (cmd) => expect(backticksAsPosix(cmd)).toBeNull());
+
+  it("a deny rule sees the rest of the line, an allow rule must cover it", () => {
+    for (const cmd of ['echo "`echo \\`date\\``"; rm x', 'echo "\\`"; rm x', 'echo "`date`"; rm -rf /', 'echo "`date`" && rm x', "bash -lc 'echo \"`date`\"; rm x'", 'echo "`date`"; r\\m x']) {
+      expect(ruleMatches(rule("deny", "rm:*"), shell(cmd)), cmd).toBe(true);
+      expect(ruleMatches(rule("ask", "rm:*"), shell(cmd)), cmd).toBe(true);
+      expect(ruleMatches(rule("allow", "echo:*"), shell(cmd)), cmd).toBe(false);
+      expect(shellPattern(cmd), cmd).toBeNull();
+    }
+    expect(ruleMatches(rule("allow", "Write-Output:*"), shell('Write-Output "a`nb`nc"'))).toBe(true);
+    expect(ruleMatches(rule("deny", "rm:*"), shell('Write-Output "say `"rm x`" now"'))).toBe(false);
+  });
+
+  it("stays fast on hostile input", () => {
+    const at = performance.now();
+    for (const s of [`echo "${"`".repeat(20_000)}"`, 'echo "`date`"; ls\n'.repeat(1000), `echo "\`${"\\\\`".repeat(5000)}\`"`]) otherReadings(s);
+    expect(performance.now() - at).toBeLessThan(5000);
   });
 });

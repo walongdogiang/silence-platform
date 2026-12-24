@@ -2,6 +2,7 @@
 // Options are read the way each interpreter reads them, up to its script: in `node x.mjs --print` the option belongs to the script.
 // Pure: works on words the parser already split (quotes removed).
 import { programName } from "./command.js";
+import { isKnown } from "./unwrap.js";
 import { unwrapWrapper } from "./wrappers.js";
 
 type Family = "python" | "perl" | "ruby" | "node" | "ts-node" | "bun" | "deno";
@@ -49,6 +50,8 @@ const LETTERS: Record<"python" | "perl" | "ruby" | "ts-node" | "bun", Letters> =
 const CODE_MODULES = new Set(["pdb", "IPython"]);
 /** Python modules that run another module: `python -m cProfile -m timeit '…'`. */
 const MODULE_RUNNERS = new Set(["runpy", "cProfile", "profile", "trace", "pdb", "coverage"]);
+/** `python -m <module>` may start any other module or script. */
+export const runsModules = (module: string) => MODULE_RUNNERS.has(module);
 /** `--eval`, `--eval=…`, `--print`, `--print=…` of node and bun. */
 const EVAL_OPTION = /^--(?:eval|print)(?:=|$)/;
 /** Long options of node, bun and ts-node without a value; after any other one, the next word may be its value. */
@@ -95,13 +98,13 @@ const isUnsure = (w: string) => /^@\w+$|^(?:-[^=./\\]*)?[*?[][^./\\]*$|^,|,-/.te
 const DENO_FLAG = /^(?:-[AqrRWNES]|--(?:allow|deny|unstable|reload|quiet|cached-only|frozen)\b.*)$/;
 
 /** The words that may be the subcommand: the first one without a dash, and before it any that may be the value of an option. */
-function subcommands(words: string[]): number[] {
+function subcommands(words: string[], flags?: RegExp): number[] {
   const out: number[] = [];
   for (const [i, w] of words.entries()) {
     if (w.startsWith("-")) continue;
     out.push(i);
     const before = words[i - 1] ?? "";
-    if (!before.startsWith("-") || LONG_FLAG.test(before) || DENO_FLAG.test(before)) break;
+    if (!before.startsWith("-") || LONG_FLAG.test(before) || flags?.test(before)) break;
   }
   return out;
 }
@@ -119,6 +122,81 @@ function bunCode(words: string[]): boolean {
   return programs.length > 8 || programs.some((i) => startsCode(rest.slice(i)));
 }
 
+/** Places that are looked at for the name of what bun or `python -m` starts. The functions below return one more when there are more. */
+export const MAX_NAMES = 4;
+
+/** Each place in `bun …` where its subcommand may be, with the words from there on: `bun --cwd x add y` → `x add y`, `add y`. */
+export const bunCommands = (toks: string[]): string[][] => subcommands(toks.slice(1)).slice(0, MAX_NAMES + 1).map((i) => toks.slice(i + 1));
+
+/** Options of `bun run` that take the next word, whatever it looks like (bun 1.4.5). After one that is not here, the word may be the name or a value. */
+const BUN_RUN_VALUE = /^(?:-r|-F|--(?:filter|preload|require|import|cwd|env-file|port|title|shell|install|elide-lines))$/;
+const BUN_FILTER = /^(?:-F.*|--filter(?:=.*)?|--workspaces)$/s;
+
+/** What `bun run` may start (T-303). */
+export interface BunRun {
+  /** The options before the name, also those before `run`. */
+  options: string[];
+  /** One of them makes bun run package scripts only. */
+  scriptsOnly: boolean;
+  /** The word that may be the name, and its arguments. */
+  words: string[];
+}
+
+export function bunRuns(toks: string[]): BunRun[] {
+  if (programName(toks[0] ?? "") !== "bun") return [];
+  const words = toks.slice(1);
+  const found: BunRun[] = [];
+  let run = false;
+  let scriptsOnly = false;
+  /** The next word is the value of the option before it: surely, or maybe. */
+  let value: "yes" | "maybe" | undefined;
+  for (const [i, w] of words.entries()) {
+    const was = value;
+    value = undefined;
+    // In `--title --filter rm` the filter is the title.
+    if (was === "yes") continue;
+    if (w.startsWith("-") && w !== "-") {
+      if (was !== "maybe" && BUN_FILTER.test(w)) scriptsOnly = true;
+      if (BUN_RUN_VALUE.test(w)) value = was ?? "yes";
+      else if (!LONG_FLAG.test(w) && !BUN_FILTER.test(w)) value = "maybe";
+    } else if (run) {
+      found.push({ options: words.slice(0, i), scriptsOnly, words: words.slice(i) });
+      if (was !== "maybe" || found.length > MAX_NAMES) break;
+    } else if (w === "run") run = true;
+    else if (was !== "maybe") break;
+  }
+  return found;
+}
+
+/**
+ * The module `python -m` starts, with its arguments, and the one that this module starts for it: `-Im pip install x`,
+ * `-m cProfile -s time -m pip install x`, `-m runpy pip install x` (T-303). Not the arguments of a script: `-m cProfile app.py start`.
+ */
+export function pythonModules(toks: string[]): string[][] {
+  if (FAMILIES.find(([re]) => re.test(programName(toks[0] ?? "")))?.[1] !== "python") return [];
+  const found: string[][] = [];
+  // `pip.__main__` is what `-m pip` runs; pip starts itself as `pip.__pip-runner__`.
+  const add = (name: string, args: string[]) => found.push([name.replace(/\.__(?:main|pip-runner)__$/, ""), ...args]);
+  scan(toks.slice(1), LETTERS.python, "python", ([module = "", ...args]) => add(module, args));
+  const [module, ...args] = found[0] ?? [];
+  if (module === undefined || !MODULE_RUNNERS.has(module)) return found;
+  /** The next word that is no option is a module. */
+  let next = module === "runpy";
+  for (const [i, a] of args.entries()) {
+    if (/^-\w*m$|^--module$/.test(a)) next = true;
+    // `-mpip`, or the value of another option (`-omem.prof`): only a program that is known counts, and reading goes on.
+    else if (a.startsWith("-")) {
+      const glued = /^-\w*?m(.+)$/.exec(a)?.[1];
+      if (glued && isKnown(glued) && add(glued, args.slice(i + 1)) > MAX_NAMES) break;
+    } else if (next) {
+      add(a, args.slice(i + 1));
+      if (!MODULE_RUNNERS.has(a) || found.length > MAX_NAMES) break;
+      next = a === "runpy";
+    } else if (/\.pyw?$/i.test(a) && !args[i - 1]?.startsWith("-")) break;
+  }
+  return found;
+}
+
 /** A shell, or bun once more: the line it runs is not read here, so it counts as code. */
 const RUNS_LINES = /^(?:bash|sh|zsh|ash|dash|cmd|powershell|pwsh|bun)$/;
 
@@ -131,13 +209,13 @@ function startsCode(toks: string[]): boolean {
 
 /** `deno [options] eval '…'`, `deno repl --eval='…'`, `deno run data:…`. */
 function denoCode(words: string[]): boolean {
-  const subs = subcommands(words);
+  const subs = subcommands(words, DENO_FLAG);
   if (subs.some((i) => words[i]!.split(",").includes("eval") || isUnsure(words[i]!) || isDataUrl(words[i]!))) return true;
   const at = subs.find((i) => ["run", "serve", "test", "bench", "repl"].includes(words[i]!));
   if (at === undefined) return false;
   const rest = words.slice(at + 1);
   if (words[at] === "repl") return rest.some((w) => w.startsWith("--eval"));
-  const script = subcommands(rest).at(-1) ?? rest.length - 1;
+  const script = subcommands(rest, DENO_FLAG).at(-1) ?? rest.length - 1;
   return rest.slice(0, script + 1).some((w) => isDataUrl(w) || (words[at] === "run" && isUnsure(w)));
 }
 
@@ -150,7 +228,7 @@ function moduleRunsCode(words: string[]): boolean {
   return started.includes("timeit") || (started.some((m) => CODE_MODULES.has(m)) && args.some((a) => /^(?:-\w*c|--c)/.test(a)));
 }
 
-function scan(words: string[], spec: Letters, family?: Family): boolean {
+function scan(words: string[], spec: Letters, family?: Family, onModule?: (words: string[]) => void): boolean {
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
     if (isUnsure(w) || (family === undefined && isDataUrl(w))) return true;
@@ -180,7 +258,11 @@ function scan(words: string[], spec: Letters, family?: Family): boolean {
       const c = w[j]!;
       const rest = w.slice(j + 1);
       if (spec.code.includes(c)) return true;
-      if (family === "python" && c === "m") return moduleRunsCode([rest, ...words.slice(i + 1)].filter(Boolean));
+      if (family === "python" && c === "m") {
+        const module = [rest, ...words.slice(i + 1)].filter(Boolean);
+        onModule?.(module);
+        return moduleRunsCode(module);
+      }
       if (family === "perl" && loadsCode(c, rest)) return true;
       if (family === "ruby" && c === "K") {
         j++;

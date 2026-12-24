@@ -6,10 +6,12 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
-import { inlineCode } from "./inline.js";
+import { settingStarts } from "./gitConfig.js";
+import { canName, hasWildcard, spellsName } from "./globs.js";
+import { bunCommands, bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, runsModules } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
-import { dashC, insideLimit, insideReadings, namesScript, otherReadings, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell } from "./unwrap.js";
-import { ASSIGNMENT, isWrapper, unwrapWrapper } from "./wrappers.js";
+import { dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
+import { ASSIGNMENT, isWrapper, requote, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
   workspace: string;
@@ -173,7 +175,7 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "proc_start": {
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; other ways to read the line are judged on top of it (T-256, T-265).
       const line = unwrapShell(str("command"));
-      const cx: Judging = { ws: ctx.workspace, v, chatDir: ctx.chatDir, coreDir: ctx.coreDir, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, left: insideLimit(str("command")) };
+      const cx: Judging = { ws: ctx.workspace, v, chatDir: ctx.chatDir, coreDir: ctx.coreDir, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), left: insideLimit(str("command")) };
       classifyCommand(line, cx, !!posixInner(line));
       for (const other of otherReadings(str("command"))) classifyCommand(other, cx);
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
@@ -349,7 +351,7 @@ function inChats(p0: string, norm: string, ws: string, chatDir: string | undefin
   const abs = resolvePath(p0, ws);
   if (chatDir === undefined || abs === null) return false;
   const s = chatScope(chatDir);
-  return withinDir(abs, s.chats) || withinDir(realOf(resolvePath(p0, ws, true)!), s.chatsReal);
+  return mayReach(abs, s.chats) || mayReach(realOf(resolvePath(p0, ws, true)!), s.chatsReal);
 }
 
 /** Where the core keeps its data (`%LOCALAPPDATA%/silence/core`), as seen in a path written as `$LOCALAPPDATA/silence/core/x` or `~/…`, plus the variable that moves it. */
@@ -369,7 +371,7 @@ function inCoreData(p0: string, norm: string, ws: string, coreDir: string | unde
   if (abs === null) return false;
   const root = normalize(coreDir);
   if (withinDir(normalize(ws), root)) return false;
-  return withinDir(abs, root) || withinDir(realOf(resolvePath(p0, ws, true)!), realOf(normalize(coreDir, true)));
+  return mayReach(abs, root) || mayReach(realOf(resolvePath(p0, ws, true)!), realOf(normalize(coreDir, true)));
 }
 
 /** `p0` is in the chat's own folder, by its name and by where the file system puts it (a link out of it does not count). */
@@ -405,14 +407,59 @@ function checkEscaped(typed: string, word: string, ws: string, how: PathUse, v: 
   const parts = [word.replace(/^@/, ""), ...word.split("=").slice(1), gluedValue(word, "") ?? ""].filter(Boolean);
   for (const p of new Set(parts)) {
     if (leaves(p) && !leaves(typed)) checkPath(p, ws, how, v, chat, coreDir);
-    else if (how !== "read" && isPolicyFile(p, ws, chat, coreDir)) v.add("POLICY_TAMPER");
+    else if (how !== "read" && isPolicyFile(p, ws, chat, coreDir, v.away !== null)) v.add("POLICY_TAMPER");
     if (isSecret(p)) v.add("SECRET_READ");
   }
 }
 
+/** The home folder at the start of a path. */
+const HOME = /^(?:~|\$home|\$\{home\}|\$(?:env:)?userprofile|\$\{(?:env:)?userprofile\}|%userprofile%)(?=[\\/])/i;
+
+/** Names of the permission files, folder by folder, wherever they are: `null` = any folder. */
+const policyNames = (): Array<Array<string | null>> => [
+  [".claude", "settings.local.json"],
+  [".silence", "projects", null, "permissions.yaml"],
+  [".silence", "projects", null, "verify.yaml"],
+  ...policy().policy_files.map((f) => f.split("/")),
+];
+
+/** The permission files of the workspace and the home folder, name by name, and the path that shows they are there (of a project's: the folder of all). */
+function knownPolicyFiles(ws: string): Array<{ names: Array<string | null>; probe: string }> {
+  const at = (dir: string, all: Array<Array<string | null>>) =>
+    // Capitals kept in `probe`: the disk may tell them apart.
+    all.map((n) => ({ names: [...normalize(dir).split("/"), ...n], probe: [dir, ...n.slice(0, n.includes(null) ? n.indexOf(null) : undefined)].join("/") }));
+  return [...at(ws, policyNames()), ...at(os.homedir(), [...policyNames(), [".claude", "settings.json"]])];
+}
+
+/**
+ * A path with wildcards (`.claude/settings.loc?l.json`, `.cl*\/*`) that can stand for a file `isPolicyFile` protects (T-302): the shell puts the
+ * full name in its place. One that spells out no piece of the name (`src/*\/*.json`) counts only when it reaches a permission file
+ * that is there, of this workspace or the home folder; an away job never looks at the disk.
+ */
+function globHitsPolicyFile(p0: string, norm: string, ws: string, away: boolean): boolean {
+  const parts = norm.split("/");
+  const abs = resolvePath(p0.replace(HOME, () => os.homedir()), ws);
+  const outside = abs === null || !withinDir(abs, normalize(ws));
+  const tail = (n: Array<string | null>) => parts.slice(-n.length);
+  // A folder of ours must be spelled (`silence`, not `core`), or the one name no other program uses: `k8s/*\/network.json` is about something else.
+  const aimed = (t: string[]) => t.slice(0, Math.max(1, t.length - 2)).some(spellsName) || t.at(-1)!.startsWith("settings.l");
+  if ([...policyNames(), ...(outside ? [[".claude", "settings.json"]] : [])].some((n) => canName(tail(n), n) && aimed(tail(n)))) return true;
+  // The core's data by its name, for a path that may be anywhere (`$X/silenc?/core/x`).
+  if (abs === null) return parts.some((_, i) => canName(parts.slice(i, i + 2), ["silence", "core"]) && spellsName(parts[i]!));
+  const whole = abs.split("/");
+  const config = process.env.CLAUDE_CONFIG_DIR;
+  return (!!config && canName(whole, normalize(path.join(config, "settings.json")).split("/"))) || knownPolicyFiles(ws).some((f) => canName(whole, f.names) && (away || existsSync(f.probe)));
+}
+
 /** `p0` names a file that only the core or the user may write: permission rules, verify commands, chat records, the core's data. */
-function isPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: string): boolean {
-  const norm = p0.replace(/\\/g, "/").toLowerCase();
+function isPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: string, away = false): boolean {
+  // `.claude/./settings.local.json` and `.claude//x` are the same file. `$SILENCE_CORE_DATA/../core/x` says where it is only as written.
+  const norm = normalize(p0);
+  const typed = p0.replace(/\\/g, "/").toLowerCase();
+  return namesPolicyFile(p0, norm, ws, chat, coreDir) || (typed !== norm && namesPolicyFile(p0, typed, ws, chat, coreDir)) || (hasWildcard(norm) && globHitsPolicyFile(p0, norm, ws, away));
+}
+
+function namesPolicyFile(p0: string, norm: string, ws: string, chat?: ChatAccess, coreDir?: string): boolean {
   // Per-project permission rules live in ~/.silence/projects/<repo>/permissions.yaml (TS core).
   // and the trusted verify commands in ~/.silence/projects/<repo>/verify.yaml (they run without asking).
   const projectRules = norm.includes(".silence/projects/") && (norm.endsWith("/permissions.yaml") || norm.endsWith("/verify.yaml"));
@@ -423,7 +470,7 @@ function isPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: strin
 
 function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: ChatAccess, coreDir?: string): void {
   const p0 = raw.replace(/^["']+|["']+$/g, "").replace(/^@+/, "");
-  if (how !== "read" && isPolicyFile(p0, ws, chat, coreDir)) {
+  if (how !== "read" && isPolicyFile(p0, ws, chat, coreDir, v.away !== null)) {
     v.add("POLICY_TAMPER");
     return;
   }
@@ -523,6 +570,12 @@ export function normalize(p: string, keepCase = false): string {
 function withinDir(abs: string, root: string): boolean {
   if (abs === root) return true;
   return abs.startsWith(root.endsWith("/") ? root : `${root}/`);
+}
+
+/** `abs` is in `root`, or its wildcards can stand for the names that lead there (T-302). */
+function mayReach(abs: string, root: string): boolean {
+  const names = root.split("/");
+  return withinDir(abs, root) || (hasWildcard(abs) && canName(abs.split("/").slice(0, names.length), names));
 }
 
 /** A path with a segment matching the policy's `secret_patterns` (`.env`, keys…). */
@@ -664,7 +717,8 @@ function gluedValue(t: string, prog: string): string | null {
 function hasFlag(tokens: string[], flags: string[]): boolean {
   return tokens.slice(1).some((t0) => {
     const t = t0.toLowerCase();
-    return flags.some((f) => t === f || ((f.endsWith(":") || f.startsWith("/")) && t.startsWith(f)));
+    // `--pre=`, `--co*`: a value glued on, or a name that may be shortened.
+    return flags.some((f) => t === f || ((/[:=]$/.test(f) || f.startsWith("/")) && t.startsWith(f)) || (f.endsWith("*") && t.startsWith(f.slice(0, -1))));
   });
 }
 
@@ -721,9 +775,15 @@ export function urlHosts(tokens: string[]): string[] {
 
 const isHooksKey = (s: string) => s.toLowerCase().includes("core.hookspath");
 
-/** `git` global options before the subcommand: returns `[git, sub, args…]` and the directory it runs in. */
-export function gitGlobals(toks: string[], ws: string, v: Verdict): [string[], string] {
+/** `git` global options before the subcommand: returns `[git, sub, args…]`, the directory it runs in, and what a setting or option among them may start (`""`: not known; T-304). */
+export function gitGlobals(toks: string[], ws: string, v: Verdict): [string[], string, string[]] {
   let dir = ws;
+  const starts: string[] = [];
+  const setting = (kv: string, fromEnv: boolean) => {
+    if (isHooksKey(kv)) v.add("GIT_NO_VERIFY");
+    const run = settingStarts(kv, fromEnv);
+    if (run !== null) starts.push(run);
+  };
   let i = 1;
   while (i < toks.length) {
     const t = toks[i]!;
@@ -735,15 +795,17 @@ export function gitGlobals(toks: string[], ws: string, v: Verdict): [string[], s
       i += 2;
     } else if (t === "-c" || t === "--config-env") {
       const kv = toks[i + 1];
-      if (kv !== undefined && isHooksKey(kv)) v.add("GIT_NO_VERIFY");
+      if (kv !== undefined) setting(kv, t !== "-c");
       i += 2;
     } else if (["--git-dir", "--work-tree", "--namespace", "--super-prefix"].includes(t)) i += 2;
     else {
-      if (l.startsWith("--config-env=") && isHooksKey(l)) v.add("GIT_NO_VERIFY");
+      if (l.startsWith("--config-env=")) setting(t.slice("--config-env=".length), true);
+      // Git takes its own programs from there, the pager too.
+      if (l.startsWith("--exec-path=")) starts.push("");
       i += 1;
     }
   }
-  return [[toks[0]!, ...toks.slice(i)], dir];
+  return [[toks[0]!, ...toks.slice(i)], dir, starts];
 }
 
 /** Pushes that land on the default branch (GIT_PUSH_DEFAULT) and hook bypass (GIT_NO_VERIFY). */
@@ -897,11 +959,15 @@ export function isAssignment(t: string): boolean {
   return ASSIGNMENT.test(t) || (t.includes("=") && !t.startsWith("-") && !t.includes("/"));
 }
 
+/** Variables that name a program git, gh or a pager starts. */
+const PROGRAM_VARS = [
+  "git_pager", "pager", "editor", "visual", "git_editor", "git_sequence_editor", "git_external_diff", "git_ssh", "git_ssh_command", "git_proxy_command",
+  "git_askpass", "ssh_askpass", "gh_pager", "gh_editor", "gh_browser", "browser", "manpager", "lessopen", "lessclose",
+];
 /** Variables whose value is run or loaded as code by the program they are set for. */
-const CODE_VARS = new Set([
-  "path", "ld_library_path", "node_options", "git_pager", "pager", "editor", "visual", "git_editor", "git_external_diff", "git_ssh",
-  "git_ssh_command", "git_askpass", "ssh_askpass", "pythonstartup", "rubyopt",
-]);
+const CODE_VARS = new Set(["path", "ld_library_path", "node_options", "pythonstartup", "rubyopt", ...PROGRAM_VARS]);
+/** Variables that hand git a setting, or name a file or folder that git or rg takes settings and programs from (T-304). */
+const SETTING_VARS = /^(?:git_config(?:_global|_system|_parameters|_count|_(?:key|value)_\d+)?|git_exec_path|git_allow_protocol|ripgrep_config_path)$/;
 /** Variables that load code whatever the value is. `PERL5OPT='-Mstrict;…'` and `BUN_OPTIONS='--eval=…'` are code themselves (T-289). */
 const ALWAYS_CODE_VARS = new Set(["ld_preload", "dyld_insert_libraries", "bash_env", "env", "prompt_command", "perl5opt", "perl5db", "bun_options"]);
 
@@ -915,14 +981,16 @@ const CODE_DRIVE = /(?:^|[:,\\/])(?:env|environment|function|alias)::?(?:\S|$)/i
  */
 function checkAssignment(tok: string, ws: string, v: Verdict, coreDir?: string): void {
   const eq = tok.indexOf("=");
-  const name = tok.slice(0, eq).toLowerCase();
+  // `NAME+=x` adds to it, or sets it.
+  const name = tok.slice(0, eq).toLowerCase().replace(/\+$/, "");
   const val = tok.slice(eq + 1);
   const pathy = looksLikePath(val);
   if (pathy) checkPath(val, ws, "read", v, undefined, coreDir);
   // PowerShell: `$env:X=…`, `${env:X}+=…`, `[string]$env:X=…`, `$env:X,$y=…`, and `$p='env:X'` for a later `Set-Content $p`.
   const envNames = [...tok.slice(0, tok.lastIndexOf("=")).matchAll(/\$\{?env:(\w+)/gi)].map((m) => m[1]!.toLowerCase());
   if (CODE_DRIVE.test(val)) v.add("UNPARSED");
-  if ([name.replace(/\+$/, ""), ...envNames].some((n) => ALWAYS_CODE_VARS.has(n)) || (CODE_VARS.has(name) && (pathy || /\s/.test(val)))) v.add("UNPARSED");
+  if ([name, ...envNames].some((n) => (SETTING_VARS.test(n) && !/^(?:|\$null|nul|\/dev\/null)$/i.test(val)) || (PROGRAM_VARS.includes(n) && (/^(?:git|gh)_/.test(n) ? !/^\$null$/i.test(val) && settingStarts(`x=${val}`) !== null : n !== name && (pathy || /\s/.test(val)))))) v.add("UNPARSED");
+  if ([name, ...envNames].some((n) => ALWAYS_CODE_VARS.has(n)) || (CODE_VARS.has(name) && (pathy || /\s/.test(val)))) v.add("UNPARSED");
 }
 
 /**
@@ -949,6 +1017,81 @@ function isScriptPath(first: string, cx: Judging): boolean {
   return cx.dirs.some((d) => RUN_EXTS.some((ext) => cx.lookups-- > 0 && isFile(path.join(d, first + ext))));
 }
 
+const SOURCE_EXT = /\.(?:[cm]?[jt]sx?|sh|html|wasm)$/i;
+const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"];
+/** Package scripts many projects have that are named like a program the policy knows. */
+const SCRIPT_NAMES = new Set(["start", "watch"]);
+
+/** `folder` and the folders above it, up to the workspace. */
+function upTo(folder: string, ws: string): string[] {
+  const out: string[] = [];
+  for (let d = folder; withinDir(normalize(d), normalize(ws)) && out.length < 20; d = path.dirname(d)) {
+    out.push(d);
+    if (path.dirname(d) === d) break;
+  }
+  return out;
+}
+
+/** Names of the scripts in the package.json that `bun run` reads in `folder`: the nearest one upwards. */
+function packageScripts(folder: string, cx: Judging): string[] {
+  let names = cx.scripts.get(folder);
+  if (!names) {
+    names = [];
+    const file = upTo(folder, cx.ws).map((d) => path.join(d, "package.json")).find((f) => cx.lookups-- > 0 && isFile(f));
+    try {
+      if (file) names = Object.keys((JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as { scripts?: object }).scripts ?? {});
+    } catch {
+      /* not readable: no scripts known */
+    }
+    cx.scripts.set(folder, names);
+  }
+  return names;
+}
+
+/**
+ * The commands that `bun run <name> …` runs instead of a script or a file of the project: bun starts any program there is when it finds no
+ * script of that name (T-303). An unknown name with nothing but options after it (`bun run dev`) is taken for a script: which folder the
+ * shell is in is not always known. An away job is judged by the text alone.
+ */
+function bunPrograms(runs: BunRun[], cx: Judging): string[][] {
+  const away = cx.v.away !== null;
+  return runs.flatMap(({ options, scriptsOnly, words }) => {
+    const name = words[0]!;
+    // `bun run bun …` always asks (`inlineCode`), so it is not looked into: it could go on for ever. With a filter bun only runs package scripts.
+    if (programName(name) === "bun" || scriptsOnly) return [];
+    const at = options.map((o, i) => (o === "--cwd" ? options[i + 1] : /^--cwd=(.+)$/s.exec(o)?.[1])).find((d) => d !== undefined);
+    const to = at === undefined ? null : resolvePath(at, cx.ws, true);
+    const dirs = away ? [] : [...cx.dirs, ...(to !== null && withinDir(normalize(to), normalize(cx.ws)) ? [to] : [])];
+    if (dirs.some((d) => packageScripts(d, cx).includes(name))) return [];
+    const bare = words.slice(1).every((w) => w.startsWith("-"));
+    // `bun run format src`: the disk tool wants a drive.
+    if (programName(name) === "format" && !words.slice(1).some((w) => /^[a-z]:|^[\\/]{2}|[$%`]/i.test(w))) return [];
+    if (isKnown(name)) return bare && (away || SCRIPT_NAMES.has(programName(name))) ? [] : [words];
+    if (bare || SOURCE_EXT.test(name)) return [];
+    const files = [...SOURCE_EXTS.map((ext) => name + ext), ...RUN_EXTS.map((ext) => `node_modules/.bin/${name}${ext}`)];
+    return dirs.some((d) => upTo(d, cx.ws).some((u) => files.some((f) => cx.lookups-- > 0 && isFile(path.join(u, f))))) ? [] : [words];
+  });
+}
+
+/** `pip` commands that install nothing and change nothing, or its help. */
+const PIP_READS = /^(?:list|show|freeze|check|help|debug|inspect|-h|--help|-V|--version)$/;
+/** Options of `pip` without a value, which may stand before its command. */
+const PIP_FLAG = /^(?:-[qv]+|--(?:quiet|verbose|isolated|no-input|no-color|disable-pip-version-check))$/;
+const pipReads = (args: string[]) => PIP_READS.test(args.find((a) => !PIP_FLAG.test(a)) ?? "help");
+
+/** The programs that the words after `bun run` or `python -m` start, each with its arguments: judged like the same words typed alone (T-303). */
+function startedPrograms(toks: string[], cx: Judging): string[][] {
+  const runs = bunRuns(toks);
+  const modules = pythonModules(toks);
+  // So many words may be the name that reading on says nothing: ask.
+  if (Math.max(runs.length, modules.length) > MAX_NAMES) {
+    cx.v.add("UNPARSED");
+    return [];
+  }
+  // `python -m pip list` has always run by itself.
+  return [...bunPrograms(runs, cx), ...modules.filter(([module, ...args]) => isKnown(module!) && !(module === "pip" && pipReads(args)))];
+}
+
 /** What one `classify` call shares while it judges a command line and every line inside it. */
 interface Judging {
   ws: string;
@@ -961,8 +1104,12 @@ interface Judging {
   expanded: Map<string, number>;
   /** The folders the command may be in: the workspace, then those it changes to. */
   dirs: string[];
-  /** How many more files `isScriptPath` may look for on the disk. */
+  /** How many more files `isScriptPath` and `bunPrograms` may look for on the disk. */
   lookups: number;
+  /** Texts between backticks looked at so far (`isHiddenCommand`). */
+  ticked: Set<string>;
+  /** Folder → scripts of its package.json. */
+  scripts: Map<string, string[]>;
   /** How much text inside may still be read (`insideLimit`). */
   left: number;
 }
@@ -977,11 +1124,12 @@ const size = (s: string) => s.replace(/[\s'"\\]+/g, "").length;
 function judgeInside(line: string, room: number, cx: Judging): void {
   if (cx.expanded.get(line) === cx.v.codes.length) return;
   cx.expanded.set(line, cx.v.codes.length);
+  let longer: Set<string> | undefined;
   for (const l of insideReadings(line)) {
     if (cx.judged.get(l) === cx.v.codes.length) continue;
     // An unclosed quote can glue the readings of `start` into a line longer than the one around it, which would grow at each level:
     // ask instead of reading on.
-    if (l !== line && size(l) >= room) {
+    if (l !== line && size(l) >= room && !(longer ??= writtenOut(line)).has(l)) {
       cx.v.add("UNPARSED");
       continue;
     }
@@ -990,6 +1138,26 @@ function judgeInside(line: string, room: number, cx: Judging): void {
     if (cx.left < 0) throw new Error("the command nests too many commands to be judged");
     classifyCommand(l, cx);
   }
+}
+
+/** Codes that ordinary text gets when it is read as a command: its first word is no program, and it may name a path. */
+const TEXT_CODES = new Set(["UNKNOWN_COMMAND", "UNPARSED", "FS_OUTSIDE_WS", "SECRET_READ"]);
+
+/**
+ * Whether `text`, which `line` has between backticks, is a command that would ask or be refused when typed alone, and not text with
+ * PowerShell's `` `n `` around it (T-296). The judge itself says so, so every spelling it knows counts.
+ */
+function isHiddenCommand(text: string, line: string, room: number, cx: Judging): boolean {
+  // `X=rm; … $X -rf y`: a variable that is set the POSIX way (PowerShell writes `$X=`), and `$'rm'`.
+  const program = /(?:^|[;&|(\n]|\b(?:then|do|else)\b)\s*\$(?:'|\{?(\w+))/.exec(text);
+  if (program && (program[1] === undefined || new RegExp(`(?:^|[\\s;&|(\`])${program[1]}=`).test(line))) return true;
+  const own: Judging = { ...cx, v: new Verdict(), judged: new Map(), expanded: new Map(), ticked: new Set(cx.ticked), dirs: [...cx.dirs] };
+  own.v.away = cx.v.away;
+  judgeInside(text, room, own);
+  cx.left = own.left;
+  cx.lookups = own.lookups;
+  const more = own.v.codes.filter((c) => TIER_ORDER[tierOf(c)] >= TIER_ORDER.ask && !cx.v.codes.includes(c) && c !== "UNPARSED" && c !== "UNKNOWN_COMMAND");
+  return more.some((c) => !TEXT_CODES.has(c)) || (more.length > 0 && !own.v.codes.includes("UNKNOWN_COMMAND"));
 }
 
 /** Classify a shell command line. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). */
@@ -1067,10 +1235,26 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
 
     let ruleToks = toks;
     let gitCwd: string | null = null;
-    if (prog === "git") [ruleToks, gitCwd] = gitGlobals(toks, ws, v);
-    const rule = p.commands.find((r) => ruleMatches(r, prog, ruleToks));
+    /** Programs that a setting of git starts. */
+    let starts: string[] = [];
+    if (prog === "git") [ruleToks, gitCwd, starts] = gitGlobals(toks, ws, v);
+    const ruleFor = (words: string[]) => p.commands.find((r) => ruleMatches(r, prog, words));
+    // `bun --cwd x add y`: the word after an option may be its value.
     // `python \-uc '…'`: Git Bash takes the backslash away.
-    const inline = inlineCode(toks) || inlineCode(toks.map((t) => parsed.unescaped.get(t) ?? t));
+    const unescaped = toks.map((t) => parsed.unescaped.get(t) ?? t);
+    const spellings = unescaped.some((t, i) => t !== toks[i]) ? [toks, unescaped] : [toks];
+    const inline = spellings.some(inlineCode);
+    // `bun --cwd x add y`: the word after an option may be its value.
+    const places = (words: string[]) => (prog === "bun" && !inline ? bunCommands(words) : []);
+    if (places(toks).length > MAX_NAMES) v.add("UNPARSED");
+    const placed = (words: string[]) => places(words).map((w) => ruleFor([first, ...w])).find((r) => r);
+    const rule = ruleFor(ruleToks) ?? placed(toks);
+    if (spellings.length > 1) {
+      const [words, , more] = prog === "git" ? gitGlobals(unescaped, ws, v) : [unescaped, "", []];
+      const other = ruleFor(words) ?? placed(unescaped);
+      if (other) v.add(other.code);
+      starts = [...starts, ...more];
+    }
     let code: string;
     if (prog === "gh" && ruleToks[1]?.toLowerCase() === "api") code = ghApiCode(ruleToks);
     else if (rule) code = rule.code;
@@ -1096,6 +1280,11 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     const raw = headRead && seg === parsed.segments[0] && !wrapped;
     if ((!raw && dashC(toks) === "") || stdinCode(toks) !== null) v.add("INLINE_CODE");
     for (const l of shellRuns(toks, raw)) judgeInside(l, room(), cx);
+    // `git -c core.pager='rm -rf /c' log`: asks whatever it is, and is refused when the program itself would be.
+    if (starts.length) v.add("DYNAMIC_EXEC");
+    for (const l of new Set(starts)) if (l.trim()) judgeInside(l, room(), cx);
+    // Without its backslashes `.\tool` is no name any more: that spelling counts for a program the policy knows.
+    for (const words of [...startedPrograms(toks, cx), ...(spellings.length > 1 ? startedPrograms(unescaped, cx).filter((w) => isKnown(w[0]!)) : [])]) judgeInside(words.map(requote).join(" "), room(), cx);
     if (gitCwd !== null) gitGuard(ruleToks, gitCwd, v);
     if (code === "NET_ACCESS") {
       const hosts = urlHosts(toks);
@@ -1173,6 +1362,14 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     v.add("WRITE_WS");
   }
 
+  for (const text of inTicks(cmd)) {
+    if (cx.ticked.has(text)) continue;
+    cx.ticked.add(text);
+    if (!isHiddenCommand(text, cmd, room(), cx)) continue;
+    v.add("UNPARSED");
+    judgeInside(text, room(), cx);
+  }
+
   // A download hidden in inline code or dynamic syntax: taint only, the tier comes from those codes (T-203).
   if (v.codes.some((c) => OPAQUE_CODES.includes(c)) && (anyDownloader || namesDownloader(lower))) v.fetchHidden = true;
 
@@ -1219,6 +1416,14 @@ const GIT_FLAGS = /^(?:-[pP]|--(?:paginate|bare|(?:no|literal|glob|noglob|icase)
 
 /** How many words name the program and its subcommand (`git -C sub status` → 4); null when the subcommand is missing or not sure. */
 function subcommandEnd(prog: string, toks: string[]): number | null {
+  // `bun run npm install x`, `python -m pip install x`: the program inside, or the rule would cover whatever they start (T-303).
+  if ((prog === "bun" && toks[1] === "run") || (/^(?:python[\d.]*|py)$/.test(prog) && toks[1] === "-m")) {
+    const inner = toks.slice(2);
+    // A wrapper is never remembered: `bun run timeout *` would cover any command.
+    const end = inner[0] === undefined || inner[0].startsWith("-") || isWrapper(inner[0]) ? null : subcommandEnd(canonical(inner[0]), inner);
+    return end === null || (prog !== "bun" && (runsModules(inner[0]!) || inner[0]!.includes(".__"))) ? null : end + 2;
+  }
+  if (pythonModules(toks).length > 0) return null;
   if (!policy().subcommand_programs.includes(prog)) return 1;
   let i = 1;
   if (prog === "git") while (GIT_VALUE_OPTIONS.has(toks[i] ?? "") || GIT_FLAGS.test(toks[i] ?? "")) i += GIT_VALUE_OPTIONS.has(toks[i]!) ? 2 : 1;
