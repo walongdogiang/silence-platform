@@ -70,7 +70,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 ## Khung chat
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).
-- Dòng: tin user (bong bóng phải), câu trả lời AI (Markdown như Studio: không HTML thô, không tải ảnh, chỉ mở link http(s)), dòng tool (tên + lệnh/đường dẫn), lỗi.
+- Dòng: tin user (bong bóng phải), câu trả lời AI (Markdown như Studio: không HTML thô, không tải ảnh, chỉ mở link http(s)), dòng tool (tên + lệnh/đường dẫn; `summary` trong lịch sử có sẵn tên ở đầu nên `fromHistory` bỏ tên đó đi), lỗi.
 - Lượt gửi từ điện thoại chạy AI · model · effort và review đang chọn ở Studio cho chat đó (Studio gửi `session.turn_defaults` khi bộ chọn đổi), kể cả khi Studio chưa gửi lượt nào. Dòng **Next turn: Claude · Opus · High** trên ô nhập nói trước điều đó (`next` của `session.history`, rồi sự kiện `next_turn`); chỉ xem, đổi ở Studio. Ẩn khi lượt đang chạy hay chờ, vì tin đang chờ giữ lựa chọn lúc gửi.
 - Lượt gửi từ Studio không có `user_prompt`: điện thoại biết nó đang chạy từ sự kiện đầu tiên.
 - Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`. Đang có lượt chạy → nút **Stop** (`session.abort`), lỗi "already running" hiện câu dễ hiểu. Lượt chờ slot → "Waiting for a free slot…".

@@ -70,12 +70,15 @@ export function App() {
   );
 }
 
+/** Comes from the computer, which may be out of reach (T-309): then its place stays empty, not a broken picture. */
+const Logo = ({ size }: { size: number }) => <img src="icon-192.png" alt="" width={size} height={size} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />;
+
 function Pairing({ onToken }: { onToken: (t: string) => void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState(() => (sessionStorage.getItem("silence.remote.refused") ? "The computer refused the last code. Make a new one in Studio → Settings → Phone." : ""));
   return (
     <main className="pair">
-      <img src="icon-192.png" alt="" width={72} height={72} />
+      <Logo size={72} />
       <h1>Pair with 5ilence</h1>
       <p>In Studio on your computer, open Settings → Phone, then scan the QR code, or paste the pairing link or code here.</p>
       <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Pairing link or code" rows={3} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -178,7 +181,7 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
             ‹
           </button>
         ) : (
-          <img src="icon-192.png" alt="" width={24} height={24} />
+          <Logo size={24} />
         )}
         <h1>{!open ? "5ilence" : open.kind === "job" ? "Away job" : (chatName(open.chat) ?? UNTITLED)}</h1>
         {!open && (
@@ -417,7 +420,7 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
             </div>
           ) : l.kind === "tool" ? (
             <div key={i} className={`tool ${l.ok === false ? "bad" : ""}`}>
-              <span className="tool-name">{l.name}</span> {l.summary !== l.name ? l.summary : ""}
+              <span className="tool-name">{l.name}</span> {l.summary}
             </div>
           ) : (
             <div key={i} className="err">

@@ -24,6 +24,21 @@ describe("phone chat view (T-015.2)", () => {
     expect(v.questions).toHaveLength(1);
   });
 
+  it("names each tool of the history once, like the running turn does (T-308)", () => {
+    const line = (name: string, summary?: string) => {
+      const l = fromHistory({ records: [{ type: "tool", name, ...(summary === undefined ? {} : { summary }) }], running: false, questions: [] }).lines[0]!;
+      return l.kind === "tool" ? `${l.name}|${l.summary}` : "";
+    };
+    // The core's `toolSummary` puts the name first, or writes only the name.
+    expect(line("shell", "shell echo slow")).toBe("shell|echo slow");
+    expect(line("todo", "todo")).toBe("todo|");
+    expect(line("shell", "shell shell.exe -c ls")).toBe("shell|shell.exe -c ls");
+    // Not the name: a longer word that starts like it, another text, none.
+    expect(line("read", "readme.md")).toBe("read|readme.md");
+    expect(line("shell", "echo slow")).toBe("shell|echo slow");
+    expect(line("shell")).toBe("shell|");
+  });
+
   it("streams the running turn and settles it on done", () => {
     let v: ChatView = fromHistory({ records: [], running: false, questions: [] });
     v = applyEvent(v, { type: "user_prompt", text: "from the phone" });

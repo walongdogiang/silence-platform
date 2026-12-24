@@ -247,10 +247,15 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     await send("slow one");
     await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
     await expect(line).toHaveCount(0);
-    await expect(page.locator(".tool").last()).toBeVisible();
+    await expect(page.locator(".tool").last()).toHaveText("shell echo slow");
     await shot("chat-running");
     await page.getByRole("button", { name: "Stop" }).click();
     await expect(line).toHaveText(/^Next turn: Claude · /);
+    // Read again from the history: the same line, the name once (T-308).
+    await page.reload();
+    await page.locator("button.chat-row").first().click();
+    await expect(page.locator(".tool").last()).toHaveText("shell echo slow");
+    await shot("chat-history");
 
     // The "Other" field, and the lines of tools in a chat longer than the screen.
     await send("question please");
@@ -260,5 +265,38 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     await shot("chat-question");
     await page.setViewportSize({ width: 390, height: 420 });
     expect(await page.locator(".tool").evaluateAll((els) => Math.min(...els.map((e) => e.getBoundingClientRect().height)))).toBeGreaterThan(14);
+  });
+});
+
+test("the logo that cannot be loaded leaves its place empty (T-309)", async ({}, info) => {
+  await withStudio(async (studio) => {
+    const { page } = await openPhone(studio, PORT);
+    const shot = camera(page, info);
+    const places = () => page.locator("h1, header > *, .pair > *").evaluateAll((els) => els.map((e) => [e.tagName, e.getBoundingClientRect().toJSON()]));
+    const look = async (name: string) => {
+      await expect(page.locator("img")).toHaveJSProperty("complete", true);
+      await shot(name);
+      return places();
+    };
+    const unpair = async () => {
+      await page.getByRole("button", { name: "Unpair this phone…" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Unpair", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Pair with 5ilence" })).toBeVisible();
+    };
+    const token = await page.evaluate(() => localStorage.getItem("silence.remote.token")!);
+    const home = await look("logo-home");
+    await unpair();
+    await expect(page.locator("img")).toBeVisible();
+    const pair = await look("logo-pair");
+
+    await page.route("**/icon-192.png", (r) => r.abort());
+    await page.reload();
+    await expect(page.locator("img")).toBeHidden();
+    expect(await look("no-logo-pair")).toEqual(pair);
+    await page.getByPlaceholder("Pairing link or code").fill(token);
+    await page.getByRole("button", { name: "Pair", exact: true }).click();
+    await expect(page.getByLabel("Connection: open")).toBeVisible();
+    await expect(page.locator("img")).toBeHidden();
+    expect(await look("no-logo-home")).toEqual(home);
   });
 });
