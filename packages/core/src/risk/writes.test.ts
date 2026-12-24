@@ -130,6 +130,20 @@ describe("a permission file that the text does not spell out as one word", () =>
   });
 });
 
+it("a workspace behind a link is judged by its own files, not by the folders above it", () => {
+  const real = path.join(ws(), "silence", "core", "repo");
+  mkdirSync(path.join(real, ".claude"), { recursive: true });
+  const link = path.join(ws(), "repo");
+  try {
+    symlinkSync(real, link, "junction");
+  } catch {
+    return;
+  }
+  expect(judge("touch x.ts", link).codes).toEqual(["WRITE_WS"]);
+  expect(judge("cp x .claude/settings.json", link).codes).toEqual(["WRITE_WS"]);
+  expect(judge("cp x .claude/settings.local.json", link).codes).toContain("POLICY_TAMPER");
+});
+
 describe("a command with a read-only label that writes", () => {
   it.each(["sort -o f a", "sort a -uo f", "sort -Rbfuo f a", "sort --output=f a", "uniq a f", "uniq - f", "tree -o f", "git diff --output=f", "git show --output f", "git mv a f", "Get-Item a | ForEach-Object Delete", "Get-Item a | ForEach-Object -ov x Delete", "Get-Item a | ForEach-Object -PipelineVariable x Delete", "Get-Item a | ForEach-Object -MemberName MoveTo -ArgumentList b", "find . -fprint f", "tree -Cfao f"])(
     "%s: runs in Auto, not in Ask",

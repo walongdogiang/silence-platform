@@ -483,7 +483,11 @@ function linksToPolicyFile(p0: string, ws: string, chat?: ChatAccess, coreDir?: 
   // A share is not looked at: that would go over the network.
   if (abs === null || /^[\\/]{2}/.test(p0)) return false;
   const real = realOf(abs);
-  return real !== normalize(abs) && namesPolicyFile(real, real, rootOf(ws), chat, coreDir);
+  if (real === normalize(abs)) return false;
+  // Everything as the disk has it, the workspace may be behind a link itself. In it only the path from there counts: a folder above it may be called `silence`.
+  const home = rootOf(ws);
+  const file = withinDir(real, home) ? `.${real.slice(home.length)}` : real;
+  return namesPolicyFile(file, normalize(file), home, chat, coreDir === undefined ? undefined : rootOf(coreDir));
 }
 
 /** `p0` names a file that only the core or the user may write: permission rules, verify commands, chat records, the core's data. */
