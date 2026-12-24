@@ -4348,6 +4348,25 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .job-detail > .muted { margin: 0; font-size: var(--font-size-sm); }
 .job-h { margin: 0 0 8px; font-size: var(--font-size-base); color: var(--text-primary); }
 .job-question { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--attention) 50%, transparent); border-radius: var(--radius-md); background: var(--surface-1); }
+.job-answer { margin-top: 12px; }
+.job-answer textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 7px 10px; resize: vertical; font: inherit; font-size: var(--font-size-sm); line-height: var(--line-height-base); color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.job-answer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.job-answer textarea:disabled { opacity: 0.6; }
+.job-answer-end { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; font-size: var(--font-size-sm); }
+.job-answer-end .muted { flex: 1 1 200px; }
+.unsaved-dialog.job-push { width: min(560px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.job-push > .job-note { flex: none; margin-bottom: 12px; }
+.job-push-plan { min-height: 0; margin-bottom: 14px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.job-push h3 svg { color: var(--text-secondary); }
+.job-push .job-note ul { max-height: 140px; overflow: auto; }
+.job-push .job-note li { margin: 2px 0; }
+.job-push .job-note li .muted { white-space: nowrap; }
+.job-push-plan > p, .job-push .job-note p { margin: 0; }
+.job-push-where { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: var(--font-size-sm); }
+.job-push-where dt { color: var(--text-secondary); }
+.job-push-where dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text-primary); overflow-wrap: anywhere; }
+.job-push-where .job-tag { display: inline-flex; align-items: center; gap: 4px; }
+.job-push .unsaved-actions { flex: none; }
 .job-watch { padding: 10px 12px; display: flex; gap: 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--radius-md); background: var(--surface-1); font-size: var(--font-size-sm); }
 .job-watch > svg { flex: none; margin-top: 1px; color: var(--warning); }
 .job-watch > div { flex: 1; min-width: 0; }

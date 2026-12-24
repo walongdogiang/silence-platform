@@ -24,7 +24,7 @@ export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing" | "w
 /** It runs, but only waits for Claude: its usage limit (T-280.4), or an outage (T-280.11). */
 export const jobWaits = (j: Pick<JobSummary, "state" | "step">): boolean => j.state === "running" && j.step === "waiting";
 
-const PAUSED = ["quota", "network", "overloaded", "auth", "core_stopped"] as const;
+const PAUSED = ["question", "quota", "network", "overloaded", "auth", "core_stopped"] as const;
 
 /** The sentence on top of a job that is over, or paused. */
 export function jobHeadline(j: Pick<JobRecord, "state" | "reason" | "paused"> & { checks?: JobChecks | JobSummary["checks"] }, t: T): string {
