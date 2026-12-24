@@ -529,6 +529,174 @@ test("a job that waits for Claude's limit, and one that waits for the user (T-28
   await shot("waiting-narrow-list");
 });
 
+test("answer the AI's question (T-280.6)", async ({ studio }, info) => {
+  const { win } = studio;
+  const shot = camera(win, info);
+  const f = await fake(studio, { diff: { "j1:0": { diff: PATCH } } });
+  const asks = (over: Json = {}) => job("j1", { state: "needs_you", reason: "question", detail: "Which separator should the file use: a comma or a semicolon?", paused: true, in_sandbox: true, step: "collecting", criteria: [{ text: "pnpm test passes", met: false }], result: { ...RESULT, finished: false }, ...over });
+  await f.jobs(asks());
+  await f.open();
+  const { page } = f;
+  const detail = page.getByRole("article");
+  await expect(detail.getByText("The AI needs an answer before it can go on.")).toBeVisible();
+  await expect(detail.getByText("until you answer, end or discard it")).toBeVisible();
+  const question = detail.getByRole("region", { name: "The AI asks" });
+  await expect(question).toContainText("a comma or a semicolon?");
+  await expect(question).toHaveCount(1);
+  // One way to go on, and nothing to push while the result can still change.
+  await expect(detail.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Open draft PR…" })).toHaveCount(0);
+  const answer = question.getByRole("textbox", { name: "Your answer" });
+  const send = question.getByRole("button", { name: "Answer and continue" });
+  await expect(send).toBeDisabled();
+  await answer.fill("  ");
+  await expect(send).toBeDisabled();
+  await answer.fill("A semicolon.");
+  await shot("question");
+
+  // What is typed stays while something else is open.
+  await page.getByRole("button", { name: "New job" }).click();
+  await win.getByRole("tab").first().click();
+  await expect(page).toBeHidden();
+  await f.open();
+  await page.getByRole("navigation", { name: "Jobs" }).getByRole("button", { name: /^Add CSV export/ }).click();
+  await expect(answer).toHaveValue("A semicolon.");
+
+  // Refused: the text stays. Then taken.
+  await f.set({ answers: { "job.resume": "this answer holds something that looks like a password or key" } });
+  await send.click();
+  await expect(detail.getByRole("alert")).toContainText("looks like a password or key");
+  await expect(answer).toHaveValue("A semicolon.");
+  await f.set({ answers: { "job.resume": "wait" } });
+  await answer.press("Control+Enter");
+  await expect(question.getByRole("button", { name: "Continuing…" })).toBeDisabled();
+  await expect(answer).toBeDisabled();
+  await expect(detail.getByRole("button", { name: "End…" })).toBeDisabled();
+  await shot("question-continuing");
+  await f.set({ answers: { "job.resume": { ok: true } } });
+  await f.jobs(job("j1", { state: "running", step: "working", ended_at: undefined, created_at: new Date().toISOString() }));
+  await expect(detail.getByText("AI is working").first()).toBeVisible();
+  expect(await f.calls("job.resume")).toEqual([{ id: "j1", answer: "A semicolon." }, { id: "j1", answer: "A semicolon." }]);
+
+  // Another question later: an empty field, and little time left.
+  const later = asks({ detail: "", result: undefined });
+  await f.jobs(later);
+  await f.set({ get: { j1: { job: later.full, events: EVENTS, watch: [], left_ms: 12 * 60_000 } } });
+  await f.send({ job_changed: { id: "j1", job: later.summary } });
+  await expect(answer).toHaveValue("");
+  await expect(question).toContainText("It did not say what it needs.");
+  await expect(question.getByText("This job has only 12m of work time left.")).toBeVisible();
+  await win.evaluate(() => (document.documentElement.dataset.theme = "light"));
+  await win.keyboard.press("Control+B");
+  await expect(explorer(win)).toBeVisible();
+  expect(await page.evaluate((el) => el.scrollWidth <= el.clientWidth), "nothing sticks out").toBe(true);
+  await shot("question-narrow-light");
+});
+
+test("push a result and open a draft pull request (T-280.6)", async ({ studio }, info) => {
+  const { win, app } = studio;
+  const shot = camera(win, info);
+  const BRANCH = "job/20261224-2000-ab12";
+  const plan = (over: Json = {}) => ({ ready: true, repo: "acme/shop", public: false, branch: BRANCH, base: "main", unpushed: [], more: 0, runs: [], secrets: [], title: "Add CSV export", body: "Add a CSV export.\n\n- [x] pnpm test passes", token: "t1", ...over });
+  const f = await fake(studio, { diff: { "j1:0": { diff: PATCH } }, answers: { "job.push_check": "wait" } });
+  const done = (push?: Json) => job("j1", { checks: PASSED, result: { ...RESULT, ...(push ? { push } : {}) } });
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { opened: unknown[] };
+    g.opened = [];
+    ipcMain.removeHandler("silence-open-external");
+    ipcMain.handle("silence-open-external", (_e, url: unknown) => (g.opened.push(url), true));
+  });
+  const opened = () => app.evaluate(() => (globalThis as unknown as { opened: unknown[] }).opened);
+  await f.jobs(done());
+  await f.open();
+  const { page } = f;
+  const detail = page.getByRole("article");
+  const open = detail.getByRole("button", { name: "Open draft PR…" });
+  const dialog = win.getByRole("dialog", { name: "Push this result and open a draft pull request" });
+  const yes = dialog.getByRole("button", { name: "Push and open draft PR" });
+  await open.click();
+  await expect(dialog.getByText("This sends nothing…")).toBeVisible();
+  await expect(yes).toHaveCount(0);
+  await shot("push-checking");
+
+  // In the way: said, and checked again once it is solved.
+  await f.set({ answers: { "job.push_check": { ...plan({ ready: false, token: undefined, repo: undefined }), problem: { code: "gh_signed_out", message: "the GitHub program (gh) is not signed in. Run `gh auth login` in a terminal, then check again" } } } });
+  await expect(dialog.getByRole("alert")).toContainText("The GitHub program (gh) is not signed in.");
+  await expect(yes).toHaveCount(0);
+  await shot("push-signed-out");
+  const secrets = [{ file: "src/config.ts", line: 12, commit: "c1", kind: "GitHub token" }, { file: "deploy.sh", line: 2, commit: "abcdef0123", kind: "password or key" }, { commit: "c1", kind: "password or key" }, { kind: "webhook address" }];
+  await f.set({ answers: { "job.push_check": { ...plan({ ready: false, token: undefined, secrets, unpushed: [{ commit: "abcdef0123", title: "Deploy", date: AT }] }), problem: { code: "secrets", message: "there is something in it that looks like a password or key, so 5ilence does not push it" } } } });
+  await dialog.getByRole("button", { name: "Check again" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("src/config.ts:12 · GitHub token");
+  await expect(dialog.getByRole("alert")).toContainText("deploy.sh:2 (abcdef0) · password or key");
+  await expect(dialog.getByRole("alert")).toContainText("the text of commit c1 · password or key");
+  await expect(dialog.getByRole("alert")).toContainText("the text of the pull request · webhook address");
+  await expect(yes).toHaveCount(0);
+  await shot("push-secrets");
+
+  // Everything the user has to know before the yes.
+  const runs = [".github/workflows/ci.yml", "package.json"];
+  await f.set({ answers: { "job.push_check": plan({ public: true, runs, more: 3, unpushed: [{ commit: "abcdef0123", title: "Mine: rename the table", date: AT }, { commit: "1234567890", title: "Mine: first try", date: AT }] }) } });
+  await dialog.getByRole("button", { name: "Check again" }).click();
+  await expect(dialog.getByText("acme/shop")).toBeVisible();
+  await expect(dialog.getByText("Public: everyone can read it")).toBeVisible();
+  await expect(dialog.getByText(BRANCH)).toBeVisible();
+  const yours = dialog.getByRole("region", { name: "2 commit(s) of yours are not on GitHub yet and go along" });
+  await expect(yours).toContainText("Mine: rename the table");
+  await expect(yours).toContainText("Mine: first try");
+  const run = dialog.getByRole("region", { name: "2 changed file(s) run by themselves. Read them first" });
+  for (const x of runs) await expect(run).toContainText(x);
+  await expect(dialog.getByText("The pull request also shows 3 commit(s) that are on GitHub already but not in main.")).toBeVisible();
+  await expect(dialog.getByText("- [x] pnpm test passes"), "public: the text is open").toBeVisible();
+  await shot("push-ready");
+  await win.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(await f.calls("job.push"), "looking and closing sends nothing").toEqual([]);
+
+  // The branch gets there, the pull request does not.
+  await open.click();
+  await f.set({ answers: { "job.push_check": plan({ pushed: true, token: "t2" }), "job.push": "wait" }, get: { j1: { job: done({ repo: "acme/shop", branch: BRANCH, base: "main", pushed: true }).full, events: EVENTS, watch: [] } } });
+  await yes.click();
+  await expect(dialog.getByRole("button", { name: "Pushing…" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await win.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await shot("pushing");
+  await f.set({ answers: { "job.push_check": plan({ pushed: true, token: "t2" }), "job.push": "GitHub refused: Draft pull requests are not supported in this repository" } });
+  await expect(dialog.getByRole("alert")).toContainText("Draft pull requests are not supported");
+  await expect(dialog.getByText("Only the pull request is missing.")).toBeVisible();
+  await expect(yes).toHaveCount(0);
+  await shot("push-half");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(detail.getByText(`The branch ${BRANCH} is on GitHub (acme/shop), but its pull request is not open yet.`)).toBeVisible();
+  await detail.getByRole("button", { name: "Open it on GitHub yourself" }).click();
+  await shot("half-note");
+
+  // Once more: only the pull request, then the link.
+  await open.click();
+  await f.set({ answers: { "job.push_check": plan({ pushed: true, token: "t2" }), "job.push": { repo: "acme/shop" }, "job.discard": { ok: true } }, get: { j1: { job: done({ repo: "acme/shop", branch: BRANCH, base: "main", pushed: true, pr: { url: "https://github.com/acme/shop/pull/7", number: 7 } }).full, events: EVENTS, watch: [] } } });
+  await dialog.getByRole("button", { name: "Open draft PR", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(detail.getByText(`On GitHub as the branch ${BRANCH} of acme/shop.`)).toBeVisible();
+  await expect(open).toHaveCount(0);
+  expect((await f.calls("job.push")).map((c) => c.token)).toEqual(["t1", "t2"]);
+  await detail.getByRole("button", { name: "Pull request #7" }).click();
+  expect(await opened()).toEqual([`https://github.com/acme/shop/compare/main...${BRANCH}?expand=1`, "https://github.com/acme/shop/pull/7"]);
+  await shot("pushed");
+  await detail.getByRole("button", { name: "Discard…" }).click();
+  await expect(win.getByRole("alertdialog")).toContainText("Pull request #7 on GitHub stays.");
+  await win.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+
+  // Light and narrow, with much to say.
+  await f.jobs(done());
+  await f.set({ answers: { "job.push_check": plan({ runs: Array.from({ length: 30 }, (_, i) => `scripts/a-rather-long-name-for-a-script-number-${i}.ps1`), unpushed: Array.from({ length: 40 }, (_, i) => ({ commit: `${1_000_000 + i}`, title: `Commit number ${i} with a long title that goes on and on`, date: AT })) }) } });
+  await win.evaluate(() => (document.documentElement.dataset.theme = "light"));
+  await open.click();
+  await expect(yes).toBeVisible();
+  await expect(yes).toBeInViewport({ ratio: 1 });
+  await shot("push-long-light");
+});
+
 test("light, narrow, and without the core", async ({ studio }, info) => {
   const { win } = studio;
   const shot = camera(win, info);

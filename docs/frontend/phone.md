@@ -52,7 +52,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 
 - Mục **Away jobs** ở đầu màn chính (tối đa 20 việc). Bấm vào: đang chạy thì có bước, thời gian, tiêu chí, hoạt động gần nhất, nút **Stop…** (hỏi lại một lần); xong thì kết quả theo đúng thứ tự của Studio ([jobs.md](jobs.md) → Kết quả), diff từng file, bấm mới tải, không tô màu. Diff không khớp số dòng thì nói không hiện được, như Studio.
 - App hỏi lại `job.list`, `job.get` mỗi 5 giây khi đang hiện trên màn hình; lõi không đẩy `job.changed` cho điện thoại.
-- Không có: giao việc, trả lời, tạo nhánh, bỏ việc (làm ở Studio; T-280.7). Việc **Needs you** đã kết thúc: app chỉ người dùng về Studio → **Use as new job**; việc tạm dừng (`paused`, T-280.4) → **Continue** ở Studio.
+- Không có: giao việc, trả lời, tạo nhánh, bỏ việc (làm ở Studio; T-280.7). Việc **Needs you** đã kết thúc: app chỉ người dùng về Studio → **Use as new job**; việc tạm dừng (`paused`, T-280.4) → **Continue** ở Studio, AI hỏi (T-280.6) → trả lời ở Studio.
 - Đang chờ hạn mức của Claude, chờ mạng hay Claude quá tải (T-280.11): cùng câu với Studio, có giờ hạn mức có lại hoặc giờ thử lại; vẫn dừng được.
 - **Che bí mật** (`packages/core/src/jobs/phone.ts`): lõi chỉ gửi các field đã chọn (không có tài khoản Claude, thư mục, ref), mọi chuỗi qua bộ che rộng hơn bộ của nhật ký, diff che theo từng dòng nên số dòng không đổi. File có tên trong `secret_patterns` (`.env`, `*.pem`…) không gửi diff. Còn hở: mật khẩu không theo mẫu nào (`const p = "abc"`).
 

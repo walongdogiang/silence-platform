@@ -1,10 +1,10 @@
 // Real away jobs in a row: the installed sandbox, the real Claude (uses the subscription), the real proxy. Needs the
 // sandbox installed and Claude signed in inside it; no Studio may be running a job.
 //   SILENCE_LIVE_JOB=1 pnpm exec vitest run job.live                 (packages/core, ~10 minutes)
-//   SILENCE_LIVE_JOB=small|repo|cut|outage                                only one of them
+//   SILENCE_LIVE_JOB=small|repo|cut|outage|ask                            only one of them
 // `repo` works on a copy of this repository with its own CLAUDE.md, hooks and the user's ~/.silence checks: rules that
 // tell the AI to wait for an approval must not stop an away job. `cut` (T-280.4, ~2 minutes with Haiku) loses its core in the
-// middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. Times and refused commands go to `<temp>/job-live-*.json`.
+// middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. `ask` (T-280.6, ~2 minutes with Haiku) asks, 5ilence is closed, and the answer goes on. Times and refused commands go to `<temp>/job-live-*.json`.
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -51,7 +51,7 @@ async function leftInside(): Promise<string[]> {
 
 /** What may not be there: all but the sign-ins and the settings every job starts with. */
 const unexpected = (left: string[]) => left.filter((f) => !/\.credentials\.json$|auth\.json$|antigravity-oauth-token|\.curlrc$|\.gitconfig$/.test(f));
-const only = (name: string) => live !== name && ["small", "repo", "cut", "outage"].includes(live);
+const only = (name: string) => live !== name && ["small", "repo", "cut", "outage", "ask"].includes(live);
 
 describe.skipIf(!live)("an away job (live)", () => {
   it.skipIf(only("cut"))("goes on after a restart in the conversation it had", { timeout: 15 * 60_000 }, async () => {
@@ -92,6 +92,41 @@ describe.skipIf(!live)("an away job (live)", () => {
     expect(unexpected(await leftInside())).toEqual([]);
     await second.discard(id);
     expect(git(root, "for-each-ref", "refs/silence")).toBe("");
+    await second.shutdown();
+  });
+
+  it.skipIf(only("ask"))("asks, and goes on with the answer in the conversation it had", { timeout: 15 * 60_000 }, async () => {
+    const root = repoWith({ "readme.txt": "Two words.\n" });
+    const dataDir = path.join(base, "core-ask");
+    const approvals = new RepoApprovals(dataDir);
+    await approvals.approve(root, (await scanRepoConfig(root)).hash);
+    const core = () => new Jobs({ dataDir, home: path.join(base, "home"), approvals, audit: new AuditLog(dataDir), claudeDir: path.join(base, "no-claude") });
+    const first = core();
+    const { id } = await first.start({
+      workspace: root,
+      model: "haiku",
+      goal: "Write the file colour.txt with the favourite colour of the user in its first line, and in its second line the name of an animal that you pick now. You do not know the colour and must not guess it: name the animal you picked in your answer, write no file yet, and ask for the colour.",
+      criteria: ["colour.txt has the colour the user named and the animal"],
+    });
+    while (first.running) await new Promise((r) => setTimeout(r, 300));
+    expect((await first.get(id)).job).toMatchObject({ state: "needs_you", reason: "question", paused: true, in_sandbox: true, detail: expect.stringMatching(/colou?r/i) as string });
+    await first.shutdown();
+
+    const second = core();
+    await second.recover();
+    await second.resume(id, "Violet.");
+    while (second.running) await new Promise((r) => setTimeout(r, 500));
+    const { job: j, events } = await second.get(id);
+    writeFileSync(path.join(os.tmpdir(), "job-live-ask.json"), JSON.stringify({ ...j, events: events.map((e) => `${e.ts} ${e.kind}: ${e.text.slice(0, 600)}`) }, null, 2));
+    expect(j).toMatchObject({ state: "done", in_sandbox: false, result: { finished: true } });
+    const [colour, animal] = git(root, "show", `refs/silence/jobs/${id}:colour.txt`).split(/\r?\n/);
+    expect(colour).toMatch(/violet/i);
+    // Only the conversation knew the animal.
+    const asked = events.find((e) => e.kind === "say")!.text.toLowerCase();
+    expect(asked, `"${animal}" was named before`).toContain(animal!.trim().toLowerCase());
+    expect(events.some((e) => e.text.includes("a new one goes on")), "the same conversation").toBe(false);
+    expect(unexpected(await leftInside())).toEqual([]);
+    await second.discard(id);
     await second.shutdown();
   });
 

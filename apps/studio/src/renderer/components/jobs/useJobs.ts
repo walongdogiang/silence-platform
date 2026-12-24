@@ -38,6 +38,8 @@ export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
   const [seen, setSeen] = useState(loadSeen);
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [drafts, setDrafts] = useState<Record<string, JobDraft>>({});
+  /** Answers being written to a question of the AI, by job (T-280.6). */
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   /** The order being given (`job.start` answers once the job runs), or why the last one was refused. */
   const [start, setStart] = useState<{ workspace: string; busy: boolean; error?: string } | null>(null);
   const ended = useRef(onEnded);
@@ -100,6 +102,8 @@ export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
 
   const setDraft = useCallback((workspace: string, d: JobDraft) => setDrafts((all) => ({ ...all, [workspace]: d })), []);
 
+  const setAnswer = useCallback((id: string, text: string) => setAnswers((all) => ({ ...all, [id]: text })), []);
+
   const give = useCallback(async (workspace: string, d: JobDraft): Promise<void> => {
     setStart({ workspace, busy: true });
     try {
@@ -127,6 +131,8 @@ export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
     select: setSelected,
     drafts,
     setDraft,
+    answers,
+    setAnswer,
     start,
     give,
   };

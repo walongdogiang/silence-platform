@@ -132,6 +132,13 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
     await expect(page.getByText(/This job can go on: on the computer, open it in Away jobs and choose Continue\./)).toBeVisible();
     await expect(page.getByText(/This job is over|still in the sandbox/)).toHaveCount(0);
     await shot("paused");
+    // It asks (T-280.6): the answer is given on the computer.
+    now = job({ state: "needs_you", reason: "question", detail: "A comma or a semicolon?", paused: true, in_sandbox: true, checks: undefined });
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: /Add CSV export/ }).click();
+    await expect(page.getByText("The AI needs an answer before it can go on.")).toBeVisible();
+    await expect(page.getByText("A comma or a semicolon?")).toBeVisible();
+    await expect(page.getByText(/open it in Away jobs and answer the question\./)).toBeVisible();
     const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
     now = job({ state: "running", step: "waiting", ended_at: undefined, checks: undefined, result: undefined, wait: { since: soon, until: soon, retry_at: soon } });
     await expect(page.getByText(/Claude's usage limit is reached\. It is back at \w{3} \d+ \w+, \d\d:\d\d/)).toBeVisible({ timeout: 15_000 });

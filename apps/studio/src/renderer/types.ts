@@ -238,7 +238,12 @@ export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_
 export type JobCriterion = { text: string; met: boolean; note?: string };
 export type JobFileChange = { path: string; change: "added" | "modified" | "deleted"; added: number; removed: number; kind?: "symlink" | "mode" };
 export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; stale?: boolean };
-export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string };
+export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string; push?: JobPush };
+export type JobPush = { repo: string; branch: string; base: string; pushed?: true; pr?: { url: string; number: number } };
+export type JobPushPlan = {
+  ready: boolean; problem?: { code: string; message: string }; repo?: string; public?: boolean; branch?: string; base?: string;
+  unpushed: Array<{ commit: string; title: string; date: string }>; more: number; runs: string[]; secrets: Array<{ file?: string; line?: number; commit?: string; kind: string }>; title: string; body: string; pushed?: true; token?: string;
+};
 export type JobWait = { why?: "network" | "overloaded"; since: string; until?: string; retry_at: string };
 export type JobRecord = {
   id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string;
@@ -249,6 +254,6 @@ export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" |
 export type JobProblem = { code: string; message: string };
 export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };
 export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "tests" | "check_config" };
-export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[] };
+export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number };
 export type JobDiffResult = { diff?: string; too_big?: boolean };
 export type JobChangedEvent = { id: string; job?: JobSummary; gone?: boolean };

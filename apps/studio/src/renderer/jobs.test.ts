@@ -16,8 +16,8 @@ describe("what a job says", () => {
   });
 
   it("tells a paused job from one that is over (T-280.4)", () => {
-    const said = (["quota", "network", "overloaded", "auth", "core_stopped", "wall"] as const).map((reason) => jobHeadline({ state: "needs_you", reason, paused: true }, t));
-    expect(new Set(said).size).toBe(6);
+    const said = (["question", "quota", "network", "overloaded", "auth", "core_stopped", "wall"] as const).map((reason) => jobHeadline({ state: "needs_you", reason, paused: true }, t));
+    expect(new Set(said).size).toBe(7);
     for (const s of said) expect(s).not.toMatch(/ended|jobs\./);
     expect(jobHeadline({ state: "needs_you", reason: "internal", paused: true }, t)).toBe(jobHeadline({ state: "needs_you", reason: "wall", paused: true }, t));
   });

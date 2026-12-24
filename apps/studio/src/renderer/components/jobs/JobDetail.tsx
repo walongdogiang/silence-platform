@@ -1,18 +1,21 @@
-import { CircleCheck, CircleDashed, CircleSlash, CircleX, FileWarning, GitBranch, Hourglass, Package } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleSlash, CircleX, ExternalLink, FileWarning, GitBranch, Hourglass, Package, Upload } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useT, type MsgKey } from "../../i18n";
-import { checksShown, jobDay, jobHeadline, jobTime, longTime, readEvents, waitText } from "../../jobs";
+import { checksShown, GOAL_MAX, jobDay, jobHeadline, jobTime, longTime, readEvents, waitText } from "../../jobs";
 import type { JobCriterion, JobEvent, JobRecord, JobSummary, JobWatchFile } from "../../types";
 import { CopyButton } from "../CodeView";
 import type { ConfirmRequest } from "../ConfirmDialog";
 import { checkTime } from "../VerifyCard";
 import { JobBranchDialog } from "./JobBranchDialog";
 import { JobDiff } from "./JobDiff";
+import { JobPushDialog } from "./JobPushDialog";
 import { JobStatus, Said } from "./parts";
 import { errorText, type JobsState, useJob } from "./useJobs";
 
 const RECENT = 6;
 const WATCH_SHOWN = 8;
+/** Less work time than this is worth a word before the user answers. */
+const LITTLE_MS = 30 * 60_000;
 
 export function JobDetail(props: { summary: JobSummary; state: JobsState; workspace: string; confirm: (r: ConfirmRequest) => Promise<boolean>; onNotice: (text: string) => void }) {
   const t = useT();
@@ -23,6 +26,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
   const [resuming, setResuming] = useState(false);
   const [failed, setFailed] = useState("");
   const [branching, setBranching] = useState(false);
+  const [pushing, setPushing] = useState(false);
   const running = s.state === "running";
   const { markSeen } = state;
   // A paused job that goes on, and one that ended meanwhile, start with fresh buttons.
@@ -63,14 +67,18 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
     await act("job.stop", {});
     setStopping(false);
   };
-  const resume = async () => {
+  /** Go on with a paused job; one that asks gets its answer. */
+  const resume = async (answer?: string) => {
     setResuming(true);
-    if (!(await act("job.resume", {}))) setResuming(false);
+    if (!(await act("job.resume", answer === undefined ? {} : { answer }))) return setResuming(false);
+    state.setAnswer(s.id, "");
   };
   const branch = data?.job.result?.branch;
+  const push = data?.job.result?.push;
   const discard = async () => {
     const body = s.in_sandbox ? t("jobs.discard.bodySandbox") : branch ? t("jobs.discard.bodyBranch", { branch }) : t("jobs.discard.body");
-    if (!(await confirm({ title: t("jobs.discard.title"), body, confirmLabel: t("jobs.discard.do"), danger: true }))) return;
+    const github = push?.pr ? t("jobs.discard.pr", { n: push.pr.number }) : push?.pushed ? t("jobs.discard.pushed", { branch: push.branch }) : "";
+    if (!(await confirm({ title: t("jobs.discard.title"), body: github ? `${body} ${github}` : body, confirmLabel: t("jobs.discard.do"), danger: true }))) return;
     const r = (await act("job.discard", {})) as { kept_ref?: string } | null;
     if (r?.kept_ref) props.onNotice(t("jobs.discard.kept", { ref: r.kept_ref }));
   };
@@ -82,6 +90,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
     reload();
   };
   const closeBranch = useCallback(() => setBranching(false), []);
+  const closePush = useCallback(() => setPushing(false), []);
   const reuse = (job: JobRecord) => {
     state.setDraft(props.workspace, { goal: job.goal, criteria: job.criteria.map((c) => c.text), model: "", effort: "auto" });
     state.select("new");
@@ -89,6 +98,9 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
 
   const job = data?.job;
   const here = samePath(s.root, props.workspace);
+  const asks = s.paused === true && s.reason === "question";
+  /** Only what cannot change any more goes to GitHub. */
+  const pushable = job?.result !== undefined && !s.paused && !s.in_sandbox && !push?.pr;
   return (
     <article className="job-detail" aria-label={s.title}>
       <header className="job-head">
@@ -124,11 +136,16 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
                 </button>
               ) : null}
               {job?.result && !branch ? (
-                <button type="button" className={s.paused ? "btn-light" : "btn-solid"} onClick={() => setBranching(true)}>
+                <button type="button" className="btn-light" onClick={() => setBranching(true)}>
                   {t("jobs.branch")}
                 </button>
               ) : null}
-              {s.paused ? (
+              {pushable ? (
+                <button type="button" className="btn-solid" onClick={() => setPushing(true)}>
+                  {t("jobs.push")}
+                </button>
+              ) : null}
+              {s.paused && !asks ? (
                 <button type="button" className="btn-solid" disabled={s.rescuing || resuming || stopping} onClick={() => void resume()}>
                   {t(resuming ? "jobs.resume.doing" : "jobs.resume")}
                 </button>
@@ -149,6 +166,27 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
           <CopyButton text={branch} label={t("jobs.branch.copy")} />
         </p>
       ) : null}
+      {push?.pr ? (
+        <p className="job-note ok">
+          <Upload size={14} aria-hidden />
+          <span>
+            {t("jobs.push.done", { branch: push.branch, repo: push.repo })}{" "}
+            <button type="button" className="link-btn" onClick={() => void window.silence.openExternal(push.pr!.url)}>
+              {t("jobs.push.open", { n: push.pr.number })} <ExternalLink size={11} aria-hidden />
+            </button>
+          </span>
+        </p>
+      ) : push?.pushed ? (
+        <p className="job-note warn">
+          <Upload size={14} aria-hidden />
+          <span>
+            {t("jobs.push.half", { branch: push.branch, repo: push.repo })}{" "}
+            <button type="button" className="link-btn" onClick={() => void window.silence.openExternal(`https://github.com/${push.repo}/compare/${push.base}...${push.branch}?expand=1`)}>
+              {t("jobs.push.byHand")} <ExternalLink size={11} aria-hidden />
+            </button>
+          </span>
+        </p>
+      ) : null}
       {s.wait && running ? (
         <div className="job-note warn">
           <Hourglass size={14} aria-hidden />
@@ -163,7 +201,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
           <Package size={14} aria-hidden />
           <div>
             <strong>{jobHeadline(s, t)}</strong>
-            <p>{t("jobs.paused.body")}</p>
+            <p>{t(asks ? "jobs.paused.bodyQuestion" : "jobs.paused.body")}</p>
           </div>
         </div>
       ) : null}
@@ -191,8 +229,19 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
           </span>
         </p>
       ) : null}
-      {!data ? error ? null : <p className="muted">{t("common.loading")}</p> : running ? <Running job={data.job} events={data.events} /> : <Result job={data.job} kept={s.in_sandbox === true} events={data.events} watch={data.watch} />}
+      {!data ? error ? null : <p className="muted">{t("common.loading")}</p> : running ? <Running job={data.job} events={data.events} /> : <Result job={data.job} kept={s.in_sandbox === true} events={data.events} watch={data.watch} answer={asks ? <Answer left={data.left_ms} text={state.answers[s.id] ?? ""} busy={resuming} off={s.rescuing === true || stopping} onText={(x) => state.setAnswer(s.id, x)} onSend={(x) => void resume(x)} /> : null} />}
       {branching && job ? <JobBranchDialog job={job} runs={data.watch.filter((w) => w.why === "runs").length} onCreate={create} onClose={closeBranch} /> : null}
+      {pushing && job ? (
+        <JobPushDialog
+          job={job}
+          onChange={reload}
+          onDone={() => {
+            reload();
+            setPushing(false);
+          }}
+          onClose={closePush}
+        />
+      ) : null}
     </article>
   );
 }
@@ -252,6 +301,42 @@ function Running(props: { job: JobRecord; events: JobEvent[] }) {
   );
 }
 
+/** The user's answer to the AI's question (T-280.6). What is typed stays while another page is open. */
+function Answer(props: { left?: number; text: string; busy: boolean; off: boolean; onText: (text: string) => void; onSend: (text: string) => void }) {
+  const t = useT();
+  const ready = props.text.trim() !== "" && !props.busy && !props.off;
+  return (
+    <div className="job-answer">
+      <label className="job-label" htmlFor="job-answer">
+        {t("jobs.answer")}
+      </label>
+      <textarea
+        id="job-answer"
+        value={props.text}
+        maxLength={GOAL_MAX}
+        rows={3}
+        disabled={props.busy}
+        aria-describedby="job-answer-hint"
+        onChange={(e) => props.onText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !ready) return;
+          e.preventDefault();
+          props.onSend(props.text);
+        }}
+      />
+      {props.left !== undefined && props.left < LITTLE_MS ? <p className="job-warn-text">{t("jobs.answer.left", { time: longTime(props.left) })}</p> : null}
+      <div className="job-answer-end">
+        <span id="job-answer-hint" className="muted">
+          {t("jobs.answer.hint")}
+        </span>
+        <button type="button" className="btn-solid" disabled={!ready} onClick={() => props.onSend(props.text)}>
+          {t(props.busy ? "jobs.resume.doing" : "jobs.answer.send")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Fold(props: { title: string; open?: boolean; children: ReactNode }) {
   return (
     <details className="job-fold" open={props.open}>
@@ -261,7 +346,7 @@ function Fold(props: { title: string; open?: boolean; children: ReactNode }) {
   );
 }
 
-function Result(props: { job: JobRecord; kept: boolean; events: JobEvent[]; watch: JobWatchFile[] }) {
+function Result(props: { job: JobRecord; kept: boolean; events: JobEvent[]; watch: JobWatchFile[]; answer: ReactNode }) {
   const t = useT();
   const { job } = props;
   const files = job.result?.files ?? [];
@@ -269,13 +354,20 @@ function Result(props: { job: JobRecord; kept: boolean; events: JobEvent[]; watc
   const partial = job.state !== "done";
   return (
     <>
+      {props.answer ? (
+        <section className="job-question" aria-label={t("jobs.question")}>
+          <h3 className="job-h">{t("jobs.question")}</h3>
+          <Said text={job.detail || t("jobs.question.none")} />
+          {props.answer}
+        </section>
+      ) : null}
       {/* Why a paused job waits stands above, with what to do about it. */}
       {job.paused && !job.result ? null : (
         <p className="job-headline">
           {job.paused ? null : jobHeadline(job, t)} {!partial ? null : job.result ? t("jobs.partial") : props.kept ? null : t("jobs.noChanges")}
         </p>
       )}
-      {job.detail ? (
+      {job.detail && !props.answer ? (
         job.reason === "question" ? (
           <section className="job-question" aria-label={t("jobs.question")}>
             <h3 className="job-h">{t("jobs.question")}</h3>

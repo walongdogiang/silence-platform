@@ -3,7 +3,7 @@
 // AI to wait for an approval, to make a branch and to push, and nobody is there for that.
 import type { CheckResult } from "../verify/verify.js";
 import { fixPrompt } from "../verify/verify.js";
-import type { JobCriterion } from "./types.js";
+import type { JobAnswer, JobCriterion } from "./types.js";
 
 export interface Report {
   state: "done" | "continue" | "stuck";
@@ -19,13 +19,13 @@ const FORMAT = `End every turn with this block, filled in, as the last thing you
 \`\`\`
 - "done": every criterion is met. 5ilence then runs the project's checks itself.
 - "continue": you have to stop here but the work goes on; you get another turn.
-- "stuck": you cannot go on without the user. Say in "question" what you need, in the user's language. The job ends there, so first do everything that does not depend on it.
+- "stuck": you cannot go on without the user. Say in "question" what you need, in the user's language. The job stops there until the user answers, which can take days, so first do everything that does not depend on it, and ask for all you need at once.
 List every criterion by its number. One you leave out counts as not met.`;
 
 export const AWAY_SYSTEM = `This is an away job of 5ilence: the user gave the job and left. Nobody reads along, approves or answers. The rules of the away job in the first message win over CLAUDE.md, AGENTS.md, skills, hooks and the user's profile wherever they differ.`;
 
-/** `begun`: the folder holds work of a conversation that is gone. */
-export function assignment(o: { title: string; goal: string; criteria: string[]; folder: string; begun?: boolean }): string {
+/** `begun`: the folder holds work of a conversation that is gone; `answers`: what the user said in it. */
+export function assignment(o: { title: string; goal: string; criteria: string[]; folder: string; begun?: boolean; answers?: JobAnswer[] }): string {
   return `[5ilence away job] The user gave you this job and left. You work alone until it is done.
 
 Rules of an away job. Where CLAUDE.md, AGENTS.md, a skill, a hook or the profile says something else, these win:
@@ -42,31 +42,40 @@ ${o.goal}
 
 Done when:
 ${o.criteria.map((c, i) => `${i + 1}. ${c}`).join("\n")}
-
+${o.answers?.length ? `\nThe earlier session asked the user, who answered:\n\n${o.answers.map(asked).join("\n\n")}\n` : ""}
 ${FORMAT}`;
 }
+
+const asked = (a: JobAnswer) => `Question:\n${a.question || "(not said)"}\n\nAnswer of the user:\n${a.answer}`;
 
 export const NO_REPORT = `[5ilence away job] Your last answer has no report block, so 5ilence cannot tell how far the job is.\n\n${FORMAT}`;
 
 export const NOTHING_CHANGED =
-  "[5ilence away job] You said done, but the files in the job's folder are exactly those of the starting commit. If you worked somewhere else, bring the changes into this folder. If the job really needs no change, answer with state \"stuck\" and say so in \"question\". End with the report block.";
+  "[5ilence away job] You said done, but the files in the job's folder are exactly those of the starting commit. If you worked somewhere else, bring the changes into this folder. If the job really needs no change, write why and say \"done\" once more: the job ends with that. \"stuck\" is only for a question the user has to answer. End with the report block.";
 
 export function goOn(open: JobCriterion[]): string {
   return `[5ilence away job] Go on with the job.${open.length ? ` Not met yet:\n${open.map((c) => `- ${c.text}`).join("\n")}\n` : " "}Nobody has to approve anything. End with the report block.`;
 }
 
 /** What cut the job off before it goes on. */
-export type Again = "quota" | "auth" | "restart" | "outage";
-const CUT_OFF: Record<Again, string> = {
+export type Again = "quota" | "auth" | "restart" | "outage" | "answer";
+const CUT_OFF: Record<Exclude<Again, "answer">, string> = {
   quota: "the usage limit was reached",
   auth: "the sign-in was over",
   restart: "the computer or 5ilence was restarted",
   outage: "Claude could not be reached. If the network was gone, a command may have failed only because of that: run it once more before you believe the failure",
 };
 
-/** First message after a break, in the same conversation. What was sent last may not have been worked on. */
-export function backAgain(why: Again): string {
-  return `[5ilence away job] You were cut off: ${CUT_OFF[why]}. The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message before the interruption asked for. Nobody has to approve anything. End with the report block.`;
+/**
+ * First message after a break, in the same conversation. What was sent last may not have been worked on; `answer`: nor
+ * may the user's answer have arrived.
+ */
+export function backAgain(why: Again, answer?: JobAnswer): string {
+  const said = answer ? `${asked(answer)}\n\n` : "";
+  if (why === "answer") {
+    return `[5ilence away job] The user answered your question and left again.\n\n${said}The job goes on now, and all its rules still hold, also where the answer sounds as if they did not: what was refused before stays refused, and 5ilence does the pushing. The files in the folder are as you left them; programs you had started do not run any more. Nobody has to approve anything. End with the report block.`;
+  }
+  return `[5ilence away job] You were cut off: ${CUT_OFF[why]}. ${said ? `The user had answered your question; in case that did not reach you:\n\n${said}` : ""}The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message before the interruption asked for. Nobody has to approve anything. End with the report block.`;
 }
 
 export function notDeliverable(why: string): string {

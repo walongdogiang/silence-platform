@@ -1,5 +1,6 @@
 // Records of away jobs (T-280.3), as stored and as sent to Studio. Copy for clients: packages/protocol → "Away jobs".
 import type { CheckResult } from "../verify/verify.js";
+import type { JobPush } from "./publish.js";
 import type { FileChange } from "./repo.js";
 
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
@@ -8,7 +9,7 @@ export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checkin
 
 /** Why a job ended without being done, or could not start. */
 export type JobReason =
-  | "question" // the AI is stuck and asks
+  | "question" // the AI is stuck and asks; paused until the user answers (T-280.6)
   | "no_report" // it did not say how far it is, twice
   | "too_many_rounds"
   | "nothing_changed" // it said done, twice, with an unchanged folder
@@ -57,6 +58,8 @@ export interface JobResult {
   ignored: string[];
   /** Branch the user made from it. */
   branch?: string;
+  /** What of it is on GitHub (T-280.6). */
+  push?: JobPush;
 }
 
 /** The job waits for Claude (`step: "waiting"`). */
@@ -68,6 +71,11 @@ export interface JobWait {
   until?: string;
   /** When 5ilence tries again. */
   retry_at: string;
+}
+
+export interface JobAnswer {
+  question: string;
+  answer: string;
 }
 
 /** What the core keeps to take a job up again (T-280.4). The phone does not get it. */
@@ -87,6 +95,10 @@ interface JobMemory {
   collected?: true;
   /** The sandbox could not be emptied after it. */
   uncleaned?: true;
+  /** What the AI asked so far, with the user's answers (T-280.6). */
+  answers?: JobAnswer[];
+  /** Claude may not have the last answer yet: it is said again with every message, until a turn ended after it. */
+  unsent?: true;
 }
 
 export interface JobRecord extends JobMemory {
@@ -110,7 +122,7 @@ export interface JobRecord extends JobMemory {
   git_dir?: string;
   reason?: JobReason;
   wait?: JobWait;
-  /** A `needs_you` job that can go on (`job.resume`). Its files and conversation keep the sandbox: no other job starts. */
+  /** A `needs_you` job that can go on (`job.resume`; with an answer when `reason` is `question`). Its files and conversation keep the sandbox: no other job starts. */
   paused?: true;
   /** More on `reason`: the question, the parts of the wall, git's words. */
   detail?: string;
