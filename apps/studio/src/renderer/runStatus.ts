@@ -71,7 +71,8 @@ const PHASE_LABEL: Record<RunPhase, MsgKey> = {
   stopping: "run.stopping",
 };
 
-const RETRY_LABEL: Record<Retry["why"], MsgKey> = { network: "run.retry.network", overloaded: "run.retry.overloaded" };
+/** Dùng chung với app điện thoại (`remote/chatState.ts`). */
+export const RETRY_LABEL: Record<Retry["why"], MsgKey> = { network: "run.retry.network", overloaded: "run.retry.overloaded" };
 
 /** Dòng summary của lượt live: `Working · 1m 12s · 5.9K tokens`. Token = output (model sinh ra). */
 export function pulseLabel(m: RunMeter | null, now: number, awaitingPermission: boolean, t: T): string {
