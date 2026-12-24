@@ -76,6 +76,8 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 
 `manifest.webmanifest` (standalone, icon 192/512) + meta Apple + `apple-touch-icon`. Service worker (`public/sw.js`) chỉ để hiện thông báo và để nói vì sao không mở được app (máy tính tắt, 5ilence đóng, Tailscale trên điện thoại tắt). Nó **không cache gì**, nên không có bản cũ lệch giao thức với lõi.
 
+Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/resources/icon.png`, giữ nguyên, trên nền **Xanh đêm** (xanh băng ở giữa, xanh than ở viền; user chọn 2026-12-24). Nền phải đặc: icon trong suốt thì iPhone tô nền trắng. Bản dự phòng **Hồng đỏ đậm** nằm ở `apps/studio/resources/phone-icon-rose/`; muốn đổi thì chép ba file đó đè lên `public/`. iPhone có thể giữ icon cũ tới khi xoá app khỏi màn hình chính rồi thêm lại.
+
 ## Chưa có
 
 Duyệt quyền (T-016), giao việc vắng mặt và trả lời nó (T-280.7), xem file (T-188), gửi ảnh, đổi AI/chế độ, tạo chat mới.
