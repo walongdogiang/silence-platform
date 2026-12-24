@@ -19,7 +19,7 @@
     --line: #e2e3e6;
     --text: #1c1d20;
     --muted: #6b6e76;
-    --accent: #2f6fd6;
+    --accent: #2b67c9;
     --on-accent: #ffffff;
     --user: #dce9fb;
     --err: #c62828;
@@ -44,6 +44,7 @@ body {
 }
 button,
 textarea,
+select,
 input {
   font: inherit;
   color: inherit;
@@ -68,6 +69,7 @@ button.stop {
   color: var(--err);
 }
 textarea,
+select,
 input {
   /* iPhone zooms the page into a field with smaller text. */
   font-size: 16px;
@@ -650,4 +652,84 @@ footer {
   border-radius: 3px;
   color: var(--err);
   font: 10px/0 ui-monospace, monospace;
+}
+
+/* ---- Give a job, answer the AI (T-280.7) ---- */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.head h2 {
+  margin: 8px 2px;
+}
+button.plain,
+button.icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+button.icon {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  color: var(--muted);
+}
+button.plain {
+  padding: 10px 6px;
+}
+.field {
+  display: block;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.field > span,
+.field > legend {
+  display: block;
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.field select {
+  min-height: 44px;
+}
+.field ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.field li {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  min-height: 44px;
+}
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.check .small {
+  display: block;
+}
+.ready p {
+  margin: 8px 0;
+}
+.job-form {
+  padding-bottom: 24px;
 }

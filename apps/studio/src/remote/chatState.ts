@@ -36,6 +36,13 @@ export type Line =
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
   | { kind: "error"; text: string };
 
+/** Is `kept`, from the history, the message that was sent? What looks like a secret is masked there. */
+export function sameMessage(sent: string, kept: string | undefined): boolean {
+  if (kept === undefined) return false;
+  const parts = kept.split("[REDACTED]");
+  return parts.length === 1 ? kept === sent : sent.startsWith(parts[0]!) && sent.endsWith(parts.at(-1)!) && sent !== kept.replaceAll("[REDACTED]", "");
+}
+
 export interface QuestionReq {
   request_id: string;
   questions: Question[];

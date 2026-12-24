@@ -1,0 +1,56 @@
+// What the user typed for away jobs (T-280.7), kept on this phone until it was sent: iPhone ends an app in the background.
+const PREFIX = "silence.remote.draft.";
+/** An order whose answer never came is sent again without asking only for this long, and only while the page lives. */
+export const RESEND_MS = 2 * 60_000;
+
+export interface JobDraft {
+  goal: string;
+  criteria: string[];
+  /** Not the model of the last job in this project. */
+  defaultModel?: boolean;
+  /** Sent with this id, and no answer came: sent again as it is, the core starts it once. Any change makes it another order. */
+  sent?: { id: string; at: number };
+}
+export const EMPTY_DRAFT: JobDraft = { goal: "", criteria: [""] };
+
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+function read(store: Store, key: string): unknown {
+  try {
+    return JSON.parse(store.getItem(PREFIX + key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+function write(store: Store, key: string, value: unknown): void {
+  try {
+    store.setItem(PREFIX + key, JSON.stringify(value));
+  } catch {
+    /* full: the text is still on the screen */
+  }
+}
+
+export function loadDraft(store: Store, project: string): JobDraft {
+  const d = read(store, `job.${project}`) as Partial<JobDraft> | null;
+  if (typeof d?.goal !== "string" || !Array.isArray(d.criteria) || !d.criteria.every((c) => typeof c === "string") || !d.criteria.length) return EMPTY_DRAFT;
+  const sent = typeof d.sent?.id === "string" && typeof d.sent.at === "number" ? { sent: { id: d.sent.id, at: d.sent.at } } : {};
+  return { goal: d.goal, criteria: d.criteria, ...(d.defaultModel === true ? { defaultModel: true } : {}), ...sent };
+}
+export const saveDraft = (store: Store, project: string, d: JobDraft): void => write(store, `job.${project}`, d);
+export const dropDraft = (store: Store, project: string): void => store.removeItem(`${PREFIX}job.${project}`);
+
+/** The answer to one question: the next one of the same job begins empty. `asked`: when the job paused. */
+export function loadAnswer(store: Store, job: string, asked: string): string {
+  const a = read(store, `answer.${job}`) as { asked?: unknown; text?: unknown } | null;
+  return a?.asked === asked && typeof a.text === "string" ? a.text : "";
+}
+export const saveAnswer = (store: Store, job: string, asked: string, text: string): void => write(store, `answer.${job}`, { asked, text });
+export const dropAnswer = (store: Store, job: string): void => store.removeItem(`${PREFIX}answer.${job}`);
+
+/** The user unpairs the phone. */
+export function clearDrafts(store: Storage): void {
+  for (const key of Object.keys(store)) if (key.startsWith(PREFIX)) store.removeItem(key);
+}
+
+/** Not `crypto.randomUUID`: that needs https, and the app also runs on a plain address. */
+export const newRequestId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");

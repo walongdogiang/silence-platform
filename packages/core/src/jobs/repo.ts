@@ -6,6 +6,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Done, Procs } from "./proc.js";
 import type { Sandbox } from "./sandbox.js";
+import type { JobStartPoint } from "./types.js";
 
 /** The repository cannot be used, or what came out of the sandbox cannot be taken. `message` is for the user or the AI. */
 export class RepoError extends Error {
@@ -81,6 +82,16 @@ export async function inspect(procs: Procs, folder: string): Promise<RepoFacts> 
   // With -z a rename is two entries, the second without a status.
   const uncommitted = status.stdout.toString("utf8").split("\0").filter((l) => /^[ MTADRCU?!]{2} /.test(l)).length;
   return { root, base: text(head), uncommitted, gitDir: path.resolve(root, text(common)) };
+}
+
+/** What `HEAD` is, in words. */
+export async function startPoint(procs: Procs, root: string): Promise<JobStartPoint> {
+  const [branch, title, there] = await Promise.all([
+    procs.git(root, ["symbolic-ref", "--short", "-q", "HEAD"]),
+    procs.git(root, ["log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%s"]),
+    procs.git(root, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/remotes/origin"]),
+  ]);
+  return { ...(branch.code === 0 && text(branch) ? { branch: text(branch) } : {}), title: text(title).slice(0, 200), on_github: there.code === 0 && text(there) !== "" };
 }
 
 /** Tracked files under `paths` differ from the last commit. */

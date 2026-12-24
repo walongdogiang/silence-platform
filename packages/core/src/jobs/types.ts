@@ -80,6 +80,8 @@ export interface JobAnswer {
 
 /** What the core keeps to take a job up again (T-280.4). The phone does not get it. */
 interface JobMemory {
+  /** The order of the phone that began it (T-280.7): sent again, it is this job. `hash`: of what was ordered. */
+  request?: { id: string; hash: string };
   /** Claude's conversation, in the sandbox home. */
   session?: string;
   /** Time the AI and the checks used, and time spent waiting for Claude, over all restarts. */
@@ -138,6 +140,15 @@ export interface JobRecord extends JobMemory {
   account?: string;
   refused: number;
   usage: { input: number; output: number; usd: number };
+}
+
+/** Where a new job would begin, for somebody who does not see the checkout (T-280.7). */
+export interface JobStartPoint {
+  /** Not there: no branch is checked out. */
+  branch?: string;
+  title: string;
+  /** A branch of `origin` had it at the last fetch. A hint: GitHub is not asked. */
+  on_github: boolean;
 }
 
 /** A job in a list and in `job.changed`. */

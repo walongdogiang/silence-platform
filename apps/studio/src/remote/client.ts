@@ -1,5 +1,6 @@
 // JSON-RPC 2.0 over the core's WebSocket (T-014 channel), for the phone app (T-015.2). Reconnects with a
-// backoff; the page asks again when it becomes visible (a phone that slept loses its socket).
+// backoff; the page asks again when it becomes visible (a phone that slept loses its socket). A socket that died without a
+// word is found out by asking (`core.ping`) while a call waits, and when the page wakes (T-280.7).
 
 export type ConnState = "connecting" | "open" | "closed" | "unauthorized";
 
@@ -9,11 +10,22 @@ export class RpcError extends Error {
   constructor(
     message: string,
     readonly code: number,
+    /** The core's word for why (`PhoneErrorCode` of packages/protocol). */
+    readonly reason?: string,
   ) {
     super(message);
   }
 }
 
+/** `RpcError.code` when nobody knows whether the call arrived. */
+export const LOST = -32000;
+/** While a call waits, ask this often whether the computer is still there. */
+export const ASK_MS = 10_000;
+/**
+ * How long that answer may take; longer after each time it did not come, until another call is answered: on a slow line it
+ * waits behind a long history, and giving up each time would never let that through.
+ */
+export const PONG_MS = [5_000, 20_000, 60_000];
 const BACKOFF_MS = [1000, 2000, 5000, 10000];
 /** A socket that closes before opening this many times in a row while the page itself loads: bad token. */
 const REFUSED_LIMIT = 2;
@@ -36,6 +48,10 @@ export class RemoteClient {
   private refused = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  private watching: ReturnType<typeof setTimeout> | null = null;
+  /** The answer to `core.ping` must come before this runs. */
+  private late: ReturnType<typeof setTimeout> | null = null;
+  private silent = 0;
   state: ConnState = "closed";
 
   constructor(private readonly d: ClientDeps) {}
@@ -71,25 +87,88 @@ export class RemoteClient {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      for (const p of this.pending.values()) p.reject(new RpcError("connection lost", -32000));
-      this.pending.clear();
+      this.giveUp();
       if (this.stopped) return this.set("closed");
       if (!opened) void this.checkRefused();
       else this.later();
     };
   }
 
+  /** The page is on screen again, or the network is back: connect, or make sure that the socket still leads somewhere. */
+  wake(): void {
+    this.connect();
+    this.ask();
+  }
+
+  private ask(): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1 || this.late) return;
+    this.late = setTimeout(() => this.drop(ws), PONG_MS[Math.min(this.silent, PONG_MS.length - 1)]);
+    this.send("core.ping").then(
+      () => {
+        if (this.ws !== ws || !this.late) return;
+        clearTimeout(this.late);
+        this.late = null;
+      },
+      () => undefined,
+    );
+  }
+
+  /** Nobody answers: do not wait for `onclose`, which a dead peer holds up and which does nothing once another socket is there. */
+  private drop(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.silent++;
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    ws.close();
+    this.ws = null;
+    this.giveUp();
+    this.connect();
+  }
+
+  private giveUp(): void {
+    if (this.late) clearTimeout(this.late);
+    this.late = null;
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of waiting) p.reject(new RpcError("connection lost", LOST));
+  }
+
+  private watch(): void {
+    this.watching ??= setTimeout(() => {
+      this.watching = null;
+      if (!this.pending.size) return;
+      this.ask();
+      this.watch();
+    }, ASK_MS);
+  }
+
   /** Stop for good (sign out). */
   close(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+    if (this.watching) clearTimeout(this.watching);
     this.ws?.close();
     this.set("closed");
   }
 
   call<T>(method: string, params?: unknown): Promise<T> {
+    const answer = this.send<T>(method, params);
+    this.watch();
+    return answer.then(
+      (r) => {
+        this.silent = 0;
+        return r;
+      },
+      (e: unknown) => {
+        if (!(e instanceof RpcError && e.code === LOST)) this.silent = 0;
+        throw e;
+      },
+    );
+  }
+
+  private send<T>(method: string, params?: unknown): Promise<T> {
     const ws = this.ws;
-    if (!ws || ws.readyState !== 1) return Promise.reject(new RpcError("not connected", -32000));
+    if (!ws || ws.readyState !== 1) return Promise.reject(new RpcError("not connected", LOST));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
@@ -110,7 +189,7 @@ export class RemoteClient {
   }
 
   private receive(data: string): void {
-    let msg: { id?: number | null; result?: unknown; error?: { code: number; message: string }; method?: string; params?: unknown };
+    let msg: { id?: number | null; result?: unknown; error?: { code: number; message: string; data?: { code?: unknown } }; method?: string; params?: unknown };
     try {
       msg = JSON.parse(data);
     } catch {
@@ -124,7 +203,8 @@ export class RemoteClient {
     const p = this.pending.get(msg.id);
     if (!p) return;
     this.pending.delete(msg.id);
-    if (msg.error) p.reject(new RpcError(msg.error.message, msg.error.code));
+    const reason = msg.error?.data?.code;
+    if (msg.error) p.reject(new RpcError(msg.error.message, msg.error.code, typeof reason === "string" ? reason : undefined));
     else p.resolve(msg.result);
   }
 

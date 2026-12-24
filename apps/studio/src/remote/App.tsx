@@ -2,8 +2,11 @@ import { ChevronRight, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Question } from "../renderer/types";
 import { questionAnswers } from "../renderer/components/QuestionCard";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, updatedAgo, type ChatItem, type ChatView, type History, type QuestionReq } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, sameMessage, updatedAgo, type ChatItem, type ChatView, type History, type QuestionReq } from "./chatState";
 import { RemoteClient, RpcError, type ConnState } from "./client";
+import { clearDrafts } from "./drafts";
+import { JobForm } from "./JobForm";
+import { errorText, isLost } from "./jobErrors";
 import { forgetToken, loadToken, parseToken, rpcUrl, saveToken } from "./pairing";
 import { JobList, JobScreen, lastEnded, listJobs } from "./Jobs";
 import { Markdown } from "./Markdown";
@@ -63,6 +66,8 @@ export function App() {
       jump={jump}
       onUnpair={(bad) => {
         forgetToken(store);
+        // Refused (a new code was made): what the user typed stays for the next pairing.
+        if (!bad) clearDrafts(store);
         setToken(null);
         if (bad) sessionStorage.setItem("silence.remote.refused", "1");
       }}
@@ -98,7 +103,7 @@ function Pairing({ onToken }: { onToken: (t: string) => void }) {
   );
 }
 
-type Open = { kind: "chat"; chat: ChatItem } | { kind: "job"; id: string };
+type Open = { kind: "chat"; chat: ChatItem } | { kind: "job"; id: string } | { kind: "new" };
 
 function Connected({ token, jump, onUnpair }: { token: string; jump: number; onUnpair: (refused: boolean) => void }) {
   const client = useMemo(() => new RemoteClient({ url: rpcUrl(location), token, serverUp }), [token]);
@@ -107,13 +112,15 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
   const [open, setOpen] = useState<Open | null>(null);
   const [listError, setListError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  /** May this phone write in chats (Studio → Settings → Phone). */
+  const [mayWrite, setMayWrite] = useState(true);
   const notices = useNotices(client, conn);
   const jumped = useRef(0);
 
   useEffect(() => {
     const off = client.onState(setConn);
     client.connect();
-    const wake = () => document.visibilityState === "visible" && client.connect();
+    const wake = () => document.visibilityState === "visible" && client.wake();
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
     return () => {
@@ -130,6 +137,17 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
     void turnOff(() => Promise.resolve() as Promise<never>).catch(() => undefined);
     onUnpair(true);
   }, [conn, onUnpair]);
+
+  // Changed in Studio at any time: asked with every connection, and when the page is looked at again.
+  useEffect(() => {
+    if (conn !== "open") return;
+    const look = () => {
+      if (document.visibilityState === "visible") client.call<{ chats?: boolean }>("core.info").then((i) => setMayWrite(i.chats !== false), () => undefined);
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [client, conn, open]);
 
   const openJob = useCallback((id: string) => setOpen({ kind: "job", id }), []);
   useEffect(() => {
@@ -183,7 +201,7 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
         ) : (
           <Logo size={24} />
         )}
-        <h1>{!open ? "5ilence" : open.kind === "job" ? "Away job" : (chatName(open.chat) ?? UNTITLED)}</h1>
+        <h1>{!open ? "5ilence" : open.kind === "new" ? "New away job" : open.kind === "job" ? "Away job" : (chatName(open.chat) ?? UNTITLED)}</h1>
         {!open && (
           <button className="icon" onClick={refresh} disabled={refreshing || conn !== "open"} aria-label="Refresh">
             <RotateCw size={18} aria-hidden />
@@ -193,11 +211,13 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
       </header>
       {conn !== "open" && <div className="banner">{conn === "connecting" ? "Connecting to your computer…" : "Not connected. Retrying… (is 5ilence running, with Phone access on?)"}</div>}
       {open?.kind === "chat" ? (
-        <Chat client={client} conn={conn} chat={open.chat} />
+        <Chat client={client} conn={conn} chat={open.chat} mayWrite={mayWrite} />
+      ) : open?.kind === "new" ? (
+        <JobForm client={client} conn={conn} onJob={openJob} />
       ) : open ? (
         <JobScreen key={open.id} client={client} conn={conn} id={open.id} />
       ) : (
-        <Home client={client} conn={conn} token={token} notices={notices} chats={chats} error={listError} onJob={openJob} onChat={(chat) => setOpen({ kind: "chat", chat })} onUnpair={unpair} />
+        <Home client={client} conn={conn} token={token} notices={notices} chats={chats} error={listError} onJob={openJob} onNew={() => setOpen({ kind: "new" })} onChat={(chat) => setOpen({ kind: "chat", chat })} onUnpair={unpair} />
       )}
     </div>
   );
@@ -211,19 +231,20 @@ interface HomeProps {
   chats: ChatItem[] | null;
   error: string;
   onJob: (id: string) => void;
+  onNew: () => void;
   onChat: (c: ChatItem) => void;
   onUnpair: () => void;
 }
 
 /** Mounted for each visit to the home screen. */
-function Home({ client, conn, token, notices, chats, error, onJob, onChat, onUnpair }: HomeProps) {
+function Home({ client, conn, token, notices, chats, error, onJob, onNew, onChat, onUnpair }: HomeProps) {
   // Notices that work take one line below the chats. Decided once per visit, so that nothing moves away under the finger.
   const folded = useRef<boolean | null>(null);
   if (folded.current === null && notices.state) folded.current = notices.state === "on" && !notices.error;
   const card = folded.current === null ? null : <NoticesCard client={client} token={token} notices={notices} folded={folded.current} />;
   return (
     <main className="list">
-      <JobList client={client} conn={conn} onOpen={onJob} />
+      <JobList client={client} conn={conn} onOpen={onJob} onNew={onNew} />
       {folded.current === false && card}
       <ChatList chats={chats} error={error} onOpen={onChat} />
       {folded.current && card}
@@ -326,11 +347,14 @@ function Unpair({ onUnpair }: { onUnpair: () => void }) {
   );
 }
 
-function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; chat: ChatItem }) {
+function Chat({ client, conn, chat, mayWrite }: { client: RemoteClient; conn: ConnState; chat: ChatItem; mayWrite: boolean }) {
   const [view, setView] = useState<ChatView>(EMPTY_VIEW);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  /** Sent when the connection was lost: the history says whether it arrived. Until then it cannot be sent again. */
+  const unsure = useRef("");
+  const [waiting, setWaiting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const id = chat.session_id;
 
@@ -338,8 +362,14 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
     try {
       const h = await client.call<History>("session.history", { session_id: id });
       setView((v) => fromHistory(h, v));
+      if (!unsure.current) return;
+      const arrived = sameMessage(unsure.current, fromHistory(h, EMPTY_VIEW).lines.flatMap((l) => (l.kind === "user" ? [l.text] : [])).at(-1));
+      unsure.current = "";
+      setWaiting(false);
+      if (arrived) setText("");
+      setError(arrived ? "" : "The connection was lost and your message did not arrive. Send it again.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   }, [client, id]);
 
@@ -381,7 +411,7 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
 
   async function send() {
     const msg = text.trim();
-    if (!msg || sending) return;
+    if (!msg || sending || waiting) return;
     setSending(true);
     setError("");
     try {
@@ -389,7 +419,11 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
       await client.call("session.prompt", { session_id: id, text: msg });
       setText("");
     } catch (e) {
-      setError(e instanceof RpcError && /already running/i.test(e.message) ? "A turn is already running in this chat. Wait for it or press Stop." : e instanceof Error ? e.message : String(e));
+      if (isLost(e)) {
+        unsure.current = msg;
+        setWaiting(true);
+      }
+      setError(e instanceof RpcError && /already running/i.test(e.message) ? "A turn is already running in this chat. Wait for it or press Stop." : errorText(e));
     } finally {
       setSending(false);
     }
@@ -432,40 +466,43 @@ function Chat({ client, conn, chat }: { client: RemoteClient; conn: ConnState; c
         {view.running && <div className="muted running">{runLine(view)}</div>}
         {view.permission && <div className="banner warn">Waiting for your approval on the computer ({view.permission}).</div>}
         {view.questions.map((q) => (
-          <QuestionForm key={q.request_id} req={q} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />
+          <QuestionForm key={q.request_id} req={q} off={!mayWrite} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />
         ))}
         <div ref={endRef} />
       </main>
       <footer>
         {error && <p className="err">{error}</p>}
-        {view.next && !view.running && <p className="next-turn">Next turn: {nextLabel(view.next)}</p>}
+        {!mayWrite && <p className="next-turn">Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.</p>}
+        {view.next && !view.running && mayWrite && <p className="next-turn">Next turn: {nextLabel(view.next)}</p>}
         <div className="composer">
-          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={view.running ? "A turn is running…" : "Message"} rows={2} disabled={conn !== "open"} />
+          {mayWrite && <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={view.running ? "A turn is running…" : "Message"} rows={2} disabled={conn !== "open"} />}
           {view.running ? (
             <button className="stop" onClick={() => void stop()} disabled={conn !== "open"}>
               Stop
             </button>
-          ) : (
-            <button className="primary" onClick={() => void send()} disabled={conn !== "open" || sending || !text.trim()}>
+          ) : mayWrite ? (
+            <button className="primary" onClick={() => void send()} disabled={conn !== "open" || sending || waiting || !text.trim()}>
               Send
             </button>
-          )}
+          ) : null}
         </div>
       </footer>
     </>
   );
 }
 
-function QuestionForm({ req, onAnswer }: { req: QuestionReq; onAnswer: (answers: Record<string, string> | null) => Promise<unknown> }) {
+function QuestionForm({ req, off, onAnswer }: { req: QuestionReq; /** Only to read: messages from the phone are off. */ off: boolean; onAnswer: (answers: Record<string, string> | null) => Promise<unknown> }) {
   const [picks, setPicks] = useState(() => req.questions.map(() => ({ labels: [] as string[], other: "" })));
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const toggle = (qi: number, q: Question, label: string) =>
     setPicks((ps) =>
       ps.map((p, i) => (i !== qi ? p : { ...p, labels: q.multiSelect ? (p.labels.includes(label) ? p.labels.filter((x) => x !== label) : [...p.labels, label]) : [label] })),
     );
   const submit = async (answers: Record<string, string> | null) => {
     setBusy(true);
-    await onAnswer(answers).catch(() => undefined);
+    setError("");
+    await onAnswer(answers).catch((e: unknown) => setError(errorText(e)));
     setBusy(false);
   };
   const answers = questionAnswers(req.questions, picks);
@@ -476,20 +513,25 @@ function QuestionForm({ req, onAnswer }: { req: QuestionReq; onAnswer: (answers:
           <p className="q">{q.question}</p>
           <div className="options">
             {q.options.map((o) => (
-              <button key={o.label} className={picks[qi]!.labels.includes(o.label) ? "on" : ""} onClick={() => toggle(qi, q, o.label)} title={o.description}>
+              <button key={o.label} disabled={off} className={picks[qi]!.labels.includes(o.label) ? "on" : ""} onClick={() => toggle(qi, q, o.label)} title={o.description}>
                 {o.label}
                 {o.recommended ? " ★" : ""}
               </button>
             ))}
           </div>
-          <input value={picks[qi]!.other} onChange={(e) => setPicks((ps) => ps.map((p, i) => (i === qi ? { ...p, other: e.target.value } : p)))} placeholder="Other" />
+          <input disabled={off} value={picks[qi]!.other} onChange={(e) => setPicks((ps) => ps.map((p, i) => (i === qi ? { ...p, other: e.target.value } : p)))} placeholder="Other" />
         </div>
       ))}
+      {error && (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      )}
       <div className="q-actions">
-        <button className="primary" disabled={busy || !answers} onClick={() => void submit(answers)}>
+        <button className="primary" disabled={off || busy || !answers} onClick={() => void submit(answers)}>
           Send answer
         </button>
-        <button disabled={busy} onClick={() => void submit(null)}>
+        <button disabled={off || busy} onClick={() => void submit(null)}>
           Skip
         </button>
       </div>

@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import { PairingQr } from "./PairingQr";
@@ -5,6 +6,9 @@ import { SettingRow, Switch } from "./SettingRow";
 
 /** `remote.status` / `remote.set` of the core (T-014). */
 type RemoteStatus = { enabled: boolean; listening: boolean; port: number; error?: string; token?: string; push?: { on: boolean; error?: string } };
+
+/** `phone.settings` / `phone.set` (T-280.7). */
+type PhoneMay = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; broken?: true };
 
 const BASE_KEY = "silence.remote.base";
 
@@ -39,7 +43,7 @@ function loadBase(): string {
  * Settings → Phone (T-015.3): turn remote access on or off, set the address the phone opens, make a pairing
  * code. The code comes from the core once (`remote.set`) and lives only in this component's state.
  */
-export function PhoneSection() {
+export function PhoneSection(props: { workspace: string }) {
   const t = useT();
   const [status, setStatus] = useState<RemoteStatus | null>(null);
   const [error, setError] = useState("");
@@ -127,6 +131,7 @@ export function PhoneSection() {
           {null}
         </SettingRow>
       ) : null}
+      {status?.enabled ? <PhoneMayDo workspace={props.workspace} /> : null}
       <SettingRow id="phone-pair" label={t("phone.pair")} desc={t("phone.pair.desc")}>
         <button
           type="button"
@@ -163,6 +168,77 @@ export function PhoneSection() {
         </SettingRow>
       ) : null}
       {error && status ? <p className="set-row-desc" role="alert">{error}</p> : null}
+    </>
+  );
+}
+
+const sameFolder = (a: string, b: string) => a.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase() === b.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+
+/** What the phone may do beyond looking (T-280.7): give jobs in chosen projects, write in chats. */
+function PhoneMayDo({ workspace }: { workspace: string }) {
+  const t = useT();
+  const [may, setMay] = useState<PhoneMay | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const call = (method: "phone.settings" | "phone.set", params?: Record<string, unknown>) => {
+    setBusy(true);
+    setError("");
+    window.silence
+      .rpc(method, params)
+      .then((r) => setMay(r as PhoneMay))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  useEffect(() => call("phone.settings"), []);
+  const alert = error ? (
+    <p className="set-row-desc" role="alert">
+      {error}
+    </p>
+  ) : null;
+  if (!may) return alert;
+  if (may.broken)
+    return (
+      <>
+        <SettingRow id="phone-jobs" label={t("phone.jobs")} desc={<span role="alert">{t("phone.broken")}</span>}>
+          <button type="button" className="btn-light" disabled={busy} onClick={() => call("phone.set", { reset: true })}>
+            {t("phone.reset")}
+          </button>
+        </SettingRow>
+        {alert}
+      </>
+    );
+  const name = workspace.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  const open = workspace !== "" && !may.projects.some((p) => sameFolder(p.folder, workspace));
+  return (
+    <>
+      <SettingRow id="phone-jobs" wide label={t("phone.jobs")} desc={t("phone.jobs.desc")}>
+        <div className="phone-projects">
+          {may.projects.length ? (
+            <ul>
+              {may.projects.map((p) => (
+                <li key={p.id}>
+                  <strong>{p.name}</strong>
+                  <code>{p.folder}</code>
+                  <button type="button" className="icon-btn" disabled={busy} title={t("phone.jobs.remove", { name: p.name })} aria-label={t("phone.jobs.remove", { name: p.name })} onClick={() => call("phone.set", { remove: p.id })}>
+                    <X size={14} aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : workspace ? null : (
+            <p className="set-row-desc">{t("phone.jobs.none")}</p>
+          )}
+          {open ? (
+            <button type="button" className="btn-light" disabled={busy} onClick={() => call("phone.set", { allow: workspace })}>
+              {t("phone.jobs.allow", { name })}
+            </button>
+          ) : null}
+          {alert}
+        </div>
+      </SettingRow>
+      <SettingRow id="phone-chats" label={t("phone.chats")} desc={t("phone.chats.desc")}>
+        <Switch checked={may.chats} label={t("phone.chats")} onChange={(v) => !busy && call("phone.set", { chats: v })} />
+      </SettingRow>
     </>
   );
 }

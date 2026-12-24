@@ -21,9 +21,11 @@ const PASS = new Set([
   "accounts.switch",
   "core.data_dir",
   "core.set_limit",
-  // Settings → Phone (T-015.3): the core refuses both to remote clients.
+  // Settings → Phone (T-015.3): the core refuses them to remote clients.
   "remote.set",
   "remote.status",
+  "phone.set",
+  "phone.settings",
   "fs.tree",
   "fs.list",
   "fs.git_status",

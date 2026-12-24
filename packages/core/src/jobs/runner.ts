@@ -12,7 +12,7 @@
 // on. So a paused job keeps the sandbox, and no other starts.
 //
 // Out to GitHub a result goes only by `push`, for the user (T-280.6, `publish.ts`).
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -24,7 +24,7 @@ import { type RepoApprovals, scanRepoConfig } from "../repoConfig/review.js";
 import { looksLikeSecret, projectName } from "../sessions/personal.js";
 import type { AuditLog } from "../store/audit.js";
 import { toolSummary } from "../store/chatLog.js";
-import { redact } from "../store/redact.js";
+import { redact, redactValue } from "../store/redact.js";
 import { MAX_FIX_ROUNDS, type VerifyConfig } from "../verify/verify.js";
 import { decideAway } from "./awayPolicy.js";
 import { awayVerify, REPO_VERIFY_FILE, runAwayChecks, VerifyBroken } from "./checks.js";
@@ -33,11 +33,11 @@ import { Procs } from "./proc.js";
 import { type JobPush, planPush, PushError, type PushJob, type PushPlan, pushResult } from "./publish.js";
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
 import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport } from "./report.js";
-import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts } from "./repo.js";
+import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts, startPoint } from "./repo.js";
 import { findGitDir, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
 import { JobStore, readRecord } from "./store.js";
 import { findTools, syncTools, type ToolSources } from "./tools.js";
-import type { JobAnswer, JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobState, JobStep, JobSummary, JobWait } from "./types.js";
+import type { JobAnswer, JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobStartPoint, JobState, JobStep, JobSummary, JobWait } from "./types.js";
 import { watchFiles, type WatchFile } from "./watch.js";
 
 /** Turns the AI may ask for with "continue". */
@@ -116,6 +116,25 @@ export interface StartJob {
   title?: string;
   model?: string;
   effort?: Effort;
+}
+
+/** An order of the phone (T-280.7). */
+export interface PhoneOrder extends StartJob {
+  /** The same for the same order sent twice. Hex, so that no mask of the logs takes it for a key. */
+  request_id: string;
+  /** What the order says, as far as it decides which job it is. */
+  same: unknown[];
+}
+
+export type JobErrorCode = "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone";
+/** An order that makes no sense as things are. */
+export class JobError extends Error {
+  constructor(
+    readonly code: JobErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 /** A job cannot start (or be thrown away) now; `problems` says why. */
@@ -236,6 +255,8 @@ export class Jobs {
   /** Jobs whose result is on its way to GitHub, and those that are being thrown away. */
   private readonly pushing = new Set<string>();
   private readonly discarding = new Set<string>();
+  /** Orders of the phone that are being carried out. */
+  private readonly orders = new Map<string, { hash: string; done: Promise<{ id: string }> }>();
   private quitting = false;
   private readonly watchers = new Set<(method: string, params?: unknown) => void>();
   private readonly writes = new Set<Promise<unknown>>();
@@ -303,13 +324,13 @@ export class Jobs {
     return [...this.records.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((r) => this.summary(r));
   }
 
-  /** `watch`: files of the result to read before taking it. `left_ms`: work time a paused job still has. */
-  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number }> {
+  /** `watch`: files of the result to read before taking it. `left_ms`: work time a paused job still has. `rescuing`: its files are being taken out. */
+  async get(id: string): Promise<{ job: JobRecord; events: JobEvent[]; watch: WatchFile[]; left_ms?: number; rescuing?: true }> {
     const job = this.record(id);
     await this.settle();
     const events = await this.store.events(id, 300);
     // Going on does not start the hours anew: the user should know when few are left.
-    const left = job.paused ? { left_ms: Math.max(0, TOTAL_MS - (job.worked_ms ?? 0)) } : {};
+    const left = { ...(job.paused ? { left_ms: Math.max(0, TOTAL_MS - (job.worked_ms ?? 0)) } : {}), ...(this.rescuing.has(id) ? { rescuing: true as const } : {}) };
     if (!job.result) return { job, events, watch: [], ...left };
     const watch = watchFiles(job.result.files);
     const { branch, ...result } = job.result;
@@ -382,8 +403,18 @@ export class Jobs {
     const place = this.place();
     if ("problem" in place) throw refuse(place.problem, place.message);
     const repo = repoOf(job);
-    if (!repo) throw new Error(`the project's folder is not there any more: ${job.root}`);
+    if (!repo) throw new JobError("folder_gone", `the project's folder is not there any more: ${job.root}`);
     return { job, procs: place.procs, repo, result: job.result };
+  }
+
+  /** The newest job of a project: what its model and effort were. */
+  latest(mine: (job: JobRecord) => boolean): JobRecord | undefined {
+    return [...this.records.values()].filter(mine).reduce<JobRecord | undefined>((a, b) => (!a || b.created_at > a.created_at ? b : a), undefined);
+  }
+
+  /** Is this a job of such a project. */
+  is(id: string, mine: (job: JobRecord) => boolean): boolean {
+    return mine(this.record(id));
   }
 
   get running(): string | null {
@@ -442,14 +473,50 @@ export class Jobs {
     return out;
   }
 
+  /** Where a job in this folder would begin; `null`: nobody can say. */
+  async startPoint(workspace: string): Promise<JobStartPoint | null> {
+    const place = this.place();
+    return "problem" in place ? null : startPoint(place.procs, workspace).catch(() => null);
+  }
+
   private async verifyOf(place: Place, facts: Pick<RepoFacts, "root" | "base">, dir: string): Promise<VerifyConfig | null> {
     return awayVerify(this.o.home, await projectName(facts.root), await fileAt(place.procs, facts.root, facts.base, REPO_VERIFY_FILE), dir);
   }
 
   // ---- orders ------------------------------------------------------------------------------
 
+  /**
+   * An order of the phone (T-280.7), whose connection may be cut before it hears the answer. Sent again it is the same job,
+   * while the first is still on its way, when the job is over, and after a restart. The same id for another order is refused:
+   * the user would wait for a job that never started.
+   */
+  async startOnce({ request_id, same, ...p }: PhoneOrder): Promise<{ id: string }> {
+    // Of the masked texts, each by itself (a mask can reach to the next space): no hash of a password on the disk.
+    const hash = createHash("sha256").update(JSON.stringify(redactValue(same))).digest("hex");
+    const check = (h: string) => {
+      if (h !== hash) throw new JobError("request_reused", "this order was sent before with other words");
+    };
+    const now = this.orders.get(request_id);
+    if (now) {
+      check(now.hash);
+      return now.done;
+    }
+    const known = [...this.records.values()].find((r) => r.request?.id === request_id);
+    if (known) {
+      check(known.request!.hash);
+      return { id: known.id };
+    }
+    const done = this.start(p, { id: request_id, hash });
+    this.orders.set(request_id, { hash, done });
+    try {
+      return await done;
+    } finally {
+      this.orders.delete(request_id);
+    }
+  }
+
   /** Give a job. Resolves once it runs; what an earlier job left in the sandbox is taken out first. */
-  async start(p: StartJob): Promise<{ id: string }> {
+  async start(p: StartJob, request?: JobRecord["request"]): Promise<{ id: string }> {
     if (this.claimed || this.quitting) throw refuse("busy", "another away job is running");
     if (this.held()) throw refuse("busy", heldBy(this.held()!));
     this.claimed = true;
@@ -479,6 +546,7 @@ export class Jobs {
         created_at: now.toISOString(),
         refused: 0,
         usage: { input: 0, output: 0, usd: 0 },
+        ...(request ? { request } : {}),
       };
       proxy = await this.acquire(place, this.networkLog(rec));
       await this.rescue(async () => {
@@ -491,7 +559,8 @@ export class Jobs {
       this.save(rec); // first: when it cannot be written, there is no job
       this.records.set(rec.id, rec);
       this.run = run;
-      this.audit(rec, "job.start", { root, title: rec.title, criteria: rec.criteria.length });
+      this.audit(rec, "job.start", { root, title: rec.title, criteria: rec.criteria.length, ...(request ? { by: "phone" } : {}) });
+      if (request) this.event(rec, "message", "given from the phone");
       void this.drive(run, rules);
       return { id: rec.id };
     } catch (e) {
@@ -508,15 +577,19 @@ export class Jobs {
     }
   }
 
-  /** Go on with a paused job, in the conversation it had; one that asks needs an answer. Resolves once it runs. */
-  async resume(id: string, answer?: string): Promise<void> {
+  /**
+   * Go on with a paused job, in the conversation it had; one that asks needs an answer. Resolves once it runs. `phone.asked`:
+   * when the pause began that the phone shows; a later one asks something else.
+   */
+  async resume(id: string, answer?: string, phone?: { asked: unknown }): Promise<void> {
     const rec = this.record(id);
-    if (!rec.paused) throw new Error("this job cannot go on");
+    if (!rec.paused) throw new JobError("not_paused", "this job cannot go on");
+    if (phone && phone.asked !== rec.ended_at) throw new JobError("asked_changed", "the job went on since, and stopped again");
     const asks = rec.reason === "question";
-    if (asks && !answer?.trim()) throw new Error("the AI waits for an answer to its question");
-    if (!asks && answer !== undefined) throw new Error("this job did not ask anything");
+    if (asks && !answer?.trim()) throw new JobError("answer_needed", "the AI waits for an answer to its question");
+    if (!asks && answer !== undefined) throw new JobError("not_asked", "this job did not ask anything");
     // On the disk only its mask would stand, and a job that goes on alone at night could not say it again.
-    if (answer !== undefined && redact(answer) !== answer) throw new Error(`this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words: ${redact(answer).slice(0, 500)}`);
+    if (answer !== undefined && redact(answer) !== answer) throw new JobError("answer_secret", `this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words: ${redact(answer).slice(0, 500)}`);
     if (this.claimed || this.quitting) throw refuse("busy", "5ilence is busy with an away job: try again in a moment");
     this.claimed = true;
     this.starting = true;
@@ -524,7 +597,7 @@ export class Jobs {
       const place = this.place();
       if ("problem" in place) throw refuse(place.problem, place.message);
       const why = asks ? "answer" : rec.reason === "network" || rec.reason === "overloaded" ? "outage" : rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart";
-      await this.takeUp(rec, place, why, true, asks ? { question: rec.detail ?? "", answer: answer!.trim() } : undefined);
+      await this.takeUp(rec, place, why, true, asks ? { question: rec.detail ?? "", answer: answer!.trim() } : undefined, phone !== undefined);
     } catch (e) {
       this.claimed = false;
       if (e instanceof SandboxError) throw refuse("sandbox_broken", e.message);
@@ -538,7 +611,7 @@ export class Jobs {
    * Hold the sandbox for a job of before and let it go on. `byUser`: what it may wait, and how often it goes on by itself,
    * starts anew. The time it worked does not.
    */
-  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean, answer?: JobAnswer): Promise<void> {
+  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean, answer?: JobAnswer, phone = false): Promise<void> {
     if (!existsSync(path.join(rec.root, ".git"))) throw refuse("not_git", `the project's folder is not there any more: ${rec.root}`);
     if (!rec.session) {
       // Cut off before the AI began: as good as a new job, so it must be able to start like one.
@@ -568,8 +641,9 @@ export class Jobs {
       throw e;
     }
     this.run = run;
-    this.audit(rec, "job.resume", { why, by: byUser ? "user" : "core" });
-    this.event(rec, "message", answer ? `the user answered: ${answer.answer}` : byUser ? "going on: the user said so" : "going on after a restart");
+    this.audit(rec, "job.resume", { why, by: phone ? "phone" : byUser ? "user" : "core" });
+    const from = phone ? " from the phone" : "";
+    this.event(rec, "message", answer ? `the user answered${from}: ${answer.answer}` : byUser ? `going on: the user said so${from}` : "going on after a restart");
     void this.drive(run, rules, why);
   }
 
@@ -1411,7 +1485,7 @@ export class Jobs {
 
   private record(id: string): JobRecord {
     const r = this.records.get(id);
-    if (!r) throw new Error("no such job");
+    if (!r) throw new JobError("no_job", "no such job");
     return r;
   }
 
@@ -1437,7 +1511,7 @@ export class Jobs {
   }
 
   private summary(r: JobRecord): JobSummary {
-    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, asked_ms: _8, restarts: _4, ending: _5, collected: _6, uncleaned: _7, answers: _9, unsent: _10, ...rest } = r;
+    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, asked_ms: _8, restarts: _4, ending: _5, collected: _6, uncleaned: _7, answers: _9, unsent: _10, request: _11, ...rest } = r;
     const gone = expires(r);
     return {
       ...rest,

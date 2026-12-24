@@ -1,13 +1,16 @@
-// Away jobs on the phone (T-280.10): look at them and stop one. Taking a result, answering and giving a job happen in
-// Studio. The sentences and the order of the result are Studio's (`renderer/jobs.ts`, `JobDetail.tsx`).
+// Away jobs on the phone: look at them and stop one (T-280.10), answer the AI, let a paused one go on or end it (T-280.7; to
+// give one: `JobForm.tsx`). Taking a result happens in Studio. The sentences and the order of the result are Studio's (`renderer/jobs.ts`, `JobDetail.tsx`).
+import { Plus } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiffTable, TokenLine } from "../renderer/components/CodeView";
 import { JobStatus, Said } from "../renderer/components/jobs/parts";
 import { firstRows, parseGitPatch } from "../renderer/gitPatch";
 import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
-import { checksShown, jobHeadline, jobTime, longTime, readEvents, waitText } from "../renderer/jobs";
+import { checksShown, GOAL_MAX, jobHeadline, jobTime, longTime, readEvents, waitText } from "../renderer/jobs";
 import type { JobCriterion, JobEvent, JobFileChange, JobWatchFile } from "../renderer/types";
 import type { ConnState, RemoteClient } from "./client";
+import { dropAnswer, loadAnswer, saveAnswer } from "./drafts";
+import { errorText, isLost } from "./jobErrors";
 import type { PhoneJob, PhoneJobDiff, PhoneJobGet, PhoneJobSummary } from "./jobTypes";
 
 const t = translator(DEFAULT_LANG);
@@ -15,10 +18,11 @@ const POLL_MS = 5000;
 const SHOWN = 20;
 const RECENT = 6;
 const ROWS = 300;
-const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Less work time than this is worth a word before the user answers. */
+const LITTLE_MS = 30 * 60_000;
 
 /** The answer of `load`, asked again every few seconds while the app is on screen and `more` says so. */
-function usePoll<T>(load: () => Promise<T>, on: boolean, more: (v: T) => boolean): { data: T | null; error: string; reload: () => void } {
+export function usePoll<T>(load: () => Promise<T>, on: boolean, more: (v: T) => boolean): { data: T | null; error: string; reload: () => void } {
   const [s, setS] = useState<{ data: T | null; error: string }>({ data: null, error: "" });
   const [n, setN] = useState(0);
   const wants = useRef(more);
@@ -38,7 +42,7 @@ function usePoll<T>(load: () => Promise<T>, on: boolean, more: (v: T) => boolean
         again = wants.current(data);
       } catch (e) {
         if (gone) return;
-        setS((old) => ({ ...old, error: said(e) }));
+        setS((old) => ({ ...old, error: errorText(e) }));
       }
       clearTimeout(timer);
       if (again) timer = setTimeout(() => void ask(), POLL_MS);
@@ -61,14 +65,19 @@ export const listJobs = async (client: RemoteClient): Promise<PhoneJobSummary[]>
 export const lastEnded = (jobs: PhoneJobSummary[]): PhoneJobSummary | undefined =>
   jobs.filter((j) => j.state !== "running").reduce<PhoneJobSummary | undefined>((a, b) => (!a || (b.ended_at ?? "") > (a.ended_at ?? "") ? b : a), undefined);
 
-export function JobList({ client, conn, onOpen }: { client: RemoteClient; conn: ConnState; onOpen: (id: string) => void }) {
+export function JobList({ client, conn, onOpen, onNew }: { client: RemoteClient; conn: ConnState; onOpen: (id: string) => void; onNew: () => void }) {
   const load = useCallback(() => listJobs(client), [client]);
   const { data, error } = usePoll(load, conn === "open", () => true);
   return (
     <>
-      <h2>Away jobs</h2>
+      <div className="head">
+        <h2>Away jobs</h2>
+        <button className="plain" onClick={onNew}>
+          <Plus size={16} aria-hidden /> {t("jobs.new")}
+        </button>
+      </div>
       {error && conn === "open" && <p className="err">{t("jobs.loadFailed", { error })}</p>}
-      {!data ? error ? null : <p className="muted">Loading jobs…</p> : data.length === 0 ? <p className="muted">No jobs yet. Give one in Studio, on the page Away jobs.</p> : null}
+      {!data ? error ? null : <p className="muted">Loading jobs…</p> : data.length === 0 ? <p className="muted">No jobs yet. An away job runs in the sandbox on your computer while you do something else.</p> : null}
       {data?.slice(0, SHOWN).map((j) => (
         <button key={j.id} className="chat-row job-row" onClick={() => onOpen(j.id)}>
           <span className="title">
@@ -117,7 +126,7 @@ function Job({ client, conn, got, reload }: { client: RemoteClient; conn: ConnSt
         <span>{job.project}</span>
         <span>{t(running ? "jobs.running.for" : "jobs.took", { time: longTime(jobTime(job, now)) })}</span>
       </p>
-      {running ? <Running client={client} conn={conn} job={job} events={events} reload={reload} /> : <Result client={client} job={job} events={events} watch={watch} />}
+      {running ? <Running client={client} conn={conn} job={job} events={events} reload={reload} /> : <Result client={client} conn={conn} got={got} reload={reload} />}
     </>
   );
 }
@@ -142,7 +151,9 @@ function Running({ client, conn, job, events, reload }: { client: RemoteClient; 
   );
 }
 
-function Stop({ client, conn, id, reload }: { client: RemoteClient; conn: ConnState; id: string; reload: () => void }) {
+/** Stop a running job, or (`finish`) end one that waits. `off`: not now. */
+function Stop({ client, conn, id, reload, finish, off, children }: { client: RemoteClient; conn: ConnState; id: string; reload: () => void; finish?: boolean; off?: boolean; children?: ReactNode }) {
+  const w = finish ? "jobs.finish" : "jobs.stop";
   const [step, setStep] = useState<"" | "sure" | "stopping">("");
   const [error, setError] = useState("");
   const stop = async () => {
@@ -154,27 +165,28 @@ function Stop({ client, conn, id, reload }: { client: RemoteClient; conn: ConnSt
       reload();
     } catch (e) {
       setStep("");
-      setError(t("jobs.actionFailed", { error: said(e) }));
+      setError(t("jobs.actionFailed", { error: errorText(e) }));
     }
   };
   return (
     <>
       {step === "sure" ? (
-        <section className="card" role="alertdialog" aria-label={t("jobs.stop.title")}>
-          <h3>{t("jobs.stop.title")}</h3>
-          <p>{t("jobs.stop.body")}</p>
+        <section className="card" role="alertdialog" aria-label={t(`${w}.title`)}>
+          <h3>{t(`${w}.title`)}</h3>
+          <p>{t(`${w}.body`)}</p>
           <div className="actions">
             <button onClick={() => setStep("")}>Cancel</button>
             <button className="stop" disabled={conn !== "open"} onClick={() => void stop()}>
-              {t("jobs.stop.do")}
+              {t(`${w}.do`)}
             </button>
           </div>
         </section>
       ) : (
         <div className="actions">
-          <button className="stop" disabled={step === "stopping" || conn !== "open"} onClick={() => setStep("sure")}>
-            {t(step === "stopping" ? "jobs.running.stopping" : "jobs.running.stop")}
+          <button className="stop" disabled={off || step === "stopping" || conn !== "open"} onClick={() => setStep("sure")}>
+            {finish ? t(off || step === "stopping" ? "jobs.finish.doing" : "jobs.finish") : t(step === "stopping" ? "jobs.running.stopping" : "jobs.running.stop")}
           </button>
+          {children}
         </div>
       )}
       {error && <p className="err" role="alert">{error}</p>}
@@ -182,22 +194,85 @@ function Stop({ client, conn, id, reload }: { client: RemoteClient; conn: ConnSt
   );
 }
 
-function Result({ client, job, events, watch }: { client: RemoteClient; job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[] }) {
+/** What a paused job waits for: an answer, or the word to go on. */
+function Paused({ client, conn, got, reload }: { client: RemoteClient; conn: ConnState; got: PhoneJobGet; reload: () => void }) {
+  const { job, allowed, left_ms: left } = got;
+  const asks = job.reason === "question";
+  const title = asks ? t("jobs.question") : "This job waits for you";
+  const asked = job.ended_at ?? "";
+  const [text, setText] = useState(() => loadAnswer(window.localStorage, job.id, asked));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const resume = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await client.call("job.resume", { id: job.id, asked, ...(asks ? { answer: text } : {}) });
+      dropAnswer(window.localStorage, job.id);
+    } catch (e) {
+      setError(isLost(e) ? "The connection was lost, so this may not have arrived. If the job still waits when it is back, send it again." : errorText(e));
+    }
+    setBusy(false);
+    reload();
+  };
+  const off = conn !== "open" || busy || got.rescuing === true;
+  return (
+    <section className="card warn" aria-label={title}>
+      <h3>{title}</h3>
+      {asks ? <p>{job.detail ? <Said text={job.detail} /> : t("jobs.question.none")}</p> : <p>{jobHeadline(job, t)}</p>}
+      {job.reason === "auth" && <p>Signing in works on the computer only.</p>}
+      {!allowed ? (
+        <p className="note">This project may not be used from the phone. To {asks ? "answer" : "continue"} here, allow it in Studio: Settings, Phone.</p>
+      ) : asks ? (
+        <label className="field">
+          <span>{t("jobs.answer")}</span>
+          <textarea
+            rows={3}
+            value={text}
+            maxLength={GOAL_MAX}
+            disabled={busy}
+            onChange={(e) => {
+              setText(e.target.value);
+              saveAnswer(window.localStorage, job.id, asked, e.target.value);
+            }}
+          />
+        </label>
+      ) : null}
+      {allowed && left !== undefined && left < LITTLE_MS && <p className="note">{t("jobs.answer.left", { time: longTime(left) })}</p>}
+      <p className="muted small">{t(asks ? "jobs.paused.bodyQuestion" : "jobs.paused.body")}</p>
+      {error && (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      )}
+      <Stop client={client} conn={conn} id={job.id} reload={reload} finish off={busy || got.rescuing === true}>
+        {allowed && (
+          <button className="primary" disabled={off || (asks && !text.trim())} onClick={() => void resume()}>
+            {t(busy ? "jobs.resume.doing" : asks ? "jobs.answer.send" : "jobs.resume")}
+          </button>
+        )}
+      </Stop>
+    </section>
+  );
+}
+
+function Result({ client, conn, got, reload }: { client: RemoteClient; conn: ConnState; got: PhoneJobGet; reload: () => void }) {
+  const { job, events, watch } = got;
   const { list, hosts } = readEvents(events);
   const { result } = job;
   const partial = job.state !== "done";
   return (
     <>
+      {job.paused && <Paused key={job.ended_at} client={client} conn={conn} got={got} reload={reload} />}
       <p className="job-headline">
-        {jobHeadline(job, t)} {!partial ? null : result ? t("jobs.partial") : job.in_sandbox ? null : t("jobs.noChanges")}
+        {job.paused ? null : jobHeadline(job, t)} {!partial ? null : result ? t("jobs.partial") : job.in_sandbox ? null : t("jobs.noChanges")}
       </p>
-      {job.detail && job.reason === "question" && (
+      {job.detail && job.reason === "question" && !job.paused && (
         <section className="card" aria-label={t("jobs.question")}>
           <h3>{t("jobs.question")}</h3>
           <Said text={job.detail} />
         </section>
       )}
-      {job.paused && <p className="note">This job can go on: on the computer, open it in Away jobs and {job.reason === "question" ? "answer the question" : "choose Continue"}. Until then no other job can start.</p>}
       {job.state === "needs_you" && !job.paused && <p className="muted">This job is over. On the computer, open it in Away jobs and choose Use as new job to add your answer or try again.</p>}
       {job.detail && job.reason !== "question" && (
         <Fold title={t("jobs.detail")}>
@@ -361,7 +436,7 @@ function File({ client, id, index, file, why }: { client: RemoteClient; id: stri
     setGot(null);
     client.call<PhoneJobDiff>("job.diff", { id, index }).then(
       (res) => setGot({ res }),
-      (e: unknown) => setGot({ error: said(e) }),
+      (e: unknown) => setGot({ error: errorText(e) }),
     );
   };
   return (

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.34";
+export const PROTOCOL_VERSION = "0.1.35";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -633,8 +633,8 @@ export type JobStartResult = { id: string };
 export type JobListResult = { jobs: JobSummary[] };
 /** Why a file of a result should be read before taking it; judged by its path, not a complete list. */
 export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "tests" | "check_config" };
-/** `job.get { id }`: `result.branch` only while that branch exists. `left_ms` (0.1.34): work time a paused job still has; going on does not start it anew. */
-export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number };
+/** `job.get { id }`: `result.branch` only while that branch exists. `left_ms` (0.1.34): work time a paused job still has; going on does not start it anew. `rescuing` (0.1.35): its files are being taken out of the sandbox right now. */
+export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number; rescuing?: true };
 /** `job.diff { id, index }`: unified diff of `result.files[index]`; `too_big` over 400000 characters. The only safe way to read it: plain `git diff` may hand the AI's files to other programs. */
 export type JobDiffParams = { id: string; index: number };
 export type JobDiffResult = { diff: string } | { too_big: true };
@@ -664,6 +664,13 @@ export type JobDiscardParams = { id: string; leftovers_only?: boolean };
 export type JobDiscardResult = { ok: true; kept_ref?: string };
 export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; gone: true };
 
+// ---- What the phone may do (0.1.35, T-280.7): `phone.settings`, `phone.set`, local clients only ----
+
+/** `chats`: the phone may write in chats that are open in Studio. `broken`: the file cannot be read, so nothing is allowed until it can be or `reset`. */
+export type PhoneSettingsResult = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; broken?: true };
+/** `allow`: a folder of the project (one line for each repository); `remove`: the `id` of a line. Answers with `PhoneSettingsResult`. */
+export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string; reset?: true };
+
 // ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
 // Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.
 
@@ -671,10 +678,23 @@ export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "sta
 export type PhoneJobListResult = { jobs: PhoneJobSummary[] };
 /** `result.files`: the first 300 of `total`; the place in the list is the `index` of `job.diff`. */
 export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch"> & { total: number } };
-/** `events`: the last 40, each cut at 1000 characters. */
-export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[] };
+/** `events`: the last 40, each cut at 1000 characters. `allowed` (0.1.35): its project may be used from the phone; without it `job.resume` is refused. */
+export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[]; allowed: boolean; left_ms?: number; rescuing?: true };
 /** `masked`: something in it is hidden, line for line. `secret_file`: a file such as `.env`, whose changes stay on the computer. */
 export type PhoneJobDiffResult = { diff: string; masked?: true } | { too_big: true } | { secret_file: true };
+
+/** `core.info` of a remote client (`chats`: 0.1.35). */
+export type PhoneCoreInfo = { version: string; chats: boolean };
+/** `job.projects` (0.1.35, remote): the projects the user allowed, and the model and effort a job there would get: those of the last one. */
+export type PhoneProjectsResult = { projects: Array<{ id: string; name: string; model?: string; effort?: string }> };
+/** `job.check { project }` of a remote client (0.1.35). `start`: the commit a job would begin from; `on_github`: a hint, as of the last fetch. */
+export type PhoneJobCheckResult = { ready: boolean; problems: JobProblemCode[]; uncommitted: number; checks: "user" | "repo" | "none"; job?: string; start?: { branch?: string; title: string; on_github: boolean } };
+/** `job.start` of a remote client (0.1.35): the same `request_id` (hex and `-`, 8–64) with the same order is the same job, with another it is refused. `default_model`: not the model of the last job. */
+export type PhoneJobStartParams = { project: string; goal: string; criteria: string[]; request_id: string; default_model?: true };
+/** `job.resume` of a remote client (0.1.35): `asked` = `ended_at` of the pause on the screen. */
+export type PhoneJobResumeParams = { id: string; asked?: string; answer?: string };
+/** `data.code` of an error of `job.*`, `session.prompt` (`chats_off`) for a remote client (0.1.35). The message is for people who read logs; it names no folder. */
+export type PhoneErrorCode = JobProblemCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "invalid" | "internal";
 
 /** `push.status { endpoint? }`: `key` = the core's public key for `pushManager.subscribe`; `phone` = who gets the notices, seen from the caller; `gone` = its subscription is dead. */
 export type PushStatusResult = { key: string; phone: "this" | "other" | "none" | "gone" };
