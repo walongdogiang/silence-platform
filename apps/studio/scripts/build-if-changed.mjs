@@ -4,12 +4,13 @@
 // A target is fresh when `<out>/.build-stamp.json` exists and its input hash (repo-relative path +
 // content of every input file) still matches. The stamp is deleted before each build and written only
 // after a clean exit, and only if no input changed while the build ran, so a killed or racing build
-// never leaves a stamp next to stale output. Core: tsc never cleans dist, so the stamp also records the
+// never leaves a stamp next to stale output. "Changed" compares the inputs before and after the build,
+// never a file time with Date.now(): the two clocks differ by some ms (T-299). Core: tsc never cleans dist, so the stamp also records the
 // mtime of dist/index.js; any unstamped build (`pnpm build:core`, `pnpm test`) rewrites it and the next
 // start rebuilds. Remote: vite empties out/remote on every build, which removes the stamp.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -35,21 +36,36 @@ export function listFiles(root, dir) {
   return out;
 }
 
-/** sha1 over the sorted files (path, size, content) and the newest mtime; null if one is missing. */
-export function hashFiles(root, files) {
-  const h = createHash("sha1");
-  let newest = 0;
+/** Each file (sorted) with its content hash and times; null for a file that cannot be read. */
+function snapshot(root, files) {
+  const out = new Map();
   for (const f of [...new Set(files)].sort()) {
-    let st;
+    const full = path.join(root, f);
     try {
-      st = statSync(path.join(root, f));
+      const st = statSync(full);
+      const digest = createHash("sha1").update(readFileSync(full)).digest("hex");
+      // ctime also moves when a file is renamed into place or its mtime is set back.
+      out.set(f, { digest, mtimeMs: st.mtimeMs, touchedMs: Math.max(st.mtimeMs, st.ctimeMs) });
     } catch {
-      return null;
+      out.set(f, null);
     }
-    newest = Math.max(newest, st.mtimeMs);
-    h.update(`${f}\0${st.size}\0`).update(readFileSync(path.join(root, f)));
   }
-  return { hash: h.digest("hex"), newest };
+  return out;
+}
+
+/** sha1 over a snapshot's paths and contents (not its times); null if a file is missing. */
+function hashSnapshot(snap) {
+  const h = createHash("sha1");
+  for (const [f, s] of snap) {
+    if (!s) return null;
+    h.update(`${f}\0${s.digest}\0`);
+  }
+  return h.digest("hex");
+}
+
+/** sha1 over the sorted files (path, content); null if one is missing. */
+export function hashFiles(root, files) {
+  return hashSnapshot(snapshot(root, files));
 }
 
 function readJson(file) {
@@ -74,11 +90,38 @@ function currentHash(root, target) {
   return files ? hashFiles(root, files) : null;
 }
 
+/** The file system's own time now, read from a file written in `dir`; -Infinity when it cannot be read. */
+function fsNow(dir) {
+  const probe = path.join(dir, ".build-start");
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(probe, "");
+    const at = statSync(probe).mtimeMs;
+    rmSync(probe, { force: true });
+    return at;
+  } catch {
+    return -Infinity;
+  }
+}
+
+/** True when an input was edited, added or removed since `before` (taken just before `startedAt`). */
+function changedSince(root, before, startedAt, after) {
+  const now = snapshot(root, before.keys());
+  for (const [f, was] of before) {
+    const is = now.get(f);
+    if (was?.digest !== is?.digest || was?.mtimeMs !== is?.mtimeMs) return true;
+  }
+  // Inputs only known after the build (the phone app's manifest). A tie counts as changed: file times
+  // can be coarse, and a wrong "changed" only costs one rebuild.
+  for (const [f, is] of after) if (!before.has(f) && (!is || is.touchedMs >= startedAt)) return true;
+  return false;
+}
+
 export function isFresh(root, target) {
   const stamp = readJson(path.join(root, target.out, STAMP));
   if (!stamp) return false;
   const now = currentHash(root, target);
-  if (!now || now.hash !== stamp.hash) return false;
+  if (!now || now !== stamp.hash) return false;
   if (target.sentinel && mtimeOf(path.join(root, target.sentinel)) !== stamp.sentinelMtimeMs) return false;
   return true;
 }
@@ -95,14 +138,16 @@ export function ensureBuilt(root, name, target, run, log = console.log) {
   log(`${name}: changed, building`);
   const stampFile = path.join(root, target.out, STAMP);
   rmSync(stampFile, { force: true });
-  const startedAt = Date.now();
+  const before = snapshot(root, target.inputs(root) ?? []);
+  const startedAt = fsNow(path.join(root, target.out));
   const code = run(target.cmd);
   if (code !== 0) return code;
-  const now = currentHash(root, target);
-  // File mtimes carry sub-ms digits Date.now() lacks: a file written in the same ms as startedAt
-  // must not count as edited during the build.
-  if (!now || Math.floor(now.newest) > startedAt) return 0; // an input changed during the build: no stamp
-  const stamp = { hash: now.hash };
+  const files = target.inputs(root);
+  if (!files) return 0;
+  const after = snapshot(root, files);
+  const hash = hashSnapshot(after);
+  if (!hash || changedSince(root, before, startedAt, after)) return 0; // changed during the build: no stamp
+  const stamp = { hash };
   if (target.sentinel) stamp.sentinelMtimeMs = mtimeOf(path.join(root, target.sentinel));
   try {
     writeFileSync(stampFile, JSON.stringify(stamp));
