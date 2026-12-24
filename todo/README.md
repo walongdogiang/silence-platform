@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-306
+Mã tiếp theo: T-311
 
 ## Now
 
@@ -71,6 +71,9 @@ Mã tiếp theo: T-306
 - T-307 Lượt chat với Claude kết thúc bằng lỗi API khác (4xx, vd 400 `invalid_request`) vẫn được coi là hoàn thành: câu lỗi thành câu trả lời, có thể chạy kiểm và review, không có thẻ lỗi. Đo hình dạng thật bằng `apiErrors.live.test.ts` trước; `backends/claude/index.ts::onResult`. Phát sinh T-305 · model: opus
 - T-016 [điện thoại, tạm ngưng] 4.3 Thông báo đẩy, duyệt lệnh rủi ro từ xa; thông báo phát từ lõi (cổng quyền chung) cho mọi CLI, không dựa vào hook riêng của Claude; thẻ quyền đóng ở mọi client như `question_resolved` (T-015)
 - T-191 [điện thoại, tạm ngưng] Màn chat điện thoại hiện AI · model · effort lượt kế (chỉ xem, lõi trả giá trị `session.turn_defaults`); danh sách chat: thu gọn mục "Not open in Studio", thêm giờ cập nhật, nút Refresh lên đầu (từ chạy thử trên iPhone 2026-12-12)
+- T-308 [điện thoại] Dòng công cụ lặp tên khi xem lại chat ("shell shell echo slow"): `summary` của lõi đã có tên ở đầu, `fromHistory` trong `apps/studio/src/remote/chatState.ts` ghép thêm lần nữa. Phát sinh T-191 · model: sonnet
+- T-309 [điện thoại] Màn ghép mã hiện ảnh vỡ thay cho logo khi máy tính không kết nối được (vd vừa Unpair lúc mất mạng): ẩn ảnh khi tải lỗi (`Pairing` trong `apps/studio/src/remote/App.tsx`). Phát sinh T-191 · model: sonnet
+- T-310 [điện thoại] Giao diện sáng: thanh trên cùng của điện thoại có thể vẫn tối vì `theme-color` trong `apps/studio/src/remote/index.html` là một màu cố định; xem trên máy thật trước, đúng thì đổi theo giao diện. Phát sinh T-191 · model: sonnet
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)
