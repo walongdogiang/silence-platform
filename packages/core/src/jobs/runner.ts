@@ -1255,11 +1255,7 @@ export class Jobs {
       const t = await run.do(Promise.race([end, run.aborted.then(() => ({ answer: "", stop: "interrupted" }) as Turn)]));
       const spent = t.stop === "quota" || t.error?.code === "quota_exhausted";
       const why = spent ? undefined : t.outage;
-      if (why) {
-        // The last thing in such a turn is not from the AI: it is Claude Code saying what went wrong.
-        this.event(rec, "problem", `Claude could not be reached: ${answer.pop()?.trim().slice(0, 1000) ?? "it did not say why"}`);
-        t.answer = answer.join("\n\n");
-      } else delete rec.asked_ms;
+      if (!why) delete rec.asked_ms;
       if (!why || t.answer.trim()) this.event(rec, "say", t.answer.trim().slice(-6000));
       this.save(rec);
       // First: Claude calls a turn that ended on its limit a finished one. `rate_limited` is one only when it ended the turn:

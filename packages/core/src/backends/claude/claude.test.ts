@@ -397,7 +397,7 @@ describe("ClaudeBackend events", () => {
         yield { type: "assistant", parent_tool_use_id: null, error, message: { id: "m", content: [{ type: "text", text: "API Error" }] } };
         yield { ...result, is_error };
       }, async () => ({ action: "allow" }));
-    for (const [error, code] of [["authentication_failed", "auth_required"], ["rate_limit", "rate_limited"], ["overloaded", "overloaded"]] as const) {
+    for (const [error, code] of [["authentication_failed", "auth_required"], ["rate_limit", "rate_limited"]] as const) {
       const { events } = await failing(error, true);
       expect(events.filter((e) => e.type === "error")).toMatchObject([{ code }]);
       expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
@@ -407,31 +407,55 @@ describe("ClaudeBackend events", () => {
     expect((await failing("invalid_request", true)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 
-  it("says that Claude gave up on its API, and why; the turn ends as before (T-280.11)", async () => {
+  it("a turn in which Claude gave up on its API ends as an error that says why (T-280.11, T-305)", async () => {
     // Shapes of 2.1.327, see `apiErrors.live.test.ts`.
-    const ends = async (error: string | undefined, fields: Record<string, unknown>, later?: Record<string, unknown>) => {
+    const turn = async (error: string | undefined, fields: Record<string, unknown>, o: { later?: Record<string, unknown>; before?: Record<string, unknown> } = {}) => {
       const { events } = await run(async function* ({ input }) {
         await input.next();
         yield init;
+        if (o.before) yield o.before;
         yield { type: "assistant", parent_tool_use_id: null, ...(error ? { error } : {}), message: { id: "m", content: [{ type: "text", text: "API Error" }] } };
-        if (later) yield { type: "assistant", message: { id: "m2", content: [] }, ...later };
+        if (o.later) yield { type: "assistant", message: { id: "m2", content: [] }, ...o.later };
         yield { ...result, is_error: true, terminal_reason: "api_error", api_error_status: null, ...fields };
       }, async () => ({ action: "allow" }));
       const end = events.at(-1) as Extract<BackendEvent, { type: "turn.end" }>;
-      expect(end).toMatchObject({ type: "turn.end", stop: "completed" });
-      return end.outage;
+      return { stop: end.stop, outage: end.outage, errors: events.filter((e) => e.type === "error"), said: events.filter((e) => e.type === "message").map((e) => e.messageId) };
     };
-    expect(await ends("server_error", { api_error: "connection_failed" })).toBe("network");
-    expect(await ends("server_error", { api_error_status: 529, api_error_type: "overloaded_error" })).toBe("overloaded");
-    expect(await ends("server_error", { api_error_status: 503 })).toBe("overloaded");
-    expect(await ends("server_error", {}), "timed out").toBe("overloaded");
-    expect(await ends("unknown", {}), "stopped in the middle").toBe("overloaded");
-    // Not to be waited for.
-    expect(await ends("invalid_request", { api_error_status: 400 })).toBeUndefined();
-    expect(await ends("invalid_request", {})).toBeUndefined();
-    expect(await ends("server_error", { terminal_reason: "max_turns" })).toBeUndefined();
-    expect(await ends("server_error", { is_error: false }), "Claude recovered").toBeUndefined();
-    expect(await ends(undefined, {}, { parent_tool_use_id: "sub", error: "server_error" }), "only a subagent").toBeUndefined();
+    const gone = (code: "network" | "overloaded") => ({ stop: "error", outage: code, errors: [{ type: "error", code, message: expect.stringContaining("API Error") as string, retryable: true }], said: [] });
+    expect(await turn("server_error", { api_error: "connection_failed" })).toEqual(gone("network"));
+    expect(await turn("server_error", { api_error_status: 529, api_error_type: "overloaded_error" })).toEqual(gone("overloaded"));
+    expect(await turn("server_error", { api_error_status: 503 })).toEqual(gone("overloaded"));
+    expect(await turn("server_error", {}), "timed out").toEqual(gone("overloaded"));
+    expect(await turn("unknown", {}), "stopped in the middle").toEqual(gone("overloaded"));
+    // Not an outage: ends as before, and what Claude Code said is shown as before.
+    const before = { stop: "completed", outage: undefined, errors: [], said: ["m"] };
+    expect(await turn("invalid_request", { api_error_status: 400 })).toEqual(before);
+    expect(await turn("invalid_request", {})).toEqual(before);
+    expect(await turn("server_error", { terminal_reason: "max_turns" })).toEqual(before);
+    expect(await turn("server_error", { is_error: false }), "Claude recovered").toEqual(before);
+    expect(await turn("server_error", { is_error: false }, { later: { parent_tool_use_id: null } }), "and went on: in the order it was said").toEqual({ ...before, said: ["m", "m2"] });
+    expect(await turn(undefined, {}, { later: { parent_tool_use_id: "sub", error: "server_error" } }), "only a subagent").toEqual(before);
+    // Out of quota as well: that card, not this one (the core writes it).
+    expect(await turn("server_error", { api_error_status: 529 }, { before: { type: "rate_limit_event", rate_limit_info: { status: "rejected" } } })).toMatchObject({ stop: "quota", errors: [] });
+  });
+
+  it("stopped by the user while Claude was trying: no error card (T-305)", async () => {
+    let interrupted!: () => void;
+    const stop = new Promise<void>((r) => (interrupted = r));
+    const events: BackendEvent[] = [];
+    const fq = fakeQuery(async function* ({ input }) {
+      await input.next();
+      yield init;
+      await stop;
+      yield { type: "assistant", parent_tool_use_id: null, error: "server_error", message: { id: "m", content: [{ type: "text", text: "API Error" }] } };
+      yield { ...result, is_error: true, terminal_reason: "api_error", api_error_status: null, api_error: "connection_failed" };
+    });
+    const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "core-1", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: (e) => void events.push(e) });
+    await h.send({ text: "hi" });
+    await h.interrupt();
+    interrupted();
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" }));
+    expect(events.filter((e) => e.type === "error" || e.type === "message")).toEqual([]);
   });
 
   it("reports a crashed stream as an error and ends the turn", async () => {

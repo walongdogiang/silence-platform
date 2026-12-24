@@ -1,4 +1,4 @@
-// What Studio's error card is told (T-253): the AI's name with the four codes that have their own words, also
+// What Studio's error card is told (T-253): the AI's name with the codes that have their own words, also
 // when the CLI never started, and a retry that really runs again once the user signed in or installed it.
 import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -81,10 +81,10 @@ const agySignedOut = () => new Error("Authentication required");
 
 describe("error events name the AI (T-253)", () => {
   for (const cli of ["claude", "codex", "agy"]) {
-    it(`${cli}: auth_required, rate_limited and overloaded carry cli; an unclassified code does not`, async () => {
+    it(`${cli}: auth_required, rate_limited, overloaded and network carry cli; an unclassified code does not`, async () => {
       const t = setup([cli]);
       const sid = await t.create({ backend: cli });
-      for (const [code, retryable] of [["rate_limited", true], ["overloaded", true], ["auth_required", false]] as const) {
+      for (const [code, retryable] of [["rate_limited", true], ["overloaded", true], ["network", true], ["auth_required", false]] as const) {
         t.ai[cli]!.ctl.turnError = { code, retryable };
         expect(await t.turn(sid, cli)).toEqual({ errors: [{ code, retryable, detail: `${cli} says ${code}`, cli }], stops: ["error"] });
       }

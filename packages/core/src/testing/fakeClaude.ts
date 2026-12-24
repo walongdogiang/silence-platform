@@ -20,7 +20,7 @@
 //            (T-226); says "Fake reply: own chat read, writing it refused, another chat refused." (what each call got);
 //   "signed-out" → fails as not signed in, again and again in the process that said it first (it keeps the old
 //            login); a new process says "Fake reply: signed in now." (T-253);
-//   "rate-limited" / "overloaded" → that API error ends the turn ("overloaded" after 2 s) (T-253);
+//   "rate-limited" / "overloaded" / "no-network" → that API error ends the turn ("overloaded" after 2 s) (T-253, T-305);
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -121,10 +121,10 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       }
       return yield result("end_turn");
     }
-    const apiError = async function* (error: string, words: string): AsyncGenerator<Msg> {
+    const apiError = async function* (error: string, words: string, fields: Msg = {}): AsyncGenerator<Msg> {
       yield { type: "assistant", parent_tool_use_id: null, error, message: { id: `fake-msg-${n}-a`, content: [{ type: "text", text: words }] } };
       // Claude's shape: a success that says `is_error`.
-      yield { ...result("stop_sequence"), is_error: true };
+      yield { ...result("stop_sequence"), is_error: true, terminal_reason: "api_error", api_error_status: null, ...fields };
     };
     if (/\bsigned-out\b/i.test(text)) {
       oldLogin ??= input;
@@ -135,8 +135,9 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     if (/\brate-limited\b/i.test(text)) return yield* apiError("rate_limit", "API Error: 429");
     if (/\boverloaded\b/i.test(text)) {
       await new Promise((r) => setTimeout(r, 2000)); // time to type the next message
-      return yield* apiError("overloaded", "API Error: 529 Overloaded");
+      return yield* apiError("server_error", "API Error: 529 Overloaded", { api_error_status: 529, api_error_type: "overloaded_error" });
     }
+    if (/\bno-network\b/i.test(text)) return yield* apiError("server_error", "API Error: Connection dropped (ECONNRESET)", { api_error: "connection_failed" });
     if (/\blater\b/i.test(text)) {
       yield* say("Waiting a moment.", `fake-msg-${n}-a`);
       await new Promise((r) => setTimeout(r, 3000));

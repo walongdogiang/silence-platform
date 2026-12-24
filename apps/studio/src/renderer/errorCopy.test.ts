@@ -26,6 +26,17 @@ describe("errorCopy", () => {
     }
   });
 
+  it("network: the AI's name, check the connection, retry (T-305)", () => {
+    for (const [cli, name] of AIS) {
+      expect(errorCopy({ code: "network", retryable: true, detail: "ECONNRESET", cli }, enT)).toEqual({
+        title: `No connection to ${name}`,
+        body: `5ilence could not reach ${name}. Your internet connection may be down.`,
+        hint: "Check your connection, then retry.",
+        canRetry: true,
+      });
+    }
+  });
+
   it("rate_limited / overloaded in a turn that ran out of quota (the core turns retryable off): the quota card, no retry", () => {
     for (const code of ["rate_limited", "overloaded"]) {
       expect(errorCopy({ code, retryable: false, detail: "rate limited", cli: "claude" }, enT)).toMatchObject({ title: "Claude usage limit reached", canRetry: false });

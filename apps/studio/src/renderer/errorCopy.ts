@@ -81,6 +81,8 @@ export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): Erro
       const key = info.code === "rate_limited" ? "RATE" : "OVERLOADED";
       return { title: t(`err.${key}.title`, { cli }), body: t(`err.${key}.body`, { cli }), hint: t("err.wait"), canRetry: true };
     }
+    case "network":
+      return { title: t("err.NETWORK.title", { cli }), body: t("err.NETWORK.body", { cli }), hint: t("err.NETWORK.hint"), canRetry: true };
     case "backend_not_found":
       return { title: t("err.NOT_FOUND.title", { cli }), body: t("err.NOT_FOUND.body", { cli }), hint: t("err.NOT_FOUND.hint", { cli }), canRetry: true };
   }

@@ -116,10 +116,12 @@ class ClaudeSession implements SessionHandle {
   private closing: Promise<void> | undefined;
   /** The process ended by itself: nobody reads `input` any more (T-268). */
   private exit: { resume?: StartOptions["resume"] } | undefined;
-  /** This turn reported `auth_required`, `rate_limited` or `overloaded` (Claude may still recover from it). */
+  /** This turn reported `auth_required` or `rate_limited` (Claude may still recover from it). */
   private apiError = false;
   /** `error` of the last assistant message of the turn itself, not of a subagent. */
   private lastError: string | undefined;
+  /** The last message, when it may be Claude Code saying that it gave up on its API: only `result` tells (T-305). */
+  private held: Extract<BackendEvent, { type: "message" }> | undefined;
   /** Not on the subscription login: the turn was ended here, whatever Claude still sends is ignored. */
   private refused = false;
 
@@ -291,14 +293,18 @@ class ClaudeSession implements SessionHandle {
       }
       case "assistant": {
         const msg = any.message as { id?: string; content?: unknown } | undefined;
-        if (any.parent_tool_use_id == null) this.emit({ type: "message", role: "assistant", content: msg?.content ?? [], messageId: String(msg?.id ?? any.uuid ?? "") });
         const err = any.error as string | undefined;
-        if (any.parent_tool_use_id == null) this.lastError = err;
-        if (err === "rate_limit" || err === "authentication_failed" || err === "overloaded") this.apiError = true;
+        if (any.parent_tool_use_id == null) {
+          this.release();
+          const said = { type: "message", role: "assistant", content: msg?.content ?? [], messageId: String(msg?.id ?? any.uuid ?? "") } as const;
+          if (OUTAGE_LABELS.has(err ?? "")) this.held = said;
+          else this.emit(said);
+          this.lastError = err;
+        }
+        if (err === "rate_limit" || err === "authentication_failed") this.apiError = true;
         if (err === "rate_limit") this.emit({ type: "error", code: "rate_limited", message: "rate limited", retryable: true });
         else if (err === "authentication_failed") this.emit({ type: "error", code: "auth_required", message: "Claude login required: run `claude` then /login", retryable: false });
         else if (err === "billing_error") this.emit({ type: "error", code: "quota_exhausted", message: "usage limit reached", retryable: false });
-        else if (err === "overloaded") this.emit({ type: "error", code: "overloaded", message: "Claude is overloaded", retryable: true });
         else if (err) {
           const text = resultText(msg?.content);
           if (BROKEN_HISTORY.test(text)) this.emit({ type: "history.broken", message: text.slice(0, 500) });
@@ -370,7 +376,18 @@ class ClaudeSession implements SessionHandle {
     });
   }
 
+  /** The held message was the AI's after all. */
+  private release(): void {
+    const said = this.held;
+    this.held = undefined;
+    if (said) this.emit(said);
+  }
+
   private onResult(m: Record<string, unknown>): void {
+    const outage = outageOf(m, this.lastError);
+    const gaveUp = outage ? resultText(this.held?.content).trim() : "";
+    if (outage) this.held = undefined;
+    else this.release();
     const usage = (m.usage ?? {}) as Record<string, number>;
     this.emit({
       type: "usage",
@@ -385,13 +402,17 @@ class ClaudeSession implements SessionHandle {
     const sub = String(m.subtype ?? "");
     // Claude calls a turn that ended on an API error a success too (`is_error`): not a finished turn, so no
     // checks or review run on it and Retry is free at once (T-253).
-    const failed = m.is_error === true && this.apiError;
+    const failed = outage !== undefined || (m.is_error === true && this.apiError);
     this.apiError = false;
     // Out of quota, Claude still ends the turn as a success whose answer is its limit notice (T-103.7).
     const stop = this.quotaOut ? "quota" : sub === "success" ? (failed ? "error" : "completed") : sub === "error_max_turns" ? "max_turns" : sub === "error_max_budget_usd" ? "budget" : "error";
     this.quotaOut = false;
     this.turnOpen = false;
-    const outage = outageOf(m, this.lastError);
+    // The phone shows the message as it is; Studio has its own words and keeps this under "Technical details".
+    if (outage && stop === "error" && !this.interrupting) {
+      const what = outage === "network" ? "Claude could not be reached" : "Claude is overloaded or does not answer";
+      this.emit({ type: "error", code: outage, message: gaveUp ? `${what}: ${gaveUp.slice(0, 1000)}` : what, retryable: true });
+    }
     this.emit({
       type: "turn.end",
       stop: this.interrupting ? "interrupted" : stop,
@@ -413,6 +434,7 @@ class ClaudeSession implements SessionHandle {
     this.turnOpen = true;
     this.apiError = false;
     this.lastError = undefined;
+    this.held = undefined;
     // Sent to a process that just went (a round inside a turn): the turn ends, it must not wait for an answer (T-268).
     if (this.exit) return this.crashed("Claude Code is not running");
     const content: Array<Record<string, unknown>> = [];
@@ -468,6 +490,9 @@ class ClaudeSession implements SessionHandle {
   }
 }
 
+/** Labels of the last message of a turn that ended on an outage. */
+const OUTAGE_LABELS: ReadonlySet<string> = new Set(["server_error", "unknown", "overloaded"]);
+
 /**
  * Did Claude give up on its API (T-280.11)? Measured with 2.1.327 (`apiErrors.live.test.ts`): after its own tries, some
  * minutes, it ends the turn as a success with `is_error`. A server that times out or stops in the middle leaves no status
@@ -476,7 +501,7 @@ class ClaudeSession implements SessionHandle {
 function outageOf(m: Record<string, unknown>, lastError: string | undefined): "network" | "overloaded" | undefined {
   if (m.is_error !== true || m.terminal_reason !== "api_error") return undefined;
   const status = typeof m.api_error_status === "number" ? m.api_error_status : null;
-  if (status !== null ? status < 500 : !["server_error", "unknown", "overloaded"].includes(lastError ?? "")) return undefined;
+  if (status !== null ? status < 500 : !OUTAGE_LABELS.has(lastError ?? "")) return undefined;
   return m.api_error === "connection_failed" ? "network" : "overloaded";
 }
 

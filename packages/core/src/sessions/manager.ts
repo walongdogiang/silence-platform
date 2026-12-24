@@ -427,7 +427,7 @@ function cliName(cli: string): string {
 }
 
 /** Errors Studio's card names the AI for (T-103.7, T-253). */
-const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "backend_not_found"]);
+const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "network", "backend_not_found"]);
 
 /** Stand-in for the handle of a reopened chat whose CLI could not start (T-253); `Session.reopen` replaces it. */
 const closedHandle: SessionHandle = {
