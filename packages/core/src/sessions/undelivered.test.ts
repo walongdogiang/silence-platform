@@ -11,6 +11,7 @@ import { CliNotFoundError, type Backend, type BackendHooks, type StartOptions } 
 import { createCoreWithSessions } from "../core.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatRecord } from "../store/chatLog.js";
+import { redactBroad } from "../store/redact.js";
 import type { ClientEvent } from "./manager.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -202,6 +203,28 @@ describe("rewind after a message whose AI could not start (T-269)", () => {
     expect((await t.users(sid))[2]).toContain("[REDACTED]");
     await t.rewind(sid, 1, "two");
     expect(t.ai.claude.prompts("claude-s1")).toEqual(["one"]);
+  });
+
+  // T-293: `chat.jsonl` is not written again, so a chat may hold copies of both kinds.
+  it.each(["before T-293", "today"])("rewinds to a message whose copy was masked %s", async (when) => {
+    const t = setup();
+    const sid = await t.create();
+    const text = `password: getPassword() gives "password": "${"hunter2".repeat(2)}"`;
+    await t.say(sid, "one", "claude");
+    await t.say(sid, text, "claude");
+    await t.say(sid, "three", "claude");
+    const file = new ChatLog(t.dataDir).file(sid);
+    const today = (await t.users(sid))[1]!;
+    expect(today).toBe('password: getPassword() gives "password": "[REDACTED]"');
+    const old = redactBroad(text);
+    if (when !== "today") writeFileSync(file, readFileSync(file, "utf8").replace(JSON.stringify(today), JSON.stringify(old)));
+    const copy = when === "today" ? today : old;
+    expect((await t.users(sid))[1]).toBe(copy);
+    const before = readFileSync(file, "utf8").split("\n").slice(0, 3);
+    await t.rewind(sid, 1, when === "today" ? text : copy); // Studio sends what it shows: typed now, or read from the file
+    expect(await t.users(sid)).toEqual(["one"]);
+    expect(t.ai.claude.prompts("claude-s1")).toEqual(["one", text, "three"].slice(0, t.ai.claude.prompts("claude-s1").length));
+    expect(readFileSync(file, "utf8").split("\n").slice(0, 3)).toEqual(before);
   });
 
   it("a chat continued from a Claude session made outside: cut at the message picked, never an earlier one", async () => {

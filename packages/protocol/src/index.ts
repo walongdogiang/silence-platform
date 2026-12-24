@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.33";
+export const PROTOCOL_VERSION = "0.1.34";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -298,6 +298,8 @@ export type SessionEvent =
   | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`, plan approved). */
   | { type: "mode_changed"; mode: SessionMode }
+  /** 0.1.33 (T-306): Claude has no connection to its API, or it is overloaded, and tries again for the `attempt`th time; `null` = that is over (always sent before the turn ends). Not logged. */
+  | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
@@ -516,6 +518,7 @@ export type ErrorCode =
   | "rate_limited"
   | "overloaded"
   | "network"
+  | "api_error"
   | "backend_crashed"
   | "backend_not_found"
   | "unsupported"
@@ -527,7 +530,7 @@ export type ErrorInfo = {
   code: ErrorCode | string;
   retryable: boolean;
   detail: string;
-  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32). */
+  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32), `api_error` (0.1.33: the API refused the request). */
   cli?: string;
 };
 
@@ -595,7 +598,7 @@ export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switch
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
 /** `waiting`: for Claude (`JobRecord.wait` says why); the job still runs. */
 export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checking" | "collecting" | "cleaning";
-/** Why a job is over without being done, or paused. `question` (paused since 0.1.33): `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. `network`, `overloaded` (0.1.31, paused): Claude was not back in the 8 hours a job may wait. */
+/** Why a job is over without being done, or paused. `question` (paused since 0.1.34): `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. `network`, `overloaded` (0.1.31, paused): Claude was not back in the 8 hours a job may wait. */
 export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "disk" | "quota" | "auth" | "network" | "overloaded" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
 /** `met` is what the AI says; `JobChecks` is what the core saw. */
 export type JobCriterion = { text: string; met: boolean; note?: string };
@@ -603,7 +606,7 @@ export type JobCriterion = { text: string; met: boolean; note?: string };
 export type JobFileChange = { path: string; change: "added" | "modified" | "deleted"; added: number; removed: number; kind?: "symlink" | "mode" };
 /** `unchecked`: no command ran, so nothing is proven. `changed`: files the checks themselves changed, not in the result. `stale`: the result is a later state of the files than the one checked. */
 export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; tree?: string; stale?: boolean };
-/** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. `push` (0.1.33): what of it is on GitHub. */
+/** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. `push` (0.1.34): what of it is on GitHub. */
 export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string; push?: JobPush };
 /** `repo`: `owner/name`. Not `pushed`: a push that was tried. `pushed` without `pr`: the branch is there, its pull request is not yet; `job.push` once more opens it. */
 export type JobPush = { repo: string; branch: string; base: string; pushed?: true; pr?: { url: string; number: number } };
@@ -630,7 +633,7 @@ export type JobStartResult = { id: string };
 export type JobListResult = { jobs: JobSummary[] };
 /** Why a file of a result should be read before taking it; judged by its path, not a complete list. */
 export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "tests" | "check_config" };
-/** `job.get { id }`: `result.branch` only while that branch exists. `left_ms` (0.1.33): work time a paused job still has; going on does not start it anew. */
+/** `job.get { id }`: `result.branch` only while that branch exists. `left_ms` (0.1.34): work time a paused job still has; going on does not start it anew. */
 export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number };
 /** `job.diff { id, index }`: unified diff of `result.files[index]`; `too_big` over 400000 characters. The only safe way to read it: plain `git diff` may hand the AI's files to other programs. */
 export type JobDiffParams = { id: string; index: number };
@@ -640,14 +643,14 @@ export type JobBranchParams = { id: string; name: string };
 export type JobBranchResult = { branch: string };
 /** `job.stop { id }`: its files so far still come out. A paused job ends with it: `stopped`, and the sandbox is free. */
 export type JobStopResult = { stopping: boolean };
-/** `job.resume` (0.1.30): go on with a paused job in the same conversation. `answer` (0.1.33, at most 20000 characters): needed when `reason` is `question`, refused else. Refused: error with `data.problems`. */
+/** `job.resume` (0.1.30): go on with a paused job in the same conversation. `answer` (0.1.34, at most 20000 characters): needed when `reason` is `question`, refused else. Refused: error with `data.problems`. */
 export type JobResumeParams = { id: string; answer?: string };
 export type JobResumeResult = { ok: true };
 export type JobPushProblemCode = "no_origin" | "not_github" | "gh_missing" | "gh_signed_out" | "no_access" | "offline" | "github_failed" | "empty_repository" | "branch_taken" | "nothing_new" | "too_many_commits" | "too_large" | "push_failed" | "changed" | "secrets";
-/** Where something that looks like a secret is, never what. No `file`: in the text of the commit. */
-export type JobPushSecret = { file?: string; line?: number; commit: string; kind: string };
+/** Where something that looks like a secret is, never what. No `file`: in the text of the commit; no `commit` either: in that of the pull request. */
+export type JobPushSecret = { file?: string; line?: number; commit?: string; kind: string };
 /**
- * `job.push_check { id }` (0.1.33): what `job.push` would send to GitHub, for a job that is over. Changes nothing. `unpushed`: commits of the user that go along because GitHub has them on no branch; `more`: how many commits the pull request shows as well, on GitHub but not in `base` (counted to 200);
+ * `job.push_check { id }` (0.1.34): what `job.push` would send to GitHub, for a job that is over. Changes nothing. `unpushed`: commits of the user that go along because GitHub has them on no branch; `more`: how many commits the pull request shows as well, on GitHub but not in `base` (counted to 200);
  * `runs`: files of the result that run by themselves; `pushed`: only the pull request is missing. `token` only when `ready`.
  */
 export type JobPushPlan = {

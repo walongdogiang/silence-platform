@@ -69,8 +69,9 @@ function random(value: string): boolean {
   // One long run with `+` and `/` in it, and hardly a word.
   return value.length >= 24 && /[a-z]/.test(value) && /[A-Z]/.test(value) && value.replace(/[A-Za-z][a-z]{2,}/g, "").length * 2 > value.length;
 }
+/** Nothing, a variable, a word for one, or the version of a package (`"auth-token": "^5.0.0-beta.3"`). */
 const placeholder = (value: string): boolean =>
-  /^\$|\$[{(]|[<>{}]|%\w+%|^(?:\*+|\.+)$|x{4}|\*{3}|your[-_]|example|changeme|placeholder|^(?:pass(?:word)?|pwd|pw|secret|token|test|user|postgres|root|admin|guest|foo|bar)\d{0,4}$/i.test(value);
+  /^\$|^[\^~v]?\d{1,4}\.\d{1,4}\.\d|\$[{(]|[<>{}]|%\w+%|^(?:\*+|\.+)$|x{4}|\*{3}|your[-_]|example|changeme|placeholder|^(?:pass(?:word)?|pwd|pw|secret|token|test|user|postgres|root|admin|guest|foo|bar)\d{0,4}$/i.test(value);
 
 /** Whether `findLeaks` reads a file by the rules of settings: the same text can hold more there. */
 export const isSettings = (file: string): boolean => SETTINGS.test(file);

@@ -13,7 +13,8 @@ import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatRecord } from "../store/chatLog.js";
-import { cliCut, cutPoint } from "./rewind.js";
+import { redact, redactBroad } from "../store/redact.js";
+import { cliCut, cutPoint, startsAlike } from "./rewind.js";
 import { turnFiles } from "./turnFiles.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -61,6 +62,36 @@ describe("cutPoint", () => {
       expect(cliCut([record], 1, 0, typed)).toBeNull();
       expect(cliCut([record], 1, 0, "something else")).toBe("mismatch");
     }
+  });
+});
+
+describe("startsAlike: a message and its masked copy (T-293)", () => {
+  const PW = "hunter2" + "hunter2"; // fake
+  /** What the user typed, and what a chat written before T-293 has for it. */
+  const OLD: Array<[string, string]> = [
+    [`why does password: getPassword() fail with password: ${PW}?`, "why does [REDACTED] fail with [REDACTED]"],
+    ["const token = randomBytes(32).toString('hex'); is it ok", "const [REDACTED] is it ok"],
+    [`{"password": "${PW}"} and api_key=${PW}`, `{"password": "${PW}"} and [REDACTED]`],
+    [`run with DB_PASS=${PW} on postgres://app:${PW}@db/shop`, `run with DB_PASS=${PW} on postgres://app:${PW}@db/shop`],
+  ];
+  const OTHER = `why is password: ${PW} wrong`;
+
+  it.each(OLD)("%s", (typed, old) => {
+    expect(redactBroad(typed)).toBe(old);
+    // Written before, today, before and then copied by a fork, never masked.
+    for (const copy of [old, redact(typed), redact(old), typed]) {
+      expect(cutPoint([user("u1", `${typed}\n\n<context from 5ilence>`)], 0, copy), copy).toEqual({ userUuid: "u1" });
+      const record: ChatRecord = { v: 1, seq: 1, ts: "", type: "user", turn: 1, text: copy, undelivered: true };
+      expect(cliCut([record], 1, 0, typed), copy).toBeNull();
+      expect(cutPoint([user("u1", OTHER)], 0, copy)).toBeNull();
+      expect(cliCut([record], 1, 0, OTHER)).toBe("mismatch");
+    }
+  });
+});
+
+describe("startsAlike", () => {
+  it("does not take one message for another that differs only in its secret (T-293)", () => {
+    expect(startsAlike(`DB_PASS=${"hunter2".repeat(2)} x`, "DB_PASS=correcthorse9 x")).toBe(false);
   });
 });
 

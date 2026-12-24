@@ -3,7 +3,7 @@
 // becomes: the prompt's own uuid (file checkpoint) and the uuid of the entry just before it.
 import { typedPrompt, type TranscriptMessage } from "../metrics/metrics.js";
 import type { ChatRecord } from "../store/chatLog.js";
-import { redact } from "../store/redact.js";
+import { maskings } from "../store/redact.js";
 
 export interface CutPoint {
   /** Uuid of the dropped prompt: Claude's file checkpoint for that turn. */
@@ -13,8 +13,19 @@ export interface CutPoint {
 }
 
 /**
+ * `text` starts with `start`, whatever was masked in either of them: `chat.jsonl` is masked, by the patterns of the day
+ * it was written (T-293); the client's copy and Claude's transcript are not.
+ */
+export function startsAlike(text: string, start: string): boolean {
+  if (text.trim().startsWith(start.trim())) return true;
+  if (!text.includes("[REDACTED]") && !start.includes("[REDACTED]")) return false; // nothing was masked: two messages
+  const starts = maskings(start).map((s) => s.trim());
+  return maskings(text).some((t) => starts.some((s) => t.trim().startsWith(s)));
+}
+
+/**
  * Where to cut `messages` before prompt number `keep`. `text` (the UI's copy of that prompt) must
- * start the prompt Claude has, since the core may append context to what the user typed; the chat's own copy is redacted.
+ * start the prompt Claude has, since the core may append context to what the user typed.
  * `null` when no such prompt exists or the text does not match (the UI and Claude disagree).
  */
 export function cutPoint(messages: TranscriptMessage[], keep: number, text?: string): CutPoint | null {
@@ -26,7 +37,7 @@ export function cutPoint(messages: TranscriptMessage[], keep: number, text?: str
     if (seen++ < keep) continue;
     const uuid = messages[i]!.uuid;
     if (!uuid) return null;
-    if (text !== undefined && text.trim() && !typed.trim().startsWith(text.trim()) && !redact(typed).trim().startsWith(redact(text).trim())) return null;
+    if (text !== undefined && text.trim() && !startsAlike(typed, text)) return null;
     const before = [...messages.slice(0, i)].reverse().find((m) => m.uuid)?.uuid;
     return { userUuid: uuid, ...(keep > 0 && before ? { beforeUuid: before } : {}) };
   }
@@ -51,8 +62,7 @@ export interface CliCut {
 export function cliCut(records: ChatRecord[], from: number, keep: number, text?: string): CliCut | null | "mismatch" {
   const users = records.flatMap((r) => (r.type === "user" ? [r] : []));
   const picked = users.find((r) => r.turn >= from);
-  // `chat.jsonl` is redacted (an old record maybe by fewer patterns), the client's copy is not.
-  if (picked?.undelivered && text?.trim() && !redact(picked.text).trim().startsWith(redact(text).trim())) return "mismatch";
+  if (picked?.undelivered && text?.trim() && !startsAlike(picked.text, text)) return "mismatch";
   const first = users.find((r) => r.turn >= from && !r.undelivered);
   if (picked && !first) return null;
   const unseen = users.filter((r) => r.turn < from && r.undelivered).length;

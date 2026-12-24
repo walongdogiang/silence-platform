@@ -185,8 +185,8 @@ function runOne(command: string, cwd: string, timeoutSec: number, env: NodeJS.Pr
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const text = (note ? `${out}\n${note}` : out).trim();
-      resolve({ command, ok, exit_code, ms: Date.now() - started, output: redact(text.length > OUTPUT_TAIL ? `…${text.slice(-OUTPUT_TAIL)}` : text) });
+      const text = redact((note ? `${out}\n${note}` : out).trim()); // before it is cut: half a secret fits no pattern
+      resolve({ command, ok, exit_code, ms: Date.now() - started, output: text.length > OUTPUT_TAIL ? `…${text.slice(-OUTPUT_TAIL)}` : text });
     };
     let child: ReturnType<typeof spawn>;
     try {

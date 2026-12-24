@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-311
+Mã tiếp theo: T-313
 
 ## Now
 
@@ -52,6 +52,7 @@ Mã tiếp theo: T-311
 
 
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
+- T-311 Test `packages/core/src/jobs/runner.test.ts` ("one job at a time > in this core") lúc đỏ lúc xanh trên CI: đỏ ở lượt đầu của PR #480 (run 51537818001, attempt 1), chạy lại cùng commit thì xanh, ở máy xanh 3/3. Dòng 312: `discard` việc đang chạy phải bị từ chối `busy` nhưng lại được nhận, dù `check` ngay trước đó còn báo `busy`. Nghi (chưa tái hiện): việc đang ở trạng thái chờ (`rec.wait`) nên `discard` được phép, hoặc lượt chạy vừa kết thúc sớm trên máy chậm (`discard` trong `jobs/runner.ts`). Tìm nguyên nhân trước, vì có thể là lỗi thật bỏ mất việc đang chạy; không nới test để lấy xanh. Phát sinh T-308 · model: opus
 ## Later
 
 - T-284 [kit] Sổ chủ thư mục (`scripts/todo-claims.mjs`) có mục ghi là `.` nên hook tưởng mọi thư mục ngoài repo thuộc chat đó và chặn `git reset`, `git commit` ở đó: ghi đường dẫn tuyệt đối, bỏ qua mục không tuyệt đối. Phát sinh T-280.3 · model: sonnet
@@ -73,6 +74,7 @@ Mã tiếp theo: T-311
 - T-308 [điện thoại] Dòng công cụ lặp tên khi xem lại chat ("shell shell echo slow"): `summary` của lõi đã có tên ở đầu, `fromHistory` trong `apps/studio/src/remote/chatState.ts` ghép thêm lần nữa. Phát sinh T-191 · model: sonnet
 - T-309 [điện thoại] Màn ghép mã hiện ảnh vỡ thay cho logo khi máy tính không kết nối được (vd vừa Unpair lúc mất mạng): ẩn ảnh khi tải lỗi (`Pairing` trong `apps/studio/src/remote/App.tsx`). Phát sinh T-191 · model: sonnet
 - T-310 [điện thoại] Giao diện sáng: thanh trên cùng của điện thoại có thể vẫn tối vì `theme-color` trong `apps/studio/src/remote/index.html` là một màu cố định; xem trên máy thật trước, đúng thì đổi theo giao diện. Phát sinh T-191 · model: sonnet
+- T-312 [điện thoại] Lúc Claude tự thử lại vì mất mạng hoặc quá tải, điện thoại vẫn chỉ hiện "Working…"; hiện cùng dòng như Studio ("No connection. Trying again (attempt 3)" / "Claude is overloaded. Trying again (attempt 3)"). Lõi đã gửi sự kiện `retrying` (PR #483), điện thoại đang bỏ qua: `applyEvent` trong `apps/studio/src/remote/chatState.ts`, dòng Working trong `App.tsx`; chữ có sẵn ở `i18n.ts` (`run.retry.*`); spec `docs/frontend/phone.md`. Phát sinh T-306 · model: sonnet
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
 - T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)

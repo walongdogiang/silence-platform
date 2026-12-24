@@ -362,7 +362,7 @@ export class Jobs {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.audit(job, "job.push", { step: "failed", code: e instanceof PushError ? e.code : "internal", error: why });
-      this.event(job, "problem", `not pushed: ${why}`);
+      this.event(job, "problem", `${job.result.push?.pushed ? "no pull request yet" : "not pushed"}: ${why}`);
       throw e;
     } finally {
       this.pushing.delete(id);
@@ -516,7 +516,7 @@ export class Jobs {
     if (asks && !answer?.trim()) throw new Error("the AI waits for an answer to its question");
     if (!asks && answer !== undefined) throw new Error("this job did not ask anything");
     // On the disk only its mask would stand, and a job that goes on alone at night could not say it again.
-    if (answer !== undefined && redact(answer) !== answer) throw new Error("this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words, without the value");
+    if (answer !== undefined && redact(answer) !== answer) throw new Error(`this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words: ${redact(answer).slice(0, 500)}`);
     if (this.claimed || this.quitting) throw refuse("busy", "5ilence is busy with an away job: try again in a moment");
     this.claimed = true;
     this.starting = true;
@@ -1325,7 +1325,8 @@ export class Jobs {
       const spent = t.stop === "quota" || t.error?.code === "quota_exhausted";
       const why = spent ? undefined : t.outage;
       if (!why) delete rec.asked_ms;
-      if (!why || t.answer.trim()) this.event(rec, "say", t.answer.trim().slice(-6000));
+      const refused = t.error?.code === "api_error"; // its words are in the `problem` already
+      if (!(why || refused) || t.answer.trim()) this.event(rec, "say", t.answer.trim().slice(-6000));
       this.save(rec);
       // First: Claude calls a turn that ended on its limit a finished one. `rate_limited` is one only when it ended the turn:
       // Claude's own tries were not enough then.
@@ -1338,6 +1339,8 @@ export class Jobs {
       }
       if (limit) return why ? { why } : resetsAt === undefined ? {} : { resetsAt };
       if (t.stop === "completed") return t.answer;
+      // The API refused the request (T-307): an answer without a report, so the job asks once more.
+      if (refused) return [t.answer, t.error!.message].filter((s) => s.trim()).join("\n\n");
       if (t.error?.code === "auth_required") throw pauseWith("auth"); // not the adapter's words: they send the user to their own Claude, not to the one in the sandbox
       const failure = t.error?.code === "backend_crashed" ? await ai.failure() : null;
       if (run.ended) throw run.ended;

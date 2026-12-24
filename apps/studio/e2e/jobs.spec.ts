@@ -615,7 +615,7 @@ test("push a result and open a draft pull request (T-280.6)", async ({ studio },
   const dialog = win.getByRole("dialog", { name: "Push this result and open a draft pull request" });
   const yes = dialog.getByRole("button", { name: "Push and open draft PR" });
   await open.click();
-  await expect(dialog.getByText("Nothing is sent yet…")).toBeVisible();
+  await expect(dialog.getByText("This sends nothing…")).toBeVisible();
   await expect(yes).toHaveCount(0);
   await shot("push-checking");
 
@@ -624,12 +624,13 @@ test("push a result and open a draft pull request (T-280.6)", async ({ studio },
   await expect(dialog.getByRole("alert")).toContainText("The GitHub program (gh) is not signed in.");
   await expect(yes).toHaveCount(0);
   await shot("push-signed-out");
-  const secrets = [{ file: "src/config.ts", line: 12, commit: "c1", kind: "GitHub token" }, { file: "deploy.sh", line: 2, commit: "abcdef0123", kind: "password or key" }, { commit: "c1", kind: "password or key" }];
+  const secrets = [{ file: "src/config.ts", line: 12, commit: "c1", kind: "GitHub token" }, { file: "deploy.sh", line: 2, commit: "abcdef0123", kind: "password or key" }, { commit: "c1", kind: "password or key" }, { kind: "webhook address" }];
   await f.set({ answers: { "job.push_check": { ...plan({ ready: false, token: undefined, secrets, unpushed: [{ commit: "abcdef0123", title: "Deploy", date: AT }] }), problem: { code: "secrets", message: "there is something in it that looks like a password or key, so 5ilence does not push it" } } } });
   await dialog.getByRole("button", { name: "Check again" }).click();
   await expect(dialog.getByRole("alert")).toContainText("src/config.ts:12 · GitHub token");
   await expect(dialog.getByRole("alert")).toContainText("deploy.sh:2 (abcdef0) · password or key");
   await expect(dialog.getByRole("alert")).toContainText("the text of commit c1 · password or key");
+  await expect(dialog.getByRole("alert")).toContainText("the text of the pull request · webhook address");
   await expect(yes).toHaveCount(0);
   await shot("push-secrets");
 

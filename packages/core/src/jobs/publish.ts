@@ -48,10 +48,10 @@ export interface JobPush {
 }
 
 export interface PushSecret {
-  /** Not there: it is in the text of the commit. */
+  /** Not there: it is in the text of the commit, or without one in that of the pull request. */
   file?: string;
   line?: number;
-  commit: string;
+  commit?: string;
   kind: string;
 }
 
@@ -253,6 +253,8 @@ interface Version {
   blob: string;
   /** What the file was in each parent; none where it was not there. */
   before: string[];
+  /** Files the same commit took away: a new one may be one of them under another name. */
+  gone: Array<{ name: string; blob: string }>;
 }
 
 const NONE = /^0+$/;
@@ -265,6 +267,7 @@ async function versionsOf(p: PushJob, commits: Commit[]): Promise<Version[]> {
   if (r.code !== 0) throw new Error(`git diff-tree: ${why(r)}`);
   const found = new Map<string, Version & { seen: number }>();
   const byId = new Map(commits.map((c) => [c.id, c]));
+  const gone = new Map(commits.map((c) => [c.id, [] as Version["gone"]]));
   let commit: Commit | undefined;
   const parts = r.stdout.toString("latin1").split("\0");
   for (let i = 0; i < parts.length; i++) {
@@ -276,9 +279,10 @@ async function versionsOf(p: PushJob, commits: Commit[]): Promise<Version[]> {
     const name = parts[++i]!;
     const [, mode, old, blob] = raw;
     if (!commit) throw new Error("git diff-tree: no commit");
+    if (NONE.test(blob!) && !raw[0].startsWith(":160000")) gone.get(commit.id)!.push({ name, blob: old! });
     if (mode === "160000" || NONE.test(blob!)) continue;
     const key = `${commit.id}:${name}`;
-    const v = found.get(key) ?? { commit, name, blob: blob!, before: [], seen: 0 };
+    const v = found.get(key) ?? { commit, name, blob: blob!, before: [], gone: gone.get(commit.id)!, seen: 0 };
     found.set(key, v);
     v.seen++;
     if (!NONE.test(old!)) v.before.push(old!);
@@ -305,8 +309,8 @@ async function blobsOf(p: PushJob, ids: string[]): Promise<Map<string, Buffer>> 
 }
 
 /**
- * Secrets in everything that would go out. Not new is one that the same look finds in the file as a parent had it: then it
- * is on GitHub, or found there.
+ * Secrets in everything that would go out. Not new is one that the same look finds in the file as a parent had it, for a
+ * new file in one the commit took away (it was moved): then it is on GitHub, or found there.
  */
 async function secretsIn(p: PushJob, commits: Commit[], words: string): Promise<PushSecret[]> {
   const until = Date.now() + (p.limits?.ms ?? SCAN_MS);
@@ -321,18 +325,20 @@ async function secretsIn(p: PushJob, commits: Commit[], words: string): Promise<
   const out: PushSecret[] = [];
   const versions = await versionsOf(p, commits);
   const now = await blobsOf(p, [...new Set(versions.map((v) => v.blob))]);
+  const earlier = (v: Version) => (v.before.length ? v.before.map((blob) => ({ name: v.name, blob })) : v.gone);
   const bad: Array<{ v: Version; found: Array<{ kind: string; line: number; value: string }> }> = [];
   for (const v of versions) {
     const file = shown(v.name);
-    if (secretFile(file) && !v.before.length) out.push({ file, commit: v.commit.id, kind: "file that holds secrets" });
+    // Whatever is in it now: only the very same content, moved, is no news.
+    if (secretFile(file) && !earlier(v).some((b) => b.blob === v.blob)) out.push({ file, commit: v.commit.id, kind: "file that holds secrets" });
     const found = await look(v.blob, () => textOf(now.get(v.blob)!), isSettings(file));
     if (found.length) bad.push({ v, found });
   }
-  const then = await blobsOf(p, [...new Set(bad.flatMap(({ v }) => v.before))]);
+  const then = await blobsOf(p, [...new Set(bad.flatMap(({ v }) => earlier(v).map((b) => b.blob)))]);
   for (const { v, found } of bad) {
     const file = shown(v.name);
     const old = new Set<string>();
-    for (const b of v.before) for (const l of await look(b, () => textOf(then.get(b)!), isSettings(file))) old.add(l.value);
+    for (const b of earlier(v)) for (const l of await look(b.blob, () => textOf(then.get(b.blob)!), isSettings(shown(b.name)))) old.add(l.value);
     for (const l of found) if (!old.has(l.value)) out.push({ file, line: l.line, commit: v.commit.id, kind: l.kind });
     if (out.length >= MAX_FOUND) return out.slice(0, MAX_FOUND);
   }
@@ -342,7 +348,7 @@ async function secretsIn(p: PushJob, commits: Commit[], words: string): Promise<
     // The result's own words are masked before they become a commit. One made before that: what the screen shows is not what is in it.
     if (!found.length && c.id === p.job.result.commit && redact(c.message) !== c.message) out.push({ commit: c.id, kind: "password or key" });
   }
-  if (!out.some((x) => x.file === undefined)) for (const l of await look("words", () => words, true)) out.push({ commit: p.job.result.commit, kind: l.kind });
+  if (!out.some((x) => x.file === undefined)) for (const l of await look("words", () => words, true)) out.push({ kind: l.kind });
   return out.slice(0, MAX_FOUND);
 }
 

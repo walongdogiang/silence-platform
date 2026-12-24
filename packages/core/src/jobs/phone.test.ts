@@ -24,6 +24,10 @@ describe("phoneText", () => {
     `use ${"sk_"}live_${PW}${PW} here`,
     `${"xox"}b-1234567890-${PW}`,
     `password:\n  ${PW}`,
+    // Masked in the logs, so never shown here (T-293).
+    `password => ${PW}`,
+    `\\\\\\\\\\"token\\\\\\\\\\": \\\\\\\\\\"${PW}\\\\\\\\\\"`,
+    `postgres://app:x/${PW}@db.local/shop`,
   ])("masks %s", (text) => {
     const out = phoneText(text);
     expect(out).toContain("[REDACTED]");
@@ -33,6 +37,11 @@ describe("phoneText", () => {
 
   it.each(["https://example.com:8080/a@b", "const rows = rows.map(line)", "compass: northwest-by-north", "pnpm test passes: everything works", "token: string", "Sửa mật khẩu ở màn Settings"])("leaves %s", (text) => {
     expect(phoneText(text)).toBe(text);
+  });
+
+  it("masks code after a secret's name as before, though the logs keep it now (T-293)", () => {
+    expect(phoneText("password: getPassword()")).toBe("[REDACTED]");
+    expect(phoneText("const token = randomBytes(32).toString('hex');")).toBe("const [REDACTED]");
   });
 
   it("is quick on one long line", () => {

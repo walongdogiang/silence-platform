@@ -69,6 +69,12 @@ describe("runCheck", () => {
     expect(slow.output).toContain("timed out");
   }, 30_000);
 
+  it("masks before it cuts: no half of a secret is left at the start of the tail (T-293)", async () => {
+    const r = await runCheck(node("console.log('DB_PASSWORD=' + 'hunter2'.repeat(6) + ' ' + 'x'.repeat(5980))"), os.tmpdir(), 30);
+    expect(r.output).toContain("[REDACTED] xxx");
+    expect(r.output).not.toContain("unter");
+  }, 30_000);
+
   it("stops at the first failing part of a ; sequence (PowerShell would hide it)", async () => {
     const r = await runCheck(`${node("process.exit(2)")}; ${node("console.log('later')")}`, os.tmpdir(), 30);
     expect(r).toMatchObject({ ok: false, exit_code: 2 });

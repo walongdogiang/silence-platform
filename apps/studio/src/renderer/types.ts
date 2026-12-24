@@ -66,6 +66,8 @@ export type SessionEvent =
   | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`). */
   | { type: "mode_changed"; mode: string }
+  /** Claude tries its API again (0.1.33, T-306); `null` = that is over. */
+  | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
@@ -130,6 +132,7 @@ export type ErrorCode =
   | "rate_limited"
   | "overloaded"
   | "network"
+  | "api_error"
   | "backend_crashed"
   | "backend_not_found"
   | "unsupported"
@@ -141,7 +144,7 @@ export type ErrorInfo = {
   code: ErrorCode | string;
   retryable: boolean;
   detail: string;
-  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (T-305). */
+  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (T-305), `api_error` (T-307). */
   cli?: string;
 };
 
@@ -239,7 +242,7 @@ export type JobResult = { ref: string; commit: string; files: JobFileChange[]; f
 export type JobPush = { repo: string; branch: string; base: string; pushed?: true; pr?: { url: string; number: number } };
 export type JobPushPlan = {
   ready: boolean; problem?: { code: string; message: string }; repo?: string; public?: boolean; branch?: string; base?: string;
-  unpushed: Array<{ commit: string; title: string; date: string }>; more: number; runs: string[]; secrets: Array<{ file?: string; line?: number; commit: string; kind: string }>; title: string; body: string; pushed?: true; token?: string;
+  unpushed: Array<{ commit: string; title: string; date: string }>; more: number; runs: string[]; secrets: Array<{ file?: string; line?: number; commit?: string; kind: string }>; title: string; body: string; pushed?: true; token?: string;
 };
 export type JobWait = { why?: "network" | "overloaded"; since: string; until?: string; retry_at: string };
 export type JobRecord = {

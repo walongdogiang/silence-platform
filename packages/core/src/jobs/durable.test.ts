@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CONVERSATION, done, fakeClock, git, order, OUTAGE, over, refusal, report, until, world, type AiTurn } from "./jobs.testkit.js";
+import { CONVERSATION, done, fakeClock, git, order, OUTAGE, over, REFUSED, refusal, report, until, world, type AiTurn } from "./jobs.testkit.js";
 import { DISK_LOW, DISK_MAX, type Jobs, KEEP_MS, RETRY_MS, TOTAL_MS, WAIT_MS } from "./runner.js";
 import type { JobRecord } from "./types.js";
 
@@ -217,6 +217,23 @@ describe.concurrent("no way to Claude (T-280.11)", () => {
       await next(clock, jobs);
       expect((await over(jobs, id)).state).toBe("done");
     }
+  });
+
+  it("a request the API refused is asked once more, not waited for (T-307)", async () => {
+    const w = world();
+    let turn = 0;
+    const { jobs, ai } = w.make([(t) => (t.write("a.txt", "two\n"), ++turn === 1 ? REFUSED : done())]);
+    const { id } = await jobs.start(order(w.root));
+    expect(await over(jobs, id)).toMatchObject({ state: "done", result: { finished: true } });
+    expect(ai.sent).toHaveLength(2);
+    const { events } = await jobs.get(id);
+    expect(events.some((e) => e.kind === "problem" && e.text.includes("400 messages"))).toBe(true);
+    expect(events.filter((e) => e.kind === "say" && !e.text.trim())).toEqual([]);
+    // It refuses again: the job says what Claude said.
+    const w2 = world();
+    const { jobs: other } = w2.make([() => REFUSED]);
+    const { id: second } = await other.start(order(w2.root));
+    expect(await over(other, second)).toMatchObject({ state: "needs_you", reason: "no_report", summary: expect.stringContaining("400 messages: something is wrong") as string });
   });
 
   it("shares the 8 hours with the usage limit, and names what was last", async () => {

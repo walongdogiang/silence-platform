@@ -100,6 +100,7 @@ describe("what is not", () => {
     "DB_PASSWORD=${DB_PASSWORD_2024_PRODUCTION}",
     "API_KEY=<your-api-key-0123456789abc>",
     'secretName: "app-tls-2024-certificate"',
+    '"@octokit/auth-token": "^5.0.0-beta.3"',
     'passwordHash: "9f86d081884c7d659a2feaa0c55ad015"',
     '"jobs.token": "the-access-token-v2-of-job-12"',
     'tokenUrl: "https://example.com/oauth2/token0123456789"',

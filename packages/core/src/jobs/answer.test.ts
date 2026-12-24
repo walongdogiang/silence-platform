@@ -166,7 +166,17 @@ describe.concurrent("an answer that may not have arrived", () => {
     const { jobs, ai } = w.make([(t) => (t.write("a.txt", "half\n"), asks("Which login?")), () => done()]);
     const { id } = await jobs.start(order(w.root));
     await over(jobs, id);
-    await expect(jobs.resume(id, `Use password=${"hunter2".repeat(2)}`)).rejects.toThrow("looks like a password or key");
+    await expect(jobs.resume(id, `Use password=${"hunter2".repeat(2)}`)).rejects.toThrow("Say it in other words: Use [REDACTED]");
+    // As it was when the record cannot be written.
+    const { store } = jobs as unknown as { store: { save: (r: unknown) => void } };
+    const save = store.save.bind(store);
+    store.save = () => {
+      throw new Error("disk full");
+    };
+    await expect(jobs.resume(id, "fine")).rejects.toThrow("disk full");
+    store.save = save;
+    expect((await jobs.get(id)).job).toMatchObject({ paused: true, reason: "question", detail: "Which login?" });
+    expect((await jobs.get(id)).job.answers).toBeUndefined();
     expect(jobs.list()[0]).toMatchObject({ paused: true, reason: "question" });
     expect(readFileSync(path.join(w.f.dataDir, "jobs", id, "events.jsonl"), "utf8")).not.toContain("hunter2");
     await jobs.resume(id, "The one of the test account.");

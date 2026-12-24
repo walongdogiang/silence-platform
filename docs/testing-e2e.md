@@ -46,6 +46,8 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `chat-file` | Đọc rồi ghi `chat.jsonl` của chính chat, rồi đọc thư mục chat khác (T-226): đọc của chính chat không thẻ, ghi bị chặn không thẻ, chỉ thẻ đọc chat khác hiện → Deny → "Fake reply: own chat read, writing it refused, another chat refused." (chỉ chạy được trong e2e: lấy thư mục chat từ `SILENCE_CORE_DATA`) |
 | `signed-out` | Báo chưa đăng nhập, lặp lại mãi trong tiến trình đã báo; tiến trình mới thì "Fake reply: signed in now." (T-253, `e2e/error-cards.spec.ts`) |
 | `rate-limited`, `overloaded`, `no-network` | Lượt kết thúc bằng lỗi đó, đúng hình Claude thật gửi; `overloaded` sau 2 giây (T-253, T-305, `e2e/error-cards.spec.ts`) |
+| `bad-request` | API từ chối (400), lượt kết thúc bằng lỗi (T-307, `e2e/error-cards.spec.ts`) |
+| `retry-net`, `retry-busy` | Claude tự thử lại 3 lần trong 2 giây vì mất mạng / quá tải (T-306, `e2e/error-cards.spec.ts`); `retry-net` rồi chờ tới khi bấm Stop, `retry-busy` 3 giây sau thì "Fake reply: back again." |
 | khác | "Fake reply: &lt;tin nhắn&gt;" |
 
 Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packages/core/src/testing/fakeClaude.test.ts`. `race` chỉ kiểm ở đây, không cần giao diện.

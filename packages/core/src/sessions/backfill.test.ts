@@ -10,6 +10,7 @@ import type { Backend, HistoryItem } from "../backends/types.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatBody, type ChatRecord } from "../store/chatLog.js";
+import { redactValue } from "../store/redact.js";
 import { backfill, LOST_DISPATCH, planBackfill } from "./backfill.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -54,6 +55,21 @@ describe("planBackfill", () => {
     ]);
     expect(p.stop).toBe("end_turn");
     expect(p.edited).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("finds the written records though they are masked (T-293)", () => {
+    const pw = "hunter2".repeat(2); // fake
+    const recs = [
+      ...RECORDS().slice(0, 4),
+      ...([
+        { type: "user", turn: 2, text: `is "password": "${pw}" right` },
+        { type: "assistant", turn: 2, cli: "agy", text: `it is DB_PASS=${pw}` },
+        { type: "tool", turn: 2, cli: "agy", name: "edit", summary: `edit postgres://app:${pw}@db/x`, ok: true },
+      ] as ChatBody[]).map((b) => rec(redactValue(b))),
+    ];
+    expect(JSON.stringify(recs)).not.toContain(pw);
+    const hist = [u("one"), a("x1", "first"), u(`is "password": "${pw}" right\n\n<context>`), a("x2", `it is DB_PASS=${pw}`), t("x2", "edit", `postgres://app:${pw}@db/x`), a("x3", "done", "end_turn")];
+    expect(planBackfill(recs, hist, "agy").records).toEqual([{ type: "assistant", turn: 2, cli: "agy", text: "done", ref: "x3", backfilled: true }]);
   });
 
   it("history cut mid-turn: stop is lost", () => {

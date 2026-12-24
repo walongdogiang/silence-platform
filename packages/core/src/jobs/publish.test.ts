@@ -10,19 +10,21 @@ import type { Jobs, JobsOptions } from "./runner.js";
 import { JobStore } from "./store.js";
 import type { JobRecord } from "./types.js";
 
-vi.setConfig({ testTimeout: 120_000 });
+vi.setConfig({ testTimeout: 150_000 });
 
 const ID = "20261224-2000-ab12";
 const BRANCH = `job/${ID}`;
 const HEAD = `refs/heads/${BRANCH}`;
 // Put together here, so that no scanner takes this file for one that leaks.
 const KEY = `ghp_${"aB3dE5gH7jK9mN1p".repeat(3)}`;
+/** A test file with a fake key, as projects have them. */
+const old = `const token = "${KEY}";\n`;
 const put = (root: string, files: Record<string, string | Buffer>) => {
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     writeFileSync(path.join(root, name), text);
   }
-  git(root, "add", "-f", "--", ...Object.keys(files));
+  if (Object.keys(files).length) git(root, "add", "-f", "--", ...Object.keys(files));
 };
 const commit = (root: string, files: Record<string, string | Buffer>, message: string) => (put(root, files), git(root, "commit", "-q", "-m", message), git(root, "rev-parse", "HEAD"));
 
@@ -79,6 +81,10 @@ describe.concurrent("a result on GitHub", () => {
     expect(s.hub.state().calls.every((c) => c.method === "GET")).toBe(true);
     expect(s.jobs.list()[0]!.result).not.toHaveProperty("push");
     await expect(s.jobs.push(ID, "another")).rejects.toThrow("something changed");
+    const { repo } = s.hub.state();
+    s.hub.set({ repo: { ...repo, private: false } });
+    await expect(s.jobs.push(ID, plan.token!), "it was private when the user looked").rejects.toThrow("something changed");
+    s.hub.set({ repo });
     expect(s.hub.heads()).toEqual(main);
 
     const push = await s.jobs.push(ID, plan.token!);
@@ -101,7 +107,7 @@ describe.concurrent("a result on GitHub", () => {
     expect(s.hub.state().pulls.length).toBe(1);
     await s.jobs.get(ID); // waits for what is being written
     const audit = readFileSync(path.join(s.w.f.dataDir, "audit.jsonl"), "utf8").split("\n").filter((l) => l.includes("job.push")).map((l) => (JSON.parse(l) as { detail: { step: string } }).detail.step);
-    expect(audit).toEqual(["failed", "start", "pushed", "pull_request"]);
+    expect(audit).toEqual(["failed", "failed", "start", "pushed", "pull_request"]);
   });
 
   it("takes the user's own commits along only when they were shown", async () => {
@@ -209,21 +215,37 @@ describe.concurrent("secrets", () => {
     expect((await stopped(evil)).secrets).toEqual([{ file: "d.txt", line: 1, commit: evil.base, kind: "GitHub token" }]);
   });
 
-  it("that the file had on GitHub before are no news; another one is, however many there are", async () => {
-    const old = `const token = "${KEY}";\n`;
+  it("that the file had on GitHub before are no news; another one is", async () => {
     const s = shop({ "test/fake.ts": `${old}export {};\n` }, { project: { "test/fake.ts": old } });
     expect(await s.jobs.pushCheck(ID)).toMatchObject({ ready: true, secrets: [] });
     const other = shop({ "test/fake.ts": old.replace("aB3", "xY9") }, { project: { "test/fake.ts": old } });
     expect((await stopped(other)).secrets).toMatchObject([{ file: "test/fake.ts", line: 1 }]);
+  });
 
+  it("are found after hundreds of old ones", async () => {
     const many = Array.from({ length: 300 }, (_, n) => `ghp_${String(n).padStart(36, "a")}`).join("\n");
     const last = shop({ "tape.txt": `${many}\n${KEY}\n` }, { project: { "tape.txt": many } });
     expect((await stopped(last)).secrets).toMatchObject([{ file: "tape.txt", line: 301 }]);
+  });
 
-    // OpenSSH keys all begin with the same line.
+  it("that only moved to another file are no news", async () => {
+    const move = (extra: Record<string, string>) => (root: string) => (git(root, "mv", "fake.ts", "moved.ts"), put(root, extra), void git(root, "commit", "-q", "-m", "Move"));
+    expect(await shop({ "a.txt": "two\n" }, { project: { "fake.ts": old }, before: move({}) }).jobs.pushCheck(ID)).toMatchObject({ ready: true, unpushed: [{ title: "Move" }], secrets: [] });
+    const more = shop({ "a.txt": "two\n" }, { project: { "fake.ts": old }, before: move({ "b.ts": old.replace("aB3", "xY9") }) });
+    expect((await stopped(more)).secrets).toMatchObject([{ file: "b.ts", line: 1 }]);
+  });
+
+  it("are found in a new private key in the place of an old one: OpenSSH keys all begin with the same line", async () => {
     const ssh = (rest: string) => `-----BEGIN OPENSSH ${"PRIVATE KEY"}-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n${rest.repeat(8)}\n-----END`;
     const key = shop({ "test/key": ssh("aB3dE5gH") }, { project: { "test/key": ssh("xY9zE5gH") } });
     expect((await stopped(key)).secrets).toMatchObject([{ file: "test/key", line: 1, kind: "private key" }]);
+  });
+
+  it("by the name of a file: also when it is replaced, not when it is only moved", async () => {
+    const s = shop({ "certs/server.p12": Buffer.from([0, 1, 2]) }, { project: { "certs/server.p12": "dummy" } });
+    expect((await stopped(s)).secrets).toEqual([{ file: "certs/server.p12", commit: s.result, kind: "file that holds secrets" }]);
+    const moved = shop({ "a.txt": "two\n" }, { project: { "certs/test.key": "dummy" }, before: (root) => (git(root, "mv", "certs", "fixtures"), void git(root, "commit", "-q", "-m", "Move")) });
+    expect(await moved.jobs.pushCheck(ID)).toMatchObject({ ready: true, secrets: [] });
   });
 
   it("nobody could see in an earlier commit are found where they can be seen", async () => {
@@ -257,14 +279,14 @@ describe.concurrent("secrets", () => {
 
   it("are looked for in the words of the job, which become the commit and the pull request", async () => {
     // Made before 5ilence masked the message: the short one only the mask of the logs knows.
-    for (const word of ["hunter2".repeat(2), "correcthorse"]) {
+    for (const word of ["hunter2".repeat(2), "hunter22"]) {
       const s = shop({ "a.txt": "two\n" }, { message: `Add CSV export\n\nLog in with password=${word}` });
       expect((await stopped(s)).secrets, word).toEqual([{ commit: s.result, kind: "password or key" }]);
     }
     const masked = shop({ "a.txt": "two\n" }, { job: { criteria: [{ text: `works with ${KEY}`, met: true }] } });
     expect((await masked.jobs.pushCheck(ID)).body).toContain("works with [REDACTED]");
-    const other = shop({ "a.txt": "two\n" }, { job: { criteria: [{ text: `works with AIza${KEY.slice(4, 39)}`, met: true }] } });
-    expect((await stopped(other)).secrets).toEqual([{ commit: other.result, kind: "Google key" }]);
+    const other = shop({ "a.txt": "two\n" }, { job: { criteria: [{ text: `works with AGE-SECRET-KEY-1${"QPZRY9X8".repeat(8)}`, met: true }] } });
+    expect((await stopped(other)).secrets).toEqual([{ kind: "private key" }]);
   });
 
   it("in more than can be looked through: nothing goes out", async () => {

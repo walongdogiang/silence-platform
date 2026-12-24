@@ -22,16 +22,19 @@ export function JobPushDialog(props: { job: JobRecord; onDone: () => void; onCha
   const [plan, setPlan] = useState<JobPushPlan | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [looking, setLooking] = useState(true);
   const pushing = useRef(false);
 
   const check = useCallback(async () => {
     setPlan(null);
+    setLooking(true);
     try {
       const p = (await window.silence.rpc("job.push_check", { id: job.id })) as JobPushPlan;
       if (alive.current) setPlan(p);
     } catch (e) {
       if (alive.current) setError(sentence(errorText(e)));
     }
+    if (alive.current) setLooking(false);
   }, [job.id]);
 
   useEffect(() => {
@@ -71,13 +74,13 @@ export function JobPushDialog(props: { job: JobRecord; onDone: () => void; onCha
       onDone();
     } catch (e) {
       onChange(); // the branch may be there now
-      if (!alive.current) return;
-      setError(sentence(errorText(e)));
-      await check();
-    } finally {
-      pushing.current = false;
-      if (alive.current) setBusy(false);
+      if (alive.current) {
+        setError(sentence(errorText(e)));
+        void check();
+      }
     }
+    pushing.current = false;
+    if (alive.current) setBusy(false);
   };
 
   const again = () => {
@@ -98,7 +101,7 @@ export function JobPushDialog(props: { job: JobRecord; onDone: () => void; onCha
             {error}
           </Note>
         ) : null}
-        {plan ? <Plan plan={plan} job={job} /> : error && !busy ? null : <p role="status">{t(busy ? "jobs.push.doing" : "jobs.push.checking")}</p>}
+        {plan ? <Plan plan={plan} job={job} /> : error && !looking ? null : <p role="status">{t(busy ? "jobs.push.doing" : "jobs.push.checking")}</p>}
         <div className="unsaved-actions">
           <button type="button" className="btn-light" ref={cancelRef} disabled={busy} onClick={onClose}>
             {t(plan && !plan.ready ? "common.close" : "common.cancel")}
@@ -108,7 +111,7 @@ export function JobPushDialog(props: { job: JobRecord; onDone: () => void; onCha
               {t(busy ? "jobs.push.doing" : plan.pushed ? "jobs.push.doPr" : "jobs.push.do")}
             </button>
           ) : (
-            <button type="button" className="btn-light" disabled={busy || (!plan && !error)} onClick={again}>
+            <button type="button" className="btn-light" disabled={busy || looking} onClick={again}>
               {t("jobs.push.again")}
             </button>
           )}
@@ -139,7 +142,7 @@ function Plan({ plan, job }: { plan: JobPushPlan; job: JobRecord }) {
               <ul>
                 {plan.secrets.map((s, i) => (
                   <li key={i}>
-                    {s.file === undefined ? t("jobs.push.inMessage", { commit: s.commit.slice(0, 7) }) : <Path file={s.file} line={s.line} commit={plan.unpushed.some((c) => c.commit === s.commit) ? s.commit : undefined} />}
+                    {s.file === undefined ? (s.commit ? t("jobs.push.inMessage", { commit: s.commit.slice(0, 7) }) : t("jobs.push.inText")) : <Path file={s.file} line={s.line} commit={plan.unpushed.some((c) => c.commit === s.commit) ? s.commit : undefined} />}
                     {" · "}
                     {s.kind}
                   </li>
