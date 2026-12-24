@@ -7,6 +7,7 @@ import path from "node:path";
 import { argShape, canonical, commaPieces, gitGlobals, isAssignment, isCmdSwitch, NAV, PWD_VAR, resolvePath, Verdict } from "./classify.js";
 import { parse, programName } from "./command.js";
 import { closing, insideLimit, insideReadings, shellRuns, splitLines, stdinCode, tickReadings, withoutFalseQuotes } from "./unwrap.js";
+import { type Shell, withKnownVars } from "./shellVars.js";
 import { unwrapWrapper } from "./wrappers.js";
 
 export interface FileUse {
@@ -783,7 +784,9 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
     redirects(at);
     const before: string[] | null | undefined = seg.piped ? listed : undefined;
     listed = null;
-    if (dotnet) for (const [k, w] of seg.tokens.join(",").split(",").filter(Boolean).entries()) use(st, (dotnet[Math.min(k, dotnet.length - 1)] ?? "-") as Role, w);
+    // An argument of more than one word is worked out: `ReadAllText($d + '/.env')`.
+    const args = dotnet ? seg.tokens.join("\0").split(",").map((a) => a.replace(/^\0+|\0+$/g, "")).filter(Boolean) : [];
+    for (const [k, w] of args.entries()) use(st, (dotnet[Math.min(k, dotnet.length - 1)] ?? "-") as Role, w.includes("\0") ? UNKNOWN : w);
     dotnet = "";
     // `.e\nv` is `.env` in Git Bash: the words are read both ways.
     const spelled = seg.tokens.map((t) => parsed.unescaped.get(t) ?? t);
@@ -835,10 +838,11 @@ const NAV_WORDS: Program = { words: "r", ps: true, opts: { ...PATH("r"), stackna
 const MAX_DIRS = 8;
 
 /**
- * The files that `command` uses when it starts in `cwd`; `root` is the chat's folder. `linesOf` gives every line a command runs, in every
- * reading (`rules.ts::shellView`). Throws on a command nested too deep to read.
+ * The files that the command `asSent` uses when it starts in `cwd`; `root` is the chat's folder. `linesOf` gives every line a command runs, in every
+ * reading (`rules.ts::shellView`). `shell`: the one that runs it, when the call says so. Throws on a command nested too deep to read.
  */
-export function fileUses(command: string, cwd: string, root: string, linesOf: (command: string) => Iterable<string>): FileUse[] {
+export function fileUses(asSent: string, cwd: string, root: string, linesOf: (command: string) => Iterable<string>, shell?: Shell): FileUse[] {
+  const command = withKnownVars(asSent, shell);
   /** What to read → whether it surely runs, and the line it is a reading of. */
   const texts = new Map<string, boolean>();
   const of = new Map<string, [line: string, command: string]>();
