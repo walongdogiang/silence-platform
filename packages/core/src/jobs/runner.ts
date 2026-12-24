@@ -3,9 +3,15 @@
 // and file reads in the chat's folder as the real user, and this folder belongs to the AI.
 //
 // The files of a job stay in the sandbox until they were taken out (`in_sandbox`). Whatever ends a job — done, stopped,
-// out of time or quota, a broken wall, Studio closed, a power cut — they are collected first and the sandbox is emptied after.
+// out of time, a broken wall, a power cut — they are collected first and the sandbox is emptied after.
+//
+// Nights without anybody (T-280.4). Out of quota, the job waits (`wait`) and goes on in the same conversation. Cut off by a
+// restart, it goes on by itself once (`takeUp`). What needs the user first — the limit did not come back, the sign-in is
+// over, a second restart — pauses the job: its files are collected, but they and the conversation stay in the sandbox, and
+// `resume` goes on. So a paused job keeps the sandbox, and no other starts.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { statfs } from "node:fs/promises";
 import path from "node:path";
 import type { QueryFn } from "../backends/claude/index.js";
 import type { BackendEvent, BackendHooks, Effort, StopReason } from "../backends/types.js";
@@ -17,21 +23,39 @@ import { toolSummary } from "../store/chatLog.js";
 import { MAX_FIX_ROUNDS, type VerifyConfig } from "../verify/verify.js";
 import { decideAway } from "./awayPolicy.js";
 import { awayVerify, REPO_VERIFY_FILE, runAwayChecks, VerifyBroken } from "./checks.js";
-import { CLAUDE_HOSTS, openClaude, type AwayClaude } from "./claude.js";
+import { CLAUDE_HOSTS, isConversation, NoConversation, openClaude, type AwayClaude } from "./claude.js";
 import { Procs } from "./proc.js";
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
-import { assignment, AWAY_SYSTEM, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport } from "./report.js";
+import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport } from "./report.js";
 import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts } from "./repo.js";
 import { findGitDir, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
-import { JobStore } from "./store.js";
+import { JobStore, readRecord } from "./store.js";
 import { findTools, syncTools, type ToolSources } from "./tools.js";
-import type { JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobState, JobStep, JobSummary } from "./types.js";
+import type { JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobState, JobStep, JobSummary, JobWait } from "./types.js";
 import { watchFiles, type WatchFile } from "./watch.js";
 
 /** Turns the AI may ask for with "continue". */
 export const MAX_CONTINUE = 10;
-/** From the moment the AI works; getting ready has limits of its own. */
-export const TOTAL_MS = 4 * 60 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** Work of the AI and the checks, over all restarts; getting ready has limits of its own, and waiting does not count. */
+export const TOTAL_MS = 4 * HOUR;
+/** Waiting for the usage limit, all waits together. */
+export const WAIT_MS = 8 * HOUR;
+/** Between two tries when Claude does not say when its limit is back. */
+export const RETRY_MS = HOUR;
+/** Its clock is not ours. */
+const RESET_MARGIN_MS = MINUTE;
+/** What a job may put into the sandbox. */
+export const DISK_MAX = 20 * 1024 ** 3;
+/** Less than this on the drive ends the job too, whoever filled it. */
+export const DISK_LOW = 2 * 1024 ** 3;
+/** At night one failure of a busy PC, while a job goes on, must not leave it waiting until the morning. */
+const TRIES = 3;
+const TRY_AGAIN_MS = 5 * MINUTE;
+/** A job that is over goes with its result after this long. */
+export const KEEP_MS = 14 * 24 * HOUR;
+const SWEEP_MS = 6 * HOUR;
 /** Characters of one file's diff; more is not something to read on a screen. */
 const DIFF_MAX = 400_000;
 
@@ -48,12 +72,28 @@ export interface JobsOptions {
   tools?: ToolSources;
   port?: number;
   queryFn?: QueryFn;
-  totalMs?: number;
+  /** Tests: time as jobs see it. */
+  clock?: Clock;
+  /** Tests: free bytes on the sandbox's drive. */
+  diskFree?: () => Promise<number>;
   /** A job is over, said once for each. */
   onEnd?: (state: Exclude<JobState, "running">) => void;
   /** This core may not touch the installed sandbox (a test or fake-AI core). */
   off?: boolean;
 }
+
+/** `after` returns how to call it off. */
+export interface Clock {
+  now(): number;
+  after(ms: number, fn: () => void): () => void;
+}
+const REAL_CLOCK: Clock = {
+  now: () => Date.now(),
+  after(ms, fn) {
+    const t = setTimeout(fn, ms);
+    return () => clearTimeout(t);
+  },
+};
 
 export interface StartJob {
   workspace: string;
@@ -78,6 +118,8 @@ interface End {
   detail?: string;
   /** The finished result is in the user's repository already. */
   delivered?: boolean;
+  /** It can go on later: files and conversation stay in the sandbox. */
+  pause?: boolean;
 }
 class Ended extends Error {
   constructor(readonly end: End) {
@@ -85,12 +127,19 @@ class Ended extends Error {
   }
 }
 const stopWith = (reason: JobReason, detail?: string): Ended => new Ended({ state: "needs_you", reason, ...(detail ? { detail } : {}) });
+const pauseWith = (reason: JobReason, detail?: string): Ended => new Ended({ state: "needs_you", reason, pause: true, ...(detail ? { detail } : {}) });
 
 interface Turn {
   answer: string;
   stop: StopReason;
   error?: Extract<BackendEvent, { type: "error" }>;
 }
+/** Instead of an answer: the usage limit is reached. */
+interface Limit {
+  /** Epoch ms, when Claude says so. */
+  resetsAt?: number;
+}
+type Say = (text: string) => Promise<string | Limit>;
 
 interface Place {
   procs: Procs;
@@ -104,9 +153,24 @@ class Run {
   /** Its processes are over; what runs now is the core collecting. */
   finishing = false;
   repo!: JobRepo;
+  /** Claude, while it is open. */
   ai?: AwayClaude;
+  say?: Say;
   last?: Checkpoint;
-  timer?: ReturnType<typeof setTimeout>;
+  /** The code was copied in by this run: before a conversation begins, nothing in the sandbox is the AI's. */
+  fresh = false;
+  /** The conversation is gone, a new one has to be told everything. */
+  anew = false;
+  /** How often to try what can fail on a busy PC. A new job fails at once, and so does one the user waits for. */
+  tries = 1;
+  /** Set while the time counts as work. */
+  stopWork?: () => void;
+  /** Bytes in the sandbox when they were counted last, and the free ones on the drive then. */
+  disk?: { used: number; free: number };
+  measuring = false;
+  private left!: () => void;
+  /** Nothing of it runs any more, and the sandbox is free. */
+  readonly over = new Promise<void>((r) => (this.left = r));
   private cut!: () => void;
   readonly aborted = new Promise<void>((r) => (this.cut = r));
 
@@ -122,6 +186,10 @@ class Run {
     this.ended = new Ended(end);
     this.cut();
     this.place.procs.killAll();
+  }
+
+  leave(): void {
+    this.left();
   }
 
   /** The result of a step, unless the job ended meanwhile. */
@@ -151,20 +219,58 @@ export class Jobs {
   private readonly writes = new Set<Promise<unknown>>();
   /** How the jobs ended that ran when the last core died by itself; for `onEnd`, once somebody can be told. */
   readonly cutOff: Array<Exclude<JobState, "running">> = [];
+  private readonly clock: Clock;
+  private cancelSweep?: () => void;
 
   constructor(private readonly o: JobsOptions) {
+    this.clock = o.clock ?? REAL_CLOCK;
     this.store = new JobStore(o.dataDir);
     for (const r of this.store.load()) {
-      // Nothing runs yet in this process: what was running ended with the last one.
-      if (r.state === "running") {
-        // Cut off while the sandbox was emptied, the job itself was done.
-        Object.assign(r, { ended_at: new Date().toISOString(), ...(r.result?.finished ? { state: "done" } : { state: "interrupted", reason: "core_stopped" }) } satisfies Partial<JobRecord>);
-        if (!r.closed) this.cutOff.push(r.state as Exclude<JobState, "running">);
-        delete r.closed;
-        this.store.save(r);
-      }
       this.records.set(r.id, r);
+      if (r.state === "running") this.cutShort(r);
     }
+  }
+
+  /** Nothing runs yet in this process: a job that was running was cut off with the last one. */
+  private cutShort(r: JobRecord): void {
+    const { closed } = r;
+    delete r.closed;
+    // Not without the sandbox; not with a text that was masked on the way to the disk and that no conversation knows; one at a time.
+    const can = !this.o.off && !(!r.session && masked(r)) && ![...this.records.values()].some((x) => x !== r && (x.state === "running" || x.paused));
+    if (!r.result?.finished && !r.ending && !r.restarts && can && !("problem" in this.place())) {
+      r.restarts = 1; // it stays "running": `recover` takes it up
+    } else {
+      // An end that was decided stays, whatever was still being collected.
+      const end: NonNullable<JobRecord["ending"]> = r.result?.finished ? { state: "done" } : (r.ending ?? { state: "needs_you", reason: "core_stopped", paused: true });
+      this.close(r, end.paused && !can ? { state: "interrupted", reason: end.reason } : end);
+      // The result is out and checked. What is in the sandbox is what the checks left there: not to be collected over it.
+      if (r.result?.finished) Object.assign(r, { in_sandbox: false, uncleaned: true } satisfies Partial<JobRecord>);
+      if (!closed && r.state !== "stopped") this.cutOff.push(r.state as Exclude<JobState, "running">);
+    }
+    this.saveQuietly(r); // a full disk must not keep the core, and every chat with it, from starting
+  }
+
+  private saveQuietly(r: JobRecord): void {
+    try {
+      this.store.save(r);
+    } catch (e) {
+      console.warn(`[core] away job ${r.id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** The record of a job that is over, or paused. */
+  private close(rec: JobRecord, end: NonNullable<JobRecord["ending"]>): void {
+    for (const k of ["ending", "reason", "detail", "paused", "wait"] as const) delete rec[k];
+    Object.assign(rec, end, { ended_at: this.iso() });
+  }
+
+  private iso(at = this.clock.now()): string {
+    return new Date(at).toISOString();
+  }
+
+  /** The job that waits for the user and keeps the sandbox. */
+  private held(): JobRecord | undefined {
+    return [...this.records.values()].find((r) => r.paused);
   }
 
   // ---- questions ---------------------------------------------------------------------------
@@ -236,6 +342,16 @@ export class Jobs {
     if (this.claimed) {
       add("busy", this.run || !this.rescuing.size ? "another away job is running" : "5ilence is taking the files of an earlier job out of the sandbox");
       if (this.run) out.job = this.run.rec.id;
+    } else {
+      // Nothing else matters until then, and the form asks again every few seconds.
+      const place = this.place();
+      const held = this.held();
+      const other = held || "problem" in place ? null : this.heldElsewhere(place);
+      if (held) out.job = held.id;
+      if (held || other) {
+        add("busy", held ? heldBy(held) : other!);
+        return out;
+      }
     }
     const place = this.place();
     if ("problem" in place) {
@@ -274,6 +390,7 @@ export class Jobs {
   /** Give a job. Resolves once it runs; what an earlier job left in the sandbox is taken out first. */
   async start(p: StartJob): Promise<{ id: string }> {
     if (this.claimed || this.quitting) throw refuse("busy", "another away job is running");
+    if (this.held()) throw refuse("busy", heldBy(this.held()!));
     this.claimed = true;
     this.starting = true;
     let proxy: JobProxy | undefined;
@@ -284,7 +401,7 @@ export class Jobs {
       const place = this.place() as Place;
       const root = c.root!;
       const project = await projectName(root);
-      const now = new Date();
+      const now = new Date(this.clock.now());
       const rec: JobRecord = {
         v: 1,
         id: `${now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}-${randomBytes(2).toString("hex")}`,
@@ -302,23 +419,18 @@ export class Jobs {
         refused: 0,
         usage: { input: 0, output: 0, usd: 0 },
       };
-      const seen = new Set<string>();
-      proxy = await this.acquire(place, (e) => {
-        if (e.ok || seen.has(e.target) || seen.size > 40) return;
-        seen.add(e.target);
-        this.event(rec, "problem", `network: ${e.target}: ${e.why ?? "refused"}`);
-      });
+      proxy = await this.acquire(place, this.networkLog(rec));
       await this.rescue(async () => {
         await place.sandbox.stop();
         await this.rescueKept(place);
       });
       const rules = await loadRules(this.o.home, project, root, this.o.claudeDir);
       const run = new Run(rec, place, proxy);
-      run.repo = new JobRepo(place.procs, place.sandbox, this.store.dir(rec.id), root);
+      run.repo = this.repo(place, rec);
+      this.save(rec); // first: when it cannot be written, there is no job
       this.records.set(rec.id, rec);
       this.run = run;
       this.audit(rec, "job.start", { root, title: rec.title, criteria: rec.criteria.length });
-      this.save(rec);
       void this.drive(run, rules);
       return { id: rec.id };
     } catch (e) {
@@ -335,11 +447,99 @@ export class Jobs {
     }
   }
 
-  /** Stop a running job; its files so far still come out. */
-  stop(id: string): { stopping: boolean } {
-    this.record(id);
+  /** Go on with a paused job, in the conversation it had. Resolves once it runs. */
+  async resume(id: string): Promise<void> {
+    const rec = this.record(id);
+    if (!rec.paused) throw new Error("this job cannot go on");
+    if (this.claimed || this.quitting) throw refuse("busy", "5ilence is busy with an away job: try again in a moment");
+    this.claimed = true;
+    this.starting = true;
+    try {
+      const place = this.place();
+      if ("problem" in place) throw refuse(place.problem, place.message);
+      await this.takeUp(rec, place, rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart", true);
+    } catch (e) {
+      this.claimed = false;
+      if (e instanceof SandboxError) throw refuse("sandbox_broken", e.message);
+      throw e;
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /**
+   * Hold the sandbox for a job of before and let it go on. `byUser`: what it may wait, and how often it goes on by itself,
+   * starts anew. The time it worked does not.
+   */
+  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean): Promise<void> {
+    if (!existsSync(path.join(rec.root, ".git"))) throw refuse("not_git", `the project's folder is not there any more: ${rec.root}`);
+    if (!rec.session) {
+      // Cut off before the AI began: as good as a new job, so it must be able to start like one.
+      const problems = (await this.check(rec.root)).problems.filter((x) => x.code !== "busy");
+      if (problems.length) throw new JobRefused(problems);
+    }
+    const rules = await loadRules(this.o.home, rec.project, rec.root, this.o.claudeDir);
+    const before = { ...rec };
+    const run = new Run(rec, place, await this.acquire(place, this.networkLog(rec)));
+    if (this.quitting) {
+      await this.release(place, run.proxy);
+      throw refuse("busy", "5ilence is closing");
+    }
+    run.repo = this.repo(place, rec);
+    if (!byUser) run.tries = TRIES;
+    for (const k of ["paused", "reason", "detail", "ended_at", "collected"] as const) delete rec[k];
+    if (byUser) for (const k of ["restarts", "waited_ms", "wait"] as const) delete rec[k];
+    // Whatever it does from here on has to come out again.
+    Object.assign(rec, { state: "running", step: "preparing", ...(rec.session ? { in_sandbox: true } : {}) } satisfies Partial<JobRecord>);
+    try {
+      this.save(rec);
+    } catch (e) {
+      Object.assign(rec, before); // a full disk: as it was
+      await this.release(place, run.proxy);
+      throw e;
+    }
+    this.run = run;
+    this.audit(rec, "job.resume", { why, by: byUser ? "user" : "core" });
+    this.event(rec, "message", byUser ? "going on: the user said so" : "going on after a restart");
+    void this.drive(run, rules, why);
+  }
+
+  /** Results go into the repository even when the worktree the job came from is gone. */
+  private repo = (place: Place, rec: JobRecord) => new JobRepo(place.procs, place.sandbox, this.store.dir(rec.id), repoOf(rec) ?? rec.root, rec.base ?? "", !rec.session);
+
+  /** Hosts the proxy refuses, each named once. */
+  private networkLog(rec: JobRecord): (e: ProxyEvent) => void {
+    const seen = new Set<string>();
+    return (e) => {
+      if (e.ok || seen.has(e.target) || seen.size > 40) return;
+      seen.add(e.target);
+      this.event(rec, "problem", `network: ${e.target}: ${e.why ?? "refused"}`);
+    };
+  }
+
+  /** Stop a running job, or end a paused one; its files so far still come out. */
+  async stop(id: string): Promise<{ stopping: boolean }> {
+    const rec = this.record(id);
+    if (rec.paused) {
+      const place = this.place();
+      if ("problem" in place) throw refuse(place.problem, place.message);
+      await this.rescue(() =>
+        this.alone(place, async () => {
+          await place.sandbox.stop();
+          await this.rescueOne(place, rec, { state: "stopped", reason: "user" });
+          this.audit(rec, "job.end", { state: "stopped", reason: "user", commit: rec.result?.commit });
+          await this.clean(place).catch((e: unknown) => this.event(rec, "problem", e instanceof Error ? e.message : String(e)));
+        }),
+      );
+      return { stopping: true };
+    }
     const mine = this.run?.rec.id === id && !this.run.finishing;
-    if (mine) this.run!.abort({ state: "stopped", reason: "user" });
+    if (mine) {
+      this.run!.abort({ state: "stopped", reason: "user" });
+      // Studio may be closed before its files are collected: it must not go on by itself then.
+      rec.ending = ending(this.run!.ended!.end);
+      this.saveQuietly(rec);
+    } else if (rec.state === "running" && this.run?.rec.id !== id) throw refuse("busy", "the job is just being taken up again: try again in a moment");
     return { stopping: mine };
   }
 
@@ -350,17 +550,26 @@ export class Jobs {
    */
   async discard(id: string, leftoversOnly = false): Promise<{ kept_ref?: string }> {
     const rec = this.record(id);
-    if (this.run?.rec.id === id) throw refuse("busy", "the job is still running: stop it first");
+    if (this.run?.rec.id === id) {
+      // One that only waits for the usage limit has nothing to interrupt.
+      if (!rec.wait) throw refuse("busy", "the job is still running: stop it first");
+      const { over } = this.run;
+      this.run.abort({ state: "stopped", reason: "user" });
+      await over;
+    } else if (rec.state === "running") throw refuse("busy", "the job is just being taken up again: stop it first");
     const place = this.place();
     let kept: string | undefined;
     if ("problem" in place) {
       if (rec.in_sandbox || rec.result) throw refuse(place.problem, place.message);
     } else {
-      if (rec.in_sandbox) {
+      if (rec.in_sandbox || rec.paused || rec.uncleaned) {
         await this.alone(place, async () => {
           await place.sandbox.stop();
-          await place.sandbox.clean();
-          rec.in_sandbox = false;
+          // First: a sandbox emptied halfway is nothing to go on with, or to collect.
+          delete rec.paused;
+          Object.assign(rec, { in_sandbox: false, uncleaned: true } satisfies Partial<JobRecord>);
+          this.save(rec);
+          await this.clean(place);
         });
       }
       if (rec.result && !leftoversOnly) {
@@ -381,16 +590,31 @@ export class Jobs {
     return kept ? { kept_ref: kept } : {};
   }
 
-  /** At the start of the core: take out what a job cut off by a crash or a power cut left in the sandbox. */
+  /**
+   * At the start of the core: go on with the job a restart cut off, or take out what one left in the sandbox. Old jobs go,
+   * now and every few hours.
+   */
   async recover(): Promise<void> {
+    await this.pickUp();
+    void this.sweep();
+  }
+
+  private async pickUp(): Promise<void> {
     const place = this.place();
-    if (this.claimed || "problem" in place || ![...this.records.values()].some((r) => r.in_sandbox)) return;
+    if (this.claimed || "problem" in place) return;
+    const all = [...this.records.values()];
+    const cut = all.find((r) => r.state === "running");
+    if (cut) return this.goOnAlone(cut, place);
+    const held = this.held();
+    if (held ? held.collected || !held.in_sandbox : !all.some((r) => r.in_sandbox || r.uncleaned)) return;
     try {
       await this.rescue(() =>
         this.alone(place, async () => {
           await place.sandbox.stop();
+          // A paused job keeps its place there: only a copy of its files comes out.
+          if (held) return this.collect(held, this.repo(place, held));
           await this.rescueKept(place);
-          await place.sandbox.clean();
+          await this.clean(place);
         }),
       );
     } catch (e) {
@@ -399,21 +623,65 @@ export class Jobs {
     }
   }
 
-  /** Studio quits: end the processes at once. The files stay in the sandbox for `recover` at the next start. */
+  /** The first restart of a job: it goes on by itself. When it cannot, it waits for the user, and nothing was lost. */
+  private async goOnAlone(rec: JobRecord, place: Place): Promise<void> {
+    this.claimed = true;
+    this.starting = true;
+    try {
+      await this.takeUp(rec, place, "restart", false);
+    } catch (e) {
+      this.claimed = false;
+      if (this.quitting) return;
+      this.close(rec, { state: "needs_you", reason: "core_stopped", detail: e instanceof Error ? e.message : String(e), paused: true });
+      this.audit(rec, "job.end", { state: rec.state, reason: rec.reason });
+      this.save(rec);
+      this.ended("needs_you");
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /** Throw away jobs that ended long ago, with their results. Never one that can go on or still has files in the sandbox. */
+  private async sweep(): Promise<void> {
+    this.cancelSweep?.();
+    if (this.quitting) return;
+    this.cancelSweep = this.clock.after(SWEEP_MS, () => void this.sweep());
+    for (const r of [...this.records.values()]) {
+      const at = expires(r);
+      if (at === null || at > this.clock.now()) continue;
+      // A drive that is not plugged in: the result would stay there for ever, and nobody would know.
+      if (r.result && !repoOf(r)) continue;
+      try {
+        await this.discard(r.id);
+      } catch (e) {
+        console.warn(`[core] away job ${r.id} stays: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  }
+
+  /** Studio quits: end the processes at once. Files and conversation stay in the sandbox for `recover` at the next start. */
   async shutdown(): Promise<void> {
     this.quitting = true;
+    this.cancelSweep?.();
     if (this.run) {
+      this.run.stopWork?.();
       try {
         this.run.rec.closed = true;
         this.store.save(this.run.rec);
       } catch {
         /* the phone is told once too often then */
       }
-      clearTimeout(this.run.timer);
       this.run.abort({ state: "interrupted", reason: "core_stopped" });
       this.run.place.procs.killAll();
       await this.run.proxy.close();
       this.unmark(this.run.place);
+    }
+    for (const r of this.records.values()) {
+      // About to be taken up when Studio quit: that was not its one restart.
+      if (r.state !== "running" || r === this.run?.rec) continue;
+      delete r.restarts;
+      r.closed = true;
+      this.saveQuietly(r);
     }
     await this.settle();
   }
@@ -444,14 +712,47 @@ export class Jobs {
     for (let again = true; ; again = false) {
       try {
         const proxy = await startProxy({ hosts: CLAUDE_HOSTS, log, ...(this.o.port !== undefined ? { port: this.o.port } : {}) });
-        mkdirSync(place.userDir, { recursive: true });
-        writeFileSync(this.markFile(place), JSON.stringify({ pid: process.pid }));
+        const other = this.heldElsewhere(place);
+        if (other) {
+          await proxy.close();
+          throw refuse("busy", other);
+        }
+        try {
+          mkdirSync(place.userDir, { recursive: true });
+          writeFileSync(this.markFile(place), JSON.stringify({ pid: process.pid }));
+        } catch (e) {
+          await proxy.close();
+          throw e;
+        }
         return proxy;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
         if (!again || otherCoreAlive(this.markFile(place))) throw refuse("busy", "another 5ilence is running an away job, or another program uses port 47616");
         await place.sandbox.stop();
       }
+    }
+  }
+
+  private noteFile = (place: Place) => path.join(place.userDir, "held.json");
+
+  /**
+   * Whose files are in the sandbox, for a second Studio with other data (T-280.4): a paused job, or one that a restart cut
+   * off, holds no port, and the other one would empty the sandbox. Gone once it was emptied.
+   */
+  private note(place: Place, rec: JobRecord): void {
+    mkdirSync(place.userDir, { recursive: true });
+    writeFileSync(this.noteFile(place), JSON.stringify({ dataDir: path.resolve(this.o.dataDir), id: rec.id }), { flush: true });
+  }
+
+  /** Why the sandbox is not free although nobody listens: a job of another Studio on this PC needs what is in it. */
+  private heldElsewhere(place: Place): string | null {
+    try {
+      const { dataDir, id } = JSON.parse(readFileSync(this.noteFile(place), "utf8")) as { dataDir?: unknown; id?: unknown };
+      if (typeof dataDir !== "string" || typeof id !== "string" || samePath(dataDir, this.o.dataDir)) return null;
+      const r = readRecord(dataDir, id);
+      return r && (r.state === "running" || r.paused || r.in_sandbox) ? `the job "${r.title}" of another 5ilence on this PC (its data: ${dataDir}) keeps the sandbox: finish it there first` : null;
+    } catch {
+      return null; // no note
     }
   }
 
@@ -502,15 +803,41 @@ export class Jobs {
 
   /** Take out what earlier jobs left in the sandbox; refuses when it cannot, nothing is deleted then. */
   private async rescueKept(place: Place): Promise<void> {
-    for (const rec of this.records.values()) {
-      if (!rec.in_sandbox) continue;
-      const repo = new JobRepo(place.procs, place.sandbox, this.store.dir(rec.id), rec.root, rec.base ?? "");
-      const kept = await this.takeOut(rec, repo);
-      if (this.quitting) throw refuse("busy", "5ilence is closing");
-      if (kept) throw refuse("work_kept", `files of the job "${rec.title}" are still in the sandbox and could not be taken out (${kept}). Try again, or discard that job.`);
-      rec.in_sandbox = false;
-      await repo.forget();
-      this.save(rec);
+    for (const rec of this.records.values()) if (rec.in_sandbox) await this.rescueOne(place, rec);
+  }
+
+  /** `end`: a paused job is over with this. */
+  private async rescueOne(place: Place, rec: JobRecord, end?: NonNullable<JobRecord["ending"]>): Promise<void> {
+    const repo = this.repo(place, rec);
+    const kept = rec.collected || !rec.in_sandbox ? undefined : await this.takeOut(rec, repo);
+    if (this.quitting) throw refuse("busy", "5ilence is closing");
+    if (kept) throw refuse("work_kept", `files of the job "${rec.title}" are still in the sandbox and could not be taken out (${kept}). Try again, or discard that job.`);
+    Object.assign(rec, { in_sandbox: false, uncleaned: true } satisfies Partial<JobRecord>);
+    if (end) this.close(rec, end); // in the same write: a paused job without its files could neither go on nor end
+    this.save(rec); // before the core's own copy goes: without it nothing could be collected again
+    await repo.forget().catch((e: unknown) => console.warn(`[core] away job ${rec.id}: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  /** A copy of the files of a paused job, as its unfinished result. */
+  private async collect(rec: JobRecord, repo: JobRepo, last?: Checkpoint): Promise<void> {
+    if ((await this.takeOut(rec, repo, last)) !== undefined || this.quitting) return;
+    rec.collected = true;
+    this.save(rec);
+  }
+
+  /** Empty the sandbox, and note that nothing of any job is left in it. */
+  private async clean(place: Place): Promise<void> {
+    await place.sandbox.clean();
+    // It is empty: a note or a record that cannot be written now is no reason to call that a failure.
+    try {
+      rmSync(this.noteFile(place), { force: true });
+    } catch (e) {
+      console.warn(`[core] away job: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    for (const r of this.records.values()) {
+      if (!r.uncleaned) continue;
+      delete r.uncleaned;
+      this.saveQuietly(r);
     }
   }
 
@@ -527,6 +854,12 @@ export class Jobs {
     }
     try {
       if (c && c.tree !== (await repo.baseTree())) await this.deliver(rec, repo, c, false);
+      else if (c && !kept && rec.result && !rec.result.finished) {
+        // Brought out after an earlier break; the AI has undone all of it since.
+        await repo.withdraw(rec.id);
+        delete rec.result;
+        this.save(rec);
+      }
     } catch (e) {
       kept ??= e instanceof Error ? e.message : String(e);
     }
@@ -544,21 +877,44 @@ export class Jobs {
 
   // ---- one job -----------------------------------------------------------------------------
 
-  private async drive(run: Run, rules: RuleSet): Promise<void> {
+  /** `why`: it was cut off, and goes on where it was. */
+  private async drive(run: Run, rules: RuleSet, why?: Again): Promise<void> {
     const { rec, place } = run;
     let end: End;
     try {
-      await run.do(place.sandbox.clean());
-      await run.do(syncTools(place.sandbox.tools, this.o.tools ?? findTools()));
-      this.step(rec, "copying");
-      rec.in_sandbox = true;
-      this.save(rec);
-      await run.do(run.repo.enter());
-      rec.base = run.repo.base;
-      const verify = await run.do(this.verifyOf(place, { root: rec.root, base: rec.base }, this.store.dir(rec.id)));
-      end = await this.work(run, rules, verify);
+      if (why) {
+        await this.patiently(run, () => run.do(place.sandbox.stop()));
+        if (rec.in_sandbox) {
+          // First of all: whatever becomes of going on, this much is safe.
+          this.step(rec, "collecting");
+          const kept = await run.do(this.takeOut(rec, run.repo));
+          // Files but no conversation: a job of a version that did not note it.
+          if (!rec.session && (rec.result || kept)) throw new Ended({ state: "interrupted", reason: "core_stopped" });
+        }
+        if (!rec.session) {
+          await run.repo.forget();
+          run.repo.base = "";
+          delete rec.base;
+        }
+      }
+      if (rec.session) this.note(place, rec);
+      if (!rec.session) await run.do(this.clean(place));
+      await this.patiently(run, () => run.do(syncTools(place.sandbox.tools, this.o.tools ?? findTools())));
+      if (!rec.session) {
+        this.step(rec, "copying");
+        this.note(place, rec);
+        rec.in_sandbox = true;
+        run.fresh = true;
+        this.save(rec);
+        await run.do(run.repo.enter());
+        rec.base = run.repo.base;
+      }
+      const verify = await run.do(this.verifyOf(place, { root: rec.root, base: rec.base! }, this.store.dir(rec.id)));
+      end = await this.work(run, rules, verify, rec.session ? why : undefined);
     } catch (e) {
       end = this.endOf(run, e);
+      // The conversation could not be opened again: it is still there, and so is the user's chance to try again.
+      if (!run.ended && !(e instanceof Ended) && !run.ai && rec.session) end = { ...end, state: "needs_you", pause: true };
     }
     try {
       await this.finish(run, end);
@@ -568,15 +924,18 @@ export class Jobs {
       await this.release(place, run.proxy).catch(() => {});
       this.claimed = false;
       this.run = null;
-      Object.assign(rec, { state: "failed", reason: "internal", detail: e instanceof Error ? e.message : String(e), ended_at: new Date().toISOString() } satisfies Partial<JobRecord>);
+      run.leave();
       if (this.quitting) return;
+      const detail = e instanceof Error ? e.message : String(e);
+      // A full disk while it was being paused: what it can go on with is still in the sandbox.
+      this.close(rec, end.pause && rec.session ? { ...ending(end), detail: end.detail ?? detail } : { state: "failed", reason: "internal", detail });
       try {
         this.store.save(rec); // else the next start of the core ends it again
       } catch (x) {
         console.error(`[core] away job ${rec.id}: ${x instanceof Error ? x.message : String(x)}`);
       }
       this.tell(rec);
-      this.ended(end.state === "stopped" ? "stopped" : "failed");
+      this.ended(end.state === "stopped" ? "stopped" : (rec.state as Exclude<JobState, "running">));
     }
   }
 
@@ -598,13 +957,11 @@ export class Jobs {
   }
 
   /** Talk with the AI until the job is done; every other end is thrown. */
-  private async work(run: Run, rules: RuleSet, verify: VerifyConfig | null): Promise<End> {
+  private async work(run: Run, rules: RuleSet, verify: VerifyConfig | null, again?: Again): Promise<End> {
     const { rec, repo, place } = run;
     const criteria = rec.criteria.map((c) => c.text);
     const baseTree = await run.do(repo.baseTree());
-    const say = await this.openAi(run, rules);
-    run.timer = setTimeout(() => run.abort({ state: "needs_you", reason: "time" }), this.o.totalMs ?? TOTAL_MS);
-    let message = assignment({ title: rec.title, goal: rec.goal, criteria, folder: place.sandbox.repo });
+    let message = again ? backAgain(again) : assignment(this.task(run));
     let [continues, fixes, noReport, nothing] = [0, 0, false, false];
     /** Send the work back to the AI, at most `MAX_FIX_ROUNDS` times. */
     const back = (text: string, or: Ended) => {
@@ -612,8 +969,7 @@ export class Jobs {
       message = text;
     };
     for (;;) {
-      this.step(rec, "working");
-      const answer = await say(message);
+      const answer = await this.talk(run, rules, message);
       const report = parseReport(answer, criteria);
       if (!report) {
         rec.summary = answer.trim().slice(-4000);
@@ -670,12 +1026,154 @@ export class Jobs {
     }
   }
 
-  /** Start Claude; the returned function sends a message and gives its answer. */
-  private async openAi(run: Run, rules: RuleSet): Promise<(text: string) => Promise<string>> {
+  private task = ({ rec, place }: Run) => ({ title: rec.title, goal: rec.goal, criteria: rec.criteria.map((c) => c.text), folder: place.sandbox.repo });
+
+  /** Send a message and give the answer. Out of quota, the job waits and then goes on in the same conversation. */
+  private async talk(run: Run, rules: RuleSet, message: string): Promise<string> {
+    const { rec } = run;
+    for (;;) {
+      if (rec.wait) await this.waitOut(run, rec.wait);
+      run.say ??= await this.patiently(run, () => this.openAi(run, rules));
+      this.step(rec, "working");
+      this.startWork(run);
+      const said = await run.say(run.anew ? assignment({ ...this.task(run), begun: true }) : message);
+      run.anew = false;
+      if (typeof said === "string") return said;
+      await this.closeAi(run);
+      rec.wait = this.nextTry(rec, said.resetsAt);
+      message = backAgain("quota");
+    }
+  }
+
+  /** Try again after some minutes, for a job that goes on at night: nobody is there to press Continue. */
+  private async patiently<T>(run: Run, what: () => Promise<T>): Promise<T> {
+    for (let n = 1; ; n++) {
+      try {
+        return await what();
+      } catch (e) {
+        if (run.ended || e instanceof Ended || n >= run.tries) throw e;
+        this.event(run.rec, "problem", `could not go on, trying again in ${TRY_AGAIN_MS / MINUTE} minutes: ${e instanceof Error ? e.message : String(e)}`);
+        this.step(run.rec, "preparing");
+        await this.nap(run, TRY_AGAIN_MS);
+      }
+    }
+  }
+
+  private async nap(run: Run, ms: number): Promise<void> {
+    let cancel = () => {};
+    const over = new Promise<void>((r) => (cancel = this.clock.after(ms, r)));
+    await run.do(Promise.race([over, run.aborted])).finally(() => cancel());
+  }
+
+  /** When to ask Claude again; pauses the job when it has waited long enough. */
+  private nextTry(rec: JobRecord, resetsAt?: number): JobWait {
+    const now = this.clock.now();
+    const last = now + WAIT_MS - (rec.waited_ms ?? 0);
+    if (last <= now) throw pauseWith("quota");
+    // Known, but later than this job may wait: the limit can still be lifted before (extra usage, another plan).
+    const known = resetsAt !== undefined && resetsAt > now;
+    const at = known && resetsAt + RESET_MARGIN_MS <= last ? resetsAt + RESET_MARGIN_MS : Math.min(now + RETRY_MS, last);
+    return { since: this.iso(now), ...(known ? { until: this.iso(resetsAt) } : {}), retry_at: this.iso(at) };
+  }
+
+  private async waitOut(run: Run, wait: JobWait): Promise<void> {
+    const { rec } = run;
+    const [since, at] = [Date.parse(wait.since), Date.parse(wait.retry_at)];
+    this.step(rec, "waiting");
+    // By the clock on the wall, a minute at a time: the PC may sleep all the same.
+    for (let now; (now = this.clock.now()) < at; ) await this.nap(run, Math.min(MINUTE, at - now));
+    rec.waited_ms = (rec.waited_ms ?? 0) + Math.max(0, at - since);
+    delete rec.wait;
+  }
+
+  /** End Claude but not the job: nothing of it runs while it waits. */
+  private async closeAi(run: Run): Promise<void> {
+    const { ai, rec, place } = run;
+    run.ai = run.say = undefined;
+    run.stopWork?.();
+    void ai?.handle.close().catch(() => {});
+    await run.do(Promise.resolve(ai?.failure())); // by itself, for some seconds: it still writes the conversation down
+    place.procs.killAll();
+    await run.do(place.sandbox.stop().catch((e: unknown) => this.event(rec, "problem", e instanceof Error ? e.message : String(e))));
+  }
+
+  /** From here on the time counts. Every minute it is noted, for a power cut, and the disk is looked at. */
+  private startWork(run: Run): void {
+    if (run.stopWork) return;
+    const { rec } = run;
+    let last = this.clock.now();
+    let cancel = () => {};
+    const note = () => {
+      const now = this.clock.now();
+      // Not the hours the PC slept.
+      rec.worked_ms = (rec.worked_ms ?? 0) + Math.max(0, Math.min(now - last, 2 * MINUTE));
+      last = now;
+    };
+    const next = () => (cancel = this.clock.after(Math.min(MINUTE, Math.max(0, TOTAL_MS - (rec.worked_ms ?? 0))), tick));
+    const tick = () => {
+      note();
+      if (rec.worked_ms! >= TOTAL_MS) return run.abort({ state: "needs_you", reason: "time" });
+      next();
+      try {
+        this.store.save(rec);
+      } catch (e) {
+        console.warn(`[core] away job ${rec.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      this.watchDisk(run).catch((e: unknown) => console.warn(`[core] away job ${rec.id}: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    next();
+    run.stopWork = () => {
+      cancel();
+      note();
+      run.stopWork = undefined;
+    };
+  }
+
+  /**
+   * End the job when it filled the disk. Counting takes a while and happens inside the sandbox (these folders are the
+   * AI's), so only when the free space of the drive says that the job may have got there.
+   */
+  private async watchDisk(run: Run): Promise<void> {
+    if (run.measuring) return;
+    run.measuring = true;
+    try {
+      const { sandbox } = run.place;
+      const free = await (this.o.diskFree ?? (() => freeOn(sandbox.root)))();
+      if (free < DISK_LOW) return run.abort({ state: "needs_you", reason: "disk", detail: `the drive of the sandbox has less than ${DISK_LOW / 1024 ** 3} GB free` });
+      if (!run.stopWork || (run.disk && run.disk.used + run.disk.free - free < DISK_MAX)) return;
+      const counted = await sandbox.size();
+      if (counted === null && !run.stopWork) return; // ended with everything else of the job
+      // Not to be counted: once more when the drive lost as much again.
+      const used = counted ?? 0;
+      run.disk = { used, free };
+      if (used >= DISK_MAX) run.abort({ state: "needs_you", reason: "disk", detail: `it used ${Math.round(used / 1024 ** 3)} of ${DISK_MAX / 1024 ** 3} GB` });
+    } finally {
+      run.measuring = false;
+    }
+  }
+
+  /** Start Claude, in the conversation of before when there is one; when Claude does not have it any more, in a new one. */
+  private async openAi(run: Run, rules: RuleSet): Promise<Say> {
+    try {
+      const say = await this.converse(run, rules);
+      run.tries = TRIES;
+      return say;
+    } catch (e) {
+      if (!(e instanceof NoConversation) || run.ended) throw e;
+      if (masked(run.rec)) throw new Ended({ state: "interrupted", reason: "core_stopped", detail: "Claude does not have its conversation any more, and the text of the job held a password or key that 5ilence does not store: give the job again." });
+      this.event(run.rec, "problem", "Claude does not have its conversation any more: a new one goes on with the files");
+      run.anew = true;
+      return this.openAi(run, rules);
+    }
+  }
+
+  private async converse(run: Run, rules: RuleSet): Promise<Say> {
     const { rec, place } = run;
     const scope = { workspace: place.sandbox.repo, roots: place.sandbox.roots(), rules };
     let answer = "";
     let error: Turn["error"];
+    let resetsAt: number | undefined;
+    const usd = rec.usage.usd;
     let turnEnd: ((t: Turn) => void) | null = null;
     const hooks: BackendHooks = {
       decide: async (call) => {
@@ -698,26 +1196,38 @@ export class Jobs {
         } else if (e.type === "usage") {
           rec.usage.input += e.inputTokens + e.cacheRead + e.cacheWrite;
           rec.usage.output += e.outputTokens;
-          rec.usage.usd = e.usd; // Claude reports the session's total
+          rec.usage.usd = usd + e.usd; // Claude reports the total since its start
+        } else if (e.type === "quota") {
+          if (e.status === "exhausted") resetsAt = e.resetsAt;
+        } else if (e.type === "ready") {
+          // Before anything else of the turn: without it, nothing the AI did could go on.
+          if (!isConversation(e.backendSessionId) || rec.session === e.backendSessionId) return;
+          rec.session = e.backendSessionId;
+          this.save(rec);
         } else if (e.type === "turn.end") turnEnd?.({ answer, stop: e.stop, ...(error ? { error } : {}) });
       },
     };
     const ai = await run.do(
-      openClaude({ sandbox: place.sandbox, sessionId: rec.id, env: run.proxy.env, hooks, systemAppend: this.system(), stopped: () => run.ended !== null, ...(rec.model ? { model: rec.model } : {}), ...(rec.effort ? { effort: rec.effort as Effort } : {}), ...(this.o.queryFn ? { queryFn: this.o.queryFn } : {}) }),
+      openClaude({ sandbox: place.sandbox, sessionId: rec.id, env: run.proxy.env, hooks, systemAppend: this.system(), stopped: () => run.ended !== null, ...(rec.session && !run.anew ? { resume: rec.session } : {}), ...(rec.model ? { model: rec.model } : {}), ...(rec.effort ? { effort: rec.effort as Effort } : {}), ...(this.o.queryFn ? { queryFn: this.o.queryFn } : {}) }),
     );
     run.ai = ai;
     if (ai.account) rec.account = ai.account;
 
     return async (text) => {
-      [answer, error] = ["", undefined];
+      [answer, error, resetsAt] = ["", undefined, undefined];
       const end = new Promise<Turn>((r) => (turnEnd = r));
       await run.do(ai.handle.send({ text }));
       const t = await run.do(Promise.race([end, run.aborted.then(() => ({ answer: "", stop: "interrupted" }) as Turn)]));
       this.event(rec, "say", t.answer.trim().slice(-6000));
       this.save(rec);
+      // First: Claude calls a turn that ended on its limit a finished one. `rate_limited` is one only when it ended the turn:
+      // Claude's own tries were not enough then.
+      const limit = t.stop === "quota" || t.error?.code === "quota_exhausted" || (t.stop !== "completed" && t.error?.code === "rate_limited");
+      // It said all it had to say before the limit came: nothing to wait for.
+      if (limit && !parseReport(t.answer, [])) return resetsAt === undefined ? {} : { resetsAt };
+      if (limit) return t.answer;
       if (t.stop === "completed") return t.answer;
-      if (t.stop === "quota" || t.error?.code === "quota_exhausted") throw stopWith("quota", t.answer.trim().slice(-500));
-      if (t.error?.code === "auth_required") throw stopWith("auth", t.error.message);
+      if (t.error?.code === "auth_required") throw pauseWith("auth"); // not the adapter's words: they send the user to their own Claude, not to the one in the sandbox
       const failure = t.error?.code === "backend_crashed" ? await ai.failure() : null;
       if (run.ended) throw run.ended;
       if (failure) throw failure;
@@ -738,29 +1248,37 @@ export class Jobs {
 
   private async finish(run: Run, end: End): Promise<void> {
     const { rec, place, repo } = run;
-    clearTimeout(run.timer);
+    run.stopWork?.();
     run.finishing = true;
     // Not awaited: closing Claude in an open turn waits for its answer, and its process ends right here.
     void run.ai?.handle.close().catch(() => {});
+    if (end.pause) await run.ai?.failure(); // some seconds to write down the conversation that is to go on
     place.procs.killAll();
-    if (this.quitting) return; // the record still says "running": the next start of the core collects the files
+    if (this.quitting) return; // the record still says "running": the next start of the core goes on, or collects the files
     let kept: string | undefined;
+    const pause = end.pause === true && rec.session !== undefined;
+    const how = ending({ ...end, pause });
+    rec.ending = how;
+    delete rec.wait;
     this.step(rec, "collecting");
     try {
       await place.sandbox.stop();
-      if (rec.in_sandbox && !end.delivered) kept = await this.takeOut(rec, repo, run.last);
+      if (pause) await this.collect(rec, repo, run.last);
+      else if (rec.in_sandbox && !end.delivered && !(run.fresh && !rec.session)) kept = await this.takeOut(rec, repo, run.last);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.event(rec, "problem", why);
       if (!end.delivered) kept = why;
     }
     if (this.quitting) return;
-    if (!kept) {
+    if (!kept && !pause) {
       // Before the cleaning: cut off in the middle of it, the half-empty folder must not be collected over the result.
       rec.in_sandbox = false;
+      rec.uncleaned = true;
       this.step(rec, "cleaning");
-      // A failure here loses nothing: the next job cleans before it starts, and does not start when it cannot.
-      await place.sandbox.clean().catch((e: unknown) => this.event(rec, "problem", e instanceof Error ? e.message : String(e)));
+      // A failure here loses nothing: the next job cleans before it starts, and does not start when it cannot. What is
+      // left goes at the next start of the core, or with this job.
+      await this.clean(place).catch((e: unknown) => this.event(rec, "problem", e instanceof Error ? e.message : String(e)));
       if (this.quitting) return;
       await repo.forget().catch(() => {});
     }
@@ -769,8 +1287,9 @@ export class Jobs {
     await this.release(place, run.proxy);
     this.run = null;
     // Last: whoever sees the job over may give the next one.
-    Object.assign(rec, { state: end.state, ended_at: new Date().toISOString(), ...(end.reason ? { reason: end.reason } : {}), ...(end.detail ? { detail: end.detail.slice(0, 4000) } : {}) });
+    this.close(rec, how);
     this.save(rec);
+    run.leave();
     this.ended(end.state);
   }
 
@@ -804,9 +1323,11 @@ export class Jobs {
   }
 
   private summary(r: JobRecord): JobSummary {
-    const { goal: _g, summary: _s, checks, result, ...rest } = r;
+    const { goal: _g, summary: _s, checks, result, session: _1, worked_ms: _2, waited_ms: _3, restarts: _4, ending: _5, collected: _6, uncleaned: _7, ...rest } = r;
+    const gone = expires(r);
     return {
       ...rest,
+      ...(gone === null ? {} : { expires_at: this.iso(gone) }),
       ...(checks ? { checks: checks.state } : {}),
       ...(result ? { result: { ref: result.ref, commit: result.commit, finished: result.finished, files: result.files.length } } : {}),
       ...(this.rescuing.has(r.id) ? { rescuing: true } : {}),
@@ -829,6 +1350,27 @@ export class Jobs {
   private async settle(): Promise<void> {
     while (this.writes.size) await Promise.all(this.writes);
   }
+}
+
+/** An end as the record keeps it. */
+const ending = (e: End): NonNullable<JobRecord["ending"]> => ({ state: e.state, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail.slice(0, 4000) } : {}), ...(e.pause ? { paused: true } : {}) });
+
+/** Its text came from the disk, where passwords and keys are masked: no good for a conversation that never saw it. */
+const masked = (r: JobRecord) => JSON.stringify([r.goal, r.criteria]).includes("[REDACTED]");
+
+/** When a job goes by itself; `null`: it runs, can go on, or still has files in the sandbox. */
+function expires(r: JobRecord): number | null {
+  return r.state === "running" || r.paused || r.in_sandbox || !r.ended_at ? null : Date.parse(r.ended_at) + KEEP_MS;
+}
+
+const heldBy = (r: JobRecord) => `the job "${r.title}" waits for you and keeps the sandbox: continue it, end it or discard it first`;
+
+const samePath = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+/** Free bytes on the drive of a folder; the folder itself is not opened. */
+async function freeOn(folder: string): Promise<number> {
+  const s = await statfs(path.parse(folder).root);
+  return s.bavail * s.bsize;
 }
 
 /** Where the refs of a job are: its checkout, else the repository of a worktree that is gone. */

@@ -193,7 +193,7 @@ test("watch a job, stop it, and be told that it ended", async ({ studio }, info)
   const { page } = f;
   const detail = page.getByRole("article");
   await expect(detail.getByText("AI is working").first()).toBeVisible();
-  await expect(detail.getByText("running for 24m")).toBeVisible();
+  await expect(detail.getByText("started 24m ago")).toBeVisible();
   const recent = detail.getByRole("region", { name: "Latest activity" });
   await expect(recent.getByText("pnpm install")).toBeVisible();
   await expect(recent.getByText("http-intake")).toHaveCount(0);
@@ -414,6 +414,105 @@ test("every other way a job can end", async ({ studio }, info) => {
   await detail.getByRole("button", { name: "Use as new job" }).click();
   await expect(page.getByLabel("What should be done?")).toHaveValue(/^Add a CSV export to the order list\./);
   await expect(page.getByLabel("Criterion 1")).toHaveValue("pnpm test passes");
+});
+
+test("a job that waits for Claude's limit, and one that waits for the user (T-280.4)", async ({ studio }, info) => {
+  const { win } = studio;
+  const shot = camera(win, info);
+  const f = await fake(studio);
+  const at = (h: number, m: number) => {
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    return d.toISOString();
+  };
+  const running = (over: Json) => job("j1", { state: "running", step: "waiting", ended_at: undefined, created_at: new Date(Date.now() - 95 * 60_000).toISOString(), criteria: [{ text: "pnpm test passes", met: false }], ...over });
+  await f.jobs(running({ wait: { since: at(0, 1), until: at(23, 10), retry_at: at(23, 11) } }));
+  await f.open();
+  const { page } = f;
+  const detail = page.getByRole("article");
+  await expect(detail.getByText("Usage limit reached").first()).toBeVisible();
+  await expect(detail.getByText("Claude's usage limit is reached. It is back at 23:10, and the job then goes on by itself.")).toBeVisible();
+  await expect(detail.getByText("The PC stays awake while the job runs.")).toBeVisible();
+  await shot("waiting-until");
+  await f.jobs(running({ wait: { since: at(0, 1), retry_at: at(23, 40) } }));
+  await expect(detail.getByText("Claude did not say when it is back. 5ilence tries again at 23:40.")).toBeVisible();
+  await shot("waiting-hourly");
+
+  // The limit did not come back: it needs the user, and says so in the title bar until it is opened.
+  const paused = (over: Json = {}) => job("j1", { state: "needs_you", reason: "quota", paused: true, in_sandbox: true, step: "collecting", criteria: [{ text: "pnpm test passes", met: false }], result: { ...RESULT, finished: false }, ...over });
+  await f.set({ diff: { "j1:0": { diff: PATCH } } });
+  await f.jobs(paused());
+  await expect(detail.getByText("Claude's usage limit was not back after the 8 hours this job may wait.")).toBeVisible();
+  await expect(detail.getByText("Nothing is lost: its files")).toBeVisible();
+  await expect(detail.getByText("Its files are still in the sandbox")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Use as new job" })).toHaveCount(0);
+  await expect(detail.getByText(/^removed on/)).toHaveCount(0);
+  await shot("paused-quota");
+
+  // No other job until then: the form leads back to it.
+  await f.set({ check: { ready: false, problems: [{ code: "busy", message: 'the job "Add CSV export" waits for you and keeps the sandbox: continue it, end it or discard it first' }], uncommitted: 0, checks: "none", job: "j1" } });
+  await page.getByRole("button", { name: "New job" }).click();
+  await expect(page.getByText("waits for you and keeps the sandbox")).toBeVisible();
+  await shot("form-held");
+  await page.getByRole("button", { name: "Show that job" }).click();
+
+  // Continue: refused, then taken.
+  const go = detail.getByRole("button", { name: "Continue" });
+  await f.set({ answers: { "job.resume": "the sandbox is not installed" } });
+  await go.click();
+  await expect(detail.getByRole("alert")).toContainText("That did not work: the sandbox is not installed");
+  await f.set({ answers: { "job.resume": "wait" } });
+  await go.click();
+  await expect(detail.getByRole("button", { name: "Continuing…" })).toBeDisabled();
+  await expect(detail.getByRole("button", { name: "End…" })).toBeDisabled();
+  await shot("paused-continuing");
+  await f.set({ answers: { "job.resume": { ok: true } } });
+  await f.jobs(running({ step: "working" }));
+  await expect(detail.getByText("AI is working").first()).toBeVisible();
+  expect(await f.calls("job.resume")).toEqual([{ id: "j1" }, { id: "j1" }]);
+  await expect(detail.getByRole("button", { name: "Stop…" })).toBeEnabled();
+
+  // It ends again while a chat is in front: news again, though it was looked at before.
+  await win.getByRole("tab").first().click();
+  await expect(page).toBeHidden();
+  await f.jobs(paused({ reason: "auth", result: undefined }));
+  await win.getByRole("button", { name: "Away jobs: 1 finished since you last looked" }).click();
+  await expect(detail.getByText("Claude is not signed in inside the sandbox any more. Sign in there, then continue.")).toBeVisible();
+  await shot("paused-auth");
+  await f.jobs(paused({ reason: "core_stopped" }));
+  await expect(detail.getByText("5ilence or the PC was restarted while this job ran, and now it waits for you.")).toBeVisible();
+  await f.jobs(paused({ reason: "wall", detail: "drive E:\\ cannot be closed: unplug it" }));
+  await expect(detail.getByText("5ilence tried to go on with this job, and that failed.")).toBeVisible();
+  await expect(detail.getByText("unplug it")).toBeVisible();
+  await shot("paused-wall");
+
+  // End: what it did stays, with a date.
+  await f.set({ answers: { "job.stop": "wait" } });
+  await detail.getByRole("button", { name: "End…" }).click();
+  await shot("end-question-paused");
+  await win.getByRole("alertdialog").getByRole("button", { name: "End job" }).click();
+  await expect(detail.getByRole("button", { name: "Ending…" })).toBeDisabled();
+  await expect(go).toBeDisabled();
+  const over = job("j1", { state: "stopped", reason: "user", result: { ...RESULT, finished: false }, expires_at: "2027-01-06T12:00:00.000Z" });
+  await f.set({ answers: { "job.stop": { stopping: true } } });
+  await f.jobs(over);
+  await expect(detail.getByText("You stopped this job.")).toBeVisible();
+  await expect(detail.getByText("removed on Wed 6 Jan")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Continue" })).toHaveCount(0);
+  expect(await f.calls("job.stop")).toEqual([{ id: "j1" }]);
+  await shot("paused-ended");
+
+  // Narrow and light, where the buttons need the most room.
+  await f.jobs(paused());
+  await win.evaluate(() => (document.documentElement.dataset.theme = "light"));
+  await win.keyboard.press("Control+B");
+  await expect(explorer(win)).toBeVisible();
+  await expect(detail.getByText("Nothing is lost: its files")).toBeVisible();
+  expect(await page.evaluate((el) => el.scrollWidth <= el.clientWidth), "nothing sticks out").toBe(true);
+  await shot("paused-narrow-light");
+  await f.jobs(running({ wait: { since: at(0, 1), until: at(23, 10), retry_at: at(23, 11) } }));
+  await page.getByRole("button", { name: "All jobs" }).click();
+  await shot("waiting-narrow-list");
 });
 
 test("light, narrow, and without the core", async ({ studio }, info) => {

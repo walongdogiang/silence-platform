@@ -129,7 +129,7 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
     });
     const shot = camera(page, info);
     await page.getByRole("button", { name: /Add CSV export/ }).click();
-    await expect(page.getByText("running for 1h 05m")).toBeVisible();
+    await expect(page.getByText("started 1h 05m ago")).toBeVisible();
     await expect(page.getByText("AI is working").first()).toBeVisible();
     await shot("running");
     await page.getByRole("button", { name: "Stop…" }).click();
@@ -164,6 +164,21 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
     await expect(page.getByText(/choose Use as new job/)).toBeVisible();
     await expect(page.getByRole("region", { name: "Read these files first" })).toContainText("scripts/seed.ps1");
     await shot("needs-you");
+
+    // Paused (T-280.4): it goes on, but only from Studio. Then it waits for the limit.
+    now = job({ state: "needs_you", reason: "auth", paused: true, in_sandbox: true, checks: undefined });
+    watch = [];
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: /Add CSV export/ }).click();
+    await expect(page.getByText("Claude is not signed in inside the sandbox any more.")).toBeVisible();
+    await expect(page.getByText(/This job can go on: on the computer, open it in Away jobs and choose Continue\./)).toBeVisible();
+    await expect(page.getByText(/This job is over|still in the sandbox/)).toHaveCount(0);
+    await shot("paused");
+    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    now = job({ state: "running", step: "waiting", ended_at: undefined, checks: undefined, result: undefined, wait: { since: soon, until: soon, retry_at: soon } });
+    await expect(page.getByText(/Claude's usage limit is reached\. It is back at \w{3} \d+ \w+, \d\d:\d\d/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Stop…" })).toBeVisible();
+    await shot("waiting");
 
     now = job({ state: "failed", reason: "wall", detail: "network", checks: undefined, result: undefined, in_sandbox: true });
     watch = [];

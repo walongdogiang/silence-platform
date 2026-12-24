@@ -18,6 +18,14 @@ function loadSeen(): string[] {
   }
 }
 
+function storeSeen(ids: string[]): void {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(ids));
+  } catch {
+    /* storage full: the dot comes back after a restart */
+  }
+}
+
 export type JobsState = ReturnType<typeof useJobs>;
 
 /**
@@ -76,14 +84,19 @@ export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
       if (xs.includes(id)) return xs;
       // Ids of jobs thrown away long ago are not kept for ever.
       const next = [...xs, id].slice(-200);
-      try {
-        localStorage.setItem(SEEN_KEY, JSON.stringify(next));
-      } catch {
-        /* storage full: the dot comes back after a restart */
-      }
+      storeSeen(next);
       return next;
     });
   }, []);
+
+  // A paused job that goes on is news again when it ends (T-280.4).
+  useEffect(() => {
+    const again = (jobs ?? []).filter((j) => j.state === "running" && seen.includes(j.id)).map((j) => j.id);
+    if (!again.length) return;
+    const next = seen.filter((id) => !again.includes(id));
+    setSeen(next);
+    storeSeen(next);
+  }, [jobs, seen]);
 
   const setDraft = useCallback((workspace: string, d: JobDraft) => setDrafts((all) => ({ ...all, [workspace]: d })), []);
 

@@ -1,7 +1,8 @@
 // Claude behind the sandbox wall, through the ordinary adapter (T-280.3). The only thing changed is how its process
 // starts: `spawnClaudeCodeProcess` runs `silence-sandbox run`. Nothing is sent to Claude before that start was seen, so
-// an SDK that one day starts it another way gets no job. `resume` and `claudeDir` are never given: with them the adapter
-// would read the sandbox home as the real user.
+// an SDK that one day starts it another way gets no job. `resume` and `claudeDir` are never given to the adapter: with them
+// it would look for the transcript as the real user. The conversation of before (T-280.4) is only an argument for Claude,
+// which finds it in the sandbox home by itself.
 import { query as sdkQuery, type Options, type Query } from "@anthropic-ai/claude-agent-sdk";
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
@@ -15,6 +16,11 @@ export const CLAUDE_HOSTS = ["api.anthropic.com", "claude.ai", "claude.com", "pl
 const START_MS = 90_000;
 /** Variables of the SDK its process needs; the rest of the environment is the sandbox's. */
 const SDK_VARS = /^CLAUDE_(CODE_ENTRYPOINT$|AGENT_SDK_)/;
+/** Claude's id of a conversation. It comes out of the sandbox and becomes an argument, so nothing else is taken for one. */
+export const isConversation = (id: string): boolean => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+
+/** Claude does not have the conversation it should go on in (seen with 2.1.327: it says so and ends, before any message). */
+export class NoConversation extends Error {}
 
 export interface AwayClaude {
   handle: SessionHandle;
@@ -33,6 +39,8 @@ export interface AwayClaudeOptions {
   systemAppend: string;
   model?: string;
   effort?: Effort;
+  /** Go on in this conversation; it is in the sandbox home. */
+  resume?: string;
   /** The job was stopped: no second try. */
   stopped: () => boolean;
   /** Tests; default the SDK's `query`. */
@@ -51,6 +59,7 @@ export async function openClaude(o: AwayClaudeOptions): Promise<AwayClaude> {
 
 async function open(o: AwayClaudeOptions): Promise<AwayClaude> {
   const { sandbox } = o;
+  if (o.resume && !isConversation(o.resume)) throw new Error("not a conversation of Claude");
   const exe = path.join(sandbox.tools, "claude", "claude.exe");
   let child: ChildProcess | undefined;
   let stderr = "";
@@ -64,7 +73,7 @@ async function open(o: AwayClaudeOptions): Promise<AwayClaude> {
       env: {},
       pathToClaudeCodeExecutable: exe,
       // MCP servers of the repository would only be started to be refused.
-      extraArgs: { ...options.extraArgs, "strict-mcp-config": null },
+      extraArgs: { ...options.extraArgs, "strict-mcp-config": null, ...(o.resume ? { resume: o.resume } : {}) },
       spawnClaudeCodeProcess: (s) => {
         const vars = Object.fromEntries(Object.entries(s.env).filter((e): e is [string, string] => SDK_VARS.test(e[0]) && typeof e[1] === "string"));
         const p = sandbox.start([exe, ...s.args], { cwd: sandbox.repo, serve: true, env: { ...o.env, DISABLE_AUTOUPDATER: "1", ...vars } });
@@ -98,6 +107,7 @@ async function open(o: AwayClaudeOptions): Promise<AwayClaude> {
     const cause = child ? await Promise.race([ended, new Promise<null>((r) => setTimeout(() => r(null), 3000))]) : null;
     void handle.close().catch(() => {});
     child?.kill();
+    if (!cause && o.resume && /No conversation found/i.test(stderr)) throw new NoConversation("Claude does not have this conversation any more");
     throw cause ?? e;
   } finally {
     clearTimeout(timer);

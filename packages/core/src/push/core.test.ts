@@ -7,6 +7,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { type Core, createCoreWithSessions } from "../core.js";
+import { fakeSandbox } from "../jobs/jobs.testkit.js";
 import { browser } from "./push.testkit.js";
 import { newKeys } from "./webPush.js";
 
@@ -19,7 +20,7 @@ afterEach(async () => {
 });
 const PHONE = browser();
 
-function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean } = {}) {
+function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean; sandbox?: ReturnType<typeof fakeSandbox> } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "push-core-"));
   writeFileSync(path.join(dataDir, "remote.json"), JSON.stringify({ enabled: o.enabled !== false, tokenHash: "a".repeat(64) }));
   writeFileSync(path.join(dataDir, "push.json"), JSON.stringify({ keys: newKeys(), ...(o.phone === false ? {} : { phone: PHONE.phone }), ...(o.waiting ? { waiting: o.waiting } : {}) }));
@@ -28,7 +29,8 @@ function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: 
     writeFileSync(path.join(dataDir, "jobs", "j1", "job.json"), JSON.stringify({ v: 1, id: "j1", state: "running", created_at: "2026-12-23T08:00:00.000Z", criteria: [], ...o.job }));
   }
   const sent: string[] = [];
-  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }) });
+  const f = o.sandbox;
+  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }), ...(f ? { jobs: { port: 0, sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") } } } : {}) });
   cores.push(core);
   const client = (origin: "local" | "remote") => {
     const [a, b] = memoryPair();
@@ -50,6 +52,13 @@ describe("notices of the core", () => {
     const w = start({ job: {} });
     await vi.waitFor(() => expect(w.sent).toEqual(["fail"]));
     expect(await w.settled()).toEqual(["fail"]);
+  });
+
+  it("of one that cannot go on by itself in the very first moment, and not of one that does (T-280.4)", async () => {
+    const w = start({ job: { root: "C:\\not\\there", goal: "g" }, sandbox: fakeSandbox() });
+    await w.core.jobs.recover(); // Studio's core does this right away: whether the phone may be told is not known yet
+    await vi.waitFor(() => expect(w.sent).toEqual(["need"]));
+    expect(await start({ job: { goal: "g" }, sandbox: fakeSandbox() }).settled()).toEqual([]);
   });
 
   it("says nothing of one that ended because the user closed Studio, or while phone access is off", async () => {

@@ -123,6 +123,14 @@ export class Sandbox {
     await this.maintenance("clean", 330_000);
   }
 
+  /** Bytes in its home and temp folder, counted inside (T-280.4); `null`: they could not be counted. */
+  async size(): Promise<number | null> {
+    const dirs = [this.home, this.tmp].map((d) => d.replaceAll("\\", "/"));
+    const r = await collect(this.start([this.bash, "-c", 'du -skc "$1" "$2" 2>/dev/null | tail -n 1', "size", ...dirs], { serve: true }), { timeoutMs: 10 * 60_000 });
+    const kb = /^(\d+)\s/.exec(r.stdout.toString("utf8"))?.[1];
+    return kb === undefined ? null : Number(kb) * 1024;
+  }
+
   private async maintenance(what: "stop" | "clean", timeoutMs: number): Promise<void> {
     const r = await collect(this.procs.sandbox([what]), { timeoutMs, input: Buffer.alloc(0) });
     if (r.code !== 0) throw new SandboxError("sandbox", [`${what}: ${(r.timedOut ? "no answer in time" : r.stderr.trim() || r.stdout.toString("utf8").trim() || `exit ${r.code}`).slice(0, 600)}`]);

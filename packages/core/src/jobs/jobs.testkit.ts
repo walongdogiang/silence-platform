@@ -5,9 +5,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
 import type { QueryFn } from "../backends/claude/index.js";
+import { RepoApprovals } from "../repoConfig/review.js";
+import { AuditLog } from "../store/audit.js";
 import { Procs } from "./proc.js";
+import { JobRefused, Jobs, type JobsOptions } from "./runner.js";
 import { findGitDir, Sandbox } from "./sandbox.js";
+import type { JobRecord } from "./types.js";
 
 export const FAKE = fileURLToPath(new URL("./fakeSandbox.testkit.mjs", import.meta.url));
 
@@ -74,7 +79,39 @@ export function stateOf(repo: string): Record<string, unknown> {
   };
 }
 
+/** A clock that moves only when a test says so (T-280.4); everything else of a job takes real time. */
+export function fakeClock(start = Date.parse("2026-12-24T20:00:00.000Z")) {
+  let now = start;
+  let timers: Array<{ at: number; fn: () => void }> = [];
+  return {
+    now: () => now,
+    after(ms: number, fn: () => void): () => void {
+      const timer = { at: now + Math.max(0, ms), fn };
+      timers.push(timer);
+      return () => (timers = timers.filter((x) => x !== timer));
+    },
+    /** Timers that wait now. */
+    waiting: () => timers.length,
+    /** Let time pass; what a timer starts gets a moment to run, so that it can set the next one. */
+    async pass(ms: number): Promise<void> {
+      const end = now + ms;
+      for (;;) {
+        const next = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        timers = timers.filter((x) => x !== next);
+        now = Math.max(now, next.at);
+        next.fn();
+        for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      }
+      now = end;
+    },
+  };
+}
+
 // ---- a scripted Claude ---------------------------------------------------------------------
+
+/** The conversation every fake Claude is in. */
+export const CONVERSATION = "5e55104e-0000-4000-8000-000000000001";
 
 export interface AiTurn {
   /** What 5ilence sent. */
@@ -91,20 +128,27 @@ export const report = (o: Record<string, unknown>, words = "Did it.") => `${word
 export const done = (n = 1) => report({ state: "done", criteria: Array.from({ length: n }, (_, i) => ({ n: i + 1, met: true })) });
 
 /**
- * `query` of the Agent SDK with a script instead of a model: turn `i` runs `script[i]` (the last one again after that).
- * A turn that returns an object ends with these fields in Claude's result. Its process is a real one, started the way the
- * options say, and the stream ends with it.
+ * `query` of the Agent SDK with a script instead of a model: turn `i` runs `script[i]` (the last one again after that);
+ * the script goes on when a later start names the conversation. A turn that returns an object ends with these fields in
+ * Claude's result (`quota`: out of it, with `resetsAt` in ms when it says). Its process is a real one, started the way
+ * the options say, and the stream ends with it.
  */
 export function fakeClaude(script: AiScript, o: { spawn?: boolean } = {}) {
   const sent: string[] = [];
-  const seen: { options?: Options } = {};
+  const seen: { options?: Options; /** The conversation each start asked for. */ resumed: Array<string | undefined> } = { resumed: [] };
+  let n = 0;
   const queryFn: QueryFn = ({ prompt, options }) => {
     seen.options = options;
+    const resume = options.extraArgs?.resume ?? undefined;
+    seen.resumed.push(resume);
+    if (!resume) n = 0;
+    let child: ChildProcess | undefined;
     let gone!: () => void;
     const over = new Promise<"over">((r) => (gone = () => r("over")));
     let up = Promise.resolve();
     if (o.spawn !== false) {
-      const p = options.spawnClaudeCodeProcess!({ command: "claude", args: ["--from-the-sdk"], cwd: options.cwd, env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts", ANTHROPIC_API_KEY: "secret" }, signal: new AbortController().signal }) as unknown as ChildProcess;
+      const p = options.spawnClaudeCodeProcess!({ command: "claude", args: ["--from-the-sdk", ...(resume ? ["--resume", resume] : [])], cwd: options.cwd, env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts", ANTHROPIC_API_KEY: "secret" }, signal: new AbortController().signal }) as unknown as ChildProcess;
+      child = p;
       p.on("close", gone);
       up = new Promise((ok, no) => {
         p.stdout!.once("data", () => ok());
@@ -114,12 +158,12 @@ export function fakeClaude(script: AiScript, o: { spawn?: boolean } = {}) {
     }
     const input = prompt[Symbol.asyncIterator]();
     async function* run(): AsyncGenerator<Record<string, unknown>> {
-      for (let n = 0; ; n++) {
+      for (; ; n++) {
         const next = await Promise.race([input.next(), over]);
         if (next === "over" || next.done) return;
         const text = ((next.value.message as { content: Array<{ text: string }> }).content[0]!).text;
         sent.push(text);
-        yield { type: "system", subtype: "init", session_id: "s", model: "fake", tools: [], claude_code_version: "0", apiKeySource: "none" };
+        yield { type: "system", subtype: "init", session_id: CONVERSATION, model: "fake", tools: [], claude_code_version: "0", apiKeySource: "none" };
         const said = await Promise.race([
           Promise.resolve(
             script[Math.min(n, script.length - 1)]!({
@@ -143,14 +187,81 @@ export function fakeClaude(script: AiScript, o: { spawn?: boolean } = {}) {
         const words = typeof said === "string" ? said : String(said.words ?? "");
         yield { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: words } } };
         yield { type: "assistant", parent_tool_use_id: null, message: { id: `m${n}`, content: [{ type: "text", text: words }] }, ...(typeof said === "object" && said.error ? { error: said.error } : {}) };
-        if (typeof said === "object" && said.quota) yield { type: "rate_limit_event", rate_limit_info: { status: "rejected" } };
+        if (typeof said === "object" && said.quota) yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", ...(said.resetsAt ? { resetsAt: (said.resetsAt as number) / 1000 } : {}) } };
         yield { type: "result", subtype: "success", usage: { input_tokens: 10, output_tokens: 5 }, total_cost_usd: 0.01, duration_ms: 1, stop_reason: "end_turn", ...(typeof said === "object" && said.error ? { is_error: true } : {}) };
       }
     }
-    return Object.assign(run(), { interrupt: async () => {}, close: () => {}, supportedModels: () => up.then(() => []), accountInfo: async () => ({ email: "me@example.com" }) }) as unknown as Query;
+    return Object.assign(run(), { interrupt: async () => {}, close: () => void child?.stdin?.end(), supportedModels: () => up.then(() => []), accountInfo: async () => ({ email: "me@example.com" }) }) as unknown as Query;
   };
   return { queryFn, sent, seen };
 }
 
-/** What the fake sandbox runs for `claude.exe`: says hello, then waits like the real one until its input closes. */
-export const IDLE_CLAUDE = "process.stdout.write('up\\n'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));\n";
+/**
+ * What the fake sandbox runs for `claude.exe`: says hello, then waits like the real one until its input closes. It keeps
+ * its conversation in its home, and cannot go on in one that is not there.
+ */
+export const IDLE_CLAUDE = `
+import { existsSync, writeFileSync } from "node:fs";
+const talk = process.env.USERPROFILE + "/conversation";
+if (process.argv.includes("--resume") && !existsSync(talk)) {
+  console.error("No conversation found");
+  process.exit(1);
+}
+writeFileSync(talk, "x");
+process.stdout.write("up\\n");
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+`;
+
+// ---- jobs ------------------------------------------------------------------------------------
+
+/** A `verify.yaml` with one command for every file; it runs in PowerShell. */
+export const VERIFY = (run: string) => `rules:\n  - when: ["**"]\n    run: ${JSON.stringify(run)}\n`;
+export const NODE = `& '${process.execPath}'`;
+
+/** A project, a fake sandbox and as many cores (`make`) as a test needs, one after the other on the same data. */
+export function world(o: { files?: Record<string, string>; verify?: string } = {}) {
+  const f = fakeSandbox();
+  const root = repoWith({ "a.txt": "one\n", ...(o.verify !== undefined ? { ".silence/verify.yaml": VERIFY(o.verify) } : {}), ...o.files });
+  const home = path.join(f.base, "home");
+  mkdirSync(home);
+  writeFileSync(path.join(home, "profile.md"), "Commit in English.");
+  writeFileSync(path.join(f.root, "claude.mjs"), IDLE_CLAUDE);
+  const claudeExe = path.join(f.base, "claude.exe");
+  writeFileSync(claudeExe, "x");
+  const make = (script: AiScript, over: Partial<JobsOptions> & { spawn?: boolean } = {}) => {
+    const ai = fakeClaude(script, over);
+    const jobs = new Jobs({
+      dataDir: f.dataDir,
+      home,
+      approvals: new RepoApprovals(f.dataDir),
+      audit: new AuditLog(f.dataDir),
+      claudeDir: path.join(f.base, "no-claude"),
+      sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user"), onStart: (file, args, cwd) => f.starts.push({ file, args, cwd }) },
+      tools: { claude: claudeExe, pnpm: null },
+      port: 0,
+      queryFn: ai.queryFn,
+      ...over,
+    });
+    return { jobs, ai };
+  };
+  return { f, root, make, before: stateOf(root) };
+}
+export const order = (root: string, criteria = ["it works"]) => ({ workspace: root, goal: "Change a.txt\nto two", criteria });
+
+/** Wait until the job is over. */
+export async function over(jobs: Jobs, id: string): Promise<JobRecord> {
+  for (;;) {
+    const { job } = await jobs.get(id);
+    if (job.state !== "running") return job;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+}
+export const until = async (what: () => boolean) => {
+  while (!what()) await new Promise((r) => setTimeout(r, 20));
+};
+export const refusal = async (p: Promise<unknown>) => {
+  const e = await p.then(() => null, (x: unknown) => x);
+  expect(e).toBeInstanceOf(JobRefused);
+  return (e as JobRefused).problems.map((x) => x.code);
+};

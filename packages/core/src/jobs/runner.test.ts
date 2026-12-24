@@ -5,61 +5,11 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { RepoApprovals, scanRepoConfig } from "../repoConfig/review.js";
 import { AuditLog } from "../store/audit.js";
-import { done, fakeClaude, fakeSandbox, git, IDLE_CLAUDE, report, repoWith, stateOf, type AiScript } from "./jobs.testkit.js";
-import { JobRefused, Jobs, MAX_CONTINUE, type JobsOptions } from "./runner.js";
-import type { JobRecord } from "./types.js";
+import { done, git, NODE, order, over, refusal, report, repoWith, stateOf, until, VERIFY, world } from "./jobs.testkit.js";
+import { type Jobs, MAX_CONTINUE } from "./runner.js";
 
 // Every job starts ~50 processes (git, the fake sandbox), ~8 s on Windows and more with others at the same time.
 vi.setConfig({ testTimeout: 150_000 });
-
-const VERIFY = (run: string) => `rules:\n  - when: ["**"]\n    run: ${JSON.stringify(run)}\n`;
-const NODE = `& '${process.execPath}'`;
-
-function world(o: { files?: Record<string, string>; verify?: string } = {}) {
-  const f = fakeSandbox();
-  const root = repoWith({ "a.txt": "one\n", ...(o.verify !== undefined ? { ".silence/verify.yaml": VERIFY(o.verify) } : {}), ...o.files });
-  const home = path.join(f.base, "home");
-  mkdirSync(home);
-  writeFileSync(path.join(home, "profile.md"), "Commit in English.");
-  writeFileSync(path.join(f.root, "claude.mjs"), IDLE_CLAUDE);
-  const claudeExe = path.join(f.base, "claude.exe");
-  writeFileSync(claudeExe, "x");
-  const make = (script: AiScript, over: Partial<JobsOptions> & { spawn?: boolean } = {}) => {
-    const ai = fakeClaude(script, over);
-    const jobs = new Jobs({
-      dataDir: f.dataDir,
-      home,
-      approvals: new RepoApprovals(f.dataDir),
-      audit: new AuditLog(f.dataDir),
-      claudeDir: path.join(f.base, "no-claude"),
-      sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user"), onStart: (file, args, cwd) => f.starts.push({ file, args, cwd }) },
-      tools: { claude: claudeExe, pnpm: null },
-      port: 0,
-      queryFn: ai.queryFn,
-      ...over,
-    });
-    return { jobs, ai };
-  };
-  return { f, root, make, before: stateOf(root) };
-}
-const order = (root: string, criteria = ["it works"]) => ({ workspace: root, goal: "Change a.txt\nto two", criteria });
-
-/** Wait until the job is over. */
-async function over(jobs: Jobs, id: string): Promise<JobRecord> {
-  for (;;) {
-    const { job } = await jobs.get(id);
-    if (job.state !== "running") return job;
-    await new Promise((r) => setTimeout(r, 40));
-  }
-}
-const until = async (what: () => boolean) => {
-  while (!what()) await new Promise((r) => setTimeout(r, 20));
-};
-const refusal = async (p: Promise<unknown>) => {
-  const e = await p.then(() => null, (x: unknown) => x);
-  expect(e).toBeInstanceOf(JobRefused);
-  return (e as JobRefused).problems.map((x) => x.code);
-};
 
 describe.concurrent("a job from start to end", () => {
   it("leaves one checked commit and nothing else", async () => {
@@ -200,11 +150,11 @@ describe.concurrent("a job that does not end well", () => {
     const { jobs } = w.make([(t) => (t.write("a.txt", "half\n"), (working = true), new Promise<string>(() => {}))]);
     const { id } = await jobs.start(order(w.root));
     await until(() => working);
-    expect(jobs.stop(id)).toEqual({ stopping: true });
+    expect(await jobs.stop(id)).toEqual({ stopping: true });
     expect(await over(jobs, id)).toMatchObject({ state: "stopped", reason: "user", in_sandbox: false, result: { finished: false } });
     expect(git(w.root, "show", `refs/silence/jobs/${id}:a.txt`)).toBe("half");
     expect(readdirSync(path.join(w.f.root, "pids"))).toEqual([]);
-    expect(jobs.stop(id)).toEqual({ stopping: false });
+    expect(await jobs.stop(id)).toEqual({ stopping: false });
     expect(await jobs.discard(id)).toEqual({});
     expect(git(w.root, "for-each-ref", "refs/silence")).toBe("");
     expect(jobs.list()).toEqual([]);
@@ -218,7 +168,7 @@ describe.concurrent("a job that does not end well", () => {
     const { jobs } = w.make([(t) => (t.write("a.txt", `${++turn}\n`), turn === 1 ? done() : new Promise<string>(() => {}))]);
     const { id } = await jobs.start(order(w.root));
     await until(() => turn === 2);
-    jobs.stop(id);
+    await jobs.stop(id);
     expect(await over(jobs, id)).toMatchObject({ state: "stopped", checks: { state: "failed", stale: true }, result: { finished: false } });
   });
 
@@ -250,19 +200,6 @@ describe.concurrent("a job that does not end well", () => {
     expect(jobs.list()).toEqual([]);
   });
 
-  it("runs out of time, quota or its sign-in", async () => {
-    for (const [reply, reason, over_] of [
-      [() => new Promise<string>(() => {}), "time", { totalMs: 1500 }],
-      [() => ({ words: "limit reached", quota: true }), "quota", {}],
-      [() => ({ words: "Please run /login", error: "authentication_failed" }), "auth", {}],
-    ] as const) {
-      const w = world();
-      const { jobs } = w.make([(t) => (t.write("a.txt", "half\n"), reply())], over_);
-      const { id } = await jobs.start(order(w.root));
-      expect(await over(jobs, id), reason).toMatchObject({ state: "needs_you", reason, result: { finished: false } });
-    }
-  });
-
   it("keeps its files when the wall breaks, and the next job takes them out first", async () => {
     const w = world();
     const a = w.make([(t) => (t.write("a.txt", "precious\n"), w.f.behave({ run: { code: 23526 } }), done())]);
@@ -292,41 +229,8 @@ describe.concurrent("a job that does not end well", () => {
     await b.jobs.discard(second.id, true);
     expect((await b.jobs.get(second.id)).job.in_sandbox).toBe(false);
     const third = await b.jobs.start(order(w.root));
-    b.jobs.stop(third.id);
+    await b.jobs.stop(third.id);
     await over(b.jobs, third.id);
-  });
-
-  it("survives Studio closing: the next start collects its files", async () => {
-    const w = world();
-    let working = false;
-    const a = w.make([(t) => (t.write("a.txt", "half\n"), (working = true), new Promise<string>(() => {}))]);
-    const { id } = await a.jobs.start(order(w.root));
-    await until(() => working);
-    const t0 = Date.now();
-    await a.jobs.shutdown();
-    expect(Date.now() - t0, "Studio waits 3 s").toBeLessThan(2000);
-    expect(await refusal(a.jobs.start(order(w.root)))).toEqual(["busy"]);
-
-    const b = w.make([() => done()]);
-    expect(b.jobs.list()[0]).toMatchObject({ id, state: "interrupted", reason: "core_stopped", in_sandbox: true });
-    expect(b.jobs.cutOff, "the user closed Studio: no news").toEqual([]);
-    const told: Array<{ id: string; job: { rescuing?: boolean; in_sandbox?: boolean } }> = [];
-    b.jobs.list((_m, p) => told.push(p as never));
-    const saving = b.jobs.recover();
-    expect(b.jobs.list()[0]).toMatchObject({ rescuing: true, in_sandbox: true });
-    expect((await b.jobs.check(w.root)).problems).toEqual([{ code: "busy", message: "5ilence is taking the files of an earlier job out of the sandbox" }]);
-    expect(b.jobs.active, "quitting stops no job").toBe(0);
-    await saving;
-    expect(told.at(-1)!.job.rescuing).toBeUndefined();
-    expect(told.at(-1)!.job.in_sandbox).toBe(false);
-    expect((await b.jobs.check(w.root)).ready).toBe(true);
-    expect((await b.jobs.get(id)).job).toMatchObject({ state: "interrupted", in_sandbox: false, result: { finished: false } });
-    expect(git(w.root, "show", `refs/silence/jobs/${id}:a.txt`)).toBe("half");
-    expect(readdirSync(path.join(w.f.root, "tmp"))).toEqual([]);
-    expect(readdirSync(path.join(w.f.root, "pids"))).toEqual([]);
-    const calls = w.f.calls().length;
-    await b.jobs.recover();
-    expect(w.f.calls().length, "nothing left to do").toBe(calls);
   });
 
   it("never collects a half-emptied folder over a finished result", async () => {
@@ -406,7 +310,7 @@ describe.concurrent("one job at a time", () => {
     const { id } = await first;
     expect((await jobs.check(w.root)).problems.map((p) => p.code)).toEqual(["busy"]);
     expect(await refusal(jobs.discard(id))).toEqual(["busy"]);
-    jobs.stop(id);
+    await jobs.stop(id);
     await over(jobs, id);
     expect((await jobs.check(w.root)).ready).toBe(true);
   });

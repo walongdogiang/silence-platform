@@ -353,14 +353,19 @@ User giao một việc rồi đi; Claude làm trong sandbox, lõi tự kiểm, k
 - **Mạng** (`jobs/proxy.ts`): chỉ máy chủ của Claude theo tên đúng từng chữ (so cả tên trong gói TLS đầu, từ chối tên bị giấu), và tải gói từ npm, Electron. Không có đường gửi lên, không ghi gì xuống đĩa.
 - **Lệnh kiểm** (`jobs/checks.ts`): từ `~/.silence/projects/<repo>/verify.yaml`, không có thì từ `.silence/verify.yaml` ở **commit gốc**, chạy trong sandbox nên không hỏi duyệt. Không lệnh nào chạy thì kết quả ghi `unchecked`, không phải xanh.
 - **Một việc một lúc trên cả máy:** giữ cổng 47616. `stop` và `clean` ở đầu và cuối việc; `clean` cuối chỉ chạy khi file đã ra ngoài. Lấy không ra (tường hỏng, có repo lồng) thì file ở lại sandbox, việc sau thử cứu trước.
+- **Chờ, bị cắt, làm tiếp** (T-280.4): hết hạn mức hay lõi khởi động lại thì việc làm tiếp trong đúng hội thoại cũ. Lõi chỉ nhớ mã hội thoại (phải là UUID, vì nó từ trong sandbox ra) và đưa cho Claude làm tham số `--resume`; nó không tìm hay đọc file hội thoại. Trước khi làm tiếp luôn `stop` và lấy một bản file ra. Không ai nới quyền: mọi lệnh vẫn qua `decideAway`, luật của user đọc lại từ repo của user.
+- **Việc tạm dừng giữ sandbox:** không tiến trình nào chạy, cổng đã nhả, nhưng nhà (có hội thoại) và clone còn nguyên tới khi user làm tiếp, kết thúc hay bỏ việc. `held.json` cạnh `state.json` (sandbox không đọc ghi được) ghi việc nào của dữ liệu lõi nào đang ở đó, để một Studio thứ hai trên máy không dọn mất. Clone mang mã việc trong `.git`; lấy file ra mà mã khác thì từ chối, nên file của việc này không bao giờ thành kết quả của việc kia.
+- **Ngân sách:** 4 giờ AI và kiểm chạy thật (không tính lúc chờ, cộng dồn qua các lần khởi động lại), 8 giờ chờ hạn mức, 20 GB đĩa. Đĩa đếm bằng `du` chạy **trong** sandbox; tài khoản thật chỉ hỏi ổ đĩa còn trống bao nhiêu, còn dưới 2 GB thì cũng dừng việc.
+- **Dọn:** bỏ việc thì `stop`, `clean`, xoá ref và hồ sơ; dọn lỗi thì việc còn trong danh sách và lõi dọn lại ở lần mở sau. Việc đã kết thúc tự bị xoá cùng kết quả sau 14 ngày, trừ việc tạm dừng, việc còn file kẹt, và khi không thấy repo của nó.
 - Cấu hình Claude của dự án phải đã được duyệt như với chat; đang sửa dở thì không giao được.
-- **Điện thoại** (T-280.10) chỉ xem và dừng: `job.list`, `job.get`, `job.diff`, `job.stop` (audit `remote`). Giao việc, tạo nhánh, bỏ việc chỉ nhận client trong máy. Thứ gửi đi do `jobs/phone.ts` dựng từ danh sách field được phép, che bí mật cả trong câu lỗi; file tên như `.env` không gửi nội dung. Mật khẩu không theo mẫu nào vẫn lọt.
+- **Điện thoại** (T-280.10) chỉ xem và dừng: `job.list`, `job.get`, `job.diff`, `job.stop` (audit `remote`). Giao việc, làm tiếp, tạo nhánh, bỏ việc chỉ nhận client trong máy. Thứ gửi đi do `jobs/phone.ts` dựng từ danh sách field được phép, che bí mật cả trong câu lỗi; file tên như `.env` không gửi nội dung. Mật khẩu không theo mẫu nào vẫn lọt.
 - **Thông báo đẩy** (`push/`): đi qua máy chủ của Google hoặc Apple, đã mã hoá, chỉ một trong bốn chữ (xong, cần bạn, lỗi, thử). Địa chỉ gửi do điện thoại đưa nên lõi chỉ nhận máy chủ đẩy của trình duyệt, không theo chuyển hướng. `push.json` trong dữ liệu lõi giữ khoá gửi: ai đọc được thì gửi được thông báo giả tới điện thoại, không đọc được gì.
 
 **Rủi ro còn lại:**
 
 - Lệnh kiểm chạy trong thư mục AI đã làm: sửa trong `node_modules` hay file bị bỏ qua có thể làm kiểm xanh mà commit thiếu. Kết quả liệt kê file bị bỏ qua (trừ `node_modules`).
 - Gộp kết quả xong thì code của AI chạy bằng tài khoản thật: xem diff trước, nhất là script, hook, cấu hình test. Repo dùng thư mục hook trong chính nó (`core.hooksPath`) thì hook mới chạy ngay lúc **đổi sang nhánh**, chưa cần gộp.
+- Mỗi lần mở lại, Claude đọc cấu hình nó để trong nhà sandbox và trong clone, nơi AI (hay mã AI chạy) sửa được: từ đó hook hay lệnh của chính việc này có thể chạy mà không qua `decideAway`. Tường vẫn giữ; việc sau không thấy gì vì nhà đã dọn.
 - Việc trước có thể thay file đăng nhập Claude trong sandbox; hồ sơ việc ghi tài khoản Claude báo về.
 - Máy chủ của hãng AI vẫn là đường gửi mã của dự án đang giao.
 

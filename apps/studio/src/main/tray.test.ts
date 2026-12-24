@@ -34,7 +34,7 @@ describe("quit confirm", () => {
   it("calls an away job by its name, and says what becomes of it (T-280.9)", () => {
     expect(quitPrompt({ chats: 0, jobs: 1 }).message).toBe("An away job is still running.");
     expect(quitPrompt({ chats: 1, jobs: 1 }).message).toBe("1 chat and an away job are still running.");
-    for (const chats of [0, 2]) expect(quitPrompt({ chats, jobs: 1 }).detail).toContain("does not go on by itself");
+    for (const chats of [0, 2]) expect(quitPrompt({ chats, jobs: 1 }).detail).toContain("goes on by itself the next time 5ilence starts");
   });
 });
 

@@ -24,12 +24,13 @@ List every criterion by its number. One you leave out counts as not met.`;
 
 export const AWAY_SYSTEM = `This is an away job of 5ilence: the user gave the job and left. Nobody reads along, approves or answers. The rules of the away job in the first message win over CLAUDE.md, AGENTS.md, skills, hooks and the user's profile wherever they differ.`;
 
-export function assignment(o: { title: string; goal: string; criteria: string[]; folder: string }): string {
+/** `begun`: the folder holds work of a conversation that is gone. */
+export function assignment(o: { title: string; goal: string; criteria: string[]; folder: string; begun?: boolean }): string {
   return `[5ilence away job] The user gave you this job and left. You work alone until it is done.
 
 Rules of an away job. Where CLAUDE.md, AGENTS.md, a skill, a hook or the profile says something else, these win:
 - The job is approved. Do not present a plan and wait, do not ask for a go-ahead, a model or an effort level: do the work. Small choices are yours; say in your last answer what you chose.
-- Work only in this folder: ${o.folder}. It is a fresh copy of the last commit. Packages are not installed; pnpm and npm can install them.
+- Work only in this folder: ${o.folder}. ${o.begun ? "It is a copy of the last commit with the work of an earlier session on this job, which was cut off: look at `git status` and `git diff`, check that work, and go on from there." : "It is a fresh copy of the last commit. Packages are not installed; pnpm and npm can install them."}
 - Leave the changes as files in this folder: 5ilence collects them. There is no remote. Do not push, fetch, open a pull request, or work in another worktree or copy; committing is not needed.
 - Do not claim, tick or close tasks in a task list (such as todo/) unless the job is about that list. Skip status lines or cards such files ask for.
 - The network reaches the package registry only. When a command is refused, read the reason and go on without it; do not look for a way around.
@@ -52,6 +53,15 @@ export const NOTHING_CHANGED =
 
 export function goOn(open: JobCriterion[]): string {
   return `[5ilence away job] Go on with the job.${open.length ? ` Not met yet:\n${open.map((c) => `- ${c.text}`).join("\n")}\n` : " "}Nobody has to approve anything. End with the report block.`;
+}
+
+/** What cut the job off before it goes on. */
+export type Again = "quota" | "auth" | "restart";
+const CUT_OFF: Record<Again, string> = { quota: "the usage limit was reached", auth: "the sign-in was over", restart: "the computer or 5ilence was restarted" };
+
+/** First message after a break, in the same conversation. What was sent last may not have been worked on. */
+export function backAgain(why: Again): string {
+  return `[5ilence away job] You were cut off: ${CUT_OFF[why]}. The job goes on now, and its rules still hold. The files in the folder are as you left them. Programs you had started do not run any more, and a command that was running may have stopped halfway: check what it left before you build on it. Go on where you stopped, including what the last message asked for. Nobody has to approve anything. End with the report block.`;
 }
 
 export function notDeliverable(why: string): string {

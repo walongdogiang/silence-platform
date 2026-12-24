@@ -30,8 +30,8 @@ export function quitPrompt(running: Running | null): { message: string; detail: 
   if (!running) return { message: "Chats or an away job may still be running.", detail: "Quitting 5ilence stops them." };
   const { chats, jobs } = running;
   const chatText = chats === 1 ? "1 chat" : `${chats} chats`;
-  // One job at a time runs on this PC. It does not go on by itself; what it did is not lost.
-  const job = "What the job did so far is collected the next time 5ilence starts. The job does not go on by itself.";
+  // One job at a time runs on this PC.
+  const job = "A job at work goes on by itself the next time 5ilence starts. One that was cut off before waits there for you instead. Nothing it did is lost.";
   if (!jobs) return { message: `${chatText} ${chats === 1 ? "is" : "are"} still running.`, detail: "Quitting 5ilence stops them." };
   if (!chats) return { message: "An away job is still running.", detail: `Quitting 5ilence stops it. ${job}` };
   return { message: `${chatText} and an away job are still running.`, detail: `Quitting 5ilence stops them. ${job}` };

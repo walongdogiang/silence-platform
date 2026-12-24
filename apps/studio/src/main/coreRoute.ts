@@ -38,6 +38,7 @@ const PASS = new Set([
   "job.discard",
   "job.get",
   "job.list",
+  "job.resume",
   "job.stop",
   "lesson.propose",
   "lesson.apply",
