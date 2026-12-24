@@ -6,7 +6,7 @@ Dùng khi agent trình bày việc, xin duyệt ở cổng duyệt, review đón
 
 - **Dòng đầu là kết luận**: đọc mỗi dòng đầu cũng biết chuyện gì, cần làm gì.
 - **Giọng nghiệp vụ**: như nhân viên báo cáo sếp — chuyện gì, vì sao đáng làm, làm ra sao, tốn bao nhiêu, rủi ro gì, sếp cần quyết gì. Không phải hai dev bàn kỹ thuật: tên hàm, file, cơ chế chỉ nhắc sơ khi cần, có giải thích.
-- **Thứ tự mục cố định**: Tóm tắt → mục nội dung → Agent sẽ làm → Bạn chọn. Không đổi tên mục, không đảo thứ tự.
+- **Thứ tự mục cố định**: Tóm tắt → mục nội dung → Agent sẽ làm → ⚠️ Lưu ý (nếu có) → Bạn chọn. Không đổi tên mục, không đảo thứ tự.
 - **Gạch đầu dòng ngắn**: mỗi mục tối đa 3 gạch, mỗi gạch một dòng, một ý.
 - **Không lặp**: ý đã ở mục này thì không nhắc ở mục khác.
 - **Không bịa**: thiếu thông tin thì ghi "chưa rõ"; mục không có nội dung thì bỏ hẳn.
@@ -24,6 +24,8 @@ Một dòng tóm tắt ý chính
 **Mục nội dung** (1–5 mục, gạch đầu dòng)
 
 **Agent sẽ làm** (bước đánh số, tối đa 4)
+
+⚠️ **Lưu ý** (nếu có, tối đa 3 dòng)
 
 ❓ **Bạn chọn:** 1) … 2) …
 ```
@@ -90,9 +92,6 @@ Nên đóng: 8/8 tiêu chí đạt, không còn gì dở.
 **Còn dở**
 - Không.
 
-⚠️ **Lưu ý: rủi ro nếu đóng**
-- Chưa thử hook ở chế độ Bypass permissions.
-
 **Phát sinh (đề xuất thêm vào Later)**
 1. Lời báo chặn ghi tên chat và việc đang làm — dễ nhận ra chat chủ.
 2. Thử hook khi bật Bypass — chắc không bị lách.
@@ -101,6 +100,9 @@ Nên đóng: 8/8 tiêu chí đạt, không còn gì dở.
 1. Xoá việc khỏi bảng, file vào archive.
 2. Thêm các mục Phát sinh user chọn vào Later.
 3. Mở PR, merge khi CI xanh.
+
+⚠️ **Lưu ý: rủi ro nếu đóng**
+- Chưa thử hook ở chế độ Bypass permissions.
 
 ❓ **Bạn chọn:** 1) Đóng + thêm cả hai 2) Đóng, chỉ thêm số … 3) Chưa đóng
 ```
@@ -133,12 +135,15 @@ Không có câu hỏi, trừ khi có Phát sinh chờ user chọn thêm vào Lat
 **🏁 Đã xong · T-xxx · Tên việc**
 Đã merge PR #n.
 
+**Phát sinh (đề xuất thêm vào Later)**
+1. … — vì sao
+
+⚠️ **Lưu ý**
+- Chưa kiểm: …
+
 👉 **Bạn làm**
 - Pull thư mục chính (hook / settings / skill vừa đổi): `git -C <thư mục chính> pull --ff-only`
 - Kiểm tay: …
-
-**Phát sinh (đề xuất thêm vào Later)**
-1. … — vì sao
 
 ❓ **Bạn chọn:** 1) Thêm cả 2) Thêm số … 3) Không thêm
 ```

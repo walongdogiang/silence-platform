@@ -1,6 +1,6 @@
 # 5ilence — hướng dẫn cho agent (Claude Code) khi build repo này
 
-Repo monorepo xây nền tảng 5ilence (Electron Studio + lõi TS `packages/core`). Engine Rust đã xoá ở T-035.
+Repo monorepo xây nền tảng 5ilence (Electron Studio + lõi TS `packages/core`). Engine Rust cũ (`crates/`) đã xoá ở T-035; Rust chỉ còn ở `native/sandbox`.
 
 Danh mục tài liệu: [`docs/README.md`](docs/README.md), hoặc `rg -m1 "^description:" docs` (mỗi file một dòng mô tả); rồi chỉ mở 1–2 file cần thiết. Brand ↔ code: mục **Tên sản phẩm** trong `docs/README.md`.
 
@@ -11,6 +11,8 @@ Tìm code: grep từ khoá trong [`docs/codemap.md`](docs/codemap.md) (`rg -n "<
 - Studio (UI): `apps/studio` — renderer chỉ `window.silence.rpc` → main → lõi TS (`packages/core`, chạy trong utility process, JSON-RPC qua MessagePort).
 - Lõi / harness: `packages/core` — Risk Engine, chế độ quyền, nhật ký sự kiện, adapter từng CLI (Claude qua Agent SDK, Codex `app-server`, agy ACP).
 - Protocol: `packages/protocol` (TS). Lệnh RPC đăng ký ở `packages/core/src/core.ts`.
+- App điện thoại (PWA): `apps/studio/src/remote` — không phải renderer Studio; nối lõi qua WebSocket (`packages/core/src/api/remote.ts`), không qua `window.silence.rpc`. Spec: `docs/frontend/phone.md`.
+- Sandbox cho việc vắng mặt: `native/sandbox` (Rust, chỉ Windows) — `docs/adr/0008-own-windows-sandbox.md`.
 - Shell: PowerShell.
 - Chạy UI: `pnpm install` rồi `pnpm studio` (`pnpm desktop` vẫn alias). Live watch (UI HMR; sửa `packages/core` thì build lại lõi và mở lại Studio): `pnpm studio:watch` (README → Live watch).
 
@@ -34,13 +36,16 @@ Tìm code: grep từ khoá trong [`docs/codemap.md`](docs/codemap.md) (`rg -n "<
 - `packages/core/**`: `pnpm --filter @silence/core typecheck` và **chỉ file test của phần vừa sửa** (vd `pnpm --filter @silence/core exec vitest run src/sessions/manager.test.ts`). Toàn bộ test lõi (~4–5 phút) để CI chạy, không chạy ở máy; tiêu chí "test lõi xanh" ghi `(CI)`, để trống, đạt khi `ci-ok` xanh. Chạy toàn bộ ở máy đúng một lần khi: đổi luật chặn lệnh (`.claude/rules/security-permissions.md`), hoặc CI vừa đỏ vì lỗi lan. `vitest related` không thay được: với `manager.ts` nó chọn nửa bộ test (~3 phút). Sửa `src/browser/` thì chạy `src/browser/electron.test.ts` ở máy (CI không tải Electron nên luôn bỏ qua file này).
 - `apps/studio/**`: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio test` (vitest). UI thuần kiểm theo spec frontend.
 - Kiểm Studio trên app thật (kể cả khi user nhờ "mở app test giúp"): Playwright trước, ở máy **chỉ chạy file spec liên quan** (`pnpm --filter @silence/studio test:e2e <tên>.spec.ts`), cả bộ để CI chạy (`docs/testing-e2e.md`); điều khiển máy (computer use) chỉ cho phần Playwright không với tới — hộp thoại Windows, khay, kéo thả từ Explorer, xem bằng mắt. Chi tiết: `.claude/rules/studio-e2e.md`.
+- `packages/protocol/**`: `pnpm --filter @silence/core typecheck` (kiểm cả lõi lẫn protocol).
+- `native/sandbox/**`: đứng trong thư mục đó chạy `cargo clippy --all-targets --locked -- -D warnings` và `cargo test --locked`; máy đã cài sandbox thì thêm bộ tấn công (`docs/security/permissions.md` → Sandbox). Cài và gỡ thật (`attack/lifecycle.mjs`) chỉ CI chạy.
+- `scripts/**`: test cùng tên — `pnpm test:todo` (`todo-*.mjs`), `pnpm test:pr-merge`, `pnpm test:worktree-clean`, `pnpm test:git-hooks` (`.githooks/`). CI chỉ chạy hai lệnh đầu, nên hai lệnh sau phải chạy ở máy.
 - `docs/**`, rule: `pnpm check:docs` / `pnpm check:rules`.
 
 ## Tự chủ
 
 - Được: sửa code, chạy build/test, đọc log (không in API key).
 - Tự làm, không cần hỏi (chỉ khi đã xong trọn một việc: code + test + docs đã kiểm, mọi tiêu chí đạt trừ tiêu chí `(CI)`, test/check theo phạm vi xanh; không commit lẻ tẻ giữa chừng): tạo nhánh việc, `git commit` (chỉ stage đúng file của việc), push nhánh việc (không force), mở PR, sửa CI đỏ trên nhánh của mình, **squash merge khi `ci-ok` xanh và PR rủi ro thấp** (không dính mục "Hỏi" dưới đây), rồi xoá nhánh và cập nhật `todo/`.
-- Hỏi user trước: merge PR rủi ro cao; amend hoặc force-push commit đã push, tag, release; diff lớn hoặc có file thuộc việc khác (file do chính việc kéo theo — mục lục docs, codemap, test của file vừa sửa — thì làm luôn); chạm `docs/security/`, `.github/workflows`, `.githooks`, `.claude/settings*`, `AGENTS.md`, `CLAUDE.md`; CI vẫn đỏ sau 2 lần sửa; xung đột merge không tầm thường; có thay đổi dở của user trong thư mục (không được stage chúng).
+- Hỏi user trước: merge PR rủi ro cao; amend hoặc force-push commit đã push, tag, release; diff lớn hoặc có file thuộc việc khác (file do chính việc kéo theo — mục lục docs, codemap, test của file vừa sửa — thì làm luôn); chạm đường dẫn trong `highRiskPaths` của `.claude/git-policy.json` (đọc file, đừng nhớ danh sách); CI vẫn đỏ sau 2 lần sửa; xung đột merge không tầm thường; có thay đổi dở của user trong thư mục (không được stage chúng).
   - Ngoại lệ: việc trong `todo/` mà user đã duyệt ở **cổng duyệt** (skill `todo`) — với riêng việc đó, agent được commit, push nhánh của việc, mở PR vào `main`, sửa CI, squash merge khi CI xanh và đủ tiêu chí, kể cả khi PR thuộc loại "hỏi". Tag, amend, force vẫn phải hỏi.
   - Việc nhỏ user nhờ trong chat (trong ngưỡng `.claude/git-policy.json`, không đụng `highRiskPaths`): câu nhờ = đồng ý, agent tự làm tới merge. Lớn hoặc rủi ro cao: hỏi một lần ở đầu. Chi tiết: skill `task-git` → Khi nào nhắc user.
 - Một việc, tối đa một lần hỏi về git; không gợi ý commit/push/PR khi việc đã được đồng ý. Trình bày cho user theo thẻ trong `.claude/skills/todo/cards.md`.
@@ -56,5 +61,5 @@ Tìm code: grep từ khoá trong [`docs/codemap.md`](docs/codemap.md) (`rg -n "<
 
 - Không push thẳng `main`. Mỗi việc một nhánh ngắn từ `origin/main`: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Hook `.githooks/pre-push` từ chối push vào `main` (bật tự động khi `pnpm install`); agent trong 5ilence bị Risk Engine chặn (`GIT_PUSH_DEFAULT`, `GIT_NO_VERIFY`).
 - Commit theo Conventional Commits. Xong việc thì mở PR vào `main`, đợi CI xanh, **squash merge**, xoá nhánh.
-- CI chạy trên mọi PR (kể cả PR chỉ đổi docs) và luôn có check tổng `ci-ok`; merge chỉ khi `ci-ok` xanh. Test TS đọc file trong `docs/` hoặc `*.md` → thêm file đó vào bộ lọc `studio_docs` của `ci.yml`. Workflow, bộ lọc, ruleset `main`: [`docs/ci.md`](docs/ci.md).
+- CI chạy trên mọi PR (kể cả PR chỉ đổi docs) và luôn có check tổng `ci-ok`; merge chỉ khi `ci-ok` xanh và không check nào khác đỏ hay đang chạy (`ci-ok` không gồm `docs-check`; `scripts/pr-merge.mjs` kiểm cả hai). Test TS đọc file trong `docs/` hoặc `*.md` → thêm file đó vào bộ lọc `studio_docs` của `ci.yml`. Workflow, bộ lọc, ruleset `main`: [`docs/ci.md`](docs/ci.md).
 - Test RED chờ việc sau phải có `it.skip` kèm lý do và mã việc; bỏ skip khi làm việc đó. Không để CI đỏ kéo dài.

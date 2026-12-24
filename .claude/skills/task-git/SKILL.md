@@ -55,7 +55,7 @@ Việc không có `T-xxx` (user nhờ trong chat):
 - Cấm sửa CI bằng cách tắt/giảm test hoặc workflow.
 
 ## Merge
-Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --session <id>` (thêm `--dry-run` để chỉ kiểm). Merge xong script tự ghi sự kiện `merged` kèm danh sách file; `--session` để phiên này không tự nhận báo. Script kiểm: PR mở, không draft, base `main`, không xung đột, `ci-ok` xanh, diff trong ngưỡng, không file nào khớp `highRiskPaths`; đạt hết thì squash merge và xoá nhánh remote.
+Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --session <id>` (thêm `--dry-run` để chỉ kiểm). Merge xong script tự ghi sự kiện `merged` kèm danh sách file; `--session` để phiên này không tự nhận báo. Script kiểm: PR mở, không draft, base `main`, không xung đột, `ci-ok` xanh, không check nào khác đỏ hay đang chạy (vd `docs-check`), diff trong ngưỡng, không file nào khớp `highRiskPaths`; đạt hết thì squash merge và xoá nhánh remote.
 - Exit 0 = xong. Exit 1 = chưa sẵn sàng (CI chưa xanh, xung đột…): chờ hoặc sửa, không ép.
 - Exit 2 = rủi ro cao/diff lớn → **hỏi user**, kèm các dòng script in ra. Chỉ chạy lại với `--user-approved` khi user nói rõ duyệt trong chat, hoặc việc đã qua cổng duyệt của `todo`.
 - Script in `⚠️ CI của main đang đỏ` (chỉ báo, không chặn) → đọc log lượt đó và nói với user một dòng: do việc của mình thì sửa ngay như việc nhỏ, không thì nêu PR nghi ngờ. PR không phải cập nhật theo `main` trước khi merge, nên lỗi do hai PR ghép lại chỉ lộ ra ở CI của `main`.
