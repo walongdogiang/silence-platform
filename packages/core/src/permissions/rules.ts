@@ -329,8 +329,10 @@ function shellFileMatch(rule: Rule, call: ToolCall): boolean | "unsure" {
   // A command that cannot be read could be about the forbidden file.
   if (!command.trim()) return "unsure";
   const root = slash(path.resolve(call.root ?? call.cwd)).replace(/\/$/, "");
-  const key = JSON.stringify([command, call.cwd, root]);
-  if (lastFiles?.key !== key) lastFiles = { key, uses: fileUses(command, call.cwd, root, (c) => shellView(c).lines) };
+  // Claude has a tool for each shell; the other CLIs do not say which one runs a bare command.
+  const shell = call.raw.tool === "Bash" ? "posix" : call.raw.tool === "PowerShell" ? "powershell" : undefined;
+  const key = JSON.stringify([command, call.cwd, root, shell]);
+  if (lastFiles?.key !== key) lastFiles = { key, uses: fileUses(command, call.cwd, root, (c) => shellView(c).lines, shell) };
   const pattern = pathPattern(rule.specifier!, root);
   const re = globToRegex(pattern);
   let unsure = false;

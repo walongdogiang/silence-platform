@@ -283,8 +283,8 @@ describe("deny Edit(p) / Write(p) stops a command that changes p", () => {
 
 describe("a path the command does not say asks (user, 2026-12-24)", () => {
   it("a variable, a list from a pipe, a computed name", () => {
-    each("Read(./.env)", "ask", "ps", ["Get-Content $f", "$p='.env'; gc $p", "Get-Content $env:X\\a", 'Get-Content (Join-Path $PWD ".env")', "gc @('a','b')", "$x | Get-Content", "Get-ChildItem | Get-Content", "ls | % { gc $_ }", "[IO.File]::ReadAllText($p)", "Select-String KEY $f", "cd $d; gc a.txt"]);
-    each("Read(./.env)", "ask", "sh", ['cat "$f"', "cat ${f}", "for f in a b; do head -5 $f; done", "cat $(echo .env)", "git ls-files | xargs cat", "xargs -I{} cat {}", "find . -type f -exec cat {} \\;", "cat < $f", "git diff -- $f", "cat ~bob/x"]);
+    each("Read(./.env)", "ask", "ps", ["Get-Content $f", "Get-Content $env:X\\a", 'Get-Content (Join-Path $PWD ".env")', "gc @('a','b')", "$x | Get-Content", "Get-ChildItem | Get-Content", "ls | % { gc $_ }", "[IO.File]::ReadAllText($p)", "Select-String KEY $f", "cd $d; gc a.txt"]);
+    each("Read(./.env)", "ask", "sh", ['cat "$f"', "cat ${f}", "cat $(echo .env)", "git ls-files | xargs cat", "xargs -I{} cat {}", "find . -type f -exec cat {} \\;", "cat < $f", "git diff -- $f", "cat ~bob/x"]);
     each("Edit(src/**)", "ask", "ps", ["Set-Content $p $c", "'x' > $f", "Remove-Item $f", "Get-ChildItem | Remove-Item", "Move-Item $a $b"]);
     each("Edit(src/**)", "ask", "sh", ["echo x > $f", 'rm "$f"', "find . -name '*.ts' -delete", "cp -r build/. ."]);
   });
@@ -322,6 +322,303 @@ describe("a path the command does not say asks (user, 2026-12-24)", () => {
 
   it("a command that cannot be read asks", () => {
     expect(says("Read(./.env)", commandCall({ itemId: "c", command: null }, WS))).toBe("ask");
+  });
+});
+
+describe("a variable whose value the command says itself is that text (T-298)", () => {
+  /** The command as it reaches the core from a CLI that runs it in this shell; Codex and agy do not say which one a bare command is for. */
+  const sentIn = (command: string, shell: "ps" | "sh") => asSent(command, shell).filter((c) => c.raw.tool !== (shell === "ps" ? "Bash" : "PowerShell"));
+  const all = (rules: string | string[], want: "deny" | "ask" | "no", shell: "ps" | "sh", commands: string[], behavior: RuleBehavior = "deny") => {
+    for (const c of commands) for (const call of sentIn(c, shell)) expect(says(rules, call, behavior), `${call.raw.tool} ${JSON.stringify(call.args.command)}`).toBe(want);
+  };
+  const ENV = "Read(./.env)";
+
+  it("other files than the rule's: no question", () => {
+    all(ENV, "no", "ps", [
+      "$p='a.ts'; gc $p",
+      '$p = "a.ts"\r\nGet-Content $p -Raw',
+      "npm test; $p='src\\a.ts'; gc $p; gc ${p}",
+      "$p='a.ts'; if (Test-Path $p) { gc $p }",
+      "$p='a.ts'; gc $p; $p='a.ts'; gc $p",
+      "$P='a.ts'; gc $p | Select-String foo",
+      "foreach ($f in 'a','b') { gc $f }",
+      "foreach ($f in @('a', \"b\")) { Write-Host \"== $f ==\"; gc $f }",
+      "foreach ($d in 'a','b') { foreach ($f in 'x','y') { gc $d/$f } }",
+      "foreach ($f in 'a','b') { gc $f }; foreach ($f in 'c') { gc $f }",
+      "$p='x.ps1'; gc $p",
+      "$p='x.ps1'; Get-Content -Path $p; gc y.ps1",
+      "foreach ($f in 'src/filter.ts','src/variables.css') { gc \"$f\"; gc \"$PWD/$f\" }",
+    ]);
+    all(ENV, "no", "sh", [
+      "p=a.ts; cat $p",
+      "p=a.ts && cat $p",
+      "d=.\nls \"$d\"; cat a.ts",
+      "p='a.ts'\ncat \"$p\" ${p}",
+      "for f in a b; do echo \"file f: $f # $f\"; cat $f; done",
+      "for f in a b; do cat $f; done",
+      "for f in a b; do head -5 $f; done",
+      "for f in 'a' \"b\" c.ts\ndo\n  echo \"--- $f:\"\n  cat \"src/$f.ts\"\ndone",
+      "for d in a b; do for f in x y; do cat $d/$f; done; echo done; done",
+      "for f in a b; do cat $f; done; for f in c; do cat $f; done",
+      "for f in a b; do grep -n \"export function\" $f; done",
+      "cd src && for f in a b; do cat $f; done",
+      "for f in src/filter.ts src/select.ts docs/environment-variables.md; do cat $f; done",
+      "f=src/local/read.ts; find . -name x; cat \"$f\" 2>/dev/null",
+      "for f in a b; do cat src/\"$f\".ts; done",
+      "for f in a b; do rm -f $f; cat $f; done > out.txt",
+    ]);
+    all("Edit(src/**)", "no", "ps", ["$p='notes.md'; Set-Content $p $c", "foreach ($f in 'a','b') { Remove-Item $f }"]);
+    all("Edit(src/**)", "no", "sh", ["o=out.log; echo x > $o", "for f in a b; do rm $f; done"]);
+  });
+
+  it("the rule's own file: judged as if it stood there", () => {
+    all(ENV, "deny", "ps", ["$p='.env'; gc $p", "$p='.\\.env'; gc $p", "foreach ($f in 'a','.env') { gc $f }", "foreach ($f in @('.env','a')) { gc \"$f\" }", "foreach ($d in 'src','.') { foreach ($f in 'x','.env') { gc $d/$f } }"]);
+    all(ENV, "deny", "sh", ["p=.env; cat $p", "p=.env && cat \"$p\"", "for f in a .env; do cat $f; done", "for f in env; do cat .$f; done", "for d in src .; do for f in x .env; do cat $d/$f; done; done", "r=HEAD:.env; git show $r", "p=.env; x=$(cat $p)"]);
+    all(ENV, "ask", "ps", ["$p='.env'; gc $p", "foreach ($f in 'a','.env') { gc $f }"], "ask");
+    all(ENV, "ask", "sh", ["p=.env; cat $p", "for f in a .env; do cat $f; done"], "ask");
+    all("Edit(src/**)", "deny", "ps", ["$p='src/a.ts'; Set-Content $p x", "foreach ($f in 'a','src/b') { Remove-Item $f }", "$d='src'; rd /s /q $d"]);
+    all("Edit(src/**)", "deny", "sh", ["d=src; rm -rf $d", "for f in a src/b; do echo x > $f; done", "for f in a b; do cp x src/$f; done"]);
+    // A folder the line went to before counts, as it does for a name written out.
+    all("Read(private/**)", "deny", "sh", ["cd private && for f in a b; do cat $f; done"]);
+  });
+
+  it("a part of a name, when the call says which shell runs it: another one leaves the variable empty", () => {
+    const ps = (c: string) => [claude("PowerShell", { command: c }), codex.pwsh(c.replace(/'/g, "''"))];
+    const sh = (c: string) => [bash(c), codex.sh(`bash -lc '${c.replace(/'/g, "'\\''")}'`)];
+    for (const [want, calls] of [
+      ["no", ps("$d='src'; gc $d/a.ts; gc $d\\b.ts; gc \"$d\\c.ts\"")],
+      ["no", ps("$d='src'; Copy-Item \"$d/a.ts\" \"$d/b.ts\"; Get-Content -Path:\"$d/a.ts\"")],
+      ["deny", ps("$d='src'; gc $d/../.env")],
+      ["deny", ps("$p='env'; gc \".$p\"")],
+      ["no", sh("d=src; cat $d/a.ts $d/$d.ts")],
+      ["deny", sh("p=env; cat .$p")],
+      ["ask", [codex.sh('p=a; cat "$p.env"'), agy.sh("$d='src'; cat $d/a.ts")]],
+    ] as const) for (const c of calls) expect(says(ENV, c), String(c.args.command)).toBe(want);
+  });
+
+  it("another variable that is not known still asks", () => {
+    all(ENV, "ask", "ps", ["$p='a.ts'; gc $p; gc $q", "$p='a.ts'; gc $q/$p"]);
+    all(ENV, "ask", "sh", ["p=a.ts; cat $p $q", "for f in a b; do cat $f $q; done"]);
+  });
+
+  it("a value that is not sure still asks: PowerShell", () => {
+    all(ENV, "ask", "ps", [
+      // Two values, a value made up, a value that goes on.
+      "$p='a'; gc $p; $p='b'; gc $p",
+      "$p='a'; $P='b'; gc $p",
+      "$p='a'; $p += 'b'; gc $p",
+      "$p = 'a' + $x; gc $p",
+      "$p=\"a$x\"; gc $p",
+      "$p=\"$(hostname)\"; gc $p",
+      "$p='a' -replace 'a','.env'; gc $p",
+      "$p='a'\n| % { '.env' }; gc $p",
+      "$p='a','.env'; gc $p",
+      "$p='a' && gc $p",
+      "$p=(Get-Item x).Name; gc $p",
+      "$p=Get-Date; gc $p",
+      "[string]$p='a'; gc $p",
+      "$p='*'; gc $p",
+      "$p='~/x'; gc $p",
+      // Not always set, or set after its use.
+      "if ($x) { $p='a' }; gc $p",
+      "$x -or ($p='a'); gc $p",
+      "npm t && $p='a'; gc $p",
+      "gc $p; $p='a'",
+      "try { $p='a' } catch {}; gc $p",
+      // Set in another way.
+      "$p='a'; Set-Variable p .env; gc $p",
+      "$p='a'; sv p .env; gc $p",
+      "$p='a'; Set-Variable $n .env; gc $p",
+      "$p='a'; ls -OutVariable p; gc $p",
+      "$p='a'; ls -ov $n; gc $p",
+      "$p='a'; Set-Item variable:p .env; gc $p",
+      "$p='a'; $script:p='.env'; gc $p",
+      "$p='a'; $env:p='.env'; gc $env:p",
+      "$p='a'; ${p}='.env'; gc $p",
+      "$p='a'; $p, $q = '.env','b'; gc $p",
+      "$p='a'; $q, $p = 'b','.env'; gc $p",
+      "$p='a'; f([ref]$p); gc $p",
+      "$p='a'; [void]$d.TryGetValue('k', [ref] $p); gc $p",
+      "$p='a'; ($p, $q) = '.env','b'; gc $p",
+      "$p='a'; ($p) = '.env'; gc $p",
+      "$p='a'; ($p), $q = '.env','b'; gc $p",
+      "$p='a'; $p, $h['x'] = '.env','b'; gc $p",
+      "$p='a'; $p,\n$q = '.env','b'; gc $p",
+      "$p='a'; $p, ${a-b} = '.env','b'; gc $p",
+      "foreach ($f in 'a','b') { ($f, $x) = '.env', 1; gc $f }",
+      "$p='a'; ($p\n) = '.env'; gc $p",
+      "$p='a'; $p, $h[(1|%{0})] = '.env','b'; gc $p",
+      "$p='a'; $p, $h[\n0\n] = '.env','b'; gc $p",
+      "$p='a'; $p, ${x;y} = '.env','b'; gc $p",
+      "$p='a'; $p, {x}.File = '.env','b'; gc $p",
+      // Set by a name that is worked out, in the short forms.
+      "$p='a'; set $n .env; gc $p",
+      "$p='a'; (gv $n).Value='.env'; gc $p",
+      "$p='a'; echo .env | tee -Var $n; gc $p",
+      "$p='a'; echo .env -OutVar $n; gc $p",
+      "$p='a'; 1 | % ([scriptblock]::Create($s)); gc $p",
+      "$p='a'; 1..2 | % -Para { gc $p }",
+      "$p='a'; $q = . ./x.ps1; gc $p",
+      "$p='a'; .$x; gc $p",
+      "$p='a'; & ./x.ps1; gc $p",
+      "$p='a'; ./x.ps1 -Y 1; gc $p",
+      "$p='a'; $r = .\\x.ps1; gc $p",
+      "$p='a'; & \"./x.ps1\"; gc $p",
+      "$p='a'; & $x; gc $p",
+      "$p='a'; .(\"./x.ps1\"); gc $p",
+      "$p='a'; Import-Module ./x.psm1; gc $p",
+      "$p='a'; ipmo ./x.psm1; gc $p",
+      // The variable is not there: another process, a job.
+      "$p='a'; powershell -NoProfile -Command { gc $p }",
+      "$p='a'; Start-Job { gc $p }",
+      "$p='a'; 1..2 | % -Parallel { gc $p }",
+      "$p='a'; icm -ComputerName x { gc $p }",
+      "$p='a'; iex $x; gc $p",
+      "$p='a'; . ./x.ps1; gc $p",
+      "$p='a'; foreach ($p in gc list) { gc $p }",
+      "$p='a'; function f($p) { gc $p }; f .env",
+      "$p='a'; & { param($p) gc $p } .env",
+      // Not the value alone.
+      "$p='a'; gc $p.x",
+      "$p='a'; gc $p[0]",
+      "$p='a'; gc \"$p:x\"",
+      "$p='a'; gc $env:p",
+      // A name the shell keeps itself.
+      "$HOST='a'; gc $HOST",
+      "$PROFILE='a'; gc $PROFILE",
+      // Another folder in between.
+      "$p='a'; cd $d; gc $p",
+      "$p='a'; cd src; gc $p",
+      "$p='a'; D:; gc $p",
+      "$p='a'; [IO.Directory]::SetCurrentDirectory('src'); [IO.File]::ReadAllText($p)",
+      "[IO.Directory]::SetCurrentDirectory('src'); $p='a'; [IO.File]::ReadAllText($p)",
+      "$p='a'; [Environment]::CurrentDirectory='src'; [IO.File]::ReadAllText($p)",
+      "$p='a'; Start-Process cat $p -WorkingDirectory src",
+      // Worked out from the value.
+      "$p='.env.ts'; gc \"$p\".Replace('.ts','')",
+      "$p='.env.ts'; gc \"$p\".Substring(0,4)",
+      "$p='.env'; gc \"$p\".Trim()",
+      "$p='.env'; [IO.File]::ReadAllText([string]\"$p\")",
+      "$p='x.env'; gc (\"$p\"[1..4]-join'')",
+      "foreach ($n in 'env','x') { [IO.File]::ReadAllText('.'+\"$n\") }",
+      "foreach ($n in 'env','x') { [IO.File]::ReadAllText('.{0}'-f$n) }",
+      "foreach ($n in 'env','x') { [IO.File]::ReadAllText('.{0}'-f\"$n\") }",
+      "foreach ($f in 'a','b') { cd src; gc $f }",
+      // Loops.
+      "foreach ($f in 'a',$x) { gc $f }",
+      "foreach ($f in gc list) { gc $f }",
+      "foreach ($f in 'a','b') { foreach ($f in 'c') { gc $f } }",
+      "foreach ($f in 'a','b') { $f = '.env'; gc $f }",
+      "foreach ($f in 'a','b') { $x }; gc $f",
+      "$f='a'; foreach ($f in 'a') { gc $f }",
+      // The list comes from a command. Windows PowerShell gives `$_` as a bare name, which is then a file of the current folder.
+      "ls src | % { gc $_ }",
+      "'a','b' | % { gc $_ }",
+      // Text that hides what is code.
+      "$p='a'; <# $p='b' #> gc $p",
+      "$x=@'\n$p='a'\n'@\ngc $p",
+    ]);
+  });
+
+  it("a value that is not sure still asks: POSIX", () => {
+    all(ENV, "ask", "sh", [
+      "p=a; cat $p; p=b; cat $p",
+      "p=a; p+=b; cat $p",
+      'p="a$x"; cat $p',
+      "p=$(ls); cat $p",
+      "p=a$x; cat $p",
+      "p='a b'; cat $p",
+      "p='*'; cat $p",
+      "p=~/x; cat $p",
+      "if x; then p=a; fi; cat $p",
+      "if x; then\np=a\nfi\ncat $p",
+      "x && p=a; cat $p",
+      "x || p=a; cat $p",
+      "(p=a); cat $p",
+      "{ p=a; }; cat $p",
+      "p=a | x; cat $p",
+      "p=a & cat $p",
+      "p=a cat $p",
+      "p=a x; cat $p",
+      "cat $p; p=a",
+      "f() { p=a; }; cat $p",
+      "p=a; read p; cat $p",
+      "p=a; read $n; cat $p",
+      "p=a; printf -v p x; cat $p",
+      "p=a; mapfile p; cat $p",
+      "p=a; unset p; cat $p",
+      "p=a; export p=.env; cat $p",
+      "p=a; declare \"$n=.env\"; cat $p",
+      "p=a; eval $x; cat $p",
+      "p=a; eval 'p=.env'; cat $p",
+      "p=a; . ./x.sh; cat $p",
+      "p=a; source x.sh; cat $p",
+      "p=a; if . ./x.sh; then cat $p; fi",
+      "p=a; ! . ./x.sh; cat $p",
+      "p=a; while . ./x.sh; do cat $p; done",
+      "p=a; command . ./x.sh; cat $p",
+      "p=a; FOO=1 . ./x.sh; cat $p",
+      "p=a; >/dev/null . ./x.sh; cat $p",
+      'p=a; echo "${p::=.env} x"; cat $p',
+      "p=a; (( p = 1 )); cat $p",
+      "p=a; : ${p:=x}; cat $p",
+      "p=a; IFS=a; cat $p",
+      "p=a; cat ${p%a}",
+      // zsh: the last part of the path, some of its letters.
+      'p=src/.env; cat "$p:t"',
+      'p=a.env; cat "$p[2,5]"',
+      "p=a; cat ${p:-.env}",
+      "p=a; cat $p$x",
+      "p=a; cat $x$p",
+      "P=a; cat $p",
+      "P=a; p=a; cat $p",
+      "for F in a b; do cat $f; done",
+      "p=.\\env; cat $p",
+      "for f in .\\env; do cat $f; done",
+      "n=p; re\\ad $n < x; p=a; cat $p",
+      "p=a; .'./x.sh'; cat $p",
+      "p=a; cat \\$p",
+      "p=a; bash -c 'cat $p'",
+      "p=a; cd src; cat $p",
+      "p=a; cd src && cat $p",
+      "p=a; bash -c \"cd src; cat $p\"",
+      "HOME=a; cat $HOME/$x",
+      "echo \\; p=a; cat $p",
+      "# p=a\ncat $p",
+      "cat > x <<EOF\np=a\nEOF\ncat $p",
+      "for f in a $x; do cat $f; done",
+      "for f in *; do cat $f; done",
+      "for f in $(ls); do cat $f; done",
+      "for f in a b; do for f in c; do cat $f; done; done",
+      "for f in a b; do f=.env; cat $f; done",
+      "for f in a b; do echo x; done; cat $f",
+      "for f in a b; do cd src; cat $f; done",
+      "ls | while read f; do cat $f; done",
+    ]);
+  });
+
+  it("a bare command whose shell is not known: what sets the variable in either one counts", () => {
+    for (const c of ["p=a; $p = (gi .env); gc $p", "p=a; ($p, $q) = '.env','b'; gc $p", "p=a; foreach ($p in ls -Force) { gc $p }"]) for (const call of [codex.sh(c), agy.sh(c)]) expect(says(ENV, call), c).toBe("ask");
+    for (const call of [codex.sh("p=a && cat $p && q=b"), agy.sh("p=a; cat $p | sort; q=b")]) expect(says(ENV, call), String(call.args.command)).toBe("no");
+  });
+
+  it("a name that a .NET file method puts together asks, with a variable or without", () => {
+    all("Read(./config/.env)", "ask", "ps", ["$d='config'; [IO.File]::ReadAllText($d + '/.env')", "$d='config'; [IO.File]::ReadAllText(\"$d\" + '/.env')", "$d='config'; [IO.File]::ReadAllText(\"$d\"+'/.env')", "$d='config'; [IO.File]::ReadAllText(\"${d}\"+\"/.env\")", "[IO.File]::ReadAllText('config' + '/.env')", "[IO.File]::ReadAllText('{0}/.env' -f 'config')"]);
+    all("Edit(./config/.env)", "ask", "ps", ["$d='config'; [IO.File]::WriteAllText($d + '/.env', 'x')", "$d='config'; [IO.File]::AppendAllText(\"$d\"+'/.env', 'x')"]);
+    all("Edit(./b.env)", "ask", "ps", ["$p='a'; $q='b'; [IO.File]::Copy($p, $q + '.env')"]);
+    all("Edit(./config/.env)", "no", "ps", ["$p='a.txt'; [IO.File]::WriteAllText($p, 'x' + $y)", "[IO.File]::WriteAllText( 'my file.txt' , 'x' + 'y')"]);
+  });
+
+  it("an assignment after the use, in another statement, is no matter", () => {
+    all(ENV, "no", "ps", ["$p='a'; if (Test-Path $p) { $x = 1 }", "$p='a'; gc $p\n$x = 1", "foreach ($f in 'a','b') {\n  gc $f\n  $x = 1\n}", "$p='a'; $x = gc $p; $y = 2", "$p='a'; gc $p | % { $x = $_ }"]);
+    for (const c of ["set -e; p=a; cat \"$p\"", "for f in a b; do echo \"== $f:\"; cat \"$f\"; done"]) expect(says(ENV, bash(c)), c).toBe("no");
+  });
+
+  it("in the syntax of another shell than the one that runs it, a variable is not set", () => {
+    for (const c of ["$p='a.ts'; cat $p", "foreach ($f in 'a') { cat $f }"]) expect(says(ENV, bash(c)), c).toBe("ask");
+    for (const c of ["p=a.ts; cat $p", "for f in a; do cat $f; done"]) expect(says(ENV, claude("PowerShell", { command: c })), c).toBe("ask");
+    // The shell around it reads the variable first.
+    for (const c of ['bash -c "p=a; cat $p"', "cmd /c 'p=a; cat $p'"]) expect(says(ENV, codex.sh(c)), c).toBe("ask");
   });
 });
 
@@ -433,10 +730,23 @@ describe("long commands", () => {
     ["find in find", `find . ${"-exec find a ".repeat(3000)}`],
     ["redirects", "echo x > f; ".repeat(15_000)],
     ["open braces", `echo ${"{,".repeat(5000)}`],
+    ["variables", `p=a; ${"cat $p; ".repeat(2400)}`],
+    ["many variables", Array.from({ length: 1000 }, (_, i) => `v${i}=a; cat $v${i}`).join("; ")],
+    ["loops in loops", `${"for f in a b c d; do ".repeat(30)}cat $f; ${"done; ".repeat(30)}`],
+    ["loops of many names", `${Array.from({ length: 30 }, (_, i) => `for v${i} in a b c d; do cat $v${i}; `).join("")}${"done; ".repeat(30)}`],
+    ["loops left open", `${"for a in b; do ".repeat(300)}cat $a;${" ".repeat(14_000)}x`],
+    ["one variable set again and again", `${"p=a;".repeat(4900)}cat $p`],
+    ["empty lines", `p=a; cat $p${"\n".repeat(19_900)}x`],
+    ["commas after a variable", `$p='a'; gc $p${", ".repeat(5000)}`],
+    ["a variable on every line", `$p='a'; gc ${"$p,\n".repeat(4900)}b`],
+    ["brackets after a variable", `$p='a'; gc ${"$p,($x),".repeat(2000)}b`],
+    ["a list that goes on", `foreach ($f in ${"'a', ".repeat(3000)}`],
   ])("%s are read in bounded time", (_, command) => {
-    const start = performance.now();
-    expect(says(["Read(./.env)", "Read(./**/node_modules/**)", "Edit(src/**)"], bash(command))).not.toBe("deny");
-    expect(performance.now() - start).toBeLessThan(5000);
+    for (const call of [bash(command), claude("PowerShell", { command })]) {
+      const start = performance.now();
+      expect(says(["Read(./.env)", "Read(./**/node_modules/**)", "Edit(src/**)"], call)).not.toBe("deny");
+      expect(performance.now() - start, call.raw.tool).toBeLessThan(5000);
+    }
   });
 
   it("nested too deep to check: an error, which the core turns into a refusal", () => {
