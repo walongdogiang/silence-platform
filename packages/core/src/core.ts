@@ -59,7 +59,7 @@ export interface CoreOptions {
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
-  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "totalMs">>;
+  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "clock">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
   sendPush?: PushOptions["send"];
 }
@@ -254,13 +254,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     // Stopped: by the user, who knows.
     if (what) push.notify(what).catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
   };
+  let remoteKnown: Promise<unknown> = Promise.resolve();
   const jobs = new Jobs({
     dataDir,
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),
     audit,
     ...(opts.sessions?.claudeDir ? { claudeDir: opts.sessions.claudeDir } : {}),
-    onEnd: tellPhone,
+    // Not before it is known whether the phone may be told: a job can end in the first moments of the core (T-280.4).
+    onEnd: (state) => void remoteKnown.then(() => tellPhone(state)),
     ...(opts.jobs ?? {}),
     ...(opts.jobs?.sandbox || opts.host === "electron-utility" ? {} : { off: true }),
   });
@@ -302,6 +304,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       if (ctx.origin === "remote") remoteAudit("job.stop", params(p).id);
       return jobs.stop(jobId(p));
     }, true),
+  );
+  server.register("job.resume", (p, ctx) =>
+    jobCall(ctx, async () => {
+      await jobs.resume(jobId(p));
+      return { ok: true };
+    }),
   );
   server.register("job.discard", (p, ctx) =>
     jobCall(ctx, async () => {
@@ -461,14 +469,16 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("push.test", (p) => push.test(endpoint(p)));
   const remoteOn = opts.remote !== undefined ? opts.remote !== false : opts.host === "electron-utility";
   // Only now is it known whether the phone may be told: about jobs the last core died with, else what it could not send.
-  if (remoteOn)
-    void remote
-      .start()
+  if (remoteOn) {
+    const up = remote.start();
+    remoteKnown = up.catch(() => undefined);
+    void up
       .then(async () => {
         if (jobs.cutOff.length) tellPhone(jobs.cutOff.at(-1)!);
         else await push.resume();
       })
       .catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
+  }
   return { server, sessions, accounts, prs, remote, jobs, push };
 }
 

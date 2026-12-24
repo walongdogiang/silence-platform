@@ -1,7 +1,8 @@
 // Stands in for `silence-sandbox.exe` in tests (T-280.3): same commands and exit codes, no wall. Runs commands as the
 // current user inside `<root>`, so only tests may use it.
 //   node fakeSandbox.testkit.mjs --root <dir> <status|stop|clean|run …>
-// `<root>/behave.json` changes it: { status, stop: {code}, clean: {code}, run: {code, times, match} }; `<root>/calls.jsonl` is its log.
+// `<root>/behave.json` changes it: { status, stop: {code, times}, clean: {code}, run: {code, times, match, skip}, answer: {match, text} };
+// `<root>/calls.jsonl` is its log.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -31,7 +32,8 @@ if (what === "stop") {
       }
     rmSync(path.join(dir("pids"), pid), { force: true });
   }
-  if (behave.stop?.code) {
+  if (behave.stop?.code && (behave.stop.times ?? 1e9) > 0) {
+    writeFileSync(behaveFile, JSON.stringify({ ...behave, stop: { ...behave.stop, times: (behave.stop.times ?? 1e9) - 1 } }));
     console.error("silence-sandbox: something is still running");
     process.exit(behave.stop.code);
   }
@@ -68,10 +70,15 @@ for (; rest[i] !== "--"; i++) {
 let command = rest.slice(i + 1);
 log({ what, serve, cwd, command, env: extra, launcher: Object.keys(process.env) });
 const broken = behave.run;
-if (broken && command.join(" ").includes(broken.match ?? "") && (broken.times ?? 1e9) > 0) {
+if (broken?.skip && command.join(" ").includes(broken.match ?? "")) writeFileSync(behaveFile, JSON.stringify({ ...behave, run: { ...broken, skip: broken.skip - 1 } }));
+else if (broken && command.join(" ").includes(broken.match ?? "") && (broken.times ?? 1e9) > 0) {
   writeFileSync(behaveFile, JSON.stringify({ ...behave, run: { ...broken, times: (broken.times ?? 1e9) - 1 } }));
   console.error(broken.code === 23526 ? "silence-sandbox: wall: drive E:\\ cannot be closed (no access lists on it): unplug it" : "silence-sandbox: CreateProcessWithLogonW failed");
   process.exit(broken.code);
+}
+if (behave.answer && command.join(" ").includes(behave.answer.match)) {
+  console.log(behave.answer.text);
+  process.exit(0);
 }
 // The AI: a script of the test instead of claude.exe.
 if (/claude\.exe$/i.test(command[0]) && existsSync(dir("claude.mjs"))) command = [process.execPath, dir("claude.mjs"), ...command.slice(1)];

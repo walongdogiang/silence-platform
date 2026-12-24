@@ -99,6 +99,16 @@ describe("phoneJob", () => {
     expect(got.events[0]!.text).not.toContain("hunter2");
   });
 
+  it("sends until when a job waits and that it can go on, not what the core keeps for that (T-280.4)", () => {
+    const wait = { since: "2026-12-24T20:00:00.000Z", until: "2026-12-24T23:00:00.000Z", retry_at: "2026-12-24T23:01:00.000Z" };
+    const job = { ...rec, wait, paused: true, session: "5e55104e-0000-4000-8000-000000000001", worked_ms: 1, waited_ms: 2, restarts: 1, collected: true } as JobRecord;
+    const { goal: _g, summary: _s, checks: _c, result: _r, ...rest } = job;
+    for (const sent of [phoneJob({ job, events: [], watch: [] }).job, phoneSummary(rest as unknown as JobSummary)]) {
+      expect(sent).toMatchObject({ wait, paused: true });
+      expect(JSON.stringify(sent)).not.toMatch(/session|_ms|restarts|collected/);
+    }
+  });
+
   it("does the same for a line of the list", () => {
     const { goal: _g, summary: _s, checks: _c, result: _r, ...rest } = rec;
     expect(phoneSummary({ ...rest, checks: "passed", result: { ref: "r", commit: "c", finished: true, files: 2 } } as JobSummary)).toEqual({

@@ -76,7 +76,7 @@ describe("job.*", () => {
     const phone = new RpcClient(a);
     const heard: string[] = [];
     phone.onNotification((m) => heard.push(m));
-    for (const m of ["job.check", "job.start", "job.branch", "job.discard"]) await expect(phone.call(m, { workspace: root, id: "x", name: "n" }), m).rejects.toMatchObject({ code: -32011 });
+    for (const m of ["job.check", "job.start", "job.branch", "job.discard", "job.resume"]) await expect(phone.call(m, { workspace: root, id: "x", name: "n" }), m).rejects.toMatchObject({ code: -32011 });
     const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: `Use password=${secret}`, criteria: ["works"] });
 
     const list = await phone.call("job.list");
@@ -97,6 +97,23 @@ describe("job.*", () => {
     expect(await phone.call("job.stop", { id })).toEqual({ stopping: false });
     await vi.waitFor(() => expect(readFileSync(path.join(f.dataDir, "audit.jsonl"), "utf8")).toContain('"job.stop"'));
     expect(heard, "nothing is pushed over the socket").toEqual([]);
+  });
+
+  it("goes on with a paused job, and only with one (T-280.4)", async () => {
+    let out = true;
+    const { c, client, root } = core(true, [(t) => (t.write("a.txt", "two\n"), out ? { words: "Please run /login", error: "authentication_failed" } : done())]);
+    const [a, b] = memoryPair();
+    c.server.attach(b, { origin: "remote", allow: REMOTE_ALLOW });
+    const phone = new RpcClient(a);
+    const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: "g", criteria: ["c"] });
+    const job = async () => ((await phone.call("job.get", { id })) as { job: { state: string; paused?: true } }).job;
+    await vi.waitFor(async () => expect(await job()).toMatchObject({ state: "needs_you", reason: "auth", paused: true }), { timeout: 60_000, interval: 200 });
+    expect(JSON.stringify(await client.call("job.list")), "the core's own notes stay there").not.toMatch(/session|_ms|restarts|collected/);
+    await expect(client.call("job.start", { workspace: root, goal: "g", criteria: ["c"] })).rejects.toMatchObject({ data: { problems: [{ code: "busy" }] } });
+    out = false;
+    expect(await client.call("job.resume", { id })).toEqual({ ok: true });
+    await vi.waitFor(async () => expect((await job()).state).toBe("done"), { timeout: 60_000, interval: 200 });
+    await expect(client.call("job.resume", { id })).rejects.toThrow("cannot go on");
   });
 
   it("stops a running job for the phone", async () => {

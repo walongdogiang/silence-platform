@@ -5,7 +5,7 @@ import { DiffTable, TokenLine } from "../renderer/components/CodeView";
 import { JobStatus, Said } from "../renderer/components/jobs/parts";
 import { firstRows, parseGitPatch } from "../renderer/gitPatch";
 import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
-import { checksShown, jobHeadline, jobTime, longTime, readEvents } from "../renderer/jobs";
+import { checksShown, jobHeadline, jobTime, longTime, readEvents, waitText } from "../renderer/jobs";
 import type { JobCriterion, JobEvent, JobFileChange, JobWatchFile } from "../renderer/types";
 import type { ConnState, RemoteClient } from "./client";
 import type { PhoneJob, PhoneJobDiff, PhoneJobGet, PhoneJobSummary } from "./jobTypes";
@@ -126,6 +126,11 @@ function Running({ client, conn, job, events, reload }: { client: RemoteClient; 
   const { list } = readEvents(events);
   return (
     <>
+      {job.wait && (
+        <p className="note">
+          {waitText(job.wait, Date.now(), t)} {t("jobs.wait.note")}
+        </p>
+      )}
       <Stop client={client} conn={conn} id={job.id} reload={reload} />
       <Criteria criteria={job.criteria} />
       <h3>{t("jobs.running.recent")}</h3>
@@ -192,13 +197,14 @@ function Result({ client, job, events, watch }: { client: RemoteClient; job: Pho
           <Said text={job.detail} />
         </section>
       )}
-      {job.state === "needs_you" && <p className="muted">This job is over. On the computer, open it in Away jobs and choose Use as new job to add your answer or try again.</p>}
+      {job.paused && <p className="note">This job can go on: on the computer, open it in Away jobs and choose Continue. Until then no other job can start.</p>}
+      {job.state === "needs_you" && !job.paused && <p className="muted">This job is over. On the computer, open it in Away jobs and choose Use as new job to add your answer or try again.</p>}
       {job.detail && job.reason !== "question" && (
         <Fold title={t("jobs.detail")}>
           <Said text={job.detail} />
         </Fold>
       )}
-      {job.in_sandbox && <p className="note">Its files are still in the sandbox. 5ilence tries to take them out before the next job; Studio shows more.</p>}
+      {job.in_sandbox && !job.paused && <p className="note">Its files are still in the sandbox. 5ilence tries to take them out before the next job; Studio shows more.</p>}
       {result?.branch && (
         <p className="muted">
           Taken as the branch <TokenLine text={result.branch} />.

@@ -1,7 +1,7 @@
 // What the screens say about an away job (T-280.9). Pure, no React and no Studio window: the phone app shows the same
 // sentences (T-280.10).
 import type { MsgKey, T } from "./i18n";
-import type { JobChecks, JobEvent, JobReason, JobRecord, JobState, JobSummary } from "./types";
+import type { JobChecks, JobEvent, JobReason, JobRecord, JobState, JobSummary, JobWait } from "./types";
 
 export type JobTone = "running" | "ok" | "you" | "bad" | "quiet";
 
@@ -20,9 +20,15 @@ export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing">, t:
   return t(`jobs.state.${j.state}` as MsgKey);
 }
 
-/** The sentence on top of a job that is over. */
-export function jobHeadline(j: Pick<JobRecord, "state" | "reason" | "checks">, t: T): string {
-  if (j.state === "done") return t(j.checks?.state === "passed" ? "jobs.end.done" : "jobs.end.unchecked");
+/** It runs, but only waits for Claude's usage limit (T-280.4). */
+export const jobWaits = (j: Pick<JobSummary, "state" | "step">): boolean => j.state === "running" && j.step === "waiting";
+
+const PAUSED = ["quota", "auth", "core_stopped"] as const;
+
+/** The sentence on top of a job that is over, or paused. */
+export function jobHeadline(j: Pick<JobRecord, "state" | "reason" | "paused"> & { checks?: JobChecks | JobSummary["checks"] }, t: T): string {
+  if (j.paused) return t(`jobs.paused.${PAUSED.find((r) => r === j.reason) ?? "other"}`);
+  if (j.state === "done") return t((typeof j.checks === "string" ? j.checks : j.checks?.state) === "passed" ? "jobs.end.done" : "jobs.end.unchecked");
   return t(`jobs.end.${j.reason ?? ("internal" satisfies JobReason)}` as MsgKey);
 }
 
@@ -33,6 +39,28 @@ export function checksShown(c: JobChecks | undefined): "passed" | "failed" | "un
 }
 
 export const jobTime = (j: Pick<JobSummary, "created_at" | "ended_at">, now: number): number => Math.max(0, (j.ended_at ? Date.parse(j.ended_at) : now) - Date.parse(j.created_at));
+
+/** `03:10`, or `Sat 26 Dec, 03:10` on another day than `now`. */
+export function clockTime(iso: string, now: number): string {
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === new Date(now).toDateString() ? time : `${jobDay(iso)}, ${time}`;
+}
+
+/** `Sat 26 Dec` (`en-GB` alone puts a comma after the day of the week, or not, by its version). */
+export function jobDay(iso: string): string {
+  const at = new Date(iso);
+  return `${at.toLocaleDateString("en-GB", { weekday: "short" })} ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+}
+
+/** What a waiting job waits for, and until when. */
+export function waitText(w: JobWait, now: number, t: T): string {
+  const retry = clockTime(w.retry_at, now);
+  if (!w.until) return t("jobs.wait.unknown", { retry });
+  const time = clockTime(w.until, now);
+  // Later than the job may wait: it will not go on then.
+  return Date.parse(w.retry_at) < Date.parse(w.until) ? t("jobs.wait.late", { time, retry }) : t("jobs.wait.until", { time });
+}
 
 /** `45s`, `12m`, `1h 05m`. */
 export function longTime(ms: number): string {

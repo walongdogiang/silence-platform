@@ -1,9 +1,10 @@
-// Two real away jobs in a row: the installed sandbox, the real Claude (uses the subscription), the real proxy. Needs the
+// Real away jobs in a row: the installed sandbox, the real Claude (uses the subscription), the real proxy. Needs the
 // sandbox installed and Claude signed in inside it; no Studio may be running a job.
 //   SILENCE_LIVE_JOB=1 pnpm exec vitest run job.live                 (packages/core, ~10 minutes)
-//   SILENCE_LIVE_JOB=small|repo                                      only one of the two
+//   SILENCE_LIVE_JOB=small|repo|cut                                  only one of them
 // `repo` works on a copy of this repository with its own CLAUDE.md, hooks and the user's ~/.silence checks: rules that
-// tell the AI to wait for an approval must not stop an away job. Times and refused commands go to `<temp>/job-live-*.json`.
+// tell the AI to wait for an approval must not stop an away job. `cut` (T-280.4, ~2 minutes with Haiku) loses its core in the
+// middle of a command and goes on in a second one. Times and refused commands go to `<temp>/job-live-*.json`.
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,8 +48,53 @@ async function leftInside(): Promise<string[]> {
   return r.stdout.toString("utf8").trim().split("\n").filter((l) => !/^[0-9a-f]{16}$/.test(l)); // the temp folder of this very command
 }
 
+/** What may not be there: all but the sign-ins and the settings every job starts with. */
+const unexpected = (left: string[]) => left.filter((f) => !/\.credentials\.json$|auth\.json$|antigravity-oauth-token|\.curlrc$|\.gitconfig$/.test(f));
+const only = (name: string) => live !== name && ["small", "repo", "cut"].includes(live);
+
 describe.skipIf(!live)("an away job (live)", () => {
-  it.skipIf(live === "repo")("does a small job and leaves nothing for the next one", { timeout: 15 * 60_000 }, async () => {
+  it.skipIf(only("cut"))("goes on after a restart in the conversation it had", { timeout: 15 * 60_000 }, async () => {
+    const root = repoWith({ "readme.txt": "Two words.\n" });
+    const dataDir = path.join(base, "core-cut");
+    const approvals = new RepoApprovals(dataDir);
+    await approvals.approve(root, (await scanRepoConfig(root)).hash);
+    const core = () => new Jobs({ dataDir, home: path.join(base, "home"), approvals, audit: new AuditLog(dataDir), claudeDir: path.join(base, "no-claude") });
+    const first = core();
+    const { id } = await first.start({
+      workspace: root,
+      model: "haiku",
+      goal: 'Do exactly these steps in this order, one command at a time. 1) Write the file one.txt with the text "amber". 2) Run this command in the foreground and wait for it: node -e "setTimeout(() => {}, 45000)". 3) Write the file two.txt with the text "violet". Never repeat step 1 or 2.',
+      criteria: ["one.txt and two.txt are there with these texts"],
+    });
+    const events = async (j: Jobs) => (await j.get(id)).events;
+    while (!(await events(first)).some((e) => e.kind === "tool" && e.text.includes("45000"))) {
+      if (!first.running) throw new Error(`it ended before: ${JSON.stringify((await first.get(id)).job)}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+    await first.shutdown();
+
+    const second = core();
+    expect(second.list()[0]).toMatchObject({ id, state: "running" });
+    await second.recover();
+    // What was there came out before anything else.
+    while (second.running && !(await second.get(id)).job.result) await new Promise((r) => setTimeout(r, 200));
+    expect((await second.get(id)).job.result?.files.map((f) => f.path)).toEqual(["one.txt"]);
+    while (second.running) await new Promise((r) => setTimeout(r, 500));
+    const { job: j } = await second.get(id);
+    writeFileSync(path.join(os.tmpdir(), "job-live-cut.json"), JSON.stringify({ ...j, events: (await events(second)).map((e) => `${e.ts} ${e.kind}: ${e.text.slice(0, 600)}`) }, null, 2));
+    expect(j).toMatchObject({ state: "done", restarts: 1, in_sandbox: false, result: { finished: true } });
+    // Only the conversation knew the second word: the message after the restart does not name it.
+    expect(git(root, "show", `refs/silence/jobs/${id}:two.txt`)).toBe("violet");
+    expect(git(root, "show", `refs/silence/jobs/${id}:one.txt`)).toBe("amber");
+    expect((await events(second)).some((e) => e.text.includes("a new one goes on")), "the same conversation").toBe(false);
+    expect(unexpected(await leftInside())).toEqual([]);
+    await second.discard(id);
+    expect(git(root, "for-each-ref", "refs/silence")).toBe("");
+    await second.shutdown();
+  });
+
+  it.skipIf(only("small"))("does a small job and leaves nothing for the next one", { timeout: 15 * 60_000 }, async () => {
     const root = repoWith({
       "package.json": '{ "name": "small", "type": "module", "scripts": { "test": "node --test" } }\n',
       "src/slug.js": "export function slug(text) {\n  return text.toLowerCase();\n}\n",
@@ -63,11 +109,10 @@ describe.skipIf(!live)("an away job (live)", () => {
     expect(j).toMatchObject({ state: "done", checks: { state: "passed" }, result: { finished: true }, in_sandbox: false });
     expect(git(root, "log", "-1", "--format=%P", `refs/silence/jobs/${id}`)).toBe(git(root, "rev-parse", "HEAD"));
     // Claude itself writes settings and transcripts into its home while it works: all of it has to be gone.
-    const left = await leftInside();
-    expect(left.filter((f) => !/\.credentials\.json$|auth\.json$|antigravity-oauth-token|\.curlrc$|\.gitconfig$/.test(f))).toEqual([]);
+    expect(unexpected(await leftInside())).toEqual([]);
   });
 
-  it.skipIf(live === "small")("works in a repository whose rules tell the AI to wait for the user", { timeout: 45 * 60_000 }, async () => {
+  it.skipIf(only("repo"))("works in a repository whose rules tell the AI to wait for the user", { timeout: 45 * 60_000 }, async () => {
     const here = fileURLToPath(new URL("../../../../", import.meta.url));
     const root = path.join(base, "5ilence"); // the name ~/.silence/projects knows
     git(base, "clone", "-q", "--no-hardlinks", here, root);

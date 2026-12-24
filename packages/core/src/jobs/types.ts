@@ -4,7 +4,7 @@ import type { FileChange } from "./repo.js";
 
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
-export type JobStep = "preparing" | "copying" | "working" | "checking" | "collecting" | "cleaning";
+export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checking" | "collecting" | "cleaning";
 
 /** Why a job ended without being done, or could not start. */
 export type JobReason =
@@ -15,6 +15,7 @@ export type JobReason =
   | "not_deliverable" // it left something git cannot take
   | "checks_failed"
   | "time"
+  | "disk"
   | "quota"
   | "auth"
   | "ai_failed"
@@ -56,7 +57,33 @@ export interface JobResult {
   branch?: string;
 }
 
-export interface JobRecord {
+/** Claude's usage limit is reached and the job waits for it (`step: "waiting"`, T-280.4). */
+export interface JobWait {
+  since: string;
+  /** When Claude says the limit is back. */
+  until?: string;
+  /** When 5ilence tries again. */
+  retry_at: string;
+}
+
+/** What the core keeps to take a job up again (T-280.4). The phone does not get it. */
+interface JobMemory {
+  /** Claude's conversation, in the sandbox home. */
+  session?: string;
+  /** Time the AI and the checks used, and time spent waiting for the usage limit, over all restarts. */
+  worked_ms?: number;
+  waited_ms?: number;
+  /** Restarts of the core it went on after by itself. */
+  restarts?: number;
+  /** How it ends, known while its files are still being collected: cut off there, it does not go on. */
+  ending?: { state: Exclude<JobState, "running">; reason?: JobReason; detail?: string; paused?: true };
+  /** The files of a paused job are in its result already. */
+  collected?: true;
+  /** The sandbox could not be emptied after it. */
+  uncleaned?: true;
+}
+
+export interface JobRecord extends JobMemory {
   v: 1;
   id: string;
   /** Top folder of the user's checkout. */
@@ -76,6 +103,9 @@ export interface JobRecord {
   /** The repository `root` belongs to, which outlives a worktree. */
   git_dir?: string;
   reason?: JobReason;
+  wait?: JobWait;
+  /** A `needs_you` job that can go on (`job.resume`). Its files and conversation keep the sandbox: no other job starts. */
+  paused?: true;
   /** More on `reason`: the question, the parts of the wall, git's words. */
   detail?: string;
   /** The AI's last words, without its report block. */
@@ -93,11 +123,13 @@ export interface JobRecord {
 }
 
 /** A job in a list and in `job.changed`. */
-export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & {
+export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result" | keyof JobMemory> & {
   checks?: JobChecks["state"];
   result?: Pick<JobResult, "ref" | "commit" | "finished"> & { files: number };
   /** The core is taking its files out of the sandbox right now. */
   rescuing?: boolean;
+  /** When the core removes the job and its result by itself. */
+  expires_at?: string;
 };
 
 export interface JobEvent {
@@ -135,6 +167,6 @@ export interface JobCheck {
   uncommitted: number;
   /** Where the check commands come from. */
   checks: "user" | "repo" | "none";
-  /** The job that is running, or whose files are still in the sandbox. */
+  /** The job that is running, or a paused one that keeps the sandbox. */
   job?: string;
 }

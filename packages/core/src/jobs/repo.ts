@@ -94,13 +94,14 @@ export async function fileAt(procs: Procs, root: string, commit: string, file: s
   return r.code === 0 ? r.stdout.toString("utf8") : null;
 }
 
-/** Runs in Git Bash behind the wall. `$1` = the starting commit. */
+/** Runs in Git Bash behind the wall. `$1` = the starting commit, `$3` = the job. */
 const ENTER = [
   "set -e",
   "mkdir job",
   "cat > job/in.bundle",
   "git init -q -b work job/repo",
   "cd job/repo",
+  'echo "$3" > .git/5ilence-job',
   'git config core.autocrlf "$2"',
   "git config user.name 5ilence",
   "git config user.email job@5ilence.local",
@@ -115,8 +116,11 @@ const ENTER = [
 const LEAVE = [
   "set -e",
   "cd job/repo",
+  // A paused job keeps its folder for days (T-280.4): never take one job's files for another's. `$3`: a job of a version that did not write its name.
+  'if [ "$(cat .git/5ilence-job 2>/dev/null)" != "$2" ] && { [ -e .git/5ilence-job ] || [ -z "$3" ]; }; then echo "the sandbox does not hold the files of this job" >&2; exit 1; fi',
   'export GIT_INDEX_FILE="$PWD/../out.idx"',
-  'rm -f "$GIT_INDEX_FILE"',
+  // Locks too: git killed in the middle of an earlier checkpoint leaves them, and no later one would work.
+  `rm -f "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.lock" .git/${OUT_REF}.lock`,
   'git read-tree "$1"',
   "git -c core.hooksPath=/dev/null -c core.fsmonitor=false add -A",
   "t=$(git write-tree)",
@@ -138,8 +142,14 @@ export class JobRepo {
     readonly root: string,
     /** The commit the job starts from; empty until `enter`. */
     public base = "",
+    /** It may be from before its folder in the sandbox had a name. */
+    private readonly unnamed = false,
   ) {
     this.work = path.join(dir, "work.git");
+  }
+
+  private get id(): string {
+    return path.basename(this.dir);
   }
 
   private async git(repo: string, args: string[], o: Parameters<Procs["git"]>[2] = {}): Promise<string> {
@@ -161,7 +171,7 @@ export class JobRepo {
       await this.git(this.dir, ["init", "-q", "--bare", this.work]);
       await this.git(this.work, [...FETCH, file, "HEAD:refs/heads/base"], { timeoutMs: LONG });
       const crlf = text(await this.procs.git(this.root, ["config", "--get", "core.autocrlf"])) || "false";
-      const r = await this.sandbox.run([this.sandbox.bash, "-c", ENTER, "enter", base, crlf], { timeoutMs: LONG, input: () => createReadStream(file) });
+      const r = await this.sandbox.run([this.sandbox.bash, "-c", ENTER, "enter", base, crlf, this.id], { timeoutMs: LONG, input: () => createReadStream(file) });
       if (r.code !== 0 || text(r).split("\n").at(-1) !== base) throw new RepoError("git_failed", `the copy in the sandbox failed: ${why(r)}`);
     } finally {
       await rm(file, { force: true });
@@ -173,11 +183,12 @@ export class JobRepo {
    * something that cannot be delivered, the message says what.
    */
   async checkpoint(): Promise<Checkpoint> {
-    const r = await this.sandbox.run([this.sandbox.bash, "-c", LEAVE, "leave", this.base], { timeoutMs: OUT_MS, maxBytes: BIG, serve: true, env: AUTHOR });
+    const r = await this.sandbox.run([this.sandbox.bash, "-c", LEAVE, "leave", this.base, this.id, this.unnamed ? "old" : ""], { timeoutMs: OUT_MS, maxBytes: BIG, serve: true, env: AUTHOR });
     if (r.tooBig) throw new RepoError("rejected", "the changes are larger than 200 MB. Remove build output or data files from the folder, or list them in .gitignore.");
     if (r.code !== 0) throw new RepoError("rejected", `git could not collect the changes in this folder: ${why(r)}`);
     const file = path.join(this.dir, "out.bundle");
     const ref = `refs/heads/out-${++this.round}`;
+    await unlock(this.work, ref);
     try {
       await writeFile(file, r.stdout);
       const heads = await this.procs.git(this.work, ["bundle", "list-heads", file]);
@@ -223,16 +234,31 @@ export class JobRepo {
       input: Buffer.from(message),
       env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email },
     });
+    await unlock(this.work, "refs/heads/final");
+    await unlock(path.resolve(this.root, await this.git(this.root, ["rev-parse", "--git-common-dir"])), ref);
     await this.git(this.work, ["update-ref", "refs/heads/final", commit]);
     await this.git(this.root, [...QUIET, ...FETCH, this.work, `+refs/heads/final:${ref}`], { timeoutMs: LONG });
     if ((await this.git(this.root, ["rev-parse", "--verify", ref])) !== commit) throw new RepoError("git_failed", "the result did not arrive in the repository");
     return commit;
   }
 
+  /** Take back an unfinished result: the AI undid what was in it. */
+  async withdraw(id: string): Promise<void> {
+    await dropResult(this.procs, this.root, id);
+  }
+
   /** The core's own copy is not needed any more. */
   async forget(): Promise<void> {
     await rm(this.work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
+}
+
+/**
+ * Git that was killed while it wrote this ref left its lock, and would refuse the ref for ever. Only for refs nobody else
+ * writes: the core that holds the sandbox is the only one at them.
+ */
+async function unlock(gitDir: string, ref: string): Promise<void> {
+  await rm(path.join(gitDir, `${ref}.lock`), { force: true });
 }
 
 /** What changed between two commits, with line counts, and which entries are repositories of their own. Never runs a filter or a converter on the files. */

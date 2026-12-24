@@ -229,17 +229,18 @@ export type AccountsLoginEvent = { cli: CliId; login_id: string } & (
 
 // ---- Away jobs (T-280.9): copies of the `Job*` types of `packages/protocol`, explained there ----
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
-export type JobStep = "preparing" | "copying" | "working" | "checking" | "collecting" | "cleaning";
-export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "quota" | "auth" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
+export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checking" | "collecting" | "cleaning";
+export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "disk" | "quota" | "auth" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
 export type JobCriterion = { text: string; met: boolean; note?: string };
 export type JobFileChange = { path: string; change: "added" | "modified" | "deleted"; added: number; removed: number; kind?: "symlink" | "mode" };
 export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; stale?: boolean };
 export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string };
+export type JobWait = { since: string; until?: string; retry_at: string };
 export type JobRecord = {
   id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string;
-  reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; refused: number;
+  reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; wait?: JobWait; paused?: true; refused: number;
 };
-export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; rescuing?: boolean };
+export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; rescuing?: boolean; expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
 export type JobProblem = { code: string; message: string };
 export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };

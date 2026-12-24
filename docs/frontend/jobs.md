@@ -1,5 +1,5 @@
 ---
-description: Trang Away jobs (T-280.9) — giao việc vắng mặt, xem tiến độ, dừng, đọc kết quả theo từng file, lấy về bằng nhánh, bỏ việc; giữ máy thức, câu hỏi khi thoát.
+description: Trang Away jobs (T-280.9) — giao việc vắng mặt, xem tiến độ, chờ hạn mức, làm tiếp việc tạm dừng, dừng, đọc kết quả theo từng file, lấy về bằng nhánh, bỏ việc; giữ máy thức, câu hỏi khi thoát.
 type: spec
 code:
   - apps/studio/src/renderer/components/jobs
@@ -22,14 +22,28 @@ Việc vắng mặt là gì, chạy thế nào, an toàn ra sao: [security/permi
 ## Giao việc (`JobForm.tsx`)
 
 - Dự án = thư mục đang mở, ghi rõ tên và đường dẫn. Goal, 1–5 tiêu chí (Enter thêm dòng), model và effort của Claude. Bản nháp giữ **theo thư mục** trong lúc Studio chạy, không theo sang dự án khác.
-- `job.check` chạy khi mở form, khi cửa sổ được focus lại, sau lần giao bị từ chối, và mỗi 5 giây khi đang bận vì việc khác. Kết quả nằm **trên** ô Goal: lý do chưa giao được, số file chưa commit ở lại, dự án không có lệnh kiểm.
+- `job.check` chạy khi mở form, khi cửa sổ được focus lại, sau lần giao bị từ chối, và mỗi 5 giây khi đang bận vì việc khác. Bận vì một việc tạm dừng thì có **Show that job**. Kết quả nằm **trên** ô Goal: lý do chưa giao được, số file chưa commit ở lại, dự án không có lệnh kiểm.
 - `job.start` chỉ trả lời khi việc đã chạy, có thể vài phút (cứu file của việc cũ): trạng thái "Starting…" nằm ở `useJobs` trong App nên rời trang vẫn còn.
 
 ## Đang chạy
 
-Tên bước, thời gian, tiêu chí theo lần báo cuối của AI, 6 hoạt động gần nhất. Lõi chỉ báo `job.changed` khi đổi bước hay hết một lượt, nên trang hỏi `job.get` mỗi 3 giây khi đang hiện. Không vẽ thanh tiến độ: các bước quay lại khi kiểm đỏ. **Stop…** hỏi xác nhận; việc dừng không chạy tiếp được, phần đã làm thành kết quả chưa xong.
+Tên bước, giao từ lúc nào ("started 1h 05m ago", tính cả lúc chờ), tiêu chí theo lần báo cuối của AI, 6 hoạt động gần nhất. Lõi chỉ báo `job.changed` khi đổi bước hay hết một lượt, nên trang hỏi `job.get` mỗi 3 giây khi đang hiện. Không vẽ thanh tiến độ: các bước quay lại khi kiểm đỏ. **Stop…** hỏi xác nhận; việc dừng không chạy tiếp được, phần đã làm thành kết quả chưa xong.
+
+**Hết hạn mức của Claude** (T-280.4): việc vẫn là đang chạy, trạng thái **Usage limit reached** với biểu tượng đứng yên. Khung vàng nói giờ hạn mức có lại, hoặc giờ 5ilence thử lại khi Claude không báo (`jobs.ts` → `waitText`; khác ngày thì có thêm ngày). Hạn mức có lại muộn hơn 8 giờ được chờ thì nói cả hai giờ, vì 5ilence vẫn thử mỗi giờ.
+
+## Việc tạm dừng (T-280.4)
+
+`needs_you` kèm `paused`: hạn mức không có lại sau 8 giờ chờ, hết đăng nhập Claude trong sandbox, lõi khởi động lại lần hai, hoặc không mở lại được hội thoại. File và hội thoại còn trong sandbox nên việc khác chưa giao được.
+
+- Khung trên cùng: vì sao dừng, và làm tiếp được. Dưới nó là phần đã làm được, như một kết quả chưa xong.
+- **Continue** (`job.resume`): làm tiếp trong đúng hội thoại cũ; hạn 8 giờ chờ và lần tự làm tiếp tính lại từ đầu, 4 giờ làm thì không. Hết đăng nhập thì phải đăng nhập lại trong sandbox trước; chưa có nút, chạy `node native/sandbox/trial/cli.mjs claude auth login` (T-286).
+- **End…** (`job.stop`): không làm tiếp nữa, giữ kết quả chưa xong, trả sandbox cho việc khác. **Discard…** bỏ hết. **Create branch…** lấy phần đã làm.
+- Không có **Use as new job**: việc mới chưa chạy được. Đang gọi thì các nút mờ ("Continuing…", "Ending…").
+- Việc làm tiếp rồi lại kết thúc thì được coi là chưa xem (`useJobs.ts`).
 
 ## Kết quả (`JobDetail.tsx`)
+
+Việc đã kết thúc tự bị xoá cùng kết quả sau 14 ngày; đầu trang ghi "removed on …" (`expires_at`). Nhánh đã tạo thì ở lại.
 
 Thứ tự: câu kết luận (mỗi `reason` một câu, `jobs.ts` → `jobHeadline`) → câu hỏi của AI nếu có → **Read these files first** (`watch` của `job.get`) → tiêu chí *AI says* cạnh kiểm *5ilence ran* → từng file → lời AI và hoạt động (gập).
 
@@ -43,8 +57,8 @@ Thứ tự: câu kết luận (mỗi `reason` một câu, `jobs.ts` → `jobHead
 
 ## Phần ở main
 
-- **Giữ máy thức** (`jobWatch.ts`): một `powerSaveBlocker` riêng từ lúc có việc chạy tới lúc hết, không theo tuỳ chọn "Keep the computer awake" (tuỳ chọn đó cho chat) và không cần trang đang mở. Màn hình vẫn tắt được.
-- **Thoát** (`tray.ts` → `quitPrompt`): `session.running` trả `{ count, jobs }`; câu hỏi gọi việc là "an away job" và nói phần đã làm được lấy ra ở lần mở sau, việc không tự chạy tiếp.
+- **Giữ máy thức** (`jobWatch.ts`): một `powerSaveBlocker` riêng từ lúc có việc chạy tới lúc hết, kể cả lúc chờ hạn mức (việc tạm dừng thì không), không theo tuỳ chọn "Keep the computer awake" (tuỳ chọn đó cho chat) và không cần trang đang mở. Màn hình vẫn tắt được.
+- **Thoát** (`tray.ts` → `quitPrompt`): `session.running` trả `{ count, jobs }`; câu hỏi gọi việc là "an away job" và nói việc tự làm tiếp ở lần mở 5ilence sau; đã bị cắt một lần rồi thì lần sau nó chờ user.
 - Việc kết thúc khi cửa sổ không ở trước: thông báo desktop như "agent xong", theo tuỳ chọn thông báo.
 
 ## Kiểm

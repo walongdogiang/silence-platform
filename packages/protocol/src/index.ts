@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.29";
+export const PROTOCOL_VERSION = "0.1.30";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -590,9 +590,10 @@ export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switch
 
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
-export type JobStep = "preparing" | "copying" | "working" | "checking" | "collecting" | "cleaning";
-/** Why a job is over without being done. `question`: `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. */
-export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "quota" | "auth" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
+/** `waiting`: for Claude's usage limit (`JobRecord.wait`); the job still runs. */
+export type JobStep = "preparing" | "copying" | "working" | "waiting" | "checking" | "collecting" | "cleaning";
+/** Why a job is over without being done, or paused. `question`: `detail` is the AI's question; `wall`, `sandbox`: `detail` names the parts. */
+export type JobReason = "question" | "no_report" | "too_many_rounds" | "nothing_changed" | "not_deliverable" | "checks_failed" | "time" | "disk" | "quota" | "auth" | "ai_failed" | "wall" | "sandbox" | "repository" | "user" | "core_stopped" | "internal";
 /** `met` is what the AI says; `JobChecks` is what the core saw. */
 export type JobCriterion = { text: string; met: boolean; note?: string };
 /** `symlink`: it is or was a link to somewhere else. `mode`: only its permissions differ. */
@@ -601,12 +602,17 @@ export type JobFileChange = { path: string; change: "added" | "modified" | "dele
 export type JobChecks = { state: "passed" | "failed" | "unchecked"; results: Array<{ command: string; ok: boolean; exit_code?: number | null; ms: number; output: string }>; changed: string[]; tree?: string; stale?: boolean };
 /** One commit on `base` at `refs/silence/jobs/<id>` of the user's repository, on no branch until `job.branch` (`branch`). `ignored`: ignored files the checks may have used besides `node_modules`. */
 export type JobResult = { ref: string; commit: string; files: JobFileChange[]; finished: boolean; ignored: string[]; branch?: string };
-/** `in_sandbox`: its files could not be taken out yet; the next job tries again, `job.discard { leftovers_only: true }` lets go of them. */
+/** `until`: when Claude says its limit is back; `retry_at`: when 5ilence tries again (every hour when it does not say). ISO times. */
+export type JobWait = { since: string; until?: string; retry_at: string };
+/**
+ * `in_sandbox`: its files could not be taken out yet; the next job tries again, `job.discard { leftovers_only: true }` lets go of them.
+ * `paused` (0.1.30, always with `needs_you` and `in_sandbox`): the job can go on with `job.resume`; until then it keeps the sandbox and no other job starts.
+ */
 export type JobRecord = {
   v: 1; id: string; root: string; project: string; title: string; goal: string; criteria: JobCriterion[]; model?: string; effort?: string; state: JobState; step: JobStep; created_at: string; ended_at?: string; base?: string; git_dir?: string;
-  reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; account?: string; refused: number; usage: { input: number; output: number; usd: number };
+  reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; wait?: JobWait; paused?: true; account?: string; refused: number; usage: { input: number; output: number; usd: number };
 };
-export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; /** Its files are being taken out of the sandbox right now. */ rescuing?: boolean };
+export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; /** Its files are being taken out of the sandbox right now. */ rescuing?: boolean; /** When the core removes the job and its result by itself. */ expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
 export type JobProblemCode = "sandbox_missing" | "sandbox_broken" | "git_missing" | "node_missing" | "not_git" | "no_commit" | "shallow" | "partial" | "submodules" | "lfs" | "git_failed" | "config_unapproved" | "config_changed" | "verify_broken" | "busy" | "work_kept";
 export type JobProblem = { code: JobProblemCode; message: string };
@@ -627,8 +633,10 @@ export type JobDiffResult = { diff: string } | { too_big: true };
 /** `job.branch { id, name }`: a new branch at the result's commit; refuses a name that is taken, checks nothing out. */
 export type JobBranchParams = { id: string; name: string };
 export type JobBranchResult = { branch: string };
-/** `job.stop { id }`: its files so far still come out. */
+/** `job.stop { id }`: its files so far still come out. A paused job ends with it: `stopped`, and the sandbox is free. */
 export type JobStopResult = { stopping: boolean };
+/** `job.resume { id }` (0.1.30): go on with a paused job in the same conversation. Refused: error with `data.problems`. */
+export type JobResumeResult = { ok: true };
 export type JobDiscardParams = { id: string; leftovers_only?: boolean };
 /** `kept_ref`: the project's folder is not there any more, so the result stays in its repository under this ref. */
 export type JobDiscardResult = { ok: true; kept_ref?: string };
@@ -637,10 +645,10 @@ export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; go
 // ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
 // Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.
 
-export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing"> & { result?: { finished: boolean; files: number } };
+export type PhoneJobSummary = Pick<JobSummary, "id" | "project" | "title" | "state" | "step" | "reason" | "created_at" | "ended_at" | "checks" | "in_sandbox" | "rescuing" | "wait" | "paused"> & { result?: { finished: boolean; files: number } };
 export type PhoneJobListResult = { jobs: PhoneJobSummary[] };
 /** `result.files`: the first 300 of `total`; the place in the list is the `index` of `job.diff`. */
-export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch"> & { total: number } };
+export type PhoneJob = Pick<JobRecord, "id" | "project" | "title" | "goal" | "criteria" | "model" | "effort" | "state" | "step" | "reason" | "detail" | "summary" | "created_at" | "ended_at" | "in_sandbox" | "refused" | "wait" | "paused"> & { checks?: Pick<JobChecks, "state" | "stale" | "results" | "changed">; result?: Pick<JobResult, "finished" | "files" | "ignored" | "branch"> & { total: number } };
 /** `events`: the last 40, each cut at 1000 characters. */
 export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobWatchFile[] };
 /** `masked`: something in it is hidden, line for line. `secret_file`: a file such as `.env`, whose changes stay on the computer. */

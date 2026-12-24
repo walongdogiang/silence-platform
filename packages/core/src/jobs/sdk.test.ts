@@ -41,13 +41,13 @@ process.stdin.on("end", () => process.exit(0));
 `;
 
 describe("the real SDK", () => {
-  const start = async (behave: Record<string, unknown> = {}) => {
+  const start = async (behave: Record<string, unknown> = {}, resume?: string) => {
     const f = fakeSandbox();
     f.behave(behave);
     mkdirSync(f.sandbox.repo, { recursive: true });
     writeFileSync(path.join(f.root, "claude.mjs"), SCRIPT);
     const seen = watch();
-    const ai = openClaude({ sandbox: f.sandbox, sessionId: "j", env: { HTTPS_PROXY: "x" }, hooks: { decide: async () => ({ action: "allow" }), emit: () => {} }, systemAppend: "RULES", stopped: () => false });
+    const ai = openClaude({ sandbox: f.sandbox, sessionId: "j", env: { HTTPS_PROXY: "x" }, hooks: { decide: async () => ({ action: "allow" }), emit: () => {} }, systemAppend: "RULES", stopped: () => false, ...(resume ? { resume } : {}) });
     return { f, seen, ai };
   };
 
@@ -60,10 +60,26 @@ describe("the real SDK", () => {
     const run = f.calls().find((c) => c.what === "run")!;
     expect(run.command![0]).toBe(path.join(f.sandbox.tools, "claude", "claude.exe"));
     expect(run.command).toContain("--strict-mcp-config");
+    expect(run.command).not.toContain("--resume");
     expect(run).toMatchObject({ serve: true, cwd: f.sandbox.repo, env: { HTTPS_PROXY: "x", DISABLE_AUTOUPDATER: "1" } });
     expect(Object.keys(run.env!).filter((k) => /KEY|TOKEN|PATH$/i.test(k) && k !== "CLAUDE_CODE_GIT_BASH_PATH")).toEqual([]);
     await claude.handle.close();
     f.procs.killAll();
+  });
+
+  it("goes on in a conversation of the sandbox by its id alone (T-280.4)", async () => {
+    const id = "5e55104e-0000-4000-8000-000000000001";
+    const { f, seen, ai } = await start({}, id);
+    const claude = await ai;
+    const { command } = f.calls().find((c) => c.what === "run")!;
+    expect(command![command!.indexOf("--resume") + 1]).toBe(id);
+    expect(seen).toHaveLength(1);
+    await claude.handle.close();
+    f.procs.killAll();
+    // The id was said inside the sandbox: it must not become another option.
+    const odd = await start({}, "--dangerously-skip-permissions");
+    await expect(odd.ai).rejects.toThrow("not a conversation");
+    expect(odd.seen).toEqual([]);
   });
 
   it("does not fall back to another way when the wall is not whole", async () => {

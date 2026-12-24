@@ -1,18 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "./i18n";
-import { branchName, checksShown, jobHeadline, jobStatus, longTime, readEvents, unseenJobs } from "./jobs";
+import { branchName, checksShown, clockTime, jobHeadline, jobStatus, longTime, readEvents, unseenJobs, waitText } from "./jobs";
 import type { JobReason, JobSummary } from "./types";
 
 const t = translator("en");
-const REASONS: JobReason[] = ["question", "no_report", "too_many_rounds", "nothing_changed", "not_deliverable", "checks_failed", "time", "quota", "auth", "ai_failed", "wall", "sandbox", "repository", "user", "core_stopped", "internal"];
+const REASONS: JobReason[] = ["question", "no_report", "too_many_rounds", "nothing_changed", "not_deliverable", "checks_failed", "time", "disk", "quota", "auth", "ai_failed", "wall", "sandbox", "repository", "user", "core_stopped", "internal"];
 
 describe("what a job says", () => {
   it("has a sentence of its own for every reason and step", () => {
     const said = REASONS.map((reason) => jobHeadline({ state: "needs_you", reason }, t));
     expect(new Set(said).size).toBe(REASONS.length);
     for (const s of said) expect(s).toMatch(/^[A-Z5].+\.$/);
-    for (const step of ["preparing", "copying", "working", "checking", "collecting", "cleaning"] as const) expect(jobStatus({ state: "running", step }, t)).not.toContain("jobs.");
+    for (const step of ["preparing", "copying", "working", "waiting", "checking", "collecting", "cleaning"] as const) expect(jobStatus({ state: "running", step }, t)).not.toContain("jobs.");
     for (const state of ["done", "needs_you", "stopped", "failed", "interrupted"] as const) expect(jobStatus({ state, step: "cleaning" }, t)).not.toContain("jobs.");
+  });
+
+  it("tells a paused job from one that is over (T-280.4)", () => {
+    const said = (["quota", "auth", "core_stopped", "wall"] as const).map((reason) => jobHeadline({ state: "needs_you", reason, paused: true }, t));
+    expect(new Set(said).size).toBe(4);
+    for (const s of said) expect(s).not.toMatch(/ended|jobs\./);
+    expect(jobHeadline({ state: "needs_you", reason: "internal", paused: true }, t)).toBe(jobHeadline({ state: "needs_you", reason: "wall", paused: true }, t));
+  });
+
+  it("says until when a job waits (T-280.4)", () => {
+    const at = (h: number, m = 0) => new Date(2026, 11, 24, h, m).toISOString();
+    const now = Date.parse(at(20));
+    expect(clockTime(at(21, 5), now)).toBe("21:05");
+    expect(clockTime(at(27, 5), now)).toMatch(/^Fri 25 Dec, 03:05$/);
+    const known = waitText({ since: at(20), until: at(23), retry_at: at(23, 1) }, now, t);
+    expect(known).toContain("back at 23:00");
+    expect(known).not.toContain("23:01");
+    const late = waitText({ since: at(20), until: at(60), retry_at: at(21) }, now, t);
+    expect(late).toMatch(/until Sat 26 Dec, 12:00.*tries again at 21:00/);
+    expect(late, "it will not").not.toContain("goes on by itself");
+    expect(waitText({ since: at(20), retry_at: at(21) }, now, t)).toMatch(/did not say.*tries again at 21:00/);
   });
 
   it("never calls an unchecked result checked", () => {
