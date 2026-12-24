@@ -1,6 +1,6 @@
 import type { MsgKey, T } from "./i18n";
 import type { ChatLine, Perm } from "./models";
-import type { PermAnswer, PermissionRisk, RiskLevel } from "./types";
+import type { PermAnswer, PermissionRisk, PermissionRule, RiskLevel } from "./types";
 
 /**
  * Permission modes (docs/security/permissions.md), Auto first (the default). Code names are the TS
@@ -33,6 +33,24 @@ export function alwaysAllowText(rule: string, t: T): string {
   if ((m = rule.match(/^\w+\((.+):\*\)$/))) return t("perm.always.cmdPrefix", { cmd: m[1]! });
   if ((m = rule.match(/^\w+\((.+)\)$/))) return t("perm.always.cmd", { cmd: m[1]! });
   return t("perm.always.cmd", { cmd: rule }); // a repo verify command: the exact command line
+}
+
+const RULE_FILE: Record<PermissionRule["source"], MsgKey> = {
+  user: "perm.rule.file.user",
+  project: "perm.rule.file.project",
+  repo: "perm.rule.file.repo",
+  "claude-user": "perm.rule.file.claudeUser",
+  "claude-local": "perm.rule.file.claudeLocal",
+};
+
+/**
+ * The sentence for a card that a rule asks for (T-297), split where the rule's text goes: the card draws that
+ * text as code, since a repo may have written it. It names the file, never "your rule": the repo may own the file.
+ */
+export function ruleWhy(rule: PermissionRule, t: T): [before: string, after: string] {
+  const sentence = t(rule.unsure ? "perm.rule.unsure" : "perm.rule.ask", { kind: rule.behavior, file: t(RULE_FILE[rule.source]) });
+  const [before = "", after = ""] = sentence.split("{rule}");
+  return [before, after];
 }
 
 /** How the TS core card is drawn: one line (C) or the full card (B). */

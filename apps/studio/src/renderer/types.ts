@@ -1,6 +1,13 @@
 
 /** Copy of `packages/protocol` PermissionRisk (docs/security/permissions.md). */
 export type RiskTier = "auto" | "logged" | "ask" | "block";
+/** Copy of `packages/protocol` PermissionRule (T-297): the rule that asks. `text` may come from the repo: plain text only. */
+export type PermissionRule = {
+  text: string;
+  behavior: "ask" | "deny";
+  source: "user" | "project" | "repo" | "claude-user" | "claude-local";
+  unsure?: true;
+};
 export type PermissionRisk = {
   tier: RiskTier;
   reasons: { code: string; title: string; detail: string }[];
@@ -14,9 +21,10 @@ export type PermissionRisk = {
   source?: "agent" | "subagent" | "delegate" | "verify" | "hook";
   tainted?: boolean;
   mode?: string;
-  /** Rule "Always allow" saves; absent for red calls. */
+  /** Rule "Always allow" saves; absent for red calls and when a `rule` asks. */
   allow_rule?: string;
   deny_rule?: string;
+  rule?: PermissionRule;
   /** Bypass: seconds before the card refuses on its own. */
   countdown_s?: number;
 };

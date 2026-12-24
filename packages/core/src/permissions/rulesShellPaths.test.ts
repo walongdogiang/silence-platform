@@ -400,7 +400,16 @@ describe("only tighter", () => {
     expect(matchRules(set, bash("cat .env"))).toMatchObject({ behavior: "deny", text: "Read(./.env)" });
     expect(matchRules(set, bash("cat a.txt"))).toMatchObject({ behavior: "ask", text: "Read(./a.txt)" });
     expect(matchRules(set, bash("cat a.txt .env"))?.behavior).toBe("deny");
-    expect(matchRules(set, bash("cat $f"))).toMatchObject({ behavior: "ask", unsure: true });
+    expect(matchRules(set, bash("cat $f"))).toMatchObject({ behavior: "ask", unsure: true, written: "deny" });
+    // An ask rule that surely matches comes back, and does not hide it (T-297); a sure deny still wins.
+    const both = { rules: [...set.rules, parseRule("Bash(cat:*)", "ask", "user")!], errors: [] };
+    expect(matchRules(both, bash("cat $f"))).toMatchObject({ behavior: "ask", text: "Bash(cat:*)", maybeDeny: { behavior: "ask", text: "Read(./.env)", unsure: true, written: "deny" } });
+    expect(matchRules(both, bash("cat $f"))).not.toHaveProperty("unsure");
+    expect(matchRules(both, bash("cat .env"))?.behavior).toBe("deny");
+    // A deny that is not sure never softens another one that is.
+    const denies = { rules: [parseRule("Read(./.env)", "deny", "user")!, parseRule("Bash(cat:*)", "deny", "user")!], errors: [] };
+    expect(matchRules(denies, bash("cat $f"))).toMatchObject({ behavior: "deny", text: "Bash(cat:*)" });
+    expect(matchRules(both, bash("cat b.txt"))).toMatchObject({ behavior: "ask", text: "Bash(cat:*)" });
     expect(matchRules(set, bash("cat b.txt"))?.behavior).toBe("allow");
     // The rule itself stays a deny rule.
     expect(set.rules[1]).toMatchObject({ behavior: "deny" });

@@ -27,7 +27,7 @@ import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type Check
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type RuleSet } from "../permissions/rules.js";
+import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellSegments, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
@@ -2634,7 +2634,7 @@ export class SessionManager {
     }
     if (action.kind === "ask") {
       if (s.unattended) return deny(UNATTENDED_REASON, "unattended");
-      const answer = await this.askUser(s, call, v, level, action.countdownSec, gen);
+      const answer = await this.askUser(s, call, v, level, action.countdownSec, gen, rule?.behavior === "ask" ? (rule.maybeDeny ?? rule) : undefined);
       if (answer === "expired") {
         if (!s.aborted) return deny(EXPIRED_REASON, "policy", { expired: true });
         await this.record(s, call, v, level, "deny", "user", { stopped: true });
@@ -2739,9 +2739,11 @@ export class SessionManager {
    * Show a permission card and wait. Red calls never offer "Always allow"; a countdown ends in a refusal.
    * `expired` (T-107): the turn ended before an answer, or before the card could show (cards of
    * generation `gen` were expired meanwhile; no `gen` = no such check). `changed` (T-274): the user
-   * allowed it, but a file it writes is not what it was when the card was made.
+   * allowed it, but a file it writes is not what it was when the card was made. `askRule` (T-297): the
+   * rule that asks whatever else does. The card names it and never offers "Always allow", since that rule
+   * is matched before any allow rule and would ask again.
    */
-  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number): Promise<PermAnswer | "expired" | { changed: FileChange; answer: PermAnswer }> {
+  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number, askRule?: Rule): Promise<PermAnswer | "expired" | { changed: FileChange; answer: PermAnswer }> {
     const requestId = randomUUID();
     const cmd = call.kind === "shell" && typeof call.args.command === "string" ? call.args.command : null;
     const pattern = cmd ? shellPattern(cmd) : null;
@@ -2749,7 +2751,7 @@ export class SessionManager {
     // could reuse); no deny rule is offered, since it would also bind the agent.
     const isVerify = call.origin === "verify";
     // No pattern rule for a `never_remember` code (T-161); a verify command is one exact command, not a pattern.
-    const always = level === "safe" || level === "caution" ? (isVerify ? (cmd?.trim() ?? null) : v.neverRemember() ? null : ruleFor(call, pattern)) : null;
+    const always = !askRule && (level === "safe" || level === "caution") ? (isVerify ? (cmd?.trim() ?? null) : v.neverRemember() ? null : ruleFor(call, pattern)) : null;
     // Rules match the command inside a shell wrapper (T-103.9), so a whole-line deny rule saves that.
     const denyRule = isVerify ? null : (ruleFor(call, pattern, "deny") ?? (cmd ? `${denyShellTool(call)}(${unwrapShell(cmd).trim()})` : null));
     const segs = cmd ? shellSegments(cmd) : [];
@@ -2763,7 +2765,8 @@ export class SessionManager {
     const editPath = preview?.path ?? this.editedInside(s, call);
     const risk = {
       ...v.toRisk(pattern ?? undefined),
-      level,
+      // A green "Safe" next to "may touch a file of this rule" would mislead. Only the card: the audit keeps the real level.
+      level: askRule?.unsure && level === "safe" ? ("caution" as const) : level,
       codes: v.codes,
       ...(segs.length > 1
         ? {
@@ -2779,6 +2782,7 @@ export class SessionManager {
       mode: this.modeOf(s),
       ...(always ? { allow_rule: always } : {}),
       ...(denyRule ? { deny_rule: denyRule } : {}),
+      ...(askRule ? { rule: { text: askRule.text, behavior: askRule.written ?? askRule.behavior, source: askRule.source, ...(askRule.unsure ? { unsure: true } : {}) } } : {}),
       ...(countdownSec ? { countdown_s: countdownSec } : {}),
     };
     const answer = await new Promise<PermAnswer | "expired">((resolve) => {

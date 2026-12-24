@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, FileCode2, FilePen, FilePlus2, Globe, Info, MessageSquare, Plug, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, FileCode2, FilePen, FilePlus2, Globe, Info, MessageSquare, Plug, ShieldQuestion, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { useRiskText, useT, type T } from "../i18n";
@@ -9,12 +9,13 @@ import {
   permKeyAction,
   permLayout,
   permMarks,
+  ruleWhy,
   scopeHint,
   type PermMark,
 } from "../permissionUi";
 import { languageFor, useTokens } from "../syntax";
 import { vscodeTarget } from "../vscodeTarget";
-import type { FilePreview, PermAnswer, PermissionRisk, RiskLevel } from "../types";
+import type { FilePreview, PermAnswer, PermissionRisk, PermissionRule, RiskLevel } from "../types";
 import { DiffTable, TokenLine, type LineMark } from "./CodeView";
 import { DiffStat, splitPath } from "./DiffCard";
 import { VsCodeButton } from "./VsCodeButton";
@@ -251,6 +252,24 @@ export function permHead(perm: Perm, t: T): string {
   return t("perm.title.tool", { tool: perm.name });
 }
 
+/** Which rule asks (T-297). A repo may have written its text: quoted whole as code, hidden characters boxed, no tooltip (it would not box them). */
+function RuleWhy(props: { rule: PermissionRule }) {
+  const t = useT();
+  const [before, after] = ruleWhy(props.rule, t);
+  return (
+    <div className="perm-why">
+      <ShieldQuestion size={14} aria-hidden />
+      <span>
+        {before}
+        <code className="perm-rule">
+          <TokenLine text={props.rule.text} />
+        </code>
+        {after}
+      </span>
+    </div>
+  );
+}
+
 function SendError(props: { show: boolean }) {
   const t = useT();
   return props.show ? (
@@ -320,7 +339,9 @@ export function PermissionCard(props: {
   const cardRef = useRef<HTMLDivElement>(null);
   const Icon = headIcon(props.perm);
   const target = props.perm.edit_path ? vscodeTarget(props.perm.edit_path, props.roots ?? []) : null;
-  const title = props.perm.preview ? permHead(props.perm, t) : (first?.title ?? permHead(props.perm, t));
+  // A green risk is not worth the heading when a rule asks (T-297). A yellow or red one keeps it and the first reason: a repo's rule must not push it down.
+  const ruleFirst = Boolean(risk.rule) && (risk.tier === "auto" || risk.tier === "logged");
+  const title = props.perm.preview || ruleFirst ? permHead(props.perm, t) : (first?.title ?? permHead(props.perm, t));
   const tool = risk.source && risk.source !== "agent" ? `${props.perm.name} · ${t(`perm.source.${risk.source}`)}` : props.perm.name;
   const more = shown.slice(1);
   const safer = shown.map((c) => reason(c).safer).filter((x): x is string => Boolean(x));
@@ -419,6 +440,7 @@ export function PermissionCard(props: {
             )}
           </div>
         )}
+        {risk.rule && ruleFirst ? <RuleWhy rule={risk.rule} /> : null}
         {first ? (
           <div className="perm-why">
             <Info size={14} aria-hidden />
@@ -452,6 +474,7 @@ export function PermissionCard(props: {
             ))}
           </ul>
         ) : null}
+        {risk.rule && !ruleFirst ? <RuleWhy rule={risk.rule} /> : null}
         {/* TAINTED_CONTEXT already says it in the reason line (T-162): no second copy. */}
         {risk.tainted && !codes.includes("TAINTED_CONTEXT") ? <p className="perm-tainted">{t("perm.tainted")}</p> : null}
         <SendError show={props.error} />
