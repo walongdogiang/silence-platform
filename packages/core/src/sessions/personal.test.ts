@@ -39,6 +39,110 @@ describe("looksLikeSecret", () => {
     expect(looksLikeSecret("-----BEGIN OPENSSH PRIVATE KEY-----")).toBe(true);
     expect(looksLikeSecret("Không bao giờ in API key; dùng bearer token từ env.")).toBe(false);
   });
+
+  // T-313. Fake, and put together here so that no key-shaped text is in the repo.
+  const PW = "hunter2" + "hunter2";
+  it.each([
+    `"password": "${PW}"`,
+    `{"password":"${"hunter" + "2"}"}`,
+    `{"password": "${"P@$" + "!xY"}"}`,
+    `{"password": "${"correcthorse" + "battery"}"}`,
+    `{\\"password\\": \\"${PW}\\"}`,
+    `'dbPassword' => '${PW}'`,
+    `password: "${PW}"`,
+    `DB_PASS=${PW}`,
+    `AWS_SECRET_ACCESS_KEY=wJalr/${"FakeKey7".repeat(4)}`,
+    `"clientSecret": "${PW}${PW}"`,
+    `postgres://app:${PW}@db.local/shop`,
+    `DATABASE_URL="postgresql://app:${"letme" + "in"}@db.local:5432/shop"`,
+    `redis://:${PW}@db.local`,
+    // As a password manager makes them.
+    `DB_PASSWORD='${"kD8#s2" + "|x9Lq"}'`,
+    `"password": "${"p(92ZZ8C" + "2Y$4"}"`,
+    `"password": "${"a{9Qz[4" + "]Kw|2"}"`,
+    `mysql://app:${"Tr0ub4dor" + "|3x"}@h/db`,
+    `mysql://app:${"%40bcD3" + "f9x"}@h/db`,
+    `postgres://app:${"2024." + "hunter-secret"}@db.local/shop`,
+    `${"xox"}b-1234567890-${PW}`,
+  ])("catches %s", (line) => {
+    expect(looksLikeSecret(line)).toBe(true);
+    expect(looksLikeSecret(`# Hồ sơ\n\n- Trả lời tiếng Việt.\n- ${line}\n`)).toBe(true);
+  });
+
+  it.each([
+    // Sentences.
+    "Mật khẩu để trong 1Password, đừng in ra log.",
+    "Passwords: 1Password. Tokens: gh auth token.",
+    "- Password: xem 1Password, mục db-2024",
+    'Trường "password": "bắt buộc", tối thiểu 8 ký tự',
+    "Never commit a secret: use an env variable such as DB_PASSWORD.",
+    "Addresses may hold a login (`http://user:pass@host`, `postgres://user:password@…`).",
+    "Set DB_PASS=<your-password> or DATABASE_URL=postgres://app:$DB_PASS@db/shop",
+    "Use Bearer authentication, never basic.",
+    "Local DB: postgres://postgres:postgres@localhost:5432/shop, queue: amqp://guest:guest@localhost",
+    "https://user:PAT@dev.azure.com/x, postgres://app:db_password@host/db, postgres://app:[password]@host/db",
+    "https://me:GITHUB_TOKEN@github.com/a/b, postgres://myuser:mypassword@host/db",
+    "Open http://localhost:3000?email=a@b.com",
+    '"password": "InvalidPasswordError"',
+    `docker://node:20@sha256:${"0a1b2c3d".repeat(8)}`,
+    `uses: docker://alpine:3.18.4@sha256:${"0a1b2c3d".repeat(8)}`,
+    // Code and settings.
+    "'password' => 'required|string|min:8|confirmed'",
+    '{ password: "#password2", "password": "auth.password.label2" }',
+    '"token": "refreshTokenExpired"',
+    '"password": "Password", "confirmPassword": "Confirm"',
+    '"password": "string", "token": "ident", "secret": "GITHUB_TOKEN"',
+    'z.object({ password: z.string().min(8, "too short") })',
+    '<input type="password" autocomplete="current-password" name="password1" />',
+    'password: "${DB_PASSWORD_1}"',
+    'password: "{{ vault_password_2 }}"',
+    '"password": "your-password-123"',
+    '"password": "op://vault/db/password1"',
+    'private_key: "~/.ssh/id_ed25519_2024"',
+    '"tokenUrl": "https://auth.example.com/oauth2/token"',
+    '"secretName": "app-tls-cert-2024"',
+    'f"postgres://{user}:{password}@{host}/db"',
+    'fmt.Sprintf("postgres://%s:%s@%s/db", user, pass, host)',
+    'const token = randomBytes(32).toString("base64url");',
+    "SECRET=$(openssl rand -hex 32)",
+    // Lines of this repo's own diffs.
+    '  "metrics.tokens": "Tokens",',
+    '    return this.pack({ key: w.key ?? "", ...(w.email ? { email: w.email } : {}), token: token.toString("base64") });',
+    '            ("npm_config__authToken", "k"),',
+    '    const plain = { ready: true, ...REPO, secrets: [], pin: "set", token: "ab".repeat(32), title: "Add CSV" };',
+    '  return { publicKey, privateKey: Buffer.concat([Buffer.alloc(32 - d.length), d]).toString("base64url") };',
+    "// `*_PROXY` (and npm_config_*proxy) may embed credentials (`http://user:pass@host`) and would",
+    '        format!("http://{}:{}@127.0.0.1:{}", self.user, self.pass, self.port)',
+    'let password = String::from_utf8(account::unprotect(&std::fs::read(state::cred_path()).context("read cred.bin")?)?)?;',
+    '  answer_secret: "This answer holds something that looks like a password or key, which 5ilence does not store.",',
+  ])("leaves %s", (line) => expect(looksLikeSecret(line)).toBe(false));
+
+  it("leaves a whole profile and a skill with code about passwords", () => {
+    const profile = `# Working profile
+
+## Communication
+- Reply in the language the user writes in. Code, commits, and agent-facing prompts stay in English.
+
+## Git
+- Never push to \`main\`, never \`--force\`. Never commit \`.env\`, secrets, \`node_modules/\`.
+
+## Secrets
+- Passwords: 1Password. API keys: only from env (\`$env:ANTHROPIC_API_KEY\`). SSH key: ~/.ssh/id_ed25519
+- Local database: \`postgres://app:$DB_PASS@localhost:5432/shop\`; the API wants \`Authorization: Bearer <token>\`.
+`;
+    const skill = `${profile}
+\`\`\`ts
+const schema = z.object({ email: z.string(), password: z.string().min(8) });
+await login({ user, password: newPassword, token: accessToken });
+const labels = { password: "Password", confirmPassword: "Confirm" };
+\`\`\`
+\`\`\`yaml
+DB_PASSWORD: \${{ secrets.DB_PASSWORD }}
+\`\`\`
+`;
+    expect(looksLikeSecret(profile)).toBe(false);
+    expect(looksLikeSecret(skill)).toBe(false);
+  });
 });
 
 describe("projectName", () => {
@@ -71,6 +175,7 @@ describe("loadPersonal", () => {
   it("refuses a profile holding a secret and warns on a long one", async () => {
     const long = Array.from({ length: PROFILE_MAX_LINES + 5 }, (_, i) => `- quy ước ${i}`).join("\n");
     expect((await loadPersonal(home({ "profile.md": `token: abcdefghijklmnopqrstu\n` }))).profile).toMatchObject({ loaded: false });
+    expect((await loadPersonal(home({ "profile.md": `Database: {"password": "${"hunter2".repeat(2)}"}\n` }))).profile).toMatchObject({ loaded: false });
     const p = await loadPersonal(home({ "profile.md": long }));
     expect(p.profile).toMatchObject({ loaded: true, lines: PROFILE_MAX_LINES + 5 });
     expect(p.warnings.join("\n")).toMatch(/lines long/);

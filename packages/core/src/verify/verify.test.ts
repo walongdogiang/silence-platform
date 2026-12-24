@@ -105,12 +105,14 @@ describe("changedSince", () => {
 
 describe("verify after a turn", () => {
   /** Fake backend: each send ends a turn; the first one "edits" a.txt. */
-  async function setup(opts: { permission?: string; unattended?: boolean; userVerify?: string; repoVerify?: string; userRules?: string }) {
+  async function setup(opts: { permission?: string; unattended?: boolean; userVerify?: string; repoVerify?: string; userRules?: string; approved?: string }) {
     const home = tmp("v-home-");
     const ws = tmp("v-ws-");
     if (opts.userVerify) write(home, `projects/${path.basename(ws)}/verify.yaml`, opts.userVerify);
     if (opts.repoVerify) write(ws, ".silence/verify.yaml", opts.repoVerify);
     if (opts.userRules) write(home, "permissions.yaml", opts.userRules);
+    const dataDir = tmp("v-data-");
+    if (opts.approved) await new VerifyApprovals(dataDir).approve(ws, opts.approved);
     const sent: UserMessage[] = [];
     const calls = { interrupt: 0 };
     let hooks: BackendHooks | undefined;
@@ -133,7 +135,7 @@ describe("verify after a turn", () => {
         };
       },
     };
-    const core = createCoreWithSessions({ host: "test", dataDir: tmp("v-data-"), home, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
+    const core = createCoreWithSessions({ host: "test", dataDir, home, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
     const [a, b] = memoryPair();
     core.server.attach(a);
     const client = new RpcClient(b);
@@ -252,15 +254,50 @@ describe("verify after a turn", () => {
     expect(t.events.find((e) => e.type === "verify")).toMatchObject({ ok: true });
   }, 60_000);
 
-  it("an ask rule that matches a verify command is not why it asks: no rule on the card, Always allow stays (T-297)", async () => {
-    const cmd = node("console.log('repo')");
-    const t = await setup({ repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(cmd)}\n`, userRules: "ask:\n  - Bash\n" });
-    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
-    await t.until(() => t.events.some((e) => e.type === "permission"));
-    const card = t.events.find((e) => e.type === "permission") as { risk: Record<string, unknown> };
-    expect(card.risk).toMatchObject({ source: "verify", allow_rule: cmd });
-    expect(card.risk).not.toHaveProperty("rule");
+  // `.e*` may stand for `.env`; the file that is there is `.e1`.
+  const plain = node("console.log('repo')");
+  const reads = "cat .e*";
+  it.each([
+    ["an ask rule", plain, "ask:\n  - Bash(node:*)\n", "auto", { text: "Bash(node:*)", behavior: "ask", source: "user" }],
+    ["an ask rule in Bypass", plain, "ask:\n  - Bash(node:*)\n", "bypass", { text: "Bash(node:*)", behavior: "ask", source: "user" }],
+    ["a deny rule that is not sure", reads, "deny:\n  - Read(./.env)\n", "auto", { text: "Read(./.env)", behavior: "deny", source: "user", unsure: true }],
+    ["both: the card names the deny rule", reads, "ask:\n  - Bash\ndeny:\n  - Read(./.env)\n", "auto", { text: "Read(./.env)", behavior: "deny", source: "user", unsure: true }],
+  ])("%s asks about an approved command every time, without Always allow (T-317)", async (_name, cmd, userRules, permission, rule) => {
+    const t = await setup({ repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(cmd)}\n`, userRules, approved: cmd, permission });
+    write(t.ws, ".e1", "x");
+    for (let turn = 0; turn < 2; turn++) {
+      t.events.length = 0;
+      t.sent.length = 0;
+      await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+      await t.until(() => t.events.some((e) => e.type === "permission"));
+      const card = t.events.find((e) => e.type === "permission") as { request_id: string; risk: Record<string, unknown> };
+      expect(card.risk).toMatchObject({ source: "verify", rule });
+      expect(card.risk.allow_rule).toBeUndefined();
+      // An old client's "always" counts for this run alone.
+      await t.client.call("session.permission", { session_id: t.session_id, request_id: card.request_id, decision: turn === 0 ? "allow_always" : "deny" });
+      await t.until(() => t.events.some((e) => e.type === "done"));
+      const check = (t.events.find((e) => e.type === "verify") as { checks: Array<{ skipped?: string }> }).checks[0]!;
+      expect(check.skipped).toBe(turn === 0 ? undefined : "declined");
+    }
   }, 60_000);
+
+  it("a rule that does not match leaves an approved command alone; a deny rule still refuses it (T-317)", async () => {
+    for (const [userRules, skipped] of [["ask:\n  - Bash(npm:*)\ndeny:\n  - Read(./.env)\n", undefined], ["deny:\n  - Bash(node:*)\n", "denied by rule Bash(node:*)"]] as const) {
+      const t = await setup({ repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(plain)}\n`, userRules, approved: plain });
+      await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+      await t.until(() => t.events.some((e) => e.type === "done"));
+      expect(t.events.some((e) => e.type === "permission")).toBe(false);
+      expect((t.events.find((e) => e.type === "verify") as { checks: Array<{ skipped?: string }> }).checks[0]!.skipped).toBe(skipped);
+    }
+  }, 60_000);
+
+  it("unattended: an approved command that a rule asks about is skipped with the rule as the reason (T-317)", async () => {
+    const t = await setup({ unattended: true, repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(plain)}\n`, userRules: "ask:\n  - Bash(node:*)\n", approved: plain });
+    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+    await t.until(() => t.events.some((e) => e.type === "done"));
+    expect(t.events.some((e) => e.type === "permission")).toBe(false);
+    expect((t.events.find((e) => e.type === "verify") as { checks: Array<{ skipped?: string }> }).checks[0]!.skipped).toBe("needs approval: the rule Bash(node:*) asks (unattended)");
+  }, 30_000);
 
   it("unattended: an unapproved repo command is skipped, not run", async () => {
     const t = await setup({ unattended: true, repoVerify: `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(node("process.exit(1)"))}\n` });

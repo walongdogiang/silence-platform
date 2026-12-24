@@ -95,6 +95,19 @@ const PASSWORD = /(?:passw(?:or)?d|passphrase|pwd)$/i;
 /** For names that hold something else than the secret: a path, a file name, `sha256(…)`, `parts[1]`. */
 const PLAIN = /^(?:[A-Za-z]:|\.{1,2}|~)?[\\/]|\.[a-z]{1,4}$|^[A-Za-z_$][\w$.]*[([]/;
 const mixed = (s: string) => /\d/.test(s) && /[A-Za-z]/.test(s);
+/**
+ * A sentence, a variable (`$PASS`, `{password}`, `%s`, `[password]`), a rule (`required|min:8`), an address, a regex, a path,
+ * a call, or a word that says "put yours here". Whole shapes, never one sign: a random password has `|`, `(` and `{` too.
+ */
+const ELSEWHERE = new RegExp(
+  [
+    String.raw`\s|:\/\/|\(\?[:=!<]|your[-_]|example|changeme|placeholder`,
+    String.raw`^\$[A-Za-z_(]|\{[\w$.-]*\}|<[^>]*>|^%[A-Za-z_]\w*%?$|^\[[\w.-]*\]$`,
+    String.raw`^[a-z_]+(?::[\w,]+)?\|[\w|:,]+$`,
+    String.raw`^(?:[A-Za-z]:|\.{1,2}|~)?[\\/]|\.[a-z]{1,4}$|^[A-Za-z_$][\w$.]*(?:\([^()]*\)|\[[^[\]]*\])`,
+  ].join("|"),
+  "i",
+);
 
 interface Head {
   /** From the word for the secret on: `PASS` of `DB_PASS`. */
@@ -128,6 +141,21 @@ function looksSecret({ name, alone, sign, before, env }: Head, value: string): b
   return secret && !isCode(value, before);
 }
 
+/**
+ * Narrower than `looksSecret`, for `holdsSecret`: only `"password": "…"` and `DB_PASS=…`, and only values that are hardly
+ * ever a word, a label (`"password": "Password"`), a path or the name of something else.
+ */
+function surelySecret(head: Head, value: string): boolean {
+  if ((head.before !== "quote" && !head.env) || !EXACT.test(head.name) || !looksSecret(head, value)) return false;
+  if (ELSEWHERE.test(value) || WORD_FOR_ONE.test(value)) return false;
+  // A short `token` or `secret`, or one of letters only, is mostly the name of one; people choose passwords.
+  if (!/pass|pwd/i.test(head.name)) return value.length >= 16 && mixed(value);
+  return value.length >= 6 && (mixed(value) || /[A-Za-z][@#$%^&*!+=~?]+[A-Za-z]/.test(value) || /^(?!.*password)[A-Za-z]{16,}$/i.test(value));
+}
+
+/** Only a word for a password, as in a sentence about `user:pass@` addresses, or an id: `db_password`, `#password2`. */
+const WORD_FOR_ONE = /^(?:p|pw|pwd|pass|passw(?:or)?d|(?:my|your)-?pass(?:word)?|secret|token|pat|x-oauth-basic|[#.]?(?:[a-z]+[_.-])*password(?:[_.-][a-z]+)*[_.-]?\d{0,3})$/i;
+
 /** Where the value that starts at `at` ends: at its own closing quote, or with the line when that is cut off. */
 function quotedEnd(text: string, at: number, quote: string, limit: number): number {
   const part = text.slice(at, limit);
@@ -148,8 +176,24 @@ export function redactNamed(text: string, quotedOnly = false): string {
   if (quotedOnly) return redactValues(text, true);
   let out = text;
   for (const re of SHAPES) out = out.replace(re, "[REDACTED]");
-  out = out.replace(URL_LOGIN, (m: string, head: string, pass: string) => (REFS.some((re) => re.test(pass)) || (WEB.test(head) && /[/\\]/.test(pass)) ? m : `${head}[REDACTED]`));
-  return redactValues(out, false);
+  return redactValues(redactLogins(out, () => true), false);
+}
+
+function redactLogins(text: string, isSecret: (pass: string, head: string) => boolean): string {
+  return text.replace(URL_LOGIN, (m: string, head: string, pass: string) => (REFS.some((re) => re.test(pass)) || (WEB.test(head) && /[/\\]/.test(pass)) || !isSecret(pass, head) ? m : `${head}[REDACTED]`));
+}
+
+/**
+ * Whether `text` holds a secret that `redactNamed` knows, without the ones that may be something else: for a text that
+ * is refused as a whole (a profile, a lesson), where a false alarm costs more than in a log.
+ */
+export function holdsSecret(text: string): boolean {
+  if (SHAPES.some((re) => text.search(re) >= 0) || redactValues(text, false, surelySecret) !== text) return true;
+  // `postgres:postgres@localhost` is what every database starts with; `docker://alpine:3.18@sha256:…`, `localhost:3000?to=a@b.c`
+  // and `me:GITHUB_TOKEN@host` hold none.
+  const harmless = (pass: string, head: string) =>
+    head.endsWith(`/${pass}:`) || /^(?:docker|oci):/i.test(head) || /^\d{1,5}[?#]|^[A-Z]+(?:_[A-Z]+)+$/.test(pass) || WORD_FOR_ONE.test(pass) || ELSEWHERE.test(pass);
+  return redactLogins(text, (pass, head) => !harmless(pass, head)) !== text;
 }
 
 /** The value of a field, when the field's name says that it is a secret; `undefined`: it does not, or the value is none. */
@@ -158,7 +202,7 @@ export function redactField(name: string, value: string): string | undefined {
   return word && looksSecret({ name: word, alone: word === name, sign: ":", before: "quote", env: false }, value) ? MASK : undefined;
 }
 
-function redactValues(text: string, quotedOnly: boolean): string {
+function redactValues(text: string, quotedOnly: boolean, isSecret = looksSecret): string {
   let out = "";
   let done = 0;
   HEAD.lastIndex = 0;
@@ -173,7 +217,7 @@ function redactValues(text: string, quotedOnly: boolean): string {
     // `"token: ", x` and `"?token=" + x`: the quote ends a text that began before the name.
     if (quote && !nameQuote && /[\s,);]/.test(text[at] ?? "")) continue;
     let end = quote ? quotedEnd(text, at, quote, at + LOOK) : bareEnd(text, at, env ? BARE_ENV : BARE);
-    if (!looksSecret(head, text.slice(at, end))) continue; // goes on right here: the value may hold a name itself
+    if (!isSecret(head, text.slice(at, end))) continue; // goes on right here: the value may hold a name itself
     // The rest of a long value: each part of the text once, as the search goes on behind it.
     if (end === at + LOOK) end = quote ? quotedEnd(text, at, quote, text.length) : end + /^[^\s"'`]*/.exec(text.slice(end))![0].length;
     // `'ab'\''cd'` of a shell, `'ab''cd'` of SQL: the quote was one inside the password.

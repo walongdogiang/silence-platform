@@ -19,6 +19,8 @@ export interface ShellView {
 const INNER_BLANK = "\u0001";
 /** The words of a command as an allow rule reads them. */
 const allowText = (words: string[]) => words.map((w) => w.replace(/^$|\s+/g, INNER_BLANK)).join(" ");
+/** The words of a command in `ShellView.runs` again, a quoted text as one word. */
+export const allowWords = (run: string) => run.trim().split(/\s+/).map((w) => w.replaceAll(INNER_BLANK, " "));
 
 /** `start .`, `start ../..`: surely a folder, not a command. */
 const DOT_FOLDER = /^\.{1,2}(?:[\\/]+\.{1,2})*[\\/]*$/;

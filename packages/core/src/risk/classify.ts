@@ -9,7 +9,7 @@ import { parse, programName } from "./command.js";
 import { type FileUse, fileUses } from "./fileUses.js";
 import { settingStarts } from "./gitConfig.js";
 import { canName, hasWildcard, spellsName } from "./globs.js";
-import { bunCommands, bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, runsModules } from "./inline.js";
+import { bunRuns, type BunRun, denoRemote, inlineCode, MAX_NAMES, pythonModules, runsModules, runtimeCommands } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
 import type { Shell } from "./shellVars.js";
@@ -849,35 +849,43 @@ function gluedValue(t: string, prog: string): string | null {
   return looksLikePath(rest) ? rest : null;
 }
 
-function hasFlag(tokens: string[], flags: string[]): boolean {
-  return tokens.slice(1).some((t0) => {
+/** Where the first of `flags` stands in `tokens`, or -1. */
+function flagAt(tokens: string[], flags: string[]): number {
+  return tokens.findIndex((t0, i) => {
     const t = t0.toLowerCase();
     // `--pre=`, `--co*`: a value glued on, or a name that may be shortened.
-    return flags.some((f) => t === f || ((/[:=]$/.test(f) || f.startsWith("/")) && t.startsWith(f)) || (f.endsWith("*") && t.startsWith(f.slice(0, -1))));
+    return i > 0 && flags.some((f) => t === f || ((/[:=]$/.test(f) || f.startsWith("/")) && t.startsWith(f)) || (f.endsWith("*") && t.startsWith(f.slice(0, -1))));
   });
 }
+const hasFlag = (tokens: string[], flags: string[]) => flagAt(tokens, flags) > 0;
 
 export function canonical(tok: string): string {
   const name = programName(tok);
-  return policy().aliases[name] ?? name;
+  const { aliases } = policy();
+  // Any word may come here: `constructor` is no alias.
+  return Object.hasOwn(aliases, name) ? aliases[name]! : name;
 }
 
-/** Rule words after the program match the segment, skipping options unless the rule word is one. */
-function ruleMatches(rule: CommandRule, prog: string, tokens: string[]): boolean {
-  if (rule.match[0] !== prog) return false;
-  const it = tokens.slice(1).map((t) => t.toLowerCase());
-  let k = 0;
+/** Where the words of the rule stand in the segment, its flag too: options between them are skipped unless the rule word is one. Null: no match. */
+export function rulePlaces(rule: CommandRule, prog: string, tokens: string[]): number[] | null {
+  if (rule.match[0] !== prog) return null;
+  const places = [0];
+  let k = 1;
   for (const w of rule.match.slice(1)) {
     for (;;) {
-      const t = it[k++];
-      if (t === undefined) return false;
+      const t = tokens[k++]?.toLowerCase();
+      if (t === undefined) return null;
       if (t === w) break;
       if (t.startsWith("-") && !w.startsWith("-")) continue;
-      return false;
+      return null;
     }
+    places.push(k - 1);
   }
-  return !rule.flags_any?.length || hasFlag(tokens, rule.flags_any);
+  if (!rule.flags_any?.length) return places;
+  const flag = flagAt(tokens, rule.flags_any);
+  return flag < 0 ? null : [...places, flag];
 }
+const ruleMatches = (rule: CommandRule, prog: string, tokens: string[]) => rulePlaces(rule, prog, tokens) !== null;
 
 const isDelete = (prog: string) => prog === "remove-item" || prog === "clear-content";
 
@@ -1397,13 +1405,12 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     let starts: string[] = [];
     if (prog === "git") [ruleToks, gitCwd, starts] = gitGlobals(toks, ws, v);
     const ruleFor = (words: string[]) => p.commands.find((r) => ruleMatches(r, prog, words));
-    // `bun --cwd x add y`: the word after an option may be its value.
     // `python \-uc '…'`: Git Bash takes the backslash away.
     const unescaped = toks.map((t) => parsed.unescaped.get(t) ?? t);
     const spellings = unescaped.some((t, i) => t !== toks[i]) ? [toks, unescaped] : [toks];
     const inline = spellings.some(inlineCode);
     // `bun --cwd x add y`: the word after an option may be its value.
-    const places = (words: string[]) => (prog === "bun" && !inline ? bunCommands(words) : []);
+    const places = (words: string[]) => ((prog === "bun" || prog === "deno") && !inline ? runtimeCommands(words) : []);
     if (places(toks).length > MAX_NAMES) v.add("UNPARSED");
     const placed = (words: string[]) => places(words).map((w) => ruleFor([first, ...w])).find((r) => r);
     const rule = ruleFor(ruleToks) ?? placed(toks);
@@ -1416,6 +1423,8 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     let code: string;
     if (prog === "gh" && ruleToks[1]?.toLowerCase() === "api") code = ghApiCode(ruleToks);
     else if (rule) code = rule.code;
+    // `deno run https://…`, `deno npm:x`: code from the network, like `npx` (T-316).
+    else if (prog === "deno" && spellings.some((words) => denoRemote(words).length > 0)) code = "PKG_EXEC";
     else if (p.interpreters.includes(prog)) code = inline || hasFlag(toks, p.inline_flags) || toks.length === 1 ? "INLINE_CODE" : "RUN_SCRIPT";
     else if (NAV.includes(prog)) code = "READ_CMD";
     else if (first.includes("/") || first.includes("\\")) code = v.away || isScriptPath(first, cx) ? "RUN_SCRIPT" : "UNKNOWN_COMMAND";
@@ -1590,6 +1599,9 @@ function subcommandEnd(prog: string, toks: string[]): number | null {
     return end === null || (prog !== "bun" && (runsModules(inner[0]!) || inner[0]!.includes(".__"))) ? null : end + 2;
   }
   if (pythonModules(toks).length > 0) return null;
+  // `deno run -A https://x/y.ts a`: up to the address, or the rule would cover any (T-316).
+  const remote = prog === "deno" ? denoRemote(toks).at(-1) : undefined;
+  if (remote !== undefined) return remote + 1;
   if (!policy().subcommand_programs.includes(prog)) return 1;
   let i = 1;
   if (prog === "git") while (GIT_VALUE_OPTIONS.has(toks[i] ?? "") || GIT_FLAGS.test(toks[i] ?? "")) i += GIT_VALUE_OPTIONS.has(toks[i]!) ? 2 : 1;
@@ -1614,6 +1626,13 @@ function plainWords(line: string): Remembered | null {
 export function shellPattern(cmd: string): string | null {
   const r = remembered(cmd);
   return r ? `${r.words.join(" ")}${r.open ? " *" : ""}` : null;
+}
+
+/** The whole command as a rule that covers nothing else; null when it is no plain command or has a word that a rule could not hold exactly. */
+export function exactPattern(cmd: string): string | null {
+  const parsed = parse(unwrapShell(cmd));
+  const words = parsed.segments[0]?.tokens ?? [];
+  return remembered(cmd) && words.every((w) => RULE_WORD.test(w)) ? words.join(" ") : null;
 }
 
 /** Does a remembered shell pattern (`npm install *`) cover this command? */

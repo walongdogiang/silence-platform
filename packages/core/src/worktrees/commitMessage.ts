@@ -2,6 +2,7 @@
 // written by one short Claude call from the staged diff and the chat title. Anything wrong (call fails,
 // times out, empty or malformed answer) returns null and the caller keeps the old `5ilence: <title>`.
 import { looksLikeSecret } from "../sessions/personal.js";
+import { redact } from "../store/redact.js";
 import { redactPem } from "../store/redactPem.js";
 
 /** Same shape as `SessionManagerOptions.oneShot` (the helper the lesson loop uses). */
@@ -28,9 +29,22 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore. No quotes
 
 const FIRST_LINE = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([\w./ -]+\))?!?: \S/;
 
-/** Private key blocks (whole text first: only the BEGIN line looks like a secret) and lines that look like secrets never reach the model. */
-export function redactDiff(diff: string): string {
-  return redactPem(diff).split("\n").map((l) => (looksLikeSecret(l) ? "[line removed: looks like a secret]" : l)).join("\n");
+/** What the logs would mask counts too: a line (or a title) too many costs little here. */
+const holdsAny = (text: string) => looksLikeSecret(text) || redact(text) !== text;
+
+/**
+ * Private key blocks (whole text first: only the BEGIN line looks like a secret) and lines that look like secrets never
+ * reach the model. Only the first `max` characters are looked at line by line, the rest must be cut off (`capDiff`): a
+ * diff of 16 MB would keep the core busy for seconds.
+ */
+export function redactDiff(diff: string, max: number): string {
+  let size = 0;
+  const line = (l: string) => {
+    const out = size < max && holdsAny(l) ? "[line removed: looks like a secret]" : l;
+    size += out.length + 1;
+    return out;
+  };
+  return redactPem(diff).split("\n").map(line).join("\n");
 }
 
 /** Cut to `max` characters, saying so (the model should know it is not the whole diff). */
@@ -39,8 +53,8 @@ export function capDiff(diff: string, max: number): string {
 }
 
 export function commitPrompt(title: string, stat: string, diff: string, maxDiffChars = COMMIT_MAX_DIFF_CHARS): string {
-  const safeTitle = looksLikeSecret(title) ? "chat changes" : title.slice(0, 200);
-  return `Chat title: ${safeTitle}\n\nFiles:\n${redactDiff(stat)}\n\nDiff:\n${capDiff(redactDiff(diff), maxDiffChars)}`;
+  const safeTitle = holdsAny(title) ? "chat changes" : title.slice(0, 200);
+  return `Chat title: ${safeTitle}\n\nFiles:\n${redactDiff(stat, Infinity)}\n\nDiff:\n${capDiff(redactDiff(diff, maxDiffChars), maxDiffChars)}`;
 }
 
 /** The model's answer as a commit message, or null when it is not a usable Conventional Commits message. */

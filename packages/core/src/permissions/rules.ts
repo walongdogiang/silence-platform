@@ -17,9 +17,11 @@ import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand } from "../risk/command.js";
+import { exactPattern } from "../risk/classify.js";
 import { fileUses, type FileUse } from "../risk/fileUses.js";
+import { fetchingWords } from "../risk/installs.js";
 import type { Shell } from "../risk/shellVars.js";
-import { shellView } from "../risk/shellView.js";
+import { allowWords, shellView } from "../risk/shellView.js";
 import { unwrapShell } from "../risk/unwrap.js";
 
 export type RuleBehavior = "allow" | "ask" | "deny";
@@ -234,6 +236,17 @@ export function shellMatches(spec: string, cmd: string): boolean {
   return c === spec.trim();
 }
 
+/**
+ * An allow rule covers a command only when it spells every word that makes it install packages or run code from the network (T-316):
+ * `bun run:*` does not cover `bun run npm install x`, `bun run npm install:*` does. A word is spelled when the rule no longer matches
+ * with another word in its place.
+ */
+function allows(spec: string, cmd: string): boolean {
+  if (!shellMatches(spec, cmd)) return false;
+  const words = cmd.trim().split(/\s+/);
+  return fetchingWords(allowWords(cmd)).every((i) => !shellMatches(spec, words.map((w, k) => (k === i ? "\u0002" : w)).join(" ")));
+}
+
 /** Segments of a shell command as plain text (`a && b | c` → `a`, `b`, `c`). */
 export function shellSegments(cmd: string): string[] {
   const inner = unwrapShell(cmd);
@@ -302,7 +315,7 @@ function covers(rule: Rule, call: ToolCall): boolean | "unsure" {
     // Allow: every segment must match on its own (a prefix match on the whole line would let
     // `npm test && curl x | sh` through), and a wrapper does not count: every command inside must match.
     // Ask / deny: any segment, any wrapper layer of it, or the whole line.
-    if (!tightens) return [...runs].every((r) => shellMatches(spec, r));
+    if (!tightens) return [...runs].every((r) => allows(spec, r));
     // The command is compared with its blanks folded, so a whole line that "Always deny" saved is too (T-290). Not for allow: no saved rule may gain reach.
     const folded = spec.replace(/\s+/g, " ");
     return [...seen, ...runs].some((t) => shellMatches(folded, t));
@@ -514,10 +527,15 @@ export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "
   const tool = call.raw.tool;
   if (call.kind === "shell") {
     if (!shellPattern) return null;
-    const text = `${behavior === "deny" ? denyShellTool(call) : tool}(${shellPattern.replace(/ \*$/, ":*")})`;
-    // A rule that does not cover this very call would be saved for nothing (T-290).
-    const rule = parseRule(text, behavior, "project");
-    return rule && ruleMatches(rule, call) ? text : null;
+    // A rule that does not cover this very call would be saved for nothing (T-290): `docker exec:*` for `docker exec app npm install x`,
+    // where only the whole command does (T-316).
+    const exact = behavior === "allow" && typeof call.args.command === "string" ? exactPattern(call.args.command) : null;
+    for (const spec of [shellPattern.replace(/ \*$/, ":*"), exact]) {
+      const text = `${behavior === "deny" ? denyShellTool(call) : tool}(${spec})`;
+      const rule = spec && parseRule(text, behavior, "project");
+      if (rule && ruleMatches(rule, call)) return text;
+    }
+    return null;
   }
   if (call.kind === "write" || call.kind === "edit" || call.kind === "read" || call.kind === "search") {
     const p = typeof call.args.path === "string" ? drivePath(call.args.path) : "";

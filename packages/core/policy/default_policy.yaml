@@ -430,12 +430,45 @@ commands:
   - { match: [bun, x], code: PKG_EXEC }
   - { match: [bun, create], code: PKG_EXEC }
   - { match: [bun, c], code: PKG_EXEC }
+  - { match: [deno, x], code: PKG_EXEC }
+  - { match: [dx], code: PKG_EXEC }
+  - { match: [deno, create], code: PKG_EXEC }
+  - { match: [deno, init], code: PKG_EXEC, flags_any: ["--npm", "--npm=", "--jsr", "--jsr="] }
+  - { match: [npm, x], code: PKG_EXEC }
+  - { match: [npm, create], code: PKG_EXEC }
+  - { match: [npm, init], code: PKG_EXEC }
+  - { match: [pnpx], code: PKG_EXEC }
+  - { match: [pnpm, create], code: PKG_EXEC }
+  - { match: [yarn, dlx], code: PKG_EXEC }
+  - { match: [yarn, create], code: PKG_EXEC }
+  - { match: [uv, tool, run], code: PKG_EXEC }
+  - { match: [uv, run], code: PKG_EXEC, flags_any: ["--with", "--with=", "--with-requirements", "--with-requirements=", "--with-editable", "--with-editable="] }
   - { match: [uvx], code: PKG_EXEC }
   - { match: [pipx, run], code: PKG_EXEC }
   - { match: [npm, install], code: PKG_INSTALL }
   - { match: [npm, i], code: PKG_INSTALL }
   - { match: [npm, ci], code: PKG_INSTALL }
   - { match: [npm, add], code: PKG_INSTALL }
+  - { match: [npm, in], code: PKG_INSTALL }
+  - { match: [npm, ins], code: PKG_INSTALL }
+  - { match: [npm, inst], code: PKG_INSTALL }
+  - { match: [npm, insta], code: PKG_INSTALL }
+  - { match: [npm, instal], code: PKG_INSTALL }
+  - { match: [npm, isntall], code: PKG_INSTALL }
+  - { match: [npm, udpate], code: PKG_INSTALL }
+  - { match: [npm, dedupe], code: PKG_INSTALL }
+  - { match: [npm, install-test], code: PKG_INSTALL }
+  - { match: [npm, it], code: PKG_INSTALL }
+  - { match: [npm, clean-install], code: PKG_INSTALL }
+  - { match: [npm, ic], code: PKG_INSTALL }
+  - { match: [npm, install-ci-test], code: PKG_INSTALL }
+  - { match: [npm, cit], code: PKG_INSTALL }
+  - { match: [npm, up], code: PKG_INSTALL }
+  - { match: [npm, upgrade], code: PKG_INSTALL }
+  - { match: [npm, link], code: PKG_INSTALL }
+  - { match: [npm, ln], code: PKG_INSTALL }
+  - { match: [npm, rebuild], code: PKG_INSTALL }
+  - { match: [npm, audit, fix], code: PKG_INSTALL }
   - { match: [npm, update], code: PKG_INSTALL }
   - { match: [npm, publish], code: PKG_PUBLISH }
   - { match: [pnpm, publish], code: PKG_PUBLISH }
@@ -446,6 +479,8 @@ commands:
   - { match: [twine, upload], code: PKG_PUBLISH }
   - { match: [poetry, publish], code: PKG_PUBLISH }
   - { match: [uv, publish], code: PKG_PUBLISH }
+  - { match: [deno, publish], code: PKG_PUBLISH }
+  - { match: [deno, deploy], code: PKG_PUBLISH }
   - { match: [dotnet, nuget], code: PKG_PUBLISH }
   - { match: [nuget, push], code: PKG_PUBLISH }
   - { match: [gem, push], code: PKG_PUBLISH }
@@ -453,6 +488,16 @@ commands:
   - { match: [pnpm, install], code: PKG_INSTALL }
   - { match: [pnpm, i], code: PKG_INSTALL }
   - { match: [pnpm, add], code: PKG_INSTALL }
+  - { match: [pnpm, update], code: PKG_INSTALL }
+  - { match: [pnpm, up], code: PKG_INSTALL }
+  - { match: [pnpm, upgrade], code: PKG_INSTALL }
+  - { match: [pnpm, link], code: PKG_INSTALL }
+  - { match: [pnpm, rebuild], code: PKG_INSTALL }
+  - { match: [pnpm, approve-builds], code: PKG_INSTALL }
+  - { match: [yarn, up], code: PKG_INSTALL }
+  - { match: [yarn, upgrade], code: PKG_INSTALL }
+  - { match: [yarn, global], code: PKG_INSTALL }
+  - { match: [yarn, link], code: PKG_INSTALL }
   - { match: [yarn, add], code: PKG_INSTALL }
   - { match: [yarn, install], code: PKG_INSTALL }
   - { match: [bun, install], code: PKG_INSTALL }
@@ -473,18 +518,44 @@ commands:
   - { match: [bun, init], code: PKG_INSTALL }
   - { match: [bun, upgrade], code: PKG_INSTALL }
   - { match: [bun, pm, trust], code: PKG_INSTALL }
+  # deno (T-316). `deno run https://…` and `deno run npm:…` are PKG_EXEC from code (risk/inline.ts::denoRemote).
+  - { match: [deno, add], code: PKG_INSTALL }
+  - { match: [deno, install], code: PKG_INSTALL }
+  - { match: [deno, i], code: PKG_INSTALL }
+  - { match: [deno, ci], code: PKG_INSTALL }
+  - { match: [deno, remove], code: PKG_INSTALL }
+  - { match: [deno, rm], code: PKG_INSTALL }
+  - { match: [deno, uninstall], code: PKG_INSTALL }
+  - { match: [deno, update], code: PKG_INSTALL }
+  - { match: [deno, outdated], code: PKG_INSTALL, flags_any: ["--update", "-u*", "-ru*", "-iu*", "-iru*", "-riu*"] }
+  - { match: [deno, upgrade], code: PKG_INSTALL }
+  - { match: [deno, link], code: PKG_INSTALL }
+  - { match: [deno, unlink], code: PKG_INSTALL }
+  - { match: [deno, approve-scripts], code: PKG_INSTALL }
+  - { match: [deno, approve-builds], code: PKG_INSTALL }
   # `bun run <program>` and `python -m <module>` are judged by the command inside, in code (T-303).
   - { match: [pip, install], code: PKG_INSTALL }
+  - { match: [pip, download], code: PKG_INSTALL }
+  - { match: [pip, wheel], code: PKG_INSTALL }
   - { match: [pip3, install], code: PKG_INSTALL }
+  - { match: [pip3, download], code: PKG_INSTALL }
+  - { match: [pip3, wheel], code: PKG_INSTALL }
   - { match: [pipx, install], code: PKG_INSTALL }
   - { match: [uv, add], code: PKG_INSTALL }
   - { match: [uv, pip], code: PKG_INSTALL }
+  - { match: [uv, sync], code: PKG_INSTALL }
+  - { match: [uv, tool, install], code: PKG_INSTALL }
+  - { match: [uv, tool, upgrade], code: PKG_INSTALL }
+  - { match: [uv, python, install], code: PKG_INSTALL }
   - { match: [poetry, add], code: PKG_INSTALL }
+  - { match: [poetry, install], code: PKG_INSTALL }
+  - { match: [poetry, update], code: PKG_INSTALL }
   - { match: [cargo, install], code: PKG_INSTALL }
   - { match: [cargo, add], code: PKG_INSTALL }
   - { match: [go, install], code: PKG_INSTALL }
   - { match: [go, get], code: PKG_INSTALL }
   - { match: [dotnet, add], code: PKG_INSTALL }
+  - { match: [dotnet, tool], code: PKG_INSTALL }
   - { match: [winget], code: PKG_INSTALL }
   - { match: [choco], code: PKG_INSTALL }
   - { match: [scoop], code: PKG_INSTALL }
@@ -628,7 +699,7 @@ never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_W
 # A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
 taint_codes: [NET_ACCESS, NET_DOWNLOAD_EXEC, MCP_CALL, MCP_READ]
 # Programs whose first non-flag argument is part of the remembered pattern (`npm install *`).
-subcommand_programs: [git, npm, pnpm, yarn, bun, cargo, pip, pip3, pipx, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
+subcommand_programs: [git, npm, pnpm, yarn, bun, deno, cargo, pip, pip3, pipx, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
 # Files the agent may never write or delete (POLICY_TAMPER): permission config and the core's approval ledgers.
 policy_files: [".silence/permissions.json", ".silence/policy.yaml", ".silence/policy.toml", ".silence/network.json", ".silence/permissions.yaml", "silence/core/repo-config-approvals.jsonl", "silence/core/verify-approvals.jsonl"]
 

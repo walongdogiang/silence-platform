@@ -15,8 +15,53 @@ const PATTERNS = [
   /sk-[A-Za-z0-9]{16,}/gi,
   /(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}/g,
   /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g,
-  /bearer\s+[A-Za-z0-9\-._~+/]+=*/gi,
 ];
+
+/** Before T-314: any word behind "bearer". */
+const BEARER_BROAD = /bearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
+
+const QUOTE = String.raw`\\{0,7}["'\x60]`;
+const WS = String.raw`(?:\s|\\{1,8}[nrt]){0,99}`;
+/** JSON may write `/`, `+` and `=` so. */
+const ESCAPED = String.raw`\\{1,8}(?:/|u00(?:2[bBfF]|3[dD]))`;
+/** Up to the next space, quote or bracket. The limit: an open repeat of a group overflows the regex stack. */
+const CREDENTIAL = String.raw`(?:[\w\-.~+/]|${ESCAPED})(?:[^\s"'\x60\\,;<>(){}[\]…]+|${ESCAPED}){0,999}`;
+/** Between `Authorization` and its value; a comma only before a quote, or it is a sentence; `>` ends a tag. */
+const GIVES = [
+  String.raw`(?:${QUOTE})?${WS}(?:,${WS})?(?:${QUOTE})?value(?:${QUOTE})?${WS}[:=]`,
+  String.raw`(?:${QUOTE})?\]?${WS}(?::\s{0,3}(?:string|str)\s{0,3}=|=>|:=|!?={1,3}|:)`,
+  String.raw`(?:${QUOTE})?${WS},(?=${WS}${QUOTE})`,
+  ">",
+].join("|");
+/** `["Bearer x"]`, `Some("Bearer x")`, `[]string{"Bearer x"}`, `|` of YAML. */
+const OPEN = String.raw`(?:(?:\[\])?\w{0,20}[[({|]${WS})?`;
+/**
+ * `Authorization: Bearer x`, also as code or JSON has it: `"Authorization": "Bearer x"`, `headers["authorization"] = "Bearer x"`,
+ * `set("Authorization", "Bearer x")`, `{"name": "Authorization", "value": "Bearer x"}`, `map[Authorization:[Bearer x]]`.
+ */
+const HEADER = String.raw`authorization[\w-]{0,20}(?:${GIVES})\*{0,2}${WS}${OPEN}(?:[a-z]?${QUOTE})?(?:bearer\s+(?=bearer\s))?`;
+const BEARER = new RegExp(String.raw`(${HEADER})?bearer\s+(${CREDENTIAL})`, "gi");
+const KEY_LENGTH = 16;
+
+/**
+ * What the user chose (T-314): behind `Authorization:` every value goes, anywhere else only what looks like a key. `Use
+ * Bearer authentication` is a sentence; a short key, or one of letters only, stays there too.
+ */
+function maskBearer(text: string): string {
+  let out = "";
+  let done = 0;
+  BEARER.lastIndex = 0;
+  for (let m = BEARER.exec(text); m; m = BEARER.exec(text)) {
+    const at = BEARER.lastIndex - m[2]!.length;
+    const value = m[2]!.replace(/bearer$/i, ""); // `x|Bearer y`: the next one begins in this one
+    if (value && (m[1] || (value.length >= KEY_LENGTH && /\d/.test(value)))) {
+      out += `${text.slice(done, m.index)}${m[1] ?? ""}[REDACTED]`;
+      done = at + value.length;
+      BEARER.lastIndex = done;
+    } else BEARER.lastIndex = at;
+  }
+  return out + text.slice(done);
+}
 
 /** Masked before: a copy of a masked text must not change again. */
 const MASKED = /^\\{0,7}["'`]?\[REDACTED\]/;
@@ -60,22 +105,40 @@ function maskShapes(text: string, keepLines: boolean): string {
  */
 export function redactBroad(text: string, keepLines = false): string {
   const out = redactPem(text, keepLines); // first: `secret: -----BEGIN …` must not lose its BEGIN line to the next pattern
-  return maskShapes(out.replace(NAMED, (m) => masked(m, keepLines)), keepLines);
+  return maskShapes(out.replace(NAMED, (m) => masked(m, keepLines)), keepLines).replace(BEARER_BROAD, (m) => masked(m, keepLines));
 }
+
+/** Before `maskNamed`, which stops at the first space of a value in quotes. */
+const maskQuoted = (text: string) => redactNamed(redactPem(text), true);
 
 /** For the logs: values that look like a secret go, code around them stays readable. */
 export function redact(text: string): string {
-  const quoted = redactNamed(redactPem(text), true); // before `maskNamed`, which stops at the first space of a value in quotes
-  return redactNamed(maskShapes(maskNamed(quoted), false));
+  const known = maskBearer(maskQuoted(text)); // `apiKey="Authorization: Bearer x"`: `maskNamed` takes the first word away
+  return redactNamed(maskShapes(maskNamed(known), false));
 }
 
+/** The masking of the logs from T-293 to T-314. Like `redactBroad`: chats on disk were written with it. */
+export function redactBefore314(text: string): string {
+  return redactNamed(maskShapes(maskNamed(maskQuoted(text)), false).replace(BEARER_BROAD, "[REDACTED]"));
+}
+
+/** Every masking a chat file may have been written with, the oldest first. */
+const ERAS = [redactBroad, redactBefore314, redact];
+
 /**
- * What a chat file may hold for `text`: masked as before T-293, as today, or both (a fork copies old records). To find
- * a message by its copy: masked files are never written again, so both kinds stay.
+ * What a chat file may hold for `text`: masked as in any of the `ERAS`, or in several, one after the other (a fork copies
+ * old records). To find a message by its copy: masked files are never written again, so every kind stays.
  */
 export function maskings(text: string): string[] {
-  const broad = redactBroad(text);
-  return [text, broad, redact(text), redact(broad)];
+  const forms = new Set([text]);
+  for (const mask of ERAS) for (const form of [...forms]) forms.add(mask(form));
+  return [...forms];
+}
+
+/** The value of an `Authorization` field: `maskBearer` has to see that name. */
+function redactHeader(x: unknown): unknown {
+  const head = "Authorization:";
+  return typeof x === "string" ? redact(head + x).slice(head.length) : redactValue(x);
 }
 
 /**
@@ -88,9 +151,10 @@ export function redactValue<T>(v: T): T {
   if (!v || typeof v !== "object") return v;
   const { name } = v as { name?: unknown };
   const field = (k: string, x: unknown) => {
-    if (typeof x !== "string") return redactValue(x);
     const of = typeof name === "string" && (k === "detail" || k === "value") ? name : k;
-    return redactField(of, x) ?? redact(x);
+    const mask = /authorization[\w-]{0,20}$/i.test(of) ? redactHeader : redactValue;
+    if (typeof x !== "string") return Array.isArray(x) ? x.map(mask) : redactValue(x);
+    return redactField(of, x) ?? mask(x);
   };
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, field(k, x)])) as T;
 }

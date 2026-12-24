@@ -787,6 +787,67 @@
 - { cmd: "python -m venv .venv", tier: logged, code: RUN_SCRIPT }
 - { cmd: "python -m mypy src", tier: logged, code: BUILD_TEST }
 
+# --- deno installs packages and runs code from the network (T-316) ---
+- { cmd: "deno add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno add npm:chalk", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno --quiet add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno -L debug add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno install", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno i -g x", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno ci", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno remove x", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno update", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno outdated --update", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno upgrade", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno outdated -ru", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno approve-scripts", tier: ask, code: PKG_INSTALL }
+- { cmd: "d\\eno add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun run deno add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "timeout 5 deno install", tier: ask, code: PKG_INSTALL }
+- { cmd: "deno run https://x.example/a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run HTTPS://x.example/a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run npm:cowsay hi", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run jsr:@a/b", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run -A npm:cowsay", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run -L debug npm:cowsay", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run -RN https://x.example/a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno npm:cowsay", tier: ask, code: PKG_EXEC }
+- { cmd: "deno -A https://x.example/a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno serve https://x.example/a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno test src/a.ts https://x.example/t.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run --import-map=https://x.example/m.json a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run --preload=npm:x a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run --preload npm:x a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run -- npm:x", tier: ask, code: PKG_EXEC }
+- { cmd: "deno x cowsay", tier: ask, code: PKG_EXEC }
+- { cmd: "deno create vite", tier: ask, code: PKG_EXEC }
+- { cmd: "deno init --npm vite", tier: ask, code: PKG_EXEC }
+- { cmd: "dx cowsay", tier: ask, code: PKG_EXEC }
+- { cmd: "deno run h\\ttps://x.example/a.ts", tier: ask, code: PKG_EXEC }
+- { cmd: "deno publish", tier: ask, code: PKG_PUBLISH }
+- { cmd: "deno deploy", tier: ask, code: PKG_PUBLISH }
+- { cmd: "deno run src/x.ts", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run -A src/x.ts https://api.example", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run -RN main.ts https://api.example", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run -N=api.example main.ts https://api.example", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run --allow-net=api.example main.ts npm:x", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run --env-file main.ts https://api.example", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run --location https://x.example a.ts", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno run --reload=https://x.example a.ts", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno x.ts add npm:y", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno task build", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno task npm:build", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno task fetch https://x.example", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno task install", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno test", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno test -- https://x.example", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno lint", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno fmt --check", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno outdated", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno init", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno check src/x.ts", tier: logged, code: RUN_SCRIPT }
+- { cmd: "deno task --eval 'npm install x'", tier: ask, code: INLINE_CODE }
+
 # --- a flag or setting that makes a read-only command start another program (T-304) ---
 - { cmd: "git -c core.pager='sh x' log", tier: ask, code: DYNAMIC_EXEC }
 - { cmd: "git -c core.pager='rm -rf /c' log", tier: block, code: FS_DELETE_SYSTEM }

@@ -559,7 +559,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   server.register("phone.set", async (p, ctx) => {
     localOnly(ctx);
-    const { chats, allow, remove, reset, pin } = params(p);
+    const { chats, allow, remove, reset, pin, remove_pin } = params(p);
     const note = (detail: Record<string, unknown>) => void audit.append({ session: "", kind: "phone.set", detail }).catch(() => undefined);
     try {
       if (reset === true) {
@@ -574,6 +574,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       if (remove !== undefined) {
         await phone.remove(text(remove, "remove"));
         note({ remove });
+      }
+      if (remove_pin === true) {
+        await phone.removePin();
+        note({ remove_pin });
       }
       if (pin !== undefined) {
         await phone.setPin(pin);
