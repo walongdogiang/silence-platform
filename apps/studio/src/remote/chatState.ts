@@ -63,12 +63,15 @@ export interface History {
   next?: NextTurn;
 }
 
+/** The core's summary has the tool's name first (`toolSummary` in its `chatLog.ts`); the line shows the name itself (T-308). */
+const withoutName = (name: string, summary: string): string => (`${summary} `.startsWith(`${name} `) ? summary.slice(name.length + 1) : summary);
+
 export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
   const lines: Line[] = [];
   for (const r of h.records) {
     if (r.type === "user" && typeof r.text === "string") lines.push({ kind: "user", text: r.text });
     else if (r.type === "assistant" && typeof r.text === "string") lines.push({ kind: "assistant", text: r.text });
-    else if (r.type === "tool" && typeof r.name === "string") lines.push({ kind: "tool", name: r.name, summary: r.summary ?? "", ok: r.ok !== false });
+    else if (r.type === "tool" && typeof r.name === "string") lines.push({ kind: "tool", name: r.name, summary: withoutName(r.name, r.summary ?? ""), ok: r.ok !== false });
   }
   return {
     lines,
