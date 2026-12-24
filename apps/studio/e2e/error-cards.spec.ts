@@ -51,3 +51,31 @@ test("too many requests: wait a minute, and Retry is taken at once", async ({ st
   await expect(cards).toHaveCount(2);
   await expect(win.getByRole("alert").filter({ hasText: "This turn could not run" })).toHaveCount(0);
 });
+
+// T-305: the real Claude Code ends such a turn as a success whose answer is its error line.
+test("no connection, overloaded: a card with the reason and Retry, not an answer", async ({ studio }) => {
+  const { win } = studio;
+  const cases = [
+    { send: "no-network", title: "No connection to Claude", body: "5ilence could not reach Claude. Your internet connection may be down.", hint: "Check your connection, then retry.", raw: "ECONNRESET" },
+    { send: "overloaded", title: "Claude is overloaded", body: "The servers behind Claude are too busy to answer right now.", hint: "Wait a minute, then retry.", raw: "529 Overloaded" },
+  ];
+  for (const c of cases) {
+    await studio.send(c.send);
+    const cards = win.getByRole("alert").filter({ hasText: c.title });
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText(c.body);
+    await expect(cards).toContainText(c.hint);
+    // Claude Code's own line is there for who wants it, and nowhere else.
+    await expect(win.getByRole("main").getByText(c.raw)).toHaveCount(1);
+    await expect(cards.locator("details")).not.toHaveAttribute("open");
+    await expect(cards.locator("details")).toContainText(c.raw);
+    for (const theme of ["dark", "light"]) {
+      await win.evaluate((v) => (document.documentElement.dataset.theme = v), theme);
+      await win.screenshot({ path: test.info().outputPath(`${c.send}-${theme}.png`) });
+    }
+    // Taken at once: a second card of the same kind, not "a turn is already running".
+    await cards.getByRole("button", { name: "Retry" }).click();
+    await expect(cards).toHaveCount(2);
+    await expect(win.getByRole("alert").filter({ hasText: "This turn could not run" })).toHaveCount(0);
+  }
+});

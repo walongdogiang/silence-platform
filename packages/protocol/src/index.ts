@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.31";
+export const PROTOCOL_VERSION = "0.1.32";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -513,6 +513,7 @@ export type ErrorCode =
   | "quota_exhausted"
   | "rate_limited"
   | "overloaded"
+  | "network"
   | "backend_crashed"
   | "backend_not_found"
   | "unsupported"
@@ -524,7 +525,7 @@ export type ErrorInfo = {
   code: ErrorCode | string;
   retryable: boolean;
   detail: string;
-  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253). */
+  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32). */
   cli?: string;
 };
 

@@ -45,7 +45,7 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `edit-blind` | Sửa `app/[id]/page.tsx` bằng đoạn chữ không có trong file, nên thẻ không có `preview`, như thẻ của Codex và agy (T-276; cần chế độ Manual) → "Fake reply: page not edited." hoặc "page edited."; không ghi file thật |
 | `chat-file` | Đọc rồi ghi `chat.jsonl` của chính chat, rồi đọc thư mục chat khác (T-226): đọc của chính chat không thẻ, ghi bị chặn không thẻ, chỉ thẻ đọc chat khác hiện → Deny → "Fake reply: own chat read, writing it refused, another chat refused." (chỉ chạy được trong e2e: lấy thư mục chat từ `SILENCE_CORE_DATA`) |
 | `signed-out` | Báo chưa đăng nhập, lặp lại mãi trong tiến trình đã báo; tiến trình mới thì "Fake reply: signed in now." (T-253, `e2e/error-cards.spec.ts`) |
-| `rate-limited`, `overloaded` | Lượt kết thúc bằng lỗi API đó, `overloaded` sau 2 giây (T-253) |
+| `rate-limited`, `overloaded`, `no-network` | Lượt kết thúc bằng lỗi đó, đúng hình Claude thật gửi; `overloaded` sau 2 giây (T-253, T-305, `e2e/error-cards.spec.ts`) |
 | khác | "Fake reply: &lt;tin nhắn&gt;" |
 
 Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packages/core/src/testing/fakeClaude.test.ts`. `race` chỉ kiểm ở đây, không cần giao diện.

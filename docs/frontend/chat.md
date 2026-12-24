@@ -202,13 +202,15 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 
 ## Lỗi trong lượt
 
-- Lõi gửi `error` event có `error: { code, retryable, detail, cli? }`, `code` theo `BackendErrorCode` của adapter (`docs/adapters/protocol.md` → Mã lỗi). Năm mã có lời riêng, kèm tên AI (`cli`; chat cũ không có thì "This AI"):
+- Lõi gửi `error` event có `error: { code, retryable, detail, cli? }`, `code` theo `BackendErrorCode` của adapter (`docs/adapters/protocol.md` → Mã lỗi). Sáu mã có lời riêng, kèm tên AI (`cli`; chat cũ không có thì "This AI"):
   | Mã | Tiêu đề | Hướng xử lý | Retry |
   | --- | --- | --- | --- |
   | `quota_exhausted` | <AI> usage limit reached | giờ reset nếu `detail` có (`resetTime`); đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7) | không |
   | `auth_required` | <AI> is not signed in | lệnh đăng nhập: `claude` rồi `/login`, `codex login`, `agy login` | có, dù lõi báo `retryable: false` |
   | `rate_limited`, `overloaded` | <AI> is getting too many requests / is overloaded | Wait a minute, then retry | có |
+  | `network` | No connection to <AI> | Check your connection, then retry | có |
   | `backend_not_found` | <AI> is not installed | cài rồi Retry (vẫn không thấy thì mở lại 5ilence), hoặc đổi AI ở hàng dưới ô nhập | có |
+- `network` và `overloaded` của Claude (T-305): Claude tự thử lại khoảng 3 phút rồi mới bỏ cuộc, nên thẻ hiện sau chừng đó; trong lúc ấy lượt vẫn là Working. Câu lỗi của Claude chỉ ở "Technical details", không thành câu trả lời; lượt không chạy kiểm hay review. Điện thoại hiện `message` của lõi.
 - Hai trường hợp `auth_required` không phải "chưa đăng nhập ở terminal", nhận ra qua chữ của adapter trong `detail` (`errorCopy.ts::authCopy`): Claude dùng nguồn đăng nhập khác gói thuê bao (`credential source "…"`) → **Claude is not using your subscription**; tài khoản agy chọn trong Settings bị đăng xuất (`Settings → Accounts`) → chỉ về Settings. `rate_limited` / `overloaded` có `retryable: false` nghĩa là lượt này đã hết quota → thẻ hết quota.
 - Mọi mã khác (`backend_crashed`, `internal`, `worktree_split_failed`…) → thẻ chung, lý do lấy từ `detail`. Lỗi lõi không gắn mã thì gửi không có `error`. Thẻ lỗi chỉ có một nút: **Retry**. Lệnh trong hướng xử lý viết giữa hai dấu `` ` `` ở `i18n.ts`, thẻ vẽ thành `<code>`.
 - Hiện **inline trong lượt** bằng `ErrorCard` (tiêu đề + mô tả + hướng xử lý). Không toast/dialog; không dán JSON/HTTP làm nội dung chính.
