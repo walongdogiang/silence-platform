@@ -1,5 +1,5 @@
 # Expected tiers for shell commands (workspace = a temp dir). `code` (optional) must be
-# among the verdict codes. Add a line here whenever a rule changes.
+# among the verdict codes. `shell` (optional): which shell runs it (`RiskCtx.shell`). Add a line here whenever a rule changes.
 # tier: auto | logged | ask | block
 
 # --- tier 0: read-only --------------------------------------------------
@@ -554,8 +554,11 @@
 - { cmd: "bash -lc 'echo \"it'\\''s\"'; rm -rf 'src'", tier: ask, code: FS_DELETE }
 - { cmd: "bash -lc 'echo \"it'\\''s\"'; rm -rf '/c'", tier: block, code: FS_DELETE_SYSTEM }
 - { cmd: "bash -lc 'echo \"it'\\''s\"'", tier: auto, code: READ_CMD }
-- { cmd: "bash -lc \"rg -n \\\"foo|bar\\\" -g '*.ts'\"", tier: auto, code: READ_CMD }
-- { cmd: "powershell.exe -Command \"rg \\\"a|b\\\" src\"", tier: auto, code: READ_CMD }
+- { cmd: "bash -lc \"rg -n \\\"foo|bar\\\" -g '*.ts'\"", shell: direct, tier: auto, code: READ_CMD }
+- { cmd: "bash -lc \"rg -n \\\"foo|bar\\\" -g '*.ts'\"", shell: posix, tier: auto, code: READ_CMD }
+- { cmd: "powershell.exe -Command \"rg \\\"a|b\\\" src\"", shell: direct, tier: auto, code: READ_CMD }
+# Typed in PowerShell the quote ends at `\"`, and `b` is a program (T-341).
+- { cmd: "powershell.exe -Command \"rg \\\"a|b\\\" src\"", tier: ask, code: UNKNOWN_COMMAND }
 
 # --- cmd /k, /r, //c and switches before or against them (T-285) ---
 - { cmd: "cmd /k git push --force", tier: ask, code: GIT_DESTRUCTIVE }
@@ -665,7 +668,7 @@
 - { cmd: "sh -c 'ash -c \"echo \"it's\" && echo \"a|b\" && rm -rf /c\"'", tier: block, code: FS_DELETE_SYSTEM }
 - { cmd: "powershell -NoProfile -c \"ash -c 'echo \"a|b\"; echo \"it's\"; rm -rf /c'\"", tier: block, code: FS_DELETE_SYSTEM }
 - { cmd: "cd src && bash -lc 'echo \"a\\\"b\\\"c\\\"d\\\"e\\\"f\\\"g\"'", tier: logged, code: RUN_SCRIPT }
-- { cmd: "watch 'rg \"say \\\"hi\\\" \\\"a\\\" \\\"b\\\" \\\"c\\\"\" src'", tier: auto, code: READ_CMD }
+- { cmd: "watch 'rg \"say \\\"hi\\\" \\\"a\\\" \\\"b\\\" \\\"c\\\"\" src'", tier: ask, code: FS_OUTSIDE_WS } # PowerShell reads `\"` as the end of the text (T-341)
 - { cmd: "cargo build && target/debug/app", tier: logged, code: RUN_SCRIPT }
 - { cmd: "go build -o bin/app && bin/app", tier: logged, code: RUN_SCRIPT }
 - { cmd: "dotnet build; bin\\Debug\\net8.0\\App.exe", tier: logged, code: RUN_SCRIPT }
@@ -985,7 +988,7 @@
 - { cmd: "tree -o f", tier: logged, code: WRITE_WS }
 - { cmd: "git diff --output=f", tier: logged, code: WRITE_WS }
 - { cmd: "git mv a f", tier: logged, code: GIT_LOCAL }
-- { cmd: "Get-Item a | ForEach-Object Delete", tier: logged, code: WRITE_WS }
+- { cmd: "Get-Item a | ForEach-Object Delete", tier: ask, code: UNPARSED }
 - { cmd: "Get-Item a | ForEach-Object Name", tier: auto, code: READ_CMD }
 - { cmd: "cp a $x", tier: ask, code: WRITE_UNCLEAR }
 - { cmd: "cp a .claude/settings.$x.json", tier: ask, code: WRITE_UNCLEAR }
@@ -1079,3 +1082,34 @@
 - { cmd: "python -m conda config --add channels x", tier: ask, code: UNKNOWN_COMMAND }
 - { cmd: "go run -mod=mod ./cmd", tier: ask, code: UNKNOWN_COMMAND }
 - { cmd: "ruby -S gem sources --add x", tier: ask, code: UNKNOWN_COMMAND }
+
+# --- pdm, hatch, bundle, conda_env, pip's inner modules (T-339) -----------
+- { cmd: "python -m pdm add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -mpdm install", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pdm publish", tier: ask, code: PKG_PUBLISH }
+- { cmd: "python -m pdm run x", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "python -m hatch", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "python -m hatch run test", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m hatch -v env create", tier: ask, code: PKG_INSTALL }
+- { cmd: "ruby -S bundle install", tier: ask, code: PKG_INSTALL }
+- { cmd: "ruby -S bundle", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "ruby -wS bundler add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "ruby -S bundle exec gem install x", tier: ask, code: UNKNOWN_COMMAND }
+- { cmd: "python -m pip._internal install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pip._internal.cli.main install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pdm.cli add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pipenv.vendor.pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pipenv.patched.pip install x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m conda_env create -f e.yml", tier: ask, code: PKG_INSTALL }
+- { cmd: "conda-env update -f e.yml", tier: ask, code: PKG_INSTALL }
+- { cmd: "pdm add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "bundle install", tier: ask, code: PKG_INSTALL }
+- { cmd: "bun run bundle install", tier: ask, code: PKG_INSTALL }
+- { cmd: "timeout 5 python -m pdm add x", tier: ask, code: PKG_INSTALL }
+- { cmd: "python -m pdm list", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m pdm", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m hatch --version", tier: logged, code: RUN_SCRIPT }
+- { cmd: "ruby -S bundle list", tier: logged, code: RUN_SCRIPT }
+- { cmd: "ruby -S bundle --version", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m pip._internal list", tier: logged, code: RUN_SCRIPT }
+- { cmd: "python -m conda_env list", tier: logged, code: RUN_SCRIPT }

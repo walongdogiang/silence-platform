@@ -254,8 +254,11 @@ export function shellSegments(cmd: string): string[] {
   return segs.length ? segs : [inner.trim()];
 }
 
-/** The shell that runs the command: Claude has a tool for each, the other CLIs do not say which one runs a bare command. */
-export const shellOf = (call: ToolCall): Shell => (call.raw.tool === "Bash" ? "posix" : call.raw.tool === "PowerShell" ? "powershell" : undefined);
+/**
+ * The shell that runs the command: Claude has a tool for each, the other CLIs do not say which one runs a bare command. Codex gives the
+ * shell it starts as a part of the command (`direct`, T-341).
+ */
+export const shellOf = (call: ToolCall): Shell | "direct" => (call.raw.tool === "Bash" ? "posix" : call.raw.tool === "PowerShell" ? "powershell" : call.raw.tool === "commandExecution" ? "direct" : undefined);
 
 /** The files of the last command read, as `lastView`. */
 let lastFiles: { key: string; uses: FileUse[] } | null = null;
@@ -266,7 +269,8 @@ function shellFileMatch(rule: Rule, call: ToolCall): boolean | "unsure" {
   // A command that cannot be read could be about the forbidden file.
   if (!command.trim()) return "unsure";
   const root = slash(path.resolve(call.root ?? call.cwd)).replace(/\/$/, "");
-  const shell = shellOf(call);
+  const sent = shellOf(call);
+  const shell = sent === "direct" ? undefined : sent;
   const key = JSON.stringify([command, call.cwd, root, shell]);
   if (lastFiles?.key !== key) lastFiles = { key, uses: fileUses(command, call.cwd, root, (c) => shellView(c).lines, shell) };
   const pattern = pathPattern(rule.specifier!, root);

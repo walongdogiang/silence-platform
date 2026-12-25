@@ -145,7 +145,12 @@ it("a workspace behind a link is judged by its own files, not by the folders abo
 });
 
 describe("a command with a read-only label that writes", () => {
-  it.each(["sort -o f a", "sort a -uo f", "sort -Rbfuo f a", "sort --output=f a", "uniq a f", "uniq - f", "tree -o f", "git diff --output=f", "git show --output f", "git mv a f", "Get-Item a | ForEach-Object Delete", "Get-Item a | ForEach-Object -ov x Delete", "Get-Item a | ForEach-Object -PipelineVariable x Delete", "Get-Item a | ForEach-Object -MemberName MoveTo -ArgumentList b", "find . -fprint f", "tree -Cfao f"])(
+  it.each(["Get-Item a | ForEach-Object Delete", "Get-Item a | ForEach-Object -ov x Delete", "Get-Item a | ForEach-Object -PipelineVariable x Delete", "Get-Item a | ForEach-Object -MemberName MoveTo -ArgumentList b"])("%s: asks in Auto too (T-341), not in Ask", (cmd) => {
+    expect(inAsk(cmd), cmd).toBe(false);
+    expect(inAuto(cmd), cmd).toBe("ask");
+  });
+
+  it.each(["sort -o f a", "sort a -uo f", "sort -Rbfuo f a", "sort --output=f a", "uniq a f", "uniq - f", "tree -o f", "git diff --output=f", "git show --output f", "git mv a f", "find . -fprint f", "tree -Cfao f"])(
     "%s: runs in Auto, not in Ask",
     (cmd) => {
       expect(inAsk(cmd), cmd).toBe(false);

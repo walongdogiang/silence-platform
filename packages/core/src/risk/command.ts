@@ -12,6 +12,16 @@ export interface Segment {
   piped: boolean;
   /** It runs only when the previous one succeeded (`a && b`), or is a part of it (`a (b)`). */
   and?: true;
+  /** The words as typed, with their quotes. */
+  raw: string[];
+  /** A `(` ends it: right after its last word (`$x.Delete()`), or as an argument of its own (`gc (…)`). */
+  paren?: "glued" | "apart";
+  /** The property read from what it gives (`(…).Lines` → `.Lines`). */
+  read?: string;
+  /** A `{` ends it (`gc -Path {…}`). */
+  block?: true;
+  /** A `}` follows it: what comes after may get more than it gives (`% { a; b } | c`). */
+  closes?: true;
 }
 
 export interface Parsed {
@@ -41,6 +51,9 @@ const PROPERTY_READ = /^(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?=[ \t\r]*(?:$|[|;&)}>\n])
 export function parse(cmd: string): Parsed {
   const p: Parsed = { segments: [], dynamic: false, redirects: [], redirectAt: [], parens: [], unescaped: new Map() };
   let cur: string[] = [];
+  let raw: string[] = [];
+  /** Where the current word starts in `chars`. */
+  let from = 0;
   let word = "";
   let hasWord = false;
   /** Where in `word` the backslashes outside quotes are; the second of two is escaped itself. */
@@ -69,6 +82,7 @@ export function parse(cmd: string): Parsed {
       pendingRedirect = false;
     } else {
       cur.push(word);
+      raw.push(chars.slice(from, i).join(""));
       word = "";
     }
     hasWord = false;
@@ -76,16 +90,18 @@ export function parse(cmd: string): Parsed {
   const endSegment = () => {
     // `a | (b)`, `a |& b`, `a |` with `b` on the next line: `b` still reads the pipe.
     if (cur.length) {
-      p.segments.push({ tokens: cur, piped: pipedNext, ...(andNext ? { and: true as const } : {}) });
+      p.segments.push({ tokens: cur, piped: pipedNext, ...(andNext ? { and: true as const } : {}), raw });
       pipedNext = false;
       andNext = false;
     }
     cur = [];
+    raw = [];
   };
 
   while (i < chars.length) {
     const c = chars[i]!;
     const next = chars[i + 1];
+    if (!hasWord) from = i;
     if (single) {
       if (c === "'") single = false;
       else word += c;
@@ -152,24 +168,35 @@ export function parse(cmd: string): Parsed {
         p.parens.push({ at: p.segments.length, open: false });
         if (next === ".") {
           const read = PROPERTY_READ.exec(chars.slice(i + 1).join(""));
-          if (read) i += Array.from(read[0]).length;
+          if (read) {
+            i += Array.from(read[0]).length;
+            const last = p.segments.at(-1);
+            if (last) last.read = (last.read ?? "") + read[0];
+          }
         }
         break;
-      case "(":
+      case "(": {
         // `a && b $(c)`: `c` runs with `b`.
+        const glued = hasWord;
         endWord();
         if (cur.length) {
           endSegment();
+          p.segments.at(-1)!.paren = glued ? "glued" : "apart";
           andNext = true;
         }
         p.parens.push({ at: p.segments.length, open: true });
         break;
+      }
       case "\n":
       case ";":
       case "{":
       case "}":
         endWord();
-        endSegment();
+        if (c === "{" && cur.length) {
+          endSegment();
+          p.segments.at(-1)!.block = true;
+        } else endSegment();
+        if (c === "}" && p.segments.length) p.segments.at(-1)!.closes = true;
         // `a &&` with `b` on the next line still belongs together.
         if (c === ";") andNext = false;
         break;

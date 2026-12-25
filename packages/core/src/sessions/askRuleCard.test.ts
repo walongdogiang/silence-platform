@@ -90,7 +90,7 @@ describe("the card names the rule that asks (T-297)", () => {
 
   it("deny rule, file not sure: named as a deny rule; the same rule with the file named refuses without a card", async () => {
     const t = await setup({ repo: { deny: ["Read(.env)"] } });
-    const { card, d } = await t.ask(bash("cat $f"));
+    const { card, d } = await t.ask(bash("cat *"));
     expect(risk(card).rule).toEqual({ text: "Read(.env)", behavior: "deny", source: "repo", unsure: true });
     // The command alone is "safe": the card does not say so, the audit keeps it.
     expect(risk(card)).toMatchObject({ level: "caution", tier: "auto" });
