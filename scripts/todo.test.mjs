@@ -539,6 +539,17 @@ test("strayLine: một dòng nhắc dọn (tự xoá cái đạt, hỏi cái kh�
   assert.match(strayLine([{ path: "D:/h/old", why: "không còn là worktree" }]), /old \(không còn là worktree\).*worktree-clean\.mjs.*chỉ hỏi user cái script giữ lại/);
 });
 
+import { sdkLine, SDK_LAG } from "./todo-brief.mjs";
+
+test("sdkLine: nhắc khi Agent SDK kém CLI từ SDK_LAG bản hoặc khác dãy số, còn lại im (T-331)", () => {
+  assert.equal(sdkLine("0.3.358", `2.1.${358 + SDK_LAG - 1} (Claude Code)\n`), null);
+  assert.match(sdkLine("0.3.358", `2.1.${358 + SDK_LAG} (Claude Code)\n`), /\(0\.3\.358\).*\(2\.1\.372\).*claude-sdk\.md/);
+  assert.equal(sdkLine("0.3.358", "2.1.354 (Claude Code)"), null); // CLI cũ hơn SDK
+  assert.match(sdkLine("0.3.358", "2.2.0 (Claude Code)"), /2\.2\.0/);
+  assert.equal(sdkLine("0.3.358", ""), null);
+  assert.equal(sdkLine(undefined, "2.1.400"), null);
+});
+
 import { pickBoard, behindLine } from "./todo-brief.mjs";
 
 test("pickBoard: thư mục chỉ chậm origin/main thì đọc origin/main; có commit riêng hoặc đã kịp thì đọc thư mục", () => {

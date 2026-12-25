@@ -546,11 +546,11 @@ describe("helpers", () => {
     expect(env).toEqual(user);
   });
 
-  it("knows every tool of the claude_code preset seen in the spike (mapped or turned off)", () => {
-    // `system/init.tools`, Claude Code 2.1.327, Windows, SDK + clean env (docs/adapters/claude-sdk.md).
+  it("knows every tool of the claude_code preset seen live (mapped or turned off)", () => {
+    // `system/init.tools`, Claude Code 2.1.358, Windows, SDK + clean env (docs/adapters/claude-sdk.md).
     const preset = [
       "Task", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
-      "Glob", "Grep", "ListAgents", "NotebookEdit", "PowerShell", "PushNotification", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup",
+      "Glob", "Grep", "ListAgents", "McpTaskCheck", "NotebookEdit", "PowerShell", "PushNotification", "Read", "RemoteTrigger", "ReportFindings", "SavePlugin", "ScheduleWakeup",
       "SendMessage", "SendToProject", "SendToProjectContext", "Skill", "TaskStop", "ToolSearch", "WebSearch", "Write",
       // Present on other platforms / versions.
       "Bash", "WebFetch", "TodoWrite", "Agent", "Monitor", "LSP",
@@ -567,6 +567,9 @@ describe("helpers", () => {
     expect(t("Edit", { file_path: "a.ts", old_string: "x", new_string: "y" })).toMatchObject({ kind: "edit", name: "edit", args: { path: "a.ts", old: "x", new: "y" } });
     expect(t("Read", { file_path: ".env" }, "agent-1")).toMatchObject({ name: "read", args: { path: ".env" }, parentCallId: "agent-1" });
     expect(t("mcp__github__create_issue", { title: "x" })).toMatchObject({ kind: "mcp", name: "mcp__github__create_issue", mcp: { server: "github", tool: "create_issue" } });
+    // Its text is written by the MCP server: allowed like TaskOutput, but the turn is tainted (T-331).
+    expect(t("McpTaskCheck", { task_id: "t1" })).toMatchObject({ kind: "internal", name: "proc_logs", args: { id: "t1" } });
+    expect(isUntrustedOutput("McpTaskCheck")).toBe(true);
     expect(t("SomeNewTool", {})).toMatchObject({ kind: "other", name: "SomeNewTool" });
     expect(t("EnterPlanMode", {})).toMatchObject({ kind: "plan", name: "enter_plan" });
     expect(t("AskUserQuestion", { questions: [{ question: "q" }] })).toMatchObject({ kind: "question", name: "ask_user", args: { questions: [{ question: "q" }] } });

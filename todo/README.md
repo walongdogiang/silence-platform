@@ -61,7 +61,6 @@ Mã tiếp theo: T-335
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
-- T-331 Claude trong 5ilence đang chạy model đời trước (Opus 5.5, Sonnet 5.5; CLI trên máy có 5.6): nâng Agent SDK và có lời nhắc khi nó tụt lại. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-331-claude-sdk-update.md)
 - T-332 Ảnh dán vào chat Codex hoặc agy không tới được AI mà không báo: gửi ảnh thật cho cả hai. Phát sinh T-330, user chọn 2026-12-25 · model: opus, build sonnet · [chi tiết](tasks/T-332-images-codex-agy.md)
 - T-333 Codex và agy mở skill thì user bị hỏi mỗi lần: cho đọc thư mục skill của chính AI đó mà không hỏi. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-333-skill-reads-ask.md)
 - T-334 Bật tìm web cho chat Codex, hiện từng lần tìm và đánh dấu chat đã đọc nội dung ngoài, như agy. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-334-codex-web-search.md)
