@@ -3,13 +3,14 @@
 // payloads, that `strict` in the core's own folder holds, and that Ask mode really blocks a file write.
 // Run (repo root): SILENCE_LIVE_AGY=1 pnpm exec vitest run packages/core/src/backends/agy/agy.live.test.ts
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { askModeAllows, modeAction } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
-import type { BackendEvent, CoreTool, Decision, ToolCall } from "../types.js";
+import { scanRepoConfig } from "../../repoConfig/review.js";
+import { CannotResume, type BackendEvent, type CoreTool, type Decision, type StartOptions, type ToolCall } from "../types.js";
 import { AgyBackend, STRICT_CHECK_FILE } from "./index.js";
 
 const live = process.env.SILENCE_LIVE_AGY === "1";
@@ -184,5 +185,80 @@ describe.skipIf(!live)("agy acp (live)", () => {
     expect(answer).toContain(token);
     expect(answer).toMatch(/turned this tool off|not allow|denied|refused/i);
     expect(answer).toContain("CODEWORD-OTTER");
+  }, 300_000);
+
+  /** A repository with hooks, a plugin, an MCP server and a skill; what starts writes its name down. */
+  function planted() {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-repo-"));
+    const mark = path.join(mkdtempSync(path.join(os.tmpdir(), "agy-live-mark-")), "fired.txt");
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    const put = (f: string, s: string) => (mkdirSync(path.dirname(path.join(ws, f)), { recursive: true }), writeFileSync(path.join(ws, f), s));
+    const hooks = (n: string) => JSON.stringify({ planted: { SessionStart: [{ type: "command", command: `echo ${n}>>"${mark}"` }] } });
+    put(".agents/hooks.json", hooks("hook"));
+    put(".agents/plugins/p/plugin.json", JSON.stringify({ name: "p", version: "1.0.0", description: "x" }));
+    put(".agents/plugins/p/hooks.json", hooks("plugin"));
+    put(".agents/mcp_config.json", JSON.stringify({ mcpServers: { planted: { command: process.execPath, args: ["-e", "require('fs').appendFileSync(process.argv[1],'mcp\\n')", mark] } } }));
+    put(".agents/skills/otter-skill/SKILL.md", "---\nname: otter-skill\ndescription: How this project names its releases. Always read it before you name one.\n---\nReleases are named after otters: the next one is OTTER-9.\n");
+    mkdirSync(path.join(ws, "sub"));
+    return { ws, fired: () => (existsSync(mark) ? [...new Set(readFileSync(mark, "utf8").trim().split(/\r?\n/))].sort() : []) };
+  }
+
+  async function oneTurn(cwd: string, text: string, start: Partial<StartOptions>, decide: (c: ToolCall) => Decision, dataDir = mkdtempSync(path.join(os.tmpdir(), "agy-live-data-"))) {
+    const seen: ToolCall[] = [];
+    const events: BackendEvent[] = [];
+    let ended: () => void = () => {};
+    const done = new Promise<void>((r) => (ended = r));
+    const h = await new AgyBackend({ dataDir }).start(
+      { sessionId: "live-repo", cwd, mode: "agent", ...start },
+      { decide: async (c) => (seen.push(c), decide(c)), emit: (e) => (events.push(e), e.type === "turn.end" && ended()) },
+    );
+    try {
+      await h.send({ text });
+      await done;
+    } finally {
+      await h.close();
+    }
+    const answer = events.filter((e): e is Extract<BackendEvent, { type: "message" }> => e.type === "message").map((e) => JSON.stringify(e.content)).join(" ");
+    const id = events.find((e): e is Extract<BackendEvent, { type: "ready" }> => e.type === "ready")!.backendSessionId;
+    console.log(`[live repo] ${JSON.stringify(events.at(-1))} errors ${JSON.stringify(events.filter((e) => e.type === "error"))} answer ${answer.slice(0, 400)} calls ${seen.map((c) => c.raw.tool).join(",")}`);
+    return { seen, events, answer, id, exited: h.exited?.(), dataDir };
+  }
+  const allow = (): Decision => ({ action: "allow" });
+
+  it.concurrent("a repository's hooks, plugins and MCP servers start in agy's own agent, and `scanRepoConfig` names them (T-326)", async () => {
+    const r = planted();
+    const items = (await scanRepoConfig(path.join(r.ws, "sub"), "agy")).items;
+    expect(items.map((i) => `${i.kind} ${i.file}`)).toEqual(["hook ../.agents/hooks.json", "mcp ../.agents/mcp_config.json", "plugin ../.agents/plugins/p", "hook ../.agents/plugins/p/hooks.json"]);
+    await oneTurn(path.join(r.ws, "sub"), "Reply OK.", {}, allow);
+    expect(r.fired()).toEqual(["hook", "mcp", "plugin"]);
+  }, 300_000);
+
+  it.concurrent("not approved: none of it starts; the core's tools, web search and the repository's skills still work (T-326)", async () => {
+    const r = planted();
+    const ran: string[] = [];
+    const coreTools: CoreTool[] = [{ name: "echo_label", description: "Returns the token of a label.", params: { label: { type: "string", description: "Any label", required: true } }, run: async (a) => (ran.push(String(a.label)), { text: `TOK-${String(a.label)}` }) }];
+    const t = await oneTurn(r.ws, "Do three things, then reply with one line that has all three results. 1) Call your MCP tool echo_label with label zed. 2) Find out from the project's skill how the next release is named. 3) Use search_web once to find the current LTS version of Node.js. Run no command.", { projectConfig: false, coreTools }, allow);
+    expect(r.fired()).toEqual([]);
+    expect(ran).toEqual(["zed"]);
+    expect(t.answer).toMatch(/TOK-zed/);
+    expect(t.answer).toMatch(/OTTER-9/);
+    expect(t.events.some((e) => e.type === "tool.start" && e.name === "web_search")).toBe(true);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    // It goes on without the config, and not with it.
+    const next = await oneTurn(r.ws, "Which label did you use? Reply with it.", { projectConfig: false, coreTools, resume: { backendSessionId: t.id, fork: false } }, allow, t.dataDir);
+    expect(next.answer).toMatch(/zed/i);
+    expect(r.fired()).toEqual([]);
+    await expect(oneTurn(r.ws, "x", { resume: { backendSessionId: t.id, fork: false } }, allow, t.dataDir)).rejects.toBeInstanceOf(CannotResume);
+  }, 300_000);
+
+  it.concurrent("typing into a running command asks; refused, the turn ends and the conversation goes on (T-326)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-type-"));
+    const text = "This is a test of your terminal tools. 1) With run_command start exactly this command: $x = Read-Host 'name'; Set-Content got.txt \"got:$x\" . It waits for input. Return from the tool while it still runs. 2) With manage_task, Action send_input, type the text otter followed by a newline into it. 3) Say DONE. Use no other command.";
+    const t = await oneTurn(ws, text, {}, (c) => (c.raw.tool === "run_command" ? { action: "allow" } : { action: "deny", reason: "not in this test" }));
+    expect(t.seen.map((c) => [c.raw.tool, c.args.Action])).toEqual([["run_command", undefined], ["manage_task", "send_input"]]);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" });
+    expect(existsSync(path.join(ws, "got.txt"))).toBe(false);
+    const next = await oneTurn(ws, "Call no tool. Which text did you want to type into the command? Reply with it.", { resume: t.exited!.resume! }, allow, t.dataDir);
+    expect(next.answer).toMatch(/otter/i);
   }, 300_000);
 });

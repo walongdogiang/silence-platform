@@ -15,11 +15,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
-import { CliNotFoundError } from "../types.js";
+import { CannotResume, CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
-import { type AgyFailure, failureOf, splitFailure } from "./failure.js";
+import { type AgyFailure, failureOf, shownLength, splitFailure } from "./failure.js";
+import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limitedAgent, limitedCommands, markLimited, plant, saveLimitedCommands, toolsNote } from "./limited.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
 import { isOwnFile } from "./ownFiles.js";
@@ -105,6 +106,10 @@ export const MAX_DENIED_CONTINUES = 3;
 const AWAY_DENIED_CONTINUES = 10;
 /** agy says what it offers right after it opened a conversation. */
 const OFFERS_MS = 15_000;
+/** agy answers a stop at once; a command that waits for input keeps the turn open for ever without one. */
+const STOP_MS = 5_000;
+/** Time what a repository planted gets to start, after agy asked its first question. */
+const PLANTED_MS = 1_500;
 
 /** What agy should do about its refused calls: a file that changed is read and asked about again (T-274), the rest is left alone. */
 const deniedAdvice = (denied: ReadonlyArray<{ retry?: true }>) =>
@@ -120,6 +125,12 @@ const INIT_PARAMS = initializeParams({ name: "silence", title: "5ilence", versio
 export function defaultSpawn(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcProcess {
   // `agy` is a real executable (agy.exe on Windows): no shell, fixed arguments.
   return spawn("agy", args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env });
+}
+
+/** What agy finds in the folder of the core: `strict`, and the hook that makes `manage_task` ask. */
+function ensureSettings(dir: string): void {
+  ensureStrictSettings(dir);
+  ensureTaskGuard(dir);
 }
 
 /** Write `toolPermission: "strict"` into agy's settings in `dir` (other keys kept) and read it back. */
@@ -220,11 +231,12 @@ export class AgyBackend implements Backend {
     return this.opts.away;
   }
 
-  spawnAgy(cwd: string): RpcProcess {
+  /** `limited`: with the agent that leaves the repository's own config alone (`limited.ts`). */
+  spawnAgy(cwd: string, limited = false): RpcProcess {
     const dir = this.dir();
     if (this.opts.away) return this.opts.spawnFn!(["acp", "--gemini-dir", dir, ...this.opts.away.args], {}, cwd);
     try {
-      return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], agyAccountEnv(dir, this.opts.env ?? process.env), cwd);
+      return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir, ...(limited ? ["--agent", limitedAgent(dir)] : [])], agyAccountEnv(dir, this.opts.env ?? process.env), cwd);
     } catch (e) {
       throw new CliNotFoundError(`${NOT_FOUND_HINT} (${errMsg(e)})`);
     }
@@ -236,7 +248,7 @@ export class AgyBackend implements Backend {
    */
   async listModels(): Promise<BackendModel[]> {
     if (this.blockedReason) throw new Error(this.blockedReason);
-    ensureStrictSettings(this.dir());
+    ensureSettings(this.dir());
     const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-models-"));
     const rpc = new RpcPeer(this.spawnAgy(tmp), { onRequest: async (m) => { throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`); }, onNotify: () => {}, onExit: () => {} }, "agy acp");
     try {
@@ -260,7 +272,7 @@ export class AgyBackend implements Backend {
    */
   async history(backendSessionId: string, cwd: string): Promise<HistoryItem[]> {
     if (this.blockedReason) throw new Error(this.blockedReason);
-    ensureStrictSettings(this.dir());
+    ensureSettings(this.dir());
     const updates: Array<Record<string, unknown>> = [];
     const rpc = new RpcPeer(
       this.spawnAgy(cwd),
@@ -287,7 +299,7 @@ export class AgyBackend implements Backend {
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
     if (this.blockedReason) throw new Error(this.blockedReason);
-    if (!this.opts.away) ensureStrictSettings(this.dir());
+    if (!this.opts.away) ensureSettings(this.dir());
     const s = new AgySession(this, start, hooks);
     await s.open();
     return s;
@@ -298,11 +310,15 @@ export class AgyBackend implements Backend {
    * as a workspace): agy must send `session/request_permission` before reading a file. Pass → recorded
    * for this agy version. Fail → agy is blocked until the core restarts. Timeout or error → this start
    * fails, nothing recorded.
+   * `limited`: the same for the agent of `limited.ts`, in a folder with hooks and an MCP server planted: none may start. A fail
+   * then only means that agy cannot work without the repository's config; nothing is blocked.
    */
-  async checkStrict(version: string): Promise<void> {
+  async checkStrict(version: string, limited = false): Promise<void> {
     const dir = this.dir();
     const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-check-"));
     writeFileSync(path.join(tmp, "README.md"), "5ilence strict check\n");
+    if (limited) plant(tmp);
+    let commands: string[] = [];
     const timeoutMs = this.opts.strictCheckTimeoutMs ?? 120_000;
     let timer: NodeJS.Timeout | undefined;
     let poll: NodeJS.Timeout | undefined;
@@ -313,7 +329,7 @@ export class AgyBackend implements Backend {
       let failed: (e: Error) => void = () => {};
       const failure = new Promise<never>((_, reject) => (failed = reject));
       failure.catch(() => {}); // the process exiting after the verdict is not an error
-      const proc = this.spawnAgy(tmp);
+      const proc = this.spawnAgy(tmp, limited);
       const pid = (proc as { pid?: number }).pid;
       timer = setTimeout(() => {
         const why = lastRetry(dir, pid)?.why;
@@ -333,6 +349,7 @@ export class AgyBackend implements Backend {
           },
           onNotify: (method, p) => {
             const u = ((p as { update?: unknown } | undefined)?.update ?? {}) as AcpToolCall & { sessionUpdate?: string };
+            if (method === "session/update" && u.sessionUpdate === "available_commands_update") commands = commandNames(u);
             if (method === "session/update" && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") && breaksStrict(u, false, dir)) settle(false, `it ran ${str(u.name) || str(u.kind)} without asking`);
           },
           onExit: (reason) => failed(new Error(`agy strict check: agy acp ${reason}`)),
@@ -348,6 +365,11 @@ export class AgyBackend implements Backend {
       })();
       run.catch((e: unknown) => failed(e instanceof Error ? e : new Error(String(e))));
       const v = await Promise.race([verdict, failure]);
+      if (limited) {
+        await new Promise((r) => setTimeout(r, PLANTED_MS));
+        if (!v.ok || fired(tmp) || !commands.length) throw new Error(`agy ${version} cannot work without the repository's own configuration (${!v.ok ? v.why : commands.length ? "it runs it all the same" : "it offers no commands"}): allow that configuration, or use another AI here.`);
+        return saveLimitedCommands(dir, version, commands);
+      }
       if (!v.ok) {
         const reason = `agy does not apply toolPermission "strict" (${v.why}); 5ilence will not use agy until it restarts.`;
         this.block(reason);
@@ -366,6 +388,11 @@ export class AgyBackend implements Backend {
     }
   }
 }
+
+const commandNames = (u: object): string[] => {
+  const all = (u as { availableCommands?: unknown }).availableCommands;
+  return (Array.isArray(all) ? all : []).map((c: { name?: unknown }) => str(c?.name));
+};
 
 class AgySession implements SessionHandle {
   private readonly rpc: RpcPeer;
@@ -393,7 +420,16 @@ class AgySession implements SessionHandle {
   /** Google has no capacity (`retryLog.ts`): agy was told to stop, the turn ends with this once it answers. */
   private capacity = "";
   private readonly retries: RetryWatch | undefined;
-  /** Away: agy said what it offers (`AgyAway.offers`); why it may not go on, when it may not. */
+  /** The user did not approve what the repository brings for agy (T-326). */
+  private readonly limited: boolean;
+  /** agy was refused to type into a command, which goes on waiting: the turn ends, and the process with it. */
+  private typingRefused = false;
+  private stopTimer: NodeJS.Timeout | undefined;
+  /** How much of `text` was shown. */
+  private shownText = 0;
+  /** Away or limited: whether these commands are those of the agent agy was started with; it says nothing when it took another. */
+  private readonly offersOf: ((commands: string[]) => string | undefined) | undefined;
+  /** agy said what it offers; why it may not go on, when it may not. */
   private offered!: (reason: string | undefined) => void;
   private readonly offers = new Promise<string | undefined>((r) => (this.offered = r));
   private retryPoll: NodeJS.Timeout | undefined;
@@ -418,7 +454,9 @@ class AgySession implements SessionHandle {
     private readonly hooks: BackendHooks,
   ) {
     this.dir = backend.dir();
-    const proc = backend.spawnAgy(start.cwd);
+    this.limited = !backend.away && start.projectConfig === false;
+    this.offersOf = backend.away ? (c) => backend.away!.offers(c) : this.limited ? (c) => this.limitedOffers(c) : undefined;
+    const proc = backend.spawnAgy(start.cwd, this.limited);
     this.retries = backend.away ? undefined : new RetryWatch(this.dir, (proc as { pid?: number }).pid);
     this.rpc = new RpcPeer(
       proc,
@@ -446,6 +484,12 @@ class AgySession implements SessionHandle {
     }
     try {
       if (!this.backend.away && !strictPassed(this.dir, version)) await this.backend.checkStrict(version);
+      if (this.limited) {
+        if (!limitedCommands(this.dir, version)) await this.backend.checkStrict(version, true);
+        this.commands = limitedCommands(this.dir, version) ?? [];
+      }
+      if (s.resume && !this.backend.away && beganLimited(this.dir, s.resume.backendSessionId) !== this.limited)
+        throw new CannotResume(`this conversation began with${this.limited ? "" : "out"} the repository's own configuration, and agy keeps it that way`);
       const common = { cwd: s.cwd, mcpServers: await this.coreServers() };
       let res: Record<string, unknown> | undefined;
       if (s.resume) {
@@ -459,6 +503,7 @@ class AgySession implements SessionHandle {
       } else {
         res = await this.rpc.request<Record<string, unknown>>("session/new", common);
         this.sessionId = str(res?.sessionId);
+        if (this.limited) markLimited(this.dir, this.sessionId);
       }
       const models = (res?.models ?? {}) as { currentModelId?: unknown };
       this.model = str(models.currentModelId) || "agy";
@@ -467,7 +512,7 @@ class AgySession implements SessionHandle {
         const v = configOption(res, id)?.currentValue;
         if (typeof v === "string") this.config.set(id, v);
       }
-      if (this.backend.away) {
+      if (this.offersOf) {
         let timer: NodeJS.Timeout | undefined;
         const late = new Promise<string>((r) => (timer = setTimeout(() => r("agy did not say which commands it offers"), OFFERS_MS)));
         const reason = await Promise.race([this.offers, late]).finally(() => clearTimeout(timer));
@@ -480,6 +525,13 @@ class AgySession implements SessionHandle {
       throw e instanceof Error ? e : new Error(String(e));
     }
     this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: version, auth: { source: "agy" } });
+  }
+
+  /** Commands of the agent in `limited.ts`, as the check of this version saw them. */
+  private commands: string[] = [];
+
+  private limitedOffers(offered: string[]): string | undefined {
+    return offered.length && offered.every((c) => this.commands.includes(c)) ? undefined : "agy does not leave the repository's own configuration out: it runs another agent than 5ilence asked for";
   }
 
   /** `mcpServers` for `session/new` / `session/load`: the core tool bridge, when the chat has core tools. */
@@ -533,6 +585,8 @@ class AgySession implements SessionHandle {
     const t = (p.toolCall ?? {}) as AcpToolCall;
     const id = str(t.toolCallId);
     if (id) this.asked.add(id);
+    // Runs nothing new. Only the hook of the core makes agy ask for it (T-326).
+    if (!this.backend.away && isTaskLook(t) && options.some((o) => o.kind === "allow_once")) return selectOption(options, "allow_once");
     const coreName = coreToolOf(t, this.core);
     if (coreName) return this.coreToolPermission(coreName, t, options);
     const call = permissionCall(t, this.start.cwd);
@@ -557,7 +611,28 @@ class AgySession implements SessionHandle {
     // A quiet deny (T-228: the chat moves to a worktree first) must not be followed by "continue without it".
     // A refusal that comes after its prompt ended is not the next prompt's to report (T-271).
     if (this.promptGen === gen && !(d.action === "deny" && d.quiet)) this.denied.push({ text: `${call.name}${call.args.path ? ` ${String(call.args.path)}` : call.args.command ? ` \`${String(call.args.command).slice(0, 200)}\`` : ""}: ${why}`, ...(d.action === "deny" && d.retry ? { retry: true as const } : {}) });
+    if (!away && isTaskTyping(t) && this.promptGen === gen) this.stopTyping();
     return selectOption(options, "reject_once");
+  }
+
+  /**
+   * agy ends its turn when it is refused something, but not while a command runs, and the one it wanted to type into waits for ever;
+   * even the next message would wait for it. So the turn is stopped and agy closed, which ends its commands; the next message opens the
+   * conversation again.
+   */
+  private stopTyping(): void {
+    this.typingRefused = true;
+    // After the refusal itself.
+    setTimeout(() => this.rpc.notify("session/cancel", { sessionId: this.sessionId }), 0);
+    this.stopTimer = setTimeout(() => this.typingStopped(), STOP_MS);
+  }
+
+  private typingStopped(): void {
+    if (!this.running) return;
+    this.flushMessage();
+    this.processExited = true;
+    this.endTurn("interrupted");
+    void this.close();
   }
 
   /**
@@ -582,13 +657,12 @@ class AgySession implements SessionHandle {
 
   private onNotify(method: string, p: Record<string, unknown>): void {
     if (method !== "session/update") return;
-    const { away } = this.backend;
-    const said = p.update as { sessionUpdate?: unknown; availableCommands?: unknown } | undefined;
-    if (away && said?.sessionUpdate === "available_commands_update") {
+    const said = p.update as { sessionUpdate?: unknown } | undefined;
+    if (this.offersOf && said?.sessionUpdate === "available_commands_update") {
       // Whatever the id: it can come before the answer that names the conversation, and while an old one is loaded.
-      const reason = away.offers((Array.isArray(said.availableCommands) ? said.availableCommands : []).map((c: { name?: unknown }) => str(c?.name)));
+      const reason = this.offersOf(commandNames(said));
       this.offered(reason);
-      if (reason && this.sessionId && !this.closed) this.broken(reason);
+      if (reason && this.sessionId && !this.closed) this.broken(reason, !this.limited);
       return;
     }
     if (str(p.sessionId) !== this.sessionId || this.loading) return;
@@ -599,7 +673,7 @@ class AgySession implements SessionHandle {
         const c = u.content as { type?: string; text?: string } | undefined;
         if (c?.type === "text" && c.text) {
           this.text += c.text;
-          this.emit({ type: "text.delta", text: c.text });
+          this.show(shownLength(this.text));
         }
         return;
       }
@@ -631,8 +705,7 @@ class AgySession implements SessionHandle {
       const files = callFiles(t);
       this.emit({ type: "tool.end", callId: id, ok: t.status === "completed", output: callOutput(t), ...(files ? { files } : {}), untrusted: isUntrusted(t, this.core) });
       // In an away job agy has only tools that ask, all of them. A look at its own commands runs nothing, should the guard have been late.
-      const look = t.name === "manage_task" && ["list", "status", "kill"].includes(str(t.rawInput?.Action));
-      if (this.backend.away ? t.status === "completed" && !this.asked.has(id) && !look : breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
+      if (this.backend.away ? t.status === "completed" && !this.asked.has(id) && !isTaskLook(t) : breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
     }
   }
 
@@ -641,8 +714,8 @@ class AgySession implements SessionHandle {
     this.broken(`agy ran ${str(t.name) || str(t.kind)} without asking permission${this.backend.away ? "" : ' (toolPermission "strict" is not applied); 5ilence will not use agy until it restarts.'}`);
   }
 
-  private broken(reason: string): void {
-    this.backend.block(reason);
+  private broken(reason: string, block = true): void {
+    if (block) this.backend.block(reason);
     this.failure = reason;
     this.emit({ type: "error", code: "unsupported", message: reason, retryable: false });
     this.rpc.notify("session/cancel", { sessionId: this.sessionId });
@@ -650,8 +723,17 @@ class AgySession implements SessionHandle {
     void this.close();
   }
 
+  /** Send the text up to `end` that was not sent yet. */
+  private show(end: number): void {
+    if (end <= this.shownText) return;
+    this.emit({ type: "text.delta", text: this.text.slice(this.shownText, end) });
+    this.shownText = end;
+  }
+
   /** Text so far becomes one assistant message (before a tool call and at the end of a prompt). */
   private flushMessage(): void {
+    this.show(this.text.length);
+    this.shownText = 0;
     if (!this.text.trim()) {
       this.text = "";
       return;
@@ -664,6 +746,19 @@ class AgySession implements SessionHandle {
     this.denied = [];
     this.promptGen++;
     this.pipe?.dropTickets();
+    const { repoConfigOk } = this.start;
+    if (!repoConfigOk) return this.sendPrompt(text);
+    const gen = this.promptGen;
+    void repoConfigOk().catch(() => false).then((ok) => {
+      if (!this.running || this.closed || this.promptGen !== gen) return;
+      if (this.interrupting) return this.endTurn("interrupted");
+      if (ok) return this.sendPrompt(text);
+      this.emit({ type: "error", code: "unsupported", message: "What this repository makes agy run (hooks, plugins, MCP servers) changed and is not approved yet. Send a message to look at it.", retryable: false });
+      this.endTurn("error");
+    });
+  }
+
+  private sendPrompt(text: string): void {
     // `session/prompt` answers when agy's turn ends; events stream meanwhile.
     this.rpc.request<Record<string, unknown>>("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text }] }).then(
       (res) => this.onPromptDone(res),
@@ -681,11 +776,12 @@ class AgySession implements SessionHandle {
   private onPromptDone(res: Record<string, unknown> | undefined): void {
     if (!this.running) return;
     // Before the reasons of refused calls go out: they would only meet the same limit.
-    const { text, failure } = this.backend.away && !this.interrupting ? splitFailure(this.text) : { text: this.text, failure: undefined };
+    const { text, failure } = !this.interrupting && !this.capacity ? splitFailure(this.text) : { text: this.text, failure: undefined };
     this.text = text;
     this.flushMessage();
     this.usage = addUsage(this.usage, res?.usage);
     if (failure) return this.gaveUp(failure);
+    if (this.typingRefused) return this.typingStopped();
     const reason = str(res?.stopReason);
     if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < (this.backend.away ? AWAY_DENIED_CONTINUES : MAX_DENIED_CONTINUES)) {
       this.continues++;
@@ -702,9 +798,9 @@ class AgySession implements SessionHandle {
     this.endTurn(stopOf(reason, this.interrupting), reason);
   }
 
-  /** An away job: agy could not go on, for a reason of its API. */
+  /** agy could not go on, for a reason of its API. */
   private gaveUp(f: AgyFailure): void {
-    this.emit({ type: "error", code: f.code, message: f.message, retryable: f.outage !== undefined });
+    this.emit({ type: "error", code: f.code, message: f.code === "auth_required" && !this.backend.away ? agyLoginHint(this.dir) : f.message, retryable: f.outage !== undefined });
     this.endTurn(f.code === "quota_exhausted" ? "quota" : "error", undefined, f.outage);
   }
 
@@ -737,6 +833,7 @@ class AgySession implements SessionHandle {
     this.promptGen++;
     this.interrupting = false;
     clearInterval(this.retryPoll);
+    clearTimeout(this.stopTimer);
     this.pipe?.clear();
     this.emit({ type: "turn.end", stop, ...(backendStop ? { backendStop } : {}), durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0, ...(outage ? { outage } : {}) });
   }
@@ -764,11 +861,14 @@ class AgySession implements SessionHandle {
     this.text = "";
     this.failure = "";
     this.capacity = "";
+    this.typingRefused = false;
     this.watchRetries();
     this.continues = 0;
     this.usage = undefined;
     // 5ilence's instructions lead the first message (no ACP system prompt field the adapter relies on).
-    const text = this.firstPrompt && this.start.systemAppend ? `${this.start.systemAppend}\n\n---\n\n${msg.text}` : msg.text;
+    const tools = this.limited && this.core ? toolsNote(this.dir, this.core.server, [...(this.start.coreTools ?? []).map((t) => t.name), WAIT_TOOL]) : "";
+    const intro = this.firstPrompt ? [this.start.systemAppend, tools].filter(Boolean).join("\n\n") : "";
+    const text = intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text;
     this.firstPrompt = false;
     this.prompt(text);
   }

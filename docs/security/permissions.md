@@ -351,7 +351,16 @@ Repo clone về có thể mang theo thứ chạy lệnh ngay khi mở chat (hook
 
 - Repo có cấu hình chưa được duyệt (theo hash của danh sách) → `session.create` / `session.prompt` trả `REPO_CONFIG_REVIEW` (-32010); Studio hiện thẻ cho user xem từng mục rồi duyệt hoặc chạy không nạp (`repo_config: "ignore"`). Đổi nội dung = hash khác = duyệt lại. File duyệt nằm trong `policy_files` (agent không sửa được).
 - Không người trông mà chưa duyệt → chạy không nạp hook, MCP và `CLAUDE.md` của repo.
-- Phạm vi theo CLI: cổng phủ đúng các file của Claude ở trên. Codex: `.codex/` của repo không bao giờ được nạp trong chat, nên không cần duyệt (T-321); chưa duyệt thì bỏ thêm `AGENTS.md`. agy chưa có tương đương ([agy-acp.md](../adapters/agy-acp.md)); MCP do repo khai cho agy vẫn hỏi từng lệnh vì `strict`.
+- Phạm vi theo CLI: chat Claude và Codex dùng danh sách file của Claude ở trên, chat agy dùng danh sách riêng (dưới đây). Codex: `.codex/` của repo không bao giờ được nạp trong chat, nên không cần duyệt (T-321); chưa duyệt thì bỏ thêm `AGENTS.md`.
+- **agy** (T-326; đo trên 1.6.0, chi tiết: [agy-acp.md](../adapters/agy-acp.md) → Cấu hình của repo). `agy acp` tin mọi thư mục: hook và máy chủ MCP của repo chạy từ tin nhắn đầu tiên, bằng tài khoản của user, không hỏi, kể cả khi `strict`. Vì vậy:
+  - **Quét** (`repoConfig/agy.ts::agyItems`): `.agents`, `.agent`, `_agents`, `_agent` và `.gemini/config.json`, từ thư mục chat lên gốc repo, cùng thư mục mà `plugins.json`, `agents.json`, `workflows.json` trỏ tới. Chỉ skill, rule, Markdown và ghi chú của chính agy (`teamwork`) là không hỏi; mọi thứ khác vào danh sách, kể cả file lõi không biết. Hash phủ nội dung cả file và cả thư mục plugin, tối đa 2000 file mỗi thư mục, không tính `node_modules`.
+  - **Hỏi khi agy nhận lượt**, không phải lúc mở chat: Studio mở chat bằng Claude rồi mới đổi. Thẻ có đủ Cho phép / Chạy không nạp / Huỷ. Duyệt cho agy và duyệt cho Claude là hai việc riêng.
+  - **Đã duyệt hoặc không có gì:** agy chạy nguyên bản, đủ công cụ và AI con.
+  - **Chạy không nạp, hoặc không người trông:** agy chạy bằng agent hạn chế của lõi (`backends/agy/limited.ts`) tới khi đóng chat: đọc, ghi, sửa file, chạy lệnh, tìm web, công cụ của lõi; vẫn thấy skill của repo.
+  - **AI con:** agy được giao việc từ chat khác mà cấu hình chưa duyệt thì chạy hạn chế, không hỏi. Claude cũng vậy: chưa duyệt thì chạy không nạp.
+  - **Trước mỗi tin gửi cho agy**, kể cả tin lõi tự gửi giữa lượt, lõi quét lại: agy đọc lại các file này theo từng tin. Đổi mà chưa duyệt thì không gửi, lượt kết thúc bằng lỗi, tin kế của user hiện thẻ.
+  - **`manage_task`** gõ chữ vào lệnh đang chạy mà không hỏi: hook của lõi (`<thư mục agy>/config/hooks.json`) bắt nó hỏi; xem và tắt lệnh thì tự chạy. Bị từ chối thì lượt dừng và lệnh đang chờ bị tắt. Hook hỏng thì agy cho qua, nên gõ mà chưa hỏi thì dừng lượt và chặn agy như `strict`.
+  - **Còn hở:** trong một lượt, AI tự ghi `.agents/hooks.json` rồi gọi AI con của agy thì chưa đo xem AI con có nạp hook đó không. Ở Auto thì không hơn quyền sẵn có (AI vốn tự chạy được script trong workspace); ở Accept edits thì hơn.
 - Mỗi lệnh gọi MCP (của repo hay của user) vẫn qua Risk Engine (`MCP_CALL`) và taint chat; ngoại lệ Codex còn lại (máy chủ không ghi đè được) ở mục **CLI gửi yêu cầu duyệt về lõi**.
 
 ## Không người trông

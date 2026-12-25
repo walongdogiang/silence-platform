@@ -62,6 +62,18 @@ describe("callReviewed", () => {
     expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([false, true]);
   });
 
+  it("offers it to agy with a message too: its files are only read when it takes a turn (T-326)", async () => {
+    const calls: unknown[] = [];
+    const call = async (_m: string, params: Record<string, unknown>) => {
+      calls.push(params);
+      if (calls.length === 1) throw Object.assign(new Error("review"), { code: REPO_CONFIG_REVIEW, data: { review: { ...review, cli: "agy" } } });
+    };
+    const ask = vi.fn(async () => ({ choice: "ignore" as const }));
+    await callReviewed(call, ask, "session.prompt", { text: "hi" });
+    expect((ask.mock.calls[0] as unknown[])[1]).toBe(true);
+    expect(calls[1]).toEqual({ text: "hi", repo_config: "ignore" });
+  });
+
   it("passes other errors through without asking", async () => {
     const ask = vi.fn();
     const call = async () => {

@@ -45,6 +45,11 @@ export interface StartOptions {
    * The core sets false when the user did not approve the repo config (docs/adapters/claude-sdk.md).
    */
   projectConfig?: boolean;
+  /**
+   * Is what the repo would run still what the user approved? agy reads those files again with each message, and the core sends some by
+   * itself, so its adapter asks before every one (T-326).
+   */
+  repoConfigOk?: () => Promise<boolean>;
 }
 
 /** One parameter of a core tool (kept simple so every adapter can map it: zod, JSON Schema…). */
@@ -131,6 +136,9 @@ export interface UserMessage {
 }
 
 export type StopReason = "completed" | "interrupted" | "max_turns" | "budget" | "quota" | "error";
+
+/** The CLI has the conversation, but it must not go on with it (T-326): the caller starts another one and hands the chat over. */
+export class CannotResume extends Error {}
 
 /** Thrown by `Backend.start` when the CLI is not installed (T-173), so callers tell it from other failures. */
 export class CliNotFoundError extends Error {

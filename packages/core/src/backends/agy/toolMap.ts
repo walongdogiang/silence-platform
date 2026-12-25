@@ -4,6 +4,7 @@
 import path from "node:path";
 import { CORE_TOOL_SERVER, type ToolCall } from "../types.js";
 import type { AcpToolCall } from "./acp.js";
+import { isTaskTyping } from "./limited.js";
 
 export type { AcpToolCall };
 import { unwrapShell } from "../../risk/unwrap.js";
@@ -196,6 +197,8 @@ function callPaths(t: AcpToolCall): string[] {
  * `search_web` (built-in server-side web search; agy never sends `request_permission` for it).
  */
 export function breaksStrict(t: AcpToolCall, asked: boolean, agyDir: string): boolean {
+  // Typing into a running command: only the hook of the core makes it ask, and agy goes on when a hook fails (T-326).
+  if (!asked && t.status === "completed" && isTaskTyping(t)) return true;
   if (asked || t.status !== "completed" || !GATED.has(str(t.kind))) return false;
   if (isWebSearch(t)) return false;
   if (BRAIN_KINDS.has(str(t.kind))) {
