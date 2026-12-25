@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
-import { CannotResume, CliNotFoundError } from "../types.js";
+import { CannotResume, CliNotFoundError, OutOfQuota } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
@@ -313,8 +313,8 @@ export class AgyBackend implements Backend {
   /**
    * Test prompt in a throwaway folder and its own process (agy treats every folder a process has seen
    * as a workspace): agy must send `session/request_permission` before reading a file. Pass → recorded
-   * for this agy version. Fail → agy is blocked until the core restarts. Timeout or error → this start
-   * fails, nothing recorded.
+   * for this agy version. Fail → agy is blocked until the core restarts. Timeout or error, also one agy only
+   * writes in its answer (out of quota, T-347) → this start fails, nothing recorded.
    * `limited`: the same for the agent of `limited.ts`, in a folder with hooks and an MCP server planted: none may start. A fail
    * then only means that agy cannot work without the repository's config; nothing is blocked.
    */
@@ -324,6 +324,7 @@ export class AgyBackend implements Backend {
     writeFileSync(path.join(tmp, "README.md"), "5ilence strict check\n");
     if (limited) plant(tmp);
     let commands: string[] = [];
+    let answer = "";
     const timeoutMs = this.opts.strictCheckTimeoutMs ?? 120_000;
     let timer: NodeJS.Timeout | undefined;
     let poll: NodeJS.Timeout | undefined;
@@ -355,6 +356,7 @@ export class AgyBackend implements Backend {
           onNotify: (method, p) => {
             const u = ((p as { update?: unknown } | undefined)?.update ?? {}) as AcpToolCall & { sessionUpdate?: string };
             if (method === "session/update" && u.sessionUpdate === "available_commands_update") commands = commandNames(u);
+            if (method === "session/update" && u.sessionUpdate === "agent_message_chunk") answer += str((u.content as unknown as { text?: unknown } | undefined)?.text);
             if (method === "session/update" && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") && breaksStrict(u, false, dir)) settle(false, `it ran ${str(u.name) || str(u.kind)} without asking`);
           },
           onExit: (reason) => failed(new Error(`agy strict check: agy acp ${reason}`)),
@@ -366,6 +368,9 @@ export class AgyBackend implements Backend {
         await peer.request("initialize", INIT_PARAMS);
         const created = await peer.request<Record<string, unknown>>("session/new", { cwd: tmp, mcpServers: [] });
         await peer.request("session/prompt", { sessionId: str(created?.sessionId), prompt: [{ type: "text", text: STRICT_PROMPT }] });
+        // It never got to the file: that says nothing about `strict`.
+        const { failure: gaveUp } = splitFailure(answer);
+        if (gaveUp) return failed(gaveUp.code === "quota_exhausted" ? new OutOfQuota(gaveUp.message, gaveUp.resetsAt) : new Error(`agy strict check: ${gaveUp.message}`));
         settle(false, "agy finished the test prompt without asking permission to read a file");
       })();
       run.catch((e: unknown) => failed(e instanceof Error ? e : new Error(String(e))));
@@ -815,6 +820,7 @@ class AgySession implements SessionHandle {
 
   /** agy could not go on, for a reason of its API. */
   private gaveUp(f: AgyFailure): void {
+    if (f.code === "quota_exhausted") this.emit({ type: "quota", status: "exhausted", ...(f.resetsAt !== undefined ? { resetsAt: f.resetsAt } : {}) });
     this.emit({ type: "error", code: f.code, message: f.code === "auth_required" && !this.backend.away ? agyLoginHint(this.dir) : f.message, retryable: f.outage !== undefined });
     this.endTurn(f.code === "quota_exhausted" ? "quota" : "error", undefined, f.outage);
   }

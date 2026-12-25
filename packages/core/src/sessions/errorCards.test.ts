@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { AGY_ACCOUNT_FILE } from "../backends/agy/account.js";
-import { CliNotFoundError, type Backend, type BackendErrorCode, type StartOptions } from "../backends/types.js";
+import { CliNotFoundError, OutOfQuota, type Backend, type BackendErrorCode, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "./manager.js";
 
@@ -73,7 +73,7 @@ function setup(clis: string[], dataDir = tmp("cards-data-")) {
     const mine = events.slice(from).flatMap((e) => (e.sid === sid ? [e.ev] : []));
     return { errors: mine.flatMap((e) => (e.type === "error" ? [e.error] : [])), stops: mine.flatMap((e) => (e.type === "done" ? [e.stop] : [])) };
   };
-  return { core, client, ai, create, turn, dataDir };
+  return { core, client, ai, create, turn, events, dataDir };
 }
 
 const notFound = () => new CliNotFoundError("CLI not found: install it");
@@ -176,6 +176,21 @@ describe("retry after signing in (T-253)", () => {
   });
 });
 
+describe("an AI out of quota cannot start (T-347)", () => {
+  const resets = Date.now() + 3_600_000;
+  const spent = () => new OutOfQuota("Individual quota reached. Resets in 1h0m0s.", resets);
+
+  it("the turn ends as quota with one card, the client learns when it resets, and a turn that works again clears it", async () => {
+    const t = setup(["claude", "agy"]);
+    const sid = await t.create();
+    t.ai.agy!.ctl.startError = spent;
+    expect(await t.turn(sid, "agy")).toEqual({ errors: [{ code: "quota_exhausted", retryable: false, detail: "Individual quota reached. Resets in 1h0m0s.", cli: "agy" }], stops: ["quota"] });
+    expect(t.events.flatMap((e) => (e.ev.type === "quota" ? [e.ev] : []))).toEqual([{ type: "quota", cli: "agy", status: "exhausted", resets_at: resets }]);
+    t.ai.agy!.ctl.startError = undefined;
+    expect(await t.turn(sid, "agy")).toEqual({ errors: [], stops: ["completed"] });
+  });
+});
+
 describe("a chat of an earlier run whose AI cannot start (T-253)", () => {
   async function reopened(startError: () => Error) {
     const dataDir = tmp("cards-data-");
@@ -204,6 +219,13 @@ describe("a chat of an earlier run whose AI cannot start (T-253)", () => {
     // No second try with a new session: it would fail the same way.
     expect(t.ai.agy!.tries()).toBe(before + 1);
     expect(await t.turn(t.sid, "claude")).toEqual({ errors: [], stops: ["completed"] });
+  });
+
+  it("opens when that AI is out of quota (T-347)", async () => {
+    const t = await reopened(() => new OutOfQuota("Individual quota reached."));
+    const before = t.ai.agy!.tries();
+    expect(await t.turn(t.sid, "agy")).toMatchObject({ errors: [{ code: "quota_exhausted", cli: "agy" }], stops: ["quota"] });
+    expect(t.ai.agy!.tries()).toBe(before + 1);
   });
 
   it("any other start failure still refuses to open it", async () => {
