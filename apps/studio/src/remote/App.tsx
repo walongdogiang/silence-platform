@@ -6,6 +6,7 @@ import { type ChatItem, chatName } from "./chatState";
 import { type ConnState, RemoteClient } from "./client";
 import { clearDrafts } from "./drafts";
 import { Home, type HomeKept } from "./Home";
+import type { Unsent } from "./NewChat";
 import { loadSeen, markSeen, type Seen } from "./homeState";
 import { studioT, t, useLang } from "./i18n";
 import { JobForm } from "./JobForm";
@@ -172,7 +173,7 @@ function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (k
   );
 }
 
-type Open = { kind: "chat"; chat: ChatItem } | { kind: "job"; id: string } | { kind: "new"; goal: string } | { kind: "settings" };
+type Open = { kind: "chat"; chat: ChatItem; unsent?: Unsent } | { kind: "job"; id: string } | { kind: "new"; goal: string } | { kind: "settings" };
 
 function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: number; onUnpair: (refused: boolean) => void }) {
   const client = useMemo(() => new RemoteClient({ url: rpcUrl(location), key: phoneKey, mayConnect: () => mayConnect(phoneKey) }), [phoneKey]);
@@ -272,14 +273,14 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
           silent={notices.state !== null && notices.state !== "on"}
           onJob={openJob}
           onNew={(goal) => setOpen({ kind: "new", goal })}
-          onChat={(chat) => setOpen({ kind: "chat", chat })}
+          onChat={(chat, unsent) => setOpen({ kind: "chat", chat, unsent })}
           onSettings={() => setOpen({ kind: "settings" })}
         />
       </div>
     );
   const [title, sub, page]: [string, string, ReactNode] =
     open.kind === "chat"
-      ? [chatName(open.chat) ?? t("untitled"), open.chat.workspace, <Chat client={client} conn={conn} chat={open.chat} mayWrite={mayWrite} mayApprove={mayApprove} />]
+      ? [chatName(open.chat) ?? t("untitled"), open.chat.workspace, <Chat client={client} conn={conn} chat={open.chat} unsent={open.unsent} mayWrite={mayWrite} mayApprove={mayApprove} />]
       : open.kind === "new"
         ? [t("home.new"), "", <JobForm client={client} conn={conn} goal={open.goal} onJob={openJob} />]
         : open.kind === "job"

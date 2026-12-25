@@ -3,7 +3,7 @@
 // to `remote.json`; changed in Studio only.
 import { execFile } from "node:child_process";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { projectName } from "../sessions/personal.js";
 
@@ -68,6 +68,25 @@ const git = (cwd: string, args: string[]) =>
   new Promise<string | null>((resolve) => {
     execFile("git", args, { cwd, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? null : out.trim() || null));
   });
+
+const real = (p: string) => realpath(p).catch(() => null);
+
+/**
+ * Whether `folder` is in a checkout of the project: its top folder is one git itself lists for that repository. Asking the
+ * folder is not enough: a `.git` file in it can name any repository (T-327.5). A folder that is gone is in none.
+ */
+export async function inCheckoutOf(p: Pick<PhoneProject, "git_dir">, folder: string): Promise<boolean> {
+  const asked = await real(folder);
+  const top = asked && (await git(asked, ["rev-parse", "--show-toplevel"]));
+  const at = top && (await real(top));
+  if (!at) return false;
+  const list = (await git(path.dirname(p.git_dir), ["--git-dir", p.git_dir, "worktree", "list", "--porcelain"])) ?? "";
+  for (const line of list.split(/\r?\n/)) {
+    const one = line.startsWith("worktree ") ? await real(line.slice(9)) : null;
+    if (one && samePath(one, at)) return true;
+  }
+  return false;
+}
 
 function parse(text: string): Stored {
   const raw = JSON.parse(text) as { projects?: unknown; chats?: unknown; approve?: unknown; pin?: unknown };

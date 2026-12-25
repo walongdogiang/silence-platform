@@ -65,6 +65,7 @@ import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./com
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
+import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
 import { forkPick, needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { TitleBar } from "./components/TitleBar";
@@ -91,7 +92,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { AccountsListResult, AccountsLoginEvent, AccountView, CliId, ContextUsage, ModelInfo, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
+import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
@@ -279,6 +280,8 @@ function sealThoughtMs(lines: ChatLine[], startedAt: number): ChatLine[] {
 
 /** Bookkeeping of one session's running turn (roadmap 1.11: one per session, several at once). */
 type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; mode: SessionMode };
+
+const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 
 export function App() {
   const [appearance, setAppearance] = useState<Appearance>(() => loadAppearance());
@@ -593,6 +596,8 @@ export function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewSub, setReviewSub] = useState<"changes" | "tests" | "logs">("changes");
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
   const activeThread = threads.find((x) => x.id === activeThreadId);
@@ -699,6 +704,8 @@ export function App() {
   const [undoDel, setUndoDel] = useState<{ thread: ChatThread; index: number; tabIndex: number; wasActive: boolean } | null>(
     null,
   );
+  const undoDelRef = useRef(undoDel);
+  undoDelRef.current = undoDel;
   /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
   const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
@@ -769,6 +776,16 @@ export function App() {
       .catch(() => undefined); // a chat not open in the core (history only) has nothing to update
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `pick` / `reviewers` are new objects each render
   }, [coreOn, sessionId, activeCli, pick.model, pick.effort, prefs.autoReview, reviewersKey]);
+  // The same for a chat made on the phone (T-327.5): it starts on what a new chat here starts on.
+  const usual = prefs.newChatPick;
+  const usualReviewers = JSON.stringify(prefs.newChatReviewers);
+  useEffect(() => {
+    if (!coreOn) return;
+    void window.silence
+      ?.rpc("session.turn_defaults", { cli: usual.cli, ...promptPick(usual), auto_review: prefs.autoReview, reviewers: prefs.newChatReviewers })
+      .catch(() => undefined); // an older core
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `usual` is a new object with every change of the settings
+  }, [coreOn, usual.cli, usual.model, usual.effort, prefs.autoReview, usualReviewers]);
 
   // Merge card: refresh what the open chat's worktree changed when it opens and after each turn.
   useEffect(() => {
@@ -1071,6 +1088,10 @@ export function App() {
         const mark = { seq: typeof p.seq === "number" ? p.seq : Infinity, session_id: p.session_id ?? "", type: ev.type, request_id: (ev as { request_id?: string }).request_id };
         for (const m of marks) m.push(mark);
       }
+      if (ev.type === "chat_opened") {
+        if (p.session_id) addOpened(p.session_id, ev);
+        return;
+      }
       // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
       if (ev.type === "quota") {
         setQuota((m) => applyQuota(m, ev, Date.now()));
@@ -1321,6 +1342,7 @@ export function App() {
           return appendTurnMeta(sealed, turnStart, files);
         });
         endRunFor(sid);
+        if (halfRead.delete(sid)) void readChat(sid);
         // A card still open when the turn ends expired unanswered (T-107; Stop removes it before this).
         const openPerm = permsRef.current[sid];
         const openQuestion = questionsRef.current[sid];
@@ -1347,6 +1369,45 @@ export function App() {
       }
     };
     const off = window.silence.onEvent(handle);
+    /** Chats read from the core while a turn ran: its answer is in no record until it ends. */
+    const halfRead = new Set<string>();
+    const readChat = async (sid: string) => {
+      const r = (await window.silence.rpc("session.history", { session_id: sid, all: true }).catch(() => null)) as { records: ChatRecordLite[]; running: boolean } | null;
+      if (!r) return;
+      if (r.running) halfRead.add(sid);
+      else if (sid in runsRef.current) return; // a newer turn runs: what it writes is not in the answer
+      const read = linesOfRecords(r.records);
+      const put = (xs: ChatLine[]) => (knowsAll(read, xs) ? read : xs);
+      if (sid === sessionIdRef.current) setLinesState(put);
+      else setThreads((xs) => xs.map((x) => (x.sessionId === sid ? { ...x, lines: put(x.lines) } : x)));
+    };
+    /** The phone made or reopened a chat (T-327.5): into the list, at once, as its first event follows. The chat the user looks at stays. */
+    const addOpened = (sid: string, o: OpenedChat) => {
+      setFolders((all) => ({ ...all, [sid]: o.folder }));
+      const w = o.worktree;
+      if (w) setWorktrees((all) => ({ ...all, [sid]: w }));
+      if (sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid)) return;
+      // Deleted here a moment ago, and written to on the phone before that was final: it stays.
+      const undone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : null;
+      if (undone) {
+        undoDelRef.current = null;
+        setUndoDel(null);
+      }
+      const open = workspaceRef.current;
+      const said: ChatLine[] = [{ kind: "user", text: o.title }];
+      const thread =
+        undone ??
+        openedThread(crypto.randomUUID(), sid, o, {
+          workspace: open && samePath(open, o.workspace) ? open : o.workspace,
+          title: titleFrom(said, t("history.newChat")),
+          preview: previewFrom(said),
+          now: Date.now(),
+          usual: prefsRef.current.newChatPick,
+        });
+      threadsRef.current = [thread, ...threadsRef.current];
+      setThreads((xs) => (xs.some((x) => x.sessionId === sid) ? xs : [thread, ...xs]));
+      if (!o.records && !undone) void readChat(sid);
+    };
     /**
      * The page reloaded (Ctrl+R, or main reloaded it after a crash: T-213) or a card was just answered: ask the
      * core for the turns still running, the cards still waiting and (after a load, T-214) the plans not yet
@@ -1357,7 +1418,8 @@ export function App() {
       const seen: LiveMark[] = [];
       marks.add(seen);
       try {
-        const snap = (await window.silence.rpc("session.pending")) as PendingSnapshot;
+        const snap = (await window.silence.rpc("session.pending")) as PendingSnapshot & { opened?: Array<{ session_id: string } & OpenedChat> };
+        if (withRuns) for (const o of snap.opened ?? []) addOpened(o.session_id, o);
         const plan = restorePlan(snap, seen, {
           known: (sid) => sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid),
           hasRun: (sid) => sid in runsRef.current,
@@ -2291,8 +2353,6 @@ export function App() {
     };
     if (byChip[chip]) setMode(byChip[chip]);
   }
-
-  const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 
   /** Worktree switch of the open chat: recreate its (still empty) session with the new choice. */
   async function changeWorktreeMode(next: WorktreeMode) {

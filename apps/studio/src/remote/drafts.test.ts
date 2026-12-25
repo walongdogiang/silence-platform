@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, dropDraft, EMPTY_DRAFT, loadAnswer, loadDraft, newRequestId, saveAnswer, saveDraft } from "./drafts";
+import { clearDrafts, dropDraft, EMPTY_DRAFT, loadAnswer, loadChatDraft, loadDraft, newRequestId, saveAnswer, saveChatDraft, saveDraft } from "./drafts";
 
 function memory(): Storage {
   const s = {} as Record<string, unknown>;
@@ -25,6 +25,22 @@ describe("drafts of away jobs (T-280.7)", () => {
       store.setItem("silence.remote.draft.job.p1", bad);
       expect(loadDraft(store, "p1"), bad).toEqual(EMPTY_DRAFT);
     }
+  });
+
+  it("keep what is written for a new chat, and what was sent of it (T-327.5)", () => {
+    const store = memory();
+    expect(loadChatDraft(store)).toEqual({ text: "" });
+    saveChatDraft(store, { text: "Fix it", sent: { id: "ab12", at: 5 } });
+    expect(loadChatDraft(store)).toEqual({ text: "Fix it", sent: { id: "ab12", at: 5 } });
+    expect(loadDraft(store, "p1"), "a job's draft is another one").toEqual(EMPTY_DRAFT);
+    saveChatDraft(store, { text: "" });
+    expect(Object.keys(store)).toEqual([]);
+    for (const bad of ["{", "5", '{"text":1}']) {
+      store.setItem("silence.remote.draft.chat", bad);
+      expect(loadChatDraft(store), bad).toEqual({ text: "" });
+    }
+    clearDrafts(store);
+    expect(Object.keys(store)).toEqual([]);
   });
 
   it("never put the answer to one question under the next", () => {

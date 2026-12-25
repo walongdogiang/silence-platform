@@ -6,6 +6,7 @@ import { cliName } from "../renderer/reviewView";
 import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
 import type { ErrorInfo, Question } from "../renderer/types";
 import { type Key, studioT, t } from "./i18n";
+import { TEXT } from "./text";
 
 /** Row of `session.list` (`PhoneChat` of `packages/protocol`). `first_message`: only when it has no title. */
 export type ChatItem = {
@@ -25,6 +26,9 @@ export type ChatItem = {
 export const chatName = (c: ChatItem): string | null => c.title || c.first_message || null;
 
 export const updatedAgo = (c: ChatItem, now: number): string => formatAgo(Date.parse(c.updated_at), now, t("locale"), studioT);
+
+/** Studio's names of the permission modes, which are English. */
+export const modeName = (mode: string): string => (Object.hasOwn(TEXT, `mode.${mode}`) ? t(`mode.${mode}` as Key) : mode);
 
 /** What a message sent from here runs on: Studio's choice for the chat. No `model` = the default one of that AI. */
 export interface NextTurn {
@@ -113,6 +117,7 @@ export interface ChatView {
   retry?: Retry;
   /** null until the history came. */
   next: NextTurn | null;
+  opensAs?: string;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
   errors?: { list: TurnError[]; turn?: number };
 }
@@ -134,6 +139,8 @@ export interface History {
   /** Permission cards that wait on the computer. */
   permissions?: PermissionReq[];
   next?: NextTurn;
+  /** The chat is not open on the computer: the permission mode a message from here opens it in (T-327.5). */
+  opens_as?: string;
 }
 
 /** The core's summary has the tool's name first (`toolSummary` in its `chatLog.ts`); the line shows the name itself (T-308). */
@@ -157,6 +164,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     permissions: h.permissions ?? [],
     queued: h.running ? prev.queued : false,
     next: h.next ?? prev.next,
+    opensAs: h.opens_as,
   };
 }
 

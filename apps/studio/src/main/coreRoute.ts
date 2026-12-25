@@ -63,6 +63,8 @@ const PASS = new Set([
   "session.external_messages",
   "session.folder",
   "session.fork",
+  // A chat the phone opened, read after the page reloaded (T-327.5).
+  "session.history",
   "session.list",
   // Cards still waiting after the page reloaded (T-213).
   "session.pending",

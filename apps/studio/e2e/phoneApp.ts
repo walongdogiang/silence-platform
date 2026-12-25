@@ -66,6 +66,12 @@ export async function openPhone({ app, win }: Studio, port: number, o: PhoneOpti
   return { page, calls, answers };
 }
 
+/** From the home screen to the form of a background job (T-327.5). */
+export async function newJob(page: Page): Promise<void> {
+  await page.getByPlaceholder("Start a chat…").click();
+  await page.getByRole("button", { name: "As a background job" }).click();
+}
+
 /** One picture per state, kept with the test's results: they are looked at when the page changes. */
 export const camera = (page: Page, info: TestInfo) => async (name: string) => void (await info.attach(name, { body: await page.screenshot({ path: info.outputPath(`${name}.png`), animations: "disabled", fullPage: true }), contentType: "image/png" }));
 

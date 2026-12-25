@@ -1,5 +1,5 @@
 ---
-description: App điện thoại (PWA, T-015) — cài (Tailscale), ghép mã, chat; giao, trả lời, xem, dừng việc vắng mặt, đẩy lên GitHub bằng PIN; thông báo đẩy; lõi phát trên cổng điều khiển từ xa; giới hạn.
+description: App điện thoại (PWA, T-015) — cài (Tailscale), ghép mã, tạo và mở lại chat; việc vắng mặt, đẩy lên GitHub bằng PIN; thông báo đẩy; lõi phát trên cổng điều khiển từ xa; giới hạn.
 type: spec
 code:
   - apps/studio/src/remote
@@ -14,7 +14,7 @@ code:
 ---
 # App điện thoại
 
-Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `build`; `dev` chỉ build khi file nguồn đổi, theo danh sách `out/remote/.inputs.json` mà bản build ghi lại). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (mục dưới). Chữ trên app: tiếng Anh, viết thẳng trong code; riêng việc vắng mặt lấy câu chữ của Studio (`renderer/jobs.ts`, `i18n.ts`) để hai nơi nói như nhau.
+Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `build`; `dev` chỉ build khi file nguồn đổi, theo danh sách `out/remote/.inputs.json` mà bản build ghi lại). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (mục dưới). Chữ trên app: tiếng Anh và tiếng Việt (mục **Hai thứ tiếng**); riêng việc vắng mặt lấy câu chữ của Studio (`renderer/jobs.ts`, `i18n.ts`) để hai nơi nói như nhau.
 
 ## Cài một lần
 
@@ -39,7 +39,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
   - **Disconnect phone** (chỉ khi có điện thoại đã ghép; hỏi lại một lần) → `remote.set {unpair:true}`: khoá, kết nối, thông báo của điện thoại và mã đang chờ hết ngay. Dùng khi mất điện thoại; tạo mã mới không làm việc này. Không ghi được `remote.json` thì báo lỗi và giữ nguyên mọi thứ, để bấm lại được.
   - Lần bật đầu tiên hoặc mã mới: hàng **Pair your phone** hiện link `<địa chỉ>/#k=<mã>` (chưa có địa chỉ thì chỉ có mã), **thời gian còn lại** (`9:41`), nút **Copy link** / **Copy code** / **Hide**. Có địa chỉ thì kèm mã QR của link (T-189, `PairingQr.tsx`, thư viện `qrcode-generator`, mức sửa lỗi M, vẽ bằng SVG đen trên nền trắng dù theme tối) để quét bằng camera điện thoại. Mã chỉ nằm trong state của mục này, đóng Settings là mất.
   - Khi Phone access bật, mục này hỏi `remote.status` mỗi 2 giây: có điện thoại vừa ghép → thẻ mã đóng, ghi "Phone paired."; mã hết hạn, bị thay, hay lõi vừa mở lại → mã QR biến mất, ghi "This code does not work any more", bấm **New pairing code** để tạo lại.
-  - **Jobs from the phone**, **Messages to chats**, **Approve commands** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
+  - **Projects for the phone**, **Messages to chats**, **Approve commands** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
 - **Mã và khoá (T-327.8).** Mã sống 10 phút, dùng một lần, chỉ để ghép: không mở được WebSocket. Điện thoại tự sinh **khoá riêng**, gửi `POST /pair {code, key}` (thân yêu cầu, không nằm trong địa chỉ), rồi nối bằng khoá đó. Lõi giữ hash của khoá trong `remote.json`; mã chỉ nằm trong bộ nhớ nên lõi mở lại là mã hết.
 - **Một điện thoại:** ghép máy mới xong thì khoá cũ bị từ chối, máy cũ bị ngắt, thông báo của nó hết. Mã sai, hết hạn hay ghi đĩa hỏng thì máy cũ không sao.
 - Link ghép `<địa chỉ>/#k=<mã>`: app giữ mã rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`). Android và máy khác: ghép luôn. Đang ghép rồi mà mã hỏng thì nút **Back** về app, khoá cũ còn nguyên.
@@ -54,8 +54,8 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 
 User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json` (`packages/core/src/phone/settings.ts`, RPC `phone.settings`, `phone.set`, chỉ Studio gọi được):
 
-- **Jobs from the phone:** danh sách dự án được giao việc và trả lời AI từ điện thoại. Nút **Allow «dự án đang mở»**; mỗi repo git một dòng, các worktree của nó tính chung. Bỏ dòng thì giao, trả lời và đẩy lên GitHub đều hết; xem và dừng việc thì luôn được.
-- **Messages to chats:** nhắn và trả lời câu hỏi trong chat thường. Mặc định bật (user chọn 2026-12-24), cho phép dự án không đổi nó. Tắt thì app ẩn ô nhập, thẻ câu hỏi chỉ để đọc; xem và **Stop** vẫn được. App hỏi lại (`core.info`) mỗi khi nối lại, hiện lại hay mở chat.
+- **Projects for the phone:** danh sách dự án được tạo chat, mở lại chat cũ, giao việc và trả lời AI từ điện thoại. Nút **Allow «dự án đang mở»**; mỗi repo git một dòng, các worktree của nó tính chung. Bỏ dòng thì tạo và mở lại chat, giao, trả lời và đẩy lên GitHub đều hết; xem và dừng việc thì luôn được.
+- **Messages to chats:** nhắn và trả lời câu hỏi trong chat thường; cùng với danh sách dự án ở trên thì tạo và mở lại được chat (T-327.5). Mặc định bật (user chọn 2026-12-24), cho phép dự án không đổi nó. Tắt thì app ẩn ô nhập, thẻ câu hỏi chỉ để đọc; xem và **Stop** vẫn được. App hỏi lại (`core.info`) mỗi khi nối lại, hiện lại hay mở chat.
 - **Approve commands** (T-327.4): xem **Duyệt lệnh**. Áp cho mọi chat đang mở, không phụ thuộc **Messages to chats**.
 - **PIN for GitHub** (T-280.14): 6–12 chữ số, không nhận dãy một chữ số hay dãy liên tiếp. Chưa đặt thì điện thoại không đẩy được gì. Sai 5 lần thì khoá, hàng này nói rõ; đặt PIN mới là mở. Có PIN (kể cả đang khoá) thì có nút **Remove PIN…** (T-319), hỏi lại bằng `ConfirmDialog`: gỡ xong hàng về như chưa đặt, điện thoại chỉ mất việc đẩy lên GitHub, giao việc và nhắn tin giữ nguyên. Lúc gõ thì đọc được (đây là máy của user, gõ nhầm chỉ lộ ra trên điện thoại), lưu xong thì không xem lại được.
 - File hỏng: không dự án nào, không nhắn được, không PIN, không bị ghi đè. Settings nói rõ và có **Reset**; reset xong thì nhắn chat vẫn tắt, PIN phải đặt lại.
@@ -85,18 +85,30 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
   - Thẻ quyền: **Allow** / **Deny** ngay trên thẻ, xem **Duyệt lệnh** dưới đây. Plan: chỉ xem, nhận ở máy tính.
 - **Chats and jobs:** một danh sách cho chat đang mở trong lõi và tối đa 20 việc nền. Việc chờ hoặc đang chạy đứng trước, rồi theo giờ mới nhất. Chat đang chạy có nút **Stop** ngay trên dòng.
 - **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.
-- **Not started in Studio (n)**: đóng sẵn, chỉ để xem. Client từ xa chỉ gắn vào chat đang mở trong lõi (T-014); chat của lần chạy trước chỉ mở lại khi user **gửi một tin** ở Studio (T-327.5 sẽ mở được từ điện thoại). Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm.
+- **Earlier chats (n)**: đóng sẵn; chat của lần chạy trước, chưa mở trong lõi. Bấm là đọc được lịch sử, gửi một tin là mở lại: mục **Chat mới và chat cũ**. Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm.
 - Tên: tên chat → dòng đầu của tin đầu tiên (`first_message`, lõi che bí mật rồi cắt 40 ký tự; Codex và agy không tự đặt tên chat) → "Untitled chat".
-- **Ô ở đáy:** chữ gõ vào thành yêu cầu của một việc nền mới (tạo chat mới từ điện thoại: T-327.5). **Search** lọc theo tên, ở ngay trên điện thoại.
+- **Ô ở đáy:** tạo chat mới (mục **Chat mới và chat cũ**). **Search** lọc theo tên, ở ngay trên điện thoại.
 - Hỏi lõi: `session.states` và `job.list` mỗi 5 giây khi đang hiện trên màn hình; `session.list` đọc mọi chat trên đĩa nên chỉ hỏi khi có chat đổi trạng thái, khi nối lại và khi app hiện lại.
 - Mất kết nối: chấm xám, "Offline", giờ thấy lần cuối; mọi nút gửi đi đều tắt, danh sách vẫn đọc được.
 - **Settings của app** (`Settings.tsx`, bánh răng): sáng/tối, ngôn ngữ, thông báo, điện thoại được làm gì (chỉ xem; đổi trong Studio), Unpair.
+
+## Chat mới và chat cũ (T-327.5)
+
+Chỉ trong dự án đã cho phép, và khi **Messages to chats** bật. Quyền và vì sao: [security/permissions.md](../security/permissions.md) → Chế độ quyền.
+
+- **Ô ở đáy trang chính** (`NewChat.tsx`): chạm vào thì trên ô hiện dự án (có từ hai dự án thì chọn, app nhớ lần trước), nút **As a background job** và một câu nói chat làm trên file thật ở chế độ Auto. Gửi là lõi tạo chat, chạy lượt đầu, app mở chat đó; chat hiện ngay ở thanh bên của Studio đang mở dự án đó.
+  - Chưa cho phép dự án nào: nói phải bật ở đâu, hỏi lại mỗi 5 giây. **Messages to chats** tắt: ô chỉ còn giao việc nền.
+  - Mất kết nối giữa lúc gửi: như giao việc nền (`sendOnce.ts` dùng chung): tự gửi lại trong 2 phút, ngoài ra thì **Send again**; cùng `request_id` nên không thành hai chat. Chữ đang gõ còn nguyên khi iPhone đóng app.
+  - Chat đã tạo mà tin đầu không chạy được: mở chat đó, chữ nằm sẵn trong ô, kèm lý do.
+- **Chat cũ:** mở ra thì đọc lịch sử, chưa có gì chạy. Trên ô nhập ghi tin gửi đi sẽ mở lại nó ở chế độ nào: đúng chế độ quyền và chế độ làm việc cũ; cũ là Bypass hoặc không rõ thì Manual. Dự án không còn được phép, hoặc thư mục không còn: chỉ có lý do, không có ô.
+- Chat có từ trước khi lõi ghi `chat.jsonl` thì lịch sử trống, vẫn mở lại được.
+- AI, model và effort: theo mặc định của Studio. Đổi trong Studio.
 
 ## Việc vắng mặt (T-280.10, T-280.7)
 
 - Nằm chung danh sách với chat ở trang chính, dòng ghi **Background · …** (chữ "việc nền" trên điện thoại = việc vắng mặt). Bấm vào: đang chạy thì có bước, thời gian, tiêu chí, hoạt động gần nhất, nút **Stop…** (hỏi lại một lần); xong thì kết quả theo đúng thứ tự của Studio ([jobs.md](jobs.md) → Kết quả), các file nằm trong một dòng `Edited 3 files +128 −14` mở ra mới thấy, diff từng file bấm mới tải, không tô màu. Diff không khớp số dòng thì nói không hiện được, như Studio.
 - App hỏi lại `job.list`, `job.get` mỗi 5 giây khi đang hiện trên màn hình; lõi không đẩy `job.changed` cho điện thoại.
-- **Giao việc** (`JobForm.tsx`, ô ở đáy trang chính hoặc nút gửi của nó, **New job**): dự án → AI (Claude mặc định, Codex hoặc Antigravity, T-280.5) → tình trạng của AI đó → Goal, 1–5 tiêu chí. Vì user không thấy máy tính, tình trạng nói việc sẽ bắt đầu từ nhánh và commit nào, commit đó đã ở GitHub chưa (theo lần fetch cuối, chỉ là gợi ý), bao nhiêu file chưa commit ở lại. Bận vì việc khác thì có **Show that job**, hỏi lại mỗi 5 giây.
+- **Giao việc** (`JobForm.tsx`; chạm ô ở đáy trang chính rồi **As a background job**, chữ đã gõ thành Goal): dự án → AI (Claude mặc định, Codex hoặc Antigravity, T-280.5) → tình trạng của AI đó → Goal, 1–5 tiêu chí. Vì user không thấy máy tính, tình trạng nói việc sẽ bắt đầu từ nhánh và commit nào, commit đó đã ở GitHub chưa (theo lần fetch cuối, chỉ là gợi ý), bao nhiêu file chưa commit ở lại. Bận vì việc khác thì có **Show that job**, hỏi lại mỗi 5 giây.
   - **Model và effort** theo việc gần nhất của dự án đó với cùng AI; bỏ dấu tích thì dùng mặc định của AI. Đổi sang model khác thì giao một việc ở Studio trước.
   - **Mất kết nối giữa lúc giao:** app tự gửi lại đúng yêu cầu đó khi có mạng lại, trong 2 phút và khi trang chưa tải lại. Ngoài ra thì hiện "This may not have been sent" và **Send again**. Mỗi yêu cầu có mã (`request_id`), lõi không chạy nó hai lần; sửa chữ nào thì thành yêu cầu mới.
 - **Việc tạm dừng:** AI hỏi thì có ô trả lời và **Answer and continue**; còn lại **Continue**; cả hai có **End…** (hỏi lại một lần). Câu trả lời đi kèm lần hỏi đang thấy, nên không rơi nhầm vào câu hỏi sau. Hết đăng nhập AI thì phải đăng nhập ở máy tính trước.
