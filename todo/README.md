@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-330
+Mã tiếp theo: T-335
 
 ## Now
 
@@ -61,6 +61,10 @@ Mã tiếp theo: T-330
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-331 Claude trong 5ilence đang chạy model đời trước (Opus 5.5, Sonnet 5.5; CLI trên máy có 5.6): nâng Agent SDK và có lời nhắc khi nó tụt lại. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-331-claude-sdk-update.md)
+- T-332 Ảnh dán vào chat Codex hoặc agy không tới được AI mà không báo: gửi ảnh thật cho cả hai. Phát sinh T-330, user chọn 2026-12-25 · model: opus, build sonnet · [chi tiết](tasks/T-332-images-codex-agy.md)
+- T-333 Codex và agy mở skill thì user bị hỏi mỗi lần: cho đọc thư mục skill của chính AI đó mà không hỏi. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-333-skill-reads-ask.md)
+- T-334 Bật tìm web cho chat Codex, hiện từng lần tìm và đánh dấu chat đã đọc nội dung ngoài, như agy. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-334-codex-web-search.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); liên quan T-175, T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
 - T-329 Studio: đổi dấu "chờ bạn" từ bàn tay màu hồng tím (`--attention`, T-221) sang màu vàng và hình của app điện thoại (tròn `!` = chờ duyệt, bong bóng `?` = AI hỏi) để hai nơi giống nhau; làm sau T-327.2. Phát sinh T-327, user chọn 2026-12-25 · model: sonnet
 - T-286 Studio: nút cài sandbox của việc vắng mặt và nút đăng nhập lại Claude trong đó; giờ hết hạn đăng nhập thì phải chạy lệnh (`node native/sandbox/trial/cli.mjs claude auth login`), trang Away jobs chỉ báo lỗi. Phát sinh T-280.9 · model: opus
