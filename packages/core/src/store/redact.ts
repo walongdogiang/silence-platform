@@ -39,7 +39,8 @@ const OPEN = String.raw`(?:(?:\[\])?\w{0,20}[[({|]${WS})?`;
  * `Authorization: Bearer x`, also as code or JSON has it: `"Authorization": "Bearer x"`, `headers["authorization"] = "Bearer x"`,
  * `set("Authorization", "Bearer x")`, `{"name": "Authorization", "value": "Bearer x"}`, `map[Authorization:[Bearer x]]`.
  */
-const HEADER = String.raw`authorization[\w-]{0,20}(?:${GIVES})\*{0,2}${WS}${OPEN}(?:[a-z]?${QUOTE})?`;
+const header = (gives: string) => String.raw`authorization[\w-]{0,20}(?:${gives})\*{0,2}${WS}${OPEN}(?:[a-z]?${QUOTE})?`;
+const HEADER = header(GIVES);
 const BEARER = new RegExp(String.raw`(${HEADER}(?:bearer\s+(?=bearer\s))?)?bearer\s+(${CREDENTIAL})`, "gi");
 const KEY_LENGTH = 16;
 
@@ -85,9 +86,114 @@ function maskBearer(text: string, eatsNames = false): string {
 }
 
 /** Also `Bearer Basic x`, from code that adds the one to the other. */
-const BASIC = new RegExp(String.raw`${HEADER}(?:bearer\s+)?basic(\s+(?:(?:basic|bearer)\s+)?)(${CREDENTIAL})`, "gi");
+const basic = (head: string) => new RegExp(String.raw`${head}(?:bearer\s+)?basic(?<gap>\s+(?:(?:basic|bearer)\s+)?)(?<value>${CREDENTIAL})`, "gi");
+const BASIC_BEFORE_340 = basic(HEADER);
+/** Also `proxy_set_header Authorization "Basic x"` of nginx and Apache: only space before the quote, or a new line with the sign of a diff (T-340). */
+const ANY_HEADER = header(String.raw`${GIVES}|(?<space>(?:${QUOTE})?(?:\s|\\{1,8}[nrt]|(?<=[\r\n]|\\[nr])[+-]){1,99}(?=${QUOTE}))`);
+const BASIC = basic(ANY_HEADER);
+/** `the Authorization "Basic auth" setting` is a sentence; so are `"Basic ..."` and `"Basic / Digest"`. */
+const WORD = String.raw`(?:(?:\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+)\d{0,2}|\d{1,3})`;
+const WORDS = new RegExp(String.raw`^(?:${WORD}(?:[-_/.]${WORD})*[.:!?]?|[\W_]+)$`, "u");
+/** Longer is no word, and would overflow the regex stack. */
+const WORDS_MAX = 200;
 /** In a run without a space: the next header, a named value or an address. The other maskings need its start. */
 const NEXT = new RegExp(String.raw`authorization[\w-]{0,20}(?:${QUOTE})?\s{0,3}[:=>]|(?:basic|bearer)\s|(?:${KEY}[\w-]{0,40}(?:${QUOTE}\]?)?|bearer)\s{0,20}[:=]|[a-z][a-z0-9+.-]{0,20}:(?:\\{0,8}/){2}`, "i");
+
+/** `Basic` with the first part of its value, or without one: the rest may be on the next lines. */
+const WRAPPED = new RegExp(String.raw`${ANY_HEADER}(?:bearer\s+)?basic(?:[ \t]{1,99}(?:(?:basic|bearer)[ \t]{1,99})?(?<first>[\w+/-]{1,1024}=?)(?![\w+/=-]))?`, "gi");
+/** Behind a part: `" +`, `',`, ` \`, and the backslash of a `\n` in JSON text. */
+const TAIL = /[ \t,;+)\\"'`]{0,200}/y;
+const LINE_BREAK = /[\r\n]{1,2}|(?<=\\)[nr](?:\\{1,8}[nr])?/y;
+/** Before a part: the sign of a diff, of a comment, a quote, a line number (`10-` in what grep shows around a match). */
+const LEAD = /(?:[ \t<>|#*"'`+-]|\/\/(?=[ \t])|\\{1,8}(?:t|(?=["'`]))){0,200}/y;
+const LINE_NUMBER = /\d{1,7}(?:[ \t]{0,9}[→|:]|[ \t-]|\\{1,8}t)/y;
+const RUN = /[\w+/-]{0,1024}/y;
+const PAD = /={0,2}(?![\w+/=-])/y;
+/** The part is the name of something else: `password: x`, `"username" = x`, `call(`. */
+const IS_NAME = /[ \t]{0,20}(?:\\{0,8}["'`]\]?)?[ \t]{0,20}[:=(]/y;
+/** Behind a value that is complete, one of these is hardly ever a part of it. */
+const PLAIN_WORD = /^(?:[A-Z]?[a-z]+|[A-Z]+|\d+)$/;
+const PARTS = 60;
+
+/** What `re` finds right at `at`. */
+function read(re: RegExp, text: string, at: number): string | undefined {
+  re.lastIndex = at;
+  return re.exec(text)?.[0];
+}
+
+/**
+ * The base64 on the line behind the one whose part ends at `from`. Read piece by piece: one regex for all of it can read a
+ * run of quotes, signs or spaces in many ways, and takes minutes. `ends`: nothing else is on its line.
+ */
+function nextPart(text: string, from: number): { lead: string; part: string; at: number; ends: boolean } | undefined {
+  let at = from + read(TAIL, text, from)!.length;
+  const br = read(LINE_BREAK, text, at);
+  if (!br) return undefined;
+  at += br.length;
+  let lead = read(LEAD, text, at)!;
+  const line = read(LINE_NUMBER, text, at + lead.length);
+  if (line) lead += line + read(LEAD, text, at + lead.length + line.length)!;
+  at += lead.length;
+  const run = read(RUN, text, at)!;
+  const pad = read(PAD, text, at + run.length);
+  const part = run + (pad ?? "");
+  const end = at + part.length;
+  if (!part || pad === undefined || (!pad && read(IS_NAME, text, end) !== undefined)) return undefined;
+  const tail = read(TAIL, text, end)!;
+  const next = end + tail.length;
+  return { lead, part, at, ends: next >= text.length || text[next] === "…" || /["'`]/.test(tail) || read(LINE_BREAK, text, next) !== undefined };
+}
+
+/** Base64 of text; its end may be cut inside a character. With `=` it is as long as base64 is, or the second `=` is on the next line. */
+function isText(value: string): boolean {
+  if (value.endsWith("=") && value.length % 4 !== 0 && (value.length % 4 !== 3 || value.endsWith("=="))) return false;
+  return !/[\p{Cc}\ufffd]/u.test(Buffer.from(value, "base64").toString().replace(/\ufffd$/, ""));
+}
+
+/**
+ * A login that goes on over several lines (T-338). A line is a part of it only when all the parts together are base64 of
+ * `user:password`, so a word on the next line stays. In a diff the new value starts again where the old one did. Every line
+ * stays a line: `phoneDiff` counts them.
+ */
+function maskWrapped(text: string): string {
+  let out = "";
+  let done = 0;
+  WRAPPED.lastIndex = 0;
+  for (let m = WRAPPED.exec(text); m; m = WRAPPED.exec(text)) {
+    let value = m.groups!.first ?? "";
+    let end = WRAPPED.lastIndex;
+    const parts = value ? [{ at: end - value.length, end }] : [];
+    let whole = 0;
+    /** The value before the removed lines of a diff. */
+    let before: string | undefined;
+    for (let n = 0; n < PARTS; n++) {
+      const found = nextPart(text, end);
+      if (!found) break;
+      const { lead, part, at, ends } = found;
+      const sign = /[+-]/.exec(lead)?.[0];
+      if (sign === "+" && before !== undefined) [value, before] = [before, undefined];
+      else if (value.endsWith("=") && !(part === "=" && value.length % 4 === 3)) break;
+      else if (value.length % 4 === 0 && PLAIN_WORD.test(part) && isLogin(value)) break;
+      if (sign === "-") before ??= value;
+      // A sign right in front is that of a diff, or belongs to the value.
+      const signs = /[+-]{0,2}$/.exec(lead)![0];
+      const taken = ["", signs.slice(-1), signs].find((s) => isText(value + s + part));
+      if (taken === undefined) break;
+      end = at + part.length;
+      parts.push({ at: at - taken.length, end });
+      value += taken + part;
+      // Three letters are nearly always base64 of text (`end`): a short part counts only when it makes the value complete.
+      if (isLogin(value) && (part.length >= 8 || (value.length % 4 === 0 && (ends || part.endsWith("="))))) whole = parts.length;
+      if (!ends) break;
+    }
+    for (const p of parts.slice(0, whole)) {
+      out += `${text.slice(done, p.at)}[REDACTED]`;
+      done = p.end;
+    }
+    if (whole) WRAPPED.lastIndex = done;
+  }
+  return out + text.slice(done);
+}
 
 /** Base64 of `user:password`, and no word: `pwd` may stand in it by chance. The start is enough. `Only` is base64 of `:yr`. */
 function isLogin(value: string): boolean {
@@ -101,16 +207,17 @@ function isLogin(value: string): boolean {
  * authentication" is a sentence. In a config the next line is another field (`authorization: basic`, `password: …`), so
  * there only a real login is a value. `Basic` and the space stay, or two runs would become one.
  */
-function maskBasic(text: string): string {
+function maskBasic(text: string, re = BASIC): string {
   let out = "";
   let done = 0;
-  BASIC.lastIndex = 0;
-  for (let m = BASIC.exec(text); m; m = BASIC.exec(text)) {
-    const end = BASIC.lastIndex;
-    const at = end - m[2]!.length;
+  re.lastIndex = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const { gap, value, space } = m.groups as { gap: string; value: string; space?: string };
+    const end = re.lastIndex;
+    const at = end - value.length;
     let stop = end;
-    if (!isLogin(m[2]!)) {
-      const next = /[\r\n]/.test(m[1]!) ? 0 : (m[2]! + text.slice(end, end + 100)).search(NEXT);
+    if (!isLogin(value)) {
+      const next = /[\r\n]/.test(gap) || (space && value.length <= WORDS_MAX && WORDS.test(value)) ? 0 : (value + text.slice(end, end + 100)).search(NEXT);
       if (next >= 0) stop = Math.min(at + next, end);
       if (stop > at && stop < end && /[\w-]/.test(text[stop - 1]!)) stop--; // `DB_PASS:` is a secret, `PASS:` the result of a test
     }
@@ -118,10 +225,13 @@ function maskBasic(text: string): string {
       out += `${text.slice(done, at)}[REDACTED]`;
       done = stop;
     }
-    BASIC.lastIndex = stop;
+    re.lastIndex = stop;
   }
   return out + text.slice(done);
 }
+
+/** Every `Authorization: Basic x`; lines stay lines. */
+const maskLogins = (text: string) => maskBasic(maskWrapped(text));
 
 /** Masked before: a copy of a masked text must not change again. */
 const MASKED = /^\\{0,7}["'`]?\[REDACTED\]/;
@@ -162,9 +272,11 @@ function maskShapes(text: string, keepLines: boolean): string {
  * The masking of the logs before T-293: code after `password:` goes too. Do not change what it masks: chats on disk
  * were written with it (`maskings`), and the phone must not get more than it did.
  * `keepLines`: what is masked keeps its line breaks, so that the text has as many lines as before (a diff, T-280.10).
+ * `logins`: also `Authorization: Basic x`, for the phone (T-338); before the others, as they may take the name away.
  */
-export function redactBroad(text: string, keepLines = false): string {
-  const out = redactPem(text, keepLines); // first: `secret: -----BEGIN …` must not lose its BEGIN line to the next pattern
+export function redactBroad(text: string, keepLines = false, logins = false): string {
+  const keys = redactPem(text, keepLines); // first: `secret: -----BEGIN …` must not lose its BEGIN line to the next pattern
+  const out = logins ? maskLogins(keys) : keys;
   return maskShapes(out.replace(NAMED, (m) => masked(m, keepLines)), keepLines).replace(BEARER_BROAD, (m) => masked(m, keepLines));
 }
 
@@ -176,7 +288,7 @@ const maskRest = (text: string) => redactNamed(maskShapes(maskNamed(text), false
 
 /** For the logs: values that look like a secret go, code around them stays readable. */
 export function redact(text: string): string {
-  return maskRest(maskBearer(maskBasic(maskQuoted(text))));
+  return maskRest(maskBearer(maskLogins(maskQuoted(text))));
 }
 
 /** The masking of the logs from T-314 to T-323, without `Authorization: Basic x`. Do not change what it masks. */
@@ -186,7 +298,12 @@ export function redactBefore323(text: string): string {
 
 /** From T-323 until the same day (2026-12-25): of `authorization: bearer`, `password: x` it masked `password:`, not `x`. */
 export function redactBeforeNames(text: string): string {
-  return maskRest(maskBearer(maskBasic(maskQuoted(text)), true));
+  return maskRest(maskBearer(maskBasic(maskQuoted(text), BASIC_BEFORE_340), true));
+}
+
+/** From then until T-340: without the `Authorization "Basic x"` of nginx, and of a login over several lines only the first. */
+export function redactBefore340(text: string): string {
+  return maskRest(maskBearer(maskBasic(maskQuoted(text), BASIC_BEFORE_340)));
 }
 
 /** The masking of the logs from T-293 to T-314. Like `redactBroad`: chats on disk were written with it. */
@@ -195,7 +312,7 @@ export function redactBefore314(text: string): string {
 }
 
 /** Every masking a chat file may have been written with, the oldest first. */
-const ERAS = [redactBroad, redactBefore314, redactBefore323, redactBeforeNames, redact];
+const ERAS: Array<(text: string) => string> = [redactBroad, redactBefore314, redactBefore323, redactBeforeNames, redactBefore340, redact];
 
 /**
  * What a chat file may hold for `text`: masked as in any of the `ERAS`, or in several, one after the other (a fork copies
