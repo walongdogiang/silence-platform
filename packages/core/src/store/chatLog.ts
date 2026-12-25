@@ -7,6 +7,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
+import { type ChatEnded, outcomeOf } from "./chatEnd.js";
 
 export const CHAT_VERSION = 1;
 
@@ -25,8 +26,8 @@ export type ChatBody =
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */
   | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; backfilled?: boolean }
-  /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind). */
-  | { type: "turn_end"; turn: number; stop: string; ref?: string; backfilled?: boolean }
+  /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1). */
+  | { type: "turn_end"; turn: number; stop: string; ref?: string; checks?: "failed"; backfilled?: boolean }
   /**
    * Files that changed during the turn (start vs end git snapshot, T-103.11). `by: tool` = the AI
    * wrote it with a write/edit tool this turn; `other` = shell command, another chat, or a hand edit.
@@ -129,6 +130,8 @@ export interface ChatState {
   tainted: boolean;
   startedAt?: string;
   updatedAt?: string;
+  /** How the last user turn ended (T-327.1); missing: no turn yet. */
+  ended?: ChatEnded;
 }
 
 const SAFE_ID = /^[A-Za-z0-9._-]{1,128}$/;
@@ -167,6 +170,7 @@ export class ChatLog {
   /** Folder, backend, turn count, CLI links, name and archive flag of a chat; empty state when it has no file. */
   async state(chat: string): Promise<ChatState> {
     const out: ChatState = { turns: 0, links: new Map(), started: false, archived: false, tainted: false };
+    const open = { turn: -1, at: "", answered: false };
     for (const r of await this.read(chat)) {
       out.updatedAt = r.ts;
       if (r.type === "chat.start") {
@@ -177,8 +181,14 @@ export class ChatLog {
         out.cli ??= r.backend;
       } else if (r.type === "user") {
         if (r.turn > out.turns) out.turns = r.turn;
+        Object.assign(open, { turn: r.turn, at: r.ts, answered: false });
         out.first ||= r.text.trim().split("\n")[0]!.trim();
         if (r.cli && !r.undelivered) out.cli = r.cli;
+      }
+      else if (r.type === "assistant" && open.turn === r.turn) Object.assign(open, { at: r.ts, answered: true });
+      else if (r.type === "turn_end" && open.turn === r.turn) {
+        out.ended = { at: r.ts, outcome: outcomeOf(r.stop, r.checks === "failed") };
+        open.turn = -1;
       }
       else if (r.type === "link") {
         if (r.session) out.links.set(r.cli, r.session);
@@ -190,6 +200,8 @@ export class ChatLog {
       } else if (r.type === "archived") out.archived = r.value;
       else if (r.type === "taint") out.tainted = true;
     }
+    // No `turn_end`: the core went away in the middle of it, or the chat is older than that record.
+    if (open.turn >= 0) out.ended = { at: open.at, outcome: open.answered ? "done" : "stopped" };
     return out;
   }
 

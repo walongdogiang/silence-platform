@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.38";
+export const PROTOCOL_VERSION = "0.1.39";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -484,6 +484,34 @@ export type PrInfo = {
 };
 /** `pr.list` (local clients only): every linked PR; the caller then gets `pr.changed` `{ prs }` (whole list) on every change. */
 export type PrListResult = { prs: PrInfo[] };
+
+/**
+ * Chats for the phone (0.1.39, T-327.1): a remote client gets chosen fields only, secrets masked; Studio gets the events and
+ * records as they are. `needs_you`: a permission card, a question or a plan waits for an answer.
+ */
+export type ChatNow = "needs_you" | "running" | "queued" | "idle";
+/** How the last turn ended. `stopped`: by the user, or the core went away in the middle of it. `failed`: an error, no quota left, or checks that failed (known while the chat stays open). */
+export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed" };
+/** A row of `session.list` for a remote client. `workspace`: the folder's name. `ended`: not while a turn runs. */
+export type PhoneChat = {
+  session_id: string;
+  title: string;
+  first_message?: string;
+  workspace: string;
+  backend: string;
+  updated_at: string;
+  archived: boolean;
+  live: boolean;
+  state: ChatNow;
+  ended?: ChatEnded;
+  prs: Array<Pick<PrInfo, "url" | "number" | "state" | "draft" | "checks">>;
+};
+/** A `permission` event for a remote client; `input` holds only what the tool is about. */
+export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; file_path?: string; path?: string; pattern?: string; url?: string; description?: string }; reason: string; risk?: Pick<PermissionRisk, "level" | "impact">; edit_path?: string };
+/** `locked`: masking changed the question or an option. An answer names them by their text, so it must be given in Studio. */
+export type PhoneQuestion = { type: "question"; request_id: string; questions: Question[]; locked?: true };
+/** `session.states`: every open chat and the cards that wait in them, also of chats the client is not attached to. */
+export type PhoneStates = { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded }>; cards: Array<{ session_id: string; event: PhonePermission | PhoneQuestion }> };
 /**
  * `pr.attach { session_id, url }` (0.1.27, T-194; local clients only): the user attaches a PR opened outside the
  * chat. Refused, nothing stored: `invalid_url` (not one github.com PR link), `no_folder` (the chat's folder is gone),

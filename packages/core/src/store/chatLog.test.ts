@@ -66,6 +66,22 @@ describe("ChatLog", () => {
     ]);
   });
 
+  it("state: how the last turn ended, also when the core went away in the middle of it (T-327.1)", async () => {
+    const log = new ChatLog(tmp());
+    const outcome = async () => (await log.state("c")).ended?.outcome;
+    await log.append("c", { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
+    expect(await outcome()).toBeUndefined();
+    await log.append("c", { type: "user", turn: 1, text: "a" });
+    expect(await outcome()).toBe("stopped");
+    await log.append("c", { type: "assistant", turn: 1, cli: "claude", text: "ok" });
+    expect(await outcome()).toBe("done"); // a chat older than `turn_end`
+    for (const [turn, end, is] of [[1, { stop: "completed" }, "done"], [2, { stop: "completed", checks: "failed" }, "failed"], [3, { stop: "interrupted", checks: "failed" }, "stopped"], [4, { stop: "quota" }, "failed"], [5, { stop: "end_turn" }, "done"], [6, { stop: "lost" }, "stopped"]] as const) {
+      if (turn > 1) await log.append("c", { type: "user", turn, text: "b" });
+      await log.append("c", { type: "turn_end", turn, ...end });
+      expect(await outcome(), JSON.stringify(end)).toBe(is);
+    }
+  });
+
   it("state: cli is the CLI of the last user turn, else the starting backend (T-103.5)", async () => {
     const log = new ChatLog(tmp());
     await log.append("c1", { type: "chat.start", cwd: "D:/x", backend: "codex", mode: "agent" });

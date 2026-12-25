@@ -149,7 +149,7 @@ describe("remote access (T-014)", () => {
     await r.client.call("session.prompt", { session_id, text: "hello from the phone", cli: "codex", reviewers: ["x"] });
     await until(() => t.sent.length > 0, "the prompt to reach the backend");
     expect(t.sent.join("\n")).toContain("hello from the phone");
-    t.hooks().emit({ type: "text.delta", text: "hi phone" });
+    t.hooks().emit({ type: "text.delta", text: "hi phone\n" });
     await until(() => r.events.some((e) => e.event.type === "token"), "the remote client's event");
     await until(() => t.localEvents.some((e) => e.event.type === "token"), "Studio's event");
     // The core does not wait for these audit lines before it answers, so they may land a moment later.
@@ -251,8 +251,9 @@ describe("remote access (T-014)", () => {
   });
 });
 
+const QUESTIONS = [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }], multiSelect: false }];
+
 describe("phone support in the core (T-015)", () => {
-  const QUESTIONS = [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }], multiSelect: false }];
   const sess = (t: Setup, id: string) =>
     (t.core.sessions as unknown as { sessions: Map<string, { autoReview: string; reviewers: unknown[] }> }).sessions.get(id)!;
 
@@ -451,6 +452,103 @@ describe("phone support in the core (T-015)", () => {
     const closed = new Promise((res) => dead.once("close", res));
     await closed;
     expect(alive.ws.readyState).toBe(WebSocket.OPEN);
+  });
+});
+
+describe("chats on the phone: states, pull requests, secrets (T-327.1)", () => {
+  const SECRET = "hunter2-hunter2-hunter2";
+  type States = { chats: Array<{ session_id: string; state: string; ended?: { outcome: string } }>; cards: Array<{ session_id: string; event: { type: string; locked?: boolean } }> };
+  type Rows = { sessions: Array<{ session_id: string; workspace: string; state: string; ended?: { outcome: string }; prs: Array<{ number: number }> }> };
+  const chat = async (t: Setup) => (await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws })).session_id;
+
+  it("says which chat needs the user, runs or is over, without attaching to it", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const id = await chat(t);
+    const r = await remoteClient(port, token);
+    const states = () => r.client.call<States>("session.states");
+    const row = async () => (await r.client.call<Rows>("session.list")).sessions.find((x) => x.session_id === id)!;
+    expect(await states()).toEqual({ chats: [{ session_id: id, state: "idle" }], cards: [] });
+    const turn = async (stop: "completed" | "interrupted" | "error") => {
+      const n = t.localEvents.filter((e) => e.event.type === "done").length;
+      t.hooks().emit({ type: "turn.end", stop, durationMs: 1 });
+      await until(() => t.localEvents.filter((e) => e.event.type === "done").length > n, "the turn to end");
+    };
+    await t.local.call("session.prompt", { session_id: id, text: "go" });
+    expect((await states()).chats).toEqual([{ session_id: id, state: "running" }]);
+    expect(await row()).not.toHaveProperty("ended");
+    const ask = t.hooks().decide(toToolCall({ toolName: "AskUserQuestion", input: { questions: QUESTIONS }, toolUseId: "q1", cwd: t.ws }));
+    await until(() => t.localEvents.some((e) => e.event.type === "question"), "the question card");
+    const waiting = await states();
+    expect(waiting.chats[0]!.state).toBe("needs_you");
+    expect(waiting.cards).toEqual([{ session_id: id, event: expect.objectContaining({ type: "question" }) }]);
+    expect(r.events).toEqual([]);
+    const { request_id } = waiting.cards[0]!.event as unknown as { request_id: string };
+    await r.client.call("session.answer", { session_id: id, request_id, answers: { "Which color?": "Blue" } });
+    await ask;
+    await turn("completed");
+    for (const [stop, outcome] of [["interrupted", "stopped"], ["error", "failed"], ["completed", "done"]] as const) {
+      await t.local.call("session.prompt", { session_id: id, text: stop });
+      await turn(stop);
+      expect((await states()).chats[0]).toMatchObject({ state: "idle", ended: { outcome } });
+      expect(await row()).toMatchObject({ state: "idle", ended: { outcome } });
+    }
+  });
+
+  it("gives the folder's name, not its path, and the chat's pull requests", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const id = await chat(t);
+    const pr = { url: "https://github.com/a/b/pull/7", repo: "a/b", number: 7, title: "x", state: "merged", draft: false, conflict: false, checks: "pass", additions: 1, deletions: 1, sessions: [id], linked_at: 1 };
+    t.core.prs.list = async () => [pr, { ...pr, number: 8, sessions: ["other"] }] as never;
+    const r = await remoteClient(port, token);
+    const res = await r.client.call<Rows>("session.list");
+    expect(res.sessions[0]).toMatchObject({ session_id: id, workspace: path.basename(t.ws), prs: [{ url: pr.url, number: 7, state: "merged", draft: false, checks: "pass" }] });
+    expect(res.sessions[0]!.prs).toHaveLength(1);
+    const opened = await r.client.call("session.create", { reopen_session_id: id });
+    expect(opened).toEqual({ session_id: id, reopened: true });
+    expect(JSON.stringify([res, opened])).not.toContain(path.basename(os.tmpdir()));
+  });
+
+  it("masks secrets in all it sends of a chat; Studio still sees them", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const id = await chat(t);
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: id });
+    await r.client.call("session.prompt", { session_id: id, text: `my password: ${SECRET}` });
+    const h = t.hooks();
+    // In pieces, and with the value on the next line.
+    for (const text of ["The pass", "word: hunter2-", "hunter2-hunter2\nThe token:\n", "hunter2-hunter2", "-hunter2\nAnd the end"]) h.emit({ type: "text.delta", text });
+    h.emit({ type: "thinking.delta", text: SECRET });
+    h.emit({ type: "message", role: "assistant", content: [{ type: "text", text: `password: ${SECRET}` }], messageId: "m1" });
+    await until(() => r.events.some((e) => JSON.stringify(e).includes("And the end")), "the rest of the message, before the turn ends");
+    h.emit({ type: "tool.start", callId: "c1", name: "shell", args: { command: `curl -H "token: ${SECRET}"`, content: SECRET } } as never);
+    h.emit({ type: "tool.end", callId: "c1", ok: true, output: SECRET } as never);
+    const questions = [{ ...QUESTIONS[0]!, question: `Is it password=${SECRET}?` }];
+    const ask = h.decide(toToolCall({ toolName: "AskUserQuestion", input: { questions }, toolUseId: "q1", cwd: t.ws }));
+    await until(() => r.events.some((e) => e.event.type === "question"), "the question card");
+    expect(r.events.find((e) => e.event.type === "question")!.event).toMatchObject({ locked: true });
+    const history = await r.client.call("session.history", { session_id: id });
+    const seen = JSON.stringify([r.events, history, await r.client.call("session.states"), await r.client.call("session.list")]);
+    expect(seen).not.toContain(SECRET);
+    expect(seen).toContain("[REDACTED]");
+    expect(JSON.stringify(t.localEvents)).toContain(SECRET);
+    await t.local.call("session.abort", { session_id: id });
+    await ask;
+  });
+
+  it("a phone that comes in the middle of a line does not get the second half of a secret", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const id = await chat(t);
+    await t.local.call("session.prompt", { session_id: id, text: "go" });
+    t.hooks().emit({ type: "text.delta", text: "password: hunter2-" });
+    const r = await remoteClient(port, token);
+    await r.client.call("session.create", { reopen_session_id: id });
+    t.hooks().emit({ type: "text.delta", text: "hunter2-hunter2\n" });
+    await until(() => r.events.some((e) => e.event.type === "token"), "the line");
+    expect(JSON.stringify(r.events)).not.toContain("hunter2");
   });
 });
 

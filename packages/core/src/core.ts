@@ -1,6 +1,6 @@
 import { basename, dirname, join } from "node:path";
 import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
-import { RpcServer } from "./api/jsonrpc.js";
+import { type CallContext, RpcServer } from "./api/jsonrpc.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { CodexBackend, defaultSpawn as codexSpawn } from "./backends/codex/index.js";
 import { AgyBackend, defaultSpawn as agySpawn } from "./backends/agy/index.js";
@@ -29,6 +29,7 @@ import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
 import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
+import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
 import { inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
 
@@ -148,30 +149,43 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   }));
   // A remote client (T-014) only attaches to a chat running here: a chat only it watched would hide every
   // step from Studio, and its permission cards would wait for an answer the phone cannot give.
-  server.register("session.create", async (p, ctx) => {
-    if (ctx.origin !== "remote") {
-      const res = await sessions.create(p, ctx);
-      // The thread moves to a new chat when its old one cannot be reopened: its PRs follow it (T-101).
-      const old = params(p).reopen_session_id;
-      if (res.reopened === false && typeof old === "string" && old !== res.session_id) await prs.rename(old, res.session_id);
-      return res;
+  /** A chat call; what the phone hears when it fails is masked too. */
+  const chatCall = async <T>(ctx: CallContext, fn: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw ctx.origin === "remote" ? phoneFailure(e) : e;
     }
-    const id = params(p).reopen_session_id;
-    if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "remote clients can only open a chat that is running in Studio");
-    return sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
+  };
+  server.register("session.create", async (p, ctx) => {
+    return chatCall(ctx, async () => {
+      if (ctx.origin !== "remote") {
+        const res = await sessions.create(p, ctx);
+        // The thread moves to a new chat when its old one cannot be reopened: its PRs follow it (T-101).
+        const old = params(p).reopen_session_id;
+        if (res.reopened === false && typeof old === "string" && old !== res.session_id) await prs.rename(old, res.session_id);
+        return res;
+      }
+      const id = params(p).reopen_session_id;
+      if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "remote clients can only open a chat that is running in Studio");
+      const { session_id, reopened } = await sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
+      return { session_id, reopened }; // the rest is about the user's folders
+    });
   });
   /** Writing in a chat, which has no sandbox around it, is a switch of its own. Looking and stopping are not behind it. */
   const mayWrite = async () => {
     if (!(await phone.chats())) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "messages from the phone to chats are off: turn them on in Studio, Settings, Phone", { code: "chats_off" });
   };
   server.register("session.prompt", async (p, ctx) => {
-    if (ctx.origin !== "remote") return sessions.prompt(p, ctx);
-    await mayWrite();
-    // Only the text and images: the AI, reviewers and model stay as Studio set them.
-    const q = params(p);
-    const res = await sessions.prompt({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx);
-    remoteAudit("session.prompt", q.session_id);
-    return res;
+    return chatCall(ctx, async () => {
+      if (ctx.origin !== "remote") return sessions.prompt(p, ctx);
+      await mayWrite();
+      // Only the text and images: the AI, reviewers and model stay as Studio set them.
+      const q = params(p);
+      const res = await sessions.prompt({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx);
+      remoteAudit("session.prompt", q.session_id);
+      return res;
+    });
   });
   server.register("session.abort", (p, ctx) => {
     if (ctx.origin === "remote") remoteAudit("session.abort", params(p).session_id);
@@ -179,14 +193,26 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   server.register("session.permission", (p) => sessions.permission(p));
   server.register("session.answer", async (p, ctx) => {
-    if (ctx.origin === "remote") {
-      await mayWrite();
-      remoteAudit("session.answer", params(p).session_id);
-    }
-    return sessions.answer(p);
+    return chatCall(ctx, async () => {
+      if (ctx.origin === "remote") {
+        await mayWrite();
+        remoteAudit("session.answer", params(p).session_id);
+      }
+      return sessions.answer(p);
+    });
   });
   // History + waiting questions for a client that attaches late (the phone, T-015); live chats only.
-  server.register("session.history", (p) => sessions.history(p));
+  server.register("session.history", async (p, ctx) => {
+    return chatCall(ctx, async () => {
+      const res = await sessions.history(p);
+      return ctx.origin === "remote" ? phoneHistory(res) : res;
+    });
+  });
+  // Which chat needs the user, runs or is over, without attaching to each (T-327.1): the phone asks every few seconds.
+  server.register("session.states", (_p, ctx) => {
+    const res = sessions.states();
+    return ctx.origin === "remote" ? phoneStates(res) : res;
+  });
   // What Studio's picker / Settings show for a chat, for turns that send none (the phone). Studio only.
   server.register("session.turn_defaults", (p, ctx) => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
@@ -195,7 +221,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.set_mode", (p) => sessions.setMode(p));
   server.register("session.set_permission", (p) => sessions.setPermission(p));
   server.register("session.close", (p) => sessions.close(p));
-  server.register("session.list", (p, ctx) => sessions.list(p, ctx.origin === "remote" ? phoneText : undefined));
+  server.register("session.list", async (p, ctx) => {
+    if (ctx.origin !== "remote") return sessions.list(p);
+    // Only the chats of 5ilence: those of other programs are not for the phone.
+    const { sessions: rows } = await sessions.list({ external: false }, phoneText);
+    const now = new Map(sessions.states().chats.map((c) => [c.session_id, c.state] as const));
+    const book = await prs.list();
+    return { sessions: (rows as Array<Record<string, unknown>>).map((row) => phoneChat(row, now.get(String(row.session_id)) ?? "idle", book)), external: [] };
+  });
   // The folder a chat works in (T-082); Studio only, not in REMOTE_ALLOW.
   server.register("session.folder", (p) => sessions.folder(p));
   server.register("session.title", (p) => sessions.title(p));

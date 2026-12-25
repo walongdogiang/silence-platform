@@ -9,6 +9,7 @@ code:
   - packages/core/src/api/remote.ts
   - packages/core/src/push
   - packages/core/src/jobs/phone.ts
+  - packages/core/src/sessions/phone.ts
   - packages/core/src/phone
 ---
 # App điện thoại
@@ -104,7 +105,8 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 - Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`. Đang có lượt chạy → nút **Stop** (`session.abort`), lỗi "already running" hiện câu dễ hiểu. Lượt chờ slot → "Waiting for a free slot…".
 - Dòng "Working…" của lượt đang chạy đổi thành "No connection. Trying again (attempt 3)" hoặc "Claude is overloaded. Trying again (attempt 3)" khi Claude tự thử lại (sự kiện `retrying`, `runLine`; cùng chữ và điều kiện với Studio: [status.md](status.md)). Về "Working…" khi Claude chạy tiếp, khi bấm **Stop**, hay khi đang chờ user trả lời câu hỏi hoặc duyệt quyền; mất khi lượt kết thúc. Lịch sử không giữ dòng này: mở lại chat, nối lại hay app hiện lại giữa chừng thì là "Working…" tới lần thử kế.
 - Câu hỏi của AI: thẻ với nút lựa chọn, ô Other, **Send answer** / **Skip** (`session.answer`, cùng định dạng `questionAnswers` của Studio). Trả lời ở Studio thì thẻ trên điện thoại đóng (`question_resolved`); lõi tự đóng thẻ (Dừng, lượt kết thúc) cũng gửi `question_resolved`, và thẻ quyền hết hạn gửi `permission_expired` (T-193).
-- Thẻ quyền: chỉ hiện "Waiting for your approval on the computer (tool)"; duyệt từ xa là T-016. Banner tắt khi AI chạy tiếp.
+- Thẻ quyền: chỉ hiện "Waiting for your approval on the computer (tool)"; duyệt từ xa là T-327.4. Banner tắt khi đúng thẻ đó đóng (`permission_expired`); mở chat muộn vẫn thấy, vì lịch sử có các thẻ đang chờ (T-327.1).
+- **Che bí mật (T-327.1):** mọi chữ của chat tới điện thoại đã che như việc vắng mặt; Studio vẫn thấy nguyên văn. Câu trả lời đang chảy tới **từng dòng**, không từng chữ, vì bí mật bị cắt đôi thì không nhận ra được. Câu hỏi có chữ bị che (`locked`) thì chỉ đọc, app bảo trả lời ở máy tính.
 - Mất kết nối lúc đang gửi tin: nút Send mờ tới khi lịch sử tải lại; tin đã tới thì ô nhập trống đi, chưa tới thì nói và giữ chữ.
 - **Kết nối chết mà không báo** (`client.ts`, T-280.7): app hỏi `core.ping` khi hiện lại, khi có mạng lại, và mỗi 10 giây trong lúc còn lệnh đang chờ. 5 giây không trả lời thì bỏ socket đó, báo lỗi cho mọi lệnh đang chờ và nối lại; lần sau chờ lâu hơn (20, 60 giây) để mạng chậm đang tải lịch sử dài không bị ngắt mãi.
 - Chấm kết nối ở thanh trên: xanh (open), vàng (connecting), xám (closed). Rớt kết nối thì thử lại sau 1, 2, 5, 10 s; app hiện lại hoặc có mạng lại thì thử ngay.

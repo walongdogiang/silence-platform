@@ -63,19 +63,25 @@ describe("phone chat view (T-015.2)", () => {
     expect(v.questions).toHaveLength(1);
     v = applyEvent(v, { type: "question_resolved", request_id: "r1" });
     expect(v.questions).toEqual([]);
+    // With a secret hidden in it, it is answered on the computer.
+    expect(applyEvent(v, { type: "question", request_id: "r2", questions: Q, locked: true }).questions[0]!.locked).toBe(true);
   });
 
   it("a permission card the core ended on its own is closed", () => {
     let v = applyEvent({ ...EMPTY_VIEW, running: true }, { type: "permission", request_id: "p", name: "Bash", input: {}, reason: "" });
     v = applyEvent(v, { type: "permission_expired", request_id: "p" });
-    expect(v.permission).toBeNull();
+    expect(v.permissions).toEqual([]);
   });
 
-  it("shows a permission wait until the AI moves on, and the queue state", () => {
+  it("shows a permission wait until that card closes, whatever else runs beside it, and the queue state", () => {
     let v = applyEvent({ ...EMPTY_VIEW, running: true }, { type: "permission", request_id: "p", name: "Bash", input: {}, reason: "" });
-    expect(v.permission).toBe("Bash");
-    v = applyEvent(v, { type: "tool_end", call_id: "x", name: "Bash", ok: true, output: "" });
-    expect(v.permission).toBeNull();
+    v = applyEvent(v, { type: "tool_end", call_id: "x", name: "Read", ok: true, output: "" });
+    v = applyEvent(v, { type: "permission_expired", request_id: "other" });
+    expect(v.permissions).toEqual([{ request_id: "p", name: "Bash" }]);
+    // Opened late: the card comes with the history.
+    expect(fromHistory({ records: [], running: true, questions: [], permissions: [{ request_id: "p", name: "Bash" }] }).permissions).toEqual(v.permissions);
+    v = applyEvent(v, { type: "permission_expired", request_id: "p" });
+    expect(v.permissions).toEqual([]);
     v = applyEvent(v, { type: "trace", event: "queued", detail: {} });
     expect(v.queued).toBe(true);
     // A history fetched while the turn still runs keeps what only live events know.

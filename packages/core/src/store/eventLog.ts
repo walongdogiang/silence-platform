@@ -63,6 +63,8 @@ export interface LogRecord {
 export interface SessionSummary {
   id: string;
   cwd: string;
+  /** The user's folder; `cwd` may be the chat's own worktree of it. */
+  project: string;
   backend: string;
   title?: string;
   startedAt: string;
@@ -133,6 +135,7 @@ export class EventLog {
       out.push({
         id,
         cwd: currentCwd(recs) ?? start.body.cwd,
+        project: lastMove(recs)?.from ?? start.body.cwd,
         backend: start.body.backend,
         ...(start.body.title ? { title: start.body.title } : {}),
         startedAt: start.ts,
