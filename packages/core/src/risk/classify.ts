@@ -12,6 +12,7 @@ import { canName, hasWildcard, spellsName } from "./globs.js";
 import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode, rubyGem, runsModules, runtimeCommands } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
+import { plainlyReads, skillReader } from "./skills.js";
 import type { Shell } from "./shellVars.js";
 import { dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, requote, unwrapWrapper } from "./wrappers.js";
@@ -42,6 +43,11 @@ export interface RiskCtx {
    * its to-do list. The adapter checked the path; the only way past `POLICY_TAMPER` for a file in `coreDir`.
    */
   ownFile?: true;
+  /**
+   * Skill folders of the AI that makes this call (`skills.ts::skillDirs`, T-333): reading them is not "outside the workspace", for a
+   * command only when the whole line does nothing but read (`plainlyReads`). Every other use is judged as if they were not given.
+   */
+  skillDirs?: readonly string[];
   /** The shell that runs the command, when the call says so: only then is it sure what `$x` inside a longer word stands for. */
   shell?: Shell;
   /**
@@ -103,6 +109,8 @@ export class Verdict {
   netNotLocal = false;
   /** Away job (T-280.3): the folders inside the wall, normalized. Set = judge by text alone (`RiskCtx.away`). */
   away: string[] | null = null;
+  /** A path of the call was let through as a file of a skill (`RiskCtx.skillDirs`). */
+  skillRead = false;
 
   add(code: string): void {
     const t = tierOf(code);
@@ -170,6 +178,7 @@ export class Verdict {
 export function classify(tool: string, args: Record<string, unknown>, ctx: RiskCtx): Verdict {
   const v = new Verdict();
   roots.clear();
+  const skills = ctx.skillDirs?.length ? skillReader(ctx.skillDirs) : undefined;
   if (ctx.away) v.away = ctx.away.roots.map((r) => normalize(r));
   const str = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
   if (ctx.ownFile && ["read", "write", "edit"].includes(tool)) {
@@ -181,10 +190,12 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "proc_start": {
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; other ways to read the line are judged on top of it (T-256, T-265).
       const line = unwrapShell(str("command"));
-      const cx: Judging = { ws: ctx.workspace, v, shell: ctx.shell, chatDir: ctx.chatDir, coreDir: ctx.coreDir, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), left: insideLimit(str("command")) };
+      const cx: Judging = { ws: ctx.workspace, v, shell: ctx.shell, chatDir: ctx.chatDir, coreDir: ctx.coreDir, skills: skills && plainlyReads(str("command")) ? skills : undefined, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), left: insideLimit(str("command")) };
       classifyCommand(line, cx, !!posixInner(line));
       for (const other of otherReadings(str("command"))) classifyCommand(other, cx);
       for (const command of [str("command"), ...cx.started]) judgeWrites(command, cx);
+      // A second wall behind `plainlyReads`: what was judged above to do more than read gets no skill.
+      if (v.skillRead && !v.codes.every((c) => policy().read_only_shell.includes(c))) v.add("FS_OUTSIDE_WS");
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
       break;
     }
@@ -195,10 +206,13 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "view_image":
     case "git_status":
     case "git_diff":
-    case "skill":
+    case "skill": {
       v.add("READ_WS");
-      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, ctx.chatDir ? { dir: ctx.chatDir, reads: true } : undefined, ctx.coreDir);
+      // The pattern of a `glob` can lead out of the folder it starts in.
+      const leaves = tool === "glob" && /[{}~$:]|\.\.|^[\\/]/.test(str("pattern"));
+      for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(leaves ? {} : { skills }) }, ctx.coreDir);
       break;
+    }
     case "write":
     case "edit":
       v.add("WRITE_WS");
@@ -315,16 +329,17 @@ function argPaths(args: Record<string, unknown>): string[] {
 type PathUse = "read" | "write" | { delete: { recursive: boolean } };
 
 /**
- * The chat folder of the call (T-226): `dir` = the chat's own folder; `reads` = this use only reads
- * (a read tool, or a named reading command such as `Get-Content`), the only use the folder is open to.
+ * Folders outside the workspace that are open to reading: `dir` = the chat's own folder (T-226), `skills` = the skill folders of the AI
+ * (T-333). `reads` = this use only reads (a read tool, or a named reading command such as `Get-Content`), the only use they are open to.
  */
 interface ChatAccess {
-  dir: string;
+  dir?: string | undefined;
+  skills?: ((p: string) => boolean) | undefined;
   reads: boolean;
 }
 
-/** Programs that only read the files they are given; a chat folder is open to these and nothing else (T-226). */
-const CHAT_READERS = new Set(["get-content", "get-childitem", "get-item", "test-path", "select-string", "findstr", "rg", "grep", "head", "tail", "wc"]);
+/** Programs that only read the files they are given; a chat or skill folder is open to these and nothing else (T-226). */
+const READERS = new Set(["get-content", "get-childitem", "get-item", "test-path", "select-string", "findstr", "rg", "grep", "head", "tail", "wc"]);
 /** Where the core keeps chats under its data dir; seen in a path that cannot be resolved (`$env:LOCALAPPDATA\silence\core\chats\…`). */
 const CHATS_MARK = "silence/core/chats";
 
@@ -519,10 +534,12 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: Cha
   if (isSecret(p0)) v.add("SECRET_READ");
   const abs = resolvePath(p0, ws);
   // The chat's own folder is the second root, open to reading only (ADR 0007 Decision 2).
-  if (how === "read" && chat?.reads && abs !== null && inOwnChat(abs, p0, ws, chat.dir)) return;
+  if (how === "read" && chat?.reads && chat.dir !== undefined && abs !== null && inOwnChat(abs, p0, ws, chat.dir)) return;
   const root = normalize(ws);
   if (abs !== null && withinDir(abs, root)) {
     if (typeof how === "object" && how.delete.recursive && abs === root) v.add("FS_DELETE");
+  } else if (how === "read" && chat?.reads && chat.skills?.(p0)) {
+    v.skillRead = true;
   } else if (insideWall(p0, abs, v) && !(typeof how === "object" && how.delete.recursive && losesTheJob(p0, abs, ws, v))) {
     if (typeof how === "object") v.add("FS_DELETE");
   } else if (typeof how === "object" && how.delete.recursive) {
@@ -702,7 +719,7 @@ export function normalize(p: string, keepCase = false): string {
 }
 
 /** Component-wise prefix test (`c:/ws2` is not inside `c:/ws`). */
-function withinDir(abs: string, root: string): boolean {
+export function withinDir(abs: string, root: string): boolean {
   if (abs === root) return true;
   return abs.startsWith(root.endsWith("/") ? root : `${root}/`);
 }
@@ -1255,6 +1272,8 @@ interface Judging {
   v: Verdict;
   chatDir?: string;
   coreDir?: string;
+  /** Set only for a line that does nothing but read (`plainlyReads`). */
+  skills?: ((p: string) => boolean) | undefined;
   /** Lines judged so far, as they are written → how many codes the verdict had then. With no new code since, judging one again adds nothing. */
   judged: Map<string, number>;
   /** The same for lines judged in every reading. Not one map: a line judged as a reading of another line has readings of its own still to come. */
@@ -1527,7 +1546,7 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
         if ((val.startsWith("-") && !val.includes("/") && !val.includes("\\")) || (val === t && isCmdSwitch(t, progName, toks, ti, shape))) continue;
         if (looksLikePath(val)) {
           deleteTargets++;
-          checkPath(val, ws, how, v, chatDir ? { dir: chatDir, reads: how === "read" && code === "READ_CMD" && CHAT_READERS.has(prog) } : undefined, coreDir);
+          checkPath(val, ws, how, v, { dir: chatDir, skills: cx.skills, reads: how === "read" && code === "READ_CMD" && READERS.has(prog) }, coreDir);
         } else if (typeof how === "object" && !val.startsWith("-")) {
           deleteTargets++;
           // `rm -rf $USERPROFILE`: a bare system variable is the system folder itself; any other variable stays unparsed.
