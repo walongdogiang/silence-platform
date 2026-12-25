@@ -41,8 +41,8 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 
 | Mã | Ví dụ | Tác động user cần biết |
 | --- | --- | --- |
-| `PKG_INSTALL` | `npm install x`, `npm ci`, `pnpm add`, `bun add/install/remove/update`, `deno add/install/remove/update/upgrade` (T-316), `pip install/download`, `python -m pip install` (T-303), `uv add/sync`, `poetry add/install`, `cargo add/install`, `go get`, `winget`, `choco`, `scoop`, `Install-Module` | Mạng, chạy install script, sửa lock file và thư mục dependency |
-| `PKG_EXEC` | `npx …`, `pnpm dlx`, `bunx`, `bun x`, `bun create`, `uvx`, `npm exec`, `npm create`, `yarn dlx`, `deno x`, `deno run https://…`, `deno run npm:…` (T-316) | Tải package rồi chạy ngay |
+| `PKG_INSTALL` | `npm install x`, `npm ci`, `pnpm add`, `bun add/install/remove/update`, `deno add/install/remove/update/upgrade` (T-316), `pip install/download`, `python -m pip install` (T-303), `uv add/sync`, `poetry add/install`, `pipenv install/sync/update`, `conda install/create/update`, `gem install/update/fetch` (cả qua `python -m`, `ruby -S`, T-322), `cargo add/install`, `go get`, `winget`, `choco`, `scoop`, `Install-Module` | Mạng, chạy install script, sửa lock file và thư mục dependency |
+| `PKG_EXEC` | `npx …`, `pnpm dlx`, `bunx`, `bun x`, `bun create`, `uvx`, `npm exec`, `npm create`, `yarn dlx`, `deno x`, `deno run https://…`, `deno run npm:…` (T-316), `uv run https://…`, `uv run -w x`, `go run x@latest`, `gem exec` (T-322) | Tải package rồi chạy ngay |
 | `PKG_PUBLISH` | `npm/pnpm/yarn/bun publish`, `cargo publish`, `twine upload`, `poetry/uv publish`, `deno publish`, `deno deploy`, `dotnet nuget push`, `gem push` | Đẩy lên registry công khai, không thu hồi được hoàn toàn. Không bao giờ nhớ được (`never_remember`) |
 | `NET_ACCESS` | `curl`, `Invoke-WebRequest`, `Invoke-RestMethod`, `ssh`, `scp`, `nc`, `ping`, `Test-NetConnection` | Kết nối ra ngoài máy; cho chạy là taint chat, trừ khi mọi URL là `localhost` / `127.0.0.1` / `::1` (T-203, [permissions.md](permissions.md) → Taint) |
 | `GIT_NETWORK` | `git push/pull/fetch/clone/submodule`, `npm publish` | Đổi hoặc lấy dữ liệu từ remote |

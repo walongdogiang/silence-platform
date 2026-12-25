@@ -40,7 +40,7 @@ const LETTERS: Record<"python" | "perl" | "ruby" | "ts-node" | "bun", Letters> =
     value: "CEIrX",
     rest: "Fix",
     digits: "0TW",
-    long: ["--encoding", "--external-encoding", "--internal-encoding", "--parser", "--dump", "--enable", "--disable", "--backtrace-limit"],
+    long: ["--encoding", "--external-encoding", "--internal-encoding", "--parser", "--dump", "--enable", "--disable", "--backtrace-limit", "--crash-report"],
   },
   "ts-node": { code: "ep", value: "rPCOIDxwob" },
   bun: { code: "ep", value: "rcdlFu" },
@@ -50,6 +50,8 @@ const LETTERS: Record<"python" | "perl" | "ruby" | "ts-node" | "bun", Letters> =
 const CODE_MODULES = new Set(["pdb", "IPython"]);
 /** Python modules that run another module: `python -m cProfile -m timeit '…'`. */
 const MODULE_RUNNERS = new Set(["runpy", "cProfile", "profile", "trace", "pdb", "coverage"]);
+/** The part of a module's name that only says where its program starts: `pip.__main__`, `conda.cli.main`. */
+export const MODULE_MAIN = /\.(?:__(?:main|pip-runner)__|cli\.main)$/;
 /** `python -m <module>` may start any other module or script. */
 export const runsModules = (module: string) => MODULE_RUNNERS.has(module);
 /** `--eval`, `--eval=…`, `--print`, `--print=…` of node and bun. */
@@ -180,7 +182,7 @@ export function pythonModules(toks: string[]): string[][] {
   if (FAMILIES.find(([re]) => re.test(programName(toks[0] ?? "")))?.[1] !== "python") return [];
   const found: string[][] = [];
   // `pip.__main__` is what `-m pip` runs; pip starts itself as `pip.__pip-runner__`.
-  const add = (name: string, args: string[]) => found.push([name.replace(/\.__(?:main|pip-runner)__$/, ""), ...args]);
+  const add = (name: string, args: string[]) => found.push([name.replace(MODULE_MAIN, ""), ...args]);
   scan(toks.slice(1), LETTERS.python, "python", ([module = "", ...args]) => add(module, args));
   const [module, ...args] = found[0] ?? [];
   if (module === undefined || !MODULE_RUNNERS.has(module)) return found;
@@ -198,6 +200,19 @@ export function pythonModules(toks: string[]): string[][] {
       next = a === "runpy";
     } else if (/\.pyw?$/i.test(a) && !args[i - 1]?.startsWith("-")) break;
   }
+  return found;
+}
+
+/** `gem3.2`, `gem.ruby3.3`: gem of one ruby version. */
+export const GEM_NAME = /^gem(?:[.-]?(?:ruby)?[\d.]+)?$/;
+
+/** `ruby -S gem …` as the gem command it runs: with `-S` ruby looks for its script on the PATH (T-322). */
+export function rubyGem(toks: string[]): string[] | null {
+  if (FAMILIES.find(([re]) => re.test(programName(toks[0] ?? "")))?.[1] !== "ruby") return null;
+  let found: string[] | null = null;
+  scan(toks.slice(1), LETTERS.ruby, "ruby", undefined, ([name, ...args], letters) => {
+    if (name !== undefined && letters.includes("S") && GEM_NAME.test(programName(name))) found = ["gem", ...args];
+  });
   return found;
 }
 
@@ -257,6 +272,55 @@ export function denoRemote(toks: string[]): number[] {
   return at.map((i) => i + 1).sort((a, b) => a - b);
 }
 
+/** Options of `uv run` and `go run` without a value. Any other one is read as if it took the next word. */
+const UV_FLAG =
+  /^(?:-[hmnqsUv]+|--(?:active|all-(?:extras|groups|packages)|allow-python-downloads|binary|build|build-isolation|compile(?:-bytecode)?|dev|editable|exact|inexact|frozen|gui-script|help|isolated|locked|managed-python|module|no-(?!(?:extra|group|.*-package)$).+|native-tls|offline|only-dev|pre|preview|quiet|refresh|reinstall|force-reinstall|require-build-hashes|script|show-resolution|show-settings|system-certs|upgrade|verbose))$/;
+const GO_FLAG = /^--?(?:a|n|v|x|race|msan|asan|cover|linkshared|modcacherw|trimpath|work|json|buildvcs)$/;
+/** `--with x`, `--with=x`, `-w x`, `-qw x`. */
+const UV_WITH = /^(?:-[hmnqsUv]*w|--with(?:-requirements|-editable)?(?:=|$))/;
+/** `https://…`, also behind an option: `--index=https://…`. */
+const isAddress = (w: string) => /^https?:|:\/\//i.test(w.replace(/[\0-\x20]+/g, ""));
+/** A package that is a folder or file of the disk for go: `.`, `./a@b`, `a@b.go`. */
+const isGoLocal = (w: string) => /^(?:\.{1,2}$|\.{0,2}[\\/]|[A-Za-z]:[\\/])|\.go$/.test(w);
+
+/**
+ * Where the first word stands that is neither an option nor its value; the number of words when there is none. `dashed`: a value may start
+ * with a dash (`go run -ldflags -s`). Not for uv: there a flag missing from the list must not hide the option after it (`--dev -p 3.12 https://…`).
+ */
+function firstPlain(words: string[], from: number, flag: RegExp, glued: RegExp, dashed: boolean): number {
+  for (let i = from; i < words.length; i++) {
+    const w = words[i]!;
+    if (w === "--") return Math.min(i + 1, words.length);
+    if (!w.startsWith("-") || w === "-") return i;
+    if (!w.includes("=") && !flag.test(w) && !glued.test(w) && (dashed || !words[i + 1]?.startsWith("-"))) i++;
+  }
+  return words.length;
+}
+
+/**
+ * Where in `uv run …` or `go run …` the words stand that name code from the network (T-322): the script or the package itself, and what stands
+ * before it (`--index https://…`, `-w x`). Not the arguments of what it runs. An option that is not known may take `run` as its value or not:
+ * every `run` that may be the subcommand counts.
+ */
+function runRemote(toks: string[], isUv: boolean): number[] {
+  const [flag, glued] = isUv ? [UV_FLAG, /^-[a-zA-Z]*[CfiPpw]./] : [GO_FLAG, /^$/];
+  const first = firstPlain(toks, 1, flag, glued, !isUv);
+  const runs = [...toks.keys()].slice(1, first + 1).filter((i) => toks[i] === "run");
+  if (!runs.length) return [];
+  const end = firstPlain(toks, runs.at(-1)! + 1, flag, glued, !isUv);
+  const own = [...toks.keys()].slice(runs[0]! + 1, end + 1);
+  if (isUv) return own.filter((i) => isAddress(toks[i]!) || (i < end && UV_WITH.test(toks[i]!)));
+  // `go run x@latest`; with `-mod=mod` go also fetches a package that go.mod does not name.
+  const adds = own.some((i) => /^--?mod(?:=mod)?$/.test(toks[i]!) && (toks[i]!.includes("=") || toks[i + 1] === "mod"));
+  return own.filter((i) => !toks[i]!.startsWith("-") && !isGoLocal(toks[i]!) && (toks[i]!.includes("@") || (adds && i === end)));
+}
+
+/** Where the words stand in a command that name code from the network, which the program then runs. */
+export function remoteCode(toks: string[]): number[] {
+  const name = programName(toks[0] ?? "");
+  return name === "deno" ? denoRemote(toks) : name === "uv" || name === "go" ? runRemote(toks, name === "uv") : [];
+}
+
 /** `python -m timeit '…'`, also behind a module that runs it; `python -m pdb '-cp x'`. `words`: the module and its arguments. */
 function moduleRunsCode(words: string[]): boolean {
   const [module = "", ...args] = words;
@@ -266,12 +330,17 @@ function moduleRunsCode(words: string[]): boolean {
   return started.includes("timeit") || (started.some((m) => CODE_MODULES.has(m)) && args.some((a) => /^(?:-\w*c|--c)/.test(a)));
 }
 
-function scan(words: string[], spec: Letters, family?: Family, onModule?: (words: string[]) => void): boolean {
+/** `onScript`: gets the words from the script on, and the letters of the options before it. */
+function scan(words: string[], spec: Letters, family?: Family, onModule?: (words: string[]) => void, onScript?: (words: string[], letters: string) => void): boolean {
+  let letters = "";
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
     if (isUnsure(w) || (family === undefined && isDataUrl(w))) return true;
     // `-` is a script on stdin.
-    if (w === "--" || w === "-" || !w.startsWith("-")) return false;
+    if (w === "--" || w === "-" || !w.startsWith("-")) {
+      onScript?.(words.slice(w === "--" ? i + 1 : i), letters);
+      return false;
+    }
     /** The next word belongs to this option. One that may be more than its value is still read on its own: that can only find more. */
     const takeNext = () => {
       const next = words[i + 1];
@@ -292,10 +361,11 @@ function scan(words: string[], spec: Letters, family?: Family, onModule?: (words
     if (family === "perl" && /\s/.test(w)) return true;
     // The launcher's version: `py -3.11`, `py -V:3.11`.
     if (family === "python" && /^-(?:\d|V:)/.test(w)) continue;
-    letters: for (let j = 1; j < w.length; j++) {
+    cluster: for (let j = 1; j < w.length; j++) {
       const c = w[j]!;
       const rest = w.slice(j + 1);
       if (spec.code.includes(c)) return true;
+      letters += c;
       if (family === "python" && c === "m") {
         const module = [rest, ...words.slice(i + 1)].filter(Boolean);
         onModule?.(module);
@@ -308,9 +378,9 @@ function scan(words: string[], spec: Letters, family?: Family, onModule?: (words
       }
       if (spec.value?.includes(c)) {
         if (rest === "") takeNext();
-        break letters;
+        break cluster;
       }
-      if (spec.rest?.includes(c) || (/[dW]/.test(c) && /^t?[:=]/.test(rest))) break letters;
+      if (spec.rest?.includes(c) || (/[dW]/.test(c) && /^t?[:=]/.test(rest))) break cluster;
       // Only perl's `-0` takes a hex number (`-0x1F`).
       if (spec.digits?.includes(c)) j += (family === "perl" && c === "0" ? /^(?:x[\da-f]*|\d*)/i : /^\d*/).exec(rest)![0].length;
     }
