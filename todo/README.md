@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-335
+Mã tiếp theo: T-338
 
 ## Now
 
@@ -64,6 +64,9 @@ Mã tiếp theo: T-335
 - T-332 Ảnh dán vào chat Codex hoặc agy không tới được AI mà không báo: gửi ảnh thật cho cả hai. Phát sinh T-330, user chọn 2026-12-25 · model: opus, build sonnet · [chi tiết](tasks/T-332-images-codex-agy.md)
 - T-333 Codex và agy mở skill thì user bị hỏi mỗi lần: cho đọc thư mục skill của chính AI đó mà không hỏi. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-333-skill-reads-ask.md)
 - T-334 Bật tìm web cho chat Codex, hiện từng lần tìm và đánh dấu chat đã đọc nội dung ngoài, như agy. Phát sinh T-330, user chọn 2026-12-25 · model: opus · [chi tiết](tasks/T-334-codex-web-search.md)
+- T-335 Tắt Studio: log một lần chạy `e2e/live/stop.spec.ts` ghi `[core] cut off: it did not stop in time` (lõi quá 3 giây, `CORE_STOP_MS`). Tìm xem lõi chờ gì (`SessionManager.shutdown`) và có lặp lại không; không phải do đóng chat Claude (vài mili giây). Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
+- T-336 `job.live.test.ts` → `leftInside`: lệnh liệt kê file sót hỏng hoặc quá 60 giây thì trả chuỗi rỗng, test đỏ với `[""]`; cho nó nói rõ lệnh không chạy được. Phát sinh T-331, user chọn 2026-12-25 · model: sonnet · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
+- T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); liên quan T-175, T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
 - T-329 Studio: đổi dấu "chờ bạn" từ bàn tay màu hồng tím (`--attention`, T-221) sang màu vàng và hình của app điện thoại (tròn `!` = chờ duyệt, bong bóng `?` = AI hỏi) để hai nơi giống nhau; làm sau T-327.2. Phát sinh T-327, user chọn 2026-12-25 · model: sonnet
 - T-286 Studio: nút cài sandbox của việc vắng mặt và nút đăng nhập lại Claude trong đó; giờ hết hạn đăng nhập thì phải chạy lệnh (`node native/sandbox/trial/cli.mjs claude auth login`), trang Away jobs chỉ báo lỗi. Phát sinh T-280.9 · model: opus
