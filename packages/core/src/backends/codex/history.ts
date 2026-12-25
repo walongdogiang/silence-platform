@@ -46,7 +46,8 @@ export function toCodexHistory(turns: unknown, isAdapterText: IsAdapterText = ()
       }
       const start = itemStart(item);
       if (!start) continue;
-      out.push({ kind: "tool", name: start.name, args: start.args, ok: itemEnd(item)?.ok ?? false, ref: id });
+      const end = itemEnd(item);
+      out.push({ kind: "tool", name: start.name, args: start.args, ok: end?.ok ?? false, ref: id, ...(end?.untrusted ? { untrusted: true as const } : {}) });
       lastWasAnswer = false;
     }
     if (str(turn.status) === "completed" && lastAnswer && lastWasAnswer) lastAnswer.stop = "end_turn";

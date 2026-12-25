@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
-import { CliNotFoundError } from "../types.js";
+import { cannotRead, CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agentsMd } from "./agentsMd.js";
 import { toCodexHistory } from "./history.js";
@@ -37,7 +37,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   cost: "none",
   quotaEvents: true,
   decide: "callback",
-  images: false,
+  images: true,
   externalSessions: false,
   // `submit_plan` through `dynamicTools`; Codex keeps it across `thread/resume` (checked live on 0.173.0, T-113).
   planTool: true,
@@ -61,18 +61,19 @@ const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const asEffort = (v: unknown): Effort | undefined => (EFFORTS.includes(v as Effort) ? (v as Effort) : undefined);
 
 /** `model/list` of an app-server (T-132): visible models, with the efforts each takes. */
-export async function listCodexModels(rpc: RpcPeer): Promise<BackendModel[]> {
+export async function listCodexModels(rpc: RpcPeer, hidden = false): Promise<BackendModel[]> {
   const out: BackendModel[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 10; page++) {
-    const res = await rpc.request<{ data?: Array<Record<string, unknown>>; nextCursor?: string | null }>("model/list", cursor ? { cursor } : {});
+    const res = await rpc.request<{ data?: Array<Record<string, unknown>>; nextCursor?: string | null }>("model/list", { ...(cursor ? { cursor } : {}), ...(hidden ? { includeHidden: true } : {}) });
     for (const m of res?.data ?? []) {
-      if (m.hidden === true || typeof m.id !== "string") continue;
+      if ((m.hidden === true && !hidden) || typeof m.id !== "string") continue;
       const efforts = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [])
         .map((e) => asEffort((e as Record<string, unknown>)?.reasoningEffort))
         .filter((e): e is Effort => Boolean(e));
       const def = asEffort(m.defaultReasoningEffort);
-      out.push({ id: m.id, label: str(m.displayName) || m.id, efforts, ...(def ? { defaultEffort: def } : {}), ...(m.isDefault === true ? { isDefault: true } : {}) });
+      const vision = !Array.isArray(m.inputModalities) || m.inputModalities.includes("image");
+      out.push({ id: m.id, label: str(m.displayName) || m.id, efforts, ...(def ? { defaultEffort: def } : {}), ...(m.isDefault === true ? { isDefault: true } : {}), ...(vision ? {} : { vision }) });
     }
     cursor = str(res?.nextCursor) || undefined;
     if (!cursor) break;
@@ -226,6 +227,8 @@ class CodexSession implements SessionHandle {
   private mode: Mode;
   /** Sandbox to send with the next `turn/start` after `setMode`. */
   private modeChanged = false;
+  /** Whether the thread was opened with web search (T-334); Codex reads that only then. */
+  private searches = false;
   private turnStartedAt = 0;
   private running = false;
   private closed = false;
@@ -315,19 +318,29 @@ class CodexSession implements SessionHandle {
     this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), ...(this.away ? [] : [SUBMIT_PLAN_TOOL.name])], backendVersion: this.version, auth: { source: "codex", ...(account ? { account } : {}) } });
   }
 
+  /** Codex does not ask about a search, so the core cannot refuse one: only in Agent, and nowhere unless the core says so (T-334). */
+  private maySearch(): boolean {
+    return !this.away && this.mode === "agent" && this.start.webSearch?.() === true;
+  }
+
+  outdated(): boolean {
+    return this.searches !== this.maySearch();
+  }
+
   /**
    * Config overrides for thread/start and thread/resume (T-204). Codex sends no approval request for its web
-   * search or for MCP tools with `readOnlyHint`, so: web search off, and every MCP server the user configured
-   * (plus ChatGPT apps) asks before each tool call. Only names Codex has can be overridden (an unknown name
+   * search or for MCP tools with `readOnlyHint`, so: web search off unless `maySearch` (then as the user has it in
+   * Codex: its default is OpenAI's index, no live pages), and every MCP server the user configured (plus ChatGPT apps) asks before each tool call. Only names Codex has can be overridden (an unknown name
    * fails the thread), so they come from `config/read`; a failure there leaves the safety net in `onNotify`.
    * Without `cwd`: the repository's own servers are not loaded (`untrusted`), so their names are unknown ones.
    */
   private async threadConfig(): Promise<Record<string, unknown>> {
     const s = this.start;
+    this.searches = this.maySearch();
     const config: Record<string, unknown> = {
       // A repo config the user did not approve: do not load its AGENTS.md (docs/adapters/codex-app-server.md).
       ...(s.projectConfig === false ? { project_doc_max_bytes: 0 } : {}),
-      web_search: "disabled",
+      ...(this.searches ? {} : { web_search: "disabled" }),
       "apps._default.default_tools_approval_mode": "prompt",
       // What is typed into a running command is not asked about: `bash`, and then `git push`. Without a terminal its input is closed.
       "features.unified_exec_tty": false,
@@ -352,7 +365,11 @@ class CodexSession implements SessionHandle {
 
   /** A tool ran that the core never decided (T-204): stop the turn and say so; its output already taints the chat. */
   private stopUndecided(tool: string): void {
-    this.emit({ type: "error", code: "internal", message: `Codex ran ${tool} without asking 5ilence, so the turn was stopped.`, retryable: false });
+    this.stop(`Codex ran ${tool} without asking 5ilence, so the turn was stopped.`);
+  }
+
+  private stop(message: string): void {
+    this.emit({ type: "error", code: "internal", message, retryable: false });
     void this.interrupt();
   }
 
@@ -501,7 +518,8 @@ class CodexSession implements SessionHandle {
       case "item/started": {
         const item = (p.item ?? {}) as Record<string, unknown>;
         this.items.set(str(item.id), item);
-        const s = itemStart(item);
+        // What a search is about comes only with its end: it is shown then.
+        const s = item.type === "webSearch" ? null : itemStart(item);
         if (s) this.emit({ type: "tool.start", ...s });
         return;
       }
@@ -512,15 +530,15 @@ class CodexSession implements SessionHandle {
           this.emit({ type: "message", role: "assistant", content: [{ type: "text", text: str(item.text) }], messageId: str(item.id) });
           return;
         }
+        if (item.type === "webSearch") return this.onSearch(item);
         const e = itemEnd(item);
         const reserved = this.reservedMcp.delete(str(item.id));
         if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
-        // Safety net (T-204): an MCP call the core never decided, or web search (turned off), still ran.
+        // Safety net (T-204): an MCP call the core never decided still ran.
         // The same for commands and file changes (T-321). Outside Windows, Codex runs a command it knows to be safe without asking.
         const asks = item.type === "fileChange" || (item.type === "commandExecution" && (this.away || process.platform === "win32"));
         if (!this.decidedItems.delete(str(item.id)) && asks && item.status !== "declined") this.stopUndecided(item.type === "fileChange" ? "a file change" : `a command (${str(item.command).slice(0, 200)})`);
         if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(mcpToolName(str(item.server), str(item.tool)));
-        else if (item.type === "webSearch") this.stopUndecided("web_search");
         return;
       }
       case "item/commandExecution/terminalInteraction":
@@ -559,6 +577,13 @@ class CodexSession implements SessionHandle {
       default:
         return; // other notifications (realtime, hooks, fs…) are not used
     }
+  }
+
+  /** A web search that Codex did (T-334): shown, and the chat is tainted by it. Where it may not search (any more), the turn stops as well. */
+  private onSearch(item: Record<string, unknown>, done = true): void {
+    this.emit({ type: "tool.start", ...itemStart(item)! });
+    this.emit({ type: "tool.end", ...itemEnd(item)!, ok: done });
+    if (done && (!this.searches || this.outdated())) this.stop("Codex searched the web, which is off in this chat now, so the turn was stopped.");
   }
 
   private onRateLimits(r: Record<string, unknown>): void {
@@ -608,6 +633,8 @@ class CodexSession implements SessionHandle {
 
   private endTurn(stop: "completed" | "interrupted" | "quota" | "error", durationMs?: number, outage?: "network" | "overloaded"): void {
     if (!this.running) return;
+    // Cut off by the end of the turn: what it asked for is not known, but it may have been sent.
+    for (const [id, item] of this.items) if (item.type === "webSearch" && this.items.delete(id)) this.onSearch(item, false);
     this.running = false;
     this.interrupting = false;
     const ref = this.turnId;
@@ -638,15 +665,22 @@ class CodexSession implements SessionHandle {
     this.retried = undefined;
     const params = {
       threadId: this.threadId,
-      input: [...(this.mode === "plan" ? [{ type: "text", text: PLAN_TURN_NOTE }] : []), { type: "text", text: msg.text }],
+      input: [
+        ...(this.mode === "plan" ? [{ type: "text", text: PLAN_TURN_NOTE }] : []),
+        ...(msg.images ?? []).map((i) => ({ type: "image", url: `data:${i.mediaType};base64,${i.data}` })),
+        { type: "text", text: msg.text },
+      ],
       ...(this.away ? { sandboxPolicy: { type: "externalSandbox", networkAccess: "enabled" } } : this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
       ...this.nextPick,
     };
     this.modeChanged = false;
+    if (this.nextPick.model) this.model = this.nextPick.model;
     this.nextPick = {};
     try {
       const res = await this.rpc.request<{ turn?: { id?: string } }>("turn/start", params);
       this.turnId = str(res?.turn?.id);
+      // Stop was pressed before Codex gave the turn a name.
+      if (this.interrupting) await this.interrupt();
     } catch (e) {
       this.emit({ type: "error", code: this.closed ? "backend_crashed" : "internal", message: e instanceof Error ? e.message : String(e), retryable: true });
       this.endTurn("error");
@@ -654,8 +688,9 @@ class CodexSession implements SessionHandle {
   }
 
   async interrupt(): Promise<void> {
-    if (!this.running || !this.turnId) return;
+    if (!this.running) return;
     this.interrupting = true;
+    if (!this.turnId) return; // `send` stops it
     await this.rpc.request("turn/interrupt", { threadId: this.threadId, turnId: this.turnId }).catch(() => {});
   }
 
@@ -682,6 +717,13 @@ class CodexSession implements SessionHandle {
 
   async models(): Promise<BackendModel[]> {
     return listCodexModels(this.rpc);
+  }
+
+  /** Codex would leave the image out and tell only its model. */
+  async refusesImages(): Promise<string | undefined> {
+    const id = this.nextPick.model ?? this.model;
+    const m = (await listCodexModels(this.rpc, true).catch(() => [] as BackendModel[])).find((x) => x.id === id);
+    return m?.vision === false ? cannotRead(m.label) : undefined;
   }
 
   async setMode(mode: Mode): Promise<void> {

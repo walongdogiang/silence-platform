@@ -81,7 +81,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   cost: "none",
   quotaEvents: false,
   decide: "callback",
-  images: false,
+  images: true,
   externalSessions: false,
   planTool: false,
 };
@@ -184,7 +184,7 @@ function configOption(res: Record<string, unknown> | undefined, id: string): Con
  * Models from a `session/new` / `session/load` answer (T-132): the `model` option's values, each with
  * the `thought_level` levels (agy's effort). The current values are agy's defaults on a new session.
  */
-export function agyModels(res: Record<string, unknown> | undefined): BackendModel[] {
+export function agyModels(res: Record<string, unknown> | undefined, images = true): BackendModel[] {
   const model = configOption(res, "model");
   const thought = configOption(res, "thought_level");
   const efforts = (thought?.options ?? []).map((o) => o.value).filter((v): v is Effort => EFFORTS.includes(v as Effort));
@@ -197,8 +197,13 @@ export function agyModels(res: Record<string, unknown> | undefined): BackendMode
       efforts,
       ...(defEffort ? { defaultEffort: defEffort } : {}),
       ...(o.value === model!.currentValue ? { isDefault: true } : {}),
+      ...(images ? {} : { vision: false }),
     }));
 }
+
+/** Whether agy takes images, from its `initialize` answer: it says so for all its models at once. */
+const takesImages = (init: Record<string, unknown> | undefined): boolean =>
+  (init?.agentCapabilities as { promptCapabilities?: { image?: unknown } } | undefined)?.promptCapabilities?.image === true;
 
 export class AgyBackend implements Backend {
   readonly info = { id: "agy", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
@@ -252,10 +257,10 @@ export class AgyBackend implements Backend {
     const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-models-"));
     const rpc = new RpcPeer(this.spawnAgy(tmp), { onRequest: async (m) => { throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`); }, onNotify: () => {}, onExit: () => {} }, "agy acp");
     try {
-      await rpc.request("initialize", INIT_PARAMS);
+      const images = takesImages(await rpc.request<Record<string, unknown>>("initialize", INIT_PARAMS));
       const res = await rpc.request<Record<string, unknown>>("session/new", { cwd: tmp, mcpServers: [] });
       await rpc.request("session/close", { sessionId: str(res?.sessionId) }).catch(() => undefined);
-      return agyModels(res);
+      return agyModels(res, images);
     } finally {
       rpc.close();
       try {
@@ -401,6 +406,7 @@ class AgySession implements SessionHandle {
   private model = "";
   /** Models and agy's defaults from `session/new` / `session/load` (T-132). */
   private modelList: BackendModel[] = [];
+  private images = false;
   /** Config values sent so far (`model`, `thought_level`): a value already set is not sent again. */
   private readonly config = new Map<string, string>();
   private running = false;
@@ -476,6 +482,7 @@ class AgySession implements SessionHandle {
     try {
       const init = await this.rpc.request<Record<string, unknown>>("initialize", INIT_PARAMS);
       version = str((init?.agentInfo as Record<string, unknown> | undefined)?.version);
+      this.images = takesImages(init);
     } catch (e) {
       this.rpc.close();
       const msg = errMsg(e);
@@ -507,7 +514,7 @@ class AgySession implements SessionHandle {
       }
       const models = (res?.models ?? {}) as { currentModelId?: unknown };
       this.model = str(models.currentModelId) || "agy";
-      this.modelList = agyModels(res);
+      this.modelList = agyModels(res, this.images);
       for (const id of ["model", "thought_level"]) {
         const v = configOption(res, id)?.currentValue;
         if (typeof v === "string") this.config.set(id, v);
@@ -742,25 +749,26 @@ class AgySession implements SessionHandle {
     this.text = "";
   }
 
-  private prompt(text: string): void {
+  /** `images`: only of the user's own message; what the adapter sends after it is about calls. */
+  private prompt(text: string, images: UserMessage["images"] = []): void {
     this.denied = [];
     this.promptGen++;
     this.pipe?.dropTickets();
     const { repoConfigOk } = this.start;
-    if (!repoConfigOk) return this.sendPrompt(text);
+    if (!repoConfigOk) return this.sendPrompt(text, images);
     const gen = this.promptGen;
     void repoConfigOk().catch(() => false).then((ok) => {
       if (!this.running || this.closed || this.promptGen !== gen) return;
       if (this.interrupting) return this.endTurn("interrupted");
-      if (ok) return this.sendPrompt(text);
+      if (ok) return this.sendPrompt(text, images);
       this.emit({ type: "error", code: "unsupported", message: "What this repository makes agy run (hooks, plugins, MCP servers) changed and is not approved yet. Send a message to look at it.", retryable: false });
       this.endTurn("error");
     });
   }
 
-  private sendPrompt(text: string): void {
+  private sendPrompt(text: string, images: NonNullable<UserMessage["images"]>): void {
     // `session/prompt` answers when agy's turn ends; events stream meanwhile.
-    this.rpc.request<Record<string, unknown>>("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text }] }).then(
+    this.rpc.request<Record<string, unknown>>("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text }, ...images.map((i) => ({ type: "image", mimeType: i.mediaType, data: i.data }))] }).then(
       (res) => this.onPromptDone(res),
       (e: unknown) => {
         if (!this.running) return;
@@ -870,7 +878,7 @@ class AgySession implements SessionHandle {
     const intro = this.firstPrompt ? [this.start.systemAppend, tools].filter(Boolean).join("\n\n") : "";
     const text = intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text;
     this.firstPrompt = false;
-    this.prompt(text);
+    this.prompt(text, msg.images);
   }
 
   async interrupt(): Promise<void> {
@@ -895,6 +903,10 @@ class AgySession implements SessionHandle {
 
   async models(): Promise<BackendModel[]> {
     return this.modelList;
+  }
+
+  async refusesImages(): Promise<string | undefined> {
+    return this.images ? undefined : "This version of agy cannot read images. Update it or pick another AI, or send the message without them.";
   }
 
   async setMode(_mode: Mode): Promise<void> {

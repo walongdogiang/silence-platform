@@ -76,6 +76,12 @@ describe("buildDelta", () => {
     expect(d.endsWith("</silence-chat-context>")).toBe(true);
   });
 
+  it("says that a turn had images the new AI was not sent (T-332)", () => {
+    const turn = (images?: number) => recs(start, { type: "user", turn: 1, text: "xem ảnh", ...(images ? { images } : {}) }, { type: "assistant", turn: 1, cli: "claude", text: "ok" }, { type: "turn_end", turn: 1, stop: "completed" });
+    expect(buildDelta(turn(2), "codex", FILE)).toMatch(/\[turn 1 · user\] xem ảnh \(with 2 images? .*not sent/);
+    expect(buildDelta(turn(), "codex", FILE)).not.toContain("not sent");
+  });
+
   it("Claude → Codex → Claude: Claude gets only the Codex turns", () => {
     const r = recs(
       start,

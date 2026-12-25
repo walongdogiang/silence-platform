@@ -9,6 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { askModeAllows, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
+import { colorPng } from "../shared/colorPng.testkit.js";
 import type { BackendEvent, Decision, ToolCall } from "../types.js";
 import { CodexBackend } from "./index.js";
 
@@ -53,6 +54,31 @@ describe.skipIf(!live)("Codex app-server (live)", () => {
     const answer = events.filter((e): e is Extract<BackendEvent, { type: "message" }> => e.type === "message").map((e) => JSON.stringify(e.content)).join(" ");
     console.log("[live] answer:", answer.slice(0, 400));
     expect(answer).toMatch(/-|subtract|minus|wrong|incorrect|bug/i);
+  }, 240_000);
+
+  it("sees an image and searches the web, which taints (T-332, T-334)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "codex-image-"));
+    const events: BackendEvent[] = [];
+    let ended!: () => void;
+    const done = new Promise<void>((r) => (ended = r));
+    const h = await new CodexBackend().start(
+      { sessionId: "live-image", cwd: ws, mode: "agent", effort: "low", webSearch: () => true },
+      { decide: async () => ({ action: "deny", reason: "not in this test" }), emit: (e) => (events.push(e), e.type === "turn.end" && ended()) },
+    );
+    try {
+      expect(await h.refusesImages!()).toBeUndefined();
+      await h.send({ text: "1) Which colour is this image? 2) Search the web once for the current LTS version of Node.js. Answer both in one line. Run no command.", images: [{ mediaType: "image/png", data: colorPng([220, 20, 20]) }] });
+      await done;
+    } finally {
+      await h.close();
+    }
+    const answer = events.flatMap((e) => (e.type === "message" ? [JSON.stringify(e.content)] : [])).join(" ");
+    const tools = events.filter((e) => e.type === "tool.start" || e.type === "tool.end");
+    console.log("[live]", answer.slice(0, 400), JSON.stringify(tools).slice(0, 600));
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    expect(answer).toMatch(/red/i);
+    expect(tools).toContainEqual(expect.objectContaining({ type: "tool.start", name: "web_search", args: { query: expect.stringMatching(/node/i) } }));
+    expect(tools).toContainEqual(expect.objectContaining({ type: "tool.end", ok: true, untrusted: true }));
   }, 240_000);
 
   it("Plan: hands in the plan with submit_plan, also after thread/resume in a new process (T-113)", async () => {

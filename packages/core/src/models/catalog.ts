@@ -74,7 +74,7 @@ function cliModel(m: BackendModel, cli: string): CatalogModel {
     tier: "",
     context_window: 0,
     tools: true,
-    vision: true,
+    vision: m.vision !== false,
     efforts: m.efforts ?? [],
     default_effort: m.defaultEffort ?? "",
     provider: cli,
