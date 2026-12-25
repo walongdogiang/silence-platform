@@ -181,6 +181,12 @@ describe("a message with images to Codex (T-332)", () => {
     expect(srv.sent("turn/start")[0]!.params).toMatchObject({ input: [{ type: "image", url: "data:image/png;base64,QUJD" }, { type: "text" }] });
   });
 
+  it("reaches it without a text too, never with a blank one (T-342)", async () => {
+    const t = setup();
+    const srv = await t.say(await t.create(), "", undefined, { images });
+    expect(srv.sent("turn/start")[0]!.params).toMatchObject({ input: [{ type: "image" }, { type: "text", text: "[Image #1]" }] });
+  });
+
   it("a model that cannot read them: refused with the reason, kept as never received", async () => {
     const t = setup();
     t.ctl.blind = true;

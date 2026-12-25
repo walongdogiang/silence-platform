@@ -69,10 +69,10 @@ export function loadThreads(): ChatThread[] {
   }
 }
 
-/** Title from the first user message; `fallback` (e.g. "New chat" in the UI language) when there is none. */
+/** Title from the first user message with text (one may be only images); `fallback` (e.g. "New chat" in the UI language) when there is none. */
 export function titleFrom(lines: ChatLine[], fallback: string): string {
-  const u = lines.find((l) => l.kind === "user");
-  if (u?.kind === "user" && u.text.trim()) {
+  const u = lines.find((l) => l.kind === "user" && l.text.trim());
+  if (u?.kind === "user") {
     const t = u.text.trim().replace(/\s+/g, " ");
     // Viết hoa chữ đầu (Unicode: "sửa" → "Sửa"); chỉ đụng ký tự đầu, giữ nguyên phần còn lại.
     const first = Array.from(t)[0] ?? "";

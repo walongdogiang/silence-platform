@@ -67,6 +67,17 @@ test("quits while a turn runs: the core stops it and goes too, the chat is there
   }
 });
 
+test("quits right after an answer: the core does not wait for the turn's undo point, and says what it waited for (T-335)", async ({ studio }) => {
+  const { app, win } = studio;
+  let out = "";
+  app.process().stdout?.on("data", (d) => (out += String(d)));
+  await studio.send("hello there");
+  await expect(win.getByText("Fake reply: hello there")).toBeVisible();
+  await quit(app);
+  expect(out).toMatch(/\[core\] shutdown took \d+ ms: .*claude chat \d+ ms/);
+  expect(out).toContain("[core] stopped");
+});
+
 test("quits in bounded time when Electron itself does not come to an end, and keeps what the page saved", async ({ studio }) => {
   const { app, win, env, profileDir } = studio;
   // What a busy machine does for real, for up to 25 s: the main process hangs after `quit`.

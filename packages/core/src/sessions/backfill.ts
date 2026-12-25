@@ -8,6 +8,7 @@ import type { Backend, HistoryItem } from "../backends/types.js";
 import { hasSnapshot } from "../git/snapshot.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
+import { promptText } from "./promptText.js";
 import { turnFiles, type SnapshotFn } from "./turnFiles.js";
 
 export const LOST_DISPATCH = "lost: the core restarted";
@@ -46,7 +47,9 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
 
   const written = records.filter((r): r is ChatRecord & ({ type: "assistant" } | { type: "tool" }) => (r.type === "assistant" || r.type === "tool") && r.turn === turn);
   const edited = written.filter((r) => r.type === "tool" && isEdit(r.name)).map((r) => (r as { summary: string }).summary.replace(/^\S+\s/, ""));
-  const items = history ? itemsOfTurn(history, written, userRec!.text) : null;
+  // By text too: agy's history numbers its messages anew in every session.
+  const old = (h: HistoryItem) => h.kind === "assistant" && records.some((r) => r.type === "assistant" && r.turn < turn && r.ref === h.ref && maskings(h.text).some((t) => t.trim() === r.text.trim()));
+  const items = history ? itemsOfTurn(history, written, promptText(userRec!.text, userRec!.images ?? 0), old) : null;
   if (!items) return { turn, records: dead, stop: "lost", edited };
 
   // Skip what the core already wrote: records appear in the history's order, except that tool calls
@@ -90,9 +93,10 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
  * typed outside 5ilence is not imported). The prompt: the one just before the first message the core
  * already wrote, found by id; else (no answer written yet, or the history has other ids, as agy's) the
  * last whose text contains the turn's text (agy's first prompt carries 5ilence's instructions before
- * it). Null when it cannot be found.
+ * it). Null when it cannot be found, or when an answer of an earlier turn (`old`) comes after it: the same words sent
+ * before ("continue", an image alone), this time cut off before the CLI wrote them down.
  */
-function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?: string }>, text: string): HistoryItem[] | null {
+function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?: string }>, text: string, old: (h: HistoryItem) => boolean): HistoryItem[] | null {
   const firstRef = written.find((r) => r.type === "assistant" && r.ref)?.ref;
   let start = -1;
   if (firstRef) {
@@ -106,7 +110,7 @@ function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?
       if (h.kind === "user" && want && maskings(h.text).some((t) => t.includes(want))) start = k;
     }
   }
-  if (start < 0) return null;
+  if (start < 0 || history.slice(start + 1).some(old)) return null;
   const next = history.findIndex((h, k) => k > start && h.kind === "user");
   return history.slice(start + 1, next < 0 ? undefined : next);
 }
