@@ -7,6 +7,7 @@ import type { JobRecord, JobSummary } from "./types.js";
 
 // Put together here so that no key-shaped text is in the repo.
 const PW = "hunter2" + "hunter2";
+const LOGIN = Buffer.from(`aladdin:${PW}`).toString("base64");
 const BEGIN = `-----${"BEGIN"} PRIVATE KEY-----`;
 const END = `-----${"END"} PRIVATE KEY-----`;
 const BODY = Array.from({ length: 4 }, (_, i) => `FakeBody0NotAKey+/${i}`.repeat(4).slice(0, 64));
@@ -36,6 +37,30 @@ describe("phoneText", () => {
     expect(out).toContain("[REDACTED]");
     expect(out).not.toContain(PW);
     expect(out.split("\n")).toHaveLength(text.split("\n").length);
+  });
+
+  it.each([
+    `Authorization: Basic ${LOGIN}`,
+    `curl -H "Authorization: Basic ${LOGIN}" https://a.b`,
+    `{"Authorization":"Basic ${LOGIN}"}`,
+    `apiKey="Authorization: Basic ${LOGIN}"`,
+    `proxy_set_header Authorization "Basic ${LOGIN}";`,
+    `Authorization: Basic\n  ${LOGIN}`,
+    `Authorization: Basic ${LOGIN.slice(0, 14)}\n  ${LOGIN.slice(14)}`,
+  ])("masks the login behind Basic: %s (T-338)", (text) => {
+    const out = phoneText(text);
+    expect(out).toContain("[REDACTED]");
+    for (let i = 0; i + 8 <= LOGIN.length; i++) expect(out).not.toContain(LOGIN.slice(i, i + 8));
+    expect(out.split("\n")).toHaveLength(text.split("\n").length);
+  });
+
+  it("still masks a key behind `Authorization: Basic`", () => {
+    const out = phoneText(`Authorization: Basic ${BEGIN}\n${BODY.map((l) => l.slice(0, 30)).join("\n")}\n${END}`);
+    expect(out).not.toContain("NotAKey");
+  });
+
+  it.each(["Use Basic authentication", "Basic auth", 'the Authorization "Basic auth" setting', "authorization: basic\nusername: bob", 'WWW-Authenticate: Basic realm="x"'])("leaves a sentence with Basic: %s", (text) => {
+    expect(phoneText(text)).toBe(text);
   });
 
   it.each(["https://example.com:8080/a@b", "const rows = rows.map(line)", "compass: northwest-by-north", "pnpm test passes: everything works", "token: string", "Sửa mật khẩu ở màn Settings"])("leaves %s", (text) => {
@@ -71,6 +96,18 @@ describe("phoneDiff", () => {
     expect(out.diff).not.toContain("NotAKey");
     expect(out.diff).toContain("\n+plain\n end\n");
     expect(signs(out.diff)).toEqual(signs(d));
+  });
+
+  it("masks a login behind Basic, also over several lines, on both sides (T-338, T-340)", () => {
+    const [a, b] = [LOGIN.slice(0, 14), LOGIN.slice(14)];
+    const d = `${head}@@ -1,5 +1,6 @@\n Authorization: Basic\n-  ${LOGIN}\n+  ${a}\n+  ${b}\n plain\n-proxy_set_header Authorization "Basic ${LOGIN}";\n+proxy_set_header Authorization\n+  "Basic ${LOGIN}";\n end\n`;
+    const out = phoneDiff(d);
+    expect(out).toEqual({ masked: true, diff: `${head}@@ -1,5 +1,6 @@\n Authorization: Basic\n-  [REDACTED]\n+  [REDACTED]\n+  [REDACTED]\n plain\n-proxy_set_header Authorization "Basic [REDACTED]";\n+proxy_set_header Authorization\n+  "Basic [REDACTED]";\n end\n` });
+  });
+
+  it("gives a diff with sentences about Basic as it is", () => {
+    const d = `${head}@@ -1,3 +1,3 @@\n Use Basic authentication\n-authorization: basic\n+authorization: Basic\n enabled\n`;
+    expect(phoneDiff(d)).toEqual({ diff: d });
   });
 
   it("masks the middle of a key", () => {

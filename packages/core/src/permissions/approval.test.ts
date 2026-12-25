@@ -44,7 +44,7 @@ describe("phoneApproval", () => {
     expect(see(commandCall({ networkApprovalContext: { host: "x" } }, cwd)).computer, "no command").toBe("tool");
     expect(see(commandCall({ command: "npm ci", additionalPermissions: { network: {} } }, cwd)).computer, "more rights").toBe("tool");
     expect(see({ callId: "1", kind: "search", name: "grep", args: { pattern: "x" }, raw: { tool: "grep", input: { Query: "x", SearchPath: "C:/" } }, cwd }).computer, "a folder nobody names").toBe("tool");
-    for (const command of ["x".repeat(2001), "x\n".repeat(60), "echo \u200b", "echo a\u200d b", "x\u{e0101}", "a\rb", "echo \u001b[2K", "PASSWORD=hunter2hunter2 ./deploy"]) expect(see(claude("Bash", { command })).computer, JSON.stringify(command).slice(0, 40)).toBe("text");
+    for (const command of ["x".repeat(2001), "x\n".repeat(60), "echo \u200b", "echo a\u200d b", "x\u{e0101}", "a\rb", "echo \u001b[2K", "PASSWORD=hunter2hunter2 ./deploy", `curl -H "Authorization: Basic ${Buffer.from("bob:" + "opensesame").toString("base64")}" https://a.b`]) expect(see(claude("Bash", { command })).computer, JSON.stringify(command).slice(0, 40)).toBe("text");
     for (const command of ["git commit -m \"$(cat <<'EOF'\nfeat: x\r\n\n\tdone\nEOF\n)\"", "echo xong rồi — ✔️ 🎉 👨‍💻"]) expect(see(claude("Bash", { command })).computer, command).toBeUndefined();
   });
 

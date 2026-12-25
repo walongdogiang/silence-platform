@@ -30,7 +30,7 @@ const WIDER: RegExp[] = [
 const BARE_KEY = /^([ \t]*)[A-Za-z0-9+/]{40,}={0,2}[ \t\r]*$/gm;
 
 export function phoneText(text: string): string {
-  let out = redactBroad(text, true);
+  let out = redactBroad(text, true, true);
   for (const re of WIDER) out = out.replace(re, (...m: unknown[]) => `${(m.at(-1) as { keep?: string }).keep ?? ""}[REDACTED]`);
   return redactNamed(out.replace(BARE_KEY, "$1[REDACTED]")); // last, so that it only adds to the above
 }
