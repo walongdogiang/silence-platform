@@ -1,12 +1,12 @@
 // Claude Code tool call → neutral ToolCall for the Risk Engine (docs/adapters/claude-sdk.md,
-// "Ánh xạ tool Claude → tên trung lập"). Names follow Claude Code 2.1.327 as seen in the spike.
+// "Ánh xạ tool Claude → tên trung lập"). Names follow Claude Code 2.1.358 (T-331).
 import { CORE_TOOL_SERVER, type ToolCall, type ToolKind } from "../types.js";
 
 /**
  * Tools of the `claude_code` preset the adapter turns off (`disallowedTools`), each with its reason.
  * Rule (ADR 0004 Decision 6): only tools that go around the harness or need the cloud / a host app.
  * Everything else of the preset stays, as in a terminal, and goes through the hook like any call.
- * Preset seen in Claude Code 2.1.327 on Windows (spike 2026-11-28, docs/adapters/claude-sdk.md).
+ * Preset seen in Claude Code 2.1.358 on Windows (T-331, docs/adapters/claude-sdk.md).
  */
 export const DISALLOWED: Readonly<Record<string, string>> = {
   CronCreate: "schedules belong to the core (ADR 0004 Decision 9), not to one Claude session",
@@ -20,6 +20,7 @@ export const DISALLOWED: Readonly<Record<string, string>> = {
   Artifact: "Claude desktop host tool (artifacts are published to claude.ai)",
   ArtifactComments: "Claude desktop host tool",
   ArtifactData: "Claude desktop host tool",
+  SavePlugin: "uploads a plugin to the user's claude.ai account (cloud)",
   EnterWorktree: "the core manages worktrees; the Risk Engine judges paths against the session's cwd",
   ExitWorktree: "the core manages worktrees",
 };
@@ -97,6 +98,8 @@ const MAP: Record<string, (i: Record<string, unknown>) => Mapped> = {
   Monitor: (i) => ({ kind: "shell", name: "shell", args: { command: str(i.command) ?? "" } }),
   BashOutput: (i) => ({ kind: "internal", name: "proc_logs", args: pick(i, { bash_id: "id" }) }),
   TaskOutput: (i) => ({ kind: "internal", name: "proc_logs", args: pick(i, { task_id: "id" }) }),
+  // Asks the MCP server how a background task is going, by the id of TaskOutput / TaskStop.
+  McpTaskCheck: (i) => ({ kind: "internal", name: "proc_logs", args: pick(i, { task_id: "id" }) }),
   KillShell: (i) => ({ kind: "internal", name: "proc_stop", args: pick(i, { shell_id: "id" }) }),
   TaskStop: (i) => ({ kind: "internal", name: "proc_stop", args: pick(i, { task_id: "id" }) }),
   TaskCreate: () => ({ kind: "internal", name: "update_todos", args: {} }),
@@ -155,5 +158,5 @@ export function toToolCall(c: RawCall): ToolCall {
 export function isUntrustedOutput(toolName: string): boolean {
   // The core's own tools report this themselves (`CoreTool.run` → `untrusted`), the same on every CLI.
   if (toolName.startsWith(`mcp__${CORE_TOOL_SERVER}__`)) return false;
-  return toolName === "WebFetch" || toolName === "WebSearch" || toolName.startsWith("mcp__");
+  return toolName === "WebFetch" || toolName === "WebSearch" || toolName === "McpTaskCheck" || toolName.startsWith("mcp__");
 }

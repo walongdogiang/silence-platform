@@ -48,6 +48,28 @@ export function behindLine(behind) {
   return `[todo] Thư mục này chậm ${behind} commit so với origin/main: bảng trên đọc từ origin/main. File task đọc bằng \`git show origin/main:todo/…\`, hoặc pull (\`git pull --ff-only\`) trước khi sửa/chạy ở đây.`;
 }
 
+/** Claude CLI trên máy hơn bản kèm Agent SDK bao nhiêu bản thì nhắc (~2 tuần; npm ra bản gần mỗi ngày, T-331). */
+export const SDK_LAG = 14;
+
+/**
+ * Dòng nhắc khi Agent SDK (`pin`, vd "0.3.358") cũ hơn `claude` trên máy (`cli`, vd "2.1.372 (Claude Code)"): model mới
+ * chỉ có trong 5ilence khi nâng SDK. SDK 0.3.N đi kèm Claude Code 2.1.N; dãy số khác thì không so được, cũng nhắc.
+ */
+export function sdkLine(pin, cli) {
+  const sdk = /^0\.(\d+)\.(\d+)$/.exec(pin ?? "");
+  const own = /^(\d+)\.(\d+)\.(\d+)\b/.exec((cli ?? "").trim());
+  if (!sdk || !own) return null;
+  const same = sdk[1] === "3" && own[1] === "2" && own[2] === "1";
+  if (same && Number(own[3]) - Number(sdk[2]) < SDK_LAG) return null;
+  return `[todo] Agent SDK của Claude (${pin}) đã cũ so với CLI trên máy (${own[0]}): chat Claude trong 5ilence có thể thiếu model mới. Báo user, đề xuất nâng (cách làm: docs/adapters/claude-sdk.md → Tiến trình).`;
+}
+
+/** Bản SDK lấy ở origin/main: thư mục chưa pull thì vẫn không nhắc việc đã làm. */
+function findSdkLine() {
+  const pin = JSON.parse(gitShow("../packages/core/package.json") ?? readFileSync(path.join(root, "packages/core/package.json"), "utf8")).dependencies?.["@anthropic-ai/claude-agent-sdk"];
+  return sdkLine(pin, execFileSync("claude", ["--version"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }));
+}
+
 function aheadBehind() {
   const out = execFileSync("git", ["rev-list", "--left-right", "--count", "origin/main...HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const [behind, ahead] = out.trim().split(/\s+/).map(Number);
@@ -56,7 +78,7 @@ function aheadBehind() {
 
 function gitShow(rel) {
   try {
-    return execFileSync("git", ["show", `origin/main:todo/${rel.replace(/\\/g, "/")}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["show", `origin/main:${path.posix.join("todo", rel.replace(/\\/g, "/"))}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }
@@ -229,6 +251,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       let book = file ? load(file) : null;
       let events = [];
       const notes = [];
+      try {
+        notes.push(findSdkLine());
+      } catch {
+        // không có CLI, hoặc trả lời chậm: không nhắc
+      }
       if (book && input.session_id) {
         // Việc chậm (git) làm trước, trên bản đọc tạm; khoá sổ chỉ để ghi.
         try {

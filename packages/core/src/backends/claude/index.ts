@@ -62,7 +62,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   planTool: true,
 };
 
-const SDK_VERSION = "0.3.327";
+const SDK_VERSION = "0.3.358";
 
 export class ClaudeBackend implements Backend {
   readonly info = { id: "claude", version: SDK_VERSION, capabilities: CLAUDE_CAPABILITIES };

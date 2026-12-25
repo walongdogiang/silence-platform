@@ -14,7 +14,11 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 ## Tiến trình
 
 - Adapter là module trong `packages/core` (ví dụ `core/src/backends/claude/`), phụ thuộc `@anthropic-ai/claude-agent-sdk` khoá phiên bản. Không có sidecar riêng: lõi gọi SDK trực tiếp, mỗi `query()` tự sinh một tiến trình Claude Code.
-- SDK kèm binary Claude Code dạng optional dependency theo nền tảng; `pathToClaudeCodeExecutable` chỉ dùng khi thiếu binary. Binary này **đi sau** bản CLI mới nhất cho tới khi nâng SDK: đặt lịch nâng định kỳ.
+- SDK kèm binary Claude Code dạng optional dependency theo nền tảng; `pathToClaudeCodeExecutable` chỉ dùng khi thiếu binary. Binary này **đi sau** bản CLI mới nhất cho tới khi nâng SDK, và model mới chỉ có khi nâng (SDK `0.3.N` kèm Claude Code `2.1.N`).
+- **Nâng SDK** (T-331): hook đầu phiên (`scripts/todo-brief.mjs` → `sdkLine`) nhắc khi `claude` trên máy hơn SDK từ 14 bản. Cách làm:
+  1. Đổi bản trong `packages/core/package.json` và `SDK_VERSION` (`backends/claude/index.ts`), `pnpm install`.
+  2. Trong `packages/core` chạy `SILENCE_LIVE_CLAUDE=1 pnpm exec vitest run claude.live rewind.live`, `SILENCE_LIVE_API_ERRORS=1 … apiErrors.live`, `SILENCE_LIVE_MODELS=1 … models.live -t "Claude:"`, `SILENCE_LIVE_JOB=small … job.live`; trong `apps/studio` (sau khi build) `pnpm exec playwright test --project=live e2e/live/stop.spec.ts`.
+  3. `claude.live` đỏ vì công cụ lạ → thêm dòng vào `MAP` hoặc `DISALLOWED` (`toolMap.ts`) và danh sách trong `claude.test.ts`; đỏ vì khác đời model → SDK vẫn chưa đủ mới.
 - Lõi chạy bằng Node của Electron (`ELECTRON_RUN_AS_NODE`) hoặc `node` độc lập. SDK cần Node ≥ 18.14. **[chưa xác minh]** SDK chạy ổn dưới `ELECTRON_RUN_AS_NODE` trên Windows, và cách đóng gói binary native (ngoài asar) khi build Studio.
 - Kiểm đăng nhập bằng `query.accountInfo()`; chưa đăng nhập thì UI hướng dẫn chạy `claude` rồi `/login`.
 - Session tạo ngoài 5ilence (Claude desktop, terminal) đọc bằng `listSessions` / `getSessionMessages`.
@@ -45,7 +49,7 @@ Quyết định 2026-11-28 (T-038): Claude trong 5ilence chạy như Claude tron
 | --- | --- | --- |
 | `settingSources` | `['user', 'project', 'local']`; từ chối duyệt cấu hình repo → `['user']` | Duyệt cấu hình repo giữ nguyên cho `project`, `local`, `.mcp.json`. Kiểm `apiKeySource` giữ nguyên (chặn `apiKeyHelper` ở bất kỳ file nào) |
 | Luật quyền | Risk Engine đọc thêm luật trong file settings của Claude ([permissions.md](../security/permissions.md)) | Luật allow của Claude bỏ qua `canUseTool` nhưng không bỏ qua hook, nên Risk Engine vẫn quyết mọi lệnh gọi |
-| `tools` | preset `claude_code`; `disallowedTools` = bảng `DISALLOWED` trong `toolMap.ts` (Cron*, `RemoteTrigger`, `PushNotification`, `SendToProject*`, `DesignSync`, `Artifact*`, `EnterWorktree`/`ExitWorktree`), mỗi tên một lý do; connector `mcp__claude_ai_*` bị hook từ chối theo tiền tố (`disallowedReason`) | Token tạo cache (Haiku, lượt "ok"): preset 29.0k so với 25.7k của 15 tool cũ. Tool lạ vẫn qua hook → `ask`. Mọi tool của preset có dòng trong `MAP` hoặc `DISALLOWED` (test) |
+| `tools` | preset `claude_code`; `disallowedTools` = bảng `DISALLOWED` trong `toolMap.ts` (Cron*, `RemoteTrigger`, `PushNotification`, `SendToProject*`, `DesignSync`, `Artifact*`, `SavePlugin`, `EnterWorktree`/`ExitWorktree`), mỗi tên một lý do; connector `mcp__claude_ai_*` bị hook từ chối theo tiền tố (`disallowedReason`) | Token tạo cache (Haiku, lượt "ok"): preset 29.0k so với 25.7k của 15 tool cũ. Tool lạ vẫn qua hook → `ask`. Mọi tool của preset có dòng trong `MAP` hoặc `DISALLOWED` (test) |
 | `env` | giữ toàn bộ `process.env`, bỏ `AUTH_VARS`, tiền tố `CLAUDE_CODE_`, `CLAUDE_AGENT_SDK_`, `CLAUDE_PREVIEW_`, `ELECTRON_`, `MCP_` và tên `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`; giữ `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (`env.ts`) | Chạy trong Claude desktop có ~35 biến của app chủ nên bỏ theo tiền tố. Test bảng biến + test sống: `init.tools` không có tool của app chủ |
 
 `AskUserQuestion`: hook chờ câu trả lời của người dùng (sự kiện `question` → `session.answer`) rồi trả `allow` + `updatedInput: { questions, answers }`; `canUseTool` không được gọi (spike 2026-11-28 #13). Nhãn có đuôi "(Recommended)" được lõi bỏ đuôi và đánh dấu `recommended` (`markRecommended`, T-171); câu trả lời gửi lại Claude là nhãn đã bỏ đuôi. Không cần biến bật tool. `EnterPlanMode` chỉ qua hook (`kind: plan`, Risk Engine cho phép); SDK báo `system/status { permissionMode: "plan" }`, adapter phát `mode` (#14).
@@ -106,6 +110,14 @@ SDK `0.3.327` / Claude Code `2.1.327`, Windows 10, Pro, Haiku. Lặp lại bằn
 | 14 | `EnterPlanMode` đi đường nào | Qua hook (input `{}`), không qua `canUseTool`; sau đó `system/status { permissionMode: "plan" }` |
 | 15 | Token tạo cache | Preset 29.0k, 15 tool cũ 25.7k (lượt "ok", Haiku) |
 
+### Nâng lên 0.3.358 (T-331, 2026-12-25)
+
+SDK `0.3.358` / Claude Code `2.1.358`, Windows 10, so với `0.3.327` / `2.1.327`:
+
+- **Model:** `opus` là Opus 5.6, `sonnet` là Sonnet 5.6, như CLI 2.1.354 trên máy; Opus 5.5 và Sonnet 5.5 có dòng riêng. `default` vẫn là Opus 5.5.
+- **Công cụ mới:** `McpTaskCheck` (bật), `SavePlugin` (tắt: tải plugin lên tài khoản claude.ai). `DesignSync` không còn trong danh sách (dòng tắt vẫn giữ); các công cụ khác của bản cũ vẫn có.
+- **Giữ nguyên:** hình dạng tin lỗi API (`apiErrors.live`), quay lại và fork, chat tạo bằng bản cũ vẫn `resume` được.
+
 ## Duyệt cấu hình repo
 
 Hook dạng lệnh trong `.claude/settings.json` và server trong `.mcp.json` chạy tiến trình **ngoài** tool call, nên hook `PreToolUse` không thấy. Spike cho thấy hook dạng lệnh của project **không** chạy khi headless trong thư mục chưa trust; `.mcp.json` và `env` chưa thử, nên vẫn duyệt. Trước `start`, lõi đọc các file này (kể cả `env`, `apiKeyHelper` trong settings và lệnh slash của project). Nếu có hook hoặc MCP server chưa duyệt (so theo hash nội dung), lõi hỏi người dùng. Từ chối thì không mở session với `settingSources: ['project']`.
@@ -130,6 +142,7 @@ Hook dạng lệnh trong `.claude/settings.json` và server trong `.mcp.json` ch
 | `WebFetch`, `WebSearch` | fetch | `web_fetch`, `web_search` |
 | `Task` / `Agent` | agent | `subagent` |
 | `TodoWrite`, `ExitPlanMode` | internal / plan | tự cho phép, có ghi log |
+| `McpTaskCheck` (từ 2.1.358; hỏi máy chủ MCP về một việc chạy nền) | internal | `proc_logs`; kết quả do máy chủ MCP viết nên lượt bị taint |
 | `mcp__silence__<tool>`, `<tool>` là công cụ lõi đã đưa cho phiên và hook báo `mcp_server.source` = `sdk` (hoặc không báo) | agent | `<tool>` (`delegate`, `browser_open`…) |
 | `mcp__silence__…` khác (máy chủ của user hay repo tên `silence`, `silence__x`) | — | từ chối luôn, không hỏi, không qua `decide` (`toolMap.ts::reservedNameReason`, T-267) |
 | `mcp__<server>__<tool>` | mcp | giữ nguyên |

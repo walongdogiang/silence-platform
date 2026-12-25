@@ -7,10 +7,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { ClaudeBackend } from "../backends/claude/index.js";
+import { ChatLog } from "../store/chatLog.js";
 import { createCoreWithSessions } from "../core.js";
 import { typedPrompt, type TranscriptMessage } from "../metrics/metrics.js";
 
@@ -32,9 +33,10 @@ describe.skipIf(!live)("rewind and fork, live", () => {
     sh(ws, "add", ".");
     sh(ws, "commit", "-q", "-m", "init");
 
+    const dataDir = tmp("rewind-live-data-");
     const core = createCoreWithSessions({
       host: "test",
-      dataDir: tmp("rewind-live-data-"),
+      dataDir,
       home: tmp("rewind-live-home-"),
       sessions: {
         backends: { claude: new ClaudeBackend({ env }) },
@@ -74,13 +76,16 @@ describe.skipIf(!live)("rewind and fork, live", () => {
     await say(sid, P1);
     await say(sid, P2);
     expect(readFileSync(path.join(ws, "a.txt"), "utf8").trim()).toBe("v2");
+    // `done` comes before the turn's end snapshot: a file changed until then counts as the turn's.
+    const log = new ChatLog(dataDir);
+    await vi.waitUntil(async () => (await log.read(sid)).filter((x) => x.type === "turn_files").length === 2, { timeout: 30_000, interval: 100 });
     writeFileSync(path.join(ws, "b.txt"), "v2 by a shell command\n"); // not through Claude's Edit
 
     const r = await client.call<{ ok: boolean; restored?: number; skipped?: string[] }>("session.rewind", { session_id: sid, keep_user_turns: 1, text: P2, code: true });
     console.log("rewind:", JSON.stringify(r));
     expect(r.restored).toBe(1);
     expect(readFileSync(path.join(ws, "a.txt"), "utf8").trim()).toBe("v1");
-    expect(r.skipped).toContain("b.txt");
+    expect(r.skipped).toEqual([]);
     expect(readFileSync(path.join(ws, "b.txt"), "utf8")).toContain("shell");
 
     const P3 = "What was the code word? Reply with only the word.";
