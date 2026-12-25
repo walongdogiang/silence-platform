@@ -123,7 +123,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.9 Lát mỏng, màn Studio: giao việc, xem tiến độ, xem kết quả · [chi tiết](T-280.9-studio-job-screen.md)
 - [x] T-280.10 Điện thoại, phần xem: tiến độ, kết quả, dừng việc, thông báo đẩy "xong / cần bạn / lỗi" · [chi tiết](T-280.10-phone-watch-job.md)
 - [x] T-280.4 Chạy bền: ngân sách, chờ quota, làm tiếp sau khởi động lại, dọn sau việc (PR 470; kho gói tách sang T-280.12, mở cùng Windows sang T-280.13)
-- [ ] T-280.5 Hai CLI còn lại
+- [ ] T-280.5 Hai CLI còn lại: Codex xong (PR 503; chưa thử hết hạn mức thật và giao từ điện thoại thật), còn agy
 - [x] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp (PR 487; chưa thử đẩy lên GitHub thật)
 - [x] T-280.7 Điện thoại, phần làm: giao việc, trả lời, làm tiếp, kết thúc (xem và dừng: T-280.10) · [chi tiết](T-280.7-phone-act.md)
 - [x] T-280.14 Điện thoại: đẩy kết quả lên GitHub thành PR nháp, duyệt bằng PIN (tách từ T-280.7) · [chi tiết](T-280.14-phone-push-pin.md)
