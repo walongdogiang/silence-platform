@@ -3,8 +3,8 @@
 // these words (`permissions/rules.ts`). Pure text: which programs these are says the policy (`PKG_INSTALL`, `PKG_EXEC`).
 import { canonical, isAssignment, rulePlaces } from "./classify.js";
 import { parse, programName } from "./command.js";
-import { GEM_NAME, MAX_NAMES, MODULE_MAIN, optionValues, remoteCode, runtimeCommands } from "./inline.js";
-import { policy } from "./policy.js";
+import { BUNDLE_NAME, GEM_NAME, MAX_NAMES, moduleProgram, optionValues, remoteCode, runtimeCommands } from "./inline.js";
+import { type CommandRule, policy } from "./policy.js";
 
 const FETCHES = new Set(["PKG_INSTALL", "PKG_EXEC"]);
 /** Runtimes: a rule for the program alone (`Bash(deno:*)`) was saved for running scripts. `Bash(npm:*)` names a package manager. */
@@ -15,12 +15,19 @@ const LINE_OPTION = /^(?:-\w*c|--call)$/;
 /** Programs looked at in one command. After so many the next one counts as an install. */
 const MAX_PROGRAMS = 40;
 
-let fetchers: Set<string> | null = null;
-/** Programs that have a rule for installing or fetching. */
-const isFetcher = (prog: string) => (fetchers ??= new Set(policy().commands.filter((c) => FETCHES.has(c.code)).map((c) => c.match[0]!))).has(prog);
+let rules: Map<string, CommandRule[]> | null = null;
+/** The rules of a program that has one for installing or fetching. */
+function fetcherRules(prog: string): CommandRule[] | undefined {
+  if (!rules) {
+    rules = new Map();
+    for (const c of policy().commands) rules.set(c.match[0]!, [...(rules.get(c.match[0]!) ?? []), c]);
+    for (const [name, own] of rules) if (!own.some((c) => FETCHES.has(c.code))) rules.delete(name);
+  }
+  return rules.get(prog);
+}
 
 /** The program that a word names, as the policy calls it: `npm.cmd`, `npm@latest`, `-mpip`, `pip3.11`, `gem3.2`, `pip.__main__`. */
-const program = (word: string) => canonical(word.replace(/^-\w*m(?=\w)/, "").replace(MODULE_MAIN, "").replace(/(?<=\w)@[^/\\]*$/, "")).replace(/^pip[\d.]+$/, "pip").replace(GEM_NAME, "gem").replace(/^yarnpkg$/, "yarn");
+const program = (word: string) => canonical(moduleProgram(word.replace(/^-\w*m(?=\w)/, "")).replace(/(?<=\w)@[^/\\]*$/, "")).replace(/^pip[\d.]+$/, "pip").replace(GEM_NAME, "gem").replace(BUNDLE_NAME, "bundle").replace(/^yarnpkg$/, "yarn");
 /** Options of yarn that take the next word. */
 const YARN_VALUE = /^--(?:cwd|mutex|registry|network-timeout|network-concurrency|cache-folder|modules-folder|global-folder|proxy|https-proxy|use-yarnrc)$/;
 /** The word before starts the next one as a program. */
@@ -31,7 +38,7 @@ const STARTS = /^(?:run|exec|x|dlx|-m|--)$/;
  * arguments. `flag`: only an option or an address makes it one (`uv run --with x`, `uv run https://…`), which the name of the program does not tell. `started`: another program
  * starts it, so it is not just a word (`docker compose up yarn`, `docker logs npx --tail 5`).
  */
-function fetches(prog: string, words: string[], started: boolean): { at: number[]; installs: boolean; flag?: boolean } | null {
+function fetches(prog: string, words: string[], started: boolean, byRuby: boolean): { at: number[]; installs: boolean; flag?: boolean } | null {
   // The word after an option may be its value: `npm --prefix sub install x`.
   const starts = RUNTIMES.has(prog) ? runtimeCommands(words) : optionValues(words);
   const cut = starts.length > MAX_NAMES ? words.length - starts.at(-1)!.length : 0;
@@ -46,7 +53,7 @@ function fetches(prog: string, words: string[], started: boolean): { at: number[
   for (const from of [words.slice(1), ...starts]) {
     const line = [prog, ...from];
     const skipped = words.length - line.length;
-    for (const rule of policy().commands) {
+    for (const rule of fetcherRules(prog) ?? []) {
       const at = rulePlaces(rule, prog, line);
       if (!at) continue;
       if (!FETCHES.has(rule.code)) break;
@@ -58,8 +65,8 @@ function fetches(prog: string, words: string[], started: boolean): { at: number[
   // So many words may be the subcommand that reading on says nothing: the last of them has to be spelled.
   if (cut) return { at: [cut, ...remote], installs: false, flag: remote.length > 0 };
   if (remote.length) return { at: remote, installs: false, flag: true };
-  // `yarn` alone installs, with options too.
-  return prog === "yarn" && (started || words.length > 1) && words.slice(1).every((w, i) => w.startsWith("-") || YARN_VALUE.test(words[i]!)) ? { at: [0], installs: true } : null;
+  // `yarn` alone installs, with options too. So does `bundle`, but many scripts and folders are called that: only after `ruby -S`.
+  return (prog === "yarn" || (prog === "bundle" && byRuby)) && (started || words.length > 1) && words.slice(1).every((w, i) => w.startsWith("-") || YARN_VALUE.test(words[i]!)) ? { at: [0], installs: true } : null;
 }
 
 function scan(words: string[], inside: boolean): number[] {
@@ -68,17 +75,19 @@ function scan(words: string[], inside: boolean): number[] {
   let shell = false;
   let started = inside;
   const start = words.findIndex((w) => !isAssignment(w));
+  const ruby = /^j?ruby/.test(programName(words[start] ?? ""));
   for (let i = Math.max(start, 0); i < words.length && found.length <= MAX_PROGRAMS; i++) {
     // What a shell inside the command runs: `uv run sh -c "pip install x"`.
     const line = words[i]!.replace(/^--call=/, "");
     if ((shell || line !== words[i] || LINE_OPTION.test(words[i - 1] ?? "")) && /\s/.test(line) && parse(line).segments.some((s) => scan(s.tokens, true).length > 0)) found.push(i);
     if (SHELLS.test(programName(words[i]!))) shell = true;
-    const next = i > start && STARTS.test(words[i - 1]!);
+    const byRuby = ruby && i > start && /^-\w*S$/.test(words[i - 1]!);
+    const next = byRuby || (i > start && STARTS.test(words[i - 1]!));
     if (next) started = true;
     const prog = program(words[i]!);
-    if (!isFetcher(prog)) continue;
+    if (!fetcherRules(prog)) continue;
     if (++looked > MAX_PROGRAMS) return [...found, i];
-    const f = fetches(prog, words.slice(i), next || i <= start + 1 || (started && !/[\\/]/.test(words[i]!)));
+    const f = fetches(prog, words.slice(i), next || i <= start + 1 || (started && !/[\\/]/.test(words[i]!)), byRuby);
     if (!f) continue;
     started = true;
     if (inside || i > start || RUNTIMES.has(prog) || f.flag) found.push(...f.at.map((k) => k + i));

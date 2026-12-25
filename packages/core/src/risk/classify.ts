@@ -2,19 +2,20 @@
 // Ported from the Rust Engine, removed in T-035 (spec docs/security/permissions.md, codes in
 // docs/security/risk-catalog.md). Rules only ever raise a tier; anything unknown is at least `ask`.
 // Pure apart from reading `.git` files to tell whether a push lands on the default branch.
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
 import { type FileUse, fileUses } from "./fileUses.js";
 import { settingStarts } from "./gitConfig.js";
-import { canName, hasWildcard, spellsName } from "./globs.js";
+import { canName, expandBraces, hasWildcard, spellsName } from "./globs.js";
 import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode, rubyGem, runsModules, runtimeCommands } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
+import { asLine, assignmentRuns, beyondReading, callsMethod, expandedWords, isOwnShell, powershellWords, type ReadCall, runsVariable } from "./reads.js";
 import { plainlyReads, skillReader } from "./skills.js";
 import type { Shell } from "./shellVars.js";
-import { dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
+import { aroundShell, dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
 import { ASSIGNMENT, isWrapper, requote, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
@@ -48,8 +49,11 @@ export interface RiskCtx {
    * command only when the whole line does nothing but read (`plainlyReads`). Every other use is judged as if they were not given.
    */
   skillDirs?: readonly string[];
-  /** The shell that runs the command, when the call says so: only then is it sure what `$x` inside a longer word stands for. */
-  shell?: Shell;
+  /**
+   * The shell that runs the command, when the call says so: only then is it sure what `$x` inside a longer word stands for. `direct`: the
+   * CLI starts the program itself (Codex starts PowerShell with one script), no shell reads the line before.
+   */
+  shell?: Shell | "direct";
   /**
    * An away job (T-280.3): the command runs in the sandbox, whose folders belong to the AI. `roots` = the folders it can
    * reach there. Judged by text alone: this process never opens a path in there, the AI may have turned it into a link.
@@ -190,10 +194,20 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "proc_start": {
       // The command inside a shell wrapper (`powershell -Command '…'`) is what gets judged; other ways to read the line are judged on top of it (T-256, T-265).
       const line = unwrapShell(str("command"));
-      const cx: Judging = { ws: ctx.workspace, v, shell: ctx.shell, chatDir: ctx.chatDir, coreDir: ctx.coreDir, skills: skills && plainlyReads(str("command")) ? skills : undefined, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), left: insideLimit(str("command")) };
-      classifyCommand(line, cx, !!posixInner(line));
-      for (const other of otherReadings(str("command"))) classifyCommand(other, cx);
+      const known = ctx.shell === "direct" ? undefined : ctx.shell;
+      const around = v.away ? null : aroundShell(str("command"), known === "posix", ctx.shell !== "direct");
+      const shell = around ? around.reads : known;
+      const cx: Judging = { ws: ctx.workspace, v, shell: known, chatDir: ctx.chatDir, coreDir: ctx.coreDir, skills: skills && plainlyReads(str("command")) ? skills : undefined, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), late: new Set(), dashed: new Map(), disk: { asked: false, lost: false }, left: insideLimit(str("command")) };
+      classifyCommand(line, cx, !!posixInner(line), shell);
+      for (const other of otherReadings(str("command"))) classifyCommand(other, cx, false, shell);
+      if (around) {
+        if (around.unsure) cx.late.add("UNPARSED");
+        if (ownShell(around.exe, ctx.workspace)) v.add("UNKNOWN_COMMAND");
+        for (const l of around.lines) classifyCommand(l, cx, false, shell);
+      }
       for (const command of [str("command"), ...cx.started]) judgeWrites(command, cx);
+      if (cx.disk.asked && (v.codes.some((c) => !policy().read_only_shell.includes(c)) || parse(str("command")).redirects.length > 0)) cx.late.add("UNPARSED");
+      for (const c of cx.late) v.add(c);
       // A second wall behind `plainlyReads`: what was judged above to do more than read gets no skill.
       if (v.skillRead && !v.codes.every((c) => policy().read_only_shell.includes(c))) v.add("FS_OUTSIDE_WS");
       if (ctx.tainted && TIER_ORDER[v.tier] < TIER_ORDER.ask) v.add("TAINTED_CONTEXT");
@@ -209,6 +223,12 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "skill": {
       v.add("READ_WS");
       // The pattern of a `glob` can lead out of the folder it starts in.
+      if (tool === "glob") {
+        for (const p of globRoots(str("pattern"), str("path"))) {
+          if (p === null) v.add("FS_OUTSIDE_WS");
+          else checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(/[~$:]|\.\./.test(p.replace(/^[A-Za-z]:/, "")) ? {} : { skills }) }, ctx.coreDir);
+        }
+      }
       const leaves = tool === "glob" && /[{}~$:]|\.\.|^[\\/]/.test(str("pattern"));
       for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(leaves ? {} : { skills }) }, ctx.coreDir);
       break;
@@ -324,6 +344,24 @@ function argPaths(args: Record<string, unknown>): string[] {
   return ["path", "file", "target", "moveTo"]
     .map((k) => args[k])
     .filter((s): s is string => typeof s === "string" && s.trim() !== "");
+}
+
+/** The folders that the pattern of a `glob` starts in, seen from `dir`; null = it goes up after a wildcard, where nobody can follow it (T-341). */
+function globRoots(pattern: string, dir: string): Array<string | null> {
+  // `expandBraces` reads a command: a blank would end the word.
+  const each = expandBraces(pattern.replace(/\s/g, "\u0001")).split(" ").map((p) => p.replace(/\u0001/g, " ").replace(/\\/g, "/"));
+  return each.map((p) => {
+    const parts = p.split("/");
+    const wild = parts.findIndex((n) => hasWildcard(n) || /[{}!]/.test(n));
+    const up = (n: string) => /^\.\.+\s*$/.test(n);
+    // More braces than are written out stay as they are.
+    if ((wild >= 0 && parts.slice(wild).some(up)) || /\{[^}]*,/.test(p)) return null;
+    // `[.][.]/x`, `@(..)/x`, `$HOME/x`, `file:///x`: whether these lead out is up to the program that reads the pattern.
+    if (parts.some((n) => !up(n) && /^\W*\.\W*\.\W*$/.test(n) && /[[(]/.test(n)) || /^\$|^\w{2,}:/.test(p)) return null;
+    const from = parts.slice(0, wild >= 0 ? wild : up(parts.at(-1)!) ? undefined : -1).join("/");
+    if (/^(?:\/|[A-Za-z]:|~)/.test(p)) return `${from}/`;
+    return [dir || ".", from].filter(Boolean).join("/");
+  });
 }
 
 type PathUse = "read" | "write" | { delete: { recursive: boolean } };
@@ -828,6 +866,7 @@ function looksLikePath(t0: string): boolean {
     t.startsWith(".") ||
     l.startsWith("$home") ||
     l.startsWith("$env:") ||
+    l.startsWith("${env:") ||
     isWinVarStart(t) ||
     /^[A-Za-z]:/.test(t) ||
     isSecret(t)
@@ -857,7 +896,7 @@ const GLUED_NOT_PATH: Record<string, string> = { sed: "e", grep: "e", rg: "e", a
  * The first letter that takes a pattern (`GLUED_NOT_PATH`) eats the rest like getopt does. A drive needs its separator (`-Xlint:all` is no drive).
  */
 function gluedValue(t: string, prog: string): string | null {
-  const m = /^-([A-Za-z]+)((?:[A-Za-z]:[\\/]|[/\\~.$%@]).*)$/s.exec(t);
+  const m = /^-([A-Za-z\d]+)((?:[A-Za-z]:[\\/]|[/\\~.$%@]).*)$/s.exec(t);
   if (!m) return null;
   const eats = GLUED_NOT_PATH[prog];
   if (eats !== undefined && m[1]!.includes(eats)) return null;
@@ -1150,6 +1189,8 @@ function checkAssignment(tok: string, ws: string, v: Verdict, coreDir?: string):
   const envNames = [...tok.slice(0, tok.lastIndexOf("=")).matchAll(/\$\{?env:(\w+)/gi)].map((m) => m[1]!.toLowerCase());
   if (CODE_DRIVE.test(val)) v.add("UNPARSED");
   if ([name, ...envNames].some((n) => (SETTING_VARS.test(n) && !/^(?:|\$null|nul|\/dev\/null)$/i.test(val)) || (PROGRAM_VARS.includes(n) && (/^(?:git|gh)_/.test(n) ? !/^\$null$/i.test(val) && settingStarts(`x=${val}`) !== null : n !== name && (pathy || /\s/.test(val)))))) v.add("UNPARSED");
+  // Where PowerShell looks for programs and modules: `$env:PATH='.\\bin'; rg x` (T-341).
+  if (!v.away && envNames.some((n) => /^(?:path|pathext|psmodulepath)$/.test(n))) v.add("UNPARSED");
   if ([name, ...envNames].some((n) => ALWAYS_CODE_VARS.has(n)) || (CODE_VARS.has(name) && (pathy || /\s/.test(val)))) v.add("UNPARSED");
 }
 
@@ -1235,16 +1276,24 @@ function bunPrograms(runs: BunRun[], cx: Judging): string[][] {
 
 /** Commands of package tools that install nothing and change nothing, or their help. An option such as `pipenv --venv` only on its own: a command may follow it. */
 const MODULE_READS = new Map<string, RegExp>(Object.entries({
-  pip: /^(?:list|show|freeze|check|help|debug|inspect|-h|--help|-V|--version)(?: |$)/,
-  pipenv: /^(?:(?:graph|requirements|scripts|verify)(?: |$)|(?:--venv|--where|--py|--envs|--support|--man|-h|--help|--version)$)/,
-  conda: /^(?:(?:list|info|search|env (?:list|export|-h|--help)|config --show(?:-sources)?)(?: |$)|(?:-h|--help|-V|--version)$)/,
+  pip: /^$|^(?:list|show|freeze|check|help|debug|inspect|-h|--help|-V|--version)(?: |$)/,
+  pipenv: /^$|^(?:(?:graph|requirements|scripts|verify)(?: |$)|(?:--venv|--where|--py|--envs|--support|--man|-h|--help|--version)$)/,
+  conda: /^$|^(?:(?:list|info|search|env (?:list|export|-h|--help)|config --show(?:-sources)?)(?: |$)|(?:-h|--help|-V|--version)$)/,
+  conda_env: /^$|^(?:(?:list|export)(?: |$)|(?:-h|--help)$)/,
+  pdm: /^$|^(?:(?:list|show|search|outdated|info)(?: |$)|(?:-h|--help|-V|--version)$)/,
+  // Alone it may set the project up; `hatch version` and `hatch env show` may build it.
+  hatch: /^(?:config (?:show|find)|-h|--help|--version)$/,
 }));
-const GEM_READS = /^(?:(?:list|info|environment|env|contents|which|spec|specification|dep|dependency|outdated|li|query|stale|search|help)(?: |$)|(?:sources|-h|--help|-v|--version)$)/;
+/** What `ruby -S` starts. `bundle` alone installs. */
+const RUBY_READS: Record<string, RegExp> = {
+  gem: /^$|^(?:(?:list|info|environment|env|contents|which|spec|specification|dep|dependency|outdated|li|query|stale|search|help)(?: |$)|(?:sources|-h|--help|-v|--version)$)/,
+  bundle: /^(?:(?:list|ls|show|info|outdated|check|platform|licenses|help|config (?:list|get))(?: |$)|(?:env|config|version|-h|--help|-v|--version)$)/,
+};
 /** Options of these tools without a value, which may stand before the command. */
 const PIP_FLAG = /^(?:-[qv]+|--(?:quiet|verbose|isolated|no-input|no-color|disable-pip-version-check))$/;
 function onlyReads(reads: RegExp | undefined, args: string[]): boolean {
   const at = args.findIndex((a) => !PIP_FLAG.test(a));
-  return reads !== undefined && (at < 0 || reads.test(args.slice(at, at + 2).join(" ")));
+  return reads !== undefined && reads.test(at < 0 ? "" : args.slice(at, at + 2).join(" "));
 }
 
 /** The programs that the words after `bun run`, `python -m` or `ruby -S` start, each with its arguments: judged like the same words typed alone (T-303). */
@@ -1261,7 +1310,7 @@ function startedPrograms(toks: string[], cx: Judging): string[][] {
   return [
     ...bunPrograms(runs, cx),
     ...modules.filter(([module, ...args]) => isKnown(module!) && !onlyReads(MODULE_READS.get(canonical(module!)), args)),
-    ...(gem && !onlyReads(GEM_READS, gem.slice(1)) ? [gem] : []),
+    ...(gem && !onlyReads(RUBY_READS[gem[0]!], gem.slice(1)) ? [gem] : []),
   ];
 }
 
@@ -1288,6 +1337,12 @@ interface Judging {
   scripts: Map<string, string[]>;
   /** Commands that another program starts (`bun run cp a b`): `shellView` does not know them. */
   started: Set<string>;
+  /** Codes added after `judgeWrites`, which says less when a card is already sure: the user should still read where a command writes. */
+  late: Set<string>;
+  /** Folder → `hasDashFile`. */
+  dashed: Map<string, boolean>;
+  /** `asked`: a wildcard was held harmless because of what is on the disk. `lost`: the folder it stands for is not known (`cd da*`). */
+  disk: { asked: boolean; lost: boolean };
   /** How much text inside may still be read (`insideLimit`). */
   left: number;
 }
@@ -1327,7 +1382,7 @@ const TEXT_CODES = new Set(["UNKNOWN_COMMAND", "UNPARSED", "FS_OUTSIDE_WS", "SEC
  */
 function isHiddenCommand(text: string, line: string, room: number, cx: Judging): boolean {
   if (/(?:^|[;&|({!\n]|\b(?:then|do|else|if|elif|while|until)\b)\s*\$'/.test(text) || parse(text).segments.some((s) => expandedProgram(s.tokens, line))) return true;
-  const own: Judging = { ...cx, v: new Verdict(), judged: new Map(), expanded: new Map(), ticked: new Set(cx.ticked), dirs: [...cx.dirs] };
+  const own: Judging = { ...cx, v: new Verdict(), judged: new Map(), expanded: new Map(), ticked: new Set(cx.ticked), late: new Set(), dirs: [...cx.dirs] };
   own.v.away = cx.v.away;
   judgeInside(text, room, own);
   cx.left = own.left;
@@ -1356,8 +1411,33 @@ function expandedProgram(toks: string[], line: string): boolean {
   return name !== undefined && new RegExp(`(?:^|[\\s;&|(\`])${name}\\+?=`).test(line);
 }
 
-/** Classify a shell command line. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). */
-function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
+/** What `beyondReading` asks of the disk. `classify` asks after all when the line also writes: it may put the file there first. */
+function onDisk(cx: Judging): NonNullable<ReadCall["disk"]> {
+  const sure = () => (cx.disk.asked = true) && !cx.disk.lost && cx.dirs.length < 8;
+  return {
+    dashFile: () => !sure() || cx.dirs.some((d) => (cx.dashed.has(d) ? cx.dashed.get(d)! : (cx.dashed.set(d, hasDashFile(d)), cx.dashed.get(d)!))),
+    has: (name) => !sure() || /^[\\/]|:|\.\./.test(name) || cx.dirs.some((d) => cx.lookups-- <= 0 || existsSync(path.join(d, name))),
+  };
+}
+
+/** The folder has a file whose name starts like an option, or cannot be looked at. */
+function hasDashFile(dir: string): boolean {
+  try {
+    return readdirSync(dir).some((n) => n.startsWith("-"));
+  } catch {
+    return true;
+  }
+}
+
+/** `exe` is a shell that lies in the workspace, or may: `./bash` is a script of the project. */
+function ownShell(exe: string, ws: string): boolean {
+  if (!isOwnShell(exe)) return false;
+  const abs = resolvePath(exe, ws);
+  return abs !== null && withinDir(abs, normalize(ws));
+}
+
+/** Classify a shell command line. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). `shell`: the one that runs it, when that is sure. */
+function classifyCommand(cmd: string, cx: Judging, headRead = false, shell?: Shell): void {
   const { ws, v, chatDir, coreDir } = cx;
   const p = policy();
   const parsed = parse(cmd);
@@ -1366,6 +1446,8 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     return;
   }
   if (parsed.dynamic) v.add("UNPARSED");
+  // After `--%` PowerShell takes quotes for text: a command may stand between them (T-341).
+  if (!v.away && shell !== "posix" && /(?:^|\s)--%(?:\s|$)/.test(cmd)) cx.late.add("UNPARSED");
   const lower = cmd.toLowerCase();
   let downloaded = false;
   const anyDownloader =
@@ -1379,10 +1461,29 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
   let ownSize = -1;
   const room = () => (ownSize < 0 ? (ownSize = size(cmd)) : ownSize);
 
-  for (const seg of parsed.segments) {
+  /** Words that the shell or the program may make of a command: judged once, as a line that no shell changes any more (T-341). */
+  const alsoAs = (words: string[] | null) => {
+    if (!words) return;
+    const l = asLine(words);
+    if (cx.judged.has(l)) return;
+    cx.judged.set(l, v.codes.length);
+    cx.left -= l.length;
+    if (cx.left < 0) throw new Error("the command nests too many commands to be judged");
+    classifyCommand(l, cx, false, "posix");
+  };
+
+  for (const [at, seg] of parsed.segments.entries()) {
+    if (!v.away && (callsMethod(seg) || (shell !== "powershell" && runsVariable(seg)))) cx.late.add("UNPARSED");
     // Skip POSIX `VAR=value cmd` assignments; a value that names a path or runs code is checked (T-239).
     let k = 0;
-    while (k < seg.tokens.length && isAssignment(seg.tokens[k]!)) checkAssignment(seg.tokens[k++]!, ws, v, coreDir);
+    while (k < seg.tokens.length && isAssignment(seg.tokens[k]!)) {
+      const runs = v.away ? null : assignmentRuns(seg.raw[k]!, seg.tokens.slice(k + 1), seg.paren === "glued" && k === seg.tokens.length - 1, shell);
+      if (runs?.unsure) cx.late.add("UNPARSED");
+      if (runs?.line) judgeInside(runs.line, room(), cx);
+      // bash looks for the folder of a `cd` there first.
+      if (/^cdpath\b/i.test(seg.tokens[k]!)) cx.disk.lost = true;
+      checkAssignment(seg.tokens[k++]!, ws, v, coreDir);
+    }
     let toks = seg.tokens.slice(k);
     // Look through wrappers (`timeout 5 rm -rf /c`, `env A=1 cmd`, `sudo -u x cmd`): the command inside is judged (T-239).
     // `sudo`/`doas` elevate (block) and still run the inner command.
@@ -1463,16 +1564,31 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     else code = "UNKNOWN_COMMAND";
 
     if (NAV.includes(prog)) {
+      if (toks.slice(1).some(hasWildcard)) cx.disk.lost = true;
       const to = resolvePath(toks.slice(1).find((t) => !/^(?:[-/]\w*|--)$/.test(t)) ?? ".", cx.dirs.at(-1)!, true);
       // Only inside the workspace: the disk is looked at there, never on a network share.
       if (to !== null && cx.dirs.length < 8 && !cx.dirs.includes(to) && withinDir(normalize(to), root)) cx.dirs.push(to);
     }
 
     // Commands that were not known before T-322 only ask: with a secret file next to them (`uv run --env-file .env -w x a.py | tee log`) they are not refused.
-    const onlyAsks = code !== "PKG_PUBLISH" && (/^(?:conda|pipenv|gem)$/.test(prog) || (!rule && code === "PKG_EXEC" && prog !== "deno"));
+    const onlyAsks = code !== "PKG_PUBLISH" && (/^(?:conda|conda_env|pipenv|pdm|hatch|bundle|gem)$/.test(prog) || (!rule && code === "PKG_EXEC" && prog !== "deno"));
     if (NETWORK_CODES.includes(code) && !onlyAsks) hasNetwork = true;
     if (p.downloaders.includes(prog)) downloaded = true;
     v.add(code);
+    if (!v.away) {
+      // Only what a wrapper leaves over keeps its words as typed.
+      const same = toks.every((t, i) => t === seg.tokens[seg.tokens.length - toks.length + i]);
+      const call: ReadCall = { parsed, at, prog, toks, raw: same ? seg.raw.slice(-toks.length) : toks.map((t) => (t.includes("$") ? `"${t}"` : requote(t))), shell, disk: onDisk(cx) };
+      const ps = powershellWords(call);
+      if (["READ_CMD", "GIT_READ"].includes(code)) {
+        for (const c of beyondReading(call)) cx.late.add(c);
+        alsoAs(ps);
+        alsoAs(expandedWords(call));
+      }
+      if (ownShell(first, ws)) v.add("UNKNOWN_COMMAND");
+      // `powershell -Command 'rg "x;y"'` typed in PowerShell loses the inner quotes.
+      if (ps) for (const l of shellRuns(ps)) judgeInside(l, room(), cx);
+    }
     // Also for a name the policy does not list (`python3.11 -uc '…'`).
     if (inline) v.add("INLINE_CODE");
     // `bash -c "…"` behind a wrapper or in a chain (`timeout 5 bash -c "rm -rf /c"`), `sh -ec "…"`, `cmd /k …`, `bash <<< '…'`: the line it runs is judged

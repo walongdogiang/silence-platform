@@ -305,6 +305,8 @@ aliases:
   mkdir: new-item
   mamba: conda
   micromamba: conda
+  conda-env: conda_env
+  bundler: bundle
   md: new-item
 
 # Ordered command rules: first match by token prefix (canonical program + following words, lowercase).
@@ -486,6 +488,8 @@ commands:
   - { match: [dotnet, nuget], code: PKG_PUBLISH }
   - { match: [nuget, push], code: PKG_PUBLISH }
   - { match: [gem, push], code: PKG_PUBLISH }
+  - { match: [pdm, publish], code: PKG_PUBLISH }
+  - { match: [hatch, publish], code: PKG_PUBLISH }
   - { match: [npm, exec], code: PKG_EXEC }
   - { match: [pnpm, install], code: PKG_INSTALL }
   - { match: [pnpm, i], code: PKG_INSTALL }
@@ -596,6 +600,50 @@ commands:
   - { match: [gem, rebuil], code: PKG_INSTALL }
   - { match: [gem, fet], code: PKG_INSTALL }
   - { match: [gem, fetc], code: PKG_INSTALL }
+  # pdm, hatch, bundle, conda_env (T-339). `hatch` makes the environment of the project for nearly every command; bundle takes any start of a name.
+  - { match: [pdm, add], code: PKG_INSTALL }
+  - { match: [pdm, install], code: PKG_INSTALL }
+  - { match: [pdm, sync], code: PKG_INSTALL }
+  - { match: [pdm, update], code: PKG_INSTALL }
+  - { match: [pdm, lock], code: PKG_INSTALL }
+  - { match: [pdm, build], code: PKG_INSTALL }
+  - { match: [pdm, use], code: PKG_INSTALL }
+  - { match: [pdm, self, add], code: PKG_INSTALL }
+  - { match: [pdm, self, update], code: PKG_INSTALL }
+  - { match: [pdm, plugin, add], code: PKG_INSTALL }
+  - { match: [pdm, python, install], code: PKG_INSTALL }
+  - { match: [hatch, run], code: PKG_INSTALL }
+  - { match: [hatch, shell], code: PKG_INSTALL }
+  - { match: [hatch, test], code: PKG_INSTALL }
+  - { match: [hatch, fmt], code: PKG_INSTALL }
+  - { match: [hatch, build], code: PKG_INSTALL }
+  - { match: [hatch, dep], code: PKG_INSTALL }
+  - { match: [hatch, env, create], code: PKG_INSTALL }
+  - { match: [hatch, env, run], code: PKG_INSTALL }
+  - { match: [hatch, python, install], code: PKG_INSTALL }
+  - { match: [hatch, python, update], code: PKG_INSTALL }
+  - { match: [bundle, install], code: PKG_INSTALL }
+  - { match: [bundle, i], code: PKG_INSTALL }
+  - { match: [bundle, ins], code: PKG_INSTALL }
+  - { match: [bundle, inst], code: PKG_INSTALL }
+  - { match: [bundle, insta], code: PKG_INSTALL }
+  - { match: [bundle, instal], code: PKG_INSTALL }
+  - { match: [bundle, add], code: PKG_INSTALL }
+  - { match: [bundle, a], code: PKG_INSTALL }
+  - { match: [bundle, ad], code: PKG_INSTALL }
+  - { match: [bundle, update], code: PKG_INSTALL }
+  - { match: [bundle, u], code: PKG_INSTALL }
+  - { match: [bundle, up], code: PKG_INSTALL }
+  - { match: [bundle, upd], code: PKG_INSTALL }
+  - { match: [bundle, upda], code: PKG_INSTALL }
+  - { match: [bundle, updat], code: PKG_INSTALL }
+  - { match: [bundle, cache], code: PKG_INSTALL }
+  - { match: [bundle, package], code: PKG_INSTALL }
+  - { match: [bundle, pack], code: PKG_INSTALL }
+  - { match: [bundle, pristine], code: PKG_INSTALL }
+  - { match: [bundle, plugin, install], code: PKG_INSTALL }
+  - { match: [conda_env, create], code: PKG_INSTALL }
+  - { match: [conda_env, update], code: PKG_INSTALL }
   - { match: [gem, exec], code: PKG_EXEC }
   - { match: [gem, exe], code: PKG_EXEC }
   - { match: [gem, ex], code: PKG_EXEC }
@@ -748,7 +796,7 @@ never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_W
 # A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
 taint_codes: [NET_ACCESS, NET_DOWNLOAD_EXEC, MCP_CALL, MCP_READ]
 # Programs whose first non-flag argument is part of the remembered pattern (`npm install *`).
-subcommand_programs: [git, npm, pnpm, yarn, bun, deno, cargo, pip, pip3, pipx, uv, poetry, pipenv, conda, gem, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
+subcommand_programs: [git, npm, pnpm, yarn, bun, deno, cargo, pip, pip3, pipx, uv, poetry, pipenv, conda, conda_env, pdm, hatch, bundle, gem, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
 # Files the agent may never write or delete (POLICY_TAMPER): permission config and the core's approval ledgers.
 policy_files: [".silence/permissions.json", ".silence/policy.yaml", ".silence/policy.toml", ".silence/network.json", ".silence/permissions.yaml", "silence/core/repo-config-approvals.jsonl", "silence/core/verify-approvals.jsonl"]
 

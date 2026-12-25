@@ -4,6 +4,7 @@
 import { parse, programName } from "./command.js";
 import { expandBraces } from "./globs.js";
 import { policy } from "./policy.js";
+import { programWords } from "./reads.js";
 import { isWrapper } from "./wrappers.js";
 
 const PS = /^(?:.*[\\/])?(?:powershell|pwsh)(?:\.exe)?$/i;
@@ -61,8 +62,8 @@ function isOneWord(s: string): boolean {
   return true;
 }
 
-/** The shell and the command line it runs; `null` when `command` is no shell wrapper this file reads. `whole`: nothing but that line runs. */
-function readWrapper(command: string): { exe: string; inner: string; whole: boolean } | null {
+/** The shell and the command line it runs; `null` when `command` is no shell wrapper this file reads. `whole`: nothing but that line runs. `typed`: the line with its quotes. */
+function readWrapper(command: string): { exe: string; inner: string; whole: boolean; typed: string } | null {
   const exe = unquote(tokens(command, 1)[0]?.text ?? "");
   if (!PS.test(exe) && !POSIX_SH.test(exe) && !CMD.test(exe)) return null;
   const t = tokens(command);
@@ -84,7 +85,7 @@ function readWrapper(command: string): { exe: string; inner: string; whole: bool
   // `-Command 'a' 'b'` would join arguments: only one (quoted) argument is unwrapped.
   if (t.length > i + 2 && /^['"]/.test(rest.text)) return null;
   const out = unquote(inner);
-  return out ? { exe, inner: out, whole: !/^['"]/.test(rest.text) || isOneWord(inner.trim()) } : null;
+  return out ? { exe, inner: out, whole: !/^['"]/.test(rest.text) || isOneWord(inner.trim()), typed: inner.trim() } : null;
 }
 
 /**
@@ -95,6 +96,40 @@ function readWrapper(command: string): { exe: string; inner: string; whole: bool
 export function unwrapShell(command: string): string {
   const r = readWrapper(command);
   return r?.whole && !RAISE_ONLY.test(r.exe) ? r.inner : command;
+}
+
+/** What the shell that a command starts with is, and what the shell around it may do to its line (T-341). */
+export interface Around {
+  exe: string;
+  /** Which way that shell reads its line; undefined for cmd.exe. */
+  reads: "powershell" | "posix" | undefined;
+  /** The line as it arrives when the shell around it takes quotes away. */
+  lines: string[];
+  /** The shell around it runs a part of the line itself: `bash -c "rg '$(x)' a"`. */
+  unsure: boolean;
+}
+
+/**
+ * `unwrapShell` takes the line as the inner shell reads it. The shell around it reads it first: `$(…)` in double quotes runs there,
+ * `powershell -Command rg 'x;y'` loses its quotes, and Windows PowerShell 5.1 takes those inside `'rg "x;y"'` away. `typed`: some
+ * shell reads the whole command, false when the CLI starts it itself. Null for a command that starts no shell.
+ */
+export function aroundShell(command: string, posix: boolean, typed: boolean): Around | null {
+  const r = readWrapper(command);
+  if (!r?.whole || RAISE_ONLY.test(r.exe)) return null;
+  const isPs = PS.test(r.exe);
+  const out: Around = { exe: r.exe, reads: isPs ? "powershell" : POSIX_SH.test(r.exe) ? "posix" : undefined, lines: [], unsure: false };
+  if (!/^['"]/.test(r.typed)) {
+    if (isPs) out.lines.push(...parse(r.typed).segments.map((s) => s.tokens.join(" ")));
+  } else {
+    if (r.typed[0] === '"') out.unsure = /(?<![\\`])(?:\\\\)*\$\(|(?<![\\`])(?:\\\\)*`[^`]+`/.test(r.typed.slice(1));
+    if (typed && !posix) {
+      const words = programWords([r.inner]);
+      out.lines.push(isPs ? words.join(" ") : (words[0] ?? ""));
+    }
+  }
+  out.lines = out.lines.filter((l) => l && l !== r.inner);
+  return out;
 }
 
 /**

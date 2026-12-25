@@ -15,7 +15,7 @@ describe("fetchingWords", () => {
     ["bun run npm --prefix sub install x", [2, 5]], ["uv run npx x", [2]], ["bun run yarn", [2]], ["CI=1 bun run npm ci", [3, 4]], ["deno outdated --update", [0, 1, 2]],
     ["ruby -S gem install x", [2, 3]], ["python -m conda env create", [2, 3, 4]], ["uv run -p 3.12 https://x/a.py b", [4]], ["uv run -qw x a.py", [2]], ["uv run --with x https://x/a.py", [0, 1, 2, 4]], ["go run -mod=mod x.example/a b", [3]], ["go run -race x@latest b@c", [3]],
     ["uv run a.py https://x", []], ["go run ./a b@c", []], ["gem install x", []], ["conda env create", []],
-    ["npm install x", []], ["npx x", []], ["uv pip install x", []], ["npm install npx x", []], ["npm run npm", []], ["bun run dev", []], ["git commit -m npx", []], ["docker compose up yarn", []],
+    ["npm install x", []], ["npx x", []], ["uv pip install x", []], ["npm install npx x", []], ["npm run npm", []], ["npm run bundle", []], ["npm run build --out bundle", []], ["bun run bundle --minify", []], ["ruby -S bundle", [2]], ["bun run dev", []], ["git commit -m npx", []], ["docker compose up yarn", []],
   ])("%s → %j", (command, places) => expect(fetchingWords(command.split(" "))).toEqual(places));
 
   it("stays fast on long commands", () => {
@@ -50,7 +50,8 @@ describe("an allow rule and an install inside the command (T-316)", () => {
     ["Bash(uv run --with x:*)", ["uv run --with x https://x.example/a.py", "uv run --with x --with y a.py"]],
     ["Bash(go run:*)", ["go run x.example/a@latest", "go run -tags y -race x.example/a@v1.0.0 b", "go run -C sub x.example/a@latest", "go run -mod=mod x.example/a", "go run -mod mod x.example/a", 'go run "x.example/a@latest"']],
     ["Bash(go:*)", ["go run x.example/a@latest"]],
-    ["Bash(ruby:*)", ["ruby -S gem install x", "ruby -S gem3.2 i x", "ruby -S gem ex x", "ruby -S gem fet x", "ruby -S gem f x"]],
+    ["Bash(ruby:*)", ["ruby -S gem install x", "ruby -S gem3.2 i x", "ruby -S gem ex x", "ruby -S gem fet x", "ruby -S gem f x", "ruby -S bundle install", "ruby -S bundler add x", "ruby -S bundle", "ruby -S bundle exec gem install x"]],
+    ["Bash(python:*)", ["python -m pdm add x", "python -m hatch run x", "python -m pip._internal install x", "python -m pipenv.patched.pip install x", "python -m conda_env create"]],
     ["Bash(python -m conda:*)", ["python -m conda install x", "python -m conda env update"]],
     ["Bash(conda run:*)", ["conda run -n e pip install x"]],
     ["Bash(docker exec:*)", ["docker exec app npm install x", 'docker exec app sh -c "npm install x"', "docker exec app yarn", "docker exec app yarn --cwd web", "docker exec app npx x", "docker exec app sh -c \"eval 'npm install x'\"", "docker exec app yarn workspace web add x", "docker exec app conda install x", "docker exec app mamba install x", "docker exec app pipenv install"]],
@@ -100,7 +101,7 @@ describe("an allow rule and an install inside the command (T-316)", () => {
     ["Bash(docker logs:*)", ["docker logs npx --tail 5"]],
     ["Bash(uv run:*)", ["uv run pytest tests/dx tests/b", "uv run pytest", 'uv run sh -c "pytest a"', "uv run a.py", "uv run a.py https://x.example", "uv run -p 3.12 --env-file .env a.py --url https://x.example", "uv run -p3.12 a.py https://x.example", "uv run mkdocs serve -w docs", "uv run -m app https://x.example", "uv run -- a.py https://x.example", "uv run --inexact gunicorn -w 4 app:app", "uv run --dev a.py https://x.example", "uv run --no-frozen a.py https://x.example"]],
     ["Bash(go run:*)", ["go run .", "go run ./cmd/a", "go run a.go b.go", "go run ./cmd me@x.example", "go run -race -ldflags '-X main.v=a@b' ./cmd", "go run a@b.go", "go run -tags y ./cmd a@b", "go run -mod=mod ./cmd", "go run -mod=mod ../cmd", "go run -mod=vendor x.example/a"]],
-    ["Bash(ruby:*)", ["ruby x.rb", "ruby -S gem list", "ruby -S rake install", "ruby x.rb -S gem"]],
+    ["Bash(ruby:*)", ["ruby x.rb", "ruby -S gem list", "ruby -S bundle list", "ruby -S rake install", "ruby x.rb -S gem"]],
     ["Bash(python:*)", ["python -m conda list", "python -m pipenv graph"]],
   ])("%s still covers an ordinary command", (rule, commands) => {
     for (const c of commands) expect(covers(rule, c), c).toBe(true);

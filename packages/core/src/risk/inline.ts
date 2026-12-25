@@ -50,8 +50,10 @@ const LETTERS: Record<"python" | "perl" | "ruby" | "ts-node" | "bun", Letters> =
 const CODE_MODULES = new Set(["pdb", "IPython"]);
 /** Python modules that run another module: `python -m cProfile -m timeit '…'`. */
 const MODULE_RUNNERS = new Set(["runpy", "cProfile", "profile", "trace", "pdb", "coverage"]);
-/** The part of a module's name that only says where its program starts: `pip.__main__`, `conda.cli.main`. */
-export const MODULE_MAIN = /\.(?:__(?:main|pip-runner)__|cli\.main)$/;
+/** The part of a module's name that only says where its program starts: `pip.__main__`, `conda.cli.main`, `pip._internal`. */
+const MODULE_MAIN = /\.(?:__(?:main|pip-runner)__|cli\.main|_internal(?:\.[\w.]+)?)$/;
+/** The program that the module `name` starts; pipenv brings a pip of its own. */
+export const moduleProgram = (name: string) => name.replace(MODULE_MAIN, "").replace(/^pipenv\.(?:patched|vendor)\.(?:not)?pip$/, "pip").replace(/^(pdm|hatch|conda)\..+$/, "$1");
 /** `python -m <module>` may start any other module or script. */
 export const runsModules = (module: string) => MODULE_RUNNERS.has(module);
 /** `--eval`, `--eval=…`, `--print`, `--print=…` of node and bun. */
@@ -182,7 +184,7 @@ export function pythonModules(toks: string[]): string[][] {
   if (FAMILIES.find(([re]) => re.test(programName(toks[0] ?? "")))?.[1] !== "python") return [];
   const found: string[][] = [];
   // `pip.__main__` is what `-m pip` runs; pip starts itself as `pip.__pip-runner__`.
-  const add = (name: string, args: string[]) => found.push([name.replace(MODULE_MAIN, ""), ...args]);
+  const add = (name: string, args: string[]) => found.push([moduleProgram(name), ...args]);
   scan(toks.slice(1), LETTERS.python, "python", ([module = "", ...args]) => add(module, args));
   const [module, ...args] = found[0] ?? [];
   if (module === undefined || !MODULE_RUNNERS.has(module)) return found;
@@ -206,12 +208,17 @@ export function pythonModules(toks: string[]): string[][] {
 /** `gem3.2`, `gem.ruby3.3`: gem of one ruby version. */
 export const GEM_NAME = /^gem(?:[.-]?(?:ruby)?[\d.]+)?$/;
 
-/** `ruby -S gem …` as the gem command it runs: with `-S` ruby looks for its script on the PATH (T-322). */
+/** `bundle`, `bundler`, `bundle3.2`. */
+export const BUNDLE_NAME = /^bundler?(?:[.-]?(?:ruby)?[\d.]+)?$/;
+
+/** `ruby -S gem …`, `ruby -S bundle …` as the command it runs: with `-S` ruby looks for its script on the PATH (T-322, T-339). */
 export function rubyGem(toks: string[]): string[] | null {
   if (FAMILIES.find(([re]) => re.test(programName(toks[0] ?? "")))?.[1] !== "ruby") return null;
   let found: string[] | null = null;
   scan(toks.slice(1), LETTERS.ruby, "ruby", undefined, ([name, ...args], letters) => {
-    if (name !== undefined && letters.includes("S") && GEM_NAME.test(programName(name))) found = ["gem", ...args];
+    if (name === undefined || !letters.includes("S")) return;
+    if (GEM_NAME.test(programName(name))) found = ["gem", ...args];
+    else if (BUNDLE_NAME.test(programName(name))) found = ["bundle", ...args];
   });
   return found;
 }
