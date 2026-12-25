@@ -1,12 +1,15 @@
 ---
-description: App điện thoại (PWA, T-015) — cài (Tailscale), ghép mã, tạo và mở lại chat; việc vắng mặt, đẩy lên GitHub bằng PIN; thông báo đẩy; lõi phát trên cổng điều khiển từ xa; giới hạn.
+description: App điện thoại (PWA, T-015) — công tắc Remote control (5ilence tự lo Tailscale), ghép bằng nút Allow, tạo và mở lại chat; việc vắng mặt, đẩy lên GitHub bằng PIN; thông báo đẩy; giới hạn.
 type: spec
 code:
   - apps/studio/src/remote
   - apps/studio/vite.remote.config.ts
+  - apps/studio/src/renderer/components/RemotePanel.tsx
+  - apps/studio/src/renderer/remote.ts
   - apps/studio/src/renderer/components/settings/PhoneSection.tsx
   - apps/studio/src/renderer/components/settings/PairingQr.tsx
   - packages/core/src/api/remote.ts
+  - packages/core/src/api/tailscale.ts
   - packages/core/src/push
   - packages/core/src/jobs/phone.ts
   - packages/core/src/sessions/phone.ts
@@ -16,38 +19,63 @@ code:
 
 Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studio. Code `apps/studio/src/remote/`, build `pnpm --filter @silence/studio build:remote` → `apps/studio/out/remote/` (cũng chạy trong `build`; `dev` chỉ build khi file nguồn đổi, theo danh sách `out/remote/.inputs.json` mà bản build ghi lại). Lõi phát thư mục đó trên cổng điều khiển từ xa (`127.0.0.1:47615`, [adapters/protocol.md](../adapters/protocol.md) → Kênh WebSocket); điện thoại vào qua `tailscale serve` (mục dưới). Chữ trên app: tiếng Anh và tiếng Việt (mục **Hai thứ tiếng**); riêng việc vắng mặt lấy câu chữ của Studio (`renderer/jobs.ts`, `i18n.ts`) để hai nơi nói như nhau.
 
-## Cài một lần
+## Bật lần đầu (T-345)
 
 | Bước | Làm | Tự kiểm |
 | --- | --- | --- |
-| 1 | Mở Tailscale trên máy tính và điện thoại, cùng tài khoản | `tailscale status` thấy cả hai |
-| 2 | Studio → Settings → Phone: bật **Phone access** | dòng trạng thái ghi đang nghe `127.0.0.1:47615` |
-| 3 | PowerShell quyền quản trị: `tailscale serve --bg 47615`. Lần đầu nó đưa link để bật HTTPS; bật rồi thì **tên máy nằm trong sổ chứng chỉ công khai**, tên lộ điều riêng tư thì đổi trước | `tailscale serve status` thấy `https://….ts.net` trỏ về cổng đó |
-| 4 | `tailscale set --unattended=true` để Tailscale chạy cả khi đóng cửa sổ của nó | thoát Tailscale ở khay, `tailscale status` vẫn thấy cả hai |
-| 5 | Điền địa chỉ `https://….ts.net` vào **Phone address**, tạo mã, quét bằng điện thoại | Android: chấm xanh ở góc app. iPhone: trang ghi ba bước |
-| 6 | Android: thêm vào màn hình chính, mở từ đó. iPhone: trang vừa quét chỉ từng bước: **Copy code**, thêm vào màn hình chính, mở app rồi dán mã | thẻ Notices có nút **Turn on** |
-| 7 | **Turn on**, rồi **Send a test** và khoá màn hình | thông báo hiện |
+| 1 | Studio: icon điện thoại trên thanh tiêu đề → bật **Remote control**. Thiếu gì của Tailscale thì khung hiện đúng một nút (cài, đăng nhập, cho phép HTTPS); xong bước nào nó tự đi tiếp | khung hiện mã QR |
+| 2 | Điện thoại: cài Tailscale, đăng nhập cùng tài khoản | |
+| 3 | Quét mã QR (chỉ là địa chỉ, không có bí mật). iPhone: bấm Chia sẻ → Thêm vào MH chính, mở 5ilence từ đó | màn **Connect** |
+| 4 | Bấm **Connect** trên điện thoại; máy tính hiện cùng số thì bấm **Allow** | app vào danh sách chat; các lần sau tự nối |
+| 5 | Settings của app → Notices: **Turn on**, rồi **Send a test** và khoá màn hình | thông báo hiện |
+| 6 | iPhone, để khỏi tự mở Tailscale: Settings của app → **Connect without opening Tailscale** (chỉ cách bật VPN On Demand) | |
 
-Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trên điện thoại phải đang bật thì mới mở được app; thông báo thì tới cả khi nó tắt.
+Cho phép HTTPS thì **tên máy nằm trong sổ chứng chỉ công khai**; tên lộ điều riêng tư thì đổi trước. Chỉ dùng `serve`, không bao giờ dùng `funnel` (mở ra internet). Tailscale trên điện thoại phải đang bật thì mới mở được app; thông báo thì tới cả khi nó tắt.
+
+## Khung Remote control ở Studio
+
+- Nút trên thanh tiêu đề (`RemotePanel.tsx` → `RemoteButton`), cạnh Away jobs. Chấm: xanh = đang nối, vàng = điện thoại không vào được, màu chú ý = có máy xin ghép. Cùng khung đó đứng đầu **Settings → Phone**.
+- Khung có công tắc, một câu và **chỉ một việc kế tiếp**. Mỗi lúc một trạng thái, trên thắng dưới (`renderer/remote.ts` → `panelState`):
+
+| Trạng thái | Nút |
+| --- | --- |
+| Tắt | công tắc |
+| Có điện thoại xin ghép: số to, "Allow only if your phone shows this number"; có máy cũ thì nói máy nào bị thay | Deny · Allow |
+| 5ilence không nghe được cổng | Try again |
+| Đang bật | – |
+| Chưa cài Tailscale | Get Tailscale |
+| Chưa đăng nhập, hoặc chờ quản trị mạng duyệt | Open Tailscale |
+| HTTPS chưa bật | Allow HTTPS |
+| Cổng 443 đang dùng cho thứ khác, hoặc đang mở ra internet (Funnel) | Try again |
+| Tailscale tắt, hoặc không trỏ về 5ilence; Tailscale từ chối thì kèm lý do | Turn on / Try again |
+| Đang mở phần ghép: QR địa chỉ; chưa thấy điện thoại nào của user trong Tailscale thì nhắc cài | Cancel |
+| Chưa có điện thoại | Connect a phone |
+| Đã ghép: đang nối hay không | Disconnect · Connect another phone |
+
+- **Allow không bao giờ tự có focus**, và không nhận cú bấm trong nửa giây đầu: gõ Enter trong chat, hay bấm dở nút khác, không thành đồng ý.
+- Có máy xin ghép thì khung tự mở (trừ khi Settings → Phone đang mở) và cửa sổ không ở phía trước thì báo như thẻ quyền. Bấm ra ngoài không đóng câu hỏi. Khung tự mở thì tự đóng khi hết câu hỏi, trừ khi user đã bấm trong khung.
+- Lõi báo mỗi thay đổi bằng `remote.changed`; khung đang mở mà Tailscale chưa sẵn sàng thì hỏi lại mỗi 3 giây.
+
+### Phần Tailscale (`packages/core/src/api/tailscale.ts`)
+
+- **Chỉ bật và trỏ khi user vừa bấm** (công tắc, Turn on, Try again…): `up` không cờ (chỉ khi đang tắt) → `set --unattended=true` (Windows) → `serve --bg 47615` khi 443 `/` còn trống → đọc lại. Nhớ ý user trong bộ nhớ tới khi sẵn sàng, nên cài hay đăng nhập xong là tự đi tiếp. Bị Tailscale từ chối, hay user tắt Tailscale trong lúc đó, thì thôi, chờ user bấm lại.
+- Mở Studio mà công tắc đang bật thì chỉ **đọc**: user đã tắt Tailscale thì 5ilence không bật lại.
+- Không ghi đè `serve` của thứ khác, không đụng vào khi 443 có Funnel, không tự đăng nhập, không `down`.
+- Tắt công tắc: đóng cổng và ngắt điện thoại **ngay**, rồi gỡ phần `serve` trỏ về 5ilence. Tailscale đang tắt thì để tới lần mở Studio sau (chỗ duy nhất 5ilence ghi mà không có cú bấm; `serve` tự đặt tay trỏ về cổng 47615 cũng bị gỡ khi công tắc tắt).
+- Bật tắt nhanh thì chỉ lần cuối có hiệu lực (`NetKeeper`); công tắc không phải chờ Tailscale.
+- **Chỉ Studio thật của user được đụng** (`host/utility.ts`): AI thật, thư mục dữ liệu mặc định, cổng 47615, không có `SILENCE_TAILSCALE=off`. Còn lại thì không có phần Tailscale, địa chỉ là `http://127.0.0.1:<cổng>`. E2e dùng bản giả đọc kịch bản từ file `SILENCE_E2E_TAILSCALE`.
 
 ## Ghép
 
-- Studio → **Settings → Phone** (T-015.3, `components/settings/PhoneSection.tsx`):
-  - **Phone access**: công tắc `remote.set {enabled}`, dòng trạng thái từ `remote.status` (Off / đang nghe `127.0.0.1:<cổng>` / lỗi như cổng bận).
-  - **Phone address**: địa chỉ điện thoại mở (tên `tailscale serve`), lưu ở `localStorage` `silence.remote.base`, chỉ nhận http(s) không user:pass, query hay `#`.
-  - **New pairing code** → `remote.set {enabled:true, new_code:true}`, một lần bấm: điện thoại đang ghép vẫn dùng được tới khi máy khác ghép xong. Hàng này ghi điện thoại được ghép lúc nào (`paired_at`).
-  - **Disconnect phone** (chỉ khi có điện thoại đã ghép; hỏi lại một lần) → `remote.set {unpair:true}`: khoá, kết nối, thông báo của điện thoại và mã đang chờ hết ngay. Dùng khi mất điện thoại; tạo mã mới không làm việc này. Không ghi được `remote.json` thì báo lỗi và giữ nguyên mọi thứ, để bấm lại được.
-  - Lần bật đầu tiên hoặc mã mới: hàng **Pair your phone** hiện link `<địa chỉ>/#k=<mã>` (chưa có địa chỉ thì chỉ có mã), **thời gian còn lại** (`9:41`), nút **Copy link** / **Copy code** / **Hide**. Có địa chỉ thì kèm mã QR của link (T-189, `PairingQr.tsx`, thư viện `qrcode-generator`, mức sửa lỗi M, vẽ bằng SVG đen trên nền trắng dù theme tối) để quét bằng camera điện thoại. Mã chỉ nằm trong state của mục này, đóng Settings là mất.
-  - Khi Phone access bật, mục này hỏi `remote.status` mỗi 2 giây: có điện thoại vừa ghép → thẻ mã đóng, ghi "Phone paired."; mã hết hạn, bị thay, hay lõi vừa mở lại → mã QR biến mất, ghi "This code does not work any more", bấm **New pairing code** để tạo lại.
-  - **Projects for the phone**, **Messages to chats**, **Approve commands** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
-- **Mã và khoá (T-327.8).** Mã sống 10 phút, dùng một lần, chỉ để ghép: không mở được WebSocket. Điện thoại tự sinh **khoá riêng**, gửi `POST /pair {code, key}` (thân yêu cầu, không nằm trong địa chỉ), rồi nối bằng khoá đó. Lõi giữ hash của khoá trong `remote.json`; mã chỉ nằm trong bộ nhớ nên lõi mở lại là mã hết.
-- **Một điện thoại:** ghép máy mới xong thì khoá cũ bị từ chối, máy cũ bị ngắt, thông báo của nó hết. Mã sai, hết hạn hay ghi đĩa hỏng thì máy cũ không sao.
-- Link ghép `<địa chỉ>/#k=<mã>`: app giữ mã rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`). Android và máy khác: ghép luôn. Đang ghép rồi mà mã hỏng thì nút **Back** về app, khoá cũ còn nguyên.
-- **iPhone:** camera mở link trong Safari, mà Safari và app ở màn hình chính có kho lưu riêng. Vì vậy trang trong trình duyệt **không dùng mã**, chỉ hiện ba bước để đem mã sang app (**Copy code** → Add to Home Screen → dán trong app), kèm nút phụ **Pair this page instead**. Tải lại trang sau 10 phút thì trang tự hỏi lõi và nói mã đã hết hạn hay đã dùng.
-- Không có khoá → màn **Pair**: dán cả link hoặc chỉ mã.
-- **Mất mạng giữa lúc ghép** (`pairing.ts`): mã và khoá sắp dùng nằm ở `localStorage` `silence.remote.pairing` tới khi lõi trả lời. Thử lại, kể cả sau khi tải lại trang, gửi đúng khoá đó; lõi đã nhận từ lần trước thì trả lời được, dù mã đã quá hạn.
-- **Khoá bị từ chối:** trình duyệt không cho biết vì sao WebSocket hỏng, nên app hỏi `POST /pair` chỉ với khoá. Chỉ khi chính lõi trả 403 thì app mới bỏ khoá, về màn Pair và nói rõ: máy khác đã thay, bị ngắt ở Studio, hoặc 5ilence vừa cập nhật. Không trả lời thì chỉ thử lại. Trang khác cùng trình duyệt vừa ghép lại thì dùng khoá mới của trang đó.
-- **Điện thoại ghép trước T-327.8** phải ghép lại một lần: lõi bỏ `tokenHash` cũ (mã QR cũ hết tác dụng). App còn mở từ trước lúc cập nhật vẫn chạy code cũ và từ chối mọi mã mới: đóng hẳn app rồi mở lại (bước 3 của trang iPhone nhắc điều này). Lúc bỏ mã cũ, lõi cũng xoá đăng ký thông báo của máy đó; ghép lại xong thì chính máy đó tự đăng ký lại.
+- **Khoá do điện thoại tự sinh** (`pairing.ts`), lõi giữ hash trong `remote.json`. Điện thoại gửi `POST /pair { key, ask: true, device }`, hỏi lại mỗi 1,5 giây tới khi có câu trả lời; hai màn hình hiện cùng một số.
+- **Chỉ xin được khi phần ghép đang mở ở Studio:** tự mở khi bật công tắc mà chưa có điện thoại, hoặc bấm Connect a phone / Connect another phone. Đóng khi Allow, Cancel, Disconnect, tắt công tắc, hết 10 phút. Mỗi lúc một máy xin, chờ tối đa 2 phút (không bỏ sớm: iPhone tự khoá màn hình sau 30 giây).
+- **Một điện thoại:** Allow máy mới thì khoá cũ bị từ chối, máy cũ bị ngắt, thông báo của nó hết. Tới lúc đó máy cũ vẫn dùng được. Không ghi được đĩa thì không gì đổi, bấm lại được.
+- **Disconnect** (`remote.set {unpair:true}`): khoá, kết nối, thông báo hết ngay. Dùng khi mất điện thoại.
+- Màn **Connect** (`Connect.tsx`): từ chối, hết giờ, máy khác đang xin, máy tính chưa mở phần ghép, không trả lời: mỗi cái một câu, bấm Connect để thử lại. **Cancel** trả chỗ cho máy khác; Allow nhanh hơn Cancel thì điện thoại vào luôn.
+- **iPhone:** Safari và app ở màn hình chính có kho lưu riêng, nên trang trong trình duyệt chỉ hai bước để thêm vào màn hình chính, kèm nút phụ **Use it here instead**.
+- **Mất mạng giữa lúc ghép:** khoá đang xin nằm ở `localStorage` `silence.remote.asking`. Tải lại trang vẫn là câu hỏi đó; Allow rồi mà mất câu trả lời thì lần hỏi sau nhận được.
+- **Khoá bị từ chối:** trình duyệt không cho biết vì sao WebSocket hỏng, nên app hỏi `POST /pair` chỉ với khoá. Chỉ khi chính lõi trả 403 thì app mới bỏ khoá, về màn Connect và nói vì sao. Không trả lời thì chỉ thử lại. Trang khác cùng trình duyệt vừa ghép lại thì dùng khoá mới của trang đó.
+- **Điện thoại ghép bằng mã trước T-345** dùng tiếp, không phải làm gì. Trang cũ còn mở mà bị ngắt sẽ đòi mã không còn tồn tại: đóng hẳn app rồi mở lại. Máy ghép trước T-327.8 phải ghép lại một lần.
 - **Unpair this phone…** nằm ở cuối Settings của app và hỏi lại một lần; xoá khoá khỏi điện thoại, làm được cả khi mất kết nối. Bản nháp của việc vắng mặt xoá theo; khoá bị từ chối thì bản nháp ở lại.
 
 ## Điện thoại được làm gì (T-280.7)
@@ -73,7 +101,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 - **Hai thứ tiếng** (T-327.3): theo ngôn ngữ của điện thoại (tiếng Việt, còn lại là tiếng Anh) tới khi user chọn ở hàng **Language** / **Ngôn ngữ** trong Settings của app; lưu ở `silence.remote.lang`, đổi là thấy ngay, cả thông báo. Nhãn trích trong trang này là chữ bản tiếng Anh.
   - Chữ của app ở `text.ts`, mỗi khoá đủ hai thứ tiếng; chữ dùng chung với Studio lấy từ bảng của Studio, bản Việt ở `studioText.ts` (thiếu thì hiện tiếng Anh). `i18n.ts`: `t`, `useLang`. Không viết chữ thẳng trong component: `i18n.test.ts` bắt.
   - Service worker không đọc được `localStorage`: ngôn ngữ nằm trong địa chỉ của nó (`sw.js?lang=vi`).
-  - Tên nút của Studio giữ tiếng Anh (Phone access, Approve commands…), vì Studio chỉ có tiếng Anh.
+  - Tên nút của Studio giữ tiếng Anh (Remote control, Approve commands…), vì Studio chỉ có tiếng Anh.
   - Tiêu đề rủi ro trên thẻ quyền: tiếng Việt là câu của lõi, tiếng Anh tra theo mã (`risk.code`) như Studio.
   - **Chưa dịch** (chữ lõi hay chương trình khác viết): chi tiết của việc nền (vd. "it used 5 of 4 GB"), loại bí mật trong thẻ GitHub, nhật ký hoạt động, câu nguyên văn của git và GitHub, mô tả trong manifest.
 - Lệnh trong thẻ hiện đủ, xuống dòng, không cắt: đoạn cuối có thể là đoạn nguy hiểm.
@@ -90,7 +118,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 - **Ô ở đáy:** tạo chat mới (mục **Chat mới và chat cũ**). **Search** lọc theo tên, ở ngay trên điện thoại.
 - Hỏi lõi: `session.states` và `job.list` mỗi 5 giây khi đang hiện trên màn hình; `session.list` đọc mọi chat trên đĩa nên chỉ hỏi khi có chat đổi trạng thái, khi nối lại và khi app hiện lại.
 - Mất kết nối: chấm xám, "Offline", giờ thấy lần cuối; mọi nút gửi đi đều tắt, danh sách vẫn đọc được.
-- **Settings của app** (`Settings.tsx`, bánh răng): sáng/tối, ngôn ngữ, thông báo, điện thoại được làm gì (chỉ xem; đổi trong Studio), Unpair.
+- **Settings của app** (`Settings.tsx`, bánh răng): sáng/tối, ngôn ngữ, thông báo, điện thoại được làm gì (chỉ xem; đổi trong Studio), cách bật VPN On Demand (chỉ iPhone), Unpair.
 
 ## Chat mới và chat cũ (T-327.5)
 

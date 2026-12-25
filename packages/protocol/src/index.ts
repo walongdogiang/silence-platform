@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.43";
+export const PROTOCOL_VERSION = "0.1.44";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -752,6 +752,31 @@ export type JobDiscardParams = { id: string; leftovers_only?: boolean };
 /** `kept_ref`: the project's folder is not there any more, so the result stays in its repository under this ref. */
 export type JobDiscardResult = { ok: true; kept_ref?: string };
 export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; gone: true };
+
+// ---- Remote control: turning the phone's access on and pairing it (0.1.44, T-345): `remote.*`, local clients only ----
+
+/** What the phone says it is; only for the words in Studio. */
+export type PhoneKind = "iphone" | "ipad" | "android" | "other";
+/** Tailscale on this computer. `starting`: on its way by itself; `approval`: the network's admin has to let this computer in; `https`: certificates are not allowed yet; `taken` / `public`: port 443 serves something else / is open to the internet; `not_served`: nothing leads to 5ilence yet. */
+export type RemoteNetState = "missing" | "signed_out" | "approval" | "off" | "starting" | "https" | "taken" | "public" | "not_served" | "error" | "ready";
+/**
+ * `remote.status`; the caller gets `remote.changed` with the same from then on. `error`: why it is not listening. `address`: what the phone
+ * opens. `net`: Tailscale; missing: not looked yet (`net_pending`), or this core does not look after it. `net.working`: doing what the user
+ * just asked for; `net.phone`: a phone of the same user is in the network; `net.url`: where the user allows certificates.
+ * `paired_at`, `device`: the phone that may connect. `pairing_until`: until then a phone may ask. `asking`: one that waits for Allow, with the number it shows.
+ */
+export type RemoteStatusResult = {
+  enabled: boolean; listening: boolean; port: number; error?: string; address?: string; connected: boolean;
+  net?: { state: RemoteNetState; working: boolean; phone: boolean; url?: string; error?: string }; net_pending?: true;
+  paired_at?: number; device?: PhoneKind; pairing_until?: number;
+  asking?: { id: string; number: number; device: PhoneKind; until: number };
+  push: { on: boolean; error?: string };
+};
+/** `pairing`: let a phone ask, or stop that. `unpair`: throw the paired phone out. `connect`: bring Tailscale in order now; `enabled: true` does so too, and opens the pairing when no phone is paired. */
+export type RemoteSetParams = { enabled?: boolean; pairing?: boolean; unpair?: true; connect?: true; open_tailscale?: true };
+/** `id`: of `asking`; `answered: false`: that question was over. */
+export type RemoteAnswerParams = { id: string; allow: boolean };
+export type RemoteAnswerResult = RemoteStatusResult & { answered: boolean };
 
 // ---- What the phone may do (0.1.35, T-280.7): `phone.settings`, `phone.set`, local clients only ----
 

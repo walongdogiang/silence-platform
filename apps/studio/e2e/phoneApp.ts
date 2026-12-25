@@ -16,18 +16,31 @@ export const CUT = Symbol("cut");
 /** The core says no, with its word for why (`PhoneErrorCode`). */
 export const refused = (code: string, more: Json = {}) => Object.assign(new Error("see Studio on the computer"), { reason: code, more });
 
-/** A phone's key without its app: a code from Studio, traded as the app does it (T-327.8). */
+/** On, and a phone may ask. Again while a core that is just ending still holds the port. */
+const letAsk = (win: Page) => expect.poll(async () => (await rpc<{ listening: boolean }>(win, "remote.set", { enabled: true, pairing: true })).listening).toBe(true);
+
+/** The user's click on what Studio asks: `Allow` or `Deny`, without its panel. Answers with the number shown there. */
+export async function answerPhone(win: Page, allow = true): Promise<number> {
+  let asking: { id: string; number: number } | undefined;
+  await expect.poll(async () => (asking = (await rpc<{ asking?: typeof asking }>(win, "remote.status")).asking)).toBeTruthy();
+  await rpc(win, "remote.answer", { id: asking!.id, allow });
+  return asking!.number;
+}
+
+/** A phone's key without its app: asked for and allowed as the app does it (T-345). */
 export async function pairedKey(win: Page, port: number): Promise<string> {
-  const { code } = await rpc<{ code: string }>(win, "remote.set", { enabled: true, new_code: true });
+  await letAsk(win);
   const key = randomBytes(32).toString("base64url");
-  const r = await fetch(`http://127.0.0.1:${port}/pair`, { method: "POST", body: JSON.stringify({ code, key }) });
-  expect(await r.json()).toEqual({ ok: true });
+  const at = `http://127.0.0.1:${port}`;
+  const ask = async () => (await fetch(`${at}/pair`, { method: "POST", headers: { "Content-Type": "application/json", Origin: at }, body: JSON.stringify({ key, ask: true, device: "iphone" }) })).json();
+  expect(await ask()).toEqual({ number: await answerPhone(win) });
+  expect(await ask()).toEqual({ ok: true });
   return key;
 }
 
 /** The phone app in its own window. `answers`: instead of the core's; a function sees the params, and may answer late. */
 export async function openPhone({ app, win }: Studio, port: number, o: PhoneOptions = {}): Promise<{ page: Page; calls: Array<{ method: string; params: Json }>; answers: Record<string, unknown> }> {
-  const { code } = await rpc<{ code: string }>(win, "remote.set", { enabled: true, new_code: true });
+  await letAsk(win);
   const opened = app.waitForEvent("window");
   await app.evaluate(({ BrowserWindow }) => void new BrowserWindow({ width: 390, height: 844, useContentSize: true, show: true, webPreferences: { partition: `phone-${Date.now()}` } }).loadURL("about:blank"));
   const page = await opened;
@@ -55,7 +68,9 @@ export async function openPhone({ app, win }: Studio, port: number, o: PhoneOpti
   }, o.lang ?? "en");
   if (o.init) await page.addInitScript(o.init);
   const connected = page.getByLabel(TEXT["conn.open"][o.lang === "vi" ? 1 : 0]);
-  await page.goto(`http://127.0.0.1:${port}/#k=${code}`);
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.getByRole("button", { name: TEXT["pair.do"][o.lang === "vi" ? 1 : 0], exact: true }).click();
+  await answerPhone(win);
   await expect(connected).toBeVisible();
   if (o.hash) {
     calls.length = 0;

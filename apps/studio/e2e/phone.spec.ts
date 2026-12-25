@@ -1,19 +1,19 @@
-// Settings → Phone (T-015.3) end to end: turn phone access on, get the pairing link, and check that the real
-// core serves the phone web app (T-015.2) and accepts that code on its WebSocket. Port 47615 is fixed (T-014).
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+// The phone end to end: Remote control in Studio (T-345), the phone web app that the real core serves (T-015.2), and what the
+// phone may do with it. The port is not the real one (T-014).
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import path from "node:path";
 import { _electron as electron, type Page } from "@playwright/test";
 import { expect, launchStudio, openNewChat, studioDir, test, type Studio } from "./fixtures";
 import { TEXT } from "../src/remote/text";
-import { camera, CUT, faintTexts, newJob, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
+import { answerPhone, camera, CUT, faintTexts, newJob, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
 const PORT = 47695;
 const ENV = { SILENCE_REMOTE_PORT: String(PORT) };
 
-async function withStudio(run: (studio: Studio) => Promise<void>): Promise<void> {
-  const studio = await launchStudio({ fakeAi: true, env: ENV });
+async function withStudio(run: (studio: Studio) => Promise<void>, env: Record<string, string> = {}): Promise<void> {
+  const studio = await launchStudio({ fakeAi: true, env: { ...ENV, ...env } });
   try {
     await run(studio);
   } finally {
@@ -33,89 +33,174 @@ function get(path: string): Promise<{ status: number; body: string; csp: string 
   });
 }
 
-test("Settings → Phone turns access on, and its code pairs one phone (T-327.8)", async ({}, info) => {
+const panel = (win: Page) => win.getByRole("dialog", { name: "Remote control" });
+/** The panel of `win` in both looks. */
+const panelShots = (win: Page, shot: (name: string) => Promise<void>) => async (name: string) => {
+  for (const colorScheme of ["dark", "light"] as const) {
+    await win.evaluate((theme) => void (document.documentElement.dataset.theme = theme), colorScheme);
+    await shot(`panel-${name}-${colorScheme}`);
+  }
+};
+
+test("one switch, Connect on the phone, Allow here: the phone is in, and comes back by itself (T-345)", async ({}, info) => {
+  test.setTimeout(240_000);
   await withStudio(async (studio) => {
     const { win } = studio;
-    await win.getByRole("button", { name: "Settings", exact: true }).click();
-    const dialog = win.getByRole("dialog", { name: "Settings" });
-    await dialog.getByRole("button", { name: "Phone" }).click();
-    await expect(dialog.locator('[data-setting="phone-access"]')).toContainText("Off.");
-
-    await dialog.getByRole("switch", { name: "Phone access" }).click();
-    await expect(dialog.locator('[data-setting="phone-access"]')).toContainText(`listening on 127.0.0.1:${PORT}`);
-    // The first code comes with turning it on; without an address only the code can be copied.
-    await expect(dialog.getByText("Enter the phone address above to get a link")).toBeVisible();
-    await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toHaveCount(0);
-    await dialog.getByPlaceholder("https://my-pc.tail1234.ts.net").fill(`http://127.0.0.1:${PORT}/`);
-    const link = (await dialog.locator(".phone-link").textContent()) ?? "";
-    expect(link).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${PORT}/#k=[A-Za-z0-9_-]{43}$`));
-    const code = decodeURIComponent(link.split("#k=")[1]!);
-    const left = dialog.getByText(/^Can be used for (10:00|9:\d\d) more\.$/);
-    await expect(left).toBeVisible();
-    await expect(dialog.getByText("No phone is paired.")).toBeVisible();
-    // The same link as a QR code for the phone camera (T-189); none before an address is set.
-    await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible();
-    if (process.env.SILENCE_E2E_SHOT) await dialog.locator(".phone-code").screenshot({ path: process.env.SILENCE_E2E_SHOT });
-
-    // The phone web app is served, with its CSP, and the code opens the WebSocket only once it was traded for a key (T-327.8).
+    const look = panelShots(win, camera(win, info));
+    await win.getByRole("button", { name: "Remote control" }).click();
+    const pop = panel(win);
+    await expect(pop).toContainText("Use 5ilence from your phone.");
+    await look("off");
+    const onoff = pop.getByRole("switch", { name: "Remote control" });
+    await onoff.click();
+    // No Tailscale in this Studio: the address of this computer itself.
+    await expect(pop.getByRole("img", { name: `QR code of http://127.0.0.1:${PORT}` })).toBeVisible();
+    await look("pairing");
     const page = await get("/");
     expect(page.status).toBe(200);
     expect(page.body).toContain('<link rel="manifest"');
     expect(page.csp).toContain("default-src 'none'");
-    const ping = (secret: string) =>
-      win.evaluate(
-        ([url, tok]) =>
-          new Promise<string>((resolve) => {
-            const ws = new WebSocket(url!, ["silence.v1", `auth.${tok}`]);
-            ws.onopen = () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "core.ping" }));
-            ws.onmessage = (e) => (ws.close(), resolve((JSON.parse(String(e.data)) as { result: string }).result));
-            ws.onerror = () => resolve("refused");
-          }),
-        [`ws://127.0.0.1:${PORT}/rpc`, secret],
-      );
-    const trade = async (c: string, key: string) => (await fetch(`http://127.0.0.1:${PORT}/pair`, { method: "POST", body: JSON.stringify({ code: c, key }) })).json();
-    expect(await ping(code)).toBe("refused");
-    const key = "k".repeat(43);
-    expect(await trade(code, key)).toEqual({ ok: true });
-    expect(await ping(key)).toBe("pong");
-    // Studio sees it: the code goes from the screen, and the phone can be disconnected from now on.
-    const row = dialog.locator('[data-setting="phone-pair"]');
-    await expect(row).toContainText("Phone paired. It stays connected until another one uses a new code.");
-    await expect(dialog.locator(".phone-link")).toHaveCount(0);
-    await row.scrollIntoViewIfNeeded();
-    await win.screenshot({ path: info.outputPath("settings-paired.png"), animations: "disabled" });
+    await pop.getByRole("button", { name: "Cancel" }).click();
+    await expect(pop).toContainText("No phone connected yet.");
+    await look("none");
 
-    // A new code leaves the phone alone until another one uses it.
-    await row.getByRole("button", { name: "New pairing code" }).click();
-    await expect(left).toBeVisible();
-    await expect(dialog.locator(".phone-link")).not.toHaveText(link);
-    await dialog.locator(".phone-left").scrollIntoViewIfNeeded();
-    await win.screenshot({ path: info.outputPath("settings-code.png"), animations: "disabled" });
-    expect(await ping(key)).toBe("pong");
+    // The panel is closed; the user writes in the chat when the phone asks. It opens, and Enter there allows nothing.
+    await win.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await rpc(win, "remote.set", { pairing: true });
+    await win.locator("textarea").first().click();
+    const opened = studio.app.waitForEvent("window");
+    await studio.app.evaluate(({ BrowserWindow }) => void new BrowserWindow({ width: 390, height: 844, useContentSize: true, webPreferences: { partition: "phone-connect" } }).loadURL("about:blank"));
+    const phone = await opened;
+    await phone.addInitScript(() => localStorage.setItem("silence.remote.lang", "en"));
+    await phone.goto(`http://127.0.0.1:${PORT}/`);
+    const seen = looks(phone, camera(phone, info));
+    await seen("connect");
+    await phone.getByRole("button", { name: "Connect", exact: true }).click();
+    const number = (await phone.getByRole("status").textContent())!;
+    expect(number).toMatch(/^\d\d$/);
+    await seen("connect-number");
+    await expect(pop.locator(".remote-number")).toHaveText(number);
+    await expect(win.locator("textarea").first()).toBeFocused();
+    await win.keyboard.press("Enter");
+    await win.waitForTimeout(700);
+    await expect(pop, "still asked").toContainText("Allow only if your phone shows this number.");
+    await expect(pop).not.toContainText("It will replace");
+    await look("ask");
+    await pop.getByRole("button", { name: "Allow" }).click();
+    await expect(phone.getByLabel("Connection: open")).toBeVisible();
+    await expect(pop).toContainText("Phone · Connected");
+    await look("connected");
+    await phone.reload();
+    await expect(phone.getByLabel("Connection: open"), "no Connect any more").toBeVisible();
 
-    // The code ends without being used: said where the code was.
-    await rpc(win, "remote.set", { unpair: true });
-    const card = dialog.locator('[data-setting="phone-code"]');
-    await expect(card).toContainText("This code does not work any more.");
-    await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toHaveCount(0);
-    await win.screenshot({ path: info.outputPath("settings-code-over.png"), animations: "disabled" });
-    await row.getByRole("button", { name: "New pairing code" }).click();
-    await expect(left).toBeVisible();
-    const again = decodeURIComponent(((await dialog.locator(".phone-link").textContent()) ?? "").split("#k=")[1]!);
-    expect(await trade(again, key)).toEqual({ ok: true });
+    // Settings → Phone has the same panel, and what the phone may do.
+    await win.keyboard.press("Escape");
+    await win.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = win.getByRole("dialog", { name: "Settings" });
+    await dialog.getByRole("button", { name: "Phone" }).click();
+    const row = dialog.locator('[data-setting="phone-access"]');
+    await expect(row).toContainText("Phone · Connected");
+    await expect(dialog.getByText("Projects for the phone")).toBeVisible();
+    await look("settings");
 
-    // Disconnect needs a second click.
-    await row.getByRole("button", { name: "Disconnect phone" }).click();
-    expect(await ping(key)).toBe("pong");
-    await row.getByRole("button", { name: "Disconnect it for good?" }).click();
-    await expect(row).toContainText("No phone is paired.");
-    await expect(row.getByRole("button", { name: "Disconnect phone" })).toHaveCount(0);
-    expect(await ping(key)).toBe("refused");
+    // Another phone asks: one panel, here, and it says whom it replaces. The first stays until Allow.
+    await row.getByRole("button", { name: "Connect another phone" }).click();
+    await expect(row.getByRole("img", { name: /^QR code of/ })).toBeVisible();
+    const { page: two } = await openPhone(studio, PORT);
+    await expect(pop).toHaveCount(0);
+    await expect(phone.getByRole("alert")).toContainText("another phone took its place");
+    await seen("connect-replaced");
+    await two.close();
+    await expect(row).toContainText("Phone · Not connected right now");
+    await row.getByRole("button", { name: "Disconnect" }).click();
+    await expect(row).toContainText("No phone connected yet.");
 
-    await dialog.getByRole("switch", { name: "Phone access" }).click();
-    await expect(dialog.locator('[data-setting="phone-access"]')).toContainText("Off.");
+    await row.getByRole("switch", { name: "Remote control" }).click();
+    await expect(row).toContainText("Use 5ilence from your phone.");
     await expect(get("/")).rejects.toThrow();
   });
+});
+
+test("the panel says what Tailscale still needs, one thing at a time, and goes on by itself (T-345)", async ({}, info) => {
+  test.setTimeout(240_000);
+  const file = info.outputPath("tailscale.json");
+  const address = "https://my-pc.tail1234.ts.net";
+  const says = (v: Json) => writeFileSync(file, JSON.stringify(v));
+  const did = () => (existsSync(`${file}.log`) ? readFileSync(`${file}.log`, "utf8").trim().split("\n") : []);
+  says({ state: "missing" });
+  await withStudio(async (studio) => {
+    const { win, app } = studio;
+    await app.evaluate(({ shell }) => {
+      const g = globalThis as unknown as { opened: string[] };
+      g.opened = [];
+      shell.openExternal = async (url: string) => void g.opened.push(url);
+    });
+    const opened = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+    const look = panelShots(win, camera(win, info));
+    await win.getByRole("button", { name: /^Remote control/ }).click();
+    const pop = panel(win);
+    const buttons = () => pop.locator(".remote-actions button").allTextContents();
+    await pop.getByRole("switch", { name: "Remote control" }).click();
+    await expect(pop).toContainText("Your phone reaches this computer through Tailscale.");
+    expect(await buttons()).toEqual(["Get Tailscale"]);
+    await look("missing");
+    await pop.getByRole("button", { name: "Get Tailscale" }).click();
+    await expect.poll(opened).toEqual(["https://tailscale.com/download"]);
+
+    // Each next step shows without a click, a few seconds after the user did the last one in Tailscale.
+    const step = async (v: Json, text: string, button: string, name: string) => {
+      says(v);
+      await expect(pop).toContainText(text, { timeout: 15_000 });
+      expect(await buttons()).toEqual([button]);
+      await look(name);
+    };
+    await step({ state: "signed_out" }, "Sign in to Tailscale once.", "Open Tailscale", "signed-out");
+    await pop.getByRole("button", { name: "Open Tailscale" }).click();
+    await expect.poll(did).toContain("open");
+    await step({ state: "approval" }, "has to let this computer in first", "Open Tailscale", "approval");
+    await step({ state: "https", url: "https://login.tailscale.com/f/serve?node=x" }, "Allow HTTPS in Tailscale once.", "Allow HTTPS", "https");
+    await pop.getByRole("button", { name: "Allow HTTPS" }).click();
+    await expect.poll(opened).toContain("https://login.tailscale.com/f/serve?node=x");
+    await step({ state: "taken", address }, "serves something else", "Try again", "taken");
+    await step({ state: "public", address }, "open to the internet (Funnel)", "Try again", "public");
+    await step({ state: "error", error: "no service" }, "Tailscale does not answer: no service", "Try again", "error");
+
+    says({ state: "ready", address, phone: false });
+    await expect(pop.getByRole("img", { name: `QR code of ${address}` })).toBeVisible({ timeout: 15_000 });
+    await expect(pop).toContainText("Your phone needs Tailscale too");
+    await look("pairing-tailscale");
+
+    // Ready, and later turned off by the user: only Turn on turns it on again.
+    await pairedKey(win, PORT);
+    await expect(pop).toContainText("iPhone · Not connected right now");
+    says({ state: "off", address, phone: true, next: { state: "ready", address, phone: true }, ms: 1500 });
+    await win.getByRole("button", { name: /^Remote control/ }).click();
+    await win.waitForTimeout(1200);
+    await win.getByRole("button", { name: /^Remote control/ }).click();
+    await expect(pop).toContainText("Tailscale is off");
+    await expect(win.getByRole("button", { name: "Remote control: your phone cannot connect" })).toBeVisible();
+    await look("net-off");
+    expect(did()).not.toContain("connect");
+    await pop.getByRole("button", { name: "Turn on" }).click();
+    await expect(pop).toContainText("Turning on…");
+    await expect(pop).toContainText("iPhone · Not connected right now");
+    expect(did().filter((d) => d === "connect")).toHaveLength(1);
+
+    // Another phone asks: whom it replaces. Deny leaves all as it is.
+    await pop.getByRole("button", { name: "Connect another phone" }).click();
+    await expect(pop).toContainText("Scan with your phone");
+    const at = `http://127.0.0.1:${PORT}`;
+    await fetch(`${at}/pair`, { method: "POST", headers: { "Content-Type": "application/json", Origin: at }, body: JSON.stringify({ key: "k".repeat(43), ask: true, device: "android" }) });
+    await expect(pop).toContainText("Android phone wants to connect");
+    await expect(pop).toContainText("It will replace your iPhone.");
+    await look("ask-replaces");
+    await pop.getByRole("button", { name: "Deny" }).click();
+    await pop.getByRole("button", { name: "Cancel" }).click();
+    await expect(pop).toContainText("iPhone · Not connected right now");
+    await pop.getByRole("switch", { name: "Remote control" }).click();
+    await expect.poll(did).toContain("disconnect");
+  }, { SILENCE_E2E_TAILSCALE: file });
 });
 
 // The picker change reaches the core before any turn: a turn sent from the phone runs that model, not the
@@ -182,7 +267,7 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     const dialog = win.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("button", { name: "Phone" }).click();
     await expect(dialog.getByText("Projects for the phone")).toHaveCount(0);
-    await dialog.getByRole("switch", { name: "Phone access" }).click();
+    await dialog.getByRole("switch", { name: "Remote control" }).click();
     await dialog.getByRole("button", { name: /^Allow / }).click();
     const project = dialog.locator(".phone-projects li");
     await expect(project).toHaveCount(1);
@@ -431,7 +516,7 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     const paired = () => page.evaluate(() => localStorage.getItem("silence.remote.key") !== null);
     await page.getByRole("button", { name: "Unpair this phone…" }).click();
     const sure = page.getByRole("alertdialog", { name: "Unpair this phone?" });
-    await expect(sure).toContainText("To pair it again, make a new code in Studio.");
+    await expect(sure).toContainText("To use it again, connect it anew from Remote control on the computer.");
     await look("unpair");
     await sure.getByRole("button", { name: "Cancel" }).click();
     await expect(sure).toHaveCount(0);
@@ -445,10 +530,8 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Unpair this phone…" }).click();
     await sure.getByRole("button", { name: "Unpair", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Pair with 5ilence" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
     expect(await paired()).toBe(false);
-    expect(await page.getByPlaceholder("Pairing link or code").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
-    await look("pair");
   });
 });
 
@@ -525,80 +608,93 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
   });
 });
 
-test("pairing on the phone: one at a time, on an iPhone, with a lost answer or a dead code (T-327.8)", async ({}, info) => {
-  await withStudio(async (studio) => {
-    const { win } = studio;
-    const code = async () => (await rpc<{ code: string }>(win, "remote.set", { new_code: true })).code;
-    const kept = (page: Page) => page.evaluate(() => JSON.stringify(localStorage));
-    const open = (page: Page) => expect(page.getByLabel("Connection: open")).toBeVisible();
-    const paste = async (page: Page, text: string) => {
-      await page.getByPlaceholder("Pairing link or code").fill(text);
-      await page.getByRole("button", { name: "Pair", exact: true }).click();
-    };
-    const said = (page: Page) => page.getByRole("alert");
-    const { page: one } = await openPhone(studio, PORT);
-    const look = looks(one, camera(one, info));
-    await one.reload();
-    await open(one);
+for (const lang of ["en", "vi"] as const)
+  test(`Connect on the phone: each no, a lost answer, Cancel, and an iPhone's browser, in ${lang} (T-345)`, async ({}, info) => {
+    test.setTimeout(240_000);
+    const say = (k: keyof typeof TEXT) => TEXT[k][lang === "vi" ? 1 : 0];
+    await withStudio(async (studio) => {
+      const { win } = studio;
+      const { page } = await openPhone(studio, PORT, { lang });
+      const look = looks(page, camera(page, info));
+      const connect = page.getByRole("button", { name: say("pair.do"), exact: true });
+      const alert = page.getByRole("alert");
+      const open = page.getByLabel(say("conn.open"));
 
-    // Another phone: the first is out, and says so.
-    const used = await code();
-    expect(await kept(one), "the code is not kept").not.toMatch(/silence\.remote\.(pairing|token)/);
-    await open(one);
-    const { page: two } = await openPhone(studio, PORT);
-    await expect(said(one)).toContainText("another phone took its place");
-    await look("pair-replaced");
-    await one.reload();
-    await expect(said(one), "also after the page was loaded again").toContainText("another phone took its place");
-    await paste(one, used);
-    await expect(said(one)).toContainText("a newer one was made");
+      // Disconnected on the computer.
+      await rpc(win, "remote.set", { unpair: true });
+      await expect(alert).toHaveText(say("pair.refused"));
+      await look(`${lang}-refused`);
+      await connect.click();
+      await expect(alert).toHaveText(say("pair.closed"));
+      await look(`${lang}-closed`);
 
-    // The computer does not answer, or its answer gets lost: the same code goes through later.
-    const mine = await code();
-    await one.route("**/pair", (r) => r.abort());
-    await paste(one, mine);
-    await expect(said(one)).toContainText("Your computer did not answer.");
-    await look("pair-no-answer");
-    await one.unroute("**/pair");
-    await one.route("**/pair", async (r) => (await r.fetch(), await r.abort()), { times: 1 });
-    await one.getByRole("button", { name: "Pair", exact: true }).click();
-    await expect(said(two)).toContainText("another phone took its place");
-    await expect(said(one)).toContainText("Your computer did not answer.");
-    await one.reload();
-    await open(one);
-    await paste(two, mine);
-    await expect(said(two)).toContainText("This code was used already");
+      await rpc(win, "remote.set", { pairing: true });
+      await connect.click();
+      const shown = page.getByRole("status");
+      await expect(shown).toHaveText(/^\d\d$/);
+      await look(`${lang}-number`);
+      const number = await shown.textContent();
+      // The page is loaded again: the same question.
+      await page.reload();
+      await expect(shown).toHaveText(number!);
+      expect(String(await answerPhone(win, false))).toBe(number);
+      await expect(alert).toHaveText(say("pair.denied"));
+      await look(`${lang}-denied`);
 
-    // A link with a dead code leaves a paired phone as it is.
-    await one.route("**/pair", (r) => r.fulfill({ status: 403, json: { reason: "expired" } }), { times: 1 });
-    await one.goto(`http://127.0.0.1:${PORT}/#k=${used}`);
-    await expect(said(one)).toContainText("older than 10 minutes");
-    expect(one.url()).not.toContain(used);
-    await look("pair-expired");
-    await one.getByRole("button", { name: "Back", exact: true }).click();
-    await open(one);
+      // Cancel gives the place free; a page that asks meanwhile is told to wait.
+      await connect.click();
+      await expect(shown).toBeVisible();
+      const at = `http://127.0.0.1:${PORT}`;
+      const other = async (body: Json) => (await fetch(`${at}/pair`, { method: "POST", headers: { "Content-Type": "application/json", Origin: at }, body: JSON.stringify({ key: "o".repeat(43), ...body }) })).json() as Promise<Json>;
+      expect(await other({ ask: true })).toEqual({ reason: "busy" });
+      await page.getByRole("button", { name: lang === "vi" ? "Huỷ" : "Cancel", exact: true }).click();
+      await expect(connect).toBeVisible();
+      await expect.poll(async () => (await other({ ask: true })).number).toBeTruthy();
+      await connect.click();
+      await expect(alert).toHaveText(say("pair.busy"));
+      await look(`${lang}-busy`);
+      await other({ cancel: true });
 
-    // An iPhone's browser keeps the code for the app on the home screen, and can be paired itself.
-    await two.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1" }));
-    await two.goto("about:blank");
-    const third = await code();
-    await two.goto(`http://127.0.0.1:${PORT}/#k=${third}`);
-    await expect(two.getByText("Then open it from the home screen and paste the code there.")).toBeVisible();
-    await looks(two, camera(two, info))("pair-iphone");
-    await expect(one.getByLabel("Connection: open"), "nothing was traded yet").toBeVisible();
-    await two.reload();
-    await two.getByRole("button", { name: "Pair this page instead" }).click();
-    await open(two);
-    await expect(said(one)).toContainText("another phone took its place");
+      await page.route("**/pair", (r) => r.fulfill({ status: 403, json: { reason: "expired" } }), { times: 1 });
+      await connect.click();
+      await expect(alert).toHaveText(say("pair.expired"));
+      await look(`${lang}-expired`);
+      // The computer does not answer; then its yes gets lost: the next try hears it.
+      await page.route("**/pair", (r) => r.abort());
+      await connect.click();
+      await expect(alert).toHaveText(say("pair.noAnswer"));
+      await look(`${lang}-no-answer`);
+      await page.unroute("**/pair");
+      await connect.click();
+      await expect(shown).toBeVisible();
+      await page.route("**/pair", (r) => r.abort(), { times: 2 });
+      await answerPhone(win);
+      await expect(open).toBeVisible({ timeout: 15_000 });
+      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/silence\.remote\.(asking|refused|pairing|token)/);
 
-    // Disconnected in Studio; a phone from before codes ended is told the same way.
-    await rpc(win, "remote.set", { unpair: true });
-    await expect(said(two)).toContainText("disconnected in Studio");
-    await one.evaluate(() => (localStorage.clear(), localStorage.setItem("silence.remote.token", "t".repeat(43))));
-    await one.reload();
-    await expect(said(one)).toContainText("5ilence was updated");
+      // A phone from before codes ended is told the same way.
+      await page.evaluate(() => (localStorage.removeItem("silence.remote.key"), localStorage.setItem("silence.remote.token", "t".repeat(43))));
+      await page.reload();
+      await expect(alert).toHaveText(say("pair.refused"));
+
+      // An iPhone's browser: the app belongs on the home screen, but this page can be used too.
+      await page.evaluate(() => (localStorage.removeItem("silence.remote.refused")));
+      await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1" }));
+      await page.reload();
+      await expect(page.getByRole("heading", { name: say("pair.homeTitle") })).toBeVisible();
+      await look(`${lang}-iphone`);
+      await page.getByRole("button", { name: say("pair.here") }).click();
+      await look(`${lang}-connect`);
+      await rpc(win, "remote.set", { pairing: true });
+      await connect.click();
+      await answerPhone(win);
+      await expect(open).toBeVisible();
+      await page.getByRole("button", { name: say("home.settings") }).click();
+      await page.getByText(say("set.vpn")).click();
+      await expect(page.getByText(say("set.vpnHow"))).toBeVisible();
+      await look(`${lang}-vpn`);
+    });
   });
-});
 
 test("the logo that cannot be loaded leaves its place empty (T-309)", async ({}, info) => {
   await withStudio(async (studio) => {
@@ -614,7 +710,7 @@ test("the logo that cannot be loaded leaves its place empty (T-309)", async ({},
       await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("button", { name: "Unpair this phone…" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Unpair", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Pair with 5ilence" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "5ilence" })).toBeVisible();
     };
     await unpair();
     await expect(page.locator("img")).toBeVisible();
@@ -624,9 +720,9 @@ test("the logo that cannot be loaded leaves its place empty (T-309)", async ({},
     await page.reload();
     await expect(page.locator("img")).toBeHidden();
     expect(await look("no-logo-pair")).toEqual(pair);
-    const { code } = await rpc<{ code: string }>(studio.win, "remote.set", { new_code: true });
-    await page.getByPlaceholder("Pairing link or code").fill(code);
-    await page.getByRole("button", { name: "Pair", exact: true }).click();
+    await rpc(studio.win, "remote.set", { pairing: true });
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await answerPhone(studio.win);
     await expect(page.getByLabel("Connection: open")).toBeVisible();
   });
 });
@@ -798,9 +894,7 @@ test("Vietnamese: every page speaks it, the choice stays, and English is one tap
     await page.getByRole("button", { name: "Cài đặt" }).click();
     await page.getByRole("button", { name: "Bỏ ghép điện thoại này…" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Bỏ ghép", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Ghép với 5ilence" })).toBeVisible();
-    await page.getByRole("textbox").fill("x");
-    await page.getByRole("button", { name: "Ghép", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Kết nối", exact: true })).toBeVisible();
     await check("vi-pair");
   });
 });

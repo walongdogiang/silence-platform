@@ -22,8 +22,8 @@ const TEXT = TEXTS[LANG];
 const NEWS = { en: "There is news about an away job.", vi: "Có tin mới về một việc nền." }[LANG];
 
 const WHY = {
-  en: `<h1>Your computer cannot be reached</h1><p>One of these is the reason:</p><ul><li>Tailscale is off on this phone.</li><li>The computer is off or asleep, or has no network.</li><li>5ilence is closed, or Phone access is off.</li></ul><a href="./">Try again</a>`,
-  vi: `<h1>Không nối được tới máy tính</h1><p>Do một trong các lý do sau:</p><ul><li>Tailscale trên điện thoại này đang tắt.</li><li>Máy tính đang tắt, đang ngủ hoặc mất mạng.</li><li>5ilence đã đóng, hoặc Phone access đang tắt.</li></ul><a href="./">Thử lại</a>`,
+  en: `<h1>Your computer cannot be reached</h1><p>One of these is the reason:</p><ul><li>Tailscale is off on this phone.</li><li>The computer is off or asleep, or has no network.</li><li>5ilence is closed, or its Remote control is off.</li></ul><a href="./">Try again</a>`,
+  vi: `<h1>Không nối được tới máy tính</h1><p>Do một trong các lý do sau:</p><ul><li>Tailscale trên điện thoại này đang tắt.</li><li>Máy tính đang tắt, đang ngủ hoặc mất mạng.</li><li>5ilence đã đóng, hoặc Remote control đang tắt.</li></ul><a href="./">Thử lại</a>`,
 };
 const UNREACHABLE = `<!doctype html><html lang="${LANG}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>5ilence</title>
 <style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:26rem;margin:20vh auto 0;padding:0 24px}a{display:inline-block;margin-top:8px;padding:10px 16px;border:1px solid;border-radius:10px;color:inherit;text-decoration:none}</style>

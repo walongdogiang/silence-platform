@@ -4,7 +4,7 @@ import type { RemoteClient } from "./client";
 import { type Lang, LANGS, setLang, t, useLang } from "./i18n";
 import { type Look, look, onPhoneLook, setLook } from "./look";
 import { NoticesCard, type NoticesState } from "./NoticesCard";
-import { tellWorker } from "./notices";
+import { phoneFacts, tellWorker } from "./notices";
 
 export function Settings({ client, notices, mayWrite, mayApprove, onUnpair }: { client: RemoteClient; notices: NoticesState; mayWrite: boolean; mayApprove: boolean; onUnpair: () => void }) {
   const [now, setNow] = useState<Look>(look);
@@ -53,6 +53,14 @@ export function Settings({ client, notices, mayWrite, mayApprove, onUnpair }: { 
         </dl>
         <p className="muted small">{t("set.where")}</p>
       </details>
+      {phoneFacts().ios && (
+        <details className="more">
+          <summary>
+            <span>{t("set.vpn")}</span>
+          </summary>
+          <p>{t("set.vpnHow")}</p>
+        </details>
+      )}
       <Unpair onUnpair={onUnpair} />
     </main>
   );

@@ -4,7 +4,9 @@
 import { writeSync } from "node:fs";
 import { createCoreWithSessions } from "../core.js";
 import { portTransport, type PortLike } from "../api/transport.js";
+import { TailscaleCli } from "../api/tailscale.js";
 import { fakeAiSessions } from "../testing/fakeClaude.js";
+import { FakeTailscale } from "../testing/fakeTailscale.js";
 import { Vault } from "../accounts/vault.js";
 import { StopTimes } from "./stopTimes.js";
 
@@ -39,6 +41,11 @@ const fakeAi = process.env.SILENCE_E2E_FAKE_AI === "1";
 const remoteWebDir = process.env.SILENCE_REMOTE_WEB || undefined;
 // Tests only: another port for the remote channel, so an e2e run does not collide with the user's Studio.
 const remotePort = Number(process.env.SILENCE_REMOTE_PORT) || undefined;
+// Tailscale has one setting for the whole computer, so only the user's own Studio may touch it (T-345): the real AI, the default
+// data folder, the usual port. Tests get a scripted one when they ask for it.
+const fakeNet = process.env.SILENCE_E2E_TAILSCALE;
+const ownStudio = !fakeAi && !process.env.SILENCE_CORE_DATA && !remotePort && process.env.SILENCE_TAILSCALE !== "off";
+const tailscale = fakeAi ? (fakeNet ? new FakeTailscale(fakeNet) : undefined) : ownStudio ? new TailscaleCli() : undefined;
 // Key of the saved accounts (T-227): Studio main posts it before `connect`; never in the environment,
 // which the CLIs inherit.
 const vault = new Vault();
@@ -48,6 +55,7 @@ const { server, sessions, jobs } = createCoreWithSessions({
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
   ...(remoteWebDir ? { remoteWebDir } : {}),
   ...(remotePort ? { remotePort } : {}),
+  ...(tailscale ? { tailscale } : {}),
 });
 
 parentPort.on("message", (e) => {

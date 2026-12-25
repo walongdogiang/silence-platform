@@ -19,6 +19,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { ChatSection } from "./ChatSection";
 import { DataSection } from "./DataSection";
 import { NotificationsSection } from "./NotificationsSection";
+import type { Remote } from "../RemotePanel";
 import { PhoneSection } from "./PhoneSection";
 import { ProfileSection } from "./ProfileSection";
 import { GeneralSection } from "./GeneralSection";
@@ -61,6 +62,8 @@ export function SettingsDialog(props: {
   coreOn: boolean;
   bypassEnabled: boolean;
   onBypassEnabled: (on: boolean) => void;
+  /** Settings → Phone shows the title bar's Remote control panel too (T-345). */
+  remote: Remote;
   /** A CLI now runs on another account (T-227.2): its quota mark is stale. */
   onAccountSwitched: (cli: CliId) => void;
 }) {
@@ -235,7 +238,7 @@ export function SettingsDialog(props: {
                 {section === "notifications" ? (
                   <NotificationsSection prefs={props.prefs} onPrefs={props.onPrefs} />
                 ) : null}
-                {section === "phone" ? <PhoneSection workspace={props.workspace} /> : null}
+                {section === "phone" ? <PhoneSection workspace={props.workspace} remote={props.remote} /> : null}
                 {section === "permissions" ? (
                   <PermissionsSection
                     workspace={props.workspace}

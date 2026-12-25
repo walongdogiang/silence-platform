@@ -17,6 +17,7 @@ import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
+import type { Tailscale } from "./api/tailscale.js";
 import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult, type PrDetachResult } from "./github/prs.js";
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
@@ -50,7 +51,9 @@ export interface CoreOptions {
    * Remote clients over WebSocket (T-014). Default: started from `remote.json` only in the real Studio core
    * (`host === "electron-utility"`), so tests and fake-AI runs never open a port. `{ port }` starts it (tests: 0).
    */
-  remote?: false | { port?: number; heartbeatMs?: number };
+  remote?: false | { port?: number; heartbeatMs?: number; netTimes?: { soonMs?: number; laterMs?: number; patienceMs?: number } };
+  /** Tailscale for the phone (T-345). Only the user's own Studio passes the real one (`host/utility.ts`); none by default. */
+  tailscale?: Tailscale;
   /** Folder of the phone web app the remote port serves (T-015.2); Studio passes `SILENCE_REMOTE_WEB`. */
   remoteWebDir?: string;
   /** `gh` for the PR book (T-101); tests pass a fake so no test calls GitHub. */
@@ -625,12 +628,32 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     dataDir,
     ...(opts.remoteWebDir ? { webDir: opts.remoteWebDir } : {}),
     ...(opts.remotePort && !opts.remote ? { port: opts.remotePort } : {}),
-    ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}) } : {}),
+    ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}), ...(opts.remote.netTimes ? { netTimes: opts.remote.netTimes } : {}) } : {}),
+    ...(opts.tailscale ? { tailscale: opts.tailscale } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
     // One phone (T-327.8): the notices of the one before end with its key.
     onPhoneGone: () => push.forget().catch((e: Error) => console.error(`[core] push: ${e.message}`)),
     onPaired: () => remoteAudit("pair", ""),
+    onChange: () => void tellRemote(),
   });
+  const remoteView = async () => {
+    const summary = await push.summary();
+    return { ...remote.status(), push: summary }; // the status last: it is the one of this moment
+  };
+  /** Studio, once it asked for `remote.status`. */
+  const remoteWatchers = new Set<(method: string, params?: unknown) => void>();
+  async function tellRemote(): Promise<void> {
+    if (!remoteWatchers.size) return;
+    const view = await remoteView().catch(() => null);
+    if (!view) return;
+    for (const w of remoteWatchers) {
+      try {
+        w("remote.changed", view);
+      } catch {
+        remoteWatchers.delete(w);
+      }
+    }
+  }
   function remoteAudit(method: string, session: unknown, more: Record<string, unknown> = {}): void {
     void audit.append({ session: typeof session === "string" ? session : "", kind: "remote", detail: { method, ...more } }).catch(() => undefined);
   }
@@ -639,18 +662,30 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   };
   server.register("remote.status", async (_p, ctx) => {
     localOnly(ctx);
-    return { ...remote.status(), push: await push.summary() };
+    remoteWatchers.add(ctx.notify);
+    remote.look();
+    return remoteView();
   });
   server.register("remote.set", async (p, ctx) => {
     localOnly(ctx);
     const q = params(p);
-    const res = await remote.set({
+    await remote.set({
       ...(typeof q.enabled === "boolean" ? { enabled: q.enabled } : {}),
-      ...(q.new_code === true ? { newCode: true } : {}),
+      ...(typeof q.pairing === "boolean" ? { pairing: q.pairing } : {}),
       ...(q.unpair === true ? { unpair: true } : {}),
+      ...(q.connect === true ? { connect: true } : {}),
     });
+    if (q.open_tailscale === true) remote.openTailscale();
     if (q.unpair === true) remoteAudit("unpair", "");
-    return { ...res, push: await push.summary() };
+    return remoteView();
+  });
+  // Allow or Deny for the phone that asks to be paired: never by a phone.
+  server.register("remote.answer", async (p, ctx) => {
+    localOnly(ctx);
+    const { id, allow } = params(p);
+    if (typeof allow !== "boolean") throw new RpcFailure(ErrorCodes.InvalidParams, "allow must be true or false");
+    const answered = await remote.answer(text(id, "id"), allow);
+    return { ...(await remoteView()), answered };
   });
   // What the phone may do beyond looking (T-280.7).
   server.register("phone.settings", (_p, ctx) => {

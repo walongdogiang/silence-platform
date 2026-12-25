@@ -274,8 +274,11 @@ input {
 .pair .err {
   color: var(--err);
 }
-.pair .copied {
-  overflow-wrap: anywhere;
+.pair .number {
+  font-size: 72px;
+  line-height: 1.1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .app {
   display: flex;

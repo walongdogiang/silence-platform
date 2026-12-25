@@ -68,7 +68,9 @@ import { normalizeEffort, type Effort } from "./effort";
 import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
 import { forkPick, needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
+import { useRemote } from "./components/RemotePanel";
 import { TitleBar } from "./components/TitleBar";
+import { askText } from "./remote";
 import {
   briefFromNarrations,
   briefFromThinkingBody,
@@ -501,6 +503,23 @@ export function App() {
   const jobs = useJobs(coreOn, (job) => {
     const np = prefsRef.current;
     if (np.notifyDone || np.flashTaskbar) void window.silence.notifyDone?.(t("jobs.notify", { title: job.title }), { notify: np.notifyDone, flash: np.flashTaskbar }).catch(() => undefined);
+  });
+  const [remoteOpen, setRemoteOpen] = useState(false);
+  /** It opened by itself, for a phone that asks: then it goes with the question, unless the user has used it. */
+  const remoteAuto = useRef(false);
+  const remote = useRemote(coreOn, (asking) => {
+    if (!asking) {
+      if (remoteAuto.current) setRemoteOpen(false);
+      remoteAuto.current = false;
+      return;
+    }
+    // Settings → Phone shows the same panel.
+    if (!remoteOpen && !document.querySelector(".set-dialog .remote")) {
+      remoteAuto.current = true;
+      setRemoteOpen(true);
+    }
+    const np = prefsRef.current;
+    if (np.notifyPermission || np.flashTaskbar) void window.silence.notifyPermission?.(askText(asking.device, t), { notify: np.notifyPermission, flash: np.flashTaskbar }).catch(() => undefined);
   });
   /** Claude desktop / terminal sessions for the history panel, and the one open read-only. */
   const [externalItems, setExternalItems] = useState<ExternalItem[]>([]);
@@ -3065,6 +3084,7 @@ export function App() {
               }
             : undefined
         }
+        remote={coreOn ? { remote, open: remoteOpen, onOpen: setRemoteOpen, onUse: () => (remoteAuto.current = false) } : undefined}
         metrics={
           coreOn
             ? {
@@ -3271,6 +3291,7 @@ export function App() {
           coreOn={coreOn}
           bypassEnabled={bypassEnabled}
           onBypassEnabled={changeBypassEnabled}
+          remote={remote}
         />
       ) : null}
     </div>

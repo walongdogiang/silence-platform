@@ -4,6 +4,7 @@ import { TextContext } from "../renderer/i18n";
 import { Chat } from "./Chat";
 import { type ChatItem, chatName } from "./chatState";
 import { type ConnState, RemoteClient } from "./client";
+import { Connect } from "./Connect";
 import { clearDrafts } from "./drafts";
 import { Home, type HomeKept } from "./Home";
 import type { Unsent } from "./NewChat";
@@ -12,19 +13,11 @@ import { studioT, t, useLang } from "./i18n";
 import { JobForm } from "./JobForm";
 import { JobScreen, lastEnded, listJobs } from "./Jobs";
 import { useNotices } from "./NoticesCard";
-import { phoneFacts, turnOff } from "./notices";
-import { dropOldToken, forgetKey, keepCode, loadKey, mayConnect, pair, type PairRefusal, parseCode, pendingCode, rpcUrl, wasRefused } from "./pairing";
+import { turnOff } from "./notices";
+import { dropOld, forgetKey, loadKey, mayConnect, rpcUrl } from "./pairing";
 import { Settings } from "./Settings";
 
 const store = window.localStorage;
-
-/** The code of the pairing link, kept and wiped from the address bar at once; else one that was not answered. */
-function takeCode(): string | null {
-  const code = location.hash ? parseCode(location.hash) : null;
-  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  if (code) keepCode(store, code);
-  return pendingCode(store)?.code ?? null;
-}
 
 /** A notice opens the app here (`public/sw.js`). */
 const JOBS_HASH = "#jobs";
@@ -41,16 +34,14 @@ export function App() {
 
 function Pages() {
   /** Grows with every tap on a notice: open the job it was about. */
-  const [jump, setJump] = useState(() => (location.hash === JOBS_HASH ? 1 : 0)); // before the line below wipes the hash
-  /** To be traded for a key. The phone may have one already: that stays until the computer took the new one. */
-  const [code, setCode] = useState<string | null>(takeCode);
-  const [key, setKey] = useState<string | null>(() => (dropOldToken(store), loadKey(store)));
-  // A pairing link opened in a tab that already shows the app changes only the fragment: no reload.
+  const [jump, setJump] = useState(() => (location.hash === JOBS_HASH ? 1 : 0));
+  const [key, setKey] = useState<string | null>(() => (dropOld(store), loadKey(store)));
   useEffect(() => {
+    const wipe = () => location.hash && history.replaceState(null, "", location.pathname + location.search);
+    wipe();
     const onHash = () => {
       if (location.hash === JOBS_HASH) setJump((n) => n + 1);
-      if (parseCode(location.hash)) setCode(takeCode());
-      else history.replaceState(null, "", location.pathname + location.search);
+      wipe();
     };
     // The app was open already when the notice was tapped.
     const onNotice = (e: MessageEvent) => {
@@ -68,109 +59,11 @@ function Pages() {
       // Refused (another phone was paired): what the user typed stays for the next pairing.
       if (!refused) clearDrafts(store);
       setKey(forgetKey(store, key!, refused));
-      setCode(pendingCode(store)?.code ?? null);
     },
     [key],
   );
-  if (code || !key) return <Pairing key={code} code={code} onPaired={(k) => (setCode(null), setKey(k))} onBack={key ? () => setCode(null) : undefined} />;
+  if (!key) return <Connect onPaired={setKey} />;
   return <Connected key={key} phoneKey={key} jump={jump} onUnpair={onUnpair} />;
-}
-
-/** Comes from the computer, which may be out of reach (T-309): then its place stays empty, not a broken picture. */
-const Logo = ({ size }: { size: number }) => <img src="icon-192.png" alt="" width={size} height={size} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />;
-
-const NO = { expired: "pair.expired", used: "pair.used", unknown: "pair.unknown" } as const satisfies Record<PairRefusal, string>;
-
-/** `code`: from a link. It is used at once, except in an iPhone's browser: there the app on the home screen needs it, which shares nothing with this page. */
-function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (key: string) => void; onBack?: () => void }) {
-  const inBrowser = useMemo(() => ((f) => f.ios && !f.standalone)(phoneFacts()), []);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(() => (!code && wasRefused(store) ? t("pair.refused") : ""));
-  const [steps, setSteps] = useState(() => inBrowser && code !== null && (pendingCode(store)?.left ?? 0) > 0);
-  const [copied, setCopied] = useState("");
-
-  const go = async (c: string) => {
-    setSteps(false);
-    setBusy(true);
-    setError("");
-    try {
-      const r = await pair(store, c);
-      if ("key" in r) return onPaired(r.key);
-      setText("");
-      setError(t(NO[r.refused]) + (r.refused === "used" && inBrowser ? ` ${t("pair.usedHome")}` : ""));
-    } catch {
-      setText(c);
-      setError(t("pair.noAnswer"));
-    }
-    setBusy(false);
-  };
-  useEffect(() => {
-    if (code && !steps) void go(code);
-  }, []); // once for each code: `key` makes this component anew
-
-  if (steps && code)
-    return (
-      <main className="pair">
-        <Logo size={72} />
-        <h1>{t("pair.title")}</h1>
-        <p>{t("pair.iphone")}</p>
-        <ol>
-          <li>{t("pair.step1")}</li>
-          <li>{t("pair.step2")}</li>
-          <li>{t("pair.step3")}</li>
-        </ol>
-        <div className="actions">
-          <button
-            className="primary"
-            onClick={() =>
-              void Promise.resolve()
-                .then(() => navigator.clipboard.writeText(code))
-                .then(
-                  () => setCopied(t("pair.copied")),
-                  () => setCopied(t("pair.copyFailed", { code })),
-                )
-            }
-          >
-            {t("pair.copy")}
-          </button>
-          <button onClick={() => void go(code)}>{t("pair.here")}</button>
-          {onBack && <button onClick={onBack}>{t("back")}</button>}
-        </div>
-        {copied && (
-          <p className="copied" role="status">
-            {copied}
-          </p>
-        )}
-      </main>
-    );
-  return (
-    <main className="pair">
-      <Logo size={72} />
-      <h1>{t("pair.title")}</h1>
-      <p>{t("pair.how")}</p>
-      <textarea value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder={t("pair.field")} rows={3} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-      {error && (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="actions">
-        <button
-          className="primary"
-          disabled={busy}
-          onClick={() => {
-            const c = parseCode(text);
-            if (!c) return setError(t("pair.notCode"));
-            void go(c);
-          }}
-        >
-          {t(busy ? "pair.doing" : "pair.do")}
-        </button>
-        {onBack && <button onClick={onBack}>{t("back")}</button>}
-      </div>
-    </main>
-  );
 }
 
 type Open = { kind: "chat"; chat: ChatItem; unsent?: Unsent } | { kind: "job"; id: string } | { kind: "new"; goal: string } | { kind: "settings" };
