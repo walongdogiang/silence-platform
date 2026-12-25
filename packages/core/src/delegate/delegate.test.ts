@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { CliNotFoundError, type Backend, type BackendHooks, type Decision, type StartOptions, type ToolCall } from "../backends/types.js";
+import { CliNotFoundError, OutOfQuota, type Backend, type BackendHooks, type Decision, type StartOptions, type ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
@@ -347,6 +347,16 @@ describe("delegate in a chat", () => {
     expect((await t2.tool.run({ goal: "r", cli: "codex" })).isError).toBe(true);
     expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining(`Codex is out of quota until ${new Date(resets).toISOString()}`) });
     expect(outOfQuota.started).toHaveLength(1);
+  });
+
+  it("out of quota already when it starts (T-347): the next call is refused with the reset time", async () => {
+    const resets = Date.now() + 3_600_000;
+    let starts = 0;
+    const agy: Backend = { info: { id: "agy", version: "0", capabilities: {} as never }, start: async () => { starts += 1; throw new OutOfQuota("Individual quota reached.", resets); } };
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { agy });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("out of quota") });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining(`agy is out of quota until ${new Date(resets).toISOString()}`) });
+    expect(starts).toBe(1);
   });
 });
 

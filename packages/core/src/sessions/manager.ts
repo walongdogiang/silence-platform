@@ -9,7 +9,7 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
-import { CannotResume } from "../backends/types.js";
+import { CannotResume, OutOfQuota } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
@@ -880,11 +880,26 @@ export class SessionManager {
       // Windows and Node say ENOENT for a missing working folder too: then the CLI is not what is missing.
       return existsSync(s.cwd) ? { code: "backend_not_found", retryable: false, detail, cli } : undefined;
     }
+    if (e instanceof OutOfQuota) return { code: "quota_exhausted", retryable: false, detail, cli };
     // Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in.
     if (cli === "agy" && /\bauthentication required\b/i.test(detail)) {
       return { code: "auth_required", retryable: false, detail: agyLoginHint(path.join(this.o.chats.dataDir, "agy")), cli };
     }
     return undefined;
+  }
+
+  /** Ends a turn whose AI could not start. */
+  private failStart(s: Session, cli: string, e: unknown, error: ErrorInfo | undefined): void {
+    if (e instanceof OutOfQuota) this.spent(s, cli, e);
+    this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
+    this.finishTurn(s, e instanceof OutOfQuota ? "quota" : "error");
+  }
+
+  /** `cli` could not start for its quota (T-347): the same report as one in a turn. */
+  private spent(s: Session, cli: string, { resetsAt }: OutOfQuota): void {
+    const ev = { type: "quota" as const, status: "exhausted" as const, ...(resetsAt !== undefined ? { resetsAt } : {}) };
+    this.noteQuota(cli, ev);
+    this.emit(s, quotaEvent(cli, ev));
   }
 
   /** Backend session id of a live chat; read from the event log when no `ready` came this run yet. */
@@ -1492,10 +1507,7 @@ export class SessionManager {
       const error = this.startError(s, cli, e);
       // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
       // An AI that is missing or signed out ends the turn the same way: a rejected RPC carries no code (T-253).
-      if (remote || error) {
-        this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
-        this.finishTurn(s, "error");
-      }
+      if (remote || error) this.failStart(s, cli, e, error);
       // The phone keeps the text and shows the reason of a refused call; a failed start is not in its `session.history`.
       if (remote || !error) throw e;
     }
@@ -1513,11 +1525,7 @@ export class SessionManager {
       const next = this.queue.shift()!;
       next.s.queued = false;
       this.emit(next.s, { type: "trace", event: "dequeued", detail: {} });
-      void next.start().catch((e) => {
-        const error = this.startError(next.s, next.cli, e);
-        this.emit(next.s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
-        this.finishTurn(next.s, "error");
-      });
+      void next.start().catch((e) => this.failStart(next.s, next.cli, e, this.startError(next.s, next.cli, e)));
     }
   }
 
@@ -2015,8 +2023,8 @@ export class SessionManager {
         s.handle = await this.startHandle(s, resume);
         resumed = true;
       } catch (e) {
-        // Signed out: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
-        if (this.startError(s, s.backend, e)?.code === "auth_required") throw e;
+        // Signed out or out of quota: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
+        if (e instanceof OutOfQuota || this.startError(s, s.backend, e)?.code === "auth_required") throw e;
         console.warn(`[core] resume ${s.backend}: ${whyFailed(e)}`);
       }
     }
@@ -3317,6 +3325,10 @@ export class SessionManager {
           const err = e instanceof Error ? e : new Error(String(e));
           // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173); agy signed out refuses to
           // open a session (T-270).
+          if (err instanceof OutOfQuota) {
+            this.spent(s, o.cli, err);
+            return end(new Error(SIDE_QUOTA));
+          }
           const known = this.startError(s, o.cli, err);
           end(known?.code === "auth_required" ? new SideFailure("login", known.detail) : (err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
         });
@@ -3965,6 +3977,8 @@ export class SessionManager {
         const stop = s.quotaOut && ev.stop === "error" ? "quota" : ev.stop;
         // This CLI just ran a turn: installed and logged in after all (T-173).
         if (stop === "completed") this.unready.delete(s.backend);
+        // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
+        if (stop === "completed" && !s.quotaOut) this.quotaUntil.delete(s.backend);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${cliName(s.backend)} usage limit reached`;

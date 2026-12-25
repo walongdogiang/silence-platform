@@ -7,6 +7,8 @@ export interface AgyFailure {
   code: BackendErrorCode;
   message: string;
   outage?: "network" | "overloaded";
+  /** When a limit resets (ms), if agy says. */
+  resetsAt?: number;
 }
 
 const KINDS: Array<[RegExp, Pick<AgyFailure, "code" | "outage">]> = [
@@ -17,24 +19,38 @@ const KINDS: Array<[RegExp, Pick<AgyFailure, "code" | "outage">]> = [
   [/\b50[0-4]\b|\b529\b|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded|capacity|Status: INTERNAL/i, { code: "overloaded", outage: "overloaded" }],
 ];
 
-export function failureOf(words: string): AgyFailure {
-  const kind = KINDS.find(([re]) => re.test(words))?.[1] ?? { code: "api_error" as const };
-  return { ...kind, message: words.trim().slice(0, 1000) };
+/** `Resets in 139h54m23s.`, `Your quota will reset after 2h10m0s.` */
+function resetIn(words: string): number | undefined {
+  const m = /\bresets? (?:in|after) (?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)(?:\.\d+)?s)?(?![\w])/i.exec(words);
+  if (!m) return undefined;
+  const [d, h, min, sec] = m.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number];
+  return (((d * 24 + h) * 60 + min) * 60 + sec) * 1000 || undefined;
 }
+
+export function failureOf(words: string, now = Date.now()): AgyFailure {
+  const kind = KINDS.find(([re]) => re.test(words))?.[1] ?? { code: "api_error" as const };
+  const wait = kind.code === "quota_exhausted" ? resetIn(words) : undefined;
+  return { ...kind, message: words.trim().slice(0, 1000), ...(wait !== undefined ? { resetsAt: now + wait } : {}) };
+}
+
+/**
+ * agy's own reports, each the last thing of an answer: a failed call to its API, and the account's own limit (T-347: one line and
+ * nothing else, `⚠ Individual quota reached. … Resets in 139h54m23s.`, seen on 1.6.0 on 2026-12-26).
+ */
+const REPORTS = ["⚠ agent executor error: ", "⚠ Individual quota reached."];
+const REPORT = /(?:^|\n)[ \t]*⚠ (?:agent executor error: ([\s\S]+)|(Individual quota reached\.[^\n]*)\s*)$/;
 
 /** The end of an answer that is agy's own report of a failure, and the text before it. */
 export function splitFailure(answer: string): { text: string; failure?: AgyFailure } {
-  const m = /(?:^|\n)[ \t]*⚠ agent executor error: ([\s\S]+)$/.exec(answer);
-  return m ? { text: answer.slice(0, m.index), failure: failureOf(m[1]!) } : { text: answer };
+  const m = REPORT.exec(answer);
+  return m ? { text: answer.slice(0, m.index), failure: failureOf((m[1] ?? m[2])!) } : { text: answer };
 }
-
-const REPORT = "⚠ agent executor error: ";
 
 /** How much of a growing answer can be shown: a last line that is, or can still become, agy's report of a failure waits. */
 export function shownLength(answer: string): number {
-  const at = answer.search(/(?:^|\n)[ \t]*⚠ agent executor error: /);
+  const at = answer.search(REPORT);
   if (at >= 0) return at;
   const line = answer.lastIndexOf("\n") + 1;
   const last = answer.slice(line).trimStart();
-  return last && REPORT.startsWith(last) ? line : answer.length;
+  return last && REPORTS.some((r) => r.startsWith(last)) ? line : answer.length;
 }
