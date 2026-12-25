@@ -105,9 +105,6 @@ export function NoticesCard({ client, token, notices, folded }: { client: Remote
         <>
           <p>On for this phone. No notice can come while the computer is off or 5ilence is closed, so silence does not mean that a job is still running.</p>
           <div className="actions">
-            <button disabled={busy} onClick={() => run(turnOff(call).then(() => "off" as const))}>
-              Turn off
-            </button>
             <button
               disabled={busy}
               onClick={() =>
@@ -121,6 +118,9 @@ export function NoticesCard({ client, token, notices, folded }: { client: Remote
               }
             >
               Send a test
+            </button>
+            <button disabled={busy} onClick={() => run(turnOff(call).then(() => "off" as const))}>
+              Turn off
             </button>
           </div>
         </>

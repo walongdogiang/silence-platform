@@ -7,7 +7,7 @@ import { CRITERION_MAX, GOAL_MAX, JOB_CLIS, jobAi, MAX_CRITERIA } from "../rende
 import { DEFAULT_LANG, translator } from "../renderer/i18n";
 import { nextLabel } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
-import { dropDraft, type JobDraft, loadDraft, newRequestId, RESEND_MS, saveDraft } from "./drafts";
+import { dropDraft, type JobDraft, loadDraft, newRequestId, RESEND_MS, saveDraft, withGoal } from "./drafts";
 import { errorText, isLost, problemText } from "./jobErrors";
 import { usePoll } from "./Jobs";
 import type { PhoneJobCheck, PhoneJobStart, PhoneProject } from "./jobTypes";
@@ -16,14 +16,15 @@ const t = translator(DEFAULT_LANG);
 const store = window.localStorage;
 const LAST = "silence.remote.project";
 
-export function JobForm({ client, conn, onJob }: { client: RemoteClient; conn: ConnState; onJob: (id: string) => void }) {
+/** `goal`: typed on the home screen. */
+export function JobForm({ client, conn, goal, onJob }: { client: RemoteClient; conn: ConnState; goal: string; onJob: (id: string) => void }) {
   const load = useCallback(() => client.call<{ projects: PhoneProject[] }>("job.projects"), [client]);
   // Asked again while there is none: the user may be allowing one in Studio right now.
   const { data, error, reload } = usePoll(load, conn === "open", (d) => d.projects.length === 0);
   const [picked, setPicked] = useState(() => store.getItem(LAST) ?? "");
   if (!data)
     return (
-      <main className="list job">
+      <main className="page job">
         {error ? (
           <p className="err" role="alert">
             {error} <button onClick={reload}>{t("jobs.retry")}</button>
@@ -36,7 +37,7 @@ export function JobForm({ client, conn, onJob }: { client: RemoteClient; conn: C
   const project = data.projects.find((p) => p.id === picked) ?? data.projects[0];
   if (!project)
     return (
-      <main className="list job">
+      <main className="page job">
         <section className="card">
           <h3>No project is allowed yet</h3>
           <p>On the computer, open the project in Studio, then Settings, Phone, and choose Allow under Jobs from the phone.</p>
@@ -44,7 +45,7 @@ export function JobForm({ client, conn, onJob }: { client: RemoteClient; conn: C
       </main>
     );
   return (
-    <main className="list job">
+    <main className="page job">
       <label className="field">
         <span>{t("jobs.form.project")}</span>
         {data.projects.length > 1 ? (
@@ -65,13 +66,13 @@ export function JobForm({ client, conn, onJob }: { client: RemoteClient; conn: C
           <strong>{project.name}</strong>
         )}
       </label>
-      <Form key={project.id} client={client} conn={conn} project={project} onJob={onJob} />
+      <Form key={project.id} client={client} conn={conn} project={project} typed={goal} onJob={onJob} />
     </main>
   );
 }
 
-function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: ConnState; project: PhoneProject; onJob: (id: string) => void }) {
-  const [d, setD] = useState<JobDraft>(() => loadDraft(store, project.id));
+function Form({ client, conn, project, typed, onJob }: { client: RemoteClient; conn: ConnState; project: PhoneProject; typed: string; onJob: (id: string) => void }) {
+  const [d, setD] = useState<JobDraft>(() => withGoal(loadDraft(store, project.id), typed));
   const [busy, setBusy] = useState<"" | "sending" | "lost">("");
   const [error, setError] = useState("");
   const here = useRef(true);
@@ -158,7 +159,7 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
         if (filled && !busy && check?.ready && conn === "open") start();
       }}
     >
-      {d.sent && !busy && <p className="card warn">This may not have been sent: the connection was lost. Look for it under Away jobs, or send it again below. It will not start twice.</p>}
+      {d.sent && !busy && <p className="card warn">This may not have been sent: the connection was lost. Look for it on the home screen, or send it again below. It will not start twice.</p>}
       <label className="field">
         <span>{t("jobs.form.ai")}</span>
         <select
