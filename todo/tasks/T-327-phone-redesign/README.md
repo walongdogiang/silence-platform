@@ -51,7 +51,7 @@ Từ điện thoại biết ngay chat nào cần mình, duyệt hoặc trả l�
 - [x] T-327.2 Giao diện mới: trang chính, khung chat, kết quả, cài đặt, sáng và tối, máy tính ngoại tuyến (gộp T-310) · [chi tiết](T-327.2-phone-ui.md)
 - [ ] T-327.3 Tiếng Việt và tiếng Anh cho app điện thoại
 - [x] T-327.4 Duyệt lệnh của chat thường từ điện thoại, thông báo khi chat chờ bạn (gộp T-016) · [chi tiết](T-327.4-phone-approve.md)
-- [ ] T-327.8 Mã ghép chỉ sống 10 phút: điện thoại đổi mã lấy khoá riêng, lõi chỉ lưu hash của khoá; làm ngay sau T-327.4
+- [x] T-327.8 Mã ghép chỉ sống 10 phút: điện thoại đổi mã lấy khoá riêng, lõi chỉ lưu hash của khoá; một điện thoại một lúc (PR 523; chưa thử trên iPhone thật)
 - [ ] T-327.5 Tạo chat mới và mở lại chat cũ từ điện thoại, Studio cũng thấy; ô ở đáy trang chính thành ô tạo chat
 - [ ] T-327.6 Nút +: gửi ảnh, lệnh nhanh; nhắn khi lượt đang chạy (lõi xếp hàng tin); dừng tất cả
 - [ ] T-327.7 Xem thay đổi của chat thường, duyệt thẻ sửa file, dòng "Nên xem" do máy tự dò, các bước AI đang làm (`3/5`; lõi đang bỏ nội dung `TodoWrite` ở `toolMap.ts`)

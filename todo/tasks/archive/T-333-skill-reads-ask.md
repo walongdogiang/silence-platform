@@ -2,7 +2,7 @@
 id: T-333
 title: Codex và agy mở skill mà không hỏi user mỗi lần
 type: feature
-status: todo
+status: done
 area: [core]
 size: M
 model: opus
@@ -18,7 +18,7 @@ updated: 2026-12-25
 - 🤖 **Cảnh báo:** Codex và agy mở skill bằng cách đọc file ngoài thư mục chat, nên lõi hỏi mỗi lần và thẻ không có "Luôn cho phép".
 - 🤖 **Đề xuất:** a) cho đọc tự do trong thư mục skill của chính AI đó, chỉ đọc, vẫn chặn tên bí mật (khuyến nghị); b) "Luôn cho phép" theo thư mục; c) giữ nguyên.
 - 👤 **Chọn:** đưa việc này vào `todo/` ("Bốn việc đầu"); phương án vẫn duyệt ở cổng.
-- Nguồn: nghiên cứu [T-330](archive/T-330-native-parity.md) · 2026-12-25
+- Nguồn: nghiên cứu [T-330](T-330-native-parity.md) · 2026-12-25
 
 ## Mục tiêu
 
@@ -43,5 +43,9 @@ AI dùng skill (có sẵn hoặc user cài) mà không dừng lại hỏi chỉ 
 
 ## Câu hỏi mở
 
-- [ ] User duyệt a hay b ở cổng.
-- [ ] Danh sách thư mục lấy từ đâu để repo không tự thêm được thư mục của mình.
+- [x] User duyệt a hay b ở cổng.
+- [x] Danh sách thư mục lấy từ đâu để repo không tự thêm được thư mục của mình.
+
+## Kết quả
+
+PR 525. User chọn phương án a. Danh sách thư mục cố định trong lõi (`risk/skills.ts::skillDirs`), repo không thêm được. Lệnh shell chỉ được đọc skill khi cả dòng khớp một mẫu hẹp (`plainlyReads`): ba vòng phản biện đều tìm ra cách lách qua chỗ shell tự tách lại chữ, nên bỏ cách vá từng ca. Tìm bằng biểu thức (`rg 'a|b'`), `sed`, `find` vẫn hỏi. Chưa mở skill thật bằng Codex hay agy trong app.
