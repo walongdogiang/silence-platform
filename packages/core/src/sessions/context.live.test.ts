@@ -39,6 +39,19 @@ describe.skipIf(!live.length)("session.context (live)", () => {
       expect(one.window).toBeGreaterThan(100_000);
       const filled = one.rows.filter((r: any) => r.kind === "used").reduce((n: number, r: any) => n + r.tokens, 0);
       expect(filled).toBe(one.used);
+
+      // T-344: the CLI compacts, says so, and the session goes on knowing what was said.
+      await turn("My word is banana. Write 300 words about apples.");
+      const before = await context();
+      const t0 = Date.now();
+      await client.call("session.compact", { session_id, cli });
+      const after = await context();
+      console.log(cli, "compacted in", Date.now() - t0, "ms:", before.used, "→", after.used, after.measured);
+      await turn("What is my word? Reply with just that word.");
+      const { records } = await client.call<{ records: any[] }>("session.history", { session_id });
+      const answers = records.filter((r) => r.type === "assistant");
+      expect(answers.at(-1).text).toMatch(/banana/i);
+      expect(records.filter((r) => r.type === "user")).toHaveLength(3);
     } finally {
       await client.call("session.close", { session_id }).catch(() => {});
     }

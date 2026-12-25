@@ -34,6 +34,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | `limits` | `maxTurns`, `maxBudgetUsd` (chi phí do client ước tính) |
 | `send` | đẩy `SDKUserMessage` vào hàng đợi input của `query` |
 | `interrupt` | `query.interrupt()` |
+| `compact` | gửi tin `/compact`; Claude báo `system/compact_boundary` rồi `result` (T-344) |
 | `setMode` | `agent` → `setPermissionMode('default')`; `plan` → `'plan'`; `ask` → giữ `'default'`, lõi trả `deny` cho mọi `write`/`edit`/`shell` có tác dụng phụ |
 | `setModel` | `query.setModel(model)` + `query.applyFlagSettings({ effortLevel })` (T-132; thiếu effort = `null`, mặc định của Claude Code); lúc start là option `effort` |
 | `close` | đang có lượt: `query.interrupt()` trước, chờ tối đa 2 giây (`CLOSE_INTERRUPT_MS`), rồi kết thúc iterable input và `query.close()`. Đóng thẳng thì trên Windows lệnh Claude đang chạy (và có khi cả `claude.exe`) sống tiếp (đo 2026-12-23, T-279). Studio thoát (`close({ quit: true })`): báo dừng cả khi rảnh, để lệnh nền dừng theo; đóng chat, quay lại hay đổi tài khoản thì không đụng lệnh nền |

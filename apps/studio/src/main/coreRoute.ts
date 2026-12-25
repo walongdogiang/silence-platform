@@ -57,6 +57,7 @@ const PASS = new Set([
   "session.answer",
   "session.archive",
   "session.close",
+  "session.compact",
   "session.context",
   "session.delete",
   "session.external",

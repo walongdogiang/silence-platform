@@ -47,6 +47,7 @@ function run(contextUsage: () => Promise<ContextSnapshot> = async () => SNAP, di
           o.sent.push(m.text);
         },
         interrupt: async () => {},
+        compact: async () => {},
         close: async () => {},
         ...(cli === "claude" ? { contextUsage } : {}),
       };

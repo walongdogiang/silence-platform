@@ -78,11 +78,18 @@ const FAKE_CONTEXT = {
   agents: [],
 };
 
+const FAKE_COMPACTED = {
+  ...FAKE_CONTEXT,
+  categories: FAKE_CONTEXT.categories.map((c) => (c.id === "messages" ? { ...c, tokens: 6000 } : c.id === "free_space" ? { ...c, tokens: 329_100 } : c)),
+  totalTokens: 37_900,
+};
+
 export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
   const input = prompt[Symbol.asyncIterator]();
   // Stop can arrive before the slow command starts waiting (the hook is still returning): remember it.
   let stopTurn: (() => void) | null = null;
   let stopped = false;
+  let compacted = false;
   let turns = 0;
   let calls = 0;
 
@@ -297,6 +304,14 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         text = replay;
         replay = null;
       }
+      if (text === "/compact") {
+        // Long enough to see "Compacting…"; Stop closes this process (T-344).
+        await new Promise((r) => setTimeout(r, 1500));
+        compacted = true;
+        yield { type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 207_900 } };
+        yield result("end_turn");
+        continue;
+      }
       yield* turn(text);
     }
   }
@@ -310,7 +325,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     setPermissionMode: async () => {},
     setModel: async () => {},
     applyFlagSettings: async () => {},
-    getContextUsage: async () => FAKE_CONTEXT,
+    getContextUsage: async () => (compacted ? FAKE_COMPACTED : FAKE_CONTEXT),
     supportedModels: async () => [{ value: "fake", displayName: "Fake", description: "Scripted test model" }],
   }) as unknown as Query;
 };

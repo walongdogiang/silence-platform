@@ -291,6 +291,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.rewind_undo", (p) => sessions.rewindUndo(p));
   server.register("session.rewind_state", (p) => sessions.rewindState(p));
   server.register("session.summarize", (p) => sessions.summarizeTurns(p));
+  server.register("session.compact", (p) => sessions.compact(p));
   server.register("review.feedback", (p) => sessions.reviewFeedback(p));
   server.register("review.stats", () => sessions.reviewStats());
   server.register("session.fork", (p, ctx) => sessions.fork(p, ctx));

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { contextPct, fmtTok, leftBeforeSummary, rowColor, rowLabel, rowPct, windowRows } from "../contextUsage";
 import { useT } from "../i18n";
 import type { CliId, ContextRow, ContextUsage } from "../types";
@@ -8,7 +8,17 @@ import type { CliId, ContextRow, ContextUsage } from "../types";
  * Body of the Context Usage panel (T-343): one block per AI that took a turn, never a sum (what they share is
  * in each of them). The AI the next message goes to comes first and open.
  */
-export function ContextPanel(props: { ais: ContextUsage[]; cli: CliId; clis: Array<{ id: CliId; name: string }> }) {
+export function ContextPanel(props: {
+  ais: ContextUsage[];
+  cli: CliId;
+  clis: Array<{ id: CliId; name: string }>;
+  /** The chat runs a turn or compacts; `compacting` = the latter. */
+  busy?: boolean;
+  compacting?: boolean;
+  /** Resolves with what to say beside the button once it has ended. */
+  onCompact?: () => Promise<string | undefined>;
+}) {
+  const [note, setNote] = useState<string>();
   const [open, setOpen] = useState<string>(props.cli);
   const mine = props.ais.find((a) => a.cli === props.cli) ?? { cli: props.cli, current: false, turn: 0, used: 0, window: 0, model: "", measured: false, rows: [] };
   const all = [mine, ...props.ais.filter((a) => a.cli !== props.cli && a.measured)];
@@ -16,13 +26,43 @@ export function ContextPanel(props: { ais: ContextUsage[]; cli: CliId; clis: Arr
   return (
     <>
       {all.map((a) => (
-        <AiContext key={a.cli} usage={a} name={nameOf(a.cli)} open={open === a.cli} onToggle={all.length > 1 ? () => setOpen((o) => (o === a.cli ? "" : a.cli)) : undefined} />
+        <AiContext key={a.cli} usage={a} name={nameOf(a.cli)} open={open === a.cli} onToggle={all.length > 1 ? () => setOpen((o) => (o === a.cli ? "" : a.cli)) : undefined}>
+          {/* Only the AI that holds the chat has its session open. */}
+          {a === mine && a.current && (a.measured || note) && props.onCompact ? (
+            <CompactRow
+              usage={a}
+              name={nameOf(a.cli)}
+              busy={props.busy}
+              compacting={props.compacting}
+              note={note}
+              onCompact={() => {
+                setNote(undefined);
+                void props.onCompact!().then(setNote);
+              }}
+            />
+          ) : null}
+        </AiContext>
       ))}
     </>
   );
 }
 
-function AiContext({ usage: u, name, open, onToggle }: { usage: ContextUsage; name: string; open: boolean; onToggle?: () => void }) {
+function CompactRow({ usage: u, name, busy, compacting, note, onCompact }: { usage: ContextUsage; name: string; busy?: boolean; compacting?: boolean; note?: string; onCompact: () => void }) {
+  const t = useT();
+  const cannot = u.can_compact === false;
+  return (
+    <div className="ctx-compact">
+      <button type="button" className="btn-light" disabled={cannot || busy} onClick={onCompact}>
+        {t(compacting ? "ctx.compacting" : "ctx.compact")}
+      </button>
+      <p className="ctx-report-note" role="status">
+        {note ?? t(cannot ? "ctx.compactCannot" : busy && !compacting ? "ctx.compactBusy" : "ctx.compactTip", { ai: name })}
+      </p>
+    </div>
+  );
+}
+
+function AiContext({ usage: u, name, open, onToggle, children }: { usage: ContextUsage; name: string; open: boolean; onToggle?: () => void; children?: ReactNode }) {
   const t = useT();
   const head = (
     <>
@@ -43,6 +83,7 @@ function AiContext({ usage: u, name, open, onToggle }: { usage: ContextUsage; na
         <div className="ctx-ai-head">{head}</div>
       )}
       {open ? <AiBody usage={u} name={name} /> : null}
+      {open ? children : null}
     </section>
   );
 }

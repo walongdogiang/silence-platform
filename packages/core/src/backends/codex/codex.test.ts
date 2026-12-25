@@ -304,6 +304,20 @@ describe("CodexBackend events", () => {
     ]);
   });
 
+  it("compact: a turn of its own that reports `compacted`, then the end (T-344)", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "go" });
+    srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "completed" } });
+    await tick();
+    events.length = 0;
+    await h.compact!();
+    expect(srv.sent("thread/compact/start").map((m) => m.params)).toEqual([{ threadId: "th1" }]);
+    srv.notify("item/completed", { threadId: "th1", turnId: "tu2", item: { type: "contextCompaction", id: "i1" } });
+    srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu2", status: "completed" } });
+    await tick();
+    expect(events.filter((e) => e.type !== "usage")).toMatchObject([{ type: "compacted", trigger: "manual" }, { type: "turn.end", stop: "completed" }]);
+  });
+
   it("revertTo cuts the thread before a turn with thread/revert (T-103.11)", async () => {
     const { h, srv } = await open();
     await h.revertTo!("tu7");

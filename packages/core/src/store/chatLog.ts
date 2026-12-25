@@ -64,6 +64,8 @@ export type ChatBody =
    * `base` = tokens of the CLI's own prompt and tools (`sessions/contextMeter.ts`); `rows` = Claude's categories.
    */
   | { type: "context"; turn: number; cli: string; used: number; window: number; model: string; base?: number; rows?: ContextRow[] }
+  /** The session of `cli` was compacted by that CLI itself (T-344) after turn `turn`: its earlier `context` is void, all but `base`. */
+  | { type: "compact"; turn: number; cli: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
   | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean }
@@ -252,7 +254,7 @@ export class ChatLog {
     const recs = await this.read(from);
     const cut = beforeTurn === undefined ? -1 : recs.findIndex((r) => r.type === "user" && r.turn >= beforeTurn);
     const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
-      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end", "summary", "taint"].includes(r.type),
+      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
     );
     let last = 0;
     for (const r of keep) {

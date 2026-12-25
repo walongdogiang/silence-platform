@@ -59,8 +59,11 @@ const HISTORY_MAX_RECORDS = 1000;
 const HISTORY_MAX_CHARS = 1024 * 1024;
 /** Outside transcripts read at once when building the metrics page. */
 const EXTERNAL_READ_CONCURRENCY = 8;
+/** How long an AI may take to compact its session (T-344). */
+const COMPACT_MS = 5 * 60_000;
 /** How long Claude may take to say how full its context is. */
 const CONTEXT_ASK_MS = 2000;
+const COMPACT_STOPPED = "stopped";
 
 /** `SessionEvent` of `packages/protocol` (subset the core emits). */
 export type ClientEvent =
@@ -312,6 +315,8 @@ interface Session {
   measured: Map<string, Measured>;
   /** Estimated size of the message that opened a new CLI session, until its first call was measured. */
   firstSent?: number;
+  /** The chat's CLI compacts its session (T-344): its events go here, not into the chat. `end` with an error = give up. */
+  compacting?: { ok: boolean; ended: boolean; error?: string; context?: Extract<BackendEvent, { type: "context" }>; end: (failed?: Error) => void };
   /** Claude is being asked how full it is, after its turn; ends within `CONTEXT_ASK_MS`. */
   measuring?: Promise<void>;
   turn: number;
@@ -565,6 +570,14 @@ export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" 
   if (x.customTitle?.trim()) return x.customTitle.trim();
   const summary = x.summary?.trim() ?? "";
   return summary && summary !== x.firstPrompt?.trim() ? summary : "";
+}
+
+/**
+ * The session `cli` is on now was compacted (T-344): where a turn of the chat is in its history can no longer be
+ * told, so a rewind or a fork from a message starts a new session with the kept turns, as in a chat of several AIs.
+ */
+function wasCompacted(records: ChatRecord[], cli: string): boolean {
+  return records.filter((r) => (r.type === "link" || r.type === "compact") && r.cli === cli).at(-1)?.type === "compact";
 }
 
 /**
@@ -835,6 +848,15 @@ export class SessionManager {
     this.track(this.o.audit.append({ session: s.id, kind: "repo_config", detail: { cli: "agy", hash: review.hash, items: review.items.length, loaded: false, by: ignore ? "user" : "unattended" } }));
   }
 
+  /** The repo config may have changed since the session started (the agent or a pull edited it). */
+  private async reviewConfig(s: Session, cli: string): Promise<void> {
+    if (!s.projectConfig) return;
+    const review = await scanRepoConfig(s.cwd, cli);
+    if (review.hash === s.configHash) return;
+    if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) throw reviewNeeded(review);
+    s.configHash = review.hash;
+  }
+
   /** Start (or restart, after a rewind) the backend session of `s`. */
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
     if (this.quitting) return Promise.reject(new Error("Studio is quitting"));
@@ -976,7 +998,7 @@ export class SessionManager {
    * `session.context` (T-032.4, T-343): how full the session of each AI of the chat is; the AI the chat is
    * with comes first, measured or not. Works for a chat not reopened yet (what `chat.jsonl` kept).
    */
-  async context(params: unknown): Promise<{ ais: Array<Omit<Measured, "base" | "rows"> & { cli: string; current: boolean; measured: boolean; rows: ContextRow[] }> }> {
+  async context(params: unknown): Promise<{ ais: Array<Omit<Measured, "base" | "rows"> & { cli: string; current: boolean; measured: boolean; rows: ContextRow[]; can_compact?: false }> }> {
     const id = obj(params).session_id;
     // A live chat is not made to wait for its writes: a running turn always has some.
     const s = typeof id === "string" ? this.sessions.get(id) : undefined;
@@ -998,7 +1020,7 @@ export class SessionManager {
     const none: Measured = { turn: 0, used: 0, window: 0, model: "" };
     const view = (cli: string, m: Measured | undefined) => {
       const { turn, used, window, model } = m ?? none;
-      return { cli, current: cli === current, turn, used, window, model, measured: m !== undefined, rows: m ? rowsOf(m) : [] };
+      return { cli, current: cli === current, turn, used, window, model, measured: m !== undefined, rows: m ? rowsOf(m) : [], ...(cli === s?.backend && (!s.handle.compact || s.handle.cannotCompact?.()) ? { can_compact: false as const } : {}) };
     };
     const others = [...all].filter(([cli]) => cli !== current).sort((a, b) => b[1].turn - a[1].turn);
     return { ais: [view(current, all.get(current)), ...others.map(([cli, m]) => view(cli, m))] };
@@ -1111,7 +1133,7 @@ export class SessionManager {
     const bid = await this.backendIdOf(s);
     // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
     // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
-    const multi = clisOf(records).size > 1;
+    const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend);
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
     const point = cut && bid && s.backend === "claude" && keep > 0 && !multi ? await this.cutFor(s, bid, cut, { keep, text: str(p.text) }) : null;
@@ -1141,7 +1163,7 @@ export class SessionManager {
       }
       if (bid && cut) {
         this.denyPending(s);
-        if (s.handle.revertTo && cut.keep > 0 && ref?.type === "turn_end" && ref.ref) {
+        if (s.handle.revertTo && !wasCompacted(records, s.backend) && cut.keep > 0 && ref?.type === "turn_end" && ref.ref) {
           await s.handle.revertTo(ref.ref);
         } else {
           await s.handle.close();
@@ -1287,6 +1309,124 @@ export class SessionManager {
   }
 
   /**
+   * `session.compact {session_id, cli}` (T-344): the chat's AI compacts its own session, as its `/compact` does.
+   * The chat keeps all its messages and gets no turn; the sessions of its other AIs are not touched.
+   */
+  async compact(params: unknown): Promise<{ ok: true }> {
+    const p = obj(params);
+    const s = this.get(p.session_id);
+    if (s.running || s.starting || s.queued || s.rewinding) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    if (str(p.cli) !== s.backend) throw new RpcFailure(ErrorCodes.InvalidRequest, `this chat is with ${s.backend} now`);
+    const nothing = () => new RpcFailure(ErrorCodes.InvalidRequest, "there is nothing to compact yet");
+    if (s.fresh) throw nothing();
+    s.starting = true;
+    s.aborted = false;
+    try {
+      // The repository's hooks run on a compaction too, so its config is checked as before a turn.
+      if (s.backend === "agy") await this.reviewAgy(s, false);
+      else await this.reviewConfig(s, s.backend);
+      s.running = true;
+    } finally {
+      s.starting = false;
+    }
+    const t0 = performance.now();
+    const cli = s.backend;
+    let failed: string | undefined;
+    try {
+      await s.closing?.catch(() => undefined);
+      await s.measuring;
+      if (this.stale(s) || s.handle.outdated?.()) await this.reopenStale(s);
+      else if (s.historyBroken) await this.resumeRepaired(s);
+      if (s.fresh) throw nothing();
+      const no = s.handle.compact ? s.handle.cannotCompact?.() : `${cli} cannot compact a chat`;
+      if (no) throw new RpcFailure(ErrorCodes.InvalidRequest, no);
+      const last = await this.runCompact(s);
+      const base = s.measured.get(cli)?.base;
+      s.measured.delete(cli);
+      const turn = this.turnOf(s);
+      await this.chatNow(s, { type: "compact", turn, cli });
+      const now = last ?? (await this.askContext(s));
+      if (now) {
+        const rows = "rows" in now ? now.rows.map(({ items: _items, ...row }) => row) : undefined;
+        const m: Measured = { turn, used: now.used, window: now.window, model: now.model, ...(base !== undefined ? { base } : {}), ...(rows ? { rows } : {}) };
+        s.measured.set(cli, m);
+        await this.chatNow(s, { type: "context", cli, ...m });
+      }
+      return { ok: true };
+    } catch (e) {
+      failed = e instanceof Error ? e.message : String(e);
+      throw e instanceof RpcFailure ? e : new RpcFailure(ErrorCodes.Internal, failed);
+    } finally {
+      s.running = false;
+      this.track(this.o.audit.append({ session: s.id, kind: "session.compact", detail: { cli, ok: failed === undefined, ms: Math.round(performance.now() - t0), ...(failed !== undefined ? { error: failed } : {}) } }));
+      this.pump();
+    }
+  }
+
+  /** The compaction itself; throws when it failed, was stopped or takes too long. Its last `context`, if any. */
+  private async runCompact(s: Session): Promise<Extract<BackendEvent, { type: "context" }> | undefined> {
+    let end!: (failed?: Error) => void;
+    const done = new Promise<Error | undefined>((r) => (end = r));
+    const c: NonNullable<Session["compacting"]> = { ok: false, ended: false, end };
+    if (s.aborted) throw new Error(COMPACT_STOPPED);
+    s.compacting = c;
+    const timer = setTimeout(() => end(new Error("the AI did not finish in 5 minutes")), COMPACT_MS);
+    try {
+      s.handle.compact!().catch((e: unknown) => end(e instanceof Error ? e : new Error(String(e))));
+      const failed = await done;
+      if (!failed) return c.context;
+      // Still at it, or in a state nobody knows: the next message resumes the session in a new process.
+      if (!c.ended) {
+        s.reopen = true;
+        await s.handle.close().catch(() => undefined);
+      }
+      throw failed;
+    } finally {
+      clearTimeout(timer);
+      s.compacting = undefined;
+    }
+  }
+
+  /** An event of a CLI that compacts; true = it is handled like any other as well. */
+  private compactEvent(s: Session, ev: BackendEvent): boolean {
+    const c = s.compacting!;
+    switch (ev.type) {
+      case "ready":
+      case "quota":
+      case "history.broken":
+      case "history.repaired":
+        return true;
+      case "compacted":
+        c.ok = true;
+        break;
+      case "context":
+        c.context = ev;
+        break;
+      case "message":
+        // Claude says in words why it did not ("Not enough messages to compact.").
+        if (ev.role === "assistant") c.error ??= assistantText(ev.content)?.slice(0, 300) || undefined;
+        break;
+      case "error":
+        if (ev.code === "auth_required") s.reopen = true;
+        c.error = ev.message;
+        break;
+      case "usage":
+        this.auditUsage(s, ev);
+        break;
+      case "turn.end":
+        c.ended = true;
+        c.end(c.ok ? undefined : new Error(c.error ?? "the AI ended without compacting"));
+        break;
+      default:
+    }
+    return false;
+  }
+
+  private auditUsage(s: Session, ev: Extract<BackendEvent, { type: "usage" }>): void {
+    this.track(this.o.audit.append({ session: s.id, kind: "usage", inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, usd: ev.usd, detail: { usdKind: ev.usdKind, cacheRead: ev.cacheRead, cacheWrite: ev.cacheWrite } }));
+  }
+
+  /**
    * `session.fork` (T-032.3): a new chat in the same folder that continues a copy of this chat's
    * Claude session (Claude `forkSession`), cut before `keep_user_turns` when given. `chat.jsonl` is
    * copied up to the cut (T-103.11; code rewind in the new chat covers only its own turns). The source is unchanged.
@@ -1298,7 +1438,7 @@ export class SessionManager {
     if (keep !== undefined && (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
     // A chat several CLIs answered (T-103.5): the copy starts a new session and gets the copied turns as context.
     const records = await this.chatRecords(s);
-    const multi = clisOf(records).size > 1;
+    const multi = clisOf(records).size > 1 || (keep !== undefined && wasCompacted(records, s.backend));
     const bid = multi ? undefined : await this.backendIdOf(s);
     let at: string | undefined;
     let copy = Boolean(bid);
@@ -1459,14 +1599,7 @@ export class SessionManager {
       s.userText = promptText(text, images.length);
       s.userImages = images;
       if (cli === "agy") await this.reviewAgy(s, p.repo_config === "ignore");
-      else if (s.projectConfig) {
-        // The repo config may have changed since the session started (the agent or a pull edited it).
-        const review = await scanRepoConfig(s.cwd, cli);
-        if (review.hash !== s.configHash) {
-          if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) throw reviewNeeded(review);
-          s.configHash = review.hash;
-        }
-      }
+      else await this.reviewConfig(s, cli);
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       // Count before marking this session as running, or it would take its own slot.
       full = this.activeCount() >= this.maxConcurrent;
@@ -2078,6 +2211,10 @@ export class SessionManager {
     }
     this.denyPending(s);
     s.aborted = true;
+    if (s.compacting) {
+      s.compacting.end(new Error(COMPACT_STOPPED));
+      return { ok: true };
+    }
     s.snapRelease?.();
     for (const c of s.children) void c.interrupt().catch(() => {});
     // Before the message is sent there is nothing to stop: `startTurn` sees `aborted` and does not send it.
@@ -2852,6 +2989,7 @@ export class SessionManager {
       return { action: "deny", reason };
     };
 
+    if (s.compacting) return deny("5ilence is compacting this conversation: no tools now.", "policy");
     // 0. After Stop, nothing more runs and no card is shown while the CLI winds down (T-110).
     if (s.aborted) {
       await this.record(s, call, v, level, "deny", "user", { stopped: true });
@@ -3831,6 +3969,7 @@ export class SessionManager {
 
   private onEvent(s: Session, ev: BackendEvent): void {
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
+    if (s.compacting && !this.compactEvent(s, ev)) return;
     if (ev.type === "context") return this.noteContext(s, ev);
     // The phone's rest of a message goes before the message is in the history, or it would show twice.
     if ((ev.type === "message" && ev.role === "assistant") || ev.type === "turn.end") this.endPhoneText(s);
@@ -3841,9 +3980,7 @@ export class SessionManager {
     if (ev.type === "ready" || ev.type === "quota") this.track(this.log(s, ev));
     if (ev.type === "history.broken") s.historyBroken = true;
     if (ev.type === "history.repaired") this.track(this.o.audit.append({ session: s.id, kind: "history_repaired", detail: { cli: s.backend, emptyText: ev.emptyText, images: ev.images } }));
-    if (ev.type === "usage") {
-      this.track(this.o.audit.append({ session: s.id, kind: "usage", inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, usd: ev.usd, detail: { usdKind: ev.usdKind, cacheRead: ev.cacheRead, cacheWrite: ev.cacheWrite } }));
-    }
+    if (ev.type === "usage") this.auditUsage(s, ev);
   }
 
   /** Turn a backend event belongs to: the open one, else (a message that comes between turns) the last an AI got. */
@@ -4105,6 +4242,7 @@ export class SessionManager {
     if (qi >= 0) this.queue.splice(qi, 1);
     this.denyPending(s);
     this.sessions.delete(s.id);
+    s.compacting?.end(new Error("the chat was closed"));
     for (const c of s.children) void c.close().catch(() => {});
     s.children.clear();
     void this.browser.close(s.id).catch(() => undefined);

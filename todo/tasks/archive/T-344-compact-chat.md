@@ -2,8 +2,8 @@
 id: T-344
 title: Nút "Nén phiên" trong bảng Context, cho cả ba AI
 type: feature
-status: todo
-phase: plan
+status: done
+phase: verify
 area: [core, studio]
 size: M
 model: opus
@@ -48,18 +48,25 @@ User chủ động nén phiên của AI đang giữ chat trước khi nó đầy
 
 ## Kế hoạch
 
-1. [ ] Ba adapter: `compact()`; agy giữ danh sách lệnh; Codex đọc mục `contextCompaction` — test adapter.
-2. [ ] `manager.ts` → `compact`, lọc sự kiện, Stop, đóng chat; `core.ts`, `coreRoute.ts`, protocol — `compact.test.ts`.
-3. [ ] Rewind và fork sau khi nén — `compact.test.ts`.
-4. [ ] Studio: nút, trạng thái, lỗi — vitest, e2e.
-5. [ ] Docs.
+1. [x] Ba adapter: `compact()`; agy giữ danh sách lệnh; Codex đọc mục `contextCompaction` — test adapter.
+2. [x] `manager.ts` → `compact`, lọc sự kiện, Stop, đóng chat; `core.ts`, `coreRoute.ts`, protocol — `compact.test.ts`.
+3. [x] Rewind và fork sau khi nén — `compact.test.ts`.
+4. [x] Studio: nút, trạng thái, lỗi — vitest, e2e.
+5. [x] Docs.
 
 ## Tiêu chí xong
 
-- [ ] Nén không sinh lượt, chữ hay kiểm chứng trong chat; lệnh công cụ bị từ chối — kiểm: `compact.test.ts`
-- [ ] Hỏng, hết giờ, Stop, đóng chat giữa chừng: chat gửi tiếp được, không treo — kiểm: `compact.test.ts`
-- [ ] Cấu hình repo đổi mà chưa duyệt thì không nén — kiểm: `compact.test.ts`
-- [ ] Rewind sau khi nén cho đúng các lượt còn giữ — kiểm: `compact.test.ts`
-- [ ] Nút: thường, đang nén, lỗi, đang chạy lượt, AI không nén được — kiểm: vitest Studio, e2e, ảnh chụp
-- [ ] Nén thật ở ba AI — kiểm: chạy tay test live
+- [x] Nén không sinh lượt, chữ hay kiểm chứng trong chat; lệnh công cụ bị từ chối — kiểm: `compact.test.ts` → 10 pass
+- [x] Hỏng, hết giờ, Stop, đóng chat giữa chừng: chat gửi tiếp được, không treo — kiểm: `compact.test.ts` → 10 pass
+- [x] Cấu hình repo đổi mà chưa duyệt thì không nén — kiểm: `compact.test.ts` → 10 pass
+- [x] Rewind sau khi nén cho đúng các lượt còn giữ — kiểm: `compact.test.ts` → 10 pass
+- [x] Nút: thường, đang nén, lỗi, đang chạy lượt, AI không nén được — kiểm: vitest Studio, e2e, ảnh chụp → vitest 5 pass, e2e `context.spec.ts` 2 pass, đã xem ảnh
+- [ ] Nén thật ở ba AI — kiểm: chạy tay test live → **chưa đạt đủ**: Claude và Codex pass (nén xong vẫn nhớ từ đã dặn); agy chưa chạy được vì hết hạn mức → T-346
 - [ ] Toàn bộ test lõi và e2e (CI)
+
+## Nhật ký
+
+### 2026-12-26 · build
+- Quyết định: kết quả nén báo cạnh nút, không dùng dòng hệ thống trong chat: Studio gấp mọi dòng `sys` vào chi tiết của lượt trước nên user không thấy (e2e bắt được).
+- Quyết định: Codex chỉ đọc mục `contextCompaction`, bỏ `thread/compacted` để không báo hai lần.
+- Quyết định: agy bỏ số `usage_update` trong lúc nén: đó là cỡ của lần gọi viết tóm tắt, còn mang cả chat cũ.

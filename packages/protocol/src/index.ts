@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.41";
+export const PROTOCOL_VERSION = "0.1.42";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -140,7 +140,14 @@ export type ContextUsage = {
   measured: boolean;
   /** Empty when only the total is known. */
   rows: ContextRow[];
+  /** This AI cannot compact the session (0.1.42, T-344); only known for a chat that is open in the core. */
+  can_compact?: false;
 };
+/**
+ * Params of `session.compact` (0.1.42, T-344; local clients only): the chat's AI `cli` compacts its own session, like its
+ * `/compact`. Result `{ ok: true }` once done; an error says why not. `session.abort` stops it.
+ */
+export type SessionCompactParams = { session_id: string; cli: string };
 /** Result of `session.context` (0.1.41, T-343): each AI that has a number, and always the chat's own, first. */
 export type SessionContextResult = { ais: ContextUsage[] };
 /** Answer style appended to the system prompt; `default` (or absent) adds nothing. */

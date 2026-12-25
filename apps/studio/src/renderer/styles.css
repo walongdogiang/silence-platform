@@ -2482,6 +2482,11 @@ button.ctx-ai-head:hover b { color: var(--text-primary); }
 .ctx-ai-body { margin-top: 8px; }
 .ctx-ai-body .ctx-report-note { margin: 10px 0 0; }
 .ctx-ai-body .ctx-report-bar:last-child { margin-bottom: 0; }
+.ctx-compact { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.ctx-compact .btn-light { flex: none; height: 28px; padding: 0 12px; }
+.ctx-compact .btn-light:disabled { opacity: 0.5; cursor: default; }
+.ctx-compact .ctx-report-note { margin: 0; }
+.ctx-compacting { margin: 0 0 6px 14px; }
 .ctx-report-bar {
   display: flex;
   height: 6px;

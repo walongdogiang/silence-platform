@@ -419,6 +419,9 @@ class AgySession implements SessionHandle {
   /** Replayed history of `session/load` is not this turn's output. */
   private loading = false;
   private firstPrompt = true;
+  /** Slash commands of this session, as agy lists them. */
+  private slash: string[] = [];
+  private compacting = false;
   private turnStartedAt = 0;
   private text = "";
   private msgCount = 0;
@@ -665,6 +668,7 @@ class AgySession implements SessionHandle {
   private onNotify(method: string, p: Record<string, unknown>): void {
     if (method !== "session/update") return;
     const said = p.update as { sessionUpdate?: unknown } | undefined;
+    if (said?.sessionUpdate === "available_commands_update") this.slash = commandNames(said);
     if (this.offersOf && said?.sessionUpdate === "available_commands_update") {
       // Whatever the id: it can come before the answer that names the conversation, and while an old one is loaded.
       const reason = this.offersOf(commandNames(said));
@@ -697,7 +701,8 @@ class AgySession implements SessionHandle {
         // After every model call; `used: 0` when the session opens says nothing yet.
         const { used, size, _meta } = u as { used?: number; size?: number; _meta?: { antigravity?: { turnUsage?: { inputTokens?: number } } } };
         const input = _meta?.antigravity?.turnUsage?.inputTokens;
-        if (used && size) this.emit({ type: "context", used, window: size, ...(input ? { input } : {}), model: this.model });
+        // While it compacts, the number is of the call that writes the summary, with all of the old conversation.
+        if (used && size && !this.compacting) this.emit({ type: "context", used, window: size, ...(input ? { input } : {}), model: this.model });
         return;
       }
       default:
@@ -796,6 +801,16 @@ class AgySession implements SessionHandle {
     this.flushMessage();
     this.usage = addUsage(this.usage, res?.usage);
     if (failure) return this.gaveUp(failure);
+    if (this.compacting) {
+      const done = str(res?.stopReason) === "end_turn" && !this.interrupting && !this.capacity && !/^\s*⚠/.test(text);
+      if (this.usage) this.emit({ type: "usage", ...this.usage, usd: 0, usdKind: "none", model: this.model });
+      if (done) {
+        // 5ilence's instructions were in the first message, which the summary replaced.
+        this.firstPrompt = true;
+        this.emit({ type: "compacted", trigger: "manual", preTokens: 0 });
+      }
+      return this.endTurn(done ? "completed" : "error");
+    }
     if (this.typingRefused) return this.typingStopped();
     const reason = str(res?.stopReason);
     if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < (this.backend.away ? AWAY_DENIED_CONTINUES : MAX_DENIED_CONTINUES)) {
@@ -844,7 +859,7 @@ class AgySession implements SessionHandle {
 
   private endTurn(stop: StopReason, backendStop?: string, outage?: AgyFailure["outage"]): void {
     if (!this.running) return;
-    this.running = false;
+    this.running = this.compacting = false;
     this.promptGen++;
     this.interrupting = false;
     clearInterval(this.retryPoll);
@@ -870,7 +885,7 @@ class AgySession implements SessionHandle {
     return this.processExited ? { resume: { backendSessionId: this.sessionId, fork: false } } : undefined;
   }
 
-  async send(msg: UserMessage): Promise<void> {
+  private beginTurn(): void {
     this.turnStartedAt = Date.now();
     this.running = true;
     this.text = "";
@@ -880,6 +895,21 @@ class AgySession implements SessionHandle {
     this.watchRetries();
     this.continues = 0;
     this.usage = undefined;
+  }
+
+  /** agy's agent that leaves the repository's own config alone (`limited.ts`) has no `compact` command. */
+  cannotCompact(): string | undefined {
+    return this.slash.includes("compact") ? undefined : "agy has no command to compact this chat";
+  }
+
+  async compact(): Promise<void> {
+    this.beginTurn();
+    this.compacting = true;
+    this.prompt("/compact");
+  }
+
+  async send(msg: UserMessage): Promise<void> {
+    this.beginTurn();
     // 5ilence's instructions lead the first message (no ACP system prompt field the adapter relies on).
     const tools = this.limited && this.core ? toolsNote(this.dir, this.core.server, [...(this.start.coreTools ?? []).map((t) => t.name), WAIT_TOOL]) : "";
     const intro = this.firstPrompt ? [this.start.systemAppend, tools].filter(Boolean).join("\n\n") : "";

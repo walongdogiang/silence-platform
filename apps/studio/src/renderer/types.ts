@@ -167,6 +167,7 @@ export type ContextUsage = {
   model: string;
   measured: boolean;
   rows: ContextRow[];
+  can_compact?: false;
 };
 
 /** The AI that takes a turn (`session.prompt` `cli`, T-103.5; copy of `@silence/protocol` `CliId`). */

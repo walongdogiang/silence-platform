@@ -231,6 +231,8 @@ class CodexSession implements SessionHandle {
   private searches = false;
   private turnStartedAt = 0;
   private running = false;
+  /** The running turn is a compaction the core asked for (T-344). */
+  private compacting = false;
   private closed = false;
   /** The process ended by itself, not by `close` (T-268). */
   private processExited = false;
@@ -531,6 +533,10 @@ class CodexSession implements SessionHandle {
           return;
         }
         if (item.type === "webSearch") return this.onSearch(item);
+        if (item.type === "contextCompaction") {
+          this.emit({ type: "compacted", trigger: this.compacting ? "manual" : "auto", preTokens: 0 });
+          return;
+        }
         const e = itemEnd(item);
         const reserved = this.reservedMcp.delete(str(item.id));
         if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
@@ -558,9 +564,6 @@ class CodexSession implements SessionHandle {
       }
       case "account/rateLimits/updated":
         this.onRateLimits((p.rateLimits ?? {}) as Record<string, unknown>);
-        return;
-      case "thread/compacted":
-        this.emit({ type: "compacted", trigger: "auto", preTokens: 0 });
         return;
       case "error": {
         if (p.willRetry === true) {
@@ -639,7 +642,7 @@ class CodexSession implements SessionHandle {
     if (!this.running) return;
     // Cut off by the end of the turn: what it asked for is not known, but it may have been sent.
     for (const [id, item] of this.items) if (item.type === "webSearch" && this.items.delete(id)) this.onSearch(item, false);
-    this.running = false;
+    this.running = this.compacting = false;
     this.interrupting = false;
     const ref = this.turnId;
     this.turnId = "";
@@ -685,6 +688,20 @@ class CodexSession implements SessionHandle {
       this.turnId = str(res?.turn?.id);
       // Stop was pressed before Codex gave the turn a name.
       if (this.interrupting) await this.interrupt();
+    } catch (e) {
+      this.emit({ type: "error", code: this.closed ? "backend_crashed" : "internal", message: e instanceof Error ? e.message : String(e), retryable: true });
+      this.endTurn("error");
+    }
+  }
+
+  /** The answer comes at once; the work is a turn of its own with one `contextCompaction` item. */
+  async compact(): Promise<void> {
+    this.turnStartedAt = Date.now();
+    this.running = this.compacting = true;
+    this.usageAtTurnStart = this.usageTotal;
+    this.retried = undefined;
+    try {
+      await this.rpc.request("thread/compact/start", { threadId: this.threadId });
     } catch (e) {
       this.emit({ type: "error", code: this.closed ? "backend_crashed" : "internal", message: e instanceof Error ? e.message : String(e), retryable: true });
       this.endTurn("error");

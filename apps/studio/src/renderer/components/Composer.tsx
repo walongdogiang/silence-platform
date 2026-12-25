@@ -143,6 +143,9 @@ export function Composer(props: {
   context?: ContextUsage[];
   /** The panel opens: numbers may be from before a turn that still runs. */
   onContextOpen?: () => void;
+  /** Compact the session of the AI that holds the chat (T-344); `compacting` = under way, `busy` is set too. */
+  onCompact?: () => Promise<string | undefined>;
+  compacting?: boolean;
   /** The open chat; the Context Usage panel closes when it changes. */
   chatId?: string | null;
   /** Spend of the current session split by Auto slot (shown in the context report). */
@@ -330,6 +333,7 @@ export function Composer(props: {
 
   return (
     <div className="composer-stack">
+      {props.compacting && !showUsage ? <p className="ctx-report-note ctx-compacting">{t("compact.running", { ai: ctxName })}</p> : null}
       {showUsage ? (
         <div className="ctx-report" ref={usageRef}>
           <div className="ctx-report-head">
@@ -338,7 +342,7 @@ export function Composer(props: {
               <Minus size={14} />
             </button>
           </div>
-          <ContextPanel key={ctxCli} ais={props.context ?? []} cli={ctxCli} clis={CLIS} />
+          <ContextPanel key={ctxCli} ais={props.context ?? []} cli={ctxCli} clis={CLIS} busy={props.busy} compacting={props.compacting} onCompact={props.onCompact} />
           {props.spend && props.spend.usd > 0 ? (
             <div className="ctx-spend">
               <p className="ctx-report-note">
