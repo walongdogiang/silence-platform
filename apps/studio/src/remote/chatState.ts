@@ -46,6 +46,8 @@ export function sameMessage(sent: string, kept: string | undefined): boolean {
 export interface QuestionReq {
   request_id: string;
   questions: Question[];
+  /** What looks like a secret is masked in it: it can only be answered on the computer. */
+  locked?: boolean;
 }
 
 export interface ChatView {
@@ -53,8 +55,8 @@ export interface ChatView {
   running: boolean;
   /** Waiting `question` cards, oldest first. */
   questions: QuestionReq[];
-  /** Tool waiting for a permission answer on the computer (the phone cannot answer it, T-016). */
-  permission: string | null;
+  /** Tools waiting for a permission answer on the computer (the phone cannot answer it, T-016). */
+  permissions: Array<{ request_id: string; name: string }>;
   /** The turn waits for a free slot (Settings → turns at once). */
   queued: boolean;
   /** Claude has no connection or is overloaded, and tries again (T-312). */
@@ -65,12 +67,12 @@ export interface ChatView {
   errors?: { texts: string[]; turn?: number };
 }
 
-export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permission: null, queued: false, next: null };
+export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permissions: [], queued: false, next: null };
 
 /** The line under a running turn. As in Studio, a wait for the user wins over a retry. */
 export function runLine(v: ChatView): string {
   if (v.queued) return "Waiting for a free slot…";
-  if (v.retry && !v.permission && !v.questions.length) return t(RETRY_LABEL[v.retry.why], { n: v.retry.attempt });
+  if (v.retry && !v.permissions.length && !v.questions.length) return t(RETRY_LABEL[v.retry.why], { n: v.retry.attempt });
   return t("run.workingDots");
 }
 
@@ -79,6 +81,8 @@ export interface History {
   records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean }>;
   running: boolean;
   questions: QuestionReq[];
+  /** Permission cards that wait on the computer. */
+  permissions?: Array<{ request_id: string; name: string }>;
   next?: NextTurn;
 }
 
@@ -100,8 +104,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     errors,
     running: h.running,
     questions: h.questions,
-    // A permission card is only known from its live event: keep it while the turn still runs.
-    permission: h.running ? prev.permission : null,
+    permissions: h.permissions ?? [],
     queued: h.running ? prev.queued : false,
     next: h.next ?? prev.next,
   };
@@ -125,9 +128,7 @@ const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question
 const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "retrying" && ev.retry !== null) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
-  const prev = runs(ev) && !before.running ? { ...before, running: true, errors: undefined } : before;
-  // The AI moved on (text or a tool): a permission card it waited on was answered on the computer.
-  const view = prev.permission && (ev.type === "token" || ev.type === "tool_start" || ev.type === "tool_end") ? { ...prev, permission: null } : prev;
+  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined } : before;
   switch (ev.type) {
     case "token": {
       const text = String(ev.text ?? "");
@@ -142,14 +143,14 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
     case "question": {
       const id = String(ev.request_id ?? "");
       if (view.questions.some((q) => q.request_id === id)) return view;
-      return { ...view, questions: [...view.questions, { request_id: id, questions: (ev.questions as Question[]) ?? [] }] };
+      return { ...view, questions: [...view.questions, { request_id: id, questions: (ev.questions as Question[]) ?? [], ...(ev.locked ? { locked: true } : {}) }] };
     }
     case "question_resolved":
       return { ...view, questions: view.questions.filter((q) => q.request_id !== ev.request_id) };
     case "permission_expired":
-      return { ...view, permission: null };
+      return { ...view, permissions: view.permissions.filter((p) => p.request_id !== ev.request_id) };
     case "permission":
-      return { ...view, permission: String(ev.name ?? "") || "tool" };
+      return { ...view, permissions: [...view.permissions, { request_id: String(ev.request_id ?? ""), name: String(ev.name ?? "") || "tool" }] };
     case "next_turn":
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "retrying":
@@ -171,7 +172,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
         running: false,
         queued: false,
         retry: undefined,
-        permission: null,
+        permissions: [],
         questions: [],
         lines: view.lines.map((l) => (l.kind === "assistant" && l.streaming ? { kind: "assistant", text: l.text } : l)),
       };

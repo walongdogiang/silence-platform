@@ -464,9 +464,9 @@ function Chat({ client, conn, chat, mayWrite }: { client: RemoteClient; conn: Co
           ),
         )}
         {view.running && <div className="muted running">{runLine(view)}</div>}
-        {view.permission && <div className="banner warn">Waiting for your approval on the computer ({view.permission}).</div>}
+        {view.permissions[0] && <div className="banner warn">Waiting for your approval on the computer ({view.permissions[0].name}).</div>}
         {view.questions.map((q) => (
-          <QuestionForm key={q.request_id} req={q} off={!mayWrite} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />
+          <QuestionForm key={q.request_id} req={q} off={!mayWrite || !!q.locked} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />
         ))}
         <div ref={endRef} />
       </main>
@@ -522,6 +522,7 @@ function QuestionForm({ req, off, onAnswer }: { req: QuestionReq; /** Only to re
           <input disabled={off} value={picks[qi]!.other} onChange={(e) => setPicks((ps) => ps.map((p, i) => (i === qi ? { ...p, other: e.target.value } : p)))} placeholder="Other" />
         </div>
       ))}
+      {req.locked && <p className="muted">Something that looks like a secret is hidden here. Answer this one on the computer.</p>}
       {error && (
         <p className="err" role="alert">
           {error}

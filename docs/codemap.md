@@ -50,6 +50,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | JSON-RPC server/client, lỗi, notification | `packages/core/src/api/jsonrpc.ts` (`RpcServer`, `RpcClient`, `RpcFailure`) |
 | Kênh truyền (MessagePort, cặp trong bộ nhớ cho test) | `packages/core/src/api/transport.ts` (`portTransport`, `memoryPair`) |
 | Client từ xa qua WebSocket (loopback + token, method cho phép, `remote.status` / `remote.set`) | `packages/core/src/api/remote.ts` (`RemoteServer`, `REMOTE_ALLOW`, `wsTransport`); đăng ký + chặn `session.create`/`prompt` từ xa ở `core.ts` |
+| Điện thoại: chat nào cần bạn, đang chạy, xong hay lỗi, PR của chat; che bí mật trong chat (T-327.1) | `packages/core/src/sessions/phone.ts` (`PhoneStream`, `phoneEvent`, `phoneChat`), `SessionManager.states` (`session.states`), `emit` → `send`; `store/chatEnd.ts` (`outcomeOf`), `ChatLog.state` (`ended`); test `sessions/phone.test.ts`, `api/remote.test.ts` |
 | Từ xa: lượt từ xa không Bypass; lịch sử cho điện thoại; một lượt một lúc | `manager.ts` → `modeOf`; `SessionManager.history` (`session.history`); `starting` trong `prompt` |
 | Từ xa: sự kiện `question_resolved`, `permission_expired`, `user_prompt` | `question_resolved` (`answer`, `denyPending`), `permission_expired` (`denyPending`, hết đếm ngược trong `askUser`, T-193; trả lời thẻ `permission`, T-213; cuối lượt `finishTurn` gửi `done` trước rồi `announceClosed`, T-230) và `user_prompt` (`prompt`), Studio vẽ ở bộ xử lý sự kiện `App.tsx` |
 | Từ xa: ping/ngắt client chết | `RemoteServer.startHeartbeat` (T-015) |

@@ -31,6 +31,8 @@ import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, 
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
+import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
+import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
@@ -96,6 +98,9 @@ export type ClientEvent =
   /** The agent's headless browser (T-152.2, Studio Browser tab); empty `url` = closed. Not logged. */
   | BrowserFrameEvent
   | { type: "error"; message: string; error?: ErrorInfo };
+
+type PermissionEvent = Extract<ClientEvent, { type: "permission" }>;
+type QuestionEvent = Extract<ClientEvent, { type: "question" }>;
 
 /** What the client's error card is made of (`ErrorInfo` in `@silence/protocol`). */
 type ErrorInfo = { code: string; retryable: boolean; detail: string; cli?: string };
@@ -404,6 +409,12 @@ interface Session {
   quotaOut: boolean;
   /** An `error` event already reached the client this turn. */
   turnError: boolean;
+  /** The last checks of this turn found something wrong (`verify`). */
+  checksFailed?: boolean;
+  /** How the last turn of this run ended (the phone's chat list, T-327.1). */
+  ended?: ChatEnded;
+  /** Its events on the way to the phone. */
+  phone: PhoneStream;
 }
 
 /** A finding as stored in `chat.jsonl`: the test code cut to a readable length. */
@@ -717,6 +728,7 @@ export class SessionManager {
       sent: false,
       quotaOut: false,
       turnError: false,
+      phone: new PhoneStream(),
     } as Omit<Session, "handle"> as Session;
     s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
     if (reopen) {
@@ -1422,20 +1434,46 @@ export class SessionManager {
       modes.push({ session_id: s.id, mode: s.mode });
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
       if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
-      for (const p of s.pending.values()) {
-        if (p.expiresAt === undefined) {
-          cards.push({ at: p.at, session_id: s.id, event: p.event });
-          continue;
-        }
-        const left = Math.ceil((p.expiresAt - now) / 1000);
-        if (left <= 0) continue;
-        const risk = p.event.risk ? { ...p.event.risk, countdown_s: left } : undefined;
-        cards.push({ at: p.at, session_id: s.id, event: { ...p.event, ...(risk ? { risk } : {}) } });
-      }
-      for (const [request_id, q] of s.questions) cards.push({ at: q.at, session_id: s.id, event: { type: "question", request_id, questions: q.questions } });
+      cards.push(...this.cardsOf(s, now));
     }
     cards.sort((a, b) => a.at - b.at);
     return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes };
+  }
+
+  /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
+  private cardsOf(s: Session, now: number): Array<{ at: number; session_id: string; event: PermissionEvent | QuestionEvent }> {
+    const cards: Array<{ at: number; session_id: string; event: PermissionEvent | QuestionEvent }> = [];
+    for (const p of s.pending.values()) {
+      if (p.expiresAt === undefined) {
+        cards.push({ at: p.at, session_id: s.id, event: p.event });
+        continue;
+      }
+      const left = Math.ceil((p.expiresAt - now) / 1000);
+      if (left <= 0) continue;
+      const risk = p.event.risk ? { ...p.event.risk, countdown_s: left } : undefined;
+      cards.push({ at: p.at, session_id: s.id, event: { ...p.event, ...(risk ? { risk } : {}) } });
+    }
+    for (const [request_id, q] of s.questions) cards.push({ at: q.at, session_id: s.id, event: { type: "question", request_id, questions: q.questions } });
+    return cards;
+  }
+
+  /**
+   * `session.states` (T-327.1): every chat open here, also those the client is not attached to, and the cards that wait
+   * in them. In memory only, so that the phone can ask every few seconds.
+   */
+  states(): { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded }>; cards: Array<{ session_id: string; event: PermissionEvent | QuestionEvent }> } {
+    const now = Date.now();
+    const cards = [...this.sessions.values()].flatMap((s) => this.cardsOf(s, now)).sort((a, b) => a.at - b.at);
+    const waits = new Set(cards.map((c) => c.session_id));
+    return {
+      chats: [...this.sessions.values()].map((s) => {
+        const busy = s.running || s.starting === true;
+        // A plan is handed in while its turn still ends; it waits once that is over.
+        const state: ChatNow = waits.has(s.id) || (s.plan !== undefined && !busy) ? "needs_you" : s.queued ? "queued" : busy ? "running" : "idle";
+        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}) };
+      }),
+      cards: cards.map(({ session_id, event }) => ({ session_id, event })),
+    };
   }
 
   /** `session.running`: chats with a turn running, starting or queued (T-007: quitting from the tray asks first). */
@@ -1485,6 +1523,7 @@ export class SessionManager {
       }
       s.running = false;
       s.turnAt = undefined;
+      s.ended = { at: new Date().toISOString(), outcome: "failed" };
       this.pump();
       throw e;
     }
@@ -1518,6 +1557,7 @@ export class SessionManager {
     s.review = undefined;
     s.quotaOut = false;
     s.turnError = false;
+    s.checksFailed = false;
     s.planSubmitted = false;
     s.lastAnswer = "";
     s.splitPending = false;
@@ -1547,6 +1587,7 @@ export class SessionManager {
       s.inSync = false;
       s.running = false;
       s.turnAt = undefined;
+      s.ended = { at: new Date().toISOString(), outcome: "failed" };
       this.pump();
       throw e;
     }
@@ -2130,11 +2171,11 @@ export class SessionManager {
   /**
    * `session.history {session_id, limit?}` (T-015): what a client that attaches late (the phone) needs to
    * draw a running chat: the last conversation records of `chat.jsonl` (redacted when written), whether a
-   * turn runs, and the questions waiting for an answer. Live chats only, like a remote `session.create`.
+   * turn runs, and the questions and permission cards waiting for an answer. Live chats only, like a remote `session.create`.
    * The current turn's answer is not in `chat.jsonl` until the turn ends: fetch again on `done`.
    * `next`: what a turn sent from the phone would run on (T-191).
    */
-  async history(params: unknown): Promise<{ records: ChatRecord[]; running: boolean; questions: Array<{ request_id: string; questions: Question[] }>; next: NextTurn }> {
+  async history(params: unknown): Promise<{ records: ChatRecord[]; running: boolean; questions: Array<{ request_id: string; questions: Question[] }>; permissions: PermissionEvent[]; next: NextTurn }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     const limit = typeof p.limit === "number" && p.limit >= 1 ? Math.min(Math.floor(p.limit), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
@@ -2151,7 +2192,8 @@ export class SessionManager {
     }
     records.reverse();
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
-    return { records, running: s.running, questions, next: this.shownNext(s) };
+    const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
+    return { records, running: s.running, questions, permissions, next: this.shownNext(s) };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -2195,7 +2237,14 @@ export class SessionManager {
     await this.o.chats.append(id, body);
   }
 
-  /** `mask`: also give `first_message` of chats without a name, passed through it (the phone, T-191). */
+  /** How the last turn ended: what this run knows (its record may still be on the way to the file), else the file. */
+  private endedOf(id: string, kept: ChatEnded | undefined): { ended?: ChatEnded } {
+    const s = this.sessions.get(id);
+    const ended = s?.running || s?.starting || s?.queued ? undefined : (s?.ended ?? kept);
+    return ended ? { ended } : {};
+  }
+
+  /** `mask` (the phone, T-191): also give `ended`, `project`, and `first_message` of chats without a name, passed through it. */
   async list(params: unknown, mask?: (text: string) => string): Promise<{ sessions: unknown[]; external: unknown[] }> {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     await this.settle();
@@ -2217,6 +2266,7 @@ export class SessionManager {
           title,
           // Masked before it is cut: half a key fits no pattern.
           ...(mask && !title && st?.first ? { first_message: shortLine(mask(st.first)) } : {}),
+          ...(mask ? { project: r.project, ...this.endedOf(r.id, st?.ended) } : {}),
           created_at: r.startedAt,
           updated_at: updated,
           archived: st?.archived ?? false,
@@ -3099,12 +3149,13 @@ export class SessionManager {
       s.openTurn = undefined;
       s.turnRef = undefined;
       const edited = [...s.editedPaths].map((p) => path.resolve(s.cwd, p));
-      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited);
+      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed);
       s.closing = closing;
       this.track(closing);
     }
     s.running = false;
     s.turnAt = undefined;
+    s.ended = { at: new Date().toISOString(), outcome: outcomeOf(stop, s.checksFailed) };
     s.sent = false;
     const turnCli = s.turnCli ?? s.backend;
     s.turnCli = undefined;
@@ -3123,7 +3174,7 @@ export class SessionManager {
    * snapshot) only `turn_end`. Never throws: a failed snapshot only loses the code rewind of this turn.
    * `started`: the turn's start snapshot, maybe still running (T-163).
    */
-  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[]): Promise<void> {
+  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[], checksFailed = false): Promise<void> {
     await started;
     if (s.snapshotTurn === turn) {
       try {
@@ -3135,7 +3186,7 @@ export class SessionManager {
         /* no turn_files: this turn cannot be rewound for code */
       }
     }
-    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}) });
+    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}) });
   }
 
   /** Files changed this turn: snapshot diff, or the paths the agent wrote/edited when there is no git. */
@@ -3182,6 +3233,7 @@ export class SessionManager {
       // After the last await: a Stop pressed while the checks ran sends no fix round (T-143).
       const retry = !ok && round < MAX_FIX_ROUNDS && s.running && !s.aborted;
       this.track(this.o.audit.append({ session: s.id, kind: "verify", detail: { ok, round, source: cfg.source, changed: changed.length, checks: checks.map((r) => ({ command: r.command, ok: r.ok, skipped: r.skipped, ms: r.ms })) } }));
+      s.checksFailed = !ok;
       this.emit(s, { type: "verify", ok, round, final: !retry, source: cfg.source, changed: changed.length, checks });
       if (retry) {
         s.verifyRound = round + 1;
@@ -3561,6 +3613,8 @@ export class SessionManager {
 
   private onEvent(s: Session, ev: BackendEvent): void {
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
+    // The phone's rest of a message goes before the message is in the history, or it would show twice.
+    if ((ev.type === "message" && ev.role === "assistant") || ev.type === "turn.end") this.endPhoneText(s);
     this.toChat(s, ev);
     const out = this.toClient(s, ev);
     if (out) this.emit(s, out);
@@ -3755,11 +3809,24 @@ export class SessionManager {
     }
   }
 
+  private endPhoneText(s: Session): void {
+    this.send(s, [], s.phone.end(this.hasPhone(s)));
+  }
+
   private emit(s: Session, ev: ClientEvent): void {
+    // The phone gets its own, with secrets masked. Followed without one too, or it could come in the middle of a word.
+    this.send(s, [ev], s.phone.push(ev, this.hasPhone(s)));
+  }
+
+  private hasPhone(s: Session): boolean {
+    return [...s.clients].some((c) => c.origin === "remote");
+  }
+
+  private send(s: Session, local: ClientEvent[], remote: PhoneEvent[]): void {
     const seq = ++this.eventSeq;
     for (const c of s.clients) {
       try {
-        c.notify("session.event", { session_id: s.id, event: ev, seq });
+        for (const event of c.origin === "remote" ? remote : local) c.notify("session.event", { session_id: s.id, event, seq });
       } catch {
         s.clients.delete(c);
       }

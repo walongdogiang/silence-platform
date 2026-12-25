@@ -36,6 +36,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "core.ping",
   "core.info",
   "session.list",
+  "session.states",
   "session.create",
   "session.prompt",
   "session.abort",

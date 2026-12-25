@@ -1,0 +1,38 @@
+---
+id: T-328
+title: Khung bản mẫu trong Studio, xem nhiều màn cạnh nhau và chỉ vào chỗ cần sửa
+type: feature
+status: todo
+area: [studio, core]
+size: L
+model: opus
+effort: high
+depends: []
+created: 2026-12-25
+updated: 2026-12-25
+---
+
+## Ý bạn
+
+- 👤 **Hỏi:** "tôi thấy chức năng claude như hình 1 khá hay, 5ilence có chức năng như này chưa, nếu chưa thêm vào 1 task để làm" (hình: khung Artifact của app Claude mở bên cạnh chat, một bảng lớn có nhiều màn, mỗi màn có nút chạy thử, tải về, toàn màn hình, và nút "Hỏi Claude").
+- 🤖 **Trả lời:** chưa có. Tab Xem trước chỉ mở trang localhost, từng trang một; T-175 (chọn phần tử trên trang để chỉ cho agent) và T-164 (bình luận lên kết quả của agent) mới là ý định.
+- Nguồn: chat «Task UX/UI mobile trong todo» (`local_2e222b06-3a7f-4eac-87ac-7908b6f44646`) · 2026-12-25
+
+## Mục tiêu
+
+Khi bàn giao diện, AI đưa bản mẫu bấm thử được ngay cạnh chat và user chỉ thẳng vào chỗ cần sửa, thay vì tả bằng chữ hay chụp màn hình gửi lại. Chạy trên máy, dùng được với cả Claude, Codex và agy.
+
+## Phạm vi
+
+**Làm (sơ bộ):**
+- Tab trong khung bên phải, mở bản mẫu AI vừa làm (file HTML trong thư mục của chat).
+- Bảng nhiều màn: kéo, phóng to thu nhỏ, mỗi màn có chạy thử, toàn màn hình, tải ảnh.
+- Chọn một màn hay một phần tử rồi bình luận; bình luận vào ô chat kèm vị trí và ảnh chụp.
+- Tự tải lại khi AI sửa file.
+
+**Không làm:** chia sẻ link ra ngoài (cần máy chủ), vẽ tay từng hình như công cụ thiết kế.
+
+## Bối cảnh
+
+- [`docs/adapters/desktop-parity.md`](../../docs/adapters/desktop-parity.md) dòng Artifact: "Trang HTML cục bộ mở trong Xem trước", chưa làm. Phần chọn phần tử dùng chung với T-175; làm chung hoặc trước sau là câu hỏi của pha design.
+- Bản mẫu do AI viết là nội dung không tin cậy: chạy trong khung cách ly, không mạng, không với tới `window.silence`.
