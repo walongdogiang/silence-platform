@@ -63,6 +63,8 @@ export function appEnv(base: NodeJS.ProcessEnv, dataDir: string): Record<string,
     XDG_DATA_HOME: sub("data"),
     XDG_CACHE_HOME: sub("cache"),
     XDG_STATE_HOME: sub("state"),
+    // A 5ilence Studio under test must leave the user's Tailscale alone (T-345).
+    SILENCE_TAILSCALE: "off",
   });
   return env;
 }

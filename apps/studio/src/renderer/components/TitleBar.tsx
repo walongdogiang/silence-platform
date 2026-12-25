@@ -4,6 +4,7 @@ import logo from "../assets/logo.png";
 import type { AppMenu, MenuCmd, MenuId } from "../appMenu";
 import type { AttentionSummary } from "../attention";
 import { AttentionChip } from "./AttentionChip";
+import { type Remote, RemoteButton } from "./RemotePanel";
 import { useT } from "../i18n";
 
 export function TitleBar(props: {
@@ -29,6 +30,8 @@ export function TitleBar(props: {
   evals?: { open: boolean; running: boolean; progress: string; onToggle: () => void };
   /** Away jobs page (T-280.9); absent when the TS core is not running. `unseen`: jobs that ended and were not opened yet. */
   jobs?: { open: boolean; running: boolean; unseen: number; onToggle: () => void };
+  /** Remote control (T-345), right after Away jobs; absent when the TS core is not running. */
+  remote?: { remote: Remote; open: boolean; onOpen: (v: boolean) => void; onUse: () => void };
   /** Metrics page (roadmap 1.10); absent when the TS core is not running. */
   metrics?: { open: boolean; onToggle: () => void };
   /** File / View / Go / Chat / Help (T-217, `appMenu.ts → buildMenus`). */
@@ -189,6 +192,7 @@ export function TitleBar(props: {
             {props.jobs.unseen ? <span className="chrome-jobs-dot" aria-hidden /> : null}
           </button>
         ) : null}
+        {props.remote ? <RemoteButton {...props.remote} /> : null}
         {props.metrics ? (
           <button
             type="button"

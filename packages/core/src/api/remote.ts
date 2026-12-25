@@ -1,13 +1,14 @@
 // Remote clients (roadmap 4.1, T-014): the same JSON-RPC API over WebSocket, for the phone PWA that
 // `tailscale serve` exposes on the user's tailnet; the same port serves that web app's files (T-015.2). Off by default; listens on 127.0.0.1 only, never the LAN.
 // A client must send its key as a WebSocket subprotocol (`auth.<key>`) next to `silence.v1`; the core
-// keeps only its sha256, so a process reading `remote.json` cannot use it. The key is the phone's own: it makes one and trades
-// a pairing code for it (`POST /pair`, T-327.8); a code works once, for 10 minutes, and opens nothing else. What a remote client may call
+// keeps only its sha256, so a process reading `remote.json` cannot use it. The key is the phone's own: it makes one and asks for it
+// to be let in (`POST /pair`, T-345); the user sees the same number on both screens and presses Allow in Studio. Asking works only
+// while the user has the pairing open there. What a remote client may call
 // is `REMOTE_ALLOW`: no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
 // look and stop (T-280.10), and give one, answer and go on in projects the user allowed in Studio (T-280.7, `phone/settings.ts`);
 // push a result to GitHub only with the user's PIN as well (T-280.14); not take a result or throw it away. Whether it may
 // write in chats, or allow a step that waits there (T-327.4; never for good), are the user's switches there too.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -15,16 +16,19 @@ import type { AddressInfo, Socket } from "node:net";
 import path from "node:path";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { ErrorCodes, type RpcMessage, type Transport } from "./jsonrpc.js";
+import { NetKeeper, type NetState, type Tailscale } from "./tailscale.js";
 
 /** Fixed, so `tailscale serve` can point at it once. */
 export const REMOTE_PORT_DEFAULT = 47615;
 export const REMOTE_HOST = "127.0.0.1";
 export const REMOTE_PATH = "/rpc";
 export const PAIR_PATH = "/pair";
-/** How long a pairing code can be used. */
-export const PAIR_CODE_MS = 10 * 60_000;
+/** How long the pairing stays open in Studio. */
+export const PAIRING_MS = 10 * 60_000;
+/** How long one phone waits for Allow. Not less when it falls silent: an iPhone locks its screen after 30 seconds. */
+export const ASK_MS = 2 * 60_000;
 const PAIR_MAX_BODY = 1024;
-/** Codes and keys: 32 random bytes in base64url. */
+/** Keys: 32 random bytes in base64url. */
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 export const REMOTE_PROTOCOL = "silence.v1";
 const AUTH_PREFIX = "auth.";
@@ -70,20 +74,31 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
 
 interface RemoteConfig {
   enabled: boolean;
-  /** sha256 (hex) of the paired phone's key. One phone: the next one that pairs takes its place. */
+  /** sha256 (hex) of the paired phone's key. One phone: the next one that is allowed takes its place. */
   keyHash?: string;
   pairedAt?: number;
+  device?: PhoneKind;
 }
 
-/** The latest pairing code. In memory only: a restart of the core ends it. */
-interface PairCode {
-  hash: Buffer;
-  expiresAt: number;
-  used: boolean;
+/** What the phone says it is; only for the words in Studio. */
+export type PhoneKind = "iphone" | "ipad" | "android" | "other";
+const KINDS: ReadonlySet<unknown> = new Set<PhoneKind>(["iphone", "ipad", "android", "other"]);
+
+/** The phone that waits for Allow. In memory only: a restart of the core ends it. */
+interface Asking {
+  id: string;
+  hash: string;
+  /** On both screens, so that the user allows the phone in their hand and not another one. */
+  number: number;
+  device: PhoneKind;
+  until: number;
 }
 
-/** Why a code was refused; `unknown`: replaced by a newer one, or made before the core restarted. */
-export type PairRefusal = "unknown" | "expired" | "used";
+/**
+ * Why a phone may not come in. `unknown`: this key is not (or no longer) the paired one. When it asks: `closed`: the pairing is not
+ * open in Studio; `busy`: another phone is waiting; `denied`: by the user; `expired`: nobody answered.
+ */
+export type PairRefusal = "unknown" | "closed" | "busy" | "denied" | "expired";
 
 export interface RemoteStatus {
   enabled: boolean;
@@ -91,10 +106,19 @@ export interface RemoteStatus {
   port: number;
   /** Why it is not listening while enabled (port in use…). */
   error?: string;
+  /** What the phone opens. */
+  address?: string;
+  /** Tailscale on this computer; missing: this core does not look after it, or has not looked yet (`net_pending`). */
+  net?: { state: NetState; working: boolean; phone: boolean; url?: string; error?: string };
+  net_pending?: true;
   /** When the phone that may connect was paired; missing: none is. */
   paired_at?: number;
-  /** Only while a code can still be used. */
-  code_expires_at?: number;
+  device?: PhoneKind;
+  /** It is connected now. */
+  connected: boolean;
+  /** Until when a phone may ask; missing: it may not. */
+  pairing_until?: number;
+  asking?: { id: string; number: number; device: PhoneKind; until: number };
 }
 
 export interface RemoteServerOptions {
@@ -114,6 +138,12 @@ export interface RemoteServerOptions {
   onPhoneGone?: () => Promise<void>;
   /** A phone paired. */
   onPaired?: () => void;
+  /** `status()` says something else now. */
+  onChange?: () => void;
+  /** Turns Tailscale on and points it here. Only the user's own Studio gets it: two of them would undo each other's work. */
+  tailscale?: Tailscale;
+  /** Tests: `NetKeeper`'s times. */
+  netTimes?: { soonMs?: number; laterMs?: number; patienceMs?: number };
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest();
@@ -167,7 +197,12 @@ export class RemoteServer {
   private readonly file: string;
   private readonly wantedPort: number;
   private config: RemoteConfig = { enabled: false };
-  private code: PairCode | null = null;
+  private asking: Asking | null = null;
+  private pairingUntil = 0;
+  /** sha256 of keys that were told no, so that a phone that asks once more does not become a new question. */
+  private readonly told = new Map<string, { reason: "denied" | "expired"; until: number }>();
+  private pairTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly net: NetKeeper | null;
   private http: Server | null = null;
   private readonly wss: WebSocketServer;
   private readonly clients = new Set<WebSocket>();
@@ -189,6 +224,20 @@ export class RemoteServer {
       maxPayload: REMOTE_MAX_PAYLOAD,
       handleProtocols: (protocols) => (protocols.has(REMOTE_PROTOCOL) ? REMOTE_PROTOCOL : false),
     });
+    this.net = o.tailscale
+      ? new NetKeeper(o.tailscale, {
+          port: () => this.status().port,
+          listening: () => !!this.http,
+          changed: () => this.changed(),
+          // Installing and signing in may have taken longer than the pairing stays open.
+          ready: () => !this.config.keyHash && this.openPairing(),
+          ...o.netTimes,
+        })
+      : null;
+  }
+
+  private changed(): void {
+    this.o.onChange?.();
   }
 
   /** Read `remote.json` and listen when it is enabled; also with no phone paired, so that one from before is told so. */
@@ -196,80 +245,174 @@ export class RemoteServer {
     return this.serial(async () => {
       this.config = await this.load();
       if (this.config.enabled) await this.listen();
+      this.net?.set(this.config.enabled, false);
       return this.status();
     });
   }
 
+  /** The panel in Studio is open: what the user did in Tailscale's own window shows there soon. */
+  look(): void {
+    this.net?.look();
+  }
+
   status(): RemoteStatus {
     const addr = this.http?.address() as AddressInfo | null | undefined;
+    const port = addr?.port ?? this.wantedPort;
+    const net = this.net?.now() ?? null;
+    const now = Date.now();
+    const a = this.asking && now < this.asking.until ? this.asking : null;
+    const address = this.net ? net?.address : `http://${REMOTE_HOST}:${port}`;
     return {
       enabled: this.config.enabled,
       listening: !!addr,
-      port: addr?.port ?? this.wantedPort,
+      port,
       ...(this.error ? { error: this.error } : {}),
-      ...(this.config.keyHash ? { paired_at: this.config.pairedAt ?? 0 } : {}),
-      ...(this.codeLives() ? { code_expires_at: this.code!.expiresAt } : {}),
+      ...(address ? { address } : {}),
+      ...(net ? { net: { state: net.state, working: net.working, phone: net.phone === true, ...(net.url ? { url: net.url } : {}), ...(net.error ? { error: net.error } : {}) } } : {}),
+      ...(this.net && !net && this.config.enabled ? { net_pending: true as const } : {}),
+      ...(this.config.keyHash ? { paired_at: this.config.pairedAt ?? 0, device: this.config.device ?? "other" } : {}),
+      connected: this.clients.size > 0,
+      ...(now < this.pairingUntil ? { pairing_until: this.pairingUntil } : {}),
+      ...(a ? { asking: { id: a.id, number: a.number, device: a.device, until: a.until } } : {}),
     };
   }
 
-  private codeLives(): boolean {
-    return !!this.code && !this.code.used && Date.now() < this.code.expiresAt;
+  private openPairing(): void {
+    if (!this.config.enabled) return;
+    this.pairingUntil = Date.now() + PAIRING_MS;
+    this.watchPairing();
+    this.changed();
+  }
+
+  /** `reason`: what the phone that waits is told. */
+  private closePairing(reason: "denied" | null): void {
+    this.pairingUntil = 0;
+    this.endAsking(reason);
+  }
+
+  private endAsking(reason: "denied" | "expired" | null): void {
+    if (this.asking && reason) this.told.set(this.asking.hash, { reason, until: Date.now() + ASK_MS });
+    this.asking = null;
+    this.watchPairing();
+  }
+
+  /** Studio hears of it when the time is up. */
+  private watchPairing(): void {
+    if (this.pairTimer) clearTimeout(this.pairTimer);
+    this.pairTimer = null;
+    const now = Date.now();
+    for (const [hash, t] of this.told) if (now >= t.until) this.told.delete(hash);
+    const next = Math.min(this.asking?.until ?? Infinity, this.pairingUntil > now ? this.pairingUntil : Infinity);
+    if (next === Infinity) return;
+    this.pairTimer = setTimeout(
+      () => {
+        if (this.asking && Date.now() >= this.asking.until) this.endAsking("expired");
+        else this.watchPairing();
+        this.changed();
+      },
+      Math.max(0, next - now) + 5,
+    );
+    this.pairTimer.unref?.();
   }
 
   /**
-   * Turn remote access on or off, make a pairing code, or throw the paired phone out. A code (also the one that comes with turning it
-   * on while no phone is paired) is in the answer once and cannot be read back; the paired phone stays until another one uses it.
+   * Turn remote access on or off, open or close the pairing, or throw the paired phone out; that one stays until the user allows
+   * another. Turning it on while none is paired opens the pairing. `connect`: the user wants Tailscale brought in order now.
    */
-  set(p: { enabled?: boolean; newCode?: boolean; unpair?: boolean }): Promise<RemoteStatus & { code?: string }> {
+  set(p: { enabled?: boolean; pairing?: boolean; unpair?: boolean; connect?: boolean }): Promise<RemoteStatus> {
     return this.serial(async () => {
-      const enabled = p.enabled ?? this.config.enabled;
-      const next = { ...(p.unpair ? {} : this.config), enabled };
+      const was = this.config.enabled;
+      const enabled = p.enabled ?? was;
+      const { keyHash: _k, pairedAt: _p, device: _d, ...rest } = this.config;
+      const next = { ...(p.unpair ? rest : this.config), enabled };
       // The disk first: when it refuses, nothing has changed and the user can try again; a phone thrown out only here would be back after a restart.
       await this.save(next);
       this.config = next;
       if (p.unpair) {
-        this.code = null;
+        this.closePairing("denied");
         this.disconnectAll();
         await this.o.onPhoneGone?.();
       }
-      let code: string | undefined;
-      if (!enabled) this.code = null;
-      else if (p.newCode || (p.enabled && !this.config.keyHash && !this.codeLives())) {
-        code = randomBytes(32).toString("base64url");
-        this.code = { hash: sha256(code), expiresAt: Date.now() + PAIR_CODE_MS, used: false };
-      }
+      if (!enabled || p.pairing === false) this.closePairing("denied");
       if (enabled) await this.listen();
       else await this.close();
-      return { ...this.status(), ...(code ? { code } : {}) };
+      if (enabled && (p.pairing || (p.enabled && !this.config.keyHash))) this.openPairing();
+      // Not waited for: Tailscale takes seconds, and the switch must not.
+      if (p.enabled !== undefined || (p.connect && enabled)) this.net?.set(enabled, true);
+      this.changed();
+      return this.status();
     });
   }
 
+  /** Tailscale's own window, to sign in there. */
+  openTailscale(): void {
+    if (this.config.enabled) this.net?.open();
+  }
+
   /**
-   * A phone trades the code for a key it made itself: when the answer gets lost it has the key all the same, and asking again
-   * says yes. Without a code: may this key come in? The phone paired before is out only once the disk has the new one.
+   * The user's Allow or Deny. `id`: of the question they saw; false when that one is over, so a click never counts for another phone.
+   * The phone paired before is out only once the disk has the new one.
    */
-  private pair(code: string | undefined, key: string): Promise<PairRefusal | null> {
+  answer(id: string, allow: boolean): Promise<boolean> {
     return this.serial(async () => {
-      if (!this.config.enabled) return "unknown";
-      if (this.keyOk(key)) return null;
-      const c = this.code;
-      if (!c || !code || !timingSafeEqual(sha256(code), c.hash)) return "unknown";
-      if (c.used) return "used";
-      if (Date.now() >= c.expiresAt) return "expired";
-      const next = { enabled: true, keyHash: sha256(key).toString("hex"), pairedAt: Date.now() };
+      const a = this.asking;
+      if (!a || a.id !== id || Date.now() >= a.until || !this.config.enabled) return false;
+      if (!allow) {
+        this.endAsking("denied");
+        this.changed();
+        return true;
+      }
+      const next: RemoteConfig = { enabled: true, keyHash: a.hash, pairedAt: Date.now(), device: a.device };
       await this.save(next);
       this.config = next;
-      c.used = true;
+      this.closePairing(null);
       this.disconnectAll();
       this.o.onPaired?.();
       await this.o.onPhoneGone?.();
-      return null;
+      this.changed();
+      return true;
+    });
+  }
+
+  /** A phone asks, and asks again until there is an answer: always with the same key, so an answer that got lost is given once more. */
+  private ask(key: string, device: PhoneKind): PairRefusal | { number: number } | null {
+    if (!this.config.enabled) return "closed";
+    if (this.keyOk(key)) return null;
+    const hash = sha256(key).toString("hex");
+    const now = Date.now();
+    if (this.asking && now >= this.asking.until) this.endAsking("expired");
+    if (this.asking?.hash === hash) return { number: this.asking.number };
+    const told = this.told.get(hash);
+    if (told && now < told.until) return told.reason;
+    if (now >= this.pairingUntil) return "closed";
+    if (this.asking) return "busy";
+    this.asking = { id: randomUUID(), hash, number: randomInt(10, 100), device, until: now + ASK_MS };
+    this.watchPairing();
+    this.changed();
+    return { number: this.asking.number };
+  }
+
+  /** True: too late, the user has just allowed it. In turn with `answer`, which may be writing to the disk. */
+  private cancel(key: string): Promise<boolean> {
+    return this.serial(async () => {
+      if (this.keyOk(key)) return true;
+      const hash = sha256(key).toString("hex");
+      const mine = this.asking?.hash === hash;
+      if (mine) this.endAsking("denied");
+      // A question of that key that comes in after this is an old one.
+      else if (this.told.size < 100) this.told.set(hash, { reason: "denied", until: Date.now() + ASK_MS });
+      if (mine) this.changed();
+      return false;
     });
   }
 
   /** Stop listening and drop every client; `remote.json` is kept. */
   stop(): Promise<void> {
-    return this.serial(() => this.close());
+    return this.serial(async () => {
+      this.net?.stop();
+      this.closePairing(null);
+      await this.close();
+    });
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -283,7 +426,8 @@ export class RemoteServer {
       const raw = JSON.parse(await readFile(this.file, "utf8")) as Partial<RemoteConfig> & { tokenHash?: unknown };
       const keyHash = typeof raw.keyHash === "string" && /^[0-9a-f]{64}$/.test(raw.keyHash) ? raw.keyHash : undefined;
       const pairedAt = typeof raw.pairedAt === "number" ? raw.pairedAt : undefined;
-      const config = { enabled: raw.enabled === true, ...(keyHash ? { keyHash, ...(pairedAt ? { pairedAt } : {}) } : {}) };
+      const device = KINDS.has(raw.device) ? raw.device : undefined;
+      const config: RemoteConfig = { enabled: raw.enabled === true, ...(keyHash ? { keyHash, ...(pairedAt ? { pairedAt } : {}), ...(device ? { device } : {}) } : {}) };
       // `tokenHash` (before T-327.8) goes: that token was the QR code itself, and never ended.
       if (raw.tokenHash !== undefined) {
         await this.save(config).catch((e: Error) => console.error(`[core] remote: ${e.message}`));
@@ -359,8 +503,9 @@ export class RemoteServer {
   }
 
   /**
-   * `{ code, key }` in the body, never in the address. 200, or 403 with `reason`; the disk refused: 500. A phone whose WebSocket is
-   * refused sends its key alone: a browser does not say why one failed, and the phone must not throw a good key away.
+   * `{ key, ask: true, device }`: 202 with the number while the user has not answered, 200 once allowed, 403 with `reason`. `{ key,
+   * cancel: true }`: the phone gave up; `ok` when it is allowed already. `{ key }` alone: may this key come in? A browser does not say why a WebSocket failed, and the
+   * phone must not throw a good key away. The disk refused: 500.
    */
   private async servePair(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const answer = (status: number, body: object) =>
@@ -372,21 +517,33 @@ export class RemoteServer {
         body += String(chunk);
         if (body.length > PAIR_MAX_BODY) return void req.socket.destroy(); // no phone sends this much
       }
-      let asked: { code?: unknown; key?: unknown } | null = null;
+      let asked: { key?: unknown; ask?: unknown; cancel?: unknown; device?: unknown } | null = null;
       try {
         asked = JSON.parse(body) as typeof asked;
       } catch {
         /* refused below; the error would name a part of the body */
       }
-      const { code, key }: { code?: unknown; key?: unknown } = asked ?? {};
-      // The code as key would live on as one.
-      if (typeof key !== "string" || !SECRET.test(key) || (code !== undefined && (typeof code !== "string" || !SECRET.test(code))) || code === key) return answer(400, {});
-      const reason = await this.pair(code, key);
-      answer(reason ? 403 : 200, reason ? { reason } : { ok: true });
+      const { key, ask, cancel, device } = asked ?? ({} as NonNullable<typeof asked>);
+      if (typeof key !== "string" || !SECRET.test(key)) return answer(400, {});
+      if (ask !== true && cancel !== true) return this.keyOk(key) ? answer(200, { ok: true }) : answer(403, { reason: "unknown" });
+      // Only the app itself may put a question on the user's screen, not some page open in a browser here.
+      if (!this.fromApp(req)) return answer(400, {});
+      if (cancel === true) return answer(200, (await this.cancel(key)) ? { ok: true } : {});
+      const said = this.ask(key, KINDS.has(device) ? (device as PhoneKind) : "other");
+      if (said === null) answer(200, { ok: true });
+      else if (typeof said === "string") answer(403, { reason: said });
+      else answer(202, said);
     } catch (e) {
       console.error(`[core] remote: pairing failed: ${(e as Error).message}`);
       if (!res.headersSent && !res.destroyed) answer(500, {});
     }
+  }
+
+  /** JSON makes a browser ask first when another site sends it, which gets a 405; the origin also stops a name that leads here (DNS rebinding). */
+  private fromApp(req: IncomingMessage): boolean {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return false;
+    const { port, address } = this.status();
+    return req.headers.origin === `http://${REMOTE_HOST}:${port}` || (address !== undefined && req.headers.origin === address);
   }
 
   private upgrade(req: IncomingMessage, socket: Socket, head: Buffer): void {
@@ -405,8 +562,9 @@ export class RemoteServer {
       this.alive.add(ws);
       ws.on("pong", () => this.alive.add(ws));
       ws.on("error", () => ws.terminate());
-      ws.on("close", () => this.clients.delete(ws));
+      ws.on("close", () => this.clients.delete(ws) && this.changed());
       this.o.onClient(wsTransport(ws));
+      this.changed();
     });
   }
 

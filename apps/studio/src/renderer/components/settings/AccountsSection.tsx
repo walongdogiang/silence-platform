@@ -265,7 +265,7 @@ export function AccountsView(props: {
               <button type="button" className="btn-light" onClick={props.onCancelAdd}>{t("common.cancel")}</button>
               {s.login.url ? (
                 <button type="button" className="btn-strong" onClick={() => props.onCopy(s.login!.url!)}>
-                  {props.copied ? t("phone.copied") : t("phone.copyLink")}
+                  {props.copied ? t("accounts.login.copied") : t("accounts.login.copyLink")}
                 </button>
               ) : null}
             </div>
@@ -415,7 +415,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
           onCopy={(url) => void navigator.clipboard.writeText(url).then(() => setCopied(true)).catch(() => setCopied(false))}
         />
       ) : loadError ? null : (
-        <p className="set-empty">{t("phone.status.loading")}</p>
+        <p className="set-empty">{t("accounts.loading")}</p>
       )}
       {loadError ? <p className="set-row-desc accounts-error" role="alert">{loadError}</p> : null}
     </div>

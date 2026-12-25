@@ -13,7 +13,8 @@ import { createCoreWithSessions, type Core, type CoreOptions } from "../core.js"
 import { browser } from "../push/push.testkit.js";
 import { newKeys } from "../push/webPush.js";
 import { RpcClient } from "./jsonrpc.js";
-import { PAIR_CODE_MS, REMOTE_HOST, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
+import { ASK_MS, PAIRING_MS, REMOTE_HOST, type RemoteStatus, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
+import type { NetView, Tailscale } from "./tailscale.js";
 import { memoryPair } from "./transport.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -36,7 +37,7 @@ afterEach(async () => {
   for (const c of cores.splice(0)) await c.remote.stop();
 });
 
-function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string, more: Partial<CoreOptions> = {}): Setup {
+function setup(opts: Exclude<CoreOptions["remote"], false | undefined> = {}, remoteWebDir?: string, more: Partial<CoreOptions> = {}): Setup {
   const dataDir = tmp("remote-data-");
   let hooks: BackendHooks | undefined;
   const sent: string[] = [];
@@ -67,23 +68,33 @@ function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string, more:
   return { core, local, localEvents, hooks: () => hooks!, sent, dataDir, ws: tmp("remote-ws-") };
 }
 
-type Made = { code: string; code_expires_at: number; port: number; listening: boolean };
-const newCode = (t: Setup) => t.local.call<Made>("remote.set", { enabled: true, new_code: true });
+const pairing = (t: Setup) => t.local.call<RemoteStatus>("remote.set", { enabled: true, pairing: true });
+const status = (t: Setup) => t.local.call<RemoteStatus & { push: { on: boolean } }>("remote.status");
 const newKey = () => randomBytes(32).toString("base64url");
 
-/** `POST /pair`: "ok", the core's reason, or the HTTP status. */
-async function pair(port: number, code: unknown, key: unknown): Promise<unknown> {
-  const r = await fetch(`http://${REMOTE_HOST}:${port}/pair`, { method: "POST", body: JSON.stringify({ code, key }) });
-  const said = (await r.json()) as { ok?: boolean; reason?: string };
-  return r.status === 200 && said.ok ? "ok" : (said.reason ?? r.status);
+/** `POST /pair` as the phone's page sends it: "ok", the number to show, the core's reason, or the HTTP status. */
+async function post(port: number, body: object, headers: Record<string, string> = {}): Promise<unknown> {
+  const r = await fetch(`http://${REMOTE_HOST}:${port}/pair`, { method: "POST", headers: { "Content-Type": "application/json", Origin: `http://${REMOTE_HOST}:${port}`, ...headers }, body: JSON.stringify(body) });
+  const said = (await r.json()) as { ok?: boolean; reason?: string; number?: number };
+  return r.status === 200 && said.ok ? "ok" : (said.number ?? said.reason ?? r.status);
+}
+const ask = (port: number, key: unknown, device = "iphone") => post(port, { key, ask: true, device });
+/** May this key come in? */
+const mayI = (port: number, key: string) => post(port, { key });
+/** The user's click on what Studio shows now. */
+async function answer(t: Setup, allow: boolean): Promise<void> {
+  const { asking } = await status(t);
+  expect(await t.local.call("remote.answer", { id: asking!.id, allow })).toMatchObject({ answered: true });
 }
 
 /** Phone access on, and a phone paired: `token` is its key. */
 async function enable(t: Setup): Promise<{ token: string; port: number }> {
-  const r = await newCode(t);
+  const r = await pairing(t);
   expect(r.listening).toBe(true);
   const token = newKey();
-  expect(await pair(r.port, r.code, token)).toBe("ok");
+  expect(await ask(r.port, token)).toEqual(expect.any(Number));
+  await answer(t, true);
+  expect(await ask(r.port, token)).toBe("ok");
   return { token, port: r.port };
 }
 const remoteFile = (t: Setup) => readFileSync(path.join(t.dataDir, "remote.json"), "utf8");
@@ -130,20 +141,24 @@ describe("remote access (T-014)", () => {
 
   it("listens on 127.0.0.1 only and keeps only the key's hash", async () => {
     const t = setup();
-    const { code, port } = await t.local.call<Made>("remote.set", { enabled: true });
-    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(remoteFile(t), "a code is not on the disk in any form").toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
+    const { port } = await t.local.call<RemoteStatus>("remote.set", { enabled: true });
+    expect(remoteFile(t)).toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
     const token = newKey();
-    expect(await pair(port, code, token)).toBe("ok");
+    const number = await ask(port, token);
+    expect(remoteFile(t), "who asks is not on the disk").toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
+    const st = await status(t);
+    expect(st.asking).toMatchObject({ number, device: "iphone" });
+    expect(JSON.stringify(st)).not.toContain(createHash("sha256").update(token).digest("hex"));
+    await answer(t, true);
     const addr = (t.core.remote as unknown as { http: { address(): { address: string } } }).http.address();
     expect(addr.address).toBe("127.0.0.1");
     const log = path.join(t.dataDir, "audit.jsonl");
     const audit = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
     await until(() => audit().includes('"method":"pair"'), "the audit line");
-    for (const secret of [token, code]) for (const file of [remoteFile(t), audit()]) expect(file).not.toContain(secret);
-    expect(JSON.parse(remoteFile(t))).toEqual({ enabled: true, keyHash: createHash("sha256").update(token).digest("hex"), pairedAt: expect.any(Number) as number });
-    // A phone is paired: turning it on again makes no code.
-    expect(await t.local.call("remote.set", { enabled: true })).not.toHaveProperty("code");
+    for (const file of [remoteFile(t), audit()]) expect(file).not.toContain(token);
+    expect(JSON.parse(remoteFile(t))).toEqual({ enabled: true, keyHash: createHash("sha256").update(token).digest("hex"), pairedAt: expect.any(Number) as number, device: "iphone" });
+    // A phone is paired: turning it on again lets no other one ask.
+    expect(await t.local.call("remote.set", { enabled: true })).not.toHaveProperty("pairing_until");
     expect(port).toBeGreaterThan(0);
   });
 
@@ -194,6 +209,7 @@ describe("remote access (T-014)", () => {
       ["fs.read", { workspace: os.homedir(), path: ".ssh/id_rsa" }],
       ["session.set_permission", { session_id, permission: "bypass" }],
       ["remote.set", { enabled: false }],
+      ["remote.answer", { id: "x", allow: true }],
       ["remote.status", {}],
       ["worktree.merge", { session_id }],
     ] as const) {
@@ -232,7 +248,7 @@ describe("remote access (T-014)", () => {
     await closed;
     await expect(open(port, [REMOTE_PROTOCOL, `auth.${token}`])).rejects.toThrow();
     const on = await t.local.call<{ port: number }>("remote.set", { enabled: true });
-    expect(on).not.toHaveProperty("code");
+    expect(on).not.toHaveProperty("pairing_until");
     await remoteClient(on.port, token);
   });
 
@@ -271,123 +287,191 @@ describe("remote access (T-014)", () => {
   });
 });
 
-describe("pairing: a code for 10 minutes, a key of the phone's own (T-327.8)", () => {
+
+describe("pairing: a number on both screens, and Allow in Studio (T-345)", () => {
   afterEach(() => vi.restoreAllMocks());
   const refused = (port: number, secret: string) => expect(open(port, [REMOTE_PROTOCOL, `auth.${secret}`])).rejects.toThrow("status 401");
 
-  it("a code works once, opens nothing by itself, and cannot become the key", async () => {
+  it("asks, shows one number on both screens, and is in only after Allow", async () => {
     const t = setup();
-    const { code, port, code_expires_at } = await newCode(t);
-    expect(code_expires_at - Date.now()).toBeGreaterThan(PAIR_CODE_MS - 60_000);
-    expect(code_expires_at - Date.now()).toBeLessThanOrEqual(PAIR_CODE_MS);
-    await refused(port, code);
-    expect(await pair(port, code, code)).toBe(400);
+    const { port, pairing_until } = await t.local.call<RemoteStatus>("remote.set", { enabled: true });
+    expect(pairing_until, "turning it on with no phone lets one ask").toBeGreaterThan(Date.now() + PAIRING_MS - 60_000);
     const key = newKey();
-    expect(await pair(port, code, key)).toBe("ok");
-    expect(await t.local.call("remote.status")).toEqual(expect.objectContaining({ paired_at: expect.any(Number) as number }));
-    expect(await t.local.call("remote.status")).not.toHaveProperty("code_expires_at");
-    await refused(port, code);
-    expect(await pair(port, code, newKey())).toBe("used");
-    await remoteClient(port, key);
-  });
-
-  it("not after 10 minutes, and not once a newer one was made", async () => {
-    const t = setup();
-    const { code, port, code_expires_at } = await newCode(t);
-    const clock = vi.spyOn(Date, "now").mockReturnValue(code_expires_at);
-    expect(await pair(port, code, newKey())).toBe("expired");
-    expect(await t.local.call("remote.status")).not.toHaveProperty("code_expires_at");
-    clock.mockReturnValue(code_expires_at - 1);
-    const next = await newCode(t);
-    expect(await pair(port, code, newKey())).toBe("unknown");
-    expect(await pair(port, next.code, newKey())).toBe("ok");
-  });
-
-  it("an answer that got lost: the same phone asks again and is paired; also after a restart of the core", async () => {
-    const t = setup();
-    const { code, port } = await newCode(t);
-    const key = newKey();
-    expect(await pair(port, code, key)).toBe("ok");
+    const number = await ask(port, key, "android");
+    expect(number).toBeGreaterThanOrEqual(10);
+    expect(number).toBeLessThan(100);
+    expect(await ask(port, key), "asking again is the same question").toBe(number);
+    expect((await status(t)).asking).toMatchObject({ number, device: "android" });
+    await refused(port, key);
+    await answer(t, true);
+    expect(await ask(port, key), "an answer that got lost is given again").toBe("ok");
     const { ws } = await remoteClient(port, key);
-    expect(await pair(port, code, key)).toBe("ok");
+    expect(await ask(port, key)).toBe("ok");
     expect(ws.readyState, "asking again throws nobody out").toBe(WebSocket.OPEN);
-    await t.core.remote.stop();
-    const again = setup({}, undefined, { dataDir: t.dataDir });
-    const st = await again.core.remote.start();
-    expect(await pair(st.port, code, key)).toBe("ok");
-    await remoteClient(st.port, key);
+    const st = await status(t);
+    expect(st).toMatchObject({ connected: true, device: "android", paired_at: expect.any(Number) as number });
+    expect(st).not.toHaveProperty("asking");
+    expect(st).not.toHaveProperty("pairing_until");
+    expect(await ask(port, newKey()), "closed with Allow").toBe("closed");
   });
 
-  it("a restart keeps the key and ends the code", async () => {
+  it("only while the user has it open in Studio", async () => {
     const t = setup();
-    const { token } = await enable(t);
-    const { code } = await newCode(t);
-    await t.core.remote.stop();
-    const again = setup({}, undefined, { dataDir: t.dataDir });
-    const st = await again.core.remote.start();
-    expect(st).toMatchObject({ listening: true, paired_at: expect.any(Number) as number });
-    await remoteClient(st.port, token);
-    expect(await pair(st.port, code, newKey())).toBe("unknown");
+    const { port } = await enable(t);
+    expect(await ask(port, newKey())).toBe("closed");
+    await pairing(t);
+    await t.local.call("remote.set", { pairing: false });
+    expect(await ask(port, newKey())).toBe("closed");
+    const { pairing_until } = await pairing(t);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(pairing_until! - 1000);
+    const key = newKey();
+    const number = await ask(port, key);
+    clock.mockReturnValue(pairing_until! + 1000);
+    expect(await ask(port, newKey())).toBe("closed");
+    expect(await ask(port, key), "one that waits has all of its two minutes").toBe(number);
+    await answer(t, true);
+    expect(await ask(port, key)).toBe("ok");
   });
 
-  it("a new phone takes the place of the old one, with its notices; making the code alone does not", async () => {
+  it("Deny, Cancel in Studio and no answer in time: the phone is told, and asking again with that key is no new question", async () => {
+    const t = setup();
+    const { port } = await pairing(t);
+    const key = newKey();
+    await ask(port, key);
+    await answer(t, false);
+    expect(await ask(port, key)).toBe("denied");
+    expect(await status(t)).not.toHaveProperty("asking");
+    const next = newKey();
+    expect(await ask(port, next), "Connect once more").toEqual(expect.any(Number));
+    await t.local.call("remote.set", { pairing: false });
+    expect(await ask(port, next)).toBe("denied");
+    await pairing(t);
+    const slow = newKey();
+    await ask(port, slow);
+    const { asking } = await status(t);
+    vi.spyOn(Date, "now").mockReturnValue(asking!.until);
+    expect(await status(t)).not.toHaveProperty("asking");
+    expect(await t.local.call("remote.answer", { id: asking!.id, allow: true }), "too late").toMatchObject({ answered: false });
+    expect(await ask(port, slow)).toBe("expired");
+    await refused(port, slow);
+    expect(ASK_MS).toBe(120_000);
+  });
+
+  it("one at a time: the first keeps its place until it gives up, and a click counts only for the phone it was about", async () => {
+    const t = setup();
+    const { port } = await pairing(t);
+    const one = newKey();
+    let two = newKey();
+    await ask(port, one);
+    expect(await ask(port, two)).toBe("busy");
+    const { asking } = await status(t);
+    expect(await post(port, { key: two, cancel: true })).toBe(200);
+    expect((await status(t)).asking, "not by another phone").toEqual(asking);
+    expect(await post(port, { key: one, cancel: true })).toBe(200);
+    expect(await ask(port, one), "one that was still on its way is no new question").toBe("denied");
+    expect(await ask(port, two)).toBe("denied");
+    expect(await ask(port, (two = newKey()))).toEqual(expect.any(Number));
+    expect(await t.local.call("remote.answer", { id: asking!.id, allow: true })).toMatchObject({ answered: false });
+    await refused(port, two);
+    await expect(t.local.call("remote.answer", { id: "x" })).rejects.toThrow("allow");
+  });
+
+  it("Cancel that comes just after Allow: the phone is told that it is in", async () => {
+    const t = setup();
+    const { port } = await pairing(t);
+    const key = newKey();
+    await ask(port, key);
+    const { asking } = await status(t);
+    const [, said] = await Promise.all([t.local.call("remote.answer", { id: asking!.id, allow: true }), status(t).then(() => post(port, { key, cancel: true }))]);
+    // Whichever came first, both sides agree.
+    expect((await status(t)).paired_at !== undefined).toBe(said === "ok");
+    await enable(t);
+    const again = newKey();
+    await pairing(t);
+    await ask(port, again);
+    await answer(t, true);
+    expect(await post(port, { key: again, cancel: true })).toBe("ok");
+    await remoteClient(port, again);
+  });
+
+  it("a new phone takes the place of the old one, with its notices, only once it is allowed", async () => {
     const t = setup();
     const { token: old, port } = await enable(t);
     const first = await remoteClient(port, old);
     const { subscription } = browser();
     await first.client.call("push.subscribe", { subscription });
-    const { code } = await newCode(t);
-    expect(await first.client.call("core.ping")).toBe("pong");
-    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: true } });
-    const closed = gone(first.ws);
+    await pairing(t);
     const key = newKey();
-    expect(await pair(port, code, key)).toBe("ok");
+    await ask(port, key);
+    expect(await first.client.call("core.ping")).toBe("pong");
+    expect(await status(t)).toMatchObject({ connected: true, push: { on: true } });
+    const closed = gone(first.ws);
+    await answer(t, true);
     await closed;
     await refused(port, old);
-    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: false } });
+    expect(await mayI(port, old)).toBe("unknown");
+    expect(await status(t)).toMatchObject({ push: { on: false } });
     const second = await remoteClient(port, key);
     expect(await second.client.call("push.status", { endpoint: subscription.endpoint })).toMatchObject({ phone: "none" });
   });
 
-  it("two phones with one code at the same moment: one is paired, the other is told", async () => {
+  it("a page in a browser cannot put a question on the user's screen", async () => {
     const t = setup();
-    const { code, port } = await newCode(t);
-    const keys = [newKey(), newKey()];
-    const said = await Promise.all(keys.map((k) => pair(port, code, k)));
-    expect([...said].sort()).toEqual(["ok", "used"]);
-    await remoteClient(port, keys[said.indexOf("ok")]!);
-    await refused(port, keys[said.indexOf("used")]!);
+    const { port } = await pairing(t);
+    for (const headers of [{ Origin: "https://evil.example" }, { Origin: `http://localhost:${port}` }, { Origin: "null" }, { "Content-Type": "text/plain" }] as Record<string, string>[]) {
+      expect(await post(port, { key: newKey(), ask: true }, headers), JSON.stringify(headers)).toBe(400);
+    }
+    expect(await status(t)).not.toHaveProperty("asking");
   });
 
-  it("a key alone is asked about, and pairs nobody", async () => {
+  it("a restart keeps the key and ends the question", async () => {
     const t = setup();
-    const { port } = await newCode(t);
-    const stranger = newKey();
-    expect(await pair(port, undefined, stranger)).toBe("unknown");
     const { token } = await enable(t);
-    expect(await pair(port, undefined, token)).toBe("ok");
-    expect(await pair(port, undefined, stranger)).toBe("unknown");
-    await refused(port, stranger);
+    const { port } = await pairing(t);
+    const key = newKey();
+    await ask(port, key);
+    await t.core.remote.stop();
+    const again = setup({}, undefined, { dataDir: t.dataDir });
+    const st = await again.core.remote.start();
+    expect(st).toMatchObject({ listening: true, paired_at: expect.any(Number) as number, device: "iphone" });
+    await remoteClient(st.port, token);
+    expect(await ask(st.port, token), "the phone that is paired never needs Allow again").toBe("ok");
+    expect(await ask(st.port, key)).toBe("closed");
   });
 
-  it("the disk refuses: the old phone stays paired with its notices, and the code can be tried again", async () => {
+  it("a key alone is asked about, and pairs nobody; a page of an older version hears the same no", async () => {
+    const t = setup();
+    const { port } = await pairing(t);
+    const stranger = newKey();
+    expect(await mayI(port, stranger)).toBe("unknown");
+    expect(await post(port, { code: newKey(), key: stranger })).toBe("unknown");
+    expect(await status(t)).not.toHaveProperty("asking");
+    const { token } = await enable(t);
+    expect(await mayI(port, token)).toBe("ok");
+  });
+
+  it("the disk refuses: the old phone stays paired with its notices, and Allow can be pressed again", async () => {
     const t = setup();
     const { token: old, port } = await enable(t);
     const phone = await remoteClient(port, old);
     await phone.client.call("push.subscribe", { subscription: browser().subscription });
-    const { code } = await newCode(t);
+    await pairing(t);
+    const key = newKey();
+    const number = await ask(port, key);
     const file = path.join(t.dataDir, "remote.json");
     const kept = remoteFile(t);
     rmSync(file);
     mkdirSync(path.join(file, "in the way"), { recursive: true });
-    const key = newKey();
-    expect(await pair(port, code, key)).toBe(500);
+    const { asking } = await status(t);
+    await expect(t.local.call("remote.answer", { id: asking!.id, allow: true })).rejects.toThrow();
     await refused(port, key);
+    expect(await ask(port, key)).toBe(number);
     expect(await phone.client.call("core.ping"), "not even disconnected").toBe("pong");
-    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: true } });
+    expect(await status(t)).toMatchObject({ push: { on: true } });
     rmSync(file, { recursive: true });
     writeFileSync(file, kept);
-    expect(await pair(port, code, key)).toBe("ok");
+    await answer(t, true);
+    expect(await ask(port, key)).toBe("ok");
     await refused(port, old);
   });
 
@@ -401,8 +485,8 @@ describe("pairing: a code for 10 minutes, a key of the phone's own (T-327.8)", (
     mkdirSync(path.join(file, "in the way"), { recursive: true });
     for (const change of [{ unpair: true }, { enabled: false }]) {
       await expect(t.local.call("remote.set", change)).rejects.toThrow();
-      expect(await t.local.call("remote.status")).toMatchObject({ enabled: true, listening: true, paired_at: expect.any(Number) as number, push: { on: true } });
-      expect(await pair(port, undefined, token), "the phone is not told that it is out").toBe("ok");
+      expect(await status(t)).toMatchObject({ enabled: true, listening: true, paired_at: expect.any(Number) as number, push: { on: true } });
+      expect(await mayI(port, token), "the phone is not told that it is out").toBe("ok");
     }
     rmSync(file, { recursive: true });
     const closed = gone(phone.ws);
@@ -421,52 +505,120 @@ describe("pairing: a code for 10 minutes, a key of the phone's own (T-327.8)", (
     expect(got).toEqual([{ id: 1 }]);
   });
 
-  it("the user throws the phone out: key, connection and notices end, and a new code pairs it again", async () => {
+  it("the user throws the phone out: key, connection, notices and a question that waits end", async () => {
     const t = setup();
     const { token, port } = await enable(t);
     const { ws, client } = await remoteClient(port, token);
     await client.call("push.subscribe", { subscription: browser().subscription });
-    const { code: live } = await newCode(t);
+    await pairing(t);
+    const waiting = newKey();
+    await ask(port, waiting);
     const closed = gone(ws);
     const st = await t.local.call("remote.set", { unpair: true });
-    expect(st).toMatchObject({ enabled: true, listening: true, push: { on: false } });
-    expect(st).not.toHaveProperty("paired_at");
+    expect(st).toMatchObject({ enabled: true, listening: true, connected: false, push: { on: false } });
+    for (const k of ["paired_at", "device", "asking", "pairing_until"]) expect(st).not.toHaveProperty(k);
     await closed;
     await refused(port, token);
     expect(remoteFile(t)).not.toContain("keyHash");
-    expect(await pair(port, live, newKey()), "a code from before ends too").toBe("unknown");
-    const { code } = await newCode(t);
-    expect(await pair(port, code, newKey())).toBe("ok");
+    expect(await ask(port, waiting)).toBe("denied");
+    await enable(t);
   });
 
-  it("the QR code of an older version ends: its token is refused, not met by a closed port, and its phone gets no more notices", async () => {
+  it("a phone paired with a code before this version stays paired; the QR code of a still older one ends", async () => {
     const t = setup();
     const token = newKey();
-    writeFileSync(path.join(t.dataDir, "remote.json"), JSON.stringify({ enabled: true, tokenHash: createHash("sha256").update(token).digest("hex") }));
-    writeFileSync(path.join(t.dataDir, "push.json"), JSON.stringify({ keys: newKeys(), phone: browser().phone }));
+    writeFileSync(path.join(t.dataDir, "remote.json"), JSON.stringify({ enabled: true, keyHash: createHash("sha256").update(token).digest("hex"), pairedAt: 5 }));
     const st = await t.core.remote.start();
-    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: false } });
-    expect(st).toMatchObject({ enabled: true, listening: true });
-    expect(st).not.toHaveProperty("paired_at");
-    await refused(st.port, token);
-    expect(remoteFile(t)).not.toContain("tokenHash");
+    expect(st).toMatchObject({ paired_at: 5, device: "other" });
+    await remoteClient(st.port, token);
+
+    const old = setup();
+    writeFileSync(path.join(old.dataDir, "remote.json"), JSON.stringify({ enabled: true, tokenHash: createHash("sha256").update(token).digest("hex") }));
+    writeFileSync(path.join(old.dataDir, "push.json"), JSON.stringify({ keys: newKeys(), phone: browser().phone }));
+    const at = await old.core.remote.start();
+    expect(await status(old)).toMatchObject({ push: { on: false } });
+    expect(at).toMatchObject({ enabled: true, listening: true });
+    expect(at).not.toHaveProperty("paired_at");
+    await refused(at.port, token);
+    expect(remoteFile(old)).not.toContain("tokenHash");
   });
 
-  it("refuses what is not a pairing: other methods, no JSON, weak keys, a long body, a client that is off", async () => {
+  it("refuses what is not a pairing: other methods, no JSON, weak keys, a long body", async () => {
     const t = setup();
-    const { code, port } = await newCode(t);
+    const { port } = await pairing(t);
     const url = `http://${REMOTE_HOST}:${port}/pair`;
     expect((await fetch(url)).status).toBe(405);
     expect((await fetch(url, { method: "POST", body: "{ not json" })).status).toBe(400);
     expect((await fetch(url, { method: "POST", body: "null" })).status).toBe(400);
-    for (const bad of ["", "short", undefined, 7, `${newKey()}x`]) expect(await pair(port, code, bad), String(bad)).toBe(400);
+    for (const bad of ["", "short", undefined, 7, `${newKey()}x`]) expect(await ask(port, bad), String(bad)).toBe(400);
     await expect(fetch(url, { method: "POST", body: "x".repeat(5000) })).rejects.toThrow();
-    expect((await fetch(`${url}?code=${code}`, { method: "POST", body: "{}" })).status, "never in the address").not.toBe(200);
-    // Turned off and on: the code from before is gone.
-    await t.local.call("remote.set", { enabled: false });
-    const on = await t.local.call<Made>("remote.set", { enabled: true });
-    expect(await pair(on.port, code, newKey())).toBe("unknown");
-    expect(await pair(on.port, on.code, newKey())).toBe("ok");
+  });
+
+  it("tells Studio of each change, once it has asked", async () => {
+    const t = setup();
+    const told: RemoteStatus[] = [];
+    t.local.onNotification((m, p) => void (m === "remote.changed" && told.push(p as RemoteStatus)));
+    const { port } = await pairing(t);
+    expect(told).toEqual([]);
+    await status(t);
+    const key = newKey();
+    await ask(port, key);
+    await until(() => told.some((s) => s.asking !== undefined), "the question");
+    await answer(t, true);
+    const { ws } = await remoteClient(port, key);
+    await until(() => told.at(-1)?.connected === true, "the connection");
+    ws.close();
+    await until(() => told.at(-1)?.connected === false, "its end");
+  });
+});
+
+describe("the switch and Tailscale (T-345)", () => {
+  /** Answers by hand; the real one is never run. */
+  function net(says: NetView) {
+    const w = { says, did: [] as string[] };
+    const tailscale: Tailscale = {
+      read: async (port) => (w.did.push(`read ${port}`), w.says),
+      connect: async (port) => (w.did.push(`connect ${port}`), w.says),
+      disconnect: async (port) => (w.did.push(`disconnect ${port}`), true),
+      open: () => void w.did.push("open"),
+    };
+    const t = setup({ netTimes: { soonMs: 10, laterMs: 60_000 } }, undefined, { tailscale });
+    return Object.assign(w, { t });
+  }
+  const address = "https://my-pc.tail1234.ts.net";
+
+  it("on: points Tailscale at the port, goes on when the user has signed in, and lets the phone's page ask from that address", async () => {
+    const w = net({ state: "signed_out" });
+    const { port } = await w.t.local.call<RemoteStatus>("remote.set", { enabled: true });
+    await vi.waitFor(async () => expect((await status(w.t)).net).toEqual({ state: "signed_out", working: false, phone: false }));
+    await w.t.local.call("remote.set", { open_tailscale: true });
+    expect(w.did).toContain("open");
+    w.says = { state: "ready", address, phone: true };
+    await vi.waitFor(async () => expect(await status(w.t)).toMatchObject({ address, net: { state: "ready", phone: true }, pairing_until: expect.any(Number) as number }));
+    expect(w.did).toContain(`connect ${port}`);
+    expect(await post(port, { key: newKey(), ask: true }, { Origin: "https://other.ts.net" })).toBe(400);
+    expect(await post(port, { key: newKey(), ask: true }, { Origin: address })).toEqual(expect.any(Number));
+  });
+
+  it("off: the port is closed at once, and what led to it goes", async () => {
+    const w = net({ state: "ready", address });
+    const { port } = await w.t.local.call<RemoteStatus>("remote.set", { enabled: true });
+    expect(await w.t.local.call("remote.set", { enabled: false })).toMatchObject({ enabled: false, listening: false });
+    await vi.waitFor(() => expect(w.did.some((d) => d.startsWith("disconnect"))).toBe(true));
+    await expect(fetch(`http://${REMOTE_HOST}:${port}/`)).rejects.toThrow();
+  });
+
+  it("opening Studio only looks; Turn on is the user's click", async () => {
+    const w = net({ state: "off", address });
+    writeFileSync(path.join(w.t.dataDir, "remote.json"), JSON.stringify({ enabled: true, keyHash: "a".repeat(64) }));
+    await w.t.core.remote.start();
+    await vi.waitFor(async () => expect((await status(w.t)).net?.state).toBe("off"));
+    expect(w.did.filter((d) => !d.startsWith("read"))).toEqual([]);
+    w.says = { state: "ready", address };
+    await w.t.local.call("remote.set", { connect: true });
+    await vi.waitFor(async () => expect((await status(w.t)).net?.state).toBe("ready"));
+    expect(w.did.some((d) => d.startsWith("connect"))).toBe(true);
+    expect(await status(w.t), "a phone is paired: no pairing opens").not.toHaveProperty("pairing_until");
   });
 });
 

@@ -1,35 +1,17 @@
-// Pairing the phone (T-015.2, T-327.8): a code from Studio, which works once and for 10 minutes, is traded for a key of this
-// phone's own. The code comes from the pairing link's fragment (`#k=<code>`, never sent to a server or proxy log) or is
-// pasted (the whole link or the bare code). The key is kept in this origin's localStorage.
+// Pairing the phone (T-345): it makes a key of its own, asks the computer to let that key in, and shows the number that the
+// computer shows too; the user presses Allow there, once. The key is kept in this origin's localStorage.
 
 const KEY = "silence.remote.key";
-/** Before T-327.8: the code itself, for good. A page of that time which is still open removes this one when it is refused, so not `KEY`. */
+/** Before T-327.8: the pairing code itself, for good. A page of that time which is still open removes this one when it is refused, so not `KEY`. */
 const OLD_TOKEN = "silence.remote.token";
-const PENDING = "silence.remote.pairing";
+/** Before T-345: a code on its way. */
+const OLD_PENDING = "silence.remote.pairing";
+/** The key that asks to be let in. Kept, so that a page loaded again goes on with the same question, and an answer that got lost is heard. */
+const ASKING = "silence.remote.asking";
 /** The computer let this phone go: said until it is paired again. */
 const REFUSED = "silence.remote.refused";
-/** Codes and keys are 32 random bytes in base64url (core `api/remote.ts`). */
+/** 32 random bytes in base64url (core `api/remote.ts`). */
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
-/** The core's `PAIR_CODE_MS`. */
-const CODE_MS = 10 * 60_000;
-
-/** The code in a pasted link, a `#k=…` fragment or a bare code; null when there is none. */
-export function parseCode(input: string): string | null {
-  const s = input.trim();
-  if (!s) return null;
-  const hash = s.includes("#") ? s.slice(s.indexOf("#") + 1) : s;
-  const m = /(?:^|&)k=([^&]+)/.exec(hash);
-  const raw = m ? safeDecode(m[1]!) : s;
-  return raw && SECRET.test(raw) ? raw : null;
-}
-
-function safeDecode(v: string): string {
-  try {
-    return decodeURIComponent(v);
-  } catch {
-    return "";
-  }
-}
 
 export interface Store {
   getItem(k: string): string | null;
@@ -37,10 +19,12 @@ export interface Store {
   removeItem(k: string): void;
 }
 
-export function loadKey(store: Store): string | null {
-  const t = store.getItem(KEY);
+const secret = (store: Store, name: string): string | null => {
+  const t = store.getItem(name);
   return t && SECRET.test(t) ? t : null;
-}
+};
+
+export const loadKey = (store: Store): string | null => secret(store, KEY);
 
 /** `refused`: by the computer, not unpaired by the user. Then another page may have paired meanwhile: that key stays, and is the answer. */
 export function forgetKey(store: Store, key: string, refused: boolean): string | null {
@@ -48,14 +32,15 @@ export function forgetKey(store: Store, key: string, refused: boolean): string |
   if (refused && now && now !== key) return now;
   store.removeItem(KEY);
   if (refused) store.setItem(REFUSED, "1");
-  else store.removeItem(PENDING); // or it would pair again by itself
+  else store.removeItem(ASKING); // or it would pair again by itself
   return null;
 }
 
 export const wasRefused = (store: Store): boolean => store.getItem(REFUSED) !== null;
 
-/** A phone paired with a code of the time when it never ended. */
-export function dropOldToken(store: Store): void {
+/** What older versions of this app have left. */
+export function dropOld(store: Store): void {
+  store.removeItem(OLD_PENDING);
   if (store.getItem(OLD_TOKEN) === null) return;
   store.removeItem(OLD_TOKEN);
   if (!loadKey(store)) store.setItem(REFUSED, "1");
@@ -67,77 +52,72 @@ function newKey(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-interface Pending {
-  code: string;
-  key: string;
-  at: number;
+export type PhoneKind = "iphone" | "ipad" | "android" | "other";
+
+/** Only for the words on the computer. An iPad says it is a Mac, but has a touch screen. */
+export function phoneKind(ua: string, touchPoints: number): PhoneKind {
+  if (/iPhone|iPod/.test(ua)) return "iphone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)) return "ipad";
+  return /Android/.test(ua) ? "android" : "other";
 }
 
-function pending(store: Store): Pending | null {
-  try {
-    const p = JSON.parse(store.getItem(PENDING) ?? "null") as Pending | null;
-    if (p && SECRET.test(p.code) && SECRET.test(p.key)) return p;
-  } catch {
-    /* as if there were none */
-  }
-  return null;
-}
+/** `closed`: the computer lets no phone ask now; `busy`: another one is asking; `denied`: by the user; `expired`: nobody pressed Allow. */
+export type AskRefusal = "closed" | "busy" | "denied" | "expired";
+const REASONS: ReadonlySet<unknown> = new Set<AskRefusal>(["closed", "busy", "denied", "expired"]);
 
-/**
- * The code the computer has not answered yet, also after the page was loaded again; however old, for it may know the key already.
- * `left`: how long the code may still work at most.
- */
-export function pendingCode(store: Store): { code: string; left: number } | null {
-  const p = pending(store);
-  return p && { code: p.code, left: p.at + CODE_MS - Date.now() };
-}
-
-/**
- * Keep the code, and with it the key it is going to be traded for: when the computer's answer gets lost, the next try sends the
- * same key, which the computer then knows already.
- */
-export function keepCode(store: Store, code: string): Pending {
-  const old = pending(store);
-  if (old?.code === code) return old;
-  const p = { code, key: newKey(), at: Date.now() };
-  store.setItem(PENDING, JSON.stringify(p));
-  return p;
-}
-
-/** `unknown`: a newer code was made, or 5ilence was restarted. */
-export type PairRefusal = "unknown" | "expired" | "used";
-
-/** The core's yes (null) or no. Throws when there was no answer. */
-async function ask(body: { code?: string; key: string }, post: typeof fetch): Promise<PairRefusal | null> {
+/** The core's answer. Throws when there was none. */
+async function send(body: object, post: typeof fetch): Promise<{ status: number; said: { ok?: unknown; reason?: unknown; number?: unknown } }> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 15_000);
   try {
     const r = await post("/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     // Anything else is not the core's word: a proxy in front of a core that is off answers 502 by itself.
-    if (r.status !== 200 && r.status !== 403) throw new Error(`status ${r.status}`);
-    const said = (await r.json()) as { ok?: unknown; reason?: unknown };
-    if (r.status === 200 && said.ok === true) return null;
-    if (r.status === 403 && (said.reason === "unknown" || said.reason === "expired" || said.reason === "used")) return said.reason;
-    throw new Error("not the core's answer");
+    if (r.status !== 200 && r.status !== 202 && r.status !== 403) throw new Error(`status ${r.status}`);
+    return { status: r.status, said: ((await r.json()) ?? {}) as object };
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** Trade the code for a key, kept from then on. Throws when the computer did not answer: the code is kept for another try. */
-export async function pair(store: Store, code: string, post: typeof fetch = fetch): Promise<{ key: string } | { refused: PairRefusal }> {
-  const { key } = keepCode(store, code);
-  const refused = await ask({ code, key }, post);
-  if (!refused) {
-    store.setItem(KEY, key);
-    store.removeItem(REFUSED);
-  }
-  if (pending(store)?.key === key) store.removeItem(PENDING); // not a newer one that came meanwhile
-  return refused ? { refused } : { key };
+/** Is there a question of this phone that was not answered yet? */
+export const isAsking = (store: Store): boolean => secret(store, ASKING) !== null;
+
+/** Ask, or ask again, always with the same key. Throws when the computer did not answer: then the next try goes on with it. */
+export async function ask(store: Store, device: PhoneKind, post: typeof fetch = fetch): Promise<{ key: string } | { number: number } | { refused: AskRefusal }> {
+  const key = secret(store, ASKING) ?? newKey();
+  store.setItem(ASKING, key);
+  const { status, said } = await send({ key, ask: true, device }, post);
+  if (status === 202 && typeof said.number === "number") return { number: said.number };
+  const refused = status === 403 && REASONS.has(said.reason) ? (said.reason as AskRefusal) : null;
+  if (!refused && !(status === 200 && said.ok === true)) throw new Error("not the core's answer");
+  if (secret(store, ASKING) === key) store.removeItem(ASKING);
+  if (refused) return { refused };
+  return { key: keep(store, key) };
+}
+
+/** The user gave up: the next phone need not wait for this one's time to run out. The key when Allow was faster. */
+export async function cancelAsking(store: Store, post: typeof fetch = fetch): Promise<string | null> {
+  const key = secret(store, ASKING);
+  store.removeItem(ASKING);
+  if (!key) return null;
+  const r = await send({ key, cancel: true }, post).catch(() => null);
+  if (r?.said.ok !== true) return null;
+  return keep(store, key);
+}
+
+function keep(store: Store, key: string): string {
+  store.setItem(KEY, key);
+  store.removeItem(REFUSED);
+  return key;
 }
 
 /** May this phone still come in? A browser does not say why a WebSocket failed. Throws when the computer did not answer. */
-export const mayConnect = async (key: string, post: typeof fetch = fetch): Promise<boolean> => (await ask({ key }, post)) === null;
+export async function mayConnect(key: string, post: typeof fetch = fetch): Promise<boolean> {
+  const { status, said } = await send({ key }, post);
+  if (status === 200 && said.ok === true) return true;
+  if (status === 403 && said.reason === "unknown") return false;
+  throw new Error("not the core's answer");
+}
 
 /** WebSocket URL on the page's own host: wss behind `tailscale serve` (https), ws on 127.0.0.1. */
 export function rpcUrl(loc: { protocol: string; host: string }): string {

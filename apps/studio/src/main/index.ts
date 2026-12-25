@@ -386,6 +386,8 @@ const core = new CoreSupervisor<CoreHandle>({
       else if (method === "pr.changed") sendToRenderer({ pr_changed: params });
       // Adding a CLI account (T-227): the sign-in link, then done / failed. Never a token.
       else if (method === "accounts.login") sendToRenderer({ accounts_login: params });
+      // The phone's access (T-345).
+      else if (method === "remote.changed") sendToRenderer({ remote_changed: params });
       // Away jobs (T-280.9).
       else if (method === "job.changed") {
         jobWatch.changed(params);
@@ -399,6 +401,11 @@ const core = new CoreSupervisor<CoreHandle>({
         sendToRenderer({ jobs: res });
       },
       (err: unknown) => console.error("[core] job.list:", err instanceof Error ? err.message : String(err)),
+    );
+    // Likewise `remote.status` to `remote.changed`.
+    c.call("remote.status").then(
+      (res) => sendToRenderer({ remote_changed: res }),
+      (err: unknown) => console.error("[core] remote.status:", err instanceof Error ? err.message : String(err)),
     );
     // Subscribe on every core start (a restarted core forgets its listeners); the renderer asks `pr.list` too.
     c.call("pr.list").then(

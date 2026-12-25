@@ -80,7 +80,8 @@ describe("appEnv", () => {
     const env = appEnv({ PATH: "p", SILENCE_CORE_DATA: "real", ELECTRON_RUN_AS_NODE: "1", ELECTRON_RENDERER_URL: "http://x", LocalAppData: "C:/real", APPDATA: "C:/real2", HOME: "/home/u" }, "/tmp/a");
     expect(env.PATH).toBe("p");
     expect(env.HOME).toBe("/home/u");
-    expect(Object.keys(env).filter((k) => /^(SILENCE_|ELECTRON_)/.test(k))).toEqual([]);
+    expect(Object.keys(env).filter((k) => /^(SILENCE_|ELECTRON_)/.test(k))).toEqual(["SILENCE_TAILSCALE"]);
+    expect(env.SILENCE_TAILSCALE, "a Studio under test leaves the user's Tailscale alone").toBe("off");
     expect(env.LOCALAPPDATA).toBe(path.join("/tmp/a", "localappdata"));
     expect(env.APPDATA).toBe(path.join("/tmp/a", "appdata"));
     expect(env.XDG_CONFIG_HOME).toBe(path.join("/tmp/a", "config"));
@@ -180,7 +181,7 @@ describe.skipIf(skip !== "")(`the project's Electron app, for real${skip ? ` (sk
       const run = readdirSync(appsDir).find((d) => d.startsWith(APP_DIR_PREFIX))!;
       expect(realpathSync(seen.userData)).toBe(realpathSync(path.join(appsDir, run, "profile")));
       expect(seen.localAppData).toBe(path.join(appsDir, run, "localappdata"));
-      expect(seen.leaked).toEqual([]);
+      expect(seen.leaked).toEqual(["SILENCE_TAILSCALE"]);
 
       expect((await t.browser_close!.run({})).text).toBe("Browser closed.");
       expect(readdirSync(appsDir).filter((d) => d.startsWith(APP_DIR_PREFIX))).toEqual([]);

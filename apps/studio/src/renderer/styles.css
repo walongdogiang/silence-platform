@@ -3951,12 +3951,45 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
   font-size: var(--font-size-sm);
 }
 .set-input:focus { outline: none; border-color: var(--accent); }
-/* Settings → Phone (T-015.3): the pairing link shown once. */
+/* Remote control (T-345): the title bar's popover and the head of Settings → Phone. */
+.chrome-remote { position: relative; }
+.chrome-remote-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 99px; }
+.chrome-remote-dot.on { background: var(--success); }
+.chrome-remote-dot.warn { background: var(--warning); }
+.chrome-remote-dot.ask { background: var(--attention); }
+.remote-pop {
+  position: fixed;
+  right: 12px;
+  z-index: 950;
+  width: 320px;
+  padding: 16px;
+  border: 1px solid var(--border-ui);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+.remote { width: 100%; outline: none; }
+.remote-head { display: flex; align-items: center; justify-content: space-between; font-weight: var(--font-weight-semibold); color: var(--text-primary); }
+.remote-body p, .remote-err { margin: 8px 0 0; font-size: var(--font-size-sm); line-height: var(--line-height-base); color: var(--text-secondary); overflow-wrap: anywhere; }
+.remote-body .remote-center, .remote-ask { text-align: center; }
+.remote-body .phone-qr { display: block; margin: 16px auto 10px; }
+.remote-ask > p:first-child { margin-top: 16px; }
+.remote-number { display: block; margin: 8px 0 2px; font-size: 48px; line-height: 1.2; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.remote-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--border-strong); }
+.remote-dot.on { background: var(--success); }
+.remote-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.remote-body .btn-solid { box-shadow: none; }
+.remote-body p.remote-err, .remote-err { color: var(--error); }
+/* In Settings it lines up with the rows below. */
+.phone-remote .remote-head { font-weight: inherit; }
+.phone-remote .remote-actions { justify-content: flex-start; margin-top: 10px; }
+.phone-remote .remote-ask, .phone-remote .remote-body .remote-center { text-align: left; }
+.phone-remote .remote-ask > p:first-child { margin-top: 8px; }
+.phone-remote .remote-body .phone-qr { margin: 12px 0 10px; }
+/* Settings → Phone, and the sign-in link of Settings → Accounts. */
 .phone-code { display: flex; flex-direction: column; gap: 8px; }
 .phone-link { display: block; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; word-break: break-all; user-select: all; }
-.phone-qr { align-self: flex-start; border-radius: 8px; }
-.phone-code-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.phone-left { font-variant-numeric: tabular-nums; }
+.phone-qr { border-radius: 8px; }
 .phone-projects { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .phone-projects ul { list-style: none; margin: 0; padding: 0; width: 100%; }
 .phone-projects li { display: flex; align-items: center; gap: 8px; min-height: 32px; }

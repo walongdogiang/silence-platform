@@ -18,7 +18,7 @@ Khi sửa giao diện: đọc file tương ứng dưới đây, rồi `.claude/r
 | [tokens.md](tokens.md) | Token màu, appearance, localStorage |
 | [status.md](status.md) | Chỉ báo phiên: run pulse, session rail, task list, background; lộ trình S0–S5 |
 | [jobs.md](jobs.md) | Trang Away jobs: giao việc vắng mặt, tiến độ, trả lời câu hỏi, kết quả theo từng file, tạo nhánh, đẩy lên GitHub, bỏ việc |
-| [phone.md](phone.md) | App điện thoại (PWA): ghép mã, danh sách chat, khung chat; lõi phát trên cổng điều khiển từ xa |
+| [phone.md](phone.md) | App điện thoại (PWA): bật và ghép, danh sách chat, khung chat; lõi phát trên cổng điều khiển từ xa |
 
 **Ranh giới:** UI không gọi model. Mọi fs/shell/MCP/session qua `window.silence.rpc` → main → lõi TS `packages/core` (JSON-RPC qua MessagePort). Không bịa backend (mic, upload, automations = “not wired yet”).
 

@@ -145,7 +145,7 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
     const repo = makeRepo(root);
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "ELECTRON_RENDERER_URL") env[k] = v;
-    Object.assign(env, { SILENCE_CORE_DATA: dirs.data, SILENCE_HOME: dirs.home, SILENCE_WORKTREES: dirs.worktrees });
+    Object.assign(env, { SILENCE_CORE_DATA: dirs.data, SILENCE_HOME: dirs.home, SILENCE_WORKTREES: dirs.worktrees, SILENCE_TAILSCALE: "off" });
     if (opts.fakeAi) env.SILENCE_E2E_FAKE_AI = "1";
     else delete env.SILENCE_E2E_FAKE_AI;
     Object.assign(env, opts.env);
