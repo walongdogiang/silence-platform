@@ -6,14 +6,13 @@ import { Delete } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TokenLine } from "../renderer/components/CodeView";
 import { Said } from "../renderer/components/jobs/parts";
-import { DEFAULT_LANG, translator } from "../renderer/i18n";
 import type { JobPush as Pushed } from "../renderer/types";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
+import { t } from "./i18n";
 import { LockIcon } from "./marks";
 import { errorText, isLost, problemText } from "./jobErrors";
 import type { PhoneJobGet, PhonePushPlan } from "./jobTypes";
 
-const t = translator(DEFAULT_LANG);
 const PIN_MIN = 6;
 const PIN_MAX = 12;
 const LIST = 8;
@@ -35,8 +34,8 @@ const Out = ({ to, children }: { to: string; children: ReactNode }) => (
 /** Why it was refused; `busy` here is about this result, not about another job. */
 function pushError(e: unknown): string {
   const reason = e instanceof RpcError ? e.reason : undefined;
-  if (reason === "busy") return "This result is on its way already, or is just being changed on the computer. Look again in a moment.";
-  if (reason === "pin_wrong" && e instanceof RpcError && e.left) return `Wrong PIN. ${e.left === 1 ? "1 try" : `${e.left} tries`} left, then it is locked.`;
+  if (reason === "busy") return t("push.busy");
+  if (reason === "pin_wrong" && e instanceof RpcError && e.left) return t(e.left === 1 ? "push.pin1" : "push.pinLeft", { n: e.left });
   return errorText(e);
 }
 
@@ -145,7 +144,7 @@ export function JobPush({ client, conn, got, reload }: { client: RemoteClient; c
     return card(
       <div role="status">
         <p>{t("jobs.push.doing")}</p>
-        <p className="muted small">This can take a few minutes. It goes on when you close this page.</p>
+        <p className="muted small">{t("push.takesTime")}</p>
       </div>,
     );
   if (push?.pr)
@@ -157,7 +156,7 @@ export function JobPush({ client, conn, got, reload }: { client: RemoteClient; c
   if (lost === got)
     return card(
       <p className="note" role="status">
-        The connection was lost in the middle. What became of it shows here as soon as it is back.
+        {t("push.cut")}
       </p>,
       " warn",
     );
@@ -200,24 +199,24 @@ export function JobPush({ client, conn, got, reload }: { client: RemoteClient; c
   return card(
     <>
       {silent ? (
-        <p className="note">The connection was lost before the computer answered, and so far it knows of no new push. Look at it again before you retry.</p>
+        <p className="note">{t("push.silent")}</p>
       ) : push?.pushed ? (
         <p className="note">
           {t("jobs.push.half", { branch: push.branch, repo: push.repo })} {why} <Out to={`https://github.com/${push.repo}/compare/${push.branch}?expand=1`}>{t("jobs.push.byHand")}</Out>
         </p>
       ) : why ? (
-        <p className="err">The last try did not work. {why}</p>
+        <p className="err">{t("push.failed", { why })}</p>
       ) : unknown ? (
-        <p className="note">The last push did not come to an end, so it is not known whether the branch arrived. Look again: that asks GitHub.</p>
+        <p className="note">{t("push.unknown")}</p>
       ) : (
-        <p>Push this result to a branch of its own and open a draft pull request. You see first what would go there.</p>
+        <p>{t("push.what")}</p>
       )}
       {!allowed ? (
-        <p className="note">This project may not be used from the phone. To push from here, allow it in Studio: Settings, Phone.</p>
+        <p className="note">{t("push.notAllowed")}</p>
       ) : (
         <div className="actions">
           <button className="primary" disabled={off} onClick={() => void look()}>
-            <LockIcon /> {unknown ? "Look again" : t("jobs.push")}
+            <LockIcon /> {t(unknown ? "push.lookAgain" : "jobs.push")}
           </button>
         </div>
       )}
@@ -239,7 +238,7 @@ function Pin({ off, pushed, onCancel, onSend, children }: { off: boolean; pushed
       }}
     >
       <label className="field">
-        <span>PIN from Studio</span>
+        <span>{t("push.pin")}</span>
         <input className="pin" type="text" inputMode="none" pattern="[0-9]*" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={PIN_MAX} value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))} />
       </label>
       <div className="pad">
@@ -247,7 +246,7 @@ function Pin({ off, pushed, onCancel, onSend, children }: { off: boolean; pushed
           k === "" ? (
             <span key={k} />
           ) : k === "del" ? (
-            <button key={k} type="button" className="icon" aria-label="Delete a digit" onClick={() => setPin((p) => p.slice(0, -1))}>
+            <button key={k} type="button" className="icon" aria-label={t("push.del")} onClick={() => setPin((p) => p.slice(0, -1))}>
               <Delete size={26} strokeWidth={1.7} aria-hidden />
             </button>
           ) : (
@@ -288,7 +287,7 @@ function Plan({ plan, finished }: { plan: PhonePushPlan; finished: boolean }) {
       {problem && (
         <div className="note" role="alert">
           {/* Only a push leaves GitHub's words in the job. */}
-          <p>{problem === "github_failed" ? "GitHub refused to answer. Check it in Studio to see why." : problemText(problem)}</p>
+          <p>{problem === "github_failed" ? t("push.githubNo") : problemText(problem)}</p>
           {problem === "phone_unpushed" && (
             <Some list={plan.unpushed}>
               {(c) => (
@@ -342,7 +341,7 @@ function Plan({ plan, finished }: { plan: PhonePushPlan; finished: boolean }) {
               </p>
             </div>
           </details>
-          <p className="note">Where the changes show [REDACTED] here, and in files this page cannot show, GitHub gets the real content.</p>
+          <p className="note">{t("push.redacted")}</p>
           <p className="muted small">{t("jobs.push.ci")}</p>
         </>
       )}

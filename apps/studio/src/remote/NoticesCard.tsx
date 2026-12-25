@@ -1,9 +1,9 @@
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConnState, RemoteClient } from "./client";
+import { t } from "./i18n";
+import { errorText } from "./jobErrors";
 import { inTheWay, type NoticeState, phoneFacts, syncNotices, testNotice, turnOff, turnOn } from "./notices";
-
-const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export interface NoticesState {
   state: NoticeState | null;
@@ -26,7 +26,7 @@ export function useNotices(client: RemoteClient, conn: ConnState): NoticesState 
         const r = await syncNotices((m, p) => client.call(m, p));
         if (!gone) setS((old) => ({ ...r, error: old.state === r.state ? old.error : "" }));
       } catch (e) {
-        if (!gone) setS((old) => ({ state: old.state ?? "off", key: old.key, error: said(e) }));
+        if (!gone) setS((old) => ({ state: old.state ?? "off", key: old.key, error: errorText(e) }));
       }
     };
     void look();
@@ -40,7 +40,7 @@ export function useNotices(client: RemoteClient, conn: ConnState): NoticesState 
   return { ...s, set };
 }
 
-const SHORT: Record<NoticeState, string> = { insecure: "Off", home_screen: "Off", unsupported: "Off", denied: "Blocked", off: "Off", other: "On another phone", on: "On" };
+const SHORT = { insecure: "notices.off", home_screen: "notices.off", unsupported: "notices.off", denied: "notices.blocked", off: "notices.off", other: "notices.other", on: "notices.on" } as const satisfies Record<NoticeState, string>;
 
 /** `folded`: one line that opens; it opens itself when something is wrong and never closes itself. */
 export function NoticesCard({ client, notices, folded }: { client: RemoteClient; notices: NoticesState; folded: boolean }) {
@@ -57,38 +57,36 @@ export function NoticesCard({ client, notices, folded }: { client: RemoteClient;
   const run = (work: Promise<NoticeState>) => {
     setBusy(true);
     setNote("");
-    work.then((next) => set(next), (e: unknown) => set(state ?? "off", said(e))).finally(() => setBusy(false));
+    work.then((next) => set(next), (e: unknown) => set(state ?? "off", errorText(e))).finally(() => setBusy(false));
   };
   if (!state) return null;
 
   const on = (
     <button className="primary" disabled={busy || !key} onClick={() => run(turnOn(call, key))}>
-      Turn on
+      {t("notices.turnOn")}
     </button>
   );
   const body = (
     <>
-      {state === "insecure" && <p>Notices need the https address that tailscale serve gives your computer. Open the app through that address.</p>}
-      {state === "home_screen" && (
-        <p>iPhone allows notices only for apps on the home screen. To move there, make a new pairing code in Studio → Settings → Phone and scan it: the page that opens shows how. The app on the home screen then takes the place of this page.</p>
-      )}
-      {state === "unsupported" && <p>This browser has no notices. Try Chrome on Android, or Safari on an iPhone with iOS 16.4 or later.</p>}
-      {state === "denied" && <p>Notices of this app are blocked. Allow them for 5ilence in the settings of your phone or browser, then come back here.</p>}
+      {state === "insecure" && <p>{t("notices.insecureHow")}</p>}
+      {state === "home_screen" && <p>{t("notices.homeHow")}</p>}
+      {state === "unsupported" && <p>{t("notices.unsupportedHow")}</p>}
+      {state === "denied" && <p>{t("notices.deniedHow")}</p>}
       {state === "off" && (
         <>
-          <p>Get a notice when a chat waits for you for a minute, and when a job is done, needs you or failed. It says only that, not which one or what it did.</p>
+          <p>{t("notices.offHow")}</p>
           <div className="actions">{on}</div>
         </>
       )}
       {state === "other" && (
         <>
-          <p>Another phone or browser gets the notices now. Turning them on here ends them there.</p>
+          <p>{t("notices.otherHow")}</p>
           <div className="actions">{on}</div>
         </>
       )}
       {state === "on" && (
         <>
-          <p>On for this phone. No notice can come while the computer is off or 5ilence is closed, so silence does not mean that a job is still running.</p>
+          <p>{t("notices.onHow")}</p>
           <div className="actions">
             <button
               disabled={busy}
@@ -96,38 +94,38 @@ export function NoticesCard({ client, notices, folded }: { client: RemoteClient;
                 run(
                   testNotice(call).then((why) => {
                     if (why) throw new Error(why);
-                    setNote("Sent. It should show in a few seconds, also with the screen locked.");
+                    setNote(t("notices.sent"));
                     return "on" as const;
                   }),
                 )
               }
             >
-              Send a test
+              {t("notices.test")}
             </button>
             <button disabled={busy} onClick={() => run(turnOff(call).then(() => "off" as const))}>
-              Turn off
+              {t("notices.turnOff")}
             </button>
           </div>
         </>
       )}
       {note && <p className="muted" role="status">{note}</p>}
-      {error && <p className="err" role="alert">That did not work: {error}</p>}
+      {error && <p className="err" role="alert">{t("notices.failed", { error })}</p>}
     </>
   );
   return folded ? (
-    <section aria-label="Notices">
+    <section aria-label={t("notices.title")}>
       <details className="more" ref={fold}>
         <summary>
           <ChevronRight size={18} aria-hidden />
-          <span>Notices</span>
-          <span className="muted">{SHORT[state]}</span>
+          <span>{t("notices.title")}</span>
+          <span className="muted">{t(SHORT[state])}</span>
         </summary>
         {body}
       </details>
     </section>
   ) : (
-    <section className="card" aria-label="Notices">
-      <h3>Notices</h3>
+    <section className="card" aria-label={t("notices.title")}>
+      <h3>{t("notices.title")}</h3>
       {body}
     </section>
   );

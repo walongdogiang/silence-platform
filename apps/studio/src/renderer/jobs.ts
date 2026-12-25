@@ -48,25 +48,25 @@ export function checksShown(c: JobChecks | undefined): "passed" | "failed" | "un
 export const jobTime = (j: Pick<JobSummary, "created_at" | "ended_at">, now: number): number => Math.max(0, (j.ended_at ? Date.parse(j.ended_at) : now) - Date.parse(j.created_at));
 
 /** `03:10`, or `Sat 26 Dec, 03:10` on another day than `now`. */
-export function clockTime(iso: string, now: number): string {
+export function clockTime(iso: string, now: number, locale = "en-GB"): string {
   const at = new Date(iso);
-  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return at.toDateString() === new Date(now).toDateString() ? time : `${jobDay(iso)}, ${time}`;
+  const time = at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === new Date(now).toDateString() ? time : `${jobDay(iso, locale)}, ${time}`;
 }
 
 /** `Sat 26 Dec` (`en-GB` alone puts a comma after the day of the week, or not, by its version). */
-export function jobDay(iso: string): string {
+export function jobDay(iso: string, locale = "en-GB"): string {
   const at = new Date(iso);
-  return `${at.toLocaleDateString("en-GB", { weekday: "short" })} ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  return `${at.toLocaleDateString(locale, { weekday: "short" })} ${at.toLocaleDateString(locale, { day: "numeric", month: "short" })}`;
 }
 
 /** What a waiting job waits for, and until when. */
 export function waitText(w: JobWait, job: { cli?: JobCli }, now: number, t: T): string {
   const ai = jobAi(job);
-  const retry = clockTime(w.retry_at, now);
+  const retry = clockTime(w.retry_at, now, t("jobs.locale"));
   if (w.why) return t(`jobs.wait.${w.why}`, { ai, retry });
   if (!w.until) return t("jobs.wait.unknown", { ai, retry });
-  const time = clockTime(w.until, now);
+  const time = clockTime(w.until, now, t("jobs.locale"));
   // Later than the job may wait: it will not go on then.
   return Date.parse(w.retry_at) < Date.parse(w.until) ? t("jobs.wait.late", { ai, time, retry }) : t("jobs.wait.until", { ai, time });
 }

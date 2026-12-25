@@ -3,11 +3,11 @@ import { useState } from "react";
 import { questionAnswers, shownOptions } from "../renderer/components/QuestionCard";
 import type { Question } from "../renderer/types";
 import type { QuestionReq } from "./chatState";
+import { t } from "./i18n";
 import { errorText } from "./jobErrors";
 import { AskIcon } from "./marks";
 
 type Answers = Record<string, string>;
-const LOCKED = "Something that looks like a secret is hidden here. Answer this one on the computer.";
 
 /** One tap answers it: a single question with a few choices, nothing hidden in it. */
 export const quick = (req: QuestionReq): Question | null => {
@@ -45,10 +45,10 @@ export function QuestionForm({ req, off, onAnswer }: { req: QuestionReq; /** Onl
                 </button>
               ))}
             </div>
-            <input disabled={no} value={picks[qi]!.other} onChange={(e) => setPicks((ps) => ps.map((p, i) => (i === qi ? { ...p, other: e.target.value } : p)))} placeholder="Other" />
+            <input disabled={no} value={picks[qi]!.other} onChange={(e) => setPicks((ps) => ps.map((p, i) => (i === qi ? { ...p, other: e.target.value } : p)))} placeholder={t("other")} />
           </div>
         ))}
-        {req.locked && <p className="muted">{LOCKED}</p>}
+        {req.locked && <p className="muted">{t("question.locked")}</p>}
         {error && (
           <p className="err" role="alert">
             {error}
@@ -56,10 +56,10 @@ export function QuestionForm({ req, off, onAnswer }: { req: QuestionReq; /** Onl
         )}
         <div className="actions">
           <button className="primary" disabled={no || busy || !answers} onClick={() => void submit(answers)}>
-            Send answer
+            {t("question.send")}
           </button>
           <button disabled={no || busy} onClick={() => void submit(null)}>
-            Skip
+            {t("question.skip")}
           </button>
         </div>
       </div>

@@ -2,19 +2,11 @@
 // allowed from here (`computer`) and asks itself again when it is.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type PermissionReq, permissionText } from "./chatState";
+import { riskTitle, t } from "./i18n";
 import { errorText } from "./jobErrors";
 import { NeedIcon } from "./marks";
 
-/** The answer came too late (`ok: false`). */
-export const STEP_OVER = "That step was answered already, or it is over. Your tap changed nothing.";
-
-const COMPUTER: Record<NonNullable<PermissionReq["computer"]>, string> = {
-  blocked: "This can only be allowed on the computer.",
-  edit: "It changes a file. Look at the change on the computer and allow it there.",
-  tool: "This phone cannot show all that it does. Allow it on the computer.",
-  folder: "It runs outside the folder of this chat. Allow it on the computer.",
-  text: "Part of it is hidden, or it is too long to show here. Allow it on the computer.",
-};
+const COMPUTER = { blocked: "step.blocked", edit: "step.edit", tool: "step.tool", folder: "step.folder", text: "step.text" } as const satisfies Record<NonNullable<PermissionReq["computer"]>, string>;
 
 export interface PermissionCardProps {
   req: PermissionReq;
@@ -54,24 +46,24 @@ export function PermissionCard({ req, from, on, mayApprove, onAnswer, moved, chi
     onAnswer(decision).catch((e: unknown) => alive.current && (setError(errorText(e)), setBusy(false)));
   };
   const what = permissionText(req);
-  const why = req.computer ? COMPUTER[req.computer] ?? COMPUTER.blocked : mayApprove ? "" : "To allow steps from this phone, turn on Approve commands in Studio: Settings, Phone.";
+  const why = req.computer ? t(COMPUTER[req.computer] ?? COMPUTER.blocked) : mayApprove ? "" : t("step.off");
   return (
-    <section className="card ask" aria-label="Waiting for approval">
+    <section className="card ask" aria-label={t("step.waiting")}>
       <NeedIcon />
       <div>
-        <h3>{req.reason || `Allow ${req.name}?`}</h3>
+        <h3>{riskTitle(req.risk?.code, req.reason) || t("step.ask", { name: req.name })}</h3>
         {from && <p className="muted small">{from}</p>}
         {what && <code className={`what${why ? " short" : ""}`}>{what}</code>}
-        {req.folder && <p className="muted small">In the folder {req.folder}</p>}
+        {req.folder && <p className="muted small">{t("step.in", { folder: req.folder })}</p>}
         {why && <p className="muted small">{why}</p>}
         <div className="actions">
           {!why && (
             <button className="primary" disabled={!on || busy || !settled} onClick={() => say("allow_once")}>
-              Allow
+              {t("step.allow")}
             </button>
           )}
           <button disabled={!on || busy} onClick={() => say("deny")}>
-            Deny
+            {t("step.deny")}
           </button>
           {children}
         </div>

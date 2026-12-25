@@ -2,12 +2,10 @@
 // fetched when the phone attaches, after every `done`, and after a reconnect. Live events only draw the turn
 // that runs now (`chat.jsonl` gets the answer when the turn ends).
 import { formatAgo } from "../renderer/components/MessageTime";
-import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
 import { cliName } from "../renderer/reviewView";
 import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
-import type { Question } from "../renderer/types";
-
-const t = translator(DEFAULT_LANG);
+import type { ErrorInfo, Question } from "../renderer/types";
+import { type Key, studioT, t } from "./i18n";
 
 /** Row of `session.list` (`PhoneChat` of `packages/protocol`). `first_message`: only when it has no title. */
 export type ChatItem = {
@@ -26,7 +24,7 @@ export type ChatItem = {
 /** What a chat goes by, or null: nothing in it tells it from another one. */
 export const chatName = (c: ChatItem): string | null => c.title || c.first_message || null;
 
-export const updatedAgo = (c: ChatItem, now: number): string => formatAgo(Date.parse(c.updated_at), now, "en-US", t);
+export const updatedAgo = (c: ChatItem, now: number): string => formatAgo(Date.parse(c.updated_at), now, t("locale"), studioT);
 
 /** What a message sent from here runs on: Studio's choice for the chat. No `model` = the default one of that AI. */
 export interface NextTurn {
@@ -37,15 +35,15 @@ export interface NextTurn {
 
 /** "Claude · Opus · High". Claude's short names get a capital; other ids stay as they are. */
 export function nextLabel({ cli, model, effort }: NextTurn): string {
-  const name = !model ? "default model" : /^(opus|sonnet|haiku|fable)\b/.test(model) ? model[0]!.toUpperCase() + model.slice(1) : model;
-  return [cliName(cli), name, ...(effort ? [t(`effort.${effort}` as MsgKey)] : [])].join(" · ");
+  const name = !model ? t("chat.defaultModel") : /^(opus|sonnet|haiku|fable)\b/.test(model) ? model[0]!.toUpperCase() + model.slice(1) : model;
+  return [cliName(cli), name, ...(effort ? [t(`effort.${effort}` as Key)] : [])].join(" · ");
 }
 
 export type Line =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string; streaming?: boolean }
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
-  | { kind: "error"; text: string };
+  | { kind: "error"; text: string; info?: ErrorInfo };
 
 type Tool = Extract<Line, { kind: "tool" }>;
 /** Lines as they are drawn: tools that ran one after another are one line that opens (T-327.2). */
@@ -93,10 +91,14 @@ export interface PermissionReq {
   folder?: string;
   /** Why only the computer may allow it (`PhonePermission` of `packages/protocol`). */
   computer?: "blocked" | "edit" | "tool" | "folder" | "text";
+  risk?: { code?: string };
 }
 
 /** All it does, in the core's words: the command, the file, or what is searched and where. */
 export const permissionText = (p: PermissionReq): string => p.input?.command ?? p.edit_path ?? (["url", "query", "pattern", "path", "glob"].flatMap((k) => p.input?.[k] ?? []).join("\n") || toolSummary(p.input) || "");
+
+/** `text`: the core's words; `info`: what kind it is, when the core knows. */
+export type TurnError = Omit<Extract<Line, { kind: "error" }>, "kind">;
 
 export interface ChatView {
   lines: Line[];
@@ -112,15 +114,15 @@ export interface ChatView {
   /** null until the history came. */
   next: NextTurn | null;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
-  errors?: { texts: string[]; turn?: number };
+  errors?: { list: TurnError[]; turn?: number };
 }
 
 export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permissions: [], queued: false, next: null };
 
 /** The line under a running turn. As in Studio, a wait for the user wins over a retry. */
 export function runLine(v: ChatView): string {
-  if (v.queued) return "Waiting for a free slot…";
-  if (v.retry && !v.permissions.length && !v.questions.length) return t(RETRY_LABEL[v.retry.why], { n: v.retry.attempt });
+  if (v.queued) return t("chat.queued");
+  if (v.retry && !v.permissions.length && !v.questions.length) return studioT(RETRY_LABEL[v.retry.why], { n: v.retry.attempt });
   return t("run.workingDots");
 }
 
@@ -148,7 +150,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
   const errors = prev.errors && (prev.errors.turn ?? turn) === turn ? { ...prev.errors, turn } : undefined;
   // No `retry`: its end may have been missed while the phone was away. The next attempt says it again.
   return {
-    lines: [...lines, ...(errors?.texts ?? []).map((text) => ({ kind: "error" as const, text }))],
+    lines: [...lines, ...(errors?.list ?? []).map((e) => ({ kind: "error" as const, ...e }))],
     errors,
     running: h.running,
     questions: h.questions,
@@ -210,9 +212,9 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       if (ev.event === "dequeued") return { ...view, queued: false };
       return view;
     case "error": {
-      const text = String(ev.message ?? "");
-      const errors = view.running && view.errors ? { ...view.errors, texts: [...view.errors.texts, text] } : { texts: [text] };
-      return { ...view, errors, lines: [...view.lines, { kind: "error", text }] };
+      const e: TurnError = { text: String(ev.message ?? ""), ...(ev.error ? { info: ev.error as ErrorInfo } : {}) };
+      const errors = view.running && view.errors ? { ...view.errors, list: [...view.errors.list, e] } : { list: [e] };
+      return { ...view, errors, lines: [...view.lines, { kind: "error", ...e }] };
     }
     case "done":
       return {
