@@ -115,6 +115,16 @@ describe("planBackfill", () => {
     expect(p.stop).toBe("end_turn");
   });
 
+  it("a web search the core did not live to see taints the chat, once, also when only its taint was lost (T-334)", () => {
+    const found: HistoryItem = { kind: "tool", ref: "w", name: "web_search", args: { query: "node lts" }, ok: true, untrusted: true };
+    const history = [u("one"), a("m1", "first"), u("two"), a("m2", "working"), t("e1", "edit", "a.txt"), found, { ...found, ref: "w2" }];
+    const taints = (r: ChatRecord[]) => planBackfill(r, history, "codex").records.filter((x) => x.type === "taint");
+    expect(taints(RECORDS())).toEqual([{ type: "taint", turn: 2, source: "web_search" }]);
+    const written = (n: number) => Array.from({ length: n }, () => rec({ type: "tool", turn: 2, cli: "codex", name: "web_search", summary: "web_search node lts", ok: true }));
+    expect(taints([...RECORDS(), ...written(2)])).toHaveLength(1);
+    expect(taints([...RECORDS(), rec({ type: "taint", turn: 1, source: "fetch" })])).toEqual([]);
+  });
+
   it("prompt not in the history, or no history: nothing copied, the turn is lost", () => {
     const recs = RECORDS().slice(0, 5);
     expect(planBackfill(recs, [u("one"), a("m1", "first")], "claude")).toMatchObject({ turn: 2, records: [], stop: "lost" });

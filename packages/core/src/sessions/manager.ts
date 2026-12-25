@@ -8,7 +8,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
@@ -29,7 +29,7 @@ import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../ri
 import { unwrapShell } from "../risk/unwrap.js";
 import { phoneApproval, type PhoneApproval } from "../permissions/approval.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
+import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
@@ -403,6 +403,8 @@ interface Session {
   reviewers: Reviewer[];
   /** The user's text of this turn: the reviewer sees it verbatim. */
   userText: string;
+  /** Its images, while the turn runs: a new CLI session in the middle of it gets them again (T-332). */
+  userImages?: UserMessage["images"];
   /** An automatic review already ran this turn (at most one). */
   reviewed: boolean;
   /** Review handed to the writer this turn, closed when the turn finishes. */
@@ -825,23 +827,28 @@ export class SessionManager {
     // Read now, set once the start worked: a start that fails leaves the old (stale) epoch, so the next
     // use tries again; a start that was under way when an account switch began comes out stale (T-227).
     const epoch = this.cliEpochs.get(s.backend) ?? 0;
+    const mode = s.mode;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     return this.o.backends[s.backend]!.start(
       {
         sessionId: s.id,
         cwd: s.cwd,
-        mode: s.mode,
+        mode,
         ...(s.model ? { model: s.model } : {}),
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s.cwd, s.backend) } : { projectConfig: false }),
         coreTools: [delegateTool((args) => this.runDelegate(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
         systemAppend: DELEGATE_HINT,
+        // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
+        webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
       },
       { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
-    ).then((h) => {
+    ).then(async (h) => {
       s.epoch = epoch;
       s.reopen = false;
+      // Changed while the CLI started, when `setMode` had no handle to tell (T-334).
+      if (s.mode !== mode) await h.setMode?.(s.mode).catch(() => undefined);
       return h;
     });
   }
@@ -1374,6 +1381,7 @@ export class SessionManager {
       s.userText = text;
       pick = turnPick(p) ?? next.pick;
       images = parseImages(p.images);
+      s.userImages = images;
       if (cli === "agy") await this.reviewAgy(s, p.repo_config === "ignore");
       else if (s.projectConfig) {
         // The repo config may have changed since the session started (the agent or a pull edited it).
@@ -1527,7 +1535,7 @@ export class SessionManager {
     // Same CLI, same session that took the last turn: no delta, so the message need not wait for that
     // turn's end (T-178, ~1–3 s on a quick send). Its `user` record and start snapshot still do, below.
     // A new model or effort keeps the CLI session (`setModel`), so it does not need the wait either.
-    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !s.historyBroken && !this.stale(s);
+    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !s.historyBroken && !this.stale(s) && !s.handle.outdated?.();
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
@@ -1535,10 +1543,13 @@ export class SessionManager {
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
       else {
-        if (this.stale(s)) await this.reopenStale(s);
+        if (this.stale(s) || s.handle.outdated?.()) await this.reopenStale(s);
         else if (s.historyBroken) await this.resumeRepaired(s);
         if (repick) await this.applyPick(s, pick);
       }
+      // Nothing is sent then: the client gives the message back with the reason (T-332).
+      const refused = images.length ? await s.handle.refusesImages?.() : undefined;
+      if (refused) throw new Error(refused);
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
       if (!quick) {
         const records = await this.chatRecords(s);
@@ -1557,6 +1568,7 @@ export class SessionManager {
       }
       s.running = false;
       s.turnAt = undefined;
+      s.userImages = undefined;
       s.ended = { at: new Date().toISOString(), outcome: "failed" };
       this.pump();
       throw e;
@@ -1797,11 +1809,13 @@ export class SessionManager {
       let text = splitContinueText({ from, to: s.cwd, dirty });
       // A new CLI session knows nothing yet: the chat so far goes first (tag first, so rewind skips it).
       if (!resumed) {
-        const delta = buildDelta(await this.chatRecords(s), s.backend, this.o.chats.file(s.id), { fresh: true });
+        // This turn's images go with this message.
+        const records = (await this.chatRecords(s)).map((r) => (r.type === "user" && r.turn === s.turn ? { ...r, images: 0 } : r));
+        const delta = buildDelta(records, s.backend, this.o.chats.file(s.id), { fresh: true });
         text = `${CONTINUE_TAG}\n${delta ? `${delta}\n\n` : ""}The user's message this turn:\n${s.userText}\n\n${text.slice(CONTINUE_TAG.length).trimStart()}`;
       }
       s.sent = true;
-      await s.handle.send({ text });
+      await s.handle.send({ text, ...(!resumed && s.userImages?.length ? { images: s.userImages } : {}) });
       s.fresh = false;
       s.inSync = true;
     } catch (e) {
@@ -1878,14 +1892,19 @@ export class SessionManager {
   }
 
   /**
-   * Reopen a handle an account switch closed, one that needs a new login (T-253), or one whose process ended (T-268):
+   * Reopen a handle an account switch closed, one that needs a new login (T-253), one whose process ended (T-268), or an outdated one:
    * resume the CLI session (which also repairs a broken history), else a new one that gets the whole chat (`fresh`),
    * with a line in the chat saying so.
    */
   private async reopenStale(s: Session): Promise<void> {
     const exited = s.handle.exited?.();
+    const outdated = !this.stale(s);
+    // Until the start below worked, the next turn has to come here as well.
+    s.reopen = true;
     await s.handle.close().catch(() => undefined);
-    const bid = await this.backendIdOf(s);
+    // A session that got no message yet is not on disk.
+    const { fresh } = s;
+    const bid = fresh ? undefined : await this.backendIdOf(s);
     const resume = exited ? exited.resume : bid ? { backendSessionId: bid, fork: false } : undefined;
     let resumed = false;
     if (resume) {
@@ -1900,11 +1919,17 @@ export class SessionManager {
     }
     if (!resumed) {
       s.backendSessionId = undefined;
-      s.handle = await this.startHandle(s);
+      try {
+        s.handle = await this.startHandle(s);
+      } catch (e) {
+        // The old session is still there for the next try.
+        s.fresh = fresh;
+        throw e;
+      }
       if (bid) this.emit(s, { type: "trace", event: "account_resume_failed", detail: { cli: s.backend } });
     }
     s.historyBroken = false;
-    this.track(this.o.audit.append({ session: s.id, kind: "account_resume", detail: { cli: s.backend, resumed } }));
+    this.track(this.o.audit.append({ session: s.id, kind: "account_resume", detail: { cli: s.backend, resumed, ...(outdated ? { reason: "outdated" } : {}) } }));
   }
 
   /** Chats whose turn is being prepared or running with `cli`, plus side runs on it. */
@@ -3232,6 +3257,7 @@ export class SessionManager {
     if (this.onTurnEnd) queueMicrotask(() => this.onTurnEnd?.(turnCli));
     s.verifyRound = 0;
     s.verifyFiles = [];
+    s.userImages = undefined;
     const closed = this.cancelPending(s);
     this.emit(s, { type: "done", stop });
     this.announceClosed(s, closed);
@@ -3781,6 +3807,8 @@ export class SessionManager {
         return { type: "thinking", text: ev.text };
       case "tool.start":
         s.toolNames.set(ev.callId, ev.name);
+        // Codex searches without a `decide`, and what it asked for left this computer (T-334).
+        if (ev.name === "web_search" && s.backend === "codex") this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if ((ev.name === "write" || ev.name === "edit") && typeof ev.args.path === "string") s.editedPaths.add(ev.args.path);
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: ev.args };

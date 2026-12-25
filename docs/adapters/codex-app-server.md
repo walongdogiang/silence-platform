@@ -28,7 +28,8 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `systemAppend` | `developerInstructions`; ở chat, thêm `AGENTS.md` của repo ngay sau (T-321, mục **Repo không được tin**) |
 | `projectConfig: false` | `config.project_doc_max_bytes = 0`, và lõi không gửi `AGENTS.md` của repo |
 | (luôn có, T-321) | `approvalsReviewer: "user"` (tài khoản có thể mặc định để AI của Codex duyệt thay); `config["features.unified_exec_tty"] = false`; chat: `config.projects` ghi repo là `untrusted` |
-| (luôn có, start và resume, T-204) | `config.web_search = "disabled"` (tìm web của Codex không gửi yêu cầu duyệt nào); `config["apps._default.default_tools_approval_mode"] = "prompt"`; `config/read {}` trước (không gửi `cwd`: máy chủ của repo không được nạp nữa, ghi đè tên của nó làm `thread/start` lỗi), rồi mỗi máy chủ trong `mcp_servers` có tên `[A-Za-z0-9_-]` thêm `config["mcp_servers.<tên>.default_tools_approval_mode"] = "prompt"`: không có nó, tool có `readOnlyHint` chạy không hỏi (kiểm thật 0.173.0). Chỉ ghi đè tên đang có: tên lạ làm `thread/start` lỗi `invalid transport`. `config/read` lỗi → mở không ghi đè máy chủ |
+| (luôn có, start và resume, T-204) | `config["apps._default.default_tools_approval_mode"] = "prompt"`; `config/read {}` trước (không gửi `cwd`: máy chủ của repo không được nạp nữa, ghi đè tên của nó làm `thread/start` lỗi), rồi mỗi máy chủ trong `mcp_servers` có tên `[A-Za-z0-9_-]` thêm `config["mcp_servers.<tên>.default_tools_approval_mode"] = "prompt"`: không có nó, tool có `readOnlyHint` chạy không hỏi (kiểm thật 0.173.0). Chỉ ghi đè tên đang có: tên lạ làm `thread/start` lỗi `invalid transport`. `config/read` lỗi → mở không ghi đè máy chủ |
+| Được tìm web (T-334): `StartOptions.webSearch()` trả `true` và `mode` là `agent` | không gửi `web_search`: dùng cách user đặt trong `~/.codex/config.toml`, không đặt thì Codex tự chọn `cached` (chỉ mục của OpenAI, không mở trang trực tiếp), như app Codex. Mọi trường hợp khác: `config.web_search = "disabled"`. Mục **Tìm web** |
 | `model` | `model` (khi có); `delegate` sang Codex không gửi model của chat Claude |
 | `coreTools` | `dynamicTools` (`type: "function"`, JSON Schema từ `params`) |
 | (luôn có) | `dynamicTools` thêm `submit_plan { markdown }` của adapter (T-113). `thread/resume` không gửi lại công cụ, nhưng Codex vẫn giữ (kiểm thật 0.173.0) |
@@ -81,8 +82,9 @@ Chưa đo được: gõ vào terminal ở sandbox `workspace-write` khi **chưa*
 | `item/started` (`commandExecution`, `fileChange`, `mcpToolCall`) | `tool.start` |
 | `item/completed` `agentMessage` | `message` (`[{ type: "text", text }]`) |
 | `item/completed` (lệnh, sửa file, MCP) | `tool.end` (MCP: `untrusted`) |
-| `item/started` / `item/completed` `webSearch` | `tool.start` / `tool.end` tên `web_search`, `untrusted` |
-| `item/completed` `mcpToolCall` chưa qua `decide`, hoặc `webSearch` (T-204) | thêm `error internal` nêu tên công cụ + `turn/interrupt`: lưới an toàn cho máy chủ không ghi đè được (plugin, tên lạ, `config/read` lỗi). Chỉ thấy **sau khi** công cụ đã chạy; kết quả vẫn taint chat |
+| `item/completed` `webSearch` | `tool.start` rồi `tool.end` tên `web_search`, `untrusted`. Phát cả hai lúc xong, vì `item/started` chưa có từ tìm. Lượt kết thúc khi một lần tìm còn dở: phát với `ok: false` |
+| `webSearch` ở nơi không được tìm (T-204, T-334) | thêm `error internal` + `turn/interrupt` |
+| `item/completed` `mcpToolCall` chưa qua `decide` (T-204) | thêm `error internal` nêu tên công cụ + `turn/interrupt`: lưới an toàn cho máy chủ không ghi đè được (plugin, tên lạ, `config/read` lỗi). Chỉ thấy **sau khi** công cụ đã chạy; kết quả vẫn taint chat |
 | `thread/tokenUsage/updated` | gộp, phát `usage` (chênh lệch `total` trong lượt, `usdKind: "none"`) khi lượt xong |
 | `account/rateLimits/updated` | `quota`: cửa sổ dùng nhiều nhất, `utilization` = `usedPercent / 100`, `≥ 80%` warning, `rateLimitReachedType` hoặc 100% exhausted |
 | `error` (`willRetry: false`) | `error` (`usageLimitExceeded` → `quota_exhausted`, `rateLimitExceeded` → `rate_limited`, `serverOverloaded` → `overloaded`, `unauthorized` → `auth_required`) |
@@ -108,9 +110,24 @@ Chưa đo được: gõ vào terminal ở sandbox `workspace-write` khi **chưa*
 
 Không có `submit_plan`; `thread/resume` gửi `excludeTurns: true`; `ready.auth.account` = email từ `account/read` (chờ tối đa 5 giây). Lỗi `internal` thành `api_error` để việc hỏi lại một lần như với Claude (T-307). Các công tắc `-c` khác (agent con, hook, plugin, app, ảnh): `CODEX_AWAY_CONFIG`. Bản Codex không biết công tắc nào thì bỏ qua nó, còn lưới dừng lượt.
 
+## Tìm web (T-334)
+
+Codex không hỏi trước khi tìm, nên lõi chỉ chọn được **có công cụ đó hay không**. Bật ở chat Agent; quy tắc và rủi ro: [permissions.md](../security/permissions.md) → CLI gửi yêu cầu duyệt về lõi. Đo trên Codex 0.178.0 với API giả:
+
+- Codex chỉ đọc `web_search` lúc mở hội thoại. Đổi giữa Agent và Ask/Plan (hoặc thêm, bỏ luật deny/ask về web) làm phiên lỗi thời (`SessionHandle.outdated`): trước tin kế, lõi đóng tiến trình và `thread/resume` ở tiến trình mới (`manager.ts::reopenStale`). **Lệnh Codex để chạy nền từ lượt trước bị tắt theo.** Chưa có lượt nào thì mở hội thoại mới.
+- Đổi chế độ khi lượt đang chạy (hay đúng lúc tin đang được gửi): lần tìm đầu tiên sau đó vẫn đi, rồi lượt bị dừng.
+- `item/completed` của lần tìm luôn tới trước yêu cầu duyệt của lệnh kế, cả khi cùng nằm trong một script `exec`, nên taint có hiệu lực ngay cho lệnh đó.
+- Kết quả tìm do OpenAI chạy không về máy (`results: null`): dòng công cụ có từ tìm, không có nội dung.
+
+## Ảnh (T-332)
+
+- Ảnh của tin là `{ type: "image", url: "data:<loại>;base64,…" }`, đứng trước chữ. Đo trên 0.178.0: PNG, JPEG, WebP giữ nguyên, GIF thành PNG; 4 ảnh × 5 MB vẫn nhận.
+- `model/list` có `inputModalities` không gồm `image` → `BackendModel.vision = false`; `refusesImages()` trả lý do và lõi không gửi tin (xét cả model Codex ẩn khỏi danh sách). `model/list` lỗi thì vẫn gửi.
+- File ảnh hỏng: Codex bỏ ảnh và chỉ nói với model ("image content omitted…"); user không được báo.
+
 ## Giới hạn hiện tại
 
-- Không có `contextUsage`, fork, ảnh (`capabilities`).
+- Không có `contextUsage`, fork (`capabilities`).
 - Model + effort (T-132): `thread/start` nhận `model`; `setModel(model, effort)` nhớ rồi gửi `model`/`effort` trong `turn/start` kế (Codex giữ cho các lượt sau); effort lúc start đi với lượt đầu. Thiếu model/effort = mặc định theo `model/list` (`isDefault`, `defaultReasoningEffort`) vì Codex không có giá trị "về mặc định". Danh sách: `model/list` (bỏ `hidden`); `CodexBackend.listModels` mở một `app-server` ngắn, không cần phiên.
 - Rewind hội thoại (T-103.11): `revertTo(turnId)` → `thread/revert {threadId, beforeTurnId}` (chỉ cắt lịch sử, không trả file); id lượt lấy từ `turn.end.ref` lưu trong `chat.jsonl`. File do lõi trả.
 - Codex chỉ làm **phiên con review** của `delegate` (T-103.2). Làm AI chính của chat (chọn CLI, câu hỏi cho user): T-103.5. Giao Codex sửa file: hoãn (ADR 0007 Decision 10, T-136).
@@ -122,5 +139,5 @@ Không có `submit_plan`; `thread/resume` gửi `excludeTurns: true`; `ready.aut
 - `codex.test.ts`, `toolMap.test.ts`, `../shared/jsonRpc.test.ts`: app-server giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`), không tốn quota. JSON-RPC dùng chung với agy: `backends/shared/jsonRpc.ts`.
 - `codex.live.test.ts`: chạy thật khi `SILENCE_LIVE_CODEX=1` (một lượt review ngắn, tốn ít quota Codex). Kết quả 2026-12-04: đọc `math.ts` qua PowerShell được cho, tạo `fix.txt` bị từ chối, câu trả lời chỉ ra lỗi. Ca Plan (T-113, 2026-12-05, ~1 phút): Codex nộp plan bằng `submit_plan`, và vẫn nộp được sau `thread/resume` ở tiến trình mới.
 - `away.live.test.ts` (T-280.5): Codex thật, API giả ở máy, `CODEX_HOME` mới: `SILENCE_LIVE_CODEX_AWAY=1 pnpm exec vitest run away.live`, ~1–2 phút, không tốn quota.
-- `chat.live.test.ts` (T-321): cùng cách, với cấu hình của chat: `SILENCE_LIVE_CODEX_CHAT=1 pnpm exec vitest run codex/chat.live`, ~1 phút.
+- `chat.live.test.ts` (T-321): cùng cách, với cấu hình của chat, kèm tìm web bật/tắt theo chế độ (T-334): `SILENCE_LIVE_CODEX_CHAT=1 pnpm exec vitest run codex/chat.live`, ~1 phút.
 - `shellHang.live.test.ts` (T-145): một lệnh `Get-Content README.md` đi qua cả lõi (session manager → Risk Engine → adapter → `codex app-server` thật), kiểm lệnh xong và lượt `done`. Chạy: `SILENCE_LIVE_CODEX=1 pnpm exec vitest run shellHang.live` (tuỳ chọn `WS=<thư mục>`, `MODEL=<model>`).

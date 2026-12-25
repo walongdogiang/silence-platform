@@ -50,6 +50,11 @@ export interface StartOptions {
    * itself, so its adapter asks before every one (T-326).
    */
   repoConfigOk?: () => Promise<boolean>;
+  /**
+   * May the AI search the web although the CLI does not ask the core about a search (Codex, T-334)? Asked again later: see
+   * `SessionHandle.outdated`. Missing = no.
+   */
+  webSearch?: () => boolean;
 }
 
 /** One parameter of a core tool (kept simple so every adapter can map it: zod, JSON Schema…). */
@@ -139,6 +144,9 @@ export interface UserMessage {
 
 export type StopReason = "completed" | "interrupted" | "max_turns" | "budget" | "quota" | "error";
 
+/** What the user is told instead of sending images to a model that cannot read them (T-332). */
+export const cannotRead = (model: string): string => `${model} cannot read images. Pick another model, or send the message without them.`;
+
 /** The CLI has the conversation, but it must not go on with it (T-326): the caller starts another one and hands the chat over. */
 export class CannotResume extends Error {}
 
@@ -207,6 +215,8 @@ export interface BackendModel {
   defaultEffort?: Effort;
   /** The CLI's own default model (T-132: what a chat switching to this CLI starts on). */
   isDefault?: boolean;
+  /** `false`: the CLI says that this model cannot read images (T-332). */
+  vision?: boolean;
 }
 
 export interface SessionHandle {
@@ -223,6 +233,10 @@ export interface SessionHandle {
   contextUsage?(): Promise<ContextSnapshot>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
   models?(): Promise<BackendModel[]>;
+  /** Why the model of the next turn cannot be sent images, asked before a message with some goes out (T-332); missing or `undefined` = it can. */
+  refusesImages?(): Promise<string | undefined>;
+  /** What it was opened with no longer fits the chat, and only a new process of the same session changes that (Codex's web search, T-334). */
+  outdated?(): boolean;
   /**
    * Set once the CLI process ended by itself (not by `close`), mid-turn or idle: this handle takes no more
    * turns (T-268). `resume` = where its replacement goes on from; missing = nothing to resume, start anew.
@@ -242,7 +256,7 @@ export type HistoryItem =
   /** Answer text; `stop` = why the model stopped after it, when the history says (`end_turn`). */
   | { kind: "assistant"; text: string; ref: string; stop?: string }
   /** A tool call under its neutral name and arguments (as `tool.start`); `ok` false when it failed. */
-  | { kind: "tool"; name: string; args: Record<string, unknown>; ok: boolean; ref: string };
+  | { kind: "tool"; name: string; args: Record<string, unknown>; ok: boolean; ref: string; /** Its output came from outside, as `tool.end` says (T-334). */ untrusted?: true };
 
 export interface Backend {
   readonly info: { id: string; version: string; capabilities: Capabilities };

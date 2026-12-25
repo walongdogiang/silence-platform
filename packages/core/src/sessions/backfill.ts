@@ -55,6 +55,7 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
   // The records are masked, the history is not.
   const left = [...written];
   const out: ChatBody[] = [];
+  let tainted = records.some((r) => r.type === "taint");
   for (const it of items) {
     if (it.kind === "assistant") {
       const w = left[0];
@@ -64,6 +65,10 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
       continue;
     }
     if (it.kind !== "tool") continue;
+    if (it.untrusted && !tainted) {
+      tainted = true;
+      out.push({ type: "taint", turn, source: it.name });
+    }
     const summary = toolSummary(it.name, it.args);
     const same = maskings(summary);
     let j = 0;

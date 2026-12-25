@@ -104,6 +104,7 @@ describe("other mappings", () => {
 
   it("a webSearch item shows as web_search and its result is untrusted (T-204)", () => {
     expect(itemStart({ type: "webSearch", id: "w", query: "" })).toEqual({ callId: "w", name: "web_search", args: { query: "" } });
+    expect(itemStart({ type: "webSearch", id: "w", query: "https://x.dev/a", action: { type: "openPage", url: "https://x.dev/a" } })?.args).toEqual({ query: "https://x.dev/a" });
     expect(itemEnd({ type: "webSearch", id: "w", query: "node lts", results: [{ type: "text_result" }] })).toMatchObject({ callId: "w", ok: true, untrusted: true });
   });
 

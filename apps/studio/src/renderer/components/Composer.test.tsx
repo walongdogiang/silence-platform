@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext, translator } from "../i18n";
+import type { CliId, ModelInfo } from "../types";
 import { Composer, modelTip } from "./Composer";
 
 const base = {
@@ -41,6 +42,35 @@ describe("Composer Stop", () => {
     expect(out).not.toContain('aria-label="Stop"');
     expect(out).toContain('title="Enter"');
   });
+});
+
+describe("Composer images and the model (T-332)", () => {
+  const m = (id: string, vision: boolean, is_default = false) => ({ id, label: id.toUpperCase(), tier: "", context_window: 0, tools: true, vision, is_default }) as unknown as ModelInfo;
+  const render = (cli: CliId, models: ModelInfo[], model = "auto", images = ["data:image/png;base64,QUJD"]) =>
+    renderToStaticMarkup(
+      <LangContext.Provider value="en">
+        <Composer {...base} busy={false} prompt="x" cli={cli} onCli={() => {}} models={models} model={model} images={images} onImages={() => {}} />
+      </LangContext.Provider>,
+    );
+  const blocked = (out: string) => out.includes("cannot read images") && /<button[^>]*class="[^"]*send[^"]*"[^>]*disabled/.test(out);
+
+  for (const cli of ["codex", "agy"] as const) {
+    it(`${cli}: a model that cannot read images is said and cannot be sent to; also the default one`, () => {
+      const models = [m("good", true, true), m("blind", false)];
+      const picked = render(cli, models, "blind");
+      expect(blocked(picked)).toBe(true);
+      expect(picked).toContain("BLIND cannot read images. Remove them or pick another model.");
+      expect(picked).toContain("Use the default model");
+      expect(blocked(render(cli, models, "good"))).toBe(false);
+      expect(blocked(render(cli, models))).toBe(false);
+      expect(blocked(render(cli, models, "blind", []))).toBe(false);
+      const byDefault = render(cli, [m("blind", false, true)]);
+      expect(blocked(byDefault)).toBe(true);
+      expect(byDefault).not.toContain("Use the default model");
+    });
+  }
+
+  it("Claude's default reads images", () => expect(blocked(render("claude", [m("blind", false)]))).toBe(false));
 });
 
 describe("Composer AI picker (T-103.5, T-139)", () => {

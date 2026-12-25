@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { askModeAllows, modeAction } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
 import { scanRepoConfig } from "../../repoConfig/review.js";
+import { colorPng } from "../shared/colorPng.testkit.js";
 import { CannotResume, type BackendEvent, type CoreTool, type Decision, type StartOptions, type ToolCall } from "../types.js";
 import { AgyBackend, STRICT_CHECK_FILE } from "./index.js";
 
@@ -70,6 +71,27 @@ describe.skipIf(!live)("agy acp (live)", () => {
     console.log("[live] answer:", answer.slice(0, 400));
     expect(answer).toMatch(/-|subtract|minus|wrong|incorrect|bug/i);
   }, 300_000);
+
+  it("sees an image (T-332)", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-image-"));
+    const events: BackendEvent[] = [];
+    let ended!: () => void;
+    const done = new Promise<void>((r) => (ended = r));
+    const h = await new AgyBackend({ dataDir: mkdtempSync(path.join(os.tmpdir(), "agy-live-data-")) }).start(
+      { sessionId: "live-image", cwd: ws, mode: "ask" },
+      { decide: async () => ({ action: "deny", reason: "not in this test" }), emit: (e) => (events.push(e), e.type === "turn.end" && ended()) },
+    );
+    try {
+      expect(await h.refusesImages!()).toBeUndefined();
+      await h.send({ text: "Which colour is this image? One word. Call no tool.", images: [{ mediaType: "image/png", data: colorPng([220, 20, 20]) }] });
+      await done;
+    } finally {
+      await h.close();
+    }
+    const answer = events.flatMap((e) => (e.type === "message" ? [JSON.stringify(e.content)] : [])).join(" ");
+    console.log("[live]", answer.slice(0, 300), JSON.stringify(events.at(-1)));
+    expect(answer).toMatch(/red/i);
+  }, 240_000);
 
   it("agy cannot edit its own settings.json without asking (T-234)", async () => {
     const ws = mkdtempSync(path.join(os.tmpdir(), "agy-live-settings-"));
