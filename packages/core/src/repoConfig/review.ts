@@ -19,7 +19,7 @@ export interface RepoItem {
   name: string;
   /** What would run (command line, URL, value), cut to a readable length. */
   detail: string;
-  /** Hash of the whole file or folder the item comes from (agy): a change that `detail` does not show is asked about too. */
+  /** Hash of what `detail` does not show, when there is any (agy: always, of the whole file or folder): a change in there is asked about too. */
   digest?: string;
 }
 
@@ -49,18 +49,28 @@ const RISKY_SETTINGS: Record<string, RepoItemKind> = {
 };
 
 const MAX_DETAIL = 300;
-const MAX_FILE_BYTES = 256 * 1024;
-const MAX_MD_FILES = 500;
+const MAX_MD_FILES = 5000;
 /** `!`cmd`` in a slash command or skill runs a shell command when it is expanded. */
 const BANG_SHELL = /!`([^`\n]+)`/g;
 
-const cut = (s: string) => (s.length > MAX_DETAIL ? `${s.slice(0, MAX_DETAIL)}…` : s);
-const show = (v: unknown) => cut(typeof v === "string" ? v : JSON.stringify(v));
+const digestOf = (v: unknown) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v) ?? "").digest("hex");
+
+/** `detail` for the card, and a digest when it does not show all: it was cut, or `more` says what else belongs to the item. */
+function show(v: unknown, more?: unknown): Pick<RepoItem, "detail" | "digest"> {
+  const s = typeof v === "string" ? v : (JSON.stringify(v) ?? "");
+  const long = s.length > MAX_DETAIL;
+  return { detail: long ? `${s.slice(0, MAX_DETAIL)}…` : s, ...(long || more !== undefined ? { digest: digestOf([s, more]) } : {}) };
+}
+
+/** What is in `o` besides `shown`; undefined when that is all. */
+function rest(o: Record<string, unknown>, shown: string[]): Record<string, unknown> | undefined {
+  const left = Object.entries(o).filter(([k]) => !shown.includes(k));
+  return left.length ? Object.fromEntries(left) : undefined;
+}
 
 async function readText(file: string): Promise<string | null> {
   try {
-    const t = await readFile(file, "utf8");
-    return t.length > MAX_FILE_BYTES ? t.slice(0, MAX_FILE_BYTES) : t;
+    return await readFile(file, "utf8");
   } catch {
     return null;
   }
@@ -77,15 +87,16 @@ function parse(text: string): { ok: true; value: Record<string, unknown> } | { o
 
 export function hookItems(file: string, hooks: unknown): RepoItem[] {
   const out: RepoItem[] = [];
-  if (typeof hooks !== "object" || hooks === null) return [{ kind: "hook", file, name: "hooks", detail: show(hooks) }];
+  if (typeof hooks !== "object" || hooks === null) return [{ kind: "hook", file, name: "hooks", ...show(hooks) }];
   for (const [event, matchers] of Object.entries(hooks as Record<string, unknown>)) {
     const list = Array.isArray(matchers) ? matchers : [matchers];
     for (const m of list as Array<Record<string, unknown>>) {
       const inner = Array.isArray(m?.hooks) ? (m.hooks as Array<Record<string, unknown>>) : [m];
       for (const h of inner) {
-        const what = typeof h?.command === "string" ? h.command : typeof h?.url === "string" ? h.url : typeof h?.prompt === "string" ? `prompt: ${h.prompt}` : h;
+        const key = ["command", "url", "prompt"].find((k) => typeof h?.[k] === "string");
+        const what = !key ? h : key === "prompt" ? `prompt: ${String(h.prompt)}` : h[key];
         const matcher = typeof m?.matcher === "string" && m.matcher ? ` (${m.matcher})` : "";
-        out.push({ kind: "hook", file, name: `${event}${matcher}`, detail: show(what) });
+        out.push({ kind: "hook", file, name: `${event}${matcher}`, ...show(what, key ? rest(h, [key, "type", "matcher", "timeout", "statusMessage"]) : undefined) });
       }
     }
   }
@@ -94,14 +105,14 @@ export function hookItems(file: string, hooks: unknown): RepoItem[] {
 
 function settingsItems(file: string, text: string): RepoItem[] {
   const p = parse(text);
-  if (!p.ok) return [{ kind: "invalid", file, name: "JSON", detail: "file is not valid JSON; Claude Code may still read parts of it" }];
+  if (!p.ok) return [{ kind: "invalid", file, name: "JSON", detail: "file is not valid JSON; Claude Code may still read parts of it", digest: digestOf(text) }];
   const out: RepoItem[] = [];
   for (const [key, value] of Object.entries(p.value)) {
     if (key === "hooks") out.push(...hookItems(file, value));
     else if (key in RISKY_SETTINGS) {
       if (key === "env" && typeof value === "object" && value !== null) {
-        for (const [k, v] of Object.entries(value as Record<string, unknown>)) out.push({ kind: "env", file, name: k, detail: show(v) });
-      } else out.push({ kind: RISKY_SETTINGS[key]!, file, name: key, detail: show(value) });
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) out.push({ kind: "env", file, name: k, ...show(v) });
+      } else out.push({ kind: RISKY_SETTINGS[key]!, file, name: key, ...show(value) });
     }
   }
   return out;
@@ -109,13 +120,15 @@ function settingsItems(file: string, text: string): RepoItem[] {
 
 export function mcpItems(file: string, text: string): RepoItem[] {
   const p = parse(text);
-  if (!p.ok) return [{ kind: "invalid", file, name: "JSON", detail: "file is not valid JSON" }];
+  if (!p.ok) return [{ kind: "invalid", file, name: "JSON", detail: "file is not valid JSON", digest: digestOf(text) }];
   const servers = p.value.mcpServers;
   if (typeof servers !== "object" || servers === null) return [];
   return Object.entries(servers as Record<string, Record<string, unknown>>).map(([name, s]) => {
     const cmd = typeof s?.command === "string" ? [s.command, ...(Array.isArray(s.args) ? s.args.map(String) : [])].join(" ") : typeof s?.url === "string" ? s.url : JSON.stringify(s);
     const env = s && typeof s.env === "object" && s.env ? ` env: ${Object.keys(s.env as object).join(", ")}` : "";
-    return { kind: "mcp" as const, file, name, detail: cut(cmd + env) };
+    // The card names the variables, not their values, which can be secrets.
+    const more = typeof s?.command === "string" ? rest(s, ["command", "args", "type"]) : typeof s?.url === "string" ? rest(s, ["url", "type"]) : undefined;
+    return { kind: "mcp" as const, file, name, ...show(cmd + env, more) };
   });
 }
 
@@ -137,11 +150,13 @@ async function markdownFiles(dir: string, out: string[] = []): Promise<string[]>
 
 async function shellCommandItems(ws: string, sub: string): Promise<RepoItem[]> {
   const out: RepoItem[] = [];
-  for (const f of await markdownFiles(path.join(ws, ".claude", sub))) {
+  const files = await markdownFiles(path.join(ws, ".claude", sub));
+  if (files.length >= MAX_MD_FILES) out.push({ kind: "invalid", file: `.claude/${sub}`, name: sub, detail: `${MAX_MD_FILES} files or more: the others were not looked at` });
+  for (const f of files) {
     const text = await readText(f);
     if (!text) continue;
     const rel = path.relative(ws, f).split(path.sep).join("/");
-    for (const m of text.matchAll(BANG_SHELL)) out.push({ kind: "command", file: rel, name: path.basename(f, ".md"), detail: cut(m[1]!) });
+    for (const m of text.matchAll(BANG_SHELL)) out.push({ kind: "command", file: rel, name: path.basename(f, ".md"), ...show(m[1]!) });
   }
   return out;
 }
