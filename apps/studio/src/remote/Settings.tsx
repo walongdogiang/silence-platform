@@ -1,11 +1,14 @@
 // Settings of this phone (T-327.2). What the phone may do is chosen in Studio and only told here.
 import { useEffect, useRef, useState } from "react";
 import type { RemoteClient } from "./client";
+import { type Lang, LANGS, setLang, t, useLang } from "./i18n";
 import { type Look, look, onPhoneLook, setLook } from "./look";
 import { NoticesCard, type NoticesState } from "./NoticesCard";
+import { tellWorker } from "./notices";
 
 export function Settings({ client, notices, mayWrite, mayApprove, onUnpair }: { client: RemoteClient; notices: NoticesState; mayWrite: boolean; mayApprove: boolean; onUnpair: () => void }) {
   const [now, setNow] = useState<Look>(look);
+  const spoken = useLang();
   // The phone went over to its evening look while this is open.
   useEffect(() => onPhoneLook(() => setNow(look())), []);
   // Notices that work take one line. Decided once per visit, so that nothing moves away under the finger.
@@ -14,11 +17,21 @@ export function Settings({ client, notices, mayWrite, mayApprove, onUnpair }: { 
   return (
     <main className="page">
       <div className="setting">
-        <span id="look">Look</span>
+        <span id="look">{t("set.look")}</span>
         <div className="pick" role="group" aria-labelledby="look">
           {(["light", "dark"] as const).map((l) => (
             <button key={l} aria-pressed={now === l} onClick={() => (setLook(l), setNow(l))}>
-              {l === "light" ? "Light" : "Dark"}
+              {t(l === "light" ? "set.light" : "set.dark")}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="setting">
+        <span id="lang">{t("set.lang")}</span>
+        <div className="pick" role="group" aria-labelledby="lang">
+          {(Object.keys(LANGS) as Lang[]).map((l) => (
+            <button key={l} lang={l} aria-pressed={spoken === l} onClick={() => (setLang(l), void tellWorker())}>
+              {LANGS[l]}
             </button>
           ))}
         </div>
@@ -26,19 +39,19 @@ export function Settings({ client, notices, mayWrite, mayApprove, onUnpair }: { 
       {folded.current !== null && <NoticesCard client={client} notices={notices} folded={folded.current} />}
       <details className="more">
         <summary>
-          <span>What this phone may do</span>
+          <span>{t("set.rights")}</span>
         </summary>
         <dl className="rights">
-          <dt>One tap</dt>
+          <dt>{t("set.tap")}</dt>
           <dd>
-            {mayWrite ? "Send messages, answer questions, stop chats and jobs." : "Stop chats and jobs. Messages to chats are off."} {mayApprove ? "Allow or deny commands." : "Deny commands; allowing them is off."}
+            {t(mayWrite ? "set.write" : "set.writeOff")} {t(mayApprove ? "set.approve" : "set.approveOff")}
           </dd>
-          <dt>With the PIN</dt>
-          <dd>Send a job's result to GitHub.</dd>
-          <dt>On the computer only</dt>
-          <dd>Allow a change of a file and what this phone cannot show, take a plan, skip all questions, type in the terminal.</dd>
+          <dt>{t("set.pin")}</dt>
+          <dd>{t("set.pinWhat")}</dd>
+          <dt>{t("set.computer")}</dt>
+          <dd>{t("set.computerWhat")}</dd>
         </dl>
-        <p className="muted small">Change this in Studio: Settings, Phone.</p>
+        <p className="muted small">{t("set.where")}</p>
       </details>
       <Unpair onUnpair={onUnpair} />
     </main>
@@ -54,13 +67,13 @@ function Unpair({ onUnpair }: { onUnpair: () => void }) {
   if (!step)
     return (
       <button className="link danger" onClick={() => setStep("sure")}>
-        Unpair this phone…
+        {t("unpair.open")}
       </button>
     );
   return (
-    <section ref={card} className="card" role="alertdialog" aria-label="Unpair this phone?">
-      <h3>Unpair this phone?</h3>
-      <p>This removes the key from this phone, and its notices end. To pair it again, make a new code in Studio.</p>
+    <section ref={card} className="card" role="alertdialog" aria-label={t("unpair.title")}>
+      <h3>{t("unpair.title")}</h3>
+      <p>{t("unpair.body")}</p>
       <div className="actions">
         <button
           className="danger"
@@ -70,10 +83,10 @@ function Unpair({ onUnpair }: { onUnpair: () => void }) {
             onUnpair();
           }}
         >
-          {step === "leaving" ? "Unpairing…" : "Unpair"}
+          {t(step === "leaving" ? "unpair.doing" : "unpair.do")}
         </button>
         <button disabled={step === "leaving"} onClick={() => setStep("")}>
-          Cancel
+          {t("common.cancel")}
         </button>
       </div>
     </section>

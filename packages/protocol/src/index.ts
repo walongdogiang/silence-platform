@@ -7,7 +7,7 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
 
 /**
  * Params of `session.prompt`. `context`: extra text the UI attaches (e.g. Output tail in Debug).
- * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each).
+ * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each); `text` may be "" then.
  */
 /** `ui_lang` (0.1.19): optional reply-language hint. Studio no longer sends it since its UI became English only (T-117). */
 /**
@@ -526,8 +526,9 @@ export type PhoneChat = {
  * `folder`: where it runs, when that is a folder inside the chat's. `computer` (0.1.40, T-327.4): only Studio may allow it,
  * because `blocked` (hard block, countdown, Bypass), it changes a file (`edit`), the phone does not get all it does (`tool`),
  * it runs outside the chat's folder (`folder`), or its text is masked, holds unseen characters or is too long (`text`).
+ * `risk.code` (0.1.41, T-327.3): the first risk code; `reason` is Vietnamese, the client words it in English by this code.
  */
-export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; path?: string; pattern?: string; glob?: string; url?: string; query?: string }; folder?: string; computer?: "blocked" | "edit" | "tool" | "folder" | "text"; reason: string; risk?: Pick<PermissionRisk, "level" | "impact">; edit_path?: string };
+export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; path?: string; pattern?: string; glob?: string; url?: string; query?: string }; folder?: string; computer?: "blocked" | "edit" | "tool" | "folder" | "text"; reason: string; risk?: Pick<PermissionRisk, "level" | "impact"> & { code?: string }; edit_path?: string };
 /** `locked`: masking changed the question or an option. An answer names them by their text, so it must be given in Studio. */
 export type PhoneQuestion = { type: "question"; request_id: string; questions: Question[]; locked?: true };
 /**

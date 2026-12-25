@@ -561,6 +561,7 @@ const en = {
   "lesson.savedOnly": "Saved {n} file(s); not committed.",
   "lesson.noteFile": "Lesson note: ~/.silence/{file}",
   "jobs.title": "Away jobs",
+  "jobs.locale": "en-GB",
   "jobs.intro": "Give an AI a job and leave. It works alone in a sandbox on this PC, 5ilence runs your checks, and nothing in your project changes until you take the result.",
   "jobs.button": "Away jobs",
   "jobs.buttonRunning": "Away jobs: one is running",
@@ -1529,9 +1530,13 @@ export function translator(lang: Lang): T {
 
 export const LangContext = createContext<Lang>(DEFAULT_LANG);
 
+/** The phone app speaks more languages (`remote/i18n.ts`): its translator, for the parts of Studio it shows. */
+export const TextContext = createContext<T | null>(null);
+
 /** Translator for the current UI language. */
 export function useT(): T {
-  return translator(useContext(LangContext));
+  const lang = useContext(LangContext);
+  return useContext(TextContext) ?? translator(lang);
 }
 
 /** Explanation of one Risk Engine code on the permission card (docs/security/risk-catalog.md). */

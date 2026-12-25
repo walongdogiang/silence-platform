@@ -13,7 +13,7 @@ import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatRecord } from "../store/chatLog.js";
-import { redact, redactBefore314, redactBefore323, redactBroad } from "../store/redact.js";
+import { redact, redactBefore314, redactBefore323, redactBefore340, redactBroad } from "../store/redact.js";
 import { cliCut, cutPoint, startsAlike } from "./rewind.js";
 import { turnFiles } from "./turnFiles.js";
 
@@ -117,6 +117,20 @@ describe("startsAlike: a message and its copy from before T-323", () => {
     expect(copy).toBe(expected);
     expect(cutPoint([user("u1", `${typed}\n\n<context from 5ilence>`)], 0, copy)).toEqual({ userUuid: "u1" });
     expect(cutPoint([user("u1", "Send Authorization: Digest abc")], 0, copy)).toBeNull();
+  });
+});
+
+describe("startsAlike: a message and its copy from before T-340", () => {
+  const login = Buffer.from("bob:" + "opensesame").toString("base64");
+  const typed = `Why does proxy_set_header Authorization "Basic ${login}"; fail`;
+
+  it.each([
+    ["before T-340", redactBefore340(typed), typed],
+    ["today", redact(typed), 'Why does proxy_set_header Authorization "Basic [REDACTED]"; fail'],
+  ])("%s", (_when, copy, expected) => {
+    expect(copy).toBe(expected);
+    expect(cutPoint([user("u1", `${typed}\n\n<context from 5ilence>`)], 0, copy)).toEqual({ userUuid: "u1" });
+    expect(cutPoint([user("u1", "Why does auth_basic fail")], 0, copy)).toBeNull();
   });
 });
 

@@ -15,6 +15,8 @@ import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisio
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
+import { StopTimes } from "../host/stopTimes.js";
+import { promptText } from "./promptText.js";
 import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
@@ -491,6 +493,9 @@ const SIDE_QUOTA = "the other AI is out of quota";
 /** Why a CLI cannot run a side task (T-173): remembered for UNREADY_HOLD_MS so the next one is skipped. */
 type Unready = "not_installed" | "login";
 const UNREADY_HOLD_MS = 5 * 60_000;
+/** Quitting (T-335): how long the end snapshot of a turn that just ended may still take, and the whole `shutdown`. Studio cuts the core off after 3 s (`CORE_STOP_MS`). */
+export const QUIT_GIT_MS = 1_500;
+export const QUIT_MS = 2_500;
 /** What the delegating AI reads when `cli` cannot take the task now (T-173). */
 function notReadyText(cli: string, why: Unready | "quota", quotaUntil?: number): string {
   const name = cliName(cli);
@@ -605,7 +610,7 @@ export class SessionManager {
   /** Every chat's browser page (T-152.2). */
   private readonly browser: BrowserService;
   /** Log/audit writes started from events; `list` and `close` wait for them. */
-  private readonly inflight = new Set<Promise<unknown>>();
+  private readonly inflight = new Map<Promise<unknown>, string>();
   /** Metrics of outside sessions by id + lastModified (transcripts are large; re-read only when changed). */
   private readonly externalCache = new Map<string, { key: number; m: SessionMetrics }>();
   /** Turns waiting for a free slot, oldest first (roadmap 1.11). */
@@ -1031,7 +1036,7 @@ export class SessionManager {
       s.measured.set(cli, { turn, used, window, model, rows });
       await this.chatNow(s, { type: "context", turn, cli, used, window, model, rows });
     })();
-    this.track(s.measuring);
+    this.track(s.measuring, "context numbers");
   }
 
   /** `keep_user_turns` (user messages kept); the first turn a rewind drops is `turnAfter(records, keep)`. */
@@ -1417,7 +1422,8 @@ export class SessionManager {
     if (ctx) s.clients.add(ctx);
     const text = typeof p.text === "string" ? p.text : "";
     const context = str(p.context);
-    if (!text.trim() && !context) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+    // Images alone are a message (T-342).
+    if (!text.trim() && !context && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
     if (s.running || s.starting) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
     // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
     const remote = ctx?.origin === "remote";
@@ -1448,9 +1454,9 @@ export class SessionManager {
         if (s.defaults?.autoReview) s.autoReview = s.defaults.autoReview;
         if (s.defaults?.reviewers) s.reviewers = s.defaults.reviewers;
       }
-      s.userText = text;
       pick = turnPick(p) ?? next.pick;
       images = parseImages(p.images);
+      s.userText = promptText(text, images.length);
       s.userImages = images;
       if (cli === "agy") await this.reviewAgy(s, p.repo_config === "ignore");
       else if (s.projectConfig) {
@@ -1686,14 +1692,14 @@ export class SessionManager {
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
     // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
     if (this.o.backends[s.backend]?.info.capabilities.decide !== "callback") await ready;
-    // Stopped while the turn was being prepared: the CLI never gets the message (T-110).
-    if (s.aborted) {
+    // Stopped while the turn was being prepared: the CLI never gets the message (T-110). Nor when Studio quits.
+    if (s.aborted || this.quitting) {
       this.finishTurn(s, "interrupted");
       return;
     }
     try {
       // The note goes after the user's text: a rewind finds the prompt by how it starts (`cutPoint`).
-      const body = `${text}${context ? `\n\n${context}` : ""}${lost ? `\n\n${lost}` : ""}`;
+      const body = `${promptText(text, images.length)}${context ? `\n\n${context}` : ""}${lost ? `\n\n${lost}` : ""}`;
       const full = delta ? `${delta}\n\n${body}` : body;
       this.noteFirst(s, full, images.length);
       s.sent = true;
@@ -1747,7 +1753,7 @@ export class SessionManager {
       let ref: string | null = null;
       let error: string | undefined;
       try {
-        ref = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, turn);
+        ref = await (this.o.snapshot ?? takeSnapshot)(s.cwd, s.id, turn, this.quitStart.signal);
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
       }
@@ -1755,6 +1761,12 @@ export class SessionManager {
       if (ref) {
         s.snapshotTurn = turn;
         await this.o.audit.append({ session: s.id, kind: "snapshot", detail: { ref, turn, ms, closing_wait_ms: closingWait() } }).catch(() => {});
+        return;
+      }
+      if (this.quitStart.signal.aborted && error === undefined) {
+        // Stopped by `shutdown`, not failed. No tool of the turn ran without it (`decide`), so it changed nothing: said in
+        // the chat, or no earlier turn could be rewound for code past this one (`previewRewind`).
+        if (s.root) await this.chatNow(s, { type: "turn_files", turn, files: [] });
         return;
       }
       if (error === undefined && !s.root) return; // not a git repo: nothing to undo
@@ -1765,7 +1777,7 @@ export class SessionManager {
     s.snapReady = ready;
     s.snapStop = new Promise<void>((r) => (s.snapRelease = r));
     // Tracked: `settle()` (delete, fork, reopen) waits for the ref, so none is left behind.
-    this.track(ready);
+    this.track(ready, "start snapshot");
     return ready;
   }
 
@@ -2771,24 +2783,34 @@ export class SessionManager {
 
   /** Studio quits: `shutdown` ran, nothing starts, runs or is written for a turn any more. */
   private quitting = false;
+  /** Stops the start snapshots under way, at once: no tool of the turn ran yet, so there is nothing to undo. */
+  private readonly quitStart = new AbortController();
+  /** Stops the end snapshots under way, after `QUIT_GIT_MS`. */
+  private readonly quitEnd = new AbortController();
 
   /**
    * End every CLI, the side ones too, and wait for the log writes under way (Studio quits, T-279). Unlike
    * `closeSession` it writes nothing about it: a turn cut off here stays open in `chat.jsonl`, as when the core
    * is killed, so reopening the chat fills it in from the CLI's own history (`backfill`). Never rejects.
+   * Bounded by `QUIT_MS`. The snapshots of a turn are ~15 git runs, over 3 s on a busy machine: waiting for all of
+   * them is what got the core cut off (T-335). `times` = what it waited for.
    */
-  async shutdown(): Promise<void> {
+  async shutdown(times = new StopTimes()): Promise<void> {
     this.quitting = true;
     this.queue.length = 0;
-    const closing: Array<Promise<unknown>> = [this.browser.shutdown()];
+    const closing: Array<Promise<unknown>> = [times.watch("browser", this.browser.shutdown())];
     for (const s of this.sessions.values()) {
       this.denyPending(s);
       // A chat still being created has no handle yet.
       const handles: Array<SessionHandle | undefined> = [s.handle, ...s.children];
-      for (const h of handles) if (h) closing.push(h.close({ quit: true }));
+      for (const h of handles) if (h) closing.push(times.watch(h === s.handle ? `${s.backend} chat` : "side AI", h.close({ quit: true })));
     }
-    await Promise.allSettled(closing);
-    await this.settle();
+    this.quitStart.abort();
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const after = (ms: number) => new Promise<void>((r) => timers.push(setTimeout(r, ms)));
+    void after(QUIT_GIT_MS).then(() => this.quitEnd.abort());
+    await Promise.race([Promise.allSettled(closing).then(() => this.settle(times)), after(QUIT_MS)]);
+    for (const t of timers) clearTimeout(t);
   }
 
   // ---- decisions ---------------------------------------------------------------------------
@@ -2801,6 +2823,8 @@ export class SessionManager {
     try {
       // No tool call runs before the turn's undo point exists (T-163); after Stop, deny at once.
       if (!s.aborted) await this.snapshotDone(s);
+      // `shutdown` gave up that undo point while the call waited for it.
+      if (this.quitting) return { action: "deny", reason: STOPPED_REASON, interrupt: true };
       d = await this.decideInner(s, call, gen, cli);
     } catch (e) {
       const reason = `harness error: ${e instanceof Error ? e.message : String(e)}`;
@@ -3338,7 +3362,7 @@ export class SessionManager {
       const seen = s.measured.get(s.backend);
       const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed, seen?.turn === turn ? { type: "context", cli: s.backend, ...seen } : undefined);
       s.closing = closing;
-      this.track(closing);
+      this.track(closing, "end of turn");
       this.measureAfter(s, turn);
     }
     s.running = false;
@@ -3368,7 +3392,10 @@ export class SessionManager {
     if (s.snapshotTurn === turn) {
       try {
         const t0 = performance.now();
-        const files = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot);
+        const files = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot, this.quitEnd.signal);
+        // Studio quits and git is slow: left open like a turn cut off, so reopening the chat works its files out from the
+        // start snapshot (`backfill`), which only looks at the last turn.
+        if (!files && this.quitEnd.signal.aborted && turn === s.turn) return;
         this.track(this.o.audit.append({ session: s.id, kind: "snapshot_end", detail: { turn, ms: Math.round(performance.now() - t0), ok: files !== null } }));
         if (files) await this.chatNow(s, { type: "turn_files", turn, files });
       } catch {
@@ -3393,6 +3420,7 @@ export class SessionManager {
     try {
       // Checks and review compare with the start snapshot, maybe still being taken (T-163).
       await s.snapReady;
+      if (this.quitting) return; // no checks or reviews any more
       s.snapStarted = undefined; // tool calls of checks and reviews are not the turn's first call
       // The writer's first answer after an automatic review holds its decisions (T-103.8).
       if (s.review && s.review.answer === undefined) s.review.answer = s.lastAnswer;
@@ -3866,14 +3894,15 @@ export class SessionManager {
     }));
   }
 
-  private track(p: Promise<unknown>): void {
+  /** `what`: its name in the log of a slow quit (T-335). */
+  private track(p: Promise<unknown>, what = "log writes"): void {
     const q = p.catch(() => {}).finally(() => this.inflight.delete(q));
-    this.inflight.add(q);
+    this.inflight.set(q, what);
   }
 
   /** Wait until every log/audit write started so far is on disk. */
-  async settle(): Promise<void> {
-    while (this.inflight.size) await Promise.all([...this.inflight]);
+  async settle(times?: StopTimes): Promise<void> {
+    while (this.inflight.size) await Promise.all([...this.inflight].map(([p, what]) => times?.watch(what, p) ?? p));
   }
 
   /** Only what Claude's transcript lacks: the chat's Claude session id and quota reports (T-032.6). */
@@ -4166,7 +4195,6 @@ export function applyEdit(call: ToolCall, before: string): string | null {
   return one(before, a.old, a.new, a.replaceAll);
 }
 
-/** `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4) → backend images. */
 /** Text blocks of an assistant message (Claude content blocks, or a plain string). */
 function assistantText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -4177,6 +4205,7 @@ function assistantText(content: unknown): string {
     .join("\n");
 }
 
+/** `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4) → backend images. */
 export function parseImages(v: unknown): Array<{ mediaType: string; data: string }> {
   if (!Array.isArray(v)) return [];
   const out: Array<{ mediaType: string; data: string }> = [];
