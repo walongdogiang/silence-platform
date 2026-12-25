@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-340
+Mã tiếp theo: T-343
 
 ## Now
 
@@ -47,7 +47,7 @@ Mã tiếp theo: T-340
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-338 Bảo mật: một số lệnh trông như chỉ đọc file trong dự án vẫn được tự chạy ở Auto dù làm nhiều hơn là đọc; bắt chúng phải hỏi như lệnh khác. Lỗi có từ trước T-333. Phát sinh T-333, user chọn 2026-12-26 · model: opus
+- T-341 Bảo mật: một số lệnh trông như chỉ đọc file trong dự án vẫn được tự chạy ở Auto dù làm nhiều hơn là đọc; bắt chúng phải hỏi như lệnh khác. Lỗi có từ trước T-333. Phát sinh T-333, user chọn 2026-12-26 · model: opus
 - T-327 Thiết kế lại app điện thoại để làm việc từ xa gần như ở máy: trang chính mới, sáng và tối, tiếng Việt và Anh, duyệt lệnh, tạo chat mới, xem thay đổi; bản mẫu user đã chốt 2026-12-25 · model: opus · [chi tiết](tasks/T-327-phone-redesign/README.md)
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); còn thông báo đẩy cho câu trả lời và duyệt (T-280.8), kho gói (T-280.12), mở cùng Windows (T-280.13) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
@@ -62,7 +62,7 @@ Mã tiếp theo: T-340
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
-- T-339 Tin chỉ có ảnh, không có chữ, bị lõi từ chối ở mọi AI (`text is required`, `sessions/manager.ts` → `prompt`) dù tài liệu ghi là gửi được: cho gửi. Lỗi cũ. Phát sinh T-332, user chọn 2026-12-26 · model: sonnet
+- T-342 Tin chỉ có ảnh, không có chữ, bị lõi từ chối ở mọi AI (`text is required`, `sessions/manager.ts` → `prompt`) dù tài liệu ghi là gửi được: cho gửi. Lỗi cũ. Phát sinh T-332, user chọn 2026-12-26 · model: sonnet
 - T-335 Tắt Studio: log một lần chạy `e2e/live/stop.spec.ts` ghi `[core] cut off: it did not stop in time` (lõi quá 3 giây, `CORE_STOP_MS`). Tìm xem lõi chờ gì (`SessionManager.shutdown`) và có lặp lại không; không phải do đóng chat Claude (vài mili giây). Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-336 `job.live.test.ts` → `leftInside`: lệnh liệt kê file sót hỏng hoặc quá 60 giây thì trả chuỗi rỗng, test đỏ với `[""]`; cho nó nói rõ lệnh không chạy được. Phát sinh T-331, user chọn 2026-12-25 · model: sonnet · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
@@ -96,6 +96,9 @@ Mã tiếp theo: T-340
 - T-301 Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file, file bị xoá, file vừa được tạo trong lúc thẻ chờ): trong `packages/core`, đặt `SILENCE_LIVE_CHANGED=agy` rồi `pnpm exec vitest run src/sessions/changedWhileAsking.live.test.ts`; hỏng thì sửa. Phần chặn ở lõi đã có test. Phát sinh T-274 · model: sonnet
 - T-324 Test chập chờn: "pushes for the phone" (`packages/core/src/jobs/rpc.test.ts`) thỉnh thoảng đỏ trên CI, nghi hai `gh` giả ghi cùng một file; `gitPatch.test.ts` của Studio quá hạn 5 giây, `jobs/publish`, `jobs/durable`, `risk/risk.test.ts` quá giờ khi máy bận. Riêng `jobs/publish` còn một lỗi không phải quá giờ: "takes the user's own commits along only when they were shown" đỏ với `git cat-file: exit 1`, git không in lời lỗi (`blobsOf` trong `publish.ts`; CI lượt 51774700304 lần 1, 2026-12-25; chạy lại cùng commit thì xanh). Cũng file đó: "stop the push: where they are is said…" đỏ vì một chương trình con thoát với mã 3221225794 (`0xC0000142`, Windows không khởi động được tiến trình; CI lượt 51795379790 lần 1), có thể cùng gốc với lỗi trên. Test T-191 trong `apps/studio/e2e/phone.spec.ts` đỏ một lần khi máy bận, nghi đọc file chat trước khi ghi xong. Tìm nguyên nhân trước, không chỉ nâng giờ chờ; cách T-273 đã làm (chép repo mẫu) ở PR 506. Phát sinh T-280.5, T-320, T-273, user chọn 2026-12-25 · model: sonnet
 - T-325 Lõi gọi `git rev-parse` lặp nhiều: khoảng 129 trong 270–320 lệnh git của `splitOnWrite.test.ts`, mỗi lần mở git mất ~0,24 giây khi máy bận. Đo trên app trước (một lượt chat thật tốn bao nhiêu lệnh, bao nhiêu giây); đáng thì mới gộp hay nhớ kết quả. Phát sinh T-273 (PR 506), user chọn 2026-12-25 · model: sonnet
+- T-338 Phần xem thay đổi trên điện thoại không che `Authorization: Basic …` (mã base64 của tên và mật khẩu): `phoneDiff` (`packages/core/src/jobs/phone.ts`) dùng `redactBroad`, còn `maskBasic` của T-323 chỉ có trong `redact` của nhật ký. `redactBroad` là một trong các `ERAS` để tìm tin cũ nên không đổi kết quả của nó; che thêm ở `phoneText`. Phát sinh T-323, user chọn 2026-12-26 · model: opus
+- T-339 Lệnh cài gói hiếm vẫn tự chạy, không hỏi như `pip install`: `python -m pdm add`, `python -m hatch`, `ruby -S bundle install`, `python -m pip._internal install`, `python -m conda_env create`; bốn lệnh đầu đã ghi là còn hở ở `docs/security/permissions.md`, lệnh cuối chưa ghi. Phát sinh T-322, user chọn 2026-12-26 · model: opus
+- T-340 Nhật ký chưa che dạng cấu hình nginx `Authorization "Basic …"` (tên và giá trị cách nhau bằng dấu cách, không có `:` hay `=`): `HEADER` trong `packages/core/src/store/redact.ts`; đổi cách che thì giữ bản cũ trong `ERAS`. Phát sinh T-323, user chọn 2026-12-26 · model: opus
 
 ## Ideas
 
