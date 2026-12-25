@@ -4,7 +4,7 @@ import type { RemoteClient } from "./client";
 import { type Look, look, onPhoneLook, setLook } from "./look";
 import { NoticesCard, type NoticesState } from "./NoticesCard";
 
-export function Settings({ client, token, notices, mayWrite, mayApprove, onUnpair }: { client: RemoteClient; token: string; notices: NoticesState; mayWrite: boolean; mayApprove: boolean; onUnpair: () => void }) {
+export function Settings({ client, notices, mayWrite, mayApprove, onUnpair }: { client: RemoteClient; notices: NoticesState; mayWrite: boolean; mayApprove: boolean; onUnpair: () => void }) {
   const [now, setNow] = useState<Look>(look);
   // The phone went over to its evening look while this is open.
   useEffect(() => onPhoneLook(() => setNow(look())), []);
@@ -23,7 +23,7 @@ export function Settings({ client, token, notices, mayWrite, mayApprove, onUnpai
           ))}
         </div>
       </div>
-      {folded.current !== null && <NoticesCard client={client} token={token} notices={notices} folded={folded.current} />}
+      {folded.current !== null && <NoticesCard client={client} notices={notices} folded={folded.current} />}
       <details className="more">
         <summary>
           <span>What this phone may do</span>
@@ -60,7 +60,7 @@ function Unpair({ onUnpair }: { onUnpair: () => void }) {
   return (
     <section ref={card} className="card" role="alertdialog" aria-label="Unpair this phone?">
       <h3>Unpair this phone?</h3>
-      <p>This removes the code from this phone. The code keeps working until you make a new one in Studio. Notices on this phone end too.</p>
+      <p>This removes the key from this phone, and its notices end. To pair it again, make a new code in Studio.</p>
       <div className="actions">
         <button
           className="danger"

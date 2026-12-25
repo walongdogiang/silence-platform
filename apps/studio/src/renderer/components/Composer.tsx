@@ -149,7 +149,7 @@ export function Composer(props: {
   const [modeOpen, setModeOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const cliName = props.cli && props.onCli ? (CLIS.find((c) => c.id === props.cli)?.name ?? props.cli) : null;
-  /** Another AI than Claude (its "Default" row names it; images are not checked against its models). */
+  /** Another AI than Claude (its "Default" row names it). */
   const otherCli = props.cli && props.cli !== "claude" ? CLIS.find((c) => c.id === props.cli) : undefined;
   const [modelQ, setModelQ] = useState("");
   /** Open submenu of the model menu (Effort, Review). */
@@ -277,8 +277,10 @@ export function Composer(props: {
   const images = props.images ?? [];
   const hasText = Boolean(props.prompt.trim());
   const hasInput = hasText || images.length > 0;
-  // Chỉ model trong catalog khai báo `vision`; Auto tự chọn model đọc được ảnh.
-  const noVision = !otherCli && images.length > 0 && Boolean(selected) && !selected?.vision;
+  // Model mặc định của Codex / agy nằm trong danh sách của nó (T-332); mặc định của Claude thì không, và luôn đọc được ảnh.
+  const defaultModel = otherCli ? props.models.find((m) => m.is_default) : undefined;
+  const blind = images.length > 0 ? (selected ?? (props.model === "auto" ? defaultModel : undefined)) : undefined;
+  const noVision = blind?.vision === false;
   const canSend = !props.busy && !props.disabled && hasInput && !noVision;
 
   /** Thêm ảnh từ dán / kéo-thả / chọn file: thu nhỏ, kiểm giới hạn, cộng vào danh sách. */
@@ -438,12 +440,14 @@ export function Composer(props: {
           ))}
         </div>
       ) : null}
-      {noVision && selectedName ? (
+      {noVision ? (
         <div className="composer-hint" role="status">
-          <span>{t("composer.noVision", { model: selectedName })}</span>
-          <button type="button" onClick={() => props.onModel("auto")}>
-            {t("composer.useAuto")}
-          </button>
+          <span>{t("composer.noVision", { model: modelName(blind) })}</span>
+          {selected && defaultModel?.vision !== false ? (
+            <button type="button" onClick={() => props.onModel("auto")}>
+              {t("composer.useAuto")}
+            </button>
+          ) : null}
         </div>
       ) : pasteError ? (
         <div className="composer-hint" role="status">

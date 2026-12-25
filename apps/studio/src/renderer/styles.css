@@ -3909,6 +3909,7 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .phone-link { display: block; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; word-break: break-all; user-select: all; }
 .phone-qr { align-self: flex-start; border-radius: 8px; }
 .phone-code-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.phone-left { font-variant-numeric: tabular-nums; }
 .phone-projects { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .phone-projects ul { list-style: none; margin: 0; padding: 0; width: 100%; }
 .phone-projects li { display: flex; align-items: center; gap: 8px; min-height: 32px; }

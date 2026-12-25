@@ -515,6 +515,7 @@ describe("AgyBackend model and thinking level (T-132)", () => {
       { id: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] },
     ],
   };
+  const READS_IMAGES = { protocolVersion: 1, agentInfo: { name: "Antigravity ACP Server", version: VERSION }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true } } };
   const withConfig = () => {
     const f = fakeAgy();
     let n = 0;
@@ -526,11 +527,27 @@ describe("AgyBackend model and thinking level (T-132)", () => {
   const sets = (f: ReturnType<typeof fakeAgy>) => f.srv.sent("session/set_config_option").map((m) => [(m.params as Msg).configId, (m.params as Msg).value]);
 
   it("models come from config options: each model with the thinking levels; agy's current values are the defaults", async () => {
-    const { h } = await open(withConfig());
+    const f = withConfig();
+    f.srv.handlers.set("initialize", () => READS_IMAGES);
+    const { h } = await open(f);
     expect(await h.models!()).toEqual([
       { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", isDefault: true },
       { id: "gemini-4-flash", label: "Gemini 4 Flash", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high" },
     ]);
+  });
+
+  it("a message's images go after its text; an agy that takes none says so beforehand (T-332)", async () => {
+    const f = withConfig();
+    f.srv.handlers.set("initialize", () => READS_IMAGES);
+    const { h } = await open(f);
+    expect(await h.refusesImages!()).toBeUndefined();
+    void h.send({ text: "what is this?", images: [{ mediaType: "image/png", data: "QUJD" }] });
+    const prompt = ((await f.srv.waitSent("session/prompt")).params as { prompt: Msg[] }).prompt;
+    expect(prompt.map((b) => b.type)).toEqual(["text", "image"]);
+    expect(prompt[1]).toEqual({ type: "image", mimeType: "image/png", data: "QUJD" });
+    const old = await open(withConfig());
+    expect(await old.h.refusesImages!()).toContain("cannot read images");
+    expect((await old.h.models!()).map((m) => m.vision)).toEqual([false, false]);
   });
 
   it("a start pick is set before the first prompt; setModel sends only what changed; missing = agy's default", async () => {

@@ -181,6 +181,7 @@ export function narrateToolLive(name: string, input: unknown): NarrateStep {
   if (n === "proc_list") return { verb: "Checking processes" };
   if (n === "http_check") return { verb: "Checking", detail: httpDetail(input) };
   if (n.startsWith("browser_")) return browserStep(n, input);
+  if (n === "web_search") return { verb: "Searching web", ...(query ? { detail: `\`${clip(query, 48)}\`` } : {}) };
   if (/grep|search|rg|glob|find/.test(n)) {
     if (query && short) return { verb: "Searching", detail: `\`${clip(query, 40)}\` in ${short}` };
     if (query) return { verb: "Searching", detail: `\`${clip(query, 48)}\`` };
@@ -223,6 +224,7 @@ export function narrateToPast(step: NarrateStep): NarrateStep {
   const map: Record<string, string> = {
     Reading: "Read",
     Searching: "Searched",
+    "Searching web": "Searched web",
     Searched: "Searched",
     Grepped: "Searched",
     Editing: "Edited",

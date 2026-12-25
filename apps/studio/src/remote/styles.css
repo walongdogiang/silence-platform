@@ -260,6 +260,23 @@ input {
   margin: 0;
   color: var(--muted);
 }
+.pair ol {
+  margin: 0;
+  padding-left: 24px;
+  text-align: left;
+  display: grid;
+  gap: 8px;
+}
+.pair .actions {
+  margin: 0;
+  justify-content: center;
+}
+.pair .err {
+  color: var(--err);
+}
+.pair .copied {
+  overflow-wrap: anywhere;
+}
 .app {
   display: flex;
   flex-direction: column;

@@ -19,6 +19,8 @@ describe("read step grouping", () => {
       file: "src/App.tsx",
     });
     expect(narrateToolLive("read", { path: "src/App.tsx" }).detail).toBe("App.tsx");
+    expect(narrateToolLive("web_search", { query: "node lts" })).toEqual({ verb: "Searching web", detail: "`node lts`" });
+    expect(narrateToPast(narrateToolLive("web_search", { query: "" })).verb).toBe("Searched web");
   });
 
   it("merges sorted, overlapping and adjacent ranges", () => {

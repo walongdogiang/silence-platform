@@ -51,7 +51,7 @@ function blocksOf(records: ChatRecord[], take: (turn: number) => boolean): Block
     if (r.type === "user") {
       cur = r.turn;
       // A message no AI got (T-269) is not part of the conversation they had.
-      if (take(cur) && !coveredBy(cur) && !r.undelivered) turns.set(cur, { who: r.cli ?? startCli, lines: [`[turn ${cur} · user] ${r.text}`] });
+      if (take(cur) && !coveredBy(cur) && !r.undelivered) turns.set(cur, { who: r.cli ?? startCli, lines: [`[turn ${cur} · user] ${r.text}${r.images ? ` (with ${r.images} image${r.images > 1 ? "s" : ""} that you were not sent)` : ""}`] });
       continue;
     }
     if (r.type === "summary") continue;

@@ -24,8 +24,8 @@ Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studi
 | 2 | Studio → Settings → Phone: bật **Phone access** | dòng trạng thái ghi đang nghe `127.0.0.1:47615` |
 | 3 | PowerShell quyền quản trị: `tailscale serve --bg 47615`. Lần đầu nó đưa link để bật HTTPS; bật rồi thì **tên máy nằm trong sổ chứng chỉ công khai**, tên lộ điều riêng tư thì đổi trước | `tailscale serve status` thấy `https://….ts.net` trỏ về cổng đó |
 | 4 | `tailscale set --unattended=true` để Tailscale chạy cả khi đóng cửa sổ của nó | thoát Tailscale ở khay, `tailscale status` vẫn thấy cả hai |
-| 5 | Điền địa chỉ `https://….ts.net` vào **Phone address**, tạo mã, quét bằng điện thoại | chấm xanh ở góc app |
-| 6 | Thêm vào màn hình chính, mở từ đó. iPhone: chép mã ghép ở thẻ Notices **trước**, rồi dán trong app vừa thêm | thẻ Notices có nút **Turn on** |
+| 5 | Điền địa chỉ `https://….ts.net` vào **Phone address**, tạo mã, quét bằng điện thoại | Android: chấm xanh ở góc app. iPhone: trang ghi ba bước |
+| 6 | Android: thêm vào màn hình chính, mở từ đó. iPhone: trang vừa quét chỉ từng bước: **Copy code**, thêm vào màn hình chính, mở app rồi dán mã | thẻ Notices có nút **Turn on** |
 | 7 | **Turn on**, rồi **Send a test** và khoá màn hình | thông báo hiện |
 
 Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trên điện thoại phải đang bật thì mới mở được app; thông báo thì tới cả khi nó tắt.
@@ -35,13 +35,20 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 - Studio → **Settings → Phone** (T-015.3, `components/settings/PhoneSection.tsx`):
   - **Phone access**: công tắc `remote.set {enabled}`, dòng trạng thái từ `remote.status` (Off / đang nghe `127.0.0.1:<cổng>` / lỗi như cổng bận).
   - **Phone address**: địa chỉ điện thoại mở (tên `tailscale serve`), lưu ở `localStorage` `silence.remote.base`, chỉ nhận http(s) không user:pass, query hay `#`.
-  - **New pairing code**: bấm hai lần (lần hai: "Disconnect the paired phone and make a new code?") → `remote.set {enabled:true, rotate:true}`.
-  - Lần bật đầu tiên hoặc mã mới: hàng **Pair your phone** hiện link `<địa chỉ>/#k=<mã>` (chưa có địa chỉ thì chỉ có mã), nút **Copy link** / **Copy code** / **Hide**. Có địa chỉ thì kèm mã QR của link (T-189, `PairingQr.tsx`, thư viện `qrcode-generator`, mức sửa lỗi M, vẽ bằng SVG đen trên nền trắng dù theme tối) để quét bằng camera điện thoại. Mã chỉ nằm trong state của mục này, đóng Settings là mất; muốn ghép lại thì tạo mã mới.
+  - **New pairing code** → `remote.set {enabled:true, new_code:true}`, một lần bấm: điện thoại đang ghép vẫn dùng được tới khi máy khác ghép xong. Hàng này ghi điện thoại được ghép lúc nào (`paired_at`).
+  - **Disconnect phone** (chỉ khi có điện thoại đã ghép; hỏi lại một lần) → `remote.set {unpair:true}`: khoá, kết nối, thông báo của điện thoại và mã đang chờ hết ngay. Dùng khi mất điện thoại; tạo mã mới không làm việc này. Không ghi được `remote.json` thì báo lỗi và giữ nguyên mọi thứ, để bấm lại được.
+  - Lần bật đầu tiên hoặc mã mới: hàng **Pair your phone** hiện link `<địa chỉ>/#k=<mã>` (chưa có địa chỉ thì chỉ có mã), **thời gian còn lại** (`9:41`), nút **Copy link** / **Copy code** / **Hide**. Có địa chỉ thì kèm mã QR của link (T-189, `PairingQr.tsx`, thư viện `qrcode-generator`, mức sửa lỗi M, vẽ bằng SVG đen trên nền trắng dù theme tối) để quét bằng camera điện thoại. Mã chỉ nằm trong state của mục này, đóng Settings là mất.
+  - Khi Phone access bật, mục này hỏi `remote.status` mỗi 2 giây: có điện thoại vừa ghép → thẻ mã đóng, ghi "Phone paired."; mã hết hạn, bị thay, hay lõi vừa mở lại → mã QR biến mất, ghi "This code does not work any more", bấm **New pairing code** để tạo lại.
   - **Jobs from the phone**, **Messages to chats**, **Approve commands** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
-- Link ghép `<địa chỉ>/#k=<token>`: app lưu token vào `localStorage` của origin đó rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`).
-- Không có token → màn **Pair**: dán cả link hoặc chỉ mã. iOS: app đã "Add to Home Screen" có kho lưu riêng với Safari, nên dán mã trong app là đường chính.
-- Token sai (vd Studio vừa tạo mã mới): WebSocket bị từ chối 2 lần liền trong khi trang vẫn tải được `manifest.webmanifest` → xoá token, về màn Pair với dòng "The computer refused the last code…". Lõi tắt (không tải được trang) thì chỉ thử lại.
-- **Unpair this phone…** nằm ở cuối Settings của app và hỏi lại một lần; xoá token khỏi điện thoại, làm được cả khi mất kết nối (mã trên máy vẫn dùng được tới khi tạo mã mới, thẻ hỏi lại nói rõ điều này). Bản nháp của việc vắng mặt xoá theo; mã bị từ chối thì bản nháp ở lại.
+- **Mã và khoá (T-327.8).** Mã sống 10 phút, dùng một lần, chỉ để ghép: không mở được WebSocket. Điện thoại tự sinh **khoá riêng**, gửi `POST /pair {code, key}` (thân yêu cầu, không nằm trong địa chỉ), rồi nối bằng khoá đó. Lõi giữ hash của khoá trong `remote.json`; mã chỉ nằm trong bộ nhớ nên lõi mở lại là mã hết.
+- **Một điện thoại:** ghép máy mới xong thì khoá cũ bị từ chối, máy cũ bị ngắt, thông báo của nó hết. Mã sai, hết hạn hay ghi đĩa hỏng thì máy cũ không sao.
+- Link ghép `<địa chỉ>/#k=<mã>`: app giữ mã rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`). Android và máy khác: ghép luôn. Đang ghép rồi mà mã hỏng thì nút **Back** về app, khoá cũ còn nguyên.
+- **iPhone:** camera mở link trong Safari, mà Safari và app ở màn hình chính có kho lưu riêng. Vì vậy trang trong trình duyệt **không dùng mã**, chỉ hiện ba bước để đem mã sang app (**Copy code** → Add to Home Screen → dán trong app), kèm nút phụ **Pair this page instead**. Tải lại trang sau 10 phút thì trang tự hỏi lõi và nói mã đã hết hạn hay đã dùng.
+- Không có khoá → màn **Pair**: dán cả link hoặc chỉ mã.
+- **Mất mạng giữa lúc ghép** (`pairing.ts`): mã và khoá sắp dùng nằm ở `localStorage` `silence.remote.pairing` tới khi lõi trả lời. Thử lại, kể cả sau khi tải lại trang, gửi đúng khoá đó; lõi đã nhận từ lần trước thì trả lời được, dù mã đã quá hạn.
+- **Khoá bị từ chối:** trình duyệt không cho biết vì sao WebSocket hỏng, nên app hỏi `POST /pair` chỉ với khoá. Chỉ khi chính lõi trả 403 thì app mới bỏ khoá, về màn Pair và nói rõ: máy khác đã thay, bị ngắt ở Studio, hoặc 5ilence vừa cập nhật. Không trả lời thì chỉ thử lại. Trang khác cùng trình duyệt vừa ghép lại thì dùng khoá mới của trang đó.
+- **Điện thoại ghép trước T-327.8** phải ghép lại một lần: lõi bỏ `tokenHash` cũ (mã QR cũ hết tác dụng). App còn mở từ trước lúc cập nhật vẫn chạy code cũ và từ chối mọi mã mới: đóng hẳn app rồi mở lại (bước 3 của trang iPhone nhắc điều này). Lúc bỏ mã cũ, lõi cũng xoá đăng ký thông báo của máy đó; ghép lại xong thì chính máy đó tự đăng ký lại.
+- **Unpair this phone…** nằm ở cuối Settings của app và hỏi lại một lần; xoá khoá khỏi điện thoại, làm được cả khi mất kết nối. Bản nháp của việc vắng mặt xoá theo; khoá bị từ chối thì bản nháp ở lại.
 
 ## Điện thoại được làm gì (T-280.7)
 
@@ -121,7 +128,7 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 - **Khi nào:** việc xong, cần bạn (kể cả tạm dừng), hoặc hỏng. Lõi tự chết giữa việc lần đầu thì việc tự làm tiếp nên không gửi; lần hai thì gửi "cần bạn". Không gửi khi bắt đầu chờ hạn mức hay chờ mạng, khi user bấm dừng hay thoát Studio. Gửi cả khi user đang ngồi ở máy.
 - **Chat chờ bạn** (T-327.4): thẻ quyền, câu hỏi hay plan chờ quá 60 giây thì gửi `chat`; trả lời trước đó thì không. Vài thẻ cùng lúc là một thông báo. Bấm vào mở trang chính. Không đè tin về việc vắng mặt; mất mạng thì gửi lại khi vẫn còn chat chờ, không giữ qua lần tắt lõi.
 - **Không thể có thông báo** khi máy tắt, mất điện hay 5ilence đã đóng: không còn gì chạy để gửi. Thẻ Notices nói rõ điều này. Mất mạng thì lõi gửi lại tới 12 giờ, kể cả sau khi mở lại; thông báo mới thay thông báo đang chờ.
-- **Một điện thoại:** bật ở máy khác thì máy trước hết nhận. Mã ghép mới xoá luôn đăng ký; Phone access tắt thì không gửi. **Unpair** huỷ đăng ký ở cả hai phía.
+- **Một điện thoại:** bật ở máy khác thì máy trước hết nhận. Ghép máy mới hay **Disconnect phone** thì xoá đăng ký; Phone access tắt thì không gửi. **Unpair** huỷ đăng ký ở cả hai phía.
 - Thẻ **Notices** nằm trong Settings của app: đang bật và không lỗi thì là một dòng, mở ra mới thấy lời nhắc và nút; còn lại là thẻ đầy đủ. Chọn một lần cho mỗi lần vào, để nút không chạy khỏi ngón tay; dòng đó tự mở khi có gì sai, không tự đóng. Chưa bật thì cuối trang chính có một dòng dẫn tới.
 - Thẻ **Notices** (`notices.ts` → `inTheWay`) nói từng thứ đang vướng: chưa phải địa chỉ https, iPhone chưa thêm vào màn hình chính, trình duyệt không hỗ trợ, bị chặn trong cài đặt. Đang bật thì có **Send a test** / **Turn off**; hãng từ chối thì hiện nguyên lý do. Studio → Settings → Phone có một dòng trạng thái và lỗi gần nhất.
 - Bấm thông báo → mở việc **kết thúc gần nhất** (`#jobs`, hoặc tin từ service worker khi app đang mở).
@@ -149,10 +156,10 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 
 Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/resources/icon.png`, giữ nguyên, trên nền **Xanh đêm** (xanh băng ở giữa, xanh than ở viền; user chọn 2026-12-24). Nền phải đặc: icon trong suốt thì iPhone tô nền trắng. Bản dự phòng **Hồng đỏ đậm** nằm ở `apps/studio/resources/phone-icon-rose/`; muốn đổi thì chép ba file đó đè lên `public/`. iPhone có thể giữ icon cũ tới khi xoá app khỏi màn hình chính rồi thêm lại.
 
-**Thanh trạng thái iPhone (T-191):** `apple-mobile-web-app-status-bar-style` là `default`, không dùng `black-translucent`. Với kiểu trong suốt, iOS làm trang thấp hơn màn hình đúng bằng thanh trạng thái (dải trống ở đáy, CSS không vẽ tới: [WebKit 313800](https://bugs.webkit.org/show_bug.cgi?id=313800)) và có bản phủ lớp mờ lên đầu trang ([301994](https://bugs.webkit.org/show_bug.cgi?id=301994)). iOS chỉ đọc thẻ này lúc thêm icon: đổi nó thì phải xoá app khỏi màn hình chính và thêm lại (chép mã ghép trong Safari trước, rồi dán lại và bật lại Notices).
+**Thanh trạng thái iPhone (T-191):** `apple-mobile-web-app-status-bar-style` là `default`, không dùng `black-translucent`. Với kiểu trong suốt, iOS làm trang thấp hơn màn hình đúng bằng thanh trạng thái (dải trống ở đáy, CSS không vẽ tới: [WebKit 313800](https://bugs.webkit.org/show_bug.cgi?id=313800)) và có bản phủ lớp mờ lên đầu trang ([301994](https://bugs.webkit.org/show_bug.cgi?id=301994)). iOS chỉ đọc thẻ này lúc thêm icon: đổi nó thì phải xoá app khỏi màn hình chính và thêm lại (tạo mã mới ở Studio, quét, làm theo ba bước, rồi bật lại Notices).
 
 **Cỡ chữ ô nhập** tối thiểu 16px: nhỏ hơn thì iPhone phóng to trang khi chạm vào.
 
 ## Chưa có
 
-Tiếng Việt (T-327.3), mã ghép chỉ sống 10 phút (T-327.8), tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).
+Tiếng Việt (T-327.3), tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).

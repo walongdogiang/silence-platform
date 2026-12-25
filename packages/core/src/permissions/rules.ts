@@ -343,6 +343,13 @@ function covers(rule: Rule, call: ToolCall): boolean | "unsure" {
   return tightens ? files.some(hits) : files.every(hits);
 }
 
+const WEB_TOOLS = ["WebSearch", "WebFetch", "web_search"];
+
+/** Whether an ask / deny rule is about the web. Codex searches without a question to the core, so any such rule turns its search off (T-334). */
+export function tightensWeb(set: RuleSet): boolean {
+  return set.rules.some((r) => r.behavior !== "allow" && WEB_TOOLS.includes(r.tool));
+}
+
 export interface RuleSet {
   rules: Rule[];
   /** Files that could not be read or parsed (shown as warnings, never silently loosened). */

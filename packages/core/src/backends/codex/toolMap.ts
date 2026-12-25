@@ -151,6 +151,13 @@ export function planCall(p: Record<string, unknown>, cwd: string): ToolCall {
   };
 }
 
+/** What a `webSearch` item looked for: its queries, or the page it opened. Empty until the item is completed. */
+function searchText(item: Record<string, unknown>): string {
+  const { queries } = (item.action ?? {}) as { queries?: unknown };
+  const all = Array.isArray(queries) ? queries.filter((q) => typeof q === "string" && q) : [];
+  return all.length > 1 ? all.join(" · ") : str(item.query);
+}
+
 /** Neutral `tool.start` shape for an item Codex started; null for items that are not tool calls. */
 export function itemStart(item: Record<string, unknown>): { callId: string; name: string; args: Record<string, unknown> } | null {
   const id = str(item.id);
@@ -165,7 +172,7 @@ export function itemStart(item: Record<string, unknown>): { callId: string; name
     case "mcpToolCall":
       return { callId: id, name: mcpToolName(str(item.server), str(item.tool)), args: (item.arguments as Record<string, unknown>) ?? {} };
     case "webSearch":
-      return { callId: id, name: "web_search", args: { query: str(item.query) } };
+      return { callId: id, name: "web_search", args: { query: searchText(item) } };
     default:
       return null;
   }
@@ -189,8 +196,8 @@ export function itemEnd(item: Record<string, unknown>): { callId: string; ok: bo
       return { callId: id, ok: status === "completed" && !err, output: text.slice(0, 8000), untrusted: true };
     }
     case "webSearch":
-      // Pages from the web: untrusted. Web search is off (T-204), so this only shows a leak.
-      return { callId: id, ok: true, output: JSON.stringify(item.results ?? []).slice(0, 8000), untrusted: true };
+      // Pages from the web: untrusted. A search that OpenAI runs comes without its results.
+      return { callId: id, ok: true, output: Array.isArray(item.results) ? JSON.stringify(item.results).slice(0, 8000) : "", untrusted: true };
     default:
       return null;
   }

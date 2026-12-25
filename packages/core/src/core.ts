@@ -583,12 +583,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"))));
 
   // Remote clients over WebSocket (roadmap 4.1, T-014): loopback + token, `REMOTE_ALLOW` only.
-  const remote = new RemoteServer({
+  const remote: RemoteServer = new RemoteServer({
     dataDir,
     ...(opts.remoteWebDir ? { webDir: opts.remoteWebDir } : {}),
     ...(opts.remotePort && !opts.remote ? { port: opts.remotePort } : {}),
     ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}) } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
+    // One phone (T-327.8): the notices of the one before end with its key.
+    onPhoneGone: () => push.forget().catch((e: Error) => console.error(`[core] push: ${e.message}`)),
+    onPaired: () => remoteAudit("pair", ""),
   });
   function remoteAudit(method: string, session: unknown, more: Record<string, unknown> = {}): void {
     void audit.append({ session: typeof session === "string" ? session : "", kind: "remote", detail: { method, ...more } }).catch(() => undefined);
@@ -605,10 +608,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const q = params(p);
     const res = await remote.set({
       ...(typeof q.enabled === "boolean" ? { enabled: q.enabled } : {}),
-      ...(q.rotate === true ? { rotate: true } : {}),
+      ...(q.new_code === true ? { newCode: true } : {}),
+      ...(q.unpair === true ? { unpair: true } : {}),
     });
-    // A new code: the phone paired before is out, its notices too.
-    if (res.token) await push.forget();
+    if (q.unpair === true) remoteAudit("unpair", "");
     return { ...res, push: await push.summary() };
   });
   // What the phone may do beyond looking (T-280.7).

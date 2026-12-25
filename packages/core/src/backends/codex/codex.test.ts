@@ -384,15 +384,83 @@ describe("CodexBackend events", () => {
     expect(seen.map((c) => c.raw.tool)).toEqual(["mcp__docs__delegate", "mcp__silence__delegate"]);
   });
 
-  it("a webSearch item (web search should be off) stops the turn and taints (T-204)", async () => {
-    const { h, srv, events } = await open();
+  const search = (id: string, query: string, action: Record<string, unknown> = { type: "search", query, queries: [query] }) => ({ type: "webSearch", id, query, action, results: null });
+
+  it("web search is on only in Agent and only where the core allows it (T-334)", async () => {
+    const config = async (o: Partial<StartOptions>, away?: true) => ((await open(o, undefined, undefined, away)).srv.sent(o.resume ? "thread/resume" : "thread/start")[0]!.params as { config: Record<string, unknown> }).config;
+    const webSearch = () => true;
+    // Left out: what the user has set in Codex counts, as in the Codex app.
+    expect(await config({ mode: "agent", webSearch })).not.toHaveProperty("web_search");
+    expect(await config({ mode: "agent", webSearch, resume: { backendSessionId: "old", fork: false } })).not.toHaveProperty("web_search");
+    for (const o of [{ mode: "ask", webSearch }, { mode: "plan", webSearch }, { mode: "agent" }, { mode: "agent", webSearch: () => false }] as const) expect(await config(o)).toMatchObject({ web_search: "disabled" });
+    expect(await config({ mode: "agent", webSearch }, true)).toMatchObject({ web_search: "disabled" });
+  });
+
+  it("a search is shown with its query once it is done, taints, and the turn goes on (T-334)", async () => {
+    const { h, srv, events } = await open({ mode: "agent", webSearch: () => true });
     await h.send({ text: "go" });
-    srv.notify("item/started", { item: { type: "webSearch", id: "w1", query: "" } });
-    srv.notify("item/completed", { item: { type: "webSearch", id: "w1", query: "node lts", results: [] } });
+    srv.notify("item/started", { item: search("w1", "", { type: "other" }) });
     await tick();
-    expect(srv.sent("turn/interrupt")).toHaveLength(1);
-    expect(events.find((e) => e.type === "tool.end" && e.callId === "w1")).toMatchObject({ untrusted: true });
-    expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("web_search") });
+    expect(events.some((e) => e.type === "tool.start")).toBe(false);
+    srv.notify("item/completed", { item: search("w1", "node lts") });
+    srv.notify("item/completed", { item: search("w2", "a", { type: "search", query: "a", queries: ["a", "b"] }) });
+    await tick();
+    expect(events.filter((e) => e.type === "tool.start" || e.type === "tool.end")).toEqual([
+      { type: "tool.start", callId: "w1", name: "web_search", args: { query: "node lts" } },
+      { type: "tool.end", callId: "w1", ok: true, output: "", untrusted: true },
+      { type: "tool.start", callId: "w2", name: "web_search", args: { query: "a · b" } },
+      { type: "tool.end", callId: "w2", ok: true, output: "", untrusted: true },
+    ]);
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    expect(srv.sent("turn/interrupt")).toHaveLength(0);
+  });
+
+  it("a search cut off by the end of the turn is shown as failed and still taints (T-334)", async () => {
+    const { h, srv, events } = await open({ mode: "agent", webSearch: () => true });
+    await h.send({ text: "go" });
+    srv.notify("item/started", { item: search("w1", "") });
+    srv.notify("turn/completed", { turn: { id: "tu1", status: "interrupted", items: [] } });
+    await tick();
+    expect(events.slice(-3)).toMatchObject([{ type: "tool.start", callId: "w1" }, { type: "tool.end", callId: "w1", ok: false, untrusted: true }, { type: "turn.end", stop: "interrupted" }]);
+  });
+
+  it("a search where it is off, or no longer allowed, stops the turn and taints (T-204, T-334)", async () => {
+    for (const late of [false, true]) {
+      const { h, srv, events } = await open(late ? { mode: "agent", webSearch: () => true } : {});
+      await h.send({ text: "go" });
+      if (late) await h.setMode!("ask");
+      srv.notify("item/completed", { item: search("w1", "node lts") });
+      await tick();
+      expect(srv.sent("turn/interrupt")).toHaveLength(1);
+      expect(events.find((e) => e.type === "tool.end" && e.callId === "w1")).toMatchObject({ untrusted: true });
+      expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("searched the web, which is off") });
+    }
+  });
+
+  it("is outdated once the mode or the core's answer no longer fits how the thread was opened (T-334)", async () => {
+    let may = true;
+    const { h } = await open({ mode: "agent", webSearch: () => may });
+    const seen = [h.outdated!()];
+    await h.setMode!("ask");
+    seen.push(h.outdated!());
+    await h.setMode!("agent");
+    seen.push(h.outdated!());
+    may = false;
+    seen.push(h.outdated!());
+    expect(seen).toEqual([false, true, false, true]);
+  });
+
+  it("Stop before Codex named the turn stops it as soon as it has a name", async () => {
+    const { h, srv } = await open();
+    let answer!: (r: unknown) => void;
+    srv.handlers.set("turn/start", () => new Promise((r) => (answer = r)));
+    const sent = h.send({ text: "x" });
+    await srv.waitSent("turn/start");
+    await h.interrupt();
+    expect(srv.sent("turn/interrupt")).toHaveLength(0);
+    answer({ turn: { id: "tu9" } });
+    await sent;
+    expect(srv.sent("turn/interrupt")[0]!.params).toEqual({ threadId: "th1", turnId: "tu9" });
   });
 
   it("interrupt sends turn/interrupt; setMode changes the sandbox of the next turn", async () => {
@@ -458,6 +526,31 @@ describe("CodexBackend model and effort (T-132)", () => {
     await h.setModel!("gpt-b", undefined);
     await h.send({ text: "three" });
     expect(srv.sent("turn/start")[2]!.params).toMatchObject({ model: "gpt-b", effort: "low" });
+  });
+
+  it("a message's images go before its text; a model that cannot read them is said beforehand (T-332)", async () => {
+    const srv = new FakeServer();
+    srv.handlers.set("model/list", () => ({ data: [{ ...MODELS.data[0], inputModalities: ["text", "image"] }, { ...MODELS.data[1], inputModalities: ["text"] }, { ...MODELS.data[2], inputModalities: ["text"] }] }));
+    const { h } = await open({ mode: "plan", model: "gpt-a" }, undefined, srv);
+    srv.handlers.set("turn/start", () => ({ turn: { id: "tu1" } }));
+    await h.send({ text: "what is this?", images: [{ mediaType: "image/png", data: "QUJD" }, { mediaType: "image/webp", data: "REVG" }] });
+    expect((srv.sent("turn/start")[0]!.params as { input: unknown }).input).toEqual([
+      { type: "text", text: PLAN_TURN_NOTE },
+      { type: "image", url: "data:image/png;base64,QUJD" },
+      { type: "image", url: "data:image/webp;base64,REVG" },
+      { type: "text", text: "what is this?" },
+    ]);
+    expect((await h.models!()).map((m) => m.vision)).toEqual([undefined, false]);
+    // The model of the next turn, also once a turn took it.
+    await h.setModel!("gpt-a", "low");
+    expect(await h.refusesImages!()).toBeUndefined();
+    await h.setModel!("gpt-b", "low");
+    expect(await h.refusesImages!()).toContain("GPT B cannot read images");
+    await h.send({ text: "two" });
+    expect(await h.refusesImages!()).toContain("GPT B cannot read images");
+    // One the picker does not show, from the user's own Codex config.
+    await h.setModel!("gpt-old", "low");
+    expect(await h.refusesImages!()).toContain("Old cannot read images");
   });
 
   it("listModels asks a short app-server: visible models, their efforts and the default", async () => {
