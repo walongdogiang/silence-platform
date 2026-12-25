@@ -1,6 +1,6 @@
 // Mask secrets before anything is written to logs (ported from the Rust Engine, removed in T-035).
 import { masked, redactPem } from "./redactPem.js";
-import { CODE_MAX, isCode, redactField, redactNamed, type Before } from "./redactNamed.js";
+import { CODE_MAX, isCode, KEY, redactField, redactNamed, type Before } from "./redactNamed.js";
 
 const NAMES = String.raw`(?:api[_-]?key|secret|token|password|bearer)\s*[:=]\s*`;
 /** `password=…` up to the next space. */
@@ -39,8 +39,8 @@ const OPEN = String.raw`(?:(?:\[\])?\w{0,20}[[({|]${WS})?`;
  * `Authorization: Bearer x`, also as code or JSON has it: `"Authorization": "Bearer x"`, `headers["authorization"] = "Bearer x"`,
  * `set("Authorization", "Bearer x")`, `{"name": "Authorization", "value": "Bearer x"}`, `map[Authorization:[Bearer x]]`.
  */
-const HEADER = String.raw`authorization[\w-]{0,20}(?:${GIVES})\*{0,2}${WS}${OPEN}(?:[a-z]?${QUOTE})?(?:bearer\s+(?=bearer\s))?`;
-const BEARER = new RegExp(String.raw`(${HEADER})?bearer\s+(${CREDENTIAL})`, "gi");
+const HEADER = String.raw`authorization[\w-]{0,20}(?:${GIVES})\*{0,2}${WS}${OPEN}(?:[a-z]?${QUOTE})?`;
+const BEARER = new RegExp(String.raw`(${HEADER}(?:bearer\s+(?=bearer\s))?)?bearer\s+(${CREDENTIAL})`, "gi");
 const KEY_LENGTH = 16;
 
 /**
@@ -59,6 +59,45 @@ function maskBearer(text: string): string {
       done = at + value.length;
       BEARER.lastIndex = done;
     } else BEARER.lastIndex = at;
+  }
+  return out + text.slice(done);
+}
+
+/** Also `Bearer Basic x`, from code that adds the one to the other. */
+const BASIC = new RegExp(String.raw`${HEADER}(?:bearer\s+)?basic(\s+(?:(?:basic|bearer)\s+)?)(${CREDENTIAL})`, "gi");
+/** In a run without a space: the next header, a named value or an address. The other maskings need its start. */
+const NEXT = new RegExp(String.raw`authorization[\w-]{0,20}(?:${QUOTE})?\s{0,3}[:=>]|(?:basic|bearer)\s|(?:${KEY}[\w-]{0,40}(?:${QUOTE}\]?)?|bearer)\s{0,20}[:=]|[a-z][a-z0-9+.-]{0,20}:(?:\\{0,8}/){2}`, "i");
+
+/** Base64 of `user:password`, and no word: `pwd` may stand in it by chance. The start is enough. `Only` is base64 of `:yr`. */
+function isLogin(value: string): boolean {
+  if (value.length < 8 || !/^[\w+/-]+={0,2}:?$/.test(value)) return false;
+  const login = Buffer.from(value.slice(0, 1024), "base64").toString();
+  return login.includes(":") && !/[\p{Cc}\ufffd]/u.test(login);
+}
+
+/**
+ * `Authorization: Basic x` holds `user:password` in base64 (T-323). Only behind that name, as the user chose: "Basic
+ * authentication" is a sentence. In a config the next line is another field (`authorization: basic`, `password: …`), so
+ * there only a real login is a value. `Basic` and the space stay, or two runs would become one.
+ */
+function maskBasic(text: string): string {
+  let out = "";
+  let done = 0;
+  BASIC.lastIndex = 0;
+  for (let m = BASIC.exec(text); m; m = BASIC.exec(text)) {
+    const end = BASIC.lastIndex;
+    const at = end - m[2]!.length;
+    let stop = end;
+    if (!isLogin(m[2]!)) {
+      const next = /[\r\n]/.test(m[1]!) ? 0 : (m[2]! + text.slice(end, end + 100)).search(NEXT);
+      if (next >= 0) stop = Math.min(at + next, end);
+      if (stop > at && stop < end && /[\w-]/.test(text[stop - 1]!)) stop--; // `DB_PASS:` is a secret, `PASS:` the result of a test
+    }
+    if (stop > at) {
+      out += `${text.slice(done, at)}[REDACTED]`;
+      done = stop;
+    }
+    BASIC.lastIndex = stop;
   }
   return out + text.slice(done);
 }
@@ -111,10 +150,17 @@ export function redactBroad(text: string, keepLines = false): string {
 /** Before `maskNamed`, which stops at the first space of a value in quotes. */
 const maskQuoted = (text: string) => redactNamed(redactPem(text), true);
 
+/** Behind the headers: in `apiKey="Authorization: Bearer x"` `maskNamed` takes the first word away. */
+const maskRest = (text: string) => redactNamed(maskShapes(maskNamed(text), false));
+
 /** For the logs: values that look like a secret go, code around them stays readable. */
 export function redact(text: string): string {
-  const known = maskBearer(maskQuoted(text)); // `apiKey="Authorization: Bearer x"`: `maskNamed` takes the first word away
-  return redactNamed(maskShapes(maskNamed(known), false));
+  return maskRest(maskBearer(maskBasic(maskQuoted(text))));
+}
+
+/** The masking of the logs from T-314 to T-323, without `Authorization: Basic x`. Do not change what it masks. */
+export function redactBefore323(text: string): string {
+  return maskRest(maskBearer(maskQuoted(text)));
 }
 
 /** The masking of the logs from T-293 to T-314. Like `redactBroad`: chats on disk were written with it. */
@@ -123,7 +169,7 @@ export function redactBefore314(text: string): string {
 }
 
 /** Every masking a chat file may have been written with, the oldest first. */
-const ERAS = [redactBroad, redactBefore314, redact];
+const ERAS = [redactBroad, redactBefore314, redactBefore323, redact];
 
 /**
  * What a chat file may hold for `text`: masked as in any of the `ERAS`, or in several, one after the other (a fork copies
@@ -135,7 +181,7 @@ export function maskings(text: string): string[] {
   return [...forms];
 }
 
-/** The value of an `Authorization` field: `maskBearer` has to see that name. */
+/** The value of an `Authorization` field: `maskBearer` and `maskBasic` have to see that name. */
 function redactHeader(x: unknown): unknown {
   const head = "Authorization:";
   return typeof x === "string" ? redact(head + x).slice(head.length) : redactValue(x);
