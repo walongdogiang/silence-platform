@@ -26,6 +26,7 @@ import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal,
 import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
+import { skillDirs } from "../risk/skills.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { phoneApproval, type PhoneApproval } from "../permissions/approval.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
@@ -829,7 +830,8 @@ export class SessionManager {
     const epoch = this.cliEpochs.get(s.backend) ?? 0;
     const mode = s.mode;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
-    return this.o.backends[s.backend]!.start(
+    const cli = s.backend;
+    return this.o.backends[cli]!.start(
       {
         sessionId: s.id,
         cwd: s.cwd,
@@ -843,7 +845,7 @@ export class SessionManager {
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
       },
-      { decide: (call) => this.decide(s, call), emit: (ev) => this.onEvent(s, ev) },
+      { decide: (call) => this.decide(s, call, cli), emit: (ev) => this.onEvent(s, ev) },
     ).then(async (h) => {
       s.epoch = epoch;
       s.reopen = false;
@@ -2702,15 +2704,15 @@ export class SessionManager {
 
   // ---- decisions ---------------------------------------------------------------------------
 
-  /** The core's answer to one tool call. Any failure is a deny, never an allow. */
-  async decide(s: Session, call: ToolCall): Promise<Decision> {
+  /** The core's answer to one tool call of `cli`, which may not be the chat's: a side AI, or one the chat just switched from. Any failure is a deny, never an allow. */
+  async decide(s: Session, call: ToolCall, cli: string): Promise<Decision> {
     if (this.quitting) return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     let d: Decision;
     const gen = s.cardGen; // read before any await: the turn this call belongs to
     try {
       // No tool call runs before the turn's undo point exists (T-163); after Stop, deny at once.
       if (!s.aborted) await this.snapshotDone(s);
-      d = await this.decideInner(s, call, gen);
+      d = await this.decideInner(s, call, gen, cli);
     } catch (e) {
       const reason = `harness error: ${e instanceof Error ? e.message : String(e)}`;
       this.track(this.record(s, call, null, "error", "deny", "policy"));
@@ -2728,8 +2730,8 @@ export class SessionManager {
     return d;
   }
 
-  private async decideInner(s: Session, call: ToolCall, gen: number): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
+  private async decideInner(s: Session, call: ToolCall, gen: number, cli: string): Promise<Decision> {
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -3105,7 +3107,7 @@ export class SessionManager {
           ? Promise.resolve<Decision>({ action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." })
           : call.kind === "agent" && call.name === "delegate"
             ? Promise.resolve<Decision>({ action: "deny", reason: "delegated work cannot delegate again (one level only)." })
-            : this.decide(view, call),
+            : this.decide(view, call, a.cli),
       taint: () => void (view.tainted = true),
     });
   }
@@ -3413,7 +3415,7 @@ export class SessionManager {
             decide: (call) =>
               call.kind === "question" || (call.kind === "agent" && call.name === "delegate")
                 ? Promise.resolve<Decision>({ action: "deny", reason: "a reviewer only reads files and answers once." })
-                : this.decide(view, call),
+                : this.decide(view, call, r.cli),
             taint: () => void (view.tainted = true),
           });
           const parsed = parseFindings(answer);
