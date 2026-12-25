@@ -1,13 +1,15 @@
 // The phone app in a window of a phone's size, for the phone specs (T-280.10, T-191).
 import { randomBytes } from "node:crypto";
 import type { Page, TestInfo } from "@playwright/test";
+import { TEXT } from "../src/remote/text";
 import { expect, launchStudio, type Studio } from "./fixtures";
 
 export type Json = Record<string, unknown>;
 type Rpc = <T>(method: string, params?: unknown) => Promise<T>;
 export const rpc = <T>(win: Page, method: string, params?: unknown) => win.evaluate(([m, p]) => (window as unknown as { silence: { rpc: Rpc } }).silence.rpc(m as string, p), [method, params] as const) as Promise<T>;
 
-export type PhoneOptions = { answers?: Record<string, unknown>; init?: () => void; hash?: string };
+/** `lang`: English unless told otherwise, whatever this computer speaks. */
+export type PhoneOptions = { answers?: Record<string, unknown>; init?: () => void; hash?: string; lang?: "en" | "vi" };
 
 /** Instead of an answer the connection is cut. */
 export const CUT = Symbol("cut");
@@ -48,14 +50,18 @@ export async function openPhone({ app, win }: Studio, port: number, o: PhoneOpti
       else answer(result);
     });
   });
+  await page.addInitScript((lang) => {
+    if (location.protocol === "http:" && !localStorage.getItem("silence.remote.lang")) localStorage.setItem("silence.remote.lang", lang);
+  }, o.lang ?? "en");
   if (o.init) await page.addInitScript(o.init);
+  const connected = page.getByLabel(TEXT["conn.open"][o.lang === "vi" ? 1 : 0]);
   await page.goto(`http://127.0.0.1:${port}/#k=${code}`);
-  await expect(page.getByLabel("Connection: open")).toBeVisible();
+  await expect(connected).toBeVisible();
   if (o.hash) {
     calls.length = 0;
     await page.goto("about:blank");
     await page.goto(`http://127.0.0.1:${port}/${o.hash}`);
-    await expect(page.getByLabel("Connection: open")).toBeVisible();
+    await expect(connected).toBeVisible();
   }
   return { page, calls, answers };
 }

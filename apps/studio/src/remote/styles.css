@@ -767,7 +767,7 @@ strong.note {
   display: inline;
 }
 .lines.stale {
-  opacity: 0.6;
+  color: var(--muted);
 }
 .job code,
 .job pre {

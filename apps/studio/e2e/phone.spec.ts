@@ -5,6 +5,7 @@ import { request } from "node:http";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
+import { TEXT } from "../src/remote/text";
 import { camera, faintTexts, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
@@ -696,5 +697,107 @@ test("a step that waits: Allow or Deny with one tap, on the home screen and in t
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByText("What this phone may do").click();
     await expect(page.locator(".rights")).toContainText("allowing them is off");
+  });
+});
+
+/** Texts on the screen that are the app's own English. What also is a word in Vietnamese ("AI") does not count. */
+const english = (page: Page) =>
+  page.evaluate((known) => {
+    const own = new Set<string>(known);
+    const seen = [...document.querySelectorAll("#root *")].filter((e) => e.getClientRects().length).flatMap((e) => [...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()), e.getAttribute("aria-label") ?? "", e.getAttribute("placeholder") ?? ""]);
+    return seen.filter((x) => own.has(x));
+  }, Object.values(TEXT).filter(([en, vi]) => en !== vi).map(([en]) => en));
+
+test("Vietnamese: every page speaks it, the choice stays, and English is one tap away (T-327.3)", async ({}, info) => {
+  test.slow(); // every page, twice (dark and light)
+  await withStudio(async (studio) => {
+    const sessions = [
+      chat("a", { title: "Sửa chuyển hướng sau đăng nhập", live: true, state: "needs_you" }),
+      chat("b", { title: "Trang thanh toán", live: true, state: "needs_you" }),
+      chat("r", { title: "Thêm trang báo cáo", live: true, state: "running" }),
+      chat("e", { live: true, prs: [pr(3), pr(4)] }),
+      chat("c", { title: "Xuất CSV" }),
+      chat("i", {}),
+    ];
+    const step = { type: "permission", request_id: "p", name: "Bash", input: { command: "npm install zod" }, folder: "packages/web", reason: "Cài package", risk: { level: "caution", code: "PKG_INSTALL" } };
+    const question = { type: "question", request_id: "q", questions: [{ question: "Lưu phiên đăng nhập ở đâu?", header: "Phiên", multiSelect: false, options: [{ label: "Cookie", description: "", recommended: true }, { label: "Local storage", description: "" }] }] };
+    const file = { path: "src/export.ts", change: "modified", added: 2, removed: 1 };
+    const job = {
+      id: "j", project: "shop", title: "Thêm nút xuất CSV", goal: "Thêm nút xuất CSV", state: "stopped", reason: "user", step: "cleaning", created_at: minutesAgo(90), ended_at: minutesAgo(18), refused: 1,
+      criteria: [{ text: "pnpm test chạy đạt", met: true }], checks: { state: "passed", stale: true, changed: ["snap.txt"], results: [{ command: "pnpm test", ok: true, ms: 41_000, output: "" }] },
+      result: { finished: false, ignored: [], total: 1, files: [file] },
+    };
+    const { page } = await openPhone(studio, PORT, {
+      lang: "vi",
+      answers: {
+        "core.info": { version: "0", chats: true, approve: true },
+        "session.list": { sessions, external: [] },
+        "session.states": { chats: sessions.filter((c) => c.live).map((c) => ({ session_id: c.session_id, state: (c as Json).state ?? "idle" })), cards: [{ session_id: "a", event: step }, { session_id: "b", event: question }] },
+        "session.create": { session_id: "a", reopened: true },
+        "session.history": { records: [{ type: "user", turn: 1, text: "Sửa giúp tôi" }, { type: "tool", turn: 1, name: "shell", summary: "shell npm test", ok: false }, { type: "tool", turn: 1, name: "read", summary: "read a.ts", ok: true }, { type: "assistant", turn: 1, text: "Đã sửa xong." }], running: true, questions: [question], permissions: [step], next: { cli: "claude", model: "opus", effort: "high" } },
+        "job.list": { jobs: [{ ...job, checks: "passed", result: { finished: false, files: 1 } }] },
+        "job.get": { job, events: [{ ts: minutesAgo(80), kind: "step", text: "working" }, { ts: minutesAgo(70), kind: "refused", text: "git push" }], watch: [{ path: "src/export.ts", why: "runs" }], allowed: true },
+        "job.projects": { projects: [{ id: "p", name: "shop", model: "opus", effort: "high" }] },
+        "job.check": { ready: false, problems: ["busy", "ai_signed_out"], uncommitted: 2, checks: "none", job: "j", start: { branch: "main", title: "Trang giỏ hàng", on_github: false } },
+      },
+    });
+    const look = looks(page, camera(page, info));
+    const check = async (name: string) => {
+      expect(await english(page), name).toEqual([]);
+      await look(name);
+    };
+    const back = () => page.getByRole("button", { name: "Quay lại", exact: true }).click();
+    const need = page.getByRole("region", { name: "Cần bạn" });
+    await expect(need.locator("h3")).toHaveText("Cài package");
+    await expect(need.locator(".actions button")).toHaveText(["Cho phép", "Từ chối", "Mở chat"]);
+    await expect(page.locator(".line", { hasText: "Chat chưa có tên" })).toContainText("3 giờ trước");
+    await page.getByText("Chưa mở trong Studio").click();
+    await check("vi-home");
+    await need.getByRole("button", { name: "1 trên 2. Xem việc kế" }).click();
+    await check("vi-home-question");
+
+    await page.locator(".line .go", { hasText: "Sửa chuyển hướng" }).click();
+    await page.locator(".steps summary").click();
+    await expect(page.locator(".steps summary")).toHaveText("2 bước, 1 bước lỗi");
+    await check("vi-chat");
+    await back();
+    await page.locator(".line .go", { hasText: "Thêm nút xuất CSV" }).click();
+    await expect(page.locator(".job-meta")).toContainText("Đã dừng");
+    await expect(page.locator(".job-meta")).toContainText("mất 1 giờ 12 phút");
+    for (const d of await page.locator("details").all()) await d.evaluate((e) => ((e as HTMLDetailsElement).open = true));
+    await check("vi-job");
+    await back();
+    await page.getByRole("button", { name: "Việc mới" }).click();
+    await expect(page.getByText("Một việc nền khác đang chạy")).toBeVisible();
+    await check("vi-job-form");
+    await back();
+
+    // The language: at once, on the page that is open, and after the app is opened again.
+    await page.getByRole("button", { name: "Cài đặt" }).click();
+    await page.getByText("Điện thoại này được làm gì").click();
+    await page.getByRole("button", { name: "Bỏ ghép điện thoại này…" }).click();
+    await check("vi-settings");
+    await page.getByRole("button", { name: "English" }).click();
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("alertdialog", { name: "Unpair this phone?" }), "what was open stays open").toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Needs you" }).locator("h3")).toHaveText("Install a package");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Tiếng Việt" }).click();
+    await expect(page.getByRole("button", { name: "Tiếng Việt" })).toHaveAttribute("aria-pressed", "true");
+    // The worker that writes the notices is told too.
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL((r.installing ?? r.waiting ?? r.active)!.scriptURL).search))).toEqual(["?lang=vi"]);
+    await back();
+    await rpc(studio.win, "remote.set", { enabled: false });
+    await expect(page.getByText(/Chưa nối được, đang thử lại… Thấy máy lần cuối lúc \d\d:\d\d/)).toBeVisible();
+    await check("vi-offline");
+    await page.getByRole("button", { name: "Cài đặt" }).click();
+    await page.getByRole("button", { name: "Bỏ ghép điện thoại này…" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Bỏ ghép", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Ghép với 5ilence" })).toBeVisible();
+    await page.getByRole("textbox").fill("x");
+    await page.getByRole("button", { name: "Ghép", exact: true }).click();
+    await check("vi-pair");
   });
 });

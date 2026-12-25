@@ -5,17 +5,16 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { DiffTable, TokenLine } from "../renderer/components/CodeView";
 import { JobStatus, Said } from "../renderer/components/jobs/parts";
 import { firstRows, parseGitPatch } from "../renderer/gitPatch";
-import { DEFAULT_LANG, type MsgKey, translator } from "../renderer/i18n";
-import { checksShown, GOAL_MAX, jobAi, jobHeadline, jobTime, longTime, readEvents, waitText } from "../renderer/jobs";
+import { checksShown, GOAL_MAX, jobAi, jobHeadline, jobTime, readEvents, waitText } from "../renderer/jobs";
 import type { JobCriterion, JobEvent, JobFileChange, JobWatchFile } from "../renderer/types";
 import type { ConnState, RemoteClient } from "./client";
 import { dropAnswer, loadAnswer, saveAnswer } from "./drafts";
+import { type Key, rich, studioT, t, timeText } from "./i18n";
 import { errorText, isLost } from "./jobErrors";
 import { JobPush } from "./JobPush";
 import { BadIcon, LookIcon, OkIcon } from "./marks";
 import type { PhoneJob, PhoneJobDiff, PhoneJobGet, PhoneJobSummary } from "./jobTypes";
 
-const t = translator(DEFAULT_LANG);
 const POLL_MS = 5000;
 const RECENT = 6;
 const ROWS = 300;
@@ -76,7 +75,7 @@ export function JobScreen({ client, conn, id }: { client: RemoteClient; conn: Co
           {t("jobs.loadFailed", { error })} <button onClick={reload}>{t("jobs.retry")}</button>
         </p>
       )}
-      {!data ? error ? null : <p className="muted">Loading…</p> : <Job client={client} conn={conn} got={data} reload={reload} />}
+      {!data ? error ? null : <p className="muted">{t("loading")}</p> : <Job client={client} conn={conn} got={data} reload={reload} />}
     </main>
   );
 }
@@ -99,7 +98,7 @@ function Job({ client, conn, got, reload }: { client: RemoteClient; conn: ConnSt
         <JobStatus job={job} />
         <span>{job.project}</span>
         <span>{jobAi(job)}</span>
-        <span>{t(running ? "jobs.running.for" : "jobs.took", { time: longTime(jobTime(job, now)) })}</span>
+        <span>{t(running ? "jobs.running.for" : "jobs.took", { time: timeText(jobTime(job, now)) })}</span>
       </p>
       {running ? <Running client={client} conn={conn} job={job} events={events} reload={reload} /> : <Result client={client} conn={conn} got={got} reload={reload} />}
     </>
@@ -112,7 +111,7 @@ function Running({ client, conn, job, events, reload }: { client: RemoteClient; 
     <>
       {job.wait && (
         <p className="note">
-          {waitText(job.wait, job, Date.now(), t)} {t("jobs.wait.note")}
+          {waitText(job.wait, job, Date.now(), studioT)} {t("jobs.wait.note")}
         </p>
       )}
       <Stop client={client} conn={conn} id={job.id} reload={reload} />
@@ -153,7 +152,7 @@ function Stop({ client, conn, id, reload, finish, off, children }: { client: Rem
             <button className="danger" disabled={conn !== "open"} onClick={() => void stop()}>
               {t(`${w}.do`)}
             </button>
-            <button onClick={() => setStep("")}>Cancel</button>
+            <button onClick={() => setStep("")}>{t("common.cancel")}</button>
           </div>
         </section>
       ) : (
@@ -173,7 +172,7 @@ function Stop({ client, conn, id, reload, finish, off, children }: { client: Rem
 function Paused({ client, conn, got, reload }: { client: RemoteClient; conn: ConnState; got: PhoneJobGet; reload: () => void }) {
   const { job, allowed, left_ms: left } = got;
   const asks = job.reason === "question";
-  const title = asks ? t("jobs.question") : "This job waits for you";
+  const title = asks ? t("jobs.question") : t("job.waits");
   const asked = job.ended_at ?? "";
   const [text, setText] = useState(() => loadAnswer(window.localStorage, job.id, asked));
   const [busy, setBusy] = useState(false);
@@ -185,7 +184,7 @@ function Paused({ client, conn, got, reload }: { client: RemoteClient; conn: Con
       await client.call("job.resume", { id: job.id, asked, ...(asks ? { answer: text } : {}) });
       dropAnswer(window.localStorage, job.id);
     } catch (e) {
-      setError(isLost(e) ? "The connection was lost, so this may not have arrived. If the job still waits when it is back, send it again." : errorText(e));
+      setError(isLost(e) ? t("job.unsure") : errorText(e));
     }
     setBusy(false);
     reload();
@@ -194,10 +193,10 @@ function Paused({ client, conn, got, reload }: { client: RemoteClient; conn: Con
   return (
     <section className="card warn" aria-label={title}>
       <h3>{title}</h3>
-      {asks ? <p>{job.detail ? <Said text={job.detail} /> : t("jobs.question.none")}</p> : <p>{jobHeadline(job, t)}</p>}
-      {job.reason === "auth" && <p>Signing in works on the computer only.</p>}
+      {asks ? <p>{job.detail ? <Said text={job.detail} /> : t("jobs.question.none")}</p> : <p>{jobHeadline(job, studioT)}</p>}
+      {job.reason === "auth" && <p>{t("job.signIn")}</p>}
       {!allowed ? (
-        <p className="note">This project may not be used from the phone. To {asks ? "answer" : "continue"} here, allow it in Studio: Settings, Phone.</p>
+        <p className="note">{t(asks ? "job.notAllowedAnswer" : "job.notAllowedContinue")}</p>
       ) : asks ? (
         <label className="field">
           <span>{t("jobs.answer")}</span>
@@ -213,7 +212,7 @@ function Paused({ client, conn, got, reload }: { client: RemoteClient; conn: Con
           />
         </label>
       ) : null}
-      {allowed && left !== undefined && left < LITTLE_MS && <p className="note">{t("jobs.answer.left", { time: longTime(left) })}</p>}
+      {allowed && left !== undefined && left < LITTLE_MS && <p className="note">{t("jobs.answer.left", { time: timeText(left) })}</p>}
       <p className="muted small">{t(asks ? "jobs.paused.bodyQuestion" : "jobs.paused.body")}</p>
       {error && (
         <p className="err" role="alert">
@@ -240,7 +239,7 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
     <>
       {job.paused && <Paused key={job.ended_at} client={client} conn={conn} got={got} reload={reload} />}
       <p className="job-headline">
-        {job.paused ? null : jobHeadline(job, t)} {!partial ? null : result ? t("jobs.partial") : job.in_sandbox ? null : t("jobs.noChanges")}
+        {job.paused ? null : jobHeadline(job, studioT)} {!partial ? null : result ? t("jobs.partial") : job.in_sandbox ? null : t("jobs.noChanges")}
       </p>
       {job.detail && job.reason === "question" && !job.paused && (
         <section className="card" aria-label={t("jobs.question")}>
@@ -248,17 +247,15 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
           <Said text={job.detail} />
         </section>
       )}
-      {job.state === "needs_you" && !job.paused && <p className="muted">This job is over. On the computer, open it in Away jobs and choose Use as new job to add your answer or try again.</p>}
+      {job.state === "needs_you" && !job.paused && <p className="muted">{t("job.over")}</p>}
       {job.detail && job.reason !== "question" && (
         <Fold title={t("jobs.detail")}>
           <Said text={job.detail} />
         </Fold>
       )}
-      {job.in_sandbox && !job.paused && <p className="note">Its files are still in the sandbox. 5ilence tries to take them out before the next job; Studio shows more.</p>}
+      {job.in_sandbox && !job.paused && <p className="note">{t("job.kept")}</p>}
       {result?.branch && (
-        <p className="muted">
-          Taken as the branch <TokenLine text={result.branch} />.
-        </p>
+        <p className="muted">{rich("job.taken", { branch: <TokenLine text={result.branch} /> })}</p>
       )}
       {watch.length > 0 && <Watch files={watch} />}
       <JobPush client={client} conn={conn} got={got} reload={reload} />
@@ -268,12 +265,12 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
         <>
           <details className="edits">
             <summary>
-              Edited {result.total === 1 ? "1 file" : `${result.total} files`} <Sum files={result.files} /> <ChevronRight size={16} aria-hidden />
+              {t(result.total === 1 ? "job.edited1" : "job.edited", { n: result.total })} <Sum files={result.files} /> <ChevronRight size={16} aria-hidden />
             </summary>
           {result.files.map((f, i) => (
             <File key={i} client={client} id={job.id} index={i} file={f} why={watch.find((w) => w.path === f.path)?.why} />
           ))}
-          {result.total > result.files.length && <p className="muted">{result.total - result.files.length} more files: see them on the computer.</p>}
+          {result.total > result.files.length && <p className="muted">{t("job.moreFiles", { n: result.total - result.files.length })}</p>}
           </details>
         </>
       )}
@@ -286,7 +283,7 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
         {hosts.length > 0 && <p className="muted">{t("jobs.activity.hosts", { hosts: hosts.join(", ") })}</p>}
         <Events list={list} />
       </Fold>
-      <p className="muted small">What looks like a password or key shows here as [REDACTED]. Studio shows the changes in full.</p>
+      <p className="muted small">{t("job.redacted")}</p>
     </>
   );
 }
@@ -335,16 +332,16 @@ function Checks({ job }: { job: PhoneJob }) {
       <ul className={`lines${shown === "stale" ? " stale" : ""}`}>
         {checks?.results.map((c, i) => (
           <li key={i} className={c.ok ? "ok" : "bad"}>
-            <span className="mark" role="img" aria-label={c.ok ? "Passed" : "Failed"}>
+            <span className="mark" role="img" aria-label={t(c.ok ? "job.passed" : "job.failed")}>
               {c.ok ? <OkIcon /> : <BadIcon />}
             </span>
             <div>
               <code>
                 <TokenLine text={c.command} />
               </code>{" "}
-              <span className="muted small">{longTime(c.ms)}</span>
+              <span className="muted small">{timeText(c.ms)}</span>
               {!c.ok && c.output && (
-                <Fold title="Output">
+                <Fold title={t("job.output")}>
                   <pre>
                     <Said text={c.output} />
                   </pre>
@@ -408,7 +405,7 @@ function Events({ list, brief }: { list: JobEvent[]; brief?: boolean }) {
           <span className="muted small">
             {new Date(e.ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} {t(`jobs.event.${e.kind}`)}
           </span>
-          <Said text={e.kind === "step" ? t(`jobs.step.${e.text}` as MsgKey) : brief ? (e.text.split("\n").find((l) => l.trim()) ?? "") : e.text} />
+          <Said text={e.kind === "step" ? t(`jobs.step.${e.text}` as Key) : brief ? (e.text.split("\n").find((l) => l.trim()) ?? "") : e.text} />
         </li>
       ))}
     </ul>
@@ -452,7 +449,7 @@ function File({ client, id, index, file, why }: { client: RemoteClient; id: stri
         <div className="changes">
           {file.kind && <p className="muted">{t(`jobs.file.${file.kind}`)}</p>}
           {!got ? (
-            <p className="muted">Loading…</p>
+            <p className="muted">{t("loading")}</p>
           ) : got.res ? (
             <Changes res={got.res} file={file} />
           ) : (
@@ -471,17 +468,17 @@ function Changes({ res, file }: { res: PhoneJobDiff; file: JobFileChange }) {
   const patch = useMemo(() => (res.diff ? parseGitPatch(res.diff) : null), [res]);
   const cut = useMemo(() => (patch ? firstRows(patch.hunks, max) : null), [patch, max]);
   const note = (text: string) => <p className="muted">{text}</p>;
-  if (res.secret_file) return note("Files of this name often hold passwords or keys, so its changes stay on the computer. Read them in Studio.");
-  if (res.too_big) return note("The changes are too long to show here. Read them on the computer.");
+  if (res.secret_file) return note(t("job.secretFile"));
+  if (res.too_big) return note(t("job.tooBig"));
   // As in Studio: a diff that does not add up is never shown as if it were whole.
   if (!patch || !cut || (!patch.binary && file.kind !== "symlink" && (patch.added !== file.added || patch.removed !== file.removed))) return note(t("jobs.file.unreadable"));
   if (patch.binary) return note(t("jobs.file.binary"));
   if (!patch.hunks.length) return file.kind ? null : note(t("jobs.file.empty"));
   return (
     <>
-      {res.masked && note("Something here looks like a password or key and is hidden.")}
+      {res.masked && note(t("job.masked"))}
       <DiffTable hunks={cut.hunks} lang="plaintext" />
-      {cut.rest > 0 && <button onClick={() => setMax((n) => n + 1000)}>Show more ({cut.rest} lines left)</button>}
+      {cut.rest > 0 && <button onClick={() => setMax((n) => n + 1000)}>{t("job.showMore", { n: cut.rest })}</button>}
     </>
   );
 }

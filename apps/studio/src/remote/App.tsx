@@ -1,11 +1,13 @@
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TextContext } from "../renderer/i18n";
 import { Chat } from "./Chat";
 import { type ChatItem, chatName } from "./chatState";
 import { type ConnState, RemoteClient } from "./client";
 import { clearDrafts } from "./drafts";
 import { Home, type HomeKept } from "./Home";
-import { loadSeen, markSeen, type Seen, UNTITLED } from "./homeState";
+import { loadSeen, markSeen, type Seen } from "./homeState";
+import { studioT, t, useLang } from "./i18n";
 import { JobForm } from "./JobForm";
 import { JobScreen, lastEnded, listJobs } from "./Jobs";
 import { useNotices } from "./NoticesCard";
@@ -26,7 +28,17 @@ function takeCode(): string | null {
 /** A notice opens the app here (`public/sw.js`). */
 const JOBS_HASH = "#jobs";
 
+/** All of it is drawn anew when the user picks another language; what is open stays open. */
 export function App() {
+  useLang();
+  return (
+    <TextContext.Provider value={studioT}>
+      <Pages />
+    </TextContext.Provider>
+  );
+}
+
+function Pages() {
   /** Grows with every tap on a notice: open the job it was about. */
   const [jump, setJump] = useState(() => (location.hash === JOBS_HASH ? 1 : 0)); // before the line below wipes the hash
   /** To be traded for a key. The phone may have one already: that stays until the computer took the new one. */
@@ -66,19 +78,14 @@ export function App() {
 /** Comes from the computer, which may be out of reach (T-309): then its place stays empty, not a broken picture. */
 const Logo = ({ size }: { size: number }) => <img src="icon-192.png" alt="" width={size} height={size} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />;
 
-const MAKE = "Make a new one in Studio → Settings → Phone.";
-const NO: Record<PairRefusal, string> = {
-  expired: `This code is older than 10 minutes. ${MAKE}`,
-  used: `This code was used already; it works once. ${MAKE}`,
-  unknown: `This code does not work any more: a newer one was made, or 5ilence was restarted. ${MAKE}`,
-};
+const NO = { expired: "pair.expired", used: "pair.used", unknown: "pair.unknown" } as const satisfies Record<PairRefusal, string>;
 
 /** `code`: from a link. It is used at once, except in an iPhone's browser: there the app on the home screen needs it, which shares nothing with this page. */
 function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (key: string) => void; onBack?: () => void }) {
   const inBrowser = useMemo(() => ((f) => f.ios && !f.standalone)(phoneFacts()), []);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(() => (!code && wasRefused(store) ? `This phone is not paired any more: another phone took its place, it was disconnected in Studio, or 5ilence was updated. Make a new code in Studio → Settings → Phone.` : ""));
+  const [error, setError] = useState(() => (!code && wasRefused(store) ? t("pair.refused") : ""));
   const [steps, setSteps] = useState(() => inBrowser && code !== null && (pendingCode(store)?.left ?? 0) > 0);
   const [copied, setCopied] = useState("");
 
@@ -90,10 +97,10 @@ function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (k
       const r = await pair(store, c);
       if ("key" in r) return onPaired(r.key);
       setText("");
-      setError(NO[r.refused] + (r.refused === "used" && inBrowser ? " If you have just paired the app on your home screen, you are done: use that one." : ""));
+      setError(t(NO[r.refused]) + (r.refused === "used" && inBrowser ? ` ${t("pair.usedHome")}` : ""));
     } catch {
       setText(c);
-      setError("Your computer did not answer. Check that 5ilence is running with Phone access on, and that Tailscale is on. Then try again.");
+      setError(t("pair.noAnswer"));
     }
     setBusy(false);
   };
@@ -105,12 +112,12 @@ function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (k
     return (
       <main className="pair">
         <Logo size={72} />
-        <h1>Pair with 5ilence</h1>
-        <p>On iPhone, use 5ilence from the home screen: only there it can send you notices.</p>
+        <h1>{t("pair.title")}</h1>
+        <p>{t("pair.iphone")}</p>
         <ol>
-          <li>Copy the pairing code. It works once, for 10 minutes.</li>
-          <li>Tap Share, then Add to Home Screen. Skip this if 5ilence is there already.</li>
-          <li>Close 5ilence if it is open. Then open it from the home screen and paste the code there.</li>
+          <li>{t("pair.step1")}</li>
+          <li>{t("pair.step2")}</li>
+          <li>{t("pair.step3")}</li>
         </ol>
         <div className="actions">
           <button
@@ -119,15 +126,15 @@ function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (k
               void Promise.resolve()
                 .then(() => navigator.clipboard.writeText(code))
                 .then(
-                  () => setCopied("Copied. Now open 5ilence from the home screen."),
-                  () => setCopied(`Could not copy. Hold the code to select it: ${code}`),
+                  () => setCopied(t("pair.copied")),
+                  () => setCopied(t("pair.copyFailed", { code })),
                 )
             }
           >
-            Copy code
+            {t("pair.copy")}
           </button>
-          <button onClick={() => void go(code)}>Pair this page instead</button>
-          {onBack && <button onClick={onBack}>Back</button>}
+          <button onClick={() => void go(code)}>{t("pair.here")}</button>
+          {onBack && <button onClick={onBack}>{t("back")}</button>}
         </div>
         {copied && (
           <p className="copied" role="status">
@@ -139,9 +146,9 @@ function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (k
   return (
     <main className="pair">
       <Logo size={72} />
-      <h1>Pair with 5ilence</h1>
-      <p>In Studio on your computer, open Settings → Phone and make a pairing code. Then scan the QR code, or paste the link or code here.</p>
-      <textarea value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder="Pairing link or code" rows={3} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      <h1>{t("pair.title")}</h1>
+      <p>{t("pair.how")}</p>
+      <textarea value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder={t("pair.field")} rows={3} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
       {error && (
         <p className="err" role="alert">
           {error}
@@ -153,13 +160,13 @@ function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (k
           disabled={busy}
           onClick={() => {
             const c = parseCode(text);
-            if (!c) return setError("That is not a pairing link or code.");
+            if (!c) return setError(t("pair.notCode"));
             void go(c);
           }}
         >
-          {busy ? "Pairing…" : "Pair"}
+          {t(busy ? "pair.doing" : "pair.do")}
         </button>
-        {onBack && <button onClick={onBack}>Back</button>}
+        {onBack && <button onClick={onBack}>{t("back")}</button>}
       </div>
     </main>
   );
@@ -272,16 +279,16 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
     );
   const [title, sub, page]: [string, string, ReactNode] =
     open.kind === "chat"
-      ? [chatName(open.chat) ?? UNTITLED, open.chat.workspace, <Chat client={client} conn={conn} chat={open.chat} mayWrite={mayWrite} mayApprove={mayApprove} />]
+      ? [chatName(open.chat) ?? t("untitled"), open.chat.workspace, <Chat client={client} conn={conn} chat={open.chat} mayWrite={mayWrite} mayApprove={mayApprove} />]
       : open.kind === "new"
-        ? ["New job", "", <JobForm client={client} conn={conn} goal={open.goal} onJob={openJob} />]
+        ? [t("home.new"), "", <JobForm client={client} conn={conn} goal={open.goal} onJob={openJob} />]
         : open.kind === "job"
-          ? ["Background job", "", <JobScreen key={open.id} client={client} conn={conn} id={open.id} />]
-          : ["Settings", "", <Settings client={client} notices={notices} mayWrite={mayWrite} mayApprove={mayApprove} onUnpair={unpair} />];
+          ? [t("job.title"), "", <JobScreen key={open.id} client={client} conn={conn} id={open.id} />]
+          : [t("home.settings"), "", <Settings client={client} notices={notices} mayWrite={mayWrite} mayApprove={mayApprove} onUnpair={unpair} />];
   return (
     <div className="app">
       <header>
-        <button className="icon" onClick={() => setOpen(null)} aria-label="Back">
+        <button className="icon" onClick={() => setOpen(null)} aria-label={t("back")}>
           <ChevronLeft size={24} aria-hidden />
         </button>
         <div className="heading">
@@ -289,10 +296,10 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
           {sub && <span className="muted">{sub}</span>}
         </div>
         <span className={`laptop ${conn}`}>
-          <span className="led" role="img" aria-label={`Connection: ${conn}`} />
+          <span className="led" role="img" aria-label={t(`conn.${conn}`)} />
         </span>
       </header>
-      {conn !== "open" && <div className="banner">{conn === "connecting" ? "Connecting to your computer…" : "Not connected. Retrying… (is 5ilence running, with Phone access on?)"}</div>}
+      {conn !== "open" && <div className="banner">{t(conn === "connecting" ? "conn.trying" : "conn.none")}</div>}
       {page}
     </div>
   );

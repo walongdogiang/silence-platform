@@ -6,15 +6,16 @@ import { describe, expect, it, vi } from "vitest";
 
 const CODE = readFileSync(fileURLToPath(new URL("./public/sw.js", import.meta.url)), "utf8");
 
-function worker(open: Array<{ postMessage: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn> }> = [], net: () => Promise<unknown> = async () => new Response("app")) {
+function worker(open: Array<{ postMessage: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn> }> = [], net: () => Promise<unknown> = async () => new Response("app"), search = "?lang=en") {
   const on: Record<string, (e: unknown) => void> = {};
   const self = {
+    location: { search },
     addEventListener: (name: string, fn: (e: unknown) => void) => void (on[name] = fn),
     skipWaiting: vi.fn(),
     registration: { showNotification: vi.fn(async () => {}) },
     clients: { claim: vi.fn(async () => {}), matchAll: vi.fn(async () => open), openWindow: vi.fn(async () => null) },
   };
-  runInNewContext(CODE, { self, fetch: net, Response });
+  runInNewContext(CODE, { self, fetch: net, Response, URLSearchParams });
   const fire = async (name: string, e: Record<string, unknown>) => {
     let work: unknown;
     on[name]!({ waitUntil: (p: unknown) => (work = p), respondWith: (p: unknown) => (work = p), ...e });
@@ -34,6 +35,16 @@ describe("service worker of the phone app", () => {
     const { self, fire } = worker();
     await fire("push", { data: { text: () => what } });
     expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body, renotify: true, tag: what === "chat" ? "chat" : "away-job" }));
+  });
+
+  it.each(["done", "need", "fail", "chat", "test", "new"])("shows a notice for %s in Vietnamese (T-327.3)", async (what) => {
+    const say = async (search: string) => {
+      const { self, fire } = worker([], undefined, search);
+      await fire("push", { data: { text: () => what } });
+      return (self.registration.showNotification.mock.calls as unknown as Array<[string, { body: string }]>)[0]![1].body;
+    };
+    expect(await say("?lang=vi")).toMatch(/Việc nền|việc nền|chat đang chờ bạn|thông báo thử/);
+    expect(await say(""), "a worker from before").toBe(await say("?lang=en"));
   });
 
   it("shows something even for a message without text", async () => {
@@ -74,5 +85,8 @@ describe("service worker of the phone app", () => {
     expect(await text(async () => Promise.reject(new TypeError("offline")))).toContain("Tailscale is off");
     expect(await text(async () => new Response("bad gateway", { status: 502 }))).toContain("5ilence is closed");
     expect(await worker().fire("fetch", { request: { mode: "cors" } })).toBeUndefined();
+    const vi = await (await worker([], async () => Promise.reject(new TypeError("offline")), "?lang=vi").fire("fetch", page))!.text();
+    expect(vi).toContain('<html lang="vi">');
+    expect(vi).toContain("Không nối được tới máy tính");
   });
 });

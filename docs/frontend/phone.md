@@ -70,6 +70,12 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
   - Trong thẻ: tròn vàng `!` = chờ duyệt, bong bóng vàng `?` = AI hỏi, tam giác vàng = nên xem.
 - **Nút khuyến nghị luôn ở đầu, bên trái**, kể cả trong hộp hỏi lại (khác Studio: Cancel trước). Vùng chạm tối thiểu 44px. Thẻ và nút không kéo hết chiều ngang.
 - **Sáng, tối** (`look.ts`): theo điện thoại tới khi user chọn trong Settings của app; lưu ở `localStorage` `silence.remote.look`. Thanh trên cùng (`theme-color`) đổi theo.
+- **Hai thứ tiếng** (T-327.3): theo ngôn ngữ của điện thoại (tiếng Việt, còn lại là tiếng Anh) tới khi user chọn ở hàng **Language** / **Ngôn ngữ** trong Settings của app; lưu ở `silence.remote.lang`, đổi là thấy ngay, cả thông báo. Nhãn trích trong trang này là chữ bản tiếng Anh.
+  - Chữ của app ở `text.ts`, mỗi khoá đủ hai thứ tiếng; chữ dùng chung với Studio lấy từ bảng của Studio, bản Việt ở `studioText.ts` (thiếu thì hiện tiếng Anh). `i18n.ts`: `t`, `useLang`. Không viết chữ thẳng trong component: `i18n.test.ts` bắt.
+  - Service worker không đọc được `localStorage`: ngôn ngữ nằm trong địa chỉ của nó (`sw.js?lang=vi`).
+  - Tên nút của Studio giữ tiếng Anh (Phone access, Approve commands…), vì Studio chỉ có tiếng Anh.
+  - Tiêu đề rủi ro trên thẻ quyền: tiếng Việt là câu của lõi, tiếng Anh tra theo mã (`risk.code`) như Studio.
+  - **Chưa dịch** (chữ lõi hay chương trình khác viết): chi tiết của việc nền (vd. "it used 5 of 4 GB"), loại bí mật trong thẻ GitHub, nhật ký hoạt động, câu nguyên văn của git và GitHub, mô tả trong manifest.
 - Lệnh trong thẻ hiện đủ, xuống dòng, không cắt: đoạn cuối có thể là đoạn nguy hiểm.
 
 ## Trang chính (`Home.tsx`, logic `homeState.ts`)
@@ -84,7 +90,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 - **Ô ở đáy:** chữ gõ vào thành yêu cầu của một việc nền mới (tạo chat mới từ điện thoại: T-327.5). **Search** lọc theo tên, ở ngay trên điện thoại.
 - Hỏi lõi: `session.states` và `job.list` mỗi 5 giây khi đang hiện trên màn hình; `session.list` đọc mọi chat trên đĩa nên chỉ hỏi khi có chat đổi trạng thái, khi nối lại và khi app hiện lại.
 - Mất kết nối: chấm xám, "Offline", giờ thấy lần cuối; mọi nút gửi đi đều tắt, danh sách vẫn đọc được.
-- **Settings của app** (`Settings.tsx`, bánh răng): sáng/tối, thông báo, điện thoại được làm gì (chỉ xem; đổi trong Studio), Unpair.
+- **Settings của app** (`Settings.tsx`, bánh răng): sáng/tối, ngôn ngữ, thông báo, điện thoại được làm gì (chỉ xem; đổi trong Studio), Unpair.
 
 ## Việc vắng mặt (T-280.10, T-280.7)
 
@@ -95,7 +101,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
   - **Mất kết nối giữa lúc giao:** app tự gửi lại đúng yêu cầu đó khi có mạng lại, trong 2 phút và khi trang chưa tải lại. Ngoài ra thì hiện "This may not have been sent" và **Send again**. Mỗi yêu cầu có mã (`request_id`), lõi không chạy nó hai lần; sửa chữ nào thì thành yêu cầu mới.
 - **Việc tạm dừng:** AI hỏi thì có ô trả lời và **Answer and continue**; còn lại **Continue**; cả hai có **End…** (hỏi lại một lần). Câu trả lời đi kèm lần hỏi đang thấy, nên không rơi nhầm vào câu hỏi sau. Hết đăng nhập AI thì phải đăng nhập ở máy tính trước.
 - **Bản nháp** (`drafts.ts`, `localStorage`): đề bài theo dự án, câu trả lời theo lần hỏi; còn nguyên khi iPhone đóng app nền.
-- Lõi trả lỗi bằng **mã**, câu chữ ở `jobErrors.ts`: câu của lõi có tên thư mục trên máy.
+- Lõi trả lỗi bằng **mã**, câu chữ ở `text.ts` (`no.<mã>`, tra bằng `jobErrors.ts`): câu của lõi có tên thư mục trên máy.
 - Không có: tạo nhánh, bỏ việc (làm ở Studio). Việc **Needs you** đã kết thúc hẳn: app chỉ người dùng về Studio → **Use as new job**.
 - Đang chờ hạn mức của AI, chờ mạng hay AI quá tải (T-280.11): cùng câu với Studio, có giờ hạn mức có lại hoặc giờ thử lại; vẫn dừng được.
 - **Che bí mật** (`packages/core/src/jobs/phone.ts`): lõi chỉ gửi các field đã chọn (không có tài khoản AI, thư mục, ref), mọi chuỗi qua bộ che rộng hơn bộ của nhật ký, diff che theo từng dòng nên số dòng không đổi. File có tên trong `secret_patterns` (`.env`, `*.pem`…) không gửi diff. Còn hở: mật khẩu không theo mẫu nào (`const p = "abc"`).
@@ -162,4 +168,4 @@ Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/re
 
 ## Chưa có
 
-Tiếng Việt (T-327.3), tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).
+Tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).

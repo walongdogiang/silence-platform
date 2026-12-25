@@ -48,7 +48,7 @@ describe("phoneEvent", () => {
     expect(phoneEvent({ type: "trace", event: "ready", detail: { x: 1 } })).toBeNull();
     expect(phoneEvent({ type: "tool_start", call_id: "1", name: "write", input: { file_path: "a.ts", content: "all of it" } })).toEqual({ type: "tool_start", call_id: "1", name: "write", input: { file_path: "a.ts" } });
     const card = { type: "permission", request_id: "p", name: "Edit", input: { itemId: "1" }, reason: "r", risk: { tier: "ask", level: "caution", codes: ["X"], impact: { undoable: true } }, edit_path: "a.ts" } as unknown as ClientEvent;
-    expect(phoneEvent(card)).toEqual({ type: "permission", request_id: "p", name: "Edit", input: {}, computer: "tool", reason: "r", risk: { level: "caution", impact: { undoable: true } }, edit_path: "a.ts" });
+    expect(phoneEvent(card)).toEqual({ type: "permission", request_id: "p", name: "Edit", input: {}, computer: "tool", reason: "r", risk: { level: "caution", impact: { undoable: true }, code: "X" }, edit_path: "a.ts" });
   });
 });
 

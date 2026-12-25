@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, nextLabel, runLine, sameMessage, toolNow } from "./chatState";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
 import { GrowingText } from "./GrowingText";
-import { errorText, isLost } from "./jobErrors";
+import { t } from "./i18n";
+import { errorText, isLost, turnError } from "./jobErrors";
 import { Dot } from "./marks";
 import { Markdown } from "./Markdown";
-import { PermissionCard, STEP_OVER } from "./Permission";
+import { PermissionCard } from "./Permission";
 import { QuestionForm } from "./Question";
 
 export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: RemoteClient; conn: ConnState; chat: ChatItem; mayWrite: boolean; mayApprove: boolean }) {
@@ -30,7 +31,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
       unsure.current = "";
       setWaiting(false);
       if (arrived) setText("");
-      setError(arrived ? "" : "The connection was lost and your message did not arrive. Send it again.");
+      setError(arrived ? "" : t("chat.notArrived"));
     } catch (e) {
       setError(errorText(e));
     }
@@ -45,7 +46,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
         await client.call("session.create", { reopen_session_id: id });
         if (!gone) await refresh();
       } catch (e) {
-        if (!gone) setError(e instanceof Error ? e.message : String(e));
+        if (!gone) setError(errorText(e));
       }
     })();
     const wake = () => document.visibilityState === "visible" && void refresh();
@@ -86,7 +87,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
         unsure.current = msg;
         setWaiting(true);
       }
-      setError(e instanceof RpcError && /already running/i.test(e.message) ? "A turn is already running in this chat. Wait for it or press Stop." : errorText(e));
+      setError(e instanceof RpcError && /already running/i.test(e.message) ? t("chat.busy") : errorText(e));
     } finally {
       setSending(false);
     }
@@ -95,7 +96,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
   const decide = async (request_id: string, decision: "allow_once" | "deny") => {
     const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: id, request_id, decision });
     await refresh();
-    if (!ok) setError(STEP_OVER);
+    if (!ok) setError(t("step.over"));
   };
 
   const stop = async () => {
@@ -106,7 +107,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
       const h = await client.call<History>("session.history", { session_id: id });
       if (!h.running) setView((v) => fromHistory(h, v));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   };
 
@@ -125,7 +126,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
             <Steps key={i} tools={b.tools} />
           ) : (
             <div key={i} className="err">
-              {b.text}
+              {turnError(b)}
             </div>
           ),
         )}
@@ -145,19 +146,19 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
       </main>
       <footer>
         {error && <p className="err">{error}</p>}
-        {!mayWrite && <p className="next-turn">Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.</p>}
-        {view.next && !view.running && mayWrite && <p className="next-turn">Next turn: {nextLabel(view.next)}</p>}
+        {!mayWrite && <p className="next-turn">{t("chat.off")}</p>}
+        {view.next && !view.running && mayWrite && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
         {(mayWrite || view.running) && (
           <div className="composer">
-            {mayWrite ? <GrowingText value={text} onChange={setText} placeholder="Message" disabled={conn !== "open"} /> : <span className="grow" />}
+            {mayWrite ? <GrowingText value={text} onChange={setText} placeholder={t("chat.message")} disabled={conn !== "open"} /> : <span className="grow" />}
             {view.running && (
-              <button className="round stop" onClick={() => void stop()} disabled={conn !== "open"} aria-label="Stop">
+              <button className="round stop" onClick={() => void stop()} disabled={conn !== "open"} aria-label={t("stop")}>
                 <Square size={16} fill="currentColor" aria-hidden />
               </button>
             )}
             {/* Beside Stop, never in its place: a tap meant to send must not end the turn. */}
             {mayWrite && (!view.running || text.trim() !== "") && (
-              <button className="round" onClick={() => void send()} disabled={conn !== "open" || sending || waiting || view.running || !text.trim()} aria-label="Send">
+              <button className="round" onClick={() => void send()} disabled={conn !== "open" || sending || waiting || view.running || !text.trim()} aria-label={t("chat.send")}>
                 <ArrowUp size={20} aria-hidden />
               </button>
             )}
@@ -175,8 +176,8 @@ function Steps({ tools }: { tools: Extract<Line, { kind: "tool" }>[] }) {
     <details className="steps">
       <summary>
         <span>
-          {tools.length === 1 ? "1 step" : `${tools.length} steps`}
-          {bad > 0 && <span className="err">, {bad} failed</span>}
+          {t(tools.length === 1 ? "chat.step1" : "chat.steps", { n: tools.length })}
+          {bad > 0 && <span className="err">{t("chat.stepsBad", { n: bad })}</span>}
         </span>
         <ChevronRight size={16} aria-hidden />
       </summary>

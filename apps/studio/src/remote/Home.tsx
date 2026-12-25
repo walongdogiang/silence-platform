@@ -6,13 +6,14 @@ import { shownOptions } from "../renderer/components/QuestionCard";
 import { Said } from "../renderer/components/jobs/parts";
 import { type ChatItem, chatName, updatedAgo } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
+import { t } from "./i18n";
 import { homeNeeds, homeRows, type Need, type Row, type Seen, type States, statesMark } from "./homeState";
 import { errorText } from "./jobErrors";
 import { listJobs, usePoll } from "./Jobs";
 import type { PhoneJobSummary } from "./jobTypes";
 import { AskIcon, Dot, NeedIcon, PrMark } from "./marks";
 import { GrowingText } from "./GrowingText";
-import { PermissionCard, STEP_OVER } from "./Permission";
+import { PermissionCard } from "./Permission";
 import { quick } from "./Question";
 
 const CLOSED_SHOWN = 20;
@@ -101,7 +102,7 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
   return (
     <>
       <header>
-        <button className="icon" onClick={onSettings} aria-label="Settings">
+        <button className="icon" onClick={onSettings} aria-label={t("home.settings")}>
           <Gear size={22} aria-hidden />
         </button>
         <span className="grow" />
@@ -110,22 +111,20 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
       <main className="page home">
         {conn !== "open" && (
           <p className="muted" role="status">
-            {conn === "connecting" && !lastSeen
-              ? "Connecting to your computer…"
-              : `Not connected. Retrying…${lastSeen ? ` Last seen at ${clock(lastSeen)}.` : ""} Is the computer on, and 5ilence open with Phone access?`}
+            {conn === "connecting" && !lastSeen ? t("conn.trying") : lastSeen ? t("conn.noneSince", { time: clock(lastSeen) }) : t("conn.noneHome")}
           </p>
         )}
         {needs.length > 0 ? (
           <Needs needs={needs} on={on} mayWrite={mayWrite} mayApprove={mayApprove} open={open} decide={async (n, decision) => {
             const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: n.row.id, request_id: n.key, decision });
-            setNote(ok ? "" : STEP_OVER);
+            setNote(ok ? "" : t("step.over"));
             answered(n.key);
           }} answer={async (n, label) => {
             await client.call("session.answer", { session_id: n.row.id, request_id: n.key, answers: { [quick(n.req)!.question]: label } });
             answered(n.key);
           }} />
         ) : (
-          states && on && <h1>Nothing waits for you</h1>
+          states && on && <h1>{t("home.calm")}</h1>
         )}
         {note && (
           <p className="muted" role="status">
@@ -133,26 +132,26 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
           </p>
         )}
         {find === null ? (
-          <h2>Chats and jobs</h2>
+          <h2>{t("home.list")}</h2>
         ) : (
           <div className="find">
-            <input type="search" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by name" aria-label="Find by name" />
-            <button className="icon" onClick={() => setFind(null)} aria-label="Close search">
+            <input type="search" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("home.find")} aria-label={t("home.find")} />
+            <button className="icon" onClick={() => setFind(null)} aria-label={t("home.searchClose")}>
               <X size={20} aria-hidden />
             </button>
           </div>
         )}
         {listError && on && <p className="err">{listError}</p>}
-        {jobsError && on && <p className="err">Background jobs: {jobsError}</p>}
-        {loading && on && <p className="muted">Loading…</p>}
-        {!loading && shown.length === 0 && <p className="muted">{find ? "Nothing with that name." : "No chat is open on the computer. Send a message in one in Studio, or give a job below."}</p>}
+        {jobsError && on && <p className="err">{t("home.jobsError", { error: jobsError })}</p>}
+        {loading && on && <p className="muted">{t("loading")}</p>}
+        {!loading && shown.length === 0 && <p className="muted">{t(find ? "home.found0" : "home.empty")}</p>}
         {shown.map((r) => (
           <RowLine key={r.key} row={r} client={client} on={on} open={() => open(r)} stopped={askStates} />
         ))}
         {closed.length > 0 && <Closed chats={find ? closed.filter((c) => said(chatName(c) ?? "")) : closed} all={find !== null && find.trim() !== ""} now={now} />}
         {silent && (
           <button className="link" onClick={onSettings}>
-            Get a notice when something waits for you <ChevronRight size={16} aria-hidden />
+            {t("home.notices")} <ChevronRight size={16} aria-hidden />
           </button>
         )}
       </main>
@@ -165,12 +164,12 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
             onNew(text.trim());
           }}
         >
-          <GrowingText value={text} onChange={setText} placeholder={on ? "Give your computer a job…" : "The computer is out of reach"} disabled={!on} />
-          <button type="submit" className="round" disabled={!on} aria-label="New job">
+          <GrowingText value={text} onChange={setText} placeholder={t(on ? "home.box" : "home.boxOff")} disabled={!on} />
+          <button type="submit" className="round" disabled={!on} aria-label={t("home.new")}>
             <ArrowUp size={20} aria-hidden />
           </button>
         </form>
-        <button className="icon" onClick={() => setFind(find === null ? "" : null)} aria-label="Search">
+        <button className="icon" onClick={() => setFind(find === null ? "" : null)} aria-label={t("home.search")}>
           <Search size={22} aria-hidden />
         </button>
       </footer>
@@ -180,8 +179,8 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
 
 const Laptop = ({ conn }: { conn: ConnState }) => (
   <span className={`laptop ${conn}`}>
-    <span className="led" role="img" aria-label={`Connection: ${conn}`} />
-    {conn === "open" ? "Computer" : "Offline"}
+    <span className="led" role="img" aria-label={t(`conn.${conn}`)} />
+    {t(conn === "open" ? "conn.computer" : "conn.offline")}
   </span>
 );
 
@@ -196,11 +195,11 @@ function Needs({ needs, open, ...rest }: CardProps & { needs: Need[]; open: (r: 
   const place = found < 0 ? 0 : found;
   const n = needs[place]!;
   return (
-    <section aria-label="Needs you">
+    <section aria-label={t("home.needs")}>
       <div className="title">
-        <h1>Needs you</h1>
+        <h1>{t("home.needs")}</h1>
         {needs.length > 1 && (
-          <button className="link" onClick={() => setKey(needs[(place + 1) % needs.length]!.key)} aria-label={`${place + 1} of ${needs.length}. Next`}>
+          <button className="link" onClick={() => setKey(needs[(place + 1) % needs.length]!.key)} aria-label={t("home.next", { i: place + 1, n: needs.length })}>
             {place + 1}/{needs.length} <ChevronRight size={16} aria-hidden />
           </button>
         )}
@@ -233,11 +232,11 @@ function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps &
   if (n.kind === "permission")
     return (
       <PermissionCard req={n.req} from={n.row.title} on={on} mayApprove={mayApprove} onAnswer={(d) => decide(n, d)}>
-        <button onClick={open}>Open chat</button>
+        <button onClick={open}>{t("openChat")}</button>
       </PermissionCard>
     );
-  if (n.kind === "plan") return card(<NeedIcon />, "A plan waits for you", <>{from}<p className="muted small">Take it or change it on the computer.</p></>, <button onClick={open}>Open chat</button>);
-  if (n.kind === "job") return card(<AskIcon />, "A background job waits for you", from, <button className="primary" onClick={open}>Open job</button>);
+  if (n.kind === "plan") return card(<NeedIcon />, t("home.plan"), <>{from}<p className="muted small">{t("home.planHow")}</p></>, <button onClick={open}>{t("openChat")}</button>);
+  if (n.kind === "job") return card(<AskIcon />, t("home.job"), from, <button className="primary" onClick={open}>{t("home.openJob")}</button>);
   const q = quick(n.req);
   const say = (label: string) => {
     setBusy(true);
@@ -246,7 +245,7 @@ function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps &
   };
   return card(
     <AskIcon />,
-    n.req.questions[0]?.question ?? "The AI asks something",
+    n.req.questions[0]?.question ?? t("home.asks"),
     from,
     q && mayWrite ? (
       <>
@@ -255,11 +254,11 @@ function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps &
             {o.label}
           </button>
         ))}
-        <button onClick={open}>Other…</button>
+        <button onClick={open}>{t("home.other")}</button>
       </>
     ) : (
       <button className="primary" onClick={open}>
-        Open chat
+        {t("openChat")}
       </button>
     ),
   );
@@ -276,7 +275,7 @@ function RowLine({ row, client, on, open, stopped }: { row: Row; client: RemoteC
           <span className="name">
             <Said text={row.title} />
           </span>
-          <span className="muted small">{step ? "Stopping…" : row.line}</span>
+          <span className="muted small">{step ? t("stopping") : row.line}</span>
         </span>
         <PrMark prs={row.prs} />
       </button>
@@ -284,7 +283,7 @@ function RowLine({ row, client, on, open, stopped }: { row: Row; client: RemoteC
         <button
           className="icon stop"
           disabled={!on || step !== ""}
-          aria-label={`Stop ${row.title}`}
+          aria-label={t("home.stop", { name: row.title })}
           onClick={() => {
             setStep("stopping");
             client.call("session.abort", { session_id: row.id }).then(stopped, () => setStep(""));
@@ -307,10 +306,10 @@ function Closed({ chats, all, now }: { chats: ChatItem[]; all: boolean; now: num
     <details className="more" open={all || undefined}>
       <summary>
         <ChevronRight size={18} aria-hidden />
-        <span>Not started in Studio</span>
+        <span>{t("home.closed")}</span>
         <span className="muted">{chats.length}</span>
       </summary>
-      <p className="muted small">To use one here, send a message in it in Studio first.</p>
+      <p className="muted small">{t("home.closedHow")}</p>
       {named.map((c) => (
         <div key={c.session_id} className="closed-row">
           <span className="name">{chatName(c)}</span>
@@ -320,10 +319,7 @@ function Closed({ chats, all, now }: { chats: ChatItem[]; all: boolean; now: num
         </div>
       ))}
       {rest > 0 && (
-        <p className="muted small">
-          {rest} {named.length ? "more " : ""}
-          {rest === 1 ? "is" : "are"} not shown. See {rest === 1 ? "it" : "them"} in Studio.
-        </p>
+        <p className="muted small">{t(named.length ? (rest === 1 ? "home.restMore1" : "home.restMore") : rest === 1 ? "home.rest1" : "home.rest", { n: rest })}</p>
       )}
     </details>
   );

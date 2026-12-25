@@ -26,7 +26,7 @@ function phoneInput(input: unknown): Record<string, string> {
 }
 
 function phoneCard(ev: Permission): PhoneEvent {
-  const risk = ev.risk as { level?: string; impact?: object } | undefined; // the manager adds more than the type says
+  const risk = ev.risk as { level?: string; impact?: object; codes?: string[] } | undefined; // the manager adds more than the type says
   return {
     type: "permission",
     request_id: ev.request_id,
@@ -36,7 +36,7 @@ function phoneCard(ev: Permission): PhoneEvent {
     ...(ev.phone?.folder ? { folder: phoneText(ev.phone.folder) } : {}),
     computer: ev.phone ? ev.phone.computer : "tool",
     reason: phoneText(ev.reason),
-    ...(risk ? { risk: { ...(risk.level ? { level: risk.level } : {}), ...(risk.impact ? { impact: risk.impact } : {}) } } : {}),
+    ...(risk ? { risk: { ...(risk.level ? { level: risk.level } : {}), ...(risk.impact ? { impact: risk.impact } : {}), ...(risk.codes?.[0] ? { code: risk.codes[0] } : {}) } } : {}),
     ...(ev.edit_path ? { edit_path: phoneText(ev.edit_path) } : {}),
   };
 }

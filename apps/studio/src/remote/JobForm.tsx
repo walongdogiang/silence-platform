@@ -4,15 +4,14 @@ import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Said } from "../renderer/components/jobs/parts";
 import { CRITERION_MAX, GOAL_MAX, JOB_CLIS, jobAi, MAX_CRITERIA } from "../renderer/jobs";
-import { DEFAULT_LANG, translator } from "../renderer/i18n";
 import { nextLabel } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
 import { dropDraft, type JobDraft, loadDraft, newRequestId, RESEND_MS, saveDraft, withGoal } from "./drafts";
+import { rich, t } from "./i18n";
 import { errorText, isLost, problemText } from "./jobErrors";
 import { usePoll } from "./Jobs";
 import type { PhoneJobCheck, PhoneJobStart, PhoneProject } from "./jobTypes";
 
-const t = translator(DEFAULT_LANG);
 const store = window.localStorage;
 const LAST = "silence.remote.project";
 
@@ -30,7 +29,7 @@ export function JobForm({ client, conn, goal, onJob }: { client: RemoteClient; c
             {error} <button onClick={reload}>{t("jobs.retry")}</button>
           </p>
         ) : (
-          <p className="muted">Loading…</p>
+          <p className="muted">{t("loading")}</p>
         )}
       </main>
     );
@@ -39,8 +38,8 @@ export function JobForm({ client, conn, goal, onJob }: { client: RemoteClient; c
     return (
       <main className="page job">
         <section className="card">
-          <h3>No project is allowed yet</h3>
-          <p>On the computer, open the project in Studio, then Settings, Phone, and choose Allow under Jobs from the phone.</p>
+          <h3>{t("form.none")}</h3>
+          <p>{t("form.noneHow")}</p>
         </section>
       </main>
     );
@@ -159,7 +158,7 @@ function Form({ client, conn, project, typed, onJob }: { client: RemoteClient; c
         if (filled && !busy && check?.ready && conn === "open") start();
       }}
     >
-      {d.sent && !busy && <p className="card warn">This may not have been sent: the connection was lost. Look for it on the home screen, or send it again below. It will not start twice.</p>}
+      {d.sent && !busy && <p className="card warn">{t("form.unsure")}</p>}
       <label className="field">
         <span>{t("jobs.form.ai")}</span>
         <select
@@ -220,11 +219,11 @@ function Form({ client, conn, project, typed, onJob }: { client: RemoteClient; c
           <input type="checkbox" checked={!d.defaultModel} disabled={busy !== ""} onChange={(e) => set({ defaultModel: !e.target.checked })} />
           <span>
             {nextLabel(usual)}
-            <span className="muted small">As the last job with {ai} in this project. Off: {ai}'s default model.</span>
+            <span className="muted small">{t("form.usual", { ai })}</span>
           </span>
         </label>
       ) : (
-        <p className="muted small">{nextLabel(usual)}. To use another one, give the first job with {ai} in Studio: later ones follow it.</p>
+        <p className="muted small">{t("form.usualNone", { what: nextLabel(usual), ai })}</p>
       )}
       {error && (
         <p className="err" role="alert">
@@ -233,12 +232,12 @@ function Form({ client, conn, project, typed, onJob }: { client: RemoteClient; c
       )}
       {busy && (
         <p className="muted" role="status">
-          {busy === "lost" ? "The connection was lost. This is sent again as soon as it is back." : t("jobs.form.startingHint")}
+          {t(busy === "lost" ? "form.lost" : "jobs.form.startingHint")}
         </p>
       )}
       <div className="actions">
         <button type="submit" className="primary" disabled={!filled || busy !== "" || !check?.ready || conn !== "open"}>
-          {busy ? t("jobs.form.starting") : d.sent ? "Send again" : t("jobs.form.start")}
+          {t(busy ? "jobs.form.starting" : d.sent ? "form.again" : "jobs.form.start")}
         </button>
       </div>
     </form>
@@ -272,17 +271,15 @@ function Ready({ check, ai, error, reload, onJob }: { check: PhoneJobCheck | nul
               </button>
             )}
             <button type="button" onClick={reload}>
-              Check again
+              {t("form.checkAgain")}
             </button>
           </div>
         </section>
       )}
       {start && (
-        <p>
-          Starts from {start.branch ? <code>{start.branch}</code> : "a commit on no branch"}: <Said text={start.title} />
-        </p>
+        <p>{rich("form.from", { branch: start.branch ? <code>{start.branch}</code> : t("form.noBranch"), title: <Said text={start.title} /> })}</p>
       )}
-      {start && !start.on_github && <p className="note small">This commit does not seem to be on GitHub yet. A draft pull request for the result can then only be opened in Studio.</p>}
+      {start && !start.on_github && <p className="note small">{t("form.notOnGithub")}</p>}
       {check.uncommitted > 0 && <p className="note small">{t("jobs.form.uncommitted", { n: check.uncommitted })}</p>}
       {check.ready && check.checks === "none" && <p className="note small">{t("jobs.form.noChecks")}</p>}
     </div>

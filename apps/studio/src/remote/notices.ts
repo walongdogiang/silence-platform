@@ -1,5 +1,6 @@
 // Notices on this phone (T-280.10): what is in their way, and turning them on and off. The core keeps which phone gets
 // them; the browser keeps the subscription, made for the core's key.
+import { lang, t } from "./i18n";
 import type { PushStatus } from "./jobTypes";
 
 /** `insecure`…`denied`: something the user has to do first. `other`: another phone or browser gets them now. */
@@ -50,13 +51,22 @@ function sameKey(sub: PushSubscription, key: string): boolean {
 
 const subscription = async (): Promise<PushSubscription | null> => (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) ?? null;
 
+/** The worker writes the notices and has no storage of its own: its address says in which language. The subscription stays. */
+const register = () => navigator.serviceWorker.register(`sw.js?lang=${lang()}`);
+
+/** The user picked another language. Without a worker, or while the computer cannot be reached, `syncNotices` does it later. */
+export async function tellWorker(): Promise<void> {
+  if (!("serviceWorker" in navigator)) return;
+  if (await navigator.serviceWorker.getRegistration().catch(() => undefined)) await register().catch(() => undefined);
+}
+
 /**
  * How things stand, brought in line on the way: the core may have lost this phone (then it is told again), or this phone's
  * subscription may be worthless (another key, or ended by the push service: then it goes).
  */
 export async function syncNotices(call: Call): Promise<{ state: "off" | "other" | "on"; key: string }> {
   // Ready before the user taps: iPhone wants the question for permission right in the tap.
-  await navigator.serviceWorker.register("sw.js");
+  await register();
   let sub = await subscription();
   const s = await call<PushStatus>("push.status", sub ? { endpoint: sub.endpoint } : {});
   if (sub && (s.phone === "gone" || !sameKey(sub, s.key))) {
@@ -99,7 +109,7 @@ export async function turnOff(call: Call): Promise<void> {
 
 export async function testNotice(call: Call): Promise<string | null> {
   const sub = await subscription();
-  if (!sub) return "notices are not on for this phone";
+  if (!sub) return t("notices.notOn");
   const r = await call<{ ok: boolean; error?: string }>("push.test", { endpoint: sub.endpoint });
-  return r.ok ? null : (r.error ?? "unknown");
+  return r.ok ? null : (r.error ?? t("notices.unknown"));
 }
