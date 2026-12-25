@@ -174,7 +174,7 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `type` | Trường | Khi nào |
 | --- | --- | --- |
 | `chat.start` | `cwd`, `backend`, `mode`, `model?` | Tạo chat (không ghi lại khi mở lại) |
-| `user` | `turn`, `text` (như user gõ), `cli?` (CLI nhận lượt, T-103.5; thiếu = `chat.start.backend`), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm), `delta_chars?` (cỡ phần chuyển giao gửi kèm), `undelivered?` (`true` = AI không khởi động được, không AI nào nhận tin, T-269) | Bắt đầu lượt; tin `undelivered` có ngay `turn_end` `error` |
+| `user` | `turn`, `text` (như user gõ; `""` khi tin chỉ có ảnh, T-342), `cli?` (CLI nhận lượt, T-103.5; thiếu = `chat.start.backend`), `images?` (số ảnh), `context_chars?` (cỡ phần đính kèm), `delta_chars?` (cỡ phần chuyển giao gửi kèm), `undelivered?` (`true` = AI không khởi động được, không AI nào nhận tin, T-269) | Bắt đầu lượt; tin `undelivered` có ngay `turn_end` `error` |
 | `tool` | `turn`, `cli`, `name`, `summary` (một dòng ≤200 ký tự, vd `edit src/x.ts`), `ok` | Công cụ kết thúc; không lưu output |
 | `assistant` | `turn`, `cli`, `text`, `ref?` (mã tin của CLI) | Mỗi tin trả lời có chữ |
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |

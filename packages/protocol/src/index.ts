@@ -7,7 +7,7 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
 
 /**
  * Params of `session.prompt`. `context`: extra text the UI attaches (e.g. Output tail in Debug).
- * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each).
+ * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each); `text` may be "" then.
  */
 /** `ui_lang` (0.1.19): optional reply-language hint. Studio no longer sends it since its UI became English only (T-117). */
 /**

@@ -93,6 +93,14 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
   const env = { ...process.env, SILENCE_REMOTE_WEB: remoteWebDir() };
   const proc: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: "5ilence core", stdio: "inherit", env });
   let stopping = false;
+  /** Quitting: the core said it is done. Its `exit` can come seconds later on a busy Windows (T-335). */
+  let onStopped = () => {};
+  // What the core waits for when Studio quits, so the log of a slow quit names the slow part.
+  proc.on("message", (m: { type?: string; done?: boolean; ms?: number; parts?: string }) => {
+    if (m?.type !== "stopping") return;
+    console.log(`[core] ${m.done ? "shutdown took" : "still shutting down after"} ${m.ms} ms: ${m.parts}`);
+    if (m.done) onStopped();
+  });
   /** Calls still waiting for an answer: rejected the moment the process ends (T-155), whatever the port does. */
   const pending = new Set<(err: Error) => void>();
   proc.on("exit", (code) => {
@@ -123,6 +131,7 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
     new Promise<void>((resolve) => {
       stopping = true;
       proc.once("exit", () => resolve());
+      onStopped = resolve;
       proc.postMessage({ type: "shutdown" });
     });
   const stop = () => {
