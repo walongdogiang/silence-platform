@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-338
+Mã tiếp theo: T-341
 
 ## Now
 
@@ -94,6 +94,9 @@ Mã tiếp theo: T-338
 - T-301 Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file, file bị xoá, file vừa được tạo trong lúc thẻ chờ): trong `packages/core`, đặt `SILENCE_LIVE_CHANGED=agy` rồi `pnpm exec vitest run src/sessions/changedWhileAsking.live.test.ts`; hỏng thì sửa. Phần chặn ở lõi đã có test. Phát sinh T-274 · model: sonnet
 - T-324 Test chập chờn: "pushes for the phone" (`packages/core/src/jobs/rpc.test.ts`) thỉnh thoảng đỏ trên CI, nghi hai `gh` giả ghi cùng một file; `gitPatch.test.ts` của Studio quá hạn 5 giây, `jobs/publish`, `jobs/durable`, `risk/risk.test.ts` quá giờ khi máy bận. Riêng `jobs/publish` còn một lỗi không phải quá giờ: "takes the user's own commits along only when they were shown" đỏ với `git cat-file: exit 1`, git không in lời lỗi (`blobsOf` trong `publish.ts`; CI lượt 51774700304 lần 1, 2026-12-25; chạy lại cùng commit thì xanh). Cũng file đó: "stop the push: where they are is said…" đỏ vì một chương trình con thoát với mã 3221225794 (`0xC0000142`, Windows không khởi động được tiến trình; CI lượt 51795379790 lần 1), có thể cùng gốc với lỗi trên. Test T-191 trong `apps/studio/e2e/phone.spec.ts` đỏ một lần khi máy bận, nghi đọc file chat trước khi ghi xong. Tìm nguyên nhân trước, không chỉ nâng giờ chờ; cách T-273 đã làm (chép repo mẫu) ở PR 506. Phát sinh T-280.5, T-320, T-273, user chọn 2026-12-25 · model: sonnet
 - T-325 Lõi gọi `git rev-parse` lặp nhiều: khoảng 129 trong 270–320 lệnh git của `splitOnWrite.test.ts`, mỗi lần mở git mất ~0,24 giây khi máy bận. Đo trên app trước (một lượt chat thật tốn bao nhiêu lệnh, bao nhiêu giây); đáng thì mới gộp hay nhớ kết quả. Phát sinh T-273 (PR 506), user chọn 2026-12-25 · model: sonnet
+- T-338 Phần xem thay đổi trên điện thoại không che `Authorization: Basic …` (mã base64 của tên và mật khẩu): `phoneDiff` (`packages/core/src/jobs/phone.ts`) dùng `redactBroad`, còn `maskBasic` của T-323 chỉ có trong `redact` của nhật ký. `redactBroad` là một trong các `ERAS` để tìm tin cũ nên không đổi kết quả của nó; che thêm ở `phoneText`. Phát sinh T-323, user chọn 2026-12-26 · model: opus
+- T-339 Lệnh cài gói hiếm vẫn tự chạy, không hỏi như `pip install`: `python -m pdm add`, `python -m hatch`, `ruby -S bundle install`, `python -m pip._internal install`, `python -m conda_env create`; bốn lệnh đầu đã ghi là còn hở ở `docs/security/permissions.md`, lệnh cuối chưa ghi. Phát sinh T-322, user chọn 2026-12-26 · model: opus
+- T-340 Nhật ký chưa che dạng cấu hình nginx `Authorization "Basic …"` (tên và giá trị cách nhau bằng dấu cách, không có `:` hay `=`): `HEADER` trong `packages/core/src/store/redact.ts`; đổi cách che thì giữ bản cũ trong `ERAS`. Phát sinh T-323, user chọn 2026-12-26 · model: opus
 
 ## Ideas
 
