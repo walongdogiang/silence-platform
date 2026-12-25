@@ -1,16 +1,19 @@
 // Remote clients over WebSocket (T-014): loopback + token, an allow-list, no way around Bypass or hard blocks.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import type { Backend, BackendHooks } from "../backends/types.js";
 import { createCoreWithSessions, type Core, type CoreOptions } from "../core.js";
 import { browser } from "../push/push.testkit.js";
+import { newKeys } from "../push/webPush.js";
 import { RpcClient } from "./jsonrpc.js";
-import { REMOTE_HOST, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
+import { PAIR_CODE_MS, REMOTE_HOST, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
 import { memoryPair } from "./transport.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -64,11 +67,27 @@ function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string, more:
   return { core, local, localEvents, hooks: () => hooks!, sent, dataDir, ws: tmp("remote-ws-") };
 }
 
-async function enable(t: Setup): Promise<{ token: string; port: number }> {
-  const r = await t.local.call<{ token: string; port: number; listening: boolean }>("remote.set", { enabled: true });
-  expect(r.listening).toBe(true);
-  return r;
+type Made = { code: string; code_expires_at: number; port: number; listening: boolean };
+const newCode = (t: Setup) => t.local.call<Made>("remote.set", { enabled: true, new_code: true });
+const newKey = () => randomBytes(32).toString("base64url");
+
+/** `POST /pair`: "ok", the core's reason, or the HTTP status. */
+async function pair(port: number, code: unknown, key: unknown): Promise<unknown> {
+  const r = await fetch(`http://${REMOTE_HOST}:${port}/pair`, { method: "POST", body: JSON.stringify({ code, key }) });
+  const said = (await r.json()) as { ok?: boolean; reason?: string };
+  return r.status === 200 && said.ok ? "ok" : (said.reason ?? r.status);
 }
+
+/** Phone access on, and a phone paired: `token` is its key. */
+async function enable(t: Setup): Promise<{ token: string; port: number }> {
+  const r = await newCode(t);
+  expect(r.listening).toBe(true);
+  const token = newKey();
+  expect(await pair(r.port, r.code, token)).toBe("ok");
+  return { token, port: r.port };
+}
+const remoteFile = (t: Setup) => readFileSync(path.join(t.dataDir, "remote.json"), "utf8");
+const gone = (ws: WebSocket) => new Promise((res) => ws.once("close", res));
 
 /** Open a WebSocket; resolves on open, rejects with the HTTP status when the handshake is refused. */
 function open(port: number, protocols: string[], pathname = REMOTE_PATH): Promise<WebSocket> {
@@ -109,17 +128,22 @@ describe("remote access (T-014)", () => {
     expect(await t.local.call("remote.status")).toMatchObject({ enabled: false, listening: false });
   });
 
-  it("listens on 127.0.0.1 only and keeps only the token's hash", async () => {
+  it("listens on 127.0.0.1 only and keeps only the key's hash", async () => {
     const t = setup();
-    const { token, port } = await enable(t);
-    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const { code, port } = await t.local.call<Made>("remote.set", { enabled: true });
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(remoteFile(t), "a code is not on the disk in any form").toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
+    const token = newKey();
+    expect(await pair(port, code, token)).toBe("ok");
     const addr = (t.core.remote as unknown as { http: { address(): { address: string } } }).http.address();
     expect(addr.address).toBe("127.0.0.1");
-    const file = readFileSync(path.join(t.dataDir, "remote.json"), "utf8");
-    expect(file).not.toContain(token);
-    expect(JSON.parse(file)).toMatchObject({ enabled: true, tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    // The token is shown once: asking again does not give it back.
-    expect(await t.local.call("remote.set", { enabled: true })).not.toHaveProperty("token");
+    const log = path.join(t.dataDir, "audit.jsonl");
+    const audit = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+    await until(() => audit().includes('"method":"pair"'), "the audit line");
+    for (const secret of [token, code]) for (const file of [remoteFile(t), audit()]) expect(file).not.toContain(secret);
+    expect(JSON.parse(remoteFile(t))).toEqual({ enabled: true, keyHash: createHash("sha256").update(token).digest("hex"), pairedAt: expect.any(Number) as number });
+    // A phone is paired: turning it on again makes no code.
+    expect(await t.local.call("remote.set", { enabled: true })).not.toHaveProperty("code");
     expect(port).toBeGreaterThan(0);
   });
 
@@ -199,22 +223,17 @@ describe("remote access (T-014)", () => {
     await expect(t.hooks().decide(format)).resolves.toMatchObject({ action: "deny" });
   });
 
-  it("a new token or turning off disconnects remote clients", async () => {
+  it("turning off disconnects the phone; turned on again, its key still works", async () => {
     const t = setup();
     const { token, port } = await enable(t);
-    const r1 = await remoteClient(port, token);
-    const closed1 = new Promise((res) => r1.ws.once("close", res));
-    const { token: token2 } = await t.local.call<{ token: string }>("remote.set", { rotate: true });
-    await closed1;
-    expect(token2).not.toBe(token);
-    await expect(open(port, [REMOTE_PROTOCOL, `auth.${token}`])).rejects.toThrow("status 401");
-    const r2 = await remoteClient(port, token2);
-    const closed2 = new Promise((res) => r2.ws.once("close", res));
+    const r = await remoteClient(port, token);
+    const closed = gone(r.ws);
     await expect(t.local.call("remote.set", { enabled: false })).resolves.toMatchObject({ enabled: false, listening: false });
-    await closed2;
-    await expect(open(port, [REMOTE_PROTOCOL, `auth.${token2}`])).rejects.toThrow();
-    // Turned on again: the same token still works (only `rotate` makes a new one).
-    await expect(t.local.call("remote.set", { enabled: true })).resolves.not.toHaveProperty("token");
+    await closed;
+    await expect(open(port, [REMOTE_PROTOCOL, `auth.${token}`])).rejects.toThrow();
+    const on = await t.local.call<{ port: number }>("remote.set", { enabled: true });
+    expect(on).not.toHaveProperty("code");
+    await remoteClient(on.port, token);
   });
 
   it("a client that drops mid-request or mid-stream does not hurt the core and is removed from the chat", async () => {
@@ -249,6 +268,205 @@ describe("remote access (T-014)", () => {
     const core = createCoreWithSessions({ host: "test", dataDir: tmp("remote-data-"), home: tmp("remote-home-"), sessions: { listExternal: async () => [] } });
     cores.push(core);
     expect(core.remote.status()).toMatchObject({ listening: false });
+  });
+});
+
+describe("pairing: a code for 10 minutes, a key of the phone's own (T-327.8)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const refused = (port: number, secret: string) => expect(open(port, [REMOTE_PROTOCOL, `auth.${secret}`])).rejects.toThrow("status 401");
+
+  it("a code works once, opens nothing by itself, and cannot become the key", async () => {
+    const t = setup();
+    const { code, port, code_expires_at } = await newCode(t);
+    expect(code_expires_at - Date.now()).toBeGreaterThan(PAIR_CODE_MS - 60_000);
+    expect(code_expires_at - Date.now()).toBeLessThanOrEqual(PAIR_CODE_MS);
+    await refused(port, code);
+    expect(await pair(port, code, code)).toBe(400);
+    const key = newKey();
+    expect(await pair(port, code, key)).toBe("ok");
+    expect(await t.local.call("remote.status")).toEqual(expect.objectContaining({ paired_at: expect.any(Number) as number }));
+    expect(await t.local.call("remote.status")).not.toHaveProperty("code_expires_at");
+    await refused(port, code);
+    expect(await pair(port, code, newKey())).toBe("used");
+    await remoteClient(port, key);
+  });
+
+  it("not after 10 minutes, and not once a newer one was made", async () => {
+    const t = setup();
+    const { code, port, code_expires_at } = await newCode(t);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(code_expires_at);
+    expect(await pair(port, code, newKey())).toBe("expired");
+    expect(await t.local.call("remote.status")).not.toHaveProperty("code_expires_at");
+    clock.mockReturnValue(code_expires_at - 1);
+    const next = await newCode(t);
+    expect(await pair(port, code, newKey())).toBe("unknown");
+    expect(await pair(port, next.code, newKey())).toBe("ok");
+  });
+
+  it("an answer that got lost: the same phone asks again and is paired; also after a restart of the core", async () => {
+    const t = setup();
+    const { code, port } = await newCode(t);
+    const key = newKey();
+    expect(await pair(port, code, key)).toBe("ok");
+    const { ws } = await remoteClient(port, key);
+    expect(await pair(port, code, key)).toBe("ok");
+    expect(ws.readyState, "asking again throws nobody out").toBe(WebSocket.OPEN);
+    await t.core.remote.stop();
+    const again = setup({}, undefined, { dataDir: t.dataDir });
+    const st = await again.core.remote.start();
+    expect(await pair(st.port, code, key)).toBe("ok");
+    await remoteClient(st.port, key);
+  });
+
+  it("a restart keeps the key and ends the code", async () => {
+    const t = setup();
+    const { token } = await enable(t);
+    const { code } = await newCode(t);
+    await t.core.remote.stop();
+    const again = setup({}, undefined, { dataDir: t.dataDir });
+    const st = await again.core.remote.start();
+    expect(st).toMatchObject({ listening: true, paired_at: expect.any(Number) as number });
+    await remoteClient(st.port, token);
+    expect(await pair(st.port, code, newKey())).toBe("unknown");
+  });
+
+  it("a new phone takes the place of the old one, with its notices; making the code alone does not", async () => {
+    const t = setup();
+    const { token: old, port } = await enable(t);
+    const first = await remoteClient(port, old);
+    const { subscription } = browser();
+    await first.client.call("push.subscribe", { subscription });
+    const { code } = await newCode(t);
+    expect(await first.client.call("core.ping")).toBe("pong");
+    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: true } });
+    const closed = gone(first.ws);
+    const key = newKey();
+    expect(await pair(port, code, key)).toBe("ok");
+    await closed;
+    await refused(port, old);
+    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: false } });
+    const second = await remoteClient(port, key);
+    expect(await second.client.call("push.status", { endpoint: subscription.endpoint })).toMatchObject({ phone: "none" });
+  });
+
+  it("two phones with one code at the same moment: one is paired, the other is told", async () => {
+    const t = setup();
+    const { code, port } = await newCode(t);
+    const keys = [newKey(), newKey()];
+    const said = await Promise.all(keys.map((k) => pair(port, code, k)));
+    expect([...said].sort()).toEqual(["ok", "used"]);
+    await remoteClient(port, keys[said.indexOf("ok")]!);
+    await refused(port, keys[said.indexOf("used")]!);
+  });
+
+  it("a key alone is asked about, and pairs nobody", async () => {
+    const t = setup();
+    const { port } = await newCode(t);
+    const stranger = newKey();
+    expect(await pair(port, undefined, stranger)).toBe("unknown");
+    const { token } = await enable(t);
+    expect(await pair(port, undefined, token)).toBe("ok");
+    expect(await pair(port, undefined, stranger)).toBe("unknown");
+    await refused(port, stranger);
+  });
+
+  it("the disk refuses: the old phone stays paired with its notices, and the code can be tried again", async () => {
+    const t = setup();
+    const { token: old, port } = await enable(t);
+    const phone = await remoteClient(port, old);
+    await phone.client.call("push.subscribe", { subscription: browser().subscription });
+    const { code } = await newCode(t);
+    const file = path.join(t.dataDir, "remote.json");
+    const kept = remoteFile(t);
+    rmSync(file);
+    mkdirSync(path.join(file, "in the way"), { recursive: true });
+    const key = newKey();
+    expect(await pair(port, code, key)).toBe(500);
+    await refused(port, key);
+    expect(await phone.client.call("core.ping"), "not even disconnected").toBe("pong");
+    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: true } });
+    rmSync(file, { recursive: true });
+    writeFileSync(file, kept);
+    expect(await pair(port, code, key)).toBe("ok");
+    await refused(port, old);
+  });
+
+  it("the disk refuses to disconnect the phone or to turn access off: nothing has changed, and it can be tried again", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const phone = await remoteClient(port, token);
+    await phone.client.call("push.subscribe", { subscription: browser().subscription });
+    const file = path.join(t.dataDir, "remote.json");
+    rmSync(file);
+    mkdirSync(path.join(file, "in the way"), { recursive: true });
+    for (const change of [{ unpair: true }, { enabled: false }]) {
+      await expect(t.local.call("remote.set", change)).rejects.toThrow();
+      expect(await t.local.call("remote.status")).toMatchObject({ enabled: true, listening: true, paired_at: expect.any(Number) as number, push: { on: true } });
+      expect(await pair(port, undefined, token), "the phone is not told that it is out").toBe("ok");
+    }
+    rmSync(file, { recursive: true });
+    const closed = gone(phone.ws);
+    expect(await t.local.call("remote.set", { unpair: true })).toMatchObject({ push: { on: false } });
+    await closed;
+    expect(remoteFile(t)).not.toContain("keyHash");
+  });
+
+  it("what a phone had still sent when it was thrown out is not done", () => {
+    const ws = Object.assign(new EventEmitter(), { readyState: WebSocket.OPEN as number });
+    const got: unknown[] = [];
+    wsTransport(ws as unknown as WebSocket).onMessage((m) => got.push(m));
+    ws.emit("message", Buffer.from('{"id":1}'), false);
+    ws.readyState = WebSocket.CLOSING;
+    ws.emit("message", Buffer.from('{"id":2}'), false);
+    expect(got).toEqual([{ id: 1 }]);
+  });
+
+  it("the user throws the phone out: key, connection and notices end, and a new code pairs it again", async () => {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { ws, client } = await remoteClient(port, token);
+    await client.call("push.subscribe", { subscription: browser().subscription });
+    const { code: live } = await newCode(t);
+    const closed = gone(ws);
+    const st = await t.local.call("remote.set", { unpair: true });
+    expect(st).toMatchObject({ enabled: true, listening: true, push: { on: false } });
+    expect(st).not.toHaveProperty("paired_at");
+    await closed;
+    await refused(port, token);
+    expect(remoteFile(t)).not.toContain("keyHash");
+    expect(await pair(port, live, newKey()), "a code from before ends too").toBe("unknown");
+    const { code } = await newCode(t);
+    expect(await pair(port, code, newKey())).toBe("ok");
+  });
+
+  it("the QR code of an older version ends: its token is refused, not met by a closed port, and its phone gets no more notices", async () => {
+    const t = setup();
+    const token = newKey();
+    writeFileSync(path.join(t.dataDir, "remote.json"), JSON.stringify({ enabled: true, tokenHash: createHash("sha256").update(token).digest("hex") }));
+    writeFileSync(path.join(t.dataDir, "push.json"), JSON.stringify({ keys: newKeys(), phone: browser().phone }));
+    const st = await t.core.remote.start();
+    expect(await t.local.call("remote.status")).toMatchObject({ push: { on: false } });
+    expect(st).toMatchObject({ enabled: true, listening: true });
+    expect(st).not.toHaveProperty("paired_at");
+    await refused(st.port, token);
+    expect(remoteFile(t)).not.toContain("tokenHash");
+  });
+
+  it("refuses what is not a pairing: other methods, no JSON, weak keys, a long body, a client that is off", async () => {
+    const t = setup();
+    const { code, port } = await newCode(t);
+    const url = `http://${REMOTE_HOST}:${port}/pair`;
+    expect((await fetch(url)).status).toBe(405);
+    expect((await fetch(url, { method: "POST", body: "{ not json" })).status).toBe(400);
+    expect((await fetch(url, { method: "POST", body: "null" })).status).toBe(400);
+    for (const bad of ["", "short", undefined, 7, `${newKey()}x`]) expect(await pair(port, code, bad), String(bad)).toBe(400);
+    await expect(fetch(url, { method: "POST", body: "x".repeat(5000) })).rejects.toThrow();
+    expect((await fetch(`${url}?code=${code}`, { method: "POST", body: "{}" })).status, "never in the address").not.toBe(200);
+    // Turned off and on: the code from before is gone.
+    await t.local.call("remote.set", { enabled: false });
+    const on = await t.local.call<Made>("remote.set", { enabled: true });
+    expect(await pair(on.port, code, newKey())).toBe("unknown");
+    expect(await pair(on.port, on.code, newKey())).toBe("ok");
   });
 });
 

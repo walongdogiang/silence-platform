@@ -1,4 +1,5 @@
 // The phone app in a window of a phone's size, for the phone specs (T-280.10, T-191).
+import { randomBytes } from "node:crypto";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, launchStudio, type Studio } from "./fixtures";
 
@@ -13,9 +14,18 @@ export const CUT = Symbol("cut");
 /** The core says no, with its word for why (`PhoneErrorCode`). */
 export const refused = (code: string, more: Json = {}) => Object.assign(new Error("see Studio on the computer"), { reason: code, more });
 
+/** A phone's key without its app: a code from Studio, traded as the app does it (T-327.8). */
+export async function pairedKey(win: Page, port: number): Promise<string> {
+  const { code } = await rpc<{ code: string }>(win, "remote.set", { enabled: true, new_code: true });
+  const key = randomBytes(32).toString("base64url");
+  const r = await fetch(`http://127.0.0.1:${port}/pair`, { method: "POST", body: JSON.stringify({ code, key }) });
+  expect(await r.json()).toEqual({ ok: true });
+  return key;
+}
+
 /** The phone app in its own window. `answers`: instead of the core's; a function sees the params, and may answer late. */
 export async function openPhone({ app, win }: Studio, port: number, o: PhoneOptions = {}): Promise<{ page: Page; calls: Array<{ method: string; params: Json }>; answers: Record<string, unknown> }> {
-  const { token } = await rpc<{ token: string }>(win, "remote.set", { enabled: true, rotate: true });
+  const { code } = await rpc<{ code: string }>(win, "remote.set", { enabled: true, new_code: true });
   const opened = app.waitForEvent("window");
   await app.evaluate(({ BrowserWindow }) => void new BrowserWindow({ width: 390, height: 844, useContentSize: true, show: true, webPreferences: { partition: `phone-${Date.now()}` } }).loadURL("about:blank"));
   const page = await opened;
@@ -39,12 +49,14 @@ export async function openPhone({ app, win }: Studio, port: number, o: PhoneOpti
     });
   });
   if (o.init) await page.addInitScript(o.init);
-  await page.goto(`http://127.0.0.1:${port}/#k=${token}`);
+  await page.goto(`http://127.0.0.1:${port}/#k=${code}`);
+  await expect(page.getByLabel("Connection: open")).toBeVisible();
   if (o.hash) {
+    calls.length = 0;
     await page.goto("about:blank");
     await page.goto(`http://127.0.0.1:${port}/${o.hash}`);
+    await expect(page.getByLabel("Connection: open")).toBeVisible();
   }
-  await expect(page.getByLabel("Connection: open")).toBeVisible();
   return { page, calls, answers };
 }
 

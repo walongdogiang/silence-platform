@@ -9,21 +9,19 @@ import { loadSeen, markSeen, type Seen, UNTITLED } from "./homeState";
 import { JobForm } from "./JobForm";
 import { JobScreen, lastEnded, listJobs } from "./Jobs";
 import { useNotices } from "./NoticesCard";
-import { turnOff } from "./notices";
-import { forgetToken, loadToken, parseToken, rpcUrl, saveToken } from "./pairing";
+import { phoneFacts, turnOff } from "./notices";
+import { dropOldToken, forgetKey, keepCode, loadKey, mayConnect, pair, type PairRefusal, parseCode, pendingCode, rpcUrl, wasRefused } from "./pairing";
 import { Settings } from "./Settings";
 
 const store = window.localStorage;
 
-/** Token from the pairing link's fragment, saved and wiped from the address bar at once. */
-function tokenFromLocation(): string | null {
-  const t = location.hash ? parseToken(location.hash) : null;
+/** The code of the pairing link, kept and wiped from the address bar at once; else one that was not answered. */
+function takeCode(): string | null {
+  const code = location.hash ? parseCode(location.hash) : null;
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  if (t) saveToken(store, t);
-  return t ?? loadToken(store);
+  if (code) keepCode(store, code);
+  return pendingCode(store)?.code ?? null;
 }
-
-const serverUp = () => fetch("manifest.webmanifest", { cache: "no-store" }).then((r) => r.ok);
 
 /** A notice opens the app here (`public/sw.js`). */
 const JOBS_HASH = "#jobs";
@@ -31,17 +29,15 @@ const JOBS_HASH = "#jobs";
 export function App() {
   /** Grows with every tap on a notice: open the job it was about. */
   const [jump, setJump] = useState(() => (location.hash === JOBS_HASH ? 1 : 0)); // before the line below wipes the hash
-  const [token, setToken] = useState<string | null>(() => tokenFromLocation());
+  /** To be traded for a key. The phone may have one already: that stays until the computer took the new one. */
+  const [code, setCode] = useState<string | null>(takeCode);
+  const [key, setKey] = useState<string | null>(() => (dropOldToken(store), loadKey(store)));
   // A pairing link opened in a tab that already shows the app changes only the fragment: no reload.
   useEffect(() => {
     const onHash = () => {
       if (location.hash === JOBS_HASH) setJump((n) => n + 1);
-      const t = parseToken(location.hash);
-      history.replaceState(null, "", location.pathname + location.search);
-      if (t) {
-        saveToken(store, t);
-        setToken(t);
-      }
+      if (parseCode(location.hash)) setCode(takeCode());
+      else history.replaceState(null, "", location.pathname + location.search);
     };
     // The app was open already when the notice was tapped.
     const onNotice = (e: MessageEvent) => {
@@ -54,55 +50,125 @@ export function App() {
       navigator.serviceWorker?.removeEventListener("message", onNotice);
     };
   }, []);
-  if (!token) return <Pairing onToken={(t) => (saveToken(store, t), setToken(t))} />;
-  return (
-    <Connected
-      key={token}
-      token={token}
-      jump={jump}
-      onUnpair={(bad) => {
-        forgetToken(store);
-        // Refused (a new code was made): what the user typed stays for the next pairing.
-        if (!bad) clearDrafts(store);
-        setToken(null);
-        if (bad) sessionStorage.setItem("silence.remote.refused", "1");
-      }}
-    />
+  const onUnpair = useCallback(
+    (refused: boolean) => {
+      // Refused (another phone was paired): what the user typed stays for the next pairing.
+      if (!refused) clearDrafts(store);
+      setKey(forgetKey(store, key!, refused));
+      setCode(pendingCode(store)?.code ?? null);
+    },
+    [key],
   );
+  if (code || !key) return <Pairing key={code} code={code} onPaired={(k) => (setCode(null), setKey(k))} onBack={key ? () => setCode(null) : undefined} />;
+  return <Connected key={key} phoneKey={key} jump={jump} onUnpair={onUnpair} />;
 }
 
 /** Comes from the computer, which may be out of reach (T-309): then its place stays empty, not a broken picture. */
 const Logo = ({ size }: { size: number }) => <img src="icon-192.png" alt="" width={size} height={size} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />;
 
-function Pairing({ onToken }: { onToken: (t: string) => void }) {
+const MAKE = "Make a new one in Studio → Settings → Phone.";
+const NO: Record<PairRefusal, string> = {
+  expired: `This code is older than 10 minutes. ${MAKE}`,
+  used: `This code was used already; it works once. ${MAKE}`,
+  unknown: `This code does not work any more: a newer one was made, or 5ilence was restarted. ${MAKE}`,
+};
+
+/** `code`: from a link. It is used at once, except in an iPhone's browser: there the app on the home screen needs it, which shares nothing with this page. */
+function Pairing({ code, onPaired, onBack }: { code: string | null; onPaired: (key: string) => void; onBack?: () => void }) {
+  const inBrowser = useMemo(() => ((f) => f.ios && !f.standalone)(phoneFacts()), []);
   const [text, setText] = useState("");
-  const [error, setError] = useState(() => (sessionStorage.getItem("silence.remote.refused") ? "The computer refused the last code. Make a new one in Studio → Settings → Phone." : ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(() => (!code && wasRefused(store) ? `This phone is not paired any more: another phone took its place, it was disconnected in Studio, or 5ilence was updated. Make a new code in Studio → Settings → Phone.` : ""));
+  const [steps, setSteps] = useState(() => inBrowser && code !== null && (pendingCode(store)?.left ?? 0) > 0);
+  const [copied, setCopied] = useState("");
+
+  const go = async (c: string) => {
+    setSteps(false);
+    setBusy(true);
+    setError("");
+    try {
+      const r = await pair(store, c);
+      if ("key" in r) return onPaired(r.key);
+      setText("");
+      setError(NO[r.refused] + (r.refused === "used" && inBrowser ? " If you have just paired the app on your home screen, you are done: use that one." : ""));
+    } catch {
+      setText(c);
+      setError("Your computer did not answer. Check that 5ilence is running with Phone access on, and that Tailscale is on. Then try again.");
+    }
+    setBusy(false);
+  };
+  useEffect(() => {
+    if (code && !steps) void go(code);
+  }, []); // once for each code: `key` makes this component anew
+
+  if (steps && code)
+    return (
+      <main className="pair">
+        <Logo size={72} />
+        <h1>Pair with 5ilence</h1>
+        <p>On iPhone, use 5ilence from the home screen: only there it can send you notices.</p>
+        <ol>
+          <li>Copy the pairing code. It works once, for 10 minutes.</li>
+          <li>Tap Share, then Add to Home Screen. Skip this if 5ilence is there already.</li>
+          <li>Close 5ilence if it is open. Then open it from the home screen and paste the code there.</li>
+        </ol>
+        <div className="actions">
+          <button
+            className="primary"
+            onClick={() =>
+              void Promise.resolve()
+                .then(() => navigator.clipboard.writeText(code))
+                .then(
+                  () => setCopied("Copied. Now open 5ilence from the home screen."),
+                  () => setCopied(`Could not copy. Hold the code to select it: ${code}`),
+                )
+            }
+          >
+            Copy code
+          </button>
+          <button onClick={() => void go(code)}>Pair this page instead</button>
+          {onBack && <button onClick={onBack}>Back</button>}
+        </div>
+        {copied && (
+          <p className="copied" role="status">
+            {copied}
+          </p>
+        )}
+      </main>
+    );
   return (
     <main className="pair">
       <Logo size={72} />
       <h1>Pair with 5ilence</h1>
-      <p>In Studio on your computer, open Settings → Phone, then scan the QR code, or paste the pairing link or code here.</p>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Pairing link or code" rows={3} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-      {error && <p className="err">{error}</p>}
-      <button
-        className="primary"
-        onClick={() => {
-          const t = parseToken(text);
-          if (!t) return setError("That is not a pairing link or code.");
-          sessionStorage.removeItem("silence.remote.refused");
-          onToken(t);
-        }}
-      >
-        Pair
-      </button>
+      <p>In Studio on your computer, open Settings → Phone and make a pairing code. Then scan the QR code, or paste the link or code here.</p>
+      <textarea value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder="Pairing link or code" rows={3} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      {error && (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() => {
+            const c = parseCode(text);
+            if (!c) return setError("That is not a pairing link or code.");
+            void go(c);
+          }}
+        >
+          {busy ? "Pairing…" : "Pair"}
+        </button>
+        {onBack && <button onClick={onBack}>Back</button>}
+      </div>
     </main>
   );
 }
 
 type Open = { kind: "chat"; chat: ChatItem } | { kind: "job"; id: string } | { kind: "new"; goal: string } | { kind: "settings" };
 
-function Connected({ token, jump, onUnpair }: { token: string; jump: number; onUnpair: (refused: boolean) => void }) {
-  const client = useMemo(() => new RemoteClient({ url: rpcUrl(location), token, serverUp }), [token]);
+function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: number; onUnpair: (refused: boolean) => void }) {
+  const client = useMemo(() => new RemoteClient({ url: rpcUrl(location), key: phoneKey, mayConnect: () => mayConnect(phoneKey) }), [phoneKey]);
   const [conn, setConn] = useState<ConnState>(client.state);
   const [open, setOpen] = useState<Open | null>(null);
   const [seen, setSeen] = useState<Seen>(() => loadSeen(store, Date.now()));
@@ -129,10 +195,8 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
   }, [client]);
 
   useEffect(() => {
-    if (conn !== "unauthorized") return;
-    // The core let go of this phone with the old code; the browser's side ends here.
-    void turnOff(() => Promise.resolve() as Promise<never>).catch(() => undefined);
-    onUnpair(true);
+    // The browser's side of the notices stays: the core has forgotten this phone, and is told again once it is paired anew.
+    if (conn === "unauthorized") onUnpair(true);
   }, [conn, onUnpair]);
 
   // Changed in Studio at any time: asked with every connection, and when the page is looked at again.
@@ -213,7 +277,7 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
         ? ["New job", "", <JobForm client={client} conn={conn} goal={open.goal} onJob={openJob} />]
         : open.kind === "job"
           ? ["Background job", "", <JobScreen key={open.id} client={client} conn={conn} id={open.id} />]
-          : ["Settings", "", <Settings client={client} token={token} notices={notices} mayWrite={mayWrite} mayApprove={mayApprove} onUnpair={unpair} />];
+          : ["Settings", "", <Settings client={client} notices={notices} mayWrite={mayWrite} mayApprove={mayApprove} onUnpair={unpair} />];
   return (
     <div className="app">
       <header>

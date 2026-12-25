@@ -29,14 +29,12 @@ export const ASK_MS = 10_000;
  */
 export const PONG_MS = [5_000, 20_000, 60_000];
 const BACKOFF_MS = [1000, 2000, 5000, 10000];
-/** A socket that closes before opening this many times in a row while the page itself loads: bad token. */
-const REFUSED_LIMIT = 2;
 
 export interface ClientDeps {
   url: string;
-  token: string;
-  /** Is the server up? (the page's own manifest answers): tells a refused token from a core that is off. */
-  serverUp: () => Promise<boolean>;
+  key: string;
+  /** Asked when a socket closed before it opened: does the core still take this key? Throws when it does not answer (off, no network). */
+  mayConnect: () => Promise<boolean>;
   WebSocketImpl?: typeof WebSocket;
 }
 
@@ -47,7 +45,6 @@ export class RemoteClient {
   private readonly listeners = new Set<(method: string, params: unknown) => void>();
   private readonly stateListeners = new Set<(s: ConnState) => void>();
   private retry = 0;
-  private refused = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private watching: ReturnType<typeof setTimeout> | null = null;
@@ -76,13 +73,12 @@ export class RemoteClient {
     this.timer = null;
     const Impl = this.d.WebSocketImpl ?? WebSocket;
     let opened = false;
-    const ws = new Impl(this.d.url, ["silence.v1", `auth.${this.d.token}`]);
+    const ws = new Impl(this.d.url, ["silence.v1", `auth.${this.d.key}`]);
     this.ws = ws;
     this.set("connecting");
     ws.onopen = () => {
       opened = true;
       this.retry = 0;
-      this.refused = 0;
       this.set("open");
     };
     ws.onmessage = (e) => this.receive(String(e.data));
@@ -179,8 +175,10 @@ export class RemoteClient {
   }
 
   private async checkRefused(): Promise<void> {
-    const up = await this.d.serverUp().catch(() => false);
-    if (up && ++this.refused >= REFUSED_LIMIT) return this.set("unauthorized");
+    // Only the core's own no ends it: a bad line must never cost the phone its key.
+    const may = await this.d.mayConnect().catch(() => true);
+    if (this.ws || this.stopped) return; // the page woke meanwhile and connects anew: that one says how things are
+    if (!may) return this.set("unauthorized");
     this.later();
   }
 

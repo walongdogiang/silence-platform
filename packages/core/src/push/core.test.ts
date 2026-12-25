@@ -22,7 +22,7 @@ const PHONE = browser();
 
 function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean; sandbox?: ReturnType<typeof fakeSandbox> } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "push-core-"));
-  writeFileSync(path.join(dataDir, "remote.json"), JSON.stringify({ enabled: o.enabled !== false, tokenHash: "a".repeat(64) }));
+  writeFileSync(path.join(dataDir, "remote.json"), JSON.stringify({ enabled: o.enabled !== false, keyHash: "a".repeat(64) }));
   writeFileSync(path.join(dataDir, "push.json"), JSON.stringify({ keys: newKeys(), ...(o.phone === false ? {} : { phone: PHONE.phone }), ...(o.waiting ? { waiting: o.waiting } : {}) }));
   if (o.job) {
     mkdirSync(path.join(dataDir, "jobs", "j1"), { recursive: true });
@@ -72,7 +72,7 @@ describe("notices of the core", () => {
     expect(await start({ waiting: { what: "done", at: Date.now() - 13 * 60 * 60_000 } }).settled(), "too old").toEqual([]);
   });
 
-  it("lets the phone turn them on and test them, and a new code turns them off", async () => {
+  it("lets the phone turn them on and test them, and disconnecting the phone turns them off", async () => {
     const w = start({ phone: false });
     await w.settled();
     const [phone, studio] = [w.client("remote"), w.client("local")];
@@ -84,7 +84,7 @@ describe("notices of the core", () => {
     expect(w.sent).toEqual(["test"]);
     expect(await studio.call("remote.status")).toMatchObject({ enabled: true, push: { on: true } });
     await expect(phone.call("remote.status")).rejects.toMatchObject({ code: -32011 });
-    expect(await studio.call("remote.set", { rotate: true })).toMatchObject({ push: { on: false } });
+    expect(await studio.call("remote.set", { unpair: true })).toMatchObject({ push: { on: false } });
     expect(readFileSync(path.join(w.dataDir, "push.json"), "utf8")).not.toContain(endpoint);
     await phone.call("push.subscribe", { subscription: PHONE.subscription });
     await phone.call("push.unsubscribe", { endpoint });

@@ -34,7 +34,7 @@ class FakeSocket {
 const last = () => FakeSocket.all.at(-1)!;
 
 function start() {
-  const client = new RemoteClient({ url: "ws://x", token: "t", serverUp: async () => true, WebSocketImpl: FakeSocket as unknown as typeof WebSocket });
+  const client = new RemoteClient({ url: "ws://x", key: "k", mayConnect: async () => true, WebSocketImpl: FakeSocket as unknown as typeof WebSocket });
   client.connect();
   last().open();
   return client;
@@ -119,6 +119,48 @@ describe("a connection that dies without a word (T-280.7)", () => {
     await pass(PONG_MS[1]! + 1);
     expect(FakeSocket.all, "this one answers").toHaveLength(2);
     client.close();
+  });
+
+  it("a line that fails never ends the pairing; the core's own no does", async () => {
+    const said: Array<boolean | Error> = [new Error("no network"), true, new Error("502"), false];
+    const client = new RemoteClient({
+      url: "ws://x",
+      key: "k",
+      mayConnect: async () => {
+        const a = said.shift()!;
+        if (a instanceof Error) throw a;
+        return a;
+      },
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    client.connect();
+    for (let i = 1; i <= 3; i++) {
+      last().onclose?.();
+      await pass(0);
+      expect(client.state).toBe("closed");
+      await pass(10_000);
+      expect(FakeSocket.all).toHaveLength(i + 1);
+    }
+    last().onclose?.();
+    await pass(0);
+    expect(client.state).toBe("unauthorized");
+    await pass(60_000);
+    expect(FakeSocket.all, "not tried again").toHaveLength(4);
+  });
+
+  it("an answer that comes after the page woke and connected anew changes nothing", async () => {
+    for (const may of [true, false]) {
+      let answer: (may: boolean) => void = () => undefined;
+      const client = new RemoteClient({ url: "ws://x", key: "k", mayConnect: () => new Promise((r) => (answer = r)), WebSocketImpl: FakeSocket as unknown as typeof WebSocket });
+      client.connect();
+      last().onclose?.();
+      client.wake();
+      last().open();
+      answer(may);
+      await pass(60_000);
+      expect(client.state).toBe("open");
+      client.close();
+    }
   });
 
   it("gives the core's word for a refusal", async () => {
