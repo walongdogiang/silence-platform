@@ -78,31 +78,36 @@ async function seedIndex(root: string, gd: string, idx: string): Promise<void> {
 }
 
 /** Tree of the workspace now (tracked + untracked, not ignored), via a temporary index. `null` outside git. */
-async function worktreeTree(root: string, tag: string, gitDir?: string): Promise<string | null> {
+async function worktreeTree(root: string, tag: string, gitDir?: string, signal?: AbortSignal): Promise<string | null> {
   const gd = gitDir ?? (await git(root, ["rev-parse", "--absolute-git-dir"]));
   if (!gd) return null;
   const idx = path.join(gd, `silence-${tag}-${process.pid}-${Date.now()}.idx`);
   try {
     await seedIndex(root, gd, idx);
+    if (signal?.aborted) return null;
     // A split index would make the copy share the repo's `sharedindex.*` file: write it whole instead.
     // No fsmonitor: its marks in the copy belong to the repo's index; plain stat checks are always right.
     const cfg = ["-c", "core.splitIndex=false", "-c", "core.fsmonitor=false"];
-    if ((await git(root, [...cfg, "add", "-A", "--", "."], { GIT_INDEX_FILE: idx })) === null) return null;
+    if ((await git(root, [...cfg, "add", "-A", "--", "."], { GIT_INDEX_FILE: idx })) === null || signal?.aborted) return null;
     return (await git(root, ["write-tree"], { GIT_INDEX_FILE: idx })) || null;
   } finally {
     await rm(idx, { force: true });
   }
 }
 
-/** Snapshot the workspace; returns the ref name, or null when it is not a git repo (nothing to undo). */
-export async function takeSnapshot(root: string, session: string, name: SnapshotName): Promise<string | null> {
+/**
+ * Snapshot the workspace; returns the ref name, or null when it is not a git repo (nothing to undo). `signal` stops it
+ * between two git calls (null then, no ref): a git that runs is left to end, killing it could leave a lock in the repo.
+ */
+export async function takeSnapshot(root: string, session: string, name: SnapshotName, signal?: AbortSignal): Promise<string | null> {
+  if (signal?.aborted) return null;
   const full = snapshotRef(session, name);
   // Git dir and HEAD in one call. An unborn HEAD (no commit yet) exits 1 but still prints the git dir;
   // outside git nothing is printed.
   const [gd, parent] = (await run(root, ["rev-parse", "--absolute-git-dir", "--verify", "-q", "HEAD"])).out.split(/\r?\n/);
-  if (!gd) return null;
-  const tree = await worktreeTree(root, "snap", gd);
-  if (!tree) return null;
+  if (!gd || signal?.aborted) return null;
+  const tree = await worktreeTree(root, "snap", gd, signal);
+  if (!tree || signal?.aborted) return null;
   const env = {
     GIT_AUTHOR_NAME: "5ilence",
     GIT_AUTHOR_EMAIL: "snapshot@5ilence.local",
@@ -110,11 +115,11 @@ export async function takeSnapshot(root: string, session: string, name: Snapshot
     GIT_COMMITTER_EMAIL: "snapshot@5ilence.local",
   };
   const commit = await git(root, ["commit-tree", tree, "-m", "5ilence snapshot", ...(parent ? ["-p", parent] : [])], env);
-  if (!commit) return null;
+  if (!commit || signal?.aborted) return null;
   if ((await git(root, ["update-ref", full, commit])) === null) return null;
   // `<n>-end` adds no turn (pruning goes by turn, start and end together): only the next send would
   // wait for it (T-178).
-  if (!String(name).endsWith("-end")) await pruneSnapshots(root, session);
+  if (!String(name).endsWith("-end") && !signal?.aborted) await pruneSnapshots(root, session);
   return full;
 }
 

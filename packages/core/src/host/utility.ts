@@ -6,6 +6,10 @@ import { createCoreWithSessions } from "../core.js";
 import { portTransport, type PortLike } from "../api/transport.js";
 import { fakeAiSessions } from "../testing/fakeClaude.js";
 import { Vault } from "../accounts/vault.js";
+import { StopTimes } from "./stopTimes.js";
+
+/** Before Studio cuts the core off (`CORE_STOP_MS`, 3 s): a quit that slow says what it waits for. */
+const STOP_LATE_MS = 2_000;
 
 interface ParentPort {
   on(event: "message", cb: (e: { data: unknown; ports: PortLike[] }) => void): void;
@@ -55,9 +59,18 @@ parentPort.on("message", (e) => {
   // Studio quits (T-279): stop the running chats first, a CLI cut off mid-turn can leave its command running.
   // Studio bounds the wait and then kills this process.
   if (msg?.type === "shutdown") {
-    void Promise.all([sessions.shutdown(), jobs.shutdown()])
+    const times = new StopTimes();
+    // Through Studio: what this process writes to its own output does not reach Studio's log on Windows (T-335).
+    const report = (done: boolean) => parentPort.postMessage({ type: "stopping", done, ms: times.ms(), parts: times.text() });
+    const late = setTimeout(() => report(false), STOP_LATE_MS);
+    void Promise.all([sessions.shutdown(times), times.watch("away jobs", jobs.shutdown())])
       .catch((err: unknown) => console.error("[core] shutdown:", err instanceof Error ? err.message : String(err)))
-      .finally(() => process.exit(0));
+      .finally(() => {
+        clearTimeout(late);
+        report(true);
+        // A message sent right before the exit is lost now and then.
+        setTimeout(() => process.exit(0), 50);
+      });
     return;
   }
   if (msg?.type === "connect" && e.ports[0]) {

@@ -6,11 +6,11 @@ import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
 import type { TurnFile } from "../store/chatLog.js";
 
-export type SnapshotFn = (root: string, session: string, name: SnapshotName) => Promise<string | null>;
+export type SnapshotFn = (root: string, session: string, name: SnapshotName, signal?: AbortSignal) => Promise<string | null>;
 
-/** `edited` = absolute paths the AI wrote/edited. Null when there is no git or a snapshot failed. */
-export async function turnFiles(cwd: string, chat: string, turn: number, edited: string[], snapshot: SnapshotFn = takeSnapshot): Promise<TurnFile[] | null> {
-  const end = await snapshot(cwd, chat, `${turn}-end`);
+/** `edited` = absolute paths the AI wrote/edited. Null when there is no git, a snapshot failed or `signal` stopped it (one that is done is still read). */
+export async function turnFiles(cwd: string, chat: string, turn: number, edited: string[], snapshot: SnapshotFn = takeSnapshot, signal?: AbortSignal): Promise<TurnFile[] | null> {
+  const end = await snapshot(cwd, chat, `${turn}-end`, signal);
   const diff = end ? await diffFiles(cwd, chat, turn, `${turn}-end`) : null;
   const top = diff ? await repoTop(cwd) : null;
   if (!diff || !top) return null;

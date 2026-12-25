@@ -17,6 +17,10 @@ describe("titleFrom", () => {
     expect(t.endsWith("…")).toBe(true);
   });
 
+  it("a first message of images only: named after the next one with text (T-342)", () => {
+    expect(titleFrom([{ kind: "user", text: "", imageCount: 1 }, { kind: "user", text: "what is it" }], "New chat")).toBe("What is it");
+  });
+
   it("falls back when there is no user text", () => {
     expect(titleFrom([], "New chat")).toBe("New chat");
   });
