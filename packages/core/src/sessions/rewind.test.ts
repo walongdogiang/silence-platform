@@ -13,7 +13,7 @@ import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatRecord } from "../store/chatLog.js";
-import { redact, redactBefore314, redactBroad } from "../store/redact.js";
+import { redact, redactBefore314, redactBefore323, redactBroad } from "../store/redact.js";
 import { cliCut, cutPoint, startsAlike } from "./rewind.js";
 import { turnFiles } from "./turnFiles.js";
 
@@ -103,6 +103,20 @@ describe("startsAlike: a message and its copy from before T-314", () => {
     const record: ChatRecord = { v: 1, seq: 1, ts: "", type: "user", turn: 1, text: copy, undelivered: true };
     expect(cliCut([record], 1, 0, typed)).toBeNull();
     expect(cutPoint([user("u1", "Use Bearer tokens instead")], 0, copy)).toBeNull();
+  });
+});
+
+describe("startsAlike: a message and its copy from before T-323", () => {
+  const typed = "Send Authorization: Basic abc, or Authorization: Bearer abc";
+
+  it.each([
+    ["before T-323", redactBefore323(typed), "Send Authorization: Basic abc, or Authorization: [REDACTED]"],
+    ["before T-323, then copied by a fork today", redact(redactBefore323(typed)), "Send Authorization: Basic [REDACTED], or Authorization: [REDACTED]"],
+    ["today", redact(typed), "Send Authorization: Basic [REDACTED], or Authorization: [REDACTED]"],
+  ])("%s", (_when, copy, expected) => {
+    expect(copy).toBe(expected);
+    expect(cutPoint([user("u1", `${typed}\n\n<context from 5ilence>`)], 0, copy)).toEqual({ userUuid: "u1" });
+    expect(cutPoint([user("u1", "Send Authorization: Digest abc")], 0, copy)).toBeNull();
   });
 });
 

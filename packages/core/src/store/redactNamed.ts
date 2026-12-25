@@ -3,7 +3,8 @@
 // like a real value goes: logs hold a lot of code, and `password: getPassword()` must stay readable.
 // A regex finds the name, a scan with a limit the value: no input makes a regex go over a long value again and again.
 
-const KEY = String.raw`(?:api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key|secret|token(?!iz)|passw(?:or)?d|passphrase|credentials?|pwd|(?<![a-z])pass(?![a-z]))`;
+/** A word for a secret, in a name. */
+export const KEY = String.raw`(?:api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key|secret|token(?!iz)|passw(?:or)?d|passphrase|credentials?|pwd|(?<![a-z])pass(?![a-z]))`;
 /** A quote, as JSON inside JSON inside JSON writes it. */
 const QUOTE = String.raw`\\{0,7}["'\x60]`;
 const HEAD = new RegExp(String.raw`(?<name>${KEY}[\w-]{0,40})(?<nameQuote>${QUOTE}\]?)?\s{0,20}(?<sign>(?::\s{0,3})?(?:string|str)\s{0,3}=|(?:=>|={2,3})(?=\s|${QUOTE})|:=|=|:)(?<gap>\s{0,20})(?<quote>${QUOTE})?`, "gi");

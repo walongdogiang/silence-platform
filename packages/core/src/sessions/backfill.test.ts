@@ -84,6 +84,18 @@ describe("planBackfill", () => {
     expect(planBackfill(recs, hist, "agy").records).toEqual([{ type: "assistant", turn: 2, cli: "agy", text: "done", ref: "x3", backfilled: true }]);
   });
 
+  it("finds the records written before T-323, when `Authorization: Basic` was not masked", () => {
+    const typed = "send Authorization: Basic abc or Authorization: Bearer abc";
+    const old = "send Authorization: Basic abc or Authorization: [REDACTED]";
+    const recs = [
+      ...RECORDS().slice(0, 4),
+      rec({ type: "user", turn: 2, text: old }),
+      rec({ type: "assistant", turn: 2, cli: "agy", text: `${old} now` }),
+    ];
+    const hist = [u("one"), a("x1", "first"), u(`${typed}\n\n<context>`), a("x2", `${typed} now`), a("x3", "done", "end_turn")];
+    expect(planBackfill(recs, hist, "agy").records).toEqual([{ type: "assistant", turn: 2, cli: "agy", text: "done", ref: "x3", backfilled: true }]);
+  });
+
   it("history cut mid-turn: stop is lost", () => {
     const p = planBackfill(RECORDS(), HISTORY.slice(0, 6), "claude");
     expect(p.records.map((r) => r.type)).toEqual(["tool"]);
