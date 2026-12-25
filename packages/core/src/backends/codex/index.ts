@@ -546,10 +546,14 @@ class CodexSession implements SessionHandle {
         if (str(p.stdin).replaceAll("\u0003", "")) this.stopUndecided("input for a running command");
         return;
       case "thread/tokenUsage/updated": {
-        const u = (p.tokenUsage as { total?: Usage } | undefined)?.total;
+        const usage = p.tokenUsage as { total?: Usage; last?: Partial<Usage> & { totalTokens?: number }; modelContextWindow?: number | null } | undefined;
+        const u = usage?.total;
         if (u) this.usageTotal = u;
         // Of an earlier turn, said after a resume: this one counts from there.
         if (u && this.running && typeof p.turnId === "string" && p.turnId !== this.turnId) this.usageAtTurnStart = u;
+        // `last` = the last model call, so what the thread holds; `total` counts the history again on every call.
+        const { last, modelContextWindow: window } = usage ?? {};
+        if (last?.totalTokens && window) this.emit({ type: "context", used: last.totalTokens, window, ...(last.inputTokens ? { input: last.inputTokens } : {}), model: this.model });
         return;
       }
       case "account/rateLimits/updated":

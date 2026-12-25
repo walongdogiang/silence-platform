@@ -277,6 +277,19 @@ describe("AgyBackend turn", () => {
     expect(t.backend.blocked).toBeUndefined();
   });
 
+  it("tells how full the session is after each model call; the 0 of a session that just opened is no number (T-343)", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    t.update("s1", { sessionUpdate: "usage_update", used: 0, size: 1048576 });
+    t.update("s1", { sessionUpdate: "usage_update", used: 9699, size: 1048576, _meta: { antigravity: { turnUsage: { inputTokens: 9533 } } } });
+    t.update("s1", { sessionUpdate: "usage_update", used: 12224, size: 1048576 });
+    await tick();
+    expect(t.events.filter((e) => e.type === "context")).toEqual([
+      { type: "context", used: 9699, window: 1048576, input: 9533, model: "gemini-4-hydrogen-high" },
+      { type: "context", used: 12224, window: 1048576, model: "gemini-4-hydrogen-high" },
+    ]);
+  });
+
   it("after a refused call agy gets the reason in a new prompt and goes on (at most 3 times); usage is summed", async () => {
     const t = await open(fakeAgy(), {}, async (c) => (c.kind === "write" ? { action: "deny", reason: "read-only review" } : { action: "allow" }));
     await t.h.send({ text: "review" });

@@ -31,6 +31,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
+import type { Backend } from "../backends/types.js";
 import type { CoreOptions } from "../core.js";
 
 type Msg = Record<string, unknown>;
@@ -54,6 +55,27 @@ const textOf = (m: SDKUserMessage): string => {
   if (typeof c === "string") return c;
   if (!Array.isArray(c)) return "";
   return c.map((b) => (b && typeof b === "object" && (b as Msg).type === "text" ? String((b as Msg).text ?? "") : "")).join("");
+};
+
+/** What the fake says fills its context, as Claude's `/context` does (T-343). */
+const FAKE_CONTEXT = {
+  categories: [
+    { id: "system_prompt", name: "System prompt", tokens: 3600, color: "", kind: "used" },
+    { id: "system_tools", name: "System tools", tokens: 13_200, color: "", kind: "used" },
+    { id: "memory_files", name: "Memory files", tokens: 8600, color: "", kind: "used" },
+    { id: "skills", name: "Skills", tokens: 6500, color: "", kind: "used" },
+    { id: "messages", name: "Messages", tokens: 176_000, color: "", kind: "used" },
+    { id: "mcp_tools_deferred", name: "MCP tools (deferred)", tokens: 106_700, color: "", kind: "deferred" },
+    { id: "autocompact_buffer", name: "Autocompact buffer", tokens: 33_000, color: "", kind: "buffer" },
+    { id: "free_space", name: "Free space", tokens: 159_100, color: "", kind: "free" },
+  ],
+  totalTokens: 207_900,
+  maxTokens: 400_000,
+  rawMaxTokens: 400_000,
+  model: "fake",
+  memoryFiles: [{ path: "D:/ws/AGENTS.md", type: "Project", tokens: 5600 }, { path: "D:/ws/CLAUDE.md", type: "Project", tokens: 3000 }],
+  mcpTools: [{ name: "open", serverName: "browser", tokens: 106_700, isLoaded: false }],
+  agents: [],
 };
 
 export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
@@ -288,15 +310,36 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     setPermissionMode: async () => {},
     setModel: async () => {},
     applyFlagSettings: async () => {},
-    getContextUsage: async () => ({}),
+    getContextUsage: async () => FAKE_CONTEXT,
     supportedModels: async () => [{ value: "fake", displayName: "Fake", description: "Scripted test model" }],
   }) as unknown as Query;
 };
 
-/** Core overrides for SILENCE_E2E_FAKE_AI=1: fake Claude, and no reads or writes of real Claude sessions. */
+/** A second AI for chats that change AI (T-343): "Fake Codex reply." to everything, and a total for its context as Codex gives it. */
+const fakeCodex: Backend = {
+  info: { id: "codex", version: "fake", capabilities: { interrupt: true, resume: true, fork: false, setMode: true, setModel: true, partialText: true, cost: "none", quotaEvents: false, decide: "callback", images: false, externalSessions: false, planTool: false } },
+  start: async (start, hooks) => {
+    hooks.emit({ type: "ready", backendSessionId: start.resume?.backendSessionId ?? "fake-codex", model: "fake-codex", tools: [], backendVersion: "fake", auth: { source: "codex" } });
+    return {
+      send: async () => {
+        hooks.emit({ type: "text.delta", text: "Fake Codex reply." });
+        hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text: "Fake Codex reply." }], messageId: "m" });
+        hooks.emit({ type: "context", used: 15_400, window: 258_400, input: 11_200, model: "fake-codex" });
+        hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+      },
+      interrupt: async () => {},
+      setMode: async () => {},
+      setModel: async () => {},
+      models: async () => [],
+      close: async () => {},
+    };
+  },
+};
+
+/** Core overrides for SILENCE_E2E_FAKE_AI=1: fake Claude and Codex, and no reads or writes of real Claude sessions. */
 export function fakeAiSessions(): NonNullable<CoreOptions["sessions"]> {
   return {
-    backends: { claude: new ClaudeBackend({ queryFn: fakeClaudeQuery }) },
+    backends: { claude: new ClaudeBackend({ queryFn: fakeClaudeQuery }), codex: fakeCodex },
     listExternal: async () => [],
     sessionInfo: async () => undefined,
     renameBackend: async () => {},

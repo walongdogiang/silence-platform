@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.40";
+export const PROTOCOL_VERSION = "0.1.41";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -111,23 +111,38 @@ export type SessionRenameParams = { session_id: string; title: string };
 export type SessionArchiveParams = { session_id: string; archived?: boolean };
 /** Params of `session.context`. */
 export type SessionContextParams = { session_id: string };
-/** Result of `session.context`: what the next request of the session sends. */
-export type ContextUsage = {
-  /** Measured from the provider when `measured`, otherwise estimated (chars/4). */
-  used: number;
-  /** `context_window` of the model the next turn uses. */
-  window: number;
-  model: string;
-  measured: boolean;
-  parts: {
-    system: number;
-    rules: number;
-    tools: number;
-    mcp_tools: number;
-    summarized: number;
-    conversation: number;
-  };
+/**
+ * One category of a context window. `used` rows add up to `ContextUsage.used`; `free` + `buffer` are the
+ * rest of the window (`buffer`: kept for the CLI's own compaction); `deferred` is not in the window.
+ */
+export type ContextRow = {
+  /** Claude: the row ids of its `/context`. Codex, agy: `base` (their prompt and tools) and `messages`. */
+  id: string;
+  kind: "used" | "buffer" | "free" | "deferred";
+  tokens: number;
+  /** Worked out by the core: the CLI reports only its total. */
+  approx?: true;
+  /** What the row is made of (Claude's memory files, MCP tools, agents), largest first. */
+  items?: Array<{ name: string; tokens: number }>;
 };
+/** How full the session of one AI in the chat is, as that AI reported it. */
+export type ContextUsage = {
+  cli: string;
+  /** The AI the chat is with now. */
+  current: boolean;
+  /** Turn it was measured in (0 = not measured). */
+  turn: number;
+  used: number;
+  window: number;
+  /** Model it was measured with. */
+  model: string;
+  /** false: no number yet; `used` and `window` are 0. */
+  measured: boolean;
+  /** Empty when only the total is known. */
+  rows: ContextRow[];
+};
+/** Result of `session.context` (0.1.41, T-343): each AI that has a number, and always the chat's own, first. */
+export type SessionContextResult = { ais: ContextUsage[] };
 /** Answer style appended to the system prompt; `default` (or absent) adds nothing. */
 export type ResponseStyle = "default" | "concise" | "explanatory";
 /** Params of `session.create`. */

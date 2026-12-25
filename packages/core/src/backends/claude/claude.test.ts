@@ -26,7 +26,22 @@ const CTX = {
   maxTokens: 167000,
   rawMaxTokens: 200000,
   model: "claude-sonnet-5-5",
+  memoryFiles: [{ path: "D:/ws/AGENTS.md", type: "Project", tokens: 300 }, { path: "D:/ws/CLAUDE.md", type: "Project", tokens: 500 }],
+  mcpTools: [{ name: "open", serverName: "browser", tokens: 500, isLoaded: true }, { name: "find", serverName: "docs", tokens: 700, isLoaded: false }],
+  agents: [],
 } as never;
+/** The rows made of `CTX`: the CLI's own ids, and what a row is made of, largest first. */
+const ROWS = [
+  { id: "system_prompt", kind: "used", tokens: 3000 },
+  { id: "system_tools", kind: "used", tokens: 12000 },
+  { id: "mcp_tools", kind: "used", tokens: 500, items: [{ name: "browser: open", tokens: 500 }] },
+  { id: "memory_files", kind: "used", tokens: 800, items: [{ name: "D:/ws/CLAUDE.md", tokens: 500 }, { name: "D:/ws/AGENTS.md", tokens: 300 }] },
+  { id: "skills", kind: "used", tokens: 200 },
+  { id: "messages", kind: "used", tokens: 4000 },
+  { id: "system_tools_deferred", kind: "deferred", tokens: 9000 },
+  { id: "autocompact_buffer", kind: "buffer", tokens: 33000 },
+  { id: "free_space", kind: "free", tokens: 100000 },
+];
 
 function fakeQuery(script: Script) {
   const calls = { interrupt: 0, close: 0, modes: [] as string[], rewound: [] as string[], ctx: [] as string[], picks: [] as unknown[] };
@@ -618,7 +633,7 @@ describe("ClaudeBackend repo config", () => {
     expect(fq.options().settingSources).toEqual(["user"]);
   });
 
-  it("maps /context (summary detail) to the context box numbers", async () => {
+  it("maps /context (summary detail) to the rows of the context box", async () => {
     const fq = fakeQuery(async function* ({ input }) {
       await input.next();
       yield init;
@@ -629,7 +644,7 @@ describe("ClaudeBackend repo config", () => {
       used: 20500,
       window: 200000,
       model: "claude-sonnet-5-5",
-      parts: { system: 3200, rules: 800, tools: 12000, mcp_tools: 500, summarized: 0, conversation: 4000 },
+      rows: ROWS,
     });
     expect(fq.calls.ctx).toEqual(["summary"]);
   });

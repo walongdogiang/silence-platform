@@ -149,20 +149,24 @@ export type ErrorInfo = {
 };
 
 
-/** Copy of `ContextUsage` in packages/protocol — result of `session.context`. */
+/** Copy of `ContextRow` in packages/protocol, which says what each field means. */
+export type ContextRow = {
+  id: string;
+  kind: "used" | "buffer" | "free" | "deferred";
+  tokens: number;
+  approx?: true;
+  items?: Array<{ name: string; tokens: number }>;
+};
+/** Copy of `ContextUsage` in packages/protocol: one AI of the chat; `session.context` gives `{ ais }`. */
 export type ContextUsage = {
+  cli: string;
+  current: boolean;
+  turn: number;
   used: number;
   window: number;
   model: string;
   measured: boolean;
-  parts: {
-    system: number;
-    rules: number;
-    tools: number;
-    mcp_tools: number;
-    summarized: number;
-    conversation: number;
-  };
+  rows: ContextRow[];
 };
 
 /** The AI that takes a turn (`session.prompt` `cli`, T-103.5; copy of `@silence/protocol` `CliId`). */

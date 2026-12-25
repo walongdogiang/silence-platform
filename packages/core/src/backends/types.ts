@@ -180,6 +180,11 @@ export type BackendEvent =
   | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string }
   /** The CLI cannot reach its API, or it is overloaded, and tries again (Claude, T-306); `null` = that is over. */
   | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
+  /**
+   * What the last model call of the session took of its context window (Codex, agy; T-343). `input` = tokens
+   * sent with that call, when the CLI says so.
+   */
+  | { type: "context"; used: number; window: number; input?: number; model: string }
   | { type: "compacted"; trigger: "auto" | "manual"; preTokens: number }
   | { type: "subagent"; callId: string; state: "start" | "end"; summary?: string }
   /** The CLI's own history was repaired before resuming it (T-172): blocks the API would reject. */
@@ -198,11 +203,20 @@ export interface BackendHooks {
   emit(event: BackendEvent): void;
 }
 
+/** One category of a context window; copy of `ContextRow` in packages/protocol, which says what each field means. */
+export interface ContextRow {
+  id: string;
+  kind: "used" | "buffer" | "free" | "deferred";
+  tokens: number;
+  approx?: true;
+  items?: Array<{ name: string; tokens: number }>;
+}
+
 export interface ContextSnapshot {
   used: number;
   window: number;
   model: string;
-  parts: { system: number; rules: number; tools: number; mcp_tools: number; summarized: number; conversation: number };
+  rows: ContextRow[];
 }
 
 export interface BackendModel {
@@ -229,7 +243,7 @@ export interface SessionHandle {
    * the session (T-103.11). Codex: `thread/revert`. Files are not touched: the core rewinds code itself.
    */
   revertTo?(beforeTurnRef: string): Promise<void>;
-  /** What the next request fills of the context window (Claude: `Query.getContextUsage`, like `/context`). */
+  /** What fills the context window now, asked from the CLI (Claude: `Query.getContextUsage`, like `/context`). Others emit `context`. */
   contextUsage?(): Promise<ContextSnapshot>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
   models?(): Promise<BackendModel[]>;

@@ -740,8 +740,9 @@ export function App() {
   const threadTitleRef = useRef("");
   threadTitleRef.current = threads.find((x) => x.id === activeThreadId)?.title ?? "";
   const spend = spendByThread[activeThreadId] ?? EMPTY_SPEND;
-  /** Context của session hiện tại (`session.context`). */
-  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
+  /** How full each AI of the open chat is (`session.context`, T-343); `contextTick` asks again. */
+  const [contextUsage, setContextUsage] = useState<ContextUsage[]>([]);
+  const [contextTick, setContextTick] = useState(0);
 
   // Is the TS core running? Main answers locally (`core.status`); an old main without it means no.
   useEffect(() => {
@@ -838,26 +839,28 @@ export function App() {
     if (open) setModeState(open.mode);
   }, [restoredModes, sessionId]);
 
-  // Làm mới khi đổi session / mode / model và khi lượt kết thúc (busy → false).
   useEffect(() => {
-    if (!sessionId || busy || !window.silence) {
-      if (!sessionId) setContextUsage(null);
-      return;
-    }
+    setContextUsage([]);
+  }, [sessionId]);
+
+  // Asked again when the session, mode, model or AI changes, when a turn ends, and on `contextTick` (also mid-turn).
+  const contextAsked = useRef(0);
+  useEffect(() => {
+    if (!sessionId || !window.silence || (busy && contextAsked.current === contextTick)) return;
+    contextAsked.current = contextTick;
     let stale = false;
     window.silence
       .rpc("session.context", { session_id: sessionId })
       .then((r) => {
-        if (!stale) setContextUsage(r as ContextUsage);
+        if (!stale) setContextUsage((r as { ais?: ContextUsage[] }).ais ?? []);
       })
       .catch(() => {
-        // Lõi khởi động lại → session cũ không còn; session mới được tạo ở lượt gửi kế tiếp.
-        if (!stale) setContextUsage(null);
+        if (!stale) setContextUsage([]);
       });
     return () => {
       stale = true;
     };
-  }, [sessionId, busy, mode, model]);
+  }, [sessionId, busy, mode, model, activeCli, contextTick]);
 
   useEffect(() => {
     applyAppearance(appearance);
@@ -1710,7 +1713,9 @@ export function App() {
     if (!sessionId || cut.keep_user_turns === undefined) return {};
     try {
       const code = files?.length ? { code: true, files } : {};
-      return (await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, ...code })) as RewindResult;
+      const done = (await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, ...code })) as RewindResult;
+      setContextTick((n) => n + 1);
+      return done;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (/unknown session/i.test(message)) return {};
@@ -2651,6 +2656,7 @@ export function App() {
       onStop={() => void stop()}
       disabled={!sessionId || busyElsewhere}
       context={contextUsage}
+      onContextOpen={() => setContextTick((n) => n + 1)}
       chatId={activeThreadId}
       spend={spend}
     />

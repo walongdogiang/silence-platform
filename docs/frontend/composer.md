@@ -7,6 +7,7 @@ code:
   - apps/studio/src/renderer/modes.ts
   - apps/studio/src/renderer/models.ts
   - apps/studio/src/renderer/contextUsage.ts
+  - apps/studio/src/renderer/components/ContextPanel.tsx
   - apps/studio/src/renderer/pastedImages.ts
   - apps/studio/src/renderer/imageStore.ts
   - apps/studio/src/renderer/components/ImageLightbox.tsx
@@ -93,14 +94,14 @@ Menu model là của **AI đang chọn trong chat** (T-132): Claude, Codex hay a
 
 Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge context nằm cuối phải hàng cài đặt dưới ô.
 
-- **Vòng gauge** = Show context usage, **không** phải Image. Tooltip CSS (không native Windows): `Context · 6.2K / 1M (1%)`.
-- **Context của một đoạn chat** = những gì model nhận ở request kế tiếp của session đó. Lấy từ `session.context` (`{ session_id }`).
-  - Các phần (`backends/claude/context.ts::toContextSnapshot`, từ `/context` của Claude): System (system prompt, chỉ dẫn MCP, skill, agent, mọi hàng khác) · Rules (file bộ nhớ: CLAUDE.md…) · Tools (công cụ có sẵn của Claude) · MCP tools · Summarized (luôn 0: lõi không đọc riêng được phần tóm tắt) · Conversation (tin nhắn).
-  - Mẫu số = cửa sổ context mà Claude báo trong `session.context`. Không hard-code 256K.
-  - Luôn là số đo của Claude (`session.context` → `getContextUsage`); chỉ Claude có (`SessionHandle.contextUsage` tuỳ chọn). Chưa có lượt nào trong phiên (`turn = 0`, chưa có session CLI), hoặc CLI không đo được → lõi trả rỗng (`window` 0, `measured: false`) và gauge trống, không ước lượng.
-  - Màu: thường < 70% · `--warning` ≥ 70% (`COMPACT_AT` ở `contextUsage.ts`: mốc của UI từ thời Engine tự tóm tắt ở 70%; Claude tự tóm tắt theo ngưỡng riêng của nó, chưa đối chiếu) · `--error` ≥ 90%.
-  - Làm mới khi đổi session/thread, mode, model và khi lượt kết thúc. Lỗi (session không còn sau khi lõi khởi động lại) → gauge trống đến lượt gửi kế tiếp.
-- Panel usage: tổng `used / window`, thanh màu theo phần, chỉ liệt kê phần > 0, dòng ghi chú "Measured on the last turn" / "Estimate".
+- **Vòng gauge** = Show context usage, **không** phải Image. Theo AI sẽ nhận tin kế tiếp (AI đang chọn trong menu), kể cả khi AI đó chưa có lượt nào. Tooltip CSS (không native Windows): `Claude context · 6.2K / 1M (1%)`; chưa có số: `Codex context · no number yet`, không ghi 0%.
+- **Context** = những gì phiên của một AI đang giữ trong cửa sổ của nó. Mỗi AI trong chat có phiên riêng nên có số riêng (T-343); **không cộng tổng** (nội dung chung nằm ở mọi phiên). Lấy từ `session.context` (`{ session_id }` → `{ ais }`, AI giữ chat đứng đầu); chat chưa mở lại trong lõi vẫn có số đã lưu.
+  - Số luôn do CLI báo: Claude qua `getContextUsage`; Codex, agy báo sau mỗi lần gọi model (sự kiện `context` của adapter). Không ước lượng khi chưa có số, không hard-code cửa sổ.
+  - Nhóm (`rows`): Claude đúng các hàng của `/context`, hàng có danh sách (file bộ nhớ, công cụ MCP, agent) bấm mở được. Codex, agy chỉ báo tổng, nên lõi tách hai phần có dấu `~`: prompt và công cụ của AI (đo ở lần gọi đầu của phiên, trừ ước lượng tin đầu) và tin nhắn (phần còn lại); phiên bắt đầu trước T-343 thì chỉ có tổng. Cách tính: `packages/core/src/sessions/contextMeter.ts`.
+  - Lưu: bản ghi `context` trong `chat.jsonl` sau mỗi lượt; phiên của AI đó đổi (`link` mới hoặc rỗng) thì số cũ bỏ.
+  - Màu: thường < 70% · `--warning` ≥ 70% · `--error` ≥ 90%, tính trên cửa sổ trừ phần AI chừa để tự tóm tắt (hàng `buffer`).
+  - Làm mới khi đổi chat, mode, model, AI, khi lượt kết thúc, sau rewind và khi mở bảng (cả giữa lượt).
+- **Bảng** (`ContextPanel.tsx`): mỗi AI đã có số một khối, AI đang chọn đứng đầu và mở sẵn, khối khác bấm để mở (kèm "as of turn n"). Khối: % · `used / window` · thanh màu · hàng theo cỡ, rồi phần chừa để tóm tắt và chỗ trống · hàng "Loaded only when needed" (không tính). Ghi chú cuối khối: Claude còn bao nhiêu tới lúc tự tóm tắt; Codex, agy: chỉ báo tổng.
 - Enter xóa ô **ngay**. Nút gửi disable nếu chưa session/busy.
 - Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Stop"`) → `session.abort`; lõi ngắt CLI (`interrupt()`) và phát `done` (stop `interrupted`) thì tắt busy.
 
