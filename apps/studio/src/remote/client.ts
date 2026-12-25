@@ -1,6 +1,7 @@
 // JSON-RPC 2.0 over the core's WebSocket (T-014 channel), for the phone app (T-015.2). Reconnects with a
 // backoff; the page asks again when it becomes visible (a phone that slept loses its socket). A socket that died without a
-// word is found out by asking (`core.ping`) while a call waits, and when the page wakes (T-280.7).
+// word is found out by asking (`core.ping`) while a call waits, and when the page wakes (T-280.7). A page nobody looks at
+// lets go of the line and stops trying (T-349): notices come without it.
 
 export type ConnState = "connecting" | "open" | "closed" | "unauthorized";
 
@@ -28,6 +29,10 @@ export const ASK_MS = 10_000;
  * waits behind a long history, and giving up each time would never let that through.
  */
 export const PONG_MS = [5_000, 20_000, 60_000];
+/** Out of sight this long: the line is closed. Long enough to look something up in another app. */
+export const REST_MS = 30_000;
+/** Without a line: go on trying this long, so that an order that got lost is still sent again (`RESEND_MS` of drafts.ts). */
+export const REST_LOST_MS = 2 * 60_000;
 const BACKOFF_MS = [1000, 2000, 5000, 10000];
 
 export interface ClientDeps {
@@ -51,6 +56,9 @@ export class RemoteClient {
   /** The answer to `core.ping` must come before this runs. */
   private late: ReturnType<typeof setTimeout> | null = null;
   private silent = 0;
+  /** Out of sight since; `null` = the page is looked at. */
+  private hiddenAt: number | null = null;
+  private resting: ReturnType<typeof setTimeout> | null = null;
   state: ConnState = "closed";
 
   constructor(private readonly d: ClientDeps) {}
@@ -94,8 +102,47 @@ export class RemoteClient {
 
   /** The page is on screen again, or the network is back: connect, or make sure that the socket still leads somewhere. */
   wake(): void {
+    this.hiddenAt = null;
+    if (this.resting) clearTimeout(this.resting);
+    this.resting = null;
     this.connect();
     this.ask();
+  }
+
+  /** The user does not wait: a try that hangs (a computer that is off answers nothing) makes way for a new one. */
+  now(): void {
+    if (this.ws?.readyState === 0) this.drop(this.ws);
+    else this.connect();
+  }
+
+  /** The page is out of sight: let go of the line soon, but never under a call that waits. `wake` ends it. */
+  hide(): void {
+    if (this.stopped || this.hiddenAt !== null) return;
+    this.hiddenAt = Date.now();
+    const look = (): void => {
+      const open = this.ws?.readyState === 1;
+      if (this.pending.size || (!open && Date.now() - this.hiddenAt! < REST_LOST_MS)) {
+        this.resting = setTimeout(look, 5_000);
+        return;
+      }
+      this.resting = null;
+      this.rest();
+    };
+    this.resting = setTimeout(look, REST_MS);
+  }
+
+  private rest(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      ws.onopen = ws.onmessage = ws.onclose = null;
+      ws.close();
+    }
+    this.giveUp();
+    this.retry = 0;
+    if (this.state !== "unauthorized") this.set("closed");
   }
 
   private ask(): void {
@@ -145,6 +192,7 @@ export class RemoteClient {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.watching) clearTimeout(this.watching);
+    if (this.resting) clearTimeout(this.resting);
     this.ws?.close();
     this.set("closed");
   }
@@ -177,7 +225,7 @@ export class RemoteClient {
   private async checkRefused(): Promise<void> {
     // Only the core's own no ends it: a bad line must never cost the phone its key.
     const may = await this.d.mayConnect().catch(() => true);
-    if (this.ws || this.stopped) return; // the page woke meanwhile and connects anew: that one says how things are
+    if (this.ws || this.stopped || (this.hiddenAt !== null && !this.resting)) return; // it rests, or the page woke meanwhile and connects anew: that one says how things are
     if (!may) return this.set("unauthorized");
     this.later();
   }

@@ -67,7 +67,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 - Tiến trình lõi thoát ngoài ý muốn → main báo ngay (`core_state`). Mọi lượt đang chạy kết thúc bằng thẻ lỗi **The core stopped during this turn. Send again to continue.** (prompt trả về ô nhập như lỗi thường); mọi thẻ duyệt / câu hỏi biến mất (thuộc lõi đã chết).
 - Dải `CoreBanner` ngay trên ô nhập (khổ như `QuotaBar`, icon đỏ, cả khi chưa mở chat):
   - Lõi đang tự khởi động lại (sau 1 s, tối đa 3 lần trong 10 phút): **The core stopped unexpectedly (exit code N). Restarting…**, không nút.
-  - Hết lượt tự thử, hoặc lõi chưa từng lên: **The core stopped (exit code N). Chats, files and settings need it.** / **The core is not running. Chats, files and settings need it (see Output).**, nút **Restart core** (mờ, chữ **Restarting…** khi đang chạy).
+  - Hết lượt thử nhanh, hoặc lõi chưa từng lên (vẫn tự thử lại sau 1 phút, 5 phút rồi mỗi 15 phút, T-349; lõi chạy được 10 phút thì đếm lại từ đầu): **The core stopped (exit code N). Chats, files and settings need it.** / **The core is not running. Chats, files and settings need it (see Output).**, nút **Restart core** (mờ, chữ **Restarting…** khi đang chạy).
 - Lõi lên lại → dải biến mất; model, giới hạn lượt, lịch sử ngoài nạp lại theo `coreOn`. Gửi tiếp vào chat cũ thì chat được mở lại (`reopen_session_id`). Lệnh bấm lúc lõi đang khởi động lại thì chờ, không báo lỗi.
 
 ## Model và Effort

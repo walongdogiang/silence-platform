@@ -110,9 +110,12 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
       </header>
       <main className="page home">
         {conn !== "open" && (
-          <p className="muted" role="status">
-            {conn === "connecting" && !lastSeen ? t("conn.trying") : lastSeen ? t("conn.noneSince", { time: clock(lastSeen) }) : t("conn.noneHome")}
-          </p>
+          <div className="unreached">
+            <p className="muted" role="status">
+              {conn === "connecting" && !lastSeen ? t("conn.trying") : lastSeen ? t("conn.noneSince", { time: clock(lastSeen) }) : t("conn.noneHome")}
+            </p>
+            <ConnectNow client={client} conn={conn} />
+          </div>
         )}
         {needs.length > 0 ? (
           <Needs needs={needs} on={on} mayWrite={mayWrite} mayApprove={mayApprove} open={open} decide={async (n, decision) => {
@@ -161,6 +164,22 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
         </button>
       </NewChat>
     </>
+  );
+}
+
+/** Do not wait for the next try (T-349). There once a try has failed, and until one works, so that it does not come and go. */
+export function ConnectNow({ client, conn }: { client: RemoteClient; conn: ConnState }) {
+  const [failed, setFailed] = useState(false);
+  const before = useRef(conn);
+  useEffect(() => {
+    if (before.current === "connecting" && conn === "closed") setFailed(true);
+    before.current = conn;
+  }, [conn]);
+  if (!failed) return null;
+  return (
+    <button type="button" className="again" onClick={() => client.now()}>
+      {t("conn.now")}
+    </button>
   );
 }
 

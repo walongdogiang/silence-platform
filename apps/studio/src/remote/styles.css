@@ -327,6 +327,10 @@ header {
 .connecting .led {
   background: var(--wait);
 }
+button.again {
+  display: block;
+  margin-top: 8px;
+}
 .banner {
   padding: 6px 20px;
   font-size: 14px;

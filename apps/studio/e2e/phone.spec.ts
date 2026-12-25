@@ -524,6 +524,8 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await rpc(studio.win, "remote.set", { enabled: false });
     await expect(page.getByText(/Not connected\. Retrying… Last seen at \d\d:\d\d/)).toBeVisible();
+    // Between two tries, for who does not want to wait (T-349).
+    await expect(page.getByRole("button", { name: "Connect now" })).toBeVisible();
     await expect(page.getByText("Offline")).toBeVisible();
     await expect(page.getByRole("button", { name: "New chat" })).toBeDisabled();
     await look("offline");
@@ -562,7 +564,10 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     await box.fill("from the phone");
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText("Fake reply: from the phone")).toBeVisible();
-    const ran = users().find((u) => u.text === "from the phone")!;
+    // The log is written behind the reply: a busy disk is later than the screen.
+    const sent = () => users().find((u) => u.text === "from the phone");
+    await expect.poll(sent).toBeTruthy();
+    const ran = sent()!;
     expect(ran.model).toBeTruthy();
     expect(shown.toLowerCase()).toBe(`next turn: claude · ${ran.model} · ${ran.effort}`.toLowerCase());
     await expect(line).toHaveText(/^Next turn: Claude · /);
@@ -695,6 +700,28 @@ for (const lang of ["en", "vi"] as const)
       await look(`${lang}-vpn`);
     });
   });
+
+test("a phone app nobody looks at lets go of the connection, and has it again once it is looked at (T-349)", async () => {
+  test.setTimeout(150_000); // half a minute of it is the wait itself
+  await withStudio(async (studio) => {
+    const { page } = await openPhone(studio, PORT);
+    const there = async () => (await rpc<{ connected?: boolean }>(studio.win, "remote.status")).connected === true;
+    const show = (state: "visible" | "hidden") =>
+      page.evaluate((s) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    expect(await there()).toBe(true);
+    await show("hidden");
+    await expect.poll(there, { timeout: 45_000 }).toBe(false);
+    // It does not come back by itself.
+    await new Promise((r) => setTimeout(r, 3_000));
+    expect(await there()).toBe(false);
+    await show("visible");
+    await expect(page.getByLabel("Connection: open")).toBeVisible();
+    expect(await there()).toBe(true);
+  });
+});
 
 test("the logo that cannot be loaded leaves its place empty (T-309)", async ({}, info) => {
   await withStudio(async (studio) => {

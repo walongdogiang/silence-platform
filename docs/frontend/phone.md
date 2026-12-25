@@ -65,6 +65,13 @@ Cho phép HTTPS thì **tên máy nằm trong sổ chứng chỉ công khai**; t�
 - Bật tắt nhanh thì chỉ lần cuối có hiệu lực (`NetKeeper`); công tắc không phải chờ Tailscale.
 - **Chỉ Studio thật của user được đụng** (`host/utility.ts`): AI thật, thư mục dữ liệu mặc định, cổng 47615, không có `SILENCE_TAILSCALE=off`. Còn lại thì không có phần Tailscale, địa chỉ là `http://127.0.0.1:<cổng>`. E2e dùng bản giả đọc kịch bản từ file `SILENCE_E2E_TAILSCALE`.
 
+## Máy luôn liên lạc được (T-349)
+
+- **Không tự ngủ** khi Remote control bật và máy đang cắm sạc; màn hình vẫn tắt được. Dùng pin thì ngủ theo cài đặt của Windows. Không chặn được: gập máy (nếu Windows đặt gập là ngủ), nút Sleep.
+- **Máy khởi động lại:** bật Settings → General → **Start with Windows** ([layout.md](layout.md)). Vẫn phải có người đăng nhập Windows: AI chạy bằng tài khoản của user.
+- **Lõi sập** thì tự lên lại, không bao giờ thôi thử ([composer.md](composer.md) → Lõi dừng). **Cổng 47615 bận** thì thử lại mỗi 30 giây.
+- **App điện thoại chỉ giữ kết nối khi đang được xem.** Ẩn 30 giây thì ngắt và thôi thử nối; còn lệnh đang chờ trả lời thì đợi xong mới ngắt; đang mất kết nối thì thử tiếp 2 phút (thời gian tự gửi lại). Mở lại app là nối ngay. Một lần thử hỏng thì có nút **Connect now** tới khi nối được; bấm là bỏ lần thử đang treo và thử lại ngay. Thông báo đẩy không cần kết nối này.
+
 ## Ghép
 
 - **Khoá do điện thoại tự sinh** (`pairing.ts`), lõi giữ hash trong `remote.json`. Điện thoại gửi `POST /pair { key, ask: true, device }`, hỏi lại mỗi 1,5 giây tới khi có câu trả lời; hai màn hình hiện cùng một số.
