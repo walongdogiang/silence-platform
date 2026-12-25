@@ -32,6 +32,15 @@ describe("ContextPanel", () => {
     expect(out).not.toContain("70%");
   });
 
+  it("offers Compact only for the AI that holds the chat, and says why it cannot be used now (T-344)", () => {
+    const show = (ais: ContextUsage[], cli: CliId, more: object = {}) => renderToStaticMarkup(<ContextPanel ais={ais} cli={cli} clis={CLIS} onCompact={async () => undefined} {...more} />);
+    expect(show([claude, codex], "claude")).toMatch(/<button type="button" class="btn-light">Compact</);
+    expect(show([claude, codex], "codex")).not.toContain("Compact");
+    expect(show([claude], "claude", { busy: true })).toMatch(/disabled="">Compact<[\s\S]*Wait until Claude has answered/);
+    expect(show([claude], "claude", { busy: true, compacting: true })).toMatch(/disabled="">Compacting…</);
+    expect(show([{ ...claude, can_compact: false }], "claude")).toMatch(/disabled="">Compact<[\s\S]*Use Summarize/);
+  });
+
   it("marks what 5ilence worked out", () => {
     const out = text([claude, codex], "codex");
     expect(out.indexOf("Codex")).toBeLessThan(out.indexOf("Claude"));

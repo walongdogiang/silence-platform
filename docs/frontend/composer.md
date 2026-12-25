@@ -102,6 +102,9 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
   - Màu: thường < 70% · `--warning` ≥ 70% · `--error` ≥ 90%, tính trên cửa sổ trừ phần AI chừa để tự tóm tắt (hàng `buffer`).
   - Làm mới khi đổi chat, mode, model, AI, khi lượt kết thúc, sau rewind và khi mở bảng (cả giữa lượt).
 - **Bảng** (`ContextPanel.tsx`): mỗi AI đã có số một khối, AI đang chọn đứng đầu và mở sẵn, khối khác bấm để mở (kèm "as of turn n"). Khối: % · `used / window` · thanh màu · hàng theo cỡ, rồi phần chừa để tóm tắt và chỗ trống · hàng "Loaded only when needed" (không tính). Ghi chú cuối khối: Claude còn bao nhiêu tới lúc tự tóm tắt; Codex, agy: chỉ báo tổng.
+- **Nén phiên** (T-344): nút "Compact" cuối khối của AI đang giữ chat, khi AI đó đã có số. AI tự nén phiên của nó (`session.compact`); tin nhắn trong chat và phiên của AI khác giữ nguyên, chat không có lượt mới. Đang nén: chat bận, nút ghi "Compacting…" (bảng đóng thì một dòng trên ô nhập), nút Dừng dùng được. Đang chạy lượt hoặc AI không nén được (`can_compact: false`): nút mờ kèm lý do, trường hợp sau chỉ sang Summarize. Xong hay dừng: báo cạnh nút; hỏng: hộp báo lỗi như Summarize. Không dùng dòng hệ thống trong chat: nó bị gấp vào chi tiết của lượt trước.
+  - Số sau khi nén: Claude, Codex có ngay; agy "no number yet" tới lượt kế.
+  - Tua lại hoặc fork từ một tin sau khi đã nén: AI mở phiên mới và nhận lại các lượt còn giữ, như chat nhiều AI.
 - Enter xóa ô **ngay**. Nút gửi disable nếu chưa session/busy.
 - Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Stop"`) → `session.abort`; lõi ngắt CLI (`interrupt()`) và phát `done` (stop `interrupted`) thì tắt busy.
 

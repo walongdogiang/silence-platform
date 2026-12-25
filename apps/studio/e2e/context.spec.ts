@@ -42,3 +42,30 @@ test("the panel shows what fills Claude's context, an AI without a number says s
   await expect(win.getByText("Fake Codex reply.", { exact: true })).toBeVisible();
   await expect(ring).toHaveAttribute("data-tip", "Codex context · 15K / 258K (6%)");
 });
+
+test("Compact: Claude's memory gets smaller, the messages stay, and Stop leaves the chat usable (T-344)", async ({ studio }) => {
+  const { win } = studio;
+  const ring = win.getByRole("button", { name: "Show context usage" });
+  const panel = win.locator(".ctx-report");
+  await studio.send("hello");
+  await expect(ring).toHaveAttribute("data-tip", "Claude context · 208K / 400K (52%)");
+
+  await ring.click();
+  await win.screenshot({ path: test.info().outputPath("compact-ready.png") });
+  await panel.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Compacting…" })).toBeDisabled();
+  await win.screenshot({ path: test.info().outputPath("compact-running.png") });
+  await win.getByRole("button", { name: "Stop" }).click();
+  await expect(win.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await expect(ring).toHaveAttribute("data-tip", "Claude context · 208K / 400K (52%)");
+
+  if (!(await panel.isVisible())) await ring.click();
+  await panel.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(win.getByText("Claude compacted its memory of this chat. The messages here stay.")).toBeVisible();
+  await expect(ring).toHaveAttribute("data-tip", "Claude context · 38K / 400K (9%)");
+  await expect(win.getByText("Fake reply: hello", { exact: true })).toBeVisible();
+  await win.screenshot({ path: test.info().outputPath("compact-done.png") });
+  await win.keyboard.press("Escape");
+  await studio.send("again");
+  await expect(win.getByText("Fake reply: again", { exact: true })).toBeVisible();
+});

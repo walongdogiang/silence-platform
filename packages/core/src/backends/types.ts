@@ -254,6 +254,13 @@ export interface SessionHandle {
    * the session (T-103.11). Codex: `thread/revert`. Files are not touched: the core rewinds code itself.
    */
   revertTo?(beforeTurnRef: string): Promise<void>;
+  /**
+   * Start the CLI's own compaction of this session (T-344). It reports `compacted` once that worked, then `turn.end`
+   * (also without `compacted`: it did not work); what it says meanwhile is not part of the chat.
+   */
+  compact?(): Promise<void>;
+  /** Why `compact` cannot be used in this session; missing or `undefined` = it can. */
+  cannotCompact?(): string | undefined;
   /** What fills the context window now, asked from the CLI (Claude: `Query.getContextUsage`, like `/context`). Others emit `context`. */
   contextUsage?(): Promise<ContextSnapshot>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */

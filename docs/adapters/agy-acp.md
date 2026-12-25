@@ -98,6 +98,7 @@ Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBacke
 | `tool_call` / `tool_call_update` lần đầu | `tool.start` (tên trung lập như bảng trên) |
 | `tool_call_update` `completed` / `failed` | `tool.end` (`output` từ `content` hoặc `rawOutput`, `files` cho sửa file; `fetch`/`search_web`/`call_mcp_tool` không phải của lõi/khác: `untrusted`, `toolMap.ts::isUntrusted`) |
 | `usage_update` `used`/`size` | `context` (T-343), sau mỗi lần gọi model; `used: 0` lúc mở phiên thì bỏ. `_meta.antigravity.turnUsage` cộng dồn trong lượt, nên `input` chỉ đúng ở lần gọi đầu |
+| `available_commands_update` | lệnh của phiên; có `compact` thì nén được: `SessionHandle.compact` gửi prompt `/compact`, `end_turn` → `compacted`, tin kế gửi lại chỉ dẫn 5ilence (T-344). Agent riêng của lõi (`limited.ts`) không có lệnh này |
 | Kết quả `session/prompt` `usage` | gộp qua các prompt gửi lý do, phát một `usage` (`usdKind: "none"`) cuối lượt |
 | `stopReason` | `end_turn` → `completed`, `cancelled` → `interrupted`, `max_tokens`/`max_turn_requests` → `max_turns`, khác → `error` |
 | `session/prompt` lỗi | `error` (quota → `quota_exhausted` + `turn.end quota`; đăng nhập → `auth_required`) |

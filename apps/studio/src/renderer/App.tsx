@@ -544,8 +544,10 @@ export function App() {
   const resyncRef = useRef<() => void>(() => undefined);
   /** Chat whose history is being summarized (`session.summarize`, T-103.13): busy like a running turn. */
   const [summarizing, setSummarizing] = useState<string | null>(null);
+  /** Chats whose AI compacts its session (`session.compact`, T-344): busy as well. */
+  const [compacting, setCompacting] = useState<string[]>([]);
   /** The open chat is running a turn (or a summary); `anyBusy` = some chat is. */
-  const busy = Boolean(runs[sessionId]) || summarizing === sessionId;
+  const busy = Boolean(runs[sessionId]) || summarizing === sessionId || compacting.includes(sessionId);
   const anyBusy = Object.keys(runs).length > 0;
   const run: RunMeter | null = runs[sessionId] ?? null;
   const perm: Perm | null = perms[sessionId] ?? null;
@@ -1943,6 +1945,43 @@ export function App() {
     }
   }
 
+  /** Context panel → Compact (T-344): the AI that holds the chat compacts its own session; the messages here stay. */
+  async function compactChat(): Promise<string | undefined> {
+    if (busy || !sessionId) return undefined;
+    let sid = sessionId;
+    const ai = CLIS.find((c) => c.id === activeCli)?.name ?? activeCli;
+    const run = () => window.silence.rpc("session.compact", { session_id: sid, cli: activeCli });
+    setCompacting((xs) => [...xs, sid]);
+    try {
+      try {
+        await run();
+      } catch (e) {
+        // A chat of an earlier run is open in the core only after its first message: open it as `send` does.
+        if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
+        const old = sid;
+        const opened = await createLiveSession(workspace, { reopen_session_id: old }, pick);
+        if (opened !== old) {
+          if (sessionIdRef.current === old) switchSession(opened);
+          else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: opened } : x)));
+          setCompacting((xs) => xs.map((x) => (x === old ? opened : x)));
+          sid = opened;
+        }
+        await run();
+      }
+      return t("compact.done", { ai });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (/\bstopped$/.test(message)) return t("compact.stopped");
+      const line = t("compact.failed", { ai, message });
+      setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+      window.alert(line);
+      return undefined;
+    } finally {
+      const done = sid;
+      setCompacting((xs) => xs.filter((x) => x !== done));
+    }
+  }
+
   /** "Undo rewind": the files of the last code rewind back as they were before it (`session.rewind_undo`). */
   async function undoRewind() {
     if (busy || !rewound?.undo || rewound.sessionId !== sessionId) return;
@@ -2717,6 +2756,7 @@ export function App() {
       disabled={!sessionId || busyElsewhere}
       context={contextUsage}
       onContextOpen={() => setContextTick((n) => n + 1)}
+      {...(coreOn ? { onCompact: compactChat, compacting: compacting.includes(sessionId) } : {})}
       chatId={activeThreadId}
       spend={spend}
     />

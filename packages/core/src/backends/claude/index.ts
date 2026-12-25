@@ -469,6 +469,11 @@ class ClaudeSession implements SessionHandle {
     this.input.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null } as unknown as SDKUserMessage);
   }
 
+  /** Claude Code's own command, sent like a message. */
+  compact(): Promise<void> {
+    return this.send({ text: "/compact" });
+  }
+
   async interrupt(): Promise<void> {
     this.interrupting = true;
     await this.q.interrupt();

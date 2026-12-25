@@ -38,12 +38,17 @@ export function rowsOf(m: Measured): ContextRow[] {
 /** The last measurement of each CLI that is still about its current session. */
 export function latestContexts(records: ChatRecord[]): Map<string, Measured> {
   const out = new Map<string, Measured>();
+  const bases = new Map<string, number>();
   for (const r of records) {
-    if (r.type === "link") out.delete(r.cli);
+    if (r.type === "link") {
+      out.delete(r.cli);
+      bases.delete(r.cli);
+    } else if (r.type === "compact") out.delete(r.cli);
     else if (r.type === "context") {
       const { turn, used, window, model, rows } = r;
       // A session resumed in a new process does not see its first call again.
-      const base = r.base ?? out.get(r.cli)?.base;
+      const base = r.base ?? bases.get(r.cli);
+      if (base !== undefined) bases.set(r.cli, base);
       out.set(r.cli, { turn, used, window, model, ...(base !== undefined ? { base } : {}), ...(rows ? { rows } : {}) });
     }
   }

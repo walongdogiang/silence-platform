@@ -39,6 +39,7 @@ client (Studio main/renderer, PWA) ──API lõi──► packages/core ──i
   - `session.history` từ xa: che lại cả bản ghi, thêm `permissions` (thẻ quyền đang chờ; client nào cũng có). `session.create` từ xa chỉ trả `session_id`, `reopened`. Lỗi: câu đã che, `data` chỉ còn `code`.
   - `turn_end` trong `chat.jsonl` có `checks: "failed"` khi lần kiểm cuối của lượt không đạt: `outcome` là `failed`.
 - **Context theo từng AI** (0.1.41, T-343): `session.context { session_id }` → `{ ais: ContextUsage[] }`, mỗi AI một mục (`cli`, `current`, `turn`, `used`, `window`, `model`, `measured`, `rows`), AI giữ chat đứng đầu; thay kết quả một AI với `parts`. Cách tính: [composer.md](../frontend/composer.md) → Context.
+- **Nén phiên** (0.1.43, T-344): `session.compact { session_id, cli }` → `{ ok: true }` khi nén xong, chỉ client cục bộ; `cli` phải là AI giữ chat. Từ chối khi đang có lượt, chưa có lượt nào, cấu hình repo đổi mà chưa duyệt, hoặc CLI không có lệnh nén. Trong lúc nén, lời và sự kiện của CLI không vào chat, mọi công cụ bị từ chối. `session.abort`, hết 5 phút hoặc CLI hỏng thì trả lỗi, lượt sau mở lại phiên bằng tiến trình mới. `ContextUsage.can_compact: false` = AI này không nén được.
 - **Duyệt lệnh từ điện thoại** (0.1.40, T-327.4): `session.permission { session_id, request_id, decision: "allow_once" | "deny" }`, giá trị khác bị từ chối, trường khác bị bỏ. `PhonePermission.input` là lời của lõi, giống nhau ở mọi CLI; có `computer` thì chỉ Studio duyệt được. Lỗi `approve_off`, `card_computer`; `{ ok: false }` là thẻ không còn. `core.info` từ xa có thêm `approve`. Mỗi lời trả lời có audit `remote`. `risk.code` (0.1.41, T-327.3): mã rủi ro đầu tiên, để điện thoại hiện tiêu đề tiếng Anh.
 - **Tạo và mở lại chat từ điện thoại** (0.1.42, T-327.5; kiểu `PhoneNewChatParams`, `PhoneNewChatResult`, `OpenedChat`):
   - `session.new { project, text, request_id }` (chỉ client từ xa) → `{ session_id, sent, message?, code? }`. Cùng `request_id` là cùng một chat, không gửi tin lần hai. `sent: false`: chat đã có mà tin đầu không chạy, `code` nói vì sao. Từ chối: `not_allowed`, `chats_off`, `folder_gone`, `config_unapproved`, `chat_gone`.
@@ -121,7 +122,7 @@ Lỗi hoặc huỷ khi đang chờ `decide` → adapter coi là `deny` với lý
 | `usage` | `inputTokens`, `outputTokens`, `cacheRead`, `cacheWrite`, `usd`, `usdKind`, `model` | cộng dồn theo lượt |
 | `quota` | `status` (`ok`/`warning`/`exhausted`), `resetsAt?`, `utilization?`, `window?` | ghi event log (`quota`, cho trang Số liệu); gửi client sự kiện `quota { cli, status, resets_at?, utilization?, window? }`, kể cả từ AI phụ (review, `delegate`) (T-103.7) |
 | `context` | `used`, `window`, `input?`, `model` | Codex, agy (T-343): phiên đang giữ bao nhiêu, sau mỗi lần gọi model. Lõi giữ lại, không gửi client; Claude trả qua `SessionHandle.contextUsage` |
-| `compacted` | `trigger`, `preTokens` | |
+| `compacted` | `trigger`, `preTokens` | CLI vừa nén phiên. `SessionHandle.compact` chỉ bắt đầu nén; có sự kiện này trước `turn.end` mới là thành công (T-344) |
 | `retrying` | `retry` = `{ why: "network" / "overloaded", attempt }` hoặc `null` | CLI đang tự thử lại API; `null` = đã hết, luôn tới trước `turn.end` (Claude, T-306). Gửi client sự kiện cùng dạng (0.1.33), không ghi lại |
 | `subagent` | `callId`, `state`, `summary?` | |
 | `mode` | `mode` (`agent`/`plan`) | backend tự đổi chế độ (Claude `EnterPlanMode`; SDK báo `system/status.permissionMode`). Lõi chỉ nhận khi **thu hẹp** (Agent → Plan): đổi `mode` của session và phát `mode_changed`; giữ `ask`; Plan → Agent do backend báo thì bỏ qua (audit `mode_ignored`, gọi lại `setMode("plan")`). Ask và Plan do lõi cưỡng chế ở `decide` (T-103.9), lớp chặn của CLI chỉ là tường thứ hai, không bao giờ lỏng hơn lõi |
@@ -181,6 +182,7 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `assistant` | `turn`, `cli`, `text`, `ref?` (mã tin của CLI) | Mỗi tin trả lời có chữ |
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |
 | `context` | `turn`, `cli`, `used`, `window`, `model`, `base?` (phần của chính CLI, đo ở lần gọi đầu của phiên; Codex, agy), `rows?` (nhóm của Claude, không kèm danh sách) | Sau mỗi lượt, khi CLI báo số (T-343). `link` sau đó của cùng CLI làm số này hết hiệu lực |
+| `compact` | `turn`, `cli` | CLI đã nén phiên của nó theo lệnh user (T-344): số `context` trước đó hết hiệu lực, trừ `base` |
 | `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước); `session: ""` = CLI mất phiên (rewind cắt lượt nó đã nhận, T-103.5) |
 | `dispatch`, `dispatch_end` | như `delegate` | Giao việc và khi xong/hỏng. `dispatch_end` có `ok: false`, `backfilled: true` = việc chết theo lõi, ghi lúc mở lại chat (T-103.12) |
 | `taint` | `turn`, `source` (tên trung lập của công cụ, vd `web_fetch`, `delegate`) | Lần đầu chat nhận nội dung từ ngoài (T-162); còn record thì chat còn taint ([permissions.md](../security/permissions.md) → Taint giữ cho cả chat). Fork chép, rewind hội thoại cắt |

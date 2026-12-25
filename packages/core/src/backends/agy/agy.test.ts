@@ -347,6 +347,38 @@ describe("AgyBackend turn", () => {
     ]);
   });
 
+  it("compact: agy's own command; its instructions go out again with the next message (T-344)", async () => {
+    const t = await open(undefined, { systemAppend: "INTRO" });
+    const texts = () => t.srv.sent("session/prompt").map((m) => ((m.params as Msg).prompt as Array<{ text: string }>)[0]!.text);
+    await t.h.send({ text: "go" });
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.h.cannotCompact!()).toMatch(/no command to compact/);
+    t.update("s1", { sessionUpdate: "available_commands_update", availableCommands: [{ name: "goal" }, { name: "compact" }] });
+    await tick();
+    expect(t.h.cannotCompact!()).toBeUndefined();
+
+    t.events.length = 0;
+    await t.h.compact!();
+    t.update("s1", { sessionUpdate: "usage_update", used: 17000, size: 1048576 }); // the call that reads the old conversation
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events).toMatchObject([{ type: "compacted", trigger: "manual" }, { type: "turn.end", stop: "completed" }]);
+    await t.h.send({ text: "next" });
+    expect(texts()).toEqual([expect.stringContaining("INTRO"), "/compact", expect.stringMatching(/^INTRO[\s\S]*next$/)]);
+
+    // Out of quota agy ends the prompt like any other, with a notice as its answer.
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    t.events.length = 0;
+    await t.h.compact!();
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "⚠ Individual quota reached." } });
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.some((e) => e.type === "compacted")).toBe(false);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end" });
+  });
+
   it("after a refused call agy gets the reason in a new prompt and goes on (at most 3 times); usage is summed", async () => {
     const t = await open(fakeAgy(), {}, async (c) => (c.kind === "write" ? { action: "deny", reason: "read-only review" } : { action: "allow" }));
     await t.h.send({ text: "review" });
