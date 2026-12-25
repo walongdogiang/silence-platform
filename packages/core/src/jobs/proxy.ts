@@ -4,11 +4,14 @@
 //   same host. Without that check api.anthropic.com also reaches other sites on the same CDN.
 // - GET /npm/…: the npm registry, tarball links rewritten to this address. Nothing can be published.
 // - GET /gh/electron/electron/releases/download/…: Electron, redirects followed here.
-// Nothing the sandbox names is written to disk.
+// Files of one version are kept for the next job (T-280.12, `packageStore.ts`), under a name made here and only as they
+// came from npm or GitHub: nothing the sandbox sends is written to disk.
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
 import http from "node:http";
 import net from "node:net";
-import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { PackageStore } from "./packageStore.js";
 
 /** Also in the sandbox's port filter (`native/sandbox/src/win/loopback.rs`). */
 export const PROXY_PORT = 47616;
@@ -24,12 +27,16 @@ export interface ProxyEvent {
   ok: boolean;
   target: string;
   why?: string;
+  /** It came from the store, not from the network. */
+  stored?: true;
 }
 
 export interface ProxyOptions {
   /** Hosts `CONNECT` may reach, by exact name. */
   hosts: readonly string[];
   log?: (e: ProxyEvent) => void;
+  /** Where packages are kept from job to job; without it every download goes to the network. */
+  store?: PackageStore;
   /** Tests: another port (0 = any), outgoing connections and downloads. */
   port?: number;
   connect?: (host: string) => net.Socket;
@@ -106,6 +113,21 @@ export function npmPath(url: string): string | null {
 
 const ELECTRON = /^\/gh(\/electron\/electron\/releases\/download\/[A-Za-z0-9][\w.+-]*\/[A-Za-z0-9][\w.+-]*)$/;
 
+/** Files that stay the same for ever: a tarball or an Electron release with its version in the name. */
+const NPM_VERSION = /^\/(?:@[^/%]+(?:\/|%2[fF]))?[A-Za-z0-9_~][^/%]*\/-\/[^/%]+-\d+\.\d+\.\d+[^/%]*\.tgz$/;
+const ELECTRON_VERSION = /\/download\/v\d+\.\d+\.\d+[^/]*\/[^/]+$/;
+const BINARY = "application/octet-stream";
+
+/** The size of a download that may be kept: whole, unchanged and from where it was asked; `null`: it may not. */
+function keepable(r: Response, github: boolean): number | null {
+  const length = r.headers.get("content-length") ?? "";
+  const size = /^\d+$/.test(length) ? Number(length) : 0;
+  if (r.status !== 200 || r.headers.get("content-type") !== BINARY || r.headers.has("content-encoding") || size === 0 || !Number.isSafeInteger(size)) return null;
+  // npm may not send us elsewhere (`redirect: "error"`), GitHub does.
+  if (github && !/^https:\/\/(github\.com|[a-z0-9-]+\.githubusercontent\.com)\//.test(r.url)) return null;
+  return size;
+}
+
 /** Rejects with `code: "EADDRINUSE"` when the port is taken. */
 export function startProxy(o: ProxyOptions): Promise<JobProxy> {
   const password = randomBytes(18).toString("base64url");
@@ -115,6 +137,8 @@ export function startProxy(o: ProxyOptions): Promise<JobProxy> {
   const get = o.fetchFn ?? fetch;
   const dial = o.connect ?? ((host: string) => net.connect(443, host));
   const tunnels = new Set<net.Socket>();
+  /** Files this job got once already. Asked for again, the kept copy may be bad: then the network has to answer. */
+  const had = new Set<string>();
   let self = "";
 
   const authorized = (req: http.IncomingMessage) => {
@@ -136,12 +160,31 @@ export function startProxy(o: ProxyOptions): Promise<JobProxy> {
     const electron = ELECTRON.exec(url)?.[1];
     if (npm === null && !electron) return refuse(404, "nothing here");
     const gone = new AbortController();
-    res.on("close", () => gone.abort());
+    const leave = () => gone.abort();
+    res.on("close", leave);
+    res.on("error", () => {}); // "close" follows
+    // A second request on the same connection has no "close" of its own while the first is not answered.
+    req.socket.once("close", leave);
+    if (req.socket.destroyed) leave();
     try {
       const target = npm !== null ? `${REGISTRY}${npm}` : `https://github.com${electron}`;
-      const r = await get(target, { method: req.method, headers: { accept: req.headers.accept ?? "*/*" }, redirect: npm !== null ? "error" : "follow", signal: gone.signal });
-      log({ kind: npm !== null ? "npm" : "github", ok: r.ok, target: npm ?? electron! });
-      const type = r.headers.get("content-type") ?? "application/octet-stream";
+      const kind = npm !== null ? "npm" : "github";
+      const store = req.method === "GET" && (npm !== null ? NPM_VERSION.test(npm) : ELECTRON_VERSION.test(electron!)) ? o.store : undefined;
+      if (store && !had.has(target)) {
+        had.add(target); // before the wait: a file is checked once in a job, however many ask at the same time
+        const hit = await store.get(target);
+        if (!hit) had.delete(target);
+        else {
+          log({ kind, ok: true, target: npm ?? electron!, stored: true });
+          res.writeHead(200, { "content-type": BINARY, "content-length": hit.size });
+          return await pipeline(hit.body, res, { signal: gone.signal }).catch(() => {}); // both are closed, whoever ended it
+        }
+      }
+      // `identity`: the length says how much comes only when nothing is packed.
+      const headers = { accept: req.headers.accept ?? "*/*", ...(store ? { "accept-encoding": "identity" } : {}) };
+      const r = await get(target, { method: req.method, headers, redirect: npm !== null ? "error" : "follow", signal: gone.signal });
+      log({ kind, ok: r.ok, target: npm ?? electron! });
+      const type = r.headers.get("content-type") ?? BINARY;
       if (npm !== null && type.includes("json")) {
         // Links to the registry would end up in the lockfile, and the sandbox cannot reach them.
         const text = (await r.text()).replaceAll(`${REGISTRY}/`, `http://${self}/npm/`);
@@ -150,11 +193,29 @@ export function startProxy(o: ProxyOptions): Promise<JobProxy> {
       }
       res.writeHead(r.status, { "content-type": type });
       if (!r.body) return void res.end();
-      Readable.fromWeb(r.body as never).on("error", () => res.destroy()).pipe(res);
+      const size = store ? keepable(r, npm === null) : null;
+      if (size !== null && had.has(target)) await store!.forget(target);
+      const saving = size === null ? null : await store!.put(target, size);
+      if (saving) had.add(target);
+      try {
+        for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+          await saving?.write(chunk);
+          // With the signal: a response that closed meanwhile never says "drain".
+          if (!res.write(chunk)) await once(res, "drain", { signal: gone.signal });
+        }
+        await saving?.done();
+        res.end();
+      } catch {
+        res.destroy(); // cut off: the program there must not take it for the whole file
+      } finally {
+        await saving?.drop();
+      }
     } catch (e) {
       if (gone.signal.aborted) return; // the program there did not wait for it (npm's own update check)
       const cause = (e as { cause?: { code?: string } }).cause;
       refuse(502, String(cause?.code ?? (e instanceof Error ? e.message : e)));
+    } finally {
+      req.socket.off("close", leave);
     }
   }
 

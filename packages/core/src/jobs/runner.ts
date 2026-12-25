@@ -33,6 +33,7 @@ import { AGY_HOSTS, AGY_TOOLS, agySignedIn, type AwayAgyOptions, openAgy } from 
 import { AI_NAME, type AwayAi, type AwayAiOptions, isConversation, type JobCli, NoConversation } from "./ai.js";
 import { CLAUDE_HOSTS, openClaude } from "./claude.js";
 import { type AwayCodexOptions, CODEX_HOSTS, codexSignedIn, openCodex } from "./codex.js";
+import { PackageStore } from "./packageStore.js";
 import { Procs } from "./proc.js";
 import { type JobPush, planPush, PushError, type PushJob, type PushPlan, pushResult } from "./publish.js";
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
@@ -92,6 +93,8 @@ export interface JobsOptions {
   agyTalk?: Pick<AwayAgyOptions, "talkTo" | "pollMs">;
   /** Tests: the proxy's connections out, to cut them. */
   connect?: (host: string) => Socket;
+  /** Tests: the proxy's downloads. */
+  fetchFn?: typeof fetch;
   /** Tests: time as jobs see it. */
   clock?: Clock;
   /** Tests: free bytes on the sandbox's drive. */
@@ -254,6 +257,7 @@ class Run {
 
 export class Jobs {
   private readonly store: JobStore;
+  private readonly packages: PackageStore;
   private readonly records = new Map<string, JobRecord>();
   private run: Run | null = null;
   /** Something of this core holds the sandbox: a job, or the rescue of an earlier one. */
@@ -283,6 +287,7 @@ export class Jobs {
   constructor(private readonly o: JobsOptions) {
     this.clock = o.clock ?? REAL_CLOCK;
     this.store = new JobStore(o.dataDir);
+    this.packages = new PackageStore(path.join(o.dataDir, "packages"));
     for (const r of this.store.load()) {
       this.records.set(r.id, r);
       if (r.state === "running") this.cutShort(r);
@@ -924,7 +929,7 @@ export class Jobs {
     await Promise.allSettled(this.asking.values()); // what comes now ends and empties everything in the sandbox
     for (let again = true; ; again = false) {
       try {
-        const proxy = await startProxy({ hosts, log, ...(this.o.port !== undefined ? { port: this.o.port } : {}), ...(this.o.connect ? { connect: this.o.connect } : {}) });
+        const proxy = await startProxy({ hosts, log, store: this.packages, ...(this.o.fetchFn ? { fetchFn: this.o.fetchFn } : {}), ...(this.o.port !== undefined ? { port: this.o.port } : {}), ...(this.o.connect ? { connect: this.o.connect } : {}) });
         const other = this.heldElsewhere(place);
         if (other) {
           await proxy.close();
@@ -1378,7 +1383,14 @@ export class Jobs {
     run.measuring = true;
     try {
       const { sandbox } = run.place;
-      const free = await (this.o.diskFree ?? (() => freeOn(sandbox.root)))();
+      const measure = this.o.diskFree ?? (() => freeOn(sandbox.root));
+      let free = await measure();
+      if (free < DISK_LOW && samePath(path.parse(path.resolve(this.packages.dir)).root, path.parse(sandbox.root).root)) {
+        // Kept packages save time, they may not end a job.
+        await this.packages.release(DISK_LOW);
+        delete run.disk; // its count of the free space is not true any more
+        free = await measure();
+      }
       if (free < DISK_LOW) return run.abort({ state: "needs_you", reason: "disk", detail: `the drive of the sandbox has less than ${DISK_LOW / 1024 ** 3} GB free` });
       if (!run.stopWork || (run.disk && run.disk.used + run.disk.free - free < DISK_MAX)) return;
       const counted = await sandbox.size();

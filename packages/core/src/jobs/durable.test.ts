@@ -748,6 +748,39 @@ describe.concurrent("the budgets", () => {
     expect(await over(jobs, id)).toMatchObject({ state: "needs_you", reason: "time", in_sandbox: false, result: { finished: false } });
   });
 
+  it("packages of earlier jobs, also after a restart, and they go before a full drive ends a job", async () => {
+    const w = world();
+    const clock = fakeClock();
+    const asked: string[] = [];
+    const fetchFn = (async (url: string) => (asked.push(url), new Response("bytes", { headers: { "content-type": "application/octet-stream", "content-length": "5" } }))) as unknown as typeof fetch;
+    const kept = () => readdirSync(path.join(w.f.dataDir, "packages")).length;
+    /** What an install in the sandbox does. */
+    const install = async (t: AiTurn) => {
+      const { env } = w.f.calls().filter((c) => c.command?.[0]?.endsWith("claude.exe")).at(-1)!;
+      expect(await (await fetch(`${env!.npm_config_registry}a/-/a-1.0.0.tgz`)).text()).toBe("bytes");
+      t.write("a.txt", "two\n");
+    };
+    for (let i = 0; i < 2; i++) {
+      const { jobs } = w.make([async (t) => (await install(t), done())], { fetchFn });
+      expect(await over(jobs, (await jobs.start(order(w.root))).id)).toMatchObject({ state: "done" });
+      expect([asked.length, kept()]).toEqual([1, 1]);
+    }
+    let ready = false;
+    let filled = false;
+    const { jobs } = w.make([async (t) => (await install(t), (ready = true), forever())], { fetchFn, clock, diskFree: async () => (filled && kept() ? DISK_LOW - 1 : 100 * 1024 ** 3) });
+    const { id } = await jobs.start(order(w.root));
+    await until(() => ready);
+    filled = true;
+    await clock.pass(60_000);
+    await until(() => kept() === 0);
+    // Counted: the job was not ended for the full drive.
+    await until(() => w.f.calls().some((c) => c.command?.some((x) => x.includes("du -skc"))));
+    expect(jobs.list().find((j) => j.id === id)!.state).toBe("running");
+    await jobs.stop(id);
+    await over(jobs, id);
+    expect(asked).toHaveLength(1);
+  });
+
   it("the disk, counted inside the sandbox and only when the drive says so", async () => {
     const w = world();
     const clock = fakeClock();
