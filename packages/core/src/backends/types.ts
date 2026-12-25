@@ -155,6 +155,17 @@ export class CliNotFoundError extends Error {
   readonly code = "backend_not_found";
 }
 
+/** Thrown by `Backend.start` when the AI's account is out of quota (T-347); `resetsAt` in ms, when the CLI says. */
+export class OutOfQuota extends Error {
+  readonly code = "quota_exhausted";
+  constructor(
+    message: string,
+    readonly resetsAt?: number,
+  ) {
+    super(message);
+  }
+}
+
 export type BackendErrorCode =
   | "auth_required"
   | "quota_exhausted"

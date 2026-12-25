@@ -1,20 +1,25 @@
 // One chat on the phone (T-015.2, drawn anew in T-327.2): what was said, what the AI does now, what it waits for, and a box to write.
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, nextLabel, runLine, sameMessage, toolNow } from "./chatState";
+import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, sameMessage, toolNow } from "./chatState";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
 import { GrowingText } from "./GrowingText";
 import { t } from "./i18n";
 import { errorText, isLost, turnError } from "./jobErrors";
 import { Dot } from "./marks";
 import { Markdown } from "./Markdown";
+import type { Unsent } from "./NewChat";
 import { PermissionCard } from "./Permission";
 import { QuestionForm } from "./Question";
 
-export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: RemoteClient; conn: ConnState; chat: ChatItem; mayWrite: boolean; mayApprove: boolean }) {
+const arrivedIn = (h: History, text: string): boolean => sameMessage(text, fromHistory(h, EMPTY_VIEW).lines.flatMap((l) => (l.kind === "user" ? [l.text] : [])).at(-1));
+
+export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { client: RemoteClient; conn: ConnState; chat: ChatItem; unsent?: Unsent; mayWrite: boolean; mayApprove: boolean }) {
   const [view, setView] = useState<ChatView>(EMPTY_VIEW);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
+  const [text, setText] = useState(unsent?.text ?? "");
+  const [error, setError] = useState(unsent?.error ?? "");
+  /** Why it cannot be used from here, when it is not open on the computer. */
+  const [shut, setShut] = useState("");
   const [sending, setSending] = useState(false);
   /** Sent when the connection was lost: the history says whether it arrived. Until then it cannot be sent again. */
   const unsure = useRef("");
@@ -26,14 +31,17 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
     try {
       const h = await client.call<History>("session.history", { session_id: id });
       setView((v) => fromHistory(h, v));
-      if (!unsure.current) return;
-      const arrived = sameMessage(unsure.current, fromHistory(h, EMPTY_VIEW).lines.flatMap((l) => (l.kind === "user" ? [l.text] : [])).at(-1));
+      setShut("");
+      // The end of a running turn says it: the message may still be on its way into the history.
+      if (!unsure.current || (h.running && !arrivedIn(h, unsure.current))) return;
+      const arrived = arrivedIn(h, unsure.current);
       unsure.current = "";
       setWaiting(false);
       if (arrived) setText("");
       setError(arrived ? "" : t("chat.notArrived"));
     } catch (e) {
-      setError(errorText(e));
+      if (e instanceof RpcError && (e.reason === "not_allowed" || e.reason === "chat_gone")) setShut(errorText(e));
+      else setError(errorText(e));
     }
   }, [client, id]);
 
@@ -43,7 +51,10 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
     let gone = false;
     void (async () => {
       try {
-        await client.call("session.create", { reopen_session_id: id });
+        // Not open on the computer: only read, until a message opens it.
+        await client.call("session.create", { reopen_session_id: id }).catch((e: unknown) => {
+          if (!(e instanceof RpcError && e.reason === "not_open")) throw e;
+        });
         if (!gone) await refresh();
       } catch (e) {
         if (!gone) setError(errorText(e));
@@ -82,6 +93,7 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
       // The bubble comes from the core's `user_prompt` event, so it never shows twice.
       await client.call("session.prompt", { session_id: id, text: msg });
       setText("");
+      if (view.opensAs) await refresh();
     } catch (e) {
       if (isLost(e)) {
         unsure.current = msg;
@@ -146,9 +158,11 @@ export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: Rem
       </main>
       <footer>
         {error && <p className="err">{error}</p>}
-        {!mayWrite && <p className="next-turn">{t("chat.off")}</p>}
-        {view.next && !view.running && mayWrite && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
-        {(mayWrite || view.running) && (
+        {shut && <p className="next-turn">{shut}</p>}
+        {!mayWrite && !shut && <p className="next-turn">{t("chat.off")}</p>}
+        {view.opensAs && mayWrite && !shut && <p className="next-turn">{t("chat.opensAs", { mode: modeName(view.opensAs) })}</p>}
+        {view.next && !view.running && mayWrite && !shut && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
+        {!shut && (mayWrite || view.running) && (
           <div className="composer">
             {mayWrite ? <GrowingText value={text} onChange={setText} placeholder={t("chat.message")} disabled={conn !== "open"} /> : <span className="grow" />}
             {view.running && (

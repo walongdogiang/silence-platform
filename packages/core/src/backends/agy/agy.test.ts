@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, m
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CannotResume, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
+import { CannotResume, OutOfQuota, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { MCP_CALL, OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
@@ -13,6 +13,9 @@ import type { CoreTool } from "../types.js";
 
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 const VERSION = "1.5.23";
+/** The whole answer of agy 1.6.0 when the Google account has no quota left (2026-12-26). */
+const NO_QUOTA = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 139h54m23s.";
+const NO_QUOTA_MS = (139 * 3600 + 54 * 60 + 23) * 1000;
 
 type Msg = Record<string, unknown>;
 
@@ -107,6 +110,60 @@ describe("AgyBackend start", () => {
     expect(f.srv.killed).toBe(true);
     await expect(open(f, {}, undefined, backend)).rejects.toThrow(/strict/);
     expect(f.spawned).toHaveLength(2);
+  });
+
+  /** A fake agy whose check ends like any other turn, with `words` as the whole answer. */
+  function saying(words: string) {
+    const f = fakeAgy();
+    f.check.handlers.set("session/prompt", () => {
+      f.check.notify("session/update", { sessionId: "check", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } } });
+      return { stopReason: "end_turn" };
+    });
+    return f;
+  }
+
+  it("out of quota: the check says so with the reset time, does not pass and does not block agy; the next start checks again (T-347)", async () => {
+    const dir = dataDir();
+    let f = saying(NO_QUOTA);
+    const backend = new AgyBackend({ spawnFn: (...a) => f.spawnFn(...a), dataDir: dir });
+    const e = await open(f, {}, undefined, backend).then(() => undefined, (x: unknown) => x);
+    expect(e).toBeInstanceOf(OutOfQuota);
+    expect(e).toMatchObject({ code: "quota_exhausted", message: NO_QUOTA.slice(2) });
+    expect(Math.abs((e as OutOfQuota).resetsAt! - Date.now() - NO_QUOTA_MS)).toBeLessThan(10_000);
+    expect(backend.blocked).toBeUndefined();
+    expect(existsSync(path.join(dir, STRICT_CHECK_FILE))).toBe(false);
+    expect(f.srv.sent("session/new")).toEqual([]);
+    f = fakeAgy();
+    await open(f, {}, undefined, backend);
+    expect(f.check.sent("session/prompt")).toHaveLength(1);
+    expect(existsSync(path.join(dir, STRICT_CHECK_FILE))).toBe(true);
+  });
+
+  it("out of quota in the check of the agent without the repository's configuration is no fault of that agent (T-347)", async () => {
+    const dir = dataDir();
+    writeFileSync(path.join(dir, STRICT_CHECK_FILE), JSON.stringify({ version: VERSION, ok: true }));
+    const f = saying(NO_QUOTA);
+    await expect(open(f, { projectConfig: false }, undefined, new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir }))).rejects.toBeInstanceOf(OutOfQuota);
+    expect(f.srv.sent("session/new")).toEqual([]);
+  });
+
+  it("another failure agy reports in the check is not taken for a missing strict either", async () => {
+    const f = saying("⚠ agent executor error: Error 400, Status: INVALID_ARGUMENT");
+    const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() });
+    await expect(open(f, {}, undefined, backend)).rejects.toThrow(/INVALID_ARGUMENT/);
+    expect(backend.blocked).toBeUndefined();
+  });
+
+  it("a read without asking blocks agy, whatever it says after it", async () => {
+    const f = fakeAgy();
+    f.check.handlers.set("session/prompt", () => {
+      f.check.notify("session/update", { sessionId: "check", update: { sessionUpdate: "tool_call_update", ...READ_DONE } });
+      f.check.notify("session/update", { sessionId: "check", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: NO_QUOTA } } });
+      return { stopReason: "end_turn" };
+    });
+    const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() });
+    await expect(open(f, {}, undefined, backend)).rejects.toThrow(/without asking/);
+    expect(backend.blocked).toMatch(/strict/);
   });
 
   /** The check process never answers; agy's own log (one file per process id) says why it keeps retrying. */
@@ -1062,7 +1119,20 @@ describe("a turn agy could not finish, in a chat (T-326)", () => {
     await tick();
     const shown = t.events.filter((e) => e.type === "text.delta").map((e) => (e.type === "text.delta" ? e.text : "")).join("");
     expect(shown.trimEnd()).toBe("I read it.");
-    expect(t.events.filter((e) => e.type !== "text.delta" && e.type !== "ready")).toMatchObject([{ type: "message" }, { type: "error", code: "quota_exhausted" }, { type: "turn.end", stop: "quota" }]);
+    expect(t.events.filter((e) => e.type !== "text.delta" && e.type !== "ready")).toMatchObject([{ type: "message" }, { type: "quota", status: "exhausted" }, { type: "error", code: "quota_exhausted" }, { type: "turn.end", stop: "quota" }]);
+  });
+
+  it("the account's own limit: nothing of it is shown, the quota is reported with its reset time and the turn ends on it", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    for (const part of ["⚠ Indiv", "idual quota reached. Please", " upgrade your subscription to increase your limits. Resets in 139h", "54m23s."]) say(t, part);
+    await tick();
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.slice(1)).toMatchObject([{ type: "quota", status: "exhausted" }, { type: "error", code: "quota_exhausted", message: NO_QUOTA.slice(2), retryable: false }, { type: "turn.end", stop: "quota" }]);
+    const quota = t.events.find((e) => e.type === "quota");
+    expect(Math.abs((quota?.type === "quota" ? quota.resetsAt! : 0) - Date.now() - NO_QUOTA_MS)).toBeLessThan(10_000);
+    expect(t.backend.blocked).toBeUndefined();
   });
 
   it("signed out: says how to sign in", async () => {

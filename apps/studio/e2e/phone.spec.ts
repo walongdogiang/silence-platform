@@ -3,10 +3,10 @@
 import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import path from "node:path";
-import type { Page } from "@playwright/test";
-import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
+import { _electron as electron, type Page } from "@playwright/test";
+import { expect, launchStudio, openNewChat, studioDir, test, type Studio } from "./fixtures";
 import { TEXT } from "../src/remote/text";
-import { camera, faintTexts, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
+import { camera, CUT, faintTexts, newJob, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
 const PORT = 47695;
@@ -181,7 +181,7 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     await win.getByRole("button", { name: "Settings", exact: true }).click();
     const dialog = win.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("button", { name: "Phone" }).click();
-    await expect(dialog.getByText("Jobs from the phone")).toHaveCount(0);
+    await expect(dialog.getByText("Projects for the phone")).toHaveCount(0);
     await dialog.getByRole("switch", { name: "Phone access" }).click();
     await dialog.getByRole("button", { name: /^Allow / }).click();
     const project = dialog.locator(".phone-projects li");
@@ -285,7 +285,7 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     expect(await pin()).toBe("none");
 
     const { page } = await openPhone(studio, PORT);
-    await page.getByRole("button", { name: "New job" }).click();
+    await newJob(page);
     await expect(page.locator(".field strong")).toHaveText((await project.locator("strong").textContent()) ?? "");
     // The real core of a fake-AI run has no sandbox, and says so.
     await expect(page.getByText("The sandbox is not installed on the computer yet.")).toBeVisible();
@@ -342,7 +342,7 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     ];
     const states = () => ({ chats: sessions.filter((c) => c.live).map((c) => ({ session_id: c.session_id, state: (c as Json).state ?? "idle", ...((c as Json).ended ? { ended: (c as Json).ended } : {}) })), cards });
     const { page, calls } = await openPhone(studio, PORT, {
-      answers: { "session.list": () => ({ sessions, external: [] }), "session.states": states, "job.list": { jobs: [] }, "session.answer": () => ((cards = cards.slice(0, 1)), (sessions = sessions.map((c) => (c.session_id === "b" ? { ...c, state: "running" } : c))), { ok: true }), "session.abort": { ok: true } },
+      answers: { "session.list": () => ({ sessions, external: [] }), "session.states": states, "job.list": { jobs: [] }, "job.projects": { projects: [{ id: "p", name: "shop" }] }, "session.answer": () => ((cards = cards.slice(0, 1)), (sessions = sessions.map((c) => (c.session_id === "b" ? { ...c, state: "running" } : c))), { ok: true }), "session.abort": { ok: true } },
     });
     const shot = camera(page, info);
     const look = looks(page, shot);
@@ -386,7 +386,7 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     await expect(page.getByRole("heading", { name: "Nothing waits for you" })).toBeVisible({ timeout: 15_000 });
     await look("home-calm");
 
-    const closed = page.locator("details", { hasText: "Not started in Studio" });
+    const closed = page.locator("details", { hasText: "Earlier chats" });
     await expect(closed.locator("summary")).toContainText("3");
     await expect(page.getByText("Add CSV export")).toBeHidden();
     await closed.locator("summary").click();
@@ -399,13 +399,13 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     await expect(names).toHaveCount(7);
 
     // What is typed here stays while the user looks at something else; then it is the goal of a background job.
-    await page.getByPlaceholder("Give your computer a job…").fill("Add a");
+    await page.getByPlaceholder("Start a chat…").fill("Add a");
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(page.getByPlaceholder("Give your computer a job…")).toHaveValue("Add a");
-    await page.getByPlaceholder("Give your computer a job…").fill("Add a dark mode");
-    expect(await page.getByPlaceholder("Give your computer a job…").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
-    await page.getByRole("button", { name: "New job" }).click();
+    await expect(page.getByPlaceholder("Start a chat…")).toHaveValue("Add a");
+    await page.getByPlaceholder("Start a chat…").fill("Add a dark mode");
+    expect(await page.getByPlaceholder("Start a chat…").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
+    await newJob(page);
     await expect(page.getByRole("heading", { name: "New job" })).toBeVisible();
     await page.getByRole("button", { name: "Back", exact: true }).click();
 
@@ -440,7 +440,7 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     await rpc(studio.win, "remote.set", { enabled: false });
     await expect(page.getByText(/Not connected\. Retrying… Last seen at \d\d:\d\d/)).toBeVisible();
     await expect(page.getByText("Offline")).toBeVisible();
-    await expect(page.getByRole("button", { name: "New job" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "New chat" })).toBeDisabled();
     await look("offline");
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Unpair this phone…" }).click();
@@ -751,7 +751,7 @@ test("Vietnamese: every page speaks it, the choice stays, and English is one tap
     await expect(need.locator("h3")).toHaveText("Cài package");
     await expect(need.locator(".actions button")).toHaveText(["Cho phép", "Từ chối", "Mở chat"]);
     await expect(page.locator(".line", { hasText: "Chat chưa có tên" })).toContainText("3 giờ trước");
-    await page.getByText("Chưa mở trong Studio").click();
+    await page.getByText("Chat trước đây").click();
     await check("vi-home");
     await need.getByRole("button", { name: "1 trên 2. Xem việc kế" }).click();
     await check("vi-home-question");
@@ -767,7 +767,10 @@ test("Vietnamese: every page speaks it, the choice stays, and English is one tap
     for (const d of await page.locator("details").all()) await d.evaluate((e) => ((e as HTMLDetailsElement).open = true));
     await check("vi-job");
     await back();
-    await page.getByRole("button", { name: "Việc mới" }).click();
+    await page.getByPlaceholder("Bắt đầu chat mới…").fill("Thêm nút xuất CSV");
+    await expect(page.getByText("Làm trên file thật của bạn")).toBeVisible();
+    await check("vi-new-chat");
+    await page.getByRole("button", { name: "Giao làm việc nền" }).click();
     await expect(page.getByText("Một việc nền khác đang chạy")).toBeVisible();
     await check("vi-job-form");
     await back();
@@ -799,5 +802,116 @@ test("Vietnamese: every page speaks it, the choice stays, and English is one tap
     await page.getByRole("textbox").fill("x");
     await page.getByRole("button", { name: "Ghép", exact: true }).click();
     await check("vi-pair");
+  });
+});
+
+test("a chat begun on the phone runs and stands in the open Studio; an earlier one is opened again by a message (T-327.5)", async ({}, info) => {
+  test.setTimeout(150_000);
+  await withStudio(async (studio) => {
+    const { win, repo, dataDir, profileDir, env } = studio;
+    const { page, calls, answers } = await openPhone(studio, PORT);
+    let look = looks(page, camera(page, info));
+    const box = page.getByPlaceholder("Start a chat…");
+    const send = page.getByRole("button", { name: "New chat" });
+    const orders = () => calls.filter((c) => c.method === "session.new").map((c) => c.params);
+    const back = () => page.getByRole("button", { name: "Back", exact: true }).click();
+    const inStudio = (w: Page, title: string) => w.locator("aside.history-panel .history-item").filter({ hasText: title });
+
+    // No project yet: said above the box, and gone once Studio allows one.
+    await box.click();
+    await expect(page.getByText("No project is allowed yet")).toBeVisible();
+    await box.fill("Write the release notes");
+    await expect(send).toBeDisabled();
+    await look("new-none");
+    await rpc(win, "phone.set", { allow: repo });
+    await expect(page.locator(".new-chat strong")).toHaveText("repo", { timeout: 15_000 });
+    await expect(page.getByText("Works on your real files, in Auto")).toBeVisible();
+    for (const b of await page.locator(".new-chat-where button, .composer .round, .new-chat-where select").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await look("new-ready");
+
+    await send.click();
+    await expect(page.getByText("Fake reply: Write the release notes")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Write the release notes" })).toBeVisible();
+    await expect(inStudio(win, "Write the release notes")).toBeVisible();
+    await win.screenshot({ path: info.outputPath("studio-sidebar.png"), animations: "disabled" });
+    await inStudio(win, "Write the release notes").first().click();
+    await expect(win.getByText("Fake reply: Write the release notes")).toBeVisible();
+    await look("new-chat");
+    const id = readdirSync(path.join(dataDir, "chats")).find((c) => readFileSync(path.join(dataDir, "chats", c, "chat.jsonl"), "utf8").includes("Write the release notes"))!;
+    await back();
+    await expect(box).toHaveValue("");
+
+    // The core says no: why, and the text is still there.
+    answers["session.new"] = refused("config_unapproved");
+    await box.fill("Second thing");
+    await send.click();
+    await expect(page.getByRole("alert")).toContainText("configuration was not approved yet");
+    await look("new-refused");
+    // The connection is cut: the same order goes out again by itself, and there is one chat.
+    answers["session.new"] = CUT;
+    await send.click();
+    await expect(page.getByText("The connection was lost. This is sent again as soon as it is back.")).toBeVisible();
+    await expect.poll(() => orders().length).toBeGreaterThan(2);
+    delete answers["session.new"];
+    await expect(page.getByText("Fake reply: Second thing")).toBeVisible({ timeout: 30_000 });
+    const [, refusedOne, ...same] = orders();
+    expect(same[0]!.request_id).not.toBe(refusedOne!.request_id);
+    expect(new Set(same.map((o) => o.request_id)).size).toBe(1);
+    await expect(inStudio(win, "Second thing")).toHaveCount(1);
+    await back();
+    // The app was closed before the answer came: nothing goes out by itself.
+    answers["session.new"] = () => new Promise(() => undefined);
+    await box.fill("Third thing");
+    await send.click();
+    await expect(page.getByText("Starting the chat…")).toBeVisible();
+    await look("new-sending");
+    await page.reload();
+    await expect(page.getByText(/This may not have been sent/)).toBeVisible();
+    await look("new-unsure");
+    // There, but its first message could not go out: the page has the text and the reason.
+    answers["session.new"] = { session_id: id, sent: false, message: "x", code: "folder_gone" };
+    await page.getByRole("button", { name: "Send again" }).click();
+    await expect(page.getByPlaceholder("Message")).toHaveValue("Third thing");
+    await expect(page.getByText("The project's folder is not there any more.")).toBeVisible();
+    await look("new-not-sent");
+
+    // Studio starts again: the chat is not open there, and a message from the phone opens it.
+    await studio.app.close();
+    const app = await electron.launch({ args: [studioDir, `--user-data-dir=${profileDir}`], env });
+    try {
+      const again = await app.firstWindow();
+      const second = await openPhone({ ...studio, app, win: again }, PORT);
+      const p2 = second.page;
+      look = looks(p2, camera(p2, info));
+      await p2.locator("details", { hasText: "Earlier chats" }).locator("summary").click();
+      const row = p2.locator(".closed-row", { hasText: "Second thing" });
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await look("closed-list");
+      await row.click();
+      await expect(p2.getByText("Fake reply: Second thing")).toBeVisible();
+      await expect(p2.getByText("Not open on the computer. A message opens it again, in Auto.")).toBeVisible();
+      await look("closed-chat");
+      await p2.getByPlaceholder("Message").fill("go on");
+      await p2.getByRole("button", { name: "Send" }).click();
+      await expect(p2.getByText("Fake reply: go on")).toBeVisible();
+      await expect(p2.getByText("Not open on the computer")).toHaveCount(0);
+      await look("closed-chat-open");
+      await p2.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(p2.locator(".line .name", { hasText: "Second thing" })).toBeVisible();
+      await p2.reload();
+      await expect(p2.locator(".line .name", { hasText: "Second thing" })).toBeVisible();
+
+      // Not allowed any more: it can be read nowhere and written nowhere from here, and says why.
+      const { projects } = await rpc<{ projects: Array<{ id: string }> }>(again, "phone.settings");
+      await rpc(again, "phone.set", { remove: projects[0]!.id });
+      await p2.locator("details", { hasText: "Earlier chats" }).locator("summary").click();
+      await p2.locator(".closed-row", { hasText: "Write the release notes" }).click();
+      await expect(p2.getByText("This project may not be used from the phone.")).toBeVisible();
+      await expect(p2.getByPlaceholder("Message")).toHaveCount(0);
+      await look("closed-not-allowed");
+      await rpc(again, "remote.set", { enabled: false });
+    } finally {
+      await app.close().catch(() => undefined);
+    }
   });
 });

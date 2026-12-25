@@ -26,6 +26,8 @@ export type LogBody =
   /** Quota report of the backend: not in Claude's transcript. */
   | { type: "quota"; status: string; utilization?: number; window?: string; resetsAt?: number }
   | { type: "lesson"; text: string }
+  /** The work mode and permission mode the chat is in from here on (T-327.5): what the phone reopens it with. */
+  | { type: "session.modes"; mode: string; permission: string }
   | { type: "session.end"; reason: string };
 
 /** A chat's worktree switch: split when it first writes (`auto`), at once (`on`), never (`off`). */
@@ -47,6 +49,15 @@ export function lastMove(recs: LogRecord[]): Extract<LogBody, { type: "session.m
     if (b.type === "session.move") return b;
   }
   return undefined;
+}
+
+/** The modes a chat was in last; `null` = nobody wrote them down (a chat from before T-327.5). */
+export function lastModes(recs: LogRecord[]): { mode: string; permission: string } | null {
+  for (let i = recs.length - 1; i >= 0; i--) {
+    const b = recs[i]!.body;
+    if (b.type === "session.modes") return { mode: b.mode, permission: b.permission };
+  }
+  return null;
 }
 
 /** Records of logs written before T-032.6 (a copy of the chat): still read, never written. */

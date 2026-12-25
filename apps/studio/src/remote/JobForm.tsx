@@ -1,26 +1,26 @@
 // Give an away job from the phone (T-280.7): a project the user allowed in Studio, the AI, a goal, 1–5 criteria. Where the job
 // would begin stands above the form: the user cannot see the checkout.
 import { Plus, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Said } from "../renderer/components/jobs/parts";
 import { CRITERION_MAX, GOAL_MAX, JOB_CLIS, jobAi, MAX_CRITERIA } from "../renderer/jobs";
 import { nextLabel } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
-import { dropDraft, type JobDraft, loadDraft, newRequestId, RESEND_MS, saveDraft, withGoal } from "./drafts";
+import { dropDraft, type JobDraft, LAST_PROJECT, loadDraft, newRequestId, saveDraft, withGoal } from "./drafts";
 import { rich, t } from "./i18n";
-import { errorText, isLost, problemText } from "./jobErrors";
+import { errorText, problemText } from "./jobErrors";
 import { usePoll } from "./Jobs";
 import type { PhoneJobCheck, PhoneJobStart, PhoneProject } from "./jobTypes";
+import { useSendOnce } from "./sendOnce";
 
 const store = window.localStorage;
-const LAST = "silence.remote.project";
 
 /** `goal`: typed on the home screen. */
 export function JobForm({ client, conn, goal, onJob }: { client: RemoteClient; conn: ConnState; goal: string; onJob: (id: string) => void }) {
   const load = useCallback(() => client.call<{ projects: PhoneProject[] }>("job.projects"), [client]);
   // Asked again while there is none: the user may be allowing one in Studio right now.
   const { data, error, reload } = usePoll(load, conn === "open", (d) => d.projects.length === 0);
-  const [picked, setPicked] = useState(() => store.getItem(LAST) ?? "");
+  const [picked, setPicked] = useState(() => store.getItem(LAST_PROJECT) ?? "");
   if (!data)
     return (
       <main className="page job">
@@ -52,7 +52,7 @@ export function JobForm({ client, conn, goal, onJob }: { client: RemoteClient; c
             value={project.id}
             onChange={(e) => {
               setPicked(e.target.value);
-              store.setItem(LAST, e.target.value);
+              store.setItem(LAST_PROJECT, e.target.value);
             }}
           >
             {data.projects.map((p) => (
@@ -72,15 +72,24 @@ export function JobForm({ client, conn, goal, onJob }: { client: RemoteClient; c
 
 function Form({ client, conn, project, typed, onJob }: { client: RemoteClient; conn: ConnState; project: PhoneProject; typed: string; onJob: (id: string) => void }) {
   const [d, setD] = useState<JobDraft>(() => withGoal(loadDraft(store, project.id), typed));
-  const [busy, setBusy] = useState<"" | "sending" | "lost">("");
   const [error, setError] = useState("");
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => void (here.current = false);
-  }, []);
-  /** Sent, the connection was lost, and nobody knows whether it arrived. */
-  const lost = useRef<{ order: PhoneJobStart; at: number } | null>(null);
+  const { busy, send, here } = useSendOnce<PhoneJobStart>(
+    conn,
+    async (order) => {
+      const { id } = await client.call<{ id: string }>("job.start", order);
+      dropDraft(store, project.id);
+      if (here.current) onJob(id);
+    },
+    (e, order) => {
+      // The next try is a new one.
+      const { sent: _refused, ...rest } = loadDraft(store, project.id);
+      saveDraft(store, project.id, rest);
+      if (!here.current) return;
+      setD(rest);
+      setError(errorText(e, jobAi({ cli: order.cli })));
+      reload();
+    },
+  );
   const list = useRef<HTMLOListElement>(null);
   const cli = d.cli ?? "claude";
   const load = useCallback(() => client.call<PhoneJobCheck>("job.check", { project: project.id, cli }).then((c) => ({ ...c, cli })), [client, project.id, cli]);
@@ -96,49 +105,12 @@ function Form({ client, conn, project, typed, onJob }: { client: RemoteClient; c
     keep({ ...rest, ...more });
   };
 
-  const send = useCallback(
-    async (order: PhoneJobStart, at: number) => {
-      lost.current = null;
-      setBusy("sending");
-      setError("");
-      try {
-        const { id } = await client.call<{ id: string }>("job.start", order);
-        dropDraft(store, project.id);
-        if (here.current) onJob(id);
-      } catch (e) {
-        if (isLost(e)) {
-          lost.current = { order, at };
-          if (here.current) setBusy("lost");
-          return;
-        }
-        // The core said no: nothing was started, and the next try is a new one.
-        const { sent: _refused, ...rest } = loadDraft(store, project.id);
-        saveDraft(store, project.id, rest);
-        if (!here.current) return;
-        setD(rest);
-        setError(errorText(e, jobAi({ cli: order.cli })));
-        setBusy("");
-        reload();
-      }
-    },
-    [client, onJob, project.id, reload],
-  );
-  // The user still looks at this page and waits: the same order again, which the core starts once. Later, they decide.
-  useEffect(() => {
-    const again = lost.current;
-    if (conn !== "open" || busy !== "lost" || !again) return;
-    if (Date.now() - again.at < RESEND_MS) void send(again.order, again.at);
-    else {
-      lost.current = null;
-      setBusy("");
-    }
-  }, [conn, busy, send]);
-
   const criteria = d.criteria.map((c) => c.trim()).filter(Boolean);
   const filled = d.goal.trim() !== "" && criteria.length > 0;
   const start = () => {
     const at = Date.now();
     const sent = { id: d.sent?.id ?? newRequestId(), at };
+    setError("");
     keep({ ...d, sent }); // first: the app can end before the answer
     void send({ project: project.id, goal: d.goal, criteria, request_id: sent.id, ...(d.defaultModel ? { default_model: true } : {}), ...(d.cli ? { cli: d.cli } : {}) }, at);
   };

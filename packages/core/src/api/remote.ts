@@ -37,7 +37,8 @@ export const REMOTE_HEARTBEAT_MS = 30_000;
 
 /**
  * Methods a remote client may call. `session.create` only attaches to a chat already running in this
- * core and `session.prompt` refuses Bypass chats (core.ts, manager.ts).
+ * core; `session.new` and a `session.prompt` to a closed chat open one only in a project the user allowed, never in
+ * Bypass (T-327.5); `session.prompt` refuses Bypass chats (core.ts, manager.ts).
  */
 export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "core.ping",
@@ -45,6 +46,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.list",
   "session.states",
   "session.create",
+  "session.new",
   "session.prompt",
   "session.abort",
   "session.answer",

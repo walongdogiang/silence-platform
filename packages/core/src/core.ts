@@ -30,7 +30,7 @@ import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phon
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
 import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
-import { inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
+import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
 
 export const CORE_VERSION = "0.1.0";
@@ -170,9 +170,34 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
         return res;
       }
       const id = params(p).reopen_session_id;
-      if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "remote clients can only open a chat that is running in Studio");
-      const { session_id, reopened } = await sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
-      return { session_id, reopened }; // the rest is about the user's folders
+      return sessions.whenSettled({ session_id: id }, async () => {
+        // Only follows one that is open: a phone that connects again must not start an AI (T-327.5).
+        if (!sessions.isLive(id)) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "this chat is not open in Studio", { code: "not_open" });
+        const { session_id, reopened } = await sessions.create({ workspace: sessions.cwdOf(id), reopen_session_id: id }, ctx);
+        return { session_id, reopened }; // the rest is about the user's folders
+      });
+    });
+  });
+  /** A chat has no sandbox: one that is not open, and a new one, only in a project the user allowed (T-327.5). */
+  const mayUseFolder = async (folder: string): Promise<void> => {
+    for (const x of await phone.projects()) if (await inCheckoutOf(x, folder)) return;
+    throw notAllowed();
+  };
+  // A new chat with its first message (T-327.5). The phone names the project and the words; the core decides the rest.
+  server.register("session.new", async (p, ctx) => {
+    if (ctx.origin !== "remote") throw new RpcFailure(ErrorCodes.InvalidRequest, "for the phone: Studio uses session.create");
+    return chatCall(ctx, async () => {
+      await mayWrite();
+      const x = await projectOf(p);
+      const { text: words, request_id } = params(p);
+      if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
+      if (typeof words !== "string" || !words.trim()) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+      if (!(await inCheckoutOf(x, x.folder))) throw new RpcFailure(ErrorCodes.InvalidRequest, "the folder of this project is not there any more", { code: "folder_gone" });
+      const { error, ...res } = await sessions.newFromPhone({ request_id, workspace: x.folder, text: words }, ctx, mayUseFolder);
+      remoteAudit("session.new", res.session_id);
+      if (!error) return res;
+      const { message, data } = phoneFailure(error);
+      return { ...res, message, ...(data ? { code: (data as { code: string }).code } : {}) };
     });
   });
   /** Writing in a chat, which has no sandbox around it, is a switch of its own. Looking and stopping are not behind it. */
@@ -181,11 +206,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   };
   server.register("session.prompt", async (p, ctx) => {
     return chatCall(ctx, async () => {
-      if (ctx.origin !== "remote") return sessions.prompt(p, ctx);
+      if (ctx.origin !== "remote") return sessions.whenSettled(p, () => sessions.prompt(p, ctx));
       await mayWrite();
       // Only the text and images: the AI, reviewers and model stay as Studio set them.
       const q = params(p);
-      const res = await sessions.prompt({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx);
+      const res = await sessions.promptFromPhone({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx, mayUseFolder);
       remoteAudit("session.prompt", q.session_id);
       return res;
     });
@@ -215,12 +240,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       return sessions.answer(p);
     });
   });
-  // History + waiting questions for a client that attaches late (the phone, T-015); live chats only.
+  // History + waiting questions for a client that attaches late (the phone, T-015). The phone also reads a chat that is
+  // not open, in the projects it may use; that starts nothing (T-327.5).
   server.register("session.history", async (p, ctx) => {
-    return chatCall(ctx, async () => {
-      const res = await sessions.history(p);
-      return ctx.origin === "remote" ? phoneHistory(res) : res;
-    });
+    return chatCall(ctx, () =>
+      sessions.whenSettled(p, async () => {
+        if (ctx.origin !== "remote") return sessions.history(p, ctx);
+        const id = params(p).session_id;
+        if (sessions.isLive(id)) return phoneHistory(await sessions.history(p, ctx));
+        await mayUseFolder(await sessions.closedFolder(id));
+        return phoneHistory(await sessions.closedHistory(id));
+      }),
+    );
   });
   // Which chat needs the user, runs or is over, without attaching to each (T-327.1): the phone asks every few seconds.
   server.register("session.states", (_p, ctx) => {
@@ -230,10 +261,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // What Studio's picker / Settings show for a chat, for turns that send none (the phone). Studio only.
   server.register("session.turn_defaults", (p, ctx) => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
-    return sessions.turnDefaults(p);
+    return sessions.whenSettled(p, () => sessions.turnDefaults(p));
   });
-  server.register("session.set_mode", (p) => sessions.setMode(p));
-  server.register("session.set_permission", (p) => sessions.setPermission(p));
+  server.register("session.set_mode", (p) => sessions.whenSettled(p, () => sessions.setMode(p)));
+  server.register("session.set_permission", (p) => sessions.whenSettled(p, () => sessions.setPermission(p)));
   server.register("session.close", (p) => sessions.close(p));
   server.register("session.list", async (p, ctx) => {
     if (ctx.origin !== "remote") return sessions.list(p);
@@ -284,17 +315,17 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const q = params(p);
     return prs.detach(text(q.session_id, "session_id"), text(q.url, "url"));
   });
-  server.register("session.context", (p) => sessions.context(p));
+  server.register("session.context", (p) => sessions.whenSettled(p, () => sessions.context(p)));
   server.register("models.list", (p) => sessions.models(p));
-  server.register("session.rewind", (p) => sessions.rewind(p));
+  server.register("session.rewind", (p) => sessions.whenSettled(p, () => sessions.rewind(p)));
   server.register("session.rewind_preview", (p) => sessions.rewindPreview(p));
   server.register("session.rewind_undo", (p) => sessions.rewindUndo(p));
   server.register("session.rewind_state", (p) => sessions.rewindState(p));
-  server.register("session.summarize", (p) => sessions.summarizeTurns(p));
-  server.register("session.compact", (p) => sessions.compact(p));
+  server.register("session.summarize", (p) => sessions.whenSettled(p, () => sessions.summarizeTurns(p)));
+  server.register("session.compact", (p) => sessions.whenSettled(p, () => sessions.compact(p)));
   server.register("review.feedback", (p) => sessions.reviewFeedback(p));
   server.register("review.stats", () => sessions.reviewStats());
-  server.register("session.fork", (p, ctx) => sessions.fork(p, ctx));
+  server.register("session.fork", (p, ctx) => sessions.whenSettled(p, () => sessions.fork(p, ctx)));
   server.register("repo_config.review", (p) => sessions.reviewRepoConfig(p));
   server.register("repo_config.approve", (p) => sessions.approveRepoConfig(p));
   server.register("profile.status", (p) => sessions.profileStatus(p));
@@ -411,7 +442,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }, true),
   );
   // Studio gets `job.changed` from now on. The phone does not: it asks again while its screen is on.
-  server.register("job.list", (_p, ctx) => jobCall(ctx, () => (ctx.origin === "remote" ? { jobs: jobs.list().map(phoneSummary) } : { jobs: jobs.list(ctx.notify) }), true));
+  server.register("job.list", (_p, ctx) =>
+    jobCall(ctx, () => {
+      if (ctx.origin === "remote") return { jobs: jobs.list().map(phoneSummary) };
+      sessions.pageIs(ctx); // Studio's main process asks on every start of the core, on the connection of its page
+      return { jobs: jobs.list(ctx.notify) };
+    }, true),
+  );
   server.register("job.get", (p, ctx) =>
     jobCall(ctx, async () => {
       const id = jobId(p);

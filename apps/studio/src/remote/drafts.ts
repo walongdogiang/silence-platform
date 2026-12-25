@@ -17,6 +17,15 @@ export interface JobDraft {
 }
 export const EMPTY_DRAFT: JobDraft = { goal: "", criteria: [""] };
 
+/** The project used last, for a job or a chat. */
+export const LAST_PROJECT = "silence.remote.project";
+
+/** What stands in the box of the home screen (T-327.5). `sent`: as for a job; any change of the text makes it another chat. */
+export interface ChatDraft {
+  text: string;
+  sent?: { id: string; at: number };
+}
+
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 function read(store: Store, key: string): unknown {
@@ -47,6 +56,14 @@ export function withGoal(d: JobDraft, typed: string): JobDraft {
 }
 export const saveDraft = (store: Store, project: string, d: JobDraft): void => write(store, `job.${project}`, d);
 export const dropDraft = (store: Store, project: string): void => store.removeItem(`${PREFIX}job.${project}`);
+
+export function loadChatDraft(store: Store): ChatDraft {
+  const d = read(store, "chat") as Partial<ChatDraft> | null;
+  if (typeof d?.text !== "string") return { text: "" };
+  return { text: d.text, ...(typeof d.sent?.id === "string" && typeof d.sent.at === "number" ? { sent: { id: d.sent.id, at: d.sent.at } } : {}) };
+}
+export const saveChatDraft = (store: Store, d: ChatDraft): void => (d.text || d.sent ? write(store, "chat", d) : dropChatDraft(store));
+export const dropChatDraft = (store: Store): void => store.removeItem(`${PREFIX}chat`);
 
 /** The answer to one question: the next one of the same job begins empty. `asked`: when the job paused. */
 export function loadAnswer(store: Store, job: string, asked: string): string {

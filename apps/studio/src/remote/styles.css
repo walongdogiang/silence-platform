@@ -339,7 +339,7 @@ header {
 footer {
   padding: 4px 12px calc(env(safe-area-inset-bottom) + 10px);
 }
-footer.row {
+footer .row {
   display: flex;
   align-items: flex-end;
   gap: 4px;
@@ -384,6 +384,36 @@ footer.row {
 .round.stop {
   background: var(--fill);
   color: var(--stop);
+}
+.new-chat {
+  margin: 0 8px 8px;
+}
+.new-chat p {
+  margin: 4px 0;
+}
+.new-chat-where {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.new-chat-where select {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 44px;
+}
+.new-chat-where strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-chat-where button {
+  flex: none;
+}
+footer > .err {
+  margin: 0 8px 6px;
 }
 .next-turn {
   margin: 0 8px 6px;
@@ -526,7 +556,13 @@ footer.row {
   text-overflow: ellipsis;
 }
 .closed-row {
+  display: block;
+  width: 100%;
   padding: 8px 0 8px 32px;
+  border: 0;
+  background: none;
+  font-weight: 400;
+  text-align: left;
 }
 .closed-row .small {
   display: block;

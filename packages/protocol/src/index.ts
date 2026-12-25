@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.42";
+export const PROTOCOL_VERSION = "0.1.43";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -140,11 +140,11 @@ export type ContextUsage = {
   measured: boolean;
   /** Empty when only the total is known. */
   rows: ContextRow[];
-  /** This AI cannot compact the session (0.1.42, T-344); only known for a chat that is open in the core. */
+  /** This AI cannot compact the session (0.1.43, T-344); only known for a chat that is open in the core. */
   can_compact?: false;
 };
 /**
- * Params of `session.compact` (0.1.42, T-344; local clients only): the chat's AI `cli` compacts its own session, like its
+ * Params of `session.compact` (0.1.43, T-344; local clients only): the chat's AI `cli` compacts its own session, like its
  * `/compact`. Result `{ ok: true }` once done; an error says why not. `session.abort` stops it.
  */
 export type SessionCompactParams = { session_id: string; cli: string };
@@ -346,7 +346,22 @@ export type SessionEvent =
    * before T-133 only. `raw`: an answer without the json block (one reviewer; per reviewer in `reviewers`).
    */
   | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  /** 0.1.42 (T-327.5): the phone opened this chat. `records`: what it held before, as in `session.history`; missing = ask for it. */
+  | ({ type: "chat_opened"; records?: unknown[] } & OpenedChat)
   | { type: "error"; message: string; error?: ErrorInfo };
+
+/** What Studio needs to list a chat the phone opened. `workspace`: the user's folder; `folder`: where the chat works. */
+export type OpenedChat = {
+  workspace: string;
+  folder: string;
+  worktree?: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" };
+  cli: string;
+  model?: string;
+  effort?: string;
+  reviewers?: unknown[];
+  title: string;
+  mode: SessionMode;
+};
 
 /** `session.event` notification. `seq` (T-213): the core numbers every event, for all chats, in the order sent. */
 export type SessionEventNotification = { session_id: string; event: SessionEvent; seq: number };
@@ -357,7 +372,7 @@ export type SessionEventNotification = { session_id: string; event: SessionEvent
  * as their events were sent (a countdown card with the seconds left). `seq`: the last event number sent;
  * the caller's events up to it are in this answer, later ones are newer. `plans` (T-214): plans shown and
  * not yet answered by a turn, a conversation rewind or a summary. `modes` (T-216): the work mode of each of
- * the caller's chats.
+ * the caller's chats. `opened` (0.1.42): those the phone opened, which the page may not know.
  */
 export type SessionPendingResult = {
   seq: number;
@@ -365,6 +380,7 @@ export type SessionPendingResult = {
   cards: Array<{ session_id: string; event: Extract<SessionEvent, { type: "permission" | "question" }> }>;
   plans: Array<{ session_id: string; markdown: string }>;
   modes: Array<{ session_id: string; mode: SessionMode }>;
+  opened: Array<{ session_id: string } & OpenedChat>;
 };
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the core). */
@@ -536,6 +552,14 @@ export type PhoneChat = {
  * `risk.code` (0.1.41, T-327.3): the first risk code; `reason` is Vietnamese, the client words it in English by this code.
  */
 export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; path?: string; pattern?: string; glob?: string; url?: string; query?: string }; folder?: string; computer?: "blocked" | "edit" | "tool" | "folder" | "text"; reason: string; risk?: Pick<PermissionRisk, "level" | "impact"> & { code?: string }; edit_path?: string };
+/**
+ * `session.new` (0.1.42, T-327.5; remote clients only): a chat in a project the user allowed, always in Auto, and its first
+ * message. The same `request_id` is the same chat, and the message goes out once. `sent: false`: the chat is there, but the
+ * message did not run; `code` says why. A remote `session.create` for a chat that is not open answers `not_open`; then
+ * `session.history` still reads it, with `opens_as`, the permission mode a `session.prompt` from there opens it in.
+ */
+export type PhoneNewChatParams = { project: string; text: string; request_id: string };
+export type PhoneNewChatResult = { session_id: string; sent: boolean; message?: string; code?: string };
 /** `locked`: masking changed the question or an option. An answer names them by their text, so it must be given in Studio. */
 export type PhoneQuestion = { type: "question"; request_id: string; questions: Question[]; locked?: true };
 /**

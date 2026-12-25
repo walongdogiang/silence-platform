@@ -2,14 +2,14 @@
 // decides tool calls (Risk Engine → Balanced policy → ask the user). Writes the event log, audit
 // trail and per-turn git snapshots, and turns backend events into `session.event` for clients.
 // Spec: docs/adapters/protocol.md, docs/security/permissions.md.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
-import { CannotResume } from "../backends/types.js";
+import { CannotResume, OutOfQuota } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
@@ -31,10 +31,10 @@ import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../ri
 import { skillDirs } from "../risk/skills.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { phoneApproval, type PhoneApproval } from "../permissions/approval.js";
-import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
+import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
-import { backendSession, currentCwd, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
+import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
@@ -86,6 +86,8 @@ export type ClientEvent =
   | { type: "user_prompt"; text: string; images?: number }
   /** What a turn sent from the phone would run on changed (`session.turn_defaults`, T-191). */
   | ({ type: "next_turn" } & NextTurn)
+  /** The phone made or reopened this chat (T-327.5): Studio adds it to its list. Sent before the message that follows. */
+  | ({ type: "chat_opened"; /** What it held before; missing for a client that came later: `session.history`. */ records?: ChatRecord[] } & OpenedChat)
   /** The chat moved into its own worktree mid-turn, when it first changed the checkout (T-228). */
   | { type: "worktree_split"; folder: string; worktree: PublicWorktree }
   /** The backend switched the work mode itself (Claude `EnterPlanMode`, plan approved) (0.1.22). */
@@ -336,6 +338,8 @@ interface Session {
   personalWarnings: string[];
   /** Permission mode (docs/security/permissions.md). Decisions read it through `modeOf`. */
   permMode: PermMode;
+  /** The modes last written to the event log (`keepModes`). */
+  keptModes?: string;
   /**
    * The last user turn came from a remote (WebSocket) client (T-014): Bypass does not apply to it, even when
    * Studio turns Bypass on while it runs. Set by every `prompt`, so the next local prompt clears it.
@@ -351,6 +355,8 @@ interface Session {
    * none of these (the phone, T-015) uses them. Kept apart from the running turn's own state.
    */
   defaults?: TurnDefaults;
+  /** The phone made or reopened it in this run of the core (T-327.5): what Studio needs to list it. */
+  opened?: OpenedChat;
   /** allow / ask / deny rules, reloaded every turn and after a card saves one. */
   rules: RuleSet;
   /** `~/.silence/projects/<project>/`: where "Always allow" / "Deny always" save rules. */
@@ -641,6 +647,13 @@ export class SessionManager {
   private readonly cliEpochs = new Map<string, number>();
   /** Side runs (review, delegate) running now, per CLI (T-227: an account switch waits for none). */
   private readonly sideRuns = new Map<string, number>();
+  /** Openings, closings and deletions of one chat, one after the other (`inTurn`, T-327.5). */
+  private readonly turns = new Map<string, Promise<void>>();
+  /** What Studio's picker and Settings show for a new chat: one from the phone starts with it (T-327.5). */
+  private newChat: TurnDefaults = {};
+  /** The connection of Studio's page (`pageIs`). */
+  private page: CallContext | null = null;
+  private readonly gone = new WeakSet<CallContext>();
   /** Called after a turn ends, with the CLI that took it (T-227: save the refreshed login back). */
   onTurnEnd?: (cli: string) => void;
   /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
@@ -653,10 +666,13 @@ export class SessionManager {
 
   // ---- RPC ---------------------------------------------------------------------------------
 
-  async create(
-    params: unknown,
-    ctx?: CallContext,
-  ): Promise<{ session_id: string; folder: string; personal: PersonalSummary; worktree: PublicWorktree | null; reopened?: boolean; shared_with_running?: boolean }> {
+  create(params: unknown, ctx?: CallContext): Promise<Created> {
+    const id = str(obj(params).reopen_session_id);
+    return id ? this.inTurn(id, () => this.open(params, ctx)) : this.open(params, ctx);
+  }
+
+  /** `own`: from the core itself, never a client's: the new chat's id, or only an old chat and no new one in its place. */
+  private async open(params: unknown, ctx?: CallContext, own: { id?: string; onlyReopen?: true } = {}): Promise<Created> {
     const p = obj(params);
     let cwd = str(p.workspace);
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
@@ -671,17 +687,18 @@ export class SessionManager {
     if (reopenId) {
       const live = this.sessions.get(reopenId);
       if (live) {
-        if (ctx) live.clients.add(ctx);
+        this.join(live, ctx);
         const personal = await loadPersonal(this.o.home, live.cwd, this.cliDir());
         return { session_id: live.id, folder: live.cwd, personal: personalSummary(personal), worktree: live.worktree ? publicWorktree(live.worktree) : null, reopened: true };
       }
       reopen = await this.reopenable(reopenId);
+      if (!reopen && own.onlyReopen) throw chatGone();
       if (reopen) {
         cwd = reopen.cwd;
         if (this.o.backends[reopen.cli]) backendId = reopen.cli;
       }
     }
-    const id = reopen?.id ?? (this.o.newId ?? randomUUID)();
+    const id = reopen?.id ?? own.id ?? (this.o.newId ?? randomUUID)();
     // The old read-only `ask` permission mode is the Ask work mode now.
     const mode = p.permission === "ask" ? "ask" : toMode(p.mode);
     const model = str(p.model);
@@ -735,7 +752,7 @@ export class SessionManager {
       projectConfig: projectConfig || backendId === "agy",
       configHash: projectConfig && backendId !== "agy" ? review.hash : "",
       ...(backendId === "agy" && !projectConfig ? { agyOff: true as const } : {}),
-      clients: new Set<CallContext>(ctx ? [ctx] : []),
+      clients: new Set<CallContext>(ctx && !this.gone.has(ctx) ? [ctx] : []),
       pending: new Map(),
       cardGen: 0,
       questions: new Map(),
@@ -808,12 +825,18 @@ export class SessionManager {
       // The same for a conversation agy cannot go on with (T-326): the next message starts another one, with the whole chat.
       if (!reopen || !(this.startError(s, backendId, e) || e instanceof CannotResume)) {
         this.sessions.delete(id);
-        await this.o.log.append(id, { type: "session.end", reason: `start failed: ${e instanceof Error ? e.message : String(e)}` });
+        if (own.id) {
+          // Nothing was said in it, and the phone tries again: no empty chat for each try (T-327.5).
+          await this.settle();
+          await this.o.log.remove(id);
+          await this.o.chats.remove(id);
+        } else await this.o.log.append(id, { type: "session.end", reason: `start failed: ${e instanceof Error ? e.message : String(e)}` });
         throw e;
       }
       s.handle = closedHandle;
       s.reopen = true;
     }
+    this.keepModes(s);
     this.track(this.o.audit.append({ session: id, kind: "personal", detail: { ...personalSummary(personal) } }));
     if (worktree && split) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
     return {
@@ -902,11 +925,26 @@ export class SessionManager {
       // Windows and Node say ENOENT for a missing working folder too: then the CLI is not what is missing.
       return existsSync(s.cwd) ? { code: "backend_not_found", retryable: false, detail, cli } : undefined;
     }
+    if (e instanceof OutOfQuota) return { code: "quota_exhausted", retryable: false, detail, cli };
     // Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in.
     if (cli === "agy" && /\bauthentication required\b/i.test(detail)) {
       return { code: "auth_required", retryable: false, detail: agyLoginHint(path.join(this.o.chats.dataDir, "agy")), cli };
     }
     return undefined;
+  }
+
+  /** Ends a turn whose AI could not start. */
+  private failStart(s: Session, cli: string, e: unknown, error: ErrorInfo | undefined): void {
+    if (e instanceof OutOfQuota) this.spent(s, cli, e);
+    this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
+    this.finishTurn(s, e instanceof OutOfQuota ? "quota" : "error");
+  }
+
+  /** `cli` could not start for its quota (T-347): the same report as one in a turn. */
+  private spent(s: Session, cli: string, { resetsAt }: OutOfQuota): void {
+    const ev = { type: "quota" as const, status: "exhausted" as const, ...(resetsAt !== undefined ? { resetsAt } : {}) };
+    this.noteQuota(cli, ev);
+    this.emit(s, quotaEvent(cli, ev));
   }
 
   /** Backend session id of a live chat; read from the event log when no `ready` came this run yet. */
@@ -1559,7 +1597,7 @@ export class SessionManager {
   async prompt(params: unknown, ctx?: CallContext): Promise<{ ok: true; turn: number; queued?: boolean }> {
     const p = obj(params);
     const s = this.get(p.session_id);
-    if (ctx) s.clients.add(ctx);
+    this.join(s, ctx);
     const text = typeof p.text === "string" ? p.text : "";
     const context = str(p.context);
     // Images alone are a message (T-342).
@@ -1625,10 +1663,7 @@ export class SessionManager {
       const error = this.startError(s, cli, e);
       // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
       // An AI that is missing or signed out ends the turn the same way: a rejected RPC carries no code (T-253).
-      if (remote || error) {
-        this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
-        this.finishTurn(s, "error");
-      }
+      if (remote || error) this.failStart(s, cli, e, error);
       // The phone keeps the text and shows the reason of a refused call; a failed start is not in its `session.history`.
       if (remote || !error) throw e;
     }
@@ -1646,11 +1681,7 @@ export class SessionManager {
       const next = this.queue.shift()!;
       next.s.queued = false;
       this.emit(next.s, { type: "trace", event: "dequeued", detail: {} });
-      void next.start().catch((e) => {
-        const error = this.startError(next.s, next.cli, e);
-        this.emit(next.s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
-        this.finishTurn(next.s, "error");
-      });
+      void next.start().catch((e) => this.failStart(next.s, next.cli, e, this.startError(next.s, next.cli, e)));
     }
   }
 
@@ -1674,21 +1705,24 @@ export class SessionManager {
     cards: Array<{ session_id: string; event: ClientEvent }>;
     plans: Array<{ session_id: string; markdown: string }>;
     modes: Array<{ session_id: string; mode: Mode }>;
+    opened: Array<{ session_id: string } & OpenedChat>;
   } {
     const now = Date.now();
     const running: Array<{ session_id: string; started_at: number }> = [];
     const plans: Array<{ session_id: string; markdown: string }> = [];
     const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
     const modes: Array<{ session_id: string; mode: Mode }> = [];
+    const opened: Array<{ session_id: string } & OpenedChat> = [];
     for (const s of this.sessions.values()) {
       if (!s.clients.has(ctx)) continue;
+      if (s.opened) opened.push({ session_id: s.id, ...s.opened });
       modes.push({ session_id: s.id, mode: s.mode });
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
       if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
       cards.push(...this.cardsOf(s, now));
     }
     cards.sort((a, b) => a.at - b.at);
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
@@ -2148,8 +2182,8 @@ export class SessionManager {
         s.handle = await this.startHandle(s, resume);
         resumed = true;
       } catch (e) {
-        // Signed out: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
-        if (this.startError(s, s.backend, e)?.code === "auth_required") throw e;
+        // Signed out or out of quota: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
+        if (e instanceof OutOfQuota || this.startError(s, s.backend, e)?.code === "auth_required") throw e;
         console.warn(`[core] resume ${s.backend}: ${whyFailed(e)}`);
       }
     }
@@ -2188,7 +2222,8 @@ export class SessionManager {
     for (const s of this.sessions.values()) {
       if (s.backend !== cli) continue;
       s.inSync = false;
-      closing.push(s.handle.close().catch(() => undefined));
+      // Not there yet: being opened. The new epoch makes it stale, so its first turn opens it again.
+      if (s.handle) closing.push(s.handle.close().catch(() => undefined));
     }
     await Promise.all(closing);
   }
@@ -2230,6 +2265,7 @@ export class SessionManager {
     const mode = toMode(p.mode);
     if (mode !== s.mode) {
       s.mode = mode;
+      this.keepModes(s);
       // A handle closed by an account switch takes the mode when it is reopened (T-227).
       if (!this.stale(s)) await s.handle.setMode?.(mode);
     }
@@ -2248,7 +2284,16 @@ export class SessionManager {
     }
     if (mode !== s.permMode) this.track(this.o.audit.append({ session: s.id, kind: "permission_mode", detail: { from: s.permMode, to: mode } }));
     s.permMode = mode;
+    this.keepModes(s);
     return { ok: true, permission: mode };
+  }
+
+  /** Written down when they changed: a chat reopened from the phone goes on in them (T-327.5). */
+  private keepModes(s: Session): void {
+    const now = `${s.mode} ${s.permMode}`;
+    if (s.keptModes === now) return;
+    s.keptModes = now;
+    this.track(this.o.log.append(s.id, { type: "session.modes", mode: s.mode, permission: s.permMode }));
   }
 
   /** Hand the turn's pick to the running CLI (T-132); kept on the session only once the CLI took it. */
@@ -2398,7 +2443,11 @@ export class SessionManager {
    * Refused while another chat works in the same worktree (a fork shares it): its work would go too (T-196).
    */
   async worktreeDiscard(params: unknown): Promise<{ ok: true }> {
-    const s = this.get(obj(params).session_id);
+    const id = String(obj(params).session_id);
+    return this.inTurn(id, () => this.discardWorktreeOf(this.get(id)));
+  }
+
+  private async discardWorktreeOf(s: Session): Promise<{ ok: true }> {
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     const w = s.worktree;
     await this.settle();
@@ -2466,12 +2515,13 @@ export class SessionManager {
    * `session.turn_defaults {session_id, cli?, model?, effort?, auto_review?, reviewers?}` (T-015): what Studio's
    * picker and Settings show for this chat, sent whenever they change. Only remembered: a turn that sends
    * none of these (the phone) uses them; a running turn and Studio's own turns are not touched. Fields
-   * left out keep their last value; `model: ""` is the CLI's default model.
+   * left out keep their last value; `model: ""` is the CLI's default model. Without `session_id`: what a new chat
+   * starts with, for one made on the phone (T-327.5).
    */
   turnDefaults(params: unknown): { ok: true } {
     const p = obj(params);
-    const s = this.get(p.session_id);
-    const next: TurnDefaults = { ...s.defaults };
+    const s = p.session_id === undefined ? null : this.get(p.session_id);
+    const next: TurnDefaults = { ...(s ? s.defaults : this.newChat) };
     const cli = str(p.cli);
     if (cli !== undefined) {
       if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
@@ -2481,6 +2531,10 @@ export class SessionManager {
     if (pick) next.pick = pick;
     if (p.auto_review !== undefined) next.autoReview = AUTO_REVIEW_SETTINGS.includes(p.auto_review as AutoReviewSetting) ? (p.auto_review as AutoReviewSetting) : "off";
     if (p.reviewers !== undefined) next.reviewers = parseReviewers(p.reviewers);
+    if (!s) {
+      this.newChat = next;
+      return { ok: true };
+    }
     const before = this.shownNext(s);
     s.defaults = next;
     const now = this.shownNext(s);
@@ -2503,33 +2557,27 @@ export class SessionManager {
    * draw a running chat: the last conversation records of `chat.jsonl` (redacted when written), whether a
    * turn runs, and the questions and permission cards waiting for an answer. Live chats only, like a remote `session.create`.
    * The current turn's answer is not in `chat.jsonl` until the turn ends: fetch again on `done`.
-   * `next`: what a turn sent from the phone would run on (T-191).
+   * `next`: what a turn sent from the phone would run on (T-191). A chat that is not open: `closedHistory`.
    */
-  async history(params: unknown): Promise<{ records: ChatRecord[]; running: boolean; questions: Array<{ request_id: string; questions: Question[] }>; permissions: PermissionEvent[]; next: NextTurn }> {
+  async history(params: unknown, ctx?: CallContext): Promise<ChatHistory> {
     const p = obj(params);
     const s = this.get(p.session_id);
-    const limit = typeof p.limit === "number" && p.limit >= 1 ? Math.min(Math.floor(p.limit), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
+    // The phone follows a chat it looks at, also one that was opened while it asked (T-327.5).
+    if (ctx?.origin === "remote") this.join(s, ctx);
     const chat = await this.chatRecords(s);
-    // A message no AI got is not shown: the phone that sent it keeps the text in its box (T-269).
-    const unsent = new Set(chat.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
-    const all = chat.filter((r) => HISTORY_TYPES.has(r.type) && !("turn" in r && unsent.has(r.turn)));
-    const records: ChatRecord[] = [];
-    let bytes = 0;
-    for (let i = all.length - 1; i >= 0 && records.length < limit; i--) {
-      bytes += JSON.stringify(all[i]).length;
-      if (bytes > HISTORY_MAX_CHARS && records.length) break;
-      records.push(all[i]!);
-    }
-    records.reverse();
+    // `all`, for Studio: the messages it counts for rewind and fork, also those no AI got.
+    const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit);
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running, questions, permissions, next: this.shownNext(s) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s) };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
-    const s = this.get(obj(params).session_id);
-    await this.closeSession(s, "closed");
-    return { ok: true };
+    const id = String(obj(params).session_id);
+    return this.inTurn(id, async () => {
+      await this.closeSession(this.get(id), "closed");
+      return { ok: true };
+    });
   }
 
   /** `chat.jsonl` state of a chat; `null` when it cannot be read (a broken file must not hide the chat). */
@@ -2734,7 +2782,7 @@ export class SessionManager {
         out.unknown.push(id);
         continue;
       }
-      const r = await this.deleteOne(id);
+      const r = await this.inTurn(id, () => this.deleteOne(id));
       out[r.status].push(id);
       if (r.kept) kept.push(r.kept);
     }
@@ -2757,6 +2805,7 @@ export class SessionManager {
     // Other CLIs in the chat's links (Codex, agy, after T-103.5) have no delete call: their sessions stay.
     await this.o.log.remove(id);
     await this.o.chats.remove(id);
+    await this.o.audit.append({ session: id, kind: "session.delete" }).catch(() => undefined);
     // Its rewind snapshots are of no use without the log (T-149). Before the worktree goes: git needs a folder of the repo.
     const snaps = await deleteSnapshots(known.cwd, id).catch(() => 0);
     if (snaps) await this.o.audit.append({ session: id, kind: "snapshot.remove", path: known.cwd, detail: { refs: snaps } });
@@ -2809,7 +2858,13 @@ export class SessionManager {
         const info = await this.o.sessionInfo(r.backendSessionId).catch(() => undefined);
         if (info && info.lastModified >= cutoff) continue;
       }
-      if ((await this.deleteOne(r.id)).status === "deleted") deleted.push(r.id);
+      const gone = await this.inTurn(r.id, async () => {
+        // The phone may have reopened it since the look above (T-327.5).
+        const last = (await this.o.log.read(r.id).catch(() => [])).at(-1);
+        if (this.sessions.has(r.id) || (last && Date.parse(last.ts) >= cutoff)) return false;
+        return (await this.deleteOne(r.id)).status === "deleted";
+      });
+      if (gone) deleted.push(r.id);
     }
     return { deleted };
   }
@@ -3455,6 +3510,10 @@ export class SessionManager {
           const err = e instanceof Error ? e : new Error(String(e));
           // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173); agy signed out refuses to
           // open a session (T-270).
+          if (err instanceof OutOfQuota) {
+            this.spent(s, o.cli, err);
+            return end(new Error(SIDE_QUOTA));
+          }
           const known = this.startError(s, o.cli, err);
           end(known?.code === "auth_required" ? new SideFailure("login", known.detail) : (err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
         });
@@ -4102,6 +4161,8 @@ export class SessionManager {
         const stop = s.quotaOut && ev.stop === "error" ? "quota" : ev.stop;
         // This CLI just ran a turn: installed and logged in after all (T-173).
         if (stop === "completed") this.unready.delete(s.backend);
+        // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
+        if (stop === "completed" && !s.quotaOut) this.quotaUntil.delete(s.backend);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${cliName(s.backend)} usage limit reached`;
@@ -4163,6 +4224,7 @@ export class SessionManager {
           return null;
         }
         s.mode = ev.mode;
+        this.keepModes(s);
         this.track(this.o.audit.append({ session: s.id, kind: "mode", detail: { to: ev.mode, by: "backend" } }));
         return { type: "mode_changed", mode: ev.mode };
       case "message":
@@ -4194,6 +4256,157 @@ export class SessionManager {
     }
   }
 
+  // ---- chats made and reopened from the phone (T-327.5) ----------------------------------------
+
+  /**
+   * Opening, closing and deleting one chat happen one after the other: Studio and the phone may both want it at once.
+   * Nothing inside a turn may wait for another turn of the same chat: `open`, `closeSession`, `deleteOne` and `prompt` never do.
+   */
+  private inTurn<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const run = (this.turns.get(id) ?? Promise.resolve()).then(fn);
+    const end = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.turns.set(id, end);
+    void end.then(() => this.turns.get(id) === end && this.turns.delete(id));
+    return run;
+  }
+
+  /** For the callers from outside: a call for a chat being opened, closed or deleted comes after that; any other runs at once. */
+  whenSettled<T>(params: unknown, fn: () => T | Promise<T>): T | Promise<T> {
+    const busy = this.turns.get(String(obj(params).session_id));
+    return busy ? busy.then(() => this.whenSettled(params, fn)) : fn();
+  }
+
+  /** `ctx` gets the events of `s`; not one that went away while its call waited. */
+  private join(s: Session, ctx: CallContext | undefined): void {
+    if (ctx && !this.gone.has(ctx)) s.clients.add(ctx);
+  }
+
+  /** Studio's page listens on `ctx` (its main process calls `job.list` on every start of the core): it gets the chats the phone opened before. */
+  pageIs(ctx: CallContext): void {
+    this.page = ctx;
+    for (const s of this.sessions.values()) {
+      if (!s.opened || s.clients.has(ctx)) continue;
+      this.join(s, ctx);
+      this.emit(s, { type: "chat_opened", ...s.opened });
+    }
+  }
+
+  private tellPage(s: Session, title: string, records: ChatRecord[] = []): void {
+    const { cli, model, effort } = this.shownNext(s);
+    const reviewers = s.defaults?.reviewers;
+    s.opened = {
+      workspace: this.localDir(s),
+      folder: s.cwd,
+      ...(s.worktree ? { worktree: publicWorktree(s.worktree) } : {}),
+      cli,
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      ...(reviewers?.length ? { reviewers } : {}),
+      title,
+      mode: s.mode,
+    };
+    this.join(s, this.page ?? undefined);
+    this.emit(s, { type: "chat_opened", ...s.opened, records });
+  }
+
+  /** A chat that is not open, as the phone would reopen it; refused when it, or its folder, is gone. */
+  private async closedChat(id: string): Promise<ClosedChat> {
+    const at = await this.reopenable(id);
+    if (!at) throw chatGone();
+    const recs = await this.o.log.read(id);
+    const start = recs.find((r) => r.body.type === "session.start");
+    const kept = lastModes(recs);
+    const chat: ChatRecord[] = await this.o.chats.read(id).catch(() => []);
+    const last = [...chat].reverse().find((r) => r.type === "user" && !r.undelivered && (r.cli ?? at.cli) === at.cli);
+    const pick: TurnPick = last?.type === "user" ? { ...(last.model ? { model: last.model } : {}), ...(last.effort ? { effort: last.effort as Effort } : {}) } : {};
+    return {
+      cwd: at.cwd,
+      mode: toMode(kept?.mode ?? (start?.body.type === "session.start" ? start.body.mode : undefined)),
+      permission: phoneMode(kept?.permission),
+      next: { cli: at.cli, pick },
+      chat,
+    };
+  }
+
+  /** Folder of a chat that is not open: whoever asks for the phone checks it first. */
+  async closedFolder(id: unknown): Promise<string> {
+    return (await this.closedChat(String(id))).cwd;
+  }
+
+  /** `session.history` of a chat that is not open, for the phone. Starts no AI. `opens_as`: the permission mode a message reopens it in. */
+  async closedHistory(id: unknown): Promise<ChatHistory> {
+    const { chat, next, permission } = await this.closedChat(String(id));
+    const { model, effort } = next.pick;
+    return { records: shownRecords(chat), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission };
+  }
+
+  /**
+   * A message from the phone. A chat that is not open is reopened with it, in the modes it was in (Bypass, or not known:
+   * Manual) and on the AI and model of its last message. `may`: refuses a folder the phone may not use.
+   */
+  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ ok: true; turn: number; queued?: boolean }> {
+    const id = String(p.session_id);
+    if (this.isLive(id) && !this.turns.has(id)) return this.prompt(p, ctx);
+    return this.inTurn(id, async () => {
+      if (!this.isLive(id)) {
+        const text = typeof p.text === "string" ? p.text : "";
+        if (!text.trim() && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+        const was = await this.closedChat(id);
+        await may(was.cwd);
+        await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
+        const s = this.get(id);
+        s.defaults = { ...reviewOf(this.newChat), cli: was.next.cli, pick: was.next.pick };
+        const st = await this.chatState(id);
+        this.tellPage(s, st?.title ?? st?.first ?? text, was.chat.filter((r) => HISTORY_TYPES.has(r.type)));
+      }
+      return this.prompt(p, ctx);
+    });
+  }
+
+  /**
+   * `session.new` (T-327.5): a chat made on the phone, with its first message. Always Auto and Agent, whatever Studio's
+   * defaults are; its AI, model and reviewers are those. The same `request_id` is the same chat, also after a restart of
+   * the core: its message is sent once. `sent: false`: the chat is there, but its message did not go out. `may`: as for
+   * `promptFromPhone`; the chat of an earlier try may be in another folder than `workspace`.
+   */
+  async newFromPhone(o: { request_id: string; workspace: string; text: string }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ session_id: string; sent: boolean; error?: unknown }> {
+    if (!o.text.trim()) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+    const id = idOf(o.request_id);
+    return this.inTurn(id, async () => {
+      const live = this.sessions.get(id);
+      const recs = await this.o.log.read(id);
+      const there = Boolean(live) || recs.length > 0;
+      if (!there && (await this.o.audit.query(id)).some((e) => e.kind === "session.delete")) throw chatGone();
+      if (there) {
+        const got = (await this.o.chats.read(id)).some((r) => r.type === "user" && !r.undelivered);
+        if (got || live?.running || live?.starting) {
+          if (live) this.join(live, ctx);
+          return { session_id: id, sent: true };
+        }
+      }
+      if (!live) {
+        if (there) await may((await this.closedChat(id)).cwd);
+        const { cli: wanted = "claude", pick = {} } = this.newChat;
+        const cli = this.o.backends[wanted] ? wanted : "claude";
+        // One whose message never went out may have been put in another mode in Studio meanwhile.
+        const kept = lastModes(recs)?.permission;
+        await this.open({ workspace: o.workspace, backend: cli, mode: "agent", permission: kept ? phoneMode(kept) : "auto", ...pick, ...(there ? { reopen_session_id: id } : {}) }, ctx, there ? { onlyReopen: true } : { id });
+        const s = this.get(id);
+        s.defaults = { ...reviewOf(this.newChat), cli, pick };
+        this.tellPage(s, o.text);
+      }
+      try {
+        await this.prompt({ session_id: id, text: o.text }, ctx);
+        return { session_id: id, sent: true };
+      } catch (error) {
+        return { session_id: id, sent: false, error };
+      }
+    });
+  }
+
   // ---- helpers -----------------------------------------------------------------------------
 
   /** Working folder of a live chat (its worktree when split off); throws for unknown ids. */
@@ -4208,6 +4421,8 @@ export class SessionManager {
 
   /** A client went away (T-014): stop sending it events of any chat. */
   detach(ctx: CallContext): void {
+    this.gone.add(ctx);
+    if (this.page === ctx) this.page = null;
     for (const s of this.sessions.values()) s.clients.delete(ctx);
   }
 
@@ -4247,7 +4462,7 @@ export class SessionManager {
     s.children.clear();
     void this.browser.close(s.id).catch(() => undefined);
     try {
-      await s.handle.close();
+      await s.handle?.close();
     } finally {
       await this.settle();
       await this.o.log.append(s.id, { type: "session.end", reason });
@@ -4306,6 +4521,66 @@ function toAnswer(p: Record<string, unknown>): PermAnswer {
   if (d === "allow_once" || d === "allow_always" || d === "deny" || d === "deny_always") return d;
   if (p.allow !== true) return "deny";
   return p.scope === "workspace" || p.scope === "session" || p.remember === true ? "allow_always" : "allow_once";
+}
+
+type Created = { session_id: string; folder: string; personal: PersonalSummary; worktree: PublicWorktree | null; reopened?: boolean; shared_with_running?: boolean };
+
+/** What Studio needs to list a chat the phone opened. `workspace`: the user's folder, `folder`: where the chat works. */
+export interface OpenedChat {
+  workspace: string;
+  folder: string;
+  worktree?: PublicWorktree;
+  cli: string;
+  model?: string;
+  effort?: string;
+  reviewers?: Reviewer[];
+  /** Its name, else its first message. */
+  title: string;
+  mode: Mode;
+}
+
+/** The answer of `session.history`. */
+export interface ChatHistory {
+  records: ChatRecord[];
+  running: boolean;
+  questions: Array<{ request_id: string; questions: Question[] }>;
+  permissions: PermissionEvent[];
+  next: NextTurn;
+  /** The chat is not open: the permission mode a message from the phone reopens it in. */
+  opens_as?: PermMode;
+}
+
+interface ClosedChat {
+  cwd: string;
+  mode: Mode;
+  permission: PermMode;
+  next: { cli: string; pick: TurnPick };
+  chat: ChatRecord[];
+}
+
+const chatGone = () => new RpcFailure(ErrorCodes.InvalidRequest, "this chat, or its folder, is not there any more", { code: "chat_gone" });
+/** The mode the phone reopens a chat in: never Bypass, and the strictest when nobody wrote it down (`normalizeMode` would say Auto). */
+const phoneMode = (kept: string | undefined): PermMode => PERM_MODES.find((m) => m === kept && m !== "bypass") ?? "manual";
+const reviewOf = ({ autoReview, reviewers }: TurnDefaults): TurnDefaults => ({ ...(autoReview ? { autoReview } : {}), ...(reviewers ? { reviewers } : {}) });
+/** A chat's id from the phone's `request_id`, in the form of the others. */
+function idOf(request: string): string {
+  const h = createHash("sha256").update(`phone chat ${request}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** The last records for a client that draws the chat. A message no AI got is not shown: the phone that sent it keeps the text in its box (T-269). */
+function shownRecords(chat: ChatRecord[], max?: unknown): ChatRecord[] {
+  const limit = typeof max === "number" && max >= 1 ? Math.min(Math.floor(max), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
+  const unsent = new Set(chat.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
+  const all = chat.filter((r) => HISTORY_TYPES.has(r.type) && !("turn" in r && unsent.has(r.turn)));
+  const records: ChatRecord[] = [];
+  let bytes = 0;
+  for (let i = all.length - 1; i >= 0 && records.length < limit; i--) {
+    bytes += JSON.stringify(all[i]).length;
+    if (bytes > HISTORY_MAX_CHARS && records.length) break;
+    records.push(all[i]!);
+  }
+  return records.reverse();
 }
 
 function reviewNeeded(review: RepoReview): RpcFailure {
