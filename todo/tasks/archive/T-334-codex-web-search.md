@@ -2,7 +2,7 @@
 id: T-334
 title: Codex tìm web được trong chat
 type: feature
-status: todo
+status: done
 area: [core]
 size: S
 model: opus
@@ -18,7 +18,7 @@ updated: 2026-12-25
 - 🤖 **Cảnh báo:** tìm web của Codex đang tắt từ T-204 (agent tự chọn), trong khi agy tìm web được.
 - 🤖 **Đề xuất:** a) bật, hiện từng lần tìm, đánh dấu chat đã đọc nội dung ngoài (khuyến nghị); b) bật mức `cached`; c) giữ tắt. Rủi ro: câu tìm kiếm có thể mang dữ liệu ra ngoài mà không hỏi trước.
 - 👤 **Chọn:** đưa việc này vào `todo/` ("Bốn việc đầu"); phương án vẫn duyệt ở cổng.
-- Nguồn: nghiên cứu [T-330](archive/T-330-native-parity.md) · 2026-12-25
+- Nguồn: nghiên cứu [T-330](T-330-native-parity.md) · 2026-12-25
 
 ## Mục tiêu
 
@@ -32,7 +32,7 @@ Chat Codex tìm web như trong app Codex; mỗi lần tìm hiện trong chat và
 ## Đọc trước
 
 - `backends/codex/index.ts` → `threadConfig` (`web_search: "disabled"`), `onNotify` (`webSearch` → `stopUndecided`); `toolMap.ts` → `itemStart`, `itemEnd`.
-- [T-204](archive/T-204-codex-mcp-websearch.md) → Đã chốt 1; `docs/security/permissions.md` → agy, thư mục dữ liệu riêng và `search_web` (cách agy đang được cho).
+- [T-204](T-204-codex-mcp-websearch.md) → Đã chốt 1; `docs/security/permissions.md` → agy, thư mục dữ liệu riêng và `search_web` (cách agy đang được cho).
 
 ## Bối cảnh
 
@@ -43,4 +43,8 @@ Chat Codex tìm web như trong app Codex; mỗi lần tìm hiện trong chat và
 
 ## Câu hỏi mở
 
-- [ ] User duyệt mức tìm và rủi ro ở cổng.
+- [x] User duyệt mức tìm và rủi ro ở cổng.
+
+## Kết quả
+
+PR 524. User chọn phương án a. Codex tìm web ở chat Agent, theo cài đặt của user trong Codex (mặc định: chỉ mục của OpenAI); tắt ở Ask, Plan, việc vắng mặt, chat không người trông, phiên phụ, và khi có luật deny hay ask về web. Đổi giữa Agent và Ask/Plan thì lõi mở lại phiên Codex, lệnh Codex đang chạy nền bị tắt. Chạy thật một lượt: tìm được.

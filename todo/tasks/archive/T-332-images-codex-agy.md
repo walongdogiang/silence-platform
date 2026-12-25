@@ -2,7 +2,7 @@
 id: T-332
 title: Ảnh gửi cho Codex và agy tới được AI
 type: fix
-status: todo
+status: done
 area: [core, studio]
 size: S
 model: opus
@@ -18,7 +18,7 @@ updated: 2026-12-25
 - 🤖 **Cảnh báo:** dán ảnh vào chat Codex hoặc agy thì chat hiện ảnh nhưng AI không nhận được, và không có lời báo.
 - 🤖 **Đề xuất:** a) gửi ảnh thật cho cả hai (khuyến nghị); b) chỉ chặn và báo.
 - 👤 **Chọn:** đưa việc này vào `todo/` ("Bốn việc đầu"); phương án vẫn duyệt ở cổng.
-- Nguồn: nghiên cứu [T-330](archive/T-330-native-parity.md) · 2026-12-25
+- Nguồn: nghiên cứu [T-330](T-330-native-parity.md) · 2026-12-25
 
 ## Mục tiêu
 
@@ -47,3 +47,7 @@ updated: 2026-12-25
 - agy 1.6.0: khai `promptCapabilities.image`; khối `{ type: "image", mimeType, data }` trong `session/prompt` chạy, agy nói đúng màu ảnh (đo).
 - Codex `model/list` có `inputModalities` cho từng model.
 - Cùng sửa `backends/agy/index.ts` với T-326: làm sau khi T-326 merge, hoặc báo nhau.
+
+## Kết quả
+
+PR 524. Codex nhận ảnh dạng data URL, agy nhận khối ảnh ACP; model không đọc được ảnh thì ô soạn tin khoá nút gửi và lõi từ chối kèm lý do. Chạy thật mỗi CLI một lượt: đúng màu ảnh. Chưa thử trong cửa sổ Studio.
