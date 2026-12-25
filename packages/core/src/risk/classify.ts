@@ -9,7 +9,7 @@ import { parse, programName } from "./command.js";
 import { type FileUse, fileUses } from "./fileUses.js";
 import { settingStarts } from "./gitConfig.js";
 import { canName, hasWildcard, spellsName } from "./globs.js";
-import { bunRuns, type BunRun, denoRemote, inlineCode, MAX_NAMES, pythonModules, runsModules, runtimeCommands } from "./inline.js";
+import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode, rubyGem, runsModules, runtimeCommands } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
 import type { Shell } from "./shellVars.js";
@@ -1216,23 +1216,36 @@ function bunPrograms(runs: BunRun[], cx: Judging): string[][] {
   });
 }
 
-/** `pip` commands that install nothing and change nothing, or its help. */
-const PIP_READS = /^(?:list|show|freeze|check|help|debug|inspect|-h|--help|-V|--version)$/;
-/** Options of `pip` without a value, which may stand before its command. */
+/** Commands of package tools that install nothing and change nothing, or their help. An option such as `pipenv --venv` only on its own: a command may follow it. */
+const MODULE_READS = new Map<string, RegExp>(Object.entries({
+  pip: /^(?:list|show|freeze|check|help|debug|inspect|-h|--help|-V|--version)(?: |$)/,
+  pipenv: /^(?:(?:graph|requirements|scripts|verify)(?: |$)|(?:--venv|--where|--py|--envs|--support|--man|-h|--help|--version)$)/,
+  conda: /^(?:(?:list|info|search|env (?:list|export|-h|--help)|config --show(?:-sources)?)(?: |$)|(?:-h|--help|-V|--version)$)/,
+}));
+const GEM_READS = /^(?:(?:list|info|environment|env|contents|which|spec|specification|dep|dependency|outdated|li|query|stale|search|help)(?: |$)|(?:sources|-h|--help|-v|--version)$)/;
+/** Options of these tools without a value, which may stand before the command. */
 const PIP_FLAG = /^(?:-[qv]+|--(?:quiet|verbose|isolated|no-input|no-color|disable-pip-version-check))$/;
-const pipReads = (args: string[]) => PIP_READS.test(args.find((a) => !PIP_FLAG.test(a)) ?? "help");
+function onlyReads(reads: RegExp | undefined, args: string[]): boolean {
+  const at = args.findIndex((a) => !PIP_FLAG.test(a));
+  return reads !== undefined && (at < 0 || reads.test(args.slice(at, at + 2).join(" ")));
+}
 
-/** The programs that the words after `bun run` or `python -m` start, each with its arguments: judged like the same words typed alone (T-303). */
+/** The programs that the words after `bun run`, `python -m` or `ruby -S` start, each with its arguments: judged like the same words typed alone (T-303). */
 function startedPrograms(toks: string[], cx: Judging): string[][] {
   const runs = bunRuns(toks);
   const modules = pythonModules(toks);
+  const gem = rubyGem(toks);
   // So many words may be the name that reading on says nothing: ask.
   if (Math.max(runs.length, modules.length) > MAX_NAMES) {
     cx.v.add("UNPARSED");
     return [];
   }
   // `python -m pip list` has always run by itself.
-  return [...bunPrograms(runs, cx), ...modules.filter(([module, ...args]) => isKnown(module!) && !(module === "pip" && pipReads(args)))];
+  return [
+    ...bunPrograms(runs, cx),
+    ...modules.filter(([module, ...args]) => isKnown(module!) && !onlyReads(MODULE_READS.get(canonical(module!)), args)),
+    ...(gem && !onlyReads(GEM_READS, gem.slice(1)) ? [gem] : []),
+  ];
 }
 
 /** What one `classify` call shares while it judges a command line and every line inside it. */
@@ -1423,8 +1436,8 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
     let code: string;
     if (prog === "gh" && ruleToks[1]?.toLowerCase() === "api") code = ghApiCode(ruleToks);
     else if (rule) code = rule.code;
-    // `deno run https://…`, `deno npm:x`: code from the network, like `npx` (T-316).
-    else if (prog === "deno" && spellings.some((words) => denoRemote(words).length > 0)) code = "PKG_EXEC";
+    // `deno run https://…`, `uv run https://…`, `go run x@latest`: code from the network, like `npx` (T-316, T-322).
+    else if (spellings.some((words) => remoteCode(words).length > 0)) code = "PKG_EXEC";
     else if (p.interpreters.includes(prog)) code = inline || hasFlag(toks, p.inline_flags) || toks.length === 1 ? "INLINE_CODE" : "RUN_SCRIPT";
     else if (NAV.includes(prog)) code = "READ_CMD";
     else if (first.includes("/") || first.includes("\\")) code = v.away || isScriptPath(first, cx) ? "RUN_SCRIPT" : "UNKNOWN_COMMAND";
@@ -1436,7 +1449,9 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
       if (to !== null && cx.dirs.length < 8 && !cx.dirs.includes(to) && withinDir(normalize(to), root)) cx.dirs.push(to);
     }
 
-    if (NETWORK_CODES.includes(code)) hasNetwork = true;
+    // Commands that were not known before T-322 only ask: with a secret file next to them (`uv run --env-file .env -w x a.py | tee log`) they are not refused.
+    const onlyAsks = code !== "PKG_PUBLISH" && (/^(?:conda|pipenv|gem)$/.test(prog) || (!rule && code === "PKG_EXEC" && prog !== "deno"));
+    if (NETWORK_CODES.includes(code) && !onlyAsks) hasNetwork = true;
     if (p.downloaders.includes(prog)) downloaded = true;
     v.add(code);
     // Also for a name the policy does not list (`python3.11 -uc '…'`).
@@ -1465,7 +1480,7 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false): void {
       // parser splits off (`curl http://localhost/ {evil.com}`, PowerShell `(…)`) may still reach out.
       if (k > 0 || parsed.segments.length > 1 || parsed.dynamic || !localOnly(toks)) v.netNotLocal = true;
     }
-    if (RUNNER_CODES.includes(code) && toks.slice(1).some((t) => p.downloaders.includes(canonical(t)))) v.fetchHidden = true;
+    if ((RUNNER_CODES.includes(code) || onlyAsks) && toks.slice(1).some((t) => p.downloaders.includes(canonical(t)))) v.fetchHidden = true;
 
     // Paths named in the arguments.
     const how: PathUse = isDelete(prog) || code === "FS_DELETE" ? { delete: { recursive: isRecursive(toks) } } : code === "WRITE_WS" ? "write" : "read";
@@ -1599,12 +1614,16 @@ function subcommandEnd(prog: string, toks: string[]): number | null {
     return end === null || (prog !== "bun" && (runsModules(inner[0]!) || inner[0]!.includes(".__"))) ? null : end + 2;
   }
   if (pythonModules(toks).length > 0) return null;
-  // `deno run -A https://x/y.ts a`: up to the address, or the rule would cover any (T-316).
-  const remote = prog === "deno" ? denoRemote(toks).at(-1) : undefined;
+  // `ruby *` would cover every program that ruby starts.
+  if (rubyGem(toks)) return null;
+  // `deno run -A https://x/y.ts a`: up to the address, or the rule would cover any (T-316). For `uv run -w x a.py` only the whole command.
+  const remote = remoteCode(toks).filter((i) => prog === "deno" || !toks[i]!.startsWith("-")).at(-1);
   if (remote !== undefined) return remote + 1;
   if (!policy().subcommand_programs.includes(prog)) return 1;
   let i = 1;
   if (prog === "git") while (GIT_VALUE_OPTIONS.has(toks[i] ?? "") || GIT_FLAGS.test(toks[i] ?? "")) i += GIT_VALUE_OPTIONS.has(toks[i]!) ? 2 : 1;
+  // `conda env *` would cover `conda env create` too.
+  if (prog === "conda" && toks[1] === "env") i = 2;
   // `pnpm --filter x publish`, `cargo +nightly publish`: the word after an option may be its value.
   return toks[i] === undefined || /^[-+]/.test(toks[i]!) ? null : i + 1;
 }

@@ -3,7 +3,7 @@
 // these words (`permissions/rules.ts`). Pure text: which programs these are says the policy (`PKG_INSTALL`, `PKG_EXEC`).
 import { canonical, isAssignment, rulePlaces } from "./classify.js";
 import { parse, programName } from "./command.js";
-import { denoRemote, MAX_NAMES, optionValues, runtimeCommands } from "./inline.js";
+import { GEM_NAME, MAX_NAMES, MODULE_MAIN, optionValues, remoteCode, runtimeCommands } from "./inline.js";
 import { policy } from "./policy.js";
 
 const FETCHES = new Set(["PKG_INSTALL", "PKG_EXEC"]);
@@ -19,8 +19,8 @@ let fetchers: Set<string> | null = null;
 /** Programs that have a rule for installing or fetching. */
 const isFetcher = (prog: string) => (fetchers ??= new Set(policy().commands.filter((c) => FETCHES.has(c.code)).map((c) => c.match[0]!))).has(prog);
 
-/** The program that a word names, as the policy calls it: `npm.cmd`, `npm@latest`, `-mpip`, `pip3.11`, `pip.__main__`. */
-const program = (word: string) => canonical(word.replace(/^-\w*m(?=\w)/, "").replace(/\.__(?:main|pip-runner)__$/, "").replace(/(?<=\w)@[^/\\]*$/, "")).replace(/^pip[\d.]+$/, "pip").replace(/^yarnpkg$/, "yarn");
+/** The program that a word names, as the policy calls it: `npm.cmd`, `npm@latest`, `-mpip`, `pip3.11`, `gem3.2`, `pip.__main__`. */
+const program = (word: string) => canonical(word.replace(/^-\w*m(?=\w)/, "").replace(MODULE_MAIN, "").replace(/(?<=\w)@[^/\\]*$/, "")).replace(/^pip[\d.]+$/, "pip").replace(GEM_NAME, "gem").replace(/^yarnpkg$/, "yarn");
 /** Options of yarn that take the next word. */
 const YARN_VALUE = /^--(?:cwd|mutex|registry|network-timeout|network-concurrency|cache-folder|modules-folder|global-folder|proxy|https-proxy|use-yarnrc)$/;
 /** The word before starts the next one as a program. */
@@ -28,7 +28,7 @@ const STARTS = /^(?:run|exec|x|dlx|-m|--)$/;
 
 /**
  * The words that make `words`, which start with the program `prog`, fetch something: null when it does not. `installs`: the rest are its
- * arguments. `flag`: only an option makes it one (`uv run --with x`), which the name of the program does not tell. `started`: another program
+ * arguments. `flag`: only an option or an address makes it one (`uv run --with x`, `uv run https://…`), which the name of the program does not tell. `started`: another program
  * starts it, so it is not just a word (`docker compose up yarn`, `docker logs npx --tail 5`).
  */
 function fetches(prog: string, words: string[], started: boolean): { at: number[]; installs: boolean; flag?: boolean } | null {
@@ -41,6 +41,8 @@ function fetches(prog: string, words: string[], started: boolean): { at: number[
     const rest = words.slice(k + (words[k] === "workspace" ? 2 : 1));
     starts.push(rest, ...optionValues([prog, ...rest]));
   }
+  // `uv run https://…`, `go run x@latest`: the address has to be spelled, whatever else makes it one.
+  const remote = remoteCode([prog, ...words.slice(1)]);
   for (const from of [words.slice(1), ...starts]) {
     const line = [prog, ...from];
     const skipped = words.length - line.length;
@@ -50,13 +52,12 @@ function fetches(prog: string, words: string[], started: boolean): { at: number[
       if (!FETCHES.has(rule.code)) break;
       // `git commit -m npx`, `git merge dx --no-ff`: a program that nothing starts, or that nothing follows, is a word.
       if (at.length === 1 && (words.length === 1 || !started)) break;
-      return { at: at.map((i) => (i === 0 ? 0 : i + skipped)), installs: rule.code === "PKG_INSTALL", flag: !!rule.flags_any?.length };
+      return { at: [...at.map((i) => (i === 0 ? 0 : i + skipped)), ...remote], installs: rule.code === "PKG_INSTALL", flag: !!rule.flags_any?.length };
     }
   }
   // So many words may be the subcommand that reading on says nothing: the last of them has to be spelled.
-  if (cut) return { at: [cut], installs: false };
-  const remote = denoRemote(words);
-  if (remote.length) return { at: remote, installs: false };
+  if (cut) return { at: [cut, ...remote], installs: false, flag: remote.length > 0 };
+  if (remote.length) return { at: remote, installs: false, flag: true };
   // `yarn` alone installs, with options too.
   return prog === "yarn" && (started || words.length > 1) && words.slice(1).every((w, i) => w.startsWith("-") || YARN_VALUE.test(words[i]!)) ? { at: [0], installs: true } : null;
 }

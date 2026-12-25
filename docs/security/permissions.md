@@ -216,6 +216,11 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
   - **Địa chỉ mạng ở chỗ của script** (`https:`, `http:`, `npm:`, `jsr:`) là `PKG_EXEC`, như `npx`: `deno run https://…`, `deno npm:x`, `deno serve jsr:…`, mọi file của `deno test` / `bench` / `cache` / `check`, và `--import-map=`, `--preload=`, `--import=`, `--require=`, `--config=` trỏ ra mạng.
   - **Vẫn là chạy script:** file trong workspace (`deno run src/x.ts`), `deno task`, `deno test`. Địa chỉ là đối số của script hay của task (`deno run a.ts https://api…`), `--location`, `--reload=…` không tính.
   - **"Luôn cho phép"** lưu `Bash(deno add:*)`, hoặc tới hết địa chỉ (`Bash(deno run -A https://x/y.ts:*)`). Trước T-316 nút này lưu `Bash(deno:*)`.
+- **`pipenv`, `conda`, `gem`, và địa chỉ của `uv run`, `go run`** (T-322, `risk/inline.ts::remoteCode`, `rubyGem`).
+  - **Cài gói hỏi như `pip install`**, gõ thẳng hay qua `python -m`, `ruby -S`: `python -m pipenv install x`, `python -m conda env create`, `ruby -S gem install x` là `PKG_INSTALL`; `gem exec x` là `PKG_EXEC`. `mamba`, `micromamba` được xét như `conda`.
+  - **Lệnh chỉ xem qua `python -m`, `ruby -S` vẫn tự chạy:** `python -m pipenv graph`, `python -m conda list`, `ruby -S gem list`, `--version`, `--help`. Lệnh con khác thì hỏi như lệnh lạ: `python -m pipenv run x` chạy được mọi chương trình. Gõ thẳng (`conda list`) vẫn hỏi như trước.
+  - **Mã từ mạng là `PKG_EXEC`:** địa chỉ ở chỗ của script hay trước nó (`uv run https://…`, `uv run --index https://… a.py`), `uv run -w x` (dạng ngắn của `--with`), `go run x@latest`, `go run -mod=mod x.example/a`. Đối số của chương trình không tính: `uv run a.py https://api…`, `go run ./cmd a@b`.
+  - **"Luôn cho phép"** lưu tới hết địa chỉ (`Bash(go run x@latest:*)`); `uv run -w x a.py` và `ruby -S gem install x` lưu đúng nguyên lệnh.
 - **Luật allow và lệnh cài gói nằm bên trong** (T-316, `risk/installs.ts::fetchingWords`, `rules.ts::allows`). Luật allow chỉ phủ lệnh cài gói hay chạy mã từ mạng khi nó **viết ra đúng những chữ làm nên việc đó** (user chốt 2026-12-25, chấp nhận thêm thẻ hỏi).
 
   | Luật allow | Lệnh | Kết quả ở Auto |
@@ -223,6 +228,9 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
   | `Bash(bun run:*)`, `Bash(python:*)` | `bun run npm install x`, `python -m pip install x` | hỏi |
   | `Bash(bun:*)`, `Bash(deno:*)` | `bun add x`, `deno add x`, `deno run npm:x` | hỏi |
   | `Bash(uv run:*)`, `Bash(docker exec:*)` | `uv run pip install x`, `docker exec app sh -c "npm install x"` | hỏi |
+  | `Bash(uv run:*)`, `Bash(go run:*)`, cả `Bash(uv:*)`, `Bash(go:*)` | `uv run https://…`, `go run x@latest` (T-322) | hỏi |
+  | `Bash(uv run:*)`, `Bash(go run:*)` | `uv run a.py`, `go run ./cmd` | tự chạy |
+  | `Bash(go run x@latest:*)` | `go run x@latest` | tự chạy |
   | `Bash(bun run npm install:*)` | `bun run npm install x` | tự chạy |
   | `Bash(npm:*)`, `Bash(uv pip:*)` | `npm install x`, `uv pip install x` | tự chạy: luật gọi thẳng tên trình quản lý gói |
   | `Bash(bun run:*)`, `Bash(python:*)` | `bun run dev`, `bun run pnpm lint`, `python -m pip list` | tự chạy |
@@ -232,7 +240,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
   - **Lệnh nào là cài gói:** các dòng `PKG_INSTALL`, `PKG_EXEC` của `default_policy.yaml`. Trình quản lý gói có lệnh con lạ (`bun run npm ls`) là lệnh thường.
   - **"Luôn cho phép"** lưu đúng một lệnh khi luật chương trình + lệnh con không phủ được: `docker exec app npm install x` lưu nguyên lệnh đó, không lưu `docker exec:*`.
   - **Có thể hỏi thừa:** tên trình quản lý gói kèm chữ `install` là đối số của lệnh khác (`uv run a.py npm install`); với công cụ một chữ (`npx`, `uvx`, `dx`, `winget`…) thì chỉ cần có chữ theo sau, sau một chữ `run` / `exec` (`uv run a.py npx b`).
-  - **Còn hở:** công cụ policy không biết (`python -m pipenv install`, `python -m conda install`, `ruby -S gem install`, `python setup.py install`, `node .yarn/releases/yarn-4.cjs add x`) vẫn là chạy script; địa chỉ nằm trong biến (`deno test $U`) cũng vậy; `uv run https://…`, `go run x@latest` vẫn được `Bash(uv run:*)`, `Bash(go run:*)` phủ; script và `Makefile` tự cài gói thì không thấy được.
+  - **Còn hở:** công cụ policy không biết (`python -m pdm add`, `python -m hatch`, `ruby -S bundle install`, `python -m pipenv.patched.pip install`, `python -m pip._internal install`, `python setup.py install`, `node .yarn/releases/yarn-4.cjs add x`) vẫn là chạy script; địa chỉ nằm trong biến (`deno test $U`, `uv run $U`) cũng vậy; thiết lập nằm trong biến của `env` (`env GOFLAGS=-mod=mod go run x.example/a`, `env UV_INDEX=https://… uv run a.py`) vẫn được luật rộng phủ; script và `Makefile` tự cài gói thì không thấy được.
 - **Lệnh chỉ đọc có cờ chạy chương trình khác** (T-304) là `DYNAMIC_EXEC`: hỏi, không nhớ được, chế độ Ask từ chối.
   - **`git -c <khoá>=<giá trị>`, `--config-env`** (`risk/gitConfig.ts`): git có hàng chục khoá chạy được chương trình (`core.pager`, `diff.external`, `core.fsmonitor`, `filter.<x>.clean`, `include.path`, `hook.<x>.command`…) và còn thêm, nên danh sách ghi khoá **vô hại** (`color.*`, `user.name`, `core.quotepath`, `log.*`…), khoá khác thì hỏi. Giá trị bật/tắt, số, rỗng hay `cat` không bao giờ hỏi, trừ `protocol.ext.allow` (cho phép remote là một lệnh). Giá trị còn được xét như một dòng lệnh: `git -c core.pager='rm -rf /' log` bị chặn cứng. `--exec-path=<thư mục>` cũng hỏi.
   - **Cờ:** `rg --pre`, `rg --hostname-bin`, `sort --compress-program` (cả dạng rút gọn `--comp`), `find -okdir` (cùng `-exec`, `-execdir`, `-ok`). Bảng ở `default_policy.yaml` (`flags_any`).

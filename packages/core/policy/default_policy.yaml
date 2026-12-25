@@ -303,6 +303,8 @@ aliases:
   mi: move-item
   ni: new-item
   mkdir: new-item
+  mamba: conda
+  micromamba: conda
   md: new-item
 
 # Ordered command rules: first match by token prefix (canonical program + following words, lowercase).
@@ -550,6 +552,53 @@ commands:
   - { match: [poetry, add], code: PKG_INSTALL }
   - { match: [poetry, install], code: PKG_INSTALL }
   - { match: [poetry, update], code: PKG_INSTALL }
+  # pipenv, conda, gem (T-322); gem takes any start of a name that is not ambiguous. What only reads is no row: typed alone it asks, as any command that is not known.
+  - { match: [pipenv, install], code: PKG_INSTALL }
+  - { match: [pipenv, sync], code: PKG_INSTALL }
+  - { match: [pipenv, update], code: PKG_INSTALL }
+  - { match: [pipenv, upgrade], code: PKG_INSTALL }
+  - { match: [pipenv, lock], code: PKG_INSTALL }
+  - { match: [conda, install], code: PKG_INSTALL }
+  - { match: [conda, create], code: PKG_INSTALL }
+  - { match: [conda, update], code: PKG_INSTALL }
+  - { match: [conda, upgrade], code: PKG_INSTALL }
+  - { match: [conda, env, create], code: PKG_INSTALL }
+  - { match: [conda, env, update], code: PKG_INSTALL }
+  - { match: [gem, install], code: PKG_INSTALL }
+  - { match: [gem, i], code: PKG_INSTALL }
+  - { match: [gem, ins], code: PKG_INSTALL }
+  - { match: [gem, inst], code: PKG_INSTALL }
+  - { match: [gem, insta], code: PKG_INSTALL }
+  - { match: [gem, instal], code: PKG_INSTALL }
+  - { match: [gem, update], code: PKG_INSTALL }
+  - { match: [gem, up], code: PKG_INSTALL }
+  - { match: [gem, upd], code: PKG_INSTALL }
+  - { match: [gem, upda], code: PKG_INSTALL }
+  - { match: [gem, updat], code: PKG_INSTALL }
+  - { match: [gem, fetch], code: PKG_INSTALL }
+  - { match: [gem, unpack], code: PKG_INSTALL }
+  - { match: [gem, rebuild], code: PKG_INSTALL }
+  - { match: [gem, pristine], code: PKG_INSTALL }
+  - { match: [gem, pr], code: PKG_INSTALL }
+  - { match: [gem, pri], code: PKG_INSTALL }
+  - { match: [gem, pris], code: PKG_INSTALL }
+  - { match: [gem, prist], code: PKG_INSTALL }
+  - { match: [gem, pristi], code: PKG_INSTALL }
+  - { match: [gem, pristin], code: PKG_INSTALL }
+  - { match: [gem, f], code: PKG_INSTALL }
+  - { match: [gem, fe], code: PKG_INSTALL }
+  - { match: [gem, unp], code: PKG_INSTALL }
+  - { match: [gem, unpa], code: PKG_INSTALL }
+  - { match: [gem, unpac], code: PKG_INSTALL }
+  - { match: [gem, reb], code: PKG_INSTALL }
+  - { match: [gem, rebu], code: PKG_INSTALL }
+  - { match: [gem, rebui], code: PKG_INSTALL }
+  - { match: [gem, rebuil], code: PKG_INSTALL }
+  - { match: [gem, fet], code: PKG_INSTALL }
+  - { match: [gem, fetc], code: PKG_INSTALL }
+  - { match: [gem, exec], code: PKG_EXEC }
+  - { match: [gem, exe], code: PKG_EXEC }
+  - { match: [gem, ex], code: PKG_EXEC }
   - { match: [cargo, install], code: PKG_INSTALL }
   - { match: [cargo, add], code: PKG_INSTALL }
   - { match: [go, install], code: PKG_INSTALL }
@@ -699,7 +748,7 @@ never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_W
 # A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
 taint_codes: [NET_ACCESS, NET_DOWNLOAD_EXEC, MCP_CALL, MCP_READ]
 # Programs whose first non-flag argument is part of the remembered pattern (`npm install *`).
-subcommand_programs: [git, npm, pnpm, yarn, bun, deno, cargo, pip, pip3, pipx, uv, poetry, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
+subcommand_programs: [git, npm, pnpm, yarn, bun, deno, cargo, pip, pip3, pipx, uv, poetry, pipenv, conda, gem, go, dotnet, winget, choco, scoop, docker, kubectl, npx, gh]
 # Files the agent may never write or delete (POLICY_TAMPER): permission config and the core's approval ledgers.
 policy_files: [".silence/permissions.json", ".silence/policy.yaml", ".silence/policy.toml", ".silence/network.json", ".silence/permissions.yaml", "silence/core/repo-config-approvals.jsonl", "silence/core/verify-approvals.jsonl"]
 
