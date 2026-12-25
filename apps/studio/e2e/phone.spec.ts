@@ -5,7 +5,7 @@ import { request } from "node:http";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
-import { camera, faintTexts, openPhone, rpc, type Json } from "./phoneApp";
+import { camera, faintTexts, openPhone, refused, rpc, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
 const PORT = 47695;
@@ -152,6 +152,11 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     await expect(dialog.getByRole("button", { name: /^Allow / })).toHaveCount(0);
     const chats = dialog.getByRole("switch", { name: "Messages to chats" });
     await expect(chats, "allowing a project leaves it as it was").toBeChecked();
+    const approve = dialog.getByRole("switch", { name: "Approve commands" });
+    await expect(approve, "off until the user turns it on").not.toBeChecked();
+    await approve.click();
+    await expect(approve).toBeChecked();
+    expect(await rpc(win, "phone.settings")).toMatchObject({ approve: true });
     await win.screenshot({ path: info.outputPath("settings-phone.png"), animations: "disabled" });
 
     // The PIN (T-280.14): the real core keeps it, and locks it.
@@ -306,10 +311,11 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
     const look = looks(page, shot);
     const need = page.getByRole("region", { name: "Needs you" });
 
-    // One card at a time: the whole command, and that it is allowed on the computer.
+    // One card at a time: the whole command, and why it cannot be allowed from here yet.
     await expect(need).toContainText("Installs packages from the network");
     await expect(need.locator(".what")).toHaveText(long);
-    await expect(need).toContainText("Allow or deny it on the computer.");
+    await expect(need).toContainText("turn on Approve commands in Studio");
+    await expect(need.locator(".actions button")).toHaveText(["Deny", "Open chat"]);
     await look("home");
     await need.getByRole("button", { name: "1 of 2. Next" }).click();
     await expect(need).toContainText("Where should the login session be kept?");
@@ -510,5 +516,74 @@ test("the logo that cannot be loaded leaves its place empty (T-309)", async ({},
     await page.getByPlaceholder("Pairing link or code").fill(token);
     await page.getByRole("button", { name: "Pair", exact: true }).click();
     await expect(page.getByLabel("Connection: open")).toBeVisible();
+  });
+});
+
+test("a step that waits: Allow or Deny with one tap, on the home screen and in the chat (T-327.4)", async ({}, info) => {
+  await withStudio(async (studio) => {
+    const session = chat("a", { title: "Fix the login redirect", live: true, state: "needs_you" });
+    const step = (id: string, over: Json) => ({ type: "permission", request_id: id, name: "Bash", input: { command: "npm install zod" }, reason: "Installs packages from the network", risk: { level: "caution" }, ...over });
+    let cards = [step("p1", { folder: "packages/web" }), step("p2", { input: { command: "git push -u origin fix/login" }, reason: "Git over the network" }), step("p3", { name: "Edit", input: { path: "src/login.ts" }, edit_path: "src/login.ts", reason: "Outside the project", computer: "edit" })];
+    let approve = true;
+    let refuse = "";
+    const { page, calls } = await openPhone(studio, PORT, {
+      answers: {
+        "core.info": () => ({ version: "0", chats: true, approve }),
+        "session.list": { sessions: [session], external: [] },
+        "session.states": () => ({ chats: [{ session_id: "a", state: "needs_you" }], cards: cards.map((event) => ({ session_id: "a", event })) }),
+        "job.list": { jobs: [] },
+        "session.create": { session_id: "a", reopened: true },
+        "session.history": () => ({ records: [{ type: "user", turn: 1, text: "Fix it" }], running: true, questions: [], permissions: cards }),
+        "session.permission": (p: Json) => {
+          if (refuse) return refused(refuse);
+          const there = cards.some((c) => c.request_id === p.request_id);
+          cards = cards.filter((c) => c.request_id !== p.request_id);
+          return { ok: there };
+        },
+      },
+    });
+    const look = looks(page, camera(page, info));
+    const need = page.getByRole("region", { name: "Needs you" });
+    const buttons = need.locator(".actions button");
+    const said = () => calls.filter((c) => c.method === "session.permission").map((c) => c.params);
+
+    await expect(need.locator(".what")).toHaveText("npm install zod");
+    await expect(need).toContainText("In the folder packages/web");
+    await expect(buttons).toHaveText(["Allow", "Deny", "Open chat"]);
+    await expect(need.getByRole("button", { name: "Allow" })).toBeEnabled();
+    await look("approve-home");
+    await need.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(need.locator(".what")).toHaveText("git push -u origin fix/login");
+    expect(said()).toEqual([{ session_id: "a", request_id: "p1", decision: "allow_once" }]);
+
+    // The core says no: the card stays, with the reason.
+    refuse = "approve_off";
+    await need.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(need.getByRole("alert")).toContainText("Allowing steps from the phone is off.");
+    await expect(need.getByRole("button", { name: "Deny" })).toBeEnabled();
+    refuse = "";
+    await need.getByRole("button", { name: "Open chat" }).click();
+
+    // The same in the chat; what only the computer may allow can still be refused.
+    const steps = page.getByRole("region", { name: "Waiting for approval" });
+    await expect(steps).toHaveCount(2);
+    await expect(steps.nth(1)).toContainText("It changes a file.");
+    await expect(steps.nth(1).getByRole("button")).toHaveText(["Deny"]);
+    await expect(steps.nth(0).getByRole("button", { name: "Allow" })).toBeEnabled();
+    expect((await steps.nth(0).boundingBox())!.width, "cards of one width").toBe((await steps.nth(1).boundingBox())!.width);
+    await look("approve-chat");
+    await steps.first().getByRole("button", { name: "Deny" }).click();
+    await expect(steps).toHaveCount(1);
+    expect(said().at(-1)).toEqual({ session_id: "a", request_id: "p2", decision: "deny" });
+    // Answered on the computer a moment before the tap.
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(need).toContainText("Outside the project");
+    cards = [];
+    await need.getByRole("button", { name: "Deny" }).click();
+    await expect(page.getByText("Your tap changed nothing.")).toBeVisible();
+    approve = false;
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("What this phone may do").click();
+    await expect(page.locator(".rights")).toContainText("allowing them is off");
   });
 });

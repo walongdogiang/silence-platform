@@ -65,6 +65,8 @@ export interface CoreOptions {
   jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "codexTalk" | "agyTalk" | "clock" | "github">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
   sendPush?: PushOptions["send"];
+  /** Tests: how long a chat waits before the phone is told (T-327.4). */
+  tellPhoneMs?: number;
 }
 
 export interface Core {
@@ -117,6 +119,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),
     onClosed: (id) => terminals.stop(id),
+    onWaiting: (still) => tellOfChat(still),
     verifyApprovals: new VerifyApprovals(dataDir),
     prs,
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
@@ -136,7 +139,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // What the user lets the phone do (T-280.7); changed in Studio only.
   const phone = new PhoneSettings(dataDir);
   // A remote client (the phone) gets only the version and what it may do: not the data folder, pid or method list (T-015).
-  server.register("core.info", async (_p, ctx) => (ctx.origin === "remote" ? { version: CORE_VERSION, chats: await phone.chats() } : {
+  server.register("core.info", async (_p, ctx) => (ctx.origin === "remote" ? { version: CORE_VERSION, chats: await phone.chats(), approve: await phone.approve() } : {
     version: CORE_VERSION,
     host: opts.host,
     node: process.versions.node,
@@ -191,7 +194,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (ctx.origin === "remote") remoteAudit("session.abort", params(p).session_id);
     return sessions.abort(p);
   });
-  server.register("session.permission", (p) => sessions.permission(p));
+  server.register("session.permission", (p, ctx) =>
+    chatCall(ctx, async () => {
+      if (ctx.origin !== "remote") return sessions.permission(p);
+      const { session_id, request_id, decision } = params(p);
+      if (decision !== "allow_once" && decision !== "deny") throw new RpcFailure(ErrorCodes.InvalidParams, "decision: allow_once or deny");
+      // Refusing a step is like stopping: no switch.
+      if (decision === "allow_once" && !(await phone.approve())) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "steps cannot be allowed from the phone: turn it on in Studio, Settings, Phone", { code: "approve_off" });
+      const res = sessions.permissionFromPhone({ session_id, request_id, decision });
+      if (res.ok) remoteAudit("session.permission", session_id, { request_id, decision });
+      return res;
+    }),
+  );
   server.register("session.answer", async (p, ctx) => {
     return chatCall(ctx, async () => {
       if (ctx.origin === "remote") {
@@ -299,6 +313,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const what = ({ done: "done", needs_you: "need", failed: "fail", interrupted: "fail" } as const)[state as "done"];
     // Stopped: by the user, who knows.
     if (what) push.notify(what).catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
+  };
+  // A chat waits (T-327.4): not at once, the user is most often at the computer. Cards of the same moment are one notice.
+  let toldOfChat = 0;
+  const tellOfChat = (still: () => boolean): void => {
+    const any = () => sessions.states().chats.some((c) => c.state === "needs_you");
+    const timer = setTimeout(() => {
+      if (still() && !any()) return tellOfChat(still); // a plan, and its turn has not ended yet
+      if (!still() || Date.now() - toldOfChat < 5_000) return;
+      toldOfChat = Date.now();
+      push.chat(any).catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
+    }, opts.tellPhoneMs ?? 60_000);
+    timer.unref?.();
   };
   let remoteKnown: Promise<unknown> = Promise.resolve();
   const jobs = new Jobs({
@@ -564,8 +590,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.remote ? { port: opts.remote.port, ...(opts.remote.heartbeatMs ? { heartbeatMs: opts.remote.heartbeatMs } : {}) } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
   });
-  function remoteAudit(method: string, session: unknown): void {
-    void audit.append({ session: typeof session === "string" ? session : "", kind: "remote", detail: { method } }).catch(() => undefined);
+  function remoteAudit(method: string, session: unknown, more: Record<string, unknown> = {}): void {
+    void audit.append({ session: typeof session === "string" ? session : "", kind: "remote", detail: { method, ...more } }).catch(() => undefined);
   }
   const localOnly = (ctx: { origin?: string }) => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
@@ -592,7 +618,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   server.register("phone.set", async (p, ctx) => {
     localOnly(ctx);
-    const { chats, allow, remove, reset, pin, remove_pin } = params(p);
+    const { chats, approve, allow, remove, reset, pin, remove_pin } = params(p);
     const note = (detail: Record<string, unknown>) => void audit.append({ session: "", kind: "phone.set", detail }).catch(() => undefined);
     try {
       if (reset === true) {
@@ -602,6 +628,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       if (typeof chats === "boolean") {
         await phone.setChats(chats);
         note({ chats });
+      }
+      if (typeof approve === "boolean") {
+        await phone.setApprove(approve);
+        note({ approve });
       }
       if (allow !== undefined) note({ allow: (await phone.allow(text(allow, "allow"))).root });
       if (remove !== undefined) {

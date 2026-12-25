@@ -4,7 +4,7 @@ import { ArrowUp, ChevronRight, Search, Settings as Gear, Square, X } from "luci
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shownOptions } from "../renderer/components/QuestionCard";
 import { Said } from "../renderer/components/jobs/parts";
-import { type ChatItem, chatName, permissionText, updatedAgo } from "./chatState";
+import { type ChatItem, chatName, updatedAgo } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
 import { homeNeeds, homeRows, type Need, type Row, type Seen, type States, statesMark } from "./homeState";
 import { errorText } from "./jobErrors";
@@ -12,6 +12,7 @@ import { listJobs, usePoll } from "./Jobs";
 import type { PhoneJobSummary } from "./jobTypes";
 import { AskIcon, Dot, NeedIcon, PrMark } from "./marks";
 import { GrowingText } from "./GrowingText";
+import { PermissionCard, STEP_OVER } from "./Permission";
 import { quick } from "./Question";
 
 const CLOSED_SHOWN = 20;
@@ -25,6 +26,7 @@ export interface HomeProps {
   client: RemoteClient;
   conn: ConnState;
   mayWrite: boolean;
+  mayApprove: boolean;
   seen: Seen;
   /** Notices do not reach this phone. */
   silent: boolean;
@@ -37,7 +39,7 @@ export interface HomeProps {
 
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-export function Home({ kept, client, conn, mayWrite, seen, silent, onJob, onNew, onChat, onSettings }: HomeProps) {
+export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, onJob, onNew, onChat, onSettings }: HomeProps) {
   const on = conn === "open";
   const [chats, setChats] = useState<ChatItem[] | null>(kept.chats ?? null);
   const [listError, setListError] = useState("");
@@ -46,10 +48,15 @@ export function Home({ kept, client, conn, mayWrite, seen, silent, onJob, onNew,
   /** Answered here a moment ago. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [lastSeen, setLastSeen] = useState(0);
+  const [note, setNote] = useState("");
 
   const { data: newStates, reload: askStates } = usePoll(useCallback(() => client.call<States>("session.states"), [client]), on, () => true);
   const { data: newJobs, error: jobsError } = usePoll(useCallback(() => listJobs(client), [client]), on, () => true);
 
+  const answered = (key: string) => {
+    setGone((g) => new Set(g).add(key));
+    askStates();
+  };
   const states = newStates ?? kept.states ?? null;
   const jobs = newJobs ?? kept.jobs;
   useEffect(() => void Object.assign(kept, { text, ...(states ? { states } : {}), ...(jobs ? { jobs } : {}), ...(chats ? { chats } : {}) }), [kept, text, states, jobs, chats]);
@@ -109,13 +116,21 @@ export function Home({ kept, client, conn, mayWrite, seen, silent, onJob, onNew,
           </p>
         )}
         {needs.length > 0 ? (
-          <Needs needs={needs} on={on} mayWrite={mayWrite} open={open} answer={async (n, label) => {
+          <Needs needs={needs} on={on} mayWrite={mayWrite} mayApprove={mayApprove} open={open} decide={async (n, decision) => {
+            const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: n.row.id, request_id: n.key, decision });
+            setNote(ok ? "" : STEP_OVER);
+            answered(n.key);
+          }} answer={async (n, label) => {
             await client.call("session.answer", { session_id: n.row.id, request_id: n.key, answers: { [quick(n.req)!.question]: label } });
-            setGone((g) => new Set(g).add(n.key));
-            askStates();
+            answered(n.key);
           }} />
         ) : (
           states && on && <h1>Nothing waits for you</h1>
+        )}
+        {note && (
+          <p className="muted" role="status">
+            {note}
+          </p>
         )}
         {find === null ? (
           <h2>Chats and jobs</h2>
@@ -171,9 +186,11 @@ const Laptop = ({ conn }: { conn: ConnState }) => (
 );
 
 type Ask = Extract<Need, { kind: "question" }>;
+type Step = Extract<Need, { kind: "permission" }>;
+type CardProps = { on: boolean; mayWrite: boolean; mayApprove: boolean; answer: (n: Ask, label: string) => Promise<void>; decide: (n: Step, decision: "allow_once" | "deny") => Promise<void> };
 
 /** One card at a time. It stays on the same one while others come and go. */
-function Needs({ needs, on, mayWrite, open, answer }: { needs: Need[]; on: boolean; mayWrite: boolean; open: (r: Row) => void; answer: (n: Ask, label: string) => Promise<void> }) {
+function Needs({ needs, open, ...rest }: CardProps & { needs: Need[]; open: (r: Row) => void }) {
   const [key, setKey] = useState("");
   const found = needs.findIndex((n) => n.key === key);
   const place = found < 0 ? 0 : found;
@@ -188,12 +205,12 @@ function Needs({ needs, on, mayWrite, open, answer }: { needs: Need[]; on: boole
           </button>
         )}
       </div>
-      <Card key={n.key} n={n} on={on} mayWrite={mayWrite} open={() => open(n.row)} answer={answer} />
+      <Card key={n.key} n={n} open={() => open(n.row)} {...rest} />
     </section>
   );
 }
 
-function Card({ n, on, mayWrite, open, answer }: { n: Need; on: boolean; mayWrite: boolean; open: () => void; answer: (n: Ask, label: string) => Promise<void> }) {
+function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps & { n: Need; open: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
@@ -213,10 +230,12 @@ function Card({ n, on, mayWrite, open, answer }: { n: Need; on: boolean; mayWrit
     </div>
   );
   const from = <p className="muted small">{n.row.title}</p>;
-  if (n.kind === "permission") {
-    const what = permissionText(n.req);
-    return card(<NeedIcon />, n.req.reason || `Allow ${n.req.name}?`, <>{from}{what && <code className="what">{what}</code>}<p className="muted small">Allow or deny it on the computer.</p></>, <button onClick={open}>Open chat</button>);
-  }
+  if (n.kind === "permission")
+    return (
+      <PermissionCard req={n.req} from={n.row.title} on={on} mayApprove={mayApprove} onAnswer={(d) => decide(n, d)}>
+        <button onClick={open}>Open chat</button>
+      </PermissionCard>
+    );
   if (n.kind === "plan") return card(<NeedIcon />, "A plan waits for you", <>{from}<p className="muted small">Take it or change it on the computer.</p></>, <button onClick={open}>Open chat</button>);
   if (n.kind === "job") return card(<AskIcon />, "A background job waits for you", from, <button className="primary" onClick={open}>Open job</button>);
   const q = quick(n.req);

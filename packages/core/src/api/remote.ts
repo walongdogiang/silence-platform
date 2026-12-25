@@ -2,10 +2,10 @@
 // `tailscale serve` exposes on the user's tailnet; the same port serves that web app's files (T-015.2). Off by default; listens on 127.0.0.1 only, never the LAN.
 // A client must send the token as a WebSocket subprotocol (`auth.<token>`) next to `silence.v1`; the core
 // keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
-// is `REMOTE_ALLOW`: no permission answers, no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
+// is `REMOTE_ALLOW`: no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
 // look and stop (T-280.10), and give one, answer and go on in projects the user allowed in Studio (T-280.7, `phone/settings.ts`);
 // push a result to GitHub only with the user's PIN as well (T-280.14); not take a result or throw it away. Whether it may
-// write in chats is the user's switch there too.
+// write in chats, or allow a step that waits there (T-327.4; never for good), are the user's switches there too.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -30,7 +30,7 @@ export const REMOTE_HEARTBEAT_MS = 30_000;
 
 /**
  * Methods a remote client may call. `session.create` only attaches to a chat already running in this
- * core and `session.prompt` refuses Bypass chats (core.ts, manager.ts). Widen in T-015 / T-016.
+ * core and `session.prompt` refuses Bypass chats (core.ts, manager.ts).
  */
 export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "core.ping",
@@ -41,6 +41,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.prompt",
   "session.abort",
   "session.answer",
+  "session.permission",
   "session.history",
   "job.list",
   "job.get",

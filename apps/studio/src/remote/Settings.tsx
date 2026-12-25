@@ -4,7 +4,7 @@ import type { RemoteClient } from "./client";
 import { type Look, look, onPhoneLook, setLook } from "./look";
 import { NoticesCard, type NoticesState } from "./NoticesCard";
 
-export function Settings({ client, token, notices, mayWrite, onUnpair }: { client: RemoteClient; token: string; notices: NoticesState; mayWrite: boolean; onUnpair: () => void }) {
+export function Settings({ client, token, notices, mayWrite, mayApprove, onUnpair }: { client: RemoteClient; token: string; notices: NoticesState; mayWrite: boolean; mayApprove: boolean; onUnpair: () => void }) {
   const [now, setNow] = useState<Look>(look);
   // The phone went over to its evening look while this is open.
   useEffect(() => onPhoneLook(() => setNow(look())), []);
@@ -30,11 +30,13 @@ export function Settings({ client, token, notices, mayWrite, onUnpair }: { clien
         </summary>
         <dl className="rights">
           <dt>One tap</dt>
-          <dd>{mayWrite ? "Send messages, answer questions, stop chats and jobs." : "Stop chats and jobs. Messages to chats are off."}</dd>
+          <dd>
+            {mayWrite ? "Send messages, answer questions, stop chats and jobs." : "Stop chats and jobs. Messages to chats are off."} {mayApprove ? "Allow or deny commands." : "Deny commands; allowing them is off."}
+          </dd>
           <dt>With the PIN</dt>
           <dd>Send a job's result to GitHub.</dd>
           <dt>On the computer only</dt>
-          <dd>Allow or deny a command, take a plan, skip all questions, type in the terminal.</dd>
+          <dd>Allow a change of a file and what this phone cannot show, take a plan, skip all questions, type in the terminal.</dd>
         </dl>
         <p className="muted small">Change this in Studio: Settings, Phone.</p>
       </details>

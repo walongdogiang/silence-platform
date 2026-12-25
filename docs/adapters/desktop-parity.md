@@ -66,14 +66,14 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 | Việc theo lịch | Lịch ở lõi, chạy bù khi máy thức | chưa | Next | T-010 |
 | Chạy tiếp khi đóng cửa sổ | Lõi ở khay | chưa | Next | T-007 |
 | Giữ máy thức khi đang chạy | Chặn ngủ khi có lượt chạy | chưa | Later | đề xuất |
-| Thông báo khi xong / cần duyệt | Thông báo hệ điều hành, đẩy lên điện thoại | chưa | Next | T-016 |
+| Thông báo khi xong / cần duyệt | Thông báo hệ điều hành, đẩy lên điện thoại | có | — | T-280.10, T-327.4 |
 
 ## Từ xa và cloud (chỉ bản cục bộ)
 
 | Tính năng desktop app | Bản 5ilence | Hiện trạng | Ưu tiên | Việc |
 | --- | --- | --- | --- | --- |
 | Remote Control, dùng từ điện thoại | WebSocket loopback + `tailscale serve` + PWA | chưa | Next | T-014, T-015, T-017 |
-| Duyệt lệnh rủi ro từ xa | Duyệt có xác nhận thêm | chưa | Next | T-016 |
+| Duyệt lệnh rủi ro từ xa | Duyệt một chạm, công tắc trong Studio | có | — | T-327.4 |
 | Session chạy trên cloud | Không làm; container cục bộ cho job không người trông | chưa | Later | T-011 |
 | Artifact (trang chia sẻ) | Trang HTML cục bộ mở trong Xem trước | chưa | Later | đề xuất |
 | Connector claude.ai | MCP cục bộ do người dùng khai báo | có (MCP của project/plugin) | — | — |
@@ -111,7 +111,7 @@ Tra tài liệu chính thức: tính năng 5ilence tự làm hay định làm m�
 | --- | --- | --- |
 | T-012 quy trình khai báo | Workflows: Claude viết, chạy, lưu kịch bản điều phối subagent; phát hành qua plugin ([workflows](https://code.claude.com/docs/en/workflows)) | Tra SDK có chạy workflow không |
 | T-013 đổi model theo bước | `opusplan` ([model-config](https://code.claude.com/docs/en/model-config#opusplan-model-setting)); `model` riêng mỗi subagent ([sub-agents](https://code.claude.com/docs/en/sub-agents#which-version-a-model-alias-selects)) | Thu lại còn cảnh báo quota |
-| T-016 thông báo | Hook `Notification` khi chờ trả lời hoặc chờ duyệt ([hooks-guide](https://code.claude.com/docs/en/hooks-guide#get-notified-when-claude-needs-input)) | Thông báo trên máy qua hook; đẩy lên điện thoại tự làm |
+| Thông báo (T-280.10, T-327.4) | Hook `Notification` khi chờ trả lời hoặc chờ duyệt ([hooks-guide](https://code.claude.com/docs/en/hooks-guide#get-notified-when-claude-needs-input)) | Thông báo trên máy qua hook; đẩy lên điện thoại tự làm |
 | 1.8 kiểm chứng | Hook `Stop` loại `agent` chạy test trước khi dừng ([hooks-guide](https://code.claude.com/docs/en/hooks-guide#agent-based-hooks)) | Hook đứng trước app trong thứ tự cơ chế: ghi lý do giữ, hoặc chuyển sang hook |
 | T-007 lõi ở khay, chat song song | Agent view + background service: phiên chạy tiếp sau khi đóng terminal ([agent-view](https://code.claude.com/docs/en/agent-view#the-supervisor-process)) | Tài liệu không nói phiên SDK dùng được, không nói rõ Windows native; tra thêm |
 | 1.9 vòng học, hồ sơ | Auto memory theo repo ([memory](https://code.claude.com/docs/en/memory)); vẫn nạp trong SDK bất kể `settingSources` ([hosting](https://code.claude.com/docs/en/agent-sdk/hosting#multi-tenant-isolation)) | Giữ (hồ sơ không thuộc hãng); biết là có hai nguồn trí nhớ cùng lúc |

@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { toToolCall } from "../backends/claude/toolMap.js";
 import type { Backend, BackendHooks } from "../backends/types.js";
-import { createCoreWithSessions, type Core } from "../core.js";
+import { createCoreWithSessions, type Core, type CoreOptions } from "../core.js";
+import { browser } from "../push/push.testkit.js";
 import { RpcClient } from "./jsonrpc.js";
 import { REMOTE_HOST, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
 import { memoryPair } from "./transport.js";
@@ -32,7 +33,7 @@ afterEach(async () => {
   for (const c of cores.splice(0)) await c.remote.stop();
 });
 
-function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string): Setup {
+function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string, more: Partial<CoreOptions> = {}): Setup {
   const dataDir = tmp("remote-data-");
   let hooks: BackendHooks | undefined;
   const sent: string[] = [];
@@ -49,6 +50,7 @@ function setup(opts: { heartbeatMs?: number } = {}, remoteWebDir?: string): Setu
     home: tmp("remote-home-"),
     remote: { port: 0, ...opts },
     ...(remoteWebDir ? { remoteWebDir } : {}),
+    ...more,
     sessions: { backends: { claude: fake, codex: fake }, listExternal: async () => [], snapshot: async () => null },
   });
   cores.push(core);
@@ -166,7 +168,6 @@ describe("remote access (T-014)", () => {
       ["terminal.start", { session_id }],
       ["terminal.write", { session_id, data: "dir\r" }],
       ["fs.read", { workspace: os.homedir(), path: ".ssh/id_rsa" }],
-      ["session.permission", { session_id, request_id: "x", decision: "allow_once" }],
       ["session.set_permission", { session_id, permission: "bypass" }],
       ["remote.set", { enabled: false }],
       ["remote.status", {}],
@@ -413,7 +414,7 @@ describe("phone support in the core (T-015)", () => {
     const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
     const r = await remoteClient(port, token);
     for (const m of ["phone.settings", "phone.set"]) expect(await code(r.client.call(m, { chats: true })), m).toBe(NOT_ALLOWED);
-    expect(await t.local.call("phone.set", { chats: false })).toEqual({ projects: [], chats: false, pin: "none" });
+    expect(await t.local.call("phone.set", { chats: false })).toEqual({ projects: [], chats: false, approve: false, pin: "none" });
     expect(await r.client.call("core.info")).toMatchObject({ chats: false });
     for (const [m, p] of [["session.prompt", { text: "hi" }], ["session.answer", { request_id: "q", cancel: true }]] as const) {
       await expect(r.client.call(m, { session_id, ...p }), m).rejects.toMatchObject({ code: NOT_ALLOWED, data: { code: "chats_off" } });
@@ -428,14 +429,14 @@ describe("phone support in the core (T-015)", () => {
     // Damaged: nobody knows what the user chose.
     const again = setup();
     writeFileSync(path.join(again.dataDir, "phone.json"), "{");
-    expect(await again.local.call("phone.settings")).toEqual({ projects: [], chats: false, pin: "none", broken: true });
+    expect(await again.local.call("phone.settings")).toEqual({ projects: [], chats: false, approve: false, pin: "none", broken: true });
   });
 
   it("core.info tells a remote client only the version and what it may do", async () => {
     const t = setup();
     const { token, port } = await enable(t);
     const r = await remoteClient(port, token);
-    expect(Object.keys(await r.client.call<object>("core.info"))).toEqual(["version", "chats"]);
+    expect(Object.keys(await r.client.call<object>("core.info"))).toEqual(["version", "chats", "approve"]);
     expect(await t.local.call<object>("core.info")).toHaveProperty("dataDir");
   });
 
@@ -620,5 +621,108 @@ describe("the phone web app on the remote port (T-015.2)", () => {
     const t = setup();
     const { port } = await enable(t);
     expect((await get(port, "/")).status).toBe(404);
+  });
+});
+
+describe("steps allowed from the phone (T-327.4)", () => {
+  type Seen = { cards: Array<{ event: { request_id: string; computer?: string; input: Record<string, string> } }> };
+  async function world() {
+    const t = setup();
+    const { token, port } = await enable(t);
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.local.call("session.prompt", { session_id, text: "go" });
+    const r = await remoteClient(port, token);
+    let n = 0;
+    /** The AI asks for a step: its card on the phone, and what the core decides in the end. */
+    const ask = async (toolName: string, input: Record<string, unknown>) => {
+      const answer = t.hooks().decide(toToolCall({ toolName, input, toolUseId: `c${++n}`, cwd: t.ws }));
+      let card: Seen["cards"][number]["event"] | undefined;
+      for (const end = Date.now() + 5_000; !card && Date.now() < end; ) card = (await r.client.call<Seen>("session.states")).cards.at(-1)?.event;
+      return { answer, card: card!, say: (decision: string, more = {}) => r.client.call("session.permission", { session_id, request_id: card!.request_id, decision, ...more }) };
+    };
+    const waiting = async () => (await r.client.call<Seen>("session.states")).cards.length;
+    return { t, r, session_id, ask, waiting };
+  }
+  const on = (t: Setup) => t.local.call("phone.set", { approve: true });
+
+  it("only when the user turned it on; refusing always works", async () => {
+    const w = await world();
+    const a = await w.ask("Bash", { command: "npm install left-pad" });
+    expect(await w.r.client.call("core.info")).toMatchObject({ approve: false });
+    await expect(a.say("allow_once")).rejects.toMatchObject({ code: NOT_ALLOWED, data: { code: "approve_off" } });
+    expect(await a.say("deny")).toEqual({ ok: true });
+    expect(await a.answer).toMatchObject({ action: "deny" });
+    await on(w.t);
+    expect(await w.r.client.call("core.info")).toMatchObject({ approve: true });
+    const b = await w.ask("Bash", { command: "npm install left-pad" });
+    expect(b.card).toMatchObject({ input: { command: "npm install left-pad" } });
+    expect(b.card.computer).toBeUndefined();
+    expect(await b.say("allow_once")).toEqual({ ok: true });
+    expect(await b.answer).toMatchObject({ action: "allow" });
+    expect(await b.say("allow_once"), "answered already").toEqual({ ok: false });
+    expect(readFileSync(path.join(w.t.dataDir, "audit.jsonl"), "utf8")).toContain(`"method":"session.permission","request_id":"${b.card.request_id}","decision":"allow_once"`);
+  });
+
+  it("this step only: no rule, no older words for one", async () => {
+    const w = await world();
+    await on(w.t);
+    const a = await w.ask("Bash", { command: "npm install left-pad" });
+    for (const p of [["allow_always"], ["deny_always"], [undefined, { allow: true, remember: true }]] as const) expect(await code(a.say(p[0] as string, p[1]))).not.toBe("ok");
+    expect(await w.waiting()).toBe(1);
+    await a.say("allow_once", { remember: true, scope: "workspace" });
+    expect(await a.answer).toMatchObject({ action: "allow" });
+    const b = await w.ask("Bash", { command: "npm install left-pad" });
+    expect(await w.waiting(), "asks again").toBe(1);
+    // Studio is faster: the phone's word comes to nothing.
+    await w.t.local.call("session.permission", { session_id: w.session_id, request_id: b.card.request_id, decision: "deny" });
+    expect(await b.say("allow_once")).toEqual({ ok: false });
+    expect(await b.answer).toMatchObject({ action: "deny" });
+  });
+
+  it("not what the phone cannot show in full, and nothing in Bypass", async () => {
+    const w = await world();
+    await on(w.t);
+    await w.t.local.call("session.set_permission", { session_id: w.session_id, permission: "manual" });
+    for (const [tool, input, computer] of [
+      ["Write", { file_path: path.join(w.t.ws, "a.ts"), content: "x" }, "edit"],
+      ["mcp__db__drop", { table: "users" }, "tool"],
+      ["Bash", { command: "curl -H 'Authorization: Bearer abcdef1234567890abcdef' https://x.dev" }, "text"],
+      ["Bash", { command: "echo a \u202e b; npm i x" }, "text"],
+    ] as const) {
+      const a = await w.ask(tool, input);
+      expect(a.card.computer, tool).toBe(computer);
+      await expect(a.say("allow_once"), tool).rejects.toMatchObject({ code: NOT_ALLOWED, data: { code: "card_computer" } });
+      expect(await w.waiting(), tool).toBe(1);
+      await a.say("deny");
+      expect(await a.answer).toMatchObject({ action: "deny" });
+    }
+    const late = await w.ask("Bash", { command: "npm install left-pad" });
+    expect(late.card.computer).toBeUndefined();
+    await w.t.local.call("session.set_permission", { session_id: w.session_id, permission: "bypass" });
+    if (await w.waiting()) await expect(late.say("allow_once")).rejects.toMatchObject({ data: { code: "card_computer" } });
+    await late.say("deny");
+  });
+
+  it("tells the phone once of a chat that waits, and of none that was answered in time", async () => {
+    const sent: string[] = [];
+    const t = setup({}, undefined, { tellPhoneMs: 300, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }) });
+    await enable(t);
+    await t.local.call("push.subscribe", { subscription: browser().subscription });
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
+    await t.local.call("session.prompt", { session_id, text: "go" });
+    const ask = (id: string) => t.hooks().decide(toToolCall({ toolName: "Bash", input: { command: "npm i x" }, toolUseId: id, cwd: t.ws }));
+    const cards = () => t.core.sessions.states().cards.map((c) => c.event.request_id);
+    const deny = (request_id: string) => t.local.call("session.permission", { session_id, request_id, decision: "deny" });
+    void ask("a");
+    await until(() => cards().length === 1, "a card");
+    await deny(cards()[0]!);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(sent).toEqual([]);
+    void ask("b");
+    void ask("c");
+    await until(() => sent.length > 0, "the notice");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent).toEqual(["chat"]);
+    for (const id of cards()) await deny(id);
   });
 });

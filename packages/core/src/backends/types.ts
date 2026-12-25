@@ -115,6 +115,8 @@ export interface ToolCall {
   /** Other files the same approval writes, `args.path` may be among them (T-274): a Codex patch over several files runs only once all its cards are allowed. */
   alsoWrites?: string[];
   cwd: string;
+  /** Where the CLI says its shell stands, when it says so. Only for what a card tells: rules and the Risk Engine count from `cwd` (T-327.4). */
+  at?: string;
   /** The chat's folder, when the call runs in another one (`cwd`): permission rules with a relative path count from here (T-295). */
   root?: string;
 }

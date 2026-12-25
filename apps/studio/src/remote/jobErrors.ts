@@ -52,6 +52,8 @@ const SENTENCES: Record<string, string> = {
   pin_format: "The PIN has 6 to 12 digits.",
   pin_wrong: "Wrong PIN.",
   pin_locked: "The PIN is locked after 5 wrong tries. Set a new one in Studio: Settings, Phone.",
+  approve_off: "Allowing steps from the phone is off. Turn on Approve commands in Studio: Settings, Phone.",
+  card_computer: "This can only be allowed on the computer.",
   chats_off: "Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.",
 };
 

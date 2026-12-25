@@ -27,6 +27,26 @@ const later = async (p: Push, ms: number) => {
 };
 
 describe("Push", () => {
+  it("tells of a waiting chat only while it waits, next to the notice about a job (T-327.4)", async () => {
+    const { push, sent, w } = world();
+    await push.chat(() => true);
+    await push.subscribe(A);
+    await push.chat(() => false);
+    expect(sent).toEqual([]);
+    w.answer = DOWN;
+    let waits = true;
+    await push.notify("done");
+    await push.chat(() => waits);
+    expect(sent).toEqual(["done a", "chat a"]);
+    await later(push, 10_000);
+    expect(sent.slice(2).sort()).toEqual(["chat a", "done a"]);
+    waits = false;
+    w.answer = { ok: true };
+    await later(push, 60_000);
+    expect(sent.slice(4)).toEqual(["done a"]);
+    push.stop();
+  });
+
   it("tells the phone that asked for it, one phone at a time", async () => {
     const { push, sent } = world();
     await push.notify("done");

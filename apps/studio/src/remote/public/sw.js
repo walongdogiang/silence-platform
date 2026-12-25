@@ -4,7 +4,8 @@ const TEXT = {
   done: "Away job done.",
   need: "Away job needs you.",
   fail: "Away job failed.",
-  test: "This is a test. Notices about away jobs arrive like this.",
+  chat: "A chat is waiting for you.",
+  test: "This is a test. Notices arrive like this.",
 };
 
 const UNREACHABLE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>5ilence</title>
@@ -22,15 +23,16 @@ self.addEventListener("push", (e) => {
     // Shown all the same: iPhone takes the permission away from an app that stays silent.
   }
   const body = Object.hasOwn(TEXT, what) ? TEXT[what] : "There is news about an away job.";
-  e.waitUntil(self.registration.showNotification("5ilence", { body, tag: "away-job", renotify: true, icon: "icon-192.png" }));
+  e.waitUntil(self.registration.showNotification("5ilence", { body, tag: what === "chat" ? "chat" : "away-job", renotify: true, icon: "icon-192.png" }));
 });
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  const home = e.notification.tag === "chat";
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
-      if (!open.length) return self.clients.openWindow("./#jobs");
-      open[0].postMessage({ open: "jobs" });
+      if (!open.length) return self.clients.openWindow(home ? "./" : "./#jobs");
+      open[0].postMessage({ open: home ? "home" : "jobs" });
       return open[0].focus();
     }),
   );

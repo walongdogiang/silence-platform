@@ -91,7 +91,7 @@ export function NoticesCard({ client, token, notices, folded }: { client: Remote
       {state === "denied" && <p>Notices of this app are blocked. Allow them for 5ilence in the settings of your phone or browser, then come back here.</p>}
       {state === "off" && (
         <>
-          <p>Get a notice when a job is done, needs you or failed. It says only that, not which job or what it did.</p>
+          <p>Get a notice when a chat waits for you for a minute, and when a job is done, needs you or failed. It says only that, not which one or what it did.</p>
           <div className="actions">{on}</div>
         </>
       )}
@@ -134,7 +134,7 @@ export function NoticesCard({ client, token, notices, folded }: { client: Remote
       <details className="more" ref={fold}>
         <summary>
           <ChevronRight size={18} aria-hidden />
-          <span>Notices about away jobs</span>
+          <span>Notices</span>
           <span className="muted">{SHORT[state]}</span>
         </summary>
         {body}
@@ -142,7 +142,7 @@ export function NoticesCard({ client, token, notices, folded }: { client: Remote
     </section>
   ) : (
     <section className="card" aria-label="Notices">
-      <h3>Notices about away jobs</h3>
+      <h3>Notices</h3>
       {body}
     </section>
   );
