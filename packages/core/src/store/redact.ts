@@ -43,11 +43,29 @@ const HEADER = String.raw`authorization[\w-]{0,20}(?:${GIVES})\*{0,2}${WS}${OPEN
 const BEARER = new RegExp(String.raw`(${HEADER}(?:bearer\s+(?=bearer\s))?)?bearer\s+(${CREDENTIAL})`, "gi");
 const KEY_LENGTH = 16;
 
+/** `password: `, `DB1_PASS = `, `token-2:`: digits only at the end of a part, or it is a key. */
+const PART = (sign: string, end: string) => String.raw`(?:[a-z${sign}]|\d{1,3}(?=${end})){0,40}`;
+const NAME = new RegExp(String.raw`(?<![\w.-])${PART("_.-", "[_.-]")}(?:${KEY}|bearer)${PART("_-", String.raw`[_\-\s:=]`)}[^\S\r\n]{0,20}(?::=?\s|(?<=\s)=|=[^\S\r\n])`, "i");
+/** `password=ab,cd`, `postgres://user:ab,cd@host`: the secret goes on behind a comma. */
+const GLUED = new RegExp(String.raw`(?:${KEY}[\w-]{0,40}|bearer)[:=]|[a-z][a-z0-9+.-]{0,20}:(?:\\{0,8}/){2}`, "i");
+
+/** Where the value of a Bearer header (`text` from `at` to `end`) stops, so that what is behind it is still masked. */
+function bearerEnd(text: string, at: number, end: number): number {
+  // A key may be any text (`my-secret-token-1: 401`): with a digit it is one, unless it stands on a line of its own.
+  const isKey = /\d/.test(text.slice(at, end)) && !/[\r\n]\s*$/.test(text.slice(Math.max(0, at - 100), at));
+  const name = isKey ? -1 : text.slice(at, end + 100).search(NAME);
+  if (name >= 0 && at + name < end) return at + name;
+  if (!GLUED.test(text.slice(at, end))) return end;
+  const rest = text.slice(end).search(/[\s"'`]|\\{1,8}[nrt]|authorization|bearer\s/i);
+  return rest < 0 ? text.length : end + rest;
+}
+
 /**
  * What the user chose (T-314): behind `Authorization:` every value goes, anywhere else only what looks like a key. `Use
  * Bearer authentication` is a sentence; a short key, or one of letters only, stays there too.
+ * `eatsNames`: as it was until `redactBeforeNames`.
  */
-function maskBearer(text: string): string {
+function maskBearer(text: string, eatsNames = false): string {
   let out = "";
   let done = 0;
   BEARER.lastIndex = 0;
@@ -55,9 +73,12 @@ function maskBearer(text: string): string {
     const at = BEARER.lastIndex - m[2]!.length;
     const value = m[2]!.replace(/bearer$/i, ""); // `x|Bearer y`: the next one begins in this one
     if (value && (m[1] || (value.length >= KEY_LENGTH && /\d/.test(value)))) {
-      out += `${text.slice(done, m.index)}${m[1] ?? ""}[REDACTED]`;
-      done = at + value.length;
-      BEARER.lastIndex = done;
+      const end = eatsNames ? at + value.length : bearerEnd(text, at, at + value.length);
+      if (end > at) {
+        out += `${text.slice(done, m.index)}${m[1] ?? ""}[REDACTED]`;
+        done = end;
+      }
+      BEARER.lastIndex = end;
     } else BEARER.lastIndex = at;
   }
   return out + text.slice(done);
@@ -160,7 +181,12 @@ export function redact(text: string): string {
 
 /** The masking of the logs from T-314 to T-323, without `Authorization: Basic x`. Do not change what it masks. */
 export function redactBefore323(text: string): string {
-  return maskRest(maskBearer(maskQuoted(text)));
+  return maskRest(maskBearer(maskQuoted(text), true));
+}
+
+/** From T-323 until the same day (2026-12-25): of `authorization: bearer`, `password: x` it masked `password:`, not `x`. */
+export function redactBeforeNames(text: string): string {
+  return maskRest(maskBearer(maskBasic(maskQuoted(text)), true));
 }
 
 /** The masking of the logs from T-293 to T-314. Like `redactBroad`: chats on disk were written with it. */
@@ -169,7 +195,7 @@ export function redactBefore314(text: string): string {
 }
 
 /** Every masking a chat file may have been written with, the oldest first. */
-const ERAS = [redactBroad, redactBefore314, redactBefore323, redact];
+const ERAS = [redactBroad, redactBefore314, redactBefore323, redactBeforeNames, redact];
 
 /**
  * What a chat file may hold for `text`: masked as in any of the `ERAS`, or in several, one after the other (a fork copies
