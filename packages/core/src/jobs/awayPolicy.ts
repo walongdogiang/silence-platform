@@ -20,6 +20,8 @@ export interface AwayScope {
   workspace: string;
   /** Folders the sandbox can reach: its home and temp folder, the tools, Git, Windows, Program Files. */
   roots: string[];
+  /** The only tools this AI may use, by its own names; not said: any (T-280.5). A name nobody knows would run as an unknown command. */
+  tools?: ReadonlySet<string>;
   /** The user's rules, read once from the main repository. */
   rules: RuleSet;
 }
@@ -47,6 +49,7 @@ const WHY: Record<string, string> = {
 };
 const NO_ONE = "Nobody is there to answer. Decide yourself; if you really cannot go on, end your turn with state \"stuck\" and the question.";
 
+const TASK_LOOKS = new Set<unknown>(["list", "status", "kill"]);
 /** Where a command starts, when it is not the clone: Codex can name a folder for each (T-280.5). */
 const elsewhere = (call: ToolCall, s: AwayScope): string | null => (call.root !== undefined && path.win32.relative(s.workspace, call.cwd) !== "" ? call.cwd : null);
 /** Relative paths count from the folder the command starts in. */
@@ -61,6 +64,9 @@ export function decideAway(call: ToolCall, s: AwayScope): AwayAnswer {
   // The top of the sandbox's own folders does not count: `rm -r .` there takes the sign-in, or the whole job.
   if (at !== null && !s.roots.some((dir) => below(dir, at))) return deny(`refused in an away job (FS_OUTSIDE_WS): it would start in ${at}. Start commands in the job's folder.`, ["FS_OUTSIDE_WS"]);
   if (call.kind === "shell" && (typeof call.args.command !== "string" || !call.args.command.trim())) return deny("refused in an away job: 5ilence did not see which command this is.");
+  if (s.tools && !s.tools.has(call.raw.tool)) return deny(`${call.name} is off in an away job. Use only: ${[...s.tools].join(", ")}.`);
+  // agy's own tool for its running commands (T-280.5). What is typed into one is a command nobody saw: `bash`, and then `git push`.
+  if (call.raw.tool === "manage_task" && !TASK_LOOKS.has(call.args.Action)) return deny("typing into a running command is off in an away job: end it, and start it again with everything it needs on its command line.");
   if (call.kind === "question") return deny(NO_ONE);
   if (call.kind === "plan") return deny(`There is no Plan mode in an away job: the work is approved, do it. ${NO_ONE}`);
   const rule = matchRules(s.rules, call);

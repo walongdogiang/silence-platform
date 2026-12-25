@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.37";
+export const PROTOCOL_VERSION = "0.1.38";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -594,8 +594,8 @@ export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switch
 
 // ---- Away jobs (T-280.3): local clients; what the phone gets is further down. One job at a time; the AI works in the Windows sandbox, the core runs the checks ----
 
-/** The AI of an away job (0.1.37; before that always Claude). */
-export type JobCli = "claude" | "codex";
+/** The AI of an away job (0.1.37; before that always Claude; `agy`: 0.1.38). */
+export type JobCli = "claude" | "codex" | "agy";
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
 /** `waiting`: for the AI (`JobRecord.wait` says why); the job still runs. */
@@ -624,7 +624,7 @@ export type JobRecord = {
 };
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; /** Its files are being taken out of the sandbox right now. */ rescuing?: boolean; /** When the core removes the job and its result by itself. */ expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
-/** `ai_missing`, `ai_signed_out` (0.1.37): the program of the chosen AI is not on this PC, or it is not signed in inside the sandbox. Said of Codex only; Claude pauses with `auth` once it runs. */
+/** `ai_missing`, `ai_signed_out` (0.1.37): the program of the chosen AI is not on this PC, or it is not signed in inside the sandbox. Said of Codex and agy; Claude pauses with `auth` once it runs. */
 export type JobProblemCode = "sandbox_missing" | "sandbox_broken" | "git_missing" | "node_missing" | "not_git" | "no_commit" | "shallow" | "partial" | "submodules" | "lfs" | "git_failed" | "config_unapproved" | "config_changed" | "verify_broken" | "ai_missing" | "ai_signed_out" | "busy" | "work_kept";
 export type JobProblem = { code: JobProblemCode; message: string };
 /** `job.check { workspace, cli? }`: `cli` (0.1.37) = the AI the job would go to, default Claude; `uncommitted` = files whose changes stay behind; `checks` = where the check commands come from. */
@@ -691,8 +691,8 @@ export type PhoneJobDiffResult = { diff: string; masked?: true } | { too_big: tr
 
 /** `core.info` of a remote client (`chats`: 0.1.35). */
 export type PhoneCoreInfo = { version: string; chats: boolean };
-/** `job.projects` (0.1.35, remote): the projects the user allowed, and the model and effort a job there would get: those of the last one with Claude, and (`codex`, 0.1.37) with Codex. */
-export type PhoneProjectsResult = { projects: Array<{ id: string; name: string; model?: string; effort?: string; codex?: { model?: string; effort?: string } }> };
+/** `job.projects` (0.1.35, remote): the projects the user allowed, and the model and effort a job there would get: those of the last one with Claude, and (`codex`, 0.1.37; `agy`, 0.1.38) with those. */
+export type PhoneProjectsResult = { projects: Array<{ id: string; name: string; model?: string; effort?: string; codex?: { model?: string; effort?: string }; agy?: { model?: string; effort?: string } }> };
 /** `job.check { project, cli? }` of a remote client (0.1.35; `cli`: 0.1.37). `start`: the commit a job would begin from; `on_github`: a hint, as of the last fetch. */
 export type PhoneJobCheckResult = { ready: boolean; problems: JobProblemCode[]; uncommitted: number; checks: "user" | "repo" | "none"; job?: string; start?: { branch?: string; title: string; on_github: boolean } };
 /** `job.start` of a remote client (0.1.35): the same `request_id` (hex and `-`, 8–64) with the same order is the same job, with another it is refused. `default_model`: not the model of the last job. `cli` (0.1.37): default Claude. */

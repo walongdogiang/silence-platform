@@ -116,7 +116,7 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
         saveDraft(store, project.id, rest);
         if (!here.current) return;
         setD(rest);
-        setError(errorText(e));
+        setError(errorText(e, jobAi({ cli: order.cli })));
         setBusy("");
         reload();
       }
@@ -146,7 +146,7 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
     set({ criteria: [...d.criteria, ""] });
     requestAnimationFrame(() => list.current?.querySelector<HTMLInputElement>("li:last-child input")?.focus());
   };
-  const { model, effort } = (cli === "codex" ? project.codex : project) ?? {};
+  const { model, effort } = (cli === "claude" ? project : project[cli]) ?? {};
   const usual = { cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
   const ai = jobAi({ cli });
 
@@ -166,7 +166,7 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
           disabled={busy !== ""}
           onChange={(e) => {
             const { cli: _other, defaultModel: _its, sent: _changed, ...rest } = d;
-            keep({ ...rest, ...(e.target.value === "codex" ? { cli: "codex" } : {}) });
+            keep({ ...rest, ...(e.target.value === "claude" ? {} : { cli: e.target.value as JobDraft["cli"] }) });
           }}
         >
           {JOB_CLIS.map((c) => (
@@ -176,7 +176,7 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
           ))}
         </select>
       </label>
-      <Ready check={check} error={checkError} reload={reload} onJob={onJob} />
+      <Ready check={check} ai={ai} error={checkError} reload={reload} onJob={onJob} />
       <label className="field">
         <span>{t("jobs.form.goal")}</span>
         <textarea rows={6} value={d.goal} maxLength={GOAL_MAX} disabled={busy !== ""} placeholder={t("jobs.form.goalHint")} onChange={(e) => set({ goal: e.target.value })} />
@@ -244,7 +244,7 @@ function Form({ client, conn, project, onJob }: { client: RemoteClient; conn: Co
   );
 }
 
-function Ready({ check, error, reload, onJob }: { check: PhoneJobCheck | null; error: string; reload: () => void; onJob: (id: string) => void }) {
+function Ready({ check, ai, error, reload, onJob }: { check: PhoneJobCheck | null; ai: string; error: string; reload: () => void; onJob: (id: string) => void }) {
   if (error)
     return (
       <p className="err" role="alert">
@@ -262,7 +262,7 @@ function Ready({ check, error, reload, onJob }: { check: PhoneJobCheck | null; e
         <section className="card warn">
           <h3>{t("jobs.form.notReady")}</h3>
           {check.problems.map((code) => (
-            <p key={code}>{problemText(code)}</p>
+            <p key={code}>{problemText(code, ai)}</p>
           ))}
           <div className="actions">
             {check.job && (

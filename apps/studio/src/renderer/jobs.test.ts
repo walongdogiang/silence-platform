@@ -53,7 +53,7 @@ describe("what a job says", () => {
 
   it("names the AI of the job, Claude when an old job does not say (T-280.5)", () => {
     const wait = { since: "2026-12-24T20:00:00.000Z", retry_at: "2026-12-24T21:00:00.000Z" };
-    const said = (j: { cli?: "claude" | "codex" }) => [
+    const said = (j: { cli?: "claude" | "codex" | "agy" }) => [
       waitText(wait, j, 0, t),
       waitText({ ...wait, why: "network" as const }, j, 0, t),
       jobStatus({ ...j, state: "running", step: "waiting", wait: { ...wait, why: "overloaded" } }, t),
@@ -61,6 +61,7 @@ describe("what a job says", () => {
       jobHeadline({ ...j, state: "failed", reason: "ai_failed" }, t),
     ];
     for (const s of said({ cli: "codex" })) expect(s).toMatch(/^(?!.*Claude).*Codex/);
+    for (const s of said({ cli: "agy" })) expect(s).toMatch(/^(?!.*Claude).*Antigravity/);
     expect(said({})).toEqual(said({ cli: "claude" }));
     for (const s of said({})) expect(s).toMatch(/Claude/);
   });

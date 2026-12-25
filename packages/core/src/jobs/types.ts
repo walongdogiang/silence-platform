@@ -186,9 +186,9 @@ export type JobProblemCode =
   | "config_unapproved"
   | "config_changed"
   | "verify_broken"
-  /** The program of the chosen AI is neither on this PC nor in the sandbox (Codex). */
+  /** The program of the chosen AI is neither on this PC nor in the sandbox (Codex, agy). */
   | "ai_missing"
-  /** The chosen AI is not signed in inside the sandbox (Codex; Claude says so only once it runs, reason `auth`). */
+  /** The chosen AI is not signed in inside the sandbox (Codex, agy; Claude says so only once it runs, reason `auth`). */
   | "ai_signed_out"
   | "busy"
   /** Files of an earlier job are still in the sandbox and could not be taken out: `job.discard` throws them away. */

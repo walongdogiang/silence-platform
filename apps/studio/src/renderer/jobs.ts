@@ -15,7 +15,7 @@ const TONE: Record<JobState, JobTone> = { running: "running", done: "ok", needs_
 export const jobTone = (j: { state: JobState }): JobTone => TONE[j.state];
 
 /** The AIs a job can be given to; the first one unless the user picks. */
-export const JOB_CLIS: readonly JobCli[] = ["claude", "codex"];
+export const JOB_CLIS: readonly JobCli[] = ["claude", "codex", "agy"];
 /** "Claude": the AI of a job. */
 export const jobAi = (j: { cli?: JobCli }): string => cliName(j.cli ?? "claude");
 

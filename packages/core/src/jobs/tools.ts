@@ -1,6 +1,6 @@
 // Programs the sandbox runs but may not change: `%ProgramData%\silence-sbx\tools` (T-280.3). Compared before each job and
 // copied again when the source is another version. Claude is the one inside the Agent SDK, which ordinary chats run too,
-// so its version moves with the SDK and not on its own. Codex is the one the user installed with npm (T-280.5).
+// so its version moves with the SDK and not on its own. Codex is the one the user installed with npm, agy the one on their PATH (T-280.5).
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -13,12 +13,15 @@ export const CODEX_BIN = path.join("vendor", "x86_64-pc-windows-msvc", "bin", "c
 const CODEX_PACKAGE = path.join("node_modules", "@openai", "codex-win32-x64");
 const codexIn = (tools: string) => path.join(tools, "npm", "codex", CODEX_PACKAGE);
 export const codexExe = (tools: string): string => path.join(codexIn(tools), CODEX_BIN);
+export const agyExe = (tools: string): string => path.join(tools, "agy", "agy.exe");
 
 export interface ToolSources {
   /** `claude.exe`. */
   claude: string | null;
   /** The folder of Codex's package for this PC, when the user has one. */
   codex: string | null;
+  /** `agy.exe`. */
+  agy: string | null;
   /** The folder of the pnpm package, when the user has one. */
   pnpm: string | null;
 }
@@ -48,7 +51,8 @@ export function findTools(env: NodeJS.ProcessEnv = process.env): ToolSources {
   const pnpm = dirs.map((d) => path.join(d, "node_modules", "pnpm")).find((d) => existsSync(path.join(d, "bin", "pnpm.cjs"))) ?? null;
   const global = dirs.map((d) => path.join(d, "node_modules"));
   const codex = global.flatMap((d) => [path.join(d, "@openai", "codex", CODEX_PACKAGE), path.join(d, "@openai", "codex-win32-x64")]).find((d) => existsSync(path.join(d, CODEX_BIN))) ?? null;
-  return { claude: findClaude(), codex, pnpm };
+  const agy = dirs.map((d) => path.join(d, "agy.exe")).find((f) => existsSync(f)) ?? null;
+  return { claude: findClaude(), codex, agy, pnpm };
 }
 
 async function fingerprint(file: string): Promise<Pick<ToolRecord, "size" | "mtimeMs">> {
@@ -90,20 +94,26 @@ export async function syncTools(tools: string, from: ToolSources, cli: JobCli): 
 
   const changed = (name: string) => new Error(`${name} changed while it was copied into the sandbox tools; start the job again`);
 
+  /** A program that is one file. */
+  const copyExe = async (name: "claude" | "agy", source: string, exe: string) => {
+    const now = await fingerprint(source);
+    if (same(name, now) && existsSync(exe)) return;
+    await forget(name);
+    await mkdir(path.dirname(exe), { recursive: true });
+    const next = `${exe}.new`;
+    await copyFile(source, next);
+    const [a, b] = await Promise.all([sha256(source), sha256(next)]);
+    if (a !== b) throw changed(path.basename(exe));
+    await rename(next, exe);
+    await remember(name, { source, ...now, sha256: a });
+  };
+
   if (cli === "claude") {
     if (!from.claude) throw new Error("Claude's program was not found next to the Agent SDK");
-    const exe = path.join(tools, "claude", "claude.exe");
-    const now = await fingerprint(from.claude);
-    if (!same("claude", now) || !existsSync(exe)) {
-      await forget("claude");
-      await mkdir(path.dirname(exe), { recursive: true });
-      const next = `${exe}.new`;
-      await copyFile(from.claude, next);
-      const [a, b] = await Promise.all([sha256(from.claude), sha256(next)]);
-      if (a !== b) throw changed("claude.exe");
-      await rename(next, exe);
-      await remember("claude", { source: from.claude, ...now, sha256: a });
-    }
+    await copyExe("claude", from.claude, path.join(tools, "claude", "claude.exe"));
+  } else if (cli === "agy") {
+    if (from.agy) await copyExe("agy", from.agy, agyExe(tools));
+    else if (!existsSync(agyExe(tools))) throw new Error("Antigravity (agy) is not installed on this PC"); // else, as with Codex: the copy still works
   } else if (!from.codex) {
     // The user took it off their PC since: the copy still works.
     if (!existsSync(codexExe(tools))) throw new Error("Codex is not installed on this PC");

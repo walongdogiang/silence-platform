@@ -78,8 +78,8 @@ if (behave.answer && command.join(" ").includes(behave.answer.match)) {
   console.log(behave.answer.text);
   process.exit(0);
 }
-// The AI: a script of the test instead of claude.exe or codex.exe.
-const ai = /\b(claude|codex)\.exe$/i.exec(command[0])?.[1].toLowerCase();
+// The AI: a script of the test instead of claude.exe, codex.exe or agy.exe.
+const ai = /\b(claude|codex|agy)\.exe$/i.exec(command[0])?.[1].toLowerCase();
 if (ai && existsSync(dir(`${ai}.mjs`))) command = [process.execPath, dir(`${ai}.mjs`), ...command.slice(1)];
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH");
 const env = { ...process.env, [pathKey]: `${paths};${process.env[pathKey]}`, HOME: dir("home"), USERPROFILE: dir("home"), TEMP: dir("tmp"), TMP: dir("tmp"), ...extra };

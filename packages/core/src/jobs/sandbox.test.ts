@@ -83,7 +83,7 @@ describe("tools", () => {
     mkdirSync(path.join(pnpm, "bin"), { recursive: true });
     writeFileSync(path.join(pnpm, "bin", "pnpm.cjs"), "1");
     writeFileSync(path.join(pnpm, "package.json"), '{"version":"1"}');
-    return { d, to: path.join(d, "tools"), from: { claude, codex: null, pnpm } };
+    return { d, to: path.join(d, "tools"), from: { claude, codex: null, agy: null, pnpm } };
   }
   const read = (...p: string[]) => readFileSync(path.join(...p), "utf8");
 
@@ -133,6 +133,22 @@ describe("tools", () => {
     expect(await syncTools(to, { ...from, codex, pnpm: null }, "codex")).toEqual(["codex"]);
     expect(read(codexExe(to))).toBe("v2!");
     expect(await syncTools(to, { ...from, codex: null, pnpm: null }, "codex")).toEqual([]);
+  });
+
+  it("copies agy for a job with agy, and finds the one on the user's PATH (T-280.5)", async () => {
+    const { to, from, d } = sources();
+    mkdirSync(to);
+    const agy = path.join(d, "agy.exe");
+    expect(findTools({ Path: d }).agy).toBeNull();
+    writeFileSync(agy, "v1");
+    expect(findTools({ Path: `C:\\nowhere${path.delimiter}${d}` }).agy).toBe(agy);
+    await expect(syncTools(to, from, "agy")).rejects.toThrow("not installed");
+    expect(await syncTools(to, { ...from, agy, pnpm: null }, "agy")).toEqual(["agy"]);
+    expect(existsSync(path.join(to, "claude"))).toBe(false);
+    writeFileSync(agy, "v2!");
+    expect(await syncTools(to, { ...from, agy, pnpm: null }, "agy")).toEqual(["agy"]);
+    expect(read(to, "agy", "agy.exe")).toBe("v2!");
+    expect(await syncTools(to, { ...from, pnpm: null }, "agy")).toEqual([]);
   });
 
   it("finds the Codex that npm installed for the user", () => {

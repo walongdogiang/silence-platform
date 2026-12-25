@@ -16,6 +16,8 @@ describe("drafts of away jobs (T-280.7)", () => {
     const d = { goal: "Do it", criteria: ["a", ""], cli: "codex" as const, defaultModel: true, sent: { id: "ab12", at: 5 } };
     saveDraft(store, "p1", d);
     expect(loadDraft(store, "p1")).toEqual(d);
+    saveDraft(store, "p1", { ...d, cli: "agy" });
+    expect(loadDraft(store, "p1").cli).toBe("agy");
     expect(loadDraft(store, "p2")).toEqual(EMPTY_DRAFT);
     dropDraft(store, "p1");
     expect(loadDraft(store, "p1")).toEqual(EMPTY_DRAFT);

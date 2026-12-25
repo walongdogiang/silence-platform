@@ -1,5 +1,5 @@
 // Adapter tests against an in-memory `agy acp` (no process, no model, no quota).
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -832,5 +832,73 @@ describe("AgyBackend core tools (T-152.5)", () => {
       expect(t.events.find((e) => e.type === "tool.end" && e.callId === "call_other")).toMatchObject({ untrusted: true });
       await t.h.close();
     });
+  });
+});
+
+// What the real agy does with this: `jobs/agy.live.test.ts`; whole jobs: `jobs/agy.test.ts`.
+describe("an away job (T-280.5)", () => {
+  const OURS = ["plan", "usage"];
+  async function away(decide?: (c: ToolCall) => Promise<Decision>, offers = OURS) {
+    const f = fakeAgy();
+    const nowhere = path.join(tmpdir(), "agy-away-never-there");
+    const offer = (names: string[]) => f.update("s1", { sessionUpdate: "available_commands_update", availableCommands: names.map((name) => ({ name })) });
+    // Before the answer that names the conversation.
+    f.srv.handlers.set("session/new", () => (offer(offers), { sessionId: "s1" }));
+    const args: string[][] = [];
+    const backend = new AgyBackend({
+      dataDir: nowhere,
+      spawnFn: (a, env, cwd) => (args.push(a), f.spawnFn(a, env, cwd)),
+      away: { args: ["--agent", "own"], offers: (names) => (names.every((n) => OURS.includes(n)) ? undefined : "another agent") },
+    });
+    const t = await open(f, {}, decide, backend);
+    return { ...t, offer, args, nowhere };
+  }
+  const said = (events: BackendEvent[]) => events.filter((e) => e.type === "error" || e.type === "turn.end");
+
+  it("touches no file, starts the agent it was told to, and sends nothing to another one", async () => {
+    const t = await away();
+    expect(t.args).toEqual([["acp", "--gemini-dir", t.nowhere, "--agent", "own"]]);
+    expect(existsSync(t.nowhere)).toBe(false);
+    await expect(away(undefined, ["plan", "swarm"])).rejects.toThrow("another agent");
+    await t.h.send({ text: "go" });
+    t.offer(["swarm"]);
+    await tick();
+    expect(said(t.events)).toMatchObject([{ type: "error", code: "unsupported", message: "another agent" }, { type: "turn.end", stop: "error" }]);
+    expect(t.srv.killed).toBe(true);
+  });
+
+  it("ends at any call that was not asked for, but not at a look at its own commands", async () => {
+    const t = await away();
+    await t.h.send({ text: "go" });
+    const task = (Action: string) => ({ sessionUpdate: "tool_call_update", toolCallId: Action, name: "manage_task", kind: "other", status: "completed", rawInput: { Action } });
+    t.update("s1", task("list"));
+    await tick();
+    expect(said(t.events)).toEqual([]);
+    t.update("s1", task("send_input"));
+    await tick();
+    expect(said(t.events)).toMatchObject([{ type: "error", code: "unsupported", message: expect.stringContaining("manage_task without asking") as string }, { type: "turn.end", stop: "error" }]);
+  });
+
+  it("takes agy's report of a failure for one, before it sends reasons for refused calls", async () => {
+    const t = await away(async () => ({ action: "deny", reason: "no" }));
+    for (const [words, code, end] of [["Error 429, Status: RESOURCE_EXHAUSTED", "quota_exhausted", { stop: "quota" }], ["dial tcp 1.2.3.4:443: i/o timeout", "network", { stop: "error", outage: "network" }], ["Error 400, Status: INVALID_ARGUMENT", "api_error", { stop: "error" }]] as const) {
+      t.events.length = 0;
+      await t.h.send({ text: "go" });
+      await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: SHELL, options: OPTIONS });
+      t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `So far.\n⚠ agent executor error: ${words}` } });
+      const sent = t.srv.sent("session/prompt").length;
+      t.finish("s1", { stopReason: "end_turn" });
+      await tick();
+      expect(said(t.events), words).toMatchObject([{ type: "error", code }, { type: "turn.end", ...end }]);
+      expect(t.events.find((e) => e.type === "message")).toMatchObject({ content: [{ type: "text", text: "So far." }] });
+      expect(t.srv.sent("session/prompt")).toHaveLength(sent);
+    }
+  });
+
+  it("says in which folder a command starts, should agy ever name one", async () => {
+    const t = await away();
+    await t.h.send({ text: "go" });
+    await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: { ...SHELL, rawInput: { ...SHELL.rawInput, Cwd: "D:\\x" } }, options: OPTIONS });
+    expect(t.seen.at(-1)).toMatchObject({ cwd: "D:\\x", root: "C:/repo" });
   });
 });

@@ -242,7 +242,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await expect(page.getByText("No project is allowed yet")).toBeVisible();
     await shot("no-project");
     // Allowed in Studio meanwhile: the page notices.
-    projects = { projects: [{ id: "p1", name: "shop", model: "opus", effort: "high", codex: { model: "gpt-x" } }, { id: "p2", name: "a-project-with-quite-a-long-name-in-a-folder" }] };
+    projects = { projects: [{ id: "p1", name: "shop", model: "opus", effort: "high", codex: { model: "gpt-x" }, agy: { model: "gemini-x", effort: "low" } }, { id: "p2", name: "a-project-with-quite-a-long-name-in-a-folder" }] };
     await expect(page.getByRole("combobox", { name: /^Project/ })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Starts from main: Fix the login redirect")).toBeVisible();
     await expect(page.getByText("Claude · Opus · High")).toBeVisible();
@@ -263,6 +263,13 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await expect(go).toBeDisabled();
     await shot("form-codex");
     expect(await wide()).toBe(0);
+    await page.getByRole("combobox", { name: /^AI/ }).selectOption("Antigravity");
+    await expect(page.getByText(/Antigravity · .*Low/)).toBeVisible();
+    await expect(page.getByText(/^Antigravity is not signed in inside the sandbox/)).toBeVisible();
+    expect(calls.filter((c) => c.method === "job.check").at(-1)!.params).toMatchObject({ project: "p1", cli: "agy" });
+    await shot("form-agy");
+    expect(await wide()).toBe(0);
+    await page.getByRole("combobox", { name: /^AI/ }).selectOption("Codex");
     check = free;
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(go).toBeEnabled();

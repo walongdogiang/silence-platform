@@ -333,6 +333,107 @@ export function fakeCodex(script: AiScript, home: string) {
   return { talkTo, sent, seen };
 }
 
+// ---- a scripted agy (T-280.5) ------------------------------------------------------------------
+
+/** What the fake sandbox runs for `agy.exe`: lives until its input closes. */
+export const IDLE_AGY = 'process.stdin.resume();\nprocess.stdin.on("end", () => process.exit(0));\n';
+/** How a turn of agy ends that failed, from the real one (`backends/agy/failure.ts`); `silent`: it tries again without a word, only its log says so. */
+export const AGY_END = {
+  limit: { says: "⚠ agent executor error: generating and executing: Error 429, Message: You have exhausted your capacity on this model., Status: RESOURCE_EXHAUSTED, Details: []" },
+  signedOut: { says: "⚠ agent executor error: generating and executing: Error 401, Message: no auth, Status: UNAUTHENTICATED, Details: []" },
+  silent: { silent: 'Run: attempt N failed (request failed: Post "https://x": proxyconnect tcp: dial tcp 127.0.0.1:1: connectex: refused), retrying in 9s' },
+};
+/** Commands agy offers with the agent of the core, and with its own. */
+export const AGY_COMMANDS = { ours: ["plan", "learn", "usage"], default: ["goal", "compact", "plan", "learn", "swarm", "usage"] };
+
+/**
+ * `agy acp` with a script instead of a model, for the same scripts as `fakeClaude`. A refused call ends its turn, like with the real
+ * one, and `tool` gives what the next prompt says about it. The look at a new version passes, unless `o.check` does something else.
+ */
+export function fakeAgy(script: AiScript, home: string, o: { commands?: string[]; lookEvery?: number; check?: (dir: string, ask: (tool: string, input: Record<string, unknown>) => Promise<void>) => Promise<string | void> } = {}) {
+  const sent: string[] = [];
+  const seen = { resumed: [] as Array<string | undefined>, args: [] as string[][], checks: 0, options: [] as Array<Record<string, unknown>> };
+  const folder = path.join(home, ".gemini", "antigravity-cli");
+  const kept = path.join(folder, "conversations", `${CONVERSATION}.db`);
+  let n = 0;
+  const talkTo = (child: ChildProcess, cwd: string, args: string[]): RpcProcess => {
+    const srv = new FakeServer();
+    const checking = path.basename(cwd) === "agy-check";
+    if (checking) seen.checks++;
+    else seen.args.push(args);
+    child.on("close", (code) => srv.exit(code));
+    child.stdout?.resume();
+    const id = checking ? CONVERSATION.replace("5e", "c0") : CONVERSATION;
+    const update = (u: Record<string, unknown>) => srv.notify("session/update", { sessionId: id, update: u });
+    const offer = () => update({ sessionUpdate: "available_commands_update", availableCommands: (o.commands ?? AGY_COMMANDS.ours).map((name) => ({ name })) });
+    const say = (text: string) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    srv.handlers.set("initialize", () => ({ protocolVersion: 1, agentInfo: { name: "agy", version: "1.6.0" } }));
+    srv.handlers.set("session/new", () => (checking || (seen.resumed.push(undefined), (n = 0)), offer(), { sessionId: id }));
+    srv.handlers.set("session/load", (p) => {
+      seen.resumed.push(p.sessionId as string);
+      if (!existsSync(kept)) throw new Error(`Session not found: ${String(p.sessionId)}`);
+      offer();
+      return {};
+    });
+    srv.handlers.set("session/set_config_option", (p) => (seen.options.push(p), {}));
+    let finish: (r: Record<string, unknown>) => void = () => {};
+    let reasons: ((text: string) => void) | undefined;
+    const ask = async (name: string, kind: string, rawInput: Record<string, unknown>, during?: () => Promise<unknown>): Promise<string | null> => {
+      const call = { toolCallId: `call-${Math.random()}`, name, kind, rawInput };
+      update({ sessionUpdate: "tool_call", ...call, status: "pending" });
+      const { result } = (await srv.request("session/request_permission", { sessionId: id, toolCall: call, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] })) as { result: { outcome: { optionId?: string } } };
+      if (result.outcome.optionId !== "yes") {
+        update({ sessionUpdate: "tool_call_update", ...call, status: "failed" });
+        const told = new Promise<string>((r) => (reasons = r));
+        finish({ stopReason: "end_turn" });
+        return told;
+      }
+      await during?.();
+      update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+      return null;
+    };
+    srv.handlers.set("session/cancel", () => finish({ stopReason: "cancelled" }));
+    srv.handlers.set("session/prompt", (p) => {
+      const text = (p.prompt as Array<{ text: string }>)[0]!.text;
+      const over = new Promise<Record<string, unknown>>((r) => (finish = r));
+      if (reasons) {
+        const tell = reasons;
+        reasons = undefined;
+        tell(text);
+        return over;
+      }
+      if (checking) {
+        const look = async (tool: string, input: Record<string, unknown>) => void (await ask(tool, tool === "read_file" ? "read" : "other", input));
+        void (o.check?.(cwd, look) ?? look("read_file", { Path: path.join(cwd, "README.md") }).then(() => look("manage_task", { Action: "list" }))).then((words) => (say(words || "OK"), finish({ stopReason: "end_turn" })));
+        return over;
+      }
+      sent.push(text);
+      mkdirSync(path.dirname(kept), { recursive: true });
+      writeFileSync(kept, "x");
+      const write = (name: string, body: string) => {
+        mkdirSync(path.dirname(path.join(cwd, name)), { recursive: true });
+        writeFileSync(path.join(cwd, name), body);
+      };
+      const tool: AiTurn["tool"] = (name, input, during) => (name === "Bash" ? ask("run_command", "execute", { CommandLine: input.command, WaitMsBeforeAsync: 500 }, during) : name === "Write" ? ask("write_file", "edit", { Path: input.file_path, Content: "x" }, during) : ask(name, "other", input, during));
+      void Promise.resolve(script[Math.min(n++, script.length - 1)]!({ text, repo: cwd, write, tool })).then((said) => {
+        const end = typeof said === "string" ? { says: said } : (said as { says?: string; silent?: string; /** A command keeps the turn open. */ open?: true });
+        if (end.silent) {
+          mkdirSync(path.join(folder, "log"), { recursive: true });
+          let tries = 0;
+          const timer = setInterval(() => writeFileSync(path.join(folder, "log", "acp-server-20261225-1.log"), `${end.silent!.replace("N", String(++tries))}\n`, { flag: "a" }), 150);
+          return void over.then(() => clearInterval(timer));
+        }
+        say(end.says ?? "");
+        if (end.open) return;
+        finish({ stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5 } });
+      });
+      return over;
+    });
+    return { ...srv.proc(), on: srv.proc().on, kill: () => void child.stdin?.end() } as RpcProcess;
+  };
+  return { talk: { talkTo, pollMs: o.lookEvery ?? 300 }, sent, seen };
+}
+
 // ---- jobs ------------------------------------------------------------------------------------
 
 /** A `verify.yaml` with one command for every file; it runs in PowerShell. */
@@ -350,6 +451,7 @@ export function world(o: { files?: Record<string, string>; verify?: string } = {
   const claudeExe = path.join(f.base, "claude.exe");
   writeFileSync(claudeExe, "x");
   writeFileSync(path.join(f.root, "codex.mjs"), IDLE_CODEX);
+  writeFileSync(path.join(f.root, "agy.mjs"), IDLE_AGY);
   const codexPackage = path.join(f.base, "codex-win32-x64");
   mkdirSync(path.dirname(path.join(codexPackage, CODEX_BIN)), { recursive: true });
   writeFileSync(path.join(codexPackage, CODEX_BIN), "x");
@@ -361,7 +463,7 @@ export function world(o: { files?: Record<string, string>; verify?: string } = {
       audit: new AuditLog(f.dataDir),
       claudeDir: path.join(f.base, "no-claude"),
       sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user"), onStart: (file, args, cwd) => f.starts.push({ file, args, cwd }) },
-      tools: { claude: claudeExe, codex: codexPackage, pnpm: null },
+      tools: { claude: claudeExe, codex: codexPackage, agy: claudeExe, pnpm: null },
       port: 0,
       ...over,
     });
@@ -374,10 +476,17 @@ export function world(o: { files?: Record<string, string>; verify?: string } = {
     const ai = fakeCodex(script, path.join(f.root, "home"));
     return { jobs: core({ codexTalk: ai.talkTo, ...over }), ai };
   };
-  return { f, root, make, makeCodex, before: stateOf(root) };
+  /** The same with agy, for orders of `agyOrder`. */
+  const makeAgy = (script: AiScript, over: Partial<JobsOptions> & Parameters<typeof fakeAgy>[2] = {}) => {
+    const ai = fakeAgy(script, path.join(f.root, "home"), over);
+    return { jobs: core({ ...over, agyTalk: ai.talk }), ai };
+  };
+  return { f, root, make, makeCodex, makeAgy, before: stateOf(root) };
 }
 export const order = (root: string, criteria = ["it works"]) => ({ workspace: root, goal: "Change a.txt\nto two", criteria });
 export const codexOrder = (root: string, criteria?: string[]) => ({ ...order(root, criteria), cli: "codex" as const });
+
+export const agyOrder = (root: string, criteria?: string[]) => ({ ...order(root, criteria), cli: "agy" as const });
 
 /** Wait until the job is over. */
 export async function over(jobs: Jobs, id: string): Promise<JobRecord> {

@@ -28,7 +28,7 @@ function core(fake = true, script: AiScript = [(t) => (t.write("a.txt", "two\n")
     home: path.join(f.base, "home"),
     remote: false,
     sessions: { claudeDir: path.join(f.base, "none") },
-    ...(fake ? { jobs: { sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") }, tools: { claude, codex: null, pnpm: null }, port: 0, queryFn: ai.queryFn, codexTalk: codex.talkTo, ...(hub ? { github: hub.options } : {}) } } : {}),
+    ...(fake ? { jobs: { sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") }, tools: { claude, codex: null, agy: null, pnpm: null }, port: 0, queryFn: ai.queryFn, codexTalk: codex.talkTo, ...(hub ? { github: hub.options } : {}) } } : {}),
   });
   const c = open();
   const [a, b] = memoryPair();
@@ -75,8 +75,8 @@ describe("job.*", () => {
     expect(await start({ criteria: ["a", " "] })).toContain("1 to 5");
     expect(await start({ goal: "  " })).toContain("goal");
     expect(await start({ effort: "extreme" })).toContain("effort");
-    expect(await start({ cli: "agy" })).toContain("cli must be one of: claude, codex");
-    await expect(client.call("job.check", { workspace: root, cli: "agy" })).rejects.toMatchObject({ message: expect.stringContaining("cli must be") as string });
+    expect(await start({ cli: "other" })).toContain("cli must be one of: claude, codex, agy");
+    await expect(client.call("job.check", { workspace: root, cli: "other" })).rejects.toMatchObject({ message: expect.stringContaining("cli must be") as string });
     f.behave({ status: { state: "not_installed" } });
     const e = await client.call("job.start", { workspace: root, goal: "g", criteria: ["c"] }).then(() => null, (x: unknown) => x);
     expect(e).toMatchObject({ data: { problems: [{ code: "sandbox_missing" }] } });
@@ -270,6 +270,9 @@ describe("job.*", () => {
     expect(((await phone.call("job.list")) as { jobs: Array<{ cli: string }> }).jobs.map((j) => j.cli)).toEqual(["codex", "codex"]);
     expect(await phone.call("job.start", { ...order, cli: "codex" }), "the same order").toEqual(second);
     expect(await code(phone.call("job.start", order)), "for the other AI it is another one").toBe("request_reused");
+    // agy is not on this PC: said before the job, to the phone as a code.
+    expect(await client.call("job.check", { workspace: root, cli: "agy" })).toMatchObject({ ready: false, problems: [{ code: "ai_missing" }] });
+    expect(await phone.call("job.check", { project, cli: "agy" })).toMatchObject({ ready: false, problems: ["ai_missing"] });
   });
 
   it("stops a running job for the phone", async () => {
