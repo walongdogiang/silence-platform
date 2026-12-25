@@ -4,7 +4,7 @@ import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import { phoneText } from "../jobs/phone.js";
 import type { PrInfo } from "../github/prs.js";
 import type { ChatRecord } from "../store/chatLog.js";
-import type { ClientEvent, SessionManager } from "./manager.js";
+import { REPO_CONFIG_REVIEW, type ClientEvent, type SessionManager } from "./manager.js";
 
 type Permission = Extract<ClientEvent, { type: "permission" }>;
 type Question = Extract<ClientEvent, { type: "question" }>;
@@ -165,7 +165,7 @@ export class PhoneStream {
 export function phoneFailure(e: unknown): RpcFailure {
   const text = phoneText(e instanceof Error ? e.message : String(e));
   if (!(e instanceof RpcFailure)) return new RpcFailure(ErrorCodes.Internal, text);
-  const code = (e.data as { code?: unknown } | undefined)?.code;
+  const code = e.code === REPO_CONFIG_REVIEW ? "config_unapproved" : (e.data as { code?: unknown } | undefined)?.code;
   return new RpcFailure(e.code, text, typeof code === "string" ? { code } : undefined);
 }
 
@@ -187,13 +187,14 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
 }
 
 /** `session.history` for the phone. */
-export function phoneHistory({ records, running, questions, permissions, next }: Awaited<ReturnType<SessionManager["history"]>>) {
+export function phoneHistory({ records, running, questions, permissions, next, opens_as }: Awaited<ReturnType<SessionManager["history"]>>) {
   return {
     records: records.map(phoneRecord).filter((r) => r !== null),
     running,
     questions: questions.map((q) => phoneQuestion({ type: "question", ...q })),
     permissions: permissions.map(phoneCard),
     next,
+    ...(opens_as ? { opens_as } : {}),
   };
 }
 

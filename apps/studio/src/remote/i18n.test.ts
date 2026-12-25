@@ -29,7 +29,7 @@ describe("the two languages", () => {
 
   it("are two: what reads the same in both is a name", () => {
     const same = PAIRS.filter(([, en, vi]) => en === vi).map(([k]) => k);
-    expect(same.sort()).toEqual(["jobs.event.say", "jobs.form.ai", "jobs.push.open", "jobs.tag.tests", "pr.one"]);
+    expect(same.sort()).toEqual(["jobs.event.say", "jobs.form.ai", "jobs.push.open", "jobs.tag.tests", "mode.accept_edits", "mode.auto", "mode.manual", "pr.one"]);
   });
 });
 

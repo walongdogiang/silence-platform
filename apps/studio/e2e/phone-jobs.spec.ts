@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Studio } from "./fixtures";
 import type { PhoneJobCheckResult, PhoneJobGetResult, PhoneJobStartParams, PhoneProjectsResult, PhonePushPlan } from "../../../packages/protocol/src/index";
-import { camera, CUT, faintTexts, openPhone, refused, rpc, withPhoneStudio, type Json, type PhoneOptions } from "./phoneApp";
+import { camera, CUT, newJob, faintTexts, openPhone, refused, rpc, withPhoneStudio, type Json, type PhoneOptions } from "./phoneApp";
 
 const PORT = 47696;
 const withStudio = (run: (studio: Studio) => Promise<void>) => withPhoneStudio(PORT, run);
@@ -241,12 +241,13 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     const wide = () => page.evaluate(() => Array.from(document.querySelectorAll(".page *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
     const orders = () => calls.filter((c) => c.method === "job.start").map((c) => c.params as unknown as PhoneJobStartParams);
     await shot("home-without-jobs");
-    await page.getByRole("button", { name: "New job" }).click();
+    await page.getByPlaceholder("Start a chat…").click();
     await expect(page.getByText("No project is allowed yet")).toBeVisible();
     await shot("no-project");
     // Allowed in Studio meanwhile: the page notices.
     projects = { projects: [{ id: "p1", name: "shop", model: "opus", effort: "high", codex: { model: "gpt-x" }, agy: { model: "gemini-x", effort: "low" } }, { id: "p2", name: "a-project-with-quite-a-long-name-in-a-folder" }] };
     await expect(page.getByRole("combobox", { name: /^Project/ })).toBeVisible({ timeout: 15_000 });
+    await newJob(page);
     await expect(page.getByText("Starts from main: Fix the login redirect")).toBeVisible();
     await expect(page.getByText("Claude · Opus · High")).toBeVisible();
     const goal = page.getByLabel("What should be done?");
@@ -299,7 +300,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     // iPhone closes the app in the middle: the text is there, nothing is sent by itself.
     const before = orders().at(-1)!;
     await page.reload();
-    await page.getByRole("button", { name: "New job" }).click();
+    await newJob(page);
     await expect(page.getByText(/This may not have been sent/)).toBeVisible();
     await expect(goal).toHaveValue("Add a CSV export to the order list.");
     const sent = orders().length;
@@ -314,7 +315,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
 
     // What is in the way, and what stays behind.
     check = { ready: false, problems: ["busy"], uncommitted: 0, checks: "repo", job: "20261223-0800-aaaa" };
-    await page.getByRole("button", { name: "New job" }).click();
+    await newJob(page);
     await expect(goal, "sent, so gone").toHaveValue("");
     await expect(page.getByText(/Another away job runs or waits for you/)).toBeVisible();
     await shot("busy");
@@ -322,7 +323,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await expect(page.getByText("Add CSV export")).toBeVisible();
     await page.getByRole("button", { name: "Back", exact: true }).click();
     check = { ready: true, problems: [], uncommitted: 3, checks: "none", start: { title: "Try another layout", on_github: false } };
-    await page.getByRole("button", { name: "New job" }).click();
+    await newJob(page);
     await page.getByRole("combobox", { name: /^Project/ }).selectOption({ index: 1 });
     await expect(page.getByText(/can then only be opened in Studio/)).toBeVisible();
     await expect(page.getByText(/Starts from a commit on no branch/)).toBeVisible();

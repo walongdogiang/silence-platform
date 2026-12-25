@@ -1,6 +1,6 @@
 // The home screen (T-327.2): one thing that waits for the user at a time, then one list of chats and background jobs, and a box
 // to give the computer something to do. What it shows is worked out in `homeState.ts`.
-import { ArrowUp, ChevronRight, Search, Settings as Gear, Square, X } from "lucide-react";
+import { ChevronRight, Search, Settings as Gear, Square, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shownOptions } from "../renderer/components/QuestionCard";
 import { Said } from "../renderer/components/jobs/parts";
@@ -12,15 +12,15 @@ import { errorText } from "./jobErrors";
 import { listJobs, usePoll } from "./Jobs";
 import type { PhoneJobSummary } from "./jobTypes";
 import { AskIcon, Dot, NeedIcon, PrMark } from "./marks";
-import { GrowingText } from "./GrowingText";
+import { NewChat, type Unsent } from "./NewChat";
 import { PermissionCard } from "./Permission";
 import { quick } from "./Question";
 
 const CLOSED_SHOWN = 20;
 const JOBS_SHOWN = 20;
 
-/** What the home screen last showed, so that coming back to it does not begin with an empty page, and what was typed there stays. */
-export type HomeKept = { chats?: ChatItem[]; jobs?: PhoneJobSummary[]; states?: States; text?: string };
+/** What the home screen last showed, so that coming back to it does not begin with an empty page. */
+export type HomeKept = { chats?: ChatItem[]; jobs?: PhoneJobSummary[]; states?: States };
 
 export interface HomeProps {
   kept: HomeKept;
@@ -34,7 +34,8 @@ export interface HomeProps {
   onJob: (id: string) => void;
   /** Give a background job; `goal`: what was typed here. */
   onNew: (goal: string) => void;
-  onChat: (c: ChatItem) => void;
+  /** `unsent`: a chat made here whose first message did not go out. */
+  onChat: (c: ChatItem, unsent?: Unsent) => void;
   onSettings: () => void;
 }
 
@@ -45,7 +46,6 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
   const [chats, setChats] = useState<ChatItem[] | null>(kept.chats ?? null);
   const [listError, setListError] = useState("");
   const [find, setFind] = useState<string | null>(null);
-  const [text, setText] = useState(kept.text ?? "");
   /** Answered here a moment ago. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [lastSeen, setLastSeen] = useState(0);
@@ -60,7 +60,7 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
   };
   const states = newStates ?? kept.states ?? null;
   const jobs = newJobs ?? kept.jobs;
-  useEffect(() => void Object.assign(kept, { text, ...(states ? { states } : {}), ...(jobs ? { jobs } : {}), ...(chats ? { chats } : {}) }), [kept, text, states, jobs, chats]);
+  useEffect(() => void Object.assign(kept, { ...(states ? { states } : {}), ...(jobs ? { jobs } : {}), ...(chats ? { chats } : {}) }), [kept, states, jobs, chats]);
 
   // Names, pull requests and closed chats: reads every chat on the computer, so only when something changed.
   const mark = states ? statesMark(states) : "";
@@ -148,31 +148,18 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
         {shown.map((r) => (
           <RowLine key={r.key} row={r} client={client} on={on} open={() => open(r)} stopped={askStates} />
         ))}
-        {closed.length > 0 && <Closed chats={find ? closed.filter((c) => said(chatName(c) ?? "")) : closed} all={find !== null && find.trim() !== ""} now={now} />}
+        {closed.length > 0 && <Closed chats={find ? closed.filter((c) => said(chatName(c) ?? "")) : closed} all={find !== null && find.trim() !== ""} now={now} onChat={onChat} />}
         {silent && (
           <button className="link" onClick={onSettings}>
             {t("home.notices")} <ChevronRight size={16} aria-hidden />
           </button>
         )}
       </main>
-      <footer className="row">
-        <form
-          className="composer grow"
-          onSubmit={(e) => {
-            e.preventDefault();
-            kept.text = ""; // it goes on in the form
-            onNew(text.trim());
-          }}
-        >
-          <GrowingText value={text} onChange={setText} placeholder={t(on ? "home.box" : "home.boxOff")} disabled={!on} />
-          <button type="submit" className="round" disabled={!on} aria-label={t("home.new")}>
-            <ArrowUp size={20} aria-hidden />
-          </button>
-        </form>
+      <NewChat client={client} conn={conn} mayWrite={mayWrite} onChat={onChat} onJob={onNew}>
         <button className="icon" onClick={() => setFind(find === null ? "" : null)} aria-label={t("home.search")}>
           <Search size={22} aria-hidden />
         </button>
-      </footer>
+      </NewChat>
     </>
   );
 }
@@ -296,8 +283,8 @@ function RowLine({ row, client, on, open, stopped }: { row: Row; client: RemoteC
   );
 }
 
-/** Chats of an earlier run of Studio: they cannot be used from here yet (T-327.5). */
-function Closed({ chats, all, now }: { chats: ChatItem[]; all: boolean; now: number }) {
+/** Chats of an earlier run of Studio: a message in one opens it again (T-327.5). */
+function Closed({ chats, all, now, onChat }: { chats: ChatItem[]; all: boolean; now: number; onChat: (c: ChatItem) => void }) {
   // One without a name or a message says nothing here: only counted.
   const named = chats.filter(chatName).slice(0, CLOSED_SHOWN);
   const rest = chats.length - named.length;
@@ -309,14 +296,13 @@ function Closed({ chats, all, now }: { chats: ChatItem[]; all: boolean; now: num
         <span>{t("home.closed")}</span>
         <span className="muted">{chats.length}</span>
       </summary>
-      <p className="muted small">{t("home.closedHow")}</p>
       {named.map((c) => (
-        <div key={c.session_id} className="closed-row">
+        <button key={c.session_id} className="closed-row" onClick={() => onChat(c)}>
           <span className="name">{chatName(c)}</span>
           <span className="muted small">
             {c.workspace} · {updatedAgo(c, now)}
           </span>
-        </div>
+        </button>
       ))}
       {rest > 0 && (
         <p className="muted small">{t(named.length ? (rest === 1 ? "home.restMore1" : "home.restMore") : rest === 1 ? "home.rest1" : "home.rest", { n: rest })}</p>

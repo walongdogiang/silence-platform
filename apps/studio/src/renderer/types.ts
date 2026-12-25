@@ -44,6 +44,23 @@ export type FilePreview = { path: string; before: string; after: string };
 /** One question of a `question` event (protocol 0.1.22), shape of Claude's `AskUserQuestion`. */
 export type Question = { question: string; header: string; options: Array<{ label: string; description: string; recommended?: true }>; multiSelect: boolean };
 
+/** A line of the core's chat log, what Studio reads of it. */
+export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number };
+
+/** A chat the phone opened (T-327.5, `packages/protocol`). `records`: what it held before; missing = ask `session.history`. */
+export type OpenedChat = {
+  workspace: string;
+  folder: string;
+  worktree?: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" };
+  cli: string;
+  model?: string;
+  effort?: string;
+  reviewers?: ReviewerPick[];
+  title: string;
+  mode: string;
+  records?: ChatRecordLite[];
+};
+
 export type SessionEvent =
   | { type: "token"; text: string }
   | { type: "thinking"; text: string }
@@ -62,6 +79,8 @@ export type SessionEvent =
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** The phone sent this turn's message (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number }
+  /** The phone made or reopened this chat (T-327.5). */
+  | ({ type: "chat_opened" } & OpenedChat)
   /** The chat moved into its own worktree mid-turn, when the AI first changed something (T-228). */
   | { type: "worktree_split"; folder: string; worktree: { path: string; branch: string; base: string; reason: "forced" | "write" | "other_running" | "dirty" } }
   /** TS core (0.1.22): the backend switched the work mode itself (Claude `EnterPlanMode`). */
