@@ -1,22 +1,24 @@
-// Claude's `/context` numbers (Query.getContextUsage) in the shape of the protocol's `ContextUsage` (T-032.4).
+// Claude's `/context` numbers (Query.getContextUsage) as the rows of the protocol's `ContextUsage` (T-032.4, T-343).
 import type { SDKControlGetContextUsageResponse } from "@anthropic-ai/claude-agent-sdk";
-import type { ContextSnapshot } from "../types.js";
+import type { ContextRow, ContextSnapshot } from "../types.js";
 
-/** Only rows that fill the window count: free space, the compaction reserve and deferred tool schemas do not. */
+type Item = { name: string; tokens: number };
+
+/** `used` = the rows that fill the window: free space, the compaction reserve and deferred tool schemas do not. */
 export function toContextSnapshot(r: SDKControlGetContextUsageResponse): ContextSnapshot {
-  const parts = { system: 0, rules: 0, tools: 0, mcp_tools: 0, summarized: 0, conversation: 0 };
-  let used = 0;
-  for (const c of r.categories) {
-    if (c.kind !== "used") continue;
-    used += c.tokens;
-    switch (c.id) {
-      case "memory_files": parts.rules += c.tokens; break;
-      case "system_tools": parts.tools += c.tokens; break;
-      case "mcp_tools": parts.mcp_tools += c.tokens; break;
-      case "messages": parts.conversation += c.tokens; break;
-      // System prompt, MCP instructions, skills, agents and rows a newer CLI adds: all "what Claude is told".
-      default: parts.system += c.tokens;
-    }
-  }
-  return { used: r.categories.length ? used : r.totalTokens, window: r.rawMaxTokens || r.maxTokens, model: r.model, parts };
+  const tools = (loaded: boolean): Item[] => (r.mcpTools ?? []).filter((t) => (t.isLoaded !== false) === loaded).map((t) => ({ name: `${t.serverName}: ${t.name}`, tokens: t.tokens }));
+  const items: Record<string, Item[]> = {
+    memory_files: (r.memoryFiles ?? []).map((f) => ({ name: f.path, tokens: f.tokens })),
+    mcp_tools: tools(true),
+    mcp_tools_deferred: tools(false),
+    custom_agents: (r.agents ?? []).map((a) => ({ name: a.agentType, tokens: a.tokens })),
+  };
+  const rows = r.categories.map((c): ContextRow => {
+    // A CLI older than the ids has only the English name.
+    const id = c.id ?? c.name;
+    const made = (items[id] ?? []).filter((i) => i.tokens > 0).sort((a, b) => b.tokens - a.tokens);
+    return { id, kind: c.kind, tokens: c.tokens, ...(made.length ? { items: made } : {}) };
+  });
+  const used = rows.reduce((n, row) => n + (row.kind === "used" ? row.tokens : 0), 0);
+  return { used: rows.length ? used : r.totalTokens, window: r.rawMaxTokens || r.maxTokens, model: r.model, rows };
 }

@@ -8,7 +8,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
@@ -38,6 +38,7 @@ import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type Wo
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
+import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
@@ -58,6 +59,8 @@ const HISTORY_MAX_RECORDS = 1000;
 const HISTORY_MAX_CHARS = 1024 * 1024;
 /** Outside transcripts read at once when building the metrics page. */
 const EXTERNAL_READ_CONCURRENCY = 8;
+/** How long Claude may take to say how full its context is. */
+const CONTEXT_ASK_MS = 2000;
 
 /** `SessionEvent` of `packages/protocol` (subset the core emits). */
 export type ClientEvent =
@@ -307,6 +310,12 @@ interface Session {
   turnRef?: string;
   /** End snapshot + `turn_files` + `turn_end` of the last turn, still being written (T-103.11). */
   closing?: Promise<void>;
+  /** How full the session of each CLI is, as measured in this run (T-343); `chat.jsonl` `context` has the rest. */
+  measured: Map<string, Measured>;
+  /** Estimated size of the message that opened a new CLI session, until its first call was measured. */
+  firstSent?: number;
+  /** Claude is being asked how full it is, after its turn; ends within `CONTEXT_ASK_MS`. */
+  measuring?: Promise<void>;
   turn: number;
   running: boolean;
   /** When the user's turn now running (or queued) was sent (ms since epoch); unset for a summary (T-213). */
@@ -755,6 +764,7 @@ export class SessionManager {
       planSubmitted: false,
       lastAnswer: "",
       fresh: true,
+      measured: new Map<string, Measured>(),
       autoReview: "off",
       reviewers: [],
       userText: "",
@@ -986,19 +996,70 @@ export class SessionManager {
   }
 
   /**
-   * `session.context` (T-032.4): how full Claude's context window is, like `/context`. Before the first
-   * turn there is nothing to measure: an empty, valid answer (window 0, not measured).
+   * `session.context` (T-032.4, T-343): how full the session of each AI of the chat is; the AI the chat is
+   * with comes first, measured or not. Works for a chat not reopened yet (what `chat.jsonl` kept).
    */
-  async context(params: unknown): Promise<ContextSnapshot & { measured: boolean }> {
-    const s = this.get(obj(params).session_id);
-    const empty = { used: 0, window: 0, model: "", measured: false, parts: { system: 0, rules: 0, tools: 0, mcp_tools: 0, summarized: 0, conversation: 0 } };
-    // A first message whose AI could not start counts as a turn, but this CLI got nothing yet (T-269).
-    if (!s.handle.contextUsage || ((s.turn === 0 || s.fresh) && !s.backendSessionId) || this.stale(s)) return empty;
-    try {
-      return { ...(await s.handle.contextUsage()), measured: true };
-    } catch {
-      return empty;
+  async context(params: unknown): Promise<{ ais: Array<Omit<Measured, "base" | "rows"> & { cli: string; current: boolean; measured: boolean; rows: ContextRow[] }> }> {
+    const id = obj(params).session_id;
+    // A live chat is not made to wait for its writes: a running turn always has some.
+    const s = typeof id === "string" ? this.sessions.get(id) : undefined;
+    const closed = s ? undefined : await this.liveOrClosed(id);
+    const all = latestContexts(s ? await this.o.chats.read(s.id).catch(() => []) : await closed!.records());
+    const current = s?.backend ?? (await this.o.chats.state(closed!.id)).cli ?? "claude";
+    if (s) {
+      for (const [cli, m] of s.measured) {
+        const base = m.base ?? all.get(cli)?.base;
+        all.set(cli, { ...m, ...(base !== undefined ? { base } : {}) });
+      }
+      // A new session of this CLI got nothing yet, whatever its last one held (also: its first message failed, T-269).
+      if (s.fresh) all.delete(s.backend);
+      else {
+        const now = await this.askContext(s);
+        if (now) all.set(s.backend, { ...now, turn: this.turnOf(s) });
+      }
     }
+    const none: Measured = { turn: 0, used: 0, window: 0, model: "" };
+    const view = (cli: string, m: Measured | undefined) => {
+      const { turn, used, window, model } = m ?? none;
+      return { cli, current: cli === current, turn, used, window, model, measured: m !== undefined, rows: m ? rowsOf(m) : [] };
+    };
+    const others = [...all].filter(([cli]) => cli !== current).sort((a, b) => b[1].turn - a[1].turn);
+    return { ais: [view(current, all.get(current)), ...others.map(([cli, m]) => view(cli, m))] };
+  }
+
+  /** Ask the chat's CLI how full it is (Claude); undefined when it cannot say, or not soon. */
+  private async askContext(s: Session): Promise<ContextSnapshot | undefined> {
+    if (!s.handle.contextUsage || this.stale(s)) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), CONTEXT_ASK_MS)));
+      const got = await Promise.race([s.handle.contextUsage(), late]);
+      return got && got.window > 0 ? got : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Keep Claude's numbers after its turn, for when the chat goes on with another AI or is not open. Beside
+   * `closing`, never in it: a quick send waits for that. Dropped when the session moved on meanwhile.
+   */
+  private measureAfter(s: Session, turn: number): void {
+    const { handle, backend: cli, closing } = s;
+    if (!handle.contextUsage) return;
+    const same = () => s.handle === handle && s.openTurn === undefined && !s.rewinding && !this.quitting && this.sessions.get(s.id) === s;
+    s.measuring = (async () => {
+      const got = await this.askContext(s);
+      await closing;
+      if (!got || !same()) return;
+      const { used, window, model } = got;
+      const rows = got.rows.map(({ items: _items, ...row }) => row);
+      s.measured.set(cli, { turn, used, window, model, rows });
+      await this.chatNow(s, { type: "context", turn, cli, used, window, model, rows });
+    })();
+    this.track(s.measuring, "context numbers");
   }
 
   /** `keep_user_turns` (user messages kept); the first turn a rewind drops is `turnAfter(records, keep)`. */
@@ -1090,6 +1151,7 @@ export class SessionManager {
 
     if (conversation) {
       s.plan = undefined;
+      s.measured.clear();
       // Codex id of the first turn dropped that it took, read before the cut.
       const ref = records.find((r) => r.type === "turn_end" && r.turn === (cut?.turn ?? from) && r.ref);
       if (records.some((r) => r.type === "chat.start")) {
@@ -1107,6 +1169,11 @@ export class SessionManager {
         } else {
           await s.handle.close();
           s.backendSessionId = undefined;
+          // A new session, not a cut one: the link to the old one goes, or a restart would resume what was cut.
+          if (!point?.beforeUuid) {
+            await this.chatNow(s, { type: "link", cli: s.backend, session: "" });
+            s.linked = undefined;
+          }
           s.handle = await this.startHandle(s, point?.beforeUuid ? { backendSessionId: bid, fork: false, atMessageId: point.beforeUuid } : undefined);
         }
       }
@@ -1232,6 +1299,7 @@ export class SessionManager {
     const links = (await this.o.chats.state(s.id).catch(() => null))?.links ?? new Map<string, string>();
     for (const cli of new Set([...links.keys(), s.backend])) await this.chatNow(s, { type: "link", cli, session: "" });
     s.plan = undefined;
+    s.measured.clear();
     this.denyPending(s);
     await s.handle.close().catch(() => undefined);
     s.backendSessionId = undefined;
@@ -1658,8 +1726,10 @@ export class SessionManager {
     try {
       // The note goes after the user's text: a rewind finds the prompt by how it starts (`cutPoint`).
       const body = `${promptText(text, images.length)}${context ? `\n\n${context}` : ""}${lost ? `\n\n${lost}` : ""}`;
+      const full = delta ? `${delta}\n\n${body}` : body;
+      this.noteFirst(s, full, images.length);
       s.sent = true;
-      await s.handle.send({ text: delta ? `${delta}\n\n${body}` : body, ...(images.length ? { images } : {}) });
+      await s.handle.send({ text: full, ...(images.length ? { images } : {}) });
       s.fresh = false;
       s.inSync = true;
     } catch (e) {
@@ -1671,6 +1741,22 @@ export class SessionManager {
       this.pump();
       throw e;
     }
+  }
+
+  /** Before a message goes out: the first one of a new CLI session tells what its own prompt and tools take (T-343). */
+  private noteFirst(s: Session, text: string, images: number): void {
+    s.firstSent = s.fresh ? estTokens(text, images) : undefined;
+    if (s.fresh) s.measured.delete(s.backend);
+  }
+
+  /** A CLI said how full its session is (T-343). */
+  private noteContext(s: Session, ev: Extract<BackendEvent, { type: "context" }>): void {
+    let base = s.measured.get(s.backend)?.base;
+    if (s.firstSent !== undefined && ev.input) {
+      base = Math.max(0, ev.input - s.firstSent);
+      s.firstSent = undefined;
+    }
+    s.measured.set(s.backend, { turn: this.turnOf(s), used: ev.used, window: ev.window, model: ev.model, ...(base !== undefined ? { base } : {}) });
   }
 
   /** The next turn's number; the chat's first turn also shows what is wrong with the personal config. */
@@ -1737,6 +1823,8 @@ export class SessionManager {
    * the old session. Throws and keeps the old CLI when the new one cannot start.
    */
   private async switchCli(s: Session, cli: string, pick: TurnPick): Promise<void> {
+    // Its last numbers are read from the process that is about to close.
+    await s.measuring;
     const prev = { backend: s.backend, handle: s.handle, linked: s.linked, backendSessionId: s.backendSessionId, fresh: s.fresh, model: s.model, effort: s.effort, pick: s.pick, epoch: s.epoch };
     // Model names belong to one CLI: the new one starts on the turn's pick, or its own default (T-132).
     s.model = pick.model;
@@ -1854,6 +1942,7 @@ export class SessionManager {
         const delta = buildDelta(records, s.backend, this.o.chats.file(s.id), { fresh: true });
         text = `${CONTINUE_TAG}\n${delta ? `${delta}\n\n` : ""}The user's message this turn:\n${s.userText}\n\n${text.slice(CONTINUE_TAG.length).trimStart()}`;
       }
+      if (!resumed) this.noteFirst(s, text, s.userImages?.length ?? 0);
       s.sent = true;
       await s.handle.send({ text, ...(!resumed && s.userImages?.length ? { images: s.userImages } : {}) });
       s.fresh = false;
@@ -3317,9 +3406,11 @@ export class SessionManager {
       s.openTurn = undefined;
       s.turnRef = undefined;
       const edited = [...s.editedPaths].map((p) => path.resolve(s.cwd, p));
-      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed);
+      const seen = s.measured.get(s.backend);
+      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed, seen?.turn === turn ? { type: "context", cli: s.backend, ...seen } : undefined);
       s.closing = closing;
       this.track(closing, "end of turn");
+      this.measureAfter(s, turn);
     }
     s.running = false;
     s.turnAt = undefined;
@@ -3343,7 +3434,7 @@ export class SessionManager {
    * snapshot) only `turn_end`. Never throws: a failed snapshot only loses the code rewind of this turn.
    * `started`: the turn's start snapshot, maybe still running (T-163).
    */
-  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[], checksFailed = false): Promise<void> {
+  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[], checksFailed = false, context?: ChatBody): Promise<void> {
     await started;
     if (s.snapshotTurn === turn) {
       try {
@@ -3358,6 +3449,7 @@ export class SessionManager {
         /* no turn_files: this turn cannot be rewound for code */
       }
     }
+    if (context) await this.chatNow(s, context);
     await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}) });
   }
 
@@ -3786,6 +3878,7 @@ export class SessionManager {
 
   private onEvent(s: Session, ev: BackendEvent): void {
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
+    if (ev.type === "context") return this.noteContext(s, ev);
     // The phone's rest of a message goes before the message is in the history, or it would show twice.
     if ((ev.type === "message" && ev.role === "assistant") || ev.type === "turn.end") this.endPhoneText(s);
     this.toChat(s, ev);
@@ -3959,6 +4052,8 @@ export class SessionManager {
         return quotaEvent(s.backend, ev);
       case "retrying":
         return ev;
+      case "context": // kept by `noteContext`
+        return null;
       case "compacted":
       case "subagent": {
         const { type, ...detail } = ev;

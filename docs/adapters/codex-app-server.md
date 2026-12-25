@@ -85,7 +85,7 @@ Chưa đo được: gõ vào terminal ở sandbox `workspace-write` khi **chưa*
 | `item/completed` `webSearch` | `tool.start` rồi `tool.end` tên `web_search`, `untrusted`. Phát cả hai lúc xong, vì `item/started` chưa có từ tìm. Lượt kết thúc khi một lần tìm còn dở: phát với `ok: false` |
 | `webSearch` ở nơi không được tìm (T-204, T-334) | thêm `error internal` + `turn/interrupt` |
 | `item/completed` `mcpToolCall` chưa qua `decide` (T-204) | thêm `error internal` nêu tên công cụ + `turn/interrupt`: lưới an toàn cho máy chủ không ghi đè được (plugin, tên lạ, `config/read` lỗi). Chỉ thấy **sau khi** công cụ đã chạy; kết quả vẫn taint chat |
-| `thread/tokenUsage/updated` | gộp, phát `usage` (chênh lệch `total` trong lượt, `usdKind: "none"`) khi lượt xong |
+| `thread/tokenUsage/updated` | gộp, phát `usage` (chênh lệch `total` trong lượt, `usdKind: "none"`) khi lượt xong; `last` + `modelContextWindow` → `context` ngay (T-343): `last.totalTokens` là phần thread đang giữ, `total` cộng dồn nên không dùng. Ngay sau khi nén, `last` chỉ có `totalTokens` (Codex ước lượng) |
 | `account/rateLimits/updated` | `quota`: cửa sổ dùng nhiều nhất, `utilization` = `usedPercent / 100`, `≥ 80%` warning, `rateLimitReachedType` hoặc 100% exhausted |
 | `error` (`willRetry: false`) | `error` (`usageLimitExceeded` → `quota_exhausted`, `rateLimitExceeded` → `rate_limited`, `serverOverloaded` → `overloaded`, `unauthorized` → `auth_required`) |
 | `turn/completed` | `turn.end` (`completed` / `interrupted` / `quota` / `error`). `outage` (T-280.5, chỉ việc vắng mặt đọc): `network` khi `codexErrorInfo` là lỗi kết nối không có mã HTTP; `overloaded` khi `serverOverloaded`, `internalServerError`, HTTP 429 hay 5xx. Lỗi cuối chỉ ghi `other` (vd `stream disconnected…`, hay `workspace routing discovery failed` với tài khoản ChatGPT) thì lấy theo lý do của lần thử lại cuối (`willRetry: true`) |
@@ -127,7 +127,7 @@ Codex không hỏi trước khi tìm, nên lõi chỉ chọn được **có côn
 
 ## Giới hạn hiện tại
 
-- Không có `contextUsage`, fork (`capabilities`).
+- Không có fork (`capabilities`). Context: chỉ có tổng, không có nhóm (`context`, bảng trên).
 - Model + effort (T-132): `thread/start` nhận `model`; `setModel(model, effort)` nhớ rồi gửi `model`/`effort` trong `turn/start` kế (Codex giữ cho các lượt sau); effort lúc start đi với lượt đầu. Thiếu model/effort = mặc định theo `model/list` (`isDefault`, `defaultReasoningEffort`) vì Codex không có giá trị "về mặc định". Danh sách: `model/list` (bỏ `hidden`); `CodexBackend.listModels` mở một `app-server` ngắn, không cần phiên.
 - Rewind hội thoại (T-103.11): `revertTo(turnId)` → `thread/revert {threadId, beforeTurnId}` (chỉ cắt lịch sử, không trả file); id lượt lấy từ `turn.end.ref` lưu trong `chat.jsonl`. File do lõi trả.
 - Codex chỉ làm **phiên con review** của `delegate` (T-103.2). Làm AI chính của chat (chọn CLI, câu hỏi cho user): T-103.5. Giao Codex sửa file: hoãn (ADR 0007 Decision 10, T-136).

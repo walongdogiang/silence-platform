@@ -693,8 +693,15 @@ class AgySession implements SessionHandle {
       case "tool_call_update":
         this.onToolCall(u);
         return;
+      case "usage_update": {
+        // After every model call; `used: 0` when the session opens says nothing yet.
+        const { used, size, _meta } = u as { used?: number; size?: number; _meta?: { antigravity?: { turnUsage?: { inputTokens?: number } } } };
+        const input = _meta?.antigravity?.turnUsage?.inputTokens;
+        if (used && size) this.emit({ type: "context", used, window: size, ...(input ? { input } : {}), model: this.model });
+        return;
+      }
       default:
-        return; // plans, usage_update, commands, mode/config updates, session info: not used yet
+        return; // plans, commands, mode/config updates, session info: not used yet
     }
   }
 

@@ -16,11 +16,12 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-346
+Mã tiếp theo: T-347
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
+
 
 
 
@@ -54,6 +55,8 @@ Mã tiếp theo: T-346
 
 
 - T-227 Nhiều tài khoản Claude / Codex / agy, bấm để đổi giữa chat: kho tài khoản của Studio + hoán đổi chỗ đăng nhập của CLI (lưu ngược, chỉ khi rảnh), 3 tab riêng, nút trên dải hết quota; agy bước cuối; user chạy phép thử tay trước · model: opus, build sonnet · [chi tiết](tasks/T-227-multi-account/README.md)
+- T-344 Nút "Nén phiên" trong bảng Context cho cả ba AI · [chi tiết](tasks/T-344-compact-chat.md)
+
 ## Later
 
 
@@ -100,6 +103,7 @@ Mã tiếp theo: T-346
 - T-338 Phần xem thay đổi trên điện thoại không che `Authorization: Basic …` (mã base64 của tên và mật khẩu): `phoneDiff` (`packages/core/src/jobs/phone.ts`) dùng `redactBroad`, còn `maskBasic` của T-323 chỉ có trong `redact` của nhật ký. `redactBroad` là một trong các `ERAS` để tìm tin cũ nên không đổi kết quả của nó; che thêm ở `phoneText`. Phát sinh T-323, user chọn 2026-12-26 · model: opus
 - T-339 Lệnh cài gói hiếm vẫn tự chạy, không hỏi như `pip install`: `python -m pdm add`, `python -m hatch`, `ruby -S bundle install`, `python -m pip._internal install`, `python -m conda_env create`; bốn lệnh đầu đã ghi là còn hở ở `docs/security/permissions.md`, lệnh cuối chưa ghi. Phát sinh T-322, user chọn 2026-12-26 · model: opus
 - T-340 Nhật ký chưa che dạng cấu hình nginx `Authorization "Basic …"` (tên và giá trị cách nhau bằng dấu cách, không có `:` hay `=`): `HEADER` trong `packages/core/src/store/redact.ts`; đổi cách che thì giữ bản cũ trong `ERAS`. Phát sinh T-323, user chọn 2026-12-26 · model: opus
+- T-346 Kiểm số context của agy thật qua 5ilence khi agy có lại hạn mức (khoảng 2027-01-01): `SILENCE_LIVE_CONTEXT=agy pnpm exec vitest run context.live` trong `packages/core`. Tiêu chí còn thiếu của T-343, user chọn merge trước 2026-12-26
 
 ## Ideas
 

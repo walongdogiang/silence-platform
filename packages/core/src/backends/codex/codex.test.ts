@@ -288,6 +288,22 @@ describe("CodexBackend events", () => {
     expect(events.at(-1)).toEqual({ type: "turn.end", stop: "completed", durationMs: 1234, ref: "tu1" });
   });
 
+  it("tells how full the thread is after each model call: the last call, not the running total (T-343)", async () => {
+    const { h, srv, events } = await open();
+    await h.send({ text: "go" });
+    const say = (last: object, modelContextWindow: number | null = 258400) => srv.notify("thread/tokenUsage/updated", { threadId: "th1", turnId: "tu1", tokenUsage: { total: { inputTokens: 90000, cachedInputTokens: 0, outputTokens: 1, totalTokens: 90001 }, last, modelContextWindow } });
+    say({ totalTokens: 11591, inputTokens: 11196 });
+    say({ totalTokens: 13755, inputTokens: 0 }); // right after a compaction: Codex's own estimate
+    say({ totalTokens: 5, inputTokens: 5 }, null);
+    say({});
+    await tick();
+    const got = events.filter((e) => e.type === "context").map(({ model: _m, ...e }: any) => e);
+    expect(got).toEqual([
+      { type: "context", used: 11591, window: 258400, input: 11196 },
+      { type: "context", used: 13755, window: 258400 },
+    ]);
+  });
+
   it("revertTo cuts the thread before a turn with thread/revert (T-103.11)", async () => {
     const { h, srv } = await open();
     await h.revertTo!("tu7");

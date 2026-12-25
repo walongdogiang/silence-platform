@@ -5,6 +5,7 @@
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import type { ContextRow } from "../backends/types.js";
 import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
 import { type ChatEnded, outcomeOf } from "./chatEnd.js";
@@ -58,6 +59,11 @@ export type ChatBody =
    * `session: ""` = the CLI lost it (a rewind cut turns it took, T-103.5): its next turn starts a new one.
    */
   | { type: "link"; cli: string; session: string }
+  /**
+   * How full the session of `cli` was after turn `turn` (T-343); a later `link` of that CLI makes it void.
+   * `base` = tokens of the CLI's own prompt and tools (`sessions/contextMeter.ts`); `rows` = Claude's categories.
+   */
+  | { type: "context"; turn: number; cli: string; used: number; window: number; model: string; base?: number; rows?: ContextRow[] }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
   | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean }

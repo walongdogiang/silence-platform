@@ -29,7 +29,8 @@ import { modelName, modelTitle, pickerRows } from "../theme/modelsPrefs";
 import { MODE_LABEL, looksLikeEditRequest, type SessionMode } from "../modes";
 import type { CliId, ContextUsage, ModelInfo, ReviewerPick } from "../types";
 import { ReviewersEditor } from "./ReviewersEditor";
-import { contextLevel, contextPct, contextTip, fmtTok, usageRows as contextRows } from "../contextUsage";
+import { contextLevel, contextPct, contextTip, fmtTok } from "../contextUsage";
+import { ContextPanel } from "./ContextPanel";
 import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles } from "../pastedImages";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
 import { AUTO_SLOTS, fmtUsd, type SlotSpend } from "../autoConfig";
@@ -138,8 +139,10 @@ export function Composer(props: {
   /** Dừng lượt đang chạy (`session.abort`); nút Stop thay nút gửi khi `busy`. */
   onStop?: () => void;
   disabled: boolean;
-  /** `session.context` của session hiện tại; null khi chưa có session. */
-  context?: ContextUsage | null;
+  /** `session.context` of the open chat, one entry per AI; missing or [] = no session. */
+  context?: ContextUsage[];
+  /** The panel opens: numbers may be from before a turn that still runs. */
+  onContextOpen?: () => void;
   /** The open chat; the Context Usage panel closes when it changes. */
   chatId?: string | null;
   /** Spend of the current session split by Auto slot (shown in the context report). */
@@ -320,11 +323,10 @@ export function Composer(props: {
   useEffect(() => {
     if (images.length === 0) setPasteError(null);
   }, [images.length]);
-  const ctx = props.context ?? null;
-  const ctxPct = contextPct(ctx);
-  const ctxLevel = contextLevel(ctxPct);
-  const ctxWindow = ctx?.window ?? 0;
-  const usageRows = contextRows(ctx, t);
+  // The AI the next message goes to, which may not have had a turn yet.
+  const ctxCli = props.cli ?? "claude";
+  const ctxName = CLIS.find((c) => c.id === ctxCli)?.name ?? ctxCli;
+  const ctx = props.context?.find((c) => c.cli === ctxCli);
 
   return (
     <div className="composer-stack">
@@ -336,36 +338,7 @@ export function Composer(props: {
               <Minus size={14} />
             </button>
           </div>
-          <div className="ctx-report-meta">
-            <span>{t("ctx.full", { pct: ctxPct })}</span>
-            <span>
-              {ctx
-                ? t("ctx.tokens", { used: `${ctx.measured ? "" : "~"}${fmtTok(ctx.used)}`, window: fmtTok(ctxWindow) })
-                : t("ctx.noSession")}
-            </span>
-          </div>
-          <i className="ctx-report-bar">
-            {ctxWindow > 0
-              ? usageRows
-                  .filter((r) => r.n > 0)
-                  .map((r) => (
-                    <b key={r.id} style={{ width: `${(r.n / ctxWindow) * 100}%`, background: r.color }} />
-                  ))
-              : null}
-          </i>
-          <p className="ctx-report-note">
-            {ctx?.measured ? t("ctx.measured") : t("ctx.estimate")}
-            {t("ctx.compactNote")}
-          </p>
-          <ul className="ctx-report-list">
-            {usageRows.filter((r) => r.n > 0).map((r) => (
-              <li key={r.id}>
-                <i style={{ background: r.color }} />
-                <span>{r.label}</span>
-                <em>{fmtTok(r.n)}</em>
-              </li>
-            ))}
-          </ul>
+          <ContextPanel key={ctxCli} ais={props.context ?? []} cli={ctxCli} clis={CLIS} />
           {props.spend && props.spend.usd > 0 ? (
             <div className="ctx-spend">
               <p className="ctx-report-note">
@@ -793,15 +766,16 @@ export function Composer(props: {
         <button
           type="button"
           ref={ringRef}
-          className={`composer-tool ctx-${ctxLevel}${showUsage ? " on" : ""}`}
-          data-tip={contextTip(ctx, t)}
+          className={`composer-tool ctx-${contextLevel(ctx)}${showUsage ? " on" : ""}`}
+          data-tip={contextTip(ctx, ctxName, t)}
           aria-label={t("ctx.show")}
           aria-pressed={showUsage}
           onClick={() => {
+            if (!showUsage) props.onContextOpen?.();
             setShowUsage((v) => !v);
           }}
         >
-          <UsageRing pct={ctxPct} />
+          <UsageRing pct={contextPct(ctx)} />
         </button>
       </div>
     {lightbox ? (

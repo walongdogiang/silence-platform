@@ -96,6 +96,7 @@ Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBacke
 | `agent_thought_chunk` | `thinking.delta` |
 | `tool_call` / `tool_call_update` lần đầu | `tool.start` (tên trung lập như bảng trên) |
 | `tool_call_update` `completed` / `failed` | `tool.end` (`output` từ `content` hoặc `rawOutput`, `files` cho sửa file; `fetch`/`search_web`/`call_mcp_tool` không phải của lõi/khác: `untrusted`, `toolMap.ts::isUntrusted`) |
+| `usage_update` `used`/`size` | `context` (T-343), sau mỗi lần gọi model; `used: 0` lúc mở phiên thì bỏ. `_meta.antigravity.turnUsage` cộng dồn trong lượt, nên `input` chỉ đúng ở lần gọi đầu |
 | Kết quả `session/prompt` `usage` | gộp qua các prompt gửi lý do, phát một `usage` (`usdKind: "none"`) cuối lượt |
 | `stopReason` | `end_turn` → `completed`, `cancelled` → `interrupted`, `max_tokens`/`max_turn_requests` → `max_turns`, khác → `error` |
 | `session/prompt` lỗi | `error` (quota → `quota_exhausted` + `turn.end quota`; đăng nhập → `auth_required`) |
@@ -108,7 +109,7 @@ Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBacke
 
 - Giao agy sửa file qua `delegate` (agy làm phiên con có quyền sửa): hoãn (ADR 0007 Decision 10, T-136). agy làm AI chính của chat có đủ công cụ của lõi (T-152.5).
 - agy 1.6.0 đôi khi liệt kê thư mục mô tả công cụ bằng lệnh shell (`Get-ChildItem …\mcp\<server>`), hoặc ghi file nháp vào `brain/<sessionId>/scratch/`: không thuộc **File riêng của agy** nên lõi vẫn hỏi (lệnh đọc) hoặc chặn (ghi).
-- Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Không có `contextUsage` (agy có `usage_update` `used`/`size`), fork, báo quota.
+- Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Context: chỉ có tổng, không có nhóm. Không có fork, báo quota.
 - Ảnh của tin (T-332): khối `{ type: "image", mimeType, data }` sau chữ. Kiểm thật agy 1.6.0: model đọc đúng PNG, JPEG, WebP, GIF, và 4 ảnh × 5 MB. ACP không nói model nào đọc được ảnh, chỉ nói cả agy: `initialize` thiếu `promptCapabilities.image` thì mọi model có `vision = false` và lõi không gửi tin có ảnh.
 - Model + mức suy nghĩ (T-132, thử agy 1.5.23): `configOptions` của `session/new` có `model` và `thought_level` (low/medium/high/xhigh, không có max); `setModel` gửi `session/set_config_option` chỉ khi giá trị đổi, thiếu = giá trị phiên mới bắt đầu. Danh sách chỉ có trên phiên: `AgyBackend.listModels` mở `session/new` ở thư mục tạm (không prompt) rồi `session/close`.
 - Không dùng mode ACP của agy: mode `plan` ghi file kế hoạch vào thư mục agy rồi chờ phản hồi, không phải chế độ chỉ đọc. Ask/Plan do lõi cưỡng chế qua `decide`.
