@@ -43,7 +43,7 @@ export function useNotices(client: RemoteClient, conn: ConnState): NoticesState 
 const SHORT: Record<NoticeState, string> = { insecure: "Off", home_screen: "Off", unsupported: "Off", denied: "Blocked", off: "Off", other: "On another phone", on: "On" };
 
 /** `folded`: one line that opens; it opens itself when something is wrong and never closes itself. */
-export function NoticesCard({ client, token, notices, folded }: { client: RemoteClient; token: string; notices: NoticesState; folded: boolean }) {
+export function NoticesCard({ client, notices, folded }: { client: RemoteClient; notices: NoticesState; folded: boolean }) {
   const { state, key, error, set } = notices;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -66,26 +66,11 @@ export function NoticesCard({ client, token, notices, folded }: { client: Remote
       Turn on
     </button>
   );
-  const copyCode = () =>
-    void navigator.clipboard.writeText(token).then(
-      () => setNote("Copied. Paste it in the app on your home screen."),
-      () => setNote("Could not copy. Copy the code from Studio → Settings → Phone instead."),
-    );
   const body = (
     <>
       {state === "insecure" && <p>Notices need the https address that tailscale serve gives your computer. Open the app through that address.</p>}
       {state === "home_screen" && (
-        <>
-          <p>iPhone allows notices only for apps on the home screen:</p>
-          <ol>
-            <li>Copy the pairing code. It is a key to your computer: paste it only in this app.</li>
-            <li>In Safari tap Share, then Add to Home Screen.</li>
-            <li>Open 5ilence from the home screen and paste the code.</li>
-          </ol>
-          <div className="actions">
-            <button onClick={copyCode}>Copy pairing code</button>
-          </div>
-        </>
+        <p>iPhone allows notices only for apps on the home screen. To move there, make a new pairing code in Studio → Settings → Phone and scan it: the page that opens shows how. The app on the home screen then takes the place of this page.</p>
       )}
       {state === "unsupported" && <p>This browser has no notices. Try Chrome on Android, or Safari on an iPhone with iOS 16.4 or later.</p>}
       {state === "denied" && <p>Notices of this app are blocked. Allow them for 5ilence in the settings of your phone or browser, then come back here.</p>}

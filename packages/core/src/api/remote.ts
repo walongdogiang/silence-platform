@@ -1,7 +1,8 @@
 // Remote clients (roadmap 4.1, T-014): the same JSON-RPC API over WebSocket, for the phone PWA that
 // `tailscale serve` exposes on the user's tailnet; the same port serves that web app's files (T-015.2). Off by default; listens on 127.0.0.1 only, never the LAN.
-// A client must send the token as a WebSocket subprotocol (`auth.<token>`) next to `silence.v1`; the core
-// keeps only its sha256, so a process reading `remote.json` cannot use it. What a remote client may call
+// A client must send its key as a WebSocket subprotocol (`auth.<key>`) next to `silence.v1`; the core
+// keeps only its sha256, so a process reading `remote.json` cannot use it. The key is the phone's own: it makes one and trades
+// a pairing code for it (`POST /pair`, T-327.8); a code works once, for 10 minutes, and opens nothing else. What a remote client may call
 // is `REMOTE_ALLOW`: no permission mode, no terminal, no files, no Bypass. Of the away jobs it may
 // look and stop (T-280.10), and give one, answer and go on in projects the user allowed in Studio (T-280.7, `phone/settings.ts`);
 // push a result to GitHub only with the user's PIN as well (T-280.14); not take a result or throw it away. Whether it may
@@ -19,6 +20,12 @@ import { ErrorCodes, type RpcMessage, type Transport } from "./jsonrpc.js";
 export const REMOTE_PORT_DEFAULT = 47615;
 export const REMOTE_HOST = "127.0.0.1";
 export const REMOTE_PATH = "/rpc";
+export const PAIR_PATH = "/pair";
+/** How long a pairing code can be used. */
+export const PAIR_CODE_MS = 10 * 60_000;
+const PAIR_MAX_BODY = 1024;
+/** Codes and keys: 32 random bytes in base64url. */
+const SECRET = /^[A-Za-z0-9_-]{43}$/;
 export const REMOTE_PROTOCOL = "silence.v1";
 const AUTH_PREFIX = "auth.";
 /** Largest message a client may send (a prompt with images). */
@@ -61,9 +68,20 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
 
 interface RemoteConfig {
   enabled: boolean;
-  /** sha256 (hex) of the token; the token itself is shown once and never stored. */
-  tokenHash?: string;
+  /** sha256 (hex) of the paired phone's key. One phone: the next one that pairs takes its place. */
+  keyHash?: string;
+  pairedAt?: number;
 }
+
+/** The latest pairing code. In memory only: a restart of the core ends it. */
+interface PairCode {
+  hash: Buffer;
+  expiresAt: number;
+  used: boolean;
+}
+
+/** Why a code was refused; `unknown`: replaced by a newer one, or made before the core restarted. */
+export type PairRefusal = "unknown" | "expired" | "used";
 
 export interface RemoteStatus {
   enabled: boolean;
@@ -71,6 +89,10 @@ export interface RemoteStatus {
   port: number;
   /** Why it is not listening while enabled (port in use…). */
   error?: string;
+  /** When the phone that may connect was paired; missing: none is. */
+  paired_at?: number;
+  /** Only while a code can still be used. */
+  code_expires_at?: number;
 }
 
 export interface RemoteServerOptions {
@@ -78,7 +100,7 @@ export interface RemoteServerOptions {
   /** Default `REMOTE_PORT_DEFAULT`; tests pass 0 for a free port. */
   port?: number;
   /**
-   * The phone web app (T-015.2, `apps/studio/out/remote`): served over plain GET without the token (it holds
+   * The phone web app (T-015.2, `apps/studio/out/remote`): served over plain GET without the key (it holds
    * no secret); only files listed when the server starts listening. Missing = every page is a 404.
    */
   webDir?: string;
@@ -86,6 +108,10 @@ export interface RemoteServerOptions {
   heartbeatMs?: number;
   /** Serve one authenticated client (attach it to the RPC server). */
   onClient: (transport: Transport) => void;
+  /** The phone paired until now is out (another paired, or the user disconnected it): end what it had. Must not throw. */
+  onPhoneGone?: () => Promise<void>;
+  /** A phone paired. */
+  onPaired?: () => void;
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest();
@@ -111,6 +137,7 @@ export function wsTransport(ws: WebSocket): Transport {
     send,
     onMessage: (cb) => {
       ws.on("message", (raw: RawData, isBinary: boolean) => {
+        if (ws.readyState !== WebSocket.OPEN) return; // what a phone just thrown out had still sent
         let msg: unknown;
         try {
           if (isBinary) throw new Error("binary");
@@ -138,6 +165,7 @@ export class RemoteServer {
   private readonly file: string;
   private readonly wantedPort: number;
   private config: RemoteConfig = { enabled: false };
+  private code: PairCode | null = null;
   private http: Server | null = null;
   private readonly wss: WebSocketServer;
   private readonly clients = new Set<WebSocket>();
@@ -161,11 +189,11 @@ export class RemoteServer {
     });
   }
 
-  /** Read `remote.json` and listen when it is enabled and has a token. */
+  /** Read `remote.json` and listen when it is enabled; also with no phone paired, so that one from before is told so. */
   start(): Promise<RemoteStatus> {
     return this.serial(async () => {
       this.config = await this.load();
-      if (this.config.enabled && this.config.tokenHash) await this.listen();
+      if (this.config.enabled) await this.listen();
       return this.status();
     });
   }
@@ -177,27 +205,63 @@ export class RemoteServer {
       listening: !!addr,
       port: addr?.port ?? this.wantedPort,
       ...(this.error ? { error: this.error } : {}),
+      ...(this.config.keyHash ? { paired_at: this.config.pairedAt ?? 0 } : {}),
+      ...(this.codeLives() ? { code_expires_at: this.code!.expiresAt } : {}),
     };
   }
 
+  private codeLives(): boolean {
+    return !!this.code && !this.code.used && Date.now() < this.code.expiresAt;
+  }
+
   /**
-   * Turn remote access on or off, or make a new token (`rotate`). A new token (also the first one) is in the
-   * answer once and cannot be read back. Turning off or a new token disconnects every remote client.
+   * Turn remote access on or off, make a pairing code, or throw the paired phone out. A code (also the one that comes with turning it
+   * on while no phone is paired) is in the answer once and cannot be read back; the paired phone stays until another one uses it.
    */
-  set(p: { enabled?: boolean; rotate?: boolean }): Promise<RemoteStatus & { token?: string }> {
+  set(p: { enabled?: boolean; newCode?: boolean; unpair?: boolean }): Promise<RemoteStatus & { code?: string }> {
     return this.serial(async () => {
       const enabled = p.enabled ?? this.config.enabled;
-      let token: string | undefined;
-      if (p.rotate || (enabled && !this.config.tokenHash)) {
-        token = randomBytes(32).toString("base64url");
-        this.config = { ...this.config, tokenHash: sha256(token).toString("hex") };
+      const next = { ...(p.unpair ? {} : this.config), enabled };
+      // The disk first: when it refuses, nothing has changed and the user can try again; a phone thrown out only here would be back after a restart.
+      await this.save(next);
+      this.config = next;
+      if (p.unpair) {
+        this.code = null;
         this.disconnectAll();
+        await this.o.onPhoneGone?.();
       }
-      this.config = { ...this.config, enabled };
-      await this.save();
+      let code: string | undefined;
+      if (!enabled) this.code = null;
+      else if (p.newCode || (p.enabled && !this.config.keyHash && !this.codeLives())) {
+        code = randomBytes(32).toString("base64url");
+        this.code = { hash: sha256(code), expiresAt: Date.now() + PAIR_CODE_MS, used: false };
+      }
       if (enabled) await this.listen();
       else await this.close();
-      return { ...this.status(), ...(token ? { token } : {}) };
+      return { ...this.status(), ...(code ? { code } : {}) };
+    });
+  }
+
+  /**
+   * A phone trades the code for a key it made itself: when the answer gets lost it has the key all the same, and asking again
+   * says yes. Without a code: may this key come in? The phone paired before is out only once the disk has the new one.
+   */
+  private pair(code: string | undefined, key: string): Promise<PairRefusal | null> {
+    return this.serial(async () => {
+      if (!this.config.enabled) return "unknown";
+      if (this.keyOk(key)) return null;
+      const c = this.code;
+      if (!c || !code || !timingSafeEqual(sha256(code), c.hash)) return "unknown";
+      if (c.used) return "used";
+      if (Date.now() >= c.expiresAt) return "expired";
+      const next = { enabled: true, keyHash: sha256(key).toString("hex"), pairedAt: Date.now() };
+      await this.save(next);
+      this.config = next;
+      c.used = true;
+      this.disconnectAll();
+      this.o.onPaired?.();
+      await this.o.onPhoneGone?.();
+      return null;
     });
   }
 
@@ -214,18 +278,25 @@ export class RemoteServer {
 
   private async load(): Promise<RemoteConfig> {
     try {
-      const raw = JSON.parse(await readFile(this.file, "utf8")) as Partial<RemoteConfig>;
-      const tokenHash = typeof raw.tokenHash === "string" && /^[0-9a-f]{64}$/.test(raw.tokenHash) ? raw.tokenHash : undefined;
-      return { enabled: raw.enabled === true, ...(tokenHash ? { tokenHash } : {}) };
+      const raw = JSON.parse(await readFile(this.file, "utf8")) as Partial<RemoteConfig> & { tokenHash?: unknown };
+      const keyHash = typeof raw.keyHash === "string" && /^[0-9a-f]{64}$/.test(raw.keyHash) ? raw.keyHash : undefined;
+      const pairedAt = typeof raw.pairedAt === "number" ? raw.pairedAt : undefined;
+      const config = { enabled: raw.enabled === true, ...(keyHash ? { keyHash, ...(pairedAt ? { pairedAt } : {}) } : {}) };
+      // `tokenHash` (before T-327.8) goes: that token was the QR code itself, and never ended.
+      if (raw.tokenHash !== undefined) {
+        await this.save(config).catch((e: Error) => console.error(`[core] remote: ${e.message}`));
+        await this.o.onPhoneGone?.();
+      }
+      return config;
     } catch {
       return { enabled: false };
     }
   }
 
-  private async save(): Promise<void> {
+  private async save(config: RemoteConfig): Promise<void> {
     await mkdir(this.o.dataDir, { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify(this.config, null, 2) + "\n", { mode: 0o600 });
+    await writeFile(tmp, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
     await rename(tmp, this.file);
   }
 
@@ -233,7 +304,7 @@ export class RemoteServer {
     if (this.http) return Promise.resolve();
     this.error = undefined;
     this.listWeb();
-    const http = createServer((req, res) => void this.serveWeb(req, res));
+    const http = createServer((req, res) => void (req.url === PAIR_PATH ? this.servePair(req, res) : this.serveWeb(req, res)));
     http.on("upgrade", (req, socket: Socket, head) => this.upgrade(req, socket, head));
     http.on("clientError", (_e, socket) => socket.destroy());
     return new Promise<void>((resolve) => {
@@ -285,6 +356,37 @@ export class RemoteServer {
     }
   }
 
+  /**
+   * `{ code, key }` in the body, never in the address. 200, or 403 with `reason`; the disk refused: 500. A phone whose WebSocket is
+   * refused sends its key alone: a browser does not say why one failed, and the phone must not throw a good key away.
+   */
+  private async servePair(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const answer = (status: number, body: object) =>
+      void res.writeHead(status, { ...BASE_HEADERS, "Content-Type": CONTENT_TYPES[".json"], "Cache-Control": "no-store" }).end(JSON.stringify(body));
+    try {
+      if (req.method !== "POST") return void res.writeHead(405, { ...BASE_HEADERS, Allow: "POST" }).end();
+      let body = "";
+      for await (const chunk of req) {
+        body += String(chunk);
+        if (body.length > PAIR_MAX_BODY) return void req.socket.destroy(); // no phone sends this much
+      }
+      let asked: { code?: unknown; key?: unknown } | null = null;
+      try {
+        asked = JSON.parse(body) as typeof asked;
+      } catch {
+        /* refused below; the error would name a part of the body */
+      }
+      const { code, key }: { code?: unknown; key?: unknown } = asked ?? {};
+      // The code as key would live on as one.
+      if (typeof key !== "string" || !SECRET.test(key) || (code !== undefined && (typeof code !== "string" || !SECRET.test(code))) || code === key) return answer(400, {});
+      const reason = await this.pair(code, key);
+      answer(reason ? 403 : 200, reason ? { reason } : { ok: true });
+    } catch (e) {
+      console.error(`[core] remote: pairing failed: ${(e as Error).message}`);
+      if (!res.headersSent && !res.destroyed) answer(500, {});
+    }
+  }
+
   private upgrade(req: IncomingMessage, socket: Socket, head: Buffer): void {
     socket.on("error", () => socket.destroy());
     const url = req.url ?? "";
@@ -293,7 +395,7 @@ export class RemoteServer {
     const offered = String(req.headers["sec-websocket-protocol"] ?? "")
       .split(",")
       .map((s) => s.trim());
-    if (!offered.includes(REMOTE_PROTOCOL) || !this.tokenOk(offered.find((s) => s.startsWith(AUTH_PREFIX)))) {
+    if (!offered.includes(REMOTE_PROTOCOL) || !this.keyOk(offered.find((s) => s.startsWith(AUTH_PREFIX))?.slice(AUTH_PREFIX.length))) {
       return refuse(socket, 401, "Unauthorized");
     }
     this.wss.handleUpgrade(req, socket, head, (ws) => {
@@ -306,10 +408,10 @@ export class RemoteServer {
     });
   }
 
-  private tokenOk(protocol: string | undefined): boolean {
-    const hash = this.config.tokenHash;
-    if (!this.config.enabled || !hash || !protocol) return false;
-    return timingSafeEqual(sha256(protocol.slice(AUTH_PREFIX.length)), Buffer.from(hash, "hex"));
+  private keyOk(key: string | undefined): boolean {
+    const hash = this.config.keyHash;
+    if (!this.config.enabled || !hash || !key) return false;
+    return timingSafeEqual(sha256(key), Buffer.from(hash, "hex"));
   }
 
   /** A dead socket (phone asleep, network gone) never closes by itself: ping, and drop it when silent. */
