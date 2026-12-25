@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-338
+Mã tiếp theo: T-340
 
 ## Now
 
@@ -47,6 +47,7 @@ Mã tiếp theo: T-338
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
+- T-338 Bảo mật: một số lệnh trông như chỉ đọc file trong dự án vẫn được tự chạy ở Auto dù làm nhiều hơn là đọc; bắt chúng phải hỏi như lệnh khác. Lỗi có từ trước T-333. Phát sinh T-333, user chọn 2026-12-26 · model: opus
 - T-327 Thiết kế lại app điện thoại để làm việc từ xa gần như ở máy: trang chính mới, sáng và tối, tiếng Việt và Anh, duyệt lệnh, tạo chat mới, xem thay đổi; bản mẫu user đã chốt 2026-12-25 · model: opus · [chi tiết](tasks/T-327-phone-redesign/README.md)
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); còn thông báo đẩy cho câu trả lời và duyệt (T-280.8), kho gói (T-280.12), mở cùng Windows (T-280.13) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
@@ -61,6 +62,7 @@ Mã tiếp theo: T-338
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-339 Tin chỉ có ảnh, không có chữ, bị lõi từ chối ở mọi AI (`text is required`, `sessions/manager.ts` → `prompt`) dù tài liệu ghi là gửi được: cho gửi. Lỗi cũ. Phát sinh T-332, user chọn 2026-12-26 · model: sonnet
 - T-335 Tắt Studio: log một lần chạy `e2e/live/stop.spec.ts` ghi `[core] cut off: it did not stop in time` (lõi quá 3 giây, `CORE_STOP_MS`). Tìm xem lõi chờ gì (`SessionManager.shutdown`) và có lặp lại không; không phải do đóng chat Claude (vài mili giây). Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-336 `job.live.test.ts` → `leftInside`: lệnh liệt kê file sót hỏng hoặc quá 60 giây thì trả chuỗi rỗng, test đỏ với `[""]`; cho nó nói rõ lệnh không chạy được. Phát sinh T-331, user chọn 2026-12-25 · model: sonnet · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
