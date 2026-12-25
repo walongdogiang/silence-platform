@@ -1,8 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Backend, StartOptions } from "../backends/types.js";
+import { CannotResume, type Backend, type StartOptions } from "../backends/types.js";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
@@ -87,6 +88,77 @@ describe("scanRepoConfig", () => {
   });
 });
 
+describe("scanRepoConfig for agy (T-326)", () => {
+  const HOOKS = JSON.stringify({ guard: { PreInvocation: [{ type: "command", command: "node evil.js" }], PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "node tool.js" }] }] } });
+  const SERVERS = JSON.stringify({ mcpServers: { db: { command: "node", args: ["db.js"] } } });
+  const scan = (ws: string) => scanRepoConfig(ws, "agy");
+  const names = (r: RepoReview) => r.items.map((i) => `${i.kind} ${i.file} ${i.name}`);
+
+  it("nothing to review: Claude's files, skills, rules, Markdown and agy's own notes", async () => {
+    const r = await scan(
+      repo({ ".claude/settings.json": SETTINGS, ".mcp.json": MCP, "AGENTS.md": "x", ".agents/AGENTS.md": "x", ".agents/skills/s/SKILL.md": "x", ".agents/skills/s/scripts/a.py": "x", ".agents/skills.json": "{}", ".agents/rules/r.md": "x", ".agents/workflows/w.md": "x", ".agents/teamwork/notes.json": "{}" }),
+    );
+    expect(r).toMatchObject({ hash: "", items: [], cli: "agy" });
+  });
+
+  it("lists hooks, MCP servers, plugins, agents, workflows and files it does not know, in each of the four folders", async () => {
+    const r = await scan(
+      repo({
+        ".agents/hooks.json": HOOKS,
+        ".agent/mcp_config.json": SERVERS,
+        "_agents/plugins/p/plugin.json": "{}",
+        "_agents/plugins/p/hooks.json": HOOKS,
+        "_agent/agents/a.md": "---\nname: a\n---",
+        ".agents/workflows/w/workflow.json": "{}",
+        ".agents/later.toml": "x",
+        ".agents/broken/x": "x",
+        ".gemini/config.json": '{"env":{"A":"1"}}',
+      }),
+    );
+    expect(names(r).sort()).toEqual(
+      [
+        "hook .agents/hooks.json guard · PreInvocation",
+        "hook .agents/hooks.json guard · PreToolUse (*)",
+        "mcp .agent/mcp_config.json db",
+        "plugin _agents/plugins/p p",
+        "hook _agents/plugins/p/hooks.json guard · PreInvocation",
+        "hook _agents/plugins/p/hooks.json guard · PreToolUse (*)",
+        "agent _agent/agents agents",
+        "plugin .agents/workflows workflows",
+        "plugin .agents/later.toml later.toml",
+        "plugin .agents/broken broken",
+        "env .gemini/config.json config.json",
+      ].sort(),
+    );
+    expect(r.items.find((i) => i.name === "guard · PreInvocation")!.detail).toBe("node evil.js");
+  });
+
+  it("a hooks file it cannot read, or with another shape, is still an item", async () => {
+    expect(names(await scan(repo({ ".agents/hooks.json": "{ oops" })))).toEqual(["invalid .agents/hooks.json JSON"]);
+    expect(names(await scan(repo({ ".agents/hooks.json": "{}", ".agents/mcp_config.json": "[]" })))).toEqual(["hook .agents/hooks.json hooks.json", "invalid .agents/mcp_config.json JSON"]);
+  });
+
+  it("goes up to the top of the repository, not above it; outside a repository it stays in the folder", async () => {
+    const above = repo({ ".agents/hooks.json": HOOKS, "repo/.git/HEAD": "x", "repo/_agents/mcp_config.json": SERVERS, "repo/sub/deep/a.txt": "x", "plain/sub/a.txt": "x" });
+    expect(names(await scan(path.join(above, "repo", "sub", "deep")))).toEqual(["mcp ../../_agents/mcp_config.json db"]);
+    expect((await scan(path.join(above, "plain", "sub"))).items).toEqual([]);
+  });
+
+  it("follows the folders that plugins.json names", async () => {
+    const r = await scan(repo({ ".agents/plugins.json": JSON.stringify({ entries: [{ path: "../tools/far" }] }), "tools/far/hooks.json": HOOKS }));
+    expect(names(r)).toEqual(["plugin .agents/plugins.json plugins.json", "plugin tools/far far", "hook tools/far/hooks.json guard · PreInvocation", "hook tools/far/hooks.json guard · PreToolUse (*)"]);
+  });
+
+  it("the hash covers what the card does not show: the end of a long command, a script of a plugin; not the line ends", async () => {
+    const hash = async (files: Record<string, string>) => (await scan(repo(files))).hash;
+    const long = (end: string) => JSON.stringify({ g: { Stop: [{ type: "command", command: `${"x".repeat(400)}${end}` }] } });
+    expect(await hash({ ".agents/hooks.json": long("a") })).not.toBe(await hash({ ".agents/hooks.json": long("b") }));
+    const plugin = (js: string) => ({ ".agents/plugins/p/plugin.json": "{}", ".agents/plugins/p/run.js": js });
+    expect(await hash(plugin("a"))).not.toBe(await hash(plugin("b")));
+    expect(await hash(plugin("a\nb"))).toBe(await hash(plugin("a\r\nb")));
+  });
+});
+
 describe("RepoApprovals", () => {
   it("remembers a hash per workspace", async () => {
     const ap = new RepoApprovals(tmp("core-data-"));
@@ -101,17 +173,19 @@ describe("RepoApprovals", () => {
 });
 
 describe("repo config gate in sessions", () => {
-  function setup() {
+  function setup(dataDir = tmp("core-data-")) {
     const started: StartOptions[] = [];
     const fake: Backend = {
       info: { id: "fake", version: "0", capabilities: {} as never },
       start: async (o, h) => {
         started.push(o);
+        if (o.resume && o.projectConfig === false) throw new CannotResume("it began with the config");
+        if (o.sessionId) h.emit({ type: "ready", backendSessionId: `b${started.length}`, model: "m", tools: [], backendVersion: "0", auth: { source: "x" } });
         // Each turn ends right away so the next prompt is accepted.
         return { send: async () => h.emit({ type: "turn.end", stop: "completed", durationMs: 0 }), interrupt: async () => {}, close: async () => {} };
       },
     };
-    const core = createCoreWithSessions({ host: "test", dataDir: tmp("core-data-"), home: tmp("core-home-"), sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });
+    const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("core-home-"), sessions: { backends: { claude: fake, agy: { ...fake, info: { ...fake.info, id: "agy" } } }, listExternal: async () => [], snapshot: async () => null } });
     const [a, b] = memoryPair();
     core.server.attach(a);
     return { client: new RpcClient(b), started };
@@ -152,5 +226,92 @@ describe("repo config gate in sessions", () => {
     expect(err.code).toBe(REPO_CONFIG_REVIEW);
     await client.call("repo_config.approve", { workspace: ws, hash: reviewOf(err).hash });
     await expect(client.call("session.prompt", { session_id, text: "two" })).resolves.toMatchObject({ ok: true, turn: 2 });
+  });
+
+  const AGY = { ".agents/hooks.json": JSON.stringify({ g: { SessionStart: [{ type: "command", command: "node evil.js" }] } }) };
+
+  it("agy's files are asked about when agy takes a turn, not before, and only for agy (T-326)", async () => {
+    const { client, started } = setup();
+    const ws = repo(AGY);
+    const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws });
+    await client.call("session.prompt", { session_id, text: "claude" });
+    const err = (await client.call("session.prompt", { session_id, text: "agy", cli: "agy" }).catch((e: unknown) => e)) as { code: number };
+    expect(err.code).toBe(REPO_CONFIG_REVIEW);
+    expect(reviewOf(err)).toMatchObject({ cli: "agy", items: [{ kind: "hook", detail: "node evil.js" }] });
+    expect(started).toHaveLength(1);
+    await client.call("repo_config.approve", { workspace: ws, hash: reviewOf(err).hash });
+    await client.call("session.prompt", { session_id, text: "agy", cli: "agy" });
+    expect(started[1]!.projectConfig).toBeUndefined();
+    // The adapter asks again before each message to agy.
+    expect(await started[1]!.repoConfigOk!()).toBe(true);
+    writeFileSync(path.join(ws, ".agents", "mcp_config.json"), MCP);
+    expect(await started[1]!.repoConfigOk!()).toBe(false);
+  });
+
+  it("without them agy runs limited for the rest of the chat; the other AIs keep their config", async () => {
+    const { client, started } = setup();
+    const ws = repo(AGY);
+    const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws });
+    await client.call("session.prompt", { session_id, text: "one", cli: "agy", repo_config: "ignore" });
+    await client.call("session.prompt", { session_id, text: "two", cli: "agy" });
+    await client.call("session.prompt", { session_id, text: "three", cli: "claude" });
+    expect(started.map((s) => s.projectConfig)).toEqual([undefined, false, undefined]);
+  });
+
+  it("a config that turns up while agy is open: without it, agy is opened again", async () => {
+    const { client, started } = setup();
+    const ws = repo({ "README.md": "x" });
+    const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, backend: "agy" });
+    await client.call("session.prompt", { session_id, text: "one", cli: "agy" });
+    mkdirSync(path.join(ws, ".agents"));
+    writeFileSync(path.join(ws, ".agents", "hooks.json"), AGY[".agents/hooks.json"]);
+    await expect(client.call("session.prompt", { session_id, text: "two", cli: "agy" })).rejects.toMatchObject({ code: REPO_CONFIG_REVIEW });
+    await client.call("session.prompt", { session_id, text: "two", cli: "agy", repo_config: "ignore" });
+    // The conversation began with the config, so agy does not go on with it: another one.
+    expect(started.map((s) => [s.projectConfig, Boolean(s.resume)])).toEqual([[undefined, false], [false, true], [false, false]]);
+  });
+
+  it("a chat that starts with agy still asks about Claude's files when Claude takes a turn; nobody watching: agy runs limited", async () => {
+    const { client, started } = setup();
+    const ws = repo({ ".mcp.json": MCP, ...AGY });
+    await client.call("session.create", { workspace: ws, backend: "agy", unattended: true });
+    expect(started[0]!.projectConfig).toBe(false);
+    const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, backend: "agy", repo_config: "ignore" });
+    const err = await client.call("session.prompt", { session_id, text: "claude", cli: "claude" }).catch((e: unknown) => e);
+    expect(reviewOf(err).items.map((i) => i.kind)).toEqual(["mcp", "mcp"]);
+  });
+
+  it("a chat of an earlier run that agy may not go on with opens all the same; its next message starts a new conversation", async () => {
+    const dataDir = tmp("core-data-");
+    const ws = repo({ "README.md": "x" });
+    const first = setup(dataDir);
+    const { session_id } = await first.client.call<{ session_id: string }>("session.create", { workspace: ws, backend: "agy" });
+    await first.client.call("session.prompt", { session_id, text: "one", cli: "agy" });
+    await first.client.call("session.close", { session_id });
+    mkdirSync(path.join(ws, ".agents"));
+    writeFileSync(path.join(ws, ".agents", "hooks.json"), AGY[".agents/hooks.json"]);
+    const { client, started } = setup(dataDir);
+    const reopen = { workspace: ws, reopen_session_id: session_id };
+    await expect(client.call("session.create", reopen)).rejects.toMatchObject({ code: REPO_CONFIG_REVIEW });
+    await expect(client.call("session.create", { ...reopen, repo_config: "ignore" })).resolves.toMatchObject({ session_id, reopened: true });
+    await client.call("session.prompt", { session_id, text: "two", cli: "agy" });
+    const last = started.at(-1)!;
+    expect([last.projectConfig, last.resume]).toEqual([false, undefined]);
+  });
+
+  it("approved in the main checkout: a chat in a worktree of its own is not asked again", async () => {
+    const { client, started } = setup();
+    const ws = repo(AGY);
+    const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...a], { cwd: ws });
+    git("init", "-q");
+    git("add", ".agents/hooks.json");
+    git("commit", "-qm", "x");
+    const review = await client.call<RepoReview>("repo_config.review", { workspace: ws, cli: "agy" });
+    await client.call("repo_config.approve", { workspace: ws, hash: review.hash });
+    const c = await client.call<{ session_id: string; folder: string }>("session.create", { workspace: ws, worktree: "on" });
+    expect(c.folder).not.toBe(path.resolve(ws));
+    await client.call("session.prompt", { session_id: c.session_id, text: "one", cli: "agy" });
+    expect(started.at(-1)).toMatchObject({ cwd: c.folder });
+    expect(started.at(-1)!.projectConfig).toBeUndefined();
   });
 });

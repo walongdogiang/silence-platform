@@ -4,10 +4,10 @@ import { useT, type MsgKey } from "../i18n";
 
 /** One entry the core found in the repo config (`repo_config.review`, roadmap 1.6). */
 export type RepoItem = { kind: string; file: string; name: string; detail: string };
-export type RepoReviewRequest = { id: string; review: { workspace: string; hash: string; items: RepoItem[] }; atCreate: boolean };
+export type RepoReviewRequest = { id: string; review: { workspace: string; hash: string; items: RepoItem[]; cli?: string }; atCreate: boolean };
 export type RepoChoice = "approve" | "ignore" | "cancel";
 
-const KINDS = ["hook", "mcp", "env", "helper", "plugin", "command", "invalid"] as const;
+const KINDS = ["hook", "mcp", "env", "helper", "plugin", "agent", "command", "invalid"] as const;
 type Kind = (typeof KINDS)[number];
 const isKind = (k: string): k is Kind => (KINDS as readonly string[]).includes(k);
 
@@ -113,7 +113,7 @@ export function RepoTrustCard(props: { req: RepoReviewRequest; onAnswer: (choice
                 <code title={i.detail}>{i.detail.length > MAX_DETAIL ? `${i.detail.slice(0, MAX_DETAIL)}…` : i.detail}</code>
               </li>
             ))}
-            {req.atCreate ? <li className="repo-trust-note">{t("repoTrust.ignoreNote")}</li> : null}
+            {req.atCreate ? <li className="repo-trust-note">{t(req.review.cli === "agy" ? "repoTrust.ignoreNoteAgy" : "repoTrust.ignoreNote")}</li> : null}
           </ul>
         ) : null}
         <div className="unsaved-actions">

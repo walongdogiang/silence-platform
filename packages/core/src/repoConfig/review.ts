@@ -7,8 +7,9 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl } from "../store/jsonl.js";
+import { agyItems } from "./agy.js";
 
-export type RepoItemKind = "hook" | "mcp" | "env" | "helper" | "plugin" | "command" | "invalid";
+export type RepoItemKind = "hook" | "mcp" | "env" | "helper" | "plugin" | "command" | "agent" | "invalid";
 
 export interface RepoItem {
   kind: RepoItemKind;
@@ -18,6 +19,8 @@ export interface RepoItem {
   name: string;
   /** What would run (command line, URL, value), cut to a readable length. */
   detail: string;
+  /** Hash of the whole file or folder the item comes from (agy): a change that `detail` does not show is asked about too. */
+  digest?: string;
 }
 
 export interface RepoReview {
@@ -25,6 +28,8 @@ export interface RepoReview {
   /** sha256 of the items; empty string when there is nothing to review. */
   hash: string;
   items: RepoItem[];
+  /** Set when these are the files agy reads (`agy.ts`); otherwise Claude's. */
+  cli?: "agy";
 }
 
 /** Settings keys that run a program, change credentials/env, or pull in code (plugins, MCP). */
@@ -70,7 +75,7 @@ function parse(text: string): { ok: true; value: Record<string, unknown> } | { o
   }
 }
 
-function hookItems(file: string, hooks: unknown): RepoItem[] {
+export function hookItems(file: string, hooks: unknown): RepoItem[] {
   const out: RepoItem[] = [];
   if (typeof hooks !== "object" || hooks === null) return [{ kind: "hook", file, name: "hooks", detail: show(hooks) }];
   for (const [event, matchers] of Object.entries(hooks as Record<string, unknown>)) {
@@ -102,7 +107,7 @@ function settingsItems(file: string, text: string): RepoItem[] {
   return out;
 }
 
-function mcpItems(file: string, text: string): RepoItem[] {
+export function mcpItems(file: string, text: string): RepoItem[] {
   const p = parse(text);
   if (!p.ok) return [{ kind: "invalid", file, name: "JSON", detail: "file is not valid JSON" }];
   const servers = p.value.mcpServers;
@@ -144,13 +149,17 @@ async function shellCommandItems(ws: string, sub: string): Promise<RepoItem[]> {
 /** Hash of the items: changes whenever anything that could run changes, not on harmless edits. */
 export function hashItems(items: RepoItem[]): string {
   if (!items.length) return "";
-  const canon = items.map((i) => [i.kind, i.file, i.name, i.detail]);
+  const canon = items.map((i) => [i.kind, i.file, i.name, i.detail, ...(i.digest ? [i.digest] : [])]);
   return createHash("sha256").update(JSON.stringify(canon)).digest("hex");
 }
 
-/** List what the project config would run. Read-only; never executes anything. */
-export async function scanRepoConfig(workspace: string): Promise<RepoReview> {
+/** List what the project config would run when `cli` works in the folder. Read-only; never executes anything. */
+export async function scanRepoConfig(workspace: string, cli?: string): Promise<RepoReview> {
   const ws = path.resolve(workspace);
+  if (cli === "agy") {
+    const items = await agyItems(ws);
+    return { workspace: ws, hash: hashItems(items), items, cli };
+  }
   const items: RepoItem[] = [];
   // `.claude/settings.local.json` is loaded too (settingSources `local`, like a terminal): it may
   // come with the repo or from another tool, so what it would run is reviewed the same way.

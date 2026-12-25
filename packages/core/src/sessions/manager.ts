@@ -9,6 +9,7 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall } from "../backends/types.js";
+import { CannotResume } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
@@ -373,10 +374,12 @@ interface Session {
   /** Files the last failed check covered: a fix round checks them again even when the fix put
    *  them back as they were at the turn's start (the git snapshot then reports no change). */
   verifyFiles: string[];
-  /** The backend loads the repo's own config (approved, or nothing to review). */
+  /** The backend loads the repo's own config (approved, or nothing to review). agy: see `agyOff`. */
   projectConfig: boolean;
   /** Hash of the repo config the session started with (empty when none). */
   configHash: string;
+  /** agy has files of its own, reviewed by themselves: it runs without them, for as long as the chat is open (T-326). */
+  agyOff?: true;
   /** `delegate` calls in this user turn (ADR 0007: at most MAX_DELEGATES_PER_TURN). */
   delegates: number;
   /** Child sessions running for this chat's `delegate` calls (stopped with the chat's turn). */
@@ -655,7 +658,7 @@ export class SessionManager {
     const personal = await loadPersonal(this.o.home, cwd, this.cliDir());
     const resume = reopen ? reopen.backendSessionId : str(p.resume_backend_session);
     const unattended = p.unattended === true;
-    const review = await scanRepoConfig(cwd);
+    const review = await scanRepoConfig(cwd, backendId);
     let projectConfig = true;
     if (p.repo_config === "ignore") projectConfig = false;
     else if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) {
@@ -676,6 +679,8 @@ export class SessionManager {
       if (want === "on") worktree = await createWorktree(root, personal.projectName ?? path.basename(root), "forced", this.o.worktreeBase);
     }
     const workCwd = worktree && root ? path.join(worktree.path, await repoPrefix(cwd)) : path.resolve(cwd);
+    // agy's files are looked at in the chat's own folder with each message: do not ask twice (T-326).
+    if (worktree) await this.approveCopy(cwd, await scanRepoConfig(workCwd, "agy"), "agy");
     // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
     const split = Boolean(worktree);
     if (!worktree && root) worktree = (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase)) ?? undefined;
@@ -693,8 +698,10 @@ export class SessionManager {
       ...(effort && effort !== ("auto" as string) ? { effort } : {}),
       pick: { ...(model ? { model } : {}), ...(effort && effort !== ("auto" as string) ? { effort } : {}) },
       unattended,
-      projectConfig,
-      configHash: projectConfig ? review.hash : "",
+      // A chat that starts with agy was only asked about agy's files.
+      projectConfig: projectConfig || backendId === "agy",
+      configHash: projectConfig && backendId !== "agy" ? review.hash : "",
+      ...(backendId === "agy" && !projectConfig ? { agyOff: true as const } : {}),
       clients: new Set<CallContext>(ctx ? [ctx] : []),
       pending: new Map(),
       cardGen: 0,
@@ -764,7 +771,8 @@ export class SessionManager {
     } catch (e) {
       // A chat of an earlier run stays open when its AI is missing or signed out (T-253): its next message
       // shows the card for it, or goes to another AI.
-      if (!reopen || !this.startError(s, backendId, e)) {
+      // The same for a conversation agy cannot go on with (T-326): the next message starts another one, with the whole chat.
+      if (!reopen || !(this.startError(s, backendId, e) || e instanceof CannotResume)) {
         this.sessions.delete(id);
         await this.o.log.append(id, { type: "session.end", reason: `start failed: ${e instanceof Error ? e.message : String(e)}` });
         throw e;
@@ -784,6 +792,28 @@ export class SessionManager {
     };
   }
 
+  /** Whether `cli` loads the repo's own config in this chat. */
+  private loadsConfig(s: Session, cli = s.backend): boolean {
+    return cli === "agy" ? !s.agyOff : s.projectConfig;
+  }
+
+  private async configApproved(cwd: string, cli: string): Promise<boolean> {
+    const review = await scanRepoConfig(cwd, cli);
+    return this.o.approvals.isApproved(review.workspace, review.hash);
+  }
+
+  /** Before agy takes a turn (T-326): what the repo would run in it is approved, or agy runs without the repo's config from here on. */
+  private async reviewAgy(s: Session, ignore: boolean): Promise<void> {
+    if (s.agyOff) return;
+    const review = await scanRepoConfig(s.cwd, "agy");
+    if (await this.o.approvals.isApproved(review.workspace, review.hash)) return;
+    if (!ignore && !s.unattended) throw reviewNeeded(review);
+    s.agyOff = true;
+    // The process that is open has the repo's config: the turn opens another one.
+    if (s.backend === "agy") s.reopen = true;
+    this.track(this.o.audit.append({ session: s.id, kind: "repo_config", detail: { cli: "agy", hash: review.hash, items: review.items.length, loaded: false, by: ignore ? "user" : "unattended" } }));
+  }
+
   /** Start (or restart, after a rewind) the backend session of `s`. */
   private startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }): Promise<SessionHandle> {
     if (this.quitting) return Promise.reject(new Error("Studio is quitting"));
@@ -801,7 +831,7 @@ export class SessionManager {
         ...(s.model ? { model: s.model } : {}),
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
-        ...(s.projectConfig ? {} : { projectConfig: false }),
+        ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s.cwd, s.backend) } : { projectConfig: false }),
         coreTools: [delegateTool((args) => this.runDelegate(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
         systemAppend: DELEGATE_HINT,
       },
@@ -1204,7 +1234,7 @@ export class SessionManager {
         worktree: s.worktree ? "off" : s.worktreeMode,
         ...(s.model ? { model: s.model } : {}),
         ...(s.effort ? { effort: s.effort } : {}),
-        ...(s.projectConfig ? {} : { repo_config: "ignore" }),
+        ...(this.loadsConfig(s) && p.repo_config !== "ignore" ? {} : { repo_config: "ignore" }),
         ...(s.unattended ? { unattended: true } : {}),
         ...(copy && bid ? { resume_backend_session: bid, fork: true, ...(at ? { at_message_id: at } : {}) } : {}),
       },
@@ -1341,9 +1371,10 @@ export class SessionManager {
       s.userText = text;
       pick = turnPick(p) ?? next.pick;
       images = parseImages(p.images);
-      if (s.projectConfig) {
+      if (cli === "agy") await this.reviewAgy(s, p.repo_config === "ignore");
+      else if (s.projectConfig) {
         // The repo config may have changed since the session started (the agent or a pull edited it).
-        const review = await scanRepoConfig(s.cwd);
+        const review = await scanRepoConfig(s.cwd, cli);
         if (review.hash !== s.configHash) {
           if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) throw reviewNeeded(review);
           s.configHash = review.hash;
@@ -1781,23 +1812,38 @@ export class SessionManager {
     }
   }
 
+  /** Approve `there`, the config in a worktree of `from`, when it has nothing that was not approved in `from`. */
+  private async approveCopy(from: string, there: RepoReview, cli: string): Promise<boolean> {
+    const main = await scanRepoConfig(from, cli);
+    const known = new Set(main.items.map((i) => JSON.stringify(i)));
+    if (!(await this.o.approvals.isApproved(main.workspace, main.hash)) || !there.items.every((i) => known.has(JSON.stringify(i)))) return false;
+    if (there.hash) await this.o.approvals.approve(there.workspace, there.hash);
+    return true;
+  }
+
   /**
    * T-228: the worktree's repo config (hooks, MCP servers, commands) is the committed one. Approved in the
    * main checkout and nothing new → approve it for the worktree too (else the next turn asks again: the
    * worktree lacks `.claude/settings.local.json`); otherwise the CLI there starts without repo config.
    */
   private async adoptRepoConfig(s: Session, from: string, to: string): Promise<void> {
-    if (!s.projectConfig) return;
-    const [main, there] = await Promise.all([scanRepoConfig(from), scanRepoConfig(to)]);
-    const known = new Set(main.items.map((i) => JSON.stringify(i)));
-    if ((await this.o.approvals.isApproved(main.workspace, main.hash)) && there.items.every((i) => known.has(JSON.stringify(i)))) {
-      if (there.hash) await this.o.approvals.approve(there.workspace, there.hash);
-      s.configHash = there.hash;
-      return;
+    // Claude's files and agy's: another AI of this chat may work in the worktree too.
+    for (const cli of ["claude", "agy"]) {
+      if (!this.loadsConfig(s, cli)) continue;
+      const mine = (cli === "agy") === (s.backend === "agy");
+      const there = await scanRepoConfig(to, cli);
+      if (await this.approveCopy(from, there, cli)) {
+        if (cli !== "agy") s.configHash = there.hash;
+        continue;
+      }
+      if (!mine) continue; // asked about when that AI takes a turn
+      if (cli === "agy") s.agyOff = true;
+      else {
+        s.projectConfig = false;
+        s.configHash = "";
+      }
+      this.emit(s, { type: "trace", event: "repo_config_dropped", detail: { workspace: there.workspace } });
     }
-    s.projectConfig = false;
-    s.configHash = "";
-    this.emit(s, { type: "trace", event: "repo_config_dropped", detail: { workspace: there.workspace } });
   }
 
   /**
@@ -1951,7 +1997,7 @@ export class SessionManager {
   async reviewRepoConfig(params: unknown): Promise<RepoReview & { approved: boolean }> {
     const ws = str(obj(params).workspace);
     if (!ws) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
-    const review = await scanRepoConfig(ws);
+    const review = await scanRepoConfig(ws, str(obj(params).cli));
     return { ...review, approved: await this.o.approvals.isApproved(review.workspace, review.hash) };
   }
 
@@ -1960,8 +2006,10 @@ export class SessionManager {
     const p = obj(params);
     const ws = str(p.workspace);
     if (!ws) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
-    const review = await scanRepoConfig(ws);
-    if (!review.hash) return { ok: true };
+    // The hash says whose files were reviewed: Claude's or agy's.
+    const [claude, agy] = await Promise.all([scanRepoConfig(ws), scanRepoConfig(ws, "agy")]);
+    const review = p.hash && p.hash === agy.hash ? agy : claude;
+    if (!claude.hash && !agy.hash) return { ok: true };
     if (p.hash !== review.hash) throw new RpcFailure(REPO_CONFIG_REVIEW, "the repo config changed since it was reviewed", { review });
     await this.o.approvals.approve(review.workspace, review.hash);
     await this.o.audit.append({ session: "", kind: "repo_config.approve", path: review.workspace, detail: { hash: review.hash, items: review.items } });
@@ -3049,8 +3097,10 @@ export class SessionManager {
         if (err) reject(err);
         else resolve(last);
       };
-      backend
-        .start(
+      // Nobody was asked about the files of this AI yet when it is not the chat's own: without an approval it runs without them.
+      const approved = this.loadsConfig(s, o.cli) ? this.configApproved(s.cwd, o.cli) : Promise.resolve(false);
+      approved
+        .then((ok) => backend.start(
           {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
@@ -3060,7 +3110,7 @@ export class SessionManager {
             ...(o.model ? { model: o.model, ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),
             systemAppend: o.systemAppend,
             limits: { maxTurns: o.maxTurns },
-            ...(s.projectConfig ? {} : { projectConfig: false }),
+            ...(ok ? { repoConfigOk: () => this.configApproved(s.cwd, o.cli) } : { projectConfig: false }),
           },
           {
             decide: o.decide,
@@ -3094,7 +3144,7 @@ export class SessionManager {
                 );
             },
           },
-        )
+        ))
         .then(async (h) => {
           handle = h;
           if (settled || this.quitting) return void h.close().catch(() => {});

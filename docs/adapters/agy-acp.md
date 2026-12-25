@@ -60,13 +60,26 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 - **Sự kiện:** `tool.start`/`tool.end` của công cụ lõi mang tên trung lập; `untrusted` không suy theo `kind` (lõi taint theo kết quả `run`, `SessionManager.tainting`).
 - Không khai cầu nối ở `listModels`, `history`, lệnh thử `strict` và phiên con của `delegate` (không có `coreTools`).
 
+## Cấu hình của repo (T-326)
+
+Quyền và khi nào hỏi: [permissions.md](../security/permissions.md) → Cấu hình repo và MCP. Đo trên agy 1.6.0 thật ở chat thường (2026-12-25):
+
+- **agy tin mọi thư mục khi chạy qua ACP**, theo [tài liệu của nó](https://antigravity.google/docs/ide/extensions/acp/). Chế độ hạn chế của app ([workspace trust](https://antigravity.google/docs/workspace-trust/)) không dùng được ở đây: không có cờ, và `workspace_trust.pbtxt` rỗng hay hỏng không đổi gì.
+- **Chỗ nó đọc:** `.agents`, `.agent`, `_agents`, `_agent` ở thư mục chat và mọi thư mục cha tới gốc git; phía trên gốc git, và thư mục cha khi không có git, thì không. Plugin mà `plugins.json` trỏ tới cũng chạy. `.gemini/hooks.json`, `.antigravity/` không có tác dụng.
+- **Lúc nào:** từ tin nhắn đầu; mở phiên hay `history()` thì chưa. File xuất hiện giữa một tin thì chưa chạy trong tin đó, nhưng chạy ở tin sau của **cùng tiến trình**. Vì vậy adapter gọi `StartOptions.repoConfigOk` trước mỗi `session/prompt`.
+- **Agent hạn chế** (`limited.ts`, khi `projectConfig: false`): `inheritCustomizations: false`, `inheritMcp: false`; không thứ nào ở trên chạy. `excludeDefaultComponents: false` để skill của repo vẫn thấy. `tools:` là danh sách đủ: thiếu nó thì không có sửa file và chạy lệnh. Agent không được agy cho biết máy chủ của lõi, nên tin đầu tiên nói tên và chỗ đọc mô tả (`toolsNote`).
+- **Đúng agent:** không thấy tên thì agy lặng lẽ dùng agent mặc định. Lần đầu mỗi phiên bản agy, lõi chạy agent này trong thư mục gài sẵn hook và MCP (`checkStrict(version, true)`), không thứ nào được chạy, rồi ghi danh sách lệnh nó đưa ra (`limited-check.json`: `plan`, `learn`, `usage`). Mỗi lần mở, danh sách có lệnh khác thì không gửi gì. Trượt thì chat báo lỗi, agy không bị chặn. Tên agent ngẫu nhiên, giữ nguyên cho mỗi máy.
+- **Hội thoại giữ agent lúc bắt đầu**, dù mở lại với `--agent` khác. Lõi ghi lại hội thoại nào bắt đầu hạn chế; mở lại khác kiểu thì ném `CannotResume`, và lõi mở hội thoại mới kèm cả cuộc chat.
+- **Tự hỏi sẵn:** lệnh của AI con (`invoke_subagent`) và `run_workflow` đều gửi `request_permission` khi `strict`. Chỉ `manage_task` không hỏi. Từ chối nó thì `session/cancel` dừng được lượt, nhưng tin sau vẫn chờ lệnh cũ, nên adapter đóng agy rồi mở lại hội thoại ở tin kế.
+- **Lượt hỏng:** như việc vắng mặt, lỗi nằm ở cuối câu trả lời của một lượt `end_turn`. Adapter giữ lại dòng đó (`shownLength`), báo `error` đúng mã và kết thúc `quota` hoặc `error`.
+
 ## Việc vắng mặt (T-280.5)
 
 Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBackend`), mở bởi `packages/core/src/jobs/agy.ts`. Adapter khi đó không đụng file nào theo đường dẫn (thư mục agy thuộc về AI). Quyền: [permissions.md](../security/permissions.md) → **agy trong tường**.
 
 Đo trên agy 1.6.0 thật trong sandbox (2026-12-25):
 
-- **Repo được tin:** với agent mặc định, `.agents/hooks.json` và `.agents/plugins/*/hooks.json` chạy ở đầu phiên, trước và sau mỗi lần gọi model và công cụ, không có `session/request_permission`; máy chủ của `.agents/mcp_config.json` và plugin được khởi động. `.agents/settings.json`, `.gemini/`, `.claude/settings.json`, `.mcp.json` của repo không có tác dụng. `--include-default-customizations=false` không đổi gì. Chat thường mở agy cùng cách nên cũng vậy.
+- **Repo được tin:** với agent mặc định, `.agents/hooks.json` và `.agents/plugins/*/hooks.json` chạy ở đầu phiên, trước và sau mỗi lần gọi model và công cụ, không có `session/request_permission`; máy chủ của `.agents/mcp_config.json` và plugin được khởi động. `.agents/settings.json`, `.gemini/`, `.claude/settings.json`, `.mcp.json` của repo không có tác dụng. `--include-default-customizations=false` không đổi gì. Chat thường: mục **Cấu hình của repo**.
 - **Agent tự khai** (`agent.md`: `inheritCustomizations: false`, `inheritMcp: false`, `excludeDefaultComponents: true`, `tools: […]`; `--agent <tên>`): không thứ nào ở trên chạy, `AGENTS.md` cũng không được nạp. agy tự thêm `manage_task`. Hook `PreToolUse` trong `hooks: [hooks.json]` trả `{"decision":"ask"}` thì lời gọi thành `session/request_permission`; hook hỏng thì agy cho qua.
 - **Nạp lại giữa phiên:** `agent.md` bị sửa thì có hiệu lực ngay, `settings.json` thì không. `config/agents.json` chỉ tới thư mục agent ở nơi khác, xoá nó giữa phiên không sao.
 - **Tên agent:** không có thì agy dùng agent mặc định mà không báo; thấy được qua `available_commands_update` (agent của lõi: `plan`, `learn`, `usage`; mặc định thêm `goal`, `swarm`…). `session/load` giữ agent lúc hội thoại bắt đầu, dù `--agent` ghi tên khác hay repo có agent trùng tên, miễn file cũ còn đó.
@@ -98,7 +111,8 @@ Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBacke
 - Không cắt được hội thoại qua ACP: rewind mở phiên agy mới (file do lõi trả, T-103.11). Không có `contextUsage` (agy có `usage_update` `used`/`size`), fork, ảnh, báo quota.
 - Model + mức suy nghĩ (T-132, thử agy 1.5.23): `configOptions` của `session/new` có `model` và `thought_level` (low/medium/high/xhigh, không có max); `setModel` gửi `session/set_config_option` chỉ khi giá trị đổi, thiếu = giá trị phiên mới bắt đầu. Danh sách chỉ có trên phiên: `AgyBackend.listModels` mở `session/new` ở thư mục tạm (không prompt) rồi `session/close`.
 - Không dùng mode ACP của agy: mode `plan` ghi file kế hoạch vào thư mục agy rồi chờ phản hồi, không phải chế độ chỉ đọc. Ask/Plan do lõi cưỡng chế qua `decide`.
-- `projectConfig: false` chưa có tương đương: agy vẫn có thể nạp file hướng dẫn của repo; mọi lệnh vẫn qua `decide`.
+- Chạy không nạp cấu hình repo: agy không có AI con, workflow, hẹn giờ; `AGENTS.md` cũng không được nạp.
+- Dừng một lượt khi lệnh còn chạy nền: tin sau có thể chờ tới khi lệnh đó xong (đo với lệnh chờ nhập, T-326).
 - macOS/Linux chưa chạy thật (cầu nối dùng Unix socket ở đó: chỉ có test lõi).
 - Cầu nối chạy bằng `process.execPath` + `ELECTRON_RUN_AS_NODE`: bản Studio đóng gói sau này mà tắt fuse `RunAsNode` của Electron thì phải đổi cách chạy cầu nối.
 
@@ -106,4 +120,5 @@ Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBacke
 
 - `toolMap.test.ts`, `ownFiles.test.ts`, `agy.test.ts`, `sessions/agyOwnFiles.test.ts` (qua cả lõi): agy giả trong bộ nhớ (`../shared/fakeServer.testkit.ts`, mẫu payload thật `fixtures.testkit.ts`), không tốn quota.
 - Tầng: `acp.ts` = phần giao thức ACP không riêng agy (`initializeParams`, `AcpToolCall`, `selectOption`, `stopOf`, `addUsage`); `index.ts` = luật riêng agy (`strict`, `--gemini-dir`, gửi lý do từ chối); `toolMap.ts` = tên tool của agy. JSON-RPC: `../shared/jsonRpc.ts`. Chưa dùng `@agentclientprotocol/sdk` (T-103.9). Mode `plan` của agy không bật: lõi cưỡng chế Plan/Ask ở `decide`; agy không có công cụ nộp plan nên câu trả lời cuối của lượt Plan là plan.
+- Cấu hình của repo: `repoConfig/review.test.ts` (quét, cổng), `agy.test.ts` (agent hạn chế, `manage_task`, lượt hỏng); thử lại trên bản agy mới: `agy.live.test.ts -t T-326`.
 - `agy.live.test.ts`: chạy thật khi `SILENCE_LIVE_AGY=1` (lệnh thử `strict` + hai lượt ngắn, tốn ít quota Gemini). Kết quả 2026-12-04: `strict` đạt, đọc `math.ts` được cho, câu trả lời chỉ ra `add` trừ thay vì cộng; tạo `fix.txt` bị từ chối, file không được tạo, agy trả lời tiếp sau khi nhận lý do.

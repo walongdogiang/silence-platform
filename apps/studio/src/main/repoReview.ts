@@ -15,6 +15,8 @@ export interface RepoReview {
   workspace: string;
   hash: string;
   items: RepoItem[];
+  /** Set when these are the files agy reads (T-326); otherwise Claude's. */
+  cli?: string;
 }
 
 /** The review attached to a core error, or null when the error is something else. */
@@ -33,7 +35,7 @@ export interface ReviewAnswer {
   cancelText?: string;
 }
 
-/** Sent to the renderer on `silence-repo-review`. `atCreate`: "run without repo config" is offered. */
+/** Sent to the renderer on `silence-repo-review`. `atCreate`: "run without repo config" is offered (at create, and to agy with any message). */
 export interface ReviewRequest {
   id: string;
   review: RepoReview;
@@ -101,7 +103,7 @@ export async function callReviewed(
   } catch (err) {
     const review = reviewFromError(err);
     if (!review) throw err;
-    const answer = await ask(review, method === "session.create");
+    const answer = await ask(review, method === "session.create" || review.cli === "agy");
     if (answer.choice === "cancel") throw new Error(answer.cancelText ?? REVIEW_CANCELLED);
     if (answer.choice === "ignore") return call(method, { ...params, repo_config: "ignore" });
     await call("repo_config.approve", { workspace: review.workspace, hash: review.hash });

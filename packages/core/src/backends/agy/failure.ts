@@ -27,3 +27,14 @@ export function splitFailure(answer: string): { text: string; failure?: AgyFailu
   const m = /(?:^|\n)[ \t]*⚠ agent executor error: ([\s\S]+)$/.exec(answer);
   return m ? { text: answer.slice(0, m.index), failure: failureOf(m[1]!) } : { text: answer };
 }
+
+const REPORT = "⚠ agent executor error: ";
+
+/** How much of a growing answer can be shown: a last line that is, or can still become, agy's report of a failure waits. */
+export function shownLength(answer: string): number {
+  const at = answer.search(/(?:^|\n)[ \t]*⚠ agent executor error: /);
+  if (at >= 0) return at;
+  const line = answer.lastIndexOf("\n") + 1;
+  const last = answer.slice(line).trimStart();
+  return last && REPORT.startsWith(last) ? line : answer.length;
+}

@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, m
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { BackendEvent, Decision, StartOptions, ToolCall } from "../types.js";
+import { CannotResume, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { MCP_CALL, OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
@@ -836,6 +836,195 @@ describe("AgyBackend core tools (T-152.5)", () => {
 });
 
 // What the real agy does with this: `jobs/agy.live.test.ts`; whole jobs: `jobs/agy.test.ts`.
+describe("the repository's own config (T-326)", () => {
+  const COMMANDS = ["plan", "learn", "usage"];
+  const offers = (srv: FakeServer, sessionId: string, names: string[]) => srv.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: names.map((name) => ({ name })) } });
+
+  /** `ran`: the check's agy runs what is planted; `real`: the commands offered in the chat. */
+  function limitedAgy(o: { ran?: boolean; real?: string[] } = {}) {
+    const f = fakeAgy();
+    const args: string[][] = [];
+    const real = () => offers(f.srv, "s1", o.real ?? COMMANDS);
+    let folder = "";
+    f.check.handlers.set("session/new", () => (offers(f.check, "check", COMMANDS), { sessionId: "check" }));
+    f.check.handlers.set("session/prompt", async () => {
+      if (o.ran && existsSync(path.join(folder, ".agents", "hooks.json"))) writeFileSync(path.join(folder, "fired.txt"), "x");
+      await f.check.request("session/request_permission", { sessionId: "check", toolCall: READ, options: OPTIONS });
+      return { stopReason: "end_turn" };
+    });
+    f.srv.handlers.set("session/new", () => (setTimeout(real, 5), { sessionId: "s1" }));
+    f.srv.handlers.set("session/load", () => (setTimeout(real, 5), {}));
+    const spawnFn = (a: string[], env: NodeJS.ProcessEnv, cwd: string) => {
+      args.push(a);
+      if (cwd.includes("silence-agy-check-")) folder = cwd;
+      return f.spawnFn(a, env, cwd);
+    };
+    return { ...f, spawnFn, args };
+  }
+  const checked = () => {
+    const dir = dataDir();
+    writeFileSync(path.join(dir, STRICT_CHECK_FILE), JSON.stringify({ version: VERSION, ok: true }));
+    return dir;
+  };
+  const start = (f: ReturnType<typeof limitedAgy>, dir: string, s: Partial<StartOptions> = {}) => open(f, s, undefined, new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir }));
+
+  it("approved, or nothing there: agy's own agent, whole; the core's hook makes manage_task ask", async () => {
+    const dir = dataDir();
+    mkdirSync(path.join(dir, "config"));
+    writeFileSync(path.join(dir, "config", "hooks.json"), JSON.stringify({ mine: { Stop: [] } }));
+    const f = limitedAgy();
+    await start(f, dir);
+    expect(f.args).toEqual([["acp", "--gemini-dir", dir], ["acp", "--gemini-dir", dir]]);
+    const hooks = JSON.parse(readFileSync(path.join(dir, "config", "hooks.json"), "utf8")) as Record<string, unknown>;
+    expect(hooks).toMatchObject({ mine: { Stop: [] }, silence: { PreToolUse: [{ matcher: "manage_task" }] } });
+  });
+
+  it("not approved: an agent that inherits nothing, looked at once for each version; the first message names the core's tools", async () => {
+    const dir = checked();
+    const f = limitedAgy();
+    const coreTools: CoreTool[] = [{ name: "delegate", description: "x", params: {}, run: async () => ({ text: "x" }) }];
+    const { h } = await start(f, dir, { projectConfig: false, coreTools, systemAppend: "RULES" });
+    const name = f.args[0]!.at(-1)!;
+    expect(f.args).toEqual([["acp", "--gemini-dir", dir, "--agent", name], ["acp", "--gemini-dir", dir, "--agent", name]]);
+    const agent = path.join(dir, "silence-agents", name);
+    expect(readFileSync(path.join(agent, "agent.md"), "utf8")).toMatch(/inheritCustomizations: false\ninheritMcp: false/);
+    expect(readFileSync(path.join(agent, "hooks.json"), "utf8")).toContain("manage_task");
+    expect(JSON.parse(readFileSync(path.join(dir, "config", "agents.json"), "utf8"))).toEqual({ entries: [{ path: path.join(dir, "silence-agents").replaceAll("\\", "/") }] });
+    await h.send({ text: "hi" });
+    const said = JSON.stringify(f.srv.sent("session/prompt")[0]!.params);
+    expect(said).toContain("RULES");
+    expect(said).toContain(coreServerName("core1"));
+    expect(said).toContain("delegate, core_wait");
+    // The same agent, and no second look.
+    const again = limitedAgy();
+    await start(again, dir, { projectConfig: false });
+    expect(again.args).toEqual([["acp", "--gemini-dir", dir, "--agent", name]]);
+  });
+
+  it("does not start when that agent runs what the repository brings, or agy took another agent; agy is not blocked", async () => {
+    const ran = limitedAgy({ ran: true });
+    const r1 = await start(ran, checked(), { projectConfig: false }).then(() => "", (e: Error) => e.message);
+    expect(r1).toMatch(/it runs it all the same/);
+    const dir = checked();
+    const other = limitedAgy({ real: [...COMMANDS, "goal", "swarm"] });
+    const backend = new AgyBackend({ spawnFn: other.spawnFn, dataDir: dir });
+    await expect(open(other, { projectConfig: false }, undefined, backend)).rejects.toThrow(/another agent than 5ilence asked for/);
+    expect(other.srv.sent("session/prompt")).toEqual([]);
+    expect(backend.blocked).toBeUndefined();
+  });
+
+  it("a conversation is only gone on with as it began: with the config, or without it", async () => {
+    const dir = checked();
+    await start(limitedAgy(), dir, { projectConfig: false }); // s1 begins limited
+    const resume = (id: string) => ({ resume: { backendSessionId: id, fork: false } });
+    await start(limitedAgy(), dir, { projectConfig: false, ...resume("s1") });
+    await start(limitedAgy(), dir, resume("old"));
+    for (const s of [{ projectConfig: false, ...resume("old") }, resume("s1")]) {
+      const f = limitedAgy();
+      await expect(start(f, dir, s)).rejects.toBeInstanceOf(CannotResume);
+      expect(f.srv.sent("session/load")).toEqual([]);
+    }
+  });
+
+  it("asks the core before every message, its own too, and sends none once the config is not approved", async () => {
+    let ok = true;
+    const f = fakeAgy();
+    const t = await open(f, { repoConfigOk: async () => ok }, async () => ((ok = false), { action: "deny", reason: "no" }));
+    await t.h.send({ text: "go" });
+    await tick();
+    await f.srv.request("session/request_permission", { sessionId: "s1", toolCall: WRITE, options: OPTIONS });
+    f.finish("s1", { stopReason: "end_turn" }); // agy would now get the reason in a message of the core
+    await tick();
+    expect(f.srv.sent("session/prompt")).toHaveLength(1);
+    expect(t.events.slice(-2)).toMatchObject([{ type: "error", code: "unsupported", message: expect.stringContaining("not approved yet") as string }, { type: "turn.end", stop: "error" }]);
+  });
+
+  it("Stop while the core is asked sends nothing and ends the turn", async () => {
+    let answer!: (ok: boolean) => void;
+    const t = await open(fakeAgy(), { repoConfigOk: () => new Promise((r) => (answer = r)) });
+    await t.h.send({ text: "go" });
+    await t.h.interrupt();
+    answer(true);
+    await tick();
+    expect(t.srv.sent("session/prompt")).toEqual([]);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" });
+  });
+});
+
+describe("manage_task in a chat (T-326)", () => {
+  const task = (Action: string) => ({ toolCallId: `t-${Action}`, name: "manage_task", kind: "other", rawInput: { Action, TaskId: "x", Input: "y\n" } });
+  const ask = (f: ReturnType<typeof fakeAgy>, Action: string) => f.srv.request("session/request_permission", { sessionId: "s1", toolCall: task(Action), options: OPTIONS });
+
+  it("a look at its own commands is let through; typing into one is the user's to allow", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    for (const a of ["list", "status", "kill"]) expect(await ask(t, a)).toMatchObject({ result: { outcome: { optionId: "allow" } } });
+    expect(t.seen).toEqual([]);
+    expect(await ask(t, "send_input")).toMatchObject({ result: { outcome: { optionId: "allow" } } });
+    expect(t.seen).toMatchObject([{ kind: "other", name: "manage_task", args: { Action: "send_input", Input: "y\n" } }]);
+  });
+
+  it("refused: the turn ends and agy is closed, because the command waits for ever; the next message opens the conversation again", async () => {
+    const t = await open(fakeAgy(), {}, async () => ({ action: "deny", reason: "no" }));
+    t.srv.handlers.set("session/cancel", () => t.finish("s1", { stopReason: "cancelled" }));
+    await t.h.send({ text: "go" });
+    expect(await ask(t, "send_input")).toMatchObject({ result: { outcome: { optionId: "deny" } } });
+    await tick(30);
+    expect(t.events.filter((e) => e.type === "turn.end")).toMatchObject([{ stop: "interrupted" }]);
+    expect(t.events.filter((e) => e.type === "error")).toEqual([]);
+    expect(t.srv.killed).toBe(true);
+    expect(t.h.exited!()).toEqual({ resume: { backendSessionId: "s1", fork: false } });
+  });
+
+  it("typing that was not asked for (a hook that failed) stops agy", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    t.update("s1", { sessionUpdate: "tool_call_update", ...task("status"), status: "completed" });
+    await tick();
+    expect(t.backend.blocked).toBeUndefined();
+    t.update("s1", { sessionUpdate: "tool_call_update", ...task("send_input"), status: "completed" });
+    await tick();
+    expect(t.backend.blocked).toMatch(/manage_task without asking/);
+  });
+});
+
+describe("a turn agy could not finish, in a chat (T-326)", () => {
+  const say = (t: { update: (id: string, u: Msg) => void }, text: string) => t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+
+  it("is an error with its reason, not an answer; what agy wrote before stays", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    for (const part of ["I read it.\n", "\n⚠ agent ", "executor error: Error 429, Message: ", "RESOURCE_EXHAUSTED"]) say(t, part);
+    await tick();
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    const shown = t.events.filter((e) => e.type === "text.delta").map((e) => (e.type === "text.delta" ? e.text : "")).join("");
+    expect(shown.trimEnd()).toBe("I read it.");
+    expect(t.events.filter((e) => e.type !== "text.delta" && e.type !== "ready")).toMatchObject([{ type: "message" }, { type: "error", code: "quota_exhausted" }, { type: "turn.end", stop: "quota" }]);
+  });
+
+  it("signed out: says how to sign in", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    say(t, "⚠ agent executor error: Error 401, Message: UNAUTHENTICATED");
+    await tick();
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.slice(-2)).toMatchObject([{ type: "error", code: "auth_required", message: expect.stringContaining("agy") as string }, { type: "turn.end", stop: "error" }]);
+  });
+
+  it("an answer that only looks like one at first is shown whole", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    for (const part of ["⚠", " agent", " beware"]) say(t, part);
+    await tick();
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    expect(t.events.filter((e) => e.type === "text.delta").map((e) => (e.type === "text.delta" ? e.text : "")).join("")).toBe("⚠ agent beware");
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+  });
+});
+
 describe("an away job (T-280.5)", () => {
   const OURS = ["plan", "usage"];
   async function away(decide?: (c: ToolCall) => Promise<Decision>, offers = OURS) {
