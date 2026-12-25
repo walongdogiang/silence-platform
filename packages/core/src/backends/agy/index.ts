@@ -19,6 +19,7 @@ import { CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
+import { type AgyFailure, failureOf, splitFailure } from "./failure.js";
 import { DENIED_PROMPT_HEAD, toAgyHistory } from "./history.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "./coreToolPipe.js";
 import { isOwnFile } from "./ownFiles.js";
@@ -28,7 +29,22 @@ import { breaksStrict, callFiles, callOutput, coreToolOf, hasReservedName, isUnt
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
 
+/**
+ * An away job (T-280.5): agy runs in the sandbox, whose folders this process never opens. So `dataDir` is only text for agy, and
+ * what the adapter does with files there (`strict`, its test, agy's log, agy's own files) is up to `jobs/agy.ts`.
+ */
+export interface AgyAway {
+  /** More arguments of `agy acp`: the agent it has to run. */
+  args: string[];
+  /**
+   * The commands agy offers, which tell its agents apart: asked before the first prompt and whenever they change. A reason = it is
+   * not the agent it should be, and nothing goes on.
+   */
+  offers(commands: string[]): string | undefined;
+}
+
 export interface AgyBackendOptions {
+  away?: AgyAway;
   /** Injected in tests (fake ACP server); defaults to spawning `agy`. */
   spawnFn?: AgySpawnFn;
   env?: NodeJS.ProcessEnv;
@@ -85,6 +101,10 @@ const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with
  * per user turn (Claude and Codex get the reason as the tool result).
  */
 export const MAX_DENIED_CONTINUES = 3;
+/** The same for an away job, where nobody can say "go on". */
+const AWAY_DENIED_CONTINUES = 10;
+/** agy says what it offers right after it opened a conversation. */
+const OFFERS_MS = 15_000;
 
 /** What agy should do about its refused calls: a file that changed is read and asked about again (T-274), the rest is left alone. */
 const deniedAdvice = (denied: ReadonlyArray<{ retry?: true }>) =>
@@ -196,8 +216,13 @@ export class AgyBackend implements Backend {
     return this.opts.dataDir ?? path.join(coreDataDir(this.opts.env ?? process.env), "agy");
   }
 
+  get away(): AgyAway | undefined {
+    return this.opts.away;
+  }
+
   spawnAgy(cwd: string): RpcProcess {
     const dir = this.dir();
+    if (this.opts.away) return this.opts.spawnFn!(["acp", "--gemini-dir", dir, ...this.opts.away.args], {}, cwd);
     try {
       return (this.opts.spawnFn ?? defaultSpawn)(["acp", "--gemini-dir", dir], agyAccountEnv(dir, this.opts.env ?? process.env), cwd);
     } catch (e) {
@@ -262,7 +287,7 @@ export class AgyBackend implements Backend {
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
     if (this.blockedReason) throw new Error(this.blockedReason);
-    ensureStrictSettings(this.dir());
+    if (!this.opts.away) ensureStrictSettings(this.dir());
     const s = new AgySession(this, start, hooks);
     await s.open();
     return s;
@@ -367,7 +392,10 @@ class AgySession implements SessionHandle {
   private failure = "";
   /** Google has no capacity (`retryLog.ts`): agy was told to stop, the turn ends with this once it answers. */
   private capacity = "";
-  private readonly retries: RetryWatch;
+  private readonly retries: RetryWatch | undefined;
+  /** Away: agy said what it offers (`AgyAway.offers`); why it may not go on, when it may not. */
+  private offered!: (reason: string | undefined) => void;
+  private readonly offers = new Promise<string | undefined>((r) => (this.offered = r));
   private retryPoll: NodeJS.Timeout | undefined;
   /** agy did something since the log was last looked at / since the turn began. */
   private active = false;
@@ -391,7 +419,7 @@ class AgySession implements SessionHandle {
   ) {
     this.dir = backend.dir();
     const proc = backend.spawnAgy(start.cwd);
-    this.retries = new RetryWatch(this.dir, (proc as { pid?: number }).pid);
+    this.retries = backend.away ? undefined : new RetryWatch(this.dir, (proc as { pid?: number }).pid);
     this.rpc = new RpcPeer(
       proc,
       {
@@ -417,7 +445,7 @@ class AgySession implements SessionHandle {
       throw new Error(`agy could not start: ${msg}`);
     }
     try {
-      if (!strictPassed(this.dir, version)) await this.backend.checkStrict(version);
+      if (!this.backend.away && !strictPassed(this.dir, version)) await this.backend.checkStrict(version);
       const common = { cwd: s.cwd, mcpServers: await this.coreServers() };
       let res: Record<string, unknown> | undefined;
       if (s.resume) {
@@ -438,6 +466,12 @@ class AgySession implements SessionHandle {
       for (const id of ["model", "thought_level"]) {
         const v = configOption(res, id)?.currentValue;
         if (typeof v === "string") this.config.set(id, v);
+      }
+      if (this.backend.away) {
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<string>((r) => (timer = setTimeout(() => r("agy did not say which commands it offers"), OFFERS_MS)));
+        const reason = await Promise.race([this.offers, late]).finally(() => clearTimeout(timer));
+        if (reason) throw new Error(reason);
       }
       if (s.model || s.effort) await this.setModel(s.model, s.effort);
     } catch (e) {
@@ -506,7 +540,11 @@ class AgySession implements SessionHandle {
       this.denied.push({ text: `${call.name}: ${RESERVED_NAME_REASON}` });
       return selectOption(options, "reject_once");
     }
-    if (isOwnFile(t, { dir: this.dir, conversation: this.sessionId, ...(this.core ? { core: this.core } : {}) })) call.ownFile = true;
+    const { away } = this.backend;
+    // agy 1.6.0 has no such argument. Should it come back, the command does not start in the job's folder.
+    const at = t.rawInput?.Cwd ?? t.rawInput?.cwd;
+    if (away && typeof at === "string" && at) Object.assign(call, { cwd: at, root: this.start.cwd });
+    if (!away && isOwnFile(t, { dir: this.dir, conversation: this.sessionId, ...(this.core ? { core: this.core } : {}) })) call.ownFile = true;
     const gen = this.promptGen;
     const d = await this.decide(call);
     // An approval that comes after its prompt ended or was stopped runs nothing (T-283): agy 1.6.0 drops the call by
@@ -544,6 +582,15 @@ class AgySession implements SessionHandle {
 
   private onNotify(method: string, p: Record<string, unknown>): void {
     if (method !== "session/update") return;
+    const { away } = this.backend;
+    const said = p.update as { sessionUpdate?: unknown; availableCommands?: unknown } | undefined;
+    if (away && said?.sessionUpdate === "available_commands_update") {
+      // Whatever the id: it can come before the answer that names the conversation, and while an old one is loaded.
+      const reason = away.offers((Array.isArray(said.availableCommands) ? said.availableCommands : []).map((c: { name?: unknown }) => str(c?.name)));
+      this.offered(reason);
+      if (reason && this.sessionId && !this.closed) this.broken(reason);
+      return;
+    }
     if (str(p.sessionId) !== this.sessionId || this.loading) return;
     const u = (p.update ?? {}) as Record<string, unknown> & AcpToolCall;
     if (/^(agent_|tool_call)/.test(str(u.sessionUpdate))) this.active = this.worked = true;
@@ -583,13 +630,18 @@ class AgySession implements SessionHandle {
       this.ended.add(id);
       const files = callFiles(t);
       this.emit({ type: "tool.end", callId: id, ok: t.status === "completed", output: callOutput(t), ...(files ? { files } : {}), untrusted: isUntrusted(t, this.core) });
-      if (breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
+      // In an away job agy has only tools that ask, all of them. A look at its own commands runs nothing, should the guard have been late.
+      const look = t.name === "manage_task" && ["list", "status", "kill"].includes(str(t.rawInput?.Action));
+      if (this.backend.away ? t.status === "completed" && !this.asked.has(id) && !look : breaksStrict(t, this.asked.has(id), this.dir)) this.strictBroken(t);
     }
   }
 
   /** agy ran a file/command call without asking: stop the turn, block agy, report. */
   private strictBroken(t: AcpToolCall): void {
-    const reason = `agy ran ${str(t.name) || str(t.kind)} without asking permission (toolPermission "strict" is not applied); 5ilence will not use agy until it restarts.`;
+    this.broken(`agy ran ${str(t.name) || str(t.kind)} without asking permission${this.backend.away ? "" : ' (toolPermission "strict" is not applied); 5ilence will not use agy until it restarts.'}`);
+  }
+
+  private broken(reason: string): void {
     this.backend.block(reason);
     this.failure = reason;
     this.emit({ type: "error", code: "unsupported", message: reason, retryable: false });
@@ -618,8 +670,9 @@ class AgySession implements SessionHandle {
       (e: unknown) => {
         if (!this.running) return;
         const message = errMsg(e);
+        if (this.backend.away && !this.closed) return this.gaveUp(failureOf(message));
         const code = this.closed ? "backend_crashed" : this.capacity ? "overloaded" : errorCode(message);
-        this.emit({ type: "error", code, message: code === "auth_required" ? agyLoginHint(this.dir) : this.capacity || this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
+        this.emit({ type: "error", code, message: code === "auth_required" && !this.backend.away ? agyLoginHint(this.dir) : this.capacity || this.failure || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
         this.endTurn(code === "quota_exhausted" ? "quota" : "error");
       },
     );
@@ -627,10 +680,14 @@ class AgySession implements SessionHandle {
 
   private onPromptDone(res: Record<string, unknown> | undefined): void {
     if (!this.running) return;
+    // Before the reasons of refused calls go out: they would only meet the same limit.
+    const { text, failure } = this.backend.away && !this.interrupting ? splitFailure(this.text) : { text: this.text, failure: undefined };
+    this.text = text;
     this.flushMessage();
     this.usage = addUsage(this.usage, res?.usage);
+    if (failure) return this.gaveUp(failure);
     const reason = str(res?.stopReason);
-    if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < MAX_DENIED_CONTINUES) {
+    if (reason === "end_turn" && this.denied.length && !this.interrupting && this.continues < (this.backend.away ? AWAY_DENIED_CONTINUES : MAX_DENIED_CONTINUES)) {
       this.continues++;
       this.prompt(
         `${DENIED_PROMPT_HEAD}\n${this.denied.map((d) => `- ${d.text}`).join("\n")}\n\n${deniedAdvice(this.denied)}`,
@@ -645,6 +702,12 @@ class AgySession implements SessionHandle {
     this.endTurn(stopOf(reason, this.interrupting), reason);
   }
 
+  /** An away job: agy could not go on, for a reason of its API. */
+  private gaveUp(f: AgyFailure): void {
+    this.emit({ type: "error", code: f.code, message: f.message, retryable: f.outage !== undefined });
+    this.endTurn(f.code === "quota_exhausted" ? "quota" : "error", undefined, f.outage);
+  }
+
   /**
    * agy retries a call Google has no capacity for in silence, a minute apart. Before it did anything in this
    * turn, stop at the second refusal; once it has work under way, give it two more tries.
@@ -652,13 +715,15 @@ class AgySession implements SessionHandle {
   private watchRetries(): void {
     clearInterval(this.retryPoll);
     this.active = this.worked = false;
-    this.retries.mark();
+    const { retries } = this;
+    if (!retries) return;
+    retries.mark();
     this.retryPoll = setInterval(() => {
       if (this.active) {
         this.active = false;
-        return this.retries.mark();
+        return retries.mark();
       }
-      const full = this.capacity || this.interrupting ? undefined : noCapacity(this.retries.last(), this.worked ? 4 : 2);
+      const full = this.capacity || this.interrupting ? undefined : noCapacity(retries.last(), this.worked ? 4 : 2);
       if (!full) return;
       this.capacity = full;
       this.rpc.notify("session/cancel", { sessionId: this.sessionId });
@@ -666,14 +731,14 @@ class AgySession implements SessionHandle {
     this.retryPoll.unref?.();
   }
 
-  private endTurn(stop: StopReason, backendStop?: string): void {
+  private endTurn(stop: StopReason, backendStop?: string, outage?: AgyFailure["outage"]): void {
     if (!this.running) return;
     this.running = false;
     this.promptGen++;
     this.interrupting = false;
     clearInterval(this.retryPoll);
     this.pipe?.clear();
-    this.emit({ type: "turn.end", stop, ...(backendStop ? { backendStop } : {}), durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0 });
+    this.emit({ type: "turn.end", stop, ...(backendStop ? { backendStop } : {}), durationMs: this.turnStartedAt ? Date.now() - this.turnStartedAt : 0, ...(outage ? { outage } : {}) });
   }
 
   private onExit(reason: string): void {

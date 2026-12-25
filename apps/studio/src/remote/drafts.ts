@@ -1,4 +1,6 @@
 // What the user typed for away jobs (T-280.7), kept on this phone until it was sent: iPhone ends an app in the background.
+import type { JobCli } from "../renderer/types";
+
 const PREFIX = "silence.remote.draft.";
 /** An order whose answer never came is sent again without asking only for this long, and only while the page lives. */
 export const RESEND_MS = 2 * 60_000;
@@ -7,7 +9,7 @@ export interface JobDraft {
   goal: string;
   criteria: string[];
   /** Not there: Claude. */
-  cli?: "codex";
+  cli?: Exclude<JobCli, "claude">;
   /** Not the model of the last job in this project. */
   defaultModel?: boolean;
   /** Sent with this id, and no answer came: sent again as it is, the core starts it once. Any change makes it another order. */
@@ -36,7 +38,7 @@ export function loadDraft(store: Store, project: string): JobDraft {
   const d = read(store, `job.${project}`) as Partial<JobDraft> | null;
   if (typeof d?.goal !== "string" || !Array.isArray(d.criteria) || !d.criteria.every((c) => typeof c === "string") || !d.criteria.length) return EMPTY_DRAFT;
   const sent = typeof d.sent?.id === "string" && typeof d.sent.at === "number" ? { sent: { id: d.sent.id, at: d.sent.at } } : {};
-  return { goal: d.goal, criteria: d.criteria, ...(d.cli === "codex" ? { cli: "codex" } : {}), ...(d.defaultModel === true ? { defaultModel: true } : {}), ...sent };
+  return { goal: d.goal, criteria: d.criteria, ...(d.cli === "codex" || d.cli === "agy" ? { cli: d.cli } : {}), ...(d.defaultModel === true ? { defaultModel: true } : {}), ...sent };
 }
 export const saveDraft = (store: Store, project: string, d: JobDraft): void => write(store, `job.${project}`, d);
 export const dropDraft = (store: Store, project: string): void => store.removeItem(`${PREFIX}job.${project}`);

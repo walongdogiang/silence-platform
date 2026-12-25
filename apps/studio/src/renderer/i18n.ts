@@ -645,7 +645,7 @@ const en = {
   "jobs.form.startingHint": "This can take a few minutes when files of an earlier job have to be saved first.",
   "jobs.form.startFailed": "The job did not start: {error}",
   "jobs.form.openRunning": "Show that job",
-  "jobs.fix.ai_signed_out": "Sign in there once: in the 5ilence repository, run node native/sandbox/trial/cli.mjs codex login",
+  "jobs.fix.ai_signed_out": "Sign in there once: in the 5ilence repository, run node native/sandbox/trial/cli.mjs {cli} login",
   "jobs.fix.sandbox_missing": "The sandbox is installed once per PC, with an administrator prompt.",
   "jobs.running.for": "started {time} ago",
   "jobs.running.recent": "Latest activity",

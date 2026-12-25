@@ -8,9 +8,9 @@ import type { JobCheckResult, JobCli, ModelInfo } from "../../types";
 import { EMPTY_DRAFT, errorText, type JobDraft, type JobsState } from "./useJobs";
 
 /** The core's sentence as one, plus what to do where it does not say it. */
-function problemText(p: { code: string; message: string }, t: T): string {
+function problemText(p: { code: string; message: string }, cli: JobCli, t: T): string {
   const s = `${p.message.charAt(0).toUpperCase()}${p.message.slice(1)}`;
-  return `${/[.!?)]$/.test(s) ? s : `${s}.`}${p.code === "sandbox_missing" || p.code === "ai_signed_out" ? ` ${t(`jobs.fix.${p.code}`)}` : ""}`;
+  return `${/[.!?)]$/.test(s) ? s : `${s}.`}${p.code === "sandbox_missing" || p.code === "ai_signed_out" ? ` ${t(`jobs.fix.${p.code}`, { cli })}` : ""}`;
 }
 
 /** Can a job with this AI start in this folder: asked when the form opens, when the window comes back, and again while another job ends. */
@@ -139,7 +139,7 @@ function Form(props: { workspace: string; wsName: string; state: JobsState; mode
                   <strong>{t("jobs.form.notReady")}</strong>
                   <ul>
                     {res.problems.map((p, i) => (
-                      <li key={i}>{problemText(p, t)}</li>
+                      <li key={i}>{problemText(p, d.cli, t)}</li>
                     ))}
                   </ul>
                   {res.job && state.jobs?.some((j) => j.id === res.job) ? (

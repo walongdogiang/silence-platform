@@ -61,7 +61,7 @@ export interface CoreOptions {
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
-  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "codexTalk" | "clock" | "github">>;
+  jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "codexTalk" | "agyTalk" | "clock" | "github">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
   sendPush?: PushOptions["send"];
 }
@@ -323,9 +323,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("job.projects", (_p, ctx) =>
     jobCall(ctx, async () => {
       const projects = await phone.projects();
-      const codex = (x: PhoneProject) => ((pick) => (Object.keys(pick).length ? { codex: pick } : {}))(pickFor(x, "codex"));
+      const others = (x: PhoneProject) => Object.fromEntries(JOB_CLIS.filter((cli) => cli !== "claude").map((cli) => [cli, pickFor(x, cli)] as const).filter(([, pick]) => Object.keys(pick).length));
       const twice = (name: string) => projects.filter((x) => x.name === name).length > 1;
-      return { projects: projects.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (${basename(dirname(x.root))}/${basename(x.root)})` : x.name, ...pickFor(x, "claude"), ...codex(x) })) };
+      return { projects: projects.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (${basename(dirname(x.root))}/${basename(x.root)})` : x.name, ...pickFor(x, "claude"), ...others(x) })) };
     }, true),
   );
   server.register("job.check", (p, ctx) =>

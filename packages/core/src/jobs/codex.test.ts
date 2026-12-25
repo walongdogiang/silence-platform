@@ -186,7 +186,7 @@ describe.concurrent("before a job with Codex", () => {
     expect(await jobs.check(w.root, "codex")).toMatchObject({ problems: [{ code: "sandbox_broken", message: expect.stringContaining("what?") as string }] });
 
     const none = world();
-    const bare = none.makeCodex([() => done()], { tools: { claude: null, codex: null, pnpm: null } });
+    const bare = none.makeCodex([() => done()], { tools: { claude: null, codex: null, agy: null, pnpm: null } });
     expect(await bare.jobs.check(none.root, "codex")).toMatchObject({ ready: false, problems: [{ code: "ai_missing" }] });
     expect(await refusal(bare.jobs.start(codexOrder(none.root)))).toEqual(["ai_missing"]);
     expect(runs(none), "nothing was tried").toEqual([]);

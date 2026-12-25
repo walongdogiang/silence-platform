@@ -17,8 +17,8 @@ const SENTENCES: Record<string, string> = {
   git_failed: "Git could not read the project on the computer.",
   config_unapproved: "The project's Claude configuration was not approved yet. Open a chat in this project in Studio and approve it.",
   config_changed: "The project's Claude configuration has uncommitted changes. Commit or undo them on the computer first.",
-  ai_missing: "Codex is not installed on the computer.",
-  ai_signed_out: "Codex is not signed in inside the sandbox on the computer. Sign in there first; Studio says how, on the page Away jobs.",
+  ai_missing: "{ai} is not installed on the computer.",
+  ai_signed_out: "{ai} is not signed in inside the sandbox on the computer. Sign in there first; Studio says how, on the page Away jobs.",
   verify_broken: "The project's check commands (verify.yaml) cannot be read.",
   work_kept: "Files of an earlier job are still in the sandbox. In Studio, open that job and take or drop them.",
   no_job: "This job is not there any more. It was discarded on the computer.",
@@ -55,13 +55,14 @@ const SENTENCES: Record<string, string> = {
   chats_off: "Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.",
 };
 
-export const problemText = (code: string): string => SENTENCES[code] ?? "Something is wrong on the computer. Studio shows more.";
+/** `ai`: the name of the AI the job would go to. */
+export const problemText = (code: string, ai = "The AI"): string => (SENTENCES[code] ?? "Something is wrong on the computer. Studio shows more.").replace("{ai}", ai);
 
 export const isLost = (e: unknown): boolean => e instanceof RpcError && e.code === LOST;
 
-export function errorText(e: unknown): string {
+export function errorText(e: unknown, ai?: string): string {
   if (isLost(e)) return "The connection to the computer was lost.";
   const code = e instanceof RpcError ? e.reason : undefined;
   if (code === "invalid") return `The computer did not take this: ${(e as Error).message}.`;
-  return code ? problemText(code) : e instanceof Error ? e.message : String(e);
+  return code ? problemText(code, ai) : e instanceof Error ? e.message : String(e);
 }

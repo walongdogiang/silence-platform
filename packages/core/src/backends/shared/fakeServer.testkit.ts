@@ -65,6 +65,7 @@ export class FakeServer {
       }
       return;
     }
+    if (m.id === undefined && m.method) return void this.handlers.get(String(m.method))?.((m.params ?? {}) as Msg);
     if (m.id !== undefined && !m.method) {
       const w = this.waiting.get(m.id as number);
       if (w) {

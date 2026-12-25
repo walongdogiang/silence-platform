@@ -250,7 +250,7 @@ export type JobRecord = {
   reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; wait?: JobWait; paused?: true; refused: number;
 };
 /** The AIs an away job can be given to (T-280.5). */
-export type JobCli = "claude" | "codex";
+export type JobCli = "claude" | "codex" | "agy";
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; rescuing?: boolean; expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
 export type JobProblem = { code: string; message: string };

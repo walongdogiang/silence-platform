@@ -202,6 +202,13 @@ test("give a job to Codex: checked for that AI, and all sentences name it (T-280
   await expect(start).toBeDisabled();
   await shot("codex-signed-out");
   expect((await f.calls("job.check")).at(-1)).toEqual({ workspace: repo, cli: "codex" });
+  // The same for agy, with its own command to sign in.
+  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Antigravity is not signed in inside the sandbox, which has a sign-in of its own" }], uncommitted: 0, checks: "user" } });
+  await ai.selectOption("Antigravity");
+  await expect(page.getByText(/Antigravity is not signed in.*cli\.mjs agy login/)).toBeVisible();
+  expect((await f.calls("job.check")).at(-1)).toEqual({ workspace: repo, cli: "agy" });
+  await shot("agy-signed-out");
+  await ai.selectOption("Codex");
   await f.set({ check: READY, answers: { "job.start": "wait" } });
   await win.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(start).toBeEnabled();

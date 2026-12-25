@@ -60,6 +60,21 @@ Mặc định agy đọc và sửa file trong workspace **không hỏi** ([ADR 0
 - **Sự kiện:** `tool.start`/`tool.end` của công cụ lõi mang tên trung lập; `untrusted` không suy theo `kind` (lõi taint theo kết quả `run`, `SessionManager.tainting`).
 - Không khai cầu nối ở `listModels`, `history`, lệnh thử `strict` và phiên con của `delegate` (không có `coreTools`).
 
+## Việc vắng mặt (T-280.5)
+
+Trong sandbox, agy chạy qua cùng adapter với tuỳ chọn `away` (`AgyBackend`), mở bởi `packages/core/src/jobs/agy.ts`. Adapter khi đó không đụng file nào theo đường dẫn (thư mục agy thuộc về AI). Quyền: [permissions.md](../security/permissions.md) → **agy trong tường**.
+
+Đo trên agy 1.6.0 thật trong sandbox (2026-12-25):
+
+- **Repo được tin:** với agent mặc định, `.agents/hooks.json` và `.agents/plugins/*/hooks.json` chạy ở đầu phiên, trước và sau mỗi lần gọi model và công cụ, không có `session/request_permission`; máy chủ của `.agents/mcp_config.json` và plugin được khởi động. `.agents/settings.json`, `.gemini/`, `.claude/settings.json`, `.mcp.json` của repo không có tác dụng. `--include-default-customizations=false` không đổi gì. Chat thường mở agy cùng cách nên cũng vậy.
+- **Agent tự khai** (`agent.md`: `inheritCustomizations: false`, `inheritMcp: false`, `excludeDefaultComponents: true`, `tools: […]`; `--agent <tên>`): không thứ nào ở trên chạy, `AGENTS.md` cũng không được nạp. agy tự thêm `manage_task`. Hook `PreToolUse` trong `hooks: [hooks.json]` trả `{"decision":"ask"}` thì lời gọi thành `session/request_permission`; hook hỏng thì agy cho qua.
+- **Nạp lại giữa phiên:** `agent.md` bị sửa thì có hiệu lực ngay, `settings.json` thì không. `config/agents.json` chỉ tới thư mục agent ở nơi khác, xoá nó giữa phiên không sao.
+- **Tên agent:** không có thì agy dùng agent mặc định mà không báo; thấy được qua `available_commands_update` (agent của lõi: `plan`, `learn`, `usage`; mặc định thêm `goal`, `swarm`…). `session/load` giữ agent lúc hội thoại bắt đầu, dù `--agent` ghi tên khác hay repo có agent trùng tên, miễn file cũ còn đó.
+- **Làm tiếp:** chỉ cần `antigravity-cli/conversations/`. Hội thoại không có: `-32002` "Session not found" hoặc "looking up conversation".
+- **Lệnh nền:** lệnh thường còn chạy thì `session/prompt` chưa trả lời (lệnh chờ nhập thì mãi mãi); lệnh `IsDaemon` sống qua lượt, chết theo agy. Lõi ngắt lượt khi AI đã báo cáo mà lệnh còn giữ lượt 10 phút, hoặc im lặng 60 phút, rồi bảo AI xem lại.
+- **Lỗi API:** lượt hỏng vẫn kết thúc `end_turn`, lỗi chỉ nằm ở cuối câu trả lời: `⚠ agent executor error: … Error 429 …` (`backends/agy/failure.ts`). Mất mạng hay quá tải thì agy thử lại mãi trong im lặng, chỉ ghi `attempt N failed` vào nhật ký; khi agy im, lõi đọc nhật ký đó bằng một lệnh trong sandbox và cho việc chờ từ lần thứ tư.
+- **Chưa thấy thật:** hết hạn mức của tài khoản (dạng lỗi đo bằng API giả).
+
 ## Sự kiện
 
 | agy | `BackendEvent` |

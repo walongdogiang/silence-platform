@@ -2,7 +2,7 @@
 // sandbox installed and the AI signed in inside it; no Studio may be running a job.
 //   SILENCE_LIVE_JOB=1 pnpm exec vitest run job.live                 (packages/core, ~10 minutes)
 //   SILENCE_LIVE_JOB=small|repo|cut|outage|ask                            only one of them
-//   SILENCE_LIVE_CLI=codex                                                with Codex (its default model, low effort; T-280.5): signed in in the sandbox, too
+//   SILENCE_LIVE_CLI=codex|agy                                            with Codex or agy (its default model, low effort; T-280.5): signed in in the sandbox, too
 // `repo` works on a copy of this repository with its own CLAUDE.md, hooks and the user's ~/.silence checks: rules that
 // tell the AI to wait for an approval must not stop an away job. `cut` (T-280.4, ~2 minutes with Haiku) loses its core in the
 // middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. `ask` (T-280.6, ~2 minutes with Haiku) asks, 5ilence is closed, and the answer goes on. Times and refused commands go to `<temp>/job-live-*.json`.
@@ -21,9 +21,9 @@ import { Jobs, type StartJob } from "./runner.js";
 import { findGitDir, findSandboxExe, Sandbox, sandboxRoot } from "./sandbox.js";
 
 const live = process.env.SILENCE_LIVE_JOB ?? "";
-const codex = process.env.SILENCE_LIVE_CLI === "codex";
-/** Whom the jobs go to: Codex takes its default model. */
-const to = (model: string): Pick<StartJob, "cli" | "model" | "effort"> => (codex ? { cli: "codex", effort: "low" } : { model });
+const other = (["codex", "agy"] as const).find((c) => c === process.env.SILENCE_LIVE_CLI);
+/** Whom the jobs go to: Codex and agy take their default model. */
+const to = (model: string): Pick<StartJob, "cli" | "model" | "effort"> => (other ? { cli: other, effort: "low" } : { model });
 const base = live ? mkdtempSync(path.join(os.tmpdir(), "job-live-")) : "";
 
 async function job(name: string, home: string, order: StartJob) {
