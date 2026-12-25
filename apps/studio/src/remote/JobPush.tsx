@@ -2,12 +2,14 @@
 // The order and the words are Studio's (`renderer/components/jobs/JobPushDialog.tsx`). The core looks again before it pushes
 // and refuses what the user has to see in Studio first. The push goes on in the core when this page is gone, so what became
 // of it is read from the job, not only from the answer.
+import { Delete } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TokenLine } from "../renderer/components/CodeView";
 import { Said } from "../renderer/components/jobs/parts";
 import { DEFAULT_LANG, translator } from "../renderer/i18n";
 import type { JobPush as Pushed } from "../renderer/types";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
+import { LockIcon } from "./marks";
 import { errorText, isLost, problemText } from "./jobErrors";
 import type { PhoneJobGet, PhonePushPlan } from "./jobTypes";
 
@@ -176,7 +178,6 @@ export function JobPush({ client, conn, got, reload }: { client: RemoteClient; c
               </p>
             )}
             <div className="actions">
-              <button onClick={close}>{t(plan ? "common.close" : "common.cancel")}</button>
               <button
                 disabled={off || step === "looking"}
                 onClick={() => {
@@ -186,6 +187,7 @@ export function JobPush({ client, conn, got, reload }: { client: RemoteClient; c
               >
                 {t("jobs.push.again")}
               </button>
+              <button onClick={close}>{t(plan ? "common.close" : "common.cancel")}</button>
             </div>
           </>
         )}
@@ -214,8 +216,8 @@ export function JobPush({ client, conn, got, reload }: { client: RemoteClient; c
         <p className="note">This project may not be used from the phone. To push from here, allow it in Studio: Settings, Phone.</p>
       ) : (
         <div className="actions">
-          <button disabled={off} onClick={() => void look()}>
-            {unknown ? "Look again" : t("jobs.push")}
+          <button className="primary" disabled={off} onClick={() => void look()}>
+            <LockIcon /> {unknown ? "Look again" : t("jobs.push")}
           </button>
         </div>
       )}
@@ -238,15 +240,30 @@ function Pin({ off, pushed, onCancel, onSend, children }: { off: boolean; pushed
     >
       <label className="field">
         <span>PIN from Studio</span>
-        <input className="pin" type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={PIN_MAX} value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))} />
+        <input className="pin" type="text" inputMode="none" pattern="[0-9]*" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={PIN_MAX} value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))} />
       </label>
+      <div className="pad">
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map((k) =>
+          k === "" ? (
+            <span key={k} />
+          ) : k === "del" ? (
+            <button key={k} type="button" className="icon" aria-label="Delete a digit" onClick={() => setPin((p) => p.slice(0, -1))}>
+              <Delete size={26} strokeWidth={1.7} aria-hidden />
+            </button>
+          ) : (
+            <button key={k} type="button" className="key" onClick={() => setPin((p) => (p + k).slice(0, PIN_MAX))}>
+              {k}
+            </button>
+          ),
+        )}
+      </div>
       {children}
       <div className="actions">
-        <button type="button" onClick={onCancel}>
-          {t("common.cancel")}
-        </button>
         <button type="submit" className="primary" disabled={!ready}>
           {t(pushed ? "jobs.push.doPr" : "jobs.push.do")}
+        </button>
+        <button type="button" onClick={onCancel}>
+          {t("common.cancel")}
         </button>
       </div>
     </form>

@@ -1,6 +1,6 @@
 // Away jobs on the phone: look at them and stop one (T-280.10), answer the AI, let a paused one go on or end it (T-280.7; to
 // give one: `JobForm.tsx`; its result to GitHub: `JobPush.tsx`). Taking a result happens in Studio. The sentences and the order of the result are Studio's (`renderer/jobs.ts`, `JobDetail.tsx`).
-import { Plus } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiffTable, TokenLine } from "../renderer/components/CodeView";
 import { JobStatus, Said } from "../renderer/components/jobs/parts";
@@ -12,11 +12,11 @@ import type { ConnState, RemoteClient } from "./client";
 import { dropAnswer, loadAnswer, saveAnswer } from "./drafts";
 import { errorText, isLost } from "./jobErrors";
 import { JobPush } from "./JobPush";
+import { BadIcon, LookIcon, OkIcon } from "./marks";
 import type { PhoneJob, PhoneJobDiff, PhoneJobGet, PhoneJobSummary } from "./jobTypes";
 
 const t = translator(DEFAULT_LANG);
 const POLL_MS = 5000;
-const SHOWN = 20;
 const RECENT = 6;
 const ROWS = 300;
 /** Less work time than this is worth a word before the user answers. */
@@ -66,38 +66,11 @@ export const listJobs = async (client: RemoteClient): Promise<PhoneJobSummary[]>
 export const lastEnded = (jobs: PhoneJobSummary[]): PhoneJobSummary | undefined =>
   jobs.filter((j) => j.state !== "running").reduce<PhoneJobSummary | undefined>((a, b) => (!a || (b.ended_at ?? "") > (a.ended_at ?? "") ? b : a), undefined);
 
-export function JobList({ client, conn, onOpen, onNew }: { client: RemoteClient; conn: ConnState; onOpen: (id: string) => void; onNew: () => void }) {
-  const load = useCallback(() => listJobs(client), [client]);
-  const { data, error } = usePoll(load, conn === "open", () => true);
-  return (
-    <>
-      <div className="head">
-        <h2>Away jobs</h2>
-        <button className="plain" onClick={onNew}>
-          <Plus size={16} aria-hidden /> {t("jobs.new")}
-        </button>
-      </div>
-      {error && conn === "open" && <p className="err">{t("jobs.loadFailed", { error })}</p>}
-      {!data ? error ? null : <p className="muted">Loading jobs…</p> : data.length === 0 ? <p className="muted">No jobs yet. An away job runs in the sandbox on your computer while you do something else.</p> : null}
-      {data?.slice(0, SHOWN).map((j) => (
-        <button key={j.id} className="chat-row job-row" onClick={() => onOpen(j.id)}>
-          <span className="title">
-            <Said text={j.title} />
-          </span>
-          <span className="sub">
-            <JobStatus job={j} /> · {j.project} · {jobAi(j)} · {longTime(jobTime(j, Date.now()))}
-          </span>
-        </button>
-      ))}
-    </>
-  );
-}
-
 export function JobScreen({ client, conn, id }: { client: RemoteClient; conn: ConnState; id: string }) {
   const load = useCallback(() => client.call<PhoneJobGet>("job.get", { id }), [client, id]);
   const { data, error, reload } = usePoll(load, conn === "open", (g) => g.job.state === "running" || g.job.in_sandbox === true || g.pushing === true);
   return (
-    <main className="list job">
+    <main className="page job">
       {error && conn === "open" && (
         <p className="err" role="alert">
           {t("jobs.loadFailed", { error })} <button onClick={reload}>{t("jobs.retry")}</button>
@@ -177,18 +150,18 @@ function Stop({ client, conn, id, reload, finish, off, children }: { client: Rem
           <h3>{t(`${w}.title`)}</h3>
           <p>{t(`${w}.body`)}</p>
           <div className="actions">
-            <button onClick={() => setStep("")}>Cancel</button>
-            <button className="stop" disabled={conn !== "open"} onClick={() => void stop()}>
+            <button className="danger" disabled={conn !== "open"} onClick={() => void stop()}>
               {t(`${w}.do`)}
             </button>
+            <button onClick={() => setStep("")}>Cancel</button>
           </div>
         </section>
       ) : (
         <div className="actions">
-          <button className="stop" disabled={off || step === "stopping" || conn !== "open"} onClick={() => setStep("sure")}>
+          {children}
+          <button className="danger" disabled={off || step === "stopping" || conn !== "open"} onClick={() => setStep("sure")}>
             {finish ? t(off || step === "stopping" ? "jobs.finish.doing" : "jobs.finish") : t(step === "stopping" ? "jobs.running.stopping" : "jobs.running.stop")}
           </button>
-          {children}
         </div>
       )}
       {error && <p className="err" role="alert">{error}</p>}
@@ -293,11 +266,15 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
       <Checks job={job} />
       {result && (
         <>
-          <h3>{t("jobs.files", { n: result.total })}</h3>
+          <details className="edits">
+            <summary>
+              Edited {result.total === 1 ? "1 file" : `${result.total} files`} <Sum files={result.files} /> <ChevronRight size={16} aria-hidden />
+            </summary>
           {result.files.map((f, i) => (
             <File key={i} client={client} id={job.id} index={i} file={f} why={watch.find((w) => w.path === f.path)?.why} />
           ))}
           {result.total > result.files.length && <p className="muted">{result.total - result.files.length} more files: see them on the computer.</p>}
+          </details>
         </>
       )}
       <Fold title={t("jobs.goal")}>
@@ -314,6 +291,13 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
   );
 }
 
+/** `+128 −14`, of all the files. */
+const Sum = ({ files }: { files: JobFileChange[] }) => (
+  <>
+    <span className="add">+{files.reduce((n, f) => n + f.added, 0)}</span> <span className="del">−{files.reduce((n, f) => n + f.removed, 0)}</span>
+  </>
+);
+
 const Fold = (props: { title: string; children: ReactNode }) => (
   <details className="fold">
     <summary>{props.title}</summary>
@@ -328,7 +312,7 @@ const Criteria = ({ criteria }: { criteria: JobCriterion[] }) => (
       {criteria.map((c, i) => (
         <li key={i} className={c.met ? "ok" : ""}>
           <span className="mark" role="img" aria-label={t(c.met ? "jobs.met" : "jobs.notMet")}>
-            {c.met ? "✓" : "○"}
+            {c.met ? <OkIcon /> : <span className="dot-stopped" />}
           </span>
           <div>
             <Said text={c.text} />
@@ -352,7 +336,7 @@ function Checks({ job }: { job: PhoneJob }) {
         {checks?.results.map((c, i) => (
           <li key={i} className={c.ok ? "ok" : "bad"}>
             <span className="mark" role="img" aria-label={c.ok ? "Passed" : "Failed"}>
-              {c.ok ? "✓" : "✗"}
+              {c.ok ? <OkIcon /> : <BadIcon />}
             </span>
             <div>
               <code>
@@ -389,7 +373,9 @@ const Names = ({ title, names }: { title: string; names: string[] }) => (
 function Watch({ files }: { files: JobWatchFile[] }) {
   return (
     <section className="card warn" aria-label={t("jobs.watch.title")}>
-      <h3>{t("jobs.watch.title")}</h3>
+      <h3>
+        <LookIcon /> {t("jobs.watch.title")}
+      </h3>
       <dl>
         {(["runs", "link", "packages", "tests", "check_config"] as const).map((why) => {
           const of = files.filter((f) => f.why === why);

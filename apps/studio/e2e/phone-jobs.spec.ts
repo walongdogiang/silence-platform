@@ -56,7 +56,7 @@ test("a finished job of the real core: list, result, and nothing that belongs on
 
     const { page, calls } = await phone(studio);
     const row = page.getByRole("button", { name: /Use the new key/ });
-    await expect(row).toContainText("Done · shop · Claude · 1h 12m");
+    await expect(row).toContainText(/Background · Done · /);
     await camera(page, info)("home");
     await row.click();
     await expect(page.getByText("Done. The checks passed.")).toBeVisible();
@@ -64,9 +64,10 @@ test("a finished job of the real core: list, result, and nothing that belongs on
     await expect(page.getByText('Sign in with "password": [REDACTED]')).toBeVisible();
     for (const no of [secret, "me@example.com", "C:\\Users"]) await expect(page.locator("body")).not.toContainText(no);
     // Its sandbox is off here, so the real core refuses the changes: the page says so.
+    await page.getByText("Edited 1 file").click();
     await page.getByRole("button", { name: /export\.ts/ }).click();
     await expect(page.getByText(/The changes could not be read: The sandbox is not installed/)).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(row).toBeVisible();
     expect(calls.map((c) => c.method)).not.toContain("job.discard");
     await rpc(win, "remote.set", { enabled: false });
@@ -101,6 +102,8 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
     expect(calls.filter((c) => c.method === "job.stop").map((c) => c.params)).toEqual([{ id: "20261223-0800-aaaa" }]);
     await expect(page.getByText("These ran before the AI's last changes.")).toBeVisible();
 
+    await expect(page.getByRole("button", { name: /export\.ts/ })).toBeHidden();
+    await page.getByText(/^Edited 3 files/).click();
     await page.getByRole("button", { name: /export\.ts/ }).click();
     await expect(page.locator(".diff-row.add")).toHaveCount(2);
     await expect(page.getByText("Something here looks like a password or key and is hidden.")).toBeVisible();
@@ -113,11 +116,11 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
     await shot("stopped-with-changes-dark");
     await page.emulateMedia({ colorScheme: "light" });
     // Nothing is wider than the phone.
-    expect(await page.evaluate(() => Array.from(document.querySelectorAll(".list *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length)).toBe(0);
+    expect(await page.evaluate(() => Array.from(document.querySelectorAll(".page *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length)).toBe(0);
 
     now = job({ state: "needs_you", reason: "question", detail: "Which separator should the file use?\nA comma or a semicolon?", checks: undefined });
     watch = [{ path: "scripts/seed.ps1", why: "runs" }];
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByRole("button", { name: /Add CSV export/ }).click();
     await expect(page.getByText("Which separator should the file use?")).toBeVisible();
     await expect(page.getByText(/choose Use as new job/)).toBeVisible();
@@ -126,7 +129,7 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
 
     // It waits for Claude's limit (T-280.4).
     watch = [];
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     now = job({ state: "running", step: "working", ended_at: undefined, checks: undefined, result: undefined });
     await page.getByRole("button", { name: /Add CSV export/ }).click();
     const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
@@ -141,7 +144,7 @@ test("a running job, stopping it, and results of every kind", async ({}, info) =
 
     now = job({ state: "failed", reason: "wall", detail: "network", checks: undefined, result: undefined, in_sandbox: true });
     watch = [];
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByRole("button", { name: /Add CSV export/ }).click();
     await expect(page.getByText("Its files are still in the sandbox.")).toBeVisible();
     await shot("failed");
@@ -161,7 +164,7 @@ test("a paused job: answer, go on, end, and what is in the way (T-280.7)", async
     });
     const shot = camera(page, info);
     const open = () => page.getByRole("button", { name: /Add CSV export/ }).click();
-    const back = () => page.getByRole("button", { name: "Back" }).click();
+    const back = () => page.getByRole("button", { name: "Back", exact: true }).click();
     const answer = page.getByLabel("Your answer");
     const send = page.getByRole("button", { name: "Answer and continue" });
     await open();
@@ -235,7 +238,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
       answers: { "job.list": { jobs: [] }, "job.projects": () => projects, "job.check": () => check, "job.start": () => start, "job.get": { job: now, events: [], watch: [], allowed: true } },
     });
     const shot = camera(page, info);
-    const wide = () => page.evaluate(() => Array.from(document.querySelectorAll(".list *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+    const wide = () => page.evaluate(() => Array.from(document.querySelectorAll(".page *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
     const orders = () => calls.filter((c) => c.method === "job.start").map((c) => c.params as unknown as PhoneJobStartParams);
     await shot("home-without-jobs");
     await page.getByRole("button", { name: "New job" }).click();
@@ -307,7 +310,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await page.getByRole("button", { name: "Send again" }).click();
     await expect(page.getByText("Getting ready").first()).toBeVisible();
     expect(orders().at(-1)).toEqual(before);
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
 
     // What is in the way, and what stays behind.
     check = { ready: false, problems: ["busy"], uncommitted: 0, checks: "repo", job: "20261223-0800-aaaa" };
@@ -317,7 +320,7 @@ test("give a job: the project, where it starts, a refusal, a cut connection, a d
     await shot("busy");
     await page.getByRole("button", { name: "Show that job" }).click();
     await expect(page.getByText("Add CSV export")).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     check = { ready: true, problems: [], uncommitted: 3, checks: "none", start: { title: "Try another layout", on_github: false } };
     await page.getByRole("button", { name: "New job" }).click();
     await page.getByRole("combobox", { name: /^Project/ }).selectOption({ index: 1 });
@@ -349,7 +352,7 @@ test("a result to GitHub: what goes there, the PIN, what is refused, and what be
         expect(await faintTexts(page), name).toEqual([]);
         await shot(`${name}-${colorScheme}`);
       }
-      expect(await page.evaluate(() => Array.from(document.querySelectorAll(".list *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length), name).toBe(0);
+      expect(await page.evaluate(() => Array.from(document.querySelectorAll(".page *")).filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length), name).toBe(0);
     };
     const card = page.getByRole("region", { name: "GitHub" });
     const button = (name: string) => card.getByRole("button", { name, exact: true });
@@ -357,7 +360,7 @@ test("a result to GitHub: what goes there, the PIN, what is refused, and what be
     const count = (method: string) => calls.filter((c) => c.method === method).length;
     const visit = async (get: Json) => {
       now = get;
-      if (await page.getByRole("button", { name: "Back" }).isVisible()) await page.getByRole("button", { name: "Back" }).click();
+      if (await page.getByRole("button", { name: "Back", exact: true }).isVisible()) await page.getByRole("button", { name: "Back", exact: true }).click();
       await page.getByRole("button", { name: /Add CSV export/ }).click();
       await expect(card).toBeVisible();
     };
@@ -371,7 +374,12 @@ test("a result to GitHub: what goes there, the PIN, what is refused, and what be
     await card.getByText("Text of the pull request").click();
     await expect(card.getByText("token: undefined is handled"), "word for word").toBeVisible();
     await expect(button("Push and open draft PR")).toBeDisabled();
-    expect(await pin.evaluate((e: HTMLInputElement) => [e.type, e.inputMode, e.autocomplete, getComputedStyle(e).getPropertyValue("-webkit-text-security")])).toEqual(["text", "numeric", "off", "disc"]);
+    expect(await pin.evaluate((e: HTMLInputElement) => [e.type, e.inputMode, e.autocomplete, getComputedStyle(e).getPropertyValue("-webkit-text-security")])).toEqual(["text", "none", "off", "disc"]);
+    // The keys of the page: the phone's own keyboard stays away.
+    for (const k of ["3", "0", "9"]) await card.getByRole("button", { name: k, exact: true }).click();
+    await card.getByRole("button", { name: "Delete a digit" }).click();
+    await expect(pin).toHaveValue("30");
+    await pin.fill("");
     await pin.pressSequentially("31a41-59");
     await expect(pin).toHaveValue("314159");
     await both("push-plan");
@@ -539,7 +547,7 @@ test("a result to GitHub: what goes there, the PIN, what is refused, and what be
     // Not over: nothing to push.
     now = at({}, {});
     (now.job as Json).in_sandbox = true;
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByRole("button", { name: /Add CSV export/ }).click();
     await expect(page.getByText("Its files are still in the sandbox.")).toBeVisible();
     await expect(card).toHaveCount(0);
@@ -587,6 +595,9 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
     });
     const shot = camera(page, info);
     const card = page.getByRole("region", { name: "Notices" });
+    const back = () => page.getByRole("button", { name: "Back", exact: true }).click();
+    // The home screen says that no notice comes, and leads to the settings.
+    await page.getByRole("button", { name: "Get a notice when something waits for you" }).click();
     await expect(card).toContainText("Get a notice when a job is done, needs you or failed.");
     await shot("notices-off");
     await card.getByRole("button", { name: "Turn on" }).click();
@@ -601,8 +612,8 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
     await card.getByRole("button", { name: "Send a test" }).click();
     await expect(card.getByRole("alert")).toContainText("BadJwtToken");
     const revisit = async () => {
-      await page.getByRole("button", { name: /Ended last/ }).click();
-      await page.getByRole("button", { name: "Back" }).click();
+      await back();
+      await page.getByRole("button", { name: "Settings" }).click();
     };
     // An error keeps the whole card on the next visit too.
     await revisit();
@@ -610,12 +621,15 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
     answers["push.test"] = { ok: true };
     await card.getByRole("button", { name: "Send a test" }).click();
     await expect(card.getByRole("alert")).toHaveCount(0);
-    // Then it is one line below the chats, with everything still in it.
+    // Then it is one line, with everything still in it.
     await revisit();
     await expect(card.locator("summary")).toHaveText("Notices about away jobsOn");
     await expect(card.getByText(/No notice can come while the computer is off or 5ilence is closed/)).toBeHidden();
-    expect(await page.evaluate(() => [...document.querySelectorAll(".list > *")].findIndex((e) => e.getAttribute("aria-label") === "Notices") > [...document.querySelectorAll(".list > *")].findIndex((e) => e.textContent === "Chats"))).toBe(true);
     await shot("notices-line");
+    await back();
+    await expect(page.getByRole("button", { name: /Still running/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Get a notice/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Settings" }).click();
     await card.locator("summary").click();
     await expect(card.getByText(/No notice can come while the computer is off or 5ilence is closed/)).toBeVisible();
     await expect(card.getByRole("button", { name: "Send a test" })).toBeVisible();
@@ -630,6 +644,7 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
 
     const visit = async (query: string, text: string, name: string) => {
       await page.goto(`http://127.0.0.1:${PORT}/?${query}`);
+      await page.getByRole("button", { name: "Settings" }).click();
       await expect(card).toContainText(text);
       await shot(name);
     };

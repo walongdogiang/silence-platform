@@ -41,7 +41,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
 - Link ghép `<địa chỉ>/#k=<token>`: app lưu token vào `localStorage` của origin đó rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`).
 - Không có token → màn **Pair**: dán cả link hoặc chỉ mã. iOS: app đã "Add to Home Screen" có kho lưu riêng với Safari, nên dán mã trong app là đường chính.
 - Token sai (vd Studio vừa tạo mã mới): WebSocket bị từ chối 2 lần liền trong khi trang vẫn tải được `manifest.webmanifest` → xoá token, về màn Pair với dòng "The computer refused the last code…". Lõi tắt (không tải được trang) thì chỉ thử lại.
-- **Unpair this phone…** nằm riêng ở cuối màn chính và hỏi lại một lần; xoá token khỏi điện thoại, làm được cả khi mất kết nối (mã trên máy vẫn dùng được tới khi tạo mã mới, thẻ hỏi lại nói rõ điều này). Bản nháp của việc vắng mặt xoá theo; mã bị từ chối thì bản nháp ở lại.
+- **Unpair this phone…** nằm ở cuối Settings của app và hỏi lại một lần; xoá token khỏi điện thoại, làm được cả khi mất kết nối (mã trên máy vẫn dùng được tới khi tạo mã mới, thẻ hỏi lại nói rõ điều này). Bản nháp của việc vắng mặt xoá theo; mã bị từ chối thì bản nháp ở lại.
 
 ## Điện thoại được làm gì (T-280.7)
 
@@ -52,19 +52,37 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 - **PIN for GitHub** (T-280.14): 6–12 chữ số, không nhận dãy một chữ số hay dãy liên tiếp. Chưa đặt thì điện thoại không đẩy được gì. Sai 5 lần thì khoá, hàng này nói rõ; đặt PIN mới là mở. Có PIN (kể cả đang khoá) thì có nút **Remove PIN…** (T-319), hỏi lại bằng `ConfirmDialog`: gỡ xong hàng về như chưa đặt, điện thoại chỉ mất việc đẩy lên GitHub, giao việc và nhắn tin giữ nguyên. Lúc gõ thì đọc được (đây là máy của user, gõ nhầm chỉ lộ ra trên điện thoại), lưu xong thì không xem lại được.
 - File hỏng: không dự án nào, không nhắn được, không PIN, không bị ghi đè. Settings nói rõ và có **Reset**; reset xong thì nhắn chat vẫn tắt, PIN phải đặt lại.
 
-## Danh sách chat
+## Giao diện (T-327.2)
 
-`session.list {external:false}`, bỏ chat lưu trữ; mỗi hàng có thư mục và giờ cập nhật. Tải lại khi nối, khi về màn chính, khi app hiện lại và khi bấm **Refresh** ở thanh trên (T-191).
+Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sáng: đen), nút phụ xám. Bản mẫu và lý do: `todo/tasks/T-327-phone-redesign/README.md`. Màu ở `styles.css`, icon ở `marks.tsx`.
 
-- **Chats**: chat đang mở trong lõi, bấm để vào.
-- **Not started in Studio (n)**: đóng sẵn, chỉ để xem. Client từ xa chỉ gắn vào chat đang mở trong lõi (T-014); chat của lần chạy trước chỉ mở lại khi user **gửi một tin** ở Studio, xem nó ở Studio là chưa đủ. Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm ("N more are not shown").
+- **Màu chỉ dùng khi có nghĩa**, và mỗi nghĩa còn có hình hoặc chỗ đứng riêng:
+  - Chấm bên trái dòng: vàng = chờ bạn · xám nhấp nháy = đang chạy · xanh lá = xong, chưa xem · đỏ = lỗi, chưa xem · vòng rỗng = đã dừng, chưa xem · không chấm = đã xem.
+  - Icon PR bên phải: xanh lá = đang mở · xám nét đứt = nháp · tím = đã gộp · đỏ = đã đóng; nhiều PR thì kèm số, icon theo PR còn mở, không có thì PR mới nhất.
+  - Trong thẻ: tròn vàng `!` = chờ duyệt, bong bóng vàng `?` = AI hỏi, tam giác vàng = nên xem.
+- **Nút khuyến nghị luôn ở đầu, bên trái**, kể cả trong hộp hỏi lại (khác Studio: Cancel trước). Vùng chạm tối thiểu 44px. Thẻ và nút không kéo hết chiều ngang.
+- **Sáng, tối** (`look.ts`): theo điện thoại tới khi user chọn trong Settings của app; lưu ở `localStorage` `silence.remote.look`. Thanh trên cùng (`theme-color`) đổi theo.
+- Lệnh trong thẻ hiện đủ, xuống dòng, không cắt: đoạn cuối có thể là đoạn nguy hiểm.
+
+## Trang chính (`Home.tsx`, logic `homeState.ts`)
+
+- **Needs you:** mỗi lúc một thẻ; `1/2` để sang thẻ kế. Gồm câu hỏi, thẻ quyền, plan của mọi chat đang mở (kể cả chat chưa mở trên điện thoại) và việc nền đang tạm dừng. Thẻ đang xem không bị đổi khi có thẻ mới.
+  - Câu hỏi đơn, một lựa chọn, tối đa 4 phương án: bấm là trả lời; phương án AI khuyên đứng đầu. Còn lại, hoặc bấm **Other…**: mở chat.
+  - Thẻ quyền và plan: chỉ xem, duyệt ở máy tính (T-327.4).
+- **Chats and jobs:** một danh sách cho chat đang mở trong lõi và tối đa 20 việc nền. Việc chờ hoặc đang chạy đứng trước, rồi theo giờ mới nhất. Chat đang chạy có nút **Stop** ngay trên dòng.
+- **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.
+- **Not started in Studio (n)**: đóng sẵn, chỉ để xem. Client từ xa chỉ gắn vào chat đang mở trong lõi (T-014); chat của lần chạy trước chỉ mở lại khi user **gửi một tin** ở Studio (T-327.5 sẽ mở được từ điện thoại). Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm.
 - Tên: tên chat → dòng đầu của tin đầu tiên (`first_message`, lõi che bí mật rồi cắt 40 ký tự; Codex và agy không tự đặt tên chat) → "Untitled chat".
+- **Ô ở đáy:** chữ gõ vào thành yêu cầu của một việc nền mới (tạo chat mới từ điện thoại: T-327.5). **Search** lọc theo tên, ở ngay trên điện thoại.
+- Hỏi lõi: `session.states` và `job.list` mỗi 5 giây khi đang hiện trên màn hình; `session.list` đọc mọi chat trên đĩa nên chỉ hỏi khi có chat đổi trạng thái, khi nối lại và khi app hiện lại.
+- Mất kết nối: chấm xám, "Offline", giờ thấy lần cuối; mọi nút gửi đi đều tắt, danh sách vẫn đọc được.
+- **Settings của app** (`Settings.tsx`, bánh răng): sáng/tối, thông báo, điện thoại được làm gì (chỉ xem; đổi trong Studio), Unpair.
 
 ## Việc vắng mặt (T-280.10, T-280.7)
 
-- Mục **Away jobs** ở đầu màn chính (tối đa 20 việc). Bấm vào: đang chạy thì có bước, thời gian, tiêu chí, hoạt động gần nhất, nút **Stop…** (hỏi lại một lần); xong thì kết quả theo đúng thứ tự của Studio ([jobs.md](jobs.md) → Kết quả), diff từng file, bấm mới tải, không tô màu. Diff không khớp số dòng thì nói không hiện được, như Studio.
+- Nằm chung danh sách với chat ở trang chính, dòng ghi **Background · …** (chữ "việc nền" trên điện thoại = việc vắng mặt). Bấm vào: đang chạy thì có bước, thời gian, tiêu chí, hoạt động gần nhất, nút **Stop…** (hỏi lại một lần); xong thì kết quả theo đúng thứ tự của Studio ([jobs.md](jobs.md) → Kết quả), các file nằm trong một dòng `Edited 3 files +128 −14` mở ra mới thấy, diff từng file bấm mới tải, không tô màu. Diff không khớp số dòng thì nói không hiện được, như Studio.
 - App hỏi lại `job.list`, `job.get` mỗi 5 giây khi đang hiện trên màn hình; lõi không đẩy `job.changed` cho điện thoại.
-- **Giao việc** (`JobForm.tsx`, nút **New job**): dự án → AI (Claude mặc định, Codex hoặc Antigravity, T-280.5) → tình trạng của AI đó → Goal, 1–5 tiêu chí. Vì user không thấy máy tính, tình trạng nói việc sẽ bắt đầu từ nhánh và commit nào, commit đó đã ở GitHub chưa (theo lần fetch cuối, chỉ là gợi ý), bao nhiêu file chưa commit ở lại. Bận vì việc khác thì có **Show that job**, hỏi lại mỗi 5 giây.
+- **Giao việc** (`JobForm.tsx`, ô ở đáy trang chính hoặc nút gửi của nó, **New job**): dự án → AI (Claude mặc định, Codex hoặc Antigravity, T-280.5) → tình trạng của AI đó → Goal, 1–5 tiêu chí. Vì user không thấy máy tính, tình trạng nói việc sẽ bắt đầu từ nhánh và commit nào, commit đó đã ở GitHub chưa (theo lần fetch cuối, chỉ là gợi ý), bao nhiêu file chưa commit ở lại. Bận vì việc khác thì có **Show that job**, hỏi lại mỗi 5 giây.
   - **Model và effort** theo việc gần nhất của dự án đó với cùng AI; bỏ dấu tích thì dùng mặc định của AI. Đổi sang model khác thì giao một việc ở Studio trước.
   - **Mất kết nối giữa lúc giao:** app tự gửi lại đúng yêu cầu đó khi có mạng lại, trong 2 phút và khi trang chưa tải lại. Ngoài ra thì hiện "This may not have been sent" và **Send again**. Mỗi yêu cầu có mã (`request_id`), lõi không chạy nó hai lần; sửa chữ nào thì thành yêu cầu mới.
 - **Việc tạm dừng:** AI hỏi thì có ô trả lời và **Answer and continue**; còn lại **Continue**; cả hai có **End…** (hỏi lại một lần). Câu trả lời đi kèm lần hỏi đang thấy, nên không rơi nhầm vào câu hỏi sau. Hết đăng nhập AI thì phải đăng nhập ở máy tính trước.
@@ -80,7 +98,7 @@ Thẻ **GitHub** ở đầu kết quả, khi việc đã kết thúc hẳn. Lõi
 
 1. **Open draft PR…** gọi `job.push_check`, chưa gửi gì. Thứ tự và câu chữ như Studio ([jobs.md](jobs.md) → Đẩy lên GitHub): repo (nhãn **công khai**), nhánh, nhánh đích, commit PR hiện thêm, chữ của PR **nguyên văn**, workflow có thể chạy ngay. Thêm một câu cố định: chỗ diff trên app hiện `[REDACTED]` và file app không hiện được vẫn lên GitHub nguyên văn.
 2. Chỉ duyệt được ở Studio, app nói vì sao và kể tên: commit của user chưa ở GitHub, file tự chạy, quá 300 file. Có chữ giống mật khẩu, không nối được GitHub… thì như Studio, có **Check again**.
-3. Ô **PIN from Studio**: bàn phím số, chữ bị che, không phải ô mật khẩu để điện thoại không mời lưu. Hỏi mỗi lần, gửi xong là xoá khỏi ô, không lưu ở điện thoại. Sai thì nói còn mấy lần; khoá hay chưa đặt thì chỉ về Studio, không có ô.
+3. Ô **PIN from Studio**: bàn phím số vẽ trong trang (không bật bàn phím của điện thoại), chữ bị che, không phải ô mật khẩu để điện thoại không mời lưu. Hỏi mỗi lần, gửi xong là xoá khỏi ô, không lưu ở điện thoại. Sai thì nói còn mấy lần; khoá hay chưa đặt thì chỉ về Studio, không có ô.
 4. Đẩy xong hay hỏng, thẻ đọc từ hồ sơ việc nên mất kết nối giữa chừng vẫn biết. Năm trạng thái, xét theo thứ tự: đang đẩy (`pushing`, hỏi lại mỗi 5 giây) · xong, có link PR · nhánh đã lên mà chưa có PR · hỏng, vì sao (`push_error`) · không rõ (lõi tắt giữa chừng: có `push` mà không gì khác) → **Look again**, lần xem đó hỏi GitHub.
 
 Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộn: app không nói "chưa đẩy gì", mà hỏi lại mỗi 5 giây trong một phút. Đẩy hỏng thì lý do nguyên văn của git và GitHub nằm ở **What the AI said and did**, đã che; lần xem hỏng thì phải xem ở Studio.
@@ -91,7 +109,7 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 - **Khi nào:** việc xong, cần bạn (kể cả tạm dừng), hoặc hỏng. Lõi tự chết giữa việc lần đầu thì việc tự làm tiếp nên không gửi; lần hai thì gửi "cần bạn". Không gửi khi bắt đầu chờ hạn mức hay chờ mạng, khi user bấm dừng hay thoát Studio. Gửi cả khi user đang ngồi ở máy.
 - **Không thể có thông báo** khi máy tắt, mất điện hay 5ilence đã đóng: không còn gì chạy để gửi. Thẻ Notices nói rõ điều này. Mất mạng thì lõi gửi lại tới 12 giờ, kể cả sau khi mở lại; thông báo mới thay thông báo đang chờ.
 - **Một điện thoại:** bật ở máy khác thì máy trước hết nhận. Mã ghép mới xoá luôn đăng ký; Phone access tắt thì không gửi. **Unpair** huỷ đăng ký ở cả hai phía.
-- Chỗ của thẻ **Notices** chọn một lần cho mỗi lần vào màn chính, để nút không chạy khỏi ngón tay: đang bật và không lỗi thì là một dòng dưới các chat, mở ra mới thấy lời nhắc và nút; còn lại là thẻ đầy đủ dưới Away jobs. Dòng đó tự mở khi có gì sai, không bao giờ tự đóng.
+- Thẻ **Notices** nằm trong Settings của app: đang bật và không lỗi thì là một dòng, mở ra mới thấy lời nhắc và nút; còn lại là thẻ đầy đủ. Chọn một lần cho mỗi lần vào, để nút không chạy khỏi ngón tay; dòng đó tự mở khi có gì sai, không tự đóng. Chưa bật thì cuối trang chính có một dòng dẫn tới.
 - Thẻ **Notices** (`notices.ts` → `inTheWay`) nói từng thứ đang vướng: chưa phải địa chỉ https, iPhone chưa thêm vào màn hình chính, trình duyệt không hỗ trợ, bị chặn trong cài đặt. Đang bật thì có **Send a test** / **Turn off**; hãng từ chối thì hiện nguyên lý do. Studio → Settings → Phone có một dòng trạng thái và lỗi gần nhất.
 - Bấm thông báo → mở việc **kết thúc gần nhất** (`#jobs`, hoặc tin từ service worker khi app đang mở).
 - Mỗi lần nối lại, app so đăng ký của mình với lõi (`push.status`): lõi quên thì gửi lại, khoá khác hay đăng ký đã chết thì huỷ và hiện **Turn on**.
@@ -99,7 +117,8 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 ## Khung chat
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).
-- Dòng: tin user (bong bóng phải), câu trả lời AI (Markdown như Studio: không HTML thô, không tải ảnh, chỉ mở link http(s)), dòng tool (tên + lệnh/đường dẫn; `summary` trong lịch sử có sẵn tên ở đầu nên `fromHistory` bỏ tên đó đi), lỗi.
+- Dòng: tin user (bong bóng phải), câu trả lời AI (Markdown như Studio: không HTML thô, không tải ảnh, chỉ mở link http(s)), lỗi. Các lệnh AI chạy liền nhau gộp thành một dòng `5 steps, 1 failed`, mở ra mới thấy từng lệnh (`blocks`); lệnh đang chạy hiện ở dòng trạng thái cuối chat (`toolNow`).
+- Lượt đang chạy mà ô nhập có chữ thì có cả **Stop** và **Send** (mờ), không nút nào thay chỗ nút kia: bấm để gửi mà thành dừng là mất việc.
 - Lượt gửi từ điện thoại chạy AI · model · effort và review đang chọn ở Studio cho chat đó (Studio gửi `session.turn_defaults` khi bộ chọn đổi), kể cả khi Studio chưa gửi lượt nào. Dòng **Next turn: Claude · Opus · High** trên ô nhập nói trước điều đó (`next` của `session.history`, rồi sự kiện `next_turn`); chỉ xem, đổi ở Studio. Ẩn khi lượt đang chạy hay chờ, vì tin đang chờ giữ lựa chọn lúc gửi.
 - Lượt gửi từ Studio không có `user_prompt`: điện thoại biết nó đang chạy từ sự kiện đầu tiên.
 - Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`. Đang có lượt chạy → nút **Stop** (`session.abort`), lỗi "already running" hiện câu dễ hiểu. Lượt chờ slot → "Waiting for a free slot…".
@@ -123,4 +142,4 @@ Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/re
 
 ## Chưa có
 
-Duyệt quyền (T-016), xem file (T-188), gửi ảnh, đổi AI/chế độ, tạo chat mới.
+Tiếng Việt (T-327.3), duyệt quyền (T-327.4), tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường (T-327.7), đọc file bất kỳ (T-188).

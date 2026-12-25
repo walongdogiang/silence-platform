@@ -3,6 +3,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import path from "node:path";
+import type { Page } from "@playwright/test";
 import { expect, launchStudio, openNewChat, test, type Studio } from "./fixtures";
 import { camera, faintTexts, openPhone, rpc, type Json } from "./phoneApp";
 
@@ -246,13 +247,13 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
     await expect(page.locator(".field strong")).toHaveText((await project.locator("strong").textContent()) ?? "");
     // The real core of a fake-AI run has no sandbox, and says so.
     await expect(page.getByText("The sandbox is not installed on the computer yet.")).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
-    await page.locator(".chat-row:not(.job-row)").first().click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.locator(".line .go").first().click();
     await expect(page.getByPlaceholder("Message")).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await chats.click();
     await expect(chats).not.toBeChecked();
-    await page.locator(".chat-row:not(.job-row)").first().click();
+    await page.locator(".line .go").first().click();
     await expect(page.getByText("Messages from the phone to chats are off.")).toBeVisible();
     await expect(page.getByPlaceholder("Message")).toHaveCount(0);
     await camera(page, info)("chat-off");
@@ -264,71 +265,147 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
 });
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
-const chat = (id: string, over: Json) => ({ session_id: id, title: "", workspace: "D:\\code\\shop", live: false, archived: false, updated_at: minutesAgo(200), ...over });
+const chat = (id: string, over: Json) => ({ session_id: id, title: "", workspace: "shop", live: false, archived: false, updated_at: minutesAgo(200), prs: [], ...over });
+const pr = (number: number, over: Json = {}) => ({ url: `https://github.com/acme/shop/pull/${number}`, number, state: "open", draft: false, checks: "pass", ...over });
+/** Both looks: every text can be read, nothing is wider than the phone, and there is a picture of it. */
+const looks = (page: Page, shot: (name: string) => Promise<void>) => async (name: string) => {
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect(await faintTexts(page), `${name} ${colorScheme}`).toEqual([]);
+    expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#root, .app, .page, .card, footer, header")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.tagName)), `${name} ${colorScheme}: wider than the phone`).toEqual([]);
+    await shot(`${name}-${colorScheme}`);
+  }
+};
 
-test("the home screen: chats that work here first, the others folded, Refresh and Unpair (T-191)", async ({}, info) => {
+test("the home screen: what waits, then one list; an answer in one tap, Stop, Search, the look, Unpair (T-327.2)", async ({}, info) => {
   await withStudio(async (studio) => {
     let sessions = [
-      chat("a", { title: "Fix the login redirect", live: true, updated_at: minutesAgo(3) }),
-      chat("b", { live: true, updated_at: minutesAgo(45) }),
+      chat("a", { title: "Fix the login redirect", live: true, state: "needs_you" }),
+      chat("b", { title: "Checkout page with a name that is much longer than the phone is wide", live: true, state: "needs_you" }),
+      chat("r", { title: "Add a reports page", live: true, state: "running" }),
+      chat("d", { live: true, updated_at: minutesAgo(45), prs: [pr(1, { state: "merged" }), pr(2, { state: "merged" })] }),
+      chat("e", { title: "Upgrade the libraries", live: true, prs: [pr(3)] }),
+      chat("f", { title: "Try another font", live: true, prs: [pr(4, { state: "closed" })] }),
+      chat("g", { title: "Write tests", live: true, prs: [pr(5, { draft: true })] }),
       chat("c", { title: "Add CSV export" }),
-      chat("d", { first_message: "Why does the tray icon disappear after a…" }),
-      chat("e", {}),
-      chat("f", {}),
-      chat("g", { title: "Put away", archived: true }),
+      chat("h", { first_message: "Why does the tray icon disappear after a…" }),
+      chat("i", {}),
+      chat("z", { title: "Put away", archived: true }),
     ];
-    const { page, calls } = await openPhone(studio, PORT, { answers: { "session.list": () => ({ sessions, external: [] }) } });
+    const question = { type: "question", request_id: "q", questions: [{ question: "Where should the login session be kept?", header: "Session", multiSelect: false, options: [{ label: "Local storage", description: "" }, { label: "Cookie", description: "", recommended: true }] }] };
+    const long = `npm install zod @hookform/resolvers --save-exact --registry https://registry.npmjs.org && ${"echo done ".repeat(12)}`;
+    let cards: Json[] = [
+      { session_id: "a", event: { type: "permission", request_id: "p", name: "Bash", input: { command: long }, reason: "Installs packages from the network", risk: { level: "caution" } } },
+      { session_id: "b", event: question },
+    ];
+    const states = () => ({ chats: sessions.filter((c) => c.live).map((c) => ({ session_id: c.session_id, state: (c as Json).state ?? "idle", ...((c as Json).ended ? { ended: (c as Json).ended } : {}) })), cards });
+    const { page, calls } = await openPhone(studio, PORT, {
+      answers: { "session.list": () => ({ sessions, external: [] }), "session.states": states, "job.list": { jobs: [] }, "session.answer": () => ((cards = cards.slice(0, 1)), (sessions = sessions.map((c) => (c.session_id === "b" ? { ...c, state: "running" } : c))), { ok: true }), "session.abort": { ok: true } },
+    });
     const shot = camera(page, info);
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect(page.getByRole("button", { name: /Fix the login redirect/ })).toContainText("shop · 3 minutes ago");
-    await expect(page.getByRole("button", { name: /Untitled chat/ })).toContainText("45 minutes ago");
-    const closed = page.locator("details", { hasText: "Not started in Studio" });
-    await expect(closed.locator("summary")).toContainText("4");
-    await expect(page.getByText("Add CSV export")).toBeHidden();
-    await shot("home-dark");
-    await closed.locator("summary").click();
-    await expect(page.getByText("To use one here, send a message in it in Studio first.")).toBeVisible();
-    await expect(closed.locator(".closed-row")).toHaveText([/^Add CSV exportshop · 3 hours ago$/, /^Why does the tray icon/]);
-    await expect(page.getByText("2 more are not shown. See them in Studio.")).toBeVisible();
-    await expect(page.getByText("Put away")).toHaveCount(0);
-    for (const colorScheme of ["dark", "light"] as const) {
-      await page.emulateMedia({ colorScheme });
-      expect(await faintTexts(page)).toEqual([]);
-      await shot(`home-open-${colorScheme}`);
-    }
+    const look = looks(page, shot);
+    const need = page.getByRole("region", { name: "Needs you" });
 
-    // Refresh, and the app coming back to the screen, read the list again.
-    sessions = [chat("a", { title: "Renamed", live: true })];
-    await page.getByRole("button", { name: "Refresh" }).click();
-    await expect(page.getByRole("button", { name: /Renamed/ })).toBeVisible();
-    sessions = [chat("a", { title: "Renamed again", live: true })];
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect(page.getByRole("button", { name: /Renamed again/ })).toBeVisible();
+    // One card at a time: the whole command, and that it is allowed on the computer.
+    await expect(need).toContainText("Installs packages from the network");
+    await expect(need.locator(".what")).toHaveText(long);
+    await expect(need).toContainText("Allow or deny it on the computer.");
+    await look("home");
+    await need.getByRole("button", { name: "1 of 2. Next" }).click();
+    await expect(need).toContainText("Where should the login session be kept?");
+    // What the AI advises stands first.
+    await expect(need.locator(".actions button")).toHaveText(["Cookie", "Local storage", "Other…"]);
+    await look("home-question");
+    await need.getByRole("button", { name: "Cookie" }).click();
+    await expect(need).toContainText("Installs packages from the network");
+    await expect(need.getByRole("button", { name: /Next/ })).toHaveCount(0);
+    expect(calls.find((c) => c.method === "session.answer")!.params).toEqual({ session_id: "b", request_id: "q", answers: { "Where should the login session be kept?": "Cookie" } });
+
+    // The list: those that wait or run first, then the rest; pull requests on the right.
+    const names = page.locator(".line .name");
+    await expect(names.first()).toHaveText("Fix the login redirect");
+    await expect(names.nth(2)).toHaveText("Add a reports page");
+    const row = (name: RegExp) => page.locator(".line", { hasText: name });
+    await expect(row(/reports/).getByRole("img", { name: "Working" })).toBeVisible();
+    await expect(row(/Untitled chat/)).toContainText("45 minutes ago");
+    for (const [name, label] of [[/Untitled chat/, "Merged pull request #2, 2 in all"], [/Upgrade/, "Open pull request #3"], [/font/, "Closed pull request #4"], [/tests/, "Draft pull request #5"]] as const) await expect(row(name).getByRole("img", { name: label })).toBeVisible();
+    // One under the other at the right edge.
+    expect(new Set(await page.locator(".line .pr").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)))).size).toBe(1);
+    await expect(page.getByText("Put away")).toHaveCount(0);
+    await page.getByRole("button", { name: "Stop Add a reports page" }).click();
+    expect(calls.find((c) => c.method === "session.abort")!.params).toEqual({ session_id: "r" });
+
+    // It ends while the phone looks: new until it is opened.
+    sessions = sessions.map((c) => (c.session_id === "r" ? { ...c, state: "idle", ended: { at: new Date().toISOString(), outcome: "failed" } } : c));
+    await expect(row(/reports/).getByRole("img", { name: "Failed" })).toBeVisible({ timeout: 15_000 });
+    cards = [];
+    sessions = sessions.map((c) => ({ ...c, state: "idle" }));
+    await expect(page.getByRole("heading", { name: "Nothing waits for you" })).toBeVisible({ timeout: 15_000 });
+    await look("home-calm");
+
+    const closed = page.locator("details", { hasText: "Not started in Studio" });
+    await expect(closed.locator("summary")).toContainText("3");
+    await expect(page.getByText("Add CSV export")).toBeHidden();
+    await closed.locator("summary").click();
+    await expect(closed.locator(".closed-row")).toHaveText([/^Add CSV exportshop · 3 hours ago$/, /^Why does the tray icon/]);
+    await expect(page.getByText("1 more is not shown. See it in Studio.")).toBeVisible();
+    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByPlaceholder("Find by name").fill("FONT");
+    await expect(names).toHaveText(["Try another font"]);
+    await page.getByRole("button", { name: "Close search" }).click();
+    await expect(names).toHaveCount(7);
+
+    // What is typed here stays while the user looks at something else; then it is the goal of a background job.
+    await page.getByPlaceholder("Give your computer a job…").fill("Add a");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.getByPlaceholder("Give your computer a job…")).toHaveValue("Add a");
+    await page.getByPlaceholder("Give your computer a job…").fill("Add a dark mode");
+    expect(await page.getByPlaceholder("Give your computer a job…").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
+    await page.getByRole("button", { name: "New job" }).click();
+    await expect(page.getByRole("heading", { name: "New job" })).toBeVisible();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+
+    // The look follows the phone until one is chosen, and the bar above the page follows the look (T-310).
+    const bar = () => page.evaluate(() => [document.querySelector('meta[name="theme-color"]')!.getAttribute("content"), getComputedStyle(document.body).backgroundColor]);
+    await page.emulateMedia({ colorScheme: "light" });
+    expect(await bar()).toEqual(["#ffffff", "rgb(255, 255, 255)"]);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Dark" }).click();
+    expect(await bar()).toEqual(["#151515", "rgb(21, 21, 21)"]);
+    await page.reload();
+    await expect(page.getByLabel("Connection: open")).toBeVisible();
+    expect(await bar()).toEqual(["#151515", "rgb(21, 21, 21)"]);
+    await page.evaluate(() => localStorage.removeItem("silence.remote.look"));
+    await page.reload();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("What this phone may do").click();
+    await expect(page.getByText("Send messages, answer questions, stop chats and jobs.")).toBeVisible();
+    await look("settings");
+    await expect(page.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true"); // it was dark when this page opened
 
     // Unpair asks first; it also works while the computer cannot be reached.
     const paired = () => page.evaluate(() => localStorage.getItem("silence.remote.token") !== null);
     await page.getByRole("button", { name: "Unpair this phone…" }).click();
     const sure = page.getByRole("alertdialog", { name: "Unpair this phone?" });
     await expect(sure).toContainText("The code keeps working until you make a new one in Studio.");
-    for (const colorScheme of ["dark", "light"] as const) {
-      await page.emulateMedia({ colorScheme });
-      expect(await faintTexts(page)).toEqual([]);
-      await shot(`unpair-${colorScheme}`);
-    }
+    await look("unpair");
     await sure.getByRole("button", { name: "Cancel" }).click();
     await expect(sure).toHaveCount(0);
     expect(await paired()).toBe(true);
-    await studio.win.evaluate(() => (window as unknown as { silence: { rpc: (m: string, p: unknown) => Promise<unknown> } }).silence.rpc("remote.set", { enabled: false }));
-    await expect(page.getByText(/Not connected\. Retrying/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await rpc(studio.win, "remote.set", { enabled: false });
+    await expect(page.getByText(/Not connected\. Retrying… Last seen at \d\d:\d\d/)).toBeVisible();
+    await expect(page.getByText("Offline")).toBeVisible();
+    await expect(page.getByRole("button", { name: "New job" })).toBeDisabled();
+    await look("offline");
+    await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Unpair this phone…" }).click();
     await sure.getByRole("button", { name: "Unpair", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Pair with 5ilence" })).toBeVisible();
     expect(await paired()).toBe(false);
     expect(await page.getByPlaceholder("Pairing link or code").evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
-    expect(await faintTexts(page)).toEqual([]);
-    await shot("pair-light");
-    expect(calls.filter((c) => c.method === "session.list").length).toBeGreaterThanOrEqual(3);
+    await look("pair");
   });
 });
 
@@ -339,7 +416,7 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     const { page } = await openPhone(studio, PORT);
     const shot = camera(page, info);
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.locator("button.chat-row").first().click();
+    await page.locator(".line .go").first().click();
     const line = page.locator(".next-turn");
     await expect(line).toHaveText(/^Next turn: Claude · \S+.* · \w+$/);
     const was = await line.textContent();
@@ -375,13 +452,21 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     await send("slow one");
     await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
     await expect(line).toHaveCount(0);
+    // What runs now stands below; the steps are one line until it is opened.
+    await expect(page.locator(".now")).toHaveText("shell echo slow");
+    await expect(page.locator(".tool").last()).toBeHidden();
+    await page.locator(".steps summary").last().click();
     await expect(page.locator(".tool").last()).toHaveText("shell echo slow");
+    // A tap where Send stood does not stop the turn: with something typed both are there.
+    await box.fill("and then");
+    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
     await shot("chat-running");
     await page.getByRole("button", { name: "Stop" }).click();
     await expect(line).toHaveText(/^Next turn: Claude · /);
     // Read again from the history: the same line, the name once (T-308).
     await page.reload();
-    await page.locator("button.chat-row").first().click();
+    await page.locator(".line .go").first().click();
+    await page.locator(".steps summary").last().click();
     await expect(page.locator(".tool").last()).toHaveText("shell echo slow");
     await shot("chat-history");
 
@@ -392,6 +477,7 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     expect(await faintTexts(page)).toEqual([]);
     await shot("chat-question");
     await page.setViewportSize({ width: 390, height: 420 });
+    for (const d of await page.locator(".steps").all()) await d.evaluate((e) => ((e as HTMLDetailsElement).open = true));
     expect(await page.locator(".tool").evaluateAll((els) => Math.min(...els.map((e) => e.getBoundingClientRect().height)))).toBeGreaterThan(14);
   });
 });
@@ -400,19 +486,19 @@ test("the logo that cannot be loaded leaves its place empty (T-309)", async ({},
   await withStudio(async (studio) => {
     const { page } = await openPhone(studio, PORT);
     const shot = camera(page, info);
-    const places = () => page.locator("h1, header > *, .pair > *").evaluateAll((els) => els.map((e) => [e.tagName, e.getBoundingClientRect().toJSON()]));
+    const places = () => page.locator(".pair > *").evaluateAll((els) => els.map((e) => [e.tagName, e.getBoundingClientRect().toJSON()]));
     const look = async (name: string) => {
       await expect(page.locator("img")).toHaveJSProperty("complete", true);
       await shot(name);
       return places();
     };
     const unpair = async () => {
+      await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("button", { name: "Unpair this phone…" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Unpair", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Pair with 5ilence" })).toBeVisible();
     };
     const token = await page.evaluate(() => localStorage.getItem("silence.remote.token")!);
-    const home = await look("logo-home");
     await unpair();
     await expect(page.locator("img")).toBeVisible();
     const pair = await look("logo-pair");
@@ -424,7 +510,5 @@ test("the logo that cannot be loaded leaves its place empty (T-309)", async ({},
     await page.getByPlaceholder("Pairing link or code").fill(token);
     await page.getByRole("button", { name: "Pair", exact: true }).click();
     await expect(page.getByLabel("Connection: open")).toBeVisible();
-    await expect(page.locator("img")).toBeHidden();
-    expect(await look("no-logo-home")).toEqual(home);
   });
 });

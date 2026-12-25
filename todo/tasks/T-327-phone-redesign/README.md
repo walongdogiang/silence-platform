@@ -49,12 +49,12 @@ Từ điện thoại biết ngay chat nào cần mình, duyệt hoặc trả l�
 ## Việc con
 
 - [x] T-327.1 Lõi cho điện thoại biết chat nào cần bạn, đang chạy, xong hay lỗi, PR tới đâu; che bí mật trong chat đang chạy · [chi tiết](T-327.1-chat-state.md)
-- [ ] T-327.2 Giao diện mới: trang chính, khung chat, kết quả, nút +, cài đặt, sáng và tối, laptop ngoại tuyến (gộp T-310) · blocked-by: T-327.1
-- [ ] T-327.3 Tiếng Việt và tiếng Anh cho app điện thoại · blocked-by: T-327.2
-- [ ] T-327.4 Duyệt lệnh của chat thường từ điện thoại, PIN cho lệnh không hoàn tác được, thông báo khi chat chờ bạn (gộp T-016) · blocked-by: T-327.2
-- [ ] T-327.5 Tạo chat mới và mở lại chat cũ từ điện thoại, Studio cũng thấy · blocked-by: T-327.2
-- [ ] T-327.6 Gửi ảnh, lệnh nhanh, dừng tất cả · blocked-by: T-327.4
-- [ ] T-327.7 Xem thay đổi của chat thường, dòng "Nên xem" do máy tự dò, các bước AI đang làm (`3/5`; lõi đang bỏ nội dung `TodoWrite` ở `toolMap.ts`) · blocked-by: T-327.2
+- [x] T-327.2 Giao diện mới: trang chính, khung chat, kết quả, cài đặt, sáng và tối, máy tính ngoại tuyến (gộp T-310) · [chi tiết](T-327.2-phone-ui.md)
+- [ ] T-327.3 Tiếng Việt và tiếng Anh cho app điện thoại
+- [ ] T-327.4 Duyệt lệnh của chat thường từ điện thoại, PIN cho lệnh không hoàn tác được, thông báo khi chat chờ bạn (gộp T-016)
+- [ ] T-327.5 Tạo chat mới và mở lại chat cũ từ điện thoại, Studio cũng thấy; ô ở đáy trang chính thành ô tạo chat
+- [ ] T-327.6 Nút +: gửi ảnh, lệnh nhanh; nhắn khi lượt đang chạy (lõi xếp hàng tin); dừng tất cả · blocked-by: T-327.4
+- [ ] T-327.7 Xem thay đổi của chat thường, dòng "Nên xem" do máy tự dò, các bước AI đang làm (`3/5`; lõi đang bỏ nội dung `TodoWrite` ở `toolMap.ts`)
 
 ## Tiêu chí xong
 

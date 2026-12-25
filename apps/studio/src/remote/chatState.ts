@@ -9,8 +9,19 @@ import type { Question } from "../renderer/types";
 
 const t = translator(DEFAULT_LANG);
 
-/** Row of `session.list`. `first_message`: only when it has no title. */
-export type ChatItem = { session_id: string; title: string; first_message?: string; workspace: string; live: boolean; archived: boolean; updated_at: string };
+/** Row of `session.list` (`PhoneChat` of `packages/protocol`). `first_message`: only when it has no title. */
+export type ChatItem = {
+  session_id: string;
+  title: string;
+  first_message?: string;
+  workspace: string;
+  live: boolean;
+  archived: boolean;
+  updated_at: string;
+  state?: "needs_you" | "running" | "queued" | "idle";
+  ended?: { at: string; outcome: "done" | "stopped" | "failed" };
+  prs?: Array<{ url: string; number: number; state: "open" | "merged" | "closed"; draft: boolean; checks: "pass" | "fail" | "pending" | "none" }>;
+};
 
 /** What a chat goes by, or null: nothing in it tells it from another one. */
 export const chatName = (c: ChatItem): string | null => c.title || c.first_message || null;
@@ -36,6 +47,27 @@ export type Line =
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
   | { kind: "error"; text: string };
 
+type Tool = Extract<Line, { kind: "tool" }>;
+/** Lines as they are drawn: tools that ran one after another are one line that opens (T-327.2). */
+export type Block = Exclude<Line, Tool> | { kind: "steps"; tools: Tool[] };
+
+export function blocks(lines: Line[]): Block[] {
+  const out: Block[] = [];
+  for (const l of lines) {
+    const last = out[out.length - 1];
+    if (l.kind !== "tool") out.push(l);
+    else if (last?.kind === "steps") last.tools.push(l);
+    else out.push({ kind: "steps", tools: [l] });
+  }
+  return out;
+}
+
+/** The tool that runs now, or null. */
+export function toolNow(v: ChatView): string | null {
+  const last = v.lines[v.lines.length - 1];
+  return v.running && last?.kind === "tool" && last.id !== undefined && last.ok === undefined ? [last.name, last.summary].filter(Boolean).join(" ") : null;
+}
+
 /** Is `kept`, from the history, the message that was sent? What looks like a secret is masked there. */
 export function sameMessage(sent: string, kept: string | undefined): boolean {
   if (kept === undefined) return false;
@@ -50,13 +82,25 @@ export interface QuestionReq {
   locked?: boolean;
 }
 
+/** A permission card (`PhonePermission` of `packages/protocol`): it is answered on the computer (T-327.4). */
+export interface PermissionReq {
+  request_id: string;
+  name: string;
+  reason?: string;
+  input?: Record<string, string | undefined>;
+  edit_path?: string;
+}
+
+/** What it is about: the command, or the file. */
+export const permissionText = (p: PermissionReq): string => p.input?.command ?? p.edit_path ?? toolSummary(p.input) ?? "";
+
 export interface ChatView {
   lines: Line[];
   running: boolean;
   /** Waiting `question` cards, oldest first. */
   questions: QuestionReq[];
   /** Tools waiting for a permission answer on the computer (the phone cannot answer it, T-016). */
-  permissions: Array<{ request_id: string; name: string }>;
+  permissions: PermissionReq[];
   /** The turn waits for a free slot (Settings → turns at once). */
   queued: boolean;
   /** Claude has no connection or is overloaded, and tries again (T-312). */
@@ -82,7 +126,7 @@ export interface History {
   running: boolean;
   questions: QuestionReq[];
   /** Permission cards that wait on the computer. */
-  permissions?: Array<{ request_id: string; name: string }>;
+  permissions?: PermissionReq[];
   next?: NextTurn;
 }
 
@@ -150,7 +194,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
     case "permission_expired":
       return { ...view, permissions: view.permissions.filter((p) => p.request_id !== ev.request_id) };
     case "permission":
-      return { ...view, permissions: [...view.permissions, { request_id: String(ev.request_id ?? ""), name: String(ev.name ?? "") || "tool" }] };
+      return { ...view, permissions: [...view.permissions, { ...(ev as unknown as PermissionReq), request_id: String(ev.request_id ?? ""), name: String(ev.name ?? "") || "tool" }] };
     case "next_turn":
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "retrying":

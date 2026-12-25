@@ -40,6 +40,11 @@ export function loadDraft(store: Store, project: string): JobDraft {
   const sent = typeof d.sent?.id === "string" && typeof d.sent.at === "number" ? { sent: { id: d.sent.id, at: d.sent.at } } : {};
   return { goal: d.goal, criteria: d.criteria, ...(d.cli === "codex" || d.cli === "agy" ? { cli: d.cli } : {}), ...(d.defaultModel === true ? { defaultModel: true } : {}), ...sent };
 }
+/** Goes on with what was typed on the home screen. A goal begun earlier stays in front of it; an order nobody knows the end of stays as it is. */
+export function withGoal(d: JobDraft, typed: string): JobDraft {
+  if (!typed || d.sent || d.goal.includes(typed)) return d;
+  return { ...d, goal: d.goal.trim() ? `${d.goal.trimEnd()}\n\n${typed}` : typed };
+}
 export const saveDraft = (store: Store, project: string, d: JobDraft): void => write(store, `job.${project}`, d);
 export const dropDraft = (store: Store, project: string): void => store.removeItem(`${PREFIX}job.${project}`);
 
