@@ -8,11 +8,13 @@ import { newKeys, type Notice, type PushKeys, type PushPhone, readPhone, sendPus
 const WAITS_MS = [10_000, 60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 export const GIVE_UP_MS = 12 * 60 * 60_000;
 
+type JobNotice = Exclude<Notice, "test" | "chat">;
+
 interface Stored {
   keys: PushKeys;
   phone?: PushPhone;
   /** Not delivered to the push service yet. A newer one takes its place, as it does on the phone's screen. */
-  waiting?: { what: Exclude<Notice, "test">; at: number };
+  waiting?: { what: JobNotice; at: number };
   /** The push service let go of this one: its phone must subscribe anew, not send it again. */
   gone?: string;
   /** Why the last notice did not go out. */
@@ -33,6 +35,7 @@ export class Push {
   private state: Stored | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private chatTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly o: PushOptions) {
     this.file = path.join(o.dataDir, "push.json");
@@ -90,7 +93,7 @@ export class Push {
   }
 
   /** Tell the phone. Never throws: a job must not fail over its notice. */
-  async notify(what: Exclude<Notice, "test">): Promise<void> {
+  async notify(what: JobNotice): Promise<void> {
     if (!this.o.allowed()) return;
     const there = await this.with(async (s) => {
       if (!s.phone) return false;
@@ -106,7 +109,38 @@ export class Push {
     if (await this.with((s) => !!s.waiting)) await this.deliver(0);
   }
 
+  /**
+   * A chat waits for the user (T-327.4). Asked again before every try whether it still does, and not on the disk: no card
+   * outlives the core. It does not take the place of a notice about a job. Never throws.
+   */
+  async chat(still: () => boolean, tries = 0): Promise<void> {
+    clearTimeout(this.chatTimer);
+    if (!this.o.allowed() || !still()) return;
+    const { keys, phone } = await this.with((s) => ({ ...s }));
+    if (!phone) return;
+    const r = await this.send(keys, phone, "chat");
+    await this.with(async (s) => {
+      if (s.phone !== phone) return;
+      if (!r.ok && r.retry) {
+        clearTimeout(this.chatTimer);
+        this.chatTimer = setTimeout(() => void this.chat(still, tries + 1), Math.max(WAITS_MS[Math.min(tries, WAITS_MS.length - 1)]!, r.after ?? 0));
+        this.chatTimer.unref?.();
+      }
+      if (r.ok ? !s.error : s.error === r.why && !r.gone) return;
+      if (r.ok) delete s.error;
+      else {
+        s.error = r.why;
+        if (r.gone) {
+          delete s.phone;
+          s.gone = phone.endpoint;
+        }
+      }
+      await this.save(s).catch((e: Error) => console.warn(`[core] push: ${e.message}`));
+    });
+  }
+
   stop(): void {
+    clearTimeout(this.chatTimer);
     clearTimeout(this.timer);
   }
 

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.39";
+export const PROTOCOL_VERSION = "0.1.40";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -506,11 +506,21 @@ export type PhoneChat = {
   ended?: ChatEnded;
   prs: Array<Pick<PrInfo, "url" | "number" | "state" | "draft" | "checks">>;
 };
-/** A `permission` event for a remote client; `input` holds only what the tool is about. */
-export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; file_path?: string; path?: string; pattern?: string; url?: string; description?: string }; reason: string; risk?: Pick<PermissionRisk, "level" | "impact">; edit_path?: string };
+/**
+ * A `permission` event for a remote client; `input` holds what the call does, in the core's words, whichever CLI asks.
+ * `folder`: where it runs, when that is a folder inside the chat's. `computer` (0.1.40, T-327.4): only Studio may allow it,
+ * because `blocked` (hard block, countdown, Bypass), it changes a file (`edit`), the phone does not get all it does (`tool`),
+ * it runs outside the chat's folder (`folder`), or its text is masked, holds unseen characters or is too long (`text`).
+ */
+export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; path?: string; pattern?: string; glob?: string; url?: string; query?: string }; folder?: string; computer?: "blocked" | "edit" | "tool" | "folder" | "text"; reason: string; risk?: Pick<PermissionRisk, "level" | "impact">; edit_path?: string };
 /** `locked`: masking changed the question or an option. An answer names them by their text, so it must be given in Studio. */
 export type PhoneQuestion = { type: "question"; request_id: string; questions: Question[]; locked?: true };
-/** `session.states`: every open chat and the cards that wait in them, also of chats the client is not attached to. */
+/**
+ * `session.states`: every open chat and the cards that wait in them, also of chats the client is not attached to.
+ * Since 0.1.40 (T-327.4) a remote client answers a card with `session.permission
+ * { session_id, request_id, decision: "allow_once" | "deny" }`, nothing else; `deny` always works. Refused with `data.code`
+ * `approve_off` or `card_computer`; `{ ok: false }`: the card is not there any more.
+ */
 export type PhoneStates = { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded }>; cards: Array<{ session_id: string; event: PhonePermission | PhoneQuestion }> };
 /**
  * `pr.attach { session_id, url }` (0.1.27, T-194; local clients only): the user attaches a PR opened outside the
@@ -700,10 +710,10 @@ export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; go
 
 /** `pin` (0.1.36): what the phone needs to push a result; `locked` after 5 wrong tries, until a new one is set or it is removed. */
 export type PhonePinState = "none" | "set" | "locked";
-/** `chats`: the phone may write in chats that are open in Studio. `broken`: the file cannot be read, so nothing is allowed until it can be or `reset`. */
-export type PhoneSettingsResult = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; pin: PhonePinState; broken?: true };
+/** `chats`: the phone may write in chats that are open in Studio; `approve` (0.1.40): and allow the steps they wait for. `broken`: the file cannot be read, so nothing is allowed until it can be or `reset`. */
+export type PhoneSettingsResult = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; approve: boolean; pin: PhonePinState; broken?: true };
 /** `allow`: a folder of the project (one line for each repository); `remove`: the `id` of a line; `pin`: 6 to 12 digits, not `111111` or `123456`; `remove_pin` (T-319): forget it, its lock too. Answers with `PhoneSettingsResult`. */
-export type PhoneSetParams = { chats?: boolean; allow?: string; remove?: string; reset?: true; pin?: string; remove_pin?: true };
+export type PhoneSetParams = { chats?: boolean; approve?: boolean; allow?: string; remove?: string; reset?: true; pin?: string; remove_pin?: true };
 
 // ---- Away jobs and notices on the phone (0.1.29, T-280.10): what a remote client gets from `job.list`, `job.get`, `job.diff`, `job.stop` ----
 // Chosen fields, secrets masked as [REDACTED]. A remote client gets no `job.changed`: it asks again while it is on screen.
@@ -717,8 +727,8 @@ export type PhoneJobGetResult = { job: PhoneJob; events: JobEvent[]; watch: JobW
 /** `masked`: something in it is hidden, line for line. `secret_file`: a file such as `.env`, whose changes stay on the computer. */
 export type PhoneJobDiffResult = { diff: string; masked?: true } | { too_big: true } | { secret_file: true };
 
-/** `core.info` of a remote client (`chats`: 0.1.35). */
-export type PhoneCoreInfo = { version: string; chats: boolean };
+/** `core.info` of a remote client (`chats`: 0.1.35; `approve`: 0.1.40), as in `PhoneSettingsResult`. */
+export type PhoneCoreInfo = { version: string; chats: boolean; approve: boolean };
 /** `job.projects` (0.1.35, remote): the projects the user allowed, and the model and effort a job there would get: those of the last one with Claude, and (`codex`, 0.1.37; `agy`, 0.1.38) with those. */
 export type PhoneProjectsResult = { projects: Array<{ id: string; name: string; model?: string; effort?: string; codex?: { model?: string; effort?: string }; agy?: { model?: string; effort?: string } }> };
 /** `job.check { project, cli? }` of a remote client (0.1.35; `cli`: 0.1.37). `start`: the commit a job would begin from; `on_github`: a hint, as of the last fetch. */

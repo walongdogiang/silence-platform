@@ -1,15 +1,16 @@
 // One chat on the phone (T-015.2, drawn anew in T-327.2): what was said, what the AI does now, what it waits for, and a box to write.
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, nextLabel, permissionText, runLine, sameMessage, toolNow } from "./chatState";
+import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, nextLabel, runLine, sameMessage, toolNow } from "./chatState";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
 import { GrowingText } from "./GrowingText";
 import { errorText, isLost } from "./jobErrors";
-import { Dot, NeedIcon } from "./marks";
+import { Dot } from "./marks";
 import { Markdown } from "./Markdown";
+import { PermissionCard, STEP_OVER } from "./Permission";
 import { QuestionForm } from "./Question";
 
-export function Chat({ client, conn, chat, mayWrite }: { client: RemoteClient; conn: ConnState; chat: ChatItem; mayWrite: boolean }) {
+export function Chat({ client, conn, chat, mayWrite, mayApprove }: { client: RemoteClient; conn: ConnState; chat: ChatItem; mayWrite: boolean; mayApprove: boolean }) {
   const [view, setView] = useState<ChatView>(EMPTY_VIEW);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -91,6 +92,12 @@ export function Chat({ client, conn, chat, mayWrite }: { client: RemoteClient; c
     }
   }
 
+  const decide = async (request_id: string, decision: "allow_once" | "deny") => {
+    const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: id, request_id, decision });
+    await refresh();
+    if (!ok) setError(STEP_OVER);
+  };
+
   const stop = async () => {
     setView((v) => ({ ...v, retry: undefined }));
     try {
@@ -123,14 +130,7 @@ export function Chat({ client, conn, chat, mayWrite }: { client: RemoteClient; c
           ),
         )}
         {view.permissions.map((p) => (
-          <section key={p.request_id} className="card ask" aria-label="Waiting for approval">
-            <NeedIcon />
-            <div>
-              <h3>{p.reason || `Allow ${p.name}?`}</h3>
-              {permissionText(p) && <code className="what">{permissionText(p)}</code>}
-              <p className="muted small">Allow or deny it on the computer.</p>
-            </div>
-          </section>
+          <PermissionCard key={p.request_id} req={p} on={conn === "open"} mayApprove={mayApprove} moved={view.permissions.map((x) => x.request_id).join()} onAnswer={(decision) => decide(p.request_id, decision)} />
         ))}
         {view.questions.map((q) => (
           <QuestionForm key={q.request_id} req={q} off={!mayWrite} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />

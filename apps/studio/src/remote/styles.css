@@ -416,13 +416,16 @@ footer.row {
   display: block;
   margin: 8px 0;
   padding: 8px 10px;
-  max-height: 40vh;
-  overflow-y: auto;
   border-radius: 8px;
   background: var(--fill);
   font: 13px/1.6 ui-monospace, "Cascadia Mono", Menlo, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* Not to be allowed here, so it need not be read to its end here. */
+.what.short {
+  max-height: 40vh;
+  overflow-y: auto;
 }
 .actions {
   display: flex;
@@ -594,6 +597,9 @@ details[open] > summary > svg {
 .chat .card {
   align-self: flex-start;
   max-width: 100%;
+}
+.chat .ask {
+  align-self: stretch;
 }
 .now {
   display: flex;

@@ -4,7 +4,7 @@
 import { createCipheriv, createECDH, createPrivateKey, hkdfSync, randomBytes, sign } from "node:crypto";
 
 /** What a notice says: always four letters, so that its length does not tell which one it is. */
-export type Notice = "done" | "need" | "fail" | "test";
+export type Notice = "done" | "need" | "fail" | "chat" | "test";
 
 /** P-256, base64url: the public key as a point of 65 bytes, the private one as 32. */
 export interface PushKeys {

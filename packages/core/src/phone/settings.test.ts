@@ -11,7 +11,7 @@ const data = () => mkdtempSync(path.join(os.tmpdir(), "phone-"));
 describe("what the phone may do", () => {
   it("begins with no project and with chats as they were, and writes nothing for that", async () => {
     const dir = data();
-    expect(await new PhoneSettings(dir).view()).toEqual({ projects: [], chats: true, pin: "none" });
+    expect(await new PhoneSettings(dir).view()).toEqual({ projects: [], chats: true, approve: false, pin: "none" });
     expect(existsSync(path.join(dir, "phone.json"))).toBe(false);
   });
 
@@ -21,12 +21,12 @@ describe("what the phone may do", () => {
     const s = new PhoneSettings(dir);
     const p = await s.allow(path.join(root, "sub"));
     expect(p).toMatchObject({ name: path.basename(root), folder: path.join(root, "sub") });
-    expect(await s.view()).toEqual({ projects: [{ id: p.id, name: p.name, folder: p.folder }], chats: true, pin: "none" });
+    expect(await s.view()).toEqual({ projects: [{ id: p.id, name: p.name, folder: p.folder }], chats: true, approve: false, pin: "none" });
     await s.setChats(false);
     const again = new PhoneSettings(dir);
     expect(await again.view()).toMatchObject({ projects: [{ id: p.id }], chats: false });
     await again.remove(p.id);
-    expect(await new PhoneSettings(dir).view()).toEqual({ projects: [], chats: false, pin: "none" });
+    expect(await new PhoneSettings(dir).view()).toEqual({ projects: [], chats: false, approve: false, pin: "none" });
     await expect(again.allow(os.tmpdir())).rejects.toThrow("not in a git repository");
   });
 
@@ -53,13 +53,13 @@ describe("what the phone may do", () => {
     for (const text of ["{", "[]", '{"projects":[{"id":"x"}]}', '{"projects":[],"chats":"yes"}', '{"projects":[],"pin":{"salt":"","hash":"","wrong":0}}', `{"projects":[],"pin":{"salt":"${"0".repeat(32)}","hash":"${"0".repeat(64)}","wrong":-1}}`]) {
       writeFileSync(file, text);
       const s = new PhoneSettings(dir);
-      expect(await s.view(), text).toEqual({ projects: [], chats: false, pin: "none", broken: true });
+      expect(await s.view(), text).toEqual({ projects: [], chats: false, approve: false, pin: "none", broken: true });
       expect(await s.chats()).toBe(false);
       await expect(s.allow(root)).rejects.toThrow("Reset them first");
       await expect(s.setChats(true)).rejects.toThrow("Reset them first");
       expect(readFileSync(file, "utf8")).toBe(text);
       await s.reset();
-      expect(await s.view(), "stays off").toEqual({ projects: [], chats: false, pin: "none" });
+      expect(await s.view(), "stays off").toEqual({ projects: [], chats: false, approve: false, pin: "none" });
     }
   });
 
@@ -72,7 +72,21 @@ describe("what the phone may do", () => {
     rmdirSync(file);
     writeFileSync(file, JSON.stringify({ projects: [], chats: true }));
     await s.reset();
-    expect(await s.view()).toEqual({ projects: [], chats: true, pin: "none" });
+    expect(await s.view()).toEqual({ projects: [], chats: true, approve: false, pin: "none" });
+  });
+});
+
+describe("allowing steps from the phone (T-327.4)", () => {
+  it("is off until the user turns it on, and off again when the file breaks", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "phone-approve-"));
+    expect(await new PhoneSettings(dir).approve()).toBe(false);
+    await new PhoneSettings(dir).setApprove(true);
+    await new PhoneSettings(dir).setChats(false);
+    expect(await new PhoneSettings(dir).view()).toMatchObject({ chats: false, approve: true });
+    for (const bad of ["{", JSON.stringify({ projects: [], approve: "yes" })]) {
+      writeFileSync(path.join(dir, "phone.json"), bad);
+      expect(await new PhoneSettings(dir).approve()).toBe(false);
+    }
   });
 });
 
@@ -110,7 +124,7 @@ describe("the PIN (T-280.14)", () => {
     expect(JSON.parse(text)).toMatchObject({ chats: false, pin: { salt: expect.stringMatching(/^[0-9a-f]{32}$/) as string, wrong: 0 } });
     const { dir: other } = await withPin();
     expect((JSON.parse(readFileSync(file(other), "utf8")) as { pin: { hash: string } }).pin.hash).not.toBe((JSON.parse(text) as { pin: { hash: string } }).pin.hash);
-    expect(await new PhoneSettings(dir).view()).toEqual({ projects: [], chats: false, pin: "set" });
+    expect(await new PhoneSettings(dir).view()).toEqual({ projects: [], chats: false, approve: false, pin: "set" });
     expect(await new PhoneSettings(dir).tryPin(PIN)).toEqual({ ok: true });
   });
 

@@ -302,7 +302,7 @@ describe("job.*", () => {
     const project = projects[0]!.id;
     // A PIN that was set and removed (T-319) takes nothing of what follows.
     await client.call("phone.set", { pin: "314159" });
-    expect(await client.call("phone.set", { remove_pin: true })).toEqual({ projects, chats: true, pin: "none" });
+    expect(await client.call("phone.set", { remove_pin: true })).toEqual({ projects, chats: true, approve: false, pin: "none" });
     expect(await phone.call("job.projects")).toEqual({ projects: [{ id: project, name: path.basename(root), model: "opus", effort: "low" }] });
     writeFileSync(path.join(root, "a.txt"), "mine\n");
     const check = await phone.call("job.check", { project });

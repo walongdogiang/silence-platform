@@ -75,5 +75,6 @@ describe("chat lines (T-327.2)", () => {
   it("a permission card says the command, or the file", () => {
     expect(permissionText({ request_id: "p", name: "Bash", input: { command: "npm test" } })).toBe("npm test");
     expect(permissionText({ request_id: "p", name: "Edit", input: { file_path: "C:/x/a.ts" }, edit_path: "a.ts" })).toBe("a.ts");
+    expect(permissionText({ request_id: "p", name: "Grep", input: { pattern: "x", path: "../b", glob: "*.md" } }), "nothing left out").toBe("x\n../b\n*.md");
   });
 });

@@ -598,7 +598,7 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
     const back = () => page.getByRole("button", { name: "Back", exact: true }).click();
     // The home screen says that no notice comes, and leads to the settings.
     await page.getByRole("button", { name: "Get a notice when something waits for you" }).click();
-    await expect(card).toContainText("Get a notice when a job is done, needs you or failed.");
+    await expect(card).toContainText("Get a notice when a chat waits for you for a minute, and when a job is done, needs you or failed.");
     await shot("notices-off");
     await card.getByRole("button", { name: "Turn on" }).click();
     await expect(card).toContainText("On for this phone.");
@@ -623,7 +623,7 @@ test("notices: what is in the way, on, test, off, and the way from a notice to i
     await expect(card.getByRole("alert")).toHaveCount(0);
     // Then it is one line, with everything still in it.
     await revisit();
-    await expect(card.locator("summary")).toHaveText("Notices about away jobsOn");
+    await expect(card.locator("summary")).toHaveText("NoticesOn");
     await expect(card.getByText(/No notice can come while the computer is off or 5ilence is closed/)).toBeHidden();
     await shot("notices-line");
     await back();

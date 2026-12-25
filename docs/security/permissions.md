@@ -53,6 +53,7 @@ Chế độ quyết định theo mức (`modeAction`):
 | `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`: hỏi; `POLICY_TAMPER`: chạy |
 
 - **Bypass** chỉ bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Luật deny và work mode Ask/Plan vẫn thắng Bypass. Lượt do client từ xa (điện thoại) gửi không bao giờ chạy Bypass: chat đang Bypass từ chối prompt từ xa, chat bị bật Bypass giữa lượt từ xa thì lượt đó quyết định như Auto (`modeOf`, [protocol.md](../adapters/protocol.md) → Kênh WebSocket). User tắt được hẳn việc nhắn vào chat từ điện thoại (Settings → Phone → **Messages to chats**, T-280.7), vì chat không có sandbox.
+- **Duyệt thẻ từ điện thoại** (T-327.4, user chọn 2026-12-25): chỉ khi bật **Approve commands** (mặc định tắt), một chạm, không PIN, kể cả xoá và push. Lõi quyết lúc tạo thẻ (`permissions/approval.ts::phoneApproval`), không tin lời điện thoại: chỉ lệnh shell, đọc, tìm, tải web, và chỉ khi điện thoại hiện trọn. Chặn cứng, Bypass (xét lại lúc trả lời), sửa file, MCP, trình duyệt, ngoài thư mục của chat, chữ bị che hay có ký tự ẩn: chỉ ở máy. Không lưu luật nào từ xa. Từ chối thì luôn được. Mỗi lời trả lời có audit `remote`.
 - **Giá trị đã lưu:** `balanced`/`autonomous` → `auto`, `allowlist` → `manual`, `ask` (chế độ quyền chỉ đọc cũ) → `auto` + work mode Ask (lõi: `session.create`/`session.set_permission`; Studio: `takeLegacyAskMode`). `yolo` bị từ chối qua RPC.
 - Đổi chế độ áp dụng từ lệnh gọi kế tiếp (`session.set_permission`).
 
@@ -470,7 +471,7 @@ User giao một việc cho Claude, Codex hoặc agy (T-280.5) rồi đi; AI làm
     - Chữ của PR gửi sang điện thoại nguyên văn khi bản xem đã sạch (đã che như nhật ký và quét bí mật): user phải đọc đúng thứ sắp đăng. Tên repo, nhánh đẩy lên, link PR và mã commit cũng không che. Các chữ khác vẫn che.
     - `job.push_check` không cần PIN mà gọi GitHub và quét file, nên các lần xem từ xa cùng lúc của một việc dùng chung một lượt, của nhiều việc thì lần lượt.
   - File hỏng thì không cho phép gì và không bị ghi đè. Thứ gửi đi do `jobs/phone.ts` dựng từ danh sách field được phép, che bí mật cả trong câu lỗi; file tên như `.env` không gửi nội dung; lỗi chỉ là mã. Bộ che này rộng hơn bộ của nhật ký trên đĩa: nhật ký chừa code như `password: getPassword()` ([threat-model.md](../threat-model.md) → **Mật khẩu và khoá có tên trong log**). Mật khẩu không theo mẫu nào vẫn lọt.
-- **Thông báo đẩy** (`push/`): đi qua máy chủ của Google hoặc Apple, đã mã hoá, chỉ một trong bốn chữ (xong, cần bạn, lỗi, thử). Địa chỉ gửi do điện thoại đưa nên lõi chỉ nhận máy chủ đẩy của trình duyệt, không theo chuyển hướng. `push.json` trong dữ liệu lõi giữ khoá gửi: ai đọc được thì gửi được thông báo giả tới điện thoại, không đọc được gì.
+- **Thông báo đẩy** (`push/`): đi qua máy chủ của Google hoặc Apple, đã mã hoá, chỉ một trong năm chữ (xong, cần bạn, lỗi, chat chờ, thử). Địa chỉ gửi do điện thoại đưa nên lõi chỉ nhận máy chủ đẩy của trình duyệt, không theo chuyển hướng. `push.json` trong dữ liệu lõi giữ khoá gửi: ai đọc được thì gửi được thông báo giả tới điện thoại, không đọc được gì.
 
 **Rủi ro còn lại:**
 

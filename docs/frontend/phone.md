@@ -37,7 +37,7 @@ Dùng `serve`, không dùng `funnel` (`funnel` mở ra internet). Tailscale trê
   - **Phone address**: địa chỉ điện thoại mở (tên `tailscale serve`), lưu ở `localStorage` `silence.remote.base`, chỉ nhận http(s) không user:pass, query hay `#`.
   - **New pairing code**: bấm hai lần (lần hai: "Disconnect the paired phone and make a new code?") → `remote.set {enabled:true, rotate:true}`.
   - Lần bật đầu tiên hoặc mã mới: hàng **Pair your phone** hiện link `<địa chỉ>/#k=<mã>` (chưa có địa chỉ thì chỉ có mã), nút **Copy link** / **Copy code** / **Hide**. Có địa chỉ thì kèm mã QR của link (T-189, `PairingQr.tsx`, thư viện `qrcode-generator`, mức sửa lỗi M, vẽ bằng SVG đen trên nền trắng dù theme tối) để quét bằng camera điện thoại. Mã chỉ nằm trong state của mục này, đóng Settings là mất; muốn ghép lại thì tạo mã mới.
-  - **Jobs from the phone**, **Messages to chats** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
+  - **Jobs from the phone**, **Messages to chats**, **Approve commands** và **PIN for GitHub** (khi Phone access bật): mục **Điện thoại được làm gì** dưới đây.
 - Link ghép `<địa chỉ>/#k=<token>`: app lưu token vào `localStorage` của origin đó rồi xoá phần `#` khỏi thanh địa chỉ. Phần `#` không tới server hay log của proxy. Mở link trong tab đang có app cũng nhận (sự kiện `hashchange`).
 - Không có token → màn **Pair**: dán cả link hoặc chỉ mã. iOS: app đã "Add to Home Screen" có kho lưu riêng với Safari, nên dán mã trong app là đường chính.
 - Token sai (vd Studio vừa tạo mã mới): WebSocket bị từ chối 2 lần liền trong khi trang vẫn tải được `manifest.webmanifest` → xoá token, về màn Pair với dòng "The computer refused the last code…". Lõi tắt (không tải được trang) thì chỉ thử lại.
@@ -49,6 +49,7 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 
 - **Jobs from the phone:** danh sách dự án được giao việc và trả lời AI từ điện thoại. Nút **Allow «dự án đang mở»**; mỗi repo git một dòng, các worktree của nó tính chung. Bỏ dòng thì giao, trả lời và đẩy lên GitHub đều hết; xem và dừng việc thì luôn được.
 - **Messages to chats:** nhắn và trả lời câu hỏi trong chat thường. Mặc định bật (user chọn 2026-12-24), cho phép dự án không đổi nó. Tắt thì app ẩn ô nhập, thẻ câu hỏi chỉ để đọc; xem và **Stop** vẫn được. App hỏi lại (`core.info`) mỗi khi nối lại, hiện lại hay mở chat.
+- **Approve commands** (T-327.4): xem **Duyệt lệnh**. Áp cho mọi chat đang mở, không phụ thuộc **Messages to chats**.
 - **PIN for GitHub** (T-280.14): 6–12 chữ số, không nhận dãy một chữ số hay dãy liên tiếp. Chưa đặt thì điện thoại không đẩy được gì. Sai 5 lần thì khoá, hàng này nói rõ; đặt PIN mới là mở. Có PIN (kể cả đang khoá) thì có nút **Remove PIN…** (T-319), hỏi lại bằng `ConfirmDialog`: gỡ xong hàng về như chưa đặt, điện thoại chỉ mất việc đẩy lên GitHub, giao việc và nhắn tin giữ nguyên. Lúc gõ thì đọc được (đây là máy của user, gõ nhầm chỉ lộ ra trên điện thoại), lưu xong thì không xem lại được.
 - File hỏng: không dự án nào, không nhắn được, không PIN, không bị ghi đè. Settings nói rõ và có **Reset**; reset xong thì nhắn chat vẫn tắt, PIN phải đặt lại.
 
@@ -68,7 +69,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 
 - **Needs you:** mỗi lúc một thẻ; `1/2` để sang thẻ kế. Gồm câu hỏi, thẻ quyền, plan của mọi chat đang mở (kể cả chat chưa mở trên điện thoại) và việc nền đang tạm dừng. Thẻ đang xem không bị đổi khi có thẻ mới.
   - Câu hỏi đơn, một lựa chọn, tối đa 4 phương án: bấm là trả lời; phương án AI khuyên đứng đầu. Còn lại, hoặc bấm **Other…**: mở chat.
-  - Thẻ quyền và plan: chỉ xem, duyệt ở máy tính (T-327.4).
+  - Thẻ quyền: **Allow** / **Deny** ngay trên thẻ, xem **Duyệt lệnh** dưới đây. Plan: chỉ xem, nhận ở máy tính.
 - **Chats and jobs:** một danh sách cho chat đang mở trong lõi và tối đa 20 việc nền. Việc chờ hoặc đang chạy đứng trước, rồi theo giờ mới nhất. Chat đang chạy có nút **Stop** ngay trên dòng.
 - **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.
 - **Not started in Studio (n)**: đóng sẵn, chỉ để xem. Client từ xa chỉ gắn vào chat đang mở trong lõi (T-014); chat của lần chạy trước chỉ mở lại khi user **gửi một tin** ở Studio (T-327.5 sẽ mở được từ điện thoại). Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm.
@@ -103,10 +104,22 @@ Thẻ **GitHub** ở đầu kết quả, khi việc đã kết thúc hẳn. Lõi
 
 Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộn: app không nói "chưa đẩy gì", mà hỏi lại mỗi 5 giây trong một phút. Đẩy hỏng thì lý do nguyên văn của git và GitHub nằm ở **What the AI said and did**, đã che; lần xem hỏng thì phải xem ở Studio.
 
+## Duyệt lệnh (T-327.4)
+
+`Permission.tsx`, dùng ở trang chính và trong chat. Mức do lõi quyết lúc tạo thẻ: `packages/core/src/permissions/approval.ts`.
+
+- **Allow** chạy đúng bước đó, một lần, một chạm, không PIN (user chọn 2026-12-25), kể cả lệnh xoá hay push. Không có "luôn cho phép". Cần công tắc **Approve commands** trong Studio (`phone.json` → `approve`, mặc định tắt).
+- **Deny** luôn bấm được, như nút Stop.
+- **Chỉ duyệt ở máy** (`computer`), app nói lý do và chỉ còn Deny: chặn cứng, thẻ đếm ngược, chat Bypass; sửa file; MCP và công cụ mở trình duyệt hay app; lệnh chạy ngoài thư mục của chat; chữ bị che, có ký tự ẩn, quá 2.000 ký tự hay 60 dòng. Lý do chung: chỉ duyệt được thứ điện thoại hiện trọn.
+- Lệnh hiện trọn, không cuộn riêng, nút nằm dưới. Chữ mô tả do AI viết không hiện. Lệnh chạy ở thư mục con thì có tên thư mục (Claude: thư mục mà shell của nó đang đứng, `ToolCall.at`).
+- Thẻ mới hiện ra, hay thẻ dịch lên chỗ thẻ khác, thì **Allow** mờ 0,6 giây: cú chạm dành cho thẻ trước không rơi vào thẻ chưa đọc.
+- Đã trả lời ở máy trước thì lời từ điện thoại không có tác dụng: thẻ biến mất, app nói "Your tap changed nothing".
+
 ## Thông báo
 
-- Máy tính gửi thẳng tới dịch vụ đẩy của trình duyệt (Google, Apple, Mozilla, Microsoft), nội dung mã hoá, chỉ là một trong bốn chữ `done` / `need` / `fail` / `test`. Dịch vụ đẩy biết lúc nào có thông báo, không biết nó nói gì. Không có tên việc.
+- Máy tính gửi thẳng tới dịch vụ đẩy của trình duyệt (Google, Apple, Mozilla, Microsoft), nội dung mã hoá, chỉ là một trong năm chữ `done` / `need` / `fail` / `chat` / `test`. Dịch vụ đẩy biết lúc nào có thông báo, không biết nó nói gì. Không có tên việc.
 - **Khi nào:** việc xong, cần bạn (kể cả tạm dừng), hoặc hỏng. Lõi tự chết giữa việc lần đầu thì việc tự làm tiếp nên không gửi; lần hai thì gửi "cần bạn". Không gửi khi bắt đầu chờ hạn mức hay chờ mạng, khi user bấm dừng hay thoát Studio. Gửi cả khi user đang ngồi ở máy.
+- **Chat chờ bạn** (T-327.4): thẻ quyền, câu hỏi hay plan chờ quá 60 giây thì gửi `chat`; trả lời trước đó thì không. Vài thẻ cùng lúc là một thông báo. Bấm vào mở trang chính. Không đè tin về việc vắng mặt; mất mạng thì gửi lại khi vẫn còn chat chờ, không giữ qua lần tắt lõi.
 - **Không thể có thông báo** khi máy tắt, mất điện hay 5ilence đã đóng: không còn gì chạy để gửi. Thẻ Notices nói rõ điều này. Mất mạng thì lõi gửi lại tới 12 giờ, kể cả sau khi mở lại; thông báo mới thay thông báo đang chờ.
 - **Một điện thoại:** bật ở máy khác thì máy trước hết nhận. Mã ghép mới xoá luôn đăng ký; Phone access tắt thì không gửi. **Unpair** huỷ đăng ký ở cả hai phía.
 - Thẻ **Notices** nằm trong Settings của app: đang bật và không lỗi thì là một dòng, mở ra mới thấy lời nhắc và nút; còn lại là thẻ đầy đủ. Chọn một lần cho mỗi lần vào, để nút không chạy khỏi ngón tay; dòng đó tự mở khi có gì sai, không tự đóng. Chưa bật thì cuối trang chính có một dòng dẫn tới.
@@ -124,7 +137,7 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 - Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`. Đang có lượt chạy → nút **Stop** (`session.abort`), lỗi "already running" hiện câu dễ hiểu. Lượt chờ slot → "Waiting for a free slot…".
 - Dòng "Working…" của lượt đang chạy đổi thành "No connection. Trying again (attempt 3)" hoặc "Claude is overloaded. Trying again (attempt 3)" khi Claude tự thử lại (sự kiện `retrying`, `runLine`; cùng chữ và điều kiện với Studio: [status.md](status.md)). Về "Working…" khi Claude chạy tiếp, khi bấm **Stop**, hay khi đang chờ user trả lời câu hỏi hoặc duyệt quyền; mất khi lượt kết thúc. Lịch sử không giữ dòng này: mở lại chat, nối lại hay app hiện lại giữa chừng thì là "Working…" tới lần thử kế.
 - Câu hỏi của AI: thẻ với nút lựa chọn, ô Other, **Send answer** / **Skip** (`session.answer`, cùng định dạng `questionAnswers` của Studio). Trả lời ở Studio thì thẻ trên điện thoại đóng (`question_resolved`); lõi tự đóng thẻ (Dừng, lượt kết thúc) cũng gửi `question_resolved`, và thẻ quyền hết hạn gửi `permission_expired` (T-193).
-- Thẻ quyền: chỉ hiện "Waiting for your approval on the computer (tool)"; duyệt từ xa là T-327.4. Banner tắt khi đúng thẻ đó đóng (`permission_expired`); mở chat muộn vẫn thấy, vì lịch sử có các thẻ đang chờ (T-327.1).
+- Thẻ quyền: cùng thẻ với trang chính (**Duyệt lệnh**). Thẻ tắt khi đúng thẻ đó đóng (`permission_expired`); mở chat muộn vẫn thấy, vì lịch sử có các thẻ đang chờ (T-327.1).
 - **Che bí mật (T-327.1):** mọi chữ của chat tới điện thoại đã che như việc vắng mặt; Studio vẫn thấy nguyên văn. Câu trả lời đang chảy tới **từng dòng**, không từng chữ, vì bí mật bị cắt đôi thì không nhận ra được. Câu hỏi có chữ bị che (`locked`) thì chỉ đọc, app bảo trả lời ở máy tính.
 - Mất kết nối lúc đang gửi tin: nút Send mờ tới khi lịch sử tải lại; tin đã tới thì ô nhập trống đi, chưa tới thì nói và giữ chữ.
 - **Kết nối chết mà không báo** (`client.ts`, T-280.7): app hỏi `core.ping` khi hiện lại, khi có mạng lại, và mỗi 10 giây trong lúc còn lệnh đang chờ. 5 giây không trả lời thì bỏ socket đó, báo lỗi cho mọi lệnh đang chờ và nối lại; lần sau chờ lâu hơn (20, 60 giây) để mạng chậm đang tải lịch sử dài không bị ngắt mãi.
@@ -142,4 +155,4 @@ Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/re
 
 ## Chưa có
 
-Tiếng Việt (T-327.3), duyệt quyền (T-327.4), tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường (T-327.7), đọc file bất kỳ (T-188).
+Tiếng Việt (T-327.3), mã ghép chỉ sống 10 phút (T-327.8), tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).

@@ -31,7 +31,10 @@ function phoneCard(ev: Permission): PhoneEvent {
     type: "permission",
     request_id: ev.request_id,
     name: ev.name,
-    input: phoneInput(ev.input),
+    // The core's own words for what the call does: every CLI names its input another way.
+    input: ev.phone ? Object.fromEntries(Object.entries(ev.phone.input).map(([k, v]) => [k, phoneText(v)])) : phoneInput(ev.input),
+    ...(ev.phone?.folder ? { folder: phoneText(ev.phone.folder) } : {}),
+    computer: ev.phone ? ev.phone.computer : "tool",
     reason: phoneText(ev.reason),
     ...(risk ? { risk: { ...(risk.level ? { level: risk.level } : {}), ...(risk.impact ? { impact: risk.impact } : {}) } } : {}),
     ...(ev.edit_path ? { edit_path: phoneText(ev.edit_path) } : {}),

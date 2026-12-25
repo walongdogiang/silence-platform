@@ -108,6 +108,8 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
   const [seen, setSeen] = useState<Seen>(() => loadSeen(store, Date.now()));
   /** May this phone write in chats (Studio → Settings → Phone). */
   const [mayWrite, setMayWrite] = useState(true);
+  /** And allow the steps they wait for. */
+  const [mayApprove, setMayApprove] = useState(false);
   const notices = useNotices(client, conn);
   const jumped = useRef(0);
   const kept = useRef<HomeKept>({});
@@ -137,12 +139,26 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
   useEffect(() => {
     if (conn !== "open") return;
     const look = () => {
-      if (document.visibilityState === "visible") client.call<{ chats?: boolean }>("core.info").then((i) => setMayWrite(i.chats !== false), () => undefined);
+      if (document.visibilityState === "visible") client.call<{ chats?: boolean; approve?: boolean }>("core.info").then((i) => (setMayWrite(i.chats !== false), setMayApprove(i.approve === true)), () => undefined);
     };
     look();
     document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
+    // A card tells the user to turn a switch on in Studio: its button is there soon after.
+    const timer = setInterval(look, 5000);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
   }, [client, conn, open]);
+
+  // A notice about a chat leads to the home screen, where the card is; opened from it, the app begins there.
+  useEffect(() => {
+    const onNotice = (e: MessageEvent) => {
+      if ((e.data as { open?: unknown } | null)?.open === "home") setOpen(null);
+    };
+    navigator.serviceWorker?.addEventListener("message", onNotice);
+    return () => navigator.serviceWorker?.removeEventListener("message", onNotice);
+  }, []);
 
   const openJob = useCallback((id: string) => setOpen({ kind: "job", id }), []);
   useEffect(() => {
@@ -180,6 +196,7 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
           client={client}
           conn={conn}
           mayWrite={mayWrite}
+          mayApprove={mayApprove}
           seen={seen}
           silent={notices.state !== null && notices.state !== "on"}
           onJob={openJob}
@@ -191,12 +208,12 @@ function Connected({ token, jump, onUnpair }: { token: string; jump: number; onU
     );
   const [title, sub, page]: [string, string, ReactNode] =
     open.kind === "chat"
-      ? [chatName(open.chat) ?? UNTITLED, open.chat.workspace, <Chat client={client} conn={conn} chat={open.chat} mayWrite={mayWrite} />]
+      ? [chatName(open.chat) ?? UNTITLED, open.chat.workspace, <Chat client={client} conn={conn} chat={open.chat} mayWrite={mayWrite} mayApprove={mayApprove} />]
       : open.kind === "new"
         ? ["New job", "", <JobForm client={client} conn={conn} goal={open.goal} onJob={openJob} />]
         : open.kind === "job"
           ? ["Background job", "", <JobScreen key={open.id} client={client} conn={conn} id={open.id} />]
-          : ["Settings", "", <Settings client={client} token={token} notices={notices} mayWrite={mayWrite} onUnpair={unpair} />];
+          : ["Settings", "", <Settings client={client} token={token} notices={notices} mayWrite={mayWrite} mayApprove={mayApprove} onUnpair={unpair} />];
   return (
     <div className="app">
       <header>

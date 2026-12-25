@@ -146,7 +146,7 @@ class ClaudeSession implements SessionHandle {
         async (input) => {
           if (input.hook_event_name !== "PreToolUse") return {};
           const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
-          const d = await this.decide(input.tool_name, toolInput, input.tool_use_id, input.agent_id, input.mcp_server);
+          const d = await this.decide(input.tool_name, toolInput, input.tool_use_id, input.agent_id, input.mcp_server, input.cwd);
           const updated = updatedInput(d, toolInput);
           // Claude never calls canUseTool after a hook deny, so "deny and stop the turn" has to stop it
           // here: `continue: false` ends the turn without another model call (T-112).
@@ -196,7 +196,7 @@ class ClaudeSession implements SessionHandle {
   }
 
   /** Ask the core; a failure is a deny, never an allow. */
-  private async decide(toolName: string, input: Record<string, unknown>, toolUseId: string, agentId?: string, mcpServer?: { name: string; source: string }): Promise<Decision> {
+  private async decide(toolName: string, input: Record<string, unknown>, toolUseId: string, agentId?: string, mcpServer?: { name: string; source: string }, at?: string): Promise<Decision> {
     const cached = this.decided.get(toolUseId);
     if (cached) return cached;
     if (this.closed) return { action: "deny", reason: "the chat was closed", interrupt: true };
@@ -215,7 +215,7 @@ class ClaudeSession implements SessionHandle {
     const call = toToolCall({ toolName, input, toolUseId, cwd: this.start.cwd, ...(agentId ? { agentId } : {}), ...(mcpServer ? { mcpServer } : {}) });
     let d: Decision;
     try {
-      d = await this.hooks.decide(call);
+      d = await this.hooks.decide(at ? { ...call, at } : call);
     } catch (e) {
       d = { action: "deny", reason: `harness unavailable: ${e instanceof Error ? e.message : String(e)}` };
     }

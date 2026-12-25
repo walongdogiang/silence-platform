@@ -27,6 +27,7 @@ import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { unwrapShell } from "../risk/unwrap.js";
+import { phoneApproval, type PhoneApproval } from "../permissions/approval.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import type { AuditLog } from "../store/audit.js";
@@ -61,8 +62,8 @@ export type ClientEvent =
   | { type: "thinking"; text: string }
   | { type: "tool_start"; call_id: string; name: string; input: unknown }
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
-  /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). */
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string }
+  /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). `phone`: what the phone shows of it and may do (T-327.4). */
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval }
   | { type: "plan"; markdown: string }
   /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
   | { type: "question"; request_id: string; questions: Question[] }
@@ -120,6 +121,8 @@ export interface ExternalSession {
 
 export interface SessionManagerOptions {
   backends: Record<string, Backend>;
+  /** A card or a plan waits for the user (T-327.4); `still`: it does so now. */
+  onWaiting?: (still: () => boolean) => void;
   /** Called after a chat is closed (any reason), e.g. to stop its terminal (roadmap 2.1b). */
   onClosed?: (sessionId: string) => void;
   log: EventLog;
@@ -2161,6 +2164,20 @@ export class SessionManager {
     return { ok: true };
   }
 
+  /**
+   * The phone's answer (T-327.4): this step only, never a rule. An allow is refused for a card it does not show in full, as the
+   * core found when it made the card, and in a chat that is in Bypass by now.
+   */
+  permissionFromPhone(p: { session_id: unknown; request_id: unknown; decision: "allow_once" | "deny" }): { ok: boolean } {
+    const s = this.get(p.session_id);
+    const card = s.pending.get(str(p.request_id) ?? "")?.event;
+    if (!card) return { ok: false };
+    if (p.decision !== "deny" && (!card.phone || card.phone.computer || s.permMode === "bypass")) {
+      throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "this step can only be allowed on the computer", { code: "card_computer" });
+    }
+    return this.permission({ session_id: s.id, request_id: card.request_id, decision: p.decision });
+  }
+
   /** Answer a `question` event; `cancel: true` (or no answers) skips it and the agent is told so. */
   answer(params: unknown): { ok: boolean } {
     const p = obj(params);
@@ -2846,6 +2863,7 @@ export class SessionManager {
   private showPlan(s: Session, markdown: string): void {
     s.plan = markdown;
     this.emit(s, { type: "plan", markdown });
+    this.o.onWaiting?.(() => s.plan === markdown && this.sessions.get(s.id) === s);
   }
 
   /** Show a question card and wait for `session.answer` (null: skipped, aborted or closed). */
@@ -2855,6 +2873,7 @@ export class SessionManager {
       if (s.cardGen !== gen) return resolve(null); // the turn already ended: no card (T-107)
       s.questions.set(requestId, { resolve, questions, at: ++this.cardOrder });
       this.emit(s, { type: "question", request_id: requestId, questions });
+      this.o.onWaiting?.(() => s.questions.has(requestId));
     });
   }
 
@@ -2923,9 +2942,10 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass" }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
+      this.o.onWaiting?.(() => s.pending.has(requestId));
     });
     // An allow counts only while the files are still what the card was about; checked last, after any rule is saved (T-274).
     const checked = async (a: PermAnswer | "expired") => {

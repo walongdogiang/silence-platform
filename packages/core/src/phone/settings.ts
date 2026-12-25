@@ -1,5 +1,5 @@
 // What the user lets the phone do beyond looking (T-280.7, docs/frontend/phone.md): the projects it may give away jobs
-// in, whether it may write in chats, and the PIN it needs to push a result to GitHub (T-280.14). `<dataDir>/phone.json`, next
+// in, whether it may write in chats and allow steps there (T-327.4), and the PIN it needs to push a result to GitHub (T-280.14). `<dataDir>/phone.json`, next
 // to `remote.json`; changed in Studio only.
 import { execFile } from "node:child_process";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
@@ -29,6 +29,8 @@ interface Stored {
   projects: PhoneProject[];
   /** Not there: never chosen, so as before there was a switch. */
   chats?: boolean;
+  /** Not there: no. */
+  approve?: boolean;
   pin?: StoredPin;
 }
 
@@ -39,6 +41,7 @@ export type PinTry = { ok: true } | { code: "pin_missing" | "pin_format" } | { c
 export interface PhoneSettingsView {
   projects: Array<Pick<PhoneProject, "id" | "name" | "folder">>;
   chats: boolean;
+  approve: boolean;
   pin: PhonePinState;
   /** The file is there but cannot be read: nothing is allowed until it can be, or until `reset`. */
   broken?: true;
@@ -67,15 +70,15 @@ const git = (cwd: string, args: string[]) =>
   });
 
 function parse(text: string): Stored {
-  const raw = JSON.parse(text) as { projects?: unknown; chats?: unknown; pin?: unknown };
+  const raw = JSON.parse(text) as { projects?: unknown; chats?: unknown; approve?: unknown; pin?: unknown };
   const isProject = (p: unknown): p is PhoneProject => typeof p === "object" && p !== null && ["id", "name", "folder", "root", "git_dir"].every((k) => typeof (p as Record<string, unknown>)[k] === "string" && (p as Record<string, unknown>)[k] !== "");
   const isPin = (p: unknown): p is StoredPin => {
     const { salt, hash, wrong } = (p ?? {}) as Partial<Record<keyof StoredPin, unknown>>;
     return typeof salt === "string" && /^[0-9a-f]{32}$/.test(salt) && typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) && Number.isInteger(wrong) && (wrong as number) >= 0;
   };
-  const { projects, chats, pin } = raw;
-  if (!Array.isArray(projects) || !projects.every(isProject) || (chats !== undefined && typeof chats !== "boolean") || (pin !== undefined && !isPin(pin))) throw new Error("not the settings of the phone");
-  return { projects, ...(chats === undefined ? {} : { chats }), ...(pin === undefined ? {} : { pin }) };
+  const { projects, chats, approve, pin } = raw;
+  if (!Array.isArray(projects) || !projects.every(isProject) || (chats !== undefined && typeof chats !== "boolean") || (approve !== undefined && typeof approve !== "boolean") || (pin !== undefined && !isPin(pin))) throw new Error("not the settings of the phone");
+  return { projects, ...(chats === undefined ? {} : { chats }), ...(approve === undefined ? {} : { approve }), ...(pin === undefined ? {} : { pin }) };
 }
 
 const UNREADABLE = "the settings of the phone cannot be read. Reset them first";
@@ -93,8 +96,8 @@ export class PhoneSettings {
   view(): Promise<PhoneSettingsView> {
     return this.with(async () => {
       const s = await this.read();
-      if (!s) return { projects: [], chats: false, pin: "none", broken: true };
-      return { projects: s.projects.map(({ id, name, folder }) => ({ id, name, folder })), chats: s.chats ?? true, pin: pinState(s) };
+      if (!s) return { projects: [], chats: false, approve: false, pin: "none", broken: true };
+      return { projects: s.projects.map(({ id, name, folder }) => ({ id, name, folder })), chats: s.chats ?? true, approve: s.approve ?? false, pin: pinState(s) };
     });
   }
 
@@ -113,6 +116,15 @@ export class PhoneSettings {
 
   setChats(chats: boolean): Promise<void> {
     return this.change((s) => ({ ...s, chats }));
+  }
+
+  /** May the phone allow a step that waits in a chat (T-327.4). Off until the user turns it on. */
+  approve(): Promise<boolean> {
+    return this.with(async () => (await this.read())?.approve ?? false);
+  }
+
+  setApprove(approve: boolean): Promise<void> {
+    return this.change((s) => ({ ...s, approve }));
   }
 
   /** A new PIN; it also ends a lock. What it may not be is said without repeating it. */

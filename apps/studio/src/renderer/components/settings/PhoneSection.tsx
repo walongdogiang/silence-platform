@@ -9,7 +9,7 @@ import { SettingRow, Switch } from "./SettingRow";
 type RemoteStatus = { enabled: boolean; listening: boolean; port: number; error?: string; token?: string; push?: { on: boolean; error?: string } };
 
 /** `phone.settings` / `phone.set` (T-280.7, T-280.14). */
-type PhoneMay = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; pin: "none" | "set" | "locked"; broken?: true };
+type PhoneMay = { projects: Array<{ id: string; name: string; folder: string }>; chats: boolean; approve: boolean; pin: "none" | "set" | "locked"; broken?: true };
 
 const BASE_KEY = "silence.remote.base";
 
@@ -239,6 +239,9 @@ function PhoneMayDo({ workspace }: { workspace: string }) {
       </SettingRow>
       <SettingRow id="phone-chats" label={t("phone.chats")} desc={t("phone.chats.desc")}>
         <Switch checked={may.chats} label={t("phone.chats")} onChange={(v) => !busy && call("phone.set", { chats: v })} />
+      </SettingRow>
+      <SettingRow id="phone-approve" label={t("phone.approve")} desc={t("phone.approve.desc")}>
+        <Switch checked={may.approve} label={t("phone.approve")} onChange={(v) => !busy && call("phone.set", { approve: v })} />
       </SettingRow>
       <PhonePin state={may.pin} onSet={setMay} />
     </>

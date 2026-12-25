@@ -89,17 +89,21 @@ export interface PermissionReq {
   reason?: string;
   input?: Record<string, string | undefined>;
   edit_path?: string;
+  /** The folder inside the chat's it runs in. */
+  folder?: string;
+  /** Why only the computer may allow it (`PhonePermission` of `packages/protocol`). */
+  computer?: "blocked" | "edit" | "tool" | "folder" | "text";
 }
 
-/** What it is about: the command, or the file. */
-export const permissionText = (p: PermissionReq): string => p.input?.command ?? p.edit_path ?? toolSummary(p.input) ?? "";
+/** All it does, in the core's words: the command, the file, or what is searched and where. */
+export const permissionText = (p: PermissionReq): string => p.input?.command ?? p.edit_path ?? (["url", "query", "pattern", "path", "glob"].flatMap((k) => p.input?.[k] ?? []).join("\n") || toolSummary(p.input) || "");
 
 export interface ChatView {
   lines: Line[];
   running: boolean;
   /** Waiting `question` cards, oldest first. */
   questions: QuestionReq[];
-  /** Tools waiting for a permission answer on the computer (the phone cannot answer it, T-016). */
+  /** Steps that wait for a yes or no (T-327.4). */
   permissions: PermissionReq[];
   /** The turn waits for a free slot (Settings → turns at once). */
   queued: boolean;

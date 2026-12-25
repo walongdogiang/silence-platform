@@ -28,11 +28,12 @@ describe("service worker of the phone app", () => {
     ["done", "Away job done."],
     ["need", "Away job needs you."],
     ["fail", "Away job failed."],
+    ["chat", "A chat is waiting for you."],
     ["constructor", "There is news about an away job."],
   ])("shows a notice for %s", async (what, body) => {
     const { self, fire } = worker();
     await fire("push", { data: { text: () => what } });
-    expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body, renotify: true, tag: "away-job" }));
+    expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body, renotify: true, tag: what === "chat" ? "chat" : "away-job" }));
   });
 
   it("shows something even for a message without text", async () => {
@@ -53,6 +54,16 @@ describe("service worker of the phone app", () => {
     await b.fire("notificationclick", { notification: { close } });
     expect(b.self.clients.openWindow).toHaveBeenCalledWith("./#jobs");
     expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it("a notice about a chat leads to the home screen (T-327.4)", async () => {
+    const app = { postMessage: vi.fn(), focus: vi.fn(async () => {}) };
+    const notification = { tag: "chat", close: vi.fn() };
+    await worker([app]).fire("notificationclick", { notification });
+    expect(app.postMessage).toHaveBeenCalledWith({ open: "home" });
+    const b = worker();
+    await b.fire("notificationclick", { notification });
+    expect(b.self.clients.openWindow).toHaveBeenCalledWith("./");
   });
 
   it("says why the app cannot be opened, and leaves everything else to the network", async () => {
