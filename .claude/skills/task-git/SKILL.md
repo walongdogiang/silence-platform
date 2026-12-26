@@ -52,10 +52,10 @@ Ghi `docs/codemap.md` **trước commit đầu**, cùng PR với code; không đ
 - Mô tả có mục `## Why` 1–4 dòng, để phiên sau hiểu mà không cần chat gốc: nguyên nhân hoặc nhu cầu, và vì sao chọn cách này. Có phương án đã thử hay đã cân nhắc rồi bỏ thì thêm dòng `Rejected: … because …`; không có thì không ghi, không bịa cho đủ. Việc có file trong `todo/tasks/` thì chỉ tóm một dòng và ghi đường dẫn file.
 - Sau khi mở: `mcp__ccd_pr__get_status`, chưa gắn thì `bind_pr`. Không tự poll CI.
 - Ghi vào sổ chung (ADR 0006): `node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>`.
-- **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (release, báo cáo, dọn) trong lúc CI chạy. **Không poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
-- **Ngoại lệ:** đợt `/sprint` (user đã duyệt) chạy nền `node scripts/pr-merge.mjs <n> --wait` để script tự merge khi CI xanh; agent vẫn không tự poll.
-- **Cuối lượt thử `pr-merge.mjs` đúng một lần.** Exit 0 → làm **Sau merge**. Exit 1 vì CI chưa xanh → báo một dòng "PR #n đang chờ CI; lượt sau mình tự merge" và ở lượt kế (bất kể user nhắn gì) chạy lại trước khi làm việc khác. Không bắt user nhắn "merge đi".
-- **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn chạy `pr-merge.mjs` ở lượt kế như trên.
+- **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (release, báo cáo, dọn) trong lúc CI chạy. **Không tự poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
+- **Mọi PR tự merge khi CI xanh** (user chốt 2026-12-26): mở PR xong thì chạy nền (`run_in_background`) `node scripts/pr-merge.mjs <n> --wait --session <id>`, thêm `--user-approved` chỉ khi user đã duyệt đúng các file rủi ro cao trong diff. Rồi kết thúc lượt với dòng `⏳ … PR #n tự merge khi CI xanh`; script xong thì app gọi lại chat này.
+- **Khi script xong:** exit 0 → làm **Sau merge** rồi báo `🏁`. Exit 1 → CI đỏ hay xung đột thì sửa, push, chạy nền lại; Auto-fix có thể gọi cùng lúc nên xem trạng thái PR trước, không để hai bản script cùng chờ một PR. Exit 2 → hỏi user. App bị đóng giữa chừng thì script mất: lượt kế thấy PR còn mở mà không có script nào đang chờ thì chạy lại.
+- **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn cần `pr-merge.mjs --wait` như trên.
 
 ## CI đỏ
 - Đọc log job hỏng (workflow nào làm gì: `docs/ci.md`), sửa trong phạm vi việc, commit + push cùng nhánh. Tối đa `maxCiFixAttempts` lần, quá thì **hỏi user** và ghi `event ci_red --pr <n>`.

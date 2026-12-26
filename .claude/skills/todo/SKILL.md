@@ -158,8 +158,8 @@ Mục không dùng thì xoá, không để mục rỗng.
 Viết ở `plan`, duyệt ở cổng. Mỗi dòng: `hành vi — kiểm: \`lệnh\`` (hoặc chỗ xem cụ thể trên UI). Không có dòng mơ hồ ("chạy ổn", "code sạch"). `fix` có dòng "test tái hiện lỗi: đỏ trước, xanh sau".
 
 - Dòng `(user)`: user tự kiểm tay (vd chạy thử trên Studio thật). Không chặn merge; gom lại thành danh sách ngắn trong tin cuối. Chỉ `(user, chặn)` mới chặn merge.
-- Tick **chỉ khi đã chạy kiểm**, ghi kết quả ngay trên dòng: `- [x] vitest Studio xanh — kiểm: \`pnpm --filter @silence/studio test\` → 214 pass`. Không tick theo suy đoán.
-- Dòng `(CI)`: chỉ CI kiểm, vd toàn bộ test lõi hay toàn bộ e2e (`AGENTS.md` → Test theo phạm vi). **Để trống, không quay lại tick**: PR chỉ merge được khi `ci-ok` xanh nên đã merge = đạt. Commit chỉ để tick làm CI chạy lại từ đầu.
+- Tick **chỉ khi đã chạy kiểm**, ghi kết quả ngay trên dòng: `- [x] test liên quan của Studio xanh — kiểm: \`pnpm --filter @silence/studio exec vitest related --run src/renderer/x.ts\` → 14 pass`. Không tick theo suy đoán.
+- Dòng `(CI)`: chỉ CI kiểm, vd toàn bộ test lõi, test Studio hay e2e (`AGENTS.md` → Test theo phạm vi). **Để trống, không quay lại tick**: PR chỉ merge được khi `ci-ok` xanh nên đã merge = đạt. Commit chỉ để tick làm CI chạy lại từ đầu.
 - Không có dòng "PR đã merge": việc được đóng ngay trong PR (xem **Đóng việc**).
 
 ## Trong lúc làm
