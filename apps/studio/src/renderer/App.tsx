@@ -1145,6 +1145,7 @@ export function App() {
         return;
       }
       if (ev.type === "waiting") {
+        if (p.session_id && ev.messages.some((m) => !m.held)) keepWritten(p.session_id);
         if (p.session_id) setWaiting((all) => ({ ...all, [p.session_id!]: ev.messages }));
         return;
       }
@@ -1169,6 +1170,7 @@ export function App() {
       const running = Object.keys(runsRef.current);
       const sid = p.session_id || (running.length === 1 ? running[0]! : "") || sessionIdRef.current || "";
       // `here`: thread đang mở. `bg`: thread khác (đang chạy song song, hoặc vừa rời đi) — vẫn ghi vào thread đó.
+      if (ev.type === "user_prompt") keepWritten(sid);
       // `gone`: deleted, and Undo can still bring it back: how its turn ends is written into that copy (T-351.5).
       const gone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : undefined;
       const here = !gone && (!sid || sid === sessionIdRef.current);
@@ -1436,6 +1438,15 @@ export function App() {
         const tid = here ? activeThreadRef.current : bgThread?.id;
         if (tid) setSpendByThread((all) => ({ ...all, [tid]: addSpend(all[tid] ?? EMPTY_SPEND, ev) }));
       }
+    };
+    /** Deleted here a moment ago, and written to on the phone before that was final: it stays (as in `addOpened`). */
+    const keepWritten = (sid: string) => {
+      const thread = undoDelRef.current?.thread;
+      if (!thread || thread.sessionId !== sid) return;
+      undoDelRef.current = null;
+      setUndoDel(null);
+      threadsRef.current = [thread, ...threadsRef.current];
+      setThreads((xs) => (xs.some((x) => x.id === thread.id) ? xs : [thread, ...xs]));
     };
     const off = window.silence.onEvent(handle);
     /** Chats read from the core while a turn ran: its answer is in no record until it ends. */
@@ -2098,6 +2109,8 @@ export function App() {
         sending.over = opening.then((x) => void (sending.sid = x), () => undefined);
         const opened = await opening;
         sending.sid = opened;
+        sendingRef.current.set(opened, sending);
+        setUndoDel((u) => (u?.thread.sessionId === old ? { ...u, thread: { ...u.thread, sessionId: opened } } : u));
         ifStopped();
         if (opened !== old) {
           if (sessionIdRef.current === old) switchSession(opened);
@@ -2116,7 +2129,7 @@ export function App() {
       window.alert(line);
       return undefined;
     } finally {
-      if (sendingRef.current.get(asked) === sending) sendingRef.current.delete(asked);
+      doneSending(sending);
       const done = sid;
       setCompacting((xs) => xs.filter((x) => x !== done));
     }
@@ -2209,8 +2222,14 @@ export function App() {
     return Boolean(sid && (sid in runsRef.current || permsRef.current[sid] || questionsRef.current[sid] || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length || waiting[sid]?.some((m) => !m.held)));
   }
 
-  /** Messages on their way to the core, by session: the chat may first have to be opened again, which takes seconds. */
+  /**
+   * Messages on their way to the core, by session: the chat may first have to be opened again, which takes seconds. The core
+   * may open it as a new session: then the message stands under both ids.
+   */
   const sendingRef = useRef(new Map<string, { stopped: boolean; over: Promise<void>; sid: string }>());
+  function doneSending(sending: { sid: string }) {
+    for (const [sid, x] of sendingRef.current) if (x === sending) sendingRef.current.delete(sid);
+  }
 
   /** End all of it in the core (T-351.5); resolves once it is over. False: something goes on. */
   async function haltChat(sid: string): Promise<boolean> {
@@ -2589,6 +2608,8 @@ export function App() {
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));
         sending.sid = sid;
+        sendingRef.current.set(sid, sending); // whoever stops the chat now knows it by this id
+        setUndoDel((u) => (u?.thread.sessionId === old ? { ...u, thread: { ...u.thread, sessionId: sid } } : u));
         rekeyRun(old, sid);
         await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
       }
@@ -2598,12 +2619,12 @@ export function App() {
         // Archived or deleted before it went out.
         const note: ChatLine = { kind: "error", message: t("app.notSent") };
         linesFor(sid, (xs) => [...xs, note]);
-        setUndoDel((u) => (u?.thread.sessionId === asked ? { ...u, thread: { ...u.thread, lines: [...u.thread.lines, note] } } : u));
+        setUndoDel((u) => (u?.thread.sessionId === sid ? { ...u, thread: { ...u.thread, lines: [...u.thread.lines, note] } } : u));
         endRunFor(sid);
         return;
       }
       // From here the core knows of it, and can stop it.
-      sendingRef.current.delete(asked);
+      doneSending(sending);
       over();
       await window.silence.rpc("session.prompt", {
         session_id: sid,
@@ -2628,7 +2649,7 @@ export function App() {
         setImages((xs) => (xs.length ? xs : turnImages));
       }
     } finally {
-      if (sendingRef.current.get(asked) === sending) sendingRef.current.delete(asked);
+      doneSending(sending);
       over();
     }
   }
