@@ -6,13 +6,14 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import os from "node:os";
 import path from "node:path";
 import { parse, programName } from "./command.js";
-import { type FileUse, fileUses } from "./fileUses.js";
+import { type FileUse, fileUses, type MoreUses } from "./fileUses.js";
 import { settingStarts } from "./gitConfig.js";
 import { aimsAt, canName, expandBraces, hasWildcard, mayBe, shortName, spellsName } from "./globs.js";
 import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode, rubyGem, runsModules, runtimeCommands } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
 import { asLine, assignmentRuns, beyondReading, callsMethod, expandedWords, isOwnShell, powershellWords, type ReadCall, runsVariable } from "./reads.js";
+import { secretScan, type TreeRead } from "./secretTrees.js";
 import { plainlyReads, skillReader } from "./skills.js";
 import type { Shell } from "./shellVars.js";
 import { aroundShell, dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
@@ -197,7 +198,7 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
       const known = ctx.shell === "direct" ? undefined : ctx.shell;
       const around = v.away ? null : aroundShell(str("command"), known === "posix", ctx.shell !== "direct");
       const shell = around ? around.reads : known;
-      const cx: Judging = { ws: ctx.workspace, v, shell: known, chatDir: ctx.chatDir, coreDir: ctx.coreDir, skills: skills && plainlyReads(str("command")) ? skills : undefined, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), late: new Set(), dashed: new Map(), disk: { asked: false, lost: false }, left: insideLimit(str("command")) };
+      const cx: Judging = { ws: ctx.workspace, v, shell: known, chatDir: ctx.chatDir, coreDir: ctx.coreDir, skills: skills && plainlyReads(str("command")) ? skills : undefined, judged: new Map(), expanded: new Map(), dirs: [ctx.workspace], lookups: 300, scripts: new Map(), ticked: new Set(), started: new Set(), late: new Set(), dashed: new Map(), disk: { asked: false, lost: false }, left: insideLimit(str("command")), reads: secretScan(isSecret) };
       classifyCommand(line, cx, !!posixInner(line), shell);
       for (const other of otherReadings(str("command"))) classifyCommand(other, cx, false, shell);
       if (around) {
@@ -650,12 +651,14 @@ function judgeWrites(command: string, cx: Judging): void {
   // No shell takes a line that long, and reading it takes seconds.
   if (command.length > 100_000) return unclear();
   let all: FileUse[];
+  const more: MoreUses = { trees: [], unclearOut: false };
   try {
-    all = fileUses(command, ws, ws, (c) => shellView(c).lines, cx.shell);
+    all = fileUses(command, ws, ws, (c) => shellView(c).lines, cx.shell, more);
   } catch {
     // Nested too deep to read.
     return unclear();
   }
+  if (more.unclearOut) unclear();
   const uses = all.filter((u) => u.kind === "write");
   // Each one is looked up on the disk.
   if (uses.length > MAX_WRITES) unclear();
@@ -685,7 +688,7 @@ function judgeWrites(command: string, cx: Judging): void {
     else if (u.carries && !(u.carries === "new" && !away && inWs(u.path) !== null && isDir(u.path))) holds(u.path, u.sure && u.carries === "it");
     if (u.gone && hasWildcard(u.path)) unclear("FS_DELETE");
   }
-  judgeSecrets(all, command, cx);
+  judgeSecrets(all, more.trees, command, cx);
 }
 
 /** Folders and names that one command may have looked through before it asks. */
@@ -697,8 +700,9 @@ const namesSecret = (seg: string): boolean => isSecret(seg) || seg.split(/\s+/).
 /**
  * Wildcards that can stand for a secret file (T-245). One that spells a piece of its name (`.e*`) asks like the name itself; one that takes
  * whatever is there (`*`, `*.json`) asks when it takes such a file that is there now. Asks and never refuses: the name is not sure.
+ * The same for a command that reads a whole folder (`trees`, T-350).
  */
-function judgeSecrets(uses: FileUse[], command: string, cx: Judging): void {
+function judgeSecrets(uses: FileUse[], trees: TreeRead[], command: string, cx: Judging): void {
   const { ws, v } = cx;
   if (v.codes.includes("SECRET_READ")) return;
   const root = normalize(ws);
@@ -718,6 +722,10 @@ function judgeSecrets(uses: FileUse[], command: string, cx: Judging): void {
       return;
     }
   }
+  if (v.away !== null) return;
+  // `cp -r a a a … b`: each folder once.
+  const each = new Map(trees.map((t) => [JSON.stringify(t), t]));
+  if ([...each.values()].some((t) => (!t.listed || goOn) && withinDir(normalize(t.dir), root) && cx.reads(t, dotfiles))) cx.late.add("SECRET_READ");
 }
 
 /** Whether a path of `ws` with wildcards takes a secret file that is there, or too much to look at. A search is looked at only in the folder it names. */
@@ -1428,6 +1436,8 @@ interface Judging {
   disk: { asked: boolean; lost: boolean };
   /** How much text inside may still be read (`insideLimit`). */
   left: number;
+  /** Whether a command that reads a whole folder reads a secret file there. */
+  reads: ReturnType<typeof secretScan>;
 }
 
 /** Length without what a reading may add or take away: blanks, quotes, backslashes. */

@@ -9,6 +9,7 @@ import { argShape, canonical, commaPieces, gitGlobals, isAssignment, isCmdSwitch
 import { parse, programName } from "./command.js";
 import { canName, hasWildcard } from "./globs.js";
 import { closing, insideLimit, insideReadings, shellRuns, splitLines, stdinCode, tickReadings, withoutFalseQuotes } from "./unwrap.js";
+import type { TreeRead } from "./secretTrees.js";
 import { type Shell, withKnownVars } from "./shellVars.js";
 import { unwrapWrapper } from "./wrappers.js";
 
@@ -34,6 +35,14 @@ export interface FileUse {
   from?: string | null;
 }
 
+/** What only the Risk Engine asks of a command, not the permission rules. */
+export interface MoreUses {
+  /** Folders it reads with all that is below them (T-350). */
+  trees: TreeRead[];
+  /** A program that is not in the table below gets an output folder or file that nobody can name: `tsc --outDir $X` (T-233). */
+  unclearOut: boolean;
+}
+
 /**
  * What a program does with a word: `r` reads the file, `w` writes it, `b` both, `d` deletes, `m` moves it away, `g` puts git's copy
  * back, `x` a folder it fills with files it does not name, `@` a file only after an `@` (`curl -d @x`), `-` no file.
@@ -53,6 +62,8 @@ interface Program {
    * `*` first: the files are edited in place.
    */
   opts?: Record<string, string>;
+  /** Its long names are never shortened: `rg --ignore` is no `--ignore-file`. */
+  exact?: true;
   /** A PowerShell cmdlet: `-Name value` options, the common ones too. */
   ps?: true;
   /** With no path of its own it takes the paths from the pipe: a listing before it (`ls x | cat`), or whatever comes (`$files | Remove-Item`). */
@@ -74,7 +85,7 @@ const PATH = (role: Role) => ({ path: role, literalpath: role, pspath: role });
 const READS: Program = { words: "r" };
 const GREP: Program = {
   words: "r", pattern: true, folder: true,
-  opts: { e: "!-", f: "!r", A: "-", B: "-", C: "-", m: "-", d: "-", D: "-", regexp: "!-", file: "!r", include: "-", exclude: "-", "exclude-dir": "-", "after-context": "-", "before-context": "-", context: "-", "max-count": "-" },
+  opts: { e: "!-", f: "!r", A: "-", B: "-", C: "-", m: "-", d: "-", D: "-", directories: "-", regexp: "!-", file: "!r", include: "-", exclude: "-", "exclude-dir": "-", "after-context": "-", "before-context": "-", context: "-", "max-count": "-", "exclude-from": "-", "binary-files": "-", binary: "", devices: "-", "group-separator": "-", label: "-" },
 };
 /** What comes through the pipe is the content, unless no path is given: `Get-Item a | Set-Content -Value x` writes `a`. */
 const WRITE_CONTENT: Program = { words: "w-", ps: true, fed: "any", opts: PATH("w") };
@@ -99,7 +110,10 @@ const PROGRAMS: Record<string, Program> = {
   grep: GREP,
   rg: {
     ...GREP,
-    opts: { ...GREP.opts, d: "-", g: "-", t: "-", T: "-", j: "-", E: "-", r: "-", M: "-", glob: "-", iglob: "-", type: "-", "type-not": "-", "max-depth": "-", "max-columns": "-", threads: "-", encoding: "-", replace: "-", sort: "-", sortr: "-", files: "!" },
+    exact: true,
+    opts: { ...GREP.opts, d: "-", g: "-", t: "-", T: "-", j: "-", E: "-", r: "-", M: "-", glob: "-", iglob: "-", type: "-", "type-not": "-", "max-depth": "-", maxdepth: "-", "max-columns": "-", threads: "-", encoding: "-", replace: "-", sort: "-", sortr: "-", files: "!",
+      ...Object.fromEntries("pre pre-glob dfa-size-limit regex-size-limit engine ignore-file max-filesize type-add type-clear color colors context-separator field-context-separator field-match-separator hostname-bin hyperlink-format path-separator generate".split(" ").map((n) => [n, "-"])),
+    },
   },
   findstr: { words: "r", pattern: true, opts: { "/c": "!-", "/g": "!r", "/f": "r", "/d": "r" } },
   sed: { words: "r", pattern: true, opts: { e: "!-", f: "!r", l: "-", i: "*", expression: "!-", file: "!r", "in-place": "*" } },
@@ -195,6 +209,14 @@ interface State extends Place {
   /** This text is one reading of several, and not the likely one. */
   sure: boolean;
   out: Map<string, FileUse>;
+  more: MoreUses | undefined;
+  /** A listing gives files to the command after it (PowerShell), not only text (`ls -R | cat` in bash). */
+  givesFiles: boolean;
+  /** Folders whose files the command before in the pipe gives, and those that this one gives. */
+  given: TreeRead[];
+  gives: TreeRead[];
+  /** A `cd` before may have moved only a shell of its own: `cd a | x`, `cd a & x`, `(cd a); x` in bash. */
+  stays: boolean;
 }
 
 const slash = (p: string) => p.replace(/\\/g, "/");
@@ -274,6 +296,15 @@ function use(st: State, role: Role, raw: string, o: UseOptions = {}): void {
   }
 }
 
+/** The folder `raw` with all that is below it, as `how` reads it. */
+function treeOf(st: State, raw: string, how: Partial<TreeRead>): TreeRead[] {
+  if (!st.more) return [];
+  const dir = absolute(st, raw, st.cwd);
+  const others = [...st.dirs].filter((d) => d !== st.cwd).map((d) => absolute(st, raw, d)).filter((d) => d !== null);
+  const start = st.stays ? absolute(st, raw, st.start) : null;
+  return dir === null ? [] : [{ ...how, dir, cwd: st.cwd, others }, ...(start === null || start === dir ? [] : [{ ...how, dir: start, cwd: st.start, others: [] }])];
+}
+
 /** The current folder, when no folder is named and the line has changed to another one. */
 function useCurrent(st: State, role: Role): void {
   if (st.cwd === null) use(st, role, UNKNOWN);
@@ -295,20 +326,22 @@ interface Words {
   /** An option gave the pattern or the script. */
   given: boolean;
   inPlace: boolean;
+  /** The words that are options, without their values. */
+  options: string[];
 }
 
 /** Parameters whose value is text: a comma at its end starts no array. */
 const TEXT_PARAMS = new Set(["value", "pattern", "inputobject", "delimiter"]);
 
 function readWords(spec: Program, toks: string[], typed: string): Words {
-  const res: Words = { words: [], values: [], given: false, inPlace: false };
+  const res: Words = { words: [], values: [], given: false, inPlace: false, options: [] };
   const opts = spec.opts ?? {};
   const cmdlet = spec.ps === true && typed.includes("-");
   const long = { ...(spec.ps ? PS_COMMON : {}), ...(cmdlet ? PS_SHORT : {}), ...opts };
   const names = Object.keys(long).filter((n) => n.length > 1 && !n.startsWith("/"));
   // `ls -las x` in Git Bash is `-l -a -s`, not `-Last`: under a name that both have, a parameter keeps four letters or more.
   // GNU takes any beginning of a long name: `sort --o f`.
-  const find = (g: string, gnu: boolean) => (names.includes(g) ? g : g.length >= (gnu ? 1 : cmdlet ? 2 : 4) ? names.find((n) => n.startsWith(g)) : undefined);
+  const find = (g: string, gnu: boolean) => (names.includes(g) ? g : spec.exact ? undefined : g.length >= (gnu ? 1 : cmdlet ? 2 : 4) ? names.find((n) => n.startsWith(g)) : undefined);
   const shape = argShape(toks);
   let i = 1;
   const take = (name: string, roles: string, inline: string | undefined) => {
@@ -338,6 +371,7 @@ function readWords(spec: Program, toks: string[], typed: string): Words {
       break;
     }
     if (isCmdSwitch(t, typed, toks, i, shape)) {
+      res.options.push(t);
       const sw = /^(\/[a-z?]+)(?::(.*))?$/is.exec(t);
       const roles = sw ? opts[sw[1]!.toLowerCase()] : undefined;
       if (roles !== undefined) take(sw![1]!, roles, sw![2]);
@@ -349,6 +383,7 @@ function readWords(spec: Program, toks: string[], typed: string): Words {
       i = end;
       continue;
     }
+    res.options.push(t);
     const named = t.startsWith("--") || spec.ps ? /^--?([A-Za-z][\w-]*)(?:[=:](.*))?$/s.exec(t) : null;
     const name = named ? find(named[1]!.toLowerCase(), t.startsWith("--")) : undefined;
     if (name !== undefined) take(name, long[name]!, named![2]);
@@ -376,6 +411,42 @@ function namesFrom(st: State, p: string): Pick<UseOptions, "from"> {
   return { from: absolute(st, /[*?[]/.test(path.posix.basename(slash(p))) ? path.posix.dirname(slash(p)) : p, st.cwd) };
 }
 
+/** Options that name where a program puts what it makes. */
+const OUT_OPTION = /^(?:-o|--?out(?:-?(?:dir|file))?|--?output(?:-?(?:dir|file))?|--target-dir|--declarationdir|--basetemp|--?dest(?:ination)?|--prefix)$/i;
+
+/** What a search reads in the folders it is given; `null` = it goes into none, or only names files. */
+function searchOf(name: string, spec: Program, { options, values }: Words): Partial<TreeRead> | null {
+  const of = (re: RegExp) => values.filter((v) => re.test(v.name));
+  // Braces in quotes became several names with blanks between them (`withoutBraces`).
+  const several = (v: { value: string }) => v.value.replace(/^=/, "").split(/\s+/).filter(Boolean);
+  const letters = options.filter((o) => /^-[^-]/.test(o)).flatMap((o) => {
+    const all = [...o.slice(1)];
+    const end = all.findIndex((c) => Object.hasOwn(spec.opts ?? {}, c));
+    return end < 0 ? all : all.slice(0, end);
+  });
+  if (name === "grep") {
+    if (!letters.some((c) => c === "r" || c === "R") && !options.some((o) => /^--(?:rec\w*|dereference-r[\w-]*)$/.test(o)) && !of(/^d(?:irectories)?$/).some((v) => v.value.startsWith("rec"))) return null;
+    // GNU grep takes no braces: only the shell does, and then they are gone.
+    const files = of(/^(?:include|exclude)$/).flatMap((v) => (v.name === "include" ? several(v).map((glob) => ({ glob, keep: true })) : /\s/.test(v.value) ? [] : [{ glob: v.value, keep: false }]));
+    return { files, notDirs: of(/^exclude-dir$/).map((v) => v.value.replace(/\/+$/, "")).filter((g) => !/\s/.test(g)) };
+  }
+  if (name === "rg") {
+    if (options.some((o) => /^--(?:files|type-list)$/.test(o))) return null;
+    const open = letters.filter((c) => c === "u").length + options.filter((o) => o === "--unrestricted").length;
+    const depth = Number(of(/^(?:d|max-?depth)$/).at(-1)?.value ?? Number.NaN);
+    return {
+      skipsIgnored: open < 1 && !options.includes("--no-ignore"),
+      ignoresLess: options.some((o) => /^--no-ignore-(?!messages)/.test(o)),
+      skipsHidden: open < 2 && !letters.includes(".") && !options.includes("--hidden"),
+      globs: of(/^(?:g|i?glob)$/).flatMap(several),
+      // With `--type-add` a type may stand for any name.
+      types: of(/^(?:t|type)$/).map((v) => (of(/^type-/).length ? "" : v.value.toLowerCase())),
+      ...(Number.isNaN(depth) ? {} : { depth }),
+    };
+  }
+  return null;
+}
+
 const programOf = (tok: string): { typed: string; name: string } => {
   const typed = programName(tok.replace(/^@/, ""));
   return { typed, name: ALIASES[typed] ?? canonical(typed) };
@@ -395,13 +466,26 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
   }
   if (name === "find") return find(st, toks);
   // `Get-Item x | Get-Content`: no reading by itself.
-  if (name === "get-item" || name === "resolve-path") return toks.slice(1).filter((t) => !t.startsWith("-"));
+  if (name === "get-item" || name === "resolve-path") {
+    const own = toks.slice(1).filter((t) => !t.startsWith("-"));
+    // `ls x | Get-Item | gc` gives on what it gets.
+    return own.length ? own : (listed ?? own);
+  }
   // `find x -exec sh -c 'rm "$1"' _ {} \;`: what it does with them is not known.
   if (SHELLS.has(name)) for (const f of fed) use(st, "b", f, { unsure: true });
   if (name === "dd") for (const t of toks.slice(1)) if (/^[io]f=./.test(t)) use(st, t.startsWith("i") ? "r" : "w", t.slice(3));
   const spec = programSpec(name);
+  if (!spec && st.more && name !== "write-output" && name !== "write-host") {
+    for (const [i, t] of toks.entries()) {
+      // `-o$X` is `-o $X`.
+      const [option = "", ...value] = t.replace(/^-o(?=\$)/, "-o=").split("=");
+      const to = i > 0 && OUT_OPTION.test(option) ? (value.length ? value.join("=") : (toks[i + 1] ?? "")) : "";
+      if (to.includes("$") && !/^\$null$/i.test(to) && absolute(st, to, st.cwd ?? st.start) === null) st.more.unclearOut = true;
+    }
+  }
   if (!spec || /^sc\.exe$/i.test(toks[0]!)) return null;
-  const { words, values, given, inPlace } = readWords(spec, toks, typed);
+  const read = readWords(spec, toks, typed);
+  const { words, values, given, inPlace, options } = read;
   // `perl x.pl a`: a script, and what it does with `a` is its own business.
   if (name === "perl" && !given) return null;
   const value = (...of: string[]) => values.find((v) => of.includes(v.name))?.value;
@@ -424,6 +508,7 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     return null;
   }
   // `ls x | gc`, `$files | Remove-Item`. `cat` and `type` alone read what comes through the pipe, unless that is a listing.
+  if (spec.fed && listed !== undefined && !fed.length && !words.length && !named.length && "rb".includes(spec.words[0]!)) st.more?.trees.push(...st.given);
   if (spec.fed && listed !== undefined && !fed.length && !words.length && !named.length) fed = listed ?? (spec.fed === "listing" || typed === "cat" || typed === "type" ? [] : [UNKNOWN]);
   words.unshift(...fed);
 
@@ -459,7 +544,8 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     for (const p of from) use(st, spec.words as Role, p, whole ? { tree: "some" } : {});
     for (const v of values) if (!["destination", "t", "target-directory", "path", "literalpath", "pspath"].includes(v.name)) use(st, v.role, v.value);
     // `-Force` and `-Destination` have those letters too, but take no folder along.
-    const carries = spec.words === "m" || name === "xcopy" || toks.some((t) => /^-[abdfilnprstuvxzHLPRST]*[rRa][abdfilnprstuvxzHLPRST]*$|^--(?:recursive|archive)/.test(t) || /^-r(?:e\w*)?$/i.test(t));
+    const carries = spec.words === "m" || name === "xcopy" || toks.some((t) => /^-[abdfilnprstuvxzHLPRST]*[rRa][abdfilnprstuvxzHLPRST]*$|^--(?:rec|arc)/.test(t) || /^-r(?:e\w*)?(?::\$true)?$/i.test(t));
+    if (carries && spec.words === "r") for (const p of from) st.more?.trees.push(...treeOf(st, p, { files: values.filter((v) => v.name === "filter").map((v) => ({ glob: v.value, keep: true })) }));
     // `cp -rT e .claude` and `-Container:$false` fill a folder that is there too.
     if (into !== ".") use(st, "w", into, carries ? { carries: toks.some((t) => /^-[abdfilnprsuvxzHLPR]*T|^--no-t/.test(t) || /^-cont\w*:\$false/i.test(t)) ? "it" : "new" } : {});
     // `cp -b -S .local.json x .claude/settings` keeps the old file under another name.
@@ -480,6 +566,15 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     const role = spec.words[Math.min(spec.ps ? Math.max(0, k - Math.max(0, fed.length - 1)) + skip : k + skip, spec.words.length - 1)] as Role;
     use(st, inPlace && role === "r" ? "b" : role, w, how);
   }
+  if (spec.pattern) {
+    const search = searchOf(name, spec, read);
+    // `x | rg y` searches what comes through the pipe, `x | grep -r y` the folder.
+    if (search) for (const w of words.length || (listed !== undefined && name === "rg") ? words : ["."]) st.more?.trees.push(...treeOf(st, w, search));
+    // `findstr /s x src\\*.ts`: files of that name in `src` and below.
+    if (name === "findstr" && options.some((o) => /^[/-][a-z]*s[a-z]*$/i.test(o))) {
+      for (const w of words) st.more?.trees.push(...treeOf(st, path.posix.dirname(slash(w)), { files: [{ glob: path.posix.basename(slash(w)).replace(/^\*\.\*$/, "*"), keep: true }] }));
+    }
+  }
   // `gc * -Include .e*`, `gci -Include a,.e*`: which of the names it takes.
   const only = spec.ps ? values.filter((v) => v.name === "filter" || v.name === "include").flatMap((v) => (v.value.includes(",") ? commaPieces(v.value) : [v.value])) : [];
   if (!spec.folder) {
@@ -487,6 +582,17 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     return null;
   }
   const folders = [...named, ...words];
+  if (st.givesFiles && name === "get-childitem" && options.some((o) => /^(?:-(?:r(?:e\w*)?|s)(?::\$true)?|-depth(?::\d+)?|\/s)$/i.test(o)) && !options.some((o) => /^-(?:ad|dir\w*)$/i.test(o))) {
+    const globs = (re: RegExp, keep: boolean) => values.filter((v) => re.test(v.name)).flatMap((v) => (v.value.includes(",") ? commaPieces(v.value) : [v.value]).map((glob) => ({ glob, keep })));
+    const files = [...globs(/^(?:filter|include)$/, true), ...globs(/^exclude$/, false)];
+    for (const d of folders.length ? folders.flatMap((f) => (f.includes(",") ? commaPieces(f) : [f])) : ["."]) {
+      st.gives.push(...treeOf(st, d, { files }));
+      // `gci -r *.json`: files of that name in the folder and below.
+      const mask = path.posix.basename(slash(d));
+      if (hasWildcard(mask)) st.gives.push(...treeOf(st, path.posix.dirname(slash(d)), { files: [{ glob: mask, keep: true }, ...files.filter((f) => !f.keep)] }));
+    }
+    st.more?.trees.push(...st.gives.map((t) => ({ ...t, listed: true as const })));
+  }
   if (!folders.length) {
     // `x | grep y` searches what comes through the pipe.
     if (spec.pattern && listed !== undefined) return null;
@@ -601,6 +707,9 @@ function git(st: State, toks: string[]): void {
       st.cwd = here;
     }
   }
+  // Outside a repository `git diff a b` compares two folders as well.
+  const plain = sub === "diff" && before.length + after.length === 2;
+  if (sub === "diff" && (plain || has(/^--no-index$/))) for (const w of [...before, ...after]) st.more?.trees.push(...treeOf(st, w, has(/^--no-index$/) ? {} : { noRepository: true }));
   if (sub === "diff" || sub === "show" || sub === "log") {
     if (has(GIT_PATCH) || (sub !== "log" && !has(GIT_NO_PATCH))) files("r");
   } else if (sub === "blame" || sub === "annotate") files("r");
@@ -824,6 +933,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
   const pushed: Array<string | null> = [];
   let previous = place.cwd;
   let listed: string[] | null = null;
+  let files: TreeRead[] = [];
   /** Roles of the arguments of the `[IO.File]::X(` just before. */
   let dotnet = "";
   let redirect = 0;
@@ -886,6 +996,8 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
     redirects(at);
     const before: string[] | null | undefined = seg.piped ? listed : undefined;
     listed = null;
+    st.given = seg.piped ? files : [];
+    st.gives = [];
     // An argument of more than one word is worked out: `ReadAllText($d + '/.env')`.
     const args = dotnet ? seg.tokens.join("\0").split(",").map((a) => a.replace(/^\0+|\0+$/g, "")).filter(Boolean) : [];
     for (const [k, w] of args.entries()) use(st, (dotnet[Math.min(k, dotnet.length - 1)] ?? "-") as Role, w.includes("\0") ? UNKNOWN : w);
@@ -895,6 +1007,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
     for (const t of seg.tokens) for (const m of t.matchAll(/\$__\d+_/g)) if (ids.has(m[0])) runs(ids.get(m[0])!);
     const cwd: string | null = st.cwd;
     let next: Place | undefined;
+    const lists: string[] = [];
     for (const tokens of spelled.some((t, i) => t !== seg.tokens[i]) ? [seg.tokens, spelled] : [seg.tokens]) {
       st.cwd = cwd;
       st.bare = tokens !== seg.tokens;
@@ -917,13 +1030,20 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
       if (first === undefined) continue;
       const method = /^\[(?:system\.)?io\.file\]::(\w+)$/i.exec(first)?.[1]?.toLowerCase();
       if (method !== undefined) dotnet = DOTNET_FILE.find(([re]) => re.test(method))?.[1] ?? "";
-      else if (NAV.includes(canonical(first)) || /^chdir$/i.test(first)) next ??= folder(canonical(first), toks);
+      else if (NAV.includes(canonical(first)) || /^chdir$/i.test(first)) {
+        next ??= folder(canonical(first), toks);
+        st.stays ||= seg.piped || parsed.segments[at + 1]?.piped === true || OWN_SHELL.test(text);
+      }
       else {
         st.loose = w?.unparsed === true && !fed.length;
-        listed = command(st, toks, fed, fed.length ? undefined : before) ?? listed;
+        // `gci .\src | gc`: each reading lists a folder of its own.
+        const list = command(st, toks, fed, fed.length ? undefined : before);
+        if (list) lists.push(...list);
+        if (list) listed = [...new Set(lists)];
         st.loose = false;
       }
     }
+    files = st.gives.length || !PASSES_ON.test(seg.tokens[0] ?? "") ? st.gives : st.given;
     st.cwd = cwd;
     st.bare = false;
     if (next) {
@@ -936,6 +1056,12 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
   return visited;
 }
 
+/** A single `&`, or a `cd` alone in parentheses. */
+const OWN_SHELL = /(?<![&>])&(?![&>\d])|\(\s*(?:cd|chdir|pushd)\b[^()]*\)/i;
+
+/** Commands of PowerShell that give on the files they get. */
+const PASSES_ON = /^(?:\?|where|where-object|sort|sort-object|select|select-object|gi|get-item)$/i;
+
 const NAV_WORDS: Program = { words: "r", ps: true, opts: { ...PATH("r"), stackname: "-" } };
 
 /** Folders of one command that a relative path is looked up in; after that many it is not known. */
@@ -943,9 +1069,9 @@ const MAX_DIRS = 8;
 
 /**
  * The files that the command `asSent` uses when it starts in `cwd`; `root` is the chat's folder. `linesOf` gives every line a command runs, in every
- * reading (`rules.ts::shellView`). `shell`: the one that runs it, when the call says so. Throws on a command nested too deep to read.
+ * reading (`rules.ts::shellView`). `shell`: the one that runs it, when the call says so. `more`: filled in too. Throws on a command nested too deep to read.
  */
-export function fileUses(asSent: string, cwd: string, root: string, linesOf: (command: string) => Iterable<string>, shell?: Shell): FileUse[] {
+export function fileUses(asSent: string, cwd: string, root: string, linesOf: (command: string) => Iterable<string>, shell?: Shell, more?: MoreUses): FileUse[] {
   const command = withKnownVars(asSent, shell);
   /** What to read → whether it surely runs, and the line it is a reading of. */
   const texts = new Map<string, boolean>();
@@ -994,7 +1120,7 @@ export function fileUses(asSent: string, cwd: string, root: string, linesOf: (co
     }
   }
   const start = slash(path.resolve(cwd));
-  const st: State = { start, root, cwd: start, dirs: new Set(), places: new Map(), bare: false, loose: false, sure: true, out: new Map() };
+  const st: State = { start, root, cwd: start, dirs: new Set(), places: new Map(), bare: false, loose: false, sure: true, out: new Map(), more, givesFiles: shell !== "posix" || /powershell|pwsh|cmd/i.test(command), given: [], gives: [], stays: false };
   /** Lines that change folders. The ones around a line are read before it. */
   const moves: Array<[line: string, dirs: Set<string>]> = [];
   for (const [text, sure] of texts) {
