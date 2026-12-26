@@ -69,6 +69,17 @@ test("only a background command runs: it asks and stops the command; a chat at r
   await archivedGroup(win).click();
   await row(win).first().locator(".history-open").click();
   await expect(archivedGroup(win)).toHaveCount(0);
+  // A message of the phone in line for a slot will run: it asks. One that is held will not.
+  const ids = await win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { session_id: string }[] }).sessions.map((s) => s.session_id));
+  const line = (held: object) =>
+    studio.app.evaluate(
+      ({ BrowserWindow }, evs) => evs.forEach((ev) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", ev)),
+      ids.map((session_id) => ({ session_id, event: { type: "waiting", messages: [{ id: "m", text: "later", at: 1, ...held }] } })),
+    );
+  await line({});
+  await choose(win, /^Archive/);
+  await ask(win).getByRole("button", { name: "Cancel" }).click();
+  await line({ held: { why: "stopped" } });
   await choose(win, /^Archive/);
   await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/);
   await expect(ask(win)).toHaveCount(0);

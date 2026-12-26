@@ -2202,10 +2202,10 @@ export function App() {
     if (sid) void window.silence?.rpc("session.archive", { session_id: sid, archived }).catch(logRpcError);
   }
 
-  /** Work that Archive and Delete would cut: a turn that runs, is in line or waits at a card, or a command in the background. */
+  /** Work that Archive and Delete would cut: a turn that runs, is in line or waits at a card, a message of the phone in line, or a command in the background. */
   function chatRuns(id: string): boolean {
     const sid = threadsRef.current.find((x) => x.id === id)?.sessionId;
-    return Boolean(sid && (sid in runsRef.current || permsRef.current[sid] || questionsRef.current[sid] || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length));
+    return Boolean(sid && (sid in runsRef.current || permsRef.current[sid] || questionsRef.current[sid] || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length || waiting[sid]?.some((m) => !m.held)));
   }
 
   /** Messages on their way to the core, by session: the chat may first have to be opened again, which takes seconds. */
