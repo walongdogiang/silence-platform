@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import type { ClientEvent } from "./manager.js";
-import { maskableLength, phoneEvent, phoneFailure, PhoneStream } from "./phone.js";
+import { maskableLength, phoneEvent, phoneFailure, phoneHistory, phoneRecord, phoneStates, PhoneStream } from "./phone.js";
 
 const say = (s: PhoneStream, ...pieces: string[]) => pieces.flatMap((text) => s.push({ type: "token", text })).map((e) => e.text);
 
@@ -16,13 +16,14 @@ describe("PhoneStream", () => {
     expect(s.push({ type: "tool_start", call_id: "1", name: "shell", input: {} }).map((e) => e.type)).toEqual(["token", "tool_start"]);
   });
 
-  it("keeps the text before and after a change of the list of steps apart, and does not send the list (T-348)", () => {
+  it("keeps the text before and after a change of the list of steps apart, and sends a new list (T-348, T-327.7)", () => {
     for (const change of [{ type: "steps", steps: ["a"], current: 0 }, { type: "tool_end", call_id: "1", name: "update_steps", ok: false, output: "no list" }] satisfies ClientEvent[]) {
       const s = new PhoneStream();
-      expect(s.push(change)).toEqual([]);
+      const list = change.type === "steps" ? [change] : [];
+      expect(s.push(change)).toEqual(list);
       say(s, "Read.");
-      expect(s.push(change)).toEqual([{ type: "token", text: "Read." }]);
-      expect(s.push(change)).toEqual([]);
+      expect(s.push(change)).toEqual([{ type: "token", text: "Read." }, ...list]);
+      expect(s.push(change)).toEqual(list);
       say(s, "Now", " the tests.");
       expect(s.end()).toEqual([{ type: "token", text: "\n\nNow the tests." }]);
       // Another tool call ends the text by itself.
@@ -66,6 +67,30 @@ describe("phoneEvent", () => {
     expect(phoneEvent({ type: "tool_start", call_id: "1", name: "write", input: { file_path: "a.ts", content: "all of it" } })).toEqual({ type: "tool_start", call_id: "1", name: "write", input: { file_path: "a.ts" } });
     const card = { type: "permission", request_id: "p", name: "Edit", input: { itemId: "1" }, reason: "r", risk: { tier: "ask", level: "caution", codes: ["X"], impact: { undoable: true } }, edit_path: "a.ts" } as unknown as ClientEvent;
     expect(phoneEvent(card)).toEqual({ type: "permission", request_id: "p", name: "Edit", input: {}, computer: "tool", reason: "r", risk: { level: "caution", impact: { undoable: true }, code: "X" }, edit_path: "a.ts" });
+  });
+});
+
+describe("the steps and the files of a turn (T-327.7)", () => {
+  it("masks the steps, wherever they go", () => {
+    const step = "Set password=hunter2hunter2";
+    expect(phoneEvent({ type: "steps", steps: [step], current: 0 })).toEqual({ type: "steps", steps: ["Set [REDACTED]"], current: 0 });
+    const states = { chats: [{ session_id: "a", state: "running" as const, steps: { current: 0, total: 1, text: step } }], cards: [] };
+    expect(phoneStates(states).chats[0]!.steps).toEqual({ current: 0, total: 1, text: "Set [REDACTED]" });
+    expect(phoneHistory({ records: [], running: true, questions: [], permissions: [], next: { cli: "claude" }, waiting: [], steps: { steps: [step], current: 0 } }).steps).toEqual({ steps: ["Set [REDACTED]"], current: 0 });
+  });
+
+  it("gives the files of a turn with what is worth a look, the first ones of many, and nothing for none", () => {
+    const at = { v: 1, seq: 1, ts: "t", type: "turn_files" as const, turn: 2 };
+    const file = (path: string, change: "added" | "modified" | "deleted", more = {}) => ({ path, change, by: "tool" as const, added: 2, removed: 1, ...more });
+    const got = phoneRecord({ ...at, files: [file("src/a.ts", "modified"), file("src/b.ts", "deleted"), file("src/a.test.ts", "modified"), file("src/new.test.ts", "added"), file("src/old.test.ts", "deleted"), file("package.json", "modified"), file("scripts/x.mjs", "added"), file("l", "added", { kind: "symlink" })] });
+    expect(got).toMatchObject({ type: "turn_files", turn: 2, total: 8, added: 16, removed: 8, look: { deleted: 1, tests: 2, packages: 1, runs: 2 } });
+    expect((got!.files as Array<{ why?: string }>).map((f) => f.why)).toEqual([undefined, "deleted", "tests", undefined, "tests", "packages", "runs", "runs"]);
+    expect(got!.files).toContainEqual({ path: "src/a.ts", change: "modified", added: 2, removed: 1 });
+    expect(phoneRecord({ ...at, files: [] })).toBeNull();
+    // A chat of before has no counts.
+    expect(phoneRecord({ ...at, files: [{ path: "a password=hunter2hunter2", change: "added", by: "other" }] })).toEqual({ v: 1, seq: 1, ts: "t", type: "turn_files", turn: 2, total: 1, files: [{ path: "a [REDACTED]", change: "added" }] });
+    const many = phoneRecord({ ...at, files: Array.from({ length: 400 }, (_, i) => file(`f${i}`, "deleted")) })!;
+    expect([(many.files as unknown[]).length, many.total, many.removed, many.look]).toEqual([300, 400, 400, { deleted: 400 }]);
   });
 });
 

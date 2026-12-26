@@ -62,7 +62,7 @@ export function commandCall(p: Record<string, unknown>, cwd: string): ToolCall {
 }
 
 /** One call per file of a `fileChange` item (new file → write, else edit); each names all files of the patch (`alsoWrites`). */
-export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd: string): ToolCall[] {
+export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd: string, grantRoot?: unknown): ToolCall[] {
   const all = changes.flatMap((c) => [c.path, ...(c.kind?.move_path ? [c.kind.move_path] : [])]);
   return changes.map((c, n) => {
     const add = c.kind?.type === "add";
@@ -72,7 +72,7 @@ export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd:
       kind: add ? "write" : "edit",
       name: add ? "write" : "edit",
       args: { path: c.path, diff: c.diff, ...(del ? { delete: true } : {}), ...(c.kind?.move_path ? { moveTo: c.kind.move_path } : {}) },
-      raw: { tool: "fileChange", input: { itemId, change: c } },
+      raw: { tool: "fileChange", input: { itemId, change: c, ...(grantRoot != null ? { grantRoot } : {}) } },
       ...(changes.length > 1 ? { alsoWrites: all } : {}),
       cwd,
     };

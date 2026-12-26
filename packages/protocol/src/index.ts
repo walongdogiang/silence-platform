@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.47";
+export const PROTOCOL_VERSION = "0.1.48";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -299,7 +299,7 @@ export type SessionEvent =
   | { type: "plan"; markdown: string }
   /**
    * 0.1.46 (T-348): the steps the AI says it works through in this turn, always the whole list; each one replaces the last.
-   * `current`: index of the step it is on, the ones before it are done; `steps.length` = all done. The phone does not get it.
+   * `current`: index of the step it is on, the ones before it are done; `steps.length` = all done. The phone gets it since 0.1.48, masked.
    */
   | { type: "steps"; steps: string[]; current: number }
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
@@ -572,9 +572,25 @@ export type PhoneChat = {
  * `folder`: where it runs, when that is a folder inside the chat's. `computer` (0.1.40, T-327.4): only Studio may allow it,
  * because `blocked` (hard block, countdown, Bypass), it changes a file (`edit`), the phone does not get all it does (`tool`),
  * it runs outside the chat's folder (`folder`), or its text is masked, holds unseen characters or is too long (`text`).
+ * Of a write or an edit since 0.1.48 (T-327.7): what it changes is not known for sure (`edit`), its file runs by itself or says what is
+ * installed (`runs`), the change is masked (`secret`), too `long`, or has characters that do not show (`hidden`). To allow one,
+ * `session.permission` needs `shown: true`: the client says that it shows `change`; without it `data.code` is `app_old`.
  * `risk.code` (0.1.41, T-327.3): the first risk code; `reason` is Vietnamese, the client words it in English by this code.
  */
-export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; path?: string; pattern?: string; glob?: string; url?: string; query?: string }; folder?: string; computer?: "blocked" | "edit" | "tool" | "folder" | "text"; reason: string; risk?: Pick<PermissionRisk, "level" | "impact"> & { code?: string }; edit_path?: string };
+export type PhonePermission = { type: "permission"; request_id: string; name: string; input: { command?: string; path?: string; pattern?: string; glob?: string; url?: string; query?: string }; folder?: string; computer?: "blocked" | "edit" | "tool" | "folder" | "text" | "runs" | "secret" | "long" | "hidden"; change?: PhoneChange; reason: string; risk?: Pick<PermissionRisk, "level" | "impact"> & { code?: string }; edit_path?: string };
+/** `patch`: the file's change as `git diff-tree -p` writes it, masked; missing when it is too long or the file's name says that it holds secrets. */
+export type PhoneChange = { kind: "added" | "modified" | "deleted"; added: number; removed: number; patch?: string };
+/**
+ * A record of `session.history` for a remote client (0.1.48, T-327.7): what turn `turn` changed. `files`: the first 300 of `total`; `added`,
+ * `removed`: lines, missing for turns of an older version. `why`, and `look` for all files: what the core found worth a look, by name and kind alone.
+ */
+export type PhoneLookWhy = "runs" | "packages" | "tests" | "deleted";
+export type PhoneTurnFiles = {
+  type: "turn_files"; turn: number; total: number; added?: number; removed?: number; look?: Partial<Record<PhoneLookWhy, number>>;
+  files: Array<{ path: string; change: "added" | "modified" | "deleted"; added?: number; removed?: number; kind?: "symlink" | "mode"; why?: PhoneLookWhy }>;
+};
+/** `session.turn_diff { session_id, turn, index }` (0.1.48): one file of it. Same right as `session.history`. `gone`: not kept any more. */
+export type TurnDiffResult = { diff: string; masked?: true } | { too_big: true } | { secret_file: true } | { gone: true };
 /**
  * `session.new` (0.1.42, T-327.5; remote clients only): a chat in a project the user allowed, always in Auto, and its first
  * message. The same `request_id` is the same chat, and the message goes out once. `sent: false`: the chat is there, but the
@@ -591,9 +607,10 @@ export type PhoneQuestion = { type: "question"; request_id: string; questions: Q
  * `session.states`: every open chat and the cards that wait in them, also of chats the client is not attached to.
  * Since 0.1.40 (T-327.4) a remote client answers a card with `session.permission
  * { session_id, request_id, decision: "allow_once" | "deny" }`, nothing else; `deny` always works. Refused with `data.code`
- * `approve_off` or `card_computer`; `{ ok: false }`: the card is not there any more.
+ * `approve_off`, `card_computer` or `app_old`; `{ ok: false }`: the card is not there any more.
  */
-export type PhoneStates = { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number }>; cards: Array<{ session_id: string; event: PhonePermission | PhoneQuestion }> };
+/** `steps` (0.1.48): where the AI is in its list, as in the `steps` event; `text`: that step. */
+export type PhoneStates = { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number; steps?: { current: number; total: number; text: string } }>; cards: Array<{ session_id: string; event: PhonePermission | PhoneQuestion }> };
 /**
  * `pr.attach { session_id, url }` (0.1.27, T-194; local clients only): the user attaches a PR opened outside the
  * chat. Refused, nothing stored: `invalid_url` (not one github.com PR link), `no_folder` (the chat's folder is gone),

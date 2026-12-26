@@ -154,14 +154,21 @@ export function phoneError(e: unknown): RpcFailure {
 /** Files whose name says that they hold secrets: their changes stay on the computer. */
 export const staysHere = (file: string): boolean => isSecret(file);
 
-const HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 /**
  * One file's `git diff-tree -p` with secrets masked, line for line: the phone counts the lines (`parseGitPatch`) and
  * shows nothing when they do not add up. The file before and the file after are masked each as one text, without the
- * diff's signs, so that a key of many lines or a value on the next line is found.
+ * diff's signs, so that a key of many lines or a value on the next line is found. `whole`: the two files, to find also what
+ * begins above the lines of the diff.
  */
-export function phoneDiff(diff: string): { diff: string; masked?: true } {
+export function phoneDiff(diff: string, whole?: { before: string; after: string }): { diff: string; masked?: true } {
+  const hidden = [whole?.before, whole?.after].map((text) => {
+    if (text === undefined) return null;
+    const [real, safe] = [text.split("\n"), phoneText(text).split("\n")];
+    // `undefined`: nothing to hide in this line.
+    return real.map((l, n) => (real.length !== safe.length ? "[REDACTED]" : l === safe[n] ? undefined : safe[n]));
+  });
   const lines = diff.split("\n");
   const out = [...lines];
   let i = 0;
@@ -170,7 +177,8 @@ export function phoneDiff(diff: string): { diff: string; masked?: true } {
     out[i] = phoneText(lines[i]!);
     i++;
     if (!h) continue;
-    let [oldLeft, newLeft] = [Number(h[1] ?? 1), Number(h[2] ?? 1)];
+    let [oldLeft, newLeft] = [Number(h[2] ?? 1), Number(h[4] ?? 1)];
+    const first = [Number(h[1]) - 1, Number(h[3]) - 1];
     const before: number[] = [];
     const after: number[] = [];
     for (; i < lines.length && (oldLeft > 0 || newLeft > 0); i++) {
@@ -179,10 +187,11 @@ export function phoneDiff(diff: string): { diff: string; masked?: true } {
       if (sign !== "+") (before.push(i), oldLeft--);
       if (sign !== "-") (after.push(i), newLeft--);
     }
-    for (const side of [before, after]) {
+    for (const [s, side] of [before, after].entries()) {
       const text = phoneText(side.map((n) => lines[n]!.slice(1)).join("\n")).split("\n");
       side.forEach((n, k) => {
-        if (text[k] !== lines[n]!.slice(1)) out[n] = lines[n]![0]! + text[k]!;
+        const safe = hidden[s]?.[first[s]! + k] ?? text[k]!;
+        if (safe !== lines[n]!.slice(1)) out[n] = lines[n]![0]! + safe;
       });
     }
   }

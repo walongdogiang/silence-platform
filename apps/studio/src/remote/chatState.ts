@@ -53,10 +53,31 @@ export interface WaitingMsg {
   held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string };
 }
 
+type Why = "runs" | "packages" | "tests" | "deleted";
+/** What a turn changed (`PhoneTurnFiles` of `packages/protocol`). */
+export interface TurnFiles {
+  turn: number;
+  total: number;
+  added?: number;
+  removed?: number;
+  look?: Partial<Record<Why, number>>;
+  files: Array<{ path: string; change: "added" | "modified" | "deleted"; added?: number; removed?: number; kind?: "symlink" | "mode"; why?: Why }>;
+}
+
+/** The steps the AI works through (T-348): the ones before `current` are done; `current` = their number: all are. */
+export interface StepList {
+  steps: string[];
+  current: number;
+}
+
+/** `3/5 · Write the tests`. */
+export const stepText = ({ current, total, text }: { current: number; total: number; text: string }): string => [`${Math.min(current + 1, total)}/${total}`, ...(text ? [text] : [])].join(" · ");
+
 export type Line =
   | { kind: "user"; text: string; images?: number }
   | { kind: "assistant"; text: string; streaming?: boolean }
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
+  | ({ kind: "edits" } & TurnFiles)
   | { kind: "error"; text: string; info?: ErrorInfo };
 
 type Tool = Extract<Line, { kind: "tool" }>;
@@ -97,7 +118,9 @@ export interface PermissionReq {
   /** The folder inside the chat's it runs in. */
   folder?: string;
   /** Why only the computer may allow it (`PhonePermission` of `packages/protocol`). */
-  computer?: "blocked" | "edit" | "tool" | "folder" | "text";
+  computer?: "blocked" | "edit" | "tool" | "folder" | "text" | "runs" | "secret" | "long" | "hidden";
+  /** What a write or an edit does to its file (T-327.7). No `patch`: it is not for the phone. */
+  change?: { kind: "added" | "modified" | "deleted"; added: number; removed: number; patch?: string };
   risk?: { code?: string };
 }
 
@@ -125,6 +148,8 @@ export interface ChatView {
   /** null until the history came. */
   next: NextTurn | null;
   opensAs?: string;
+  /** What the AI works through in the turn that runs. */
+  steps?: StepList;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
   errors?: { list: TurnError[]; turn?: number };
 }
@@ -140,7 +165,7 @@ export function runLine(v: ChatView): string {
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
-  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string }>;
+  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string } & Partial<TurnFiles>>;
   running: boolean;
   questions: QuestionReq[];
   /** Permission cards that wait on the computer. */
@@ -149,6 +174,7 @@ export interface History {
   waiting?: WaitingMsg[];
   /** The chat is not open on the computer: the permission mode a message from here opens it in (T-327.5). */
   opens_as?: string;
+  steps?: StepList;
 }
 
 /** The core's summary has the tool's name first (`toolSummary` in its `chatLog.ts`); the line shows the name itself (T-308). */
@@ -173,6 +199,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     if (r.type === "user" && typeof r.text === "string") lines.push({ kind: "user", text: r.text, ...(r.images ? { images: r.images } : {}) });
     else if (r.type === "assistant" && typeof r.text === "string") lines.push({ kind: "assistant", text: r.text });
     else if (r.type === "tool" && typeof r.name === "string") lines.push({ kind: "tool", name: r.name, summary: withoutName(r.name, r.summary ?? ""), ok: r.ok !== false });
+    else if (r.type === "turn_files" && r.turn !== undefined && r.files?.length) lines.push({ kind: "edits", turn: r.turn, total: r.total ?? r.files.length, files: r.files, ...(r.added !== undefined ? { added: r.added, removed: r.removed } : {}), ...(r.look ? { look: r.look } : {}) });
   }
   if (live) lines.push(...prev.lines.slice(live.at).filter((l) => l.kind !== "error")); // the errors come below
   const turn = h.records.filter((r) => r.type === "user").at(-1)?.turn;
@@ -192,6 +219,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     queued: h.running ? prev.queued : false,
     next: h.next ?? prev.next,
     opensAs: h.opens_as,
+    steps: h.running ? h.steps : undefined,
   };
 }
 
@@ -209,7 +237,7 @@ export function toolSummary(input: unknown): string {
 type Ev = { type: string; [k: string]: unknown };
 
 /** A turn sent from Studio has no `user_prompt`: its first event says that it runs. */
-const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question"]);
+const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question", "steps"]);
 const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "retrying" && ev.retry !== null) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
@@ -236,13 +264,15 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return { ...view, permissions: view.permissions.filter((p) => p.request_id !== ev.request_id) };
     case "permission":
       return { ...view, permissions: [...view.permissions, { ...(ev as unknown as PermissionReq), request_id: String(ev.request_id ?? ""), name: String(ev.name ?? "") || "tool" }] };
+    case "steps":
+      return { ...view, steps: { steps: ev.steps as string[], current: Number(ev.current) } };
     case "next_turn":
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "retrying":
       return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
     case "user_prompt": {
       const line: Line = { kind: "user", text: String(ev.text ?? ""), ...(ev.images ? { images: Number(ev.images) } : {}) };
-      return { ...view, running: true, errors: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
+      return { ...view, running: true, steps: undefined, errors: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
     }
     case "waiting":
       return { ...view, waiting: (ev.messages as WaitingMsg[]) ?? [] };
@@ -259,6 +289,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return {
         ...view,
         running: false,
+        steps: undefined,
         asked: undefined,
         queued: false,
         retry: undefined,

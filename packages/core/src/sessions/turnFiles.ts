@@ -3,7 +3,7 @@
 // another chat, a hand edit). Shared by the normal end of a turn and the backfill after a crash (T-103.12).
 import path from "node:path";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
-import { diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import { changedFiles, diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
 import type { TurnFile } from "../store/chatLog.js";
 
 export type SnapshotFn = (root: string, session: string, name: SnapshotName, signal?: AbortSignal) => Promise<string | null>;
@@ -11,7 +11,8 @@ export type SnapshotFn = (root: string, session: string, name: SnapshotName, sig
 /** `edited` = absolute paths the AI wrote/edited. Null when there is no git, a snapshot failed or `signal` stopped it (one that is done is still read). */
 export async function turnFiles(cwd: string, chat: string, turn: number, edited: string[], snapshot: SnapshotFn = takeSnapshot, signal?: AbortSignal): Promise<TurnFile[] | null> {
   const end = await snapshot(cwd, chat, `${turn}-end`, signal);
-  const diff = end ? await diffFiles(cwd, chat, turn, `${turn}-end`) : null;
+  // The line counts are a call of their own: when they fail, the turn can still be rewound.
+  const [diff, counts] = end ? await Promise.all([diffFiles(cwd, chat, turn, `${turn}-end`), changedFiles(cwd, chat, turn, `${turn}-end`)]) : [null, null];
   const top = diff ? await repoTop(cwd) : null;
   if (!diff || !top) return null;
   const key = (p: string) => (process.platform === "win32" ? path.normalize(p).toLowerCase() : path.normalize(p));
@@ -19,5 +20,6 @@ export async function turnFiles(cwd: string, chat: string, turn: number, edited:
   // which may be a Windows 8.3 name or go through a junction (T-195). Compare both as real paths.
   const byTool = new Set((await Promise.all(edited.map(realExistingPrefix))).map(key));
   const realTop = await realExistingPrefix(top);
-  return diff.map((f) => ({ ...f, by: byTool.has(key(path.resolve(realTop, f.path))) ? ("tool" as const) : ("other" as const) }));
+  const more = new Map(counts?.map(({ path: p, added, removed, kind }) => [p, { added, removed, ...(kind ? { kind } : {}) }]));
+  return diff.map((f) => ({ ...f, ...more.get(f.path), by: byTool.has(key(path.resolve(realTop, f.path))) ? ("tool" as const) : ("other" as const) }));
 }

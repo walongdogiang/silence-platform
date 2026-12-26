@@ -1,5 +1,5 @@
 ---
-description: App điện thoại (PWA, T-015) — công tắc Remote control (5ilence tự lo Tailscale), ghép bằng nút Allow, tạo và mở lại chat; việc vắng mặt, đẩy lên GitHub bằng PIN; thông báo đẩy; giới hạn.
+description: App điện thoại (PWA, T-015) — Remote control và Tailscale, ghép bằng Allow, tạo và mở lại chat, xem thay đổi, duyệt lệnh và sửa file, việc vắng mặt, đẩy lên GitHub bằng PIN, thông báo đẩy.
 type: spec
 code:
   - apps/studio/src/remote
@@ -14,6 +14,8 @@ code:
   - packages/core/src/jobs/phone.ts
   - packages/core/src/sessions/phone.ts
   - packages/core/src/sessions/waiting.ts
+  - packages/core/src/permissions/approval.ts
+  - packages/core/src/permissions/phoneChange.ts
   - packages/core/src/stopAll.ts
   - packages/core/src/phone
 ---
@@ -93,13 +95,13 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 
 - **Projects for the phone:** danh sách dự án được tạo chat, mở lại chat cũ, giao việc và trả lời AI từ điện thoại. Nút **Allow «dự án đang mở»**; mỗi repo git một dòng, các worktree của nó tính chung. Bỏ dòng thì tạo và mở lại chat, giao, trả lời và đẩy lên GitHub đều hết; xem và dừng việc thì luôn được.
 - **Messages to chats:** nhắn và trả lời câu hỏi trong chat thường; cùng với danh sách dự án ở trên thì tạo và mở lại được chat (T-327.5). Mặc định bật (user chọn 2026-12-24), cho phép dự án không đổi nó. Tắt thì app ẩn ô nhập, thẻ câu hỏi chỉ để đọc; xem và **Stop** vẫn được. App hỏi lại (`core.info`) mỗi khi nối lại, hiện lại hay mở chat.
-- **Approve commands** (T-327.4): xem **Duyệt lệnh**. Áp cho mọi chat đang mở, không phụ thuộc **Messages to chats**.
+- **Approve commands** (T-327.4): xem **Duyệt lệnh và sửa file**. Áp cho mọi chat đang mở, không phụ thuộc **Messages to chats**.
 - **PIN for GitHub** (T-280.14): 6–12 chữ số, không nhận dãy một chữ số hay dãy liên tiếp. Chưa đặt thì điện thoại không đẩy được gì. Sai 5 lần thì khoá, hàng này nói rõ; đặt PIN mới là mở. Có PIN (kể cả đang khoá) thì có nút **Remove PIN…** (T-319), hỏi lại bằng `ConfirmDialog`: gỡ xong hàng về như chưa đặt, điện thoại chỉ mất việc đẩy lên GitHub, giao việc và nhắn tin giữ nguyên. Lúc gõ thì đọc được (đây là máy của user, gõ nhầm chỉ lộ ra trên điện thoại), lưu xong thì không xem lại được.
 - File hỏng: không dự án nào, không nhắn được, không PIN, không bị ghi đè. Settings nói rõ và có **Reset**; reset xong thì nhắn chat vẫn tắt, PIN phải đặt lại.
 
 ## Giao diện (T-327.2)
 
-Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sáng: đen), nút phụ xám. Bản mẫu và lý do: `todo/tasks/T-327-phone-redesign/README.md`. Màu ở `styles.css`, icon ở `marks.tsx`.
+Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sáng: đen), nút phụ xám. Bản mẫu và lý do: `todo/tasks/archive/T-327-phone-redesign/README.md`. Màu ở `styles.css`, icon ở `marks.tsx`.
 
 - **Màu chỉ dùng khi có nghĩa**, và mỗi nghĩa còn có hình hoặc chỗ đứng riêng:
   - Chấm bên trái dòng: vàng = chờ bạn · xám nhấp nháy = đang chạy · xanh lá = xong, chưa xem · đỏ = lỗi, chưa xem · vòng rỗng = đã dừng, chưa xem · không chấm = đã xem.
@@ -119,7 +121,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 
 - **Needs you:** mỗi lúc một thẻ; `1/2` để sang thẻ kế. Gồm câu hỏi, thẻ quyền, plan của mọi chat đang mở (kể cả chat chưa mở trên điện thoại) và việc nền đang tạm dừng. Thẻ đang xem không bị đổi khi có thẻ mới.
   - Câu hỏi đơn, một lựa chọn, tối đa 4 phương án: bấm là trả lời; phương án AI khuyên đứng đầu. Còn lại, hoặc bấm **Other…**: mở chat.
-  - Thẻ quyền: **Allow** / **Deny** ngay trên thẻ, xem **Duyệt lệnh** dưới đây. Plan: chỉ xem, nhận ở máy tính.
+  - Thẻ quyền: **Allow** / **Deny** ngay trên thẻ, xem **Duyệt lệnh và sửa file** dưới đây. Plan: chỉ xem, nhận ở máy tính.
 - **Chats and jobs:** một danh sách cho chat đang mở trong lõi và tối đa 20 việc nền. Việc chờ hoặc đang chạy đứng trước, rồi theo giờ mới nhất. Chat đang chạy có nút **Stop** ngay trên dòng.
 - **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.
 - **Earlier chats (n)**: đóng sẵn; chat của lần chạy trước, chưa mở trong lõi. Bấm là đọc được lịch sử, gửi một tin là mở lại: mục **Chat mới và chat cũ**. Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm.
@@ -208,13 +210,27 @@ Thẻ **GitHub** ở đầu kết quả, khi việc đã kết thúc hẳn. Lõi
 
 Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộn: app không nói "chưa đẩy gì", mà hỏi lại mỗi 5 giây trong một phút. Đẩy hỏng thì lý do nguyên văn của git và GitHub nằm ở **What the AI said and did**, đã che; lần xem hỏng thì phải xem ở Studio.
 
-## Duyệt lệnh (T-327.4)
+## Duyệt lệnh và sửa file (T-327.4, T-327.7)
 
 `Permission.tsx`, dùng ở trang chính và trong chat. Mức do lõi quyết lúc tạo thẻ: `packages/core/src/permissions/approval.ts`.
 
 - **Allow** chạy đúng bước đó, một lần, một chạm, không PIN (user chọn 2026-12-25), kể cả lệnh xoá hay push. Không có "luôn cho phép". Cần công tắc **Approve commands** trong Studio (`phone.json` → `approve`, mặc định tắt).
 - **Deny** luôn bấm được, như nút Stop.
-- **Chỉ duyệt ở máy** (`computer`), app nói lý do và chỉ còn Deny: chặn cứng, thẻ đếm ngược, chat Bypass; sửa file; MCP và công cụ mở trình duyệt hay app; lệnh chạy ngoài thư mục của chat; chữ bị che, có ký tự ẩn, quá 2.000 ký tự hay 60 dòng. Lý do chung: chỉ duyệt được thứ điện thoại hiện trọn.
+- **Chỉ duyệt ở máy** (`computer`), app nói lý do và chỉ còn Deny: chặn cứng, thẻ đếm ngược, chat Bypass; MCP và công cụ mở trình duyệt hay app; lệnh chạy ngoài thư mục của chat; chữ bị che, có ký tự ẩn, quá 2.000 ký tự hay 60 dòng. Lý do chung: chỉ duyệt được thứ điện thoại hiện trọn.
+- **Sửa file** (`permissions/phoneChange.ts`): thẻ có tên file, `+2 −1` và thay đổi. Tới 24 dòng thì hiện hết, **Allow** ngay dưới. Dài hơn thì hiện 14 dòng đầu và nút **See all to allow**: mở toàn màn hình, **Allow** nằm sau dòng cuối. Chỉ duyệt ở máy, mỗi loại một câu lý do:
+
+| Mã | Khi nào |
+| --- | --- |
+| `edit` | Lõi không chắc file sẽ thành gì: đoạn cần thay không có trong file, file không phải UTF-8 hay quá 512 KB, đổi tên file, notebook, Claude chỉ xoá chữ ngay trước chỗ xuống dòng (có thể mất cả dấu xuống dòng), agy không gửi nội dung, kiểu xuống dòng của các dòng khác cũng đổi |
+| `folder` | Ngoài thư mục của chat, hoặc đi qua một liên kết; không gửi nội dung |
+| `runs` | File tự chạy, khai báo gói cài hay cấu hình build và lệnh kiểm: danh sách của `jobs/watch.ts` (xét từ gốc repo), thêm `.git`, `node_modules`, `conftest.py` |
+| `secret` | Có chỗ bị che, hoặc tên file thuộc loại chứa bí mật (khi đó không gửi nội dung) |
+| `long` | Quá 120 dòng (tính cả 3 dòng xung quanh) hay 8.000 ký tự |
+| `hidden` | Có ký tự không hiện ra được |
+
+- Dùng được với cả ba AI. File bị ai đó đổi trong lúc thẻ chờ thì không ghi gì, như ở Studio (T-274).
+- App nói `shown: true` khi cho phép sửa file. Trang mở từ trước bản này không hiện thay đổi, nên lõi từ chối và bảo mở lại app.
+- Kiểu xuống dòng và dòng trống cuối file không hiện.
 - Lệnh hiện trọn, không cuộn riêng, nút nằm dưới. Chữ mô tả do AI viết không hiện. Lệnh chạy ở thư mục con thì có tên thư mục (Claude: thư mục mà shell của nó đang đứng, `ToolCall.at`).
 - Thẻ mới hiện ra, hay thẻ dịch lên chỗ thẻ khác, thì **Allow** mờ 0,6 giây: cú chạm dành cho thẻ trước không rơi vào thẻ chưa đọc.
 - Đã trả lời ở máy trước thì lời từ điện thoại không có tác dụng: thẻ biến mất, app nói "Your tap changed nothing".
@@ -231,6 +247,20 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 - Bấm thông báo → mở việc **kết thúc gần nhất** (`#jobs`, hoặc tin từ service worker khi app đang mở).
 - Mỗi lần nối lại, app so đăng ký của mình với lõi (`push.status`): lõi quên thì gửi lại, khoá khác hay đăng ký đã chết thì huỷ và hiện **Turn on**.
 
+## Thay đổi của một lượt (T-327.7)
+
+`Changes.tsx`. Dưới câu trả lời của mỗi lượt có một dòng `Edited 3 files +18 −4`; mở ra là danh sách file, bấm file mới tải thay đổi (`session.turn_diff`). Không có code nào hiện trước khi bấm. Quá 24 dòng thì hiện 14 dòng đầu và nút **Full screen**; việc nền dùng chung phần này.
+
+- Nguồn là bản ghi `turn_files` của lõi (so hai điểm hoàn tác đầu và cuối lượt), nên gồm cả file do lệnh, chat khác hay chính user sửa trong lúc đó. Thư mục không phải git thì không có dòng này.
+- **Worth a look** ("Nên xem"), tam giác vàng, đứng trên dòng đó và chỉ hiện khi có. Lõi dò theo tên file và loại thay đổi (`sessions/phone.ts` → `lookWhy`), không gọi model: file tự chạy hoặc là liên kết · file khai báo gói cài · test bị sửa hoặc bỏ (test mới thì không) · file bị xoá. Những file đó đứng đầu danh sách. Dò theo tên nên có thể sót.
+- Máy tính chỉ giữ thay đổi của 20 lượt gần nhất; lượt cũ hơn, và lượt chép sang khi tách chat, chỉ còn danh sách. Lượt có từ trước bản này không có số dòng.
+- Che bí mật xét cả file trước và sau, nên chìa khoá có dòng mở đầu nằm ngoài đoạn hiện ra vẫn bị che. File tên như `.env` không gửi nội dung.
+- Ai đọc được lịch sử chat thì xem được: chat đang mở, hoặc chat đã đóng trong dự án được phép.
+
+## Các bước AI đang làm (T-327.7)
+
+Danh sách của T-348 ([status.md](status.md) → Danh sách bước), đã che bí mật. Khi lượt đang chạy, dòng trạng thái là `3/5 · Viết test`, bấm mở cả danh sách (`Steps.tsx`); trang chính ghi `Working · 3/5 · …`. Chờ mạng, chờ chỗ chạy hay có thẻ đang chờ thì hiện điều đó thay cho bước. Lượt xong thì dòng này mất.
+
 ## Khung chat
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).
@@ -241,7 +271,7 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 - Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`, hoặc `waiting` khi tin phải chờ. Lịch sử tải ngay sau `done` có thể chưa có tin vừa đi: `fromHistory` giữ bong bóng đó theo `request`. Đang có lượt chạy → nút **Stop** (`session.abort`). Lượt của Studio chờ slot → "Waiting for a free slot…".
 - Dòng "Working…" của lượt đang chạy đổi thành "No connection. Trying again (attempt 3)" hoặc "Claude is overloaded. Trying again (attempt 3)" khi Claude tự thử lại (sự kiện `retrying`, `runLine`; cùng chữ và điều kiện với Studio: [status.md](status.md)). Về "Working…" khi Claude chạy tiếp, khi bấm **Stop**, hay khi đang chờ user trả lời câu hỏi hoặc duyệt quyền; mất khi lượt kết thúc. Lịch sử không giữ dòng này: mở lại chat, nối lại hay app hiện lại giữa chừng thì là "Working…" tới lần thử kế.
 - Câu hỏi của AI: thẻ với nút lựa chọn, ô Other, **Send answer** / **Skip** (`session.answer`, cùng định dạng `questionAnswers` của Studio). Trả lời ở Studio thì thẻ trên điện thoại đóng (`question_resolved`); lõi tự đóng thẻ (Dừng, lượt kết thúc) cũng gửi `question_resolved`, và thẻ quyền hết hạn gửi `permission_expired` (T-193).
-- Thẻ quyền: cùng thẻ với trang chính (**Duyệt lệnh**). Thẻ tắt khi đúng thẻ đó đóng (`permission_expired`); mở chat muộn vẫn thấy, vì lịch sử có các thẻ đang chờ (T-327.1).
+- Thẻ quyền: cùng thẻ với trang chính (**Duyệt lệnh và sửa file**). Thẻ tắt khi đúng thẻ đó đóng (`permission_expired`); mở chat muộn vẫn thấy, vì lịch sử có các thẻ đang chờ (T-327.1).
 - **Che bí mật (T-327.1):** mọi chữ của chat tới điện thoại đã che như việc vắng mặt; Studio vẫn thấy nguyên văn. Câu trả lời đang chảy tới **từng dòng**, không từng chữ, vì bí mật bị cắt đôi thì không nhận ra được. Câu hỏi có chữ bị che (`locked`) thì chỉ đọc, app bảo trả lời ở máy tính.
 - **Kết nối chết mà không báo** (`client.ts`, T-280.7): app hỏi `core.ping` khi hiện lại, khi có mạng lại, và mỗi 10 giây trong lúc còn lệnh đang chờ. 5 giây không trả lời thì bỏ socket đó, báo lỗi cho mọi lệnh đang chờ và nối lại; lần sau chờ lâu hơn (20, 60 giây) để mạng chậm đang tải lịch sử dài không bị ngắt mãi. Đang gửi ảnh mà phần chờ gửi còn vơi đi thì tính là còn sống.
 - Chấm kết nối ở thanh trên: xanh (open), vàng (connecting), xám (closed). Rớt kết nối thì thử lại sau 1, 2, 5, 10 s; app hiện lại hoặc có mạng lại thì thử ngay.
@@ -258,4 +288,4 @@ Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/re
 
 ## Chưa có
 
-Đổi AI/chế độ, xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).
+Đổi AI/chế độ, đọc file bất kỳ (T-188), xem thay đổi của lượt đang chạy (chỉ có thẻ duyệt).

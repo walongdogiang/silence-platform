@@ -2,7 +2,7 @@
 id: T-327
 title: Thiết kế lại app điện thoại để làm việc từ xa gần như ở máy
 type: feature
-status: todo
+status: done
 area: [core, studio, docs]
 size: L
 model: opus
@@ -54,7 +54,7 @@ Từ điện thoại biết ngay chat nào cần mình, duyệt hoặc trả l�
 - [x] T-327.8 Mã ghép chỉ sống 10 phút: điện thoại đổi mã lấy khoá riêng, lõi chỉ lưu hash của khoá; một điện thoại một lúc (PR 523; chưa thử trên iPhone thật)
 - [x] T-327.5 Tạo chat mới và mở lại chat cũ từ điện thoại, Studio cũng thấy; ô ở đáy trang chính thành ô tạo chat (PR 535; chưa thử trên iPhone thật)
 - [x] T-327.6 Nút +: gửi ảnh, lệnh nhanh; nhắn khi lượt đang chạy (lõi xếp hàng tin); dừng tất cả (PR 543; chưa thử trên iPhone thật, chưa thử dừng một việc vắng mặt thật)
-- [ ] T-327.7 Xem thay đổi của chat thường, duyệt thẻ sửa file, dòng "Nên xem" do máy tự dò, các bước AI đang làm (`3/5`; lõi đang bỏ nội dung `TodoWrite` ở `toolMap.ts`)
+- [x] T-327.7 Xem thay đổi của chat thường, duyệt thẻ sửa file, dòng "Nên xem" do máy tự dò, các bước AI đang làm (`3/5`, lấy từ `update_steps` của T-348; chưa thử trên iPhone thật)
 
 ## Tiêu chí xong
 

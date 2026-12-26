@@ -38,7 +38,7 @@ describe("phoneApproval", () => {
   });
 
   it("leaves to the computer what the phone cannot show", () => {
-    expect(see(claude("Edit", { file_path: "a", old_string: "a", new_string: "b" })).computer).toBe("edit");
+    expect(see(claude("Edit", { file_path: "a", old_string: "a", new_string: "b" })).computer, "its change is not known (`phoneChange.test.ts`)").toBe("edit");
     expect(see(claude("mcp__x__y", { path: "a" })).computer).toBe("tool");
     expect(see(claude("SomethingNew", { command: "x" })).computer).toBe("tool");
     expect(see(commandCall({ networkApprovalContext: { host: "x" } }, cwd)).computer, "no command").toBe("tool");

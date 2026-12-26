@@ -1493,7 +1493,7 @@ const en = {
   "phone.chats": "Messages to chats",
   "phone.chats.desc": "The phone may write in chats that are open here, and start or reopen chats in the projects above. Unlike away jobs, chats work on your real files, without the sandbox. When off, the phone can still read them and stop a turn.",
   "phone.approve": "Approve commands",
-  "phone.approve.desc": "The phone may allow a command that a chat asks about, with one tap and no PIN: also one that deletes or pushes. Each time only that one. Changes of files, and what the phone cannot show in full, wait for you here.",
+  "phone.approve.desc": "The phone may allow a command or a change of a file that a chat asks about, with one tap and no PIN: also one that deletes or pushes. Each time only that one. What the phone cannot show in full, and files that run by themselves, wait for you here.",
   "phone.pin": "PIN for GitHub",
   "phone.pin.desc": "The phone asks for it every time it pushes a result to GitHub and opens a draft pull request.",
   "phone.pin.none": "Not set, so the phone cannot push anything.",

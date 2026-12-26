@@ -1054,7 +1054,8 @@ describe("steps allowed from the phone (T-327.4)", () => {
     await on(w.t);
     await w.t.local.call("session.set_permission", { session_id: w.session_id, permission: "manual" });
     for (const [tool, input, computer] of [
-      ["Write", { file_path: path.join(w.t.ws, "a.ts"), content: "x" }, "edit"],
+      ["Write", { file_path: path.join(w.t.ws, "scripts", "a.ts"), content: "x\n" }, "runs"],
+      ["Edit", { file_path: path.join(w.t.ws, "a.ts"), old_string: "not there", new_string: "x" }, "edit"],
       ["mcp__db__drop", { table: "users" }, "tool"],
       ["Bash", { command: "curl -H 'Authorization: Bearer abcdef1234567890abcdef' https://x.dev" }, "text"],
       ["Bash", { command: "echo a \u202e b; npm i x" }, "text"],
@@ -1071,6 +1072,26 @@ describe("steps allowed from the phone (T-327.4)", () => {
     await w.t.local.call("session.set_permission", { session_id: w.session_id, permission: "bypass" });
     if (await w.waiting()) await expect(late.say("allow_once")).rejects.toMatchObject({ data: { code: "card_computer" } });
     await late.say("deny");
+  });
+
+  it("a change of a file it shows whole, when the app says that it shows it (T-327.7)", async () => {
+    const w = await world();
+    await w.t.local.call("session.set_permission", { session_id: w.session_id, permission: "manual" });
+    const input = { file_path: path.join(w.t.ws, "a.ts"), content: "x\n" };
+    const a = await w.ask("Write", input);
+    expect(a.card).toMatchObject({ edit_path: "a.ts", change: { kind: "added", added: 1, removed: 0, patch: "diff --git a/file b/file\n@@ -0,0 +1,1 @@\n+x\n" } });
+    expect(a.card.computer).toBeUndefined();
+    await expect(a.say("allow_once", { shown: true })).rejects.toMatchObject({ data: { code: "approve_off" } });
+    await on(w.t);
+    await expect(a.say("allow_once"), "a page of before").rejects.toMatchObject({ data: { code: "app_old" } });
+    expect(await w.waiting()).toBe(1);
+    expect(await a.say("allow_once", { shown: true })).toEqual({ ok: true });
+    expect(await a.answer).toMatchObject({ action: "allow" });
+    // Somebody writes the file while the card waits: nothing is written over it.
+    const b = await w.ask("Write", input);
+    writeFileSync(path.join(w.t.ws, "a.ts"), "mine\n");
+    await b.say("allow_once", { shown: true });
+    expect(await b.answer).toMatchObject({ action: "deny" });
   });
 
   it("tells the phone once of a chat that waits, and of none that was answered in time", async () => {

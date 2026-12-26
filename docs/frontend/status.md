@@ -153,7 +153,7 @@ Khi lượt kết thúc:
 - Xong hết → thu thành một dòng `5/5 steps`, bấm để mở. Trong lúc lượt còn chạy thì chưa thu, để thẻ không nhảy.
 - Chưa xong hết → thẻ vẫn mở, dòng cuối `Last update: step 3 of 5`. Không tự đánh dấu xong, không viết "đã dừng": AI cũng có thể làm xong mà quên báo.
 
-Giới hạn: chat Codex mở trước T-348 không có công cụ này; chat do điện thoại mở rồi đọc lại từ `chat.jsonl` không có danh sách của lượt cũ. Điện thoại chưa hiện (T-327.7).
+Giới hạn: chat Codex mở trước T-348 không có công cụ này; chat do điện thoại mở rồi đọc lại từ `chat.jsonl` không có danh sách của lượt cũ. Trên điện thoại: [phone.md](phone.md) → Các bước AI đang làm (T-327.7).
 
 ## Bảng chú ý (T-177)
 

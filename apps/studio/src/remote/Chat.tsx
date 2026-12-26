@@ -3,6 +3,7 @@ import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Add, Thumbs } from "./Add";
 import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, toolNow } from "./chatState";
+import { TurnEdits } from "./Changes";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
 import { loadSay, newRequestId, saveSay } from "./drafts";
 import { GrowingText } from "./GrowingText";
@@ -14,6 +15,7 @@ import type { Unsent } from "./NewChat";
 import { PermissionCard } from "./Permission";
 import { QuestionForm } from "./Question";
 import { useSendOnce } from "./sendOnce";
+import { Steps } from "./Steps";
 import { imagesText, WaitingList } from "./WaitingList";
 
 /** `gone`: how many pictures it had that this page does not have any more. */
@@ -93,9 +95,11 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
     [client, id, refresh],
   );
 
+  // What it says, not the object: a history that was only read again must not take the reader away from a diff.
+  const lastSays = JSON.stringify(view.lines[view.lines.length - 1]);
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [view.lines.length, view.lines[view.lines.length - 1], view.permissions.length, view.questions.length, view.waiting.length, tried]);
+  }, [view.lines.length, lastSays, view.permissions.length, view.questions.length, view.waiting.length, tried]);
 
   /** It did not go out: back into the box, in front of what was written since. */
   const back = (o: Order) => {
@@ -142,8 +146,8 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
     box.current?.querySelector("textarea")?.focus();
   };
 
-  const decide = async (request_id: string, decision: "allow_once" | "deny") => {
-    const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: id, request_id, decision });
+  const decide = async (request_id: string, decision: "allow_once" | "deny", shown?: true) => {
+    const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: id, request_id, decision, ...(shown ? { shown } : {}) });
     await refresh();
     if (!ok) setError(t("step.over"));
   };
@@ -173,7 +177,9 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           ) : b.kind === "assistant" ? (
             <Markdown key={i} text={b.text} />
           ) : b.kind === "steps" ? (
-            <Steps key={i} tools={b.tools} />
+            <Ran key={i} tools={b.tools} />
+          ) : b.kind === "edits" ? (
+            <TurnEdits key={`edits-${b.turn}`} client={client} chat={id} edits={b} />
           ) : (
             <div key={i} className="err">
               {turnError(b)}
@@ -181,17 +187,19 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           ),
         )}
         {view.permissions.map((p) => (
-          <PermissionCard key={p.request_id} req={p} on={conn === "open"} mayApprove={mayApprove} moved={view.permissions.map((x) => x.request_id).join()} onAnswer={(decision) => decide(p.request_id, decision)} />
+          <PermissionCard key={p.request_id} req={p} on={conn === "open"} mayApprove={mayApprove} moved={view.permissions.map((x) => x.request_id).join()} onAnswer={(decision, shown) => decide(p.request_id, decision, shown)} />
         ))}
         {view.questions.map((q) => (
           <QuestionForm key={q.request_id} req={q} off={!mayWrite} onAnswer={(answers) => client.call("session.answer", { session_id: id, request_id: q.request_id, ...(answers ? { answers } : { cancel: true }) })} />
         ))}
-        {view.running && !view.permissions.length && !view.questions.length && (
+        {view.running && !view.permissions.length && !view.questions.length && (view.steps && !view.queued && !view.retry ? (
+          <Steps list={view.steps} now={now || runLine(view)} />
+        ) : (
           <div className="now" role="status">
             <Dot kind="run" />
             <span>{(!view.queued && !view.retry && now) || runLine(view)}</span>
           </div>
-        )}
+        ))}
         <WaitingList client={client} chat={id} on={conn === "open"} mayWrite={mayWrite} running={view.running} messages={view.waiting} onDone={refresh} />
         {tried && !shown && (
           <div className="waits">
@@ -257,7 +265,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
 }
 
 /** What the AI did between two things it said: one line, opened when the user wants to know. */
-function Steps({ tools }: { tools: Extract<Line, { kind: "tool" }>[] }) {
+function Ran({ tools }: { tools: Extract<Line, { kind: "tool" }>[] }) {
   const bad = tools.filter((x) => x.ok === false).length;
   return (
     <details className="steps">

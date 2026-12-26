@@ -1,12 +1,12 @@
 // Away jobs on the phone: look at them and stop one (T-280.10), answer the AI, let a paused one go on or end it (T-280.7; to
 // give one: `JobForm.tsx`; its result to GitHub: `JobPush.tsx`). Taking a result happens in Studio. The sentences and the order of the result are Studio's (`renderer/jobs.ts`, `JobDetail.tsx`).
 import { ChevronRight } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DiffTable, TokenLine } from "../renderer/components/CodeView";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { TokenLine } from "../renderer/components/CodeView";
 import { JobStatus, Said } from "../renderer/components/jobs/parts";
-import { firstRows, parseGitPatch } from "../renderer/gitPatch";
 import { checksShown, GOAL_MAX, jobAi, jobHeadline, jobTime, readEvents, waitText } from "../renderer/jobs";
 import type { JobCriterion, JobEvent, JobFileChange, JobWatchFile } from "../renderer/types";
+import { Counts, FileRow } from "./Changes";
 import type { ConnState, RemoteClient } from "./client";
 import { dropAnswer, loadAnswer, saveAnswer } from "./drafts";
 import { type Key, rich, studioT, t, timeText } from "./i18n";
@@ -17,7 +17,6 @@ import type { PhoneJob, PhoneJobDiff, PhoneJobGet, PhoneJobSummary } from "./job
 
 const POLL_MS = 5000;
 const RECENT = 6;
-const ROWS = 300;
 /** Less work time than this is worth a word before the user answers. */
 const LITTLE_MS = 30 * 60_000;
 
@@ -235,6 +234,10 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
   const { list, hosts } = readEvents(events);
   const { result } = job;
   const partial = job.state !== "done";
+  const tagOf = (path: string) => {
+    const why = watch.find((w) => w.path === path)?.why;
+    return why && t(`jobs.tag.${why}`);
+  };
   return (
     <>
       {job.paused && <Paused key={job.ended_at} client={client} conn={conn} got={got} reload={reload} />}
@@ -268,7 +271,7 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
               {t(result.total === 1 ? "job.edited1" : "job.edited", { n: result.total })} <Sum files={result.files} /> <ChevronRight size={16} aria-hidden />
             </summary>
           {result.files.map((f, i) => (
-            <File key={i} client={client} id={job.id} index={i} file={f} why={watch.find((w) => w.path === f.path)?.why} />
+            <FileRow key={i} file={f} tag={tagOf(f.path)} load={() => client.call<PhoneJobDiff>("job.diff", { id: job.id, index: i })} />
           ))}
           {result.total > result.files.length && <p className="muted">{t("job.moreFiles", { n: result.total - result.files.length })}</p>}
           </details>
@@ -289,11 +292,7 @@ function Result({ client, conn, got, reload }: { client: RemoteClient; conn: Con
 }
 
 /** `+128 −14`, of all the files. */
-const Sum = ({ files }: { files: JobFileChange[] }) => (
-  <>
-    <span className="add">+{files.reduce((n, f) => n + f.added, 0)}</span> <span className="del">−{files.reduce((n, f) => n + f.removed, 0)}</span>
-  </>
-);
+const Sum = ({ files }: { files: JobFileChange[] }) => <Counts added={files.reduce((n, f) => n + f.added, 0)} removed={files.reduce((n, f) => n + f.removed, 0)} />;
 
 const Fold = (props: { title: string; children: ReactNode }) => (
   <details className="fold">
@@ -409,76 +408,5 @@ function Events({ list, brief }: { list: JobEvent[]; brief?: boolean }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-const LETTER = { added: "A", modified: "M", deleted: "D" } as const;
-
-/** One changed file; its changes come when it is opened. */
-function File({ client, id, index, file, why }: { client: RemoteClient; id: string; index: number; file: JobFileChange; why?: JobWatchFile["why"] }) {
-  const [open, setOpen] = useState(false);
-  const [got, setGot] = useState<{ res?: PhoneJobDiff; error?: string } | null>(null);
-  const load = () => {
-    setGot(null);
-    client.call<PhoneJobDiff>("job.diff", { id, index }).then(
-      (res) => setGot({ res }),
-      (e: unknown) => setGot({ error: errorText(e) }),
-    );
-  };
-  return (
-    <div className="file">
-      <button
-        aria-expanded={open}
-        onClick={() => {
-          if (!open && !got?.res) load();
-          setOpen(!open);
-        }}
-      >
-        <span className={`letter ${file.change}`} title={t(`jobs.file.${file.change}`)}>
-          {LETTER[file.change]}
-        </span>
-        <span className="path">
-          <TokenLine text={file.path} />
-          {why && <span className="muted small"> · {t(`jobs.tag.${why}`)}</span>}
-        </span>
-        <span className="small">
-          <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
-        </span>
-      </button>
-      {open && (
-        <div className="changes">
-          {file.kind && <p className="muted">{t(`jobs.file.${file.kind}`)}</p>}
-          {!got ? (
-            <p className="muted">{t("loading")}</p>
-          ) : got.res ? (
-            <Changes res={got.res} file={file} />
-          ) : (
-            <p className="err" role="alert">
-              {t("jobs.file.failed", { error: got.error ?? "" })} <button onClick={load}>{t("jobs.retry")}</button>
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Changes({ res, file }: { res: PhoneJobDiff; file: JobFileChange }) {
-  const [max, setMax] = useState(ROWS);
-  const patch = useMemo(() => (res.diff ? parseGitPatch(res.diff) : null), [res]);
-  const cut = useMemo(() => (patch ? firstRows(patch.hunks, max) : null), [patch, max]);
-  const note = (text: string) => <p className="muted">{text}</p>;
-  if (res.secret_file) return note(t("job.secretFile"));
-  if (res.too_big) return note(t("job.tooBig"));
-  // As in Studio: a diff that does not add up is never shown as if it were whole.
-  if (!patch || !cut || (!patch.binary && file.kind !== "symlink" && (patch.added !== file.added || patch.removed !== file.removed))) return note(t("jobs.file.unreadable"));
-  if (patch.binary) return note(t("jobs.file.binary"));
-  if (!patch.hunks.length) return file.kind ? null : note(t("jobs.file.empty"));
-  return (
-    <>
-      {res.masked && note(t("job.masked"))}
-      <DiffTable hunks={cut.hunks} lang="plaintext" />
-      {cut.rest > 0 && <button onClick={() => setMax((n) => n + 1000)}>{t("job.showMore", { n: cut.rest })}</button>}
-    </>
   );
 }

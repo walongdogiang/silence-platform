@@ -795,7 +795,7 @@ test("a step that waits: Allow or Deny with one tap, on the home screen and in t
     // The same in the chat; what only the computer may allow can still be refused.
     const steps = page.getByRole("region", { name: "Waiting for approval" });
     await expect(steps).toHaveCount(2);
-    await expect(steps.nth(1)).toContainText("It changes a file.");
+    await expect(steps.nth(1)).toContainText("cannot show for sure what it changes");
     await expect(steps.nth(1).getByRole("button")).toHaveText(["Deny"]);
     await expect(steps.nth(0).getByRole("button", { name: "Allow" })).toBeEnabled();
     expect((await steps.nth(0).boundingBox())!.width, "cards of one width").toBe((await steps.nth(1).boundingBox())!.width);

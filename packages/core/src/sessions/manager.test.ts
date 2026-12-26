@@ -14,7 +14,8 @@ import { createCoreWithSessions } from "../core.js";
 import { AuditLog } from "../store/audit.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
-import { applyEdit, parseImages, type ClientEvent } from "./manager.js";
+import { applyEdit } from "../permissions/applyEdit.js";
+import { parseImages, type ClientEvent } from "./manager.js";
 import type { SnapshotName } from "../git/snapshot.js";
 import { CHAT_SYSTEM } from "../delegate/delegate.js";
 import { PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../permissions/modes.js";
@@ -1302,6 +1303,8 @@ describe("helpers", () => {
     expect(applyEdit(call("edit", { old: "a", new: "b", replaceAll: true }), "a a")).toBe("b b");
     expect(applyEdit(call("edit", { old: "$&", new: "$1" }), "x$&")).toBe("x$1");
     expect(applyEdit(call("edit", { old: "zz", new: "b" }), "a")).toBeNull();
+    expect(applyEdit(call("edit", { old: "a\nb", new: "a\nc\nb" }), "a\r\nb\r\n"), "Windows line ends").toBe("a\r\nc\r\nb\r\n");
+    expect(applyEdit(call("edit", { old: "a\nz", new: "x" }), "a\r\nb\r\n")).toBeNull();
     expect(applyEdit(call("edit", { edits: [{ old_string: "a", new_string: "b" }, { old_string: "b c", new_string: "d" }] }), "a c")).toBe("d");
   });
   it("parseImages accepts data URLs and rejects anything else", () => {

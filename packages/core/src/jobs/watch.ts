@@ -11,11 +11,11 @@ export interface WatchFile {
 
 const names = (...n: string[]) => new Set(n);
 /** Anything below a folder with one of these names, at any depth. */
-const RUN_DIRS = names(".github", ".githooks", ".husky", ".circleci", ".devcontainer", ".vscode", ".idea", ".cursor", ".claude", ".codex", ".agents", ".silence", "scripts");
+const RUN_DIRS = names(".github", ".githooks", ".husky", ".circleci", ".devcontainer", ".vscode", ".idea", ".cursor", ".claude", ".codex", ".agents", ".agent", "_agents", "_agent", ".gemini", ".cargo", ".silence", "scripts");
 const RUN_FILES = names(
-  ".mcp.json", "claude.md", "agents.md", "gemini.md", ".gitattributes", ".gitmodules", ".gitlab-ci.yml", "azure-pipelines.yml", "jenkinsfile", ".pre-commit-config.yaml", "lefthook.yml",
-  ".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", "pnpm-workspace.yaml", ".envrc", ".env", "makefile", "justfile", "taskfile.yml", "dockerfile", "docker-compose.yml", "compose.yaml",
-  "build.rs", "setup.py", "cmakelists.txt", "gradlew",
+  ".mcp.json", "claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md", ".gitattributes", ".gitmodules", ".gitlab-ci.yml", "azure-pipelines.yml", "jenkinsfile", ".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml",
+  ".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", "pnpm-workspace.yaml", ".envrc", ".env", "makefile", "gnumakefile", "justfile", "taskfile.yml", "taskfile.yaml", "dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yaml", "compose.yml",
+  "build.rs", "setup.py", "cmakelists.txt", "gradlew", "pom.xml", "gulpfile.js", "gulpfile.mjs", "gulpfile.ts",
 );
 const RUN_ENDS = /\.(ps1|psm1|cmd|bat|sh|bash|vbs|reg|gradle|gradle\.kts|csproj|props|targets)$/;
 const PACKAGE_FILES = names(
