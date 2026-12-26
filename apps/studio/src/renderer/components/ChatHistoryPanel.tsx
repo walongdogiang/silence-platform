@@ -27,8 +27,8 @@ import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
 import { WaitMark } from "./WaitMark";
 import { PR_TONE, prKind, prTip } from "../prBadge";
-import type { PrInfo } from "../types";
-import { ChatChanges } from "./ChatChanges";
+import type { PrInfo, SessionOverview } from "../types";
+import { ChatOverview } from "./ChatOverview";
 import { PrIcon } from "./PrIcon";
 import {
   archiveItem,
@@ -409,6 +409,10 @@ export function ChatHistoryPanel(props: {
   onDetachPr?: (id: string, url: string) => void;
   /** Changes block → Refresh (T-351.1): read one PR of the chat now; missing = the core is off. */
   onRefreshPr?: (id: string, url: string) => Promise<void>;
+  /** The open chat's folder, files and connectors (T-351.2); missing until the core told them. */
+  overview?: SessionOverview;
+  /** A file of Outputs was clicked. */
+  onOpenOutput?: (path: string) => void;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -685,13 +689,17 @@ export function ChatHistoryPanel(props: {
           <PanelRight size={15} strokeWidth={1.75} />
         </button>
       </div>
-      <ChatChanges
+      <ChatOverview
         key={props.activeId}
-        prs={props.prs?.[props.activeId] ?? []}
-        ago={(ts) => relativeTime(ts, now)}
-        onOpen={(url) => props.onOpenPr?.(url)}
-        onRefresh={props.onRefreshPr && ((url) => props.onRefreshPr!(props.activeId, url))}
-        onDetach={props.onDetachPr && ((url) => props.onDetachPr!(props.activeId, url))}
+        overview={props.overview}
+        changes={{
+          prs: props.prs?.[props.activeId] ?? [],
+          ago: (ts) => relativeTime(ts, now),
+          onOpen: (url) => props.onOpenPr?.(url),
+          onRefresh: props.onRefreshPr && ((url) => props.onRefreshPr!(props.activeId, url)),
+          onDetach: props.onDetachPr && ((url) => props.onDetachPr!(props.activeId, url)),
+        }}
+        onOpenOutput={(path) => props.onOpenOutput?.(path)}
       />
       <button
         type="button"

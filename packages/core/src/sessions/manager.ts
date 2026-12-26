@@ -8,13 +8,14 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, BackendModel, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume, OutOfQuota } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
+import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from "./overview.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { promptText } from "./promptText.js";
@@ -40,7 +41,7 @@ import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, 
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
-import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
+import { toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
@@ -69,6 +70,10 @@ const COMPACT_MS = 5 * 60_000;
 /** How long Claude may take to say how full its context is. */
 const CONTEXT_ASK_MS = 2000;
 const COMPACT_STOPPED = "stopped";
+/** The same for its connectors (~50 ms once Claude runs, seconds while it starts): folder and files are not held back for them. */
+const CONNECTORS_ASK_MS = 1000;
+/** How long `session.overview` waits for the end of a turn to be written. */
+const OUTPUTS_WAIT_MS = 15_000;
 
 /** `SessionEvent` of `packages/protocol` (subset the core emits). */
 export type ClientEvent =
@@ -412,8 +417,10 @@ interface Session {
   queued: boolean;
   /** Fix rounds already sent for this turn's failed checks (0..MAX_FIX_ROUNDS). */
   verifyRound: number;
-  /** Paths written or edited this turn (fallback for "changed files" outside git). */
-  editedPaths: Set<string>;
+  /** Files of this turn already told as `new_file`. */
+  newFiles: Set<string>;
+  /** Paths each write/edit call of this turn changes, by call; a call that failed or was refused goes (Codex starts a patch before it asks). */
+  edits: Map<string, string[]>;
   /** Files the last failed check covered: a fix round checks them again even when the fix put
    *  them back as they were at the turn's start (the git snapshot then reports no change). */
   verifyFiles: string[];
@@ -470,6 +477,22 @@ interface Session {
 /** A finding as stored in `chat.jsonl`: the test code cut to a readable length. */
 function storedFinding(f: Finding): Finding {
   return f.test ? { ...f, test: { ...f.test, code: f.test.code.slice(0, 2000) } } : f;
+}
+
+/** Files the AI's write/edit calls changed this turn, as written ("changed files" outside git). */
+const editedPaths = (s: Session): string[] => [...new Set([...s.edits.values()].flat())];
+
+/** What `p` gives, or undefined when it fails or takes longer than `ms`. */
+async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)));
+  try {
+    return await Promise.race([p, late]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Product name of a CLI id, for messages the user reads. */
@@ -796,7 +819,8 @@ export class SessionManager {
       rules: { rules: [], errors: [] },
       snapshotTurn: 0,
       verifyRound: 0,
-      editedPaths: new Set<string>(),
+      edits: new Map<string, string[]>(),
+      newFiles: new Set<string>(),
       verifyFiles: [],
       delegates: 0,
       children: new Set<SessionHandle>(),
@@ -1579,6 +1603,43 @@ export class SessionManager {
     return { folder: cwd && there ? cwd : null };
   }
 
+  /**
+   * `session.overview` (T-351.2): where the chat works, the files the AI made and the outside tools its CLI is connected to.
+   * Also for a chat of an earlier run; its CLI does not run, so it has no connectors. What a turn just made is written
+   * after its `done`: waited for, or the client would miss it.
+   */
+  async overview(params: unknown): Promise<{ environment: ChatEnvironment | null; outputs: ChatOutputs; connectors: Connector[] }> {
+    const id = str(obj(params).session_id) ?? "";
+    const s = this.sessions.get(id);
+    if (s?.closing) await within(s.closing, OUTPUTS_WAIT_MS);
+    const connectors = s ? this.connectorsOf(s) : [];
+    const [environment, outputs] = await this.madeIn(id, s);
+    return { environment, outputs, connectors: await connectors };
+  }
+
+  private async madeIn(id: string, s: Session | undefined): Promise<[ChatEnvironment | null, ChatOutputs]> {
+    const { folder } = await this.folder({ session_id: id });
+    if (!folder) return [null, { files: [] }];
+    const moved = s ? (s.splitFrom && s.splitTurn !== undefined ? { turn: s.splitTurn, from: s.splitFrom } : undefined) : lastMove(await this.o.log.read(id).catch(() => []));
+    const records = await this.o.chats.read(id).catch(() => []);
+    return Promise.all([environmentOf(folder), outputsOf(folder, records, moved)]);
+  }
+
+  /** The file on disk behind one path of `session.overview`; `null` when it is not (or no longer) one of them. Main opens nothing the core did not name. */
+  async outputPath(params: unknown): Promise<{ path: string | null }> {
+    const id = str(obj(params).session_id) ?? "";
+    const { folder } = await this.folder({ session_id: id });
+    const [, outputs] = await this.madeIn(id, this.sessions.get(id));
+    const file = outputs.files.find((f) => f.path === obj(params).path);
+    return { path: folder && file ? path.resolve(folder, file.path) : null };
+  }
+
+  /** None when the CLI does not say, or not soon. */
+  private async connectorsOf(s: Session): Promise<Connector[]> {
+    if (!s.handle.connectors || this.stale(s)) return [];
+    return (await within(s.handle.connectors(), CONNECTORS_ASK_MS)) ?? [];
+  }
+
   /** `backfill` on reopen; a failure is audited and never stops the chat from opening. */
   private async backfillChat(id: string, cwd: string, cli: string, fallbackSession?: string): Promise<void> {
     try {
@@ -1929,7 +1990,8 @@ export class SessionManager {
     s.splitDenies = 0;
     s.splitInterrupted = false;
     s.keepTurnRef = undefined;
-    s.editedPaths.clear();
+    s.edits.clear();
+    s.newFiles.clear();
     s.verifyFiles = [];
     const ready = this.startSnapshot(s, s.turn, () => closingWait, logged);
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
@@ -3276,8 +3338,23 @@ export class SessionManager {
       return { action: "deny", reason: PLAN_SUBMITTED_REASON };
     }
     if (call.name === "submit_plan" && typeof call.args.markdown === "string") this.showPlan(s, call.args.markdown);
-    if (call.kind === "write" || call.kind === "edit") await this.emitDiff(s, call);
+    if (call.kind === "write" || call.kind === "edit") {
+      await this.emitDiff(s, call);
+      await this.noteNewFiles(s, call);
+    }
     return { action: "allow" };
+  }
+
+  /** What an allowed write/edit makes where nothing is yet, for the chat's Outputs (T-351.2). Never throws: that would refuse the call. */
+  private async noteNewFiles(s: Session, call: ToolCall): Promise<void> {
+    if (call.ownFile) return;
+    for (const file of changedPaths(call, call.cwd || s.cwd)) {
+      if (s.newFiles.has(file)) continue;
+      const code = await stat(file).then(() => "", (e: NodeJS.ErrnoException) => e.code);
+      if (code !== "ENOENT" && code !== "ENOTDIR") continue;
+      s.newFiles.add(file);
+      this.chat(s, { type: "new_file", turn: this.turnOf(s), path: file });
+    }
   }
 
   /**
@@ -3684,7 +3761,7 @@ export class SessionManager {
       const ref = s.turnRef;
       s.openTurn = undefined;
       s.turnRef = undefined;
-      const edited = [...s.editedPaths].map((p) => path.resolve(s.cwd, p));
+      const edited = editedPaths(s).map((p) => path.resolve(s.cwd, p));
       const seen = s.measured.get(s.backend);
       const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed, seen?.turn === turn ? { type: "context", cli: s.backend, ...seen } : undefined);
       s.closing = closing;
@@ -3721,12 +3798,12 @@ export class SessionManager {
     if (s.snapshotTurn === turn) {
       try {
         const t0 = performance.now();
-        const files = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot, this.quitEnd.signal);
+        const changed = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot, this.quitEnd.signal);
         // Studio quits and git is slow: left open like a turn cut off, so reopening the chat works its files out from the
         // start snapshot (`backfill`), which only looks at the last turn.
-        if (!files && this.quitEnd.signal.aborted && turn === s.turn) return;
-        this.track(this.o.audit.append({ session: s.id, kind: "snapshot_end", detail: { turn, ms: Math.round(performance.now() - t0), ok: files !== null } }));
-        if (files) await this.chatNow(s, { type: "turn_files", turn, files });
+        if (!changed && this.quitEnd.signal.aborted && turn === s.turn) return;
+        this.track(this.o.audit.append({ session: s.id, kind: "snapshot_end", detail: { turn, ms: Math.round(performance.now() - t0), ok: changed !== null } }));
+        if (changed) await this.chatNow(s, { type: "turn_files", turn, ...changed });
       } catch {
         /* no turn_files: this turn cannot be rewound for code */
       }
@@ -3741,7 +3818,7 @@ export class SessionManager {
       const fromGit = await changedSince(s.cwd, s.id, s.turn);
       if (fromGit) return fromGit;
     }
-    return [...s.editedPaths].map((p) => path.relative(s.cwd, path.resolve(s.cwd, p)).split(path.sep).join("/"));
+    return editedPaths(s).map((p) => path.relative(s.cwd, path.resolve(s.cwd, p)).split(path.sep).join("/"));
   }
 
   /** Run the checks for this turn's changes; on failure send the errors back (at most MAX_FIX_ROUNDS). */
@@ -3822,7 +3899,7 @@ export class SessionManager {
     const want = shouldReview(turn?.files ?? [], s.autoReview, turn !== null);
     if (!want.review) {
       // Quiet when nothing worth a review changed; say why when an edit could not be reviewed.
-      if (want.reason === "secret" || (want.reason === "no_git" && s.editedPaths.size)) return skip(want.reason);
+      if (want.reason === "secret" || (want.reason === "no_git" && s.edits.size)) return skip(want.reason);
       return false;
     }
     // Who runs: a CLI that is not installed, not logged in (seen lately, T-173) or out of quota is left out
@@ -4204,7 +4281,8 @@ export class SessionManager {
     else if (ev.type === "tool.end") {
       const summary = s.toolSummaries.get(ev.callId) ?? s.toolNames.get(ev.callId) ?? "tool";
       s.toolSummaries.delete(ev.callId);
-      this.chat(s, { type: "tool", turn, cli: s.backend, name: s.toolNames.get(ev.callId) ?? summary.split(" ")[0]!, summary, ok: ev.ok });
+      const paths = s.edits.get(ev.callId) ?? [];
+      this.chat(s, { type: "tool", turn, cli: s.backend, name: s.toolNames.get(ev.callId) ?? summary.split(" ")[0]!, summary, ok: ev.ok, ...(paths.length > 1 || (paths.length && summary.endsWith("…")) ? { paths } : {}) });
     } else if (ev.type === "message" && ev.role === "assistant") {
       const text = assistantText(ev.content);
       if (text) s.lastAnswer = text;
@@ -4275,9 +4353,10 @@ export class SessionManager {
         // Codex searches without a `decide`, and what it asked for left this computer (T-334).
         if (ev.name === "web_search" && s.backend === "codex") this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
-        if ((ev.name === "write" || ev.name === "edit") && typeof ev.args.path === "string") s.editedPaths.add(ev.args.path);
+        if (ev.name === "write" || ev.name === "edit") s.edits.set(ev.callId, toolPaths(ev.args));
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: ev.args };
       case "tool.end":
+        if (!ev.ok) s.edits.delete(ev.callId);
         if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
         this.linkPr(s, ev.callId, ev.output);
         return { type: "tool_end", call_id: ev.callId, name: s.toolNames.get(ev.callId) ?? "", ok: ev.ok, output: ev.output };

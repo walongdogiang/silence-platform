@@ -244,6 +244,12 @@ export interface BackendModel {
   vision?: boolean;
 }
 
+/** An outside tool server (MCP) of a session, as its CLI reports it (T-351.2); same shape as `ChatConnector` in packages/protocol. */
+export interface Connector {
+  name: string;
+  status: "connected" | "connecting" | "needs_auth" | "failed";
+}
+
 export interface SessionHandle {
   send(msg: UserMessage): Promise<void>;
   interrupt(): Promise<void>;
@@ -263,6 +269,8 @@ export interface SessionHandle {
   cannotCompact?(): string | undefined;
   /** What fills the context window now, asked from the CLI (Claude: `Query.getContextUsage`, like `/context`). Others emit `context`. */
   contextUsage?(): Promise<ContextSnapshot>;
+  /** The MCP servers of this session, without the core's own and those that are off. Missing: the CLI does not say. */
+  connectors?(): Promise<Connector[]>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
   models?(): Promise<BackendModel[]>;
   /** Why the model of the next turn cannot be sent images, asked before a message with some goes out (T-332); missing or `undefined` = it can. */

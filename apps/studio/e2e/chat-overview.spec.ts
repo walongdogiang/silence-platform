@@ -1,0 +1,120 @@
+// T-351.2: where the open chat works, its connectors and what the AI made, at the top of the history column, at the size of
+// a small laptop screen. The files are really written, by the fake AI's tool and as a command would; git and the disk are real.
+import type { Page } from "@playwright/test";
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { expect, newChatButton, test } from "./fixtures";
+
+const part = (win: Page, name: string) => win.getByRole("region", { name, exact: true });
+const pr = (number: number, session: string, over = {}) => ({
+  url: `https://github.com/acme/app/pull/${number}`,
+  repo: "acme/app",
+  number,
+  title: `feat(studio): a rather long title that does not fit in the column ${number}`,
+  state: "open",
+  draft: false,
+  conflict: true,
+  checks: "fail",
+  failed_checks: ["unit"],
+  additions: 2456,
+  deletions: 202,
+  sessions: [session],
+  linked_at: number,
+  checked_at: Date.now(),
+  ...over,
+});
+
+test("Environment, Connectors, Changes and Outputs of the open chat", async ({ studio }, info) => {
+  test.setTimeout(240_000);
+  const { win, app } = studio;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1366, 728));
+  const shot = (name: string) => win.screenshot({ path: info.outputPath(`${name}.png`) });
+  const both = async (name: string) => {
+    await shot(`${name}-dark`);
+    const was = await win.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("[data-theme]")!;
+      const t = el.dataset.theme!;
+      el.dataset.theme = "light";
+      return t;
+    });
+    await shot(`${name}-light`);
+    await win.evaluate((t) => void (document.querySelector<HTMLElement>("[data-theme]")!.dataset.theme = t), was);
+  };
+
+  // A new chat: only where it works.
+  await expect(part(win, "Environment")).toContainText("repo");
+  await expect(part(win, "Environment")).toContainText("main");
+  await expect(part(win, "Environment")).not.toContainText("Worktree");
+  for (const p of ["Connectors", "Changes", "Outputs"]) await expect(part(win, p)).toHaveCount(0);
+  await both("new-chat");
+
+  // The chat moves to its own worktree with its first file: the block follows it.
+  await studio.send("make-files");
+  await expect(win.getByText("Fake reply: files made.", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(part(win, "Environment")).toContainText(/repo\s*silence\/.*Worktree/);
+  const outputs = part(win, "Outputs");
+  await expect(outputs.getByRole("button", { name: /release plan/ })).toBeVisible();
+  await expect(outputs.getByRole("button", { name: "Show 1 more" })).toBeVisible();
+  await expect(outputs.getByRole("button", { name: "+ 12 other files" })).toBeVisible();
+  await expect(outputs).not.toContainText("part1.ts");
+  await expect(part(win, "Connectors")).toContainText("2 connected");
+  await both("files");
+
+  // Every part at once, and everything unfolded: the chat list keeps half the column, nothing sticks out.
+  const { sessions } = (await win.evaluate(() => window.silence.rpc("session.list", { external: false }))) as { sessions: { session_id: string }[] };
+  await app.evaluate(({ BrowserWindow }, prs) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { pr_changed: { prs } }), [1, 2, 3, 4].map((n) => pr(n, sessions[0]!.session_id)));
+  await expect(part(win, "Changes")).toContainText("Merge conflicts");
+  await both("all-parts");
+  await part(win, "Connectors").getByRole("button", { name: /^Connectors/ }).click();
+  for (const s of ["Needs sign-in", "Failed"]) await expect(part(win, "Connectors")).toContainText(s);
+  await outputs.getByRole("button", { name: "Show 1 more" }).click();
+  await outputs.getByRole("button", { name: "+ 12 other files" }).click();
+  await expect(outputs.getByRole("button", { name: /part12\.ts/ })).toHaveCount(1);
+  await win.locator(".chat-overview").evaluate((el) => (el.scrollTop = 0));
+  await both("unfolded");
+  await win.locator(".chat-overview").evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await both("unfolded-end");
+  const room = await win.evaluate(() => {
+    const el = (s: string) => document.querySelector<HTMLElement>(s)!;
+    const [b, list, panel] = [el(".chat-overview"), el(".history-list"), el(".history-panel")];
+    return { wide: Math.max(b.scrollWidth - b.clientWidth, panel.scrollWidth - panel.clientWidth), block: b.offsetHeight / panel.clientHeight, list: list.offsetHeight };
+  });
+  expect(room.wide).toBeLessThanOrEqual(0);
+  expect(room.block).toBeLessThanOrEqual(0.51);
+  expect(room.list).toBeGreaterThan(150);
+
+  // A click opens it: text here, a picture in the viewer, a page in its folder (Explorer itself is not opened in a test).
+  await app.evaluate(({ shell }) => {
+    (globalThis as unknown as { shown: string[] }).shown = [];
+    shell.showItemInFolder = (p) => void (globalThis as unknown as { shown: string[] }).shown.push(p);
+  });
+  const shown = () => app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown);
+  await outputs.getByRole("button", { name: /report\.html/ }).click();
+  await expect.poll(shown).toHaveLength(1);
+  const report = (await shown())[0]!;
+  expect(path.basename(report)).toBe("report.html");
+  await outputs.getByRole("button", { name: /chart\.png/ }).click();
+  await expect(win.getByRole("dialog")).toBeVisible();
+  await win.keyboard.press("Escape");
+  await expect(win.getByRole("dialog")).toHaveCount(0);
+
+  // Gone from the disk: the click finds nothing, and the file leaves the list.
+  rmSync(report);
+  await outputs.getByRole("button", { name: /report\.html/ }).click();
+  await expect(outputs.getByRole("button", { name: /report\.html/ })).toHaveCount(0);
+  expect(await shown()).toHaveLength(1);
+
+  // Folded parts say the least, and stay folded for the next chat.
+  for (const p of ["Environment", "Connectors", "Changes", "Outputs"]) await part(win, p).getByRole("button", { name: new RegExp(`^${p}`) }).click();
+  await expect(outputs).toContainText("15 files");
+  await expect(part(win, "Environment")).toContainText("silence/");
+  await both("folded");
+  await part(win, "Outputs").getByRole("button", { name: /^Outputs/ }).click();
+  await outputs.getByRole("button", { name: /release plan/ }).click();
+  await expect(win.getByText("# Plan").first()).toBeVisible();
+  await shot("file-open");
+
+  await newChatButton(win).click();
+  await expect(outputs).toHaveCount(0);
+  await expect(part(win, "Environment").getByRole("button")).toHaveAttribute("aria-expanded", "false");
+});

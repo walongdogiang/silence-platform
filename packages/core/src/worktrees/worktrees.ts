@@ -91,6 +91,34 @@ export async function canSplitAt(dir: string): Promise<boolean> {
   return isInside(common, gitDir) && isInside(gitDir, common);
 }
 
+/** Where `dir` is in git (T-351.2); null outside a repository. */
+export interface Checkout {
+  /** Missing: no branch is checked out. */
+  branch?: string;
+  /** Short id, only without a branch. */
+  commit?: string;
+  /** A linked worktree, whoever made it. */
+  linked: boolean;
+  /** Name of the main checkout's folder, only for a linked worktree. */
+  repo?: string;
+  /** `dir` inside the checkout, "" for its top. */
+  prefix: string;
+}
+
+export async function checkoutOf(dir: string): Promise<Checkout | null> {
+  const [at, head] = await Promise.all([git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-prefix"]), git(dir, ["symbolic-ref", "--short", "-q", "HEAD"])]);
+  const [gitDir, common, prefix = ""] = at.ok ? at.out.split(/\r?\n/) : [];
+  if (!gitDir || !common) return null;
+  const linked = !(isInside(common, gitDir) && isInside(gitDir, common));
+  const commit = head.ok ? null : await git(dir, ["rev-parse", "--short", "HEAD"]);
+  return {
+    ...(head.ok ? { branch: head.out } : commit?.ok ? { commit: commit.out } : {}),
+    linked,
+    ...(linked ? { repo: path.basename(path.basename(common) === ".git" ? path.dirname(common) : common) } : {}),
+    prefix: prefix.replace(/\/+$/, ""),
+  };
+}
+
 /** `20261122-0931-a1b2` — sortable, short, unique enough per repo. */
 export function worktreeName(now = new Date(), rand = Math.random().toString(16).slice(2, 6)): string {
   const p = (n: number) => String(n).padStart(2, "0");

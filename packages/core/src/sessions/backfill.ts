@@ -6,7 +6,7 @@
 import path from "node:path";
 import type { Backend, HistoryItem } from "../backends/types.js";
 import { hasSnapshot } from "../git/snapshot.js";
-import { toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
+import { toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
 import { promptText } from "./promptText.js";
 import { turnFiles, type SnapshotFn } from "./turnFiles.js";
@@ -25,9 +25,6 @@ export interface BackfillPlan {
 }
 
 const isEdit = (name: string) => name === "edit" || name === "write";
-/** Paths of an edit/write call: `path`, or `paths` of a Codex file change. */
-const editedPaths = (args: Record<string, unknown>): string[] =>
-  typeof args.path === "string" ? [args.path] : Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string") : [];
 /** How long reading a CLI's history may take before the turn is closed without it. */
 export const HISTORY_TIMEOUT_MS = 30_000;
 
@@ -46,7 +43,7 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
   if (turn === undefined || userRec!.undelivered || records.some((r) => r.type === "turn_end" && r.turn === turn)) return { records: dead, stop: "lost", edited: [] };
 
   const written = records.filter((r): r is ChatRecord & ({ type: "assistant" } | { type: "tool" }) => (r.type === "assistant" || r.type === "tool") && r.turn === turn);
-  const edited = written.filter((r) => r.type === "tool" && isEdit(r.name)).map((r) => (r as { summary: string }).summary.replace(/^\S+\s/, ""));
+  const edited = written.filter((r) => r.type === "tool" && isEdit(r.name)).flatMap((r) => (r as { paths?: string[] }).paths ?? [(r as { summary: string }).summary.replace(/^\S+\s/, "")]);
   // By text too: agy's history numbers its messages anew in every session.
   const old = (h: HistoryItem) => h.kind === "assistant" && records.some((r) => r.type === "assistant" && r.turn < turn && r.ref === h.ref && maskings(h.text).some((t) => t.trim() === r.text.trim()));
   const items = history ? itemsOfTurn(history, written, promptText(userRec!.text, userRec!.images ?? 0), old) : null;
@@ -72,8 +69,10 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
       tainted = true;
       out.push({ type: "taint", turn, source: it.name });
     }
+    if (isEdit(it.name)) edited.push(...toolPaths(it.args)); // written already too: its summary may be cut short or masked
     const summary = toolSummary(it.name, it.args);
-    const same = maskings(summary);
+    // Before T-353 the summary of a Codex patch had no file in it.
+    const same = [...maskings(summary), ...(Array.isArray(it.args.paths) ? [it.name] : [])];
     let j = 0;
     while (j < left.length && left[j]!.type === "tool" && !same.includes((left[j] as { summary: string }).summary)) j++;
     if (j < left.length && left[j]!.type === "tool") {
@@ -81,11 +80,10 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
       continue;
     }
     out.push({ type: "tool", turn, cli, name: it.name, summary, ok: it.ok, backfilled: true });
-    if (isEdit(it.name)) edited.push(...editedPaths(it.args));
   }
   const last = items.at(-1);
   const stop = last?.kind === "assistant" && last.stop === "end_turn" ? "end_turn" : "lost";
-  return { turn, records: [...out, ...dead], stop, edited };
+  return { turn, records: [...out, ...dead], stop, edited: [...new Set(edited)] };
 }
 
 /**
@@ -157,8 +155,8 @@ export async function backfill(o: BackfillOptions): Promise<number> {
   for (const r of plan.records) await put(r);
   if (plan.turn === undefined) return n;
   if (await hasSnapshot(o.cwd, o.chat, plan.turn)) {
-    const files = await turnFiles(o.cwd, o.chat, plan.turn, plan.edited.map((p) => path.resolve(o.cwd, p)), o.snapshot).catch(() => null);
-    if (files) await put({ type: "turn_files", turn: plan.turn, files, backfilled: true });
+    const changed = await turnFiles(o.cwd, o.chat, plan.turn, plan.edited.map((p) => path.resolve(o.cwd, p)), o.snapshot).catch(() => null);
+    if (changed) await put({ type: "turn_files", turn: plan.turn, ...changed, backfilled: true });
   }
   await put({ type: "turn_end", turn: plan.turn, stop: plan.stop, backfilled: true });
   return n;

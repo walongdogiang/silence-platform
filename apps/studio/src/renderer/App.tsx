@@ -9,7 +9,9 @@ import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } fr
 import { shownPath, visibleDiff } from "./components/DiffCard";
 import { DiffPane } from "./components/DiffPane";
 import { restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
-import { chatFolder, readRoot } from "./chatFolder";
+import { chatFolder, inRoots, readRoot } from "./chatFolder";
+import { useChatOverview } from "./chatOverview";
+import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
 import { fitPaneWidth, historySqueezed, historyWidth, loadPaneWidth } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
@@ -775,6 +777,8 @@ export function App() {
   /** How full each AI of the open chat is (`session.context`, T-343); `contextTick` asks again. */
   const [contextUsage, setContextUsage] = useState<ContextUsage[]>([]);
   const [contextTick, setContextTick] = useState(0);
+  /** The block at the top of the history column (T-351.2): also read again after a rewind, which both counters tell. */
+  const overview = useChatOverview({ on: coreOn, sessionId, busy, folder: folders[sessionId], tick: fileTick + contextTick });
 
   // Is the TS core running? Main answers locally (`core.status`); an old main without it means no.
   useEffect(() => {
@@ -1217,6 +1221,7 @@ export function App() {
         setLines((xs) => putSteps(thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs, ev));
       } else if (ev.type === "tool_end") {
         setLines((xs) => [...xs, { kind: "tool", name: ev.name, output: ev.output }]);
+        if (here) overview.soon(sid || sessionIdRef.current); // it may have made a file, or changed the branch
       } else if (ev.type === "file_blocked") {
         setLines((xs) => [...xs, { kind: "blocked_file", path: ev.path, reason: ev.reason, by: ev.by }]);
       } else if (ev.type === "route") {
@@ -2312,8 +2317,16 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads]);
 
-  async function openFile(rel: string, line?: number) {
-    if (!workspace) return;
+  /** A file of Outputs: shown in the app when it can be, else in its folder. One that is gone leaves the list. */
+  async function openOutput(path: string) {
+    const sid = sessionId;
+    if (showsInApp(path) && inRoots(path, diffRoots) && (await openFile(path))) return;
+    if (!(await window.silence.showOutput?.(sid, path).catch(() => false))) overview.read();
+  }
+
+  /** False: it could not be read (the reason is in Output). */
+  async function openFile(rel: string, line?: number): Promise<boolean> {
+    if (!workspace) return false;
     const dir = chatDir;
     const root = readRoot(rel, diffRoots);
     const newest = opening.begin();
@@ -2327,22 +2340,25 @@ export function App() {
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("app.openImageFailed", { path: rel, message })}`]);
+        return !wanted();
       }
-      return;
+      return true;
     }
     try {
       // Đọc trước rồi mới đặt file: chip trong câu trả lời có thể trỏ tới file không tồn tại.
       const r = (await window.silence.rpc("fs.read", { workspace: root, path: rel })) as { text: string };
-      if (!wanted()) return;
+      if (!wanted()) return true;
       fileFromRef.current = dir;
       setFile(rel);
       setReviewOpen(true);
       setFileText(r.text);
       // A new number each time, so the same reference clicked again scrolls again.
       setReveal(line ? { path: rel, line, n: ++revealSeqRef.current } : null);
+      return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("app.openFailed", { path: rel, message })}`]);
+      return !wanted();
     }
   }
 
@@ -3281,6 +3297,8 @@ export function App() {
             }
             onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
             onRefreshPr={coreOn ? refreshPr : undefined}
+            overview={overview.overview}
+            onOpenOutput={(path) => void openOutput(path)}
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}

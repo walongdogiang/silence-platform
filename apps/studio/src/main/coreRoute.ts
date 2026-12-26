@@ -70,6 +70,9 @@ const PASS = new Set([
   "session.history",
   "session.list",
   // Cards still waiting after the page reloaded (T-213).
+  // The block at the top of the history column (T-351.2).
+  "session.output_path",
+  "session.overview",
   "session.pending",
   "session.permission",
   "session.prompt",

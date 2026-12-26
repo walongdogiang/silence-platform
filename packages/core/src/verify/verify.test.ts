@@ -105,7 +105,7 @@ describe("changedSince", () => {
 
 describe("verify after a turn", () => {
   /** Fake backend: each send ends a turn; the first one "edits" a.txt. */
-  async function setup(opts: { permission?: string; unattended?: boolean; userVerify?: string; repoVerify?: string; userRules?: string; approved?: string }) {
+  async function setup(opts: { permission?: string; unattended?: boolean; userVerify?: string; repoVerify?: string; userRules?: string; approved?: string; edit?: Record<string, unknown>; refused?: boolean }) {
     const home = tmp("v-home-");
     const ws = tmp("v-ws-");
     if (opts.userVerify) write(home, `projects/${path.basename(ws)}/verify.yaml`, opts.userVerify);
@@ -124,7 +124,8 @@ describe("verify after a turn", () => {
           send: async (m) => {
             sent.push(m);
             setTimeout(() => {
-              if (sent.length === 1) hooks!.emit({ type: "tool.start", callId: "t1", name: "edit", args: { path: "a.txt" } });
+              if (sent.length === 1) hooks!.emit({ type: "tool.start", callId: "t1", name: "edit", args: opts.edit ?? { path: "a.txt" } });
+              if (sent.length === 1 && opts.refused) hooks!.emit({ type: "tool.end", callId: "t1", ok: false, output: "declined", untrusted: false });
               hooks!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
             }, 5);
           },
@@ -155,6 +156,21 @@ describe("verify after a turn", () => {
     const kinds = t.events.map((e) => e.type);
     expect(kinds.indexOf("verify")).toBeLessThan(kinds.indexOf("done"));
     expect(t.events.find((e) => e.type === "verify")).toMatchObject({ ok: true, round: 0, final: true, source: "user", changed: 1 });
+    expect(t.sent).toHaveLength(1);
+  }, 30_000);
+
+  it("no git: every file of a Codex patch counts as changed (T-353)", async () => {
+    const t = await setup({ userVerify: `rules:\n  - when: ['*.md']\n    run: ${JSON.stringify(node("console.log('ok')"))}\n`, edit: { paths: ["a.txt", "b.md"] } });
+    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+    await t.until(() => t.events.some((e) => e.type === "done"));
+    expect(t.events.find((e) => e.type === "verify")).toMatchObject({ ok: true, changed: 2 });
+  }, 30_000);
+
+  it("no git: a patch that was refused changed nothing, so nothing is checked", async () => {
+    const t = await setup({ userVerify: `rules:\n  - when: ['*.md']\n    run: ${JSON.stringify(node("process.exit(1)"))}\n`, edit: { paths: ["a.txt", "b.md"] }, refused: true });
+    await t.client.call("session.prompt", { session_id: t.session_id, text: "go" });
+    await t.until(() => t.events.some((e) => e.type === "done"));
+    expect(t.events.some((e) => e.type === "verify")).toBe(false);
     expect(t.sent).toHaveLength(1);
   }, 30_000);
 

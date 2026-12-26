@@ -39,6 +39,8 @@ declare global {
       startup?: (on?: boolean) => Promise<{ on: boolean } | null>;
       /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
+      /** Shows a file of the chat's Outputs in Explorer (T-351.2); main asks the core where it is. */
+      showOutput?: (sessionId: string, path: string) => Promise<boolean>;
       /** Title bar menus (T-217): commands only main can run. */
       appCommand?: (cmd: "reload" | "devTools" | "quit") => Promise<boolean>;
       onEvent: (cb: (payload: unknown) => void) => () => void;
