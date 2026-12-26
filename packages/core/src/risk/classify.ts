@@ -13,7 +13,7 @@ import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode,
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
 import { asLine, assignmentRuns, beyondReading, callsMethod, expandedWords, isOwnShell, powershellWords, type ReadCall, runsVariable } from "./reads.js";
-import { secretScan, type TreeRead } from "./secretTrees.js";
+import { grepTree, secretScan, type TreeRead } from "./secretTrees.js";
 import { plainlyReads, skillReader } from "./skills.js";
 import type { Shell } from "./shellVars.js";
 import { aroundShell, dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
@@ -230,8 +230,14 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
           else checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(/[~$:]|\.\./.test(p.replace(/^[A-Za-z]:/, "")) ? {} : { skills }) }, ctx.coreDir);
         }
       }
-      // The names that a search looks into; `!x` leaves them out.
-      if (tool === "grep" && expandBraces(str("glob")).split(/[\s,]+/).some((g) => !g.startsWith("!") && g.toLowerCase().split(/[\\/]/).some(namesSecret))) v.add("SECRET_READ");
+      if (tool === "grep") {
+        const masks = expandBraces(str("glob")).split(/[\s,]+/).filter(Boolean);
+        const dir = resolvePath(str("path").trim() || ".", ctx.workspace, true);
+        // The names that a search looks into; `!x` leaves them out.
+        if (masks.some((g) => !g.startsWith("!") && g.toLowerCase().split(/[\\/]/).some(namesSecret))) v.add("SECRET_READ");
+        // Another folder asks anyway, and is not looked at. An away job never looks at the disk.
+        else if (v.away === null && dir !== null && withinDir(normalize(dir), normalize(ctx.workspace)) && secretScan(isSecret)(grepTree(dir, ctx.workspace, masks, str("type").toLowerCase()), true)) v.add("SECRET_READ");
+      }
       const leaves = tool === "glob" && /[{}~$:]|\.\.|^[\\/]/.test(str("pattern"));
       for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(leaves ? {} : { skills }) }, ctx.coreDir);
       break;

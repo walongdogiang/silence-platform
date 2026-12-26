@@ -1,4 +1,5 @@
-// Whether a command that reads a whole folder (`grep -r x .`, `rg -uu x`, `cp -r a b`) reads a secret file that is there now (T-350).
+// Whether a command that reads or moves a whole folder (`grep -r x .`, `rg -uu x`, `cp -r a b`, `mv a b`), or the search tool of an AI, takes
+// a secret file that is there now (T-350, T-354).
 // It looks at names on the disk, never into a file, and starts no program.
 import { type Dirent, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -22,6 +23,12 @@ export interface TreeRead {
   globs?: string[];
   /** `rg -t`. */
   types?: string[];
+  /** Its masks take only code: nothing to ask when there is too much to look at. */
+  code?: true;
+  /** Packages from the network do not count either when `dir` is one of them or their folder: `mv node_modules x`. */
+  skipsPackages?: true;
+  /** The ignore files above `dir` count in full for the files right in it. */
+  knowsAbove?: true;
   /** Left out, unless a rule brings them back: names that start with a dot, what git ignores. */
   skipsHidden?: boolean;
   skipsIgnored?: boolean;
@@ -46,9 +53,37 @@ const CODE = /\.(?:[cm]?[jt]sx?|rs|go|java|kt|cs|c|h|cpp|py|css|scss|html|md|mdx
 const SKIPPED = new Set([".git", "node_modules", "site-packages"]);
 
 const TYPES: Record<string, RegExp> = {
-  ts: /\.[cm]?tsx?$/i, js: /\.(?:[cm]?jsx?|vue)$/i, json: /\.json$/i, py: /\.pyi?$/i, rust: /\.rs$/i, go: /\.go$/i, java: /\.jspx?$|\.java$/i, css: /\.s?css$/i,
-  html: /\.(?:html?|ejs)$/i, md: /\.(?:md|markdown|mdown|mkdn|mdx|mdwn|mkd)$/i, yaml: /\.ya?ml$/i, toml: /\.toml$/i, sh: /\.(?:sh|bash|zsh|ksh|csh|tcsh)$/i,
+  ts: /\.[cm]?tsx?$/i, js: /\.(?:[cm]?jsx?|vue)$/i, json: /\.(?:json|sarif)$/i, py: /\.pyi?$/i, rust: /\.rs$/i, go: /\.go$/i, java: /\.(?:jspx?|java|properties)$/i, css: /\.s?css$/i,
+  html: /\.(?:html?|ejs)$/i, md: /\.(?:md|markdown|mdown|mkdn|mdx|mdwn|mkd)$/i, yaml: /\.ya?ml$/i, toml: /\.toml$/i, sh: /\.(?:sh|bash|zsh|ksh|csh|tcsh|bashrc|cshrc|kshrc)$/i,
 };
+
+const CODE_TYPES = new Set(["ts", "js", "py", "rust", "go", "css", "html", "md"]);
+const TYPE_ALIASES: Record<string, string> = { typescript: "ts", python: "py", markdown: "md" };
+/** Types that take only names with these endings, as masks. */
+const TYPE_MASKS: Record<string, string[]> = { cs: ["*.cs"], csharp: ["*.cs"], kotlin: ["*.kt", "*.kts"], swift: ["*.swift"], php: ["*.php*", "*.pht*"], c: ["*.c", "*.h", "*.cats", "*.[ch].in"], cpp: ["*.c*", "*.h*", "*.inl"] };
+
+/**
+ * What the `Grep` tool of Claude Code reads in `dir`, a folder of `ws` (T-354). It starts `rg --hidden --no-follow` and adds nothing that
+ * brings back what git ignores (its arguments were looked at in 2.1.354). A mask with a folder in it counts from `dir` there and from any
+ * folder in 2.1.358: one that takes files does so anywhere, one that leaves files out only from `dir`.
+ */
+export function grepTree(dir: string, ws: string, masks: string[], type: string): TreeRead {
+  const below = namesOf(dir).slice(namesOf(ws).length);
+  const globs = masks.map((m) => {
+    // A comment, unless a folder comes before it.
+    if (m.startsWith("#") && (below.length === 0 || !m.includes("/"))) return m;
+    const out = m.startsWith("!");
+    const mask = m.slice(out ? 1 : 0).replace(/^(?:\.?\/)+/, "");
+    // `/x` and `./x` name a folder too.
+    if (mask === m.slice(out ? 1 : 0) && !mask.replace(/\/+$/, "").includes("/")) return m;
+    return out ? `!/${[...below, mask].join("/")}` : `**/${mask}`;
+  });
+  const takes = globs.filter((g) => !/^[!#]/.test(g));
+  const named = Object.hasOwn(TYPE_ALIASES, type) ? TYPE_ALIASES[type]! : type;
+  const typed = takes.length === 0 && Object.hasOwn(TYPE_MASKS, named) ? TYPE_MASKS[named]! : [];
+  const code = takes.length ? takes.every((g) => CODE.test(g)) : typed.length > 0 || CODE_TYPES.has(named);
+  return { dir, cwd: ws, others: [], globs: [...typed, ...globs], ...(named && !typed.length ? { types: [named] } : {}), ...(code ? { code } : {}), skipsIgnored: true, skipsPackages: true, knowsAbove: true };
+}
 
 /** A glob that leaves a file out must say so for sure. */
 const surely = (glob: string, name: string) => !/[[\\{]/.test(glob) && canName([glob], [name]);
@@ -93,19 +128,20 @@ export function secretScan(isSecret: (name: string) => boolean, limits = MAX_SCA
   const level = (dir: string) => ignoreLevel(dir, new Set(list(dir).map((e) => e.name)));
   /**
    * The ignore files above a folder, up to the top of its repository. ripgrep loses their rules with a folder in them (`/a/b/*.pem`) when the
-   * command names `a`.
+   * command names `a`, not when it names `a/b` (`all`).
    */
-  const above = (dir: string): IgnoreLevel[] => {
+  const above = (dir: string, all = false): IgnoreLevel[] => {
     const out: string[] = [];
     for (let d = path.resolve(dir); ; d = path.dirname(d)) {
       if (d !== path.resolve(dir)) out.unshift(d);
-      if (existsSync(path.join(d, ".git"))) return out.map(level).map((l) => ({ ...l, rg: l.rg.filter(anywhere), ignore: l.ignore.filter(anywhere), git: l.git.filter(anywhere), exclude: l.exclude.filter(anywhere) }));
+      if (existsSync(path.join(d, ".git"))) return out.map(level).map((l) => all ? l : ({ ...l, rg: l.rg.filter(anywhere), ignore: l.ignore.filter(anywhere), git: l.git.filter(anywhere), exclude: l.exclude.filter(anywhere) }));
       if (path.dirname(d) === d) return [];
     }
   };
 
   const walk = (t: TreeRead, dir: string, dots: boolean): boolean => {
-    const globs = (t.globs ?? []).flatMap((g) => ignoreRule(g.startsWith("!") ? g.slice(1) : `!${g}`) ?? []);
+    // `#x` is a comment, `!!x` leaves out files called `!x`.
+    const globs = (t.globs ?? []).filter((g) => !/^(?:#|!!)/.test(g)).flatMap((g) => ignoreRule(g.startsWith("!") ? g.slice(1) : `!${g}`) ?? []);
     const only = globs.some((g) => g.keep);
     const cwd = t.cwd === null ? null : namesOf(t.cwd);
     /** `file` as the globs see it: from the folder the command runs in. */
@@ -126,12 +162,13 @@ export function secretScan(isSecret: (name: string) => boolean, limits = MAX_SCA
       return last ? last.keep : !files[0]?.keep;
     };
 
+    if (t.skipsPackages && seen(namesOf(dir)).some((n) => SKIPPED.has(n))) return false;
     const parts = dir.split("/");
     const at = parts.findIndex(hasWildcard);
     const queue: Folder[] = [{ dir: at < 0 ? dir : parts.slice(0, at).join("/"), wild: at < 0 ? [] : parts.slice(at), depth: 1, secret: false, levels: null }];
     // When not all was seen: a search for code, or one that skips hidden and ignored files, hardly reads a secret. In a large folder it goes on
     // asking nothing.
-    const unsure = !(t.skipsHidden && t.skipsIgnored) && !(t.files?.[0]?.keep && t.files.every((f) => !f.keep || CODE.test(f.glob)));
+    const unsure = !t.code && !(t.skipsHidden && t.skipsIgnored) && !(t.files?.[0]?.keep && t.files.every((f) => !f.keep || CODE.test(f.glob)));
     for (const f of queue) {
       if (over()) return unsure;
       const entries = list(f.dir);
@@ -144,6 +181,7 @@ export function secretScan(isSecret: (name: string) => boolean, limits = MAX_SCA
         continue;
       }
       const levels = t.skipsIgnored ? [...(f.levels ?? above(f.dir)), level(f.dir)] : [];
+      const own = t.knowsAbove && f.levels === null ? [...above(f.dir, true), levels.at(-1)!] : levels;
       for (const e of entries) {
         const file = `${f.dir}/${e.name}`;
         // One folder may have thousands of names, each held against every ignore rule.
@@ -153,7 +191,7 @@ export function secretScan(isSecret: (name: string) => boolean, limits = MAX_SCA
         if (e.isDirectory()) {
           if (SKIPPED.has(e.name) || (t.depth !== undefined && f.depth >= t.depth) || t.notDirs?.some((g) => surely(g, e.name)) || !reaches(levels, namesOf(file), true)) continue;
           queue.push({ dir: file, wild: [], depth: f.depth + 1, secret, levels });
-        } else if (secret && takes(e.name) && reaches(levels, namesOf(file), false)) return true;
+        } else if (secret && takes(e.name) && reaches(own, namesOf(file), false)) return true;
       }
     }
     return false;

@@ -580,6 +580,8 @@ describe("helpers", () => {
     const t = (toolName: string, input: Record<string, unknown>, agentId?: string) => toToolCall({ toolName, input, toolUseId: "id", cwd: "D:/ws", ...(agentId ? { agentId } : {}) });
     expect(t("PowerShell", { command: "Get-ChildItem" })).toMatchObject({ kind: "shell", name: "shell", args: { command: "Get-ChildItem" } });
     expect(t("Edit", { file_path: "a.ts", old_string: "x", new_string: "y" })).toMatchObject({ kind: "edit", name: "edit", args: { path: "a.ts", old: "x", new: "y" } });
+    // `type` narrows what is searched, so the Risk Engine gets it too (T-354).
+    expect(t("Grep", { pattern: "x", path: "src", glob: "*.ts", type: "ts", output_mode: "content" }).args).toEqual({ pattern: "x", path: "src", glob: "*.ts", type: "ts" });
     expect(t("Read", { file_path: ".env" }, "agent-1")).toMatchObject({ name: "read", args: { path: ".env" }, parentCallId: "agent-1" });
     expect(t("mcp__github__create_issue", { title: "x" })).toMatchObject({ kind: "mcp", name: "mcp__github__create_issue", mcp: { server: "github", tool: "create_issue" } });
     // Its text is written by the MCP server: allowed like TaskOutput, but the turn is tainted (T-331).

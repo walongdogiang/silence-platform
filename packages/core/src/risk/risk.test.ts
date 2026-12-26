@@ -107,7 +107,7 @@ describe("policy", () => {
 
 describe("corpus", () => {
   it("gives the expected tier (and code) for every command", () => {
-    const cases = parseYaml(readFileSync(CORPUS_URL, "utf8")) as Array<{ cmd: string; tier: Tier; code?: string; shell?: RiskCtx["shell"]; files?: string[] }>;
+    const cases = parseYaml(readFileSync(CORPUS_URL, "utf8")) as Array<{ cmd?: string; grep?: Record<string, string>; tier: Tier; code?: string; shell?: RiskCtx["shell"]; files?: string[] }>;
     expect(cases.length).toBeGreaterThanOrEqual(100);
     const dir = ws();
     // The core data folder of T-232 (`{CORE}`) and the chat folders of T-226 in it: `{CHAT}` is this chat's own folder, `{CHATS}` holds all of them.
@@ -130,8 +130,8 @@ describe("corpus", () => {
       return made;
     };
     for (const c0 of cases) {
-      const c = { ...c0, cmd: c0.cmd.replaceAll("{CORE}", core).replaceAll("{CHATS}", chats).replaceAll("{CHAT}", `${chats}/c1`) };
-      const v = classify("shell", { command: c.cmd }, ctx(root(c.files), { chatDir: `${chats}/c1`, coreDir: core, shell: c.shell }));
+      const c = { ...c0, cmd: (c0.cmd ?? `Grep ${JSON.stringify(c0.grep)}`).replaceAll("{CORE}", core).replaceAll("{CHATS}", chats).replaceAll("{CHAT}", `${chats}/c1`) };
+      const v = classify(c.grep ? "grep" : "shell", c.grep ? { pattern: "KEY", ...c.grep } : { command: c.cmd }, ctx(root(c.files), { chatDir: `${chats}/c1`, coreDir: core, shell: c.shell }));
       const codeOk = c.code === undefined || v.codes.includes(c.code);
       if (v.tier !== c.tier || !codeOk) failures.push(`${c.cmd.padEnd(60)} expected ${c.tier}${c.code ? ` (${c.code})` : ""} got ${v.tier} ${JSON.stringify(v.codes)}`);
     }

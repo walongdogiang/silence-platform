@@ -1,10 +1,11 @@
-// A command that reads or copies a whole folder asks when a secret file is in it, and only when it would read that file (T-350).
+// A command that reads, copies or moves a whole folder, and Claude's `Grep`, ask when a secret file is in it, and only when they would take that
+// file (T-350, T-354).
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { classify, isSecret, type RiskCtx } from "./classify.js";
-import { secretScan } from "./secretTrees.js";
+import { grepTree, secretScan } from "./secretTrees.js";
 
 type Sent = RiskCtx["shell"];
 const ALL: Sent[] = [undefined, "posix", "powershell"];
@@ -70,6 +71,94 @@ describe("a secret file is in the folder", () => {
     asks(ws, ["rg -uu -t constructor KEY"]);
   });
   it("an away job never looks at the disk", () => expect(codes("grep -r KEY .", ws, undefined, { away: { roots: [ws] } })).toEqual(["READ_CMD"]));
+});
+
+describe("a whole folder that is moved (T-354)", () => {
+  const MOVES = ["mv conf out", "mv ./conf/ out", "mv -- conf out", "mv -t out conf", "mv src conf out", "mv c* out", "mv conf{,2}", "move conf out", "move /Y conf out", "cmd /c move /Y conf out", "Move-Item conf out", "Move-Item -Path conf -Destination out -Force", "Move-Item conf out -Filter conf", "mi .\\conf out", "Rename-Item conf out", "git mv conf out", "bash -c 'mv conf out'", "powershell -Command \"Move-Item conf out\"", "mv conf out && ls", "timeout 5 mv conf out"];
+  it("asks when a secret file is in it, and never refuses", () => {
+    asks(ws, MOVES);
+    for (const l of MOVES) expect(classify("shell", { command: l }, { workspace: ws, tainted: false, mcpReadOnly: false }).tier, l).toBe("ask");
+    asks(ws, ["gci conf | Move-Item -Destination out", "gci -r | Move-Item -Destination out"], PS);
+  });
+  it("asks after a `cd`", () => {
+    const deep = repo(["app/conf/.env"]);
+    asks(deep, ["cd app && mv conf out", "cd app; Move-Item conf out", "cd app && bash -c 'mv conf out'", "git -C app mv conf out"]);
+    asks(deep, ["mv app/* out", "mv app out"]);
+    runs(deep, ["cd src && mv conf out"]);
+  });
+  it("runs when there is none, or when it stays where it is", () => {
+    runs(ws, ["mv src out", "mv docs out", "mv a.ts out", "mv a.ts conf", "mv src/* out", "Move-Item src out", "Move-Item docs conf -Force", "move /Y src out", "bash -c 'mv src out'", "git mv src out", "cd src && mv b.ts c.ts"]);
+    runs(ws, ["gci -r -Filter *.ts | Move-Item -Destination out", "gci src | Move-Item -Destination out"], PS);
+    // A `*` of bash leaves dotfiles out.
+    runs(ws, ["mv conf/* out"], ["posix"]);
+    runs(repo(["app/.env.example", "app/node_modules/x/.env", "app/secrets.ts"]), ["mv app out"]);
+  });
+  it("an away job never looks at the disk", () => expect(codes("mv conf out", ws, undefined, { away: { roots: [ws] } })).toEqual(["WRITE_WS"]));
+});
+
+describe("the `Grep` tool of Claude (T-354)", () => {
+  const grep = (dir: string, args: Record<string, unknown> = {}, more: Partial<RiskCtx> = {}) => classify("grep", { pattern: "KEY", ...args }, { workspace: dir, tainted: false, mcpReadOnly: false, ...more });
+  const reads = (files: Array<string | [string, string]>, args: Record<string, unknown> = {}, git = true) => grep(repo(files, git), args).codes.includes("SECRET_READ");
+  const key = "conf/credentials.json";
+  it("asks when it reads a secret file, hidden ones too, and never refuses", () => {
+    for (const f of [".env", "conf/.env", ".aws/config", key, "conf/a.pem"]) {
+      const v = grep(repo([f]));
+      expect([v.tier, v.codes], f).toEqual(["ask", ["SECRET_READ", "READ_WS"]]);
+    }
+    const dir = repo(["conf/.env"]);
+    for (const p of [".", "conf", "./conf/", path.join(dir, "conf"), path.join(dir, "conf").replace(/\\/g, "/")]) expect(grep(dir, { path: p }).codes, p).toContain("SECRET_READ");
+  });
+  it("runs when git or an ignore file hides it, but not the folder it is told to search", () => {
+    expect(reads([".env", "conf/.env", [".gitignore", ".env\n"]])).toBe(false);
+    expect(reads([key, [".ignore", "*.json"]])).toBe(false);
+    expect(reads([key, [".gitignore", "conf/\n"]])).toBe(false);
+    expect(reads([key, [".gitignore", "conf/\n"]], { path: "conf" })).toBe(true);
+    // Outside a repository `.gitignore` says nothing.
+    expect(reads([key, [".gitignore", "*.json"]], {}, false)).toBe(true);
+  });
+  it("runs when its filters leave the file out", () => {
+    for (const args of [{ path: "src" }, { glob: "*.ts" }, { glob: "*.{ts,tsx}" }, { glob: "*.ts, *.md" }, { glob: "src/**" }, { glob: "!*.json" }, { glob: "!conf/**" }, { glob: "!/conf/" }, { glob: "*.json !cred*" }, { type: "ts" }, { path: "conf", glob: "!x/** !credentials.json" }, { path: "a.ts" }]) expect(reads([key], args), JSON.stringify(args)).toBe(false);
+  });
+  it("asks when they take it, also one that git hides", () => {
+    for (const args of [{ glob: "*.json" }, { glob: "*.{ts,json}" }, { glob: "*.ts,*.json" }, { glob: "conf/*" }, { glob: "**/conf/*" }, { glob: "*" }, { path: "conf", glob: "conf/*.json" }, { path: "conf", glob: "./*.json" }, { type: "json" }, { type: "nobody" }, { type: "ts", glob: "*.json" }]) {
+      expect(reads([key], args), JSON.stringify(args)).toBe(true);
+      if (args.glob && !("path" in args)) expect(reads([key, [".gitignore", "*.json"]], args), `${JSON.stringify(args)} hidden`).toBe(true);
+    }
+    // From the folder it searches, a mask that leaves files out names another one.
+    expect(reads([key], { path: "conf", glob: "!conf/*" })).toBe(true);
+  });
+  it("masks that ripgrep takes for a comment or for something else leave nothing out", () => {
+    for (const glob of ["#x", "#x !*.md", "!!x", "#x.ts"]) expect(reads([key], { glob }), glob).toBe(true);
+    expect(reads([key], { glob: "#x *.ts" })).toBe(false);
+  });
+  it("knows what the types of ripgrep take", () => {
+    expect(reads(["conf/secrets.properties"], { type: "java" })).toBe(true);
+    for (const type of ["cs", "csharp", "cpp", "c", "php", "kotlin", "swift", "typescript", "python", "markdown"]) expect(reads([key], { type }), type).toBe(false);
+    expect(reads(["conf/secrets.cpp"], { type: "cpp" })).toBe(true);
+    expect(reads([key], { type: "cs", glob: "*.json" })).toBe(true);
+  });
+  it("a rule about the folder it searches hides the files right in it", () => {
+    const files: Array<string | [string, string]> = ["apps/web/.env", [".gitignore", "/apps/web/.env"]];
+    expect(reads(files, { path: "apps/web" })).toBe(false);
+    expect(grep(path.join(repo(files), "apps", "web")).tier).toBe("auto");
+    // ripgrep loses the rule from here.
+    expect(reads(files, { path: "apps" })).toBe(true);
+  });
+  it("packages do not count, also when they are named", () => {
+    const dir = repo(["node_modules/a/server.key", "venv/site-packages/certifi/cacert.pem"]);
+    for (const p of ["node_modules", "node_modules/a", "venv/site-packages"]) expect(grep(dir, { path: p }).tier, p).toBe("auto");
+    runs(dir, ["mv node_modules nm", "mv node_modules/a x"]);
+    expect(codes("Rename-Item node_modules nm", dir)).not.toContain("SECRET_READ");
+  });
+  it("runs in a folder without one, and an away job never looks at the disk", () => {
+    expect(grep(plain).tier).toBe("auto");
+    expect(grep(ws, { path: "conf", glob: "*" }, { away: { roots: [ws] } }).codes).toEqual(["READ_WS"]);
+  });
+  it("asks when there is too much to look at, unless it takes only code", () => {
+    const over = (masks: string[], type = "") => secretScan(isSecret, { folders: 0, names: 1000, ms: 10_000 })(grepTree(plain, plain, masks, type), true);
+    expect([over([]), over(["*.json"]), over(["*.ts", "*.json"]), over([], "json"), over(["!*.ts"]), over(["*.json"], "ts")]).toEqual(Array(6).fill(true));
+    expect([over(["*.ts"]), over(["src/**/*.ts", "!x.ts"]), over([], "ts")]).toEqual(Array(3).fill(false));
+  });
 });
 
 it("runs in a folder without one", () => {

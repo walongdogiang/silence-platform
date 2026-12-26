@@ -74,7 +74,7 @@ export function markRecommended(questions: unknown): unknown {
 const MAP: Record<string, (i: Record<string, unknown>) => Mapped> = {
   Read: (i) => ({ kind: "read", name: "read", args: pick(i, { file_path: "path", offset: "offset", limit: "limit" }) }),
   Glob: (i) => ({ kind: "search", name: "glob", args: pick(i, { path: "path", pattern: "pattern" }) }),
-  Grep: (i) => ({ kind: "search", name: "grep", args: pick(i, { path: "path", pattern: "pattern", glob: "glob" }) }),
+  Grep: (i) => ({ kind: "search", name: "grep", args: pick(i, { path: "path", pattern: "pattern", glob: "glob", type: "type" }) }),
   Write: (i) => ({ kind: "write", name: "write", args: pick(i, { file_path: "path", content: "content" }) }),
   Edit: (i) => ({ kind: "edit", name: "edit", args: pick(i, { file_path: "path", old_string: "old", new_string: "new", replace_all: "replaceAll" }) }),
   MultiEdit: (i) => ({ kind: "edit", name: "edit", args: { ...pick(i, { file_path: "path" }), edits: i.edits } }),
