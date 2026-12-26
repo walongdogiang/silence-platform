@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-351
+Mã tiếp theo: T-352
 
 ## Now
 
@@ -65,6 +65,7 @@ Mã tiếp theo: T-351
 - T-350 Bảo mật: tìm chữ trong cả thư mục (`grep -r KEY .`, `rg -uu KEY`) và chép cả thư mục vẫn tự chạy ở Auto dù đọc được `.env` nằm trong đó. Đây là lệnh dùng hằng ngày nên đo trước trên lệnh thật rồi user chọn khi nào hỏi (vd chỉ khi thư mục đang có file bí mật). Phát sinh T-245, user chọn 2026-12-26 · model: opus
 - T-336 `job.live.test.ts` → `leftInside`: lệnh liệt kê file sót hỏng hoặc quá 60 giây thì trả chuỗi rỗng, test đỏ với `[""]`; cho nó nói rõ lệnh không chạy được. Phát sinh T-331, user chọn 2026-12-25 · model: sonnet · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
+- T-351 Bảng thông tin của chat ở bên phải Studio, bố cục như app Claude: thư mục và nhánh, thay đổi và PR (icon xanh lá / tím, chấm trạng thái, menu ⋯), file AI tạo, việc chạy nền; làm phần PR trước. User yêu cầu 2026-12-26 · model: opus, build sonnet · [chi tiết](tasks/T-351-session-panel.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); liên quan T-175, T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
 - T-329 Studio: đổi dấu "chờ bạn" từ bàn tay màu hồng tím (`--attention`, T-221) sang màu vàng và hình của app điện thoại (tròn `!` = chờ duyệt, bong bóng `?` = AI hỏi) để hai nơi giống nhau; làm sau T-327.2. Phát sinh T-327, user chọn 2026-12-25 · model: sonnet
 - T-286 Studio: nút cài sandbox của việc vắng mặt và nút đăng nhập lại Claude trong đó; giờ hết hạn đăng nhập thì phải chạy lệnh (`node native/sandbox/trial/cli.mjs claude auth login`), trang Away jobs chỉ báo lỗi. Phát sinh T-280.9 · model: opus
