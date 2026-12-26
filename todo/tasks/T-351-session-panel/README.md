@@ -59,6 +59,7 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 - [x] T-351.2 Environment (thư mục, nhánh, worktree), Outputs và Connectors · [chi tiết](T-351.2-session-sections.md)
 - [x] T-351.3 Background tasks: lệnh AI để chạy nền, dừng được · [chi tiết](T-351.3-background-tasks.md)
 - [x] T-351.4 Auto-archive on merge or close · [chi tiết](T-351.4-auto-archive.md)
+- [x] T-351.5 Tự lưu trữ chừa chat đang mở; xoá và lưu trữ chat đang chạy thì dừng AI · [chi tiết](T-351.5-stop-before-archive.md)
 
 ## Tiêu chí xong
 

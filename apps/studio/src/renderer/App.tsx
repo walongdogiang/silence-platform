@@ -1,3 +1,4 @@
+import { Archive } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -8,7 +9,7 @@ import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
 import { shownPath, visibleDiff } from "./components/DiffCard";
 import { DiffPane } from "./components/DiffPane";
-import { restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
+import { restoreBackground, restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, inRoots, readRoot } from "./chatFolder";
 import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
@@ -102,7 +103,7 @@ import {
 } from "./theme/appearance";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, CutOffChat, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
-import { inUse, renaming, useAutoArchive } from "./autoArchive";
+import { renaming, useAutoArchive } from "./autoArchive";
 import { ArchivedToast } from "./components/ArchivedToast";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
@@ -485,6 +486,8 @@ export function App() {
   const [coreOn, setCoreOn] = useState(false);
   /** PRs the chats opened (T-101), from `pr.list` / `pr.changed`; the history rail draws their badges. */
   const [prs, setPrs] = useState<PrInfo[]>([]);
+  /** Bumped by every `pr.changed`: an answer of `pr.list` asked before one is older, and a merged PR is not told again. */
+  const prsToldRef = useRef(0);
   /** The core is down (T-155): the core banner shows, with "Restart core" unless it restarts by itself. */
   const [coreDown, setCoreDown] = useState<CoreDown | null>(null);
   /** Main's answer about the core (`core.status`, `core.restart`, `core_state` event). */
@@ -747,16 +750,6 @@ export function App() {
   undoDelRef.current = undoDel;
   /** Chats that just went to Archived by themselves (T-351.4), until the notice closes. */
   const [autoArchived, setAutoArchived] = useState<string[]>([]);
-  /** Calls whose answer changes the open chat (a rewind): it must still be the open one then. */
-  const [changing, setChanging] = useState(0);
-  async function working(fn: () => Promise<void>): Promise<void> {
-    setChanging((n) => n + 1);
-    try {
-      await fn();
-    } finally {
-      setChanging((n) => n - 1);
-    }
-  }
   /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
   const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
@@ -1132,7 +1125,10 @@ export function App() {
       // PRs the chats opened (T-101): main forwards `pr.changed` and its own `pr.list` on each core start.
       const prChanged = (payload as { pr_changed?: { prs?: PrInfo[] } }).pr_changed;
       if (prChanged) {
-        if (Array.isArray(prChanged.prs)) setPrs(prChanged.prs);
+        if (Array.isArray(prChanged.prs)) {
+          prsToldRef.current++;
+          setPrs(prChanged.prs);
+        }
         return;
       }
       // `seq`: the core's event number (T-213). `replay`: a card restored after the page reloaded, not a new one.
@@ -1173,17 +1169,20 @@ export function App() {
       const running = Object.keys(runsRef.current);
       const sid = p.session_id || (running.length === 1 ? running[0]! : "") || sessionIdRef.current || "";
       // `here`: thread đang mở. `bg`: thread khác (đang chạy song song, hoặc vừa rời đi) — vẫn ghi vào thread đó.
-      const here = !sid || sid === sessionIdRef.current;
-      const bg = !here && threadsRef.current.some((x) => x.sessionId === sid);
+      // `gone`: deleted, and Undo can still bring it back: how its turn ends is written into that copy (T-351.5).
+      const gone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : undefined;
+      const here = !gone && (!sid || sid === sessionIdRef.current);
+      const bg = !here && (Boolean(gone) || threadsRef.current.some((x) => x.sessionId === sid));
       if (!here && !bg) {
         // A chat deleted mid-turn (T-192) is no longer in the list, but its turn can still end: let it end the run.
         if (ev.type === "done" || ev.type === "error") forgetSession(sid);
         return;
       }
       const tr = trackOf(sid);
-      const bgThread = bg ? threadsRef.current.find((x) => x.sessionId === sid) : undefined;
+      const bgThread = bg ? (gone ?? threadsRef.current.find((x) => x.sessionId === sid)) : undefined;
       const setLines = (fn: (xs: ChatLine[]) => ChatLine[]) => {
         if (here) setLinesState(fn);
+        else if (gone) setUndoDel((u) => (u?.thread.sessionId === sid ? { ...u, thread: { ...u.thread, lines: fn(u.thread.lines) } } : u));
         else
           setThreads((xs) =>
             xs.map((x) => {
@@ -1427,7 +1426,7 @@ export function App() {
         loadModels();
         // Chỉ gửi tên chat, không gửi nội dung trả lời (thông báo hiện cả trên màn hình khoá).
         const np = prefsRef.current;
-        if (np.notifyDone || np.flashTaskbar) {
+        if (!gone && (np.notifyDone || np.flashTaskbar)) {
           void window.silence
             .notifyDone?.(bgThread?.title ?? threadTitleRef.current, { notify: np.notifyDone, flash: np.flashTaskbar })
             .catch(() => undefined);
@@ -1497,6 +1496,7 @@ export function App() {
           hasCard: (sid, kind) => Boolean(kind === "permission" ? permsRef.current[sid] : questionsRef.current[sid]),
           hasPlan: (sid) => sid in plansRef.current,
         }, withRuns);
+        for (const b of restoreBackground(snap, seen)) overview.noteBackground(b.session_id, b.background);
         for (const r of plan.runs) {
           // The turn's start: its run timer and the "worked for" line at its end count from there.
           trackOf(r.session_id).startedAt = r.started_at;
@@ -1593,11 +1593,12 @@ export function App() {
   useEffect(() => {
     if (!coreOn) return;
     let live = true;
+    const told = prsToldRef.current;
     window.silence
       ?.rpc("pr.list")
       .then((r) => {
         const list = (r as { prs?: PrInfo[] } | null)?.prs;
-        if (live && Array.isArray(list)) setPrs(list);
+        if (live && told === prsToldRef.current && Array.isArray(list)) setPrs(list);
       })
       .catch(() => undefined);
     return () => {
@@ -1765,7 +1766,7 @@ export function App() {
     dir: string,
     liveSessionId: string,
     initial: ChatLine[] = [],
-    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[]; quiet?: boolean },
+    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[] },
   ) {
     const id = crypto.randomUUID();
     const baseTitle = opts?.title?.trim() || titleFrom(initial, t("history.newChat"));
@@ -1797,11 +1798,10 @@ export function App() {
     setPrompt("");
     setImages([]);
     // Lượt ở thread khác vẫn chạy song song: trạng thái chạy theo từng session nên không có gì phải dọn.
-    if (!opts?.quiet) setShellView("chat");
+    setShellView("chat");
     setOpenTabIds((ids) => [id, ...ids.filter((x) => x !== id)]);
     setThreads((xs) => [thread, ...xs.filter(chatStarted)]);
-    // Quiet: the focus stays with whatever the user went on to.
-    if (!opts?.quiet || document.activeElement === document.body) focusComposer();
+    focusComposer();
   }
 
   async function forkChat(endLineInclusive: number) {
@@ -1926,8 +1926,7 @@ export function App() {
    * Drops user message `userLine` and everything after it, in the UI and in the core. Rewind puts the
    * message back in the composer; Retry sends it again.
    */
-  const rewindTo = (userLine: number, retry = false) => working(() => rewindChat(userLine, retry));
-  async function rewindChat(userLine: number, retry: boolean) {
+  async function rewindTo(userLine: number, retry = false) {
     if (busy) return;
     const target = lines[userLine];
     if (target?.kind !== "user") return;
@@ -1960,8 +1959,7 @@ export function App() {
   }
 
   /** Menu → Restore code to here (T-103.14): files back to before user message `userLine`, conversation kept. */
-  const restoreCodeTo = (userLine: number) => working(() => restoreCode(userLine));
-  async function restoreCode(userLine: number) {
+  async function restoreCodeTo(userLine: number) {
     if (busy || lines[userLine]?.kind !== "user") return;
     const preview = await previewRewind(userLine);
     const choice = await askRewind({ mode: "code", messages: 0, preview });
@@ -2192,9 +2190,52 @@ export function App() {
     if (sid) void window.silence?.rpc("session.archive", { session_id: sid, archived }).catch(logRpcError);
   }
 
+  /** Work that Archive and Delete would cut: a turn that runs, is in line or waits at a card, or a command in the background. */
+  function chatRuns(id: string): boolean {
+    const sid = threadsRef.current.find((x) => x.id === id)?.sessionId;
+    return Boolean(sid && (sid in runsRef.current || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length));
+  }
+
+  /** End all of it in the core (T-351.5); resolves once it is over. False: something goes on. */
+  async function haltChat(sid: string): Promise<boolean> {
+    updateRunFor(sid, (m) => (m ? markStopping(m) : m));
+    setPermFor(sid, null);
+    try {
+      const r = (await window.silence.rpc("session.halt", { session_id: sid })) as { ok: boolean; closed?: boolean };
+      // Its CLI was ended by force: no event tells the end of the turn.
+      if (r.closed) forgetSession(sid);
+      return r.ok;
+    } catch (e) {
+      logRpcError(e);
+      return false;
+    }
+  }
+
+  /** Every way the user archives a chat by hand comes here: one that runs is stopped first, when they say so (T-351.5). */
+  async function archiveByHand(id: string, archived: boolean): Promise<void> {
+    if (archived && chatRuns(id)) {
+      const chat = threads.find((x) => x.id === id);
+      const title = shownTitle(chat?.title ?? "", t);
+      const go = await askConfirm({
+        title: t("history.stopArchiveTitle"),
+        body: t("history.stopArchiveBody", { title }),
+        confirmLabel: t("history.stopArchive"),
+        icon: <Archive size={16} aria-hidden />,
+      });
+      if (!go) return;
+      if (chat && !(await haltChat(chat.sessionId))) {
+        window.alert(t("history.stopArchiveFailed", { title }));
+        return;
+      }
+    }
+    // Time has passed since the click: the tabs and the open chat may be others.
+    archiveRef.current(id, archived);
+  }
+
   /** `told`: the core did its part already (Auto-archive). */
   function archiveThread(id: string, archived: boolean, told = false) {
-    if (!told) {
+    if (told) setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]);
+    else {
       tellArchived(id, archived);
       setAutoArchived((ids) => ids.filter((x) => x !== id));
     }
@@ -2207,13 +2248,13 @@ export function App() {
       if (openTabIds.includes(id)) closeTab(id);
       patchThread(id, { archived: true, pinned: false });
       // Như xoá: lưu trữ chat đang mở mà không còn tab nào thì mở chat mới, không rơi về màn hình chào.
-      // The notice of Auto-archive comes after it, on the screen that stays.
-      const settled = wasActive && !otherTab ? newChat(told) : Promise.resolve();
-      if (told) void settled.catch(logRpcError).then(() => setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]));
+      if (wasActive && !otherTab) void newChat();
     } else {
       patchThread(id, { archived: false });
     }
   }
+  const archiveRef = useRef(archiveThread);
+  archiveRef.current = archiveThread;
 
   /** Thêm tab cho thread mà không đổi thread đang mở. */
   function openInNewTab(id: string) {
@@ -2228,8 +2269,7 @@ export function App() {
     });
   }
 
-  /** `quiet`: nobody asked for it (Auto-archive took the last tab away): a chat opened meanwhile keeps the front and its draft, a hidden chat pane stays hidden. */
-  async function newChat(quiet = false) {
+  async function newChat() {
     if (!workspace) return;
     setPage(null);
     // Đang ở chat trống thì dùng lại, không đẻ thêm chat rỗng.
@@ -2239,11 +2279,7 @@ export function App() {
       return;
     }
     const liveId = await createLiveSession(workspace);
-    if (quiet && (activeThreadRef.current || workspaceRef.current !== workspace)) {
-      void window.silence.rpc("session.delete", { session_ids: [liveId] }).catch(() => undefined);
-      return;
-    }
-    beginThread(workspace, liveId, [], { quiet });
+    beginThread(workspace, liveId);
   }
 
   function focusComposer() {
@@ -2360,6 +2396,8 @@ export function App() {
     commitDelete(undoDel);
     if (index >= 0) {
       const old = threads[index];
+      // It runs: the AI stops now, not when the notice goes away. Undo gives the chat back, not the turn (T-351.5).
+      if (old.sessionId && chatRuns(id)) void haltChat(old.sessionId);
       // Chat đang mở: `lines` mới nhất nằm ở state, không phải bản trong `threads`.
       const thread = id === activeThreadId ? { ...old, sessionId, lines } : old;
       setUndoDel({ thread, index, tabIndex: openTabIds.indexOf(id), wasActive: id === activeThreadId });
@@ -2877,8 +2915,6 @@ export function App() {
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
   const attentionInput: AttentionInput = { threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow };
   const attention = chatAttention(attentionInput);
-  /** A draft or the answer of a call would be lost, or land in another chat, if the open one went away now (dialogs, typing: `inUse`). */
-  const inHand = Boolean(prompt.trim() || images.length || page || changing || wtBusy);
   useAutoArchive({
     on: coreOn,
     threads,
@@ -2886,7 +2922,8 @@ export function App() {
     held: (id) => {
       const x = threads.find((y) => y.id === id);
       const state = x && attentionOf(x, attentionInput)?.state;
-      return !x || renaming() || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]) || (id === activeThreadId && (busy || inHand || inUse()));
+      // The open chat never goes away under the user's hands: it waits until they open another one (T-351.5).
+      return !x || id === activeThreadId || renaming() || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]);
     },
     ask: (sid, archived) =>
       window.silence.rpc("session.archive", { session_id: sid, archived, ...(archived ? { if_idle: true } : {}) }) as Promise<{ busy?: boolean }>,
@@ -2894,8 +2931,8 @@ export function App() {
     setDone: (id, done) => patchThread(id, { autoArchive: { done } }),
     onError: logRpcError,
   });
-  /** Not one opened again before the notice came. The notice opens only a chat of the folder that is open. */
-  const putAway = autoArchived.flatMap((id) => threads.find((x) => x.id === id && x.archived) ?? []);
+  /** The notice opens only a chat of the folder that is open. */
+  const putAway = autoArchived.flatMap((id) => threads.find((x) => x.id === id) ?? []);
 
   const composerEl = (
     <Composer
@@ -3306,7 +3343,7 @@ export function App() {
               onCloseMany={closeTabs}
               onRename={renameThread}
               onPin={(id, pinned) => patchThread(id, { pinned })}
-              onArchive={archiveThread}
+              onArchive={(id, on) => void archiveByHand(id, on)}
               onFork={(id) => void forkThread(id)}
               forkDisabled={busy}
               historyHidden={historyOff}
@@ -3435,10 +3472,11 @@ export function App() {
             onOpenOutput={(path) => void openOutput(path)}
             onStopTask={stopTask}
             onDelete={deleteThread}
+            isRunning={chatRuns}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}
             onMarkUnread={(id, unread) => patchThread(id, { unread })}
-            onArchive={archiveThread}
+            onArchive={(id, on) => void archiveByHand(id, on)}
             onOpenInTab={openInNewTab}
             onFork={(id) => void forkThread(id)}
             forkDisabled={busy}

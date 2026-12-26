@@ -386,6 +386,8 @@ export function ChatHistoryPanel(props: {
   onNewChat: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
+  /** A turn or a background command runs in it: Delete says so (T-351.5). */
+  isRunning?: (id: string) => boolean;
   onRename: (id: string, title: string) => void;
   onPin?: (id: string, pinned: boolean) => void;
   onMarkUnread?: (id: string, unread: boolean) => void;
@@ -768,6 +770,7 @@ export function ChatHistoryPanel(props: {
         <DeleteChatDialog
           title={shownTitle(delThread.title, tr)}
           turns={delThread.lines.filter((l) => l.kind === "user").length}
+          running={props.isRunning?.(delThread.id)}
           onCancel={cancelDelete}
           onDelete={() => {
             setDelTarget(null);

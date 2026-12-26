@@ -86,5 +86,5 @@ export function useChatOverview(o: { on: boolean; sessionId: string; busy: boole
   const own = known[o.sessionId];
   const runs = background[o.sessionId];
   const overview: SessionOverview | undefined = own || runs ? { ...(own ?? { environment: null, outputs: { files: [] }, connectors: [] }), background: runs } : undefined;
-  return { overview, noteBackground, read: () => void (id && reader.read(id)), soon: reader.soon };
+  return { overview, background, noteBackground, read: () => void (id && reader.read(id)), soon: reader.soon };
 }

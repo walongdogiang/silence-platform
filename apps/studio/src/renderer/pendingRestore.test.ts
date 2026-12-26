@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { restorePlan, restoreWaiting, type LiveMark, type RestoreView } from "./pendingRestore";
+import { restoreBackground, restorePlan, restoreWaiting, type LiveMark, type RestoreView } from "./pendingRestore";
 
 const perm = (sid: string, id: string) => ({ session_id: sid, event: { type: "permission", request_id: id } });
 const ask = (sid: string, id: string) => ({ session_id: sid, event: { type: "question", request_id: id } });
@@ -44,6 +44,16 @@ describe("restoring runs and cards after the page reloaded (T-213)", () => {
   it("after an answer (no runs), only cards come back", () => {
     const snap = { seq: 10, running: [{ session_id: "a", started_at: 1 }], cards: [perm("a", "p2")] };
     expect(restorePlan(snap, [], view(), false)).toEqual({ runs: [], cards: [perm("a", "p2")], plans: [], modes: [] });
+  });
+});
+
+describe("restoring background tasks after the page reloaded (T-351.5)", () => {
+  it("the answer's, but not over something newer; none from an older core", () => {
+    const b = (n: number) => ({ running: [], finished: n, failed: 0, stopped: 0 });
+    const snap = { seq: 10, background: [{ session_id: "a", background: b(1) }, { session_id: "b", background: b(2) }] };
+    const live: LiveMark[] = [{ seq: 9, session_id: "a", type: "background" }, { seq: 11, session_id: "b", type: "background" }];
+    expect(restoreBackground(snap, live)).toEqual([snap.background[0]]);
+    expect(restoreBackground({ seq: 1 }, [])).toEqual([]);
   });
 });
 

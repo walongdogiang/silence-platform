@@ -281,6 +281,22 @@ describe("PrWatch", () => {
     expect(pr!.error).toBeUndefined();
   });
 
+  it("the answer to a new client goes out before what its first read finds (T-351.5)", async () => {
+    const before = mk({ file, gh });
+    await before.link("s1", firstPrUrl(URL1)!);
+    await before.settle();
+    const w = mk({ file, gh }); // a core that starts reads every open PR at once
+    answer = async () => Promise.reject(new Error("no"));
+    const order: string[] = [];
+    await w.subscribe(() => order.push("changed")).then(async (list) => {
+      await new Promise((r) => queueMicrotask(() => r(null))); // the way of the answer to the client
+      order.push(`list ${list[0]!.error ?? "ok"}`);
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    await w.settle();
+    expect(order).toEqual(["list ok", "changed"]);
+  });
+
   it("polls on the pr-watch rhythm: 60 s busy, 5 min idle, 15 min after a quiet day", async () => {
     let t = 0;
     const w = mk({ file, gh, now: () => t, pollMs: 5 });

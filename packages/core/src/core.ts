@@ -239,6 +239,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (ctx.origin === "remote") remoteAudit("session.abort", params(p).session_id);
     return sessions.abort(p);
   });
+  // Before Studio deletes or archives a chat in the middle of something (T-351.5). The phone does neither.
+  server.register("session.halt", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.halt(p);
+  });
   server.register("session.permission", (p, ctx) =>
     chatCall(ctx, async () => {
       if (ctx.origin !== "remote") return sessions.permission(p);

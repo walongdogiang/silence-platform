@@ -75,6 +75,8 @@ const COMPACT_STOPPED = "stopped";
 const CONNECTORS_ASK_MS = 1000;
 /** How long a CLI may take to end a background task. */
 const STOP_BACKGROUND_MS = 10_000;
+/** How long a turn that was stopped may take to end before its CLI is closed (`halt`). */
+const HALT_MS = 10_000;
 /** How long `session.overview` waits for the end of a turn to be written. */
 const OUTPUTS_WAIT_MS = 15_000;
 
@@ -198,6 +200,8 @@ export interface SessionManagerOptions {
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
   /** PRs the chats open (T-101): `gh pr create` output links one; a turn's end re-reads the chat's open PRs. */
+  /** Tests: instead of `HALT_MS`. */
+  haltMs?: number;
   prs?: Pick<PrWatch, "link" | "turnEnded">;
   /** Write the worktree-merge commit message with a model call (T-174). Off unless set or `oneShot` is injected, so tests never call Claude. */
   aiCommitMessage?: boolean;
@@ -1671,6 +1675,27 @@ export class SessionManager {
     return { ok: true };
   }
 
+  /**
+   * `session.halt` (T-351.5): the user deletes or archives a chat in the middle of something. Unlike `abort` it answers once
+   * nothing runs any more: the turn, then what it left in the background. A CLI that does not end its turn is closed (`closed`);
+   * the chat goes on with its next message. `ok: false`: a background command could not be stopped.
+   */
+  async halt(params: unknown): Promise<{ ok: boolean; closed?: true }> {
+    const s = this.sessions.get(str(obj(params).session_id) ?? "");
+    if (!s) return { ok: true }; // not open: nothing of it runs
+    const ms = this.o.haltMs ?? HALT_MS;
+    const here = () => this.sessions.get(s.id) === s;
+    await within(this.abort({ session_id: s.id }), ms);
+    for (const until = Date.now() + ms; here() && (s.running || s.starting) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    const left = await Promise.all((here() ? (s.background?.running ?? []) : []).map((t) => this.stopBackground({ session_id: s.id, id: t.id }).then((r) => r.ok || !s.background?.running.some((x) => x.id === t.id), () => false)));
+    const ok = left.every(Boolean);
+    if (!here() || !(s.running || s.starting)) return { ok };
+    await this.inTurn(s.id, async () => {
+      if (here()) await within(this.closeSession(s, "halted"), ms);
+    });
+    return { ok, closed: true };
+  }
+
   /** None when the CLI does not say, or not soon. */
   private async connectorsOf(s: Session): Promise<Connector[]> {
     if (!s.handle.connectors || this.stale(s)) return [];
@@ -1868,8 +1893,10 @@ export class SessionManager {
     modes: Array<{ session_id: string; mode: Mode }>;
     opened: Array<{ session_id: string } & OpenedChat>;
     waiting: Array<{ session_id: string; messages: ShownWaiting[] }>;
+    background: Array<{ session_id: string; background: ChatBackground }>;
   } {
     const now = Date.now();
+    const background: Array<{ session_id: string; background: ChatBackground }> = [];
     const running: Array<{ session_id: string; started_at: number }> = [];
     const plans: Array<{ session_id: string; markdown: string }> = [];
     const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
@@ -1878,6 +1905,7 @@ export class SessionManager {
     for (const s of this.sessions.values()) {
       if (!s.clients.has(ctx)) continue;
       if (s.opened) opened.push({ session_id: s.id, ...s.opened });
+      if (s.background) background.push({ session_id: s.id, background: s.background });
       modes.push({ session_id: s.id, mode: s.mode });
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
       if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
@@ -1886,7 +1914,7 @@ export class SessionManager {
     cards.sort((a, b) => a.at - b.at);
     // Also of chats that are not open: the core was started again, and they did not go out.
     const waiting = this.waiting.ids().map((id) => ({ session_id: id, messages: this.waiting.shown(id) }));
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, background };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
