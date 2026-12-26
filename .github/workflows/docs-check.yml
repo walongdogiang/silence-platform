@@ -3,6 +3,7 @@ name: docs-check
 # Docs và rule cho agent:
 # - rule .claude/rules/*.md có `paths:` hợp lệ, path còn tồn tại;
 # - mọi docs/**/*.md (trừ archive/) có frontmatter hợp lệ và có trong mục lục;
+# - mọi file code được nhắc tên trong docs/codemap.md (nên chạy cả khi PR chỉ sửa code);
 # - test script của todo/ (scripts/todo-brief.mjs, scripts/todo-claims.mjs);
 # - test cổng merge PR (scripts/pr-merge.mjs, ngưỡng ở .claude/git-policy.json).
 # Tách khỏi ci.yml vì ci.yml bỏ qua thay đổi chỉ chạm **/*.md. Không cần pnpm install.
@@ -13,8 +14,11 @@ on:
     paths:
       - ".claude/rules/**"
       - "docs/**"
+      - "packages/core/src/**"
+      - "packages/protocol/src/**"
+      - "apps/studio/src/**"
       - "scripts/check-rules.mjs"
-      - "scripts/check-docs-meta.mjs"
+      - "scripts/check-docs-meta*.mjs"
       - "scripts/frontmatter.mjs"
       - "scripts/todo-*.mjs"
       - "scripts/todo.test.mjs"
@@ -26,8 +30,11 @@ on:
     paths:
       - ".claude/rules/**"
       - "docs/**"
+      - "packages/core/src/**"
+      - "packages/protocol/src/**"
+      - "apps/studio/src/**"
       - "scripts/check-rules.mjs"
-      - "scripts/check-docs-meta.mjs"
+      - "scripts/check-docs-meta*.mjs"
       - "scripts/frontmatter.mjs"
       - "scripts/todo-*.mjs"
       - "scripts/todo.test.mjs"
@@ -49,8 +56,10 @@ jobs:
           node-version: 22
       - name: Claude rules
         run: node scripts/check-rules.mjs
-      - name: Docs frontmatter and index
+      - name: Docs frontmatter, index and codemap
         run: node scripts/check-docs-meta.mjs
+      - name: Docs checker tests
+        run: node --test scripts/check-docs-meta.test.mjs
       - name: Todo scripts
         run: node --test scripts/todo.test.mjs
       - name: PR merge gate
