@@ -131,6 +131,9 @@ describe("deny Read(p) stops a command that reads p", () => {
     ]);
   });
 
+  it("a flag that looks like the start of an option with a value", () => {
+    each("Read(./notes.txt)", "deny", "sh", ["grep --binary KEY notes.txt", "rg --ignore KEY notes.txt", "rg --max-filesize 1M KEY notes.txt"]);
+  });
   it("in wrappers and chains", () => {
     const rule = "Read(./.env)";
     for (const command of [

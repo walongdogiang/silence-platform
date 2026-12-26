@@ -60,11 +60,9 @@ Mã tiếp theo: T-353
 ## Later
 
 
-- T-233 Biến shell trần hoặc nằm giữa đường dẫn (`$d='C:\x'; Set-Content $d y`, `src/$X/…`) vẫn bị coi như nằm trong workspace nên ghi ra ngoài không bị hỏi (T-235 đã xử lý đường dẫn bắt đầu bằng `$` có dấu `/` hay `\`); cần quyết định sản phẩm: chỉ hỏi khi ghi/xoá hay cả khi đọc (thêm thẻ hỏi). Phát sinh T-226, thu hẹp sau T-235 · model: opus, build sonnet · [chi tiết](tasks/T-233-shell-var-paths.md)
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
-- T-350 Bảo mật: tìm chữ trong cả thư mục (`grep -r KEY .`, `rg -uu KEY`) và chép cả thư mục vẫn tự chạy ở Auto dù đọc được `.env` nằm trong đó. Đây là lệnh dùng hằng ngày nên đo trước trên lệnh thật rồi user chọn khi nào hỏi (vd chỉ khi thư mục đang có file bí mật). Phát sinh T-245, user chọn 2026-12-26 · model: opus
 - T-336 `job.live.test.ts` → `leftInside`: lệnh liệt kê file sót hỏng hoặc quá 60 giây thì trả chuỗi rỗng, test đỏ với `[""]`; cho nó nói rõ lệnh không chạy được. Phát sinh T-331, user chọn 2026-12-25 · model: sonnet · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); liên quan T-175, T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)

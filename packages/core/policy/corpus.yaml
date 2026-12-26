@@ -1,5 +1,5 @@
 # Expected tiers for shell commands (workspace = a temp dir). `code` (optional) must be
-# among the verdict codes. `shell` (optional): which shell runs it (`RiskCtx.shell`). Add a line here whenever a rule changes.
+# among the verdict codes. `shell` (optional): which shell runs it (`RiskCtx.shell`). `files` (optional): what the workspace holds (`.gitignore` ignores `.env`). Add a line here whenever a rule changes.
 # tier: auto | logged | ask | block
 
 # --- tier 0: read-only --------------------------------------------------
@@ -920,6 +920,39 @@
 - { cmd: "rg '.*foo' src", tier: auto, code: READ_CMD }
 - { cmd: "cat src/*.ts", tier: auto, code: READ_CMD }
 - { cmd: "cat *.json", tier: auto, code: READ_CMD }
+
+# --- a whole folder that holds a secret file (T-350); more in secretTrees.test.ts ---
+- { cmd: "grep -r KEY .", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "grep -rn KEY conf", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "rg -uu KEY", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "rg --hidden --no-ignore KEY conf", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "findstr /s KEY *.*", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "gci .\\conf -Recurse | sls KEY", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ, shell: powershell }
+- { cmd: "cp -r conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "Copy-Item . out -Recurse", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ, shell: powershell }
+- { cmd: "bash -c 'grep -r KEY .'", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "rg KEY", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_CMD }
+- { cmd: "rg KEY conf", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_CMD }
+- { cmd: "grep -r KEY src", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_CMD }
+- { cmd: "grep -rn --include=*.ts KEY .", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_CMD }
+- { cmd: "cp -r src out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: logged, code: WRITE_WS }
+- { cmd: "rg --files -uu", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_CMD }
+- { cmd: "ls -R", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_CMD }
+- { cmd: "grep -r KEY .", tier: auto, code: READ_CMD }
+- { cmd: "rg -uu KEY", tier: auto, code: READ_CMD }
+- { cmd: "cp -r . out", tier: logged, code: WRITE_WS }
+
+# --- where a command writes, in a variable (T-233) ---
+- { cmd: "$d='C:\\x'; Set-Content $d y", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "Set-Content $d y", tier: ask, code: WRITE_UNCLEAR }
+- { cmd: "Set-Content src/$X/a y", tier: ask, code: WRITE_UNCLEAR }
+- { cmd: "echo x > src/$X/a", tier: ask, code: WRITE_UNCLEAR }
+- { cmd: "tsc --outDir $X", tier: ask, code: WRITE_UNCLEAR }
+- { cmd: "tsc --outDir src/$X/a", tier: ask, code: WRITE_UNCLEAR }
+- { cmd: "cargo build --target-dir=$X", tier: ask, code: WRITE_UNCLEAR }
+- { cmd: "$d='notes.txt'; Set-Content $d y", tier: logged, code: WRITE_WS, shell: powershell }
+- { cmd: "tsc --outDir dist", tier: logged, code: BUILD_TEST }
+- { cmd: "node build.js $X", tier: logged, code: RUN_SCRIPT }
 
 # --- found by the review of T-302, T-303, T-304, T-296 ---
 - { cmd: "echo \"`echo \"it's\"`\"; rm -rf /", tier: block, code: FS_DELETE_SYSTEM }

@@ -2,17 +2,17 @@
 id: T-233
 title: Đường dẫn đặt qua biến shell bị coi như nằm trong workspace
 type: fix
-status: todo
+status: done
 phase:
 area: [core, docs]
 size: S
 model: opus
 model-build: sonnet
 depends: []
-branch:
+branch: fix/T-350-dir-read-shell-vars
 pr:
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-26
 ---
 
 ## Ý bạn
@@ -41,3 +41,14 @@ updated: 2026-12-19
 - `packages/core/policy/corpus.yaml` (có `rm -rf $TARGET` → `UNPARSED`).
 - `.claude/rules/security-permissions.md`.
 
+## Tiêu chí xong
+
+- [x] Lệnh ghi/xoá qua biến trần, biến giữa đường dẫn, biến gán trong lệnh: hỏi; lệnh đọc giữ như cũ — kiểm: `corpus.yaml`, `risk/secretTrees.test.ts` xanh
+- [x] Số thẻ hỏi thêm trên lệnh thật dưới 1% — kiểm: 28.428 lệnh của agent → phần T-233 thêm 0 thẻ
+- [ ] (CI) Toàn bộ test lõi xanh
+
+## Nhật ký
+
+### 2026-12-26 · làm chung PR với T-350 · Opus
+- Phát hiện: T-315 đã bịt gần hết (`Set-Content $d y`, `cp a src/$X/b` đã hỏi `WRITE_UNCLEAR`). Phần còn lại là thư mục ra của lệnh build (`tsc --outDir $X`).
+- Quyết định (user): chỉ hỏi khi ghi hoặc xoá.
