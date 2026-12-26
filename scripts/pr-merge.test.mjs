@@ -267,7 +267,7 @@ const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, r
       }
       if (args[0] === "run" && args[1] === "view") return "x\t2026-01-01T00:00:00Z  FAIL  a.test.ts > one";
       const jobs = /runs\/(\d+)\/jobs/.exec(all);
-      if (jobs) return JSON.stringify({ jobs: [{ name: "core-tests (1/1)", status: "completed", conclusion: [...runs, { id: 50, tests: "success" }].find((r) => r.id === Number(jobs[1])).tests ?? "success" }] });
+      if (jobs) return JSON.stringify({ jobs: [{ name: "changes", status: "completed", conclusion: "success" }, { name: "core-tests (1/1)", status: "completed", conclusion: [...runs, { id: 50, tests: "success" }].find((r) => r.id === Number(jobs[1])).tests ?? "success" }] });
       const head = /head_sha=(\w+)/.exec(all);
       if (all.includes("workflows/ci.yml/runs")) return JSON.stringify({ workflow_runs: runs.filter((r) => !head || r.sha === head[1]).map(cell) });
       if (/runs\/50$/.test(all)) return JSON.stringify(cell({ id: 50, sha: "h", at: pr.ciAt }));

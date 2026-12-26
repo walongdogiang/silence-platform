@@ -1,6 +1,6 @@
 // `main` có đang hỏng không, commit nào làm hỏng (T-352). Dùng bởi scripts/pr-merge.mjs; docs/ci.md → **`main` đỏ**.
 // - Xét từng job (`studio`, `core-tests`…; các máy của một job gộp làm một): job bị bỏ qua không nói gì về `main`, nên một
-//   PR chỉ đổi ghi chú không che được lần đỏ trước đó. Job `changes` cũng xét: nó hỏng thì mọi job sau bị bỏ qua.
+//   PR chỉ đổi ghi chú không che được lần đỏ trước đó. Trừ khi job `changes` không xanh: khi đó các job sau bị bỏ qua oan.
 // - Job bị huỷ tính như đỏ: GitHub ghi job quá `timeout-minutes` là `cancelled`.
 // - Đỏ một lần chưa phải là hỏng: chạy lại một lần. Hai lần hỏng ở hai test khác nhau là test chập chờn.
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,12 @@ const MAX_RUNS = 40;
 const PICKER = "changes";
 /** Job chỉ gom kết quả của các job khác. */
 const SUMMARY = "ci-ok";
+
+/**
+ * Kết quả của một job trong một lượt đã xong. `changes` không xanh (hoặc lượt không có job nào) thì không ai biết job này có
+ * phải chạy không: tính như bị huỷ, để lượt đó không bị bỏ qua và lần xanh cũ hơn không che nó.
+ */
+const resultOf = (run, job) => (run.groups[PICKER] === "success" || run.groups[job] === "failure" ? run.groups[job] : "cancelled");
 
 /** Tên job bỏ phần trong ngoặc: `core-tests (vitest, 1/3)` → `core-tests`. */
 const baseName = (name) => name.replace(/\s*\(.*$/s, "").trim();
@@ -40,7 +46,8 @@ export function failedTests(log) {
   for (const raw of String(log).split(/\r?\n/)) {
     const line = plain(raw).replace(/^.*?\d{4}-\d\d-\d\dT[\d:.]+Z /, "");
     const m =
-      /^\s*FAIL\s+(\S.*? > .+?)\s*$/.exec(line) ??
+      /^\s*FAIL\s+(\S.+?)\s*$/.exec(line) ?? // cả file không nạp được: `FAIL  a.test.ts [ a.test.ts ]`
+      /(Unhandled (?:Errors?|Rejection))/.exec(line) ??
       /^\s*\d+\) (\[[^\]]+\] › .+?)\s*─*\s*$/.exec(line) ??
       /^test (\S+) \.\.\. FAILED/.exec(line);
     if (!m) continue;
@@ -67,25 +74,25 @@ const isFlaky = (run, job) => {
  * - `open`: có job chưa gặp kết quả chắc chắn, đọc thêm lượt cũ hơn thì có thể biết.
  */
 export function judge(runs) {
-  const names = Object.keys(runs.find((r) => r.done && Object.keys(r.groups).length)?.groups ?? {});
+  const names = Object.keys(runs.find((r) => r.done && r.groups[PICKER] === "success")?.groups ?? {}).filter((job) => job !== PICKER);
   const red = [];
   const rerun = new Set();
   const flaky = new Map();
   let waiting = false;
   let open = names.length === 0;
-  let evidence = false;
+  let evidence = false; // có job test nào từng có kết quả không
   for (const job of names) {
     const streak = [];
     let green = false;
     for (const r of runs) {
-      const g = r.groups[job];
+      const g = r.done ? resultOf(r, job) : r.groups[job];
       if (!r.done) {
         // Lượt mới chưa xong thì chưa nói gì. Lượt chạy lại từng đỏ; lượt nằm trước một lần đỏ có thể chính nó đã hỏng.
         if ((r.attempt > 1 && g !== "success" && g !== "skipped") || streak.length) waiting = true;
         continue;
       }
       if (g === undefined || g === "skipped") continue;
-      if (job !== PICKER) evidence = true;
+      evidence = true;
       if (g === "success") {
         green = true;
         break;
@@ -125,13 +132,8 @@ export function docsOnly(files) {
 export function mainReader(gh, repo) {
   const known = new Map();
   const jobsOf = (id) => groupJobs(JSON.parse(gh(["api", `repos/${repo}/actions/runs/${id}/jobs?per_page=100`])).jobs);
-  const testsOf = (id, attempt) => {
-    try {
-      return failedTests(gh(["run", "view", String(id), "--attempt", String(attempt), "--log-failed"]));
-    } catch {
-      return {}; // log đã bị GitHub xoá hay chưa có: không kết luận là chập chờn
-    }
-  };
+  // Không đọc được log thì ném lỗi cho `settle` thử lại: coi như không có tên test là gỡ nhầm một commit tốt.
+  const testsOf = (id, attempt) => failedTests(gh(["run", "view", String(id), "--attempt", String(attempt), "--log-failed"]));
   const full = (r) => {
     const key = `${r.id}/${r.run_attempt}`;
     if (known.has(key)) return known.get(key);

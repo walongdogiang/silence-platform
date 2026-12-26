@@ -251,7 +251,8 @@ function watchMain(sha, reader, o) {
   }
   const s = settle(reader, { limit: MAIN_LIMIT_MS, log: console.log, sleep, now });
   if (s.status === "green") {
-    console.log("CI của main đỏ một lần rồi xanh khi chạy lại: có test chập chờn, không gỡ.");
+    // Lượt của commit này không bị bỏ qua (`judge`), nên xanh nghĩa là nó, hoặc một commit mới hơn có chứa nó, đã đạt.
+    console.log("CI của main chưa đạt ở lần đầu nhưng giờ đã xanh (chạy lại, hoặc commit mới hơn đạt): không gỡ.");
     return 0;
   }
   const order = s.status === "red" ? revertOrder(s, { ...o, merged: true }) : null;

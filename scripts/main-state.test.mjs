@@ -1,7 +1,7 @@
 // Test cho scripts/main-state.mjs. Chạy: pnpm test:pr-merge
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { docsOnly, failedTests, groupJobs, judge, provesFix, settle, tested } from "./main-state.mjs";
+import { docsOnly, failedTests, groupJobs, judge, mainReader, provesFix, settle, tested } from "./main-state.mjs";
 
 const ALL = { changes: "success", studio: "success", "core-tests": "success", "studio-e2e": "success", sandbox: "skipped" };
 const DOCS = { changes: "success", studio: "skipped", "core-tests": "skipped", "studio-e2e": "skipped", sandbox: "skipped" };
@@ -61,6 +61,12 @@ test("bị huỷ (kể cả quá giờ) tính như đỏ: chạy lại, tối đ
 test("job changes hỏng làm mọi job bị bỏ qua: vẫn là đỏ, và lượt đó không tính là đã kiểm", () => {
   const broken = run(2, { ...DOCS, changes: "failure" });
   assert.equal(judge([broken, run(1)]).status, "rerun");
+  // PR chỉ có ghi chú vào ngay sau, hoặc lượt hỏng lúc khởi động nên không có job nào: vẫn không được lấy lần xanh cũ.
+  assert.deepEqual(judge([run(3, DOCS), broken, run(1)]).rerun, [2]);
+  assert.deepEqual(judge([run(3, DOCS), { ...run(2), groups: {} }, run(1)]).rerun, [2]);
+  const stuck = judge([run(3, DOCS), { ...broken, attempt: 3 }, run(1)]);
+  assert.deepEqual([stuck.status, stuck.red[0].culprit.id], ["red", 2]);
+  assert.equal(judge([run(3), broken, run(1)]).red.filter((r) => r.job !== "sandbox").length, 0, "commit mới hơn đã đạt");
   assert.deepEqual([tested(broken), tested(run(1, DOCS)), tested(run(1)), tested({ ...run(1), groups: {} })], [false, false, true, false]);
 });
 
@@ -109,12 +115,30 @@ test("tên test hỏng: vitest, Playwright, cargo; kể cả khi gh in ESC thàn
         `${at}^[[41m^[[1m FAIL ^[[22m^[[49m src/a.test.ts^[[2m > ^[[22mone`,
         `${at}\u001b[41m FAIL \u001b[49m src/a.test.ts\u001b[2m > \u001b[22mone`,
         `${at}  1) [fake] › e2e\\jobs.spec.ts:1:1 › give a job ─────────`,
+        `${at} FAIL  src/b.test.ts [ src/b.test.ts ]`,
         `${at}test net::blocks ... FAILED`,
         `${at}  ✓ a failed start is told`,
       ].join("\n"),
     ),
-    { job: ["src/a.test.ts > one", "[fake] › e2e\\jobs.spec.ts:1:1 › give a job", "net::blocks"] },
+    { job: ["src/a.test.ts > one", "[fake] › e2e\\jobs.spec.ts:1:1 › give a job", "src/b.test.ts [ src/b.test.ts ]", "net::blocks"] },
   );
+});
+
+test("không đọc được log thì ném lỗi và lần sau đọc lại, không nhớ là không có tên test", () => {
+  let broken = true;
+  const r = { id: 7, head_sha: "s", display_title: "t", html_url: "u", created_at: "2026-01-01T00:07:00Z", run_attempt: 2, status: "completed" };
+  const gh = (args) => {
+    if (args[0] === "run") {
+      if (broken) throw new Error("mạng");
+      return `core-tests (1/3)\tx\t2026-01-01T00:00:00Z  FAIL  a.test.ts > ${args[4]}`;
+    }
+    if (args[1].includes("/jobs")) return JSON.stringify({ jobs: [["changes", "success"], ["core-tests (1/3)", "failure"]].map(([name, conclusion]) => ({ name, status: "completed", conclusion })) });
+    return JSON.stringify({ workflow_runs: [r] });
+  };
+  const reader = mainReader(gh, "o/r");
+  assert.throws(() => reader.state(), /mạng/);
+  broken = false;
+  assert.equal(reader.state().flaky[0].id, 7);
 });
 
 test("settle: chạy lại mỗi lượt đúng một lần rồi chờ; --dry-run không chạy lại; lỗi mạng lẻ thì thử lại", () => {
