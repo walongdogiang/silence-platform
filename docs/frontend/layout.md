@@ -129,6 +129,7 @@ Trong `.chat-col`: `ChatPane` flex 1, `composer-stack` flex none, max-width 760p
 
 | Key | Ý nghĩa |
 | --- | --- |
+| `silence.shell.changesOpen` | Khối Changes (PR của chat đang mở) mở hay gập, chung cho mọi chat (`status.md` → Khối Changes) |
 | `silence.shell.view` | `chat` (mặc định) hoặc `hidden` |
 | `silence.shell.openTabs` | JSON mảng id thread đang mở |
 | `silence.shell.history` | `1` = ẩn thanh lịch sử chat |

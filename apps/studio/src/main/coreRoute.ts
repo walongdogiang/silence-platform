@@ -53,6 +53,7 @@ const PASS = new Set([
   "pr.attach",
   "pr.detach",
   "pr.list",
+  "pr.refresh",
   "profile.status",
   "session.abort",
   "session.answer",

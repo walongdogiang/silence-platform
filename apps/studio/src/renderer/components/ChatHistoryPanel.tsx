@@ -1,10 +1,6 @@
 import {
   ChevronRight,
   CircleDot,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   MoreHorizontal,
   PanelRight,
   PanelTop,
@@ -30,8 +26,10 @@ import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
 import { WaitMark } from "./WaitMark";
-import { PR_TONE, prKind, prTip, type PrKind } from "../prBadge";
+import { PR_TONE, prKind, prTip } from "../prBadge";
 import type { PrInfo } from "../types";
+import { ChatChanges } from "./ChatChanges";
+import { PrIcon } from "./PrIcon";
 import {
   archiveItem,
   attachPrItem,
@@ -46,14 +44,6 @@ import {
 } from "./chatMenu";
 
 export const HISTORY_KEY = "silence.chat.history";
-
-function PrIcon(props: { kind: PrKind }) {
-  const size = 12;
-  if (props.kind === "merged") return <GitMerge size={size} aria-hidden />;
-  if (props.kind === "closed") return <GitPullRequestClosed size={size} aria-hidden />;
-  if (props.kind === "draft") return <GitPullRequestDraft size={size} aria-hidden />;
-  return <GitPullRequest size={size} aria-hidden />;
-}
 
 const isLegacyLine = (l: ChatLine) => (l.kind as string) === "mode_suggest";
 
@@ -417,6 +407,8 @@ export function ChatHistoryPanel(props: {
   onAttachPr?: (id: string) => void;
   /** ⋯ → Detach PR #n (T-259): take that PR off the chat at once; missing = the core is off. */
   onDetachPr?: (id: string, url: string) => void;
+  /** Changes block → Refresh (T-351.1): read one PR of the chat now; missing = the core is off. */
+  onRefreshPr?: (id: string, url: string) => Promise<void>;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -693,6 +685,14 @@ export function ChatHistoryPanel(props: {
           <PanelRight size={15} strokeWidth={1.75} />
         </button>
       </div>
+      <ChatChanges
+        key={props.activeId}
+        prs={props.prs?.[props.activeId] ?? []}
+        ago={(ts) => relativeTime(ts, now)}
+        onOpen={(url) => props.onOpenPr?.(url)}
+        onRefresh={props.onRefreshPr && ((url) => props.onRefreshPr!(props.activeId, url))}
+        onDetach={props.onDetachPr && ((url) => props.onDetachPr!(props.activeId, url))}
+      />
       <button
         type="button"
         className="history-action"

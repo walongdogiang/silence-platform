@@ -331,6 +331,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (!repos.some((r) => r.toLowerCase() === found.repo.toLowerCase())) return { ok: false, reason: "other_repo", repos };
     return prs.attach(sessionId, found);
   });
+  // The user looks at this chat, or pressed Refresh on one of its PRs (T-351.1): read its open PRs now.
+  server.register("pr.refresh", async (p, ctx): Promise<Record<string, never>> => {
+    localOnly(ctx);
+    const q = params(p);
+    await prs.refresh(text(q.session_id, "session_id"), { ...(typeof q.url === "string" ? { url: q.url } : {}), force: q.force === true });
+    return {};
+  });
   // Take a PR off one chat (T-259); nothing on GitHub changes.
   server.register("pr.detach", async (p, ctx): Promise<PrDetachResult> => {
     localOnly(ctx);
