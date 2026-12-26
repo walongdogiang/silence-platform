@@ -61,6 +61,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.answer",
   "session.permission",
   "session.history",
+  "session.turn_diff",
   "job.list",
   "job.get",
   "job.diff",

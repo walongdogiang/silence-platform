@@ -10,9 +10,10 @@ import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume, OutOfQuota } from "../backends/types.js";
-import { changedSince, deleteSnapshots, dropSnapshot, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
+import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
+import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
@@ -31,7 +32,9 @@ import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type Check
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { skillDirs } from "../risk/skills.js";
 import { unwrapShell } from "../risk/unwrap.js";
-import { phoneApproval, type PhoneApproval } from "../permissions/approval.js";
+import { applyEdit } from "../permissions/applyEdit.js";
+import { phoneApproval, type PhoneApproval, unseen } from "../permissions/approval.js";
+import { phoneChange } from "../permissions/phoneChange.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
@@ -1809,7 +1812,7 @@ export class SessionManager {
    * `session.states` (T-327.1): every chat open here, also those the client is not attached to, and the cards that wait
    * in them. In memory only, so that the phone can ask every few seconds.
    */
-  states(): { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number }>; cards: Array<{ session_id: string; event: PermissionEvent | QuestionEvent }> } {
+  states(): { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number; steps?: { current: number; total: number; text: string } }>; cards: Array<{ session_id: string; event: PermissionEvent | QuestionEvent }> } {
     const now = Date.now();
     const cards = [...this.sessions.values()].flatMap((s) => this.cardsOf(s, now)).sort((a, b) => a.at - b.at);
     const waits = new Set(cards.map((c) => c.session_id));
@@ -1820,7 +1823,7 @@ export class SessionManager {
         const line = s.queued || (!busy && this.waiting.next(s.id) !== undefined);
         const state: ChatNow = waits.has(s.id) || (s.plan !== undefined && !busy) ? "needs_you" : line ? "queued" : busy ? "running" : "idle";
         const unsent = this.unsent(s.id);
-        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}), ...(unsent ? { unsent } : {}) };
+        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}), ...(unsent ? { unsent } : {}), ...(s.running && s.steps ? { steps: { current: s.steps.current, total: s.steps.steps.length, text: s.steps.steps[s.steps.current] ?? "" } } : {}) };
       }),
       cards: cards.map(({ session_id, event }) => ({ session_id, event })),
     };
@@ -2556,14 +2559,18 @@ export class SessionManager {
 
   /**
    * The phone's answer (T-327.4): this step only, never a rule. An allow is refused for a card it does not show in full, as the
-   * core found when it made the card, and in a chat that is in Bypass by now.
+   * core found when it made the card, and in a chat that is in Bypass by now. `shown`: the app says that it shows the change of an
+   * edit; a page loaded before it could (T-327.7) does not, and has an Allow under nothing but the file's name.
    */
-  permissionFromPhone(p: { session_id: unknown; request_id: unknown; decision: "allow_once" | "deny" }): { ok: boolean } {
+  permissionFromPhone(p: { session_id: unknown; request_id: unknown; decision: "allow_once" | "deny"; shown?: unknown }): { ok: boolean } {
     const s = this.get(p.session_id);
     const card = s.pending.get(str(p.request_id) ?? "")?.event;
     if (!card) return { ok: false };
     if (p.decision !== "deny" && (!card.phone || card.phone.computer || s.permMode === "bypass")) {
       throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "this step can only be allowed on the computer", { code: "card_computer" });
+    }
+    if (p.decision !== "deny" && card.phone?.change && p.shown !== true) {
+      throw new RpcFailure(ErrorCodes.InvalidRequest, "this page of the app is an old one: close the app, open it again, and look at the change first", { code: "app_old" });
     }
     return this.permission({ session_id: s.id, request_id: card.request_id, decision: p.decision });
   }
@@ -2642,10 +2649,40 @@ export class SessionManager {
     if (ctx?.origin === "remote") this.join(s, ctx);
     const chat = await this.chatRecords(s);
     // `all`, for Studio: the messages it counts for rewind and fork, also those no AI got.
-    const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit);
+    const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit, ctx?.origin === "remote");
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps ? { steps: s.steps } : {}) };
+  }
+
+  /**
+   * `session.turn_diff` (T-327.7): what turn `turn` did to file `index` of its `turn_files`, with both versions of the file (to mask by).
+   * Null: not kept any more (only the last turns have snapshots, a fork has none of its source). `may`: refuses the folder of a chat that is not open.
+   */
+  async turnDiff(params: unknown, may?: (folder: string) => Promise<void>): Promise<{ path: string; diff: string; before: string; after: string } | "too_big" | null> {
+    const { session_id, turn, index } = obj(params);
+    const id = String(session_id);
+    if (![turn, index].every((n) => Number.isSafeInteger(n) && (n as number) >= 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "turn and index are required");
+    let at: { cwd: string; chat: ChatRecord[] };
+    if (this.isLive(id)) at = { cwd: this.get(id).cwd, chat: await this.chatRecords(this.get(id)) };
+    else {
+      at = await this.closedChat(id);
+      await may?.(at.cwd);
+    }
+    const record = at.chat.filter((r) => r.type === "turn_files" && r.turn === turn).at(-1);
+    const file = record?.type === "turn_files" ? record.files[index as number] : undefined;
+    if (!file) return null;
+    const [from, to] = [turn as number, `${turn as number}-end` as const];
+    const diff = await fileDiff(at.cwd, id, from, to, file.path, TURN_DIFF_MAX);
+    if (!diff) return null;
+    if (diff === "too_big") return diff;
+    if (!diff.includes("\n@@ ")) return { path: file.path, diff, before: "", after: "" }; // not a text, or empty
+    const [before, after] = await Promise.all([
+      file.change === "added" ? "" : fileAt(at.cwd, id, from, file.path, TURN_FILE_MAX),
+      file.change === "deleted" ? "" : fileAt(at.cwd, id, to, file.path, TURN_FILE_MAX),
+    ]);
+    if (before === "too_big" || after === "too_big") return "too_big";
+    return { path: file.path, diff, before: before ?? "", after: after ?? "" };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -3340,6 +3377,8 @@ export class SessionManager {
       ...(askRule ? { rule: { text: askRule.text, behavior: askRule.written ?? askRule.behavior, source: askRule.source, ...(askRule.unsure ? { unsure: true } : {}) } } : {}),
       ...(countdownSec ? { countdown_s: countdownSec } : {}),
     };
+    // Read after `watchFiles`, like the preview: what the phone shows is never newer than what is compared later.
+    const forPhone = await phoneChange(call, call.cwd || s.cwd, unseen);
     const answer = await new Promise<PermAnswer | "expired">((resolve) => {
       if (gen !== undefined && s.cardGen !== gen) return resolve("expired");
       let timer: NodeJS.Timeout | undefined;
@@ -3355,7 +3394,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass" }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -3653,6 +3692,7 @@ export class SessionManager {
       this.measureAfter(s, turn);
     }
     s.running = false;
+    s.steps = undefined;
     s.turnAt = undefined;
     s.ended = { at: new Date().toISOString(), outcome: outcomeOf(stop, s.checksFailed) };
     s.sent = false;
@@ -4445,7 +4485,7 @@ export class SessionManager {
   async closedHistory(id: unknown): Promise<ChatHistory> {
     const { chat, next, permission } = await this.closedChat(String(id));
     const { model, effort } = next.pick;
-    return { records: shownRecords(chat), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, waiting: this.waiting.shown(String(id)) };
+    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, waiting: this.waiting.shown(String(id)) };
   }
 
   /** A chat for the phone to write in. One that is not open is reopened, in the modes it was in (Bypass, or not known: Manual) and on the AI and model of its last message. Inside `inTurn`. */
@@ -4833,7 +4873,13 @@ export interface ChatHistory {
   waiting: ShownWaiting[];
   /** The chat is not open: the permission mode a message from the phone reopens it in. */
   opens_as?: PermMode;
+  /** What the AI works through in the turn that runs (T-348). */
+  steps?: StepList;
 }
+
+/** Longest diff of a file the phone gets, and the largest file one is made of. */
+const TURN_DIFF_MAX = 200_000;
+const TURN_FILE_MAX = 1024 * 1024;
 
 interface ClosedChat {
   cwd: string;
@@ -4867,14 +4913,16 @@ function takenRequests(chat: ChatRecord[]): Map<string, number> {
 }
 
 /** The last records for a client that draws the chat. A message no AI got is not shown: the phone that sent it keeps the text in its box (T-269). */
-function shownRecords(chat: ChatRecord[], max?: unknown): ChatRecord[] {
+/** `phone`: also the files each turn changed (T-327.7), of which it gets the first `PHONE_FILES`. */
+function shownRecords(chat: ChatRecord[], max?: unknown, phone = false): ChatRecord[] {
   const limit = typeof max === "number" && max >= 1 ? Math.min(Math.floor(max), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
   const unsent = new Set(chat.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
-  const all = chat.filter((r) => HISTORY_TYPES.has(r.type) && !("turn" in r && unsent.has(r.turn)));
+  const all = chat.filter((r) => (HISTORY_TYPES.has(r.type) || (phone && r.type === "turn_files")) && !("turn" in r && unsent.has(r.turn)));
   const records: ChatRecord[] = [];
   let bytes = 0;
   for (let i = all.length - 1; i >= 0 && records.length < limit; i--) {
-    bytes += JSON.stringify(all[i]).length;
+    const r = all[i]!;
+    bytes += JSON.stringify(r.type === "turn_files" ? r.files.slice(0, PHONE_FILES) : r).length;
     if (bytes > HISTORY_MAX_CHARS && records.length) break;
     records.push(all[i]!);
   }
@@ -4894,26 +4942,6 @@ function reviewNeeded(review: RepoReview): RpcFailure {
   return new RpcFailure(REPO_CONFIG_REVIEW, `the repo config of ${review.workspace} runs commands outside tool calls and needs review`, { review });
 }
 
-/** File content after a write/edit call, or null when it cannot be computed. */
-export function applyEdit(call: ToolCall, before: string): string | null {
-  const a = call.args;
-  if (call.kind === "write") return typeof a.content === "string" ? a.content : null;
-  const one = (text: string, oldS: unknown, newS: unknown, all: unknown): string | null => {
-    if (typeof oldS !== "string" || typeof newS !== "string") return null;
-    if (oldS === "") return before === "" ? newS : null;
-    if (!text.includes(oldS)) return null;
-    return all === true ? text.split(oldS).join(newS) : text.replace(oldS, () => newS);
-  };
-  if (Array.isArray(a.edits)) {
-    let text: string | null = before;
-    for (const e of a.edits as Array<Record<string, unknown>>) {
-      if (text === null) return null;
-      text = one(text, e.old_string, e.new_string, e.replace_all);
-    }
-    return text;
-  }
-  return one(before, a.old, a.new, a.replaceAll);
-}
 
 /** Text blocks of an assistant message (Claude content blocks, or a plain string). */
 function assistantText(content: unknown): string {

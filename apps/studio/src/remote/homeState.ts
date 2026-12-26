@@ -1,7 +1,7 @@
 // What the home screen shows (T-327.2): the cards that wait for the user, and one list of chats and background jobs.
 import { formatAgo } from "../renderer/components/MessageTime";
 import { jobStatus } from "../renderer/jobs";
-import { type ChatItem, chatName, type PermissionReq, type QuestionReq } from "./chatState";
+import { type ChatItem, chatName, type PermissionReq, type QuestionReq, stepText } from "./chatState";
 import { studioT, t } from "./i18n";
 import type { PhoneJobSummary } from "./jobTypes";
 
@@ -9,7 +9,7 @@ import type { PhoneJobSummary } from "./jobTypes";
 export type ChatNow = "needs_you" | "running" | "queued" | "idle";
 export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed" };
 export type States = {
-  chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number }>;
+  chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number; steps?: { current: number; total: number; text: string } }>;
   cards: Array<{ session_id: string; event: ({ type: "question" } & QuestionReq) | ({ type: "permission" } & PermissionReq) }>;
 };
 
@@ -73,7 +73,7 @@ function chatRow(c: ChatItem, live: States["chats"][number] | undefined, seen: S
   const row = { key, kind: "chat" as const, id: c.session_id, title: chatName(c) ?? t("untitled"), at, prs: c.prs ?? [], chat: c };
   const unsent = live ? live.unsent : c.unsent;
   if (state === "needs_you") return { ...row, dot: "wait", line: t("row.wait") };
-  if (state === "running") return { ...row, dot: "run", line: t("row.run") };
+  if (state === "running") return { ...row, dot: "run", line: [t("row.run"), ...(live?.steps ? [stepText(live.steps)] : [])].join(" · ") };
   if (state === "queued") return { ...row, dot: "run", line: t("row.queued") };
   if (unsent) return { ...row, dot: "wait", unsent, line: t(unsent === 1 ? "home.unsent1" : "home.unsent", { n: unsent }) };
   const fresh = ended !== undefined && isNew(seen, key, at);

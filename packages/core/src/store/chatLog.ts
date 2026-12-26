@@ -114,6 +114,10 @@ export interface TurnFile {
   path: string;
   change: "added" | "modified" | "deleted";
   by: "tool" | "other";
+  /** Lines (T-327.7; missing in older chats). */
+  added?: number;
+  removed?: number;
+  kind?: "symlink" | "mode";
 }
 
 export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;

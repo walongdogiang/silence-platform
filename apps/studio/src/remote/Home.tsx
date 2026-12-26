@@ -119,8 +119,8 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
           </div>
         )}
         {needs.length > 0 ? (
-          <Needs needs={needs} on={on} mayWrite={mayWrite} mayApprove={mayApprove} open={open} decide={async (n, decision) => {
-            const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: n.row.id, request_id: n.key, decision });
+          <Needs needs={needs} on={on} mayWrite={mayWrite} mayApprove={mayApprove} open={open} decide={async (n, decision, shown) => {
+            const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: n.row.id, request_id: n.key, decision, ...(shown ? { shown } : {}) });
             setNote(ok ? "" : t("step.over"));
             answered(n.key);
           }} answer={async (n, label) => {
@@ -186,7 +186,7 @@ export function ConnectNow({ client, conn }: { client: RemoteClient; conn: ConnS
 
 type Ask = Extract<Need, { kind: "question" }>;
 type Step = Extract<Need, { kind: "permission" }>;
-type CardProps = { on: boolean; mayWrite: boolean; mayApprove: boolean; answer: (n: Ask, label: string) => Promise<void>; decide: (n: Step, decision: "allow_once" | "deny") => Promise<void> };
+type CardProps = { on: boolean; mayWrite: boolean; mayApprove: boolean; answer: (n: Ask, label: string) => Promise<void>; decide: (n: Step, decision: "allow_once" | "deny", shown?: true) => Promise<void> };
 
 /** One card at a time. It stays on the same one while others come and go. */
 function Needs({ needs, open, ...rest }: CardProps & { needs: Need[]; open: (r: Row) => void }) {
@@ -231,7 +231,7 @@ function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps &
   const from = <p className="muted small">{n.row.title}</p>;
   if (n.kind === "permission")
     return (
-      <PermissionCard req={n.req} from={n.row.title} on={on} mayApprove={mayApprove} onAnswer={(d) => decide(n, d)}>
+      <PermissionCard req={n.req} from={n.row.title} on={on} mayApprove={mayApprove} onAnswer={(d, shown) => decide(n, d, shown)}>
         <button onClick={open}>{t("openChat")}</button>
       </PermissionCard>
     );

@@ -8,6 +8,7 @@ export type PhonePushPlan = Omit<JobPushPlan, "problem" | "title" | "body"> & { 
 export type PhoneProject = { id: string; name: string; model?: string; effort?: string; codex?: { model?: string; effort?: string }; agy?: { model?: string; effort?: string } };
 export type PhoneJobCheck = { ready: boolean; problems: string[]; uncommitted: number; checks: "user" | "repo" | "none"; job?: string; start?: { branch?: string; title: string; on_github: boolean } };
 export type PhoneJobStart = { project: string; goal: string; criteria: string[]; request_id: string; default_model?: true; cli?: JobCli };
-export type PhoneJobDiff = { diff?: string; masked?: boolean; too_big?: boolean; secret_file?: boolean };
+/** Also `TurnDiffResult`, of a turn of a chat; only that one can be `gone`. */
+export type PhoneJobDiff = { diff?: string; masked?: boolean; too_big?: boolean; secret_file?: boolean; gone?: boolean };
 export type PushStatus = { key: string; phone: "this" | "other" | "none" | "gone" };
 export type PushTest = { ok: true } | { ok: false; error: string };

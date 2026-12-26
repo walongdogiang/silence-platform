@@ -6,6 +6,7 @@
 import { execFile } from "node:child_process";
 import { copyFile, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
+import { type ChangedFile, readChanges } from "./changes.js";
 
 /** Turns whose start/end snapshots are kept. */
 export const KEEP_SNAPSHOTS = 20;
@@ -220,6 +221,35 @@ export async function diffFiles(root: string, session: string, from: SnapshotNam
     files.push({ path: parts[i + 1]!, change: st === "A" ? "added" : st === "D" ? "deleted" : "modified" });
   }
   return files;
+}
+
+/** The files that differ between two snapshots, with line counts; reads what is in them. `null` when that failed. */
+export async function changedFiles(root: string, session: string, from: SnapshotName, to: SnapshotName): Promise<ChangedFile[] | null> {
+  const out = await git(root, ["diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", treeOf(session, from), treeOf(session, to)]);
+  return out === null ? null : readChanges(out).files;
+}
+
+/** Unified diff of one file (path from the repo root) between two snapshots. `too_big`: longer than `maxChars`. `null` when a snapshot is missing. */
+export function fileDiff(root: string, session: string, from: SnapshotName, to: SnapshotName, file: string, maxChars: number): Promise<string | "too_big" | null> {
+  // The chat may work in a folder of the repo. A path also matches what lies below it: `a` that became the folder `a/`.
+  const only = [`:(top,literal)${file}`, `:(top,exclude,literal)${file}/`];
+  const args = ["-c", "diff.suppressBlankEmpty=false", "diff-tree", "-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", treeOf(session, from), treeOf(session, to), "--", ...only];
+  return whole(root, args, maxChars);
+}
+
+/** Text of one file (path from the repo root) in a snapshot; `null`: it is not there. */
+export function fileAt(root: string, session: string, name: SnapshotName, file: string, maxChars: number): Promise<string | "too_big" | null> {
+  return whole(root, ["cat-file", "blob", `${snapshotRef(session, name)}:${file}`], maxChars);
+}
+
+/** Not `run`, which cuts blank lines at the end: every line counts here. */
+function whole(root: string, args: string[], maxChars: number): Promise<string | "too_big" | null> {
+  return new Promise((resolve) => {
+    execFile("git", args, { cwd: root, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * maxChars }, (err, out) => {
+      if (err) resolve((err as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "too_big" : null);
+      else resolve(out.length > maxChars ? "too_big" : out);
+    });
+  });
 }
 
 /**

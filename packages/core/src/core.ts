@@ -242,11 +242,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.permission", (p, ctx) =>
     chatCall(ctx, async () => {
       if (ctx.origin !== "remote") return sessions.permission(p);
-      const { session_id, request_id, decision } = params(p);
+      const { session_id, request_id, decision, shown } = params(p);
       if (decision !== "allow_once" && decision !== "deny") throw new RpcFailure(ErrorCodes.InvalidParams, "decision: allow_once or deny");
       // Refusing a step is like stopping: no switch.
       if (decision === "allow_once" && !(await phone.approve())) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "steps cannot be allowed from the phone: turn it on in Studio, Settings, Phone", { code: "approve_off" });
-      const res = sessions.permissionFromPhone({ session_id, request_id, decision });
+      const res = sessions.permissionFromPhone({ session_id, request_id, decision, shown });
       if (res.ok) remoteAudit("session.permission", session_id, { request_id, decision });
       return res;
     }),
@@ -274,6 +274,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       }),
     );
   });
+  // What a turn did to one of its files (T-327.7). Whoever may read the chat may read this.
+  server.register("session.turn_diff", (p, ctx) =>
+    chatCall(ctx, () =>
+      sessions.whenSettled(p, async () => {
+        const phone = ctx.origin === "remote";
+        const got = await sessions.turnDiff(p, phone ? mayUseFolder : undefined);
+        if (!got) return { gone: true };
+        if (phone && got !== "too_big" && staysHere(got.path)) return { secret_file: true };
+        return got === "too_big" ? { too_big: true } : phone ? phoneDiff(got.diff, got) : { diff: got.diff };
+      }),
+    ),
+  );
   // Which chat needs the user, runs or is over, without attaching to each (T-327.1): the phone asks every few seconds.
   server.register("session.states", async (_p, ctx) => {
     await sessions.waiting.ready();

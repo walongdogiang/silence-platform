@@ -4,6 +4,7 @@
 import { createReadStream } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { readChanges, type ChangedFile as FileChange } from "../git/changes.js";
 import type { Done, Procs } from "./proc.js";
 import type { Sandbox } from "./sandbox.js";
 import type { JobStartPoint } from "./types.js";
@@ -28,14 +29,7 @@ export interface RepoFacts {
   gitDir: string;
 }
 
-export interface FileChange {
-  path: string;
-  change: "added" | "modified" | "deleted";
-  added: number;
-  removed: number;
-  /** `symlink`: it is or was a link to somewhere else. `mode`: only its permissions differ. */
-  kind?: "symlink" | "mode";
-}
+export type { ChangedFile as FileChange } from "../git/changes.js";
 
 export interface Checkpoint {
   commit: string;
@@ -276,25 +270,7 @@ async function unlock(gitDir: string, ref: string): Promise<void> {
 async function changes(procs: Procs, repo: string, from: string, to: string): Promise<{ files: FileChange[]; repositories: string[] }> {
   const r = await procs.git(repo, ["diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", from, to], { maxBytes: BIG });
   if (r.code !== 0) throw new RepoError("git_failed", `git diff-tree: ${why(r)}`);
-  const files = new Map<string, FileChange>();
-  const repositories: string[] = [];
-  const parts = r.stdout.toString("utf8").split("\0");
-  for (let i = 0; i < parts.length; i++) {
-    // First ":<old mode> <new mode> <old id> <new id> <status>" and the path, then "<added>\t<removed>\t<path>".
-    const raw = /^:(\d+) (\d+) (\S+) (\S+) ([A-Z])/.exec(parts[i]!);
-    if (raw) {
-      const p = parts[++i]!;
-      const [, was, is, a, b, how] = raw;
-      if (is === "160000") repositories.push(p);
-      const kind = was === "120000" || is === "120000" ? "symlink" : a === b ? "mode" : undefined;
-      files.set(p, { path: p, change: how === "A" ? "added" : how === "D" ? "deleted" : "modified", added: 0, removed: 0, ...(kind ? { kind } : {}) });
-      continue;
-    }
-    const n = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(parts[i]!);
-    const f = n && files.get(n[3]!);
-    if (f) [f.added, f.removed] = [Number(n[1]) || 0, Number(n[2]) || 0];
-  }
-  return { files: [...files.values()], repositories };
+  return readChanges(r.stdout.toString("utf8"));
 }
 
 /**

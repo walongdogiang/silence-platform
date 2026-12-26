@@ -2,9 +2,11 @@
 // or a new field does not go out by itself, and every text masked. Studio gets the events as they are.
 import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import { phoneText } from "../jobs/phone.js";
+import { PHONE_FILES } from "../jobs/publish.js";
+import { watchReason } from "../jobs/watch.js";
 import type { PrInfo } from "../github/prs.js";
 import { STEPS_TOOL } from "../steps/steps.js";
-import type { ChatRecord } from "../store/chatLog.js";
+import type { ChatRecord, TurnFile } from "../store/chatLog.js";
 import { REPO_CONFIG_REVIEW, type ClientEvent, type SessionManager } from "./manager.js";
 
 type Permission = Extract<ClientEvent, { type: "permission" }>;
@@ -39,6 +41,8 @@ function phoneCard(ev: Permission): PhoneEvent {
     reason: phoneText(ev.reason),
     ...(risk ? { risk: { ...(risk.level ? { level: risk.level } : {}), ...(risk.impact ? { impact: risk.impact } : {}), ...(risk.codes?.[0] ? { code: risk.codes[0] } : {}) } } : {}),
     ...(ev.edit_path ? { edit_path: phoneText(ev.edit_path) } : {}),
+    // Masked where it is made, with the whole file at hand (`permissions/phoneChange.ts`).
+    ...(ev.phone?.change ? { change: ev.phone.change } : {}),
   };
 }
 
@@ -83,6 +87,8 @@ export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
       const { code, retryable, detail, cli } = ev.error ?? {};
       return { type: ev.type, message: phoneText(ev.message), ...(ev.error ? { error: { code, retryable, detail: phoneText(detail ?? ""), ...(cli ? { cli } : {}) } } : {}) };
     }
+    case "steps":
+      return { type: ev.type, steps: ev.steps.map(phoneText), current: ev.current };
     case "trace":
       return ev.event === "queued" || ev.event === "dequeued" ? { type: ev.type, event: ev.event, detail: {} } : null;
     case "permission_expired":
@@ -127,7 +133,7 @@ export function maskableLength(text: string): number {
 export class PhoneStream {
   private text = "";
   private thinking = false;
-  /** Text went by since the last event that ends it; `gap`: the AI changed its list of steps after it, which the phone does not see (T-348). */
+  /** Text went by since the last event that ends it; `gap`: the AI changed its list of steps after it (T-348). */
   private said = false;
   private gap = false;
 
@@ -149,7 +155,7 @@ export class PhoneStream {
     if (ev.type === "steps" || (ev.type === "tool_end" && ev.name === STEPS_TOOL)) {
       this.thinking = false;
       this.gap = this.said;
-      return this.end(wanted);
+      return [...this.end(wanted), ...(ev.type === "steps" && wanted ? [phoneEvent(ev)!] : [])];
     }
     const out: PhoneEvent[] = [];
     if (ENDS_TEXT.has(ev.type)) {
@@ -182,6 +188,38 @@ export function phoneFailure(e: unknown): RpcFailure {
   return new RpcFailure(e.code, text, typeof code === "string" ? { code } : undefined);
 }
 
+/**
+ * Why a file of a turn is worth a look, told by its name and what became of it (T-327.7): it runs by itself or leads elsewhere, it says
+ * what is installed, a test was changed or taken away, the file is gone.
+ */
+export type LookWhy = "runs" | "packages" | "tests" | "deleted";
+export function lookWhy(f: Pick<TurnFile, "path" | "change" | "kind">): LookWhy | undefined {
+  const why = watchReason(f);
+  if (why === "runs" || why === "link") return "runs";
+  if (why === "packages") return why;
+  if (why === "tests" && f.change !== "added") return why;
+  return f.change === "deleted" ? "deleted" : undefined;
+}
+
+/** What a turn changed: the first files (their place is the `index` of `session.turn_diff`), and the sums of all. */
+function phoneFiles(files: TurnFile[]): Record<string, unknown> {
+  const look: Partial<Record<LookWhy, number>> = {};
+  for (const f of files) {
+    const why = lookWhy(f);
+    if (why) look[why] = (look[why] ?? 0) + 1;
+  }
+  const sum = (k: "added" | "removed") => files.reduce((n, f) => n + (f[k] ?? 0), 0);
+  return {
+    files: files.slice(0, PHONE_FILES).map((f) => {
+      const why = lookWhy(f);
+      return { path: phoneText(f.path), change: f.change, ...(f.added !== undefined ? { added: f.added, removed: f.removed ?? 0 } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(why ? { why } : {}) };
+    }),
+    total: files.length,
+    ...(files.every((f) => f.added !== undefined) ? { added: sum("added"), removed: sum("removed") } : {}),
+    ...(Object.keys(look).length ? { look } : {}),
+  };
+}
+
 /** Records of `session.history`: the texts were masked for the log, which keeps what may be code. */
 export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
   const at = { v: r.v, seq: r.seq, ts: r.ts };
@@ -192,6 +230,8 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
       return { ...at, type: r.type, turn: r.turn, cli: r.cli, text: phoneText(r.text) };
     case "tool":
       return { ...at, type: r.type, turn: r.turn, cli: r.cli, name: r.name, summary: phoneText(r.summary), ok: r.ok };
+    case "turn_files":
+      return r.files.length ? { ...at, type: r.type, turn: r.turn, ...phoneFiles(r.files) } : null;
     case "turn_end":
       return { ...at, type: r.type, turn: r.turn, stop: r.stop };
     default:
@@ -200,7 +240,7 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
 }
 
 /** `session.history` for the phone. */
-export function phoneHistory({ records, running, questions, permissions, next, opens_as, waiting }: Awaited<ReturnType<SessionManager["history"]>>) {
+export function phoneHistory({ records, running, questions, permissions, next, opens_as, waiting, steps }: Awaited<ReturnType<SessionManager["history"]>>) {
   return {
     records: records.map(phoneRecord).filter((r) => r !== null),
     running,
@@ -209,12 +249,13 @@ export function phoneHistory({ records, running, questions, permissions, next, o
     next,
     waiting: waiting.map((m) => ({ ...m, text: phoneText(m.text) })),
     ...(opens_as ? { opens_as } : {}),
+    ...(steps ? { steps: { steps: steps.steps.map(phoneText), current: steps.current } } : {}),
   };
 }
 
 /** `session.states` for the phone. */
 export function phoneStates({ chats, cards }: ReturnType<SessionManager["states"]>) {
-  return { chats, cards: cards.map(({ session_id, event }) => ({ session_id, event: phoneEvent(event) })) };
+  return { chats: chats.map((c) => (c.steps ? { ...c, steps: { ...c.steps, text: phoneText(c.steps.text) } } : c)), cards: cards.map(({ session_id, event }) => ({ session_id, event: phoneEvent(event) })) };
 }
 
 /** `needs_you`: a permission card, a question or a plan waits for an answer. */

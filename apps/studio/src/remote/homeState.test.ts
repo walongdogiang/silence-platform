@@ -25,6 +25,7 @@ describe("home list (T-327.2)", () => {
       NOW,
     );
     expect(rows.map((r) => [r.id, r.dot])).toEqual([["job-paused", "wait"], ["asks", "wait"], ["runs", "run"], ["done", "new"], ["failed", "failed"], ["job-done", "new"], ["old", "none"]]);
+    expect(homeRows([chat("runs")], [], states({ chats: [{ session_id: "runs", state: "running", steps: { current: 2, total: 5, text: "Write tests" } }] }), seen, NOW)[0]!.line).toBe("Working · 3/5 · Write tests");
     expect(rows.map((r) => r.line).slice(1, 5)).toEqual(["Waiting for you", "Working", "Done · 2 minutes ago", "Failed · 9 minutes ago"]);
   });
 

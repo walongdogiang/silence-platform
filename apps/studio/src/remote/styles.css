@@ -1202,3 +1202,95 @@ button.laptop {
   margin: 4px 0 0;
   justify-content: flex-end;
 }
+
+/* ---- What was changed (T-327.7) ---- */
+.look {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+.look svg {
+  flex-shrink: 0;
+}
+.edits summary svg,
+.plan summary svg {
+  flex-shrink: 0;
+}
+.patch {
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.changes > button,
+.actions button:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.full {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.full::backdrop {
+  background: var(--bg);
+}
+.full .top {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 6px) 16px 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.full h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.full .top .small {
+  white-space: nowrap;
+}
+.full .end {
+  padding: 12px 16px calc(env(safe-area-inset-bottom) + 24px);
+}
+
+/* ---- The steps of a turn ---- */
+.plan summary > span[role="status"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  color: var(--muted);
+}
+.plan li.now {
+  color: var(--text);
+}
+.plan li > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

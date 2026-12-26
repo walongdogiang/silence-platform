@@ -105,6 +105,19 @@ describe("phoneDiff", () => {
     expect(out).toEqual({ masked: true, diff: `${head}@@ -1,5 +1,6 @@\n Authorization: Basic\n-  [REDACTED]\n+  [REDACTED]\n+  [REDACTED]\n plain\n-proxy_set_header Authorization "Basic [REDACTED]";\n+proxy_set_header Authorization\n+  "Basic [REDACTED]";\n end\n` });
   });
 
+  it("masks what the whole file shows to be a secret, though its beginning is not in the diff (T-327.7)", () => {
+    const line = (i: number) => `FakeBody0NotAKey+/x${i}Zz09`; // shorter than one that is found by itself
+    const file = (last: string) => `one\n${BEGIN}\n${line(1)}\n${line(2)}\n${last}\n${END}\nend\n`;
+    const d = `${head}@@ -4,2 +4,2 @@\n ${line(2)}\n-${line(3)}\n+${line(4)}\n`;
+    expect(phoneDiff(d)).toEqual({ diff: d });
+    const out = phoneDiff(d, { before: file(line(3)), after: file(line(4)) });
+    expect(out.masked).toBe(true);
+    expect(out.diff).not.toContain("NotAKey");
+    expect(signs(out.diff)).toEqual(signs(d));
+    const plain = `${head}@@ -1,2 +1,2 @@\n one\n-two\n+2\n`;
+    expect(phoneDiff(plain, { before: "one\ntwo\n", after: "one\n2\n" })).toEqual({ diff: plain });
+  });
+
   it("gives a diff with sentences about Basic as it is", () => {
     const d = `${head}@@ -1,3 +1,3 @@\n Use Basic authentication\n-authorization: basic\n+authorization: Basic\n enabled\n`;
     expect(phoneDiff(d)).toEqual({ diff: d });

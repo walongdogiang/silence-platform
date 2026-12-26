@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, toolNow, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { wholePatch } from "./Changes";
 import { stopAllText } from "./Computer";
 import { waitingLine } from "./WaitingList";
 
@@ -215,7 +216,7 @@ describe("messages sent while a turn runs (T-327.6)", () => {
   const two = { type: "user", text: "two", turn: 2, images: 1, request: "r2" };
   const over = { type: "turn_end", turn: 1 };
   const went = applyEvent(EMPTY_VIEW, { type: "user_prompt", text: "two", images: 1, request: "r2" });
-  const texts = (v: ChatView) => v.lines.map((l) => (l.kind === "tool" ? l.summary : l.text));
+  const texts = (v: ChatView) => v.lines.map((l) => (l.kind === "tool" ? l.summary : l.kind === "edits" ? "" : l.text));
 
   it("the bubble of one that just went out stays when the history does not have it yet, and is not there twice when it does", () => {
     const before = fromHistory(h([one, over]), went);
@@ -258,5 +259,37 @@ describe("messages sent while a turn runs (T-327.6)", () => {
     expect(stopAllText({ chats: { stopped: 2, failed: [] }, job: "stopped", held: 1 }, name)).toBe("Everything is stopped. 1 message was kept in its chat.");
     expect(stopAllText({ chats: { stopped: 0, failed: [] }, job: "none", held: 0 }, name)).toBe("Nothing was running.");
     expect(stopAllText({ chats: { stopped: 1, failed: ["a"] }, job: "failed", held: 2 }, name)).toBe("Not stopped yet: «a», the background job. Look at the computer, or try again. 2 messages were kept in their chats.");
+  });
+});
+
+describe("what a turn changed and the steps of one (T-327.7)", () => {
+  const h = { running: false, questions: [] };
+  const files = [{ path: "a.ts", change: "modified" as const, added: 1, removed: 2, why: "tests" as const }];
+
+  it("stands after the answer of its turn; a turn without any has no line", () => {
+    const v = fromHistory({ ...h, records: [{ type: "user", turn: 1, text: "go" }, { type: "assistant", turn: 1, text: "done" }, { type: "turn_files", turn: 1, total: 1, added: 1, removed: 2, look: { tests: 1 }, files }, { type: "turn_end", turn: 1 }, { type: "turn_files", turn: 2, total: 0, files: [] }] });
+    expect(v.lines.slice(2)).toEqual([{ kind: "edits", turn: 1, total: 1, added: 1, removed: 2, look: { tests: 1 }, files }]);
+  });
+
+  it("the steps come with the history or live, each list in place of the last, and go with the turn", () => {
+    const steps = { steps: ["a", "b", "c"], current: 1 };
+    expect(fromHistory({ ...h, records: [], running: true, steps }).steps).toEqual(steps);
+    expect(fromHistory({ ...h, records: [], steps }, { ...EMPTY_VIEW, steps }).steps).toBeUndefined();
+    let v = applyEvent(EMPTY_VIEW, { type: "steps", ...steps });
+    expect([v.running, v.steps]).toEqual([true, steps]);
+    v = applyEvent(v, { type: "steps", steps: ["x"], current: 1 });
+    expect(v.steps).toEqual({ steps: ["x"], current: 1 });
+    expect(applyEvent(v, { type: "done" }).steps).toBeUndefined();
+    expect(applyEvent(v, { type: "user_prompt", text: "next" }).steps).toBeUndefined();
+    expect([stepText({ current: 1, total: 3, text: "b" }), stepText({ current: 3, total: 3, text: "" })]).toEqual(["2/3 · b", "3/3"]);
+  });
+});
+
+describe("a change is shown whole or not at all (T-327.7)", () => {
+  const patch = "diff --git a/file b/file\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n";
+  it("when its lines are those the core counted", () => {
+    expect(wholePatch(patch, { added: 1, removed: 1 })?.hunks[0]!.rows).toHaveLength(3);
+    expect(wholePatch(patch, {}), "a turn of before has no counts").not.toBeNull();
+    for (const [text, added] of [[patch, 2], [patch.replace("+c\n", ""), 1], ["+c\n", 1]] as const) expect(wholePatch(text, { added, removed: 1 })).toBeNull();
   });
 });

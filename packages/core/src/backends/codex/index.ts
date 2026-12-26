@@ -424,7 +424,7 @@ class CodexSession implements SessionHandle {
         // No item seen: nothing to judge, so no approval.
         if (!changes.length) return { decision: "decline" };
         this.decidedItems.add(itemId);
-        for (const call of fileChangeCalls(itemId, changes, this.start.cwd)) {
+        for (const call of fileChangeCalls(itemId, changes, this.start.cwd, p.grantRoot)) {
           const d = await this.decide(call);
           if (d.action === "deny") {
             // Not told, Codex could send the same patch again, which an "Always allow" would let through: end the turn.

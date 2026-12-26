@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
@@ -29,7 +29,7 @@ const failed = (p: Promise<unknown>) => p.then(() => "ok", (e: Fail & Error) => 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 /** One run of the core on `dataDir`, with Studio and the phone connected. */
-async function run(dataDir: string, o: { slow?: number; fail?: () => Error | null; max?: number; page?: boolean } = {}) {
+async function run(dataDir: string, o: { slow?: number; fail?: () => Error | null; max?: number; page?: boolean; snapshots?: boolean } = {}) {
   const started: StartOptions[] = [];
   const hooks: BackendHooks[] = [];
   const sent: string[] = [];
@@ -50,7 +50,7 @@ async function run(dataDir: string, o: { slow?: number; fail?: () => Error | nul
     host: "test",
     dataDir,
     home: tmp("phone-chats-home-"),
-    sessions: { backends: { claude: backend("claude"), codex: backend("codex") }, listExternal: async () => [], deleteBackend: async () => {}, snapshot: async () => null, ...(o.max ? { maxConcurrent: o.max } : {}) },
+    sessions: { backends: { claude: backend("claude"), codex: backend("codex") }, listExternal: async () => [], deleteBackend: async () => {}, ...(o.snapshots ? {} : { snapshot: async () => null }), ...(o.max ? { maxConcurrent: o.max } : {}) },
   });
   const connect = (origin: "local" | "remote") => {
     const [a, b] = memoryPair();
@@ -348,5 +348,67 @@ describe("inCheckoutOf", () => {
     mkdirSync(nested);
     sh(nested, "init", "-q");
     expect([await inCheckoutOf(p, fake), await inCheckoutOf(p, nested), await inCheckoutOf(p, repo()), await inCheckoutOf(p, path.join(root, "gone"))]).toEqual([false, false, false, false]);
+  });
+});
+
+describe("what a turn changed (T-327.7)", () => {
+  it("is in the history, one file at a time, masked, and only for who may read the chat", async () => {
+    const [data, root] = [tmp("d-"), repo()];
+    const pw = "hunter2" + "hunter2";
+    writeFileSync(path.join(root, "a.ts"), "one\ntwo\n\n");
+    writeFileSync(path.join(root, "gone.ts"), "x\n");
+    const r = await run(data, { snapshots: true });
+    const project = await r.allow(root);
+    const { session_id } = await r.studio.call<{ session_id: string }>("session.create", { workspace: root });
+    await r.studio.call("session.prompt", { session_id, text: "go" });
+    await vi.waitUntil(() => sh(root, "for-each-ref", "refs/silence") !== "", { timeout: 30_000, interval: 100 });
+    writeFileSync(path.join(root, "a.ts"), `one\npassword = "${pw}"\n\n`);
+    writeFileSync(path.join(root, ".env"), `A=${pw}\n`);
+    rmSync(path.join(root, "gone.ts"));
+    await r.end();
+    await vi.waitUntil(async () => !(await r.phone.call<{ running: boolean }>("session.history", { session_id })).running, { timeout: 30_000, interval: 100 });
+    type Rec = { type: string; turn: number; files: Array<{ path: string }> };
+    const records = async (c: typeof r.phone) => (await c.call<{ records: Rec[] }>("session.history", { session_id })).records;
+    const rec = (await records(r.phone)).find((x) => x.type === "turn_files")!;
+    expect(rec).toMatchObject({ total: 3, added: 2, removed: 2, look: { runs: 1, deleted: 1 } });
+    expect((await records(r.studio)).some((x) => x.type === "turn_files"), "Studio's history stays as it was").toBe(false);
+    const diff = (index: unknown, turn: unknown = rec.turn, c = r.phone) => c.call<Record<string, unknown>>("session.turn_diff", { session_id, turn, index });
+    const at = (name: string) => rec.files.findIndex((f) => f.path === name);
+    const a = await diff(at("a.ts"));
+    expect(a.masked).toBe(true);
+    expect(a.diff).toContain("\n-two\n+[REDACTED]\n \n");
+    expect((await diff(at("a.ts"), rec.turn, r.studio)).diff).toContain(pw);
+    expect(await diff(at(".env"))).toEqual({ secret_file: true });
+    expect((await diff(at("gone.ts"))).diff).toContain("\n-x\n");
+    expect(await diff(9)).toEqual({ gone: true });
+    expect(await diff(0, 7)).toEqual({ gone: true });
+    for (const bad of ["0", -1, 1.5, undefined]) expect(await failed(diff(bad))).not.toBe("ok");
+    // Closed on the computer: as its history, only in a project the phone may use.
+    await r.studio.call("session.close", { session_id });
+    expect((await diff(at("a.ts"))).masked).toBe(true);
+    await r.studio.call("phone.set", { remove: project });
+    expect(await failed(diff(at("a.ts")))).toBe("not_allowed");
+    expect(await failed(r.phone.call("session.turn_diff", { session_id: "nope", turn: 1, index: 0 }))).toBe("chat_gone");
+    // The snapshots go, the list stays.
+    await r.studio.call("phone.set", { allow: root });
+    for (const ref of sh(root, "for-each-ref", "--format=%(refname)", "refs/silence").split("\n")) sh(root, "update-ref", "-d", ref);
+    expect(await diff(at("a.ts"))).toEqual({ gone: true });
+  }, 60_000);
+
+  it("a turn with very many files does not push the answer out of the history", async () => {
+    const [data, root] = [tmp("d-"), repo()];
+    const r = await run(data);
+    await r.allow(root);
+    const id = await studioChat(r, root);
+    await r.stop();
+    const file = path.join(data, "chats", id, "chat.jsonl");
+    const last = readFileSync(file, "utf8").trim().split("\n").length;
+    const files = Array.from({ length: 15_000 }, (_, i) => ({ path: `generated/some/long/folder/file-${i}.json`, change: "added", by: "other" }));
+    writeFileSync(file, `${readFileSync(file, "utf8")}${JSON.stringify({ v: 1, seq: last + 1, ts: new Date().toISOString(), type: "turn_files", turn: 1, files })}\n`);
+    const again = await run(data);
+    const { records } = await again.phone.call<{ records: Array<{ type: string; total?: number; files?: unknown[] }> }>("session.history", { session_id: id });
+    expect(records.map((x) => x.type)).toContain("user");
+    expect(records.at(-1)).toMatchObject({ type: "turn_files", total: 15_000 });
+    expect(records.at(-1)!.files).toHaveLength(300);
   });
 });

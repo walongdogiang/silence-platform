@@ -313,12 +313,12 @@ describe("code rewind from the core's change record (T-103.11)", () => {
     const { t, session_id } = await twoTurns();
     const files = (await t.chat(session_id)).filter((x) => x.type === "turn_files");
     expect(files).toEqual([
-      expect.objectContaining({ turn: 1, files: [{ path: "edited.txt", change: "modified", by: "tool" }] }),
+      expect.objectContaining({ turn: 1, files: [{ path: "edited.txt", change: "modified", by: "tool", added: 1, removed: 1 }] }),
       expect.objectContaining({
         turn: 2,
         files: expect.arrayContaining([
-          { path: "made.txt", change: "added", by: "tool" },
-          { path: "shell.txt", change: "modified", by: "other" },
+          { path: "made.txt", change: "added", by: "tool", added: 1, removed: 0 },
+          { path: "shell.txt", change: "modified", by: "other", added: 1, removed: 1 },
         ]),
       }),
     ]);
