@@ -25,6 +25,11 @@ for (const d of ["home", "tmp", "tools", "pids"]) mkdirSync(dir(d), { recursive:
 /** Where the keeper of a command listens: whoever connects ends the command, and the line closes when it is gone. */
 const lineOf = (id) => (process.platform === "win32" ? `\\\\.\\pipe\\fake-sandbox-${id}` : dir(id));
 
+// Like the real one: whatever starts something as the sandbox account puts the program into `bin` first; `install` and `status` do not.
+if (["run", "stop", "clean"].includes(what)) {
+  mkdirSync(dir("bin"), { recursive: true });
+  writeFileSync(path.join(dir("bin"), "silence-sandbox-1-1.exe"), "x");
+}
 if (what === "status") {
   log({ what });
   const s = behave.status ?? { state: "ready", installed_at: 1, tools_missing: [], old_snapshots: [] };

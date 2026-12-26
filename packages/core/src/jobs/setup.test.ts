@@ -10,7 +10,7 @@ import { type AiTurn, done, git, IDLE_CLAUDE, order, over, refusal, until, world
 import type { Jobs, JobsOptions } from "./runner.js";
 import { findInstaller } from "./sandbox.js";
 import { installUnderWay } from "./setup.js";
-import { signInPage } from "./signIn.js";
+import { signIn, signInPage } from "./signIn.js";
 import type { SetupState } from "./types.js";
 
 vi.setConfig({ testTimeout: 150_000 });
@@ -86,7 +86,7 @@ describe("the sign-in page", () => {
   it("is one of the AI's maker that comes back to this PC, once it is there whole", () => {
     for (const cli of ["claude", "codex", "agy"] as const) expect(signInPage(cli, `Open:\n${link(cli)}\n`)).toBe(link(cli));
     expect(signInPage("codex", link("codex")), "the rest may still come").toBeUndefined();
-    expect(signInPage("claude", `"${link("claude")}"\r\n`), "as `echo %*` writes it").toBe(link("claude"));
+    expect(signInPage("claude", `"${link("claude")}"\r\n`), "in quotes").toBe(link("claude"));
     const no = {
       "a code to paste": link("claude", "https://platform.claude.com/oauth/code/callback"),
       "another site": link("claude").replace("claude.com", "claude.com.evil.example"),
@@ -147,6 +147,16 @@ describe.concurrent("signing in inside the sandbox", () => {
     await jobs.setup.signIn("codex");
     await answer(await page(jobs), { code: "c" });
     expect(await finished(jobs)).toMatchObject({ ok: true });
+  });
+
+  it("starts nothing when it was called off while it got ready", async () => {
+    const w = world();
+    signsIn(w, "claude");
+    let off = false;
+    const end = signIn("claude", w.f.sandbox, {}, () => {}, { linkMs: 3000 }, () => off).catch((e: unknown) => String(e));
+    off = true;
+    await end;
+    expect(w.f.calls().filter((c) => c.what === "run")).toEqual([]);
   });
 
   it("ends by itself when nobody signs in, or when there is no page to open", async () => {
@@ -258,6 +268,23 @@ describe.concurrent("installing the sandbox", () => {
     expect(calls.map((c) => c.args)).toEqual([["--read", w.f.gitDir]]);
   });
 
+  it("finds the sandbox after the very first installation, which leaves no program in its folder", async () => {
+    const w = world();
+    signsIn(w, "codex");
+    const built = path.join(w.f.base, "silence-sandbox.exe");
+    writeFileSync(built, "x");
+    w.f.behave({ status: { state: "not_installed" } });
+    const jobs = make(w, { sandbox: { command: w.f.command, root: w.f.root, gitDir: w.f.gitDir, userDir: user(w), others: [built] } });
+    expect(await jobs.check(w.root)).toMatchObject({ problems: [{ code: "sandbox_missing", fix: "install" }] });
+    expect(await install(jobs)).toMatchObject({ ok: true });
+    expect(existsSync(path.join(w.f.root, "bin")), "as the real one").toBe(false);
+    expect(await jobs.check(w.root)).toMatchObject({ ready: true, problems: [] });
+    await jobs.setup.signIn("codex");
+    await answer(await page(jobs), { code: "c" });
+    expect(await finished(jobs)).toMatchObject({ ok: true });
+    expect(jobs.setup.state().program, "the installed one from now on").toBe(path.join(w.f.root, "bin", "silence-sandbox-1-1.exe"));
+  });
+
   it("goes on after it was cut off, with the folders it was told to keep readable", async () => {
     const w = world();
     mkdirSync(user(w), { recursive: true });
@@ -300,6 +327,10 @@ describe.concurrent("installing the sandbox", () => {
     const jobs = make(w, { setupLimits: { followMs: 20 } });
     expect((await jobs.check(w.root)).problems).toEqual([{ code: "busy", message: "the sandbox is being installed" }]);
     await until(() => jobs.setup.state().now?.seen === 5);
+    // It holds the sandbox like one that was begun here.
+    expect(await refusal(jobs.start(order(w.root)))).toEqual(["busy"]);
+    expect(await refusal(jobs.setup.signIn("codex"))).toEqual(["busy"]);
+    expect(jobs.setup.state().now).toMatchObject({ kind: "install", seen: 5 });
     await jobs.setup.install();
     expect(w.f.calls().some((c) => c.what === "install")).toBe(false);
     writeFileSync(file, `${readFileSync(file, "utf8")}lk","place":"D:\\\\","seen":9,"seconds":6}\n{"event":"done","seconds":7}\n`);

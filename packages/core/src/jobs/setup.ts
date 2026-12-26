@@ -22,10 +22,8 @@ interface Place {
 export interface SetupHost {
   /** Hold the sandbox while `work` runs; throws when a job has it. */
   alone: (place: Place, work: (proxy: JobProxy) => Promise<void>, hosts: readonly string[]) => Promise<void>;
-  /** Where the installed sandbox is; throws when there is none. */
-  installed: () => Place;
-  /** The same for the program that installs it. */
-  installer: () => Place;
+  /** The sandbox, installed or not; throws when there is no program for it. */
+  place: () => Place;
   /** That program's path, to be shown before Windows asks about it. */
   program: () => string | null;
   /** The record folder of the sandbox. */
@@ -98,13 +96,13 @@ export class SandboxSetup {
   /** Put the sandbox up, go on with an installation that was cut off, or repair it. Answers once it began. */
   install(): Promise<SetupState> {
     if (this.rejoin()) return Promise.resolve(this.state());
-    const place = this.host.installer();
+    const place = this.host.place();
     return this.begin({ kind: "install" }, place, [], () => this.runInstall(place));
   }
 
   /** Sign this AI in inside the sandbox. Answers once it began; the page to open comes with `sandbox.changed`. */
   signIn(cli: JobCli): Promise<SetupState> {
-    const place = this.host.installed();
+    const place = this.host.place();
     return this.begin({ kind: "sign_in", cli }, place, SIGN_IN[cli].hosts, async (proxy) => {
       let calledOff = false;
       this.callOff = () => {
@@ -120,7 +118,7 @@ export class SandboxSetup {
         unlessOff();
         await syncTools(place.sandbox.tools, this.host.tools(), cli);
         unlessOff();
-        const end = await signIn(cli, place.sandbox, proxy.env, (url) => !calledOff && this.set({ ...this.now!, url }), this.host.limits);
+        const end = await signIn(cli, place.sandbox, proxy.env, (url) => !calledOff && this.set({ ...this.now!, url }), this.host.limits, () => calledOff);
         unlessOff();
         return end;
       } catch (e) {
@@ -154,6 +152,8 @@ export class SandboxSetup {
       const run = this.host.alone(
         place,
         async (proxy) => {
+          // Another Studio began an installation in the meantime.
+          if (this.now) throw new Error(this.busy()!);
           began = true;
           this.last = null;
           this.set({ ...now, started_at: new Date().toISOString() });
@@ -243,7 +243,9 @@ export class SandboxSetup {
     if (!file) return false;
     this.last = null;
     this.set({ kind: "install", started_at: new Date(statSync(file, { throwIfNoEntry: false })?.birthtimeMs ?? Date.now()).toISOString() });
-    void this.follow(file).then((end) => this.finish(end));
+    void this.follow(file)
+      .catch((): End => ({ ok: false, reason: "interrupted" })) // its file went while it was read
+      .then((end) => this.finish(end));
     return true;
   }
 

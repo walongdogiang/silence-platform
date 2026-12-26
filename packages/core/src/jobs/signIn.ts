@@ -63,20 +63,24 @@ const LINK_VAR = "SILENCE_SIGN_IN_LINK";
 async function browserStandIn(tools: string): Promise<string> {
   const file = path.join(tools, "sign-in", "open.cmd");
   await mkdir(path.dirname(file), { recursive: true });
+  // Claude puts quotes around the link (2.1.327), so `&` in it is no end of a command. Without them the link would be cut, and
+  // refused by `signInPage`: `no_link`, never a wrong page. (`CMDCMDLINE` has it whole either way, but wrote nothing under Claude.)
   await writeFile(file, `@echo off\r\n>"%${LINK_VAR}%" echo %*\r\n`);
   return file;
 }
-const READ_LINK = 'until IFS= read -r l 2>/dev/null < "$1"; do /usr/bin/sleep 0.2; done; printf "%s\\n" "$l"; /usr/bin/rm -f -- "$1"';
+const READ_LINK = 'until IFS= read -r l 2>/dev/null < "$1"; do /usr/bin/sleep 0.2; done; /usr/bin/rm -f -- "$1"; printf "%s\\n" "$l"';
 
 /**
- * Run the sign-in to its end; `onPage` gets the page once. To call it off, end the processes of the sandbox: this then answers
- * `failed`. A failure of the sandbox itself is thrown.
+ * Run the sign-in to its end; `onPage` gets the page once. To call it off, end the processes of the sandbox and let `stopped`
+ * say so: this then answers `failed`. A failure of the sandbox itself is thrown.
  */
-export async function signIn(cli: JobCli, sandbox: Sandbox, proxyEnv: Record<string, string>, onPage: (url: string) => void, limits: { totalMs?: number; linkMs?: number } = {}): Promise<SignInEnd> {
+export async function signIn(cli: JobCli, sandbox: Sandbox, proxyEnv: Record<string, string>, onPage: (url: string) => void, limits: { totalMs?: number; linkMs?: number } = {}, stopped: () => boolean = () => false): Promise<SignInEnd> {
   const ai = SIGN_IN[cli];
   await ai.before?.(sandbox);
   const link = path.join(sandbox.tmp, `sign-in-${randomBytes(8).toString("hex")}`);
   const env = { ...proxyEnv, ...ai.env, ...(cli === "claude" ? { BROWSER: await browserStandIn(sandbox.tools), [LINK_VAR]: link } : {}) };
+  // Called off while it got ready: there was no process to end then, and none may start now.
+  if (stopped()) return { ok: false, reason: "failed", detail: "called off" };
   const child = sandbox.start([ai.exe(sandbox.tools), ...ai.args], { serve: true, env });
   const reader = cli === "claude" ? sandbox.start([sandbox.bash, "-c", READ_LINK, "link", link.replaceAll("\\", "/")], { serve: true }) : undefined;
 

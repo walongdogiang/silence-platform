@@ -39,7 +39,7 @@ import { type JobPush, planPush, PushError, type PushJob, type PushPlan, pushRes
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
 import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport, STILL_RUNNING } from "./report.js";
 import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts, startPoint } from "./repo.js";
-import { findGitDir, findInstaller, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
+import { findGitDir, findInstaller, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
 import { SandboxSetup, type SetupHost } from "./setup.js";
 import { JobStore, readRecord } from "./store.js";
 import { agyExe, codexExe, findTools, syncTools, type ToolSources } from "./tools.js";
@@ -86,7 +86,7 @@ export interface JobsOptions {
   /** Claude's own settings folder of the real user, for their permission rules. */
   claudeDir?: string;
   /** Tests: a stand-in for the installed sandbox program. There is no setting or variable for this on purpose. */
-  sandbox?: { command: string[]; root: string; gitDir: string; userDir: string; onStart?: (file: string, args: string[], cwd: string) => void };
+  sandbox?: { command: string[]; root: string; gitDir: string; userDir: string; /** Look for the program as in real life: in `root`, else here. */ others?: string[]; onStart?: (file: string, args: string[], cwd: string) => void };
   tools?: ToolSources;
   port?: number;
   queryFn?: QueryFn;
@@ -297,9 +297,8 @@ export class Jobs {
     };
     this.setup = new SandboxSetup({
       alone: (place, work, hosts) => this.alone(place, work, hosts),
-      installed: () => at(this.place()),
-      installer: () => at(this.place(this.installer())),
-      program: () => this.installer(),
+      place: () => at(this.place()),
+      program: () => this.program(),
       userDir: () => (o.off ? "" : (o.sandbox?.userDir ?? sandboxUserDir())),
       tools: () => o.tools ?? findTools(),
       audit: o.audit,
@@ -549,14 +548,13 @@ export class Jobs {
   }
 
   private async wall(place: Place | { problem: JobProblemCode; message: string }): Promise<JobProblem | null> {
-    const can = !this.o.off && this.installer() !== null;
-    if ("problem" in place) return { code: place.problem, message: place.message, ...(place.problem === "sandbox_missing" && can ? { fix: "install" } : {}) };
+    if ("problem" in place) return { code: place.problem, message: place.message };
     const { state, step, problems } = await place.sandbox.status();
     if (state === "ready") return null;
     return {
       code: state === "not_installed" ? "sandbox_missing" : "sandbox_broken",
       message: state === "incomplete" ? `the sandbox installation stopped at "${step}"` : (problems?.join("; ") ?? "the sandbox is not installed"),
-      ...(can ? { fix: state === "not_installed" ? "install" : state === "incomplete" ? "finish" : "repair" } : {}),
+      fix: state === "not_installed" ? "install" : state === "incomplete" ? "finish" : "repair",
     };
   }
 
@@ -623,7 +621,8 @@ export class Jobs {
 
   /** Give a job. Resolves once it runs; what an earlier job left in the sandbox is taken out first. */
   async start(p: StartJob, request?: JobRecord["request"]): Promise<{ id: string }> {
-    if (this.claimed || this.quitting) throw refuse("busy", this.setup.busy() ?? "another away job is running");
+    const setup = this.setup.busy(); // one that was found again claims nothing
+    if (setup || this.claimed || this.quitting) throw refuse("busy", setup ?? "another away job is running");
     if (this.held()) throw refuse("busy", heldBy(this.held()!));
     this.claimed = true;
     this.starting = true;
@@ -698,7 +697,8 @@ export class Jobs {
     if (!asks && answer !== undefined) throw new JobError("not_asked", "this job did not ask anything");
     // On the disk only its mask would stand, and a job that goes on alone at night could not say it again.
     if (answer !== undefined && redact(answer) !== answer) throw new JobError("answer_secret", `this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words: ${redact(answer).slice(0, 500)}`);
-    if (this.claimed || this.quitting) throw refuse("busy", this.setup.busy() ?? "5ilence is busy with an away job: try again in a moment");
+    const setup = this.setup.busy();
+    if (setup || this.claimed || this.quitting) throw refuse("busy", setup ?? "5ilence is busy with an away job: try again in a moment");
     this.claimed = true;
     this.starting = true;
     try {
@@ -950,14 +950,22 @@ export class Jobs {
 
   // ---- the sandbox, one user at a time -----------------------------------------------------
 
-  private installer = (): string | null => (this.o.off ? null : this.o.sandbox ? this.o.sandbox.command[0]! : findInstaller());
+  /**
+   * The sandbox's program: the installed one, else the one that installs it. An installation puts none into `bin`, the first
+   * start of anything in the sandbox does: until then the other one says how the sandbox is, and runs it.
+   */
+  private program(): string | null {
+    const t = this.o.sandbox;
+    if (this.o.off) return null;
+    return t && !t.others ? t.command[0]! : findInstaller(t?.root, t?.others);
+  }
 
-  /** `program`: the one that installs the sandbox, which may not be there yet. */
-  private place(program: string | null = findSandboxExe()): Place | { problem: JobProblemCode; message: string } {
+  private place(): Place | { problem: JobProblemCode; message: string } {
     if (this.o.off) return { problem: "sandbox_missing", message: "away jobs are off in this core" };
     const t = this.o.sandbox;
-    const exe = t ? t.command : [program].filter((x): x is string => x !== null);
-    if (!exe.length) return { problem: "sandbox_missing", message: "the sandbox is not installed" };
+    const program = this.program();
+    if (!program) return { problem: "sandbox_missing", message: "the sandbox is not installed" };
+    const exe = t ? t.command : [program];
     const userDir = t?.userDir ?? sandboxUserDir();
     const gitDir = t?.gitDir ?? findGitDir(userDir);
     if (!gitDir) return { problem: "git_missing", message: "Git for Windows was not found" };
@@ -1038,7 +1046,8 @@ export class Jobs {
 
   /** Something short that needs the sandbox while no job runs. */
   private async alone(place: Place, work: (proxy: JobProxy) => Promise<void>, hosts: readonly string[] = []): Promise<void> {
-    if (this.claimed) throw refuse("busy", this.setup.busy() ?? "an away job is running");
+    const setup = this.setup.busy();
+    if (setup || this.claimed) throw refuse("busy", setup ?? "an away job is running");
     this.claimed = true;
     let proxy: JobProxy;
     try {
