@@ -1,5 +1,5 @@
 # Expected tiers for shell commands (workspace = a temp dir). `code` (optional) must be
-# among the verdict codes. `shell` (optional): which shell runs it (`RiskCtx.shell`). `files` (optional): what the workspace holds (`.gitignore` ignores `.env`). Add a line here whenever a rule changes.
+# among the verdict codes. `grep` instead of `cmd`: the arguments of Claude's search tool. `shell` (optional): which shell runs it (`RiskCtx.shell`). `files` (optional): what the workspace holds (`.gitignore` ignores `.env`). Add a line here whenever a rule changes.
 # tier: auto | logged | ask | block
 
 # --- tier 0: read-only --------------------------------------------------
@@ -941,6 +941,30 @@
 - { cmd: "grep -r KEY .", tier: auto, code: READ_CMD }
 - { cmd: "rg -uu KEY", tier: auto, code: READ_CMD }
 - { cmd: "cp -r . out", tier: logged, code: WRITE_WS }
+
+# --- the same for a folder that is moved, and for Claude's search tool (T-354) ---
+- { cmd: "mv conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "Move-Item conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ, shell: powershell }
+- { cmd: "cmd /c move /Y conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "bash -c 'mv conf out'", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "cd conf && cd .. && mv conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "Rename-Item conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ, shell: powershell }
+- { cmd: "git mv conf out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { cmd: "gci -r | Move-Item -Destination out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ, shell: powershell }
+- { cmd: "mv src out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: logged, code: WRITE_WS }
+- { cmd: "Move-Item src out", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: logged, code: WRITE_WS, shell: powershell }
+- { cmd: "mv src/a.ts conf", files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: logged, code: WRITE_WS }
+- { cmd: "mv conf out", tier: logged, code: WRITE_WS }
+- { grep: {}, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { grep: { path: conf }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { grep: { glob: "*.{ts,json}" }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { grep: { type: json }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { grep: { path: conf, glob: "*" }, files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: ask, code: SECRET_READ }
+- { grep: {}, files: [.git/HEAD, .gitignore, conf/.env, src/a.ts], tier: auto, code: READ_WS }
+- { grep: { path: src }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: auto, code: READ_WS }
+- { grep: { glob: "*.ts" }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: auto, code: READ_WS }
+- { grep: { type: ts }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: auto, code: READ_WS }
+- { grep: { glob: "!*.json" }, files: [.git/HEAD, .gitignore, conf/credentials.json, conf/.env, src/a.ts], tier: auto, code: READ_WS }
 
 # --- where a command writes, in a variable (T-233) ---
 - { cmd: "$d='C:\\x'; Set-Content $d y", tier: ask, code: FS_OUTSIDE_WS }

@@ -305,6 +305,12 @@ function treeOf(st: State, raw: string, how: Partial<TreeRead>): TreeRead[] {
   return dir === null ? [] : [{ ...how, dir, cwd: st.cwd, others }, ...(start === null || start === dir ? [] : [{ ...how, dir: start, cwd: st.start, others: [] }])];
 }
 
+/** Notes that `raw` is moved away: a folder goes with all that is below it (T-354). */
+function moves(st: State, raw: string): void {
+  use(st, "m", raw);
+  st.more?.trees.push(...treeOf(st, raw, { skipsPackages: true }));
+}
+
 /** The current folder, when no folder is named and the line has changed to another one. */
 function useCurrent(st: State, role: Role): void {
   if (st.cwd === null) use(st, role, UNKNOWN);
@@ -508,7 +514,7 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     return null;
   }
   // `ls x | gc`, `$files | Remove-Item`. `cat` and `type` alone read what comes through the pipe, unless that is a listing.
-  if (spec.fed && listed !== undefined && !fed.length && !words.length && !named.length && "rb".includes(spec.words[0]!)) st.more?.trees.push(...st.given);
+  if (spec.fed && listed !== undefined && !fed.length && !words.length && !named.length && "rbm".includes(spec.words[0]!)) st.more?.trees.push(...st.given);
   if (spec.fed && listed !== undefined && !fed.length && !words.length && !named.length) fed = listed ?? (spec.fed === "listing" || typed === "cat" || typed === "type" ? [] : [UNKNOWN]);
   words.unshift(...fed);
 
@@ -516,9 +522,9 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     const from = named[0] ?? words.shift();
     const to = value("newname") ?? words.shift();
     if (from === undefined) return null;
-    use(st, "m", from);
+    moves(st, from);
     // `rename s/a/b/ *.js` and `rename .js .ts *.js` in a POSIX shell: the files come last.
-    if (typed === "rename") for (const w of [to, ...words]) if (w !== undefined) use(st, "m", w);
+    if (typed === "rename") for (const w of [to, ...words]) if (w !== undefined) moves(st, w);
     // The new name is only a name: it stays in the folder, whatever `$x` or `{ … }` makes of it.
     const known = to !== undefined && !DYNAMIC.test(to);
     use(st, "w", `${path.posix.dirname(slash(from))}/${known ? to : "*"}`, known ? { carries: "it" } : { from: null });
@@ -545,7 +551,9 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     for (const v of values) if (!["destination", "t", "target-directory", "path", "literalpath", "pspath"].includes(v.name)) use(st, v.role, v.value);
     // `-Force` and `-Destination` have those letters too, but take no folder along.
     const carries = spec.words === "m" || name === "xcopy" || toks.some((t) => /^-[abdfilnprstuvxzHLPRST]*[rRa][abdfilnprstuvxzHLPRST]*$|^--(?:rec|arc)/.test(t) || /^-r(?:e\w*)?(?::\$true)?$/i.test(t));
-    if (carries && spec.words === "r") for (const p of from) st.more?.trees.push(...treeOf(st, p, { files: values.filter((v) => v.name === "filter").map((v) => ({ glob: v.value, keep: true })) }));
+    // The filter of `Move-Item` is about the folder itself, not about what is in it.
+    if (spec.words === "m") for (const p of from) st.more?.trees.push(...treeOf(st, p, { skipsPackages: true }));
+    else if (carries) for (const p of from) st.more?.trees.push(...treeOf(st, p, { files: values.filter((v) => v.name === "filter").map((v) => ({ glob: v.value, keep: true })) }));
     // `cp -rT e .claude` and `-Container:$false` fill a folder that is there too.
     if (into !== ".") use(st, "w", into, carries ? { carries: toks.some((t) => /^-[abdfilnprsuvxzHLPR]*T|^--no-t/.test(t) || /^-cont\w*:\$false/i.test(t)) ? "it" : "new" } : {});
     // `cp -b -S .local.json x .claude/settings` keeps the old file under another name.
@@ -719,7 +727,7 @@ function git(st: State, toks: string[]): void {
   } else if (sub === "mv") {
     const words = [...before, ...after];
     const into = words.length > 1 ? words.pop()! : undefined;
-    for (const w of words) use(st, "m", w);
+    for (const w of words) moves(st, w);
     if (into !== undefined) {
       use(st, "w", into, { carries: "new" });
       for (const w of words) use(st, "w", `${into}/${baseName(w)}`, { carries: "it", ...namesFrom(st, w) });
