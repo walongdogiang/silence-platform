@@ -63,8 +63,25 @@ describe("home list (T-327.2)", () => {
 
   it("a paused job asks only when its AI asked something (T-355)", () => {
     const paused = (reason?: PhoneJobSummary["reason"]) => job(reason ?? "none", { state: "needs_you", paused: true, reason });
-    const rows = homeRows([], [paused("question"), paused("auth"), paused("quota"), paused("core_stopped"), paused(), job("over", { state: "needs_you", reason: "question" })], null, seen, NOW);
+    const rows = homeRows([], [paused("question"), paused("auth"), paused("quota"), paused("core_stopped"), paused()], null, seen, NOW);
     expect(homeNeeds(rows, null, new Set()).map((n) => [n.row.id, n.row.asks ?? false])).toEqual([["question", true], ["auth", false], ["quota", false], ["core_stopped", false], ["none", false]]);
+  });
+
+  it("a job that is over and needs the user waits, like the ! of Studio, until it was looked at here (T-357)", () => {
+    const store = memory();
+    const jobs = [job("over", { state: "needs_you", reason: "time" }), job("asked", { state: "needs_you", reason: "question", ended_at: at(45) }), job("failed", { state: "failed", ended_at: at(3) }), job("paused", { state: "needs_you", paused: true })];
+    const look = (s: typeof seen) => {
+      const rows = homeRows([], jobs, null, s, NOW);
+      return { rows: rows.map((r) => [r.id, r.dot, r.line.split(" · ")[1]]), needs: homeNeeds(rows, null, new Set()).map((n) => [n.row.id, n.row.asks ?? false]) };
+    };
+    // The question of a job that is over cannot be answered any more: no `?`.
+    expect(look(seen)).toEqual({
+      rows: [["asked", "wait", "Needs you"], ["over", "wait", "Needs you"], ["paused", "wait", "Needs you"], ["failed", "failed", "Failed"]],
+      needs: [["asked", false], ["over", false], ["paused", false]],
+    });
+    let s = markSeen(store, seen, "job:over", NOW);
+    for (const id of ["asked", "paused"]) s = markSeen(store, s, `job:${id}`, NOW);
+    expect(look(s)).toEqual({ rows: [["paused", "wait", "Needs you"], ["failed", "failed", "Failed"], ["asked", "none", "Needs you"], ["over", "none", "Needs you"]], needs: [["paused", false]] });
   });
 
   it("a message that did not go out waits for the user, also in a chat that is not open any more (T-327.6)", () => {

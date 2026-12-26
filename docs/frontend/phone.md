@@ -104,7 +104,7 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sáng: đen), nút phụ xám. Bản mẫu và lý do: `todo/tasks/archive/T-327-phone-redesign/README.md`. Màu ở `styles.css`, icon ở `marks.tsx`.
 
 - **Màu chỉ dùng khi có nghĩa**, và mỗi nghĩa còn có hình hoặc chỗ đứng riêng:
-  - Chấm bên trái dòng: vàng = chờ bạn · xám nhấp nháy = đang chạy · xanh lá = xong, chưa xem · đỏ = lỗi, chưa xem · vòng rỗng = đã dừng, chưa xem · không chấm = đã xem.
+  - Chấm bên trái dòng: vàng = chờ bạn (việc nền đã kết thúc mà cần bạn: tới khi mở xem) · xám nhấp nháy = đang chạy · xanh lá = xong, chưa xem · đỏ = lỗi, chưa xem · vòng rỗng = đã dừng, chưa xem · không chấm = đã xem.
   - Icon PR bên phải: xanh lá = đang mở · xám nét đứt = nháp · tím = đã gộp · đỏ = đã đóng; nhiều PR thì kèm số, icon theo PR còn mở, không có thì PR mới nhất.
   - Trong thẻ: tròn vàng `!` = chờ duyệt hoặc cần bạn xem, bong bóng vàng `?` = AI hỏi, tam giác vàng = nên xem.
 - **Nút khuyến nghị luôn ở đầu, bên trái**, kể cả trong hộp hỏi lại (khác Studio: Cancel trước). Vùng chạm tối thiểu 44px. Thẻ và nút không kéo hết chiều ngang.
@@ -119,9 +119,10 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 
 ## Trang chính (`Home.tsx`, logic `homeState.ts`)
 
-- **Needs you:** mỗi lúc một thẻ; `1/2` để sang thẻ kế. Gồm câu hỏi, thẻ quyền, plan của mọi chat đang mở (kể cả chat chưa mở trên điện thoại) và việc nền đang tạm dừng. Thẻ đang xem không bị đổi khi có thẻ mới.
+- **Needs you:** mỗi lúc một thẻ; `1/2` để sang thẻ kế. Gồm câu hỏi, thẻ quyền, plan của mọi chat đang mở (kể cả chat chưa mở trên điện thoại), việc nền đang tạm dừng, và việc nền đã kết thúc mà cần bạn. Thẻ đang xem không bị đổi khi có thẻ mới.
   - Câu hỏi đơn, một lựa chọn, tối đa 4 phương án: bấm là trả lời; phương án AI khuyên đứng đầu. Còn lại, hoặc bấm **Other…**: mở chat.
   - Việc nền tạm dừng (T-355): dừng để hỏi (`reason: "question"`) thì `?` và "A background job asks you something"; dừng vì lý do khác (hạn mức, mất mạng, hết đăng nhập…) thì `!` và "A background job waits for you". Như `JobStatus` của Studio.
+  - Việc nền đã kết thúc mà cần bạn (`needs_you`, vd. hết 4 giờ; T-357): chấm vàng "Needs you" và thẻ `!`, như Studio; mở xem rồi thì hết chấm, hết thẻ và không còn đứng đầu danh sách. Câu hỏi của việc đã kết thúc không trả lời được nữa nên cũng là `!`.
   - Thẻ quyền: **Allow** / **Deny** ngay trên thẻ, xem **Duyệt lệnh và sửa file** dưới đây. Plan: chỉ xem, nhận ở máy tính.
 - **Chats and jobs:** một danh sách cho chat đang mở trong lõi và tối đa 20 việc nền. Việc chờ hoặc đang chạy đứng trước, rồi theo giờ mới nhất. Chat đang chạy có nút **Stop** ngay trên dòng.
 - **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.
@@ -224,7 +225,7 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 | Mã | Khi nào |
 | --- | --- |
 | `edit` | Lõi không chắc file sẽ thành gì: đoạn cần thay không có trong file, file không phải UTF-8 hay quá 512 KB, đổi tên file, notebook, Claude chỉ xoá chữ ngay trước chỗ xuống dòng (có thể mất cả dấu xuống dòng), agy không gửi nội dung, kiểu xuống dòng của các dòng khác cũng đổi |
-| `folder` | Ngoài thư mục của chat, hoặc đi qua một liên kết; không gửi nội dung |
+| `folder` | Ngoài thư mục của chat, hoặc đi qua một liên kết. Không gửi nội dung, kể cả khi thẻ chỉ duyệt ở máy vì lý do khác (chặn cứng, đếm ngược, Bypass, `edit`; T-361) |
 | `runs` | File tự chạy, khai báo gói cài hay cấu hình build và lệnh kiểm: danh sách của `jobs/watch.ts` (xét từ gốc repo), thêm `.git`, `node_modules`, `conftest.py` |
 | `secret` | Có chỗ bị che, hoặc tên file thuộc loại chứa bí mật (khi đó không gửi nội dung) |
 | `long` | Quá 120 dòng (tính cả 3 dòng xung quanh) hay 8.000 ký tự |
