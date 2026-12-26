@@ -15,6 +15,15 @@ const ctx = (workspace: string, extra: Partial<RiskCtx> = {}): RiskCtx => ({ wor
 const shell = (cmd: string, root: string) => classify("shell", { command: cmd }, ctx(root));
 const repoRoot = new URL("../../../../", import.meta.url);
 
+/** Milliseconds of processor time this process used since: by the clock, a busy machine counts the turns of others too (T-324). */
+function cpuTime(): () => number {
+  const at = process.cpuUsage();
+  return () => {
+    const { user, system } = process.cpuUsage(at);
+    return (user + system) / 1000;
+  };
+}
+
 describe("command parser", () => {
   const toks = (cmd: string) => parse(cmd).segments.map((s) => s.tokens);
 
@@ -549,18 +558,18 @@ describe("wrapper commands (T-239)", () => {
 });
 
 describe("lines nested in lines (T-285)", () => {
-  // Wide limits for a busy machine: together these take about two seconds alone. Nested `start` and many blank lines used to block for 10 s and more.
+  // Together these take about two seconds. Nested `start` and many blank lines used to block for 10 s and more.
   it("reads nested wrappers in bounded time", () => {
     const dir = ws();
     const timed = (cmd: string) => {
-      const at = performance.now();
+      const spent = cpuTime();
       let tier = "refused";
       try {
         tier = shell(cmd, dir).tier;
       } catch {
         // Nested too deep: the caller refuses the call.
       }
-      return { tier, ms: performance.now() - at };
+      return { tier, ms: spent() };
     };
     for (const n of [26, 120]) {
       const r = timed(`${"start ".repeat(n)}x`);
@@ -648,10 +657,10 @@ describe("bun run and python -m start other programs (T-303)", () => {
   });
 
   it("many words that may be the name ask and stay fast", () => {
-    const at = performance.now();
+    const spent = cpuTime();
     expect(shell(`bun run ${"--a b ".repeat(5000)}`, ws()).codes).toContain("UNPARSED");
     expect(shell(`python -m cProfile ${"-m pip install ".repeat(3000)}`, ws()).codes).toContain("PKG_INSTALL");
-    expect(performance.now() - at).toBeLessThan(5000);
+    expect(spent()).toBeLessThan(5000);
   });
 });
 

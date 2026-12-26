@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { firstPrUrl } from "../github/prs.js";
 import { redact } from "../store/redact.js";
 import { findLeaks, isSettings, secretFile, textOf } from "./leaks.js";
-import type { Done, Procs } from "./proc.js";
+import { type Done, exitText, type Procs } from "./proc.js";
 import type { JobRecord, JobResult } from "./types.js";
 import { watchFiles } from "./watch.js";
 
@@ -116,7 +116,7 @@ const out = (r: Done) => r.stdout.toString("utf8");
 export function clean(text: string): string {
   return redact(text.replace(/\/\/[^@/\s]+@/g, "//")).trim().slice(-600);
 }
-const why = (r: Done) => (r.timedOut ? "it took too long" : clean(r.stderr) || `exit ${r.code}`);
+const why = (r: Done) => (r.timedOut ? "it took too long" : clean(r.stderr) || exitText(r.code));
 
 /** `owner/name` when an address leads to github.com over https or ssh. */
 export function githubRepo(url: string): string | null {
@@ -160,7 +160,7 @@ async function api(p: PushJob, method: "GET" | "POST", path: string, body?: unkn
   } catch {
     /* gh's own words then */
   }
-  throw new PushError("github_failed", `GitHub refused: ${said ? clean(said) : why(r)}`);
+  throw new PushError("github_failed", said || r.stderr.trim() ? `GitHub refused: ${said ? clean(said) : why(r)}` : `the GitHub program (gh) failed: ${why(r)}`);
 }
 
 interface There {

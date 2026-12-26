@@ -1,9 +1,10 @@
 // Stands in for `gh` in tests (T-280.6): `gh api` for one repository, kept in a file.
 //   node fakeGh.testkit.mjs <state.json> api --hostname github.com --method GET|POST <path> [--input -]
-// The state: { repo, bare (where its commits are), pulls: [], calls: [], signedOut, offline, fail: { "GET pulls": "HTTP 500", … }, lose: true }.
+// The state: { repo, bare (where its commits are), pulls: [], signedOut, offline, fail: { "GET pulls": "HTTP 500", … }, lose: true }.
+// What it was asked goes to `<state.json>.calls`, a line each: two at once that wrote the state lost each other's (T-324).
 // `lose`: the pull request is made, but the answer does not arrive.
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 const [, , file, api, ...rest] = process.argv;
 const state = JSON.parse(readFileSync(file, "utf8"));
@@ -11,10 +12,13 @@ const at = (name) => rest[rest.indexOf(name) + 1];
 const method = at("--method");
 const path = rest.find((x) => x.startsWith("repos/"));
 const body = rest.includes("--input") ? JSON.parse(readFileSync(0, "utf8")) : undefined;
-state.calls.push({ method, path, ...(body ? { body } : {}), cwd: process.cwd() });
-const save = () => writeFileSync(file, JSON.stringify(state));
+appendFileSync(`${file}.calls`, `${JSON.stringify({ method, path, ...(body ? { body } : {}), cwd: process.cwd() })}\n`);
+/** Whole or not at all: another one may read it right now. */
+const save = () => {
+  writeFileSync(`${file}.new`, JSON.stringify(state));
+  renameSync(`${file}.new`, file);
+};
 const end = (code, out, err) => {
-  save();
   if (out) process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
   if (err) process.stderr.write(err);
   process.exit(code);
@@ -42,8 +46,10 @@ if (state.pulls.some((p) => p.head.ref === body.head)) end(1, { message: "Valida
 const number = state.pulls.length + 7;
 const pull = { number, html_url: `https://github.com/${state.repo.full_name}/pull/${number}`, draft: body.draft, title: body.title, body: body.body, base: { ref: body.base }, head: { ref: body.head, repo: { full_name: state.repo.full_name } } };
 state.pulls.push(pull);
-if (state.lose) {
-  delete state.lose;
+const lost = state.lose;
+delete state.lose;
+save();
+if (lost) {
   end(1, "", "error connecting to api.github.com");
 }
 end(0, pull);

@@ -1,29 +1,27 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { firstRows, parseGitPatch, type GitPatch } from "./gitPatch";
 
 let repo = "";
-const git = (...args: string[]) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.hooksPath=none", "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (args: string[], input: string | Buffer = "") => execFileSync("git", args, { cwd: repo, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"] });
 beforeAll(() => {
   repo = mkdtempSync(path.join(os.tmpdir(), "git-patch-"));
-  git("init", "-q");
+  git(["init", "-q"]);
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true, maxRetries: 5 }));
 
-/** What git prints for `f` going from `before` to `after` (`null`: not there). */
+/** What git prints for `f` going from `before` to `after` (`null`: not there). Two processes in all: nine of them took over 5 s on a busy PC (T-324). */
 function patch(before: string | Buffer | null, after: string | Buffer | null, mode = ["100644", "100644"]): string {
-  const tree = (content: string | Buffer | null, m: string) => {
-    git("read-tree", "--empty");
-    if (content !== null) {
-      writeFileSync(path.join(repo, "blob"), content);
-      git("update-index", "--add", "--cacheinfo", `${m},${git("hash-object", "-w", "--no-filters", "blob").trim()},f.txt`);
-    }
-    return git("write-tree").trim();
+  const commit = (name: string, content: string | Buffer | null, m: string) => {
+    const data = Buffer.from(content ?? "");
+    const file = content === null ? [] : [Buffer.from(`M ${m} inline f.txt\ndata ${data.length}\n`), data, Buffer.from("\n")];
+    return [Buffer.from(`reset refs/heads/${name}\ncommit refs/heads/${name}\ncommitter t <t@example.invalid> 0 +0000\ndata 0\n`), ...file];
   };
-  return git("diff-tree", "-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", tree(before, mode[0]!), tree(after, mode[1]!));
+  git(["fast-import", "--quiet", "--force"], Buffer.concat([...commit("before", before, mode[0]!), ...commit("after", after, mode[1]!)]));
+  return git(["diff-tree", "-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "before", "after"]);
 }
 
 /** The new file, from the old one and what the parser read. */

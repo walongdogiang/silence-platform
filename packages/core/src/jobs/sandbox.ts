@@ -3,7 +3,7 @@
 import type { ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { collect, type CollectOptions, type Done, type Procs } from "./proc.js";
+import { collect, type CollectOptions, type Done, exitText, type Procs } from "./proc.js";
 
 /** Exit codes of `run` (native/sandbox/src/spec.rs). */
 export const WALL_FAILED = 23526;
@@ -133,7 +133,7 @@ export class Sandbox {
 
   private async maintenance(what: "stop" | "clean", timeoutMs: number): Promise<void> {
     const r = await collect(this.procs.sandbox([what]), { timeoutMs, input: Buffer.alloc(0) });
-    if (r.code !== 0) throw new SandboxError("sandbox", [`${what}: ${(r.timedOut ? "no answer in time" : r.stderr.trim() || r.stdout.toString("utf8").trim() || `exit ${r.code}`).slice(0, 600)}`]);
+    if (r.code !== 0) throw new SandboxError("sandbox", [`${what}: ${(r.timedOut ? "no answer in time" : r.stderr.trim() || r.stdout.toString("utf8").trim() || exitText(r.code)).slice(0, 600)}`]);
   }
 
   /** Start a command behind the wall. */

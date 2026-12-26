@@ -22,7 +22,11 @@ export interface CollectOptions {
   maxBytes?: number;
 }
 
+/** How a program ended that gave no reason. The numbers from 0xC0000000 on are not its own: Windows stopped it, or could not start it (0xC0000142). */
+export const exitText = (code: number | null): string => (code === null ? "it was ended" : code >= 0xc0000000 ? `Windows stopped it or could not start it (0x${code.toString(16).toUpperCase()})` : `exit ${code}`);
+
 const STDERR_TAIL = 16 * 1024;
+const READ_MS = 5000;
 
 /** Wait for a process, with a time limit. Never rejects. */
 export function collect(child: ChildProcess, o: CollectOptions): Promise<Done> {
@@ -38,10 +42,17 @@ export function collect(child: ChildProcess, o: CollectOptions): Promise<Done> {
       child.stdin?.destroy();
       resolve({ code: timedOut || tooBig ? null : code, stdout: Buffer.concat(out), stderr, timedOut, tooBig });
     };
-    const timer = setTimeout(() => {
+    const tooLate = () => {
       timedOut = true;
       child.kill();
-    }, o.timeoutMs);
+    };
+    // After a time in which this process could do nothing, the timer comes first, before the news that the program ended
+    // long ago: look at that news, and give what it wrote a moment to arrive.
+    let timer = setTimeout(() => setImmediate(() => {
+      if (settled) return;
+      if (child.exitCode === null && child.signalCode === null) tooLate();
+      else timer = setTimeout(tooLate, READ_MS);
+    }), o.timeoutMs);
     child.stdout?.on("data", (d: Buffer) => {
       if (tooBig) return;
       size += d.length;

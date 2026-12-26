@@ -5,7 +5,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { readChanges, type ChangedFile as FileChange } from "../git/changes.js";
-import type { Done, Procs } from "./proc.js";
+import { type Done, exitText, type Procs } from "./proc.js";
 import type { Sandbox } from "./sandbox.js";
 import type { JobStartPoint } from "./types.js";
 
@@ -51,7 +51,7 @@ export function jobRef(id: string): string {
   return `refs/silence/jobs/${id}`;
 }
 
-const why = (r: Done) => (r.timedOut ? "it took too long" : r.tooBig ? "too much output" : r.stderr.trim().slice(-600) || `exit ${r.code}`);
+const why = (r: Done) => (r.timedOut ? "it took too long" : r.tooBig ? "too much output" : r.stderr.trim().slice(-600) || exitText(r.code));
 const text = (r: Done) => r.stdout.toString("utf8").trim();
 
 /** Look at the user's repository; throws `RepoError` when a job cannot start from it. Only reads. */
