@@ -4,17 +4,16 @@ import { effortOptions } from "../../effort";
 import { useT, type T } from "../../i18n";
 import { CRITERION_MAX, GOAL_MAX, JOB_CLIS, jobAi, MAX_CRITERIA } from "../../jobs";
 import { latestOnly } from "../../latestOnly";
-import type { JobCheckResult, JobCli, ModelInfo } from "../../types";
+import type { JobCheckResult, JobCli, JobProblem, ModelInfo } from "../../types";
+import type { ConfirmRequest } from "../ConfirmDialog";
+import { SandboxFix, SandboxProgress, sentence } from "./SandboxSetup";
 import { EMPTY_DRAFT, errorText, type JobDraft, type JobsState } from "./useJobs";
 
-/** The core's sentence as one, plus what to do where it does not say it. */
-function problemText(p: { code: string; message: string }, cli: JobCli, t: T): string {
-  const s = `${p.message.charAt(0).toUpperCase()}${p.message.slice(1)}`;
-  return `${/[.!?)]$/.test(s) ? s : `${s}.`}${p.code === "sandbox_missing" || p.code === "ai_signed_out" ? ` ${t(`jobs.fix.${p.code}`, { cli })}` : ""}`;
-}
+/** The core's sentence as one, plus what to do where neither it nor a button says it. */
+const problemText = (p: JobProblem, t: T): string => `${sentence(p.message)}${p.code === "sandbox_missing" ? ` ${t(p.fix ? "sandbox.once" : "sandbox.noProgram")}` : ""}`;
 
 /** Can a job with this AI start in this folder: asked when the form opens, when the window comes back, and again while another job ends. */
-function useCheck(workspace: string, cli: JobCli, refused: boolean) {
+function useCheck(workspace: string, cli: JobCli, refused: boolean, setup: boolean) {
   const [state, setState] = useState<{ res?: JobCheckResult; error?: string }>({});
   const gate = useRef(latestOnly());
   const ask = useCallback(() => {
@@ -37,6 +36,15 @@ function useCheck(workspace: string, cli: JobCli, refused: boolean) {
   useEffect(() => {
     if (refused) ask();
   }, [refused, ask]);
+  // The sandbox was seen to: what was wrong before is not to be read meanwhile.
+  const was = useRef(setup);
+  useEffect(() => {
+    if (was.current && !setup) {
+      setState({});
+      ask();
+    }
+    was.current = setup;
+  }, [setup, ask]);
   const waiting = state.res?.problems.some((p) => p.code === "busy") ?? false;
   useEffect(() => {
     if (!waiting) return;
@@ -46,7 +54,7 @@ function useCheck(workspace: string, cli: JobCli, refused: boolean) {
   return { ...state, ask };
 }
 
-export function JobForm(props: { workspace: string; wsName: string; state: JobsState; models: Partial<Record<JobCli, ModelInfo[]>>; onModels: (cli: JobCli) => void; onOpenWorkspace: () => void }) {
+export function JobForm(props: { workspace: string; wsName: string; state: JobsState; models: Partial<Record<JobCli, ModelInfo[]>>; onModels: (cli: JobCli) => void; confirm: (r: ConfirmRequest) => Promise<boolean>; onOpenWorkspace: () => void }) {
   const t = useT();
   const { workspace } = props;
   if (!workspace)
@@ -62,14 +70,15 @@ export function JobForm(props: { workspace: string; wsName: string; state: JobsS
   return <Form key={workspace} {...props} />;
 }
 
-function Form(props: { workspace: string; wsName: string; state: JobsState; models: Partial<Record<JobCli, ModelInfo[]>>; onModels: (cli: JobCli) => void }) {
+function Form(props: { workspace: string; wsName: string; state: JobsState; models: Partial<Record<JobCli, ModelInfo[]>>; onModels: (cli: JobCli) => void; confirm: (r: ConfirmRequest) => Promise<boolean> }) {
   const t = useT();
   const { workspace, state } = props;
   const d = state.drafts[workspace] ?? EMPTY_DRAFT;
   const set = (more: Partial<JobDraft>) => state.setDraft(workspace, { ...d, ...more });
   const mine = state.start?.workspace === workspace ? state.start : null;
   const busy = state.start?.busy ?? false;
-  const { res, error, ask } = useCheck(workspace, d.cli, Boolean(mine?.error));
+  const { sandbox } = state;
+  const { res, error, ask } = useCheck(workspace, d.cli, Boolean(mine?.error), sandbox.now !== null);
   const list = useRef<HTMLOListElement>(null);
   const { onModels } = props;
   useEffect(() => onModels(d.cli), [d.cli]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -110,7 +119,9 @@ function Form(props: { workspace: string; wsName: string; state: JobsState; mode
         </label>
       </div>
       <div className="job-ready" aria-live="polite">
-        {error ? (
+        {sandbox.now ? (
+          <SandboxProgress key={sandbox.now.started_at} now={sandbox.now} sandbox={sandbox} />
+        ) : error ? (
           <p className="job-note bad">
             <CircleAlert size={14} aria-hidden />
             <span>
@@ -139,7 +150,10 @@ function Form(props: { workspace: string; wsName: string; state: JobsState; mode
                   <strong>{t("jobs.form.notReady")}</strong>
                   <ul>
                     {res.problems.map((p, i) => (
-                      <li key={i}>{problemText(p, d.cli, t)}</li>
+                      <li key={i}>
+                        {problemText(p, t)}
+                        <SandboxFix problem={p} cli={d.cli} sandbox={sandbox} confirm={props.confirm} />
+                      </li>
                     ))}
                   </ul>
                   {res.job && state.jobs?.some((j) => j.id === res.job) ? (

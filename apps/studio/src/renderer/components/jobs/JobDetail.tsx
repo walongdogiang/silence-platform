@@ -10,6 +10,7 @@ import { JobBranchDialog } from "./JobBranchDialog";
 import { JobDiff } from "./JobDiff";
 import { JobPushDialog } from "./JobPushDialog";
 import { JobStatus, Said } from "./parts";
+import { SandboxFix, SandboxProgress, SandboxTrouble, useSandboxProblem } from "./SandboxSetup";
 import { errorText, type JobsState, useJob } from "./useJobs";
 
 const RECENT = 6;
@@ -96,6 +97,12 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
     state.select("new");
   };
 
+  const { sandbox } = state;
+  const cli = s.cli ?? "claude";
+  const signedOut = s.paused === true && s.reason === "auth";
+  /** Signed in again since the job stopped for it. */
+  const signedIn = signedOut && sandbox.last?.kind === "sign_in" && sandbox.last.ok && sandbox.last.cli === cli && Date.parse(sandbox.last.at) > Date.parse(s.ended_at ?? s.created_at);
+  const trouble = useSandboxProblem(s.paused === true && (s.reason === "wall" || s.reason === "sandbox" || failed !== ""), sandbox);
   const job = data?.job;
   const here = samePath(s.root, props.workspace);
   const asks = s.paused === true && s.reason === "question";
@@ -147,7 +154,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
                 </button>
               ) : null}
               {s.paused && !asks ? (
-                <button type="button" className="btn-solid" disabled={s.rescuing || resuming || stopping} onClick={() => void resume()}>
+                <button type="button" className={signedOut && !signedIn ? "btn-light" : "btn-solid"} disabled={s.rescuing || resuming || stopping || sandbox.now !== null} onClick={() => void resume()}>
                   {t(resuming ? "jobs.resume.doing" : "jobs.resume")}
                 </button>
               ) : null}
@@ -201,11 +208,14 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
         <div className="job-note warn">
           <Package size={14} aria-hidden />
           <div>
-            <strong>{jobHeadline(s, t)}</strong>
+            <strong>{signedIn ? t("sandbox.signIn.done", { ai: jobAi(s) }) : jobHeadline(s, t)}</strong>
             <p>{t(asks ? "jobs.paused.bodyQuestion" : "jobs.paused.body")}</p>
+            {signedOut && !signedIn && !sandbox.now && !trouble ? <SandboxFix problem={{ fix: "sign_in" }} cli={cli} sandbox={sandbox} confirm={confirm} /> : null}
           </div>
         </div>
       ) : null}
+      {s.paused && sandbox.now ? <SandboxProgress key={sandbox.now.started_at} now={sandbox.now} sandbox={sandbox} /> : null}
+      {trouble ? <SandboxTrouble problem={trouble} cli={cli} sandbox={sandbox} confirm={confirm} /> : null}
       {s.in_sandbox && !running && !s.paused ? (
         <div className="job-note warn">
           <Package size={14} aria-hidden />

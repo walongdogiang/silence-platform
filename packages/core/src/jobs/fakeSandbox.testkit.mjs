@@ -1,7 +1,8 @@
 // Stands in for `silence-sandbox.exe` in tests (T-280.3): same commands and exit codes, no wall. Runs commands as the
 // current user inside `<root>`, so only tests may use it.
-//   node fakeSandbox.testkit.mjs --root <dir> <status|stop|clean|run …>
-// `<root>/behave.json` changes it: { status, stop: {code, times}, clean: {code}, run: {code, times, match, skip}, answer: {match, text} };
+//   node fakeSandbox.testkit.mjs --root <dir> <status|stop|clean|install|run …>
+// `<root>/behave.json` changes it: { status, stop: {code, times}, clean: {code}, run: {code, times, match, skip}, answer: {match, text},
+// install: {events, until, code, stderr, ready} }; `<root>/signed-out` = Claude says it is not signed in;
 // `<root>/calls.jsonl` is its log, `<root>/pids` has one file for each command that runs.
 //
 // The real one holds its commands in a job object: all of them end with it, whoever ends it. Here a second process, the keeper,
@@ -57,6 +58,16 @@ if (what === "clean") {
   for (const d of ["home", "tmp"]) for (const f of readdirSync(dir(d))) rmSync(path.join(dir(d), f), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   console.log("{}");
   process.exit(0);
+}
+if (what === "install") {
+  log({ what, args: rest });
+  const i = behave.install ?? { events: [{ event: "step", step: "account" }, { event: "done", seconds: 1 }], ready: true };
+  for (const e of i.events ?? []) console.log(JSON.stringify(e));
+  // It works on until the test says so.
+  while (i.until && !existsSync(dir(i.until))) await new Promise((r) => setTimeout(r, 25));
+  if (i.stderr) console.error(i.stderr);
+  if (i.ready) writeFileSync(behaveFile, JSON.stringify({ ...behave, status: undefined }));
+  process.exit(i.code ?? 0);
 }
 if (what === "keep") await keep(rest[0]);
 else run();
@@ -128,6 +139,11 @@ function run() {
     writeFileSync(behaveFile, JSON.stringify({ ...behave, run: { ...broken, times: (broken.times ?? 1e9) - 1 } }));
     console.error(broken.code === 23526 ? "silence-sandbox: wall: drive E:\\ cannot be closed (no access lists on it): unplug it" : "silence-sandbox: CreateProcessWithLogonW failed");
     process.exit(broken.code);
+  }
+  if (/\bclaude\.exe$/i.test(command[0]) && command[1] === "auth" && command[2] === "status") {
+    const loggedIn = !existsSync(dir("signed-out"));
+    console.log(JSON.stringify({ loggedIn }));
+    process.exit(loggedIn ? 0 : 1);
   }
   if (behave.answer && command.join(" ").includes(behave.answer.match)) {
     console.log(behave.answer.text);

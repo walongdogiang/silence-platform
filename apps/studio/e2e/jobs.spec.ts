@@ -74,7 +74,7 @@ async function fake({ app, win }: Studio, start: Partial<Fake> = {}) {
     const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers.get("silence-rpc")!;
     ipcMain.removeHandler("silence-rpc");
     ipcMain.handle("silence-rpc", async (e, method: string, params: Record<string, unknown> = {}) => {
-      if (!method.startsWith("job.")) return real(e, method, params);
+      if (!/^(job|sandbox)\./.test(method)) return real(e, method, params);
       g.jobsFake.calls.push({ method, params });
       for (;;) {
         const f = g.jobsFake;
@@ -197,17 +197,18 @@ test("give a job to Codex: checked for that AI, and all sentences name it (T-280
   await page.getByLabel("Criterion 1").fill("pnpm test passes");
   await page.getByRole("combobox", { name: "Effort" }).selectOption("high");
 
-  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Codex is not signed in inside the sandbox, which has a sign-in of its own" }], uncommitted: 0, checks: "user" } });
+  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Codex is not signed in inside the sandbox, which has a sign-in of its own", fix: "sign_in" }], uncommitted: 0, checks: "user" } });
   await ai.selectOption("Codex");
-  await expect(page.getByText("Codex is not signed in inside the sandbox, which has a sign-in of its own. Sign in there once:")).toBeVisible();
+  await expect(page.getByText("Codex is not signed in inside the sandbox, which has a sign-in of its own.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in to Codex…" })).toBeVisible();
   const start = page.getByRole("button", { name: "Start job" });
   await expect(start).toBeDisabled();
   await shot("codex-signed-out");
   expect((await f.calls("job.check")).at(-1)).toEqual({ workspace: repo, cli: "codex" });
-  // The same for agy, with its own command to sign in.
-  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Antigravity is not signed in inside the sandbox, which has a sign-in of its own" }], uncommitted: 0, checks: "user" } });
+  // The same for agy, with a button of its own.
+  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Antigravity is not signed in inside the sandbox, which has a sign-in of its own", fix: "sign_in" }], uncommitted: 0, checks: "user" } });
   await ai.selectOption("Antigravity");
-  await expect(page.getByText(/Antigravity is not signed in.*cli\.mjs agy login/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in to Antigravity…" })).toBeVisible();
   expect((await f.calls("job.check")).at(-1)).toEqual({ workspace: repo, cli: "agy" });
   await shot("agy-signed-out");
   await ai.selectOption("Codex");
@@ -794,11 +795,114 @@ test("light, narrow, and without the core", async ({ studio }, info) => {
   await expect(page).toBeHidden();
 });
 
+test("the sandbox from the page: install it, sign an AI in, and go on with a job that stood still for that (T-286)", async ({ studio }, info) => {
+  const { win, app } = studio;
+  const shot = camera(win, info);
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { opened: unknown[] };
+    g.opened = [];
+    ipcMain.removeHandler("silence-open-external");
+    ipcMain.handle("silence-open-external", (_e, url: unknown) => (g.opened.push(url), true));
+  });
+  const opened = () => app.evaluate(() => (globalThis as unknown as { opened: unknown[] }).opened);
+  const program = "C:\\ProgramData\\silence-sbx\\bin\\silence-sandbox-1-2.exe";
+  const f = await fake(studio, { check: { ready: false, problems: [{ code: "sandbox_missing", message: "the sandbox is not installed", fix: "install" }], uncommitted: 0, checks: "user" } });
+  const tell = (now: Json | null, last: Json | null = null) => f.send({ sandbox_changed: { now, last, program } });
+  await tell(null);
+  await f.open();
+  const { page } = f;
+  const dialog = win.getByRole("alertdialog");
+
+  // Nothing before the user has read what it does and said yes.
+  await page.getByRole("button", { name: "Install sandbox…" }).click();
+  for (const text of ["asks once for administrator rights", "hidden Windows account, silence-sbx", "about 20 minutes for a million files", program]) await expect(dialog).toContainText(text);
+  await shot("sandbox-install-question");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(await f.calls("sandbox.install")).toEqual([]);
+  const now = { kind: "install", started_at: new Date().toISOString() };
+  await f.set({ answers: { "sandbox.install": { now, last: null, program } } });
+  await page.getByRole("button", { name: "Install sandbox…" }).click();
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await expect(page.getByText("Waiting for your answer to Windows")).toBeVisible();
+  await shot("sandbox-windows-asks");
+
+  // No to Windows: said, and the button is there again.
+  await tell(null, { kind: "install", ok: false, reason: "refused", at: AT });
+  await expect(page.getByRole("alert")).toContainText("choose Yes in the Windows prompt");
+  await shot("sandbox-refused");
+  await page.getByRole("button", { name: "Install sandbox…" }).click();
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await tell({ ...now, step: "drives", place: "D:\\", seen: 951_000 });
+  await expect(page.getByText("D:\\: 951,000 files so far")).toBeVisible();
+  await shot("sandbox-installing");
+  // Cut off.
+  await f.set({ check: { ready: false, problems: [{ code: "sandbox_broken", message: 'the sandbox installation stopped at "drives"', fix: "finish" }], uncommitted: 0, checks: "user" } });
+  await tell(null, { kind: "install", ok: false, reason: "interrupted", at: AT });
+  await expect(page.getByRole("button", { name: "Finish installing…" })).toBeVisible();
+  await shot("sandbox-cut-off");
+
+  // Installed; Codex is not signed in there. Its page opens once, by itself.
+  await f.set({ check: { ready: false, problems: [{ code: "ai_signed_out", message: "Codex is not signed in inside the sandbox, which has a sign-in of its own", fix: "sign_in" }], uncommitted: 0, checks: "user" } });
+  await tell(null, { kind: "install", ok: true, at: AT });
+  await page.getByRole("combobox", { name: "AI" }).selectOption("Codex");
+  const signing = { kind: "sign_in", cli: "codex", started_at: new Date().toISOString() };
+  const url = "https://auth.openai.com/oauth/authorize?state=abc";
+  await f.set({ answers: { "sandbox.sign_in": { now: signing, last: null, program }, "sandbox.cancel": { cancelled: true } } });
+  await page.getByRole("button", { name: "Sign in to Codex…" }).click();
+  await expect(page.getByText("Starting the sign-in to Codex")).toBeVisible();
+  expect(await f.calls("sandbox.sign_in")).toEqual([{ cli: "codex" }]);
+  await tell({ ...signing, url });
+  await expect(page.getByText("Sign in to Codex in your browser")).toBeVisible();
+  await tell({ ...signing, url });
+  expect(await opened()).toEqual([url]);
+  await shot("sandbox-sign-in");
+  await page.getByRole("button", { name: "Open the page" }).click();
+  await expect.poll(opened).toEqual([url, url]);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => f.calls("sandbox.cancel")).toHaveLength(1);
+  await tell(null, { kind: "sign_in", cli: "codex", ok: false, reason: "cancelled", at: AT });
+  await expect(page.getByRole("button", { name: "Sign in to Codex…" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await f.set({ check: READY });
+  await tell(null, { kind: "sign_in", cli: "codex", ok: true, at: AT });
+  // A sign-in this window did not begin opens nothing.
+  await tell({ ...signing, url });
+  await tell(null, { kind: "sign_in", cli: "codex", ok: true, at: AT });
+  await expect(page.getByText("Ready. The job starts from the last commit.")).toBeVisible();
+  expect(await opened()).toHaveLength(2);
+
+  // A job that stood still because its AI was signed out.
+  const detail = page.getByRole("article");
+  await f.jobs(job("j1", { state: "needs_you", reason: "auth", paused: true, in_sandbox: true, step: "collecting" }));
+  await page.getByRole("button", { name: "Add CSV export" }).click();
+  await expect(detail.getByText("Claude is not signed in inside the sandbox any more.")).toBeVisible();
+  await shot("sandbox-job-signed-out");
+  await f.set({ answers: { "sandbox.sign_in": { now: { ...signing, cli: "claude" }, last: null, program }, "job.resume": { ok: true } } });
+  await detail.getByRole("button", { name: "Sign in to Claude…" }).click();
+  await expect(detail.getByText("Starting the sign-in to Claude")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await tell(null, { kind: "sign_in", cli: "claude", ok: true, at: new Date().toISOString() });
+  await expect(detail.getByText("Claude is signed in again. Continue goes on with the job.")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Sign in to Claude…" })).toHaveCount(0);
+  await shot("sandbox-job-signed-in");
+  await detail.getByRole("button", { name: "Continue" }).click();
+  await expect.poll(() => f.calls("job.resume")).toEqual([{ id: "j1" }]);
+
+  // One that cannot go on because of the sandbox itself.
+  await f.set({ answers: { "sandbox.check": { problem: { code: "sandbox_broken", message: "drive E:\\ is open", fix: "repair" } } } });
+  await f.jobs(job("j2", { state: "needs_you", reason: "wall", detail: "drive E:\\ is open", paused: true, in_sandbox: true, step: "collecting" }));
+  await page.getByRole("button", { name: "Add CSV export" }).click();
+  await detail.getByRole("button", { name: "Repair sandbox…" }).click();
+  await expect(dialog).toContainText("Repair the sandbox?");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await shot("sandbox-job-repair");
+});
+
 test("the real core of a test Studio: no folder yet, then jobs are off", async ({ studio }, info) => {
   const { win, env } = studio;
   // Nothing is faked here: the calls go through main to the core, which refuses jobs outside the user's own Studio.
   await win.getByRole("button", { name: "Away jobs" }).click();
-  await expect(win.getByRole("region", { name: "Away jobs" }).getByText("Away jobs are off in this core. The sandbox is installed once per PC")).toBeVisible();
+  await expect(win.getByRole("region", { name: "Away jobs" }).getByText("Away jobs are off in this core.")).toBeVisible();
   await expect(win.getByRole("button", { name: "Start job" })).toBeDisabled();
 
   const other = await electron.launch({ args: [studioDir, `--user-data-dir=${info.outputPath("profile")}`], env: { ...env, SILENCE_CORE_DATA: info.outputPath("data") } });

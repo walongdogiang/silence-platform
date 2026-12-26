@@ -31,7 +31,7 @@ import { decideAway } from "./awayPolicy.js";
 import { awayVerify, REPO_VERIFY_FILE, runAwayChecks, VerifyBroken } from "./checks.js";
 import { AGY_HOSTS, AGY_TOOLS, agySignedIn, type AwayAgyOptions, openAgy } from "./agy.js";
 import { AI_NAME, type AwayAi, type AwayAiOptions, isConversation, type JobCli, NoConversation } from "./ai.js";
-import { CLAUDE_HOSTS, openClaude } from "./claude.js";
+import { CLAUDE_HOSTS, claudeExe, claudeSignedIn, openClaude } from "./claude.js";
 import { type AwayCodexOptions, CODEX_HOSTS, codexSignedIn, openCodex } from "./codex.js";
 import { PackageStore } from "./packageStore.js";
 import { Procs } from "./proc.js";
@@ -39,10 +39,11 @@ import { type JobPush, planPush, PushError, type PushJob, type PushPlan, pushRes
 import { startProxy, type JobProxy, type ProxyEvent } from "./proxy.js";
 import { type Again, assignment, AWAY_SYSTEM, backAgain, fixChecks, goOn, NO_REPORT, notDeliverable, NOTHING_CHANGED, parseReport, STILL_RUNNING } from "./report.js";
 import { branchExists, changedIn, type Checkpoint, createBranch, dropResult, fileAt, fileDiff, inspect, JobRepo, jobRef, RepoError, type RepoFacts, startPoint } from "./repo.js";
-import { findGitDir, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
+import { findGitDir, findInstaller, findSandboxExe, Sandbox, SandboxError, sandboxRoot, sandboxUserDir } from "./sandbox.js";
+import { SandboxSetup, type SetupHost } from "./setup.js";
 import { JobStore, readRecord } from "./store.js";
 import { agyExe, codexExe, findTools, syncTools, type ToolSources } from "./tools.js";
-import type { JobAnswer, JobCheck, JobEvent, JobProblemCode, JobReason, JobRecord, JobStartPoint, JobState, JobStep, JobSummary, JobWait } from "./types.js";
+import type { JobAnswer, JobCheck, JobEvent, JobProblem, JobProblemCode, JobReason, JobRecord, JobStartPoint, JobState, JobStep, JobSummary, JobWait } from "./types.js";
 import { watchFiles, type WatchFile } from "./watch.js";
 
 /** Turns the AI may ask for with "continue". */
@@ -103,6 +104,8 @@ export interface JobsOptions {
   onEnd?: (state: Exclude<JobState, "running">) => void;
   /** Tests: a stand-in for `gh`, and what counts as a repository on GitHub. */
   github?: { gh: string[]; repoOf: (url: string) => string | null; limits?: PushJob["limits"] };
+  /** Tests: how long a sign-in in the sandbox may take, and how an installation is followed. */
+  setupLimits?: SetupHost["limits"];
   /** This core may not touch the installed sandbox (a test or fake-AI core). */
   off?: boolean;
 }
@@ -283,9 +286,25 @@ export class Jobs {
   private cancelSweep?: () => void;
   /** An AI is being asked for in the sandbox, whether it is signed in: one answer for all who ask meanwhile. */
   private readonly asking = new Map<JobCli, Promise<JobCheck["problems"]>>();
+  /** Installing the sandbox and signing AIs in there, for the user (T-286). */
+  readonly setup: SandboxSetup;
 
   constructor(private readonly o: JobsOptions) {
     this.clock = o.clock ?? REAL_CLOCK;
+    const at = (p: Place | { problem: JobProblemCode; message: string }): Place => {
+      if ("problem" in p) throw refuse(p.problem, p.message);
+      return p;
+    };
+    this.setup = new SandboxSetup({
+      alone: (place, work, hosts) => this.alone(place, work, hosts),
+      installed: () => at(this.place()),
+      installer: () => at(this.place(this.installer())),
+      program: () => this.installer(),
+      userDir: () => (o.off ? "" : (o.sandbox?.userDir ?? sandboxUserDir())),
+      tools: () => o.tools ?? findTools(),
+      audit: o.audit,
+      ...(o.setupLimits ? { limits: o.setupLimits } : {}),
+    });
     this.store = new JobStore(o.dataDir);
     this.packages = new PackageStore(path.join(o.dataDir, "packages"));
     for (const r of this.store.load()) {
@@ -472,6 +491,11 @@ export class Jobs {
     const problems: JobCheck["problems"] = [];
     const add = (code: JobProblemCode, message: string) => problems.push({ code, message });
     const out: JobCheck = { ready: false, problems, uncommitted: 0, checks: "none" };
+    const setup = this.o.off ? null : this.setup.busy();
+    if (setup) {
+      add("busy", setup);
+      return out;
+    }
     if (this.claimed) {
       add("busy", this.run || !this.rescuing.size ? "another away job is running" : "5ilence is taking the files of an earlier job out of the sandbox");
       if (this.run) out.job = this.run.rec.id;
@@ -487,15 +511,13 @@ export class Jobs {
       }
     }
     const place = this.place();
+    const wall = await this.wall(place);
     if ("problem" in place) {
-      add(place.problem, place.message);
+      problems.push(wall!);
       return out;
     }
     if (!this.o.sandbox && !existsSync(path.join(process.env.ProgramFiles ?? "C:\\Program Files", "nodejs", "node.exe"))) add("node_missing", "Node.js is not in Program Files, where the sandbox can read it");
-    const status = await place.sandbox.status();
-    if (status.state !== "ready") {
-      add(status.state === "not_installed" ? "sandbox_missing" : "sandbox_broken", status.state === "incomplete" ? `the sandbox installation stopped at "${status.step}"` : (status.problems?.join("; ") ?? "the sandbox is not installed"));
-    }
+    if (wall) problems.push(wall);
     try {
       const facts = await inspect(place.procs, workspace);
       Object.assign(out, { root: facts.root, base: facts.base, uncommitted: facts.uncommitted, git_dir: facts.gitDir });
@@ -511,7 +533,8 @@ export class Jobs {
       else throw e;
     }
     // Last, and only while nothing else is wrong: it starts a program in the sandbox, which no job may be using.
-    if (cli !== "claude" && !problems.some((p) => p.code !== "busy") && (mine || !this.claimed)) {
+    // Claude is asked for the form only (T-286): an order goes on as it always did, and pauses (`auth`) when it is signed out.
+    if (!problems.some((p) => p.code !== "busy") && (mine ? cli !== "claude" : !this.claimed)) {
       const asked = this.asking.get(cli) ?? this.aiProblems(place, cli).finally(() => this.asking.delete(cli));
       this.asking.set(cli, asked);
       problems.push(...(await asked));
@@ -520,16 +543,37 @@ export class Jobs {
     return out;
   }
 
-  /** Why this AI could not work in the sandbox. A job of Claude finds that out only when it runs, and pauses (`auth`). */
-  private async aiProblems(place: Place, cli: "codex" | "agy"): Promise<JobCheck["problems"]> {
+  /** What is wrong with the sandbox itself, for Studio's page of a paused job; `null`: nothing, or it is being seen to. */
+  async sandboxProblem(): Promise<JobProblem | null> {
+    return this.o.off || this.setup.busy() ? null : this.wall(this.place());
+  }
+
+  private async wall(place: Place | { problem: JobProblemCode; message: string }): Promise<JobProblem | null> {
+    const can = !this.o.off && this.installer() !== null;
+    if ("problem" in place) return { code: place.problem, message: place.message, ...(place.problem === "sandbox_missing" && can ? { fix: "install" } : {}) };
+    const { state, step, problems } = await place.sandbox.status();
+    if (state === "ready") return null;
+    return {
+      code: state === "not_installed" ? "sandbox_missing" : "sandbox_broken",
+      message: state === "incomplete" ? `the sandbox installation stopped at "${step}"` : (problems?.join("; ") ?? "the sandbox is not installed"),
+      ...(can ? { fix: state === "not_installed" ? "install" : state === "incomplete" ? "finish" : "repair" } : {}),
+    };
+  }
+
+  /** Why this AI could not work in the sandbox. A sign-in that was taken back shows only when the job runs, and pauses it (`auth`). */
+  private async aiProblems(place: Place, cli: JobCli): Promise<JobCheck["problems"]> {
     const { tools } = place.sandbox;
-    const [exe, install, signedIn] = cli === "codex" ? [codexExe(tools), "npm i -g @openai/codex", codexSignedIn] as const : [agyExe(tools), "see antigravity.google", agySignedIn] as const;
+    const [exe, install, signedIn] = {
+      claude: [claudeExe(tools), "it comes with 5ilence: run pnpm install", claudeSignedIn] as const,
+      codex: [codexExe(tools), "npm i -g @openai/codex", codexSignedIn] as const,
+      agy: [agyExe(tools), "see antigravity.google", agySignedIn] as const,
+    }[cli];
     try {
       if (!existsSync(exe)) {
         if (!(this.o.tools ?? findTools())[cli]) return [{ code: "ai_missing", message: `${AI_NAME[cli]} is not installed on this PC: ${install}` }];
         await syncTools(tools, this.o.tools ?? findTools(), cli);
       }
-      return (await signedIn(place.sandbox)) ? [] : [{ code: "ai_signed_out", message: `${AI_NAME[cli]} is not signed in inside the sandbox, which has a sign-in of its own` }];
+      return (await signedIn(place.sandbox)) ? [] : [{ code: "ai_signed_out", message: `${AI_NAME[cli]} is not signed in inside the sandbox, which has a sign-in of its own`, fix: "sign_in" }];
     } catch (e) {
       return [{ code: "sandbox_broken", message: e instanceof Error ? e.message : String(e) }];
     }
@@ -579,7 +623,7 @@ export class Jobs {
 
   /** Give a job. Resolves once it runs; what an earlier job left in the sandbox is taken out first. */
   async start(p: StartJob, request?: JobRecord["request"]): Promise<{ id: string }> {
-    if (this.claimed || this.quitting) throw refuse("busy", "another away job is running");
+    if (this.claimed || this.quitting) throw refuse("busy", this.setup.busy() ?? "another away job is running");
     if (this.held()) throw refuse("busy", heldBy(this.held()!));
     this.claimed = true;
     this.starting = true;
@@ -654,7 +698,7 @@ export class Jobs {
     if (!asks && answer !== undefined) throw new JobError("not_asked", "this job did not ask anything");
     // On the disk only its mask would stand, and a job that goes on alone at night could not say it again.
     if (answer !== undefined && redact(answer) !== answer) throw new JobError("answer_secret", `this answer holds something that looks like a password or key, which 5ilence does not store. Say it in other words: ${redact(answer).slice(0, 500)}`);
-    if (this.claimed || this.quitting) throw refuse("busy", "5ilence is busy with an away job: try again in a moment");
+    if (this.claimed || this.quitting) throw refuse("busy", this.setup.busy() ?? "5ilence is busy with an away job: try again in a moment");
     this.claimed = true;
     this.starting = true;
     try {
@@ -880,6 +924,7 @@ export class Jobs {
   async shutdown(): Promise<void> {
     this.quitting = true;
     this.cancelSweep?.();
+    this.setup.shutdown();
     if (this.run) {
       this.run.stopWork?.();
       try {
@@ -905,10 +950,13 @@ export class Jobs {
 
   // ---- the sandbox, one user at a time -----------------------------------------------------
 
-  private place(): Place | { problem: JobProblemCode; message: string } {
+  private installer = (): string | null => (this.o.off ? null : this.o.sandbox ? this.o.sandbox.command[0]! : findInstaller());
+
+  /** `program`: the one that installs the sandbox, which may not be there yet. */
+  private place(program: string | null = findSandboxExe()): Place | { problem: JobProblemCode; message: string } {
     if (this.o.off) return { problem: "sandbox_missing", message: "away jobs are off in this core" };
     const t = this.o.sandbox;
-    const exe = t ? t.command : [findSandboxExe()].filter((x): x is string => x !== null);
+    const exe = t ? t.command : [program].filter((x): x is string => x !== null);
     if (!exe.length) return { problem: "sandbox_missing", message: "the sandbox is not installed" };
     const userDir = t?.userDir ?? sandboxUserDir();
     const gitDir = t?.gitDir ?? findGitDir(userDir);
@@ -989,18 +1037,18 @@ export class Jobs {
   }
 
   /** Something short that needs the sandbox while no job runs. */
-  private async alone(place: Place, work: () => Promise<void>): Promise<void> {
-    if (this.claimed) throw refuse("busy", "an away job is running");
+  private async alone(place: Place, work: (proxy: JobProxy) => Promise<void>, hosts: readonly string[] = []): Promise<void> {
+    if (this.claimed) throw refuse("busy", this.setup.busy() ?? "an away job is running");
     this.claimed = true;
     let proxy: JobProxy;
     try {
-      proxy = await this.acquire(place, []); // no AI runs
+      proxy = await this.acquire(place, hosts);
     } catch (e) {
       this.claimed = false;
       throw e;
     }
     try {
-      await work();
+      await work(proxy);
     } finally {
       await this.release(place, proxy);
     }

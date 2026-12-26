@@ -437,6 +437,8 @@ const core = new CoreSupervisor<CoreHandle>({
         jobWatch.changed(params);
         sendToRenderer({ job_changed: params });
       }
+      // Installing the sandbox, signing in there (T-286). It can hold the page to sign in at: never log it.
+      else if (method === "sandbox.changed") sendToRenderer({ sandbox_changed: params });
     });
     // `job.list` also subscribes this connection to `job.changed`.
     c.call("job.list").then(

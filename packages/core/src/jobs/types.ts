@@ -188,15 +188,54 @@ export type JobProblemCode =
   | "verify_broken"
   /** The program of the chosen AI is neither on this PC nor in the sandbox (Codex, agy). */
   | "ai_missing"
-  /** The chosen AI is not signed in inside the sandbox (Codex, agy; Claude says so only once it runs, reason `auth`). */
+  /** The chosen AI is not signed in inside the sandbox (asked before a job; when a sign-in runs out later, the job pauses with `auth`). */
   | "ai_signed_out"
   | "busy"
   /** Files of an earlier job are still in the sandbox and could not be taken out: `job.discard` throws them away. */
   | "work_kept";
 
+/** What the user can press for a problem (T-286): put the sandbox up, go on with an installation that was cut off, repair it, sign the AI in. */
+export type JobFix = "install" | "finish" | "repair" | "sign_in";
+export interface JobProblem {
+  code: JobProblemCode;
+  message: string;
+  fix?: JobFix;
+}
+
+/** What Studio does to the sandbox right now, for the user who pressed a button (T-286). */
+export interface SetupNow {
+  kind: "install" | "sign_in";
+  /** Whose sign-in. */
+  cli?: JobCli;
+  started_at: string;
+  /** Of an installation, as its program names it. Not there: Windows still asks for permission. */
+  step?: string;
+  /** The drive or folder it walks, and how many files it saw there. */
+  place?: string;
+  seen?: number;
+  /** The sign-in page, for the user's browser. Only Studio gets it; it is in no log. */
+  url?: string;
+}
+/** `refused`: no to the Windows prompt. `other_account`: yes, but as another Windows user. `interrupted`: it stopped without a word. `no_link`: the AI's program gave no page to open. */
+export type SetupReason = "refused" | "other_account" | "interrupted" | "cancelled" | "timeout" | "no_link" | "sandbox" | "failed";
+export interface SetupEnd {
+  kind: SetupNow["kind"];
+  cli?: JobCli;
+  ok: boolean;
+  at: string;
+  reason?: SetupReason;
+  detail?: string;
+}
+export interface SetupState {
+  now: SetupNow | null;
+  last: SetupEnd | null;
+  /** The program Windows will ask about; `null`: this copy of 5ilence has none. */
+  program: string | null;
+}
+
 export interface JobCheck {
   ready: boolean;
-  problems: Array<{ code: JobProblemCode; message: string }>;
+  problems: JobProblem[];
   root?: string;
   git_dir?: string;
   base?: string;

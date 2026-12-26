@@ -3278,6 +3278,7 @@ export function App() {
           <ConfirmDialog
             title={confirmReq.title}
             body={confirmReq.body}
+            details={confirmReq.details}
             confirmLabel={confirmReq.confirmLabel}
             danger={confirmReq.danger}
             icon={confirmReq.icon}

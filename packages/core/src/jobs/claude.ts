@@ -8,10 +8,12 @@ import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
 import { type AwayAi, type AwayAiOptions, NoConversation, openTwice, START_MS } from "./ai.js";
-import { sandboxFailure, SandboxError } from "./sandbox.js";
+import { exitText } from "./proc.js";
+import { type Sandbox, sandboxFailure, SandboxError } from "./sandbox.js";
 
 /** Hosts Claude Code needs, by exact name (T-280.1: found by running it and reading the proxy's log). */
 export const CLAUDE_HOSTS = ["api.anthropic.com", "claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com"] as const;
+export const claudeExe = (tools: string): string => path.join(tools, "claude", "claude.exe");
 /** Variables of the SDK its process needs; the rest of the environment is the sandbox's. */
 const SDK_VARS = /^CLAUDE_(CODE_ENTRYPOINT$|AGENT_SDK_)/;
 
@@ -25,7 +27,7 @@ export const openClaude = (o: AwayClaudeOptions): Promise<AwayAi> => openTwice(o
 
 async function open(o: AwayClaudeOptions): Promise<AwayAi> {
   const { sandbox } = o;
-  const exe = path.join(sandbox.tools, "claude", "claude.exe");
+  const exe = claudeExe(sandbox.tools);
   let child: ChildProcess | undefined;
   let stderr = "";
   let gone!: (e: SandboxError | null) => void;
@@ -79,4 +81,17 @@ async function open(o: AwayClaudeOptions): Promise<AwayAi> {
   }
   const account = await Promise.race([q!.accountInfo().then((a) => a?.email).catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), 5000))]).catch(() => undefined);
   return { handle, ...(account ? { account } : {}), failure: () => Promise.race([ended, new Promise<null>((r) => setTimeout(() => r(null), 5000))]) };
+}
+
+/** Is Claude signed in inside the sandbox. It says so itself; that the sign-in was taken back in the meantime shows only when a job runs. */
+export async function claudeSignedIn(sandbox: Sandbox): Promise<boolean> {
+  const r = await sandbox.run([claudeExe(sandbox.tools), "auth", "status"], { timeoutMs: 45_000, input: Buffer.alloc(0) });
+  const said = r.stdout.toString("utf8");
+  try {
+    const { loggedIn } = JSON.parse(said) as { loggedIn?: unknown };
+    if (typeof loggedIn === "boolean") return loggedIn;
+  } catch {
+    /* said below */
+  }
+  throw new SandboxError("sandbox", [`Claude did not say whether it is signed in: ${r.timedOut ? "no answer in time" : (r.stderr.trim() || said.trim()).slice(-400) || exitText(r.code)}`]);
 }

@@ -354,8 +354,9 @@ describe.concurrent("before a job starts", () => {
     expect(await codes(jobs, w.root)).toEqual(["config_changed"]);
     expect(await codes(jobs, w.f.base)).toEqual(["not_git"]);
     w.f.behave({ status: { state: "broken", problems: ["drive E: is open"] } });
-    expect((await jobs.check(w.root)).problems[0]).toEqual({ code: "sandbox_broken", message: "drive E: is open" });
-    expect(w.f.calls().every((c) => c.what === "status"), "nothing was started").toBe(true);
+    expect((await jobs.check(w.root)).problems[0]).toEqual({ code: "sandbox_broken", fix: "repair", message: "drive E: is open" });
+    const started = w.f.calls().filter((c) => c.what !== "status");
+    expect(started.map((c) => [c.what, ...(c.command ?? []).slice(1)]), "only Claude was asked, once nothing else was wrong").toEqual([["run", "auth", "status"]]);
   });
 
   it("refuses check commands it cannot read, and leaves the sandbox free", async () => {

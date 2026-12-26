@@ -458,6 +458,20 @@ Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49
 - Tên miền tra qua DNS, máy chủ của hãng AI, chia sẻ file trong mạng nhà, cổng từ 49152 trở lên của user: xem thiết kế T-280 → mục 10.
 - Lỗ hổng leo quyền của Windows.
 
+### Cài và đăng nhập từ Studio (T-286)
+
+Trang Away jobs có nút cài (hoặc cài tiếp, sửa) sandbox và nút đăng nhập từng AI trong đó. Mã: `jobs/setup.ts`, `jobs/signIn.ts`; không dùng gì trong `native/sandbox/trial`.
+
+- **Ai gọi được:** chỉ Studio trên máy (`sandbox.*` từ chối client từ xa, kể cả khi danh sách của kênh cho qua). Trong lõi không chỗ nào tự gọi; `job.check` chỉ nói cần gì.
+- **Một lúc một thứ:** cài và đăng nhập giữ sandbox như một việc (cùng khoá, cùng cổng 47616), nên không chen vào việc đang chạy và không việc nào bắt đầu lúc đó. Việc đang tạm dừng thì còn nguyên file và hội thoại.
+- **Chương trình cài** chạy bằng quyền quản trị, nên thứ tự chọn là: bản đang cài trong `ProgramData`, bản đi kèm Studio, rồi mới tới bản tự build trong repo 5ilence. Hộp hỏi ghi đường dẫn của nó trước khi Windows hỏi. Cài tiếp hay sửa thì truyền lại các thư mục đã cho đọc.
+- **Đóng Studio giữa lúc cài** thì phần quản trị vẫn chạy tới hết. Lõi mở sau tìm thấy file tiến độ còn được ghi trong 3 phút gần nhất và theo tiếp, không cài chồng.
+- **Đăng nhập do chính CLI làm** trong sandbox (`claude auth login`, `codex login`, `agy login`): CLI mở một cổng trên máy và tự nghe trình duyệt trả lời. Mật khẩu, mã và token không đi qua lõi. Claude in ra link kiểu dán mã; link tự hoàn tất nó chỉ đưa cho "trình duyệt", nên lõi đặt `BROWSER` là một file `.cmd` trong `tools` (sandbox không sửa được) để nhận link đó.
+- **Link đăng nhập** chỉ được nhận khi là `https`, đúng tên máy chủ trang đăng nhập của hãng, và quay về cổng trong máy này. Nó chỉ gửi cho Studio; không vào audit, nhật ký hay câu lỗi. Audit `sandbox.install`, `sandbox.sign_in` chỉ có bước, AI và mã lý do.
+- **Trước khi đăng nhập:** `stop` (không để thứ gì còn sót nghe ở cổng trình duyệt quay về); với Codex và agy thì xoá cấu hình AI có thể đã ghi, như trước mỗi lần mở.
+- **Mạng lúc đăng nhập** đúng bằng lúc chạy việc, không mở thêm máy chủ nào.
+- **Rủi ro còn lại:** việc đang tạm dừng có thể đã sửa cấu hình Claude trong nhà sandbox (dòng tương ứng ở **Rủi ro còn lại** của Việc vắng mặt). Chương trình cài nằm ở chỗ tiến trình của user ghi được, và chưa có chữ ký: ai sửa được nó thì chờ user bấm **Yes** cho mình.
+
 Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs`; job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
 
 ## Việc vắng mặt (T-280.3)
@@ -503,7 +517,7 @@ User giao một việc cho Claude, Codex hoặc agy (T-280.5) rồi đi; AI làm
   - **Làm lại được:** nhánh đã lên mà PR hỏng thì lần bấm sau chỉ mở PR; PR đã có thì nhận PR đó. Mỗi bước ghi audit `job.push`.
 - Cấu hình Claude của dự án phải đã được duyệt như với chat; đang sửa dở thì không giao được. Áp dụng cho cả việc của Codex và agy.
 - **Codex trong tường** (T-280.5, `jobs/codex.ts`; đo trên bản thật, chi tiết ở [codex-app-server.md](../adapters/codex-app-server.md) → Việc vắng mặt):
-  - **Đăng nhập** do Codex giữ trong `CODEX_HOME` của sandbox. Trước khi giao, lõi chạy `codex login status` **trong** sandbox và chỉ đọc câu trả lời; chưa đăng nhập (`ai_signed_out`) hay không có Codex (`ai_missing`) thì không giao được. Không kiểm khi sandbox đang có việc.
+  - **Đăng nhập** do Codex giữ trong `CODEX_HOME` của sandbox. Trước khi giao, lõi chạy `codex login status` **trong** sandbox và chỉ đọc câu trả lời (Claude: `claude auth status`, T-286, chỉ khi form hỏi; giao thẳng mà chưa đăng nhập thì việc tạm dừng `auth`); chưa đăng nhập (`ai_signed_out`) hay không có Codex (`ai_missing`) thì không giao được. Không kiểm khi sandbox đang có việc.
   - **Không tin repo:** mở hội thoại ở `read-only` rồi báo `externalSandbox` ở từng lượt. Mở ở mức được ghi thì Codex tự đánh dấu repo là tin cậy: `.codex/rules` của repo cho lệnh chạy không hỏi, máy chủ MCP của repo tự chạy. `.codex/` của repo vì vậy không có tác dụng trong việc vắng mặt; `AGENTS.md` và skill thì có.
   - **Không gõ vào lệnh đang chạy:** Codex không hỏi khi gõ thêm chữ vào một terminal đang mở (`bash` rồi `git push`), nên terminal bị tắt và đầu vào của lệnh đóng sẵn. Agent con, hook, plugin, app và xem ảnh cũng tắt.
   - **Quên cấu hình trước mỗi lần mở:** AI ghi được vào `CODEX_HOME`, nên trước khi Codex khởi động, một lệnh trong sandbox xoá hết ở đó, trừ đăng nhập và hội thoại.
