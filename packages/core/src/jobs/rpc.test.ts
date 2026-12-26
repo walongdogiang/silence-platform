@@ -116,6 +116,28 @@ describe("job.*", () => {
     expect(heard, "nothing is pushed over the socket").toEqual([]);
   });
 
+  it("installs the sandbox and signs in there only for Studio, never for the phone (T-286)", async () => {
+    const { c, f, client } = core();
+    const phone = phoneOf(c);
+    for (const m of ["sandbox.setup", "sandbox.check", "sandbox.install", "sandbox.sign_in", "sandbox.cancel"]) {
+      expect(REMOTE_ALLOW.has(m), m).toBe(false);
+      await expect(phone.call(m, { cli: "claude" }), m).rejects.toMatchObject({ code: -32011 });
+      // Not only the list of the server for the phone: the call itself looks who asks.
+      const [a, b] = memoryPair();
+      c.server.attach(b, { origin: "remote", allow: new Set([m]) });
+      await expect(new RpcClient(a).call(m, { cli: "claude" }), m).rejects.toMatchObject({ code: -32011 });
+    }
+    expect(f.calls(), "nothing ran").toEqual([]);
+    const heard: unknown[] = [];
+    client.onNotification((m, p) => m === "sandbox.changed" && heard.push(p));
+    expect(await client.call("sandbox.setup")).toEqual({ now: null, last: null, program: process.execPath });
+    expect(await client.call("sandbox.check")).toEqual({ problem: null });
+    await expect(client.call("sandbox.sign_in", { cli: "other" })).rejects.toMatchObject({ message: expect.stringContaining("cli must be") as string });
+    expect(await client.call("sandbox.install")).toMatchObject({ now: { kind: "install" } });
+    await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ now: null, last: { kind: "install", ok: true } }), { timeout: 30_000 });
+    expect(await client.call("sandbox.cancel")).toEqual({ cancelled: false });
+  });
+
   it("goes on with a paused job, and only with one (T-280.4)", async () => {
     let out = true;
     const { c, client, root } = core(true, [(t) => (t.write("a.txt", "two\n"), out ? { words: "Please run /login", error: "authentication_failed" } : done())]);
@@ -374,5 +396,7 @@ describe("job.*", () => {
   it("never touches the installed sandbox from a test core", async () => {
     const { client, root } = core(false);
     expect(await client.call("job.check", { workspace: root })).toMatchObject({ ready: false, problems: [{ code: "sandbox_missing" }] });
+    expect(await client.call("sandbox.setup"), "nor does it install").toEqual({ now: null, last: null, program: null });
+    await expect(client.call("sandbox.install")).rejects.toThrow("off in this core");
   });
 });

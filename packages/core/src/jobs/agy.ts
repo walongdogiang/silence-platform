@@ -26,7 +26,7 @@ import { agyExe } from "./tools.js";
 export const AGY_HOSTS = ["daily-cloudcode-pa.googleapis.com", "oauth2.googleapis.com"] as const;
 
 /** Go adds an empty "encrypted name" to each connection, which the proxy cannot tell from a real one and refuses. This turns it off. */
-const NO_ECH = { GODEBUG: "tlsechgrease=0" };
+export const NO_ECH = { GODEBUG: "tlsechgrease=0" };
 
 /** All that agy may call, by its own names. `manage_task` it adds by itself. */
 export const AGY_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file", "run_command", "manage_task"]);
@@ -87,7 +87,7 @@ const slashed = (p: string) => p.replaceAll("\\", "/");
  * All but the sign-in and the conversations goes from agy's folder before it starts, and its settings are written anew: the AI can
  * write there (hooks, permissions, agents). Inside the sandbox: these folders are never opened from here.
  */
-async function freshSettings(sandbox: Sandbox): Promise<void> {
+export async function freshSettings(sandbox: Sandbox): Promise<void> {
   // A link instead of a folder would lead the deletion somewhere else.
   const script = `set -e
 [ -L "$1" ] && rm -- "$1"

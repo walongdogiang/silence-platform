@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestOnly } from "../../latestOnly";
 import { unseenJobs } from "../../jobs";
+import { useSandbox } from "./useSandbox";
 import type { JobChangedEvent, JobCli, JobGetResult, JobSummary } from "../../types";
 
 export type JobDraft = { goal: string; criteria: string[]; cli: JobCli; model: string; effort: string };
@@ -35,6 +36,7 @@ export type JobsState = ReturnType<typeof useJobs>;
 export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
   const [jobs, setJobs] = useState<JobSummary[] | null>(null);
   const [error, setError] = useState("");
+  const sandbox = useSandbox(coreOn);
   const [seen, setSeen] = useState(loadSeen);
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [drafts, setDrafts] = useState<Record<string, JobDraft>>({});
@@ -135,6 +137,7 @@ export function useJobs(coreOn: boolean, onEnded: (job: JobSummary) => void) {
     setAnswer,
     start,
     give,
+    sandbox,
   };
 }
 

@@ -4508,6 +4508,17 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .job-note.bad { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
 .job-note.bad > svg { color: var(--error); }
 .job-note .link-btn, .job-file-note .link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--link); cursor: pointer; text-decoration: underline; }
+.sandbox-fix { margin: 6px 0 4px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.job-note .sandbox-failed { margin: 0; color: var(--error); }
+.sandbox-now:focus { outline: none; }
+.sandbox-now p { font-variant-numeric: tabular-nums; }
+.sandbox-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.sandbox-buttons button { display: inline-flex; align-items: center; gap: 6px; }
+.sandbox-facts { margin-bottom: 16px; font-size: var(--font-size-sm); color: var(--text-secondary); line-height: var(--line-height-base); }
+.sandbox-facts strong { color: var(--text-primary); }
+.sandbox-facts ul { margin: 4px 0 12px; padding-left: 18px; }
+.unsaved-dialog .sandbox-facts p { margin: 4px 0 12px; }
+.sandbox-facts code { overflow-wrap: anywhere; }
 .job-form-end { display: flex; align-items: center; justify-content: flex-end; gap: 16px; font-size: var(--font-size-sm); }
 .job-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; }
 .job-head-text { flex: 1 1 280px; min-width: 0; }

@@ -29,6 +29,11 @@ describe("routeRpc (T-034: core only)", () => {
     expect(routeRpc("session.set_model", { session_id: "s", model: "gpt-x" }, true)).toEqual({ to: "error", message: "session.set_model is not available" }); // removed in T-138
   });
 
+  it("lets the page install the sandbox and sign in there (T-286)", () => {
+    for (const m of ["sandbox.setup", "sandbox.check", "sandbox.install", "sandbox.sign_in", "sandbox.cancel"]) expect(routeRpc(m, { cli: "agy" }, true)).toEqual({ to: "core", method: m, params: { cli: "agy" } });
+    expect(routeRpc("sandbox.uninstall", {}, true).to).toBe("error");
+  });
+
   it("job.start: the picked model mapped, none for Claude's default (T-280.9)", () => {
     const order = { workspace: "w", goal: "g", criteria: ["c"], effort: "high" };
     expect(routeRpc("job.start", { ...order, model: "claude-opus@cli" }, true)).toEqual({ to: "core", method: "job.start", params: { ...order, model: "opus" } });

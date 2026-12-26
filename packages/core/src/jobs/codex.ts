@@ -42,7 +42,7 @@ export const openCodex = (o: AwayCodexOptions): Promise<AwayAi> => openTwice(o, 
  * All but the sign-in and the conversations goes from CODEX_HOME before Codex starts. The AI can write there, and Codex would
  * read it at the next start: rules that let commands run without asking, trust in the repository's own `.codex`, hooks.
  */
-async function forgetSettings(sandbox: Sandbox): Promise<void> {
+export async function forgetSettings(sandbox: Sandbox): Promise<void> {
   const home = path.join(sandbox.home, ".codex").replaceAll("\\", "/");
   // A link instead of the folder would lead the deletion somewhere else.
   const script = `[ -L "$1" ] && rm -- "$1"; cd "$1" 2>/dev/null || exit 0; /usr/bin/find . -mindepth 1 -maxdepth 1 ! -name auth.json ! -name sessions ! -name '*.sqlite*' -exec rm -rf -- {} +`;
