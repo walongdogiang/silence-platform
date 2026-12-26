@@ -22,7 +22,7 @@ export type ChatBody =
    * `undelivered` = `cli` could not start, so no AI got it (T-269): kept because the client shows it and counts it
    * (rewind, fork, summary), left out of everything an AI is sent.
    */
-  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true }
+  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */

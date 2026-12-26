@@ -17,6 +17,7 @@ import { turnFiles } from "./turnFiles.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { promptText } from "./promptText.js";
+import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
 import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
@@ -85,8 +86,10 @@ export type ClientEvent =
   | { type: "permission_expired"; request_id: string }
   /** A write/edit was refused by a hard block, a deny rule or the user's Deny (T-218); `path` is absolute. */
   | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" | "changed" }
-  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
-  | { type: "user_prompt"; text: string; images?: number }
+  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `request` = its `request_id`. */
+  | { type: "user_prompt"; text: string; images?: number; request?: string }
+  /** The phone's messages of this chat that wait (T-327.6): all of them, whenever one comes, goes or is held. */
+  | { type: "waiting"; messages: ShownWaiting[] }
   /** What a turn sent from the phone would run on changed (`session.turn_defaults`, T-191). */
   | ({ type: "next_turn" } & NextTurn)
   /** The phone made or reopened this chat (T-327.5): Studio adds it to its list. Sent before the message that follows. */
@@ -135,6 +138,8 @@ export interface ExternalSession {
 
 export interface SessionManagerOptions {
   backends: Record<string, Backend>;
+  /** May the phone write in chats now (T-327.6)? Asked again when a message of it that waited goes out. */
+  phoneMayWrite?: () => Promise<boolean>;
   /** A card or a plan waits for the user (T-327.4); `still`: it does so now. */
   onWaiting?: (still: () => boolean) => void;
   /** Called after a chat is closed (any reason), e.g. to stop its terminal (roadmap 2.1b). */
@@ -306,6 +311,12 @@ interface Session {
   turnCli?: string;
   /** A rewind is under way: it uses the handle, so an account switch of this CLI waits (T-227). */
   rewinding?: boolean;
+  /** Its turns are being summarized: the CLI session is replaced after `running` is over. */
+  summing?: boolean;
+  /** A message of the phone is on its way out of the line (T-327.6): it has the slot, though nothing runs yet. */
+  draining?: boolean;
+  /** The phone's messages of this chat by `request_id`, with the answer to each: one that comes twice is one. */
+  asked?: Promise<Map<string, Promise<PhoneSent>>>;
   /** `chat.jsonl` records wait for this (the `user` record of a turn sent before the last one was closed, T-178). */
   chatGate?: Promise<void>;
   /** User turn started and not yet closed by a `turn_end` record. */
@@ -654,6 +665,12 @@ export class SessionManager {
   private readonly sideRuns = new Map<string, number>();
   /** Openings, closings and deletions of one chat, one after the other (`inTurn`, T-327.5). */
   private readonly turns = new Map<string, Promise<void>>();
+  /** Messages of the phone that wait for a turn to end or for a slot (T-327.6). */
+  readonly waiting: Waiting;
+  /** Grows with every "stop everything": a chat being opened then starts nothing. */
+  private stops = 0;
+  /** Chats deleted in this run: a message on its way does not come back into them. */
+  private readonly deleted = new Set<string>();
   /** What Studio's picker and Settings show for a new chat: one from the phone starts with it (T-327.5). */
   private newChat: TurnDefaults = {};
   /** The connection of Studio's page (`pageIs`). */
@@ -666,6 +683,7 @@ export class SessionManager {
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
+    this.waiting = new Waiting(o.chats.dataDir);
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
   }
 
@@ -1154,13 +1172,14 @@ export class SessionManager {
       return await this.rewindInner(params);
     } finally {
       s.rewinding = false;
+      this.pump();
     }
   }
 
   private async rewindInner(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[] }> {
     const p = obj(params);
     const s = this.get(p.session_id);
-    if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    if (s.running || s.starting || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
     const keep = this.keepOf(p);
     const code = p.code === true;
     const conversation = p.conversation !== false;
@@ -1284,9 +1303,21 @@ export class SessionManager {
    * when the summarizer fails or is stopped.
    */
   async summarizeTurns(params: unknown): Promise<{ ok: true; summary: string; from_turn: number; to_turn: number }> {
+    const s = this.get(obj(params).session_id);
+    if (s.summing) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    s.summing = true;
+    try {
+      return await this.summarizeInner(params);
+    } finally {
+      s.summing = false;
+      this.pump();
+    }
+  }
+
+  private async summarizeInner(params: unknown): Promise<{ ok: true; summary: string; from_turn: number; to_turn: number }> {
     const p = obj(params);
     const s = this.get(p.session_id);
-    if (s.running || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
+    if (s.running || s.starting || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
     const keep = this.keepOf(p);
     const range = p.range;
     if (range !== "from" && range !== "upto") throw new RpcFailure(ErrorCodes.InvalidParams, 'range must be "from" or "upto"');
@@ -1371,6 +1402,7 @@ export class SessionManager {
       s.running = true;
     } finally {
       s.starting = false;
+      if (!s.running) queueMicrotask(() => this.pump());
     }
     const t0 = performance.now();
     const cli = s.backend;
@@ -1599,7 +1631,8 @@ export class SessionManager {
     }
   }
 
-  async prompt(params: unknown, ctx?: CallContext): Promise<{ ok: true; turn: number; queued?: boolean }> {
+  /** `line`: a message of the phone whose turn it is (`sendOut`), which has a slot already. */
+  async prompt(params: unknown, ctx?: CallContext, line?: WaitingMessage): Promise<{ ok: true; turn: number; queued?: boolean }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     this.join(s, ctx);
@@ -1607,10 +1640,10 @@ export class SessionManager {
     const context = str(p.context);
     // Images alone are a message (T-342).
     if (!text.trim() && !context && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
-    if (s.running || s.starting) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running");
+    if (s.running || s.starting || (line && this.busy(s))) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running", { code: "chat_busy" });
     // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
-    const remote = ctx?.origin === "remote";
-    if (remote && s.permMode === "bypass") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "this chat is in Bypass permissions mode: remote clients cannot send it prompts");
+    const remote = line !== undefined || ctx?.origin === "remote";
+    if (remote && s.permMode === "bypass") throw inBypass();
     // Claimed before the first await, so a prompt from another client in the meantime is refused (T-015).
     s.starting = true;
     let cli: string;
@@ -1645,16 +1678,20 @@ export class SessionManager {
       else await this.reviewConfig(s, cli);
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       // Count before marking this session as running, or it would take its own slot.
-      full = this.activeCount() >= this.maxConcurrent;
+      full = !line && this.activeCount() >= this.maxConcurrent;
       s.running = true;
       s.turnAt = Date.now();
       s.plan = undefined;
     } finally {
       s.starting = false;
-      if (!s.running) s.turnCli = undefined;
+      if (!s.running) {
+        s.turnCli = undefined;
+        queueMicrotask(() => this.pump()); // what the phone sent meanwhile waits for this turn, which never came
+      }
     }
+    if (line?.told) this.tellWaiting(s.id);
     // Studio did not type this message: show it there (and on other phones) like its own (T-015).
-    if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}) });
+    if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}), ...(line ? { request: line.id } : {}) });
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
@@ -1663,7 +1700,7 @@ export class SessionManager {
       return { ok: true, turn: s.turn + 1, queued: true };
     }
     try {
-      await this.startTurn(s, text, context, images, cli, pick);
+      await this.startTurn(s, text, context, images, cli, pick, line?.id);
     } catch (e) {
       const error = this.startError(s, cli, e);
       // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
@@ -1675,19 +1712,37 @@ export class SessionManager {
     return { ok: true, turn: s.turn };
   }
 
-  /** Turns running now (queued ones excluded). */
+  /** Turns running now, or about to (queued ones excluded). */
   private activeCount(): number {
-    return [...this.sessions.values()].filter((x) => x.running && !x.queued).length;
+    return [...this.sessions.values()].filter((x) => (x.running && !x.queued) || x.draining).length;
   }
 
-  /** Start queued turns while there are free slots. */
+  /** Something goes on in the chat that a message has to wait for. */
+  private busy(s: Session): boolean {
+    return Boolean(s.running || s.starting || s.queued || s.rewinding || s.summing);
+  }
+
+  /** Start queued turns while there are free slots, then what the phone sent meanwhile, the oldest first (T-327.6). */
   private pump(): void {
+    if (this.quitting) return;
     while (this.queue.length && this.activeCount() < this.maxConcurrent) {
       const next = this.queue.shift()!;
       next.s.queued = false;
       this.emit(next.s, { type: "trace", event: "dequeued", detail: {} });
       void next.start().catch((e) => this.failStart(next.s, next.cli, e, this.startError(next.s, next.cli, e)));
     }
+    while (this.activeCount() < this.maxConcurrent) {
+      const next = [...this.sessions.values()]
+        .flatMap((s) => (this.mayGo(s) ? [{ s, m: this.waiting.next(s.id) }] : []))
+        .reduce<{ s: Session; m: WaitingMessage } | null>((a, { s, m }) => (m && (!a || m.at < a.m.at) ? { s, m } : a), null);
+      if (!next) return;
+      void this.sendOut(next.s, next.m).catch(() => undefined); // it is held then, and says why
+    }
+  }
+
+  /** Not while its CLI is still being opened. */
+  private mayGo(s: Session): boolean {
+    return !this.busy(s) && !s.draining && Boolean(s.handle);
   }
 
   /** `core.set_limit {max}`: turns at once (1..4, from Settings). */
@@ -1711,6 +1766,7 @@ export class SessionManager {
     plans: Array<{ session_id: string; markdown: string }>;
     modes: Array<{ session_id: string; mode: Mode }>;
     opened: Array<{ session_id: string } & OpenedChat>;
+    waiting: Array<{ session_id: string; messages: ShownWaiting[] }>;
   } {
     const now = Date.now();
     const running: Array<{ session_id: string; started_at: number }> = [];
@@ -1727,7 +1783,9 @@ export class SessionManager {
       cards.push(...this.cardsOf(s, now));
     }
     cards.sort((a, b) => a.at - b.at);
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened };
+    // Also of chats that are not open: the core was started again, and they did not go out.
+    const waiting = this.waiting.ids().map((id) => ({ session_id: id, messages: this.waiting.shown(id) }));
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
@@ -1751,7 +1809,7 @@ export class SessionManager {
    * `session.states` (T-327.1): every chat open here, also those the client is not attached to, and the cards that wait
    * in them. In memory only, so that the phone can ask every few seconds.
    */
-  states(): { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded }>; cards: Array<{ session_id: string; event: PermissionEvent | QuestionEvent }> } {
+  states(): { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number }>; cards: Array<{ session_id: string; event: PermissionEvent | QuestionEvent }> } {
     const now = Date.now();
     const cards = [...this.sessions.values()].flatMap((s) => this.cardsOf(s, now)).sort((a, b) => a.at - b.at);
     const waits = new Set(cards.map((c) => c.session_id));
@@ -1759,21 +1817,28 @@ export class SessionManager {
       chats: [...this.sessions.values()].map((s) => {
         const busy = s.running || s.starting === true;
         // A plan is handed in while its turn still ends; it waits once that is over.
-        const state: ChatNow = waits.has(s.id) || (s.plan !== undefined && !busy) ? "needs_you" : s.queued ? "queued" : busy ? "running" : "idle";
-        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}) };
+        const line = s.queued || (!busy && this.waiting.next(s.id) !== undefined);
+        const state: ChatNow = waits.has(s.id) || (s.plan !== undefined && !busy) ? "needs_you" : line ? "queued" : busy ? "running" : "idle";
+        const unsent = this.unsent(s.id);
+        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}), ...(unsent ? { unsent } : {}) };
       }),
       cards: cards.map(({ session_id, event }) => ({ session_id, event })),
     };
   }
 
+  /** Messages of the phone that did not go out, and not because the user pressed Stop: they should hear of it. */
+  unsent(id: string): number {
+    return this.waiting.of(id).filter((m) => m.held && m.held.why !== "stopped").length;
+  }
+
   /** `session.running`: chats with a turn running, starting or queued (T-007: quitting from the tray asks first). */
   runningCount(): { count: number } {
     let count = 0;
-    for (const s of this.sessions.values()) if (s.running || s.starting || s.queued) count++;
+    for (const s of this.sessions.values()) if (s.running || s.starting || s.queued || this.waiting.next(s.id)) count++;
     return { count };
   }
 
-  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null): Promise<void> {
+  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null, request?: string): Promise<void> {
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this
     // turn's `user` record (rewind and fork cut `chat.jsonl` at a `user` record).
@@ -1797,7 +1862,7 @@ export class SessionManager {
       }
       // Nothing is sent then: the client gives the message back with the reason (T-332).
       const refused = images.length ? await s.handle.refusesImages?.() : undefined;
-      if (refused) throw new Error(refused);
+      if (refused) throw new RpcFailure(ErrorCodes.InvalidRequest, refused, { code: "no_images" });
       // The turns this CLI's session has not seen (ADR 0007 Decision 3); "" in a chat one CLI answers.
       if (!quick) {
         const records = await this.chatRecords(s);
@@ -1818,6 +1883,7 @@ export class SessionManager {
       s.turnAt = undefined;
       s.userImages = undefined;
       s.ended = { at: new Date().toISOString(), outcome: "failed" };
+      this.holdWaiting(s, "failed");
       this.pump();
       throw e;
     }
@@ -1832,6 +1898,7 @@ export class SessionManager {
       ...(s.pick.model ? { model: s.pick.model } : {}),
       ...(s.pick.effort ? { effort: s.pick.effort } : {}),
       ...(images.length ? { images: images.length } : {}),
+      ...(request ? { request } : {}),
       ...(context ? { context_chars: context.length } : {}),
       ...(delta ? { delta_chars: delta.length } : {}),
     };
@@ -1885,6 +1952,7 @@ export class SessionManager {
       s.running = false;
       s.turnAt = undefined;
       s.ended = { at: new Date().toISOString(), outcome: "failed" };
+      this.holdWaiting(s, "failed");
       this.pump();
       throw e;
     }
@@ -2243,6 +2311,8 @@ export class SessionManager {
 
   async abort(params: unknown): Promise<{ ok: true }> {
     const s = this.get(obj(params).session_id);
+    // Nothing the phone sent before this goes out after it; what it sends from now on does (T-327.6).
+    if (this.waiting.hold(s.id, "stopped")) this.tellWaiting(s.id);
     if (s.queued) {
       const i = this.queue.findIndex((q) => q.s === s);
       if (i >= 0) this.queue.splice(i, 1);
@@ -2575,7 +2645,7 @@ export class SessionManager {
     const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit);
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id) };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -2811,6 +2881,9 @@ export class SessionManager {
     // Other CLIs in the chat's links (Codex, agy, after T-103.5) have no delete call: their sessions stay.
     await this.o.log.remove(id);
     await this.o.chats.remove(id);
+    this.deleted.add(id);
+    await this.waiting.ready();
+    await this.waiting.clear(id);
     await this.o.audit.append({ session: id, kind: "session.delete" }).catch(() => undefined);
     // Its rewind snapshots are of no use without the log (T-149). Before the worktree goes: git needs a folder of the repo.
     const snaps = await deleteSnapshots(known.cwd, id).catch(() => 0);
@@ -3592,6 +3665,8 @@ export class SessionManager {
     const closed = this.cancelPending(s);
     this.emit(s, { type: "done", stop });
     this.announceClosed(s, closed);
+    if (stop !== "completed") this.holdWaiting(s, "failed");
+    else if (s.plan !== undefined) this.holdWaiting(s, "plan"); // a message answers it, and these were not written for it
     queueMicrotask(() => this.pump());
   }
 
@@ -4370,29 +4445,36 @@ export class SessionManager {
   async closedHistory(id: unknown): Promise<ChatHistory> {
     const { chat, next, permission } = await this.closedChat(String(id));
     const { model, effort } = next.pick;
-    return { records: shownRecords(chat), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission };
+    return { records: shownRecords(chat), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, waiting: this.waiting.shown(String(id)) };
+  }
+
+  /** A chat for the phone to write in. One that is not open is reopened, in the modes it was in (Bypass, or not known: Manual) and on the AI and model of its last message. Inside `inTurn`. */
+  private async reopenForPhone(id: string, was: ClosedChat, title: string, ctx: CallContext | undefined): Promise<Session> {
+    await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
+    const s = this.get(id);
+    s.defaults = { ...reviewOf(this.newChat), cli: was.next.cli, pick: was.next.pick };
+    const st = await this.chatState(id);
+    this.tellPage(s, st?.title ?? st?.first ?? title, was.chat.filter((r) => HISTORY_TYPES.has(r.type)));
+    return s;
   }
 
   /**
-   * A message from the phone. A chat that is not open is reopened with it, in the modes it was in (Bypass, or not known:
-   * Manual) and on the AI and model of its last message. `may`: refuses a folder the phone may not use.
+   * A message from the phone; a chat that is not open is reopened with it. `may`: refuses a folder the phone may not use.
+   * The same `request_id` is the same message, also after a restart of the core.
    */
-  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ ok: true; turn: number; queued?: boolean }> {
+  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown; request_id?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
     const id = String(p.session_id);
-    if (this.isLive(id) && !this.turns.has(id)) return this.prompt(p, ctx);
+    const m = phoneMessage(p);
+    const { stops } = this;
+    await this.waiting.ready();
+    if (this.isLive(id) && !this.turns.has(id)) return this.say(this.get(id), m, ctx, stops);
     return this.inTurn(id, async () => {
-      if (!this.isLive(id)) {
-        const text = typeof p.text === "string" ? p.text : "";
-        if (!text.trim() && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
-        const was = await this.closedChat(id);
-        await may(was.cwd);
-        await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
-        const s = this.get(id);
-        s.defaults = { ...reviewOf(this.newChat), cli: was.next.cli, pick: was.next.pick };
-        const st = await this.chatState(id);
-        this.tellPage(s, st?.title ?? st?.first ?? text, was.chat.filter((r) => HISTORY_TYPES.has(r.type)));
-      }
-      return this.prompt(p, ctx);
+      if (this.isLive(id)) return this.say(this.get(id), m, ctx, stops);
+      const was = await this.closedChat(id);
+      await may(was.cwd);
+      const turn = this.waiting.find(id, m.id) ? undefined : takenRequests(was.chat).get(m.id);
+      if (turn !== undefined) return { ok: true, turn };
+      return this.say(await this.reopenForPhone(id, was, m.text, ctx), m, ctx, stops);
     });
   }
 
@@ -4402,9 +4484,11 @@ export class SessionManager {
    * the core: its message is sent once. `sent: false`: the chat is there, but its message did not go out. `may`: as for
    * `promptFromPhone`; the chat of an earlier try may be in another folder than `workspace`.
    */
-  async newFromPhone(o: { request_id: string; workspace: string; text: string }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ session_id: string; sent: boolean; error?: unknown }> {
-    if (!o.text.trim()) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+  async newFromPhone(o: { request_id: string; workspace: string; text: string; images?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ session_id: string; sent: boolean; error?: unknown }> {
+    const m = phoneMessage(o);
     const id = idOf(o.request_id);
+    const { stops } = this;
+    await this.waiting.ready();
     return this.inTurn(id, async () => {
       const live = this.sessions.get(id);
       const recs = await this.o.log.read(id);
@@ -4412,7 +4496,8 @@ export class SessionManager {
       if (!there && (await this.o.audit.query(id)).some((e) => e.kind === "session.delete")) throw chatGone();
       if (there) {
         const got = (await this.o.chats.read(id)).some((r) => r.type === "user" && !r.undelivered);
-        if (got || live?.running || live?.starting) {
+        const line = this.waiting.find(id, m.id);
+        if (line ? line.held?.why !== "closed" : got || live?.running || live?.starting) {
           if (live) this.join(live, ctx);
           return { session_id: id, sent: true };
         }
@@ -4426,15 +4511,178 @@ export class SessionManager {
         await this.open({ workspace: o.workspace, backend: cli, mode: "agent", permission: kept ? phoneMode(kept) : "auto", ...pick, ...(there ? { reopen_session_id: id } : {}) }, ctx, there ? { onlyReopen: true } : { id });
         const s = this.get(id);
         s.defaults = { ...reviewOf(this.newChat), cli, pick };
-        this.tellPage(s, o.text);
+        this.tellPage(s, promptText(m.text, m.images.length));
       }
       try {
-        await this.prompt({ session_id: id, text: o.text }, ctx);
+        await this.say(this.get(id), m, ctx, stops);
         return { session_id: id, sent: true };
       } catch (error) {
         return { session_id: id, sent: false, error };
       }
     });
+  }
+
+  // ---- messages of the phone that wait (T-327.6) -------------------------------------------------
+
+  /**
+   * One message of the phone. It stands in line first, on the disk, and goes out at once when nothing is before it; what goes wrong
+   * then is the answer, and the phone keeps the text. `stops`: as it was when the phone called; "stop everything" since then holds it.
+   */
+  private async say(s: Session, m: { id: string; text: string; images: string[] }, ctx: CallContext, stops: number): Promise<PhoneSent> {
+    this.join(s, ctx);
+    s.asked ??= this.chatRecords(s).then(
+      (chat) => new Map([...takenRequests(chat)].map(([id, turn]) => [id, Promise.resolve<PhoneSent>({ ok: true, turn })])),
+      () => new Map<string, Promise<PhoneSent>>(),
+    );
+    const asked = await s.asked;
+    const before = asked.get(m.id);
+    const line = this.waiting.find(s.id, m.id);
+    // 5ilence or the chat was closed before it went out, and the phone sends it again: that is the user's word.
+    const again = line?.held?.why === "closed" ? line : undefined;
+    if (!again && (before || line)) return before ?? { ok: true, turn: s.turn, waiting: true };
+    const answer = again ? this.release(s, again) : this.lineUp(s, m, ctx, stops);
+    asked.set(m.id, answer);
+    answer.catch(() => asked.delete(m.id));
+    return answer;
+  }
+
+  private async lineUp(s: Session, { id, text, images }: { id: string; text: string; images: string[] }, ctx: CallContext, stops: number): Promise<PhoneSent> {
+    if (s.permMode === "bypass") throw inBypass();
+    if (this.waiting.of(s.id).length >= WAITING_MAX) throw new RpcFailure(ErrorCodes.InvalidRequest, `${WAITING_MAX} messages wait in this chat already`, { code: "waiting_full" });
+    const m = await this.waiting.add(s.id, id, text, images);
+    if (this.sessions.get(s.id) !== s) m.held ??= { why: "closed" };
+    else if (this.stops !== stops) m.held ??= { why: "stopped" };
+    if (this.waiting.next(s.id) === m && this.mayGo(s) && this.activeCount() < this.maxConcurrent) return this.sendOut(s, m, ctx);
+    this.tellWaiting(s.id);
+    this.pump(); // one that came before it was not on the disk yet
+    return { ok: true, turn: s.turn, waiting: true };
+  }
+
+  /** A held one may go out again: now, or when its turn comes. */
+  private async release(s: Session, m: WaitingMessage): Promise<PhoneSent> {
+    delete m.held;
+    if (this.waiting.next(s.id) === m && this.mayGo(s) && this.activeCount() < this.maxConcurrent) return this.sendOut(s, m);
+    this.tellWaiting(s.id);
+    return { ok: true, turn: s.turn, waiting: true };
+  }
+
+  /**
+   * The message goes to the AI. Its file stays until the AI has it. When it cannot go out this throws, and the message is held in its
+   * place; one that never waited (`from`: who just sent it) goes away instead, for the phone still has it and hears why.
+   * A chat that got busy meanwhile only keeps it waiting.
+   */
+  private async sendOut(s: Session, m: WaitingMessage, from?: CallContext): Promise<PhoneSent> {
+    s.draining = true;
+    const later: PhoneSent = { ok: true, turn: s.turn, waiting: true };
+    try {
+      if (!from && (await this.o.phoneMayWrite?.()) === false) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "messages from the phone to chats are off", { code: "chats_off" });
+      const images = m.images ? await this.waiting.images(s.id, m.id) : [];
+      // Stopped, removed or closed meanwhile. No wait between this and `prompt`, which from its first line on hears of a Stop itself.
+      if (this.quitting || m.held || this.waiting.find(s.id, m.id) !== m || this.sessions.get(s.id) !== s) {
+        this.tellWaiting(s.id);
+        return later;
+      }
+      this.waiting.take(s.id, m.id); // from here on it cannot be removed any more
+      const { turn } = await this.prompt({ session_id: s.id, text: m.text, ...(images.length ? { images } : {}) }, undefined, m);
+      // Quitting: nobody knows whether the AI got it, so it is shown again.
+      if (!this.quitting) this.track(this.waiting.forget(s.id, m.id));
+      return { ok: true, turn };
+    } catch (e) {
+      const code = codeOf(e);
+      if (from && code !== "chat_busy" && !this.gone.has(from)) {
+        this.waiting.take(s.id, m.id);
+        this.track(this.waiting.forget(s.id, m.id));
+        throw e;
+      }
+      if (!this.deleted.has(s.id)) {
+        if (code !== "chat_busy") m.held = code === "chats_off" ? { why: "off" } : { why: "failed", ...(code ? { code } : {}) };
+        this.waiting.put(s.id, m);
+      }
+      this.tellWaiting(s.id);
+      if (code === "chat_busy") return later;
+      throw e;
+    } finally {
+      s.draining = false;
+      queueMicrotask(() => this.pump());
+    }
+  }
+
+  /** `session.waiting_send`: one that was held goes out now, or when its turn comes. `false`: it is gone. `may`: as for `promptFromPhone`; Studio has none. */
+  async sendWaiting(params: unknown, ctx: CallContext, may: (folder: string) => Promise<void> = () => Promise.resolve()): Promise<{ ok: boolean }> {
+    const p = obj(params);
+    const [chat, id] = [String(p.session_id), String(p.id)];
+    await this.waiting.ready();
+    return this.inTurn(chat, async () => {
+      if (!this.waiting.find(chat, id)) return { ok: false };
+      let s = this.sessions.get(chat);
+      if (!s) {
+        const was = await this.closedChat(chat);
+        await may(was.cwd);
+        s = await this.reopenForPhone(chat, was, "", ctx);
+      }
+      const m = this.waiting.find(chat, id); // removed while the chat was opened
+      if (!m) return { ok: false };
+      await this.release(s, m);
+      return { ok: true };
+    });
+  }
+
+  /** `session.waiting_remove`. `false`: it went out already, or is gone. */
+  async removeWaiting(params: unknown): Promise<{ ok: boolean }> {
+    const p = obj(params);
+    const [chat, id] = [String(p.session_id), String(p.id)];
+    await this.waiting.ready();
+    if (!this.waiting.take(chat, id)) return { ok: false };
+    await this.waiting.forget(chat, id);
+    this.tellWaiting(chat);
+    return { ok: true };
+  }
+
+  /** The phone may not write any more, or is another one: what it sent before does not go out by itself. */
+  async phoneIsOut(): Promise<void> {
+    await this.waiting.ready();
+    for (const id of this.waiting.ids()) if (this.waiting.hold(id, "off")) this.tellWaiting(id);
+  }
+
+  /** A turn failed or a plan waits: what is behind it stays. Not after Stop, which held what was there; the rest was sent since then. */
+  private holdWaiting(s: Session, why: HeldWhy): void {
+    if (!s.aborted && this.waiting.hold(s.id, why)) this.tellWaiting(s.id);
+  }
+
+  /** A chat that is not open has no clients: Studio's page is told all the same. */
+  private tellWaiting(id: string): void {
+    const event: ClientEvent = { type: "waiting", messages: this.waiting.shown(id) };
+    for (const m of this.waiting.of(id)) m.told = true;
+    const s = this.sessions.get(id);
+    if (s) return this.emit(s, event);
+    try {
+      this.page?.notify("session.event", { session_id: id, event, seq: ++this.eventSeq });
+    } catch {
+      /* gone */
+    }
+  }
+
+  /**
+   * "Stop everything", the part of the chats: every turn that runs or is in line ends, and no message of the phone that waits goes
+   * out. `failed`: chats that still run after `patience`. `held`: messages that would have gone out.
+   */
+  async stopAll(patience: number): Promise<{ stopped: number; failed: string[]; held: number }> {
+    this.stops++;
+    await this.waiting.ready();
+    let held = 0;
+    for (const id of this.waiting.ids()) {
+      const n = this.waiting.hold(id, "stopped");
+      if (n) this.tellWaiting(id);
+      held += n;
+    }
+    // Those in line first and all in one go: one that stops makes room for the next.
+    const on = [...this.sessions.values()].filter((s) => s.running || s.starting || s.queued).sort((a, b) => Number(b.queued) - Number(a.queued));
+    for (const s of on) void this.abort({ session_id: s.id }).catch(() => undefined);
+    // `aborted` is over when the user sent something new since.
+    const still = () => on.filter((s) => this.sessions.get(s.id) === s && (s.running || s.starting) && s.aborted);
+    for (const until = Date.now() + patience; still().length && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    const failed = still().map((s) => s.id);
+    return { stopped: on.length - failed.length, failed, held };
   }
 
   // ---- helpers -----------------------------------------------------------------------------
@@ -4487,6 +4735,7 @@ export class SessionManager {
     if (qi >= 0) this.queue.splice(qi, 1);
     this.denyPending(s);
     this.sessions.delete(s.id);
+    if (this.waiting.hold(s.id, "closed")) this.tellWaiting(s.id);
     s.compacting?.end(new Error("the chat was closed"));
     for (const c of s.children) void c.close().catch(() => {});
     s.children.clear();
@@ -4497,6 +4746,7 @@ export class SessionManager {
       await this.settle();
       await this.o.log.append(s.id, { type: "session.end", reason });
       this.o.onClosed?.(s.id);
+      this.pump(); // its slot is free
     }
   }
 }
@@ -4553,6 +4803,9 @@ function toAnswer(p: Record<string, unknown>): PermAnswer {
   return p.scope === "workspace" || p.scope === "session" || p.remember === true ? "allow_always" : "allow_once";
 }
 
+/** The answer to a message of the phone. `waiting`: it is in line, and goes out by itself. */
+export type PhoneSent = { ok: true; turn: number; waiting?: true };
+
 type Created = { session_id: string; folder: string; personal: PersonalSummary; worktree: PublicWorktree | null; reopened?: boolean; shared_with_running?: boolean };
 
 /** What Studio needs to list a chat the phone opened. `workspace`: the user's folder, `folder`: where the chat works. */
@@ -4576,6 +4829,8 @@ export interface ChatHistory {
   questions: Array<{ request_id: string; questions: Question[] }>;
   permissions: PermissionEvent[];
   next: NextTurn;
+  /** Messages of the phone that did not go out yet (T-327.6). */
+  waiting: ShownWaiting[];
   /** The chat is not open: the permission mode a message from the phone reopens it in. */
   opens_as?: PermMode;
 }
@@ -4598,6 +4853,19 @@ function idOf(request: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+const inBypass = () => new RpcFailure(ErrorCodes.NotAllowedRemotely, "this chat is in Bypass permissions mode: remote clients cannot send it prompts", { code: "chat_bypass" });
+const codeOf = (e: unknown): string | undefined => {
+  if (!(e instanceof RpcFailure)) return undefined;
+  const code = e.code === REPO_CONFIG_REVIEW ? "config_unapproved" : (e.data as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : undefined;
+};
+
+/** `request_id`s of the messages an AI surely got, with their turns: it answered, or the turn came to an end that is no error. */
+function takenRequests(chat: ChatRecord[]): Map<string, number> {
+  const took = new Set(chat.flatMap((r) => (r.type === "assistant" || r.type === "tool" || (r.type === "turn_end" && r.stop !== "error" && !r.backfilled) ? [r.turn] : [])));
+  return new Map(chat.flatMap((r) => (r.type === "user" && r.request && !r.undelivered && took.has(r.turn) ? [[r.request, r.turn] as const] : [])));
+}
+
 /** The last records for a client that draws the chat. A message no AI got is not shown: the phone that sent it keeps the text in its box (T-269). */
 function shownRecords(chat: ChatRecord[], max?: unknown): ChatRecord[] {
   const limit = typeof max === "number" && max >= 1 ? Math.min(Math.floor(max), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
@@ -4611,6 +4879,15 @@ function shownRecords(chat: ChatRecord[], max?: unknown): ChatRecord[] {
     records.push(all[i]!);
   }
   return records.reverse();
+}
+
+/** What the phone sent, checked before anything is opened for it. */
+function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown }): { id: string; text: string; images: string[] } {
+  const text = typeof p.text === "string" ? p.text : "";
+  parseImages(p.images); // throws when one is none
+  const images = Array.isArray(p.images) ? (p.images as string[]).slice(0, 4) : [];
+  if (!text.trim() && !images.length) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+  return { id: typeof p.request_id === "string" && REQUEST_ID.test(p.request_id) ? p.request_id : randomUUID(), text, images };
 }
 
 function reviewNeeded(review: RepoReview): RpcFailure {

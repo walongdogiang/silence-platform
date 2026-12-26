@@ -1,44 +1,56 @@
 // One chat on the phone (T-015.2, drawn anew in T-327.2): what was said, what the AI does now, what it waits for, and a box to write.
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, sameMessage, toolNow } from "./chatState";
+import { Add, Thumbs } from "./Add";
+import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, toolNow } from "./chatState";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
+import { loadSay, newRequestId, saveSay } from "./drafts";
 import { GrowingText } from "./GrowingText";
 import { t } from "./i18n";
-import { errorText, isLost, turnError } from "./jobErrors";
+import { errorText, turnError } from "./jobErrors";
 import { Dot } from "./marks";
 import { Markdown } from "./Markdown";
 import type { Unsent } from "./NewChat";
 import { PermissionCard } from "./Permission";
 import { QuestionForm } from "./Question";
+import { useSendOnce } from "./sendOnce";
+import { imagesText, WaitingList } from "./WaitingList";
 
-const arrivedIn = (h: History, text: string): boolean => sameMessage(text, fromHistory(h, EMPTY_VIEW).lines.flatMap((l) => (l.kind === "user" ? [l.text] : [])).at(-1));
+/** `gone`: how many pictures it had that this page does not have any more. */
+interface Order {
+  text: string;
+  images: string[];
+  request_id: string;
+  gone?: number;
+}
+
+const store = window.localStorage;
 
 export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { client: RemoteClient; conn: ConnState; chat: ChatItem; unsent?: Unsent; mayWrite: boolean; mayApprove: boolean }) {
   const [view, setView] = useState<ChatView>(EMPTY_VIEW);
-  const [text, setText] = useState(unsent?.text ?? "");
-  const [error, setError] = useState(unsent?.error ?? "");
+  const id = chat.session_id;
+  const [was] = useState(() => (unsent ? { text: unsent.text } : loadSay(store, id)));
+  const [text, setText] = useState(was.text);
+  const [error, setError] = useState(unsent?.error ?? (was.images ? t("img.again") : ""));
   /** Why it cannot be used from here, when it is not open on the computer. */
   const [shut, setShut] = useState("");
-  const [sending, setSending] = useState(false);
-  /** Sent when the connection was lost: the history says whether it arrived. Until then it cannot be sent again. */
-  const unsure = useRef("");
-  const [waiting, setWaiting] = useState(false);
+  const [images, setImages] = useState<string[]>(unsent?.images ?? []);
+  const [reading, setReading] = useState(false);
+  /** Sent, and not known to have arrived. It can be sent again as it is: the core takes it once. */
+  const [tried, setTried] = useState<Order | null>(() => (was.sent ? { text: was.sent.text, images: [], request_id: was.sent.id, ...(was.sent.images ? { gone: was.sent.images } : {}) } : null));
+  // iPhone ends an app in the background, and the user may look at another chat.
+  useEffect(() => {
+    saveSay(store, id, { text, images: images.length, ...(tried ? { sent: { id: tried.request_id, text: tried.text, images: tried.gone ?? tried.images.length } } : {}) });
+  }, [id, text, images.length, tried]);
+  const box = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const id = chat.session_id;
 
   const refresh = useCallback(async () => {
     try {
       const h = await client.call<History>("session.history", { session_id: id });
       setView((v) => fromHistory(h, v));
       setShut("");
-      // The end of a running turn says it: the message may still be on its way into the history.
-      if (!unsure.current || (h.running && !arrivedIn(h, unsure.current))) return;
-      const arrived = arrivedIn(h, unsure.current);
-      unsure.current = "";
-      setWaiting(false);
-      if (arrived) setText("");
-      setError(arrived ? "" : t("chat.notArrived"));
+      setTried((o) => (o && (h.records.some((r) => r.request === o.request_id) || h.waiting?.some((m) => m.id === o.request_id)) ? null : o));
     } catch (e) {
       if (e instanceof RpcError && (e.reason === "not_allowed" || e.reason === "chat_gone")) setShut(errorText(e));
       else setError(errorText(e));
@@ -49,6 +61,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   useEffect(() => {
     if (conn !== "open") return;
     let gone = false;
+    setView((v) => (v.asked ? { ...v, asked: { ...v.asked, gap: true } } : v));
     void (async () => {
       try {
         // Not open on the computer: only read, until a message opens it.
@@ -82,28 +95,52 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [view.lines.length, view.lines[view.lines.length - 1], view.permissions.length, view.questions.length]);
+  }, [view.lines.length, view.lines[view.lines.length - 1], view.permissions.length, view.questions.length, view.waiting.length, tried]);
 
-  async function send() {
-    const msg = text.trim();
-    if (!msg || sending || waiting || view.running) return;
-    setSending(true);
-    setError("");
-    try {
-      // The bubble comes from the core's `user_prompt` event, so it never shows twice.
-      await client.call("session.prompt", { session_id: id, text: msg });
-      setText("");
+  /** It did not go out: back into the box, in front of what was written since. */
+  const back = (o: Order) => {
+    setTried(null);
+    setText((now) => [o.text, now].filter((x) => x.trim()).join("\n"));
+    setImages((now) => (now.length ? now : o.images));
+  };
+  const { busy, send } = useSendOnce<Order>(
+    conn,
+    async (o) => {
+      // The bubble that stays comes from the core (`user_prompt`, or `waiting` while a turn runs).
+      await client.call("session.prompt", { session_id: id, text: o.text, ...(o.images.length ? { images: o.images } : {}), request_id: o.request_id });
+      setTried(null);
       if (view.opensAs) await refresh();
-    } catch (e) {
-      if (isLost(e)) {
-        unsure.current = msg;
-        setWaiting(true);
-      }
-      setError(e instanceof RpcError && /already running/i.test(e.message) ? t("chat.busy") : errorText(e));
-    } finally {
-      setSending(false);
-    }
-  }
+    },
+    (e, o) => {
+      back(o);
+      setError(errorText(e));
+    },
+  );
+  const order = (o: Order) => {
+    setError("");
+    setTried(o);
+    void send(o, Date.now());
+  };
+  const again = (o: Order) => {
+    if (!o.gone) return order(o);
+    back(o);
+    setError(t("img.again"));
+  };
+  /** One at a time: the next one waits until it is known what became of the last. */
+  const off = conn !== "open" || busy !== "" || tried !== null || reading;
+  const sendBox = () => {
+    const msg = text.trim();
+    if ((!msg && !images.length) || off) return;
+    order({ text: msg, images, request_id: newRequestId() });
+    setText("");
+    setImages([]);
+  };
+  /** The core has shown it already. */
+  const shown = tried && (view.asked?.request === tried.request_id || view.waiting.some((m) => m.id === tried.request_id));
+  const type = (next: string) => {
+    setText(next);
+    box.current?.querySelector("textarea")?.focus();
+  };
 
   const decide = async (request_id: string, decision: "allow_once" | "deny") => {
     const { ok } = await client.call<{ ok: boolean }>("session.permission", { session_id: id, request_id, decision });
@@ -131,6 +168,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           b.kind === "user" ? (
             <div key={i} className="bubble">
               {b.text}
+              {b.images ? <span className="with-images">{imagesText(b.images)}</span> : null}
             </div>
           ) : b.kind === "assistant" ? (
             <Markdown key={i} text={b.text} />
@@ -154,6 +192,28 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             <span>{(!view.queued && !view.retry && now) || runLine(view)}</span>
           </div>
         )}
+        <WaitingList client={client} chat={id} on={conn === "open"} mayWrite={mayWrite} running={view.running} messages={view.waiting} onDone={refresh} />
+        {tried && !shown && (
+          <div className="waits">
+            <div className="bubble">
+              {tried.text}
+              {tried.gone || tried.images.length ? <span className="with-images">{imagesText(tried.gone ?? tried.images.length)}</span> : null}
+            </div>
+            <div className="says">
+              <p className="muted small" role="status">
+                {t(busy === "sending" ? "chat.sending" : busy === "lost" ? "chat.lost" : "chat.unsure")}
+              </p>
+            </div>
+            {!busy && (
+              <div className="actions">
+                <button disabled={conn !== "open"} onClick={() => again(tried)}>
+                  {t("form.again")}
+                </button>
+                <button onClick={() => setTried(null)}>{t("wait.remove")}</button>
+              </div>
+            )}
+          </div>
+        )}
         <div ref={endRef} />
       </main>
       <footer>
@@ -162,8 +222,21 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
         {!mayWrite && !shut && <p className="next-turn">{t("chat.off")}</p>}
         {view.opensAs && mayWrite && !shut && <p className="next-turn">{t("chat.opensAs", { mode: modeName(view.opensAs) })}</p>}
         {view.next && !view.running && mayWrite && !shut && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
+        {!shut && mayWrite && <Thumbs images={images} onRemove={reading ? undefined : (at) => setImages(images.filter((_, i) => i !== at))} />}
         {!shut && (mayWrite || view.running) && (
-          <div className="composer">
+          <div className="composer" ref={box}>
+            {mayWrite && (
+              <Add
+                images={images}
+                onImages={setImages}
+                onProblem={setError}
+                onWrite={(x) => type(text.trim() ? `${text.trimEnd()}\n${x}` : x)}
+                onAsk={(x) => order({ text: x, images: [], request_id: newRequestId() })}
+                onCommand={() => type(text.startsWith("/") ? text : `/${text}`)}
+                onReading={setReading}
+                disabled={off}
+              />
+            )}
             {mayWrite ? <GrowingText value={text} onChange={setText} placeholder={t("chat.message")} disabled={conn !== "open"} /> : <span className="grow" />}
             {view.running && (
               <button className="round stop" onClick={() => void stop()} disabled={conn !== "open"} aria-label={t("stop")}>
@@ -171,8 +244,8 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
               </button>
             )}
             {/* Beside Stop, never in its place: a tap meant to send must not end the turn. */}
-            {mayWrite && (!view.running || text.trim() !== "") && (
-              <button className="round" onClick={() => void send()} disabled={conn !== "open" || sending || waiting || view.running || !text.trim()} aria-label={t("chat.send")}>
+            {mayWrite && (!view.running || text.trim() !== "" || images.length > 0) && (
+              <button className="round" onClick={sendBox} disabled={off || (!text.trim() && !images.length)} aria-label={t("chat.send")}>
                 <ArrowUp size={20} aria-hidden />
               </button>
             )}

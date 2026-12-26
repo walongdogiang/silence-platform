@@ -80,7 +80,9 @@ export type SessionEvent =
   /** A write/edit of `path` (absolute) was refused: hard block, deny rule or the user's Deny (T-218). */
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** The phone sent this turn's message (T-015); `images` = count. */
-  | { type: "user_prompt"; text: string; images?: number }
+  | { type: "user_prompt"; text: string; images?: number; request?: string }
+  /** The phone's messages of this chat that did not go out yet, all of them (T-327.6). */
+  | { type: "waiting"; messages: WaitingMessage[] }
   /** The phone made or reopened this chat (T-327.5). */
   | ({ type: "chat_opened" } & OpenedChat)
   /** The chat moved into its own worktree mid-turn, when the AI first changed something (T-228). */
@@ -285,3 +287,6 @@ export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "
 export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number };
 export type JobDiffResult = { diff?: string; too_big?: boolean };
 export type JobChangedEvent = { id: string; job?: JobSummary; gone?: boolean };
+
+/** Copy of `WaitingMessage` of `packages/protocol`. */
+export type WaitingMessage = { id: string; text: string; images?: number; at: number; held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string } };

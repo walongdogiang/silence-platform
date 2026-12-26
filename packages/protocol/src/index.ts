@@ -314,8 +314,10 @@ export type SessionEvent =
    * Not sent for Stop, Ask/Plan, an expired card or an unattended chat.
    */
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
-  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count. */
-  | { type: "user_prompt"; text: string; images?: number }
+  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count; `request` (0.1.45) = its `request_id`. */
+  | { type: "user_prompt"; text: string; images?: number; request?: string }
+  /** 0.1.45 (T-327.6): the phone's messages of this chat that did not go out yet, all of them, whenever one comes, goes or is held. */
+  | { type: "waiting"; messages: WaitingMessage[] }
   /** What a turn sent from the phone would run on changed (T-191); no `model` = the CLI's default. Studio ignores it. */
   | { type: "next_turn"; cli: string; model?: string; effort?: string }
   /**
@@ -354,6 +356,18 @@ export type SessionEvent =
   /** 0.1.42 (T-327.5): the phone opened this chat. `records`: what it held before, as in `session.history`; missing = ask for it. */
   | ({ type: "chat_opened"; records?: unknown[] } & OpenedChat)
   | { type: "error"; message: string; error?: ErrorInfo };
+
+/**
+ * A message of the phone that waits for the turn of its chat to end, or for a free slot (0.1.45, T-327.6). `held`: it does not go out
+ * by itself any more: the user pressed Stop (`stopped`); the turn before it, or its own start, failed (`failed`, `code` = why); a plan
+ * waits (`plan`); the chat or 5ilence was closed (`closed`); the phone may not write any more (`off`). Also `waiting` of `session.history` and
+ * of `session.pending` (every chat that has some, also those not open).
+ * `session.waiting_send { session_id, id }`: a held one goes out now or when its turn comes; `session.waiting_remove { session_id, id }`.
+ * Both answer `{ ok }`; `false`: it went out already, or is gone.
+ */
+export type WaitingMessage = { id: string; text: string; images?: number; at: number; held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string } };
+/** `core.stop_all` (0.1.45): ends every turn and the away job that runs. `failed`: chats still running after 10 s. `held`: messages of the phone kept back by it. */
+export type StopAllResult = { chats: { stopped: number; failed: string[] }; job: "none" | "stopped" | "failed"; held: number };
 
 /** What Studio needs to list a chat the phone opened. `workspace`: the user's folder; `folder`: where the chat works. */
 export type OpenedChat = {
@@ -547,6 +561,8 @@ export type PhoneChat = {
   live: boolean;
   state: ChatNow;
   ended?: ChatEnded;
+  /** Messages of the phone that did not go out, for another reason than Stop (0.1.45). */
+  unsent?: number;
   prs: Array<Pick<PrInfo, "url" | "number" | "state" | "draft" | "checks">>;
 };
 /**
@@ -562,8 +578,10 @@ export type PhonePermission = { type: "permission"; request_id: string; name: st
  * message. The same `request_id` is the same chat, and the message goes out once. `sent: false`: the chat is there, but the
  * message did not run; `code` says why. A remote `session.create` for a chat that is not open answers `not_open`; then
  * `session.history` still reads it, with `opens_as`, the permission mode a `session.prompt` from there opens it in.
+ * `images` (0.1.45): data URLs, at most 4; `text` may be empty with them. A remote `session.prompt { session_id, text, images?, request_id? }`
+ * while a turn runs waits in line: `{ ok, turn, waiting: true }`. The same `request_id` is the same message.
  */
-export type PhoneNewChatParams = { project: string; text: string; request_id: string };
+export type PhoneNewChatParams = { project: string; text: string; images?: string[]; request_id: string };
 export type PhoneNewChatResult = { session_id: string; sent: boolean; message?: string; code?: string };
 /** `locked`: masking changed the question or an option. An answer names them by their text, so it must be given in Studio. */
 export type PhoneQuestion = { type: "question"; request_id: string; questions: Question[]; locked?: true };
@@ -573,7 +591,7 @@ export type PhoneQuestion = { type: "question"; request_id: string; questions: Q
  * { session_id, request_id, decision: "allow_once" | "deny" }`, nothing else; `deny` always works. Refused with `data.code`
  * `approve_off` or `card_computer`; `{ ok: false }`: the card is not there any more.
  */
-export type PhoneStates = { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded }>; cards: Array<{ session_id: string; event: PhonePermission | PhoneQuestion }> };
+export type PhoneStates = { chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number }>; cards: Array<{ session_id: string; event: PhonePermission | PhoneQuestion }> };
 /**
  * `pr.attach { session_id, url }` (0.1.27, T-194; local clients only): the user attaches a PR opened outside the
  * chat. Refused, nothing stored: `invalid_url` (not one github.com PR link), `no_folder` (the chat's folder is gone),
@@ -821,7 +839,7 @@ export type PhonePushParams = { id: string; token: string; pin: string };
 /** With `pin_wrong`, `data.left` says how many tries are left. */
 export type PhonePinErrorCode = "pin_missing" | "pin_format" | "pin_wrong" | "pin_locked";
 /** `data.code` of an error of `job.*`, `session.prompt` (`chats_off`) for a remote client (0.1.35). The message is for people who read logs; it names no folder. */
-export type PhoneErrorCode = JobProblemCode | JobPushProblemCode | PhonePinErrorCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "invalid" | "internal";
+export type PhoneErrorCode = JobProblemCode | JobPushProblemCode | PhonePinErrorCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "no_images" | "waiting_full" | "chat_bypass" | "chat_busy" | "invalid" | "internal";
 
 /** `push.status { endpoint? }`: `key` = the core's public key for `pushManager.subscribe`; `phone` = who gets the notices, seen from the caller; `gone` = its subscription is dead. */
 export type PushStatusResult = { key: string; phone: "this" | "other" | "none" | "gone" };

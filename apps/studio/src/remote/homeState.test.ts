@@ -54,6 +54,15 @@ describe("home list (T-327.2)", () => {
     expect(homeNeeds(rows, s, new Set(["q"])).map((n) => n.key)).not.toContain("q");
   });
 
+  it("a message that did not go out waits for the user, also in a chat that is not open any more (T-327.6)", () => {
+    const s = states({ chats: [{ session_id: "a", state: "idle", unsent: 2 }] });
+    const rows = homeRows([chat("a"), chat("closed", { live: false, unsent: 1 }), chat("old", { live: false })], [], s, seen, NOW);
+    expect(rows.map((r) => [r.id, r.dot, r.line])).toEqual([["a", "wait", "2 messages were not sent"], ["closed", "wait", "1 message was not sent"]]);
+    expect(homeNeeds(rows, s, new Set()).map((n) => n.kind)).toEqual(["unsent", "unsent"]);
+    // Sent from another place since the list was read: the live answer counts.
+    expect(homeRows([chat("a", { unsent: 1 })], [], states({ chats: [{ session_id: "a", state: "idle" }] }), seen, NOW)[0]!.dot).toBe("none");
+  });
+
   it("the mark changes with the states, not with their order", () => {
     const a = { session_id: "a", state: "idle" as const };
     const b = { session_id: "b", state: "idle" as const };

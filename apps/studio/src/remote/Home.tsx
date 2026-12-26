@@ -6,8 +6,9 @@ import { shownOptions } from "../renderer/components/QuestionCard";
 import { Said } from "../renderer/components/jobs/parts";
 import { type ChatItem, chatName, updatedAgo } from "./chatState";
 import type { ConnState, RemoteClient } from "./client";
+import { Computer } from "./Computer";
 import { t } from "./i18n";
-import { homeNeeds, homeRows, type Need, type Row, type Seen, type States, statesMark } from "./homeState";
+import { homeNeeds, homeRows, listed, type Need, type Row, type Seen, type States, statesMark } from "./homeState";
 import { errorText } from "./jobErrors";
 import { listJobs, usePoll } from "./Jobs";
 import type { PhoneJobSummary } from "./jobTypes";
@@ -93,7 +94,7 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
   const now = Date.now();
   const rows = useMemo(() => homeRows(chats ?? [], (jobs ?? []).slice(0, JOBS_SHOWN), states, seen, now), [chats, jobs, states, seen]);
   const needs = homeNeeds(rows, states, gone);
-  const closed = (chats ?? []).filter((c) => !c.live);
+  const closed = (chats ?? []).filter((c) => !listed(c));
   const said = (s: string) => s.toLowerCase().includes((find ?? "").trim().toLowerCase());
   const shown = find ? rows.filter((r) => said(r.title)) : rows;
   const open = (r: Row) => (r.kind === "job" ? onJob(r.id) : onChat(r.chat!));
@@ -106,7 +107,7 @@ export function Home({ kept, client, conn, mayWrite, mayApprove, seen, silent, o
           <Gear size={22} aria-hidden />
         </button>
         <span className="grow" />
-        <Laptop conn={conn} />
+        <Computer client={client} conn={conn} wait={needs.length} run={rows.filter((r) => r.dot === "run").length} name={(id) => rows.find((r) => r.kind === "chat" && r.id === id)?.title ?? t("untitled")} onStopped={askStates} />
       </header>
       <main className="page home">
         {conn !== "open" && (
@@ -183,13 +184,6 @@ export function ConnectNow({ client, conn }: { client: RemoteClient; conn: ConnS
   );
 }
 
-const Laptop = ({ conn }: { conn: ConnState }) => (
-  <span className={`laptop ${conn}`}>
-    <span className="led" role="img" aria-label={t(`conn.${conn}`)} />
-    {t(conn === "open" ? "conn.computer" : "conn.offline")}
-  </span>
-);
-
 type Ask = Extract<Need, { kind: "question" }>;
 type Step = Extract<Need, { kind: "permission" }>;
 type CardProps = { on: boolean; mayWrite: boolean; mayApprove: boolean; answer: (n: Ask, label: string) => Promise<void>; decide: (n: Step, decision: "allow_once" | "deny") => Promise<void> };
@@ -242,6 +236,7 @@ function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps &
       </PermissionCard>
     );
   if (n.kind === "plan") return card(<NeedIcon />, t("home.plan"), <>{from}<p className="muted small">{t("home.planHow")}</p></>, <button onClick={open}>{t("openChat")}</button>);
+  if (n.kind === "unsent") return card(<NeedIcon />, n.row.line, <>{from}<p className="muted small">{t("home.unsentHow")}</p></>, <button className="primary" onClick={open}>{t("openChat")}</button>);
   if (n.kind === "job") return card(<AskIcon />, t("home.job"), from, <button className="primary" onClick={open}>{t("home.openJob")}</button>);
   const q = quick(n.req);
   const say = (label: string) => {

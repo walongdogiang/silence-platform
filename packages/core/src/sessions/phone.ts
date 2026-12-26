@@ -77,6 +77,8 @@ export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
       return { type: ev.type, call_id: ev.call_id, name: ev.name, ok: ev.ok, output: "" };
     case "user_prompt":
       return { ...ev, text: phoneText(ev.text) };
+    case "waiting":
+      return { type: ev.type, messages: ev.messages.map((m) => ({ ...m, text: phoneText(m.text) })) };
     case "error": {
       const { code, retryable, detail, cli } = ev.error ?? {};
       return { type: ev.type, message: phoneText(ev.message), ...(ev.error ? { error: { code, retryable, detail: phoneText(detail ?? ""), ...(cli ? { cli } : {}) } } : {}) };
@@ -185,7 +187,7 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
   const at = { v: r.v, seq: r.seq, ts: r.ts };
   switch (r.type) {
     case "user":
-      return { ...at, type: r.type, turn: r.turn, text: phoneText(r.text), ...(r.cli ? { cli: r.cli } : {}), ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.images ? { images: r.images } : {}) };
+      return { ...at, type: r.type, turn: r.turn, text: phoneText(r.text), ...(r.cli ? { cli: r.cli } : {}), ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.images ? { images: r.images } : {}), ...(r.request ? { request: r.request } : {}) };
     case "assistant":
       return { ...at, type: r.type, turn: r.turn, cli: r.cli, text: phoneText(r.text) };
     case "tool":
@@ -198,13 +200,14 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
 }
 
 /** `session.history` for the phone. */
-export function phoneHistory({ records, running, questions, permissions, next, opens_as }: Awaited<ReturnType<SessionManager["history"]>>) {
+export function phoneHistory({ records, running, questions, permissions, next, opens_as, waiting }: Awaited<ReturnType<SessionManager["history"]>>) {
   return {
     records: records.map(phoneRecord).filter((r) => r !== null),
     running,
     questions: questions.map((q) => phoneQuestion({ type: "question", ...q })),
     permissions: permissions.map(phoneCard),
     next,
+    waiting: waiting.map((m) => ({ ...m, text: phoneText(m.text) })),
     ...(opens_as ? { opens_as } : {}),
   };
 }
@@ -218,7 +221,7 @@ export function phoneStates({ chats, cards }: ReturnType<SessionManager["states"
 export type ChatNow = "needs_you" | "running" | "queued" | "idle";
 
 /** A row of `session.list` for the phone. The folder's name only: its path names the user. */
-export function phoneChat(row: Record<string, unknown>, now: ChatNow, prs: PrInfo[]): Record<string, unknown> {
+export function phoneChat(row: Record<string, unknown>, now: ChatNow, prs: PrInfo[], unsent = 0): Record<string, unknown> {
   const text = (k: string) => phoneText(typeof row[k] === "string" ? (row[k] as string) : "");
   return {
     session_id: row.session_id,
@@ -231,6 +234,7 @@ export function phoneChat(row: Record<string, unknown>, now: ChatNow, prs: PrInf
     live: row.live,
     state: now,
     ...(row.ended ? { ended: row.ended } : {}),
+    ...(unsent ? { unsent } : {}),
     // Names GitHub gave, and the link must work: not masked, like the link of an away job's pull request.
     prs: prs.filter((p) => p.sessions.includes(String(row.session_id))).map(({ url, number, state, draft, checks }) => ({ url, number, state, draft, checks })),
   };

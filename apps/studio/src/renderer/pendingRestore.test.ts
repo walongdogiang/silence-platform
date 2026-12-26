@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { restorePlan, type LiveMark, type RestoreView } from "./pendingRestore";
+import { restorePlan, restoreWaiting, type LiveMark, type RestoreView } from "./pendingRestore";
 
 const perm = (sid: string, id: string) => ({ session_id: sid, event: { type: "permission", request_id: id } });
 const ask = (sid: string, id: string) => ({ session_id: sid, event: { type: "question", request_id: id } });
@@ -92,5 +92,14 @@ describe("restoring the mode selector after the page reloaded (T-216)", () => {
       { seq: 9, session_id: "b", type: "mode_changed" },
     ];
     expect(restorePlan(snap, live, view({ known })).modes).toEqual([mode("b", "ask")]);
+  });
+});
+
+describe("restoreWaiting (T-327.6)", () => {
+  it("takes the core's answer, but what came while it was out for the chats that sent it", () => {
+    const m = (id: string) => [{ id, text: id, at: 1 }];
+    const live = [{ seq: 4, session_id: "a", type: "waiting" }, { seq: 9, session_id: "b", type: "waiting" }, { seq: 9, session_id: "c", type: "done" }];
+    expect(restoreWaiting({ seq: 5, waiting: [{ session_id: "a", messages: m("a1") }, { session_id: "b", messages: m("b1") }] }, live, { a: m("old"), b: m("b2"), gone: m("x") })).toEqual({ a: m("a1"), b: m("b2") });
+    expect(restoreWaiting({ seq: 5 }, [], { a: m("old") })).toEqual({});
   });
 });
