@@ -79,6 +79,7 @@ export const TEXT = {
   "home.plan": ["A plan waits for you", "Một kế hoạch chờ bạn duyệt"],
   "home.planHow": ["Take it or change it on the computer.", "Duyệt hoặc sửa nó trên máy tính."],
   "home.job": ["A background job waits for you", "Một việc nền chờ bạn"],
+  "home.jobAsks": ["A background job asks you something", "Một việc nền hỏi bạn"],
   "home.openJob": ["Open job", "Mở việc"],
   "home.asks": ["The AI asks something", "AI hỏi bạn"],
   "home.other": ["Other…", "Khác…"],

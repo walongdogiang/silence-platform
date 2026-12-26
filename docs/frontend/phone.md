@@ -106,7 +106,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 - **Màu chỉ dùng khi có nghĩa**, và mỗi nghĩa còn có hình hoặc chỗ đứng riêng:
   - Chấm bên trái dòng: vàng = chờ bạn · xám nhấp nháy = đang chạy · xanh lá = xong, chưa xem · đỏ = lỗi, chưa xem · vòng rỗng = đã dừng, chưa xem · không chấm = đã xem.
   - Icon PR bên phải: xanh lá = đang mở · xám nét đứt = nháp · tím = đã gộp · đỏ = đã đóng; nhiều PR thì kèm số, icon theo PR còn mở, không có thì PR mới nhất.
-  - Trong thẻ: tròn vàng `!` = chờ duyệt, bong bóng vàng `?` = AI hỏi, tam giác vàng = nên xem.
+  - Trong thẻ: tròn vàng `!` = chờ duyệt hoặc cần bạn xem, bong bóng vàng `?` = AI hỏi, tam giác vàng = nên xem.
 - **Nút khuyến nghị luôn ở đầu, bên trái**, kể cả trong hộp hỏi lại (khác Studio: Cancel trước). Vùng chạm tối thiểu 44px. Thẻ và nút không kéo hết chiều ngang.
 - **Sáng, tối** (`look.ts`): theo điện thoại tới khi user chọn trong Settings của app; lưu ở `localStorage` `silence.remote.look`. Thanh trên cùng (`theme-color`) đổi theo.
 - **Hai thứ tiếng** (T-327.3): theo ngôn ngữ của điện thoại (tiếng Việt, còn lại là tiếng Anh) tới khi user chọn ở hàng **Language** / **Ngôn ngữ** trong Settings của app; lưu ở `silence.remote.lang`, đổi là thấy ngay, cả thông báo. Nhãn trích trong trang này là chữ bản tiếng Anh.
@@ -121,6 +121,7 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 
 - **Needs you:** mỗi lúc một thẻ; `1/2` để sang thẻ kế. Gồm câu hỏi, thẻ quyền, plan của mọi chat đang mở (kể cả chat chưa mở trên điện thoại) và việc nền đang tạm dừng. Thẻ đang xem không bị đổi khi có thẻ mới.
   - Câu hỏi đơn, một lựa chọn, tối đa 4 phương án: bấm là trả lời; phương án AI khuyên đứng đầu. Còn lại, hoặc bấm **Other…**: mở chat.
+  - Việc nền tạm dừng (T-355): dừng để hỏi (`reason: "question"`) thì `?` và "A background job asks you something"; dừng vì lý do khác (hạn mức, mất mạng, hết đăng nhập…) thì `!` và "A background job waits for you". Như `JobStatus` của Studio.
   - Thẻ quyền: **Allow** / **Deny** ngay trên thẻ, xem **Duyệt lệnh và sửa file** dưới đây. Plan: chỉ xem, nhận ở máy tính.
 - **Chats and jobs:** một danh sách cho chat đang mở trong lõi và tối đa 20 việc nền. Việc chờ hoặc đang chạy đứng trước, rồi theo giờ mới nhất. Chat đang chạy có nút **Stop** ngay trên dòng.
 - **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.

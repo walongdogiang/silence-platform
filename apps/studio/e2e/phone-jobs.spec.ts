@@ -5,7 +5,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Studio } from "./fixtures";
 import type { PhoneJobCheckResult, PhoneJobGetResult, PhoneJobStartParams, PhoneProjectsResult, PhonePushPlan } from "../../../packages/protocol/src/index";
-import { camera, CUT, newJob, faintTexts, openPhone, refused, rpc, withPhoneStudio, type Json, type PhoneOptions } from "./phoneApp";
+import { TEXT } from "../src/remote/text";
+import { camera, CUT, english, newJob, faintTexts, looks, openPhone, refused, rpc, withPhoneStudio, type Json, type PhoneOptions } from "./phoneApp";
 
 const PORT = 47696;
 const withStudio = (run: (studio: Studio) => Promise<void>) => withPhoneStudio(PORT, run);
@@ -226,6 +227,29 @@ test("a paused job: answer, go on, end, and what is in the way (T-280.7)", async
     await shot("ended");
   });
 });
+
+for (const lang of ["en", "vi"] as const)
+  test(`the home screen: a job that asks has a ?, one that waits for another reason a !, in ${lang} (T-355)`, async ({}, info) => {
+    await withStudio(async (studio) => {
+      const paused = (id: string, reason: string, title: string) => line(job({ id, title, state: "needs_you", reason, paused: true, checks: undefined }));
+      const jobs = [paused("j1", "question", "Add CSV export"), paused("j2", "auth", "Upgrade the libraries")];
+      const { page } = await phone(studio, { lang, answers: { "job.list": { jobs } } });
+      const look = looks(page, camera(page, info));
+      const say = (key: "home.needs" | "home.job" | "home.jobAsks") => TEXT[key][lang === "vi" ? 1 : 0];
+      const need = page.getByRole("region", { name: say("home.needs") });
+      const mark = need.locator(".card > svg");
+      await expect(need.getByRole("heading", { name: say("home.jobAsks") })).toBeVisible();
+      await expect(need).toContainText("Add CSV export");
+      await expect(mark).toHaveClass(/lucide-message-circle-question/);
+      await look(`home-job-asks-${lang}`);
+      await need.locator(".title button").click();
+      await expect(need.getByRole("heading", { name: say("home.job") })).toBeVisible();
+      await expect(need).toContainText("Upgrade the libraries");
+      await expect(mark).toHaveClass(/lucide-circle-alert/);
+      if (lang === "vi") expect(await english(page)).toEqual([]);
+      await look(`home-job-waits-${lang}`);
+    });
+  });
 
 test("give a job: the project, where it starts, a refusal, a cut connection, a draft that stays (T-280.7)", async ({}, info) => {
   await withStudio(async (studio) => {
