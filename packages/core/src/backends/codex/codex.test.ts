@@ -939,6 +939,55 @@ describe("background commands (T-351.3)", () => {
     }
   });
 
+  it("Codex does not stop one that goes on: Stop fails and can be asked again (T-366)", async () => {
+    const alive = ["dev"];
+    const { srv, events, h } = await chat(alive);
+    await start(srv, "dev");
+    usage(srv);
+    await tick();
+    srv.handlers.set("thread/backgroundTerminals/terminate", () => ({ terminated: false }));
+    await expect(h.stopBackground!("dev")).rejects.toThrow(/did not stop/);
+    await expect(h.stopBackground!("dev")).rejects.toThrow(/did not stop/);
+    expect(srv.sent("thread/backgroundTerminals/terminate")).toHaveLength(2);
+    expect(told(events)).toHaveLength(1); // still told as running
+
+    // Nor when Codex has no process for it, or does not say any more what runs.
+    const list = srv.handlers.get("thread/backgroundTerminals/list")!;
+    srv.handlers.set("thread/backgroundTerminals/list", () => ({ data: [{ itemId: "dev" }], nextCursor: null }));
+    await expect(h.stopBackground!("dev")).rejects.toThrow(/did not stop/);
+    srv.handlers.set("thread/backgroundTerminals/list", list);
+    srv.handlers.set("thread/backgroundTerminals/terminate", () => {
+      srv.handlers.set("thread/backgroundTerminals/list", () => {
+        throw new Error("no");
+      });
+      return { terminated: false };
+    });
+    await expect(h.stopBackground!("dev")).rejects.toThrow(/did not stop/);
+
+    // Its own end later is not the user's doing.
+    srv.notify("item/completed", item("dev", { status: "completed", exitCode: 0 }));
+    await tick();
+    expect(told(events).slice(1)).toEqual([{ type: "background", running: [], ended: "finished" }]);
+  });
+
+  it("one that ended by itself while it was to be stopped: no failure, and it is gone (T-366)", async () => {
+    for (const how of ["told", "not told"] as const) {
+      const alive = ["dev"];
+      const { srv, events, h } = await chat(alive);
+      await start(srv, "dev");
+      usage(srv);
+      await tick();
+      srv.handlers.set("thread/backgroundTerminals/terminate", () => {
+        alive.pop();
+        if (how === "told") srv.notify("item/completed", item("dev", { status: "completed", exitCode: 0 }));
+        return { terminated: false };
+      });
+      await h.stopBackground!("dev");
+      expect(told(events)[1], how).toMatchObject({ type: "background", running: [] });
+      await h.close();
+    }
+  });
+
   it("ended by the AI with Ctrl-C: stopped, not failed", async () => {
     const { srv, events } = await chat(["dev"]);
     await start(srv, "dev");
