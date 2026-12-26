@@ -50,7 +50,7 @@ Mã tiếp theo: T-352
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-327 Thiết kế lại app điện thoại để làm việc từ xa gần như ở máy: trang chính mới, sáng và tối, tiếng Việt và Anh, duyệt lệnh, tạo chat mới, xem thay đổi; bản mẫu user đã chốt 2026-12-25 · model: opus · [chi tiết](tasks/T-327-phone-redesign/README.md)
-- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); còn thông báo đẩy cho câu trả lời và duyệt (T-280.8), kho gói (T-280.12) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
+- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); thư viện đã tải giữ lại cho việc sau; còn thông báo đẩy cho câu trả lời và duyệt (T-280.8) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
 
