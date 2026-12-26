@@ -1,10 +1,12 @@
-// Wildcards and braces in the words of a shell command: which names they can stand for (T-302). Pure text: the disk is never looked at.
+// Wildcards and braces in the words of a shell command: which names they can stand for (T-302, T-245). Pure text: the disk is never looked at.
 
 /** A path has a wildcard some shell expands: `*`, `?`, `[ab]`. */
 export const hasWildcard = (p: string): boolean => /[*?]/.test(p) || (p.includes("[") && p.lastIndexOf("]") > p.indexOf("["));
 
 const ONE = 1;
 const MANY = 2;
+const DEEP = 3;
+type Glob = Array<string | number>;
 
 /** `[[:alpha:]]`, `[[.a.]]`: a class inside a set, whose `]` does not end the set. */
 const CLASS = /\[([:.=])[^\]]{1,20}\1\]/y;
@@ -22,12 +24,12 @@ function setEnd(s: string, i: number): number {
 }
 
 /** One name of a path as characters and wildcards. A set stands for any character: which ones it holds differs between shells. */
-function pattern(name: string): Array<string | number> {
+function pattern(name: string): Glob {
   const first = name.indexOf("[");
   const last = name.lastIndexOf("]");
   // No file has a name that long: read it roughly instead of slowly.
   const s = name.length > 2000 && first >= 0 && last > first ? `${name.slice(0, first)}*${name.slice(last + 1)}` : name;
-  const out: Array<string | number> = [];
+  const out: Glob = [];
   for (let i = 0; i < s.length; i++) {
     const c = s[i]!;
     const set = c === "[" && i < last ? setEnd(s, i) : -1;
@@ -69,6 +71,88 @@ export function canName(globs: string[], names: Array<string | null>): boolean {
 /** `glob` spells out a piece of the name it stands for (`.c*`, `*claude`, `s*.json`), not only wildcards and an extension (`*`, `*.json`). */
 export function spellsName(glob: string): boolean {
   return /^\.|[\p{L}\p{N}]/u.test(glob.replace(/\[[^\]]*\]/g, "").replace(/(?<=[*?])\.\w+$/, ""));
+}
+
+/** A path pattern as characters and wildcards. `shell`: `[ab]` is a wildcard too. */
+export function globTokens(glob: string, shell: boolean): Glob {
+  const out: Glob = [];
+  const s = process.platform === "win32" ? glob.toLowerCase() : glob;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    const set = shell && c === "[" ? s.indexOf("]", i + 2) : -1;
+    if (c === "*" && s[i + 1] === "*") {
+      out.push(DEEP);
+      i += s[i + 2] === "/" ? 2 : 1;
+    } else if (c === "*") out.push(MANY);
+    else if (c === "?") out.push(ONE);
+    else if (set > 0 && !s.slice(i, set).includes("/")) {
+      out.push(ONE);
+      i = set;
+    } else out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Whether some path fits both patterns. `named`: only when a letter or digit of the argument, after its first `from` characters, is one that the
+ * rule spells out: `.e*` for `.env`, not `*.json` for `.env.*` or `*` for `node_modules`.
+ */
+export function canMeet(arg: Glob, rule: Glob, named: boolean, from: number): boolean {
+  const m = rule.length;
+  if (arg.length * m > 4_000_000) return true;
+  // For the rest of both from (i, j): can they meet, and with such a letter?
+  let meet: boolean[] = [];
+  let letter: boolean[] = [];
+  for (let i = arg.length; i >= 0; i--) {
+    const now: boolean[] = new Array(m + 1).fill(false);
+    const nowLetter: boolean[] = new Array(m + 1).fill(false);
+    for (let j = m; j >= 0; j--) {
+      const a = arg[i];
+      const r = rule[j];
+      if (a === undefined && r === undefined) now[j] = true;
+      const step = (ok: boolean | undefined, okLetter: boolean | undefined) => {
+        if (ok) now[j] = true;
+        if (okLetter) nowLetter[j] = true;
+      };
+      const wildA = a === MANY || a === DEEP;
+      const wildR = r === MANY || r === DEEP;
+      // A `*` stands for nothing more, or takes one more character of the other side.
+      if (wildA) step(meet[j], letter[j]);
+      if (wildR) step(now[j + 1], nowLetter[j + 1]);
+      if (a === undefined || r === undefined || (wildA && wildR)) continue;
+      if (wildA) {
+        if (a === DEEP || r !== "/") step(now[j + 1], nowLetter[j + 1]);
+      } else if (wildR) {
+        if (r === DEEP || a !== "/") step(meet[j], letter[j]);
+      } else if (a === r || (a === ONE && r !== "/") || (r === ONE && a !== "/")) {
+        const spelled = a === r && i >= from && typeof a === "string" && /[\p{L}\p{N}]/u.test(a);
+        step(meet[j + 1], letter[j + 1] || (spelled && meet[j + 1]));
+      }
+    }
+    meet = now;
+    letter = nowLetter;
+  }
+  return (named ? letter[0] : meet[0]) === true;
+}
+
+/** The short name that Windows also gives a file (`.env` → `env~1`, `credentials.json` → `creden~1.jso`), its number as `nr`. */
+export function shortName(name: string, nr = "1"): string {
+  const [, base = "", ext = ""] = /^\.*(.*?)(\.[^.]*)?$/s.exec(name)!;
+  return `${base.slice(0, 6)}~${nr}${ext.slice(0, 4)}`;
+}
+
+/** `glob` and `name` (a name that may hold `*`), both in lowercase, can be the same name. */
+export const mayBe = (glob: string, name: string): boolean => canMeet(pattern(glob), pattern(name), false, 0);
+
+/**
+ * `glob` is about `name`: it can stand for it and spells out a letter of it (`.e*` for `.env`, not `.*` nor `*.json` for
+ * `credentials.json`). A short name of Windows (`env~1`, `*~1`) counts too. T-245.
+ */
+export function aimsAt(glob: string, name: string): boolean {
+  if (/~[\d?*[]/.test(glob) && mayBe(glob, shortName(name, "?"))) return true;
+  if (!hasWildcard(glob)) return false;
+  // An extension says nothing about the name.
+  return canMeet(pattern(glob), pattern(name.replace(/^([^.*]+)\.\w+$/, "$1.*")), true, 0);
 }
 
 /** The first pair of braces that bash writes out in `word`, and where its top commas are (none: a range `{a..z}`). */
