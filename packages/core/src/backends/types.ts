@@ -197,6 +197,8 @@ export type BackendEvent =
    */
   | { type: "context"; used: number; window: number; input?: number; model: string }
   | { type: "compacted"; trigger: "auto" | "manual"; preTokens: number }
+  /** What the AI runs in the background changed (Claude, Codex; T-351.3): `running` is always all of it, also between turns. `ended`: how the one that just left it ended, when the CLI says. */
+  | { type: "background"; running: BackgroundTask[]; ended?: "finished" | "failed" | "stopped" }
   | { type: "subagent"; callId: string; state: "start" | "end"; summary?: string }
   /** The CLI's own history was repaired before resuming it (T-172): blocks the API would reject. */
   | { type: "history.repaired"; emptyText: number; images: number }
@@ -250,6 +252,17 @@ export interface Connector {
   status: "connected" | "connecting" | "needs_auth" | "failed";
 }
 
+/** Something the AI started and did not wait for: a dev server, a long test run, another agent (T-351.3); same shape as `BackgroundTask` in packages/protocol. */
+export interface BackgroundTask {
+  /** The CLI's own id, for `stopBackground`. */
+  id: string;
+  kind: "command" | "agent" | "other";
+  title: string;
+  command?: string;
+  /** When it started, ms. */
+  since: number;
+}
+
 export interface SessionHandle {
   send(msg: UserMessage): Promise<void>;
   interrupt(): Promise<void>;
@@ -271,6 +284,8 @@ export interface SessionHandle {
   contextUsage?(): Promise<ContextSnapshot>;
   /** The MCP servers of this session, without the core's own and those that are off. Missing: the CLI does not say. */
   connectors?(): Promise<Connector[]>;
+  /** End one of the tasks told with `background`; a `background` event says that it is gone. Missing (agy): the CLI tells nobody but its model what runs, and lets nobody else end it. */
+  stopBackground?(id: string): Promise<void>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
   models?(): Promise<BackendModel[]>;
   /** Why the model of the next turn cannot be sent images, asked before a message with some goes out (T-332); missing or `undefined` = it can. */

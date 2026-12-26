@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { SessionOverview } from "./types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatBackground, SessionOverview } from "./types";
 
 /** While a turn runs, its tools make the block be read again at most this often. */
 export const SOON_MS = 10_000;
@@ -50,14 +50,24 @@ const settling = (o: SessionOverview | undefined) => !o?.connectors.length || o.
  */
 export function useChatOverview(o: { on: boolean; sessionId: string; busy: boolean; folder: string | undefined; tick: number }) {
   const [known, setKnown] = useState<Record<string, SessionOverview>>({});
+  /** Kept apart: the core also tells it by itself, with every change (T-351.3). The last word counts, whichever way it came. */
+  const [background, setBackground] = useState<Record<string, ChatBackground | undefined>>({});
   const knownRef = useRef(known);
   knownRef.current = known;
   const [reader] = useState(() =>
     overviewReader(
       (id) => window.silence.rpc("session.overview", { session_id: id }) as Promise<SessionOverview>,
-      (id, next) => setKnown((all) => ({ ...all, [id]: next })),
+      (id, next) => {
+        setKnown((all) => ({ ...all, [id]: next }));
+        setBackground((all) => ({ ...all, [id]: next.background }));
+      },
     ),
   );
+  const noteBackground = useCallback((id: string, b: ChatBackground) => setBackground((all) => ({ ...all, [id]: b })), []);
+  // The AIs end with the core, and nobody tells what became of their commands.
+  useEffect(() => {
+    if (!o.on) setBackground({});
+  }, [o.on]);
   const id = o.on ? o.sessionId : "";
   useEffect(() => {
     if (id) void reader.read(id);
@@ -73,5 +83,8 @@ export function useChatOverview(o: { on: boolean; sessionId: string; busy: boole
       reader.stop();
     };
   }, [reader, id]);
-  return { overview: known[o.sessionId], read: () => void (id && reader.read(id)), soon: reader.soon };
+  const own = known[o.sessionId];
+  const runs = background[o.sessionId];
+  const overview: SessionOverview | undefined = own || runs ? { ...(own ?? { environment: null, outputs: { files: [] }, connectors: [] }), background: runs } : undefined;
+  return { overview, noteBackground, read: () => void (id && reader.read(id)), soon: reader.soon };
 }

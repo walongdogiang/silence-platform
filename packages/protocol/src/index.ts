@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.50";
+export const PROTOCOL_VERSION = "0.1.51";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -329,6 +329,8 @@ export type SessionEvent =
   | { type: "mode_changed"; mode: SessionMode }
   /** 0.1.33 (T-306): Claude has no connection to its API, or it is overloaded, and tries again for the `attempt`th time; `null` = that is over (always sent before the turn ends). Not logged. */
   | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
+  /** 0.1.51 (T-351.3): what the AI runs in the background changed, during a turn or between turns; always all of it. Not logged; local clients only. */
+  | { type: "background"; background: ChatBackground }
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
@@ -653,6 +655,8 @@ export type SessionOverview = {
   /** Those with `view` first, then the others, each newest first; at most 500 of either (`cut`: there are more). */
   outputs: { files: ChatOutput[]; cut?: true };
   connectors: ChatConnector[];
+  /** Since 0.1.51 (T-351.3), and later as the event `background`. Missing: nothing ran in the background, or its CLI does not say (agy). */
+  background?: ChatBackground;
 };
 /** `name`: the folder's name, for a worktree its repository's. `branch`, or `commit` (short) without one; neither outside git. `worktree`: a linked git worktree. */
 export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
@@ -664,6 +668,15 @@ export type ChatEnvironment = { folder: string; name: string; branch?: string; c
 export type ChatOutput = { path: string; view?: true };
 /** An outside tool server (MCP), as the chat's CLI reports it. None: it has none, does not say, or does not run. */
 export type ChatConnector = { name: string; status: "connected" | "connecting" | "needs_auth" | "failed" };
+
+/**
+ * What the chat's AI started and did not wait for. `running`: known only while its CLI runs. The numbers count what ended since the
+ * chat was opened in this core: by itself, with an error, or stopped (by the user, or by the AI).
+ * `session.stop_background { session_id, id }` (local clients only) ends one of `running`: `{ ok }`, `false` when it no longer runs.
+ */
+export type ChatBackground = { running: BackgroundTask[]; finished: number; failed: number; stopped: number };
+/** `title`: the AI's own words for it, else the command. `command`: the command line. `since`: when it started, ms. */
+export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

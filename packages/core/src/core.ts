@@ -328,6 +328,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     localOnly(ctx);
     return sessions.overview(p);
   });
+  server.register("session.stop_background", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.stopBackground(p);
+  });
   server.register("session.output_path", (p, ctx) => {
     localOnly(ctx);
     return sessions.outputPath(p);

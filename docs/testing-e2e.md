@@ -43,6 +43,7 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `locked-file` | Ghi `.claude/settings.local.json` (lõi chặn cứng, T-218) → "Fake reply: I may not edit that file."; Studio hiện dòng báo chặn file |
 | `edit-files` | Sửa `README.md` (có sẵn) rồi tạo `new-note.md` (T-219; chế độ Manual thì hiện thẻ cho từng file) → "Fake reply: README.md edited, new-note.md not created." (kết quả từng lệnh); không ghi file thật |
 | `make-files` | Ghi thật một file kế hoạch bằng công cụ, rồi một trang HTML, một bảng, một ảnh và 12 file mã như do lệnh tạo; từ đó báo bốn máy chủ MCP → "Fake reply: files made." (T-351.2, `e2e/chat-overview.spec.ts`) |
+| `dev-server` | Khởi động ba lệnh nền rồi nói "Fake reply: three commands started.": một chạy tới khi bị dừng, một xong và một hỏng 1 giây sau (T-351.3, `e2e/chat-overview.spec.ts`) |
 | `edit-blind` | Sửa `app/[id]/page.tsx` bằng đoạn chữ không có trong file, nên thẻ không có `preview`, như thẻ của Codex và agy (T-276; cần chế độ Manual) → "Fake reply: page not edited." hoặc "page edited."; không ghi file thật |
 | `chat-file` | Đọc rồi ghi `chat.jsonl` của chính chat, rồi đọc thư mục chat khác (T-226): đọc của chính chat không thẻ, ghi bị chặn không thẻ, chỉ thẻ đọc chat khác hiện → Deny → "Fake reply: own chat read, writing it refused, another chat refused." (chỉ chạy được trong e2e: lấy thư mục chat từ `SILENCE_CORE_DATA`) |
 | `signed-out` | Báo chưa đăng nhập, lặp lại mãi trong tiến trình đã báo; tiến trình mới thì "Fake reply: signed in now." (T-253, `e2e/error-cards.spec.ts`) |

@@ -17,6 +17,7 @@ import { toHistory } from "./history.js";
 import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
+import { BackgroundTasks } from "../shared/background.js";
 import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, reservedNameReason, toToolCall } from "./toolMap.js";
 import { toContextSnapshot } from "./context.js";
@@ -108,6 +109,10 @@ class ClaudeSession implements SessionHandle {
   /** Decisions taken in the hook, reused by canUseTool for the same tool_use_id. */
   private readonly decided = new Map<string, Decision>();
   private readonly toolNames = new Map<string, string>();
+  private readonly background = new BackgroundTasks((e) => this.emit(e));
+  /** Command lines of the shell calls that did not answer yet, by call, and of the tasks made of them, by task. */
+  private readonly shells = new Map<string, string>();
+  private readonly taskCommands = new Map<string, string>();
   private backendSessionId = "";
   private turnStartedAt = 0;
   /** A message was sent and its `result` has not come yet. */
@@ -221,6 +226,7 @@ class ClaudeSession implements SessionHandle {
     }
     this.decided.set(toolUseId, d);
     this.toolNames.set(toolUseId, toolName);
+    if (d.action !== "deny" && call.kind === "shell" && typeof call.args.command === "string") this.shells.set(toolUseId, call.args.command);
     if (d.action !== "deny") this.emit({ type: "tool.start", callId: toolUseId, name: call.name, args: call.args });
     return d;
   }
@@ -249,6 +255,7 @@ class ClaudeSession implements SessionHandle {
         failure = e instanceof Error ? e.message : String(e);
       }
       if (this.closed) return;
+      this.background.clear();
       // Claude says which session it is on only once it got a message (`init`). Gone before that, idle: start its
       // replacement the same way (a rewind's cut is kept). Gone on that first message: most likely the session
       // cannot be resumed, so the replacement starts anew.
@@ -285,7 +292,7 @@ class ClaudeSession implements SessionHandle {
         else if (any.subtype === "compact_boundary") {
           const meta = (any.compact_metadata ?? {}) as { trigger?: "auto" | "manual"; pre_tokens?: number };
           this.emit({ type: "compacted", trigger: meta.trigger ?? "auto", preTokens: meta.pre_tokens ?? 0 });
-        }
+        } else this.onTask(any);
         return;
       case "stream_event": {
         const ev = any.event as { type?: string; delta?: { type?: string; text?: string; thinking?: string } } | undefined;
@@ -325,6 +332,7 @@ class ClaudeSession implements SessionHandle {
           if (block.type !== "tool_result") continue;
           const id = String(block.tool_use_id ?? "");
           const name = this.toolNames.get(id) ?? "";
+          this.shells.delete(id);
           this.emit({ type: "tool.end", callId: id, ok: block.is_error !== true, output: resultText(block.content).slice(0, 8000), untrusted: isUntrustedOutput(name) });
         }
         return;
@@ -336,7 +344,7 @@ class ClaudeSession implements SessionHandle {
         this.onResult(any);
         return;
       default:
-        return; // undocumented/new message types are ignored (spike: task_*, thinking_tokens, …)
+        return; // undocumented/new message types are ignored (spike: thinking_tokens, …)
     }
   }
 
@@ -351,6 +359,42 @@ class ClaudeSession implements SessionHandle {
       if (this.turnOpen) this.endOpenTurn();
       void this.close();
     }
+  }
+
+  /**
+   * What runs in the background (T-351.3), measured with 2.1.358 on Windows: the whole list comes with every change, before
+   * the `task_started` of a new one and after the `task_notification` of one that ended. A command that Claude waits for is
+   * not in it. `ambient`: Claude's own housekeeping.
+   */
+  private onTask(m: Record<string, unknown> & { subtype?: string }): void {
+    const id = String(m.task_id ?? "");
+    if (m.subtype === "background_tasks_changed" && Array.isArray(m.tasks)) {
+      this.background.set(
+        (m.tasks as Array<Record<string, unknown>>).filter((t) => t.ambient !== true).map((t) => {
+          const command = this.taskCommands.get(String(t.task_id));
+          return {
+            id: String(t.task_id),
+            kind: t.task_type === "local_bash" ? ("command" as const) : t.task_type === "local_agent" ? ("agent" as const) : ("other" as const),
+            title: String(t.description || command || t.task_type || ""),
+            ...(command ? { command } : {}),
+            since: this.sinceOf(String(t.task_id), t.start_time),
+          };
+        }),
+      );
+    } else if (m.subtype === "task_started") {
+      const command = this.shells.get(String(m.tool_use_id ?? ""));
+      if (!command) return;
+      this.taskCommands.set(id, command);
+      this.background.command(id, command);
+    } else if (m.subtype === "task_notification") {
+      this.taskCommands.delete(id);
+      this.background.end(id, m.status === "completed" ? "finished" : m.status === "failed" ? "failed" : "stopped");
+    }
+  }
+
+  /** `start_time` is not in the SDK's types: without it, the time a task was first told. */
+  private sinceOf(id: string, start: unknown): number {
+    return typeof start === "number" ? start : (this.background.since(id) ?? Date.now());
   }
 
   /** `EnterPlanMode` / an approved plan switch the SDK's mode: tell the core so the UI follows. */
@@ -499,6 +543,10 @@ class ClaudeSession implements SessionHandle {
     return (await this.q.mcpServerStatus()).flatMap((m) => (m.source === "sdk" || m.status === "disabled" ? [] : [{ name: m.name, status: CONNECTOR_STATUS[m.status] ?? "failed" }]));
   }
 
+  async stopBackground(id: string): Promise<void> {
+    await this.q.stopTask(id);
+  }
+
   async models(): Promise<BackendModel[]> {
     return (await this.q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName }));
   }
@@ -510,6 +558,7 @@ class ClaudeSession implements SessionHandle {
 
   private async end(quit: boolean): Promise<void> {
     this.closed = true;
+    this.background.clear();
     // Closed in the middle of a turn, Claude leaves the command it runs behind, and itself with it (measured on
     // Windows, T-279). Stop the turn first, as the Stop button does: that ends the command. Bounded: a stuck
     // CLI must not hold up closing the chat or quitting Studio.
