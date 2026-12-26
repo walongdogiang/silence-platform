@@ -1,14 +1,20 @@
 // Test cho scripts/main-state.mjs. Chạy: pnpm test:pr-merge
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { docsOnly, failedTests, groupJobs, judge, mainReader, provesFix, settle, tested } from "./main-state.mjs";
+import { docsOnly, failedTests, groupJobs, judge, mainReader, neverStarted, provesFix, settle, tested } from "./main-state.mjs";
 
 const ALL = { changes: "success", studio: "success", "core-tests": "success", "studio-e2e": "success", sandbox: "skipped" };
 const DOCS = { changes: "success", studio: "skipped", "core-tests": "skipped", "studio-e2e": "skipped", sandbox: "skipped" };
 /** Lượt CI thứ `n` của main (n lớn = mới hơn). */
 const run = (n, groups = {}, over = {}) => ({ id: n, sha: `sha${n}`, title: `pr ${n}`, url: `u${n}`, createdAt: `2026-01-01T00:${String(n).padStart(2, "0")}:00Z`, attempt: 1, done: true, groups: { ...ALL, ...groups }, ...over });
 const red = (n, over = {}) => run(n, { "core-tests": "failure" }, over);
-const twice = (n, a = ["t1"], b = ["t1"]) => red(n, { attempt: 2, tests: [{ "core-tests": a }, { "core-tests": b }] });
+/** Lượt đã chạy nhiều lần: mỗi phần tử là { groups, tests } của một lần, lần cuối là kết quả hiện tại. */
+const tries = (n, ...past) => {
+  const all = past.map(([groups, tests = {}]) => ({ groups: { ...ALL, ...groups }, tests }));
+  return run(n, all.at(-1).groups, { attempt: all.length, past: all });
+};
+const CORE = { "core-tests": "failure" };
+const twice = (n, a = ["t1"], b = ["t1"]) => tries(n, [CORE, { "core-tests": a }], [CORE, { "core-tests": b }]);
 
 test("job: gộp các máy, một máy đỏ là đỏ; bỏ job gom", () => {
   const j = (name, conclusion, status = "completed") => ({ name, status, conclusion });
@@ -25,7 +31,7 @@ test("PR chỉ có ghi chú không che lần đỏ trước nó", () => {
 });
 
 test("mỗi job xét riêng: sandbox đỏ không bị lượt sau (bỏ qua sandbox) che", () => {
-  const s = judge([run(3), run(2, { sandbox: "failure" }, { attempt: 2, tests: [{}, {}] }), run(1, { sandbox: "success" })]);
+  const s = judge([run(3), tries(2, [{ sandbox: "failure" }], [{ sandbox: "failure" }]), run(1, { sandbox: "success" })]);
   assert.equal(s.status, "red");
   assert.deepEqual([s.red[0].job, s.red[0].culprit.id], ["sandbox", 2]);
 });
@@ -54,8 +60,21 @@ test("đang chạy lại thì chờ, không lấy lần xanh cũ hơn", () => {
 });
 
 test("bị huỷ (kể cả quá giờ) tính như đỏ: chạy lại, tối đa hai lần, rồi coi là hỏng", () => {
-  const cancelled = (attempt) => judge([run(3, DOCS), run(2, { "core-tests": "cancelled" }, { attempt }), run(1)]);
-  assert.deepEqual([1, 2, 3].map((n) => cancelled(n).status), ["rerun", "rerun", "red"]);
+  const off = [{ "core-tests": "cancelled" }];
+  const s = [1, 2, 3].map((n) => judge([run(3, DOCS), tries(2, ...Array(n).fill(off)), run(1)]));
+  assert.deepEqual(s.map((x) => x.status), ["rerun", "rerun", "red"]);
+  assert.equal(s[2].red[0].unsure, true, "treo ba lần nhưng chưa test nào hỏng: chưa chắc");
+});
+
+test("chỉ đếm lần job thật sự chạy và hỏng: chạy lại vì CI không khởi động hay bị huỷ không tính", () => {
+  const off = [{ ...DOCS, changes: "failure" }];
+  for (const first of [off, [{ "core-tests": "cancelled" }]]) {
+    const once = judge([tries(2, first, [CORE, { "core-tests": ["t1"] }]), run(1)]);
+    assert.deepEqual([once.status, once.rerun], ["rerun", [2]]);
+    const both = judge([tries(2, first, [CORE, { "core-tests": ["t1"] }], [CORE, { "core-tests": ["t1"] }]), run(1)]);
+    assert.deepEqual([both.status, both.red[0].unsure], ["red", false]);
+    assert.equal(judge([tries(2, first, [CORE, { "core-tests": ["t1"] }], [CORE, { "core-tests": ["t2"] }]), run(1)]).status, "green");
+  }
 });
 
 test("job changes hỏng làm mọi job bị bỏ qua: vẫn là đỏ, và lượt đó không tính là đã kiểm", () => {
@@ -69,7 +88,9 @@ test("job changes hỏng làm mọi job bị bỏ qua: vẫn là đỏ, và lư�
   assert.equal(judge([{ ...broken, attempt: 2, done: false }, run(1)]).status, "waiting");
   assert.equal(judge([{ ...run(2), groups: {}, attempt: 2, done: false }, run(1)]).status, "waiting");
   // Hết lần thử: chỉ báo CI không khởi động, không quy cho sandbox; PR có CI chạy được thì qua, dù sandbox bị bỏ qua.
-  const stuck = judge([run(3, DOCS), { ...broken, attempt: 3 }, run(1)]);
+  const off = [{ ...DOCS, changes: "failure" }];
+  assert.deepEqual([neverStarted(broken), neverStarted(tries(2, off, off, off)), neverStarted(run(1))], ["again", "stuck", null]);
+  const stuck = judge([run(3, DOCS), tries(2, off, off, off), run(1)]);
   assert.deepEqual([stuck.status, stuck.red.map((r) => r.job), stuck.red[0].culprit.id, stuck.red[0].unsure], ["red", ["changes"], 2, true]);
   assert.equal(provesFix(run(4), stuck), true);
   assert.equal(provesFix(run(4, DOCS), stuck), false);
@@ -84,7 +105,7 @@ test("chưa thấy test nào chạy thì không coi là xanh", () => {
 });
 
 test("chập chờn xét riêng từng job: job hỏng không có tên test không được job khác bào chữa", () => {
-  const s = judge([run(2, { studio: "failure", "core-tests": "failure" }, { attempt: 2, tests: [{ "core-tests": ["a"] }, { "core-tests": ["b"] }] }), run(1)]);
+  const s = judge([tries(2, [{ ...CORE, studio: "failure" }, { "core-tests": ["a"] }], [{ ...CORE, studio: "failure" }, { "core-tests": ["b"] }]), run(1)]);
   assert.deepEqual([s.status, s.red.map((r) => r.job)], ["red", ["studio"]]);
 });
 
@@ -158,6 +179,58 @@ test("không đọc được log thì ném lỗi và lần sau đọc lại, kh�
     }
   });
   assert.deepEqual([seen[0], seen.at(-1)], ["lỗi", "red"]);
+});
+
+test("lịch sử CI ngẫu nhiên: xanh thì có bằng chứng, hỏng thật thì đã hỏng hai lần, và luôn có đường ra", () => {
+  let seed = 7;
+  const roll = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >> 8) % n);
+  const pick = (...a) => a[roll(a.length)];
+  const jobs = ["studio", "core-tests", "sandbox"];
+  const isRed = (g) => g !== "success" && g !== "skipped";
+  /** Một lượt thật: chạy lại khi lần trước còn đỏ, job đã xanh thì giữ nguyên. */
+  const history = (n) => {
+    const docs = roll(3) === 0;
+    const skipSandbox = roll(3) > 0;
+    const past = [];
+    for (let i = 0; i < 1 + roll(5); i++) {
+      const before = past.at(-1)?.groups;
+      const groups = { changes: before?.changes === "success" ? "success" : pick("success", "success", "failure", "cancelled") };
+      for (const j of jobs)
+        groups[j] = groups.changes !== "success" || docs || (j === "sandbox" && skipSandbox) ? "skipped" : before?.[j] === "success" ? "success" : pick("success", "success", "failure", "cancelled");
+      past.push({ groups: roll(20) ? groups : {}, tests: Object.fromEntries(jobs.map((j) => [j, [pick("a", "b")]])) });
+      if (!Object.values(past.at(-1).groups).some(isRed) && past.at(-1).groups.changes) break;
+    }
+    const done = roll(5) > 0;
+    const { groups } = past.at(-1);
+    const now = done ? groups : Object.fromEntries(Object.entries(groups).map(([j, g]) => [j, isRed(g) && roll(2) ? "pending" : g]));
+    return run(n, {}, { id: n, attempt: past.length, done, groups: now, past });
+  };
+  const failures = (r, j) => r.past.filter((p) => p.groups.changes === "success" && p.groups[j] === "failure");
+  for (let k = 0; k < 40_000; k++) {
+    const n = 1 + roll(6);
+    const runs = Array.from({ length: n }, (_, i) => history(n - i));
+    const s = judge(runs);
+    const why = () => JSON.stringify({ s, runs });
+    const begun = (r) => r.groups.changes === "success";
+    if (s.status === "green") {
+      // Lượt đã xong mới nhất có gì để kiểm thì phải là lượt CI khởi động được.
+      const first = runs.find((r) => r.done && (!begun(r) || jobs.some((j) => r.groups[j] !== "skipped")));
+      assert.ok(first && begun(first), why());
+      for (const j of jobs) {
+        const at = runs.findIndex((r) => r.done && begun(r) && r.groups[j] !== "skipped");
+        if (at < 0) continue;
+        const names = failures(runs[at], j).slice(-2).map((p) => p.tests[j][0]);
+        assert.ok(runs[at].groups[j] === "success" || (names.length === 2 && names[0] !== names[1]), why());
+        assert.ok(!runs.slice(0, at).some((r) => !r.done && r.attempt > 1 && begun(r) && isRed(r.groups[j])), why());
+      }
+    }
+    if (s.status === "red") {
+      assert.ok(s.red.length, why());
+      for (const r of s.red) assert.ok(r.unsure || failures(r.culprit, r.job).length >= 2, why());
+      assert.ok(provesFix(run(59, { sandbox: "success" }), s), why());
+    }
+    if (s.status === "rerun") assert.ok(s.rerun.length, why());
+  }
 });
 
 test("settle: chạy lại mỗi lượt đúng một lần rồi chờ; --dry-run không chạy lại; lỗi mạng lẻ thì thử lại", () => {

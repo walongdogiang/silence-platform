@@ -227,6 +227,7 @@ const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, r
   let t = 0;
   let reads = 0;
   let last;
+  let merged = false;
   const calls = { merged: 0, reruns: [], reviews: 0 };
   const cell = (r) => ({ id: r.id, head_sha: r.sha, display_title: `pr ${r.id}`, html_url: `u${r.id}`, created_at: r.at ?? `2026-01-01T00:0${r.id}:00Z`, run_attempt: r.attempt ?? 1, status: "completed", conclusion: r.tests ?? "success" });
   const w = {
@@ -247,6 +248,7 @@ const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, r
       const all = args.join(" ");
       if (all.includes("nameWithOwner")) return JSON.stringify({ nameWithOwner: "o/r" });
       if (all.includes("mergeCommit")) return JSON.stringify({ mergeCommit: { oid: "merged" } });
+      if (all.endsWith("--json state")) return JSON.stringify({ state: merged ? "MERGED" : "OPEN" });
       if (args[0] === "pr" && args[1] === "view") {
         last = prs ? prs[Math.min(reads++, prs.length - 1)] : pr;
         return JSON.stringify({ ...last, files: undefined, changedFiles: last.files.length });
@@ -255,19 +257,21 @@ const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, r
       if (args[0] === "pr" && args[1] === "merge") {
         calls.merged++;
         calls.mergeArgs = args;
-        if (after.run) runs.unshift(after.run);
+        if (after.run) runs.unshift(...[after.run].flat());
+        merged = true;
+        if (after.error) throw new Error(after.error);
         return "";
       }
       if (args[0] === "run" && args[1] === "rerun") {
         calls.reruns.push(Number(args[2]));
         const r = runs.find((x) => x.id === Number(args[2]));
-        r.attempt = 2;
+        r.attempt = (r.attempt ?? 1) + 1;
         if (rerunTo) r.tests = rerunTo;
         if (rerunTo) delete r.changes;
         return "";
       }
       if (args[0] === "run" && args[1] === "view") return "x\t2026-01-01T00:00:00Z  FAIL  a.test.ts > one";
-      const jobs = /runs\/(\d+)\/jobs/.exec(all);
+      const jobs = /runs\/(\d+)\/(?:attempts\/\d+\/)?jobs/.exec(all);
       if (jobs) return JSON.stringify({ jobs: [{ name: "changes", status: "completed", conclusion: runs.find((r) => r.id === Number(jobs[1]))?.changes ?? "success" }, { name: "core-tests (1/1)", status: "completed", conclusion: [...runs, { id: 50, tests: "success" }].find((r) => r.id === Number(jobs[1])).tests ?? "success" }] });
       const head = /head_sha=(\w+)/.exec(all);
       if (all.includes("workflows/ci.yml/runs")) return JSON.stringify({ workflow_runs: runs.filter((r) => !head || r.sha === head[1]).map(cell) });
@@ -396,5 +400,11 @@ test("lệnh: PR vừa merge làm main đỏ hai lần thì exit 4 đúng commit
     // CI của commit này không khởi động được: phải chạy lại đúng nó, dù lượt khác đã xanh.
     const off = fakeWorld(file, { pr: codePr(), rerunTo: "success", after: { run: { id: 4, sha: "merged", tests: "skipped", changes: "failure" } } });
     assert.deepEqual([(await exec(off.w, "--wait")).code, off.calls.reruns], [0, [4]]);
+    // Thử hết ba lần vẫn không khởi động được: lượt mới hơn xanh cũng không được nói là đã kiểm.
+    const never = fakeWorld(file, { pr: codePr(), after: { run: [{ id: 5, sha: "newer" }, { id: 4, sha: "merged", tests: "skipped", changes: "failure" }] } });
+    assert.deepEqual([(await exec(never.w, "--wait")).code, never.calls.reruns], [5, [4, 4]]);
+    // gh merge xong rồi mới lỗi: vẫn là đã merge.
+    const late = fakeWorld(file, { pr: codePr(), after: { error: "không xoá được nhánh local", run: { id: 4, sha: "merged" } } });
+    assert.equal((await exec(late.w, "--wait")).code, 0);
     assert.equal((await exec(fakeWorld(file, { pr: codePr() }).w, "--wait")).code, 5);
   }));

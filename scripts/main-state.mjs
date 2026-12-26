@@ -2,7 +2,8 @@
 // - Xét từng job (`studio`, `core-tests`…; các máy của một job gộp làm một): job bị bỏ qua không nói gì về `main`, nên một
 //   PR chỉ đổi ghi chú không che được lần đỏ trước đó. Job `changes` hỏng thì các job sau bị bỏ qua oan: xét riêng ở `resultOf`.
 // - Job bị huỷ tính như đỏ: GitHub ghi job quá `timeout-minutes` là `cancelled`.
-// - Đỏ một lần chưa phải là hỏng: chạy lại một lần. Hai lần hỏng ở hai test khác nhau là test chập chờn.
+// - Đỏ một lần chưa phải là hỏng: chạy lại. Đếm số lần job đó thật sự chạy mà hỏng, không đếm số lần chạy của cả lượt.
+//   Hai lần hỏng ở hai test khác nhau là test chập chờn.
 import { execFileSync } from "node:child_process";
 
 /** Số lượt CI của `main` xem lại tối đa. */
@@ -49,8 +50,26 @@ const plain = (s) => s.replace(/(?:\u001b|\^\[)\[[0-9;]*m/g, "");
 /** Lượt này có thật sự kiểm code và đạt không: có job test chạy, không job nào khác xanh hay bỏ qua. */
 export const tested = (run) => run.done && resultOf(run, PICKER) === "success" && Object.values(run.groups).every((g) => g === "success" || g === "skipped");
 
-/** CI của lượt này không khởi động được và còn đáng chạy lại. */
-export const neverStarted = (run) => run.done && !started(run) && run.attempt < 3;
+/** CI không khởi động được, hoặc job bị huỷ hay quá giờ, chừng này lần thì thôi chạy lại. */
+const MAX_TRIES = 3;
+/** Kết quả của một job ở từng lần chạy của lượt, cũ → mới, bỏ những lần nó không chạy. */
+const triesOf = (run, job) => (run.past ?? [{ groups: run.groups }]).map((p) => ({ ...p, g: resultOf({ groups: p.groups, done: true }, job) })).filter((p) => p.g !== undefined && p.g !== "skipped");
+
+/**
+ * Lần đỏ của job trong một lượt đã rõ chưa: `again` (chạy lại) · `flaky` · `broken` (hỏng hai lần) · `stuck` (hết lần thử mà
+ * chưa hỏng đủ hai lần: treo, bị huỷ, hoặc CI không khởi động được — thường không phải lỗi của commit).
+ */
+function redness(run, job) {
+  const tries = triesOf(run, job);
+  if (job === PICKER) return tries.filter((t) => t.g !== "success").length >= MAX_TRIES ? "stuck" : "again";
+  const [a, b] = tries.filter((t) => t.g === "failure").slice(-2).map((t) => t.tests?.[job] ?? []);
+  // Không biết tên test thì không kết luận là chập chờn.
+  if (b) return a.length && b.length && !a.some((t) => b.includes(t)) ? "flaky" : "broken";
+  return tries.filter((t) => t.g !== "success").length >= MAX_TRIES ? "stuck" : "again";
+}
+
+/** CI của lượt này không khởi động được: `again` = còn đáng chạy lại, `stuck` = hết lần thử. Khởi động được thì null. */
+export const neverStarted = (run) => (run.done && !started(run) ? redness(run, PICKER) : null);
 
 /** Tên các test hỏng của từng job trong log của `gh run view --log-failed` (vitest, Playwright, cargo): { job: [tên] }. */
 export function failedTests(log) {
@@ -69,20 +88,14 @@ export function failedTests(log) {
   return out;
 }
 
-/** Job chạy hai lần, mỗi lần hỏng test khác: test nào cũng đã đạt một lần, nên code không hỏng. Không biết tên test → không kết luận. */
-const isFlaky = (run, job) => {
-  const [a = [], b = []] = (run.tests ?? []).map((t) => t[job]);
-  return a.length > 0 && b.length > 0 && !a.some((t) => b.includes(t));
-};
-
 /**
- * Kết luận từ các lượt CI của `main`, mới → cũ. Lượt: { id, sha, title, url, createdAt, attempt, done, groups, tests? };
- * `tests` = [test hỏng lần đầu, lần cuối], mỗi phần { job: [tên] }; chỉ có khi đã chạy lại mà vẫn đỏ.
+ * Kết luận từ các lượt CI của `main`, mới → cũ. Lượt: { id, sha, title, url, createdAt, attempt, done, groups, past? };
+ * `past` = từng lần chạy, cũ → mới, { groups, tests: { job: [test hỏng] } }; chỉ có khi đã chạy lại mà vẫn đỏ.
  * Trả { status, red, rerun, flaky, open }:
  * - `green` · `waiting` (đang chạy lại; lượt nằm trước lần đỏ chưa xong nên chưa biết commit nào; hoặc chưa thấy test nào chạy) ·
  *   `rerun` (đỏ mới một lần: chạy lại các lượt `rerun`) · `red` (hỏng thật).
- * - `red`: [{ job, last, culprit, unsure }]; `culprit` = lượt đỏ cũ nhất sau lần xanh cuối. `unsure`: không thấy lần xanh nào.
- *   Hoặc `job` là `changes`: CI không khởi động được. Commit gây hỏng sớm nhất đứng đầu.
+ * - `red`: [{ job, last, culprit, unsure }]; `culprit` = lượt đỏ cũ nhất sau lần xanh cuối. `unsure`: không thấy lần xanh nào,
+ *   hoặc chưa lượt nào hỏng đủ hai lần (`stuck`). Commit gây hỏng sớm nhất đứng đầu.
  * - `open`: có job chưa gặp kết quả chắc chắn, đọc thêm lượt cũ hơn thì có thể biết.
  */
 export function judge(runs) {
@@ -96,6 +109,7 @@ export function judge(runs) {
   for (const job of names) {
     const streak = [];
     let green = false;
+    let stuck = false;
     for (const r of runs) {
       const g = resultOf(r, job);
       if (!r.done) {
@@ -109,18 +123,18 @@ export function judge(runs) {
         green = true;
         break;
       }
-      if (g === "failure" && r.attempt > 1 && isFlaky(r, job)) {
+      const how = redness(r, job);
+      if (how === "flaky") {
         flaky.set(r.id, r);
         green = true;
         break;
       }
       streak.push(r);
-      // Bị huỷ (tay hoặc quá giờ), hay CI không khởi động được: thử thêm đúng một lần nữa.
-      if (r.attempt === 1 || (r.attempt === 2 && (g === "cancelled" || job === PICKER))) rerun.add(r.id);
+      if (how === "again") rerun.add(r.id);
+      stuck ||= how === "stuck";
     }
     if (!green) open = true;
-    // CI không khởi động được thường không phải lỗi của commit.
-    if (streak.length) red.push({ job, last: streak[0], culprit: streak.at(-1), unsure: !green || job === PICKER });
+    if (streak.length) red.push({ job, last: streak[0], culprit: streak.at(-1), unsure: !green || stuck });
   }
   red.sort((a, b) => a.culprit.createdAt.localeCompare(b.culprit.createdAt));
   const status = waiting || !evidence ? "waiting" : rerun.size ? "rerun" : red.length ? "red" : "green";
@@ -144,7 +158,7 @@ export function docsOnly(files) {
 /** Đọc GitHub. `gh(args)` trả stdout. Lượt đã xong được nhớ lại, nên hỏi lại nhiều lần không tốn thêm. */
 export function mainReader(gh, repo) {
   const known = new Map();
-  const jobsOf = (id) => groupJobs(JSON.parse(gh(["api", `repos/${repo}/actions/runs/${id}/jobs?per_page=100`])).jobs);
+  const jobsOf = (id, attempt) => groupJobs(JSON.parse(gh(["api", `repos/${repo}/actions/runs/${id}/${attempt ? `attempts/${attempt}/` : ""}jobs?per_page=100`])).jobs);
   // Không đọc được log thì ném lỗi cho `settle` thử lại: coi ngay là không có tên test thì sẽ gỡ nhầm một commit tốt. Ba lần
   // liền vẫn không được là log không có thật (vd máy CI mất): không kết luận chập chờn.
   const misses = new Map();
@@ -163,7 +177,11 @@ export function mainReader(gh, repo) {
     if (known.has(key)) return known.get(key);
     const done = r.status === "completed";
     const run = { id: r.id, sha: r.head_sha, title: r.display_title, url: r.html_url, createdAt: r.created_at, attempt: r.run_attempt, done, groups: jobsOf(r.id) };
-    if (done && r.run_attempt > 1 && Object.values(run.groups).includes("failure")) run.tests = [testsOf(r.id, 1), testsOf(r.id, r.run_attempt)];
+    if (done && r.run_attempt > 1 && (!started(run) || Object.values(run.groups).some((g) => g !== "success" && g !== "skipped")))
+      run.past = Array.from({ length: r.run_attempt }, (_, i) => i + 1).map((n) => {
+        const groups = n === r.run_attempt ? run.groups : jobsOf(r.id, n);
+        return { groups, tests: started({ groups }) && Object.values(groups).includes("failure") ? testsOf(r.id, n) : {} };
+      });
     if (done) known.set(key, run);
     return run;
   };

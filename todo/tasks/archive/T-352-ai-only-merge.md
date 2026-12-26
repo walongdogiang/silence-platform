@@ -120,3 +120,8 @@ User không phải duyệt thứ họ không đọc (kích thước diff). Máy 
 - User duyệt ở cổng: tự gỡ không hỏi (trừ vùng bảo mật), chat điều phối merge file rủi ro cao trong `/sprint`, nới quyền hay xoá dữ liệu thì luôn hỏi; duyệt sửa `AGENTS.md`, `scripts/pr-merge.mjs`, `.claude/git-policy.json`, `ci.yml`, `docs-check.yml`, skill `task-git`, `sprint`, `todo`.
 - Phát hiện: `gh` in ký tự ESC trong log thành chữ `^[`, nên lọc mã màu phải nhận cả hai dạng.
 - Lệch kế hoạch: không có lệnh `claim-revert` riêng, `pr-merge.mjs` tự giao việc gỡ khi exit 4.
+
+### 2026-12-27 · verify · Opus
+- AI soát thật trên PR 567: vòng 1–4 ra 4, 1, 3, 2 lỗi nặng, tất cả có thật, phần lớn quanh lượt CI không khởi động được. Đã sửa bằng cách xét riêng job `changes` và đếm số lần từng job thật sự hỏng, không đếm số lần chạy của cả lượt.
+- Quyết định (user): sửa 2 lỗi của vòng 4, soát thêm một vòng; sạch thì merge, còn lỗi nặng thì hỏi lại.
+- Phát hiện: lần đỏ thứ tư ở Bối cảnh (51913544857) là `src/jobs/publish.test.ts`; PR 557 sau đó sửa test chập chờn trong file này.

@@ -198,7 +198,7 @@ function mainGate(pr, reader, o) {
       return;
     }
     const s = first.status === "green" ? first : settle(reader, { limit: Math.max(0, end - now()), act: o.wait && !o.dryRun, log: console.log, sleep, now });
-    for (const f of s.flaky) console.log(`⚠️ Test chập chờn trên main (hai lần chạy hỏng hai test khác nhau): ${f.tests.flatMap((t) => Object.values(t).flat()).join(" · ")} · ${f.url}`);
+    for (const f of s.flaky) console.log(`⚠️ Test chập chờn trên main (hai lần chạy hỏng hai test khác nhau): ${f.past.flatMap((p) => Object.values(p.tests).flat()).join(" · ")} · ${f.url}`);
     if (s.status === "green") return;
     if (s.status !== "red" || !o.wait || o.dryRun)
       throw new Stop(1, `CHƯA MERGE ĐƯỢC: main đang đỏ hoặc đang chạy lại (${s.red.map((r) => `${r.job}: ${r.culprit.title} ${r.culprit.url}`).join("; ") || "chưa có kết luận"}). Chạy lại với --wait để chờ.`);
@@ -229,6 +229,7 @@ function watchMain(sha, reader, o) {
   const end = now() + MAIN_LIMIT_MS;
   console.log("Đang chờ CI của main cho commit vừa merge…");
   let errors = 0;
+  let stuck = false;
   for (;;) {
     try {
       const run = reader.runOf(sha);
@@ -239,7 +240,9 @@ function watchMain(sha, reader, o) {
           return 0;
         }
         // Commit mới hơn có thể đã xanh, nhưng phần chỉ commit này đụng (vd sandbox) thì chưa ai kiểm: chạy lại đúng lượt này.
-        if (!neverStarted(run)) break;
+        const off = neverStarted(run);
+        stuck = off === "stuck";
+        if (off !== "again") break;
         reader.rerun(run.id);
       }
     } catch (e) {
@@ -252,6 +255,10 @@ function watchMain(sha, reader, o) {
     sleep(30_000);
   }
   const s = settle(reader, { limit: MAIN_LIMIT_MS, log: console.log, sleep, now });
+  if (s.status === "green" && stuck) {
+    console.error("ĐÃ MERGE. main xanh ở commit mới hơn, nhưng CI của commit này không khởi động được nên phần chỉ nó đụng tới chưa ai kiểm: chạy lại lượt CI đó khi GitHub ổn.");
+    return 5;
+  }
   if (s.status === "green") {
     // Lượt của commit này không bị bỏ qua (`judge`), nên xanh nghĩa là nó, hoặc một commit mới hơn có chứa nó, đã đạt.
     console.log("CI của main chưa đạt ở lần đầu nhưng giờ đã xanh (chạy lại, hoặc commit mới hơn đạt): không gỡ.");
@@ -349,7 +356,12 @@ export async function run(argv, w = world()) {
     console.log("OK (dry-run): đủ điều kiện merge.");
     return 0;
   }
-  gh(["pr", "merge", num, "--squash", "--delete-branch", "--match-head-commit", pr.headRefOid]);
+  try {
+    gh(["pr", "merge", num, "--squash", "--delete-branch", "--match-head-commit", pr.headRefOid]);
+  } catch (e) {
+    // `gh` có thể merge xong rồi mới lỗi (vd không xoá được nhánh local): hỏi lại, đừng báo là chưa merge.
+    if (JSON.parse(gh(["pr", "view", num, "--json", "state"])).state !== "MERGED") throw e;
+  }
   console.log("Đã squash merge và xoá nhánh.");
   try {
     const r = w.record(mergedEvent(pr, session));
