@@ -231,7 +231,7 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
 
 Thứ AI khởi động rồi không chờ: dev server, bộ test dài, AI con chạy nền.
 
-- **Đang chạy:** mỗi cái một dòng: tên AI đặt (không có thì là chính lệnh; lệnh đầy đủ ở tooltip), đã chạy bao lâu, nút ■. Bấm ■ là dừng ngay, không hỏi lại: chỉ dừng đúng cái đó. Không dừng được thì dòng ghi "Could not stop".
+- **Đang chạy:** mỗi cái một dòng: tên AI đặt (không có thì là chính lệnh; lệnh đầy đủ ở tooltip), đã chạy bao lâu, nút ■. Bấm ■ là dừng ngay, không hỏi lại: chỉ dừng đúng cái đó. Không dừng được (kể cả khi Codex từ chối mà lệnh vẫn chạy, T-366) thì dòng ghi "Could not stop" và bấm ■ lại được; lệnh tự kết thúc đúng lúc đó thì dòng biến mất như thường.
 - **Đã kết thúc:** chỉ còn số đếm: "27 finished", "4 failed" (kết thúc với lỗi), "1 stopped" (bạn hoặc AI dừng). Đếm từ lúc chat được mở trong lõi; mở lại 5ilence thì đếm lại từ đầu.
 - **Lệnh AI đang chờ** kết quả thì không nằm ở đây, nó là bước của lượt.
 - **Claude, Codex** có báo. **agy không báo** lệnh nền cho app và không cho app dừng, nên chat dùng agy không có mục này, dù nó có thể đang chạy lệnh nền.
