@@ -64,9 +64,17 @@ test("job changes hỏng làm mọi job bị bỏ qua: vẫn là đỏ, và lư�
   // PR chỉ có ghi chú vào ngay sau, hoặc lượt hỏng lúc khởi động nên không có job nào: vẫn không được lấy lần xanh cũ.
   assert.deepEqual(judge([run(3, DOCS), broken, run(1)]).rerun, [2]);
   assert.deepEqual(judge([run(3, DOCS), { ...run(2), groups: {} }, run(1)]).rerun, [2]);
+  assert.equal(judge([run(3), broken, run(1)]).status, "green", "commit mới hơn đã đạt");
+  // Đang chạy lại mà `changes` lại hỏng: các job sau đã `skipped` nhưng lượt chưa xong vì còn chờ `ci-ok`.
+  assert.equal(judge([{ ...broken, attempt: 2, done: false }, run(1)]).status, "waiting");
+  assert.equal(judge([{ ...run(2), groups: {}, attempt: 2, done: false }, run(1)]).status, "waiting");
+  // Hết lần thử: chỉ báo CI không khởi động, không quy cho sandbox; PR có CI chạy được thì qua, dù sandbox bị bỏ qua.
   const stuck = judge([run(3, DOCS), { ...broken, attempt: 3 }, run(1)]);
-  assert.deepEqual([stuck.status, stuck.red[0].culprit.id], ["red", 2]);
-  assert.equal(judge([run(3), broken, run(1)]).red.filter((r) => r.job !== "sandbox").length, 0, "commit mới hơn đã đạt");
+  assert.deepEqual([stuck.status, stuck.red.map((r) => r.job), stuck.red[0].culprit.id, stuck.red[0].unsure], ["red", ["changes"], 2, true]);
+  assert.equal(provesFix(run(4), stuck), true);
+  assert.equal(provesFix(run(4, DOCS), stuck), false);
+  // Chưa lượt nào khởi động được.
+  assert.deepEqual(judge([broken, { ...run(1), groups: {} }]).rerun, [2, 1]);
   assert.deepEqual([tested(broken), tested(run(1, DOCS)), tested(run(1)), tested({ ...run(1), groups: {} })], [false, false, true, false]);
 });
 
@@ -139,6 +147,17 @@ test("không đọc được log thì ném lỗi và lần sau đọc lại, kh�
   assert.throws(() => reader.state(), /mạng/);
   broken = false;
   assert.equal(reader.state().flaky[0].id, 7);
+  // Log không có thật: sau ba lần thì thôi đọc, coi là hỏng thật chứ không kẹt mãi.
+  broken = true;
+  const stuck = mainReader(gh, "o/r");
+  const seen = [1, 2, 3, 4, 5].map(() => {
+    try {
+      return stuck.state().status;
+    } catch {
+      return "lỗi";
+    }
+  });
+  assert.deepEqual([seen[0], seen.at(-1)], ["lỗi", "red"]);
 });
 
 test("settle: chạy lại mỗi lượt đúng một lần rồi chờ; --dry-run không chạy lại; lỗi mạng lẻ thì thử lại", () => {

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { recordEvent } from "./todo-claims.mjs";
 import { taskIdIn } from "./todo-events.mjs";
 import { cleanWorktrees, describe } from "./worktree-clean.mjs";
-import { docsOnly, ghIn, mainReader, provesFix, settle, sleepSync, tested } from "./main-state.mjs";
+import { docsOnly, ghIn, mainReader, neverStarted, provesFix, settle, sleepSync, tested } from "./main-state.mjs";
 import { describeRound, gateFile, review, roundsOf, verdict } from "./pr-review.mjs";
 import { update } from "./todo-store.mjs";
 
@@ -238,7 +238,9 @@ function watchMain(sha, reader, o) {
           console.log("CI của main xanh.");
           return 0;
         }
-        break;
+        // Commit mới hơn có thể đã xanh, nhưng phần chỉ commit này đụng (vd sandbox) thì chưa ai kiểm: chạy lại đúng lượt này.
+        if (!neverStarted(run)) break;
+        reader.rerun(run.id);
       }
     } catch (e) {
       if (++errors >= 5) throw e;

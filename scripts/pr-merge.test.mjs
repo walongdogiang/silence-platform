@@ -263,11 +263,12 @@ const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, r
         const r = runs.find((x) => x.id === Number(args[2]));
         r.attempt = 2;
         if (rerunTo) r.tests = rerunTo;
+        if (rerunTo) delete r.changes;
         return "";
       }
       if (args[0] === "run" && args[1] === "view") return "x\t2026-01-01T00:00:00Z  FAIL  a.test.ts > one";
       const jobs = /runs\/(\d+)\/jobs/.exec(all);
-      if (jobs) return JSON.stringify({ jobs: [{ name: "changes", status: "completed", conclusion: "success" }, { name: "core-tests (1/1)", status: "completed", conclusion: [...runs, { id: 50, tests: "success" }].find((r) => r.id === Number(jobs[1])).tests ?? "success" }] });
+      if (jobs) return JSON.stringify({ jobs: [{ name: "changes", status: "completed", conclusion: runs.find((r) => r.id === Number(jobs[1]))?.changes ?? "success" }, { name: "core-tests (1/1)", status: "completed", conclusion: [...runs, { id: 50, tests: "success" }].find((r) => r.id === Number(jobs[1])).tests ?? "success" }] });
       const head = /head_sha=(\w+)/.exec(all);
       if (all.includes("workflows/ci.yml/runs")) return JSON.stringify({ workflow_runs: runs.filter((r) => !head || r.sha === head[1]).map(cell) });
       if (/runs\/50$/.test(all)) return JSON.stringify(cell({ id: 50, sha: "h", at: pr.ciAt }));
@@ -392,5 +393,8 @@ test("lệnh: PR vừa merge làm main đỏ hai lần thì exit 4 đúng commit
     assert.match(lines.join("\n"), /ĐÃ merge[\s\S]*merged/);
     const flaky = fakeWorld(file, { pr: codePr(), rerunTo: "success", after: { run: { id: 4, sha: "merged", tests: "failure" } } });
     assert.equal((await exec(flaky.w, "--wait")).code, 0);
+    // CI của commit này không khởi động được: phải chạy lại đúng nó, dù lượt khác đã xanh.
+    const off = fakeWorld(file, { pr: codePr(), rerunTo: "success", after: { run: { id: 4, sha: "merged", tests: "skipped", changes: "failure" } } });
+    assert.deepEqual([(await exec(off.w, "--wait")).code, off.calls.reruns], [0, [4]]);
     assert.equal((await exec(fakeWorld(file, { pr: codePr() }).w, "--wait")).code, 5);
   }));

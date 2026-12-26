@@ -29,7 +29,7 @@ code:
 
 `scripts/pr-merge.mjs` tự kiểm (T-352); luật nằm ở `scripts/main-state.mjs`. Việc của agent: skill `task-git` → **Merge**, **Gỡ PR làm hỏng main**.
 
-- **Xét từng job**, lấy kết quả chắc chắn gần nhất. Job bị bỏ qua không nói gì về `main`, nên lượt của một PR chỉ đổi ghi chú (`success` mà không chạy test nào) không che được lần đỏ trước nó. Job bị huỷ tính như đỏ, vì GitHub ghi job quá `timeout-minutes` là `cancelled`. Job `changes` không xanh thì cả lượt tính như bị huỷ: các job sau bị bỏ qua oan, chưa ai kiểm commit đó.
+- **Xét từng job**, lấy kết quả chắc chắn gần nhất. Job bị bỏ qua không nói gì về `main`, nên lượt của một PR chỉ đổi ghi chú (`success` mà không chạy test nào) không che được lần đỏ trước nó. Job bị huỷ tính như đỏ, vì GitHub ghi job quá `timeout-minutes` là `cancelled`. Job `changes` không xanh là CI không khởi động được: xét thành một mục riêng, chạy lại tối đa hai lần, và lượt đó không nói gì về các job sau.
 - **Đỏ một lần chưa phải là hỏng:** script chạy lại các job hỏng một lần. Xanh, hoặc hai lần hỏng ở hai test khác nhau, là test chập chờn: merge tiếp và in tên test. Ba trong bốn lần đỏ gần nhất trước 2026-12-26 là chập chờn.
 - **Hỏng thật thì ngừng merge PR code.** PR chỉ có ghi chú vẫn qua. PR code chỉ qua khi CI của nó tạo sau commit gây hỏng và đúng job đang đỏ chạy xanh trong đó: GitHub chạy CI của PR trên bản đã ghép với `main`, nên đó là bằng chứng PR sửa được lỗi. Không có cờ bỏ qua.
 - **Commit gây hỏng** là lượt đỏ cũ nhất sau lần xanh cuối của job đó. Việc gỡ giao cho đúng một chat, ghi trong `pr-gate.json` cạnh sổ giữ việc; quá 2 giờ `main` vẫn đỏ thì chat khác được nhận.
