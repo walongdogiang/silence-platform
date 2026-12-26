@@ -237,6 +237,11 @@ export type PrInfo = {
   checked_at?: number;
   error?: "gh_missing" | "gh_failed";
 };
+/** Copy of `SessionOverview` and its parts (`packages/protocol`, 0.1.49, T-351.2): answer of `session.overview`. */
+export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
+export type ChatOutput = { path: string; view?: true };
+export type ChatConnector = { name: string; status: "connected" | "connecting" | "needs_auth" | "failed" };
+export type SessionOverview = { environment: ChatEnvironment | null; outputs: { files: ChatOutput[]; cut?: true }; connectors: ChatConnector[] };
 /** Copy of `PrAttachResult` (`packages/protocol`, 0.1.27, T-194): answer of `pr.attach`. */
 export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
 export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };

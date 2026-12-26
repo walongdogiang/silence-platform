@@ -323,6 +323,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     await prs.forget(res.deleted);
     return res;
   });
+  // The block at the top of Studio's history column (T-351.2). Both name files of this computer.
+  server.register("session.overview", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.overview(p);
+  });
+  server.register("session.output_path", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.outputPath(p);
+  });
   // PRs the chats opened (T-101); the caller (Studio main, on every core start) then gets `pr.changed`.
   server.register("pr.list", async (_p, ctx) => {
     localOnly(ctx);

@@ -3,13 +3,16 @@
 // another chat, a hand edit). Shared by the normal end of a turn and the backfill after a crash (T-103.12).
 import path from "node:path";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
-import { changedFiles, diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import { broughtIn, changedFiles, diffFiles, repoTop, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
 import type { TurnFile } from "../store/chatLog.js";
 
 export type SnapshotFn = (root: string, session: string, name: SnapshotName, signal?: AbortSignal) => Promise<string | null>;
 
+/** `root`: the repo top the paths count from. */
+export type TurnFiles = { root: string; files: TurnFile[] };
+
 /** `edited` = absolute paths the AI wrote/edited. Null when there is no git, a snapshot failed or `signal` stopped it (one that is done is still read). */
-export async function turnFiles(cwd: string, chat: string, turn: number, edited: string[], snapshot: SnapshotFn = takeSnapshot, signal?: AbortSignal): Promise<TurnFile[] | null> {
+export async function turnFiles(cwd: string, chat: string, turn: number, edited: string[], snapshot: SnapshotFn = takeSnapshot, signal?: AbortSignal): Promise<TurnFiles | null> {
   const end = await snapshot(cwd, chat, `${turn}-end`, signal);
   // The line counts are a call of their own: when they fail, the turn can still be rewound.
   const [diff, counts] = end ? await Promise.all([diffFiles(cwd, chat, turn, `${turn}-end`), changedFiles(cwd, chat, turn, `${turn}-end`)]) : [null, null];
@@ -21,5 +24,9 @@ export async function turnFiles(cwd: string, chat: string, turn: number, edited:
   const byTool = new Set((await Promise.all(edited.map(realExistingPrefix))).map(key));
   const realTop = await realExistingPrefix(top);
   const more = new Map(counts?.map(({ path: p, added, removed, kind }) => [p, { added, removed, ...(kind ? { kind } : {}) }]));
-  return diff.map((f) => ({ ...f, ...more.get(f.path), by: byTool.has(key(path.resolve(realTop, f.path))) ? ("tool" as const) : ("other" as const) }));
+  const files = diff.map((f) => ({ ...f, ...more.get(f.path), by: byTool.has(key(path.resolve(realTop, f.path))) ? ("tool" as const) : ("other" as const) }));
+  // Three git calls more, only when something new did not come from the AI's tools.
+  const asks = !signal?.aborted && files.some((f) => f.change === "added" && f.by === "other");
+  const pulled = asks ? await broughtIn(cwd, chat, turn) : new Set<string>();
+  return { root: top, files: files.map((f) => (f.change === "added" && f.by === "other" && pulled.has(f.path) ? { ...f, pulled: true as const } : f)) };
 }

@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("silence", {
   /** Start with Windows (T-349): ask, or change it. `null` = this Studio cannot. */
   startup: (on?: boolean) => ipcRenderer.invoke("silence-startup", on) as Promise<{ on: boolean } | null>,
   openDataDir: () => ipcRenderer.invoke("silence-open-data-dir") as Promise<boolean>,
+  /** Show a file the AI made in Explorer (T-351.2). */
+  showOutput: (sessionId: string, path: string) => ipcRenderer.invoke("silence-show-output", sessionId, path) as Promise<boolean>,
   /** Title bar menus (T-217): reload, DevTools, quit (asks while chats run). */
   appCommand: (cmd: "reload" | "devTools" | "quit") => ipcRenderer.invoke("silence-app-command", cmd) as Promise<boolean>,
   onEvent: (cb: (payload: unknown) => void) => {

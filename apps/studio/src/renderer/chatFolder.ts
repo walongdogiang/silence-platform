@@ -14,6 +14,11 @@ export function chatFolder(workspace: string, chatWorkspace: string | undefined,
   return folder;
 }
 
+/** `fs.*` can read `path` from one of these folders. */
+export function inRoots(path: string, roots: (string | undefined)[]): boolean {
+  return !ABSOLUTE.test(path) || roots.some((r) => r && norm(path).startsWith(`${norm(r)}/`));
+}
+
 /**
  * The folder to read `path` from. `roots[0]` is the chat's folder; an absolute path inside a later
  * root (the worktree's root, the opened folder) is read from that one, since `fs.*` refuses to leave

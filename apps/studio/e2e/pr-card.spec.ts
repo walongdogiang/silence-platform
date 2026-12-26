@@ -73,7 +73,7 @@ test("the Changes block shows each PR's state and leaves the chat list its room"
   await win.screenshot({ path: info.outputPath("all.png") });
   const room = await win.evaluate(() => {
     const el = (s: string) => document.querySelector<HTMLElement>(s)!;
-    const [b, list, panel] = [el(".chat-changes"), el(".history-list"), el(".history-panel")];
+    const [b, list, panel] = [el(".chat-overview"), el(".history-list"), el(".history-panel")];
     return { wide: b.scrollWidth - b.clientWidth, block: b.offsetHeight / panel.clientHeight, list: list.offsetHeight };
   });
   expect(room.wide).toBeLessThanOrEqual(0);

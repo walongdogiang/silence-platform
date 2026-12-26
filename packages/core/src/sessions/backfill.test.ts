@@ -9,7 +9,7 @@ import { toHistory } from "../backends/claude/history.js";
 import type { Backend, HistoryItem } from "../backends/types.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
-import { ChatLog, type ChatBody, type ChatRecord } from "../store/chatLog.js";
+import { ChatLog, toolSummary, type ChatBody, type ChatRecord } from "../store/chatLog.js";
 import { redactValue } from "../store/redact.js";
 import { backfill, LOST_DISPATCH, planBackfill } from "./backfill.js";
 
@@ -164,6 +164,18 @@ describe("planBackfill", () => {
     const recs = RECORDS().slice(0, 5);
     const hist: HistoryItem[] = [u("two"), { kind: "tool", ref: "i1", name: "edit", args: { paths: ["x.ts", "y.ts"] }, ok: true }];
     expect(planBackfill(recs, hist, "codex").edited).toEqual(["x.ts", "y.ts"]);
+    // Written before the core died, with and without a history to read (T-353).
+    const long = [1, 2, 3].map((n) => `D:/work/${"a-long-folder-name/".repeat(6)}file${n}.ts`);
+    const call = { kind: "tool" as const, ref: "i1", name: "edit", args: { paths: long }, ok: true };
+    const wrote = [...recs, rec({ type: "tool", turn: 2, cli: "codex", name: "edit", summary: toolSummary("edit", call.args), ok: true, paths: long })];
+    expect(planBackfill(wrote, [u("two"), call], "codex")).toMatchObject({ records: [], edited: long });
+    expect(planBackfill(wrote, null, "codex").edited).toEqual(long);
+  });
+
+  it("a Codex patch written before T-353, without a file in its summary, is not written again, nor what came after it", () => {
+    const recs = [...RECORDS().slice(0, 5), rec({ type: "tool", turn: 2, cli: "codex", name: "edit", summary: "edit", ok: true }), rec({ type: "assistant", turn: 2, cli: "codex", text: "done A", ref: "m9" })];
+    const hist: HistoryItem[] = [u("two"), { kind: "tool", ref: "i1", name: "edit", args: { paths: ["x.ts", "y.ts"] }, ok: true }, a("m9", "done A")];
+    expect(planBackfill(recs, hist, "codex")).toMatchObject({ records: [], edited: expect.arrayContaining(["x.ts", "y.ts"]) });
   });
 });
 

@@ -229,6 +229,36 @@ export async function changedFiles(root: string, session: string, from: Snapshot
   return out === null ? null : readChanges(out).files;
 }
 
+/** Commits looked through at most by `broughtIn`; the newest come first. */
+const LOG_MAX = 5000;
+
+/**
+ * Files of the last commit at the end of the turn that no commit made in the turn added (paths from the repo root). One
+ * of them that is new in the turn came from what was committed before: a pull, a merge, another branch, a file put back.
+ * When a commit was made is its committer date: a file made and committed in the turn stays the AI's, also after a rebase.
+ */
+export async function broughtIn(root: string, session: string, turn: number): Promise<Set<string>> {
+  // A snapshot commit has HEAD as its parent (none: no commit yet), and says when it was taken.
+  const heads = (await git(root, ["show", "-s", "--format=%ct %P", snapshotRef(session, turn), snapshotRef(session, `${turn}-end`)]))?.split("\n").map((l) => l.trim().split(" "));
+  const [start, from] = heads?.[0] ?? [];
+  const to = heads?.[1]?.[1];
+  if (!start || !to) return new Set();
+  const [tree, log] = await Promise.all([
+    git(root, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", to]),
+    from === to ? "" : git(root, ["log", "-z", `--max-count=${LOG_MAX}`, "--no-renames", "--diff-filter=A", "--name-only", "--format=%x01%ct%x02", from ? `${from}..${to}` : to]),
+  ]);
+  if (tree === null || log === null) return new Set();
+  const old = new Set(tree.split("\0").filter(Boolean));
+  let inTurn = false;
+  for (const part of log.split("\0")) {
+    const m = /^\s*\x01(\d+)\x02/.exec(part);
+    if (m) inTurn = Number(m[1]) >= Number(start);
+    const file = (m ? part.slice(m[0].length) : part).replace(/^\n+/, "");
+    if (file && inTurn) old.delete(file);
+  }
+  return old;
+}
+
 /** Unified diff of one file (path from the repo root) between two snapshots. `too_big`: longer than `maxChars`. `null` when a snapshot is missing. */
 export function fileDiff(root: string, session: string, from: SnapshotName, to: SnapshotName, file: string, maxChars: number): Promise<string | "too_big" | null> {
   // The chat may work in a folder of the repo. A path also matches what lies below it: `a` that became the folder `a/`.

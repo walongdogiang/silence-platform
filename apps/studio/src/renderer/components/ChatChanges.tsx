@@ -1,28 +1,16 @@
-import { ChevronRight, ExternalLink, FileDiff, Link, MoreHorizontal, RefreshCw, Unlink } from "lucide-react";
+import { ExternalLink, FileDiff, Link, MoreHorizontal, RefreshCw, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { PR_TONE, prKind, prRow, prsNeedYou } from "../prBadge";
 import type { PrInfo } from "../types";
 import { ChatMenu, type MenuItem } from "./chatMenu";
+import { OverviewSection } from "./OverviewSection";
 import { PrIcon } from "./PrIcon";
 
-const OPEN_KEY = "silence.shell.changesOpen";
 /** PRs shown before "Show n more". */
 const SHOWN = 3;
 
-function savedOpen(): boolean {
-  try {
-    return localStorage.getItem(OPEN_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-/**
- * The open chat's PRs, at the top of the history column (T-351.1). Give it `key={chat id}`: "Show n more" and
- * the menu belong to one chat, folded or not is kept for all. Words and colours come from `prBadge.ts`.
- */
-export function ChatChanges(props: {
+export interface ChatChangesProps {
   /** Most important first (`prsByThread`). */
   prs: PrInfo[];
   /** "2m" for a time. */
@@ -31,9 +19,14 @@ export function ChatChanges(props: {
   /** Missing = the core is off. Resolves when the PR was read. */
   onRefresh?: (url: string) => Promise<void>;
   onDetach?: (url: string) => void;
-}) {
+}
+
+/**
+ * The open chat's PRs, a part of `ChatOverview` (T-351.1), whose `key` is the chat: "Show n more" and the menu belong
+ * to one chat. Words and colours come from `prBadge.ts`.
+ */
+export function ChatChanges(props: ChatChangesProps) {
   const tr = useT();
-  const [open, setOpen] = useState(savedOpen);
   const [all, setAll] = useState(false);
   const [menu, setMenu] = useState<{ url: string; anchor: DOMRect; trigger: HTMLElement } | null>(null);
   /** Short word on one PR's row: its link was copied, or it is being read. */
@@ -50,16 +43,6 @@ export function ChatChanges(props: {
   const shown = all ? props.prs : props.prs.slice(0, SHOWN);
   const more = props.prs.length - shown.length;
   const menuPr = menu && props.prs.find((p) => p.url === menu.url);
-
-  function toggle() {
-    setMenu(null);
-    setOpen(!open);
-    try {
-      localStorage.setItem(OPEN_KEY, open ? "0" : "1");
-    } catch {
-      /* private mode: only this window remembers */
-    }
-  }
 
   function closeMenu(refocus: boolean) {
     if (refocus) menu?.trigger.focus();
@@ -170,30 +153,30 @@ export function ChatChanges(props: {
   }
 
   return (
-    <section className="chat-changes" aria-label={tr("changes.title")}>
-      <button ref={head} type="button" className={`history-group history-group-toggle${open ? " open" : ""}`} aria-expanded={open} onClick={toggle}>
-        <ChevronRight size={12} />
-        {tr("changes.title")}
-        {open ? null : (
-          <span className="chat-changes-count">
-            {props.prs.length === 1 ? `#${props.prs[0]!.number}` : tr("pr.many", { count: props.prs.length })}
-            {prsNeedYou(props.prs) ? <span className="chat-pr-dot fail" role="img" aria-label={tr("changes.needsYou")} title={tr("changes.needsYou")} /> : null}
-          </span>
-        )}
-      </button>
-      {open ? (
-        <ul>
-          {shown.map(row)}
-          {more > 0 || all ? (
-            <li>
-              <button type="button" className="chat-changes-more" onClick={() => setAll(!all)}>
-                {all ? tr("changes.showLess") : tr("changes.showMore", { count: more })}
-              </button>
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
+    <OverviewSection
+      className="chat-changes"
+      storageKey="silence.shell.changesOpen"
+      title={tr("changes.title")}
+      headRef={head}
+      onToggle={() => setMenu(null)}
+      brief={
+        <>
+          {props.prs.length === 1 ? `#${props.prs[0]!.number}` : tr("pr.many", { count: props.prs.length })}
+          {prsNeedYou(props.prs) ? <span className="chat-pr-dot fail" role="img" aria-label={tr("changes.needsYou")} title={tr("changes.needsYou")} /> : null}
+        </>
+      }
+    >
+      <ul>
+        {shown.map(row)}
+        {more > 0 || all ? (
+          <li>
+            <button type="button" className="chat-changes-more" onClick={() => setAll(!all)}>
+              {all ? tr("changes.showLess") : tr("changes.showMore", { count: more })}
+            </button>
+          </li>
+        ) : null}
+      </ul>
       {menu && menuPr ? <ChatMenu anchor={menu.anchor} items={items(menuPr)} onClose={closeMenu} label={tr("changes.menu", { pr: `#${menuPr.number}` })} /> : null}
-    </section>
+    </OverviewSection>
   );
 }

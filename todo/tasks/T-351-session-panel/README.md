@@ -56,7 +56,7 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 ## Việc con
 
 - [x] T-351.1 Khung khối và mục Changes khi chat có PR · [chi tiết](T-351.1-pr-card.md)
-- [ ] T-351.2 Environment (thư mục, nhánh, worktree), Outputs và Connectors · blocked-by: T-351.1
+- [x] T-351.2 Environment (thư mục, nhánh, worktree), Outputs và Connectors · [chi tiết](T-351.2-session-sections.md)
 - [ ] T-351.3 Background tasks: lõi theo dõi lệnh nền của từng CLI, dừng được. Tra trước: Codex và agy có báo lệnh nền không · blocked-by: T-351.1
 - [ ] T-351.4 Auto-archive on merge or close · blocked-by: T-351.1
 
