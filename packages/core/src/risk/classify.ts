@@ -8,7 +8,7 @@ import path from "node:path";
 import { parse, programName } from "./command.js";
 import { type FileUse, fileUses } from "./fileUses.js";
 import { settingStarts } from "./gitConfig.js";
-import { canName, expandBraces, hasWildcard, spellsName } from "./globs.js";
+import { aimsAt, canName, expandBraces, hasWildcard, mayBe, shortName, spellsName } from "./globs.js";
 import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode, rubyGem, runsModules, runtimeCommands } from "./inline.js";
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
@@ -229,6 +229,8 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
           else checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(/[~$:]|\.\./.test(p.replace(/^[A-Za-z]:/, "")) ? {} : { skills }) }, ctx.coreDir);
         }
       }
+      // The names that a search looks into; `!x` leaves them out.
+      if (tool === "grep" && expandBraces(str("glob")).split(/[\s,]+/).some((g) => !g.startsWith("!") && g.toLowerCase().split(/[\\/]/).some(namesSecret))) v.add("SECRET_READ");
       const leaves = tool === "glob" && /[{}~$:]|\.\.|^[\\/]/.test(str("pattern"));
       for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(leaves ? {} : { skills }) }, ctx.coreDir);
       break;
@@ -645,13 +647,14 @@ function judgeWrites(command: string, cx: Judging): void {
   };
   // No shell takes a line that long, and reading it takes seconds.
   if (command.length > 100_000) return unclear();
-  let uses: FileUse[];
+  let all: FileUse[];
   try {
-    uses = fileUses(command, ws, ws, (c) => shellView(c).lines, cx.shell).filter((u) => u.kind === "write");
+    all = fileUses(command, ws, ws, (c) => shellView(c).lines, cx.shell);
   } catch {
     // Nested too deep to read.
     return unclear();
   }
+  const uses = all.filter((u) => u.kind === "write");
   // Each one is looked up on the disk.
   if (uses.length > MAX_WRITES) unclear();
   for (const u of uses.slice(0, MAX_WRITES)) {
@@ -680,6 +683,84 @@ function judgeWrites(command: string, cx: Judging): void {
     else if (u.carries && !(u.carries === "new" && !away && inWs(u.path) !== null && isDir(u.path))) holds(u.path, u.sure && u.carries === "it");
     if (u.gone && hasWildcard(u.path)) unclear("FS_DELETE");
   }
+  judgeSecrets(all, command, cx);
+}
+
+/** Folders and names that one command may have looked through before it asks. */
+const MAX_LOOKS = { folders: 200, names: 100_000 };
+
+/** A name, or one of several with blanks between them (what `{a,b}` of `rg -g` became), that is a secret file, or a wildcard that is about one. */
+const namesSecret = (seg: string): boolean => isSecret(seg) || seg.split(/\s+/).some((s) => isSecret(s) || policy().secret_patterns.some((p) => aimsAt(s, p)));
+
+/**
+ * Wildcards that can stand for a secret file (T-245). One that spells a piece of its name (`.e*`) asks like the name itself; one that takes
+ * whatever is there (`*`, `*.json`) asks when it takes such a file that is there now. Asks and never refuses: the name is not sure.
+ */
+function judgeSecrets(uses: FileUse[], command: string, cx: Judging): void {
+  const { ws, v } = cx;
+  if (v.codes.includes("SECRET_READ")) return;
+  const root = normalize(ws);
+  // `ls .e*` shows names only, unless they go on to a command whose files are not known.
+  const goOn = uses.some((u) => u.kind === "read" && u.path === null);
+  // A `*` of bash leaves dotfiles out, one that these expand does not.
+  const dotfiles = cx.shell !== "posix" || /powershell|pwsh|cmd|findstr/i.test(command);
+  const look = folderLook(ws, dotfiles);
+  for (const u of uses) {
+    if (u.path === null || (u.names && !goOn)) continue;
+    const abs = normalize(u.path);
+    const inWs = withinDir(abs, root);
+    const segs = (inWs ? abs.slice(root.length) : abs).split("/").filter(Boolean);
+    // Another folder asks anyway, and is not looked at. An away job never looks at the disk.
+    if (segs.some(namesSecret) || (inWs && u.kind === "read" && v.away === null && look(segs, u.search === true))) {
+      cx.late.add("SECRET_READ");
+      return;
+    }
+  }
+}
+
+/** Whether a path of `ws` with wildcards takes a secret file that is there, or too much to look at. A search is looked at only in the folder it names. */
+function folderLook(ws: string, dotfiles: boolean): (segs: string[], search: boolean) => boolean {
+  const seen = new Map<string, { all: string[]; secret: string[] } | null>();
+  let names = 0;
+  const wide = (seg: string) => hasWildcard(seg) && policy().secret_patterns.some((p) => mayBe(seg, p) || mayBe(seg, shortName(p, "?")));
+  const takes = (seg: string, name: string, dots: boolean) => {
+    names++;
+    const n = name.toLowerCase();
+    if (!dots && n.startsWith(".") && !seg.startsWith(".")) return false;
+    return canName([seg], [n]) || (dots && process.platform === "win32" && canName([seg], [shortName(n)]));
+  };
+  /** `secret`: a folder on the way has a secret name. */
+  const walk = (dir: string, segs: string[], secret: boolean, dots: boolean): boolean => {
+    const [seg, ...rest] = segs;
+    if (seg === undefined) return secret && existsSync(dir);
+    if (!hasWildcard(seg)) return walk(path.join(dir, seg), rest, secret, dots);
+    const later = rest.some(wide);
+    if (!secret && !later && !wide(seg)) return false;
+    let list = seen.get(dir);
+    if (list === undefined) {
+      if (seen.size >= MAX_LOOKS.folders) return true;
+      try {
+        const all = readdirSync(dir);
+        list = { all, secret: all.filter(isSecret) };
+      } catch {
+        list = null;
+      }
+      seen.set(dir, list);
+    }
+    for (const n of list === null ? [] : secret || later ? list.all : list.secret) {
+      if (names > MAX_LOOKS.names) return true;
+      if (takes(seg, n, dots) && walk(path.join(dir, n), rest, secret || isSecret(n), dots)) return true;
+    }
+    return false;
+  };
+  return (segs, search) => {
+    if (!segs.some(wide)) return false;
+    // `**` stands for no folder at all; typed in a command that is no search, for one.
+    const flat = segs.filter((s, i) => s !== "**" || i === segs.length - 1);
+    const deep = flat.length < segs.length;
+    // The filter of a search (`rg -g '*'`) takes dotfiles in every shell.
+    return walk(ws, flat, false, dotfiles || (search && deep)) || (!search && deep && walk(ws, segs, false, dotfiles));
+  };
 }
 
 /** Variables that hold a folder outside every project (home, app data, system, temp, the core's own). Lowercase. */

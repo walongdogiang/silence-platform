@@ -19,6 +19,7 @@ import type { ToolCall } from "../backends/types.js";
 import { parse as parseCommand } from "../risk/command.js";
 import { exactPattern } from "../risk/classify.js";
 import { fileUses, type FileUse } from "../risk/fileUses.js";
+import { canMeet, globTokens } from "../risk/globs.js";
 import { fetchingWords } from "../risk/installs.js";
 import type { Shell } from "../risk/shellVars.js";
 import { allowWords, shellView } from "../risk/shellView.js";
@@ -125,73 +126,6 @@ function pathPattern(spec: string, ws: string): string {
 
 /** What a file rule looks at in a shell command: `Edit` and `Write` stop whatever changes the file, a delete or a move too (T-295). */
 const SHELL_USE: Record<string, FileUse["kind"]> = { Read: "read", Edit: "write", Write: "write" };
-
-const MANY = 1;
-const DEEP = 2;
-const ONE = 3;
-type Glob = Array<string | number>;
-
-/** A path pattern as characters and wildcards. `shell`: `[ab]` is a wildcard too. */
-function globTokens(glob: string, shell: boolean): Glob {
-  const out: Glob = [];
-  const s = process.platform === "win32" ? glob.toLowerCase() : glob;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i]!;
-    const set = shell && c === "[" ? s.indexOf("]", i + 2) : -1;
-    if (c === "*" && s[i + 1] === "*") {
-      out.push(DEEP);
-      i += s[i + 2] === "/" ? 2 : 1;
-    } else if (c === "*") out.push(MANY);
-    else if (c === "?") out.push(ONE);
-    else if (set > 0 && !s.slice(i, set).includes("/")) {
-      out.push(ONE);
-      i = set;
-    } else out.push(c);
-  }
-  return out;
-}
-
-/**
- * Whether some path fits both patterns. `named`: only when a letter or digit of the argument, after its first `from` characters, is one that the
- * rule spells out: `.e*` for `.env`, not `*.json` for `.env.*` or `*` for `node_modules`.
- */
-function canMeet(arg: Glob, rule: Glob, named: boolean, from: number): boolean {
-  const m = rule.length;
-  if (arg.length * m > 4_000_000) return true;
-  // For the rest of both from (i, j): can they meet, and with such a letter?
-  let meet: boolean[] = [];
-  let letter: boolean[] = [];
-  for (let i = arg.length; i >= 0; i--) {
-    const now: boolean[] = new Array(m + 1).fill(false);
-    const nowLetter: boolean[] = new Array(m + 1).fill(false);
-    for (let j = m; j >= 0; j--) {
-      const a = arg[i];
-      const r = rule[j];
-      if (a === undefined && r === undefined) now[j] = true;
-      const step = (ok: boolean | undefined, okLetter: boolean | undefined) => {
-        if (ok) now[j] = true;
-        if (okLetter) nowLetter[j] = true;
-      };
-      const wildA = a === MANY || a === DEEP;
-      const wildR = r === MANY || r === DEEP;
-      // A `*` stands for nothing more, or takes one more character of the other side.
-      if (wildA) step(meet[j], letter[j]);
-      if (wildR) step(now[j + 1], nowLetter[j + 1]);
-      if (a === undefined || r === undefined || (wildA && wildR)) continue;
-      if (wildA) {
-        if (a === DEEP || r !== "/") step(now[j + 1], nowLetter[j + 1]);
-      } else if (wildR) {
-        if (r === DEEP || a !== "/") step(meet[j], letter[j]);
-      } else if (a === r || (a === ONE && r !== "/") || (r === ONE && a !== "/")) {
-        const spelled = a === r && i >= from && typeof a === "string" && /[\p{L}\p{N}]/u.test(a);
-        step(meet[j + 1], letter[j + 1] || (spelled && meet[j + 1]));
-      }
-    }
-    meet = now;
-    letter = nowLetter;
-  }
-  return (named ? letter[0] : meet[0]) === true;
-}
 
 const WILDCARD = /[*?[]/;
 /** A last name that stands for everything in the folder. */

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { classify, type RiskCtx } from "./classify.js";
-import { canName, expandBraces, spellsName } from "./globs.js";
+import { aimsAt, canName, expandBraces, shortName, spellsName } from "./globs.js";
 
 const ws = () => mkdtempSync(path.join(os.tmpdir(), "globs-"));
 const codes = (command: string, dir: string, extra: Partial<RiskCtx> = {}) => classify("shell", { command }, { workspace: dir, tainted: false, mcpReadOnly: false, ...extra }).codes;
@@ -26,6 +26,12 @@ describe("canName", () => {
     for (const g of [".c*", "*claude", "s*.json", ".*", "[.]claude"]) expect(spellsName(g), g).toBe(true);
     for (const g of ["*", "**", "*.json", "?*", "[a-z]*"]) expect(spellsName(g), g).toBe(false);
   });
+});
+
+describe("aimsAt (T-245)", () => {
+  it.each([[".e*", ".env"], [".en?", ".env"], ["*env*", ".env"], [".env.l*", ".env.*"], ["id_*", "id_rsa"], ["cred*", "credentials.json"], ["*.pe?", "*.pem"], ["s*.json", "secrets.*"], ["env~1", ".env"], ["*~1", ".env"], ["creden~1.jso", "credentials.json"]])("%s is about %s", (g, n) => expect(aimsAt(g, n)).toBe(true));
+  it.each([["*", ".env"], [".*", ".env"], ["????", ".env"], ["*.json", "credentials.json"], ["*.json", ".env.*"], ["*.ts", "secrets.*"], ["readme*", "*.pem"], [".env", ".env"], ["head~1", ".env"], ["a*", ".env"]])("%s is not about %s", (g, n) => expect(aimsAt(g, n)).toBe(false));
+  it("shortName", () => expect([".env", "credentials.json", ".env.local", "secrets.yaml"].map((n) => shortName(n))).toEqual(["env~1", "creden~1.jso", "env~1.loc", "secret~1.yam"]));
 });
 
 describe("expandBraces", () => {
