@@ -392,8 +392,11 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
 });
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
-const chat = (id: string, over: Json) => ({ session_id: id, title: "", workspace: "shop", live: false, archived: false, updated_at: minutesAgo(200), prs: [], ...over });
+/** One time for all: a millisecond between two chats would change their order in the list. */
+const LONG_AGO = minutesAgo(200);
+const chat = (id: string, over: Json) => ({ session_id: id, title: "", workspace: "shop", live: false, archived: false, updated_at: LONG_AGO, prs: [], ...over });
 const pr = (number: number, over: Json = {}) => ({ url: `https://github.com/acme/shop/pull/${number}`, number, state: "open", draft: false, checks: "pass", ...over });
+
 test("the home screen: what waits, then one list; an answer in one tap, Stop, Search, the look, Unpair (T-327.2)", async ({}, info) => {
   await withStudio(async (studio) => {
     let sessions = [
