@@ -299,8 +299,12 @@ describe("session.overview", { timeout: 120_000 }, () => {
     fail = true;
     await expect(stop("a")).rejects.toThrow(/did not stop/);
     await expect(t.connect("remote").call("session.stop_background", { session_id: id, id: "a" })).rejects.toThrow();
+    // Studio does not archive it by itself meanwhile (T-351.4).
+    const tidy = () => t.client.call("session.archive", { session_id: id, if_idle: true });
+    expect(await tidy()).toMatchObject({ busy: true });
     t.emit({ type: "background", running: [], ended: "stopped" });
     expect(await background()).toEqual({ ...none, failed: 1, stopped: 1 });
+    expect(await tidy()).not.toHaveProperty("busy");
 
     await t.client.call("session.close", { session_id: id });
     expect(await background()).toBeUndefined();

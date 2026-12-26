@@ -2903,6 +2903,7 @@ button.ctx-row:hover { color: var(--text-primary); }
   outline: none;
 }
 .history-menu-item:disabled { opacity: 0.45; cursor: default; }
+.history-menu-check { color: var(--accent-text); }
 .history-menu-item kbd {
   font: inherit;
   font-size: var(--font-size-xs);
@@ -3794,6 +3795,9 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
   background: transparent; color: var(--text-muted); cursor: pointer;
 }
 .undo-toast-close:hover { background: var(--surface-hover); color: var(--text-primary); }
+/* A chat went to Archived by itself (ArchivedToast, T-351.4): the reason must be readable, so it wraps. */
+.archived-toast { padding-bottom: 8px; }
+.archived-toast-text { min-width: 0; overflow-wrap: anywhere; }
 /* Deleted chat whose worktree was kept (KeptWorktreeToast, T-146): wraps, shows the folder. */
 .kept-wt-toast { align-items: flex-start; padding-bottom: 8px; }
 .kept-wt-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

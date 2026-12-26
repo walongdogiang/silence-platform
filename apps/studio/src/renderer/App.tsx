@@ -102,12 +102,14 @@ import {
 } from "./theme/appearance";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, CutOffChat, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
+import { useAutoArchive } from "./autoArchive";
+import { ArchivedToast } from "./components/ArchivedToast";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
-import { chatAttention, type PendingPerm } from "./attention";
+import { attentionOf, chatAttention, type AttentionInput, type PendingPerm } from "./attention";
 import { buildMenus, nextNeedingYou, shortcutFor, stepTab, type MenuCmd } from "./appMenu";
 import { vscodeAvailable } from "./components/VsCodeButton";
 import { vscodeTarget } from "./vscodeTarget";
@@ -743,6 +745,8 @@ export function App() {
   );
   const undoDelRef = useRef(undoDel);
   undoDelRef.current = undoDel;
+  /** Chats that just went to Archived by themselves (T-351.4), until the notice closes. */
+  const [autoArchived, setAutoArchived] = useState<string[]>([]);
   /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
   const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
@@ -2160,7 +2164,7 @@ export function App() {
     }
   }
 
-  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "unread" | "cli" | "model" | "effort" | "reviewers">>) {
+  function patchThread(id: string, patch: Partial<Pick<ChatThread, "pinned" | "archived" | "autoArchive" | "unread" | "cli" | "model" | "effort" | "reviewers">>) {
     setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   }
 
@@ -2169,10 +2173,18 @@ export function App() {
     setPick(withCli(pick, cli, prefsRef.current.newChatPick));
   }
 
-  function archiveThread(id: string, archived: boolean) {
-    // Lõi bật: lưu trữ / bỏ lưu trữ cả phiên Claude (T-032.5); lõi tắt thì main trả lời tại chỗ.
+  /** Lõi bật: lưu trữ / bỏ lưu trữ cả phiên Claude (T-032.5); lõi tắt thì main trả lời tại chỗ. */
+  function tellArchived(id: string, archived: boolean) {
     const sid = threads.find((t) => t.id === id)?.sessionId;
     if (sid) void window.silence?.rpc("session.archive", { session_id: sid, archived }).catch(logRpcError);
+  }
+
+  /** `told`: the core did its part already (Auto-archive). */
+  function archiveThread(id: string, archived: boolean, told = false) {
+    if (!told) {
+      tellArchived(id, archived);
+      setAutoArchived((ids) => ids.filter((x) => x !== id));
+    }
     if (archived) {
       // Lưu trữ thì rời khỏi tab (như đóng tab), thread vẫn còn trong lịch sử.
       const wasActive = id === activeThreadId;
@@ -2192,7 +2204,7 @@ export function App() {
   function openInNewTab(id: string) {
     const t = threads.find((x) => x.id === id);
     if (!t) return;
-    if (t.archived) patchThread(id, { archived: false });
+    if (t.archived) archiveThread(id, false);
     setShellView("chat");
     setOpenTabIds((ids) => {
       if (ids.includes(id)) return ids;
@@ -2243,7 +2255,9 @@ export function App() {
     setShellView("chat");
     setPage(null);
     rememberThread(id);
-    if (t.unread || t.archived) patchThread(id, { unread: false, archived: false });
+    // The core too: the phone lists only chats that are not archived there.
+    if (t.archived) archiveThread(id, false);
+    if (t.unread) patchThread(id, { unread: false });
     if (id !== activeThreadId) {
       snapshotActive();
       showThread(t);
@@ -2841,7 +2855,32 @@ export function App() {
   }, [busy, sessionId]);
   /** Titlebar chip + history dots: which chats wait for the user, run, or finished unseen (T-177). */
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
-  const attention = chatAttention({ threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow });
+  const attentionInput: AttentionInput = { threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow };
+  const attention = chatAttention(attentionInput);
+  /** Something the user is in the middle of would be lost, or lose the focus, if the open chat went away now. */
+  const inHand = Boolean(
+    prompt.trim() || images.length || page || settings || confirmReq || rewindReq || summarizeReq || attachPrFor || lessonFor || quickOpen,
+  );
+  useAutoArchive({
+    on: coreOn,
+    threads,
+    prs: prsById,
+    held: (id) => {
+      const x = threads.find((y) => y.id === id);
+      const state = x && attentionOf(x, attentionInput)?.state;
+      return !x || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]) || (id === activeThreadId && (busy || inHand));
+    },
+    ask: (sid, archived) =>
+      window.silence.rpc("session.archive", { session_id: sid, archived, ...(archived ? { if_idle: true } : {}) }) as Promise<{ busy?: boolean }>,
+    archive: (id) => {
+      setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]);
+      archiveThread(id, true, true);
+    },
+    setDone: (id, done) => patchThread(id, { autoArchive: { done } }),
+    onError: logRpcError,
+  });
+  /** The notice opens only a chat of the folder that is open. */
+  const putAway = autoArchived.flatMap((id) => threads.find((x) => x.id === id) ?? []);
 
   const composerEl = (
     <Composer
@@ -3325,6 +3364,13 @@ export function App() {
             onDismiss={dismissUndo}
           />
         ) : null}
+        {putAway.length && !undoDel && !keptWt ? (
+          <ArchivedToast
+            titles={putAway.map((x) => shownTitle(x.title, t))}
+            onOpen={putAway.length === 1 && putAway[0]!.workspace === workspace ? () => selectThread(putAway[0]!.id) : undefined}
+            onClose={() => setAutoArchived([])}
+          />
+        ) : null}
         {showHistory ? (
           <ChatHistoryPanel
             cuts={cuts}
@@ -3368,6 +3414,7 @@ export function App() {
             }
             onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
             onRefreshPr={coreOn ? refreshPr : undefined}
+            onAutoArchive={(id, on) => patchThread(id, { autoArchive: on ? { done: [] } : undefined })}
             overview={overview.overview}
             onOpenOutput={(path) => void openOutput(path)}
             onStopTask={stopTask}

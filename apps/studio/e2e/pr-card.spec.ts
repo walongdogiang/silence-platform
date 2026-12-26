@@ -126,3 +126,78 @@ test("⋯ of a PR: copy link, and Detach takes it off the chat and its badge", a
     await app.close().catch(() => {});
   }
 });
+
+test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the turn, and leaves a chat alone that was opened again", async ({ studio }, info) => {
+  test.setTimeout(180_000);
+  await studio.send("alpha");
+  await expect(studio.win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  const [id] = (await chatIds(studio.win)) as [string];
+  const toggle = (win: Page) => win.getByRole("menuitemcheckbox", { name: "Auto-archive on merge or close" });
+  const openMenu = (win: Page) => block(win).getByRole("button", { name: "Actions for #7" }).click();
+
+  await show(studio.app, [pr(7, id)]);
+  await openMenu(studio.win);
+  await expect(toggle(studio.win)).toHaveAttribute("aria-checked", "false");
+  await toggle(studio.win).click();
+  await expect(toggle(studio.win)).toHaveAttribute("aria-checked", "true");
+  await studio.win.screenshot({ path: info.outputPath("switch.png") });
+  await studio.app.close();
+  writeFileSync(path.join(studio.dataDir, "prs.json"), JSON.stringify({ v: 1, prs: [pr(7, id)] }));
+
+  const app = await electron.launch({ args: [studioDir, `--user-data-dir=${studio.profileDir}`], env: studio.env });
+  try {
+    const win = await app.firstWindow();
+    const history = win.locator("aside.history-panel");
+    const row = history.locator(".history-item").filter({ hasText: "alpha" });
+    const group = history.getByRole("button", { name: /^Archived/ });
+    const inCore = async () => {
+      const { sessions } = (await win.evaluate(() => window.silence.rpc("session.list", { external: false }))) as { sessions: { session_id: string; archived: boolean }[] };
+      return sessions.find((s) => s.session_id === id)?.archived;
+    };
+    await row.locator(".history-open").click();
+    // The core has tried to read the PR and failed (no GitHub here): it says nothing more, so what `show` sends stays.
+    await expect(rows(win).first()).toContainText("Could not refresh");
+    await openMenu(win);
+    await expect(toggle(win)).toHaveAttribute("aria-checked", "true");
+    await win.keyboard.press("Escape");
+
+    await win.getByRole("textbox", { name: /for skills, @ for context/ }).fill("slow beta");
+    await win.getByRole("button", { name: "Send", exact: true }).click();
+    const stop = win.getByRole("button", { name: /^Stop/ }).first();
+    await expect(stop).toBeVisible();
+    await show(app, [pr(7, id, { state: "merged" })]);
+    await expect(rows(win).first()).toContainText("Merged");
+    await win.waitForTimeout(1000);
+    await expect(stop).toBeVisible();
+    await expect(group).toHaveCount(0);
+
+    await stop.click();
+    await expect(group).toHaveText(/Archived \(1\)/, { timeout: 45_000 });
+    await expect(row).toHaveCount(0);
+    const notice = win.getByRole("status").filter({ hasText: "pull requests are merged or closed" });
+    await expect(notice).toBeVisible();
+    expect(await inCore()).toBe(true);
+    await win.screenshot({ path: info.outputPath("archived.png") });
+
+    await notice.getByRole("button", { name: "Open" }).click();
+    await expect(rows(win)).toHaveCount(1);
+    await expect(group).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await expect.poll(inCore).toBe(false);
+    await show(app, [pr(7, id, { state: "merged", title: "read again" })]);
+    await expect(rows(win).first()).toContainText("read again");
+    await win.waitForTimeout(1500);
+    await expect(group).toHaveCount(0);
+    // Another PR counts again; a draft in the box keeps the chat until it is gone.
+    const box = win.getByRole("textbox", { name: /for skills, @ for context/ });
+    await box.fill("half a thought");
+    await show(app, [pr(7, id, { state: "merged" }), pr(8, id, { state: "closed" })]);
+    await expect(rows(win)).toHaveCount(2);
+    await win.waitForTimeout(1000);
+    await expect(group).toHaveCount(0);
+    await box.fill("");
+    await expect(group).toHaveText(/Archived \(1\)/);
+  } finally {
+    await app.close().catch(() => {});
+  }
+});

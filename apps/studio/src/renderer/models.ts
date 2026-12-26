@@ -93,6 +93,8 @@ export type ChatThread = {
   pinned?: boolean;
   /** Lưu trữ: ẩn khỏi nhóm ngày và tab, xem lại ở nhóm "Đã lưu trữ". */
   archived?: boolean;
+  /** Goes to Archived once all its PRs are merged or closed (T-351.4); missing = off. `done`: links of PRs that no longer count (`autoArchive.ts`). */
+  autoArchive?: { done: string[] };
   /** Đánh dấu chưa đọc (tay); tự xoá khi mở thread. */
   unread?: boolean;
   /** AI that answers the next turn (T-103.5); missing = Claude. */

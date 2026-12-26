@@ -1032,6 +1032,83 @@ describe("SessionManager", () => {
     expect(t.calls.archived).toEqual([["b-1", true], ["b-1", false]]);
   });
 
+  it("session.archive with if_idle leaves a chat alone that runs or waits for the user (T-351.4)", async () => {
+    let go = () => {};
+    const gate = new Promise<void>((r) => (go = r));
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await gate;
+        await hook("Bash", { command: "npm install lodash" }, "t1");
+        yield result;
+        await input.next();
+        yield result;
+      },
+    );
+    const sid = await t.start();
+    const tidy = () => t.client.call("session.archive", { session_id: sid, archived: true, if_idle: true });
+    const archived = async () => (await new ChatLog(t.dataDir).state(sid)).archived;
+    const busy = { ok: true, synced: false, busy: true };
+
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    expect(await tidy()).toEqual(busy); // a turn runs
+    go();
+    const card = await t.next((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect(await tidy()).toEqual(busy); // a card waits
+    await t.client.call("session.permission", { session_id: sid, request_id: card.request_id, allow: false });
+    await t.next((e) => e.type === "done");
+    expect(await archived()).toBe(false);
+    expect(t.calls.archived).toEqual([]);
+
+    expect(await tidy()).toEqual({ ok: true, synced: true });
+    expect(await archived()).toBe(true);
+    expect(t.calls.archived).toEqual([["b-1", true]]);
+    // By hand it is archived whatever it does.
+    await t.client.call("session.prompt", { session_id: sid, text: "y" });
+    expect(await t.client.call("session.archive", { session_id: sid, archived: true })).toEqual({ ok: true, synced: true });
+  });
+
+  it("session.archive with if_idle: a plan, a turn that was cut off and a message of the phone wait for the user (T-351.4)", async () => {
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await hook("ExitPlanMode", { plan: "1. edit a.txt" }, "p1");
+        yield result;
+        await input.next();
+      },
+      { mode: "plan" },
+    );
+    const tidy = (session_id: string) => t.client.call("session.archive", { session_id, archived: true, if_idle: true });
+    const busy = { ok: true, synced: false, busy: true };
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(await tidy(sid)).toEqual(busy);
+
+    const log = new EventLog(t.dataDir);
+    const chats = new ChatLog(t.dataDir);
+    for (const id of ["cut", "phone", "free"]) {
+      await log.append(id, { type: "session.start", cwd: t.ws, backend: "claude", mode: "agent" });
+      await chats.append(id, { type: "chat.start", cwd: t.ws, backend: "claude", mode: "agent" });
+      await chats.append(id, { type: "user", turn: 1, text: "go" });
+      if (id !== "cut") await chats.append(id, { type: "turn_end", turn: 1, stop: "end_turn" });
+    }
+    const request = "0a0a0a0a-0000-4000-8000-000000000001";
+    const box = path.join(t.dataDir, "waiting", "phone");
+    mkdirSync(box, { recursive: true });
+    writeFileSync(path.join(box, `${request}.json`), JSON.stringify({ id: request, text: "and the tests", images: [], at: 1 }));
+    // Read once at the start of a core: this one has read it already.
+    const again = createCoreWithSessions({ host: "test", dataDir: t.dataDir, home: t.home, sessions: { backends: {}, listExternal: async () => [], archiveBackend: async () => {} } }).sessions;
+    const later = (session_id: string) => again.archive({ session_id, if_idle: true });
+    expect(await later("cut")).toEqual(busy);
+    expect(await later("phone")).toEqual(busy);
+    expect(await later("free")).toEqual({ ok: true, synced: false });
+    expect((await chats.state("free")).archived).toBe(true);
+  });
+
   it("session.delete closes a running chat, deletes its Claude session, then its log; unknown ids are handed back", async () => {
     const t = setup(async function* ({ input }) {
       if ((await input.next()).done) return; // closed before any prompt: Claude never started

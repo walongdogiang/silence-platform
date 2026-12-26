@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.51";
+export const PROTOCOL_VERSION = "0.1.52";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -107,8 +107,12 @@ export type SessionRenameParams = { session_id: string; title: string };
 /**
  * Params of `session.archive` (core only, T-032.5): Studio's Archive / Unarchive also archives the Claude
  * session (`archived` defaults to true). Result `{ ok: true, synced }`, as `session.rename`.
+ * `if_idle` (T-351.4): only a chat with nothing left in it; else nothing is done and the result has `busy: true`.
+ * Not finished = a turn runs or is queued, a card or a plan waits, the last turn was cut off, a message of the phone did
+ * not go out, or a command runs in the background.
  */
-export type SessionArchiveParams = { session_id: string; archived?: boolean };
+export type SessionArchiveParams = { session_id: string; archived?: boolean; if_idle?: boolean };
+export type SessionArchiveResult = { ok: true; synced: boolean; busy?: true };
 /** Params of `session.context`. */
 export type SessionContextParams = { session_id: string };
 /**
