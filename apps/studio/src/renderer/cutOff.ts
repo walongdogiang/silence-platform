@@ -9,7 +9,8 @@ function beforeCut(text: string, answer: string): string | null {
     // Studio joins messages that follow each other: an answer begins at the start or after the end of a sentence.
     if (i > 0 && !/[.!?:)\]`*\n]/.test(text[i - 1]!)) continue;
     const tail = bare(text.slice(i));
-    if (tail && answer.startsWith(tail)) return text.slice(0, i);
+    // Marks alone (the end of a bold sentence) are not the start of anything.
+    if (/[\p{L}\p{N}]/u.test(tail) && answer.startsWith(tail)) return text.slice(0, i);
   }
   return null;
 }

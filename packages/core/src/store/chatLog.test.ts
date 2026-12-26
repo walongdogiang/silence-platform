@@ -161,6 +161,15 @@ describe("ChatLog rewind and fork (T-103.11)", () => {
     expect(new Set(all.map((r) => r.seq)).size).toBe(3);
   });
 
+  it("a fork made while a turn runs is not taken for one that was cut off (T-359)", async () => {
+    const log = new ChatLog(tmp());
+    await log.append("a", { type: "user", turn: 1, text: "go" });
+    await log.append("a", { type: "assistant", turn: 1, cli: "claude", text: "Looking." });
+    expect(await log.copyConversation("a", "b")).toBe(1);
+    expect((await log.state("b")).ended).toEqual({ at: expect.any(String) as string, outcome: "stopped" });
+    expect((await log.state("a")).open).toBe(true);
+  });
+
   it("fork copies the conversation up to the cut, the source is unchanged", async () => {
     const log = new ChatLog(tmp());
     await twoTurns(log, "src");

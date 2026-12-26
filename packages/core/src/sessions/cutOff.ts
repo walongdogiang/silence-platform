@@ -122,7 +122,7 @@ export class CutOffs {
     if (!cuts.some((c) => before[c.session_id] !== c.turn)) return null;
     return async () => {
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(`${file}.tmp`, JSON.stringify(Object.fromEntries(cuts.map((c) => [c.session_id, c.turn]))));
+      await writeFile(`${file}.tmp`, JSON.stringify({ ...before, ...Object.fromEntries(cuts.map((c) => [c.session_id, c.turn])) }));
       await rename(`${file}.tmp`, file);
     };
   }

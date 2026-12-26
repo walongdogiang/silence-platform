@@ -493,6 +493,10 @@ export function App() {
   };
   /** Chats whose last turn was cut off when 5ilence went away (T-359), by session; gone once something is said in them. */
   const [cuts, setCuts] = useState<Record<string, CutOffChat>>({});
+  /** Chats a turn ran in since the core was last asked for them: its answer may be older than that turn. */
+  const ranSinceRef = useRef(new Set<string>());
+  /** The message of a turn that ended in an error, as it was put back in the box. */
+  const givenBackRef = useRef<{ sid: string; text: string; images: string[] } | null>(null);
   /** What the phone sent and has not gone out yet, by session (T-327.6). */
   const [waiting, setWaiting] = useState<Record<string, WaitingMessage[]>>({});
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
@@ -1362,6 +1366,7 @@ export function App() {
         setOutputLog((xs) => [...xs.slice(-199), logLine]);
         endRunFor(sid);
         if (here) {
+          givenBackRef.current = { sid, text: last, images: lastImages };
           // Giữ prompt: trả lại câu vừa gửi nếu composer đang trống. Không auto-retry.
           setPrompt((p) => (p.trim() ? p : last));
           // Ảnh đi cùng câu của nó: đang có bản nháp khác thì không gắn ảnh cũ vào.
@@ -1528,21 +1533,22 @@ export function App() {
   useEffect(() => {
     if (!coreOn) return;
     let live = true;
+    ranSinceRef.current = new Set(Object.keys(runsRef.current));
     window.silence
       ?.rpc("session.cut_off")
       .then((r) => {
         const list = (r as { chats?: CutOffChat[] } | null)?.chats;
         if (!live || !Array.isArray(list)) return;
         // Not one the user went on in while the core was looking: its last turn on the screen is another one now.
-        const by = new Map(list.filter((c) => !(c.session_id in runsRef.current)).map((c) => [c.session_id, c]));
+        const by = new Map(list.filter((c) => !(c.session_id in runsRef.current) && !ranSinceRef.current.has(c.session_id)).map((c) => [c.session_id, c]));
         setCuts(Object.fromEntries(by));
         const here = by.get(sessionIdRef.current);
         if (here) {
           setLinesState((xs) => withMissing(xs, here));
           // The core died under it: its message went back to the box, and sending it again would do the work twice.
-          const given = tracksRef.current.get(here.session_id)?.images ?? [];
+          const given = givenBackRef.current;
           const now = imagesRef.current;
-          if (promptRef.current.trim() === here.text.trim() && now.length === given.length && now.every((x, i) => x === given[i])) {
+          if (given?.sid === here.session_id && promptRef.current === given.text && now.length === given.images.length && now.every((x, i) => x === given.images[i])) {
             setPrompt("");
             setImages([]);
           }
@@ -1561,6 +1567,7 @@ export function App() {
     };
   }, [coreOn]);
   useEffect(() => {
+    for (const sid of Object.keys(runs)) ranSinceRef.current.add(sid);
     setCuts((all) => (Object.keys(all).some((sid) => sid in runs) ? Object.fromEntries(Object.entries(all).filter(([sid]) => !(sid in runs))) : all));
   }, [runs]);
 

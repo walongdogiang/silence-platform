@@ -105,5 +105,8 @@ describe("chats cut off (T-359)", () => {
     expect(await next.news(await next.list(() => false))).toBeNull();
     expect(await next.news([{ session_id: "c", turn: 2 }])).not.toBeNull();
     expect(await next.news([])).toBeNull();
+    // One told of and then put away for a while is not news again after another one was.
+    await (await next.news([{ session_id: "d", turn: 1 }]))!();
+    expect(await next.news([{ session_id: "c", turn: 1 }])).toBeNull();
   });
 });

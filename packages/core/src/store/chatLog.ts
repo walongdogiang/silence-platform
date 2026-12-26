@@ -289,6 +289,8 @@ export class ChatLog {
       await this.append(to, body as ChatBody);
       if (r.type === "user") last = Math.max(last, r.turn);
     }
+    // Forked while its last turn ran: the copy stops there, and nothing was cut off (T-359).
+    if (last && !keep.some((r) => r.type === "turn_end" && r.turn === last)) await this.append(to, { type: "turn_end", turn: last, stop: "interrupted" });
     return last;
   }
 

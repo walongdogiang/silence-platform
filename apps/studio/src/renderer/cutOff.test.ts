@@ -22,6 +22,10 @@ describe("withMissing (T-359)", () => {
     expect(withMissing([user, token("Looking at a")], cut("Looking at a", "a new file."))).toEqual([user, token("Looking at a\n\na new file.")]);
   });
 
+  it("does not take the end of a bold sentence for the start of the next one", () => {
+    expect(withMissing([user, token("**Looks good.**")], cut("**Looks good.**", "**Next** step"))).toEqual([user, token("**Looks good.**\n\n**Next** step")]);
+  });
+
   it("goes before the card that says the core stopped", () => {
     const error: ChatLine = { kind: "error", message: "stopped" };
     expect(withMissing([user, step, error], cut("Hi."))).toEqual([user, step, token("Hi."), error]);
