@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, launchStudio, test } from "./fixtures";
 
 // T-007: closing the window keeps Studio in the tray, so a running chat goes on; with the setting off,
 // closing quits as before.
@@ -37,4 +37,21 @@ test("with the tray setting off, closing the window quits when no chat runs", as
   const closed = app.waitForEvent("close");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close());
   await closed;
+});
+
+// T-349: started by Windows, the window waits in the tray, and nothing the Studio starts inherits that.
+test("started at sign-in, the window stays hidden until it is opened", async () => {
+  const studio = await launchStudio({ fakeAi: true, env: { SILENCE_START_HIDDEN: "1" } });
+  try {
+    const visible = () => studio.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible());
+    expect(await visible()).toBe(false);
+    expect(await studio.app.evaluate(() => process.env.SILENCE_START_HIDDEN)).toBeUndefined();
+    await studio.app.evaluate(({ app }) => void app.emit("second-instance"));
+    await expect.poll(visible).toBe(true);
+    // A test Studio never writes the user's start-up entries.
+    type Bridge = { silence: { startup: (on?: boolean) => Promise<{ on: boolean } | null> } };
+    expect(await studio.win.evaluate(() => (window as unknown as Bridge).silence.startup(true))).toBeNull();
+  } finally {
+    await studio.dispose();
+  }
 });

@@ -97,7 +97,7 @@ describe("CoreSupervisor (T-155)", () => {
     expect(sup.current?.id).toBe(2);
   });
 
-  it("stops restarting after 3 tries in 10 minutes (no crash loop)", async () => {
+  it("restarts quickly at most 3 times in 10 minutes, then says so (no crash loop)", async () => {
     const cores = fakeCores();
     const { sup, states } = make(cores);
     await sup.connect();
@@ -107,12 +107,63 @@ describe("CoreSupervisor (T-155)", () => {
     }
     expect(cores.start).toHaveBeenCalledTimes(4);
     sup.current!.exit(7);
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(59_000);
     expect(cores.start).toHaveBeenCalledTimes(4);
     expect(sup.current).toBeNull();
     expect(states.at(-1)).toEqual({ running: false, restarting: false, code: 7 });
-    // Calls do not wait for a restart that will not come.
+    // Calls do not wait for a restart that is minutes away.
     await expect(sup.ready()).resolves.toBeUndefined();
+  });
+
+  it("never gives up: tries after 1, 5 and then every 15 minutes (T-349)", async () => {
+    const cores = fakeCores();
+    const { sup, states } = make(cores);
+    await sup.connect();
+    for (let i = 0; i < 3; i++) {
+      sup.current!.exit(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    sup.current!.exit(7);
+    cores.fail(4);
+    let calls = 4;
+    for (const min of [1, 5, 15, 15]) {
+      await vi.advanceTimersByTimeAsync(min * 60_000 - 1);
+      expect(cores.start).toHaveBeenCalledTimes(calls);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cores.start).toHaveBeenCalledTimes(++calls);
+      expect(states.at(-1)).toEqual({ running: false, restarting: false, code: 7 });
+    }
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(sup.current).not.toBeNull();
+    // It dies at once again: still slow. After ten good minutes it is quick again.
+    sup.current!.exit(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sup.current).toBeNull();
+    await vi.advanceTimersByTimeAsync(14 * 60_000);
+    expect(sup.current).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    sup.current!.exit(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sup.current).not.toBeNull();
+  });
+
+  it("restart button and quitting take the place of a slow try (T-349)", async () => {
+    const cores = fakeCores();
+    const { sup } = make(cores);
+    cores.fail(1);
+    await sup.connect();
+    await sup.restart();
+    expect(cores.start).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(cores.start).toHaveBeenCalledTimes(2);
+
+    const other = fakeCores();
+    const two = make(other);
+    other.fail(1);
+    await two.sup.connect();
+    two.sup.dispose();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(other.start).toHaveBeenCalledTimes(1);
   });
 
   it("restarts again once old crashes are more than 10 minutes back", async () => {
@@ -146,14 +197,14 @@ describe("CoreSupervisor (T-155)", () => {
     expect(sup.current).not.toBeNull();
   });
 
-  it("does not retry a failed first start by itself; the restart button does", async () => {
+  it("does not retry a failed first start at once; the restart button does", async () => {
     const cores = fakeCores();
     const { sup, states, errors } = make(cores);
     cores.fail(1);
     await sup.connect();
     expect(errors).toEqual([{ auto: false }]);
     expect(states.at(-1)).toEqual({ running: false, restarting: false });
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(59_000);
     expect(cores.start).toHaveBeenCalledTimes(1);
 
     await expect(sup.restart()).resolves.toEqual({ running: true, restarting: false });

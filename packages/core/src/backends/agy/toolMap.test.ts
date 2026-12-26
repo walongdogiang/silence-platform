@@ -33,6 +33,7 @@ describe("agy toolMap", () => {
     expect(neutral({ kind: "delete", rawInput: { Path: "a.ts" } })).toMatchObject({ name: "edit", args: { path: "a.ts", delete: true } });
     expect(neutral({ kind: "fetch", rawInput: { Url: "https://x" } })).toMatchObject({ kind: "fetch", name: "web_fetch", args: { url: "https://x" } });
     expect(neutral(SEARCH_WEB)).toEqual({ kind: "fetch", name: "web_search", args: { query: "Node.js 22 release date" } });
+    expect(neutral({ kind: "search", name: "grep_search", rawInput: { Query: "foo", Includes: ["*.ts", ".env*"] } }).args).toEqual({ pattern: "foo", glob: "*.ts .env*" });
     expect(neutral({ kind: "search", name: "grep_search", rawInput: { Query: "foo", Path: "src" } })).toEqual({ kind: "search", name: "grep", args: { pattern: "foo", path: "src" } });
     expect(neutral({ kind: "other", name: "mcp_tool", rawInput: { a: 1 } })).toEqual({ kind: "other", name: "mcp_tool", args: { a: 1 } });
   });

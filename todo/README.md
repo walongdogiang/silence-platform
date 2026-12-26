@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-348
+Mã tiếp theo: T-350
 
 ## Now
 
@@ -48,9 +48,8 @@ Mã tiếp theo: T-348
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-245 Bảo mật: lệnh đọc có ký tự đại diện khớp được tên file bí mật (`cat .e*`, `rg -g .env*`) vẫn tự chạy ở Auto dù có thể đọc `.env`; bắt nó phải hỏi như đọc thẳng `.env`. `secret_patterns` giờ chỉ khớp tên viết đủ; luật deny đã biết so mẫu với tên (`risk/globs.ts`, T-295). Phát sinh T-243, gặp lại ở T-341, user chọn 2026-12-26 · model: opus
 - T-327 Thiết kế lại app điện thoại để làm việc từ xa gần như ở máy: trang chính mới, sáng và tối, tiếng Việt và Anh, duyệt lệnh, tạo chat mới, xem thay đổi; bản mẫu user đã chốt 2026-12-25 · model: opus · [chi tiết](tasks/T-327-phone-redesign/README.md)
-- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); còn thông báo đẩy cho câu trả lời và duyệt (T-280.8), kho gói (T-280.12), mở cùng Windows (T-280.13) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
+- T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); còn thông báo đẩy cho câu trả lời và duyệt (T-280.8), kho gói (T-280.12) · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
 

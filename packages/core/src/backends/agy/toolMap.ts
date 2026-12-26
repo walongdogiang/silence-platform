@@ -20,6 +20,13 @@ function pick(input: Record<string, unknown>, ...keys: string[]): string {
   return "";
 }
 
+/** The names that a search looks into, as one text: agy may send a list (T-245). */
+function searchFilter(input: Record<string, unknown>): { glob?: string } {
+  const all = Object.entries(input).filter(([k]) => /^(?:includes?|glob)$/i.test(k)).flatMap(([, v]) => v);
+  const glob = all.filter((v): v is string => typeof v === "string" && v !== "").join(" ");
+  return glob ? { glob } : {};
+}
+
 /** The path a file tool acts on: its argument, else the first location. */
 export function callPath(t: AcpToolCall): string {
   return pick(t.rawInput ?? {}, "Path", "AbsolutePath", "FilePath", "TargetFile", "File") || str(t.locations?.[0]?.path);
@@ -126,7 +133,7 @@ export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["
       return { kind: "read", name: "read", args: { path: p } };
     case "search":
       if (isWebSearch(t)) return { kind: "fetch", name: "web_search", args: { query: pick(input, "Query") } };
-      return { kind: "search", name: "grep", args: { pattern: pick(input, "Query", "Pattern", "SearchPattern"), ...(p ? { path: p } : {}) } };
+      return { kind: "search", name: "grep", args: { pattern: pick(input, "Query", "Pattern", "SearchPattern"), ...(p ? { path: p } : {}), ...searchFilter(input) } };
     case "edit": {
       const content = pick(input, "Content", "CodeContent");
       // A whole-file write carries its content, which may be empty (T-294); anything else is an edit of an existing file.

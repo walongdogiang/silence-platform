@@ -25,6 +25,7 @@ export const TEXT = {
     "Not connected. Retrying… Last seen at {time}. Is the computer on, and 5ilence open with Remote control on?",
     "Chưa nối được, đang thử lại… Thấy máy lần cuối lúc {time}. Máy tính có bật không, 5ilence có mở và bật Remote control không?",
   ],
+  "conn.now": ["Connect now", "Nối ngay"],
   "conn.lost": ["The connection to the computer was lost.", "Mất kết nối tới máy tính."],
 
   // Pairing

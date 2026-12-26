@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASK_MS, LOST, PONG_MS, RemoteClient, RpcError } from "./client";
+import { ASK_MS, LOST, PONG_MS, RemoteClient, REST_LOST_MS, REST_MS, RpcError } from "./client";
 
 /** A socket a test plays the other end of. */
 class FakeSocket {
@@ -169,6 +169,88 @@ describe("a connection that dies without a word (T-280.7)", () => {
     const s = last();
     s.onmessage?.({ data: JSON.stringify({ jsonrpc: "2.0", id: s.sent.at(-1)!.id, error: { code: -32600, message: "m", data: { code: "busy" } } }) });
     expect(await p).toMatchObject({ code: -32600, reason: "busy" });
+    client.close();
+  });
+});
+
+describe("a page nobody looks at (T-349)", () => {
+  it("lets go of the line, does not try again, and connects as soon as it is looked at", async () => {
+    const client = start();
+    client.hide();
+    await pass(REST_MS - 1);
+    expect(client.state).toBe("open");
+    await pass(1);
+    expect(client.state).toBe("closed");
+    await pass(60 * 60_000);
+    expect(FakeSocket.all).toHaveLength(1);
+    client.wake();
+    expect(client.state).toBe("connecting");
+    last().open();
+    expect(client.state).toBe("open");
+    await pass(60 * 60_000);
+    expect(client.state).toBe("open");
+    client.close();
+  });
+
+  it("keeps the line when it is looked at again in time", async () => {
+    const client = start();
+    client.hide();
+    await pass(REST_MS - 1);
+    client.wake();
+    await pass(10 * REST_MS);
+    expect(client.state).toBe("open");
+    expect(FakeSocket.all).toHaveLength(1);
+    client.close();
+  });
+
+  it("never lets go under a call that waits", async () => {
+    const client = start();
+    client.hide();
+    let answer: unknown;
+    void client.call("session.new").then((r) => (answer = r));
+    await pass(REST_MS + 60_000);
+    expect(client.state).toBe("open");
+    last().answer(last().sent.find((m) => m.method === "session.new")!.id, "ok");
+    await pass(5_000);
+    expect(answer).toBe("ok");
+    expect(client.state).toBe("closed");
+    client.close();
+  });
+
+  it("Connect now: a try that hangs makes way for a new one, and an open line stays", async () => {
+    const client = start();
+    client.now();
+    expect(FakeSocket.all).toHaveLength(1);
+    last().onclose?.();
+    client.now();
+    expect(FakeSocket.all).toHaveLength(2);
+    const hangs = last();
+    client.now();
+    expect(FakeSocket.all).toHaveLength(3);
+    expect(hangs.readyState).toBe(2);
+    last().open();
+    expect(client.state).toBe("open");
+    client.close();
+  });
+
+  it("without a line it goes on trying for as long as a lost order may be sent again, then stops", async () => {
+    const client = start();
+    client.hide();
+    last().onclose?.();
+    await pass(REST_MS + 1);
+    const tries = FakeSocket.all.length;
+    expect(tries).toBeGreaterThan(1);
+    // Nothing answers: each try ends without having opened.
+    for (let ms = 0; ms < REST_LOST_MS; ms += 1_000) {
+      if (last().readyState === 0) last().onclose?.();
+      await pass(1_000);
+    }
+    const all = FakeSocket.all.length;
+    expect(all).toBeGreaterThan(tries);
+    await pass(60 * 60_000);
+    expect(FakeSocket.all).toHaveLength(all);
+    client.wake();
+    expect(FakeSocket.all).toHaveLength(all + 1);
     client.close();
   });
 });

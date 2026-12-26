@@ -900,6 +900,27 @@
 - { cmd: "rg \"`\"name`\": `\"x`\"\" src", tier: auto, code: READ_CMD }
 - { cmd: "git log --format=\"%h`t%s`t%an\"", tier: auto, code: GIT_READ }
 
+# --- a wildcard that can stand for a secret file (T-245); those that take whatever is there are in secretGlobs.test.ts, they look at the disk ---
+- { cmd: "cat .e*", tier: ask, code: SECRET_READ }
+- { cmd: "cat .en?", tier: ask, code: SECRET_READ }
+- { cmd: "Get-Content .e*", tier: ask, code: SECRET_READ }
+- { cmd: "cmd /c type .e*", tier: ask, code: SECRET_READ }
+- { cmd: "findstr KEY .e*", tier: ask, code: SECRET_READ }
+- { cmd: "rg -g .env* KEY", tier: ask, code: SECRET_READ }
+- { cmd: "rg -g '.{x,env}' KEY src", tier: ask, code: SECRET_READ }
+- { cmd: "grep -r --include=.e* KEY .", tier: ask, code: SECRET_READ }
+- { cmd: "gci -r -Include x,.env* | gc", tier: ask, code: SECRET_READ }
+- { cmd: "head -n5 id_*", tier: ask, code: SECRET_READ }
+- { cmd: "cat ENV~1", tier: ask, code: SECRET_READ }
+- { cmd: "git show HEAD:.env", tier: ask, code: SECRET_READ }
+- { cmd: "cp .e* a.txt", tier: ask, code: SECRET_READ }
+- { cmd: "ls -la .env*", tier: auto, code: READ_CMD }
+- { cmd: "find . -name '.env*'", tier: auto, code: READ_CMD }
+- { cmd: "rg -g '!.env*' KEY src", tier: auto, code: READ_CMD }
+- { cmd: "rg '.*foo' src", tier: auto, code: READ_CMD }
+- { cmd: "cat src/*.ts", tier: auto, code: READ_CMD }
+- { cmd: "cat *.json", tier: auto, code: READ_CMD }
+
 # --- found by the review of T-302, T-303, T-304, T-296 ---
 - { cmd: "echo \"`echo \"it's\"`\"; rm -rf /", tier: block, code: FS_DELETE_SYSTEM }
 - { cmd: "echo \"`echo \"x #\"`\"; rm -rf / # don't", tier: block, code: FS_DELETE_SYSTEM }

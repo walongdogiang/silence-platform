@@ -20,6 +20,8 @@ export interface FileUse {
   tree?: "all" | "some";
   /** A listing or a search: a wildcard that names nothing (`rg x *`) is no more than the folder itself. */
   search?: true;
+  /** Only names are shown (`ls x`, `find x`), not what is in the files. */
+  names?: true;
   /** `false`: only right in one reading of the text, or in another of the folders the line was in (`(cd a); cat x`). */
   sure: boolean;
   /** The file is deleted. */
@@ -221,7 +223,7 @@ function absolute(st: State, p0: string, dir: string | null): string | null {
 }
 
 function add(st: State, u: FileUse): void {
-  const key = `${u.kind} ${u.tree ?? ""} ${u.search ?? ""} ${u.gone ?? ""} ${u.restored ?? ""} ${u.carries ?? ""} ${u.from ?? (u.from === null ? UNKNOWN : "")} ${u.path ?? UNKNOWN}`;
+  const key = `${u.names ?? ""} ${u.kind} ${u.tree ?? ""} ${u.search ?? ""} ${u.gone ?? ""} ${u.restored ?? ""} ${u.carries ?? ""} ${u.from ?? (u.from === null ? UNKNOWN : "")} ${u.path ?? UNKNOWN}`;
   const sure = u.sure && st.sure;
   const had = st.out.get(key);
   if (had) had.sure ||= sure;
@@ -231,6 +233,7 @@ function add(st: State, u: FileUse): void {
 interface UseOptions {
   tree?: "some";
   search?: true;
+  names?: true;
   /** The word may be no file at all, so one that is not known says nothing. */
   maybe?: boolean;
   unsure?: boolean;
@@ -261,7 +264,7 @@ function use(st: State, role: Role, raw: string, o: UseOptions = {}): void {
     const here = absolute(st, p, st.cwd);
     if (here === null && (o.maybe || (st.bare && DYNAMIC.test(p)) || (p === raw && pieces.length > 0))) continue;
     for (const k of kinds) {
-      const u = { ...k, ...(o.search ? { search: true as const } : {}) };
+      const u = { ...k, ...(o.search ? { search: true as const } : {}), ...(o.names ? { names: true as const } : {}) };
       // `/c/x` is most likely Git Bash's drive C.
       add(st, { ...u, path: here, sure: !o.unsure && !(rooted.includes(p) && /^.:\/[a-z]\//i.test(p)) });
       if (here === null) continue;
@@ -468,7 +471,7 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     for (const p of from) use(st, "w", `${into}/${baseName(p)}`, { tree: "some", ...namesFrom(st, p), ...(carries ? { carries: "it" } : {}) });
     return null;
   }
-  const how: UseOptions = spec.folder || spec.pattern ? { search: true } : {};
+  const how: UseOptions = spec.pattern ? { search: true } : spec.folder ? { search: true, names: true } : {};
   for (const v of values) use(st, v.role, v.value, how);
   // `Set-Content -Path a $x`: with the first one named, the words start at the second.
   const skip = values.some((v) => ["path", "literalpath", "pspath", "filepath"].includes(v.name)) ? 1 : 0;
@@ -477,7 +480,12 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     const role = spec.words[Math.min(spec.ps ? Math.max(0, k - Math.max(0, fed.length - 1)) + skip : k + skip, spec.words.length - 1)] as Role;
     use(st, inPlace && role === "r" ? "b" : role, w, how);
   }
-  if (!spec.folder) return null;
+  // `gc * -Include .e*`, `gci -Include a,.e*`: which of the names it takes.
+  const only = spec.ps ? values.filter((v) => v.name === "filter" || v.name === "include").flatMap((v) => (v.value.includes(",") ? commaPieces(v.value) : [v.value])) : [];
+  if (!spec.folder) {
+    if (spec.words === "r") for (const w of [...named, ...words]) for (const o of only) use(st, "r", `${path.posix.dirname(slash(w))}/${o}`, { ...how, unsure: true });
+    return null;
+  }
   const folders = [...named, ...words];
   if (!folders.length) {
     // `x | grep y` searches what comes through the pipe.
@@ -485,15 +493,17 @@ function command(st: State, toks: string[], fed: string[] = [], listed?: string[
     folders.push(".");
     useCurrent(st, "r");
   }
-  // `rg -g .env x`, `grep -r --include=.env x .`: files of that name anywhere below.
+  // `rg -g .env x`, `rg -g=.env x`, `grep -r --include=.env x .`: files of that name anywhere below.
   if (spec.pattern) {
     for (const v of values) {
-      if (/^(?:g|i?glob|include)$/.test(v.name) && !/^['"\\]*!/.test(v.value)) for (const d of folders) use(st, "r", `${d}/**/${v.value}`, { search: true, unsure: true });
+      if (/^(?:g|i?glob|include)$/.test(v.name) && !/^['"\\]*!/.test(v.value)) for (const d of folders) use(st, "r", `${d}/**/${v.value.replace(/^=/, "")}`, { search: true, unsure: true });
     }
   }
-  const only = value("filter", "include");
-  if (only !== undefined && !/[\\/,]/.test(only)) return folders.map((d) => `${d}/**/${only}`);
-  return folders.flatMap((d) => (/^[./\\]+$/.test(d) ? [`${d}/**`] : [d, `${d}/**`]));
+  const taken = folders.flatMap((d) => only.map((o) => `${d}/**/${o}`));
+  // Of a list each name counts, and the folder still does too.
+  const listOf = values.some((v) => (v.name === "filter" || v.name === "include") && v.value.includes(","));
+  if (only.length && !listOf && !only.some((o) => /[\\/]/.test(o))) return taken;
+  return [...(listOf ? taken : []), ...folders.flatMap((d) => (/^[./\\]+$/.test(d) ? [`${d}/**`] : [d, `${d}/**`]))];
 }
 
 /** Names that one `find` may look for before it counts as not known. */
@@ -513,7 +523,7 @@ function find(st: State, toks: string[]): string[] {
     const out = tests[end + 1] === "-prune" || /^(?:\\?!|-not)$/.test(tests[open - 1] ?? "");
     tests.splice(open, end - open + 1, ...(out ? [] : tests.slice(open + 1, end)));
   }
-  for (const d of dirs) use(st, "r", d, { search: true });
+  for (const d of dirs) use(st, "r", d, { search: true, names: true });
   if (!dirs.length) {
     dirs.push(".");
     useCurrent(st, "r");

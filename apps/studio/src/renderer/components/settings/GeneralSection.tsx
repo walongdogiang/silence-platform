@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
 import type { Prefs } from "../../prefs";
@@ -30,6 +31,7 @@ export function GeneralSection(props: {
           onChange={(restoreSession) => props.onPrefs({ ...props.prefs, restoreSession })}
         />
       </SettingRow>
+      <StartupRow />
       <SettingRow id="close-to-tray" label={t("gen.tray")} desc={t("gen.tray.desc")}>
         <Switch
           label={t("gen.tray")}
@@ -38,5 +40,33 @@ export function GeneralSection(props: {
         />
       </SettingRow>
     </>
+  );
+}
+
+/** Start with Windows (T-349): Windows keeps the setting, so it is asked each time and shown as Windows has it. */
+function StartupRow() {
+  const t = useT();
+  /** `undefined`: not answered yet; `null`: this Studio cannot. */
+  const [state, setState] = useState<{ on: boolean } | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(window.silence?.startup?.() ?? null).then(
+      (r) => live && setState(r),
+      () => live && setState(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  async function change(on: boolean) {
+    const now = await window.silence.startup!(on).catch(() => null);
+    if (now) setState(now);
+    setFailed(now?.on !== on);
+  }
+  return (
+    <SettingRow id="start-with-windows" label={t("gen.startup")} desc={t(state === null ? "gen.startup.cannot" : failed ? "gen.startup.failed" : "gen.startup.desc")}>
+      {state ? <Switch label={t("gen.startup")} checked={state.on} onChange={(on) => void change(on)} /> : null}
+    </SettingRow>
   );
 }

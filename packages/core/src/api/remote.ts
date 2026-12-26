@@ -38,6 +38,8 @@ export const REMOTE_MAX_PAYLOAD = 16 * 1024 * 1024;
 export const REMOTE_MAX_BUFFERED = 8 * 1024 * 1024;
 /** Ping every client this often; one that has not answered the last ping by the next is dropped (T-015). */
 export const REMOTE_HEARTBEAT_MS = 30_000;
+/** A port that was in use is tried again this often (T-349): the user may only have the phone. */
+export const REMOTE_LISTEN_AGAIN_MS = 30_000;
 
 /**
  * Methods a remote client may call. `session.create` only attaches to a chat already running in this
@@ -135,6 +137,8 @@ export interface RemoteServerOptions {
   webDir?: string;
   /** Default `REMOTE_HEARTBEAT_MS`; tests pass less. */
   heartbeatMs?: number;
+  /** Default `REMOTE_LISTEN_AGAIN_MS`; tests pass less. */
+  listenAgainMs?: number;
   /** Serve one authenticated client (attach it to the RPC server). */
   onClient: (transport: Transport) => void;
   /** The phone paired until now is out (another paired, or the user disconnected it): end what it had. Must not throw. */
@@ -216,6 +220,7 @@ export class RemoteServer {
   private web = new Map<string, string>();
   private webListedAt = 0;
   private error: string | undefined;
+  private listenAgain: ReturnType<typeof setTimeout> | null = null;
   /** `set` / `start` / `stop` run one at a time. */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -451,6 +456,9 @@ export class RemoteServer {
 
   private listen(): Promise<void> {
     if (this.http) return Promise.resolve();
+    if (this.listenAgain) clearTimeout(this.listenAgain);
+    this.listenAgain = null;
+    const before = this.error;
     this.error = undefined;
     this.listWeb();
     const http = createServer((req, res) => void (req.url === PAIR_PATH ? this.servePair(req, res) : this.serveWeb(req, res)));
@@ -459,7 +467,9 @@ export class RemoteServer {
     return new Promise<void>((resolve) => {
       const onError = (e: NodeJS.ErrnoException) => {
         this.error = e.code === "EADDRINUSE" ? `port ${this.wantedPort} is in use` : e.message;
-        console.error(`[core] remote: cannot listen on ${REMOTE_HOST}:${this.wantedPort}: ${this.error}`);
+        if (this.error !== before) console.error(`[core] remote: cannot listen on ${REMOTE_HOST}:${this.wantedPort}: ${this.error}`);
+        this.listenAgain = setTimeout(() => void this.serial(() => this.tryAgain()), this.o.listenAgainMs ?? REMOTE_LISTEN_AGAIN_MS);
+        this.listenAgain.unref?.();
         resolve();
       };
       http.once("error", onError);
@@ -471,6 +481,14 @@ export class RemoteServer {
         resolve();
       });
     });
+  }
+
+  private async tryAgain(): Promise<void> {
+    if (!this.config.enabled || this.http) return;
+    await this.listen();
+    if (!this.http) return;
+    this.net?.look();
+    this.changed();
   }
 
   private listWeb(): void {
@@ -610,6 +628,8 @@ export class RemoteServer {
   private close(): Promise<void> {
     this.stopHeartbeat();
     this.disconnectAll();
+    if (this.listenAgain) clearTimeout(this.listenAgain);
+    this.listenAgain = null;
     const http = this.http;
     this.http = null;
     this.error = undefined;
