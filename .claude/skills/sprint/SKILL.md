@@ -15,7 +15,7 @@ Việc: $ARGUMENTS (trống → tự đề xuất 2–4 việc từ Next rồi L
 ## 1. Chuẩn bị
 
 - Cần `mcp__ccd_session__start_session` (app desktop). Không có → nói một dòng, đề nghị dùng `/work`.
-- `get_session "self"`: model phải là Opus. Chat con không mở được ở effort cao hơn chat này.
+- `get_session "self"`: model phải là Opus. Chat con không mở được ở effort cao hơn chat này: đang thấp hơn `high` thì nâng lên `high` (`set_session_effort`, `"self"`) trước khi mở.
 - `get_usage`: khung 5 giờ ≥ 70% hoặc tuần ≥ 90% → mở tối đa 1–2 chat hoặc đề nghị chờ, nói rõ giờ reset.
 - Tối đa **4 chat đang chạy**, tính cả chat không thuộc đợt (máy 4 nhân, 16 GB).
 - `git fetch origin main`, rồi `node scripts/todo-claims.mjs list`: bỏ việc chat khác giữ, việc `blocked-by` mã còn mở, `size: L` chưa tách con, `type: research`.
@@ -31,10 +31,9 @@ Chỉ đọc dòng việc, file việc và grep `docs/codemap.md` để biết v
 | Loại | Khi nào | Effort | Tự kiểm |
 |---|---|---|---|
 | Nhỏ | 1–2 file, cách sửa rõ, không đụng protocol/quyền/bảo mật | `medium` | Tự rà một lượt |
-| Lớn / mơ hồ | Còn lại | `high` | `/phan-bien` với subagent độc lập, dừng khi một vòng không ra lỗi mới, tối đa 3 vòng; `/code-review high` trước khi commit |
-| Bảo mật, race | Luật chặn lệnh, quyền, đồng bộ | `xhigh` (menu: Extra) | Như Lớn |
+| Lớn / mơ hồ, bảo mật, race | Còn lại; luật chặn lệnh, quyền, đồng bộ | `high` | `/phan-bien` một lần cho kế hoạch; một AI riêng soát code một lần trước khi commit |
 
-Có việc cần `xhigh` mà chat này thấp hơn → ở cổng duyệt nhắc user chọn Extra trước khi duyệt; user không đổi thì mở ở mức của chat này.
+Effort tối đa `high`, kể cả việc bảo mật (user chọn 2026-12-26). Cột Effort là mức lúc mở chat và lập kế hoạch; mức từng pha nằm trong khối ở mục 4.
 
 ## 3. Cổng duyệt (một lần cho cả đợt)
 
@@ -51,18 +50,21 @@ User duyệt = cổng duyệt của `todo` cho **mọi việc trong bảng**, g�
 
 ```
 Bạn là chat con của một đợt /sprint. User đã duyệt việc này ở chat điều phối; đừng xin duyệt lại kế hoạch.
-Đọc skill `todo` và `task-git`; khối này thắng khi khác nhau.
+Đọc skill `todo` và `task-git`; khối này thắng khi khác nhau, kể cả số vòng trong `/phan-bien`.
+Effort tự đổi theo pha (`mcp__ccd_session_mgmt__set_session_effort`, `session_id: "self"`), không quá `high`: `high` khi tìm hiểu và lập kế hoạch (việc nhỏ: `medium`), `medium` khi viết code và test, `low` khi làm git.
 1. git fetch origin main; git switch -c <type>/T-xxx-slug origin/main (dùng worktree app vừa tạo, không tạo cái mới); claim kèm --areas; pnpm install.
-2. Báo một dòng xếp loại. Tra việc cũ (`todo`), lập kế hoạch và tự kiểm theo loại, rồi làm luôn. Hoá ra khó hơn loại được giao thì theo cách của loại trên.
+2. Báo một dòng xếp loại. Tra việc cũ (`todo`), lập kế hoạch và tự kiểm theo loại, rồi làm luôn. Hoá ra khó hơn loại được giao thì theo cách của loại trên. `/phan-bien` tối đa một lần, một vòng: sửa lỗi rồi làm tiếp, chỗ còn nghi ngờ ghi vào báo cáo.
 3. Tự đóng việc trong chính PR của bạn, như chat thường (`todo` → **Đóng việc**; việc con: `reference.md` → **Đóng**): chỉ dòng và file của đúng việc này trong `todo/`, không đụng việc khác. `docs/codemap.md` cũng tự ghi, trước khi commit (`task-git` → Codemap).
-4. Test theo phạm vi trong AGENTS.md. Check không phụ thuộc nhau thì chạy cùng lúc.
+4. Test theo phạm vi trong AGENTS.md. Check không phụ thuộc nhau thì chạy cùng lúc. Việc không phải loại Nhỏ: sau đó, trước khi commit, một AI riêng soát code đúng một lần, thay cho `/code-review`:
+   - Mở một subagent mới (`general-purpose`, `model: "opus"`, `effort: "high"`, không fork), chỉ đọc. Đưa: mục tiêu, tiêu chí, quyết định của user, cách lấy diff so với origin/main (kể cả file chưa commit). Không đưa lý lẽ của bạn hay chỗ bạn tin là đúng. Đòi: lỗi thật, mỗi lỗi có file:dòng và ca cụ thể gây hỏng.
+   - Tự kiểm từng lỗi, sửa lỗi có thật, chạy lại test liên quan; không soát vòng hai.
 5. Xong hẳn mới commit, push, mở PR, bật Auto-fix. Tiêu chí, kết quả kiểm và mục `## Why` (`task-git` → Push + PR) ghi trong mô tả PR: việc không có file thì đây là chỗ duy nhất giữ lý do.
 6. Chạy nền (run_in_background): node scripts/pr-merge.mjs <số PR> --wait --session <id>. Thêm --user-approved chỉ khi mọi file rủi ro cao trong diff nằm trong danh sách đã duyệt. Rồi kết thúc lượt, không tự hỏi CI.
    - Exit 0: release việc, báo cáo.
    - Exit 1 (CI đỏ, xung đột): sửa, commit thêm (xung đột thì merge origin/main vào nhánh, không rebase; ở `todo/` và `docs/codemap.md` giữ thay đổi của cả hai bên rồi chạy `pnpm check:docs`), push, chạy lại. Quá 2 lần thì hỏi user. Auto-fix có thể gọi bạn cùng lúc: xem trạng thái PR trước khi làm.
    - Exit 2: hỏi user trong chat này.
 7. Chỉ dừng hỏi khi cần quyết định sản phẩm mới, đổi phạm vi, hoặc nới lỏng một luật bảo mật chưa được duyệt.
-8. Tin cuối có: PR và trạng thái · đã kiểm gì, chưa kiểm gì · `Todo: đã đóng <dòng nào>` · `Codemap: đã ghi <dòng nào>` hoặc `Codemap: không đổi, vì …` · Phát sinh · việc user phải tự kiểm.
+8. Tin cuối có: PR và trạng thái · đã kiểm gì, chưa kiểm gì · AI soát nêu mấy lỗi, mấy lỗi có thật, đã sửa mấy · `Todo: đã đóng <dòng nào>` · `Codemap: đã ghi <dòng nào>` hoặc `Codemap: không đổi, vì …` · Phát sinh · việc user phải tự kiểm.
 ```
 
 Mở xong báo một dòng kèm link từng chat, rồi kết thúc lượt. App gọi lại chat này khi các chat con dừng.
@@ -70,7 +72,7 @@ Mở xong báo một dòng kèm link từng chat, rồi kết thúc lượt. App
 ## 5. Khi được gọi lại
 
 Chat con dừng lượt **chưa phải là xong**: nó có thể đang chờ test hay CI chạy nền. Xem `list_sessions {"linked": true}` và `gh pr view <n> --json state,mergeable`:
-- `MERGED` → xong. Đọc diff so với tiêu chí, xem PR đã đóng việc trong `todo/` và ghi codemap chưa; lệch thì nêu trong báo cáo, thiếu thì bổ sung ở PR chốt đợt.
+- `MERGED` → xong. Đọc diff so với tiêu chí, xem PR đã đóng việc trong `todo/` và ghi codemap chưa; lệch thì nêu trong báo cáo, thiếu thì bổ sung ở PR chốt đợt. Việc không phải loại Nhỏ mà báo cáo không có kết quả AI soát → chat này mở AI soát bù.
 - Chưa merge, chat `working` → kết thúc lượt, không nhắn.
 - Chưa merge, chat đứng yên → `SendMessage` đúng một lần, nói rõ đang kẹt gì. Lời nhắn này **không** thay cho sự đồng ý của user.
 - Chat đang hỏi user, hoặc dừng vì hết hạn mức → báo user một dòng kèm link chat.
