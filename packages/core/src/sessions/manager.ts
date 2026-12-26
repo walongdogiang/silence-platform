@@ -3294,6 +3294,7 @@ export class SessionManager {
     if (!call.ownFile && (await this.splitWanted(s, call, v))) {
       s.splitPending = true;
       s.splitDenies = (s.splitDenies ?? 0) + 1;
+      if (s.splitDenies === 1) this.chat(s, { type: "turn_moves", turn: this.turnOf(s) });
       const interrupt = s.splitDenies >= SPLIT_INTERRUPT_AT;
       if (interrupt) s.splitInterrupted = true;
       await this.record(s, call, v, level, "deny", "policy", { split: true });

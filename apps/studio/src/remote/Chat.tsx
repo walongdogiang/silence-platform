@@ -201,7 +201,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           </div>
         ))}
         <WaitingList client={client} chat={id} on={conn === "open"} mayWrite={mayWrite} running={view.running} messages={view.waiting} onDone={refresh} />
-        {view.cut && !view.running && !tried && !shut && (
+        {view.cut && !view.running && !tried && !shut && !view.waiting.some((m) => !m.held) && (
           <div className="cut" role="status">
             <Dot kind="stopped" />
             <p>{t("chat.cut")}</p>

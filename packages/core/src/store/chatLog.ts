@@ -35,6 +35,11 @@ export type ChatBody =
    */
   | { type: "turn_stop"; turn: number; stop: string; checks?: "failed" }
   /**
+   * The first change of the turn was held back: the chat moves into its own worktree and goes on there (T-228). The CLI ends
+   * its own turn for it, so without the "go on" message in its history the turn is not over (T-359).
+   */
+  | { type: "turn_moves"; turn: number }
+  /**
    * Files that changed during the turn (start vs end git snapshot, T-103.11). `by: tool` = the AI
    * wrote it with a write/edit tool this turn; `other` = shell command, another chat, or a hand edit.
    * `root` = the repo top the paths count from (T-351.2; missing in older chats).

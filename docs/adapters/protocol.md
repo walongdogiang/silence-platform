@@ -196,6 +196,7 @@ Bản ghi `chat.jsonl` (`{v, seq, ts, type, …}`, chỉ nối thêm):
 | `assistant` | `turn`, `cli`, `text`, `ref?` (mã tin của CLI) | Mỗi tin trả lời có chữ |
 | `turn_end` | `turn`, `stop` | Lượt xong (sau vòng kiểm/sửa) |
 | `turn_stop` | `turn`, `stop`, `checks?` | Lượt đã kết thúc lúc 5ilence đang Quit, chưa kịp tính file (T-359): lượt còn mở tới khi mở lại chat, nhưng không phải bị ngắt |
+| `turn_moves` | `turn` | Thay đổi đầu tiên của lượt bị giữ lại để chat chuyển sang worktree riêng (T-228): CLI kết thúc lượt của nó, nhưng lượt chưa xong tới khi được bảo làm tiếp ở đó (T-359) |
 | `context` | `turn`, `cli`, `used`, `window`, `model`, `base?` (phần của chính CLI, đo ở lần gọi đầu của phiên; Codex, agy), `rows?` (nhóm của Claude, không kèm danh sách) | Sau mỗi lượt, khi CLI báo số (T-343). `link` sau đó của cùng CLI làm số này hết hiệu lực |
 | `compact` | `turn`, `cli` | CLI đã nén phiên của nó theo lệnh user (T-344): số `context` trước đó hết hiệu lực, trừ `base` |
 | `link` | `cli`, `session` | CLI báo phiên mới (`ready` với mã khác link trước); `session: ""` = CLI mất phiên (rewind cắt lượt nó đã nhận, T-103.5) |

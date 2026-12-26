@@ -3003,7 +3003,7 @@ export function App() {
         ) : null}
         {activeThreadId ? (
           <>
-            {coreOn && !busyHere && cuts[sessionId] ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
+            {coreOn && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
             {coreOn && sessionId && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
               <QuotaBar
                 cli={activeCli}

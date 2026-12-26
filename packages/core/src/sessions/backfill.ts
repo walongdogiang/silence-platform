@@ -90,7 +90,8 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
     out.push({ type: "tool", turn, cli, name: it.name, summary, ok: it.ok, backfilled: true });
   }
   const last = items.at(-1);
-  const stop = known?.stop ?? (last?.kind === "assistant" && last.stop === "end_turn" ? "end_turn" : "lost");
+  const held = records.some((r) => r.type === "turn_moves" && r.turn === turn) && !history!.some((h) => h.kind === "user" && h.text.trimStart().startsWith(CONTINUE_TAG));
+  const stop = known?.stop ?? (last?.kind === "assistant" && last.stop === "end_turn" && !held ? "end_turn" : "lost");
   return { turn, records: [...out, ...dead], stop, ...checks, edited: [...new Set(edited)] };
 }
 

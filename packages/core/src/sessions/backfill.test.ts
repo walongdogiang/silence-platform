@@ -111,6 +111,23 @@ describe("planBackfill", () => {
     }
   });
 
+  it("a Claude turn cut off right after the move to a worktree is lost, as its transcript has it (T-359)", () => {
+    const said = (id: string, text: string) => ({ type: "assistant", message: { id, stop_reason: "end_turn", content: [{ type: "text", text }] } });
+    const go = splitContinueText({ from: "/a", to: "/b", dirty: [] });
+    for (const content of [go, [{ type: "text", text: go }]]) {
+      const cut = [{ type: "user", message: { content: "two" } }, said("m2", "working"), { type: "user", message: { content } }] as unknown as TranscriptMessage[];
+      expect(planBackfill(RECORDS(), toHistory(cut, "/w"), "claude").stop).toBe("lost");
+      expect(planBackfill(RECORDS(), toHistory([...cut, said("m3", "changed it")] as unknown as TranscriptMessage[], "/w"), "claude")).toMatchObject({ stop: "end_turn", records: [{ text: "changed it" }] });
+    }
+  });
+
+  it("a turn held back for the move to a worktree is lost until the CLI was told to go on (T-359)", () => {
+    const held = [...RECORDS(), rec({ type: "turn_moves", turn: 2 })];
+    expect(planBackfill(held, HISTORY, "claude").stop).toBe("lost");
+    const go = u(splitContinueText({ from: "/a", to: "/b", dirty: [] }));
+    expect(planBackfill(held, [...HISTORY.slice(0, 7), go, a("m6", "changed", "end_turn")], "claude").stop).toBe("end_turn");
+  });
+
   it("history cut mid-turn: stop is lost", () => {
     const p = planBackfill(RECORDS(), HISTORY.slice(0, 6), "claude");
     expect(p.records.map((r) => r.type)).toEqual(["tool"]);
