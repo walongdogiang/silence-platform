@@ -1,4 +1,5 @@
 // What an AI changed, on the phone (T-327.7): a change of a file that waits for a yes, what a turn did, what is worth a look, and the steps.
+import { execFileSync } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -49,9 +50,13 @@ test("with the real core: a change is allowed where it is shown, and a turn's ch
     await expect(page.getByText("Fake reply: README.md edited, new-note.md not created.")).toBeVisible(TURN);
 
     // The fake AI writes nothing itself: the files change while its turn runs.
+    // The picture of the folder at the start of a turn is taken while the AI begins: what is written before it counts as there already.
+    const starts = () => execFileSync("git", ["for-each-ref", "--format=%(refname)", "refs/silence/snap"], { cwd: repo, encoding: "utf8" }).split("\n").filter((r) => /\/\d+$/.test(r)).length;
+    const before = starts();
     await say("slow");
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await expect(page.getByText("Running a slow command.")).toBeVisible(TURN);
+    await expect.poll(starts, TURN).toBeGreaterThan(before);
     // It moved to a worktree of its own when the AI began to change files.
     const { folder } = await rpc<{ folder: string }>(win, "session.folder", { session_id: session() });
     appendFileSync(path.join(folder, "README.md"), "password = \"hunter2hunter2\"\nmore\n");
