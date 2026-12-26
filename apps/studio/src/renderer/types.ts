@@ -237,6 +237,8 @@ export type PrInfo = {
   checked_at?: number;
   error?: "gh_missing" | "gh_failed";
 };
+/** Copy of a chat of `CutOffResult` (`packages/protocol`, 0.1.50, T-359): answer of `session.cut_off`. */
+export type CutOffChat = { session_id: string; at: string; cli: CliId; text: string; answers: string[] };
 /** Copy of `SessionOverview` and its parts (`packages/protocol`, 0.1.49, T-351.2): answer of `session.overview`. */
 export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
 export type ChatOutput = { path: string; view?: true };

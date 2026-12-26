@@ -8,7 +8,7 @@ import { newKeys, type Notice, type PushKeys, type PushPhone, readPhone, sendPus
 const WAITS_MS = [10_000, 60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 export const GIVE_UP_MS = 12 * 60 * 60_000;
 
-type JobNotice = Exclude<Notice, "test" | "chat">;
+type JobNotice = Exclude<Notice, "test" | "chat" | "halt">;
 
 interface Stored {
   keys: PushKeys;
@@ -35,7 +35,7 @@ export class Push {
   private state: Stored | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private chatTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly timers: { chat?: ReturnType<typeof setTimeout>; halt?: ReturnType<typeof setTimeout> } = {};
 
   constructor(private readonly o: PushOptions) {
     this.file = path.join(o.dataDir, "push.json");
@@ -111,20 +111,22 @@ export class Push {
 
   /**
    * A chat waits for the user (T-327.4). Asked again before every try whether it still does, and not on the disk: no card
-   * outlives the core. It does not take the place of a notice about a job. Never throws.
+   * outlives the core. It does not take the place of a notice about a job. `halt` (T-359): chats were cut off. `sent`: called once the push service took it. Never throws.
    */
-  async chat(still: () => boolean, tries = 0): Promise<void> {
-    clearTimeout(this.chatTimer);
-    if (!this.o.allowed() || !still()) return;
+  async chat(still: () => boolean | Promise<boolean>, what: "chat" | "halt" = "chat", sent?: () => Promise<void>, tries = 0): Promise<void> {
+    clearTimeout(this.timers[what]);
+    const waits = async () => still();
+    if (!this.o.allowed() || !(await waits().catch(() => false))) return;
     const { keys, phone } = await this.with((s) => ({ ...s }));
     if (!phone) return;
-    const r = await this.send(keys, phone, "chat");
+    const r = await this.send(keys, phone, what);
+    if (r.ok) await sent?.().catch((e: Error) => console.warn(`[core] push: ${e.message}`));
     await this.with(async (s) => {
       if (s.phone !== phone) return;
       if (!r.ok && r.retry) {
-        clearTimeout(this.chatTimer);
-        this.chatTimer = setTimeout(() => void this.chat(still, tries + 1), Math.max(WAITS_MS[Math.min(tries, WAITS_MS.length - 1)]!, r.after ?? 0));
-        this.chatTimer.unref?.();
+        clearTimeout(this.timers[what]);
+        this.timers[what] = setTimeout(() => void this.chat(still, what, sent, tries + 1), Math.max(WAITS_MS[Math.min(tries, WAITS_MS.length - 1)]!, r.after ?? 0));
+        this.timers[what]?.unref?.();
       }
       if (r.ok ? !s.error : s.error === r.why && !r.gone) return;
       if (r.ok) delete s.error;
@@ -140,7 +142,7 @@ export class Push {
   }
 
   stop(): void {
-    clearTimeout(this.chatTimer);
+    for (const t of Object.values(this.timers)) clearTimeout(t);
     clearTimeout(this.timer);
   }
 

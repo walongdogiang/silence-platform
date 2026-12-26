@@ -169,6 +169,7 @@ Trạng thái mỗi chat, xét từ trên xuống:
 | `running` | Có lượt đang chạy (kể cả đang xếp hàng) | sao, tooltip "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
 | `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | chấm unread như cũ |
 
+- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): hàng trong lịch sử có icon phích cắm vàng và dòng thứ hai **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên chip đếm vào `new` (dòng phụ "Interrupted") tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
 - Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
 - Mở chat bằng bất kỳ đường nào (bấm, đóng tab, xoá chat, tự chọn tab) đều xoá `unread`.
 - **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. "Waiting" đứng đầu bằng một dấu: `?` khi mọi chat đang chờ đều là câu hỏi, còn lại `!`. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.

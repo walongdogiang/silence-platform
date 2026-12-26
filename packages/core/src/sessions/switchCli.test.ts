@@ -238,7 +238,9 @@ describe("handed-off work that died with the core (T-122)", () => {
     await t.turn(sid, "go on");
     await t.turn(sid, "next");
     const [told, next] = t.claude[0]!.sent;
-    expect(told!.startsWith("go on\n\n<silence-lost-work>")).toBe(true);
+    // Its last turn was cut off too (T-359): that note goes first.
+    expect(told).toMatch(/^go on\n\n<silence-cut-off>[^]*<\/silence-cut-off>\n\n<silence-lost-work>/);
+    expect(count(told!, "<silence-cut-off>")).toBe(1);
     expect(count(told!, "turn 2, delegated to codex (read): review login.ts")).toBe(1);
     expect(told).not.toContain("<silence-chat-context");
     expect(next).toBe("next");

@@ -37,6 +37,14 @@ describe("service worker of the phone app", () => {
     expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body, renotify: true, tag: what === "chat" ? "chat" : "away-job" }));
   });
 
+  it("tells of an interrupted chat beside the other notices, and opens the home screen from it (T-359)", async () => {
+    const { self, fire } = worker();
+    await fire("push", { data: { text: () => "halt" } });
+    expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body: "A chat was interrupted. Open it to let it go on.", tag: "chat-halt" }));
+    await fire("notificationclick", { notification: { tag: "chat-halt", close: vi.fn() } });
+    expect(self.clients.openWindow).toHaveBeenCalledWith("./");
+  });
+
   it.each(["done", "need", "fail", "chat", "test", "new"])("shows a notice for %s in Vietnamese (T-327.3)", async (what) => {
     const say = async (search: string) => {
       const { self, fire } = worker([], undefined, search);

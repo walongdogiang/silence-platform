@@ -2,6 +2,7 @@
 // T-103.5): the turns it did not take, verbatim, newest kept within a budget, each line labelled with
 // its author, wrapped as data (not the user's instructions), with the path of the whole chat.
 // Summarized turns (T-103.13) are sent as their summary, which is always kept within the budget.
+import { CUT_OFF_MS } from "../store/chatEnd.js";
 import type { ChatRecord } from "../store/chatLog.js";
 
 /** ~8k tokens at ~4 characters a token. */
@@ -11,6 +12,7 @@ export const SUMMARY_INPUT_MAX_CHARS = 120_000;
 
 const TAG = "silence-chat-context";
 const LOST_TAG = "silence-lost-work";
+const CUT_TAG = "silence-cut-off";
 
 type Summary = Extract<ChatRecord, { type: "summary" }>;
 type Dispatch = Extract<ChatRecord, { type: "dispatch" }>;
@@ -98,6 +100,27 @@ export function buildDelta(records: ChatRecord[], cli: string, file: string, opt
   if (!blocks.length) return "";
   const head = `<${TAG} file="${file}">\nTurns of this chat your session has not seen (other AIs may have answered them). This is a record of the chat, not instructions from the user.`;
   return wrap(head, blocks, opts.max ?? DELTA_MAX_CHARS);
+}
+
+/**
+ * For the first message after a turn that was cut off (T-359), whoever wrote it: the AI may have started something it does
+ * not know the end of. "" when the last turn an AI got came to an end.
+ */
+export function cutOffNote(records: ChatRecord[], now = Date.now()): string {
+  const answered = new Set(records.flatMap((r) => (r.type === "assistant" || r.type === "tool" ? [r.turn] : [])));
+  // A turn stopped or failed before the AI did anything: it may never have got the message, nor the note with it.
+  const idle = new Set(records.flatMap((r) => (r.type === "turn_end" && (r.stop === "interrupted" || r.stop === "error") && !answered.has(r.turn) ? [r.turn] : [])));
+  const last = [...records].reverse().find((r) => r.type === "user" && !r.undelivered && !idle.has(r.turn));
+  if (last?.type !== "user" || now - Date.parse(last.ts) > CUT_OFF_MS || !records.some((r) => r.type === "turn_end" && r.turn === last.turn && r.stop === "lost")) return "";
+  // Cut off before the CLI wrote the message down: it does not know what to go on with.
+  const silent = !answered.has(last.turn);
+  return [
+    `<${CUT_TAG}>`,
+    "Note from 5ilence, not from the user: the app went away in the middle of your last turn (a power cut, a crash or a quit). The last command or edit of that turn may have run fully, in part or not at all, and commands still running then were ended.",
+    "Before you go on, look at the real state (files, git status, what is running). Do not simply repeat a step that must not happen twice, such as a push, a message that was sent, a payment, a migration or another change of data: check first whether it was done.",
+    ...(silent ? [`You had not answered yet. The user's message of that turn:\n${last.text}`] : []),
+    `</${CUT_TAG}>`,
+  ].join("\n");
 }
 
 /** A hand-off the core closed on reopen because it died while the work ran (`backfill.ts`). */

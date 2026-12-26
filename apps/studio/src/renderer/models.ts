@@ -104,6 +104,8 @@ export type ChatThread = {
   reviewers?: ReviewerPick[];
   /** Set once the chat has had a line; never cleared, so a chat rewound to empty is not a "new chat" (T-156). */
   started?: boolean;
+  /** The interrupted turn (T-359, its time) this chat was marked unread for: once each. */
+  cutAt?: string;
 };
 
 /** An edit the core already wrote (it sends every `diff` after writing, T-034). */

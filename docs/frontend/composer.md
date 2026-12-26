@@ -64,11 +64,19 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 
 ### Lõi dừng (T-155)
 
-- Tiến trình lõi thoát ngoài ý muốn → main báo ngay (`core_state`). Mọi lượt đang chạy kết thúc bằng thẻ lỗi **The core stopped during this turn. Send again to continue.** (prompt trả về ô nhập như lỗi thường); mọi thẻ duyệt / câu hỏi biến mất (thuộc lõi đã chết).
+- Tiến trình lõi thoát ngoài ý muốn → main báo ngay (`core_state`). Mọi lượt đang chạy kết thúc bằng thẻ lỗi **The core stopped during this turn.** (prompt trả về ô nhập như lỗi thường, rồi rời đi khi dải "bị ngắt" hiện, để không gửi trùng); mọi thẻ duyệt / câu hỏi biến mất (thuộc lõi đã chết).
 - Dải `CoreBanner` ngay trên ô nhập (khổ như `QuotaBar`, icon đỏ, cả khi chưa mở chat):
   - Lõi đang tự khởi động lại (sau 1 s, tối đa 3 lần trong 10 phút): **The core stopped unexpectedly (exit code N). Restarting…**, không nút.
   - Hết lượt thử nhanh, hoặc lõi chưa từng lên (vẫn tự thử lại sau 1 phút, 5 phút rồi mỗi 15 phút, T-349; lõi chạy được 10 phút thì đếm lại từ đầu): **The core stopped (exit code N). Chats, files and settings need it.** / **The core is not running. Chats, files and settings need it (see Output).**, nút **Restart core** (mờ, chữ **Restarting…** khi đang chạy).
 - Lõi lên lại → dải biến mất; model, giới hạn lượt, lịch sử ngoài nạp lại theo `coreOn`. Gửi tiếp vào chat cũ thì chat được mở lại (`reopen_session_id`). Lệnh bấm lúc lõi đang khởi động lại thì chờ, không báo lỗi.
+
+### Chat bị ngắt giữa chừng (T-359)
+
+- 5ilence biến mất giữa lượt (mất điện, app hay lõi chết, Quit) thì lần mở sau, chat đó có dải `CutOffBar` ngay trên ô nhập (khổ như `QuotaBar`, icon phích cắm vàng): **Interrupted: 5ilence closed before Claude finished.**, nút **Continue**. Không tự chạy tiếp: lệnh dở có thể chạy hai lần khi không ai trông.
+- **Continue** gửi một tin user bình thường, "Continue where you stopped.", qua đúng đường gửi có sẵn (mở lại chat, chế độ quyền, model của chat). Bản nháp trong ô nhập giữ nguyên. Gõ tin khác cũng được; gửi tin nào thì dải cũng mất.
+- Tin đầu tiên sau lượt bị ngắt, dù ai viết, mang thêm lời dặn của lõi mà chat không hiện (`cutOffNote`): xem trạng thái thật trước, đừng chạy lại lệnh không được phép xảy ra hai lần. Đây là lời dặn, không phải chốt chặn; luật quyền áp như mọi lượt.
+- Phần AI đã nói mà Studio chưa kịp lưu được nối vào lượt cuối (`renderer/cutOff.ts` → `withMissing`); các bước đã hiện giữ nguyên. Câu có bí mật bị che thì không nối.
+- Chat nào bị ngắt là do lõi trả (`session.cut_off`, hỏi mỗi khi lõi lên). Quá 14 ngày thì thôi báo.
 
 ## Model và Effort
 

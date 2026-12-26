@@ -43,6 +43,8 @@ import { CLIS, Composer } from "./components/Composer";
 import { QuotaBar } from "./components/QuotaBar";
 import { WaitingMessages } from "./components/WaitingMessages";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
+import { CutOffBar } from "./components/CutOffBar";
+import { withMissing } from "./cutOff";
 import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
@@ -98,7 +100,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
+import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, CutOffChat, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
@@ -408,6 +410,8 @@ export function App() {
   promptRef.current = prompt;
   /** Ảnh dán vào composer (data URL), gửi kèm `session.prompt`. */
   const [images, setImages] = useState<string[]>([]);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
   /** Ảnh workspace mở từ chip / menu Files / panel Review. */
   const [lightbox, setLightbox] = useState<LightboxState>(null);
   const [lines, setLines] = useState<ChatLine[]>([]);
@@ -487,6 +491,12 @@ export function App() {
     setCoreOn(running);
     setCoreDown(running ? null : { restarting: Boolean(s?.restarting), ...(typeof s?.code === "number" ? { code: s.code } : {}) });
   };
+  /** Chats whose last turn was cut off when 5ilence went away (T-359), by session; gone once something is said in them. */
+  const [cuts, setCuts] = useState<Record<string, CutOffChat>>({});
+  /** Chats a turn ran in since the core was last asked for them: its answer may be older than that turn. */
+  const ranSinceRef = useRef(new Set<string>());
+  /** The message of a turn that ended in an error, as it was put back in the box. */
+  const givenBackRef = useRef<{ sid: string; text: string; images: string[] } | null>(null);
   /** What the phone sent and has not gone out yet, by session (T-327.6). */
   const [waiting, setWaiting] = useState<Record<string, WaitingMessage[]>>({});
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
@@ -1356,6 +1366,7 @@ export function App() {
         setOutputLog((xs) => [...xs.slice(-199), logLine]);
         endRunFor(sid);
         if (here) {
+          givenBackRef.current = { sid, text: last, images: lastImages };
           // Giữ prompt: trả lại câu vừa gửi nếu composer đang trống. Không auto-retry.
           setPrompt((p) => (p.trim() ? p : last));
           // Ảnh đi cùng câu của nó: đang có bản nháp khác thì không gắn ảnh cũ vào.
@@ -1517,6 +1528,48 @@ export function App() {
     loadModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Chats the last core left in the middle of a turn (T-359): read whenever a core comes up. It answers once it is sure.
+  useEffect(() => {
+    if (!coreOn) return;
+    let live = true;
+    ranSinceRef.current = new Set(Object.keys(runsRef.current));
+    window.silence
+      ?.rpc("session.cut_off")
+      .then((r) => {
+        const list = (r as { chats?: CutOffChat[] } | null)?.chats;
+        if (!live || !Array.isArray(list)) return;
+        // Not one the user went on in while the core was looking: its last turn on the screen is another one now.
+        const by = new Map(list.filter((c) => !(c.session_id in runsRef.current) && !ranSinceRef.current.has(c.session_id)).map((c) => [c.session_id, c]));
+        setCuts(Object.fromEntries(by));
+        const here = by.get(sessionIdRef.current);
+        if (here) {
+          setLinesState((xs) => withMissing(xs, here));
+          // The core died under it: its message went back to the box, and sending it again would do the work twice.
+          const given = givenBackRef.current;
+          const now = imagesRef.current;
+          if (given?.sid === here.session_id && promptRef.current === given.text && now.length === given.images.length && now.every((x, i) => x === given.images[i])) {
+            setPrompt("");
+            setImages([]);
+          }
+        }
+        setThreads((xs) =>
+          xs.map((x) => {
+            const c = by.get(x.sessionId);
+            if (!c || x.sessionId === sessionIdRef.current) return x;
+            return { ...x, lines: withMissing(x.lines, c), ...(x.cutAt === c.at ? {} : { cutAt: c.at, unread: true }) };
+          }),
+        );
+      })
+      .catch(() => undefined); // an older core
+    return () => {
+      live = false;
+    };
+  }, [coreOn]);
+  useEffect(() => {
+    for (const sid of Object.keys(runs)) ranSinceRef.current.add(sid);
+    setCuts((all) => (Object.keys(all).some((sid) => sid in runs) ? Object.fromEntries(Object.entries(all).filter(([sid]) => !(sid in runs))) : all));
+  }, [runs]);
 
   // PR badges (T-101): read the list whenever the core comes up (a renderer reload misses main's first push).
   useEffect(() => {
@@ -1869,6 +1922,7 @@ export function App() {
     const r = await cutEngineHistory(lines, userLine, files);
     if (!r) return;
     setLines(lines.slice(0, userLine));
+    setCuts(({ [sessionId]: _cut, ...rest }) => rest);
     setPlanFor(sessionId, null);
     setChatDiff(null);
     setPermFor(sessionId, null);
@@ -2772,7 +2826,7 @@ export function App() {
   }, [busy, sessionId]);
   /** Titlebar chip + history dots: which chats wait for the user, run, or finished unseen (T-177). */
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
-  const attention = chatAttention({ threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, now: attentionNow });
+  const attention = chatAttention({ threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow });
 
   const composerEl = (
     <Composer
@@ -2949,6 +3003,7 @@ export function App() {
         ) : null}
         {activeThreadId ? (
           <>
+            {coreOn && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
             {coreOn && sessionId && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
               <QuotaBar
                 cli={activeCli}
@@ -3257,6 +3312,7 @@ export function App() {
         ) : null}
         {showHistory ? (
           <ChatHistoryPanel
+            cuts={cuts}
             external={
               coreOn
                 ? {

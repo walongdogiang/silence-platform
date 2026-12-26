@@ -4,6 +4,7 @@ import {
   MoreHorizontal,
   PanelRight,
   PanelTop,
+  Plug,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -380,6 +381,8 @@ export function ChatHistoryPanel(props: {
   activeId: string;
   /** Per thread: running (star), waiting for the user (`WaitMark`; a question adds its text), new (`attention.ts`, T-177). */
   attention?: Record<string, ChatAttention>;
+  /** Session ids of chats whose last turn was cut off when 5ilence went away (T-359). */
+  cuts?: Record<string, unknown>;
   onNewChat: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
@@ -498,6 +501,7 @@ export function ChatHistoryPanel(props: {
     const s = attOf(id)?.state;
     return s === "running" || s === "waiting" ? s : undefined;
   };
+  const cutOff = (t: ChatThread) => !stateOf(t.id) && Boolean(t.sessionId && props.cuts?.[t.sessionId]);
   const dotClass = (id: string) => {
     const state = stateOf(id);
     if (state) return `history-dot on ${state}`;
@@ -617,12 +621,12 @@ export function ChatHistoryPanel(props: {
             onClick={() => props.onSelect(t.id)}
             onDoubleClick={() => startRename(t)}
           >
-            <span className={`${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id)}>
-              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <WaitMark ask={attOf(t.id)?.kind === "question"} /> : null}
+            <span className={cutOff(t) ? "history-dot on cut" : `${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id)}>
+              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <WaitMark ask={attOf(t.id)?.kind === "question"} /> : cutOff(t) ? <Plug size={12} strokeWidth={2} aria-hidden /> : null}
             </span>
             <strong>{shownTitle(t.title, tr)}</strong>
             <em>{copiedId === t.id ? tr("common.copied") : relativeTime(t.updatedAt, now)}</em>
-            {attOf(t.id)?.reason ? <span className="history-reason">{attOf(t.id)!.reason}</span> : null}
+            {attOf(t.id)?.reason ? <span className="history-reason">{attOf(t.id)!.reason}</span> : cutOff(t) ? <span className="history-reason">{tr("cut.row")}</span> : null}
           </button>
         )}
         <button

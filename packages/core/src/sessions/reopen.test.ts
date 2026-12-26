@@ -33,12 +33,13 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
   /** Turn numbers the core took a git snapshot for. */
   const snaps: number[] = [];
   const hooks: BackendHooks[] = [];
+  const sent: string[] = [];
   const fake: Backend = {
     info: { id: "fake", version: "0", capabilities: {} as never },
     start: async (o, h) => {
       started.push(o);
       hooks.push(h);
-      return { send: async () => {}, interrupt: async () => {}, close: async () => {} };
+      return { send: async (m) => void sent.push(m.text), interrupt: async () => {}, close: async () => {} };
     },
     ...(history ? { history } : {}),
   };
@@ -72,7 +73,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
     hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
     await new Promise((r) => setTimeout(r, 20));
   };
-  return { client, started, ready, renamed, snaps, end, core, hooks };
+  return { client, started, sent, ready, renamed, snaps, end, core, hooks };
 }
 
 describe("the folder a chat works in (T-082)", () => {
@@ -319,6 +320,32 @@ describe("reopen a chat after a restart", () => {
     });
     await expect(broken.client.call<Created>("session.create", { workspace: ws, reopen_session_id: c })).resolves.toMatchObject({ session_id: c, reopened: true });
     expect(await broken.client.call("session.prompt", { session_id: c, text: "next" })).toMatchObject({ turn: 2 });
+  });
+
+  it("a chat cut off by the restart is told of until the next message, which tells the AI, once (T-359)", async () => {
+    const ws = tmp("reopen-ws-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: id } = await first.client.call<Created>("session.create", { workspace: ws });
+    await first.ready(0, "claude-1");
+    await first.client.call("session.prompt", { session_id: id, text: "push it" });
+    await first.core.sessions.settle();
+    expect(await first.client.call("session.cut_off"), "it runs").toEqual({ chats: [] });
+
+    const second = run(dataDir, "b", [], async () => [{ kind: "user", text: "push it" }, { kind: "assistant", text: "Pushing.", ref: "m1" }]);
+    const cut = [{ session_id: id, at: expect.any(String) as string, cli: "claude", text: "push it", answers: ["Pushing."] }];
+    expect(await second.client.call("session.cut_off")).toEqual({ chats: cut });
+    await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: id });
+    expect(await second.client.call("session.cut_off"), "opened, nothing said").toEqual({ chats: cut });
+    expect(await second.client.call("session.history", { session_id: id })).toMatchObject({ cut: true });
+    await second.client.call("session.prompt", { session_id: id, text: "go on" });
+    expect(second.sent.at(-1)).toMatch(/^go on\n\n<silence-cut-off>/);
+    expect(await second.client.call("session.cut_off")).toEqual({ chats: [] });
+    await second.end(0);
+    await second.core.sessions.settle();
+    expect(await second.client.call("session.history", { session_id: id })).not.toHaveProperty("cut");
+    await second.client.call("session.prompt", { session_id: id, text: "and now?" });
+    expect(second.sent.at(-1)).toBe("and now?");
   });
 
   it("renaming an id the core never saw reports not synced instead of failing", async () => {

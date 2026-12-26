@@ -1,7 +1,9 @@
 // A Claude session's own transcript (SDK `getSessionMessages`) as neutral history items (T-103.12):
 // the core fills in `chat.jsonl` from it after it died mid-turn. Only the main conversation: entries of
-// subagents (`parent_tool_use_id`) and text the harness injects as "user" are left out.
+// subagents (`parent_tool_use_id`) and text the harness injects as "user" are left out, but the core's "go on in the
+// worktree": without it a turn cut off right after the move would look finished (T-359).
 import { typedPrompt, type TranscriptMessage } from "../../metrics/metrics.js";
+import { CONTINUE_TAG } from "../../sessions/split.js";
 import type { HistoryItem } from "../types.js";
 import { toToolCall } from "./toolMap.js";
 
@@ -11,6 +13,13 @@ const blocks = (message: unknown): Block[] => {
   const c = (message as { content?: unknown } | null)?.content;
   return Array.isArray(c) ? (c as Block[]) : [];
 };
+
+/** The core's "go on" message after a split (T-228), else null. */
+function goOn(message: unknown): string | null {
+  const c = (message as { content?: unknown } | null)?.content;
+  const text = typeof c === "string" ? c : blocks(message).map((b) => (b.type === "text" ? String(b.text ?? "") : "")).join("");
+  return text.trimStart().startsWith(CONTINUE_TAG) ? text : null;
+}
 
 /** History items of a Claude transcript, in order. `cwd` resolves tool paths as the live stream does. */
 export function toHistory(messages: TranscriptMessage[], cwd: string): HistoryItem[] {
@@ -24,7 +33,7 @@ export function toHistory(messages: TranscriptMessage[], cwd: string): HistoryIt
   for (const m of messages) {
     if (m.parent_tool_use_id) continue;
     if (m.type === "user") {
-      const text = typedPrompt(m);
+      const text = typedPrompt(m) ?? goOn(m.message);
       if (text !== null) out.push({ kind: "user", text, ...(m.uuid ? { ref: m.uuid } : {}) });
       continue;
     }

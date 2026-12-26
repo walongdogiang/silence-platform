@@ -11,7 +11,10 @@ import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, toolSummary, type ChatBody, type ChatRecord } from "../store/chatLog.js";
 import { redactValue } from "../store/redact.js";
+import { writerPrompt } from "../review/auto.js";
+import { type CheckResult, fixPrompt } from "../verify/verify.js";
 import { backfill, LOST_DISPATCH, planBackfill } from "./backfill.js";
+import { splitContinueText } from "./split.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -94,6 +97,35 @@ describe("planBackfill", () => {
     ];
     const hist = [u("one"), a("x1", "first"), u(`${typed}\n\n<context>`), a("x2", `${typed} now`), a("x3", "done", "end_turn")];
     expect(planBackfill(recs, hist, "agy").records).toEqual([{ type: "assistant", turn: 2, cli: "agy", text: "done", ref: "x3", backfilled: true }]);
+  });
+
+  it("goes on past what the core itself sent in the turn: a fix round cut off is lost, a finished one is not (T-359)", () => {
+    const failed = [{ command: "npm test", ok: false, ms: 1, output: "two failed" }] as unknown as CheckResult[];
+    for (const own of [fixPrompt(failed, 1), writerPrompt("r1", []), splitContinueText({ from: "/a", to: "/b", dirty: [] })]) {
+      const before = [...HISTORY.slice(0, 7), u(own)];
+      expect(planBackfill(RECORDS(), before, "claude").stop, "nothing done yet").toBe("lost");
+      expect(planBackfill(RECORDS(), [...before, a("m6", "fixing"), t("m6", "edit", "c.txt")], "claude")).toMatchObject({ stop: "lost", edited: ["a.txt", "b.txt", "c.txt"] });
+      const whole = planBackfill(RECORDS(), [...before, a("m6", "fixed", "end_turn"), u("typed later"), a("m7", "not ours")], "claude");
+      expect(whole.stop).toBe("end_turn");
+      expect(whole.records.at(-1)).toMatchObject({ text: "fixed" });
+    }
+  });
+
+  it("a Claude turn cut off right after the move to a worktree is lost, as its transcript has it (T-359)", () => {
+    const said = (id: string, text: string) => ({ type: "assistant", message: { id, stop_reason: "end_turn", content: [{ type: "text", text }] } });
+    const go = splitContinueText({ from: "/a", to: "/b", dirty: [] });
+    for (const content of [go, [{ type: "text", text: go }]]) {
+      const cut = [{ type: "user", message: { content: "two" } }, said("m2", "working"), { type: "user", message: { content } }] as unknown as TranscriptMessage[];
+      expect(planBackfill(RECORDS(), toHistory(cut, "/w"), "claude").stop).toBe("lost");
+      expect(planBackfill(RECORDS(), toHistory([...cut, said("m3", "changed it")] as unknown as TranscriptMessage[], "/w"), "claude")).toMatchObject({ stop: "end_turn", records: [{ text: "changed it" }] });
+    }
+  });
+
+  it("a turn held back for the move to a worktree is lost until the CLI was told to go on (T-359)", () => {
+    const held = [...RECORDS(), rec({ type: "turn_moves", turn: 2 })];
+    expect(planBackfill(held, HISTORY, "claude").stop).toBe("lost");
+    const go = u(splitContinueText({ from: "/a", to: "/b", dirty: [] }));
+    expect(planBackfill(held, [...HISTORY.slice(0, 7), go, a("m6", "changed", "end_turn")], "claude").stop).toBe("end_turn");
   });
 
   it("history cut mid-turn: stop is lost", () => {

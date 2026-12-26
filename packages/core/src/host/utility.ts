@@ -87,5 +87,7 @@ parentPort.on("message", (e) => {
 });
 
 parentPort.postMessage({ type: "ready", pid: process.pid });
+// Chats cut off by a crash, a power cut or a quit (T-359).
+void sessions.checkCutOffs();
 // What a job cut off by a crash or a power cut left in the sandbox (T-280.3); does nothing when there is none.
 jobs.recover().catch((e: unknown) => console.error("[core] away job:", e instanceof Error ? e.message : String(e)));

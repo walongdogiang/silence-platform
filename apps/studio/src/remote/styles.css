@@ -1170,6 +1170,18 @@ button.laptop {
   color: var(--muted);
   font-size: 14px;
 }
+/* The last turn was cut off when 5ilence went away (T-359). */
+.cut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.cut p {
+  flex: 1 1 60%;
+  margin: 0;
+}
 .waits {
   display: flex;
   flex-direction: column;

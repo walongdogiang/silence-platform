@@ -61,6 +61,8 @@ const PASS = new Set([
   "session.close",
   "session.compact",
   "session.context",
+  // Chats cut off when 5ilence went away (T-359).
+  "session.cut_off",
   "session.delete",
   "session.external",
   "session.external_messages",

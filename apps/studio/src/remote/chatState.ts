@@ -18,7 +18,7 @@ export type ChatItem = {
   archived: boolean;
   updated_at: string;
   state?: "needs_you" | "running" | "queued" | "idle";
-  ended?: { at: string; outcome: "done" | "stopped" | "failed" };
+  ended?: { at: string; outcome: "done" | "stopped" | "failed"; cut?: true };
   /** Messages from here that did not go out, for another reason than Stop (T-327.6). */
   unsent?: number;
   prs?: Array<{ url: string; number: number; state: "open" | "merged" | "closed"; draft: boolean; checks: "pass" | "fail" | "pending" | "none" }>;
@@ -150,6 +150,8 @@ export interface ChatView {
   opensAs?: string;
   /** What the AI works through in the turn that runs. */
   steps?: StepList;
+  /** The last turn was cut off when 5ilence went away (T-359). */
+  cut?: true;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
   errors?: { list: TurnError[]; turn?: number };
 }
@@ -175,6 +177,7 @@ export interface History {
   /** The chat is not open on the computer: the permission mode a message from here opens it in (T-327.5). */
   opens_as?: string;
   steps?: StepList;
+  cut?: true;
 }
 
 /** The core's summary has the tool's name first (`toolSummary` in its `chatLog.ts`); the line shows the name itself (T-308). */
@@ -220,6 +223,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     next: h.next ?? prev.next,
     opensAs: h.opens_as,
     steps: h.running ? h.steps : undefined,
+    cut: h.running ? undefined : h.cut,
   };
 }
 
@@ -241,7 +245,7 @@ const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question
 const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "retrying" && ev.retry !== null) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
-  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined } : before;
+  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined, cut: undefined } : before;
   switch (ev.type) {
     case "token": {
       const text = String(ev.text ?? "");
@@ -272,7 +276,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
     case "user_prompt": {
       const line: Line = { kind: "user", text: String(ev.text ?? ""), ...(ev.images ? { images: Number(ev.images) } : {}) };
-      return { ...view, running: true, steps: undefined, errors: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
+      return { ...view, running: true, steps: undefined, errors: undefined, cut: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
     }
     case "waiting":
       return { ...view, waiting: (ev.messages as WaitingMsg[]) ?? [] };

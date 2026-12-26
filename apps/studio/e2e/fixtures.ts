@@ -197,6 +197,18 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
   }
 }
 
+/** The whole of Studio at once, as when the power goes. */
+export async function killStudio(studio: Studio): Promise<void> {
+  const proc = studio.app.process();
+  const gone = new Promise((r) => proc.once("exit", r));
+  if (process.platform === "win32") execFileSync("taskkill", ["/T", "/F", "/PID", String(proc.pid)], { stdio: "ignore" });
+  else proc.kill("SIGKILL");
+  await gone;
+}
+
+/** The same Studio after `killStudio`: its data, its profile. */
+export const startAgain = (studio: Studio) => electron.launch({ args: [studioDir, `--user-data-dir=${studio.profileDir}`], env: studio.env });
+
 /** `studio`: a fake-AI Studio per test, closed and cleaned up afterwards. */
 export const test = base.extend<{ studio: Studio }>({
   studio: async ({}, use) => {

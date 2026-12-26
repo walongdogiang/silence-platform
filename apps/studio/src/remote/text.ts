@@ -100,6 +100,7 @@ export const TEXT = {
   "row.queued": ["Waiting for a free slot", "Đang chờ tới lượt"],
   "row.done": ["Done", "Đã xong"],
   "row.failed": ["Failed", "Bị lỗi"],
+  "row.cut": ["Interrupted", "Bị ngắt giữa chừng"],
   "row.stopped": ["Stopped", "Đã dừng"],
   "row.job": ["Background · {status}", "Việc nền · {status}"],
   "dot.new": ["Done, not seen yet", "Đã xong, chưa xem"],
@@ -147,6 +148,9 @@ export const TEXT = {
   "chat.images1": ["1 picture", "1 ảnh"],
   "chat.images": ["{n} pictures", "{n} ảnh"],
   "chat.sending": ["Sending…", "Đang gửi…"],
+  "chat.cut": ["Interrupted: 5ilence closed before the AI finished.", "Bị ngắt giữa chừng: 5ilence đã đóng trước khi AI làm xong."],
+  "chat.cutGo": ["Continue", "Chạy tiếp"],
+  "chat.cutSay": ["Continue where you stopped.", "Làm tiếp từ chỗ bị ngắt."],
   "chat.lost": ["The connection was lost. This is sent again as soon as it is back.", "Mất kết nối. Có mạng lại thì tin này tự gửi lại."],
   "chat.unsure": ["This may not have been sent: the connection was lost. Send it again. It will not arrive twice.", "Có thể tin này chưa gửi tới vì mất kết nối. Hãy gửi lại, tin không bị gửi hai lần."],
 

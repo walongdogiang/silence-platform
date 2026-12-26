@@ -104,6 +104,9 @@ describe("next turn, names and times (T-191)", () => {
 
   it("a turn sent from Studio runs from its first event, whatever that is", () => {
     const idle = fromHistory({ records: [], running: false, questions: [], next });
+    // Interrupted (T-359): until something runs in it.
+    const cut = fromHistory({ records: [], running: false, questions: [], cut: true });
+    expect([cut.cut, applyEvent(cut, { type: "user_prompt", text: "go on" }).cut, applyEvent(cut, { type: "token", text: "x" }).cut]).toEqual([true, undefined, undefined]);
     for (const ev of [{ type: "token", text: "a" }, { type: "thinking", text: "a" }, { type: "tool_start", name: "Read" }, { type: "permission", name: "Bash" }, { type: "question", request_id: "r", questions: Q }, { type: "trace", event: "queued" }, { type: "trace", event: "dequeued" }])
       expect(applyEvent(idle, ev).running, ev.type).toBe(true);
     for (const ev of [{ type: "trace", event: "compact" }, { type: "tool_end", call_id: "x" }, { type: "next_turn", cli: "codex" }]) expect(applyEvent(idle, ev).running, ev.type).toBe(false);
