@@ -371,6 +371,34 @@ describe("session.overview", { timeout: 120_000 }, () => {
     expect(existsSync(path.join(root, "second.log"))).toBe(false);
   }, 40_000);
 
+  it("session.halt before the checks of a turn have started: they do not start", async () => {
+    const t = run({ git: true, slowEnd: 1 });
+    const root = repo();
+    const home = (t.core.sessions as unknown as { o: { home: string } }).o.home;
+    const project = path.join(home, "projects", path.basename(root));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(path.join(project, "verify.yaml"), "rules:\n  - when: ['*.ts']\n    run: node -e \"require('fs').writeFileSync('ran.log','')\"\n");
+    const id = await t.create(root);
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    await t.call({ args: { path: path.join(root, "a.ts"), content: "x" } });
+    put(root, "a.ts");
+    // The changed files are being read when the stop comes.
+    const inner = t.core.sessions as unknown as { changedFiles: (s: unknown) => Promise<string[]> };
+    const changed = inner.changedFiles.bind(inner);
+    let reached = () => {};
+    const reading = new Promise<void>((r) => (reached = r));
+    inner.changedFiles = async (s) => {
+      reached();
+      await new Promise((r) => setTimeout(r, 500));
+      return changed(s);
+    };
+    const done = t.end();
+    await reading;
+    expect(await t.client.call("session.halt", { session_id: id })).toEqual({ ok: true });
+    await done;
+    expect(existsSync(path.join(root, "ran.log"))).toBe(false);
+  }, 30_000);
+
   it("session.halt leaves a turn alone that was started while it waited, and says that something runs", async () => {
     let free = () => {};
     const t = run({ stopBackground: () => new Promise((r) => (free = r)) });

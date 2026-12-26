@@ -302,6 +302,8 @@ interface Session {
   handle: SessionHandle;
   /** Ends the checks that run after its turn (`halt`, T-351.5). */
   checks?: AbortController;
+  /** `halt` is at work: checks that were about to start do not. */
+  halting?: boolean;
   /** What its AI runs in the background, and how many ended since the chat was opened (T-351.3). */
   background?: ChatBackground;
   clients: Set<CallContext>;
@@ -1689,6 +1691,7 @@ export class SessionManager {
     const here = () => this.sessions.get(s.id) === s;
     // The turn it was asked to stop: a message sent since has reset `aborted`, and its turn is not ours to end.
     const stuck = () => here() && (s.running || s.starting === true) && s.aborted;
+    s.halting = true; // stays when its CLI is closed: this `Session` starts nothing more
     const aborting = this.abort({ session_id: s.id });
     s.checks?.abort();
     await within(aborting, ms);
@@ -1697,7 +1700,10 @@ export class SessionManager {
     const ok = left.every(Boolean);
     // A CLI may say a moment later that they are gone.
     for (const until = Date.now() + Math.min(ms, 3000); ok && here() && s.background?.running.length && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
-    if (!stuck()) return { ok: ok && !this.goesOn(s.id) };
+    if (!stuck()) {
+      s.halting = false;
+      return { ok: ok && !this.goesOn(s.id) };
+    }
     await this.inTurn(s.id, async () => {
       if (!stuck()) return;
       await within(this.closeSession(s, "halted"), ms);
@@ -3989,6 +3995,7 @@ export class SessionManager {
       }
       const checks: CheckResult[] = plan.pairErrors.map((e) => ({ command: "pairs", ok: false, ms: 0, output: e }));
       const { signal } = (s.checks = new AbortController());
+      if (s.halting && s.aborted) s.checks.abort();
       for (const c of plan.commands) {
         if (signal.aborted) break;
         const gate = cfg.source === "repo" ? await this.gateVerify(s, c.run) : "run";
@@ -3999,7 +4006,11 @@ export class SessionManager {
         if (!signal.aborted) checks.push(await runCheck(c.run, s.cwd, c.timeoutSec, process.env, signal));
       }
       s.checks = undefined;
-      if (signal.aborted) return this.finishTurn(s, "interrupted"); // they say nothing about the code
+      if (signal.aborted) {
+        // They say nothing about the code. An open review ends with the turn.
+        if (s.review) await this.closeReview(s);
+        return this.finishTurn(s, "interrupted");
+      }
       const failed = checks.filter((r) => !r.ok && !r.skipped);
       const ok = failed.length === 0; // nothing failed: skipped checks start no fix round, clients tell them from passed ones
       const skipped = checks.filter((r) => r.skipped).length;
