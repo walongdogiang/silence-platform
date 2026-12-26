@@ -4,6 +4,7 @@
 //   pairs: [["crates/protocol/src/lib.rs", "packages/protocol/src/index.ts"]]  # must change together
 // The user's ~/.silence/projects/<repo>/verify.yaml is trusted; the repo's .silence/verify.yaml is
 // not (its commands need approval, see SessionManager).
+import { killTree } from "../browser/electron.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -152,16 +153,16 @@ export function splitSequence(command: string): string[] {
 
 /**
  * Run one check in the workspace: each `;`-separated part in turn, stopping at the first failure
- * (PowerShell on Windows, sh elsewhere). The exit code is the failing part's. Never throws.
+ * (PowerShell on Windows, sh elsewhere). The exit code is the failing part's. `signal` ends it early. Never throws.
  */
-export async function runCheck(command: string, cwd: string, timeoutSec: number, env: NodeJS.ProcessEnv = process.env): Promise<CheckResult> {
+export async function runCheck(command: string, cwd: string, timeoutSec: number, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<CheckResult> {
   const started = Date.now();
   const deadline = started + timeoutSec * 1000;
   let output = "";
   let last: CheckResult = { command, ok: true, exit_code: 0, ms: 0, output: "" };
   for (const part of splitSequence(command)) {
     const left = Math.max(1, Math.round((deadline - Date.now()) / 1000));
-    last = await runOne(part, cwd, left, env);
+    last = await runOne(part, cwd, left, env, signal);
     output += (output ? "\n" : "") + last.output;
     if (!last.ok) break;
   }
@@ -169,7 +170,7 @@ export async function runCheck(command: string, cwd: string, timeoutSec: number,
   return { command, ok: last.ok, exit_code: last.exit_code ?? null, ms: Date.now() - started, output: text.length > OUTPUT_TAIL ? `…${text.slice(-OUTPUT_TAIL)}` : text };
 }
 
-function runOne(command: string, cwd: string, timeoutSec: number, env: NodeJS.ProcessEnv): Promise<CheckResult> {
+function runOne(command: string, cwd: string, timeoutSec: number, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<CheckResult> {
   const started = Date.now();
   // PowerShell: exit with the native command's code, or 1 when a cmdlet failed.
   const ps = `${command}; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }; exit 0`;
@@ -185,6 +186,7 @@ function runOne(command: string, cwd: string, timeoutSec: number, env: NodeJS.Pr
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
       const text = redact((note ? `${out}\n${note}` : out).trim()); // before it is cut: half a secret fits no pattern
       resolve({ command, ok, exit_code, ms: Date.now() - started, output: text.length > OUTPUT_TAIL ? `…${text.slice(-OUTPUT_TAIL)}` : text });
     };
@@ -199,6 +201,10 @@ function runOne(command: string, cwd: string, timeoutSec: number, env: NodeJS.Pr
       child.kill();
       done(false, null, `timed out after ${timeoutSec}s`);
     }, timeoutSec * 1000);
+    // The shell and what it started (T-351.5).
+    const stop = () => void (child.pid === undefined ? Promise.resolve() : killTree(child.pid)).then(() => done(false, null, "stopped"));
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
     child.stdout?.on("data", add);
     child.stderr?.on("data", add);
     child.on("error", (e) => done(false, null, e.message));

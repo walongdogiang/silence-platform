@@ -349,6 +349,28 @@ describe("session.overview", { timeout: 120_000 }, () => {
     expect(t.core.sessions.states().chats).toEqual([]);
   });
 
+  it("session.halt ends the checks after a turn, with what they started, and starts no more", async () => {
+    const t = run({ git: true });
+    const root = repo();
+    writeFileSync(path.join(root, "slow.js"), 'const fs = require("fs"); fs.writeFileSync("started.log", ""); setTimeout(() => fs.writeFileSync("late.log", ""), 3000);');
+    commit(root, "kept.txt");
+    const home = (t.core.sessions as unknown as { o: { home: string } }).o.home;
+    const project = path.join(home, "projects", path.basename(root));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(path.join(project, "verify.yaml"), "rules:\n  - when: ['*.ts']\n    run: node slow.js\n  - when: ['*.ts']\n    run: node -e \"require('fs').writeFileSync('second.log','')\"\n");
+    const id = await t.create(root);
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    await t.call({ args: { path: path.join(root, "a.ts"), content: "x" } }); // waits for the start snapshot
+    put(root, "a.ts");
+    const done = t.end();
+    await expect.poll(() => existsSync(path.join(root, "started.log")), { timeout: 20_000 }).toBe(true);
+    expect(await t.client.call("session.halt", { session_id: id })).toEqual({ ok: true });
+    await done;
+    await new Promise((r) => setTimeout(r, 3200));
+    expect(existsSync(path.join(root, "late.log"))).toBe(false);
+    expect(existsSync(path.join(root, "second.log"))).toBe(false);
+  }, 40_000);
+
   it("session.halt leaves a turn alone that was started while it waited, and says that something runs", async () => {
     let free = () => {};
     const t = run({ stopBackground: () => new Promise((r) => (free = r)) });

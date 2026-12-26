@@ -2205,7 +2205,7 @@ export function App() {
   /** Work that Archive and Delete would cut: a turn that runs, is in line or waits at a card, or a command in the background. */
   function chatRuns(id: string): boolean {
     const sid = threadsRef.current.find((x) => x.id === id)?.sessionId;
-    return Boolean(sid && (sid in runsRef.current || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length));
+    return Boolean(sid && (sid in runsRef.current || permsRef.current[sid] || questionsRef.current[sid] || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length));
   }
 
   /** Messages on their way to the core, by session: the chat may first have to be opened again, which takes seconds. */
@@ -2597,6 +2597,9 @@ export function App() {
         endRunFor(sid);
         return;
       }
+      // From here the core knows of it, and can stop it.
+      sendingRef.current.delete(asked);
+      over();
       await window.silence.rpc("session.prompt", {
         session_id: sid,
         text,
