@@ -81,9 +81,10 @@ export function autoArchiver(d: AutoArchiveDeps) {
           retry = true;
         } else {
           later.delete(t.id);
-          // Something was sent, typed or switched while the core answered.
-          if (autoArchiveStep(d.view()).archive.some((x) => x.id === t.id)) d.archive(t.id);
-          else await d.ask(t.sessionId, false);
+          const v = d.view();
+          if (autoArchiveStep(v).archive.some((x) => x.id === t.id)) d.archive(t.id);
+          // Something was sent, typed or switched while the core answered. Archived by hand meanwhile: it stays so.
+          else if (!v.threads.some((x) => x.id === t.id && x.archived)) await d.ask(t.sessionId, false);
         }
       } catch (e) {
         retry = true;

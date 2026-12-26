@@ -3018,8 +3018,15 @@ export class SessionManager {
       if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
       throw e;
     });
-    if (known && ifIdle && (await this.unfinished(str(obj(params).session_id)!))) return { ok: true, synced: false, busy: true };
-    if (known) await this.chatRecord(str(obj(params).session_id)!, { type: "archived", value: archived });
+    const id = str(obj(params).session_id)!;
+    const was = known && ifIdle ? (await this.chatState(id))?.archived === true : false;
+    if (known && ifIdle && (await this.unfinished(id))) return { ok: true, synced: false, busy: true };
+    if (known) await this.chatRecord(id, { type: "archived", value: archived });
+    // A turn that started while the record was written: put back what was there.
+    if (known && ifIdle && was !== archived && (await this.unfinished(id))) {
+      await this.chatRecord(id, { type: "archived", value: was });
+      return { ok: true, synced: false, busy: true };
+    }
     if (!known?.backendSessionId || !this.o.archiveBackend) return { ok: true, synced: false };
     try {
       await this.o.archiveBackend(known.backendSessionId, archived);

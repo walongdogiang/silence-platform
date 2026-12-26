@@ -755,6 +755,8 @@ export function ChatPane(props: {
   transcript?: TranscriptView;
   /** "Gửi cho agent" từ trình chỉnh sửa ảnh: đính PNG đã đánh dấu + điền sẵn prompt. Trả lỗi nếu không đính được. */
   onAttachEdited?: (png: Blob, prompt: string) => Promise<string | null>;
+  /** The image editor opened or closed: what is drawn belongs to this chat (T-351.4). */
+  onEditingImage?: (open: boolean) => void;
   /** Scroll to a message search hit (T-180); applied once per `nonce`. */
   reveal?: { msg: number; query: string; nonce: number } | null;
 }) {
@@ -777,6 +779,12 @@ export function ChatPane(props: {
   const openImages = useCallback((images: string[], index: number) => setLightbox({ images, index }), []);
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const editImage = props.onAttachEdited ? setEditor : undefined;
+  const { onEditingImage } = props;
+  const editing = editor !== null;
+  useEffect(() => {
+    onEditingImage?.(editing);
+    return () => onEditingImage?.(false);
+  }, [editing, onEditingImage]);
   const copyToastTimer = useRef<number | null>(null);
   const [menu, setMenu] = useState<{ at: MenuAt; turn: number; on: "user" | "ai"; selection: string } | null>(null);
 

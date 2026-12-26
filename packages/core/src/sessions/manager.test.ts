@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
@@ -1068,6 +1068,34 @@ describe("SessionManager", () => {
     // By hand it is archived whatever it does.
     await t.client.call("session.prompt", { session_id: sid, text: "y" });
     expect(await t.client.call("session.archive", { session_id: sid, archived: true })).toEqual({ ok: true, synced: true });
+  });
+
+  it("session.archive with if_idle: a turn that starts while it is being recorded wins (T-351.4)", async () => {
+    let go = () => {};
+    const gate = new Promise<void>((r) => (go = r));
+    const t = setup(async function* ({ input }) {
+      await input.next();
+      yield init;
+      await gate;
+      yield result;
+    });
+    const sid = await t.start();
+    const chats = (t.core.sessions as unknown as { o: { chats: ChatLog } }).o.chats;
+    const append = chats.append.bind(chats);
+    let sent: Promise<unknown> | undefined;
+    chats.append = async (id, body) => {
+      if (body.type === "archived" && !sent) {
+        sent = t.client.call("session.prompt", { session_id: sid, text: "x" });
+        await vi.waitFor(() => expect(t.core.sessions.states().chats[0]?.state).toBe("running"));
+      }
+      return append(id, body);
+    };
+    expect(await t.client.call("session.archive", { session_id: sid, if_idle: true })).toEqual({ ok: true, synced: false, busy: true });
+    expect((await chats.state(sid)).archived).toBe(false);
+    expect(t.calls.archived).toEqual([]);
+    go();
+    await sent;
+    await t.next((e) => e.type === "done");
   });
 
   it("session.archive with if_idle: a plan, a turn that was cut off and a message of the phone wait for the user (T-351.4)", async () => {

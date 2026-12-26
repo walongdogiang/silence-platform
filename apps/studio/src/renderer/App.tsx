@@ -747,6 +747,7 @@ export function App() {
   undoDelRef.current = undoDel;
   /** Chats that just went to Archived by themselves (T-351.4), until the notice closes. */
   const [autoArchived, setAutoArchived] = useState<string[]>([]);
+  const [editingImage, setEditingImage] = useState(false);
   /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
   const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
@@ -2194,7 +2195,9 @@ export function App() {
       if (openTabIds.includes(id)) closeTab(id);
       patchThread(id, { archived: true, pinned: false });
       // Như xoá: lưu trữ chat đang mở mà không còn tab nào thì mở chat mới, không rơi về màn hình chào.
-      if (wasActive && !otherTab) void newChat();
+      // The notice of Auto-archive comes after it: the new chat would take the front from one opened with the notice.
+      const settled = wasActive && !otherTab ? newChat() : Promise.resolve();
+      if (told) void settled.catch(logRpcError).then(() => setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]));
     } else {
       patchThread(id, { archived: false });
     }
@@ -2859,7 +2862,7 @@ export function App() {
   const attention = chatAttention(attentionInput);
   /** Something the user is in the middle of would be lost, or lose the focus, if the open chat went away now. */
   const inHand = Boolean(
-    prompt.trim() || images.length || page || settings || confirmReq || rewindReq || summarizeReq || attachPrFor || lessonFor || quickOpen,
+    prompt.trim() || images.length || page || settings || confirmReq || rewindReq || summarizeReq || attachPrFor || lessonFor || quickOpen || editingImage,
   );
   useAutoArchive({
     on: coreOn,
@@ -2872,15 +2875,12 @@ export function App() {
     },
     ask: (sid, archived) =>
       window.silence.rpc("session.archive", { session_id: sid, archived, ...(archived ? { if_idle: true } : {}) }) as Promise<{ busy?: boolean }>,
-    archive: (id) => {
-      setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]);
-      archiveThread(id, true, true);
-    },
+    archive: (id) => archiveThread(id, true, true),
     setDone: (id, done) => patchThread(id, { autoArchive: { done } }),
     onError: logRpcError,
   });
-  /** The notice opens only a chat of the folder that is open. */
-  const putAway = autoArchived.flatMap((id) => threads.find((x) => x.id === id) ?? []);
+  /** Not one opened again before the notice came. The notice opens only a chat of the folder that is open. */
+  const putAway = autoArchived.flatMap((id) => threads.find((x) => x.id === id && x.archived) ?? []);
 
   const composerEl = (
     <Composer
@@ -3020,6 +3020,7 @@ export function App() {
             void send(again, undefined, resend);
           }}
           onAttachEdited={attachEdited}
+          onEditingImage={setEditingImage}
           reveal={hitReveal && hitReveal.threadId === activeThreadId ? hitReveal : null}
         />
         {worktrees[sessionId] && wtStatus?.sid === sessionId && (wtStatus.files.length > 0 || wtOutcome) && wtKept[sessionId] !== wtStatus.files.map((f) => f.path).join("|") ? (

@@ -115,6 +115,17 @@ describe("autoArchiver", () => {
     expect(t.asked).toEqual(["s-a true", "s-a false"]);
   });
 
+  it("archived by hand while the core answered: not taken back", async () => {
+    let done = (_: object) => {};
+    const t = setup([chat()], () => new Promise((r) => (done = r)));
+    const looking = t.look();
+    t.patch("a", { archived: true });
+    done({});
+    await looking;
+    expect(t.asked).toEqual(["s-a true"]);
+    expect(t.archived()).toEqual(["a"]);
+  });
+
   it("a call that failed is told, and tried again later", async () => {
     const t = setup([chat()], async () => Promise.reject(new Error("off")));
     await t.look();
