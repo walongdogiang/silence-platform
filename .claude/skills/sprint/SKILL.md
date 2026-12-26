@@ -54,15 +54,15 @@ Bạn là chat con của một đợt /sprint. User đã duyệt việc này ở
 Đọc skill `todo` và `task-git`; khối này thắng khi khác nhau.
 1. git fetch origin main; git switch -c <type>/T-xxx-slug origin/main (dùng worktree app vừa tạo, không tạo cái mới); claim kèm --areas; pnpm install.
 2. Báo một dòng xếp loại. Tra việc cũ (`todo`), lập kế hoạch và tự kiểm theo loại, rồi làm luôn. Hoá ra khó hơn loại được giao thì theo cách của loại trên.
-3. KHÔNG sửa `todo/` (chat điều phối đóng việc). `docs/codemap.md` thì tự ghi trong chính PR của bạn, trước khi commit (`task-git` → Codemap).
+3. Tự đóng việc trong chính PR của bạn, như chat thường (`todo` → **Đóng việc**; việc con: `reference.md` → **Đóng**): chỉ dòng và file của đúng việc này trong `todo/`, không đụng việc khác. `docs/codemap.md` cũng tự ghi, trước khi commit (`task-git` → Codemap).
 4. Test theo phạm vi trong AGENTS.md. Check không phụ thuộc nhau thì chạy cùng lúc.
 5. Xong hẳn mới commit, push, mở PR, bật Auto-fix. Tiêu chí, kết quả kiểm và mục `## Why` (`task-git` → Push + PR) ghi trong mô tả PR: việc không có file thì đây là chỗ duy nhất giữ lý do.
 6. Chạy nền (run_in_background): node scripts/pr-merge.mjs <số PR> --wait --session <id>. Thêm --user-approved chỉ khi mọi file rủi ro cao trong diff nằm trong danh sách đã duyệt. Rồi kết thúc lượt, không tự hỏi CI.
    - Exit 0: release việc, báo cáo.
-   - Exit 1 (CI đỏ, xung đột): sửa, commit thêm (xung đột thì merge origin/main vào nhánh, không rebase; ở `docs/codemap.md` giữ dòng của cả hai bên), push, chạy lại. Quá 2 lần thì hỏi user. Auto-fix có thể gọi bạn cùng lúc: xem trạng thái PR trước khi làm.
+   - Exit 1 (CI đỏ, xung đột): sửa, commit thêm (xung đột thì merge origin/main vào nhánh, không rebase; ở `todo/` và `docs/codemap.md` giữ thay đổi của cả hai bên rồi chạy `pnpm check:docs`), push, chạy lại. Quá 2 lần thì hỏi user. Auto-fix có thể gọi bạn cùng lúc: xem trạng thái PR trước khi làm.
    - Exit 2: hỏi user trong chat này.
 7. Chỉ dừng hỏi khi cần quyết định sản phẩm mới, đổi phạm vi, hoặc nới lỏng một luật bảo mật chưa được duyệt.
-8. Tin cuối có: PR và trạng thái · đã kiểm gì, chưa kiểm gì · `Codemap: đã ghi <dòng nào>` hoặc `Codemap: không đổi, vì …` · Phát sinh · việc user phải tự kiểm.
+8. Tin cuối có: PR và trạng thái · đã kiểm gì, chưa kiểm gì · `Todo: đã đóng <dòng nào>` · `Codemap: đã ghi <dòng nào>` hoặc `Codemap: không đổi, vì …` · Phát sinh · việc user phải tự kiểm.
 ```
 
 Mở xong báo một dòng kèm link từng chat, rồi kết thúc lượt. App gọi lại chat này khi các chat con dừng.
@@ -70,7 +70,7 @@ Mở xong báo một dòng kèm link từng chat, rồi kết thúc lượt. App
 ## 5. Khi được gọi lại
 
 Chat con dừng lượt **chưa phải là xong**: nó có thể đang chờ test hay CI chạy nền. Xem `list_sessions {"linked": true}` và `gh pr view <n> --json state,mergeable`:
-- `MERGED` → xong. Đọc diff so với tiêu chí và dòng `Codemap:` của chat con; lệch thì nêu trong báo cáo, thiếu dòng codemap thì bổ sung ở PR chốt đợt.
+- `MERGED` → xong. Đọc diff so với tiêu chí, xem PR đã đóng việc trong `todo/` và ghi codemap chưa; lệch thì nêu trong báo cáo, thiếu thì bổ sung ở PR chốt đợt.
 - Chưa merge, chat `working` → kết thúc lượt, không nhắn.
 - Chưa merge, chat đứng yên → `SendMessage` đúng một lần, nói rõ đang kẹt gì. Lời nhắn này **không** thay cho sự đồng ý của user.
 - Chat đang hỏi user, hoặc dừng vì hết hạn mức → báo user một dòng kèm link chat.
@@ -78,7 +78,7 @@ Chat con dừng lượt **chưa phải là xong**: nó có thể đang chờ tes
 ## 6. Chốt đợt
 
 Khi mọi việc đã merge, hoặc phần còn lại đang chờ user:
-1. Worktree `sprint-close`, nhánh `chore/todo-sprint-close`. Trong **một** PR, tiêu đề kể hết mã `T-xxx`: xoá dòng các việc đã merge khỏi `todo/README.md`, chuyển file việc (nếu có) sang `tasks/archive/` với `status: done`, bỏ `blocked-by` vừa hết, thêm Phát sinh `[kit]`.
+1. Chat con đã tự đóng việc; ở đây soát `todo/` trên `origin/main` và làm phần còn thiếu: việc chat con quên đóng (`todo` → **Đóng việc**), việc cha vừa hết con, `blocked-by` vừa hết, Phát sinh `[kit]`. Không thiếu gì thì bỏ qua bước 1 và 2. Có thì worktree `sprint-close`, nhánh `chore/todo-sprint-close`, **một** PR, tiêu đề kể hết mã `T-xxx`.
 2. `pnpm check:docs`, mở PR, chạy nền `pr-merge.mjs --wait`.
 3. Xem lượt CI mới nhất của `main` đã xong: các PR không được kiểm chung trước khi merge, nên lỗi do ghép lại chỉ lộ ở đây. Đỏ → sửa ngay như việc nhỏ.
 4. `node scripts/worktree-clean.mjs --session <id>`.
