@@ -1765,7 +1765,7 @@ export function App() {
     dir: string,
     liveSessionId: string,
     initial: ChatLine[] = [],
-    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[] },
+    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[]; quiet?: boolean },
   ) {
     const id = crypto.randomUUID();
     const baseTitle = opts?.title?.trim() || titleFrom(initial, t("history.newChat"));
@@ -1797,10 +1797,11 @@ export function App() {
     setPrompt("");
     setImages([]);
     // Lượt ở thread khác vẫn chạy song song: trạng thái chạy theo từng session nên không có gì phải dọn.
-    setShellView("chat");
+    if (!opts?.quiet) setShellView("chat");
     setOpenTabIds((ids) => [id, ...ids.filter((x) => x !== id)]);
     setThreads((xs) => [thread, ...xs.filter(chatStarted)]);
-    focusComposer();
+    // Quiet: the focus stays with whatever the user went on to.
+    if (!opts?.quiet || document.activeElement === document.body) focusComposer();
   }
 
   async function forkChat(endLineInclusive: number) {
@@ -2227,7 +2228,7 @@ export function App() {
     });
   }
 
-  /** `quiet`: nobody asked for it (Auto-archive took the last tab away): a chat opened meanwhile keeps the front and its draft. */
+  /** `quiet`: nobody asked for it (Auto-archive took the last tab away): a chat opened meanwhile keeps the front and its draft, a hidden chat pane stays hidden. */
   async function newChat(quiet = false) {
     if (!workspace) return;
     setPage(null);
@@ -2242,7 +2243,7 @@ export function App() {
       void window.silence.rpc("session.delete", { session_ids: [liveId] }).catch(() => undefined);
       return;
     }
-    beginThread(workspace, liveId);
+    beginThread(workspace, liveId, [], { quiet });
   }
 
   function focusComposer() {
