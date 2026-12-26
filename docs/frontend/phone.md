@@ -13,6 +13,8 @@ code:
   - packages/core/src/push
   - packages/core/src/jobs/phone.ts
   - packages/core/src/sessions/phone.ts
+  - packages/core/src/sessions/waiting.ts
+  - packages/core/src/stopAll.ts
   - packages/core/src/phone
 ---
 # App điện thoại
@@ -115,6 +117,8 @@ Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sán
 - **Đã xem hay chưa** do điện thoại nhớ (`silence.remote.seen`): mở chat hay việc là đã xem. Thứ kết thúc trước lần mở app đầu tiên không tính là mới.
 - **Earlier chats (n)**: đóng sẵn; chat của lần chạy trước, chưa mở trong lõi. Bấm là đọc được lịch sử, gửi một tin là mở lại: mục **Chat mới và chat cũ**. Tối đa 20 hàng; phần còn lại, và chat không có gì để nhận ra, chỉ đếm.
 - Tên: tên chat → dòng đầu của tin đầu tiên (`first_message`, lõi che bí mật rồi cắt 40 ký tự; Codex và agy không tự đặt tên chat) → "Untitled chat".
+- **Tin chưa gửi được** (T-327.6): chat còn tin bị giữ lại, trừ khi vì user bấm Dừng, thành một thẻ "1 message was not sent" và nằm trong danh sách, kể cả chat không còn mở trên máy tính.
+- **Nút Computer** ở góc phải trên: mục **Dừng tất cả**.
 - **Ô ở đáy:** tạo chat mới (mục **Chat mới và chat cũ**). **Search** lọc theo tên, ở ngay trên điện thoại.
 - Hỏi lõi: `session.states` và `job.list` mỗi 5 giây khi đang hiện trên màn hình; `session.list` đọc mọi chat trên đĩa nên chỉ hỏi khi có chat đổi trạng thái, khi nối lại và khi app hiện lại.
 - Mất kết nối: chấm xám, "Offline", giờ thấy lần cuối; mọi nút gửi đi đều tắt, danh sách vẫn đọc được.
@@ -131,6 +135,46 @@ Chỉ trong dự án đã cho phép, và khi **Messages to chats** bật. Quyề
 - **Chat cũ:** mở ra thì đọc lịch sử, chưa có gì chạy. Trên ô nhập ghi tin gửi đi sẽ mở lại nó ở chế độ nào: đúng chế độ quyền và chế độ làm việc cũ; cũ là Bypass hoặc không rõ thì Manual. Dự án không còn được phép, hoặc thư mục không còn: chỉ có lý do, không có ô.
 - Chat có từ trước khi lõi ghi `chat.jsonl` thì lịch sử trống, vẫn mở lại được.
 - AI, model và effort: theo mặc định của Studio. Đổi trong Studio.
+
+## Tin chờ (T-327.6)
+
+Mọi tin từ điện thoại vào hàng của lõi trước (`packages/core/src/sessions/waiting.ts`, ghi ở `<dữ liệu lõi>/waiting/<chat>/`), rồi mới tới AI. Không chen ngang lượt đang chạy (user chọn 2026-12-26).
+
+- **Chat rảnh:** gửi ngay. Không chạy được thì tin ra khỏi hàng, điện thoại giữ chữ và ảnh trong ô, kèm lý do.
+- **Lượt đang chạy, hoặc hết chỗ chạy:** tin nằm dưới đoạn chat, viền đứt, ghi "Goes out when this turn is over" (hoặc "…when a slot is free"), nút **×** để bỏ. Lượt xong thì gửi một tin, mỗi tin một lượt, đúng thứ tự; nhiều chat cùng chờ thì tin cũ nhất trước. Tối đa 10 tin mỗi chat.
+- **Studio** hiện cùng danh sách ngay trên ô nhập (`WaitingMessages.tsx`), bỏ và gửi được. Studio không có hàng chờ cho tin của chính nó.
+- **Bị giữ lại** (`held`), không tự gửi nữa, có lý do cùng nút **Send now** / **Remove**:
+
+| Khi | Tin đang chờ |
+| --- | --- |
+| Lượt trước lỗi, hết quota, hoặc chính tin đó không chạy được (vd. AI không nhận ảnh) | Giữ tất cả, nói lý do |
+| User bấm **Stop**, ở đâu cũng vậy, hay **Stop everything** | Giữ những tin đã gửi trước đó; tin gửi sau khi bấm thì đi khi lượt dừng xong |
+| Lượt trước để lại một plan chờ duyệt | Giữ: tin đó không được viết để trả lời plan |
+| Đóng chat, lõi khởi động lại | Giữ; **Send now** mở lại chat như gửi tin vào chat cũ |
+| Tắt **Messages to chats** hoặc Remote control, ngắt hay ghép điện thoại khác | Giữ; công tắc được hỏi lại đúng lúc tin sắp đi |
+| Chat đang ở Bypass lúc tin sắp đi | Giữ |
+
+- **Thẻ quyền, câu hỏi đang chờ:** tin không trả lời thay thẻ; nó chờ hết lượt.
+- **Studio gửi cùng lúc:** một lượt chạy trước, tin của điện thoại đi sau.
+- **Mất mạng lúc gửi:** app tự gửi lại đúng tin đó trong 2 phút (`sendOnce.ts`), sau đó có **Send again**. Tin đang gửi hiện ngay dưới đoạn chat ("Sending…"), ô nhập trống để viết tiếp. Rời chat hay app bị đóng giữa chừng thì tin và chữ trong ô còn nguyên (`drafts.ts` → `SayDraft`), chờ user bấm gửi lại. Cùng `request_id` nên lõi chỉ nhận một lần, cả khi lõi vừa khởi động lại. Sửa chữ hay ảnh thì thành tin khác.
+- Tin chờ nằm nguyên văn trên đĩa cho tới khi AI nhận hoặc user bỏ (`chat.jsonl` thì vẫn che bí mật như trước).
+
+## Nút + (T-327.6)
+
+`Add.tsx`, ở cả khung chat và ô tạo chat. **Photo**, **Command** (đặt `/` vào ô), **Run tests**, **Commit and open PR**, **Summarize chat**.
+
+- **Run tests**, **Summarize chat** gửi ngay một tin thường bằng ngôn ngữ của app; chữ đang gõ trong ô giữ nguyên. **Commit and open PR** chỉ điền vào ô để user bấm gửi; lệnh push của AI vẫn qua thẻ duyệt như mọi lệnh. Ở trang chính mọi mục đều chỉ điền vào ô, không có Summarize.
+- **Ảnh** (`images.ts`): tối đa 4 ảnh một tin. App vẽ lại từng ảnh trước khi gửi: cạnh dài 1600px, JPEG (PNG khi nhỏ), tổng tối đa 3 triệu ký tự, nên vị trí chụp trong file ảnh không đi theo. Trình duyệt không mở được ảnh (vd. HEIC trên Android) thì nói rõ. AI không nhận ảnh thì lõi trả `no_images`, ảnh và chữ còn trong ô. Việc nền không nhận ảnh.
+- Bong bóng chỉ ghi số ảnh: lõi không giữ ảnh trong lịch sử chat.
+- App bị đóng khi ảnh chưa gửi: chữ còn, ảnh mất, app nói phải thêm lại.
+
+## Dừng tất cả (T-327.6)
+
+Nút **Computer** ở trang chính mở bảng: bao nhiêu việc chờ bạn, bao nhiêu đang chạy, nút **Stop everything** (hỏi lại một lần) → `core.stop_all`.
+
+- Dừng mọi chat đang chạy hay xếp hàng và việc nền đang chạy. Tin chờ được giữ lại, không gửi. Việc nền đang **tạm dừng** thì để nguyên: nó không chạy gì, và dừng nó là kết thúc hẳn.
+- Lõi chờ tối đa 10 giây; cái nào chưa dừng thì app nêu tên. Bấm lại được.
+- Không cần công tắc nào, như **Stop**.
 
 ## Việc vắng mặt (T-280.10, T-280.7)
 
@@ -184,16 +228,15 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).
 - Dòng: tin user (bong bóng phải), câu trả lời AI (Markdown như Studio: không HTML thô, không tải ảnh, chỉ mở link http(s)), lỗi. Các lệnh AI chạy liền nhau gộp thành một dòng `5 steps, 1 failed`, mở ra mới thấy từng lệnh (`blocks`); lệnh đang chạy hiện ở dòng trạng thái cuối chat (`toolNow`).
-- Lượt đang chạy mà ô nhập có chữ thì có cả **Stop** và **Send** (mờ), không nút nào thay chỗ nút kia: bấm để gửi mà thành dừng là mất việc.
+- Lượt đang chạy mà ô nhập có chữ hay ảnh thì có cả **Stop** và **Send** (tin vào hàng, mục **Tin chờ**), không nút nào thay chỗ nút kia: bấm để gửi mà thành dừng là mất việc.
 - Lượt gửi từ điện thoại chạy AI · model · effort và review đang chọn ở Studio cho chat đó (Studio gửi `session.turn_defaults` khi bộ chọn đổi), kể cả khi Studio chưa gửi lượt nào. Dòng **Next turn: Claude · Opus · High** trên ô nhập nói trước điều đó (`next` của `session.history`, rồi sự kiện `next_turn`); chỉ xem, đổi ở Studio. Ẩn khi lượt đang chạy hay chờ, vì tin đang chờ giữ lựa chọn lúc gửi.
 - Lượt gửi từ Studio không có `user_prompt`: điện thoại biết nó đang chạy từ sự kiện đầu tiên.
-- Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`. Đang có lượt chạy → nút **Stop** (`session.abort`), lỗi "already running" hiện câu dễ hiểu. Lượt chờ slot → "Waiting for a free slot…".
+- Gửi: không vẽ trước; bong bóng đến từ sự kiện `user_prompt`, hoặc `waiting` khi tin phải chờ. Lịch sử tải ngay sau `done` có thể chưa có tin vừa đi: `fromHistory` giữ bong bóng đó theo `request`. Đang có lượt chạy → nút **Stop** (`session.abort`). Lượt của Studio chờ slot → "Waiting for a free slot…".
 - Dòng "Working…" của lượt đang chạy đổi thành "No connection. Trying again (attempt 3)" hoặc "Claude is overloaded. Trying again (attempt 3)" khi Claude tự thử lại (sự kiện `retrying`, `runLine`; cùng chữ và điều kiện với Studio: [status.md](status.md)). Về "Working…" khi Claude chạy tiếp, khi bấm **Stop**, hay khi đang chờ user trả lời câu hỏi hoặc duyệt quyền; mất khi lượt kết thúc. Lịch sử không giữ dòng này: mở lại chat, nối lại hay app hiện lại giữa chừng thì là "Working…" tới lần thử kế.
 - Câu hỏi của AI: thẻ với nút lựa chọn, ô Other, **Send answer** / **Skip** (`session.answer`, cùng định dạng `questionAnswers` của Studio). Trả lời ở Studio thì thẻ trên điện thoại đóng (`question_resolved`); lõi tự đóng thẻ (Dừng, lượt kết thúc) cũng gửi `question_resolved`, và thẻ quyền hết hạn gửi `permission_expired` (T-193).
 - Thẻ quyền: cùng thẻ với trang chính (**Duyệt lệnh**). Thẻ tắt khi đúng thẻ đó đóng (`permission_expired`); mở chat muộn vẫn thấy, vì lịch sử có các thẻ đang chờ (T-327.1).
 - **Che bí mật (T-327.1):** mọi chữ của chat tới điện thoại đã che như việc vắng mặt; Studio vẫn thấy nguyên văn. Câu trả lời đang chảy tới **từng dòng**, không từng chữ, vì bí mật bị cắt đôi thì không nhận ra được. Câu hỏi có chữ bị che (`locked`) thì chỉ đọc, app bảo trả lời ở máy tính.
-- Mất kết nối lúc đang gửi tin: nút Send mờ tới khi lịch sử tải lại; tin đã tới thì ô nhập trống đi, chưa tới thì nói và giữ chữ.
-- **Kết nối chết mà không báo** (`client.ts`, T-280.7): app hỏi `core.ping` khi hiện lại, khi có mạng lại, và mỗi 10 giây trong lúc còn lệnh đang chờ. 5 giây không trả lời thì bỏ socket đó, báo lỗi cho mọi lệnh đang chờ và nối lại; lần sau chờ lâu hơn (20, 60 giây) để mạng chậm đang tải lịch sử dài không bị ngắt mãi.
+- **Kết nối chết mà không báo** (`client.ts`, T-280.7): app hỏi `core.ping` khi hiện lại, khi có mạng lại, và mỗi 10 giây trong lúc còn lệnh đang chờ. 5 giây không trả lời thì bỏ socket đó, báo lỗi cho mọi lệnh đang chờ và nối lại; lần sau chờ lâu hơn (20, 60 giây) để mạng chậm đang tải lịch sử dài không bị ngắt mãi. Đang gửi ảnh mà phần chờ gửi còn vơi đi thì tính là còn sống.
 - Chấm kết nối ở thanh trên: xanh (open), vàng (connecting), xám (closed). Rớt kết nối thì thử lại sau 1, 2, 5, 10 s; app hiện lại hoặc có mạng lại thì thử ngay.
 
 ## Cài lên màn hình chính
@@ -208,4 +251,4 @@ Icon (`src/remote/public/icon-*.png`, 180/192/512): số 5 của `apps/studio/re
 
 ## Chưa có
 
-Tạo chat mới, đổi AI/chế độ (T-327.5), gửi ảnh, lệnh nhanh, nhắn khi lượt đang chạy (T-327.6), xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).
+Đổi AI/chế độ, xem thay đổi của chat thường và duyệt thẻ sửa file (T-327.7), đọc file bất kỳ (T-188).

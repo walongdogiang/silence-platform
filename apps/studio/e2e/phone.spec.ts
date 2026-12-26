@@ -6,7 +6,7 @@ import path from "node:path";
 import { _electron as electron, type Page } from "@playwright/test";
 import { expect, launchStudio, openNewChat, studioDir, test, type Studio } from "./fixtures";
 import { TEXT } from "../src/remote/text";
-import { answerPhone, camera, CUT, faintTexts, newJob, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
+import { answerPhone, camera, CUT, english, faintTexts, looks, newJob, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
 
 /** Not the real 47615: the user's own Studio may be listening there. */
 const PORT = 47695;
@@ -394,16 +394,6 @@ test("Settings → Phone: projects the phone may use, and messages to chats", as
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 const chat = (id: string, over: Json) => ({ session_id: id, title: "", workspace: "shop", live: false, archived: false, updated_at: minutesAgo(200), prs: [], ...over });
 const pr = (number: number, over: Json = {}) => ({ url: `https://github.com/acme/shop/pull/${number}`, number, state: "open", draft: false, checks: "pass", ...over });
-/** Both looks: every text can be read, nothing is wider than the phone, and there is a picture of it. */
-const looks = (page: Page, shot: (name: string) => Promise<void>) => async (name: string) => {
-  for (const colorScheme of ["dark", "light"] as const) {
-    await page.emulateMedia({ colorScheme });
-    expect(await faintTexts(page), `${name} ${colorScheme}`).toEqual([]);
-    expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#root, .app, .page, .card, footer, header")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.tagName)), `${name} ${colorScheme}: wider than the phone`).toEqual([]);
-    await shot(`${name}-${colorScheme}`);
-  }
-};
-
 test("the home screen: what waits, then one list; an answer in one tap, Stop, Search, the look, Unpair (T-327.2)", async ({}, info) => {
   await withStudio(async (studio) => {
     let sessions = [
@@ -585,7 +575,7 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     await expect(page.locator(".tool").last()).toHaveText("shell echo slow");
     // A tap where Send stood does not stop the turn: with something typed both are there.
     await box.fill("and then");
-    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
     await shot("chat-running");
     await page.getByRole("button", { name: "Stop" }).click();
     await expect(line).toHaveText(/^Next turn: Claude · /);
@@ -795,14 +785,6 @@ test("a step that waits: Allow or Deny with one tap, on the home screen and in t
     await expect(page.locator(".rights")).toContainText("allowing them is off");
   });
 });
-
-/** Texts on the screen that are the app's own English. What also is a word in Vietnamese ("AI") does not count. */
-const english = (page: Page) =>
-  page.evaluate((known) => {
-    const own = new Set<string>(known);
-    const seen = [...document.querySelectorAll("#root *")].filter((e) => e.getClientRects().length).flatMap((e) => [...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()), e.getAttribute("aria-label") ?? "", e.getAttribute("placeholder") ?? ""]);
-    return seen.filter((x) => own.has(x));
-  }, Object.values(TEXT).filter(([en, vi]) => en !== vi).map(([en]) => en));
 
 test("Vietnamese: every page speaks it, the choice stays, and English is one tap away (T-327.3)", async ({}, info) => {
   test.slow(); // every page, twice (dark and light)

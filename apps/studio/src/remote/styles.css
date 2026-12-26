@@ -1051,3 +1051,150 @@ span.del {
   color: var(--on-key);
   font-size: 24px;
 }
+
+/* ---- The + beside the box, panels from the bottom, messages that wait (T-327.6) ---- */
+.composer .add {
+  border-radius: 50%;
+}
+.composer .add + textarea,
+.composer .add ~ textarea {
+  padding-left: 4px;
+}
+.c-run {
+  color: var(--run);
+}
+.c-ok {
+  color: var(--ok);
+}
+.c-stop {
+  color: var(--stop);
+}
+.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+button.laptop {
+  background: none;
+  font-weight: 400;
+}
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 85%;
+  margin: auto auto 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--card);
+  color: var(--text);
+}
+.sheet::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+.sheet > div {
+  padding: 20px 20px calc(env(safe-area-inset-bottom) + 24px);
+}
+.sheet h2 {
+  margin-bottom: 8px;
+  font-size: 17px;
+}
+.sheet p {
+  margin: 4px 0;
+}
+.sheet .actions {
+  margin-top: 14px;
+}
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet {
+    animation: up 0.2s ease-out;
+  }
+}
+@keyframes up {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+}
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 8px 8px;
+}
+.thumbs > span {
+  position: relative;
+}
+.thumbs img {
+  display: block;
+  width: 68px;
+  height: 68px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+/* 44px to touch, less to see. */
+.thumbs button {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+}
+.thumbs button svg {
+  padding: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--main);
+  color: var(--on-main);
+}
+.with-images {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+.waits {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.waits .bubble {
+  margin: 0;
+  max-width: 85%;
+  border: 1px dashed var(--muted);
+  background: none;
+}
+.waits .says {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+}
+.waits .says .icon {
+  margin: -4px -12px -4px 0;
+}
+.waits p {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0;
+  text-align: right;
+}
+.waits .actions {
+  margin: 4px 0 0;
+  justify-content: flex-end;
+}

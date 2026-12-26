@@ -628,7 +628,7 @@ describe("phone support in the core (T-015)", () => {
   const sess = (t: Setup, id: string) =>
     (t.core.sessions as unknown as { sessions: Map<string, { autoReview: string; reviewers: unknown[] }> }).sessions.get(id)!;
 
-  it("Studio and the phone sending at once start one turn, not two", async () => {
+  it("Studio and the phone sending at once start one turn; the phone's message goes out after it (T-327.6)", async () => {
     const t = setup();
     const { token, port } = await enable(t);
     const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws });
@@ -638,12 +638,12 @@ describe("phone support in the core (T-015)", () => {
       t.local.call("session.prompt", { session_id, text: "from studio" }),
       r.client.call("session.prompt", { session_id, text: "from the phone" }),
     ]);
-    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
-    const refused = results.find((x) => x.status === "rejected") as PromiseRejectedResult;
-    expect(String(refused.reason?.message ?? refused.reason)).toContain("a turn is already running");
+    expect(results.map((x) => (x.status === "fulfilled" ? x.value : x.reason))).toEqual([expect.objectContaining({ ok: true, turn: 1 }), expect.objectContaining({ ok: true, waiting: true })]);
     await until(() => t.sent.length > 0, "the prompt to reach the backend");
     await new Promise((res) => setTimeout(res, 50));
     expect(t.sent).toHaveLength(1);
+    t.hooks().emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await until(() => t.sent.length === 2, "the phone's message");
   });
 
   it("a phone turn keeps the review setting and reviewers Studio set for the chat", async () => {
@@ -674,7 +674,7 @@ describe("phone support in the core (T-015)", () => {
     expect(t.localEvents.concat(r.events).some((e) => e.event.type === "user_prompt")).toBe(false);
     await r.client.call("session.prompt", { session_id, text: "typed on the phone" });
     await until(() => t.localEvents.some((e) => e.event.type === "user_prompt"), "Studio's user_prompt");
-    expect(t.localEvents.find((e) => e.event.type === "user_prompt")!.event).toEqual({ type: "user_prompt", text: "typed on the phone" });
+    expect(t.localEvents.find((e) => e.event.type === "user_prompt")!.event).toEqual({ type: "user_prompt", text: "typed on the phone", request: expect.any(String) });
     await until(() => r.events.some((e) => e.event.type === "user_prompt"), "the phone's own user_prompt");
   });
 

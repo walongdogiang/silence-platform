@@ -101,7 +101,16 @@ export class RemoteClient {
   private ask(): void {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1 || this.late) return;
-    this.late = setTimeout(() => this.drop(ws), PONG_MS[Math.min(this.silent, PONG_MS.length - 1)]);
+    const patience = PONG_MS[Math.min(this.silent, PONG_MS.length - 1)];
+    // The question stands behind what is still being sent (pictures): while that gets less, the line is alive.
+    let left = ws.bufferedAmount;
+    const over = () => {
+      if (ws.bufferedAmount > 0 && ws.bufferedAmount < left) {
+        left = ws.bufferedAmount;
+        this.late = setTimeout(over, patience);
+      } else this.drop(ws);
+    };
+    this.late = setTimeout(over, patience);
     this.send("core.ping").then(
       () => {
         if (this.ws !== ws || !this.late) return;

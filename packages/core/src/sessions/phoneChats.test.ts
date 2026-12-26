@@ -302,7 +302,7 @@ describe("an old chat written to from the phone", () => {
   it("opened by Studio in Bypass a moment before: the phone's message is refused", async () => {
     const { r, id, root } = await reopened({});
     const open = r.studio.call("session.create", { workspace: root, reopen_session_id: id, permission: "bypass" });
-    expect(await failed(r.phone.call("session.prompt", { session_id: id, text: "x" }))).toContain("Bypass");
+    expect(await failed(r.phone.call("session.prompt", { session_id: id, text: "x" }))).toBe("chat_bypass");
     await open;
     expect([r.started.length, r.sent.length]).toEqual([1, 0]);
   });

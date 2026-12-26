@@ -24,6 +24,8 @@ export const LAST_PROJECT = "silence.remote.project";
 export interface ChatDraft {
   text: string;
   sent?: { id: string; at: number };
+  /** Pictures that stood beside it: they are not kept, and the user has to know. */
+  images?: number;
 }
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -60,10 +62,31 @@ export const dropDraft = (store: Store, project: string): void => store.removeIt
 export function loadChatDraft(store: Store): ChatDraft {
   const d = read(store, "chat") as Partial<ChatDraft> | null;
   if (typeof d?.text !== "string") return { text: "" };
-  return { text: d.text, ...(typeof d.sent?.id === "string" && typeof d.sent.at === "number" ? { sent: { id: d.sent.id, at: d.sent.at } } : {}) };
+  return { text: d.text, ...(typeof d.images === "number" && d.images > 0 ? { images: d.images } : {}), ...(typeof d.sent?.id === "string" && typeof d.sent.at === "number" ? { sent: { id: d.sent.id, at: d.sent.at } } : {}) };
 }
-export const saveChatDraft = (store: Store, d: ChatDraft): void => (d.text || d.sent ? write(store, "chat", d) : dropChatDraft(store));
+export const saveChatDraft = (store: Store, d: ChatDraft): void => (d.text || d.sent || d.images ? write(store, "chat", d) : dropChatDraft(store));
 export const dropChatDraft = (store: Store): void => store.removeItem(`${PREFIX}chat`);
+
+/**
+ * What stands in the box of one chat (T-327.6). `sent`: a message whose answer never came, sent again only when the user says so.
+ * Of pictures only the number is kept.
+ */
+export interface SayDraft {
+  text: string;
+  images?: number;
+  sent?: { id: string; text: string; images: number };
+}
+export function loadSay(store: Store, chat: string): SayDraft {
+  const d = read(store, `say.${chat}`) as Partial<SayDraft> | null;
+  if (typeof d?.text !== "string") return { text: "" };
+  const { sent } = d;
+  return {
+    text: d.text,
+    ...(typeof d.images === "number" && d.images > 0 ? { images: d.images } : {}),
+    ...(typeof sent?.id === "string" && typeof sent.text === "string" ? { sent: { id: sent.id, text: sent.text, images: Number(sent.images) || 0 } } : {}),
+  };
+}
+export const saveSay = (store: Store, chat: string, d: SayDraft): void => (d.text || d.images || d.sent ? write(store, `say.${chat}`, d) : store.removeItem(`${PREFIX}say.${chat}`));
 
 /** The answer to one question: the next one of the same job begins empty. `asked`: when the job paused. */
 export function loadAnswer(store: Store, job: string, asked: string): string {

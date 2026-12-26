@@ -8,7 +8,7 @@ import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
 import { shownPath, visibleDiff } from "./components/DiffCard";
 import { DiffPane } from "./components/DiffPane";
-import { restorePlan, type LiveMark, type PendingSnapshot } from "./pendingRestore";
+import { restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, readRoot } from "./chatFolder";
 import { languageFor } from "./syntax";
 import { fitPaneWidth, historySqueezed, historyWidth, loadPaneWidth } from "./paneLayout";
@@ -39,6 +39,7 @@ import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { CLIS, Composer } from "./components/Composer";
 import { QuotaBar } from "./components/QuotaBar";
+import { WaitingMessages } from "./components/WaitingMessages";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
@@ -54,7 +55,7 @@ import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, setRetry, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
-import type { PermAnswer } from "./types";
+import type { PermAnswer, WaitingMessage } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
 import { JobsPage } from "./components/jobs/JobsPage";
@@ -483,6 +484,8 @@ export function App() {
     setCoreOn(running);
     setCoreDown(running ? null : { restarting: Boolean(s?.restarting), ...(typeof s?.code === "number" ? { code: s.code } : {}) });
   };
+  /** What the phone sent and has not gone out yet, by session (T-327.6). */
+  const [waiting, setWaiting] = useState<Record<string, WaitingMessage[]>>({});
   /** Worktree of each core session that runs in one (roadmap 1.11), from `session.create`. */
   const [worktrees, setWorktrees] = useState<Record<string, WorktreeView>>({});
   /** Folder each chat works in, by session (T-082); `""` = the opened folder, missing = not asked yet. */
@@ -1094,7 +1097,7 @@ export function App() {
           for (const sid of Object.keys(runsRef.current)) handle({ session_id: sid, event: { type: "error", message: t("core.turnLost") } });
           setPerms({});
           setQuestions({});
-        }
+        } else void resync(false); // what the phone had waiting is held now
         return;
       }
       // PRs the chats opened (T-101): main forwards `pr.changed` and its own `pr.list` on each core start.
@@ -1114,6 +1117,10 @@ export function App() {
       }
       if (ev.type === "chat_opened") {
         if (p.session_id) addOpened(p.session_id, ev);
+        return;
+      }
+      if (ev.type === "waiting") {
+        if (p.session_id) setWaiting((all) => ({ ...all, [p.session_id!]: ev.messages }));
         return;
       }
       // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
@@ -1264,7 +1271,7 @@ export function App() {
       } else if (ev.type === "user_prompt") {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();
-        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.text });
+        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.request ? "" : ev.text, images: [] }); // one with a request stays with the phone, or waits, when it fails
         const note = ev.images ? `\n\n${t("remote.promptImages", { n: ev.images })}` : "";
         setLines((xs) => [...xs, { kind: "user", text: ev.text + note, at }]);
         setPlanFor(sid, null);
@@ -1443,6 +1450,7 @@ export function App() {
       marks.add(seen);
       try {
         const snap = (await window.silence.rpc("session.pending")) as PendingSnapshot & { opened?: Array<{ session_id: string } & OpenedChat> };
+        setWaiting((now) => restoreWaiting(snap, seen, now));
         if (withRuns) for (const o of snap.opened ?? []) addOpened(o.session_id, o);
         const plan = restorePlan(snap, seen, {
           known: (sid) => sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid),
@@ -2384,7 +2392,8 @@ export function App() {
       const stillHere = sid === sessionIdRef.current;
       linesFor(sid, (xs) => [...xs, { kind: "error", message }]);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${message}`]);
-      endRunFor(sid);
+      // A message of the phone was a moment earlier: its turn runs, and its `done` ends the run.
+      if (!/already running/i.test(message)) endRunFor(sid);
       // Chỉ trả prompt/ảnh về composer khi user còn ở thread đã gửi (không đổ sang chat khác).
       if (stillHere) {
         setPrompt((p) => (p.trim() ? p : text));
@@ -2879,6 +2888,14 @@ export function App() {
             onMerge={() => void mergeWorktreeHere()}
             onKeep={() => setWtKept((all) => ({ ...all, [sessionId]: wtStatus.files.map((f) => f.path).join("|") }))}
             onDiscard={() => void discardWorktreeHere()}
+          />
+        ) : null}
+        {activeThreadId && waiting[sessionId]?.length ? (
+          <WaitingMessages
+            messages={waiting[sessionId]!}
+            running={busyHere}
+            onSend={(id) => window.silence.rpc("session.waiting_send", { session_id: sessionId, id })}
+            onRemove={(id) => window.silence.rpc("session.waiting_remove", { session_id: sessionId, id })}
           />
         ) : null}
         {coreDown ? (

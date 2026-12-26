@@ -4,6 +4,7 @@
 // (seq ≤ the answer's) changes nothing, a newer one wins over the answer.
 
 import type { SessionMode } from "./modes";
+import type { WaitingMessage } from "./types";
 
 /** `session.pending` answer (core `SessionManager.pending`). */
 export interface PendingSnapshot {
@@ -14,6 +15,16 @@ export interface PendingSnapshot {
   cards: Array<{ session_id: string; event: { type: string; request_id: string } }>;
   /** Plans shown and not yet answered (T-214); missing from an older core. */
   plans?: Array<{ session_id: string; markdown: string }>;
+  /** What the phone sent and has not gone out (T-327.6), also in chats that are not open in the core. */
+  waiting?: Array<{ session_id: string; messages: WaitingMessage[] }>;
+}
+
+/** The waiting messages of every chat: the answer's, but `now` for a chat that sent newer ones while the call was out. */
+export function restoreWaiting(snap: Pick<PendingSnapshot, "seq" | "waiting">, live: LiveMark[], now: Record<string, WaitingMessage[]>): Record<string, WaitingMessage[]> {
+  const newer = new Set(live.flatMap((m) => (m.type === "waiting" && m.seq > snap.seq ? [m.session_id] : [])));
+  const out = Object.fromEntries((snap.waiting ?? []).map((w) => [w.session_id, w.messages]));
+  for (const id of newer) out[id] = now[id] ?? [];
+  return out;
 }
 
 /** A live event seen while the call was out: what matters to tell whether it is newer than the answer. */

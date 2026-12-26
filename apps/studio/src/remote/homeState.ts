@@ -9,7 +9,7 @@ import type { PhoneJobSummary } from "./jobTypes";
 export type ChatNow = "needs_you" | "running" | "queued" | "idle";
 export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed" };
 export type States = {
-  chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded }>;
+  chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number }>;
   cards: Array<{ session_id: string; event: ({ type: "question" } & QuestionReq) | ({ type: "permission" } & PermissionReq) }>;
 };
 
@@ -27,6 +27,8 @@ export type Row = {
   at: number;
   prs: NonNullable<ChatItem["prs"]>;
   chat?: ChatItem;
+  /** Messages from here that did not go out: the user should decide. */
+  unsent?: number;
 };
 
 /** When the user last looked at each chat or job on this phone; `since`: the first time the app was open, so that old ones are not all new. */
@@ -69,9 +71,11 @@ function chatRow(c: ChatItem, live: States["chats"][number] | undefined, seen: S
   const ended = live?.ended ?? c.ended;
   const at = Date.parse(ended?.at ?? c.updated_at);
   const row = { key, kind: "chat" as const, id: c.session_id, title: chatName(c) ?? t("untitled"), at, prs: c.prs ?? [], chat: c };
+  const unsent = live ? live.unsent : c.unsent;
   if (state === "needs_you") return { ...row, dot: "wait", line: t("row.wait") };
   if (state === "running") return { ...row, dot: "run", line: t("row.run") };
   if (state === "queued") return { ...row, dot: "run", line: t("row.queued") };
+  if (unsent) return { ...row, dot: "wait", unsent, line: t(unsent === 1 ? "home.unsent1" : "home.unsent", { n: unsent }) };
   const fresh = ended !== undefined && isNew(seen, key, at);
   return { ...row, dot: fresh ? OVER[ended.outcome] : "none", line: [...(fresh ? [t(SAID[ended.outcome])] : []), ago(at, now)].join(" · ") };
 }
@@ -88,10 +92,13 @@ function jobRow(j: PhoneJobSummary, seen: Seen, now: number): Row {
 
 const RANK: Record<Dot, number> = { wait: 0, run: 1, new: 2, failed: 2, stopped: 2, none: 2 };
 
-/** Those that wait or run first, then the latest. Chats that are not open on the computer are apart: they cannot be used from here. */
+/** Is it in the list? One that is not open on the computer only while a message from here is stuck in it. */
+export const listed = (c: ChatItem): boolean => c.live || Boolean(c.unsent);
+
+/** Those that wait or run first, then the latest. Chats that are not open on the computer are apart. */
 export function homeRows(chats: ChatItem[], jobs: PhoneJobSummary[], states: States | null, seen: Seen, now: number): Row[] {
   const live = new Map(states?.chats.map((c) => [c.session_id, c]));
-  return [...chats.filter((c) => c.live).map((c) => chatRow(c, live.get(c.session_id), seen, now)), ...jobs.map((j) => jobRow(j, seen, now))].sort((a, b) => RANK[a.dot] - RANK[b.dot] || b.at - a.at);
+  return [...chats.filter(listed).map((c) => chatRow(c, live.get(c.session_id), seen, now)), ...jobs.map((j) => jobRow(j, seen, now))].sort((a, b) => RANK[a.dot] - RANK[b.dot] || b.at - a.at);
 }
 
 /** Something waits for the user. `plan`: a plan of a chat, which only Studio can take. */
@@ -99,6 +106,7 @@ export type Need =
   | { key: string; kind: "question"; row: Row; req: QuestionReq }
   | { key: string; kind: "permission"; row: Row; req: PermissionReq }
   | { key: string; kind: "plan"; row: Row }
+  | { key: string; kind: "unsent"; row: Row }
   | { key: string; kind: "job"; row: Row };
 
 export function homeNeeds(rows: Row[], states: States | null, gone: ReadonlySet<string>): Need[] {
@@ -112,9 +120,9 @@ export function homeNeeds(rows: Row[], states: States | null, gone: ReadonlySet<
     else out.push({ key: event.request_id, kind: "permission", row, req: event });
   }
   const carded = new Set(cards.map((c) => c.session_id));
-  for (const row of rows) if (row.dot === "wait" && !(row.kind === "chat" && carded.has(row.id))) out.push(row.kind === "job" ? { key: row.key, kind: "job", row } : { key: row.key, kind: "plan", row });
+  for (const row of rows) if (row.dot === "wait" && !(row.kind === "chat" && carded.has(row.id))) out.push({ key: row.key, kind: row.kind === "job" ? "job" : row.unsent ? "unsent" : "plan", row });
   return out;
 }
 
 /** Changes when a chat began, ended or was opened or closed: then the list with names and pull requests is read again. */
-export const statesMark = (s: States): string => s.chats.map((c) => `${c.session_id} ${c.state} ${c.ended?.at ?? ""}`).sort().join("\n");
+export const statesMark = (s: States): string => s.chats.map((c) => `${c.session_id} ${c.state} ${c.ended?.at ?? ""} ${c.unsent ?? ""}`).sort().join("\n");

@@ -33,6 +33,7 @@ import type { JobRecord, JobState } from "./jobs/types.js";
 import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
 import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
+import { stopAll } from "./stopAll.js";
 
 export const CORE_VERSION = "0.1.0";
 
@@ -123,6 +124,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     approvals: new RepoApprovals(dataDir),
     onClosed: (id) => terminals.stop(id),
     onWaiting: (still) => tellOfChat(still),
+    phoneMayWrite: () => phone.chats(),
     verifyApprovals: new VerifyApprovals(dataDir),
     prs,
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
@@ -192,11 +194,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return chatCall(ctx, async () => {
       await mayWrite();
       const x = await projectOf(p);
-      const { text: words, request_id } = params(p);
+      const { text: words, images, request_id } = params(p);
       if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
-      if (typeof words !== "string" || !words.trim()) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
+      if (typeof words !== "string" || (!words.trim() && !(Array.isArray(images) && images.length))) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
       if (!(await inCheckoutOf(x, x.folder))) throw new RpcFailure(ErrorCodes.InvalidRequest, "the folder of this project is not there any more", { code: "folder_gone" });
-      const { error, ...res } = await sessions.newFromPhone({ request_id, workspace: x.folder, text: words }, ctx, mayUseFolder);
+      const { error, ...res } = await sessions.newFromPhone({ request_id, workspace: x.folder, text: words, images }, ctx, mayUseFolder);
       remoteAudit("session.new", res.session_id);
       if (!error) return res;
       const { message, data } = phoneFailure(error);
@@ -213,11 +215,26 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       await mayWrite();
       // Only the text and images: the AI, reviewers and model stay as Studio set them.
       const q = params(p);
-      const res = await sessions.promptFromPhone({ session_id: q.session_id, text: q.text, ...(q.images !== undefined ? { images: q.images } : {}) }, ctx, mayUseFolder);
-      remoteAudit("session.prompt", q.session_id);
+      const res = await sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id }, ctx, mayUseFolder);
+      remoteAudit("session.prompt", q.session_id, res.waiting ? { waiting: true } : {});
       return res;
     });
   });
+  // Messages of the phone that wait for a turn to end (T-327.6). To send one that was held is writing; to take one away is like Stop.
+  server.register("session.waiting_send", (p, ctx) =>
+    chatCall(ctx, async () => {
+      if (ctx.origin !== "remote") return sessions.sendWaiting(p, ctx);
+      await mayWrite();
+      remoteAudit("session.waiting_send", params(p).session_id);
+      return sessions.sendWaiting(p, ctx, mayUseFolder);
+    }),
+  );
+  server.register("session.waiting_remove", (p, ctx) =>
+    chatCall(ctx, () => {
+      if (ctx.origin === "remote") remoteAudit("session.waiting_remove", params(p).session_id);
+      return sessions.removeWaiting(p);
+    }),
+  );
   server.register("session.abort", (p, ctx) => {
     if (ctx.origin === "remote") remoteAudit("session.abort", params(p).session_id);
     return sessions.abort(p);
@@ -250,6 +267,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       sessions.whenSettled(p, async () => {
         if (ctx.origin !== "remote") return sessions.history(p, ctx);
         const id = params(p).session_id;
+        await sessions.waiting.ready();
         if (sessions.isLive(id)) return phoneHistory(await sessions.history(p, ctx));
         await mayUseFolder(await sessions.closedFolder(id));
         return phoneHistory(await sessions.closedHistory(id));
@@ -257,7 +275,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     );
   });
   // Which chat needs the user, runs or is over, without attaching to each (T-327.1): the phone asks every few seconds.
-  server.register("session.states", (_p, ctx) => {
+  server.register("session.states", async (_p, ctx) => {
+    await sessions.waiting.ready();
     const res = sessions.states();
     return ctx.origin === "remote" ? phoneStates(res) : res;
   });
@@ -275,7 +294,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const { sessions: rows } = await sessions.list({ external: false }, phoneText);
     const now = new Map(sessions.states().chats.map((c) => [c.session_id, c.state] as const));
     const book = await prs.list();
-    return { sessions: (rows as Array<Record<string, unknown>>).map((row) => phoneChat(row, now.get(String(row.session_id)) ?? "idle", book)), external: [] };
+    return { sessions: (rows as Array<Record<string, unknown>>).map((row) => phoneChat(row, now.get(String(row.session_id)) ?? "idle", book, sessions.unsent(String(row.session_id)))), external: [] };
   });
   // The folder a chat works in (T-082); Studio only, not in REMOTE_ALLOW.
   server.register("session.folder", (p) => sessions.folder(p));
@@ -517,11 +536,17 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       return { ok: true, ...(await jobs.discard(jobId(p), params(p).leftovers_only === true)) };
     }),
   );
+  // Always allowed, like Stop: no switch and no project is asked (T-327.6).
+  server.register("core.stop_all", async (_p, ctx) => {
+    if (ctx.origin === "remote") remoteAudit("core.stop_all", "");
+    return stopAll(sessions, jobs);
+  });
   // Studio's tray Quit (T-007): main asks how many chats and away jobs would be stopped.
   server.register("session.running", () => ({ count: sessions.runningCount().count, jobs: jobs.active }));
   // Studio's page reloaded (T-213): the turns still running and the cards still waiting. Studio only.
-  server.register("session.pending", (_p, ctx) => {
+  server.register("session.pending", async (_p, ctx) => {
     localOnly(ctx);
+    await sessions.waiting.ready();
     return sessions.pending(ctx);
   });
   // Full-text search of every chat's messages (T-180); reads `chat.jsonl` only, cached per file.
@@ -632,7 +657,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.tailscale ? { tailscale: opts.tailscale } : {}),
     onClient: (transport) => server.attach(transport, { origin: "remote", allow: REMOTE_ALLOW, onClose: (ctx) => sessions.detach(ctx) }),
     // One phone (T-327.8): the notices of the one before end with its key.
-    onPhoneGone: () => push.forget().catch((e: Error) => console.error(`[core] push: ${e.message}`)),
+    onPhoneGone: async () => {
+      await sessions.phoneIsOut();
+      await push.forget().catch((e: Error) => console.error(`[core] push: ${e.message}`));
+    },
     onPaired: () => remoteAudit("pair", ""),
     onChange: () => void tellRemote(),
   });
@@ -669,6 +697,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("remote.set", async (p, ctx) => {
     localOnly(ctx);
     const q = params(p);
+    if (q.enabled === false) await sessions.phoneIsOut();
     await remote.set({
       ...(typeof q.enabled === "boolean" ? { enabled: q.enabled } : {}),
       ...(typeof q.pairing === "boolean" ? { pairing: q.pairing } : {}),
