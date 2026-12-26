@@ -254,6 +254,13 @@ describe("CodexBackend approvals go through decide", () => {
     expect(events.filter((e) => e.type === "tool.end")).toHaveLength(1);
   });
 
+  it("a core tool call of an agent that Codex started says so (T-348)", async () => {
+    const tool: CoreTool = { name: "update_steps", description: "d", params: {}, run: async () => ({ text: "ok" }) };
+    const { srv, seen } = await open({ coreTools: [tool] });
+    for (const threadId of ["th1", "th-child"]) await srv.request("item/tool/call", { callId: threadId, threadId, tool: "update_steps", arguments: {} });
+    expect(seen.map((c) => c.parentCallId)).toEqual([undefined, "th-child"]);
+  });
+
   it("a core tool's images reach the model as inputImage data URLs; events keep the text only (T-152.4)", async () => {
     const tool: CoreTool = { name: "browser_screenshot", description: "s", params: {}, run: async () => ({ text: "Screenshot", images: [{ mimeType: "image/jpeg", data: "SU1H" }] }) };
     const { srv, events } = await open({ coreTools: [tool] }, async () => ({ action: "allow" }));

@@ -3,6 +3,7 @@
 import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import { phoneText } from "../jobs/phone.js";
 import type { PrInfo } from "../github/prs.js";
+import { STEPS_TOOL } from "../steps/steps.js";
 import type { ChatRecord } from "../store/chatLog.js";
 import { REPO_CONFIG_REVIEW, type ClientEvent, type SessionManager } from "./manager.js";
 
@@ -124,12 +125,17 @@ export function maskableLength(text: string): number {
 export class PhoneStream {
   private text = "";
   private thinking = false;
+  /** Text went by since the last event that ends it; `gap`: the AI changed its list of steps after it, which the phone does not see (T-348). */
+  private said = false;
+  private gap = false;
 
   /** What goes to the phone for `ev`, in order. Not `wanted` (no phone there): nothing is masked, only the place kept. */
   push(ev: ClientEvent, wanted = true): PhoneEvent[] {
     if (ev.type === "token") {
       this.thinking = false;
-      this.text += ev.text;
+      this.text += this.gap ? `\n\n${ev.text}` : ev.text;
+      this.said = true;
+      this.gap = false;
       return ev.text.includes("\n") ? this.take(maskableLength(this.text), wanted) : [];
     }
     if (ev.type === "thinking") {
@@ -138,9 +144,14 @@ export class PhoneStream {
       this.thinking = true;
       return first && wanted ? [{ type: "thinking", text: "" }] : [];
     }
+    if (ev.type === "steps" || (ev.type === "tool_end" && ev.name === STEPS_TOOL)) {
+      this.thinking = false;
+      this.gap = this.said;
+      return this.end(wanted);
+    }
     const out: PhoneEvent[] = [];
     if (ENDS_TEXT.has(ev.type)) {
-      this.thinking = false;
+      this.thinking = this.said = this.gap = false;
       out.push(...this.end(wanted));
     }
     const one = wanted ? phoneEvent(ev) : null;

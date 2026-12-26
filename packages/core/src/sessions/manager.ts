@@ -33,6 +33,7 @@ import { unwrapShell } from "../risk/unwrap.js";
 import { phoneApproval, type PhoneApproval } from "../permissions/approval.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
+import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
 import { toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
@@ -43,7 +44,7 @@ import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
-import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
+import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 import { catalog, FALLBACK_MODELS, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
 import { playwrightEngine } from "../browser/playwright.js";
@@ -74,6 +75,8 @@ export type ClientEvent =
   /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). `phone`: what the phone shows of it and may do (T-327.4). */
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval }
   | { type: "plan"; markdown: string }
+  /** The steps the AI works through (T-348), always the whole list; `current` = index of the one it is on, `steps.length` = all done. */
+  | { type: "steps"; steps: string[]; current: number }
   /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
@@ -416,6 +419,8 @@ interface Session {
   planSubmitted: boolean;
   /** The last plan shown and not yet answered: Studio's page asks for it again after a reload (T-214). */
   plan?: string;
+  /** The steps the AI said it works through in this turn (T-348). */
+  steps?: StepList;
   /** Last assistant answer of this turn: the plan of a Plan turn when the backend has no plan tool. */
   lastAnswer: string;
   /** Claude's own plan file written in Plan (`~/.claude/plans/*.md`): the plan when `ExitPlanMode` comes empty (T-115). */
@@ -900,8 +905,8 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s.cwd, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.runDelegate(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
-        systemAppend: DELEGATE_HINT,
+        coreTools: [delegateTool((args) => this.runDelegate(s, args)), stepsTool((args) => this.updateSteps(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
+        systemAppend: CHAT_SYSTEM,
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
       },
@@ -1849,6 +1854,7 @@ export class SessionManager {
     s.checksFailed = false;
     s.planSubmitted = false;
     s.lastAnswer = "";
+    s.steps = undefined;
     s.splitPending = false;
     s.splitDenies = 0;
     s.splitInterrupted = false;
@@ -3050,6 +3056,7 @@ export class SessionManager {
       await this.record(s, call, v, level, "deny", "user", { stopped: true });
       return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     }
+    if (call.kind === "agent" && call.name === STEPS_TOOL && call.parentCallId) return deny(STEPS_MAIN_ONLY, "policy");
     // 1. A deny rule wins over everything, Bypass included.
     if (rule?.behavior === "deny") {
       this.fileBlocked(s, call, `denied by your rule ${rule.text}`, "rule");
@@ -3312,7 +3319,17 @@ export class SessionManager {
     return checked(answer === "allow_always" && !always ? "allow_once" : answer);
   }
 
-  // ---- delegate (ADR 0007, T-103.1) ---------------------------------------------------------
+  // ---- core tools: list of steps (T-348), browser, delegate (ADR 0007, T-103.1) --------------
+
+  /** `update_steps` (T-348): the new list goes to the clients. A call that lands after the turn would redraw a finished one. */
+  private updateSteps(s: Session, args: Record<string, unknown>): StepList | string {
+    if (!s.running || s.aborted) return "The turn is over: nothing is shown.";
+    const next = nextSteps(args, s.steps);
+    if (typeof next === "string") return next;
+    s.steps = next;
+    this.emit(s, { type: "steps", ...next });
+    return next;
+  }
 
   /** The browser tools of chat `s` (T-152.2): its page outlives CLI switches and rewinds. */
   private browserTools(s: Session): CoreTool[] {
@@ -4030,6 +4047,7 @@ export class SessionManager {
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
     if (s.compacting && !this.compactEvent(s, ev)) return;
     if (ev.type === "context") return this.noteContext(s, ev);
+    if (this.isStepsCall(s, ev)) return;
     // The phone's rest of a message goes before the message is in the history, or it would show twice.
     if ((ev.type === "message" && ev.role === "assistant") || ev.type === "turn.end") this.endPhoneText(s);
     this.toChat(s, ev);
@@ -4040,6 +4058,18 @@ export class SessionManager {
     if (ev.type === "history.broken") s.historyBroken = true;
     if (ev.type === "history.repaired") this.track(this.o.audit.append({ session: s.id, kind: "history_repaired", detail: { cli: s.backend, emptyText: ev.emptyText, images: ev.images } }));
     if (ev.type === "usage") this.auditUsage(s, ev);
+  }
+
+  /** The start or end of an `update_steps` call: the list itself is shown (`updateSteps`), so the call is no step of the work and in no history. A failed one is told: it shows no list, and the text before and after it must not run together. */
+  private isStepsCall(s: Session, ev: BackendEvent): boolean {
+    if (ev.type === "tool.start" && ev.name === STEPS_TOOL) s.toolNames.set(ev.callId, ev.name);
+    else if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== STEPS_TOOL) return false;
+    else {
+      s.toolNames.delete(ev.callId);
+      s.toolSummaries.delete(ev.callId);
+      if (!ev.ok) this.emit(s, { type: "tool_end", call_id: ev.callId, name: STEPS_TOOL, ok: false, output: ev.output });
+    }
+    return true;
   }
 
   /** Turn a backend event belongs to: the open one, else (a message that comes between turns) the last an AI got. */

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.44";
+export const PROTOCOL_VERSION = "0.1.46";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -297,6 +297,11 @@ export type SessionEvent =
    */
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
+  /**
+   * 0.1.46 (T-348): the steps the AI says it works through in this turn, always the whole list; each one replaces the last.
+   * `current`: index of the step it is on, the ones before it are done; `steps.length` = all done. The phone does not get it.
+   */
+  | { type: "steps"; steps: string[]; current: number }
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */

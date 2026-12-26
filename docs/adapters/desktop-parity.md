@@ -43,7 +43,7 @@ Lập 2026-11-28 (T-038) từ những gì desktop app có lúc đó. Cột:
 
 | Tính năng desktop app | Bản 5ilence | Hiện trạng | Ưu tiên | Việc |
 | --- | --- | --- | --- | --- |
-| Danh sách task ghim dưới tin nhắn | Task list trong chat (từ `TodoWrite`) | có | — | — |
+| Danh sách task ghim dưới tin nhắn | Danh sách bước ở cuối lượt, chung cho mọi AI (công cụ lõi `update_steps`; danh sách riêng của từng CLI không đọc) | có | — | T-348 |
 | Câu hỏi cuối thành nút bấm | `systemPrompt.append` quy ước dòng hỏi + nút trong chat | chưa | Next | đề xuất |
 | Quota, usage | Sự kiện `quota`/`usage`, trang Số liệu | một phần: chưa có cảnh báo theo bước | Later | T-013 |
 

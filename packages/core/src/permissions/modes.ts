@@ -6,6 +6,7 @@
 import { CORE_TOOL_SERVER, type ToolCall } from "../backends/types.js";
 import type { Verdict } from "../risk/classify.js";
 import { policy, TIER_ORDER } from "../risk/policy.js";
+import { STEPS_TOOL } from "../steps/steps.js";
 
 export type PermMode = "auto" | "manual" | "accept_edits" | "bypass";
 export const PERM_MODES: PermMode[] = ["auto", "manual", "accept_edits", "bypass"];
@@ -68,9 +69,9 @@ export function askModeAllows(call: ToolCall, v: Verdict): boolean {
     case "question":
       return true;
     case "agent":
-      // The core's own tools: only `delegate` (its child is read-only). The browser runs the user's
-      // app, so it is not "reading" (T-152.1). The CLI's own sub-agents (Claude `Task`) stay allowed.
-      return !call.raw.tool.startsWith(`mcp__${CORE_TOOL_SERVER}__`) || call.name === "delegate";
+      // The core's own tools: only `delegate` (its child is read-only) and the list of steps, which is only shown (T-348).
+      // The browser runs the user's app, so it is not "reading" (T-152.1). The CLI's own sub-agents (Claude `Task`) stay allowed.
+      return !call.raw.tool.startsWith(`mcp__${CORE_TOOL_SERVER}__`) || call.name === "delegate" || call.name === STEPS_TOOL;
     case "shell":
       return v.codes.length > 0 && v.codes.every((c) => policy().read_only_shell.includes(c));
     default:

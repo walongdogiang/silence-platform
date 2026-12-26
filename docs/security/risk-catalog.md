@@ -89,7 +89,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `READ_CMD` | `ls`, `dir`, `Get-ChildItem`, `cat`, `type`, `Get-Content`, `rg`, `grep`, `find`, `Select-String`, `Select-Object`, `Measure-Object`, `head`, `tail`, `wc`, `echo`, `Test-Path`, `cd`/`Set-Location` trong workspace |
 | `VERSION` | `python --version`, `node -v`, `cargo --version` |
 | `GIT_READ` | `git status/diff/log/show/blame/rev-parse/ls-files/branch`, `git remote` chỉ xem (`-v`, `show`, `get-url`), kể cả với `-c` vô hại (`color.ui=always`, `core.pager=cat`) |
-| `INTERNAL` | `submit_plan`, `suggest_mode`, `task` (tool của sub-agent vẫn bị xét riêng), `update_todos`; agy ghi kế hoạch và đọc mô tả công cụ lõi của chính chat đó (T-255, T-262, [permissions.md](permissions.md) → File riêng của agy) |
+| `INTERNAL` | `submit_plan`, `suggest_mode`, `task` (tool của sub-agent vẫn bị xét riêng), `update_todos`, `update_steps` (danh sách bước của lõi, T-348); agy ghi kế hoạch và đọc mô tả công cụ lõi của chính chat đó (T-255, T-262, [permissions.md](permissions.md) → File riêng của agy) |
 
 ## Việc vắng mặt (T-280.3)
 

@@ -5,6 +5,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { CoreTool } from "../backends/types.js";
+import { STEPS_HINT } from "../steps/steps.js";
 
 const run = promisify(execFile);
 
@@ -74,6 +75,9 @@ export const DELEGATE_HINT = [
   "Use it for a review only when the user asks for one. You stay the only one who edits files.",
   "Treat the reviewer's answer as suggestions: apply what is right and fits what the user decided, say what you skip and why, and never change code only because the reviewer said so.",
 ].join(" ");
+
+/** What 5ilence adds to the system prompt of a chat. */
+export const CHAT_SYSTEM = `${DELEGATE_HINT}\n\n${STEPS_HINT}`;
 
 /** System prompt of the child session. */
 export const CHILD_SYSTEM = [

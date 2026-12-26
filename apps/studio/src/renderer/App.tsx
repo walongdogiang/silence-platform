@@ -69,6 +69,7 @@ import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
 import { forkPick, needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { useRemote } from "./components/RemotePanel";
+import { putSteps } from "./steps";
 import { TitleBar } from "./components/TitleBar";
 import { askText } from "./remote";
 import {
@@ -1203,6 +1204,10 @@ export function App() {
           next.push({ kind: "narrate", ...step });
           return next;
         });
+      } else if (ev.type === "steps") {
+        const thoughtStart = tr.thoughtAt;
+        tr.thoughtAt = 0;
+        setLines((xs) => putSteps(thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs, ev));
       } else if (ev.type === "tool_end") {
         setLines((xs) => [...xs, { kind: "tool", name: ev.name, output: ev.output }]);
       } else if (ev.type === "file_blocked") {

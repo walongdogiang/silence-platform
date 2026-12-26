@@ -38,6 +38,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
         Checkpoint · 3 files                         ← chỉ thông tin, không còn nút Restore (T-103.14)
 [3] AI text
 [4] Footer: Copy · Fork Chat                         ← không hiện thời gian tin nhắn
+[5] Danh sách bước, rồi các thẻ báo của lượt          ← chỉ khi AI có gửi (status.md → Danh sách bước)
 ```
 
 - **User bubble có ảnh** (dán / kéo-thả / chọn file ở composer): ảnh nằm trên chữ, bấm để mở lightbox. Chi tiết: mục "Ảnh" và "Lightbox" trong `composer.md`.
@@ -45,7 +46,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 ## Câu trả lời AI (Markdown-first)
 
 - **Nguồn sự thật:** mọi `ChatLine` loại `token` trong lượt → `Turn.ai.text` (chuỗi gốc từ model). Mỗi dòng `token` là một đoạn (lúc stream, chữ nối vào dòng `token` cuối; dòng mới nghĩa là có tool, suy nghĩ, vòng kiểm hay review xen giữa), ghép bằng một dòng trống, bỏ đoạn chỉ có khoảng trắng (`replyText.ts::addReplyBlock`, T-126). Copy Markdown và tiêu đề chat ghép cùng cách.
-- **Quy ước format:** system prompt có sẵn của từng CLI (Claude Code, Codex, agy) đã bảo model viết Markdown; lõi chỉ nối thêm `DELEGATE_HINT` (`packages/core/src/delegate/delegate.ts`).
+- **Quy ước format:** system prompt có sẵn của từng CLI (Claude Code, Codex, agy) đã bảo model viết Markdown; lõi chỉ nối thêm `CHAT_SYSTEM` (`packages/core/src/delegate/delegate.ts`): lời dặn cho hai công cụ của lõi, `delegate` và `update_steps`.
 - **Hiển thị:** `components/MarkdownMessage.tsx` (`react-markdown` + `remark-gfm`: đậm/nghiêng, danh sách, bảng, task list, code fence). Streaming: fence chưa đóng vẫn ra khối code.
 - **An toàn:** không `rehype-raw` (HTML thô hiện như chữ, không thành phần tử); `javascript:`/`data:`/`file:` không thành link; **ảnh từ xa bị chặn** (URL ảnh là kênh rò rỉ dữ liệu khi model bị prompt-injection); link `http(s)` mở trình duyệt ngoài qua `window.silence.openExternal` (main kiểm lại scheme, từ chối URL kèm user:pass). Main chặn `will-navigate`/`window.open`, link không bao giờ thay giao diện app (`src/main/safeUrl.ts`).
 - **Ảnh trong workspace:** `![alt](out/cat.png)` với đường dẫn tương đối (không `..`, không ổ đĩa) → đọc qua lõi `fs.read_image` (`packages/core/src/fs/workspaceFs.ts::readImage`: chỉ trong workspace, ≤ 5 MB, png/jpg/gif/webp/svg) và hiện tại chỗ (tối đa 480×320); lỗi → `[không mở được ảnh …]`. Link `[x](path)` tương đối thành chip mở file như `` `path` ``.

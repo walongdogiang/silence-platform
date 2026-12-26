@@ -69,9 +69,11 @@ import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from ".
 import type { CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
+import { StepsCard } from "./StepsCard";
 import { VerifyCard, type VerifyLine } from "./VerifyCard";
 import { ReviewCard } from "./ReviewCard";
 import type { ReviewLine } from "../reviewView";
+import type { StepsLine } from "../steps";
 import { DiffCard } from "./DiffCard";
 import { BlockedFileCard } from "./BlockedFileCard";
 import { addBlocked, type BlockedFile } from "../blockedFiles";
@@ -123,6 +125,8 @@ type Turn = {
   traces: ChatLine[];
   ai?: { text: string; at?: number };
   errors: Extract<ChatLine, { kind: "error" }>[];
+  /** The AI's own list of steps (T-348). */
+  steps?: StepsLine;
   /** Check rounds after the turn (roadmap 1.8), oldest first. */
   verify?: VerifyLine[];
   /** Automatic reviews of the turn (T-103.8), one line per review. */
@@ -197,6 +201,8 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
       t.stepDone = false;
     } else if (l.kind === "checkpoint") {
       ensure(i).checkpoint = { id: l.id, at: l.at, label: l.label, files: l.files };
+    } else if (l.kind === "steps") {
+      ensure(i).steps = l;
     } else if (l.kind === "verify") {
       const t = ensure(i);
       t.verify = [...(t.verify ?? []), l];
@@ -1171,6 +1177,7 @@ export function ChatPane(props: {
                   />
                 </div>
               ) : null}
+              {turn.steps ? <StepsCard line={turn.steps} phase={turn.live ? runPhase(props.run ?? null, Boolean(props.perm || props.question)) : null} /> : null}
               {turn.blocked?.map((b) => (
                 <BlockedFileCard key={b.path} file={b} roots={[props.workspace, props.worktreePath]} />
               ))}
