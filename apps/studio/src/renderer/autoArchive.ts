@@ -16,6 +16,7 @@ const LOOK_MS = 2_000;
  * itself counts only with a draft in it, which App knows.
  */
 export function inUse(): boolean {
+  if (Date.now() < pickingUntil) return true;
   if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return true;
   const el = document.hasFocus() ? document.activeElement : null;
   return Boolean(el?.matches("input, textarea, [contenteditable='true']") && !el.closest(".composer"));
@@ -23,6 +24,15 @@ export function inUse(): boolean {
 
 /** A chat's name is being typed: it would go with the row or the tab. */
 export const renaming = (): boolean => Boolean(document.activeElement?.closest(".chat-tab-rename, .history-rename"));
+
+/** Windows' own file picker is no part of the page: from its click until the files were read (some time after `change`). */
+let pickingUntil = 0;
+const READ_MS = 3_000;
+function onPick(e: Event): void {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== "file") return;
+  pickingUntil = e.type === "click" ? Infinity : Date.now() + (e.type === "change" ? READ_MS : 0);
+}
 
 type AutoThread = Pick<ChatThread, "id" | "sessionId" | "archived" | "pinned" | "autoArchive">;
 
@@ -132,6 +142,11 @@ export function useAutoArchive(o: AutoArchiveView & Omit<AutoArchiveDeps, "view"
     }),
   );
   useEffect(() => void archiver.look());
+  useEffect(() => {
+    const types = ["click", "change", "cancel"];
+    for (const x of types) document.addEventListener(x, onPick, true);
+    return () => types.forEach((x) => document.removeEventListener(x, onPick, true));
+  }, []);
   // What `inUse` and `renaming` see can end without a render here.
   useEffect(() => {
     const id = window.setInterval(() => void archiver.look(), LOOK_MS);

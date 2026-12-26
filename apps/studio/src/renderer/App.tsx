@@ -2206,8 +2206,8 @@ export function App() {
       if (openTabIds.includes(id)) closeTab(id);
       patchThread(id, { archived: true, pinned: false });
       // Như xoá: lưu trữ chat đang mở mà không còn tab nào thì mở chat mới, không rơi về màn hình chào.
-      // The notice of Auto-archive comes after it: the new chat would take the front from one opened with the notice.
-      const settled = wasActive && !otherTab ? newChat() : Promise.resolve();
+      // The notice of Auto-archive comes after it, on the screen that stays.
+      const settled = wasActive && !otherTab ? newChat(told) : Promise.resolve();
       if (told) void settled.catch(logRpcError).then(() => setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]));
     } else {
       patchThread(id, { archived: false });
@@ -2227,7 +2227,8 @@ export function App() {
     });
   }
 
-  async function newChat() {
+  /** `quiet`: nobody asked for it (Auto-archive took the last tab away): a chat opened meanwhile keeps the front and its draft. */
+  async function newChat(quiet = false) {
     if (!workspace) return;
     setPage(null);
     // Đang ở chat trống thì dùng lại, không đẻ thêm chat rỗng.
@@ -2237,6 +2238,10 @@ export function App() {
       return;
     }
     const liveId = await createLiveSession(workspace);
+    if (quiet && (activeThreadRef.current || workspaceRef.current !== workspace)) {
+      void window.silence.rpc("session.delete", { session_ids: [liveId] }).catch(() => undefined);
+      return;
+    }
     beginThread(workspace, liveId);
   }
 

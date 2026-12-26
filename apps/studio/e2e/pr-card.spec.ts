@@ -224,6 +224,23 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await expect(group).toHaveCount(0);
     await name.press("Escape");
     await expect(group).toHaveText(/Archived \(1\)/);
+
+    // Opened again at once, before the blank chat that takes its place is ready: it keeps the front, and what is typed in it.
+    await group.click();
+    await row.locator(".history-open").click();
+    await box.fill("typed at once");
+    await win.waitForTimeout(4000);
+    await expect(box).toHaveValue("typed at once");
+    await expect(rows(win)).toHaveCount(2);
+    // The file picker of Windows is outside the page.
+    await show(app, [pr(7, id, { state: "merged" }), pr(8, id, { state: "closed" }), pr(9, id, { state: "merged" })]);
+    const [picker] = await Promise.all([win.waitForEvent("filechooser"), win.locator("input[type=file]").first().evaluate((el: HTMLInputElement) => el.click())]);
+    await box.fill("");
+    await win.waitForTimeout(3000);
+    await expect(rows(win)).toHaveCount(3);
+    await picker.setFiles([]);
+    await win.locator("input[type=file]").first().dispatchEvent("cancel");
+    await expect(history.getByRole("button", { name: /^Archived/ })).toBeVisible();
   } finally {
     await app.close().catch(() => {});
   }
