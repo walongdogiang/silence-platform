@@ -2758,12 +2758,24 @@ button.ctx-row:hover { color: var(--text-primary); }
   opacity: 0;
 }
 /* The open chat's PRs (T-351.1), above New chat. At most half the column: the chat list keeps the rest. */
-.chat-changes { flex: none; max-height: 50%; min-width: 0; overflow-y: auto; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
-.chat-changes::-webkit-scrollbar { width: 8px; }
-.chat-changes::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9999px; background: var(--scroll-thumb-idle); background-clip: padding-box; }
-.chat-changes > .history-group { padding-top: 2px; }
-.chat-changes ul { margin: 0; padding: 0; list-style: none; }
-.chat-changes-count { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
+.chat-overview { flex: none; max-height: 50%; min-width: 0; overflow-y: auto; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+.chat-overview::-webkit-scrollbar { width: 8px; }
+.chat-overview::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9999px; background: var(--scroll-thumb-idle); background-clip: padding-box; }
+.chat-overview > :first-child > .history-group { padding-top: 2px; }
+.chat-overview ul { margin: 0; padding: 0; list-style: none; }
+.overview-brief { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 8px; white-space: nowrap; font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
+.overview-brief > span:not(.chat-pr-dot), .overview-name, .overview-dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 8px; font-size: var(--font-size-base); color: var(--text-secondary); }
+.overview-row > svg, .overview-row > img { flex: none; width: 14px; height: 14px; }
+.overview-row > .chat-pr-dot { flex: none; margin: 0 4px 0 3px; }
+/* The name gives way last: a long folder is cut to nothing before it. */
+.overview-name { flex: 0 1 auto; }
+.overview-dim { flex: 0 1000 auto; margin-left: auto; font-size: var(--font-size-xs); color: var(--text-muted); }
+.overview-dim.keep { flex: none; }
+.overview-tag { flex: none; margin-left: auto; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 9999px; font-size: var(--font-size-xs); color: var(--text-muted); }
+.overview-file { border: 0; border-radius: var(--radius-sm); background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
+.overview-file .overview-name { color: var(--text-primary); }
+.overview-file:hover { background: var(--surface-hover); }
 .chat-pr { display: grid; grid-template-columns: 16px minmax(0, 1fr) 22px; column-gap: 6px; align-items: center; padding: 4px 4px 6px 8px; border-radius: var(--radius-md); }
 .chat-pr:hover, .chat-pr.menu-open { background: var(--surface-hover); }
 .chat-pr button { border: 0; background: transparent; padding: 0; font: inherit; text-align: left; cursor: pointer; }
@@ -2777,6 +2789,7 @@ button.ctx-row:hover { color: var(--text-primary); }
 .chat-pr-del { color: var(--error); }
 .chat-pr-note { overflow: hidden; text-overflow: ellipsis; }
 .chat-pr-dot { width: 7px; height: 7px; border-radius: 50%; justify-self: center; background: var(--success); }
+.chat-pr-dot.off { background: var(--text-muted); }
 .chat-pr-dot.fail { background: var(--error); }
 .chat-pr-dot.pending { background: var(--warning); animation: chat-pr-wait 1.6s ease-in-out infinite; }
 @keyframes chat-pr-wait { 50% { opacity: 0.35; } }

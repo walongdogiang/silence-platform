@@ -2,12 +2,13 @@
 // the CLI (Claude: resumed at the entry before the cut; Codex: `thread/revert`; others: a new
 // session); files come back from the core's per-turn git snapshots, whatever CLI or command changed them.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
+import { itemStart } from "../backends/codex/toolMap.js";
 import type { Backend, BackendHooks, SessionHandle, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
@@ -159,7 +160,7 @@ describe("turnFiles", () => {
     symlinkSync(root, link, "junction");
     expect(await takeSnapshot(link, "c1", 1)).not.toBeNull();
     writeFileSync(path.join(root, "edited.txt"), "v2\n");
-    expect(await turnFiles(link, "c1", 1, [path.join(link, "edited.txt")])).toMatchObject([{ path: "edited.txt", by: "tool" }]);
+    expect(await turnFiles(link, "c1", 1, [path.join(link, "edited.txt")])).toMatchObject({ files: [{ path: "edited.txt", by: "tool" }] });
   });
 });
 
@@ -322,6 +323,27 @@ describe("code rewind from the core's change record (T-103.11)", () => {
         ]),
       }),
     ]);
+  }, 300_000);
+
+  it("a Codex patch over several files counts every file as the AI's own, also where one is moved to (T-353)", async () => {
+    const t = run({ gitSnapshots: true });
+    const ws = repo();
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: ws, backend: "codex" });
+    await t.ready(0, "thread-1");
+    const add = (file: string) => ({ path: path.join(ws, file), kind: { type: "add" }, diff: "" });
+    await t.turn(session_id, 0, "one", (h) => {
+      const changes = [{ path: path.join(ws, "edited.txt"), kind: { type: "update", move_path: path.join(ws, "moved.txt") }, diff: "" }, add("made1.txt"), add("made2.txt")];
+      h.emit({ type: "tool.start", ...itemStart({ type: "fileChange", id: "p1", changes })! });
+      renameSync(path.join(ws, "edited.txt"), path.join(ws, "moved.txt"));
+      for (const f of ["made1.txt", "made2.txt"]) writeFileSync(path.join(ws, f), "new\n");
+      writeFileSync(path.join(ws, "shell.txt"), "by a command\n");
+    });
+    expect(await t.client.call("session.rewind_preview", { session_id, keep_user_turns: 0 })).toEqual({
+      restore: ["edited.txt"],
+      remove: ["made1.txt", "made2.txt", "moved.txt"],
+      conflict: [],
+      other: ["shell.txt"],
+    });
   }, 300_000);
 
   it("preview sorts the files; a hand edit after the AI is a conflict and is left alone", async () => {

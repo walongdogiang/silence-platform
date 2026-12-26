@@ -25,15 +25,21 @@ export type ChatBody =
   | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
-  /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. */
-  | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; backfilled?: boolean }
+  /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. `paths`: the files of an edit whose summary does not hold them all (T-353). */
+  | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; paths?: string[]; backfilled?: boolean }
   /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1). */
   | { type: "turn_end"; turn: number; stop: string; ref?: string; checks?: "failed"; backfilled?: boolean }
   /**
    * Files that changed during the turn (start vs end git snapshot, T-103.11). `by: tool` = the AI
    * wrote it with a write/edit tool this turn; `other` = shell command, another chat, or a hand edit.
+   * `root` = the repo top the paths count from (T-351.2; missing in older chats).
    */
-  | { type: "turn_files"; turn: number; files: TurnFile[]; backfilled?: boolean }
+  | { type: "turn_files"; turn: number; root?: string; files: TurnFile[]; backfilled?: boolean }
+  /**
+   * The AI was let to write a file where there was none (T-351.2; `path` absolute): what it made without git, ignored by
+   * git or outside the folder, which `turn_files` cannot tell. The write may still have failed: look whether it is there.
+   */
+  | { type: "new_file"; turn: number; path: string }
   /**
    * A rewind to before turn `to_turn`. `conversation` = records from that turn on were cut;
    * `code` = files were put back (`snap` = snapshot taken just before, `files` = paths written or
@@ -118,6 +124,8 @@ export interface TurnFile {
   added?: number;
   removed?: number;
   kind?: "symlink" | "mode";
+  /** Added, but from a commit of before the turn (a pull, another branch, put back): nobody made it here (T-351.2). */
+  pulled?: true;
 }
 
 export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;
@@ -258,7 +266,7 @@ export class ChatLog {
     const recs = await this.read(from);
     const cut = beforeTurn === undefined ? -1 : recs.findIndex((r) => r.type === "user" && r.turn >= beforeTurn);
     const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
-      ["user", "assistant", "tool", "turn_end", "turn_files", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
+      ["user", "assistant", "tool", "turn_end", "turn_files", "new_file", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
     );
     let last = 0;
     for (const r of keep) {
@@ -277,10 +285,16 @@ export class ChatLog {
   }
 }
 
+/** Files of an edit/write call: `path`, or `paths` of a Codex patch over several files. */
+export function toolPaths(args: Record<string, unknown>): string[] {
+  const all = typeof args.path === "string" ? [args.path] : Array.isArray(args.paths) ? args.paths : [];
+  return all.filter((p): p is string => typeof p === "string" && p !== "");
+}
+
 /** One-line summary of a tool call from its neutral name and arguments (`edit src/x.ts`). */
 export function toolSummary(name: string, args: Record<string, unknown> | undefined): string {
   const a = args ?? {};
-  const main = ["path", "command", "pattern", "url", "query", "description"].map((k) => a[k]).find((v): v is string => typeof v === "string" && v.trim() !== "");
+  const main = [toolPaths(a).join(", "), ...["command", "pattern", "url", "query", "description"].map((k) => a[k])].find((v): v is string => typeof v === "string" && v.trim() !== "");
   const line = (main ? `${name} ${main}` : name).replace(/\s+/g, " ").trim();
   return line.length > TOOL_SUMMARY_MAX ? `${line.slice(0, TOOL_SUMMARY_MAX - 1)}…` : line;
 }

@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Connector, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { cannotRead, CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agentsMd } from "./agentsMd.js";
@@ -49,6 +49,7 @@ const CHECKED_VERSION = "0.173.0";
 const NOT_FOUND_HINT = "Codex CLI not found: install it (`npm i -g @openai/codex`) and run `codex login`.";
 
 /** Output of a call refused by `hasReservedName`: Codex itself reports "user rejected", which the user never did. */
+const CONNECTOR_STATUS: Partial<Record<string, Connector["status"]>> = { starting: "connecting", ready: "connected", failed: "failed" };
 const RESERVED_NAME_REASON = "refused by 5ilence: this MCP server's name gives tool names reserved for 5ilence's own tools; rename the server in the Codex config";
 
 export function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
@@ -244,6 +245,8 @@ class CodexSession implements SessionHandle {
   private readonly reservedMcp = new Set<string>();
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
+  /** MCP servers Codex said it starts for this thread. */
+  private readonly servers = new Map<string, Connector["status"]>();
   /** Commands and file changes sent to `decide`, until the item completes. */
   private readonly decidedItems = new Set<string>();
   private readonly away: boolean;
@@ -562,6 +565,13 @@ class CodexSession implements SessionHandle {
         if (last?.totalTokens && window) this.emit({ type: "context", used: last.totalTokens, window, ...(last.inputTokens ? { input: last.inputTokens } : {}), model: this.model });
         return;
       }
+      case "mcpServer/startupStatus/updated": {
+        const name = p.name === "codex_apps" ? "ChatGPT apps" : str(p.name); // Codex's own server for them
+        const status = p.failureReason === "reauthenticationRequired" ? "needs_auth" : CONNECTOR_STATUS[str(p.status)];
+        if (status) this.servers.set(name, status);
+        else this.servers.delete(name);
+        return;
+      }
       case "account/rateLimits/updated":
         this.onRateLimits((p.rateLimits ?? {}) as Record<string, unknown>);
         return;
@@ -663,6 +673,10 @@ class CodexSession implements SessionHandle {
 
   exited(): { resume?: StartOptions["resume"] } | undefined {
     return this.processExited ? { resume: { backendSessionId: this.threadId, fork: false } } : undefined;
+  }
+
+  async connectors(): Promise<Connector[]> {
+    return [...this.servers].map(([name, status]) => ({ name, status }));
   }
 
   async send(msg: UserMessage): Promise<void> {

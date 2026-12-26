@@ -14,6 +14,8 @@
 //            "Fake reply: I may not edit that file." (or "Fake reply: edited." if it was allowed);
 //   "edit-files" → edits README.md, then creates `new-note.md` (T-219; both ask in Manual mode), then says
 //            "Fake reply: README.md edited, new-note.md not created." (what each call got);
+//   "make-files" → really writes a plan with its tool, then a page, a table, a picture and 12 code files as a command would
+//            (T-351.2), and reports four MCP servers from then on; says "Fake reply: files made.";
 //   "edit-blind" → edits `app/[id]/page.tsx` with text the file does not hold, so the card has no preview,
 //            like a Codex or agy edit (T-276);
 //   "chat-file" → reads and then writes this chat's own folder (`chat.jsonl`), then reads another chat's folder
@@ -27,7 +29,7 @@
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
-import { readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -42,6 +44,9 @@ const SESSION = "fake-session";
 let replay: string | null = null;
 /** "signed-out": the process (its input) that holds the old login. */
 let oldLogin: unknown = null;
+/** "make-files": the MCP servers it says it has from then on. */
+let servers: Msg[] = [];
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 /** "cli-crash" (not "crash": the core-exit e2e sends "after crash"): how long the approval card stays on screen before the fake CLI dies. */
 const CRASH_AFTER_MS = 3000;
 /**
@@ -249,6 +254,28 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       yield* say(`Fake reply: ${got.join(", ")}.`, `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
+    if (/\bmake-files\b/i.test(text)) {
+      const at = (name: string) => path.join(options.cwd ?? "", name);
+      const put = (name: string, data: string | Buffer) => {
+        mkdirSync(path.dirname(at(name)), { recursive: true });
+        writeFileSync(at(name), data);
+      };
+      const plan = "docs/a release plan whose name is too long for the column.md";
+      const { id, out } = await hook("Write", { file_path: at(plan), content: "# Plan\n" });
+      if (out.continue === false) return yield result("tool_use");
+      if (splitStop(out)) return yield* moveFirst(text, id, out, n);
+      yield toolResult(id, out.hookSpecificOutput?.permissionDecisionReason ?? "ok", denied(out));
+      if (!denied(out)) {
+        put(plan, "# Plan\n");
+        put("report.html", "<h1>Report</h1>\n");
+        put("data/prices.csv", "name,price\npen,2\n");
+        put("chart.png", Buffer.from(PIXEL, "base64"));
+        for (let i = 1; i <= 12; i++) put(`src/part${i}.ts`, "export {};\n");
+      }
+      servers = [{ name: "silence", status: "connected", source: "sdk" }, { name: "claude.ai Calendar with a name that is too long", status: "connected" }, { name: "docs", status: "connected" }, { name: "mail", status: "needs-auth" }, { name: "database", status: "failed" }];
+      yield* say("Fake reply: files made.", `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
     if (/\bedit-blind\b/i.test(text)) {
       const { id, out } = await hook("Edit", { file_path: path.join(options.cwd ?? "", "app", "[id]", "page.tsx"), old_string: "not in the file", new_string: "x" });
       if (out.continue === false) return yield result("tool_use");
@@ -325,6 +352,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     setPermissionMode: async () => {},
     setModel: async () => {},
     applyFlagSettings: async () => {},
+    mcpServerStatus: async () => servers,
     getContextUsage: async () => (compacted ? FAKE_COMPACTED : FAKE_CONTEXT),
     supportedModels: async () => [{ value: "fake", displayName: "Fake", description: "Scripted test model" }],
   }) as unknown as Query;

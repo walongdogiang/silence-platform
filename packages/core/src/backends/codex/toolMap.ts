@@ -61,9 +61,12 @@ export function commandCall(p: Record<string, unknown>, cwd: string): ToolCall {
   };
 }
 
+/** Every file a patch touches, also where one is moved to. */
+const changedFiles = (changes: CodexFileChange[]): string[] => changes.flatMap((c) => [c.path, ...(c.kind?.move_path ? [c.kind.move_path] : [])]);
+
 /** One call per file of a `fileChange` item (new file → write, else edit); each names all files of the patch (`alsoWrites`). */
 export function fileChangeCalls(itemId: string, changes: CodexFileChange[], cwd: string, grantRoot?: unknown): ToolCall[] {
-  const all = changes.flatMap((c) => [c.path, ...(c.kind?.move_path ? [c.kind.move_path] : [])]);
+  const all = changedFiles(changes);
   return changes.map((c, n) => {
     const add = c.kind?.type === "add";
     const del = c.kind?.type === "delete";
@@ -169,7 +172,7 @@ export function itemStart(item: Record<string, unknown>): { callId: string; name
       return { callId: id, name: "shell", args: { command: unwrapShell(oneQuotedScript(str(item.command))) } };
     case "fileChange": {
       const changes = (item.changes as CodexFileChange[] | undefined) ?? [];
-      return { callId: id, name: changes.some((c) => c.kind?.type !== "add") ? "edit" : "write", args: { paths: changes.map((c) => c.path) } };
+      return { callId: id, name: changes.some((c) => c.kind?.type !== "add") ? "edit" : "write", args: { paths: changedFiles(changes) } };
     }
     case "mcpToolCall":
       return { callId: id, name: mcpToolName(str(item.server), str(item.tool)), args: (item.arguments as Record<string, unknown>) ?? {} };
@@ -189,7 +192,7 @@ export function itemEnd(item: Record<string, unknown>): { callId: string; ok: bo
       return { callId: id, ok: status === "completed" && (item.exitCode === 0 || item.exitCode == null), output: str(item.aggregatedOutput).slice(0, 8000), untrusted: false };
     case "fileChange": {
       const changes = (item.changes as CodexFileChange[] | undefined) ?? [];
-      return { callId: id, ok: status === "completed", output: status, files: changes.map((c) => c.path), untrusted: false };
+      return { callId: id, ok: status === "completed", output: status, files: changedFiles(changes), untrusted: false };
     }
     case "mcpToolCall": {
       const err = item.error as { message?: string } | null | undefined;

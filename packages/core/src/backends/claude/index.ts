@@ -12,7 +12,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type ContextSnapshot, type Decision, type Effort, type HistoryItem, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
+import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type Connector, type ContextSnapshot, type Decision, type Effort, type HistoryItem, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
 import { toHistory } from "./history.js";
 import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
@@ -494,6 +494,11 @@ class ClaudeSession implements SessionHandle {
     return toContextSnapshot(await this.q.getContextUsage({ detail: "summary" }));
   }
 
+  async connectors(): Promise<Connector[]> {
+    // Only the core's own server is in-process (`sdk`), whatever name another one took.
+    return (await this.q.mcpServerStatus()).flatMap((m) => (m.source === "sdk" || m.status === "disabled" ? [] : [{ name: m.name, status: CONNECTOR_STATUS[m.status] ?? "failed" }]));
+  }
+
   async models(): Promise<BackendModel[]> {
     return (await this.q.supportedModels()).map((m) => ({ id: m.value, label: m.displayName }));
   }
@@ -520,6 +525,8 @@ class ClaudeSession implements SessionHandle {
     this.q.close();
   }
 }
+
+const CONNECTOR_STATUS: Partial<Record<string, Connector["status"]>> = { connected: "connected", pending: "connecting", "needs-auth": "needs_auth" };
 
 /** Labels that are an `error` of their own as soon as their message comes. */
 const OWN_ERROR: ReadonlySet<string> = new Set(["rate_limit", "authentication_failed", "billing_error"]);

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.48";
+export const PROTOCOL_VERSION = "0.1.49";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -634,6 +634,28 @@ export type PrDetachResult = { detached: boolean };
  * with `pr.changed`, which is also sent when only `checked_at` moved.
  */
 export type PrRefreshParams = { session_id: string; url?: string; force?: boolean };
+
+/**
+ * `session.overview { session_id }` (0.1.49, T-351.2; local clients only): the block at the top of Studio's history column.
+ * Also for a chat of an earlier run. After a turn it waits for what the turn made to be written down.
+ */
+export type SessionOverview = {
+  /** `null`: the chat's folder is gone. */
+  environment: ChatEnvironment | null;
+  /** Those with `view` first, then the others, each newest first; at most 500 of either (`cut`: there are more). */
+  outputs: { files: ChatOutput[]; cut?: true };
+  connectors: ChatConnector[];
+};
+/** `name`: the folder's name, for a worktree its repository's. `branch`, or `commit` (short) without one; neither outside git. `worktree`: a linked git worktree. */
+export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
+/**
+ * A file the AI made in the chat that is still there. `path`: relative to the chat's folder with `/`, absolute outside it.
+ * `view`: made to be looked at (document, picture, page, table). `session.output_path { session_id, path }` gives
+ * `{ path }`, the file on disk, only for one of these.
+ */
+export type ChatOutput = { path: string; view?: true };
+/** An outside tool server (MCP), as the chat's CLI reports it. None: it has none, does not say, or does not run. */
+export type ChatConnector = { name: string; status: "connected" | "connecting" | "needs_auth" | "failed" };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

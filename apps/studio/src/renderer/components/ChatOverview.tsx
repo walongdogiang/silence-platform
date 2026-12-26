@@ -1,0 +1,117 @@
+import { Folder, GitBranch } from "lucide-react";
+import { useState } from "react";
+import { iconUrl } from "../fileIcons";
+import { useT } from "../i18n";
+import { CONNECTOR, namesOf, showsInApp, splitOutputs } from "../outputs";
+import type { ChatConnector, ChatEnvironment, ChatOutput, SessionOverview } from "../types";
+import { ChatChanges, type ChatChangesProps } from "./ChatChanges";
+import { OverviewSection } from "./OverviewSection";
+
+/** Files shown before "Show n more". */
+const SHOWN = 3;
+
+/**
+ * The open chat at the top of the history column (T-351): where it works, its outside tools, its PRs, what the AI
+ * made. A part with nothing in it is not there. Give it `key={chat id}`: what was unfolded in a list belongs to one chat.
+ */
+export function ChatOverview(props: { overview?: SessionOverview; changes: ChatChangesProps; onOpenOutput: (path: string) => void }) {
+  const { environment, connectors = [], outputs } = props.overview ?? {};
+  if (!environment && !connectors.length && !props.changes.prs.length && !outputs?.files.length) return null;
+  return (
+    <div className="chat-overview">
+      {environment ? <Environment env={environment} /> : null}
+      {connectors.length ? <Connectors list={connectors} /> : null}
+      <ChatChanges {...props.changes} />
+      {outputs?.files.length ? <Outputs files={outputs.files} cut={outputs.cut === true} onOpen={props.onOpenOutput} /> : null}
+    </div>
+  );
+}
+
+function Environment({ env }: { env: ChatEnvironment }) {
+  const tr = useT();
+  const at = env.branch ?? (env.commit ? tr("env.detached", { commit: env.commit }) : "");
+  return (
+    <OverviewSection storageKey="silence.shell.environmentOpen" title={tr("env.title")} brief={<span>{at || env.name}</span>}>
+      <ul>
+        <li className="overview-row" title={env.folder}>
+          <Folder size={14} aria-hidden="true" />
+          <span className="overview-name">{env.name}</span>
+        </li>
+        {at ? (
+          <li className="overview-row" title={at}>
+            <GitBranch size={14} aria-hidden="true" />
+            <span className="overview-name">{at}</span>
+            {env.worktree ? <span className="overview-tag" title={tr("env.worktreeTip")}>{tr("env.worktree")}</span> : null}
+          </li>
+        ) : null}
+      </ul>
+    </OverviewSection>
+  );
+}
+
+function Connectors({ list }: { list: ChatConnector[] }) {
+  const tr = useT();
+  const on = list.filter((c) => c.status === "connected").length;
+  const brief = on || !list.some((c) => c.status === "connecting") ? tr("connectors.count", { count: on }) : tr("connectors.connecting");
+  return (
+    <OverviewSection storageKey="silence.shell.connectorsOpen" title={tr("connectors.title")} folded brief={<span>{brief}</span>}>
+      <ul>
+        {list.map((c) => {
+          const s = CONNECTOR[c.status];
+          return (
+            <li key={c.name} className="overview-row">
+              <span className={`chat-pr-dot${s.dot}`} aria-hidden="true" />
+              <span className="overview-name" title={c.name}>{c.name}</span>
+              <span className="overview-dim keep">{tr(s.label)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </OverviewSection>
+  );
+}
+
+function Outputs({ files, cut, onOpen }: { files: ChatOutput[]; cut: boolean; onOpen: (path: string) => void }) {
+  const tr = useT();
+  const [all, setAll] = useState(false);
+  const [rest, setRest] = useState(false);
+  const { view, other } = splitOutputs(files);
+  const count = (n: number) => (cut ? `over ${n}` : `${n}`);
+  const more = view.length - SHOWN;
+
+  function row(f: ChatOutput) {
+    const { name, dir } = namesOf(f.path);
+    return (
+      <li key={f.path}>
+        <button type="button" className="overview-row overview-file" title={showsInApp(f.path) ? f.path : `${f.path} · ${tr("outputs.showInFolder")}`} onClick={() => onOpen(f.path)}>
+          <img className="explorer-icon" src={iconUrl(name, false)} alt="" draggable={false} />
+          <span className="overview-name">{name}</span>
+          {dir ? <span className="overview-dim">{dir}</span> : null}
+        </button>
+      </li>
+    );
+  }
+
+  return (
+    <OverviewSection storageKey="silence.shell.outputsOpen" title={tr("outputs.title")} brief={<span>{tr(files.length === 1 ? "outputs.file" : "outputs.files", { count: count(files.length) })}</span>}>
+      <ul>
+        {(all ? view : view.slice(0, SHOWN)).map(row)}
+        {more > 0 ? (
+          <li>
+            <button type="button" className="chat-changes-more" onClick={() => setAll(!all)}>
+              {all ? tr("changes.showLess") : tr("changes.showMore", { count: more })}
+            </button>
+          </li>
+        ) : null}
+        {other.length ? (
+          <li>
+            <button type="button" className="chat-changes-more" aria-expanded={rest} onClick={() => setRest(!rest)}>
+              {rest ? tr("outputs.hideOther") : tr(other.length === 1 ? "outputs.other" : "outputs.others", { count: count(other.length) })}
+            </button>
+          </li>
+        ) : null}
+        {rest ? other.map(row) : null}
+      </ul>
+    </OverviewSection>
+  );
+}

@@ -116,6 +116,7 @@ describe("toolSummary", () => {
     expect(toolSummary("shell", { command: "npm test\n  -- core" })).toBe("shell npm test -- core");
     expect(toolSummary("search", { pattern: "foo" })).toBe("search foo");
     expect(toolSummary("other", {})).toBe("other");
+    expect(toolSummary("edit", { paths: ["a.ts", "b.ts"] })).toBe("edit a.ts, b.ts");
     expect(toolSummary("shell", { command: "x".repeat(500) })).toHaveLength(TOOL_SUMMARY_MAX);
   });
 });

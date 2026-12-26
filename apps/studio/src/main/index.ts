@@ -357,6 +357,15 @@ app.whenReady().then(async () => {
     if (!dir || !existsSync(dir)) return false;
     return (await shell.openPath(dir)) === "";
   });
+  // Outputs of a chat (T-351.2): the core says where the file is, and only for a file the AI made in that chat. Shown in
+  // its folder, never opened: what the AI wrote must not run by a click in here.
+  ipcMain.handle("silence-show-output", async (e, sessionId: unknown, file: unknown) => {
+    if (e.sender !== liveContents()) return false;
+    const r = (await routedRpc("session.output_path", { session_id: sessionId, path: file })) as { path?: unknown };
+    if (typeof r?.path !== "string") return false;
+    shell.showItemInFolder(r.path);
+    return true;
+  });
   // Giữ máy thức trong lúc agent chạy (Settings → Thông báo). Một blocker duy nhất.
   ipcMain.handle("silence-keep-awake", (_e, on: unknown) => {
     if (on === true && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start("prevent-app-suspension");

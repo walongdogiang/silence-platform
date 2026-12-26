@@ -188,9 +188,28 @@ Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không 
 - **Bấm** mở PR đang hiện trên trình duyệt hệ thống (`openExternal`), không mở chat.
 - Code: lõi `packages/core/src/github/prs.ts` (`PrWatch`, `createdPr`), gắn ở `sessions/manager.ts::linkPr`, RPC `pr.list` + thông báo `pr.changed` (`core.ts`); gắn tay: RPC `pr.attach` (`core.ts`, `PrWatch.attach`, `parsePrInput`, `readGithubRepos`), renderer `AttachPrDialog.tsx` (`attachPrError`), mục `chatMenu.tsx::attachPrItem`, `App.tsx` state `attachPrFor`; gỡ: RPC `pr.detach` (`PrWatch.detach`), mục `chatMenu.tsx::detachPrItems`, `App.tsx::detachPr`; Studio main đăng ký mỗi lần lõi lên (`main/index.ts` → `onUp`); renderer `prBadge.ts`, `ChatHistoryPanel` prop `prs`.
 
-## Khối Changes của chat đang mở (T-351.1)
+## Khối của chat đang mở (T-351)
 
-Mở một chat là thấy mọi PR của nó, không phải rê chuột vào huy hiệu. Khối nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ chỗ cho một cột riêng cạnh chat). Chat không có PR thì không có khối; ẩn cột lịch sử thì khối ẩn theo. Bấm **Changes** để gập, nhớ chung cho mọi chat (`silence.shell.changesOpen`); khi gập vẫn ghi số PR và chấm đỏ nếu có PR xung đột hoặc CI hỏng. Cao tối đa nửa cột, quá thì cuộn trong khối.
+Nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ chỗ cho một cột riêng cạnh chat); ẩn cột lịch sử thì khối ẩn theo. Bốn mục, theo thứ tự: **Environment**, **Connectors**, **Changes**, **Outputs**. Mục không có gì thì không hiện. Bấm tên mục để gập, nhớ chung cho mọi chat; khi gập vẫn ghi một thông tin ngắn (nhánh, số đang nối, số PR, số file). Cả khối cao tối đa nửa cột, quá thì cuộn trong khối.
+
+### Environment, Connectors, Outputs (T-351.2)
+
+- **Environment:** tên thư mục và nhánh của chat; nhãn **Worktree** khi chat làm ở một worktree của git, kể cả worktree user tự mở. Worktree ghi tên repo chính, vì thư mục của nó chỉ là ngày và mã; đường dẫn thật ở tooltip. Không có nhánh thì "No branch, at a1b2c3d"; ngoài git thì chỉ có thư mục.
+- **Connectors:** máy chủ công cụ ngoài (MCP) mà CLI của chat báo, mặc định gập ("2 connected"). Mở ra: mỗi cái một dòng Connected · Connecting… · Needs sign-in · Failed. Không có máy chủ của 5ilence và cái đã tắt. Claude và Codex có báo (Codex: "ChatGPT apps" là máy chủ có sẵn của nó); agy không báo nên không có mục này. Chat chưa mở trong lõi (sau khi mở lại Studio, trước tin đầu) cũng không có.
+- **Outputs:** file AI tạo ra trong chat và còn trên đĩa, mới nhất trước.
+  - Ở trên là file để xem (tài liệu, ảnh, trang HTML, bảng, âm thanh, phim; theo đuôi file): 3 file đầu, còn lại sau **Show n more**. Mọi file mới khác nằm sau một dòng **+ 12 other files**, bấm để mở ra. Không file nào bị bỏ ra ngoài.
+  - Bấm một file: chữ và mã mở trong khung xem file, ảnh mở lớn. Loại app không vẽ được (PDF, Office, HTML, phim, file nén…) và file ngoài thư mục chat: hiện trong Explorer của Windows. Không mở thẳng bằng ứng dụng mặc định, vì một cú bấm trong Studio không được làm chạy thứ AI viết. File đã xoá thì bấm vào là rời danh sách.
+  - **Dự án git:** có cả file do lệnh AI chạy tạo ra (vd script xuất ảnh), biết được khi lượt kết thúc. File do kéo code về, đổi nhánh hay khôi phục file cũ mang tới thì không tính.
+  - **Ngoài git, file bị gitignore, file ngoài thư mục chat:** chỉ có file AI ghi bằng công cụ của nó, không thấy file do lệnh tạo.
+  - File ngoài thư mục chat mà nằm trong thư mục tạm hay thư mục cấu hình (`~/.claude`…) là nháp của AI: nằm trong nhóm file khác.
+  - File bạn hoặc chat khác tạo trong cùng thư mục khi lượt đang chạy cũng hiện, vì lõi không phân biệt được với file do lệnh tạo. Tua lại hội thoại thì file của đoạn bị cắt rời danh sách, dù còn trên đĩa. Tối đa 500 file để xem và 500 file khác, mới nhất trước; nhiều hơn thì ghi "over 500".
+- **Đọc lại:** khi mở chat, lượt bắt đầu và kết thúc, chat chuyển sang worktree, sau khi tua lại, khi quay lại cửa sổ Studio; trong lượt thì sau công cụ, tối đa 10 giây một lần; 5 và 15 giây sau khi mở chat nếu công cụ ngoài còn đang nối.
+- Chưa có: Instructions, Memory, công tắc Remote control trong Environment; Background tasks (T-351.3).
+- Code: `renderer/components/ChatOverview.tsx`, `OverviewSection.tsx`, `outputs.ts`, `chatOverview.ts` (khi nào đọc lại), `App.tsx::openOutput`; lõi `sessions/overview.ts`, RPC `session.overview`, `session.output_path`; e2e `chat-overview.spec.ts`.
+
+### Changes (T-351.1)
+
+Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi số PR, thêm chấm đỏ nếu có PR xung đột hoặc CI hỏng.
 
 - **Một PR:** icon và màu như huy hiệu, tên (bấm mở GitHub; tooltip có repo và "Checked 2m ago"), `#số +n −m`, chấm CI bên phải (xanh đạt, vàng nhấp nháy đang chạy, đỏ hỏng; không có check thì không có chấm). Chấm chỉ nói về CI: PR xung đột mà CI đạt thì chấm vẫn xanh.
 - **Dòng dưới,** chỉ khi có chuyện: **Merge conflicts** · **CI failed: tên check**, nhiều check thì **CI failed (2): …** (tên các check hỏng trong tooltip, bấm mở trang checks) · **Draft** · **CI running** · **Could not refresh**. Nhiều chuyện thì hiện đủ.
