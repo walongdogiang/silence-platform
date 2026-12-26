@@ -9,7 +9,7 @@ model: opus
 effort: xhigh
 depends: []
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 ## Ý bạn
@@ -127,7 +127,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.6 Trả lời câu hỏi, push nhánh và PR nháp (PR 487; chưa thử đẩy lên GitHub thật)
 - [x] T-280.7 Điện thoại, phần làm: giao việc, trả lời, làm tiếp, kết thúc (xem và dừng: T-280.10) · [chi tiết](T-280.7-phone-act.md)
 - [x] T-280.14 Điện thoại: đẩy kết quả lên GitHub thành PR nháp, duyệt bằng PIN (tách từ T-280.7) · [chi tiết](T-280.14-phone-push-pin.md)
-- [ ] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code (Web Push và `tailscale serve`: T-280.10)
+- [x] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code. Rà 2026-12-26 (cùng PR với T-355): đã có sẵn, không phải viết thêm. AI hỏi hoặc việc tạm dừng → `need`; việc xong, tức lúc duyệt đẩy lên GitHub được → `done`, bấm vào mở đúng việc đó (`core.ts` → `tellPhone`; test `jobs/answer.test.ts`, `jobs/durable.test.ts`, `push/core.test.ts`). Chat thường chờ thẻ quyền, câu hỏi, plan quá 60 giây → `chat` (`tellOfChat`, T-327.4; test `api/remote.test.ts` chỉ thử thẻ quyền)
 - [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
 - [x] T-280.12 Kho gói phía proxy: không tải lại thư viện mỗi việc (mục 6; PR 540; cài thật trong sandbox 93 giây → 34 giây, đo một lần; chưa chạy trọn một việc với AI thật)
 - [x] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4; làm trong T-349)

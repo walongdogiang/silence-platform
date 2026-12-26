@@ -55,6 +55,12 @@ describe("home list (T-327.2)", () => {
     expect(homeNeeds(rows, s, new Set(["q"])).map((n) => n.key)).not.toContain("q");
   });
 
+  it("a paused job asks only when its AI asked something (T-355)", () => {
+    const paused = (reason?: PhoneJobSummary["reason"]) => job(reason ?? "none", { state: "needs_you", paused: true, reason });
+    const rows = homeRows([], [paused("question"), paused("auth"), paused("quota"), paused("core_stopped"), paused(), job("over", { state: "needs_you", reason: "question" })], null, seen, NOW);
+    expect(homeNeeds(rows, null, new Set()).map((n) => [n.row.id, n.row.asks ?? false])).toEqual([["question", true], ["auth", false], ["quota", false], ["core_stopped", false], ["none", false]]);
+  });
+
   it("a message that did not go out waits for the user, also in a chat that is not open any more (T-327.6)", () => {
     const s = states({ chats: [{ session_id: "a", state: "idle", unsent: 2 }] });
     const rows = homeRows([chat("a"), chat("closed", { live: false, unsent: 1 }), chat("old", { live: false })], [], s, seen, NOW);
