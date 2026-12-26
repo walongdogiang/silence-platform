@@ -35,6 +35,12 @@ Việc không có `T-xxx` (user nhờ trong chat):
 - Xong việc (sau merge): xoá worktree và nhánh của mình, không hỏi (mục **Sau merge**).
 - Đầu phiên có dòng "Thư mục worktree có thể dọn" → chạy `node scripts/worktree-clean.mjs` theo skill `todo` → **Dọn worktree**: thư mục đạt đủ điều kiện thì script tự xoá và báo một dòng; chỉ hỏi bằng thẻ **Dọn worktree** (`cards.md` → 3) cho thư mục không đạt.
 
+## Codemap
+Ghi `docs/codemap.md` **trước commit đầu**, cùng PR với code; không để sau merge, không nhờ user.
+- Cần ghi khi: thêm, đổi tên, chuyển, xoá file; hoặc thêm tính năng mới trong file có sẵn. Đặt dòng cạnh tính năng liên quan, không đặt cuối bảng.
+- Chạy `pnpm check:docs`: đỏ khi có file code chưa được nhắc tên (CI cũng chặn). Tính năng mới trong file cũ thì máy không bắt được, phải tự rà.
+- Mô tả PR có một dòng `Codemap: đã ghi …` hoặc `Codemap: không đổi, vì …`.
+
 ## Commit
 1. `git diff --stat`: chỉ file thuộc việc; không `.env`/secrets/`node_modules`.
 2. Stage **từng file** (`git add <path>`); cấm `git add -A` / `git add .`.
