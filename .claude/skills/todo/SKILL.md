@@ -205,11 +205,9 @@ Thêm vào cuối **Nhật ký**, cập nhật `updated`. Chỉ ghi điều mà 
 
 User nói "xong" / "đóng" → trước tiên trình bày thẻ **Review đóng việc** (`cards.md` → 2): tiêu chí, còn dở, rủi ro nếu đóng, Phát sinh, kết luận nên/chưa nên đóng. Chỉ đóng khi user chọn. Luồng tự động sau cổng duyệt (mọi tiêu chí đã tick) không dừng hỏi; review gộp vào thẻ Báo xong.
 
-**Ngoại lệ:** việc thuộc đợt `/sprint` thì chat con không sửa `todo/`; chat điều phối đóng mọi việc của đợt trong một PR (skill `sprint` → Chốt đợt).
-
 Làm **trong commit đầu của việc, trước khi mở PR**, khi mọi tiêu chí (trừ `(user)`, `(CI)`) đã tick. An toàn vì việc chỉ thành "đã đóng" trên `main` khi PR merge, tức CI đã xanh:
 
-1. Xoá dòng khỏi `todo/README.md`.
+1. Xoá dòng khỏi `todo/README.md`. Việc thêm, đổi tên hay chuyển chỗ một tính năng → ghi dòng của nó vào `docs/codemap.md`.
 2. Đặt `status: done`, chuyển file vào `todo/tasks/archive/`. Không ghi số PR và kết quả CI vào `todo/`: chỉ biết sau khi mở PR, ghi thêm là CI chạy lại. Tiêu đề PR phải có `T-xxx` để tra lại được.
 3. **Phát sinh** có mục → đề xuất thêm vào Later, chờ user chọn (không tự thêm; riêng mục `[kit]` thì ghi thẳng, xem **Nguyên tắc**). User đã chọn trước khi mở PR → thêm ngay trong PR này; chọn sau đó → theo luật thêm/xếp việc ở **Nguyên tắc**.
 4. Commit, push, PR, merge theo skill `task-git` (merge chỉ qua `scripts/pr-merge.mjs`); rồi `node scripts/todo-claims.mjs release T-xxx`.
