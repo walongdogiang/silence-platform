@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assignRevert, evaluate, isExactRevert, revertTarget, run, shouldWait, waitForPr } from "./pr-merge.mjs";
+import { allFiles, assignRevert, evaluate, isExactRevert, revertTarget, run, shouldWait, waitForPr } from "./pr-merge.mjs";
 import { addRound } from "./pr-review.mjs";
 
 const policy = JSON.parse(readFileSync(new URL("../.claude/git-policy.json", import.meta.url), "utf8"));
@@ -191,6 +191,8 @@ test("PR gỡ phải đúng là phần ngược của commit; todo/ và codemap 
     assert.equal(isExactRevert(git, bad, base, good), true);
     assert.equal(isExactRevert(git, bad, base, extra), false);
     assert.equal(isExactRevert(git, bad, base, base), false);
+    git(["checkout", "-q", base]);
+    assert.equal(isExactRevert(git, bad, base, commit({ "a.txt": "1\n  2\n3\n" })), false, "khác thụt đầu dòng");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -206,6 +208,12 @@ const withBook = async (fn) => {
   }
 };
 
+test("danh sách file: đủ mọi trang, có tên cũ của file đổi tên; thiếu file thì dừng", () => {
+  const gh = () => '["a.ts",null]\n["b.ts","scripts/pr-merge.mjs"]\n';
+  assert.deepEqual(allFiles(gh, "o/r", "9", 2).map((f) => f.path), ["a.ts", "b.ts", "scripts/pr-merge.mjs"]);
+  assert.throws(() => allFiles(gh, "o/r", "9", 201), /2\/201 file/);
+});
+
 test("việc gỡ giao cho đúng một chat; quá hạn thì chat khác nhận", () =>
   withBook((file) => {
     assert.equal(assignRevert(file, "s", "A", 1000).mine, true);
@@ -218,6 +226,7 @@ test("việc gỡ giao cho đúng một chat; quá hạn thì chat khác nhận"
 const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, rerunTo, review, gate = "" }) => {
   let t = 0;
   let reads = 0;
+  let last;
   const calls = { merged: 0, reruns: [], reviews: 0 };
   const cell = (r) => ({ id: r.id, head_sha: r.sha, display_title: `pr ${r.id}`, html_url: `u${r.id}`, created_at: r.at ?? `2026-01-01T00:0${r.id}:00Z`, run_attempt: r.attempt ?? 1, status: "completed", conclusion: r.tests ?? "success" });
   const w = {
@@ -238,7 +247,11 @@ const fakeWorld = (file, { pr, prs, runs = [{ id: 1, sha: "m1" }], after = {}, r
       const all = args.join(" ");
       if (all.includes("nameWithOwner")) return JSON.stringify({ nameWithOwner: "o/r" });
       if (all.includes("mergeCommit")) return JSON.stringify({ mergeCommit: { oid: "merged" } });
-      if (args[0] === "pr" && args[1] === "view") return JSON.stringify(prs ? prs[Math.min(reads++, prs.length - 1)] : pr);
+      if (args[0] === "pr" && args[1] === "view") {
+        last = prs ? prs[Math.min(reads++, prs.length - 1)] : pr;
+        return JSON.stringify({ ...last, files: undefined, changedFiles: last.files.length });
+      }
+      if (all.includes("/pulls/9/files")) return last.files.map((f) => JSON.stringify([f.path, null])).join("\n");
       if (args[0] === "pr" && args[1] === "merge") {
         calls.merged++;
         calls.mergeArgs = args;

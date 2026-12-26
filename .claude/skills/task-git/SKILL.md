@@ -87,7 +87,7 @@ Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --wait --session <id>` (`--dry
 Khi script exit 4. Gỡ trước, sửa sau ở PR khác; không sửa thẳng trên `main` vì mọi PR code đang chờ.
 1. Đọc log lượt CI hỏng: đúng do commit đó không (script ghi "chưa chắc" thì phải tự kiểm). Không phải → nói với user một dòng, sửa nguyên nhân thật.
 2. Worktree mới, nhánh **đúng tên** `revert/<sha đầy đủ của commit gây hỏng>` từ `origin/main`: script nhận ra PR gỡ nhờ tên này.
-3. `git revert --no-commit <sha>`, rồi lấy lại `todo/` và `docs/codemap.md` theo `main`: `git checkout origin/main -- todo docs/codemap.md`. Thêm một dòng việc "làm lại <T-xxx>: đã gỡ vì …" vào đầu Next; sửa codemap nếu `pnpm check:docs` đỏ. Không sửa gì khác: diff phải đúng là phần ngược của commit thì mới được miễn soát.
+3. `git revert --no-commit <sha>`, rồi lấy lại `todo/` và `docs/codemap.md` theo `main`: `git restore --source=origin/main --staged --worktree -- todo docs/codemap.md` (không dùng `git checkout`: nó để sót file việc mà revert vừa dựng lại). Thêm một dòng việc "làm lại <T-xxx>: đã gỡ vì …" vào đầu Next; sửa codemap nếu `pnpm check:docs` đỏ. Không sửa gì khác: diff phải đúng là phần ngược của commit thì mới được miễn soát.
 4. Commit `revert: <tiêu đề cũ> (#n)`, push, PR (`## Why`: job nào hỏng, link lượt CI), `pr-merge.mjs --wait`. Đụng `securityPaths` thì script hỏi user.
 5. Báo user một dòng: PR nào bị gỡ, vì sao, việc làm lại là mã nào.
 - Revert xung đột ở file code → bỏ revert, sửa thẳng lỗi bằng PR thường. Script cho qua khi CI của PR đó tạo sau commit hỏng và chạy xanh đúng phần đang đỏ.

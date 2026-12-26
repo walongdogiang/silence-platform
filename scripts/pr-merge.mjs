@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { recordEvent } from "./todo-claims.mjs";
 import { taskIdIn } from "./todo-events.mjs";
 import { cleanWorktrees, describe } from "./worktree-clean.mjs";
-import { docsOnly, ghIn, mainReader, provesFix, settle, sleepSync } from "./main-state.mjs";
+import { docsOnly, ghIn, mainReader, provesFix, settle, sleepSync, tested } from "./main-state.mjs";
 import { describeRound, gateFile, review, roundsOf, verdict } from "./pr-review.mjs";
 import { update } from "./todo-store.mjs";
 
@@ -70,7 +70,8 @@ export function evaluate(pr, policy, { revert = false } = {}) {
 
   const files = pr.files ?? [];
   const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
-  if (!revert && files.length > policy.maxFilesAutoMerge) big.push(`${files.length} file > ${policy.maxFilesAutoMerge}`);
+  const count = pr.changedFiles ?? files.length;
+  if (!revert && count > policy.maxFilesAutoMerge) big.push(`${count} file > ${policy.maxFilesAutoMerge}`);
   if (!revert && lines > policy.maxLinesAutoMerge) big.push(`${lines} dòng > ${policy.maxLinesAutoMerge}`);
   const risky = revert ? (policy.securityPaths ?? policy.highRiskPaths) : policy.highRiskPaths;
   for (const f of files) {
@@ -154,7 +155,7 @@ export const revertTarget = (branch) => /^revert\/([0-9a-f]{7,40})$/.exec(branch
  */
 export function isExactRevert(git, target, base, head) {
   const paths = ["--", ".", ":(exclude)todo", ":(exclude)docs/codemap.md"];
-  const id = (from, to) => git(["patch-id", "--stable"], git(["diff", "--no-ext-diff", "--binary", from, to, ...paths])).split(" ")[0].trim();
+  const id = (from, to) => git(["patch-id", "--verbatim"], git(["diff", "--no-ext-diff", "--binary", from, to, ...paths])).split(" ")[0].trim();
   const want = id(target, `${target}^`);
   return want !== "" && want === id(base, head);
 }
@@ -163,7 +164,7 @@ const git = (args, input) => execFileSync("git", args, { cwd: root, encoding: "u
 /** Thế giới bên ngoài của lệnh này; test thay bằng bản giả. */
 const world = () => ({ gh: ghIn(root), git, file: gateFile(root), review, sleep: sleepSync, now: Date.now, record: recordEvent, clean: cleanWorktrees });
 const list = (items) => items.map((i) => `\n- ${i}`).join("");
-const PR_FIELDS = "number,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,statusCheckRollup,files,additions,deletions,title";
+const PR_FIELDS = "number,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,statusCheckRollup,changedFiles,additions,deletions,title";
 
 /** Dừng với mã thoát và lời; `main()` in ra. */
 class Stop extends Error {
@@ -197,7 +198,7 @@ function mainGate(pr, reader, o) {
       return;
     }
     const s = first.status === "green" ? first : settle(reader, { limit: Math.max(0, end - now()), act: o.wait && !o.dryRun, log: console.log, sleep, now });
-    for (const f of s.flaky) console.log(`⚠️ Test chập chờn trên main (hai lần chạy hỏng hai test khác nhau): ${f.tests.flat().join(" · ")} · ${f.url}`);
+    for (const f of s.flaky) console.log(`⚠️ Test chập chờn trên main (hai lần chạy hỏng hai test khác nhau): ${f.tests.flatMap((t) => Object.values(t).flat()).join(" · ")} · ${f.url}`);
     if (s.status === "green") return;
     if (s.status !== "red" || !o.wait || o.dryRun)
       throw new Stop(1, `CHƯA MERGE ĐƯỢC: main đang đỏ hoặc đang chạy lại (${s.red.map((r) => `${r.job}: ${r.culprit.title} ${r.culprit.url}`).join("; ") || "chưa có kết luận"}). Chạy lại với --wait để chờ.`);
@@ -233,7 +234,7 @@ function watchMain(sha, reader, o) {
       const run = reader.runOf(sha);
       errors = 0;
       if (run?.done) {
-        if (Object.values(run.groups).every((g) => g === "success" || g === "skipped")) {
+        if (tested(run)) {
           console.log("CI của main xanh.");
           return 0;
         }
@@ -260,6 +261,16 @@ function watchMain(sha, reader, o) {
   }
   console.error(s.status === "red" ? "ĐÃ MERGE. main đang hỏng, chat khác đã nhận việc gỡ." : "ĐÃ MERGE, nhưng CI của main chưa có kết luận sau thời gian chờ.");
   return 5;
+}
+
+/**
+ * Mọi file của PR, kể cả tên cũ của file đổi tên. `gh pr view --json files` chỉ trả 100 file đầu, nên file rủi ro cao ở cuối
+ * danh sách sẽ lọt. Không đọc đủ → không merge.
+ */
+export function allFiles(gh, repo, num, expected) {
+  const rows = gh(["api", "--paginate", `repos/${repo}/pulls/${num}/files?per_page=100`, "--jq", ".[] | [.filename, .previous_filename] | @json"]).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+  if (rows.length !== expected) throw new Stop(1, `CHƯA MERGE ĐƯỢC: chỉ đọc được ${rows.length}/${expected} file của PR. Chạy lại; vẫn vậy thì chia PR.`);
+  return [...new Set(rows.flat().filter(Boolean))].map((f) => ({ path: f }));
 }
 
 /** Chính sách và script của cổng lấy theo `origin/main`: PR không tự nới được cổng, worktree cũ không dùng luật cũ. */
@@ -291,8 +302,14 @@ export async function run(argv, w = world()) {
   const at = argv.indexOf("--session");
   const session = (at >= 0 ? argv[at + 1] : null) ?? process.env.CLAUDE_CODE_SESSION_ID ?? null;
   if (!num) throw new Stop(1, "Dùng: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved] [--session <id>]");
-  const read = () => JSON.parse(gh(["pr", "view", num, "--json", PR_FIELDS]));
-  const reader = mainReader(gh, JSON.parse(gh(["repo", "view", "--json", "nameWithOwner"])).nameWithOwner);
+  const repo = JSON.parse(gh(["repo", "view", "--json", "nameWithOwner"])).nameWithOwner;
+  const reader = mainReader(gh, repo);
+  const filesAt = new Map();
+  const read = () => {
+    const p = JSON.parse(gh(["pr", "view", num, "--json", PR_FIELDS]));
+    if (!filesAt.has(p.headRefOid)) filesAt.set(p.headRefOid, allFiles(gh, repo, num, p.changedFiles));
+    return { ...p, files: filesAt.get(p.headRefOid) };
+  };
 
   let pr = read();
   const policy = loadPolicy(pr, git);
