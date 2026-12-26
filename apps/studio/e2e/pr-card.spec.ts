@@ -195,7 +195,21 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await expect(rows(win)).toHaveCount(2);
     await win.waitForTimeout(1000);
     await expect(group).toHaveCount(0);
-    await box.fill("");
+    // So does a name being typed, also when it ends without a change.
+    await row.hover();
+    await row.locator(".history-more").click();
+    await win.getByRole("menuitem", { name: "Rename" }).click();
+    const name = history.locator(".history-rename input");
+    await expect(name).toBeFocused();
+    await box.evaluate((el: HTMLTextAreaElement) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(box).toHaveValue("");
+    await win.waitForTimeout(1000);
+    await expect(name).toBeFocused();
+    await expect(group).toHaveCount(0);
+    await name.press("Escape");
     await expect(group).toHaveText(/Archived \(1\)/);
   } finally {
     await app.close().catch(() => {});

@@ -1081,14 +1081,19 @@ describe("SessionManager", () => {
     });
     const sid = await t.start();
     const chats = (t.core.sessions as unknown as { o: { chats: ChatLog } }).o.chats;
+    const live = (t.core.sessions as unknown as { sessions: Map<string, { rewinding?: boolean }> }).sessions.get(sid)!;
+    live.rewinding = true;
+    expect(await t.client.call("session.archive", { session_id: sid, if_idle: true })).toMatchObject({ busy: true });
+    live.rewinding = false;
     const append = chats.append.bind(chats);
     let sent: Promise<unknown> | undefined;
     chats.append = async (id, body) => {
+      const rec = await append(id, body);
       if (body.type === "archived" && !sent) {
         sent = t.client.call("session.prompt", { session_id: sid, text: "x" });
         await vi.waitFor(() => expect(t.core.sessions.states().chats[0]?.state).toBe("running"));
       }
-      return append(id, body);
+      return rec;
     };
     expect(await t.client.call("session.archive", { session_id: sid, if_idle: true })).toEqual({ ok: true, synced: false, busy: true });
     expect((await chats.state(sid)).archived).toBe(false);

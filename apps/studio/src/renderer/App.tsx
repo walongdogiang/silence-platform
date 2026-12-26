@@ -748,6 +748,16 @@ export function App() {
   /** Chats that just went to Archived by themselves (T-351.4), until the notice closes. */
   const [autoArchived, setAutoArchived] = useState<string[]>([]);
   const [editingImage, setEditingImage] = useState(false);
+  /** Calls whose answer changes the open chat (a rewind): it must still be the open one then. */
+  const [changing, setChanging] = useState(0);
+  async function working(fn: () => Promise<void>): Promise<void> {
+    setChanging((n) => n + 1);
+    try {
+      await fn();
+    } finally {
+      setChanging((n) => n - 1);
+    }
+  }
   /** Worktree của chat vừa xoá mà lõi giữ lại vì còn việc dở (T-146). */
   const [keptWt, setKeptWt] = useState<{ title: string; path: string; reason: KeptReason } | null>(null);
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
@@ -1916,7 +1926,8 @@ export function App() {
    * Drops user message `userLine` and everything after it, in the UI and in the core. Rewind puts the
    * message back in the composer; Retry sends it again.
    */
-  async function rewindTo(userLine: number, retry = false) {
+  const rewindTo = (userLine: number, retry = false) => working(() => rewindChat(userLine, retry));
+  async function rewindChat(userLine: number, retry: boolean) {
     if (busy) return;
     const target = lines[userLine];
     if (target?.kind !== "user") return;
@@ -1949,7 +1960,8 @@ export function App() {
   }
 
   /** Menu → Restore code to here (T-103.14): files back to before user message `userLine`, conversation kept. */
-  async function restoreCodeTo(userLine: number) {
+  const restoreCodeTo = (userLine: number) => working(() => restoreCode(userLine));
+  async function restoreCode(userLine: number) {
     if (busy || lines[userLine]?.kind !== "user") return;
     const preview = await previewRewind(userLine);
     const choice = await askRewind({ mode: "code", messages: 0, preview });
@@ -2862,7 +2874,7 @@ export function App() {
   const attention = chatAttention(attentionInput);
   /** Something the user is in the middle of would be lost, or lose the focus, if the open chat went away now. */
   const inHand = Boolean(
-    prompt.trim() || images.length || page || settings || confirmReq || rewindReq || summarizeReq || attachPrFor || lessonFor || quickOpen || editingImage,
+    prompt.trim() || images.length || page || settings || confirmReq || rewindReq || summarizeReq || attachPrFor || lessonFor || quickOpen || editingImage || changing,
   );
   useAutoArchive({
     on: coreOn,
@@ -2871,7 +2883,9 @@ export function App() {
     held: (id) => {
       const x = threads.find((y) => y.id === id);
       const state = x && attentionOf(x, attentionInput)?.state;
-      return !x || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]) || (id === activeThreadId && (busy || inHand));
+      // A name being typed goes with its row or tab.
+      const renaming = Boolean(document.activeElement?.closest(".chat-tab-rename, .history-rename"));
+      return !x || renaming || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]) || (id === activeThreadId && (busy || inHand));
     },
     ask: (sid, archived) =>
       window.silence.rpc("session.archive", { session_id: sid, archived, ...(archived ? { if_idle: true } : {}) }) as Promise<{ busy?: boolean }>,

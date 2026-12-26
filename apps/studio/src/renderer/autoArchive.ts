@@ -116,4 +116,10 @@ export function useAutoArchive(o: AutoArchiveView & Omit<AutoArchiveDeps, "view"
     }),
   );
   useEffect(() => void archiver.look());
+  // A rename that ends without a change renders nothing here.
+  useEffect(() => {
+    const onLeave = () => void window.setTimeout(() => void archiver.look(), 0);
+    window.addEventListener("focusout", onLeave);
+    return () => window.removeEventListener("focusout", onLeave);
+  }, [archiver]);
 }

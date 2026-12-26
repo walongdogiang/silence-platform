@@ -218,7 +218,7 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
 - **Nhiều PR:** thứ tự như huy hiệu, 3 PR đầu, còn lại sau **Show n more**.
 - **⋯:** Open on GitHub · View changes on GitHub · Copy link · Refresh (chỉ PR còn mở) · Auto-archive on merge or close (công tắc) | Detach from this chat.
 - **Auto-archive on merge or close (T-351.4):** công tắc của cả chat (menu của PR nào cũng hiện cùng trạng thái), mặc định tắt. Bật thì chat tự vào nhóm Archived khi **mọi** PR của nó đã merge hoặc đóng; bật lúc PR đã xong hết thì chat được cất ngay khi rảnh. Chỉ lưu trữ, không xoá.
-  - **Đợi xong mới cất:** chat đang chạy hoặc xếp hàng, còn lệnh chạy nền, đang chờ bạn (thẻ hỏi quyền, câu hỏi, plan, tin từ điện thoại chưa gửi), hoặc lượt cuối bị ngắt giữa chừng. Chat đang mở còn đợi thêm khi ô soạn có chữ hay ảnh, hoặc một hộp thoại hay trang khác đang mở.
+  - **Đợi xong mới cất:** chat đang chạy hoặc xếp hàng, còn lệnh chạy nền, đang tua lại, đang chờ bạn (thẻ hỏi quyền, câu hỏi, plan, tin từ điện thoại chưa gửi), hoặc lượt cuối bị ngắt giữa chừng. Chat đang mở còn đợi thêm khi ô soạn có chữ hay ảnh, hoặc một hộp thoại, khung sửa ảnh hay trang khác đang mở. Đang gõ tên chat thì cũng đợi.
   - **Chat đã ghim không tự cất,** kể cả khi bỏ ghim sau đó (menu ghi "Not while this chat is pinned").
   - **Mở lại thì ở lại:** PR đã khiến chat bị cất không tính lần nữa. PR mới của chat, hoặc PR đã đóng rồi mở lại, thì tính tiếp. Tắt rồi bật lại công tắc là tính lại từ đầu.
   - Cất xong có thông báo "Archived …" kèm nút **Open** trong 8 giây (không đếm khi cửa sổ đang ẩn).
