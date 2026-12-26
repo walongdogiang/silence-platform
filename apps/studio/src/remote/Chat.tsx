@@ -201,6 +201,17 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           </div>
         ))}
         <WaitingList client={client} chat={id} on={conn === "open"} mayWrite={mayWrite} running={view.running} messages={view.waiting} onDone={refresh} />
+        {view.cut && !view.running && !tried && !shut && (
+          <div className="cut" role="status">
+            <Dot kind="stopped" />
+            <p>{t("chat.cut")}</p>
+            {mayWrite && (
+              <button className="primary" disabled={off} onClick={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}>
+                {t("chat.cutGo")}
+              </button>
+            )}
+          </div>
+        )}
         {tried && !shown && (
           <div className="waits">
             <div className="bubble">

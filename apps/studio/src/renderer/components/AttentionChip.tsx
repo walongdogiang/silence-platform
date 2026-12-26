@@ -17,7 +17,7 @@ export function attentionItems(summary: AttentionSummary, t: T, now: number, ope
   const items: MenuItem[] = summary.rows.map(({ thread, att }) => ({
     id: thread.id,
     label: shownTitle(thread.title, t),
-    detail: att.reason ?? relativeTime(thread.updatedAt, now),
+    detail: att.reason ?? (att.cut ? t("cut.row") : relativeTime(thread.updatedAt, now)),
     icon:
       att.state === "running" ? (
         <span className="history-dot on running">

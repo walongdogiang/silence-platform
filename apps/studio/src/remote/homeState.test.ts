@@ -38,6 +38,12 @@ describe("home list (T-327.2)", () => {
     expect(dot()).toEqual(["none", "none"]);
     expect(loadSeen(store, NOW + 1)).toEqual(s);
     // A live answer is newer than the list.
+    // Interrupted (T-359): in the list though it is not open, and it says so also once it was looked at, until it goes on.
+    const cut = chat("c", { live: false, ended: { at: at(5), outcome: "stopped", cut: true } });
+    const row = (s2: typeof s, now: States | null = null) => homeRows([cut], [], now, s2, NOW).map((r) => [r.dot, r.line.split(" · ")[0]]);
+    expect(row({ since: 0, at: {} })).toEqual([["stopped", "Interrupted"]]);
+    expect(row({ since: NOW, at: {} })).toEqual([["stopped", "Interrupted"]]);
+    expect(row(s, states({ chats: [{ session_id: "c", state: "running" }] }))[0]![0]).toBe("run");
     expect(homeRows([chat("a")], [], states({ chats: [{ session_id: "a", state: "idle", ended: { at: new Date(NOW + 1000).toISOString(), outcome: "stopped" } }] }), s, NOW)[0]!.dot).toBe("stopped");
   });
 

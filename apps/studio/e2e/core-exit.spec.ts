@@ -19,13 +19,17 @@ test("a core that dies mid-turn ends the turn, restarts, and the chat goes on", 
 
   await expect(win.getByText(/The core stopped unexpectedly/)).toBeVisible();
   // The error card's body (its "Technical details" holds the same text).
-  await expect(win.locator(".msg-error-body", { hasText: "The core stopped during this turn. Send again to continue." })).toBeVisible();
+  await expect(win.locator(".msg-error-body", { hasText: "The core stopped during this turn." })).toBeVisible();
   await expect(win.getByRole("button", { name: "Stop" })).toBeHidden();
   // Back by itself: the banner goes away.
   await expect(win.locator(".core-banner")).toHaveCount(0, { timeout: 30_000 });
+  // One way to go on (T-359): the message that was given back leaves the box, or it would be sent twice.
+  await expect(win.getByRole("button", { name: "Continue", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(win.locator("textarea").first()).toHaveValue("");
 
   // The new core reopens the chat and the AI answers. The lost "slow" turn may reach the fake as context
   // too, and then it runs its slow script again: either answer comes from the new core.
   await studio.send("after crash");
+  await expect(win.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
   await expect(win.getByText("Fake reply: after crash").or(win.getByText("Running a slow command.").nth(1))).toBeVisible({ timeout: 30_000 });
 });

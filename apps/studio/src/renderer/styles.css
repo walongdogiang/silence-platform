@@ -1735,6 +1735,9 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .quota-bar-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 /* Core banner (T-155): the quota bar's look, red icon; above the message box while the core is down. */
 .core-banner > svg { color: var(--error); }
+/* The last turn was cut off when 5ilence went away (T-359). */
+.cut-off-bar { flex-wrap: nowrap; }
+.cut-off-bar .quota-bar-text { min-width: 0; }
 .core-banner button { display: inline-flex; align-items: center; gap: 4px; }
 /* What the phone sent and has not gone out yet (T-327.6). */
 .phone-waiting { flex: none; max-height: 30vh; overflow-y: auto; }
@@ -2704,6 +2707,7 @@ button.ctx-row:hover { color: var(--text-primary); }
 }
 /* Đang chạy: chấm nhường chỗ cho RunIndicator (cùng sao như trong chat); chờ bạn: WaitMark (T-329). */
 .history-dot.on.running { width: 10px; height: 10px; background: none; opacity: 1; display: inline-flex; }
+.history-dot.on.cut { width: 12px; height: 12px; margin: 0 -1px; background: none; opacity: 1; display: inline-flex; color: var(--warning); }
 .history-dot.on.waiting { width: 14px; height: 14px; margin: 0 -2px; background: none; opacity: 1; display: inline-flex; }
 .history-open strong {
   color: var(--text-primary);

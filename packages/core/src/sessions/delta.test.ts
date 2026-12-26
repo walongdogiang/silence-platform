@@ -1,11 +1,33 @@
 import { describe, expect, it } from "vitest";
 import type { ChatBody, ChatRecord } from "../store/chatLog.js";
 import { LOST_DISPATCH } from "./backfill.js";
-import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta.js";
+import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
 
 const FILE = "C:/data/chats/c1/chat.jsonl";
 const recs = (...bodies: ChatBody[]): ChatRecord[] => bodies.map((b, i) => ({ v: 1, seq: i + 1, ts: "2026-12-05T00:00:00Z", ...b }) as ChatRecord);
 const start: ChatBody = { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" };
+
+describe("cutOffNote (T-359)", () => {
+  const cut: ChatBody = { type: "turn_end", turn: 1, stop: "lost", backfilled: true };
+  const at = Date.parse("2026-12-05T00:00:00Z");
+  const note = (rs: ChatRecord[], days = 1) => cutOffNote(rs, at + days * 86_400_000);
+  const user = (turn: number): ChatBody => ({ type: "user", turn, text: `q${turn}` });
+  const answer = (turn: number): ChatBody => ({ type: "assistant", turn, cli: "claude", text: "ok" });
+  it("after a turn that was cut off, also past a message no AI got; not after any other end or a later turn", () => {
+    expect(note(recs(start, user(1), answer(1), cut))).toContain("check first whether it was done");
+    expect(note(recs(start, user(1), cut, { type: "user", turn: 2, text: "x", undelivered: true }, { type: "turn_end", turn: 2, stop: "error" }))).not.toBe("");
+    for (const stop of ["completed", "end_turn", "interrupted", "error"]) expect(note(recs(start, user(1), { type: "turn_end", turn: 1, stop })), stop).toBe("");
+    expect(note(recs(start, user(1), cut, user(2), { type: "turn_end", turn: 2, stop: "completed" }))).toBe("");
+    expect(note([])).toBe("");
+    expect(note(recs(start, user(1), answer(1), cut), 15), "long ago").toBe("");
+    // Continue, stopped before the AI got it: the next message carries the note.
+    expect(note(recs(start, user(1), answer(1), cut, user(2), { type: "turn_end", turn: 2, stop: "interrupted" }))).not.toBe("");
+    expect(note(recs(start, user(1), answer(1), cut, user(2), answer(2), { type: "turn_end", turn: 2, stop: "interrupted" }))).toBe("");
+    // The AI may never have got a message it did not answer.
+    expect(note(recs(start, user(1), cut))).toContain("turn:\nq1");
+    expect(note(recs(start, user(1), answer(1), cut))).not.toContain("q1");
+  });
+});
 
 describe("lostWorkNote (T-122)", () => {
   const user = (turn: number, cli = "claude"): ChatBody => ({ type: "user", turn, text: `q${turn}`, cli });

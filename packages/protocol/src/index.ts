@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.49";
+export const PROTOCOL_VERSION = "0.1.50";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -402,6 +402,13 @@ export type SessionPendingResult = {
   opened: Array<{ session_id: string } & OpenedChat>;
 };
 
+/**
+ * `session.cut_off {}` (0.1.50, T-359, Studio only): chats whose last turn was cut off when 5ilence went away (power, crash, quit),
+ * at most 14 days ago, with nothing said since. Answers once the core has asked Claude's and Codex's own history whether the turn
+ * was over after all. `text`: the user's message; `answers`: what the AI said to it. A next message goes on in the chat.
+ */
+export type CutOffResult = { chats: Array<{ session_id: string; at: string; cli: string; text: string; answers: string[] }> };
+
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the core). */
 export type LogRecord = {
   v: number;
@@ -550,7 +557,8 @@ export type PrListResult = { prs: PrInfo[] };
  */
 export type ChatNow = "needs_you" | "running" | "queued" | "idle";
 /** How the last turn ended. `stopped`: by the user, or the core went away in the middle of it. `failed`: an error, no quota left, or checks that failed (known while the chat stays open). */
-export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed" };
+/** `cut` (0.1.50, T-359): 5ilence went away in the middle of the turn; also `cut` of `session.history`. `outcome` is `stopped` then. */
+export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed"; cut?: true };
 /** A row of `session.list` for a remote client. `workspace`: the folder's name. `ended`: not while a turn runs. */
 export type PhoneChat = {
   session_id: string;

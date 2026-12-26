@@ -45,6 +45,11 @@ describe("chatAttention", () => {
     expect(busy.byId.a).toEqual({ state: "running" });
   });
 
+  it("a chat that was cut off says so while it is new, not once it was opened (T-359)", () => {
+    const s = chatAttention(input([thread("a", { unread: true }), thread("b")], { cuts: { "s-a": {}, "s-b": {} } }));
+    expect(s.byId).toEqual({ a: { state: "new", cut: true } });
+  });
+
   it("unread is new, except the open chat and archived chats", () => {
     const s = chatAttention(input([thread("a", { unread: true }), thread("b", { unread: true }), thread("c", { unread: true, archived: true })], { activeId: "b" }));
     expect(Object.keys(s.byId)).toEqual(["a"]);

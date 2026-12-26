@@ -408,6 +408,17 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }, opts.tellPhoneMs ?? 60_000);
     timer.unref?.();
   };
+  // Chats were cut off when the last core went away (T-359). As above, the user may be at the computer and see it there.
+  const tellOfCuts = (): void => {
+    const timer = setTimeout(() => {
+      const still = async () => (await sessions.cutOff()).chats.length > 0;
+      sessions
+        .cutOffNews()
+        .then((told) => (told ? push.chat(still, "halt", told) : undefined))
+        .catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
+    }, opts.tellPhoneMs ?? 60_000);
+    timer.unref?.();
+  };
   let remoteKnown: Promise<unknown> = Promise.resolve();
   const jobs = new Jobs({
     dataDir,
@@ -576,6 +587,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     localOnly(ctx);
     await sessions.waiting.ready();
     return sessions.pending(ctx);
+  });
+  // The chats cut off when 5ilence went away (T-359). Studio only: the phone has `cut` in its list and in a chat's history.
+  server.register("session.cut_off", (_p, ctx) => {
+    localOnly(ctx);
+    return sessions.cutOff();
   });
   // Full-text search of every chat's messages (T-180); reads `chat.jsonl` only, cached per file.
   const chatSearch = new ChatSearch(dataDir);
@@ -807,6 +823,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     remoteKnown = up.catch(() => undefined);
     void up
       .then(async () => {
+        tellOfCuts();
         if (jobs.cutOff.length) tellPhone(jobs.cutOff.at(-1)!);
         else await push.resume();
       })

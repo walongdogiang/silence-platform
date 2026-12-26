@@ -9,7 +9,8 @@ import type { RunMeter } from "./runStatus";
 export type AttentionState = "waiting" | "running" | "new";
 /** What the chat waits on; only a question carries text (`reason`). */
 export type WaitKind = "perm" | "question" | "plan";
-export type ChatAttention = { state: AttentionState; kind?: WaitKind; reason?: string };
+/** `cut`: new because its turn was cut off when 5ilence went away (T-359). */
+export type ChatAttention = { state: AttentionState; kind?: WaitKind; reason?: string; cut?: true };
 
 /** A permission card with a countdown: the core refuses on its own at `expiresAt` and sends no event. */
 export type PendingPerm = Perm & { expiresAt?: number };
@@ -24,6 +25,8 @@ export type AttentionInput = {
   questions: Record<string, QuestionReq>;
   /** Plan cards waiting for Approve, by session id. */
   plans: Record<string, string>;
+  /** Chats whose last turn was cut off, by session id. */
+  cuts?: Record<string, unknown>;
   now: number;
 };
 
@@ -60,7 +63,7 @@ export function attentionOf(t: ChatThread, inp: AttentionInput): ChatAttention |
   }
   if (sid && !run && inp.plans[sid] != null) return { state: "waiting", kind: "plan" };
   if (run) return { state: "running" };
-  if (t.unread && !t.archived && t.id !== inp.activeId) return { state: "new" };
+  if (t.unread && !t.archived && t.id !== inp.activeId) return { state: "new", ...(sid && inp.cuts?.[sid] ? { cut: true as const } : {}) };
   return null;
 }
 

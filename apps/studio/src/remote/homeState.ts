@@ -7,7 +7,7 @@ import type { PhoneJobSummary } from "./jobTypes";
 
 /** Copies of `ChatNow`, `ChatEnded`, `PhoneStates` of `packages/protocol`, explained there. */
 export type ChatNow = "needs_you" | "running" | "queued" | "idle";
-export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed" };
+export type ChatEnded = { at: string; outcome: "done" | "stopped" | "failed"; cut?: true };
 export type States = {
   chats: Array<{ session_id: string; state: ChatNow; ended?: ChatEnded; unsent?: number; steps?: { current: number; total: number; text: string } }>;
   cards: Array<{ session_id: string; event: ({ type: "question" } & QuestionReq) | ({ type: "permission" } & PermissionReq) }>;
@@ -78,6 +78,8 @@ function chatRow(c: ChatItem, live: States["chats"][number] | undefined, seen: S
   if (state === "running") return { ...row, dot: "run", line: [t("row.run"), ...(live?.steps ? [stepText(live.steps)] : [])].join(" · ") };
   if (state === "queued") return { ...row, dot: "run", line: t("row.queued") };
   if (unsent) return { ...row, dot: "wait", unsent, line: t(unsent === 1 ? "home.unsent1" : "home.unsent", { n: unsent }) };
+  // Said until the user goes on in it, seen or not (T-359).
+  if (ended?.cut) return { ...row, dot: "stopped", line: `${t("row.cut")} · ${ago(at, now)}` };
   const fresh = ended !== undefined && isNew(seen, key, at);
   return { ...row, dot: fresh ? OVER[ended.outcome] : "none", line: [...(fresh ? [t(SAID[ended.outcome])] : []), ago(at, now)].join(" · ") };
 }
@@ -94,8 +96,8 @@ function jobRow(j: PhoneJobSummary, seen: Seen, now: number): Row {
 
 const RANK: Record<Dot, number> = { wait: 0, run: 1, new: 2, failed: 2, stopped: 2, none: 2 };
 
-/** Is it in the list? One that is not open on the computer only while a message from here is stuck in it. */
-export const listed = (c: ChatItem): boolean => c.live || Boolean(c.unsent);
+/** Is it in the list? One that is not open on the computer only while a message from here is stuck in it, or its last turn was cut off. */
+export const listed = (c: ChatItem): boolean => c.live || Boolean(c.unsent) || Boolean(c.ended?.cut);
 
 /** Those that wait or run first, then the latest. Chats that are not open on the computer are apart. */
 export function homeRows(chats: ChatItem[], jobs: PhoneJobSummary[], states: States | null, seen: Seen, now: number): Row[] {

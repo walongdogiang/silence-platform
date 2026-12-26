@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 const PHONE = browser();
 
-function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean; sandbox?: ReturnType<typeof fakeSandbox> } = {}) {
+function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean; sandbox?: ReturnType<typeof fakeSandbox>; chat?: (dataDir: string) => void } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "push-core-"));
   writeFileSync(path.join(dataDir, "remote.json"), JSON.stringify({ enabled: o.enabled !== false, keyHash: "a".repeat(64) }));
   writeFileSync(path.join(dataDir, "push.json"), JSON.stringify({ keys: newKeys(), ...(o.phone === false ? {} : { phone: PHONE.phone }), ...(o.waiting ? { waiting: o.waiting } : {}) }));
@@ -28,9 +28,10 @@ function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: 
     mkdirSync(path.join(dataDir, "jobs", "j1"), { recursive: true });
     writeFileSync(path.join(dataDir, "jobs", "j1", "job.json"), JSON.stringify({ v: 1, id: "j1", state: "running", created_at: "2026-12-23T08:00:00.000Z", criteria: [], ...o.job }));
   }
+  o.chat?.(dataDir);
   const sent: string[] = [];
   const f = o.sandbox;
-  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }), ...(f ? { jobs: { port: 0, sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") } } } : {}) });
+  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, tellPhoneMs: 20, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }), ...(f ? { jobs: { port: 0, sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") } } } : {}) });
   cores.push(core);
   const client = (origin: "local" | "remote") => {
     const [a, b] = memoryPair();
@@ -65,6 +66,24 @@ describe("notices of the core", () => {
     expect(await start({ job: { closed: true } }).settled()).toEqual([]);
     expect(await start({ job: {}, enabled: false }).settled()).toEqual([]);
     expect(await start().settled()).toEqual([]);
+  });
+
+  it("tells of a chat the last core left in the middle of a turn, once, and not when the user has gone on (T-359)", async () => {
+    const chat = (dataDir: string, more: object[] = []) => {
+      const at = new Date().toISOString();
+      mkdirSync(path.join(dataDir, "sessions", "c1"), { recursive: true });
+      mkdirSync(path.join(dataDir, "chats", "c1"), { recursive: true });
+      const lines = (xs: object[]) => xs.map((x, i) => JSON.stringify({ v: 1, seq: i + 1, ts: at, ...x })).join("\n") + "\n";
+      writeFileSync(path.join(dataDir, "sessions", "c1", "events.jsonl"), lines([{ body: { type: "session.start", cwd: dataDir, backend: "claude", mode: "agent" } }]));
+      writeFileSync(path.join(dataDir, "chats", "c1", "chat.jsonl"), lines([{ type: "chat.start", cwd: dataDir, backend: "claude", mode: "agent" }, { type: "user", turn: 1, text: "go" }, ...more]));
+    };
+    const w = start({ chat });
+    await vi.waitFor(() => expect(w.sent).toEqual(["halt"]));
+    expect(JSON.parse(readFileSync(path.join(w.dataDir, "cut-off.json"), "utf8"))).toEqual({ c1: 1 });
+    expect(await w.client("local").call("session.cut_off")).toMatchObject({ chats: [{ session_id: "c1", text: "go" }] });
+    await expect(w.client("remote").call("session.cut_off")).rejects.toMatchObject({ code: -32011 });
+    expect(await w.client("remote").call("session.list", { external: false })).toMatchObject({ sessions: [{ session_id: "c1", ended: { outcome: "stopped", cut: true } }] });
+    expect(await start({ chat: (d) => chat(d, [{ type: "turn_end", turn: 1, stop: "completed" }]) }).settled()).toEqual([]);
   });
 
   it("sends what the last core could not", async () => {

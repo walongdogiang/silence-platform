@@ -8,7 +8,7 @@ import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
 import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
-import { type ChatEnded, outcomeOf } from "./chatEnd.js";
+import { type ChatEnded, CUT_OFF_MS, outcomeOf } from "./chatEnd.js";
 
 export const CHAT_VERSION = 1;
 
@@ -29,6 +29,11 @@ export type ChatBody =
   | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; paths?: string[]; backfilled?: boolean }
   /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1). */
   | { type: "turn_end"; turn: number; stop: string; ref?: string; checks?: "failed"; backfilled?: boolean }
+  /**
+   * The turn came to its end as 5ilence quit, too late to work out its files (T-359): it stays open for `backfill`, which
+   * then writes the `turn_end` with this `stop`. Without it the turn would look cut off.
+   */
+  | { type: "turn_stop"; turn: number; stop: string; checks?: "failed" }
   /**
    * Files that changed during the turn (start vs end git snapshot, T-103.11). `by: tool` = the AI
    * wrote it with a write/edit tool this turn; `other` = shell command, another chat, or a hand edit.
@@ -152,6 +157,8 @@ export interface ChatState {
   updatedAt?: string;
   /** How the last user turn ended (T-327.1); missing: no turn yet. */
   ended?: ChatEnded;
+  /** The last user turn has no `turn_end`: it runs, or the core went away in the middle of it. */
+  open?: true;
 }
 
 const SAFE_ID = /^[A-Za-z0-9._-]{1,128}$/;
@@ -188,9 +195,10 @@ export class ChatLog {
   }
 
   /** Folder, backend, turn count, CLI links, name and archive flag of a chat; empty state when it has no file. */
-  async state(chat: string): Promise<ChatState> {
+  async state(chat: string, now = Date.now()): Promise<ChatState> {
+    const recent = (at: string) => now - Date.parse(at) < CUT_OFF_MS;
     const out: ChatState = { turns: 0, links: new Map(), started: false, archived: false, tainted: false };
-    const open = { turn: -1, at: "", answered: false };
+    const open = { turn: -1, at: "", answered: false, stop: undefined as ChatEnded["outcome"] | undefined };
     for (const r of await this.read(chat)) {
       out.updatedAt = r.ts;
       if (r.type === "chat.start") {
@@ -201,13 +209,16 @@ export class ChatLog {
         out.cli ??= r.backend;
       } else if (r.type === "user") {
         if (r.turn > out.turns) out.turns = r.turn;
-        Object.assign(open, { turn: r.turn, at: r.ts, answered: false });
+        Object.assign(open, { turn: r.turn, at: r.ts, answered: false, stop: undefined });
         out.first ||= r.text.trim().split("\n")[0]!.trim();
         if (r.cli && !r.undelivered) out.cli = r.cli;
       }
-      else if (r.type === "assistant" && open.turn === r.turn) Object.assign(open, { at: r.ts, answered: true });
+      else if (r.type === "assistant" && open.turn === r.turn) Object.assign(open, { ...(r.backfilled ? {} : { at: r.ts }), answered: true });
+      else if (r.type === "turn_stop" && open.turn === r.turn) Object.assign(open, { at: r.ts, stop: outcomeOf(r.stop, r.checks === "failed") });
       else if (r.type === "turn_end" && open.turn === r.turn) {
-        out.ended = { at: r.ts, outcome: outcomeOf(r.stop, r.checks === "failed") };
+        // `lost`: closed when the chat was opened again; it was cut off when its last words were written.
+        const lost = r.stop === "lost";
+        out.ended = { at: lost ? open.at : r.ts, outcome: outcomeOf(r.stop, r.checks === "failed"), ...(lost && recent(open.at) ? { cut: true as const } : {}) };
         open.turn = -1;
       }
       else if (r.type === "link") {
@@ -221,7 +232,11 @@ export class ChatLog {
       else if (r.type === "taint") out.tainted = true;
     }
     // No `turn_end`: the core went away in the middle of it, or the chat is older than that record.
-    if (open.turn >= 0) out.ended = { at: open.at, outcome: open.answered ? "done" : "stopped" };
+    if (open.turn >= 0) {
+      out.open = true;
+      if (open.stop) out.ended = { at: open.at, outcome: open.stop };
+      else out.ended = recent(open.at) ? { at: open.at, outcome: "stopped", cut: true } : { at: open.at, outcome: open.answered ? "done" : "stopped" };
+    }
     return out;
   }
 

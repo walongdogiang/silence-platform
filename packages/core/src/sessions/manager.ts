@@ -45,7 +45,8 @@ import { toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord, t
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
-import { activeSummaries, buildDelta, lostWorkNote, summaryInput } from "./delta.js";
+import { type CutOff, CutOffs } from "./cutOff.js";
+import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
@@ -704,12 +705,15 @@ export class SessionManager {
   private readonly gone = new WeakSet<CallContext>();
   /** Called after a turn ends, with the CLI that took it (T-227: save the refreshed login back). */
   onTurnEnd?: (cli: string) => void;
+  /** Chats cut off when 5ilence went away (T-359). */
+  private readonly cuts: CutOffs;
   /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
   private unready = new Map<string, { reason: Unready; until: number }>();
 
   constructor(private readonly o: SessionManagerOptions) {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
+    this.cuts = new CutOffs({ chats: o.chats, backends: o.backends, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
   }
 
@@ -1916,7 +1920,7 @@ export class SessionManager {
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
-    let lost = "";
+    let notes = "";
     try {
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
       else {
@@ -1932,7 +1936,7 @@ export class SessionManager {
         const records = await this.chatRecords(s);
         delta = buildDelta(records, s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
         // Work this CLI handed off that died with the core (T-122); a fresh session reads it in the delta.
-        if (!s.fresh) lost = lostWorkNote(records, s.backend);
+        notes = [cutOffNote(records), s.fresh ? "" : lostWorkNote(records, s.backend)].filter(Boolean).join("\n\n");
       }
     } catch (e) {
       // The client shows this message and counts it, so the chat keeps it, marked as never received (T-269).
@@ -2003,8 +2007,8 @@ export class SessionManager {
       return;
     }
     try {
-      // The note goes after the user's text: a rewind finds the prompt by how it starts (`cutPoint`).
-      const body = `${promptText(text, images.length)}${context ? `\n\n${context}` : ""}${lost ? `\n\n${lost}` : ""}`;
+      // The notes go after the user's text: a rewind finds the prompt by how it starts (`cutPoint`).
+      const body = `${promptText(text, images.length)}${context ? `\n\n${context}` : ""}${notes ? `\n\n${notes}` : ""}`;
       const full = delta ? `${delta}\n\n${body}` : body;
       this.noteFirst(s, full, images.length);
       s.sent = true;
@@ -2709,12 +2713,13 @@ export class SessionManager {
     const s = this.get(p.session_id);
     // The phone follows a chat it looks at, also one that was opened while it asked (T-327.5).
     if (ctx?.origin === "remote") this.join(s, ctx);
+    const cut = await this.cutHere(s.id); // first: nothing below may be older than what it waited for
     const chat = await this.chatRecords(s);
     // `all`, for Studio: the messages it counts for rewind and fork, also those no AI got.
     const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit, ctx?.origin === "remote");
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps ? { steps: s.steps } : {}) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps ? { steps: s.steps } : {}), ...(this.inUse(s.id) ? {} : cut) };
   }
 
   /**
@@ -2791,16 +2796,45 @@ export class SessionManager {
   }
 
   /** How the last turn ended: what this run knows (its record may still be on the way to the file), else the file. */
-  private endedOf(id: string, kept: ChatEnded | undefined): { ended?: ChatEnded } {
+  private endedOf(id: string, st: ChatState | null | undefined): { ended?: ChatEnded } {
     const s = this.sessions.get(id);
-    const ended = s?.running || s?.starting || s?.queued ? undefined : (s?.ended ?? kept);
+    const ended = this.inUse(id) ? undefined : (s?.ended ?? this.cuts.ended(id, st ?? null));
     return ended ? { ended } : {};
+  }
+
+  /** A turn runs in it, or is about to. */
+  private inUse(id: string): boolean {
+    const s = this.sessions.get(id);
+    return Boolean(s && (s.running || s.starting || s.queued));
+  }
+
+  /** Its last turn was cut off, and nothing was said since (T-359). */
+  private async cutHere(id: string): Promise<{ cut?: true }> {
+    if (this.inUse(id)) return {};
+    await this.cuts.known();
+    return this.endedOf(id, await this.chatState(id)).ended?.cut ? { cut: true } : {};
+  }
+
+  /** At the start of the core: which chats the last one left in the middle of a turn. */
+  checkCutOffs(): Promise<void> {
+    return this.cuts.check();
+  }
+
+  /** `session.cut_off` (T-359): the chats whose last turn was cut off, with what the AI had said in it. */
+  async cutOff(): Promise<{ chats: CutOff[] }> {
+    return { chats: (await this.cuts.list((id) => this.inUse(id) || this.sessions.get(id)?.ended !== undefined)).map(({ turn: _turn, ...c }) => c) };
+  }
+
+  /** When chats are cut off that the phone was not told of: what to call once it was. */
+  async cutOffNews(): Promise<(() => Promise<void>) | null> {
+    return this.cuts.news(await this.cuts.list((id) => this.inUse(id) || this.sessions.get(id)?.ended !== undefined));
   }
 
   /** `mask` (the phone, T-191): also give `ended`, `project`, and `first_message` of chats without a name, passed through it. */
   async list(params: unknown, mask?: (text: string) => string): Promise<{ sessions: unknown[]; external: unknown[] }> {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     await this.settle();
+    if (mask) await this.cuts.known();
     const ours = await this.o.log.list();
     const live = new Set(this.sessions.keys());
     const states = new Map(await Promise.all(ours.map(async (r) => [r.id, await this.chatState(r.id)] as const)));
@@ -2819,7 +2853,7 @@ export class SessionManager {
           title,
           // Masked before it is cut: half a key fits no pattern.
           ...(mask && !title && st?.first ? { first_message: shortLine(mask(st.first)) } : {}),
-          ...(mask ? { project: r.project, ...this.endedOf(r.id, st?.ended) } : {}),
+          ...(mask ? { project: r.project, ...this.endedOf(r.id, st) } : {}),
           created_at: r.startedAt,
           updated_at: updated,
           archived: st?.archived ?? false,
@@ -3801,7 +3835,7 @@ export class SessionManager {
         const changed = await turnFiles(s.cwd, s.id, turn, edited, this.o.snapshot, this.quitEnd.signal);
         // Studio quits and git is slow: left open like a turn cut off, so reopening the chat works its files out from the
         // start snapshot (`backfill`), which only looks at the last turn.
-        if (!changed && this.quitEnd.signal.aborted && turn === s.turn) return;
+        if (!changed && this.quitEnd.signal.aborted && turn === s.turn) return void (await this.chatNow(s, { type: "turn_stop", turn, stop, ...(checksFailed ? { checks: "failed" as const } : {}) }));
         this.track(this.o.audit.append({ session: s.id, kind: "snapshot_end", detail: { turn, ms: Math.round(performance.now() - t0), ok: changed !== null } }));
         if (changed) await this.chatNow(s, { type: "turn_files", turn, ...changed });
       } catch {
@@ -4562,9 +4596,10 @@ export class SessionManager {
 
   /** `session.history` of a chat that is not open, for the phone. Starts no AI. `opens_as`: the permission mode a message reopens it in. */
   async closedHistory(id: unknown): Promise<ChatHistory> {
+    const cut = await this.cutHere(String(id));
     const { chat, next, permission } = await this.closedChat(String(id));
     const { model, effort } = next.pick;
-    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, waiting: this.waiting.shown(String(id)) };
+    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, waiting: this.waiting.shown(String(id)), ...cut };
   }
 
   /** A chat for the phone to write in. One that is not open is reopened, in the modes it was in (Bypass, or not known: Manual) and on the AI and model of its last message. Inside `inTurn`. */
@@ -4954,6 +4989,8 @@ export interface ChatHistory {
   opens_as?: PermMode;
   /** What the AI works through in the turn that runs (T-348). */
   steps?: StepList;
+  /** Its last turn was cut off when 5ilence went away (T-359). */
+  cut?: true;
 }
 
 /** Longest diff of a file the phone gets, and the largest file one is made of. */

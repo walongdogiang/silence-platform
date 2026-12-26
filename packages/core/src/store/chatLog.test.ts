@@ -68,17 +68,22 @@ describe("ChatLog", () => {
 
   it("state: how the last turn ended, also when the core went away in the middle of it (T-327.1)", async () => {
     const log = new ChatLog(tmp());
-    const outcome = async () => (await log.state("c")).ended?.outcome;
+    const ended = async (now?: number) => (await log.state("c", now)).ended;
+    const outcome = async () => (await ended())?.outcome;
+    const later = Date.now() + 15 * 24 * 60 * 60_000;
     await log.append("c", { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" });
     expect(await outcome()).toBeUndefined();
     await log.append("c", { type: "user", turn: 1, text: "a" });
-    expect(await outcome()).toBe("stopped");
+    expect(await ended()).toMatchObject({ outcome: "stopped", cut: true });
     await log.append("c", { type: "assistant", turn: 1, cli: "claude", text: "ok" });
-    expect(await outcome()).toBe("done"); // a chat older than `turn_end`
+    expect(await ended(), "answered in part (T-359)").toMatchObject({ outcome: "stopped", cut: true });
+    expect(await ended(later), "maybe a chat older than `turn_end`").toEqual({ at: expect.any(String) as string, outcome: "done" });
     for (const [turn, end, is] of [[1, { stop: "completed" }, "done"], [2, { stop: "completed", checks: "failed" }, "failed"], [3, { stop: "interrupted", checks: "failed" }, "stopped"], [4, { stop: "quota" }, "failed"], [5, { stop: "end_turn" }, "done"], [6, { stop: "lost" }, "stopped"]] as const) {
       if (turn > 1) await log.append("c", { type: "user", turn, text: "b" });
       await log.append("c", { type: "turn_end", turn, ...end });
       expect(await outcome(), JSON.stringify(end)).toBe(is);
+      expect((await ended())?.cut, JSON.stringify(end)).toBe(end.stop === "lost" ? true : undefined);
+      expect((await ended(later))?.cut).toBeUndefined();
     }
   });
 
