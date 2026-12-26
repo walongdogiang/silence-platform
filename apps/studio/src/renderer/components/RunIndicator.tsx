@@ -1,20 +1,20 @@
-import { Hand } from "lucide-react";
 import type { RunPhase } from "../runStatus";
+import { WaitMark } from "./WaitMark";
 
 /**
  * Icon đầu dòng cho mọi thứ đang chạy (lượt, bước, suy nghĩ, chat trong lịch sử) — docs/frontend/status.md → Run indicator.
  * - `working`: sao 4 tia màu `--info` xoay đều 1,5s mỗi nửa vòng (CSS transform, không timer JS).
- * - `awaiting_permission`: bàn tay **đứng yên** màu `--attention` — màu và icon chỉ dành cho "cần bạn làm gì đó" (T-221).
+ * - `awaiting_permission` / `awaiting_answer`: tròn `!` / bong bóng `?` vàng, **đứng yên** (`WaitMark`, T-329).
  * - `stopping`: sao chậm lại (4s) và mờ đi.
  * Icon chỉ để trang trí (`aria-hidden`); trạng thái luôn có nhãn chữ đi kèm.
  */
 export function RunIndicator(props: { phase?: RunPhase; size?: "sm" | "md"; className?: string }) {
   const phase = props.phase ?? "working";
   const cls = `run-ind ${props.size ?? "md"} ${phase}${props.className ? ` ${props.className}` : ""}`;
-  if (phase === "awaiting_permission") {
+  if (phase === "awaiting_permission" || phase === "awaiting_answer") {
     return (
       <span className={cls} aria-hidden="true">
-        <Hand className="run-ind-hand" strokeWidth={2.4} />
+        <WaitMark ask={phase === "awaiting_answer"} />
       </span>
     );
   }

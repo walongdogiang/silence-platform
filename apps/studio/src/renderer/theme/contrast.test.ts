@@ -27,7 +27,7 @@ describe("light theme contrast", () => {
     expect(darkest).toBe(LIGHT_DARKEST_BG);
   });
 
-  it.each(["success", "warning", "error", "info", "attention"])("--%s text reaches 4.5:1 on every light background", (name) => {
+  it.each(["success", "warning", "error", "info"])("--%s text reaches 4.5:1 on every light background", (name) => {
     const c = token(lightBase, name);
     expect(c, name).toBeDefined();
     for (const bg of lightBgs) expect(contrast(c!, bg), `${c} on ${bg}`).toBeGreaterThanOrEqual(4.5);
@@ -57,16 +57,35 @@ describe("red means risky", () => {
   });
 });
 
-describe("waiting colour stands apart", () => {
+// T-329: the yellow of the phone app. It is close to --warning and to the copper accent, so the shape (WaitMark: a filled
+// circle with `!`, a filled bubble with `?`) and the words tell them apart; it only fills that shape.
+describe("waiting for you: the phone's yellow, in a shape of its own", () => {
   const dark = block(":root");
+  const phone = readFileSync(join(__dirname, "..", "..", "remote", "styles.css"), "utf8");
+  const [phoneDark, phoneLight] = [...phone.matchAll(/--wait:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1]!);
+  const styles = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+
+  it("has the phone's hue in both themes", () => {
+    expect(token(dark, "attention")).toBe(phoneDark);
+    expect(hueDistance(token(lightBase, "attention")!, phoneLight!)).toBeLessThanOrEqual(3);
+  });
+  it("the shape reaches 3:1 on every light background, its sign 4:1 on the shape", () => {
+    for (const bg of lightBgs) expect(contrast(token(lightBase, "attention")!, bg), bg).toBeGreaterThanOrEqual(3);
+    for (const body of [dark, lightBase]) expect(contrast(token(body, "on-attention")!, token(body, "attention")!)).toBeGreaterThanOrEqual(4);
+  });
+  it("is never a text colour", () => {
+    expect(styles).toContain("fill: var(--attention)");
+    expect(styles).not.toMatch(/(^|[;{\s])color:\s*var\(--attention\)/);
+  });
+
   it.each([
     ["dark", dark],
     ["light", lightBase],
-  ])("%s: --attention is not close to any accent or status colour", (_theme, body) => {
+  ])("%s: --attention is not close to any other accent or status colour", (_theme, body) => {
     const att = token(body, "attention")!;
     const others = [
-      ...Object.values(ACCENTS).map((a) => a.accent),
-      ...["success", "warning", "error", "info"].map((n) => token(body, n) ?? token(dark, n)!),
+      ...Object.entries(ACCENTS).filter(([id]) => id !== "copper").map(([, a]) => a.accent),
+      ...["success", "error", "info"].map((n) => token(body, n) ?? token(dark, n)!),
     ];
     for (const o of others) expect(hueDistance(att, o), `${att} vs ${o}`).toBeGreaterThanOrEqual(25);
   });

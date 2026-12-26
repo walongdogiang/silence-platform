@@ -65,7 +65,7 @@ function findText(root: HTMLElement | null, query: string): HTMLElement | null {
 }
 import { escalationText, useT, type MsgKey, type T } from "../i18n";
 import type { SessionMode } from "../modes";
-import { formatDuration, pulseLabel, pulseTip, runPhase, type RunMeter } from "../runStatus";
+import { formatDuration, pulseLabel, pulseTip, runPhase, runWait, type RunMeter, type RunWait } from "../runStatus";
 import type { CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
@@ -384,8 +384,8 @@ function autoChip(routes: ChatLine[], t: T): { text: string; tip: string; escala
   };
 }
 
-function summaryLabel(turn: Turn, run: RunMeter | null, now: number, awaitingPermission: boolean, t: T): string {
-  if (turn.live) return pulseLabel(run, now, awaitingPermission, t);
+function summaryLabel(turn: Turn, run: RunMeter | null, now: number, wait: RunWait, t: T): string {
+  if (turn.live) return pulseLabel(run, now, wait, t);
   return formatWorked(turn.worked?.ms, t);
 }
 
@@ -542,13 +542,13 @@ function AgentMeta(props: {
   turn: Turn;
   view: TranscriptView;
   run?: RunMeter | null;
-  awaitingPermission?: boolean;
+  wait: RunWait;
 }) {
   const t = useT();
   const run = props.turn.live ? (props.run ?? null) : null;
-  const awaiting = Boolean(props.turn.live && props.awaitingPermission);
+  const wait = props.turn.live ? props.wait : null;
   const now = useNow(Boolean(props.turn.live));
-  const phase = runPhase(run, awaiting);
+  const phase = runPhase(run, wait);
   const explored = exploreLabel(props.turn.traces, props.turn.narrations, t);
   const steps = displaySteps(props.turn);
   const { label: tLabel, live: thinkingLive } = thoughtLabel(props.turn, t);
@@ -601,7 +601,7 @@ function AgentMeta(props: {
           aria-live={props.turn.live ? "off" : undefined}
         >
           {props.turn.live ? <RunIndicator phase={phase} /> : null}
-          {summaryLabel(props.turn, run, now, awaiting, t)}
+          {summaryLabel(props.turn, run, now, wait, t)}
         </span>
         {chip ? (
           <span className={`route-chip${chip.escalated ? " escalated" : ""}`} title={chip.tip}>
@@ -1137,7 +1137,7 @@ export function ChatPane(props: {
                   turn={turn}
                   view={props.transcript ?? "compact"}
                   run={props.run}
-                  awaitingPermission={Boolean(props.perm || props.question)}
+                  wait={runWait(props.perm, props.question)}
                 />
               ) : null}
               {turn.ai ? (
@@ -1177,7 +1177,7 @@ export function ChatPane(props: {
                   />
                 </div>
               ) : null}
-              {turn.steps ? <StepsCard line={turn.steps} phase={turn.live ? runPhase(props.run ?? null, Boolean(props.perm || props.question)) : null} /> : null}
+              {turn.steps ? <StepsCard line={turn.steps} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
               {turn.blocked?.map((b) => (
                 <BlockedFileCard key={b.path} file={b} roots={[props.workspace, props.worktreePath]} />
               ))}

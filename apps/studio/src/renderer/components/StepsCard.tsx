@@ -7,7 +7,7 @@ import { RunIndicator } from "./RunIndicator";
 /** Icon of the step the AI is on; `phase` null = its turn is over. */
 function CurrentIcon({ phase }: { phase: RunPhase | null }) {
   if (phase === "working") return <span className="steps-ring" aria-hidden="true" />;
-  if (phase === "awaiting_permission") return <RunIndicator phase={phase} />;
+  if (phase === "awaiting_permission" || phase === "awaiting_answer") return <RunIndicator phase={phase} />;
   return <Circle size={14} aria-hidden="true" />;
 }
 
@@ -19,7 +19,7 @@ export function StepsCard({ line, phase }: { line: StepsLine; phase: RunPhase | 
   const t = useT();
   const total = line.steps.length;
   const state = (i: number) => (i < line.current ? "done" : i === line.current ? "now" : "next");
-  const said = { done: t("steps.done"), now: t(phase === "awaiting_permission" ? "run.waiting" : phase ? "steps.now" : "steps.unfinished"), next: t("steps.next") };
+  const said = { done: t("steps.done"), now: t(phase === "awaiting_permission" ? "run.waiting" : phase === "awaiting_answer" ? "history.waitingQuestion" : phase ? "steps.now" : "steps.unfinished"), next: t("steps.next") };
   const list = (
     <ol className="steps-list">
       {line.steps.map((step, i) => {

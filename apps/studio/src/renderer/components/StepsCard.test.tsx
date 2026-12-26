@@ -28,7 +28,10 @@ describe("StepsCard (T-348)", () => {
   it("the running step waits for the user while a card is open, and stands still while it stops", () => {
     const waiting = card(1, "awaiting_permission");
     expect(states(waiting)[1]).toBe("Waiting for approval");
-    expect(waiting).toContain("run-ind-hand");
+    expect(waiting).toContain("lucide-circle-alert");
+    const asked = card(1, "awaiting_answer");
+    expect(states(asked)[1]).toBe("Waiting for your answer");
+    expect(asked).toContain("lucide-message-circle-question");
     expect(card(1, "stopping")).not.toContain("steps-ring");
   });
 

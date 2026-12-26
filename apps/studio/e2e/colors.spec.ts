@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-// T-221: each colour has one meaning. "Waiting for you" keeps one fixed colour (and a hand icon) whatever
+// T-221: each colour has one meaning. "Waiting for you" keeps one fixed yellow mark (T-329) whatever
 // accent the user picks; text drawn in the accent switches to a darker shade in the light theme. Theme and
 // accent are changed the way a user does it (Settings → Appearance), and every combination is screenshotted
 // into the test output folder for a look by eye.
@@ -17,8 +17,9 @@ test("waiting keeps its own colour under every accent, accent text follows the t
   const card = win.getByRole("dialog", { name: "Claude is asking you" });
   await expect(card).toBeVisible();
   const waiting = win.locator(".attention-part.waiting");
+  const shape = waiting.locator("svg.lucide-message-circle-question > :first-child");
   await expect(waiting).toHaveText("1 waiting");
-  await expect(waiting.locator("svg.lucide-hand")).toHaveCount(1);
+  await expect(shape).toHaveCount(1);
   const badge = card.locator(".q-rec-badge");
   await expect(badge).toBeVisible();
   const send = card.getByRole("button", { name: /Send/ });
@@ -39,7 +40,7 @@ test("waiting keeps its own colour under every accent, accent text follows the t
         return { accent: s.getPropertyValue("--accent"), text: s.getPropertyValue("--accent-text"), theme: document.documentElement.dataset.theme };
       });
       expect(vars.theme).toBe(theme.toLowerCase());
-      const colour = await waiting.evaluate((el) => getComputedStyle(el).color);
+      const colour = await shape.evaluate((el) => getComputedStyle(el).fill);
       expect(colour, `${theme}/${accent}: waiting is not the accent`).not.toBe(rgb(vars.accent));
       waitingColours.add(colour);
       // The question card is neutral: only Send carries the accent; the "Recommended" tag does not.

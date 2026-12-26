@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { askText, deviceKey, isWaiting, needsUser, panelState, type RemoteSet, type RemoteStatus } from "../remote";
 import { PairingQr } from "./settings/PairingQr";
 import { Switch } from "./settings/SettingRow";
+import { WaitMark } from "./WaitMark";
 
 export type Remote = {
   status: RemoteStatus | null;
@@ -251,13 +252,13 @@ export function RemoteButton({ remote, open, onOpen, onUse }: { remote: Remote; 
     };
   }, [open, asking, onOpen]);
 
-  const dot = asking ? "ask" : state && needsUser(state) ? "warn" : s?.connected ? "on" : "";
+  const dot = state && needsUser(state) ? "warn" : s?.connected ? "on" : "";
   const says = asking ? t("remote.button.ask") : dot === "warn" ? t("remote.button.warn") : s?.connected ? t("remote.button.on") : t("remote.title");
   return (
     <>
       <button ref={btn} type="button" className={`chrome-icon chrome-remote ${open ? "on" : ""}`} aria-haspopup="dialog" aria-expanded={open} title={says} aria-label={says} onClick={() => (open || remote.look(), onOpen(!open))}>
         <Smartphone size={15} />
-        {dot ? <span className={`chrome-remote-dot ${dot}`} aria-hidden /> : null}
+        {asking ? <span className="chrome-remote-ask"><WaitMark size={13} /></span> : dot ? <span className={`chrome-remote-dot ${dot}`} aria-hidden /> : null}
       </button>
       {open
         ? createPortal(

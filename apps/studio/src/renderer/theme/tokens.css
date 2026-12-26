@@ -38,8 +38,10 @@
   /* Text drawn in the accent; set per accent and theme by `applyAppearance` (T-221). */
   --accent-text: #e5a05b;
   --on-accent: #171819;
-  /* "Waiting for you" (approval, question): one fixed colour, never the accent, always with the hand icon (T-221). */
-  --attention: #e879dc;
+  /* "Waiting for you": fills the shapes of WaitMark, the yellow of the phone app (T-329). Close to --warning, so the shape
+     tells them apart: never a text colour. --on-attention is the sign inside. */
+  --attention: #f5b83d;
+  --on-attention: #171819;
   --text-primary: #f0efec;
   --text-secondary: #b8b5b0;
   --text-muted: #888681;
@@ -193,7 +195,9 @@
   --error: #b42318;
   --info: #1c5f80;
   --on-error: #ffffff;
-  --attention: #9a1d92;
+  /* The phone's hue, deeper: its #d97706 is too pale on the tinted light palettes. */
+  --attention: #bd6705;
+  --on-attention: #ffffff;
   --overlay-app: rgba(239, 232, 223, 0.42);
   --overlay-sidebar: rgba(247, 241, 234, 0.82);
   --border-divider: #d2c4b5;

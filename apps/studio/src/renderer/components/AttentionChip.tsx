@@ -1,10 +1,10 @@
-import { Hand } from "lucide-react";
 import { useRef, useState } from "react";
-import type { AttentionState, AttentionSummary } from "../attention";
+import { onlyQuestions, type AttentionState, type AttentionSummary } from "../attention";
 import { useT, type MsgKey, type T } from "../i18n";
 import { ChatMenu, type MenuAnchor, type MenuItem } from "./chatMenu";
 import { relativeTime, shownTitle } from "./ChatHistoryPanel";
 import { RunIndicator } from "./RunIndicator";
+import { WaitMark } from "./WaitMark";
 
 const PARTS: { state: AttentionState; key: MsgKey }[] = [
   { state: "waiting", key: "attention.waiting" },
@@ -26,7 +26,7 @@ export function attentionItems(summary: AttentionSummary, t: T, now: number, ope
       ) : (
         att.state === "waiting" ? (
           <span className="history-dot on waiting">
-            <RunIndicator phase="awaiting_permission" size="sm" />
+            <WaitMark ask={att.kind === "question"} />
           </span>
         ) : (
           <span className="history-dot on" />
@@ -82,7 +82,7 @@ export function AttentionChip(props: { summary: AttentionSummary; onOpen: (threa
         {parts.map((p, i) => (
           <span key={p.state} className={`attention-part ${p.state}`}>
             {i > 0 ? <span className="attention-sep">·</span> : null}
-            {p.state === "waiting" ? <Hand size={12} strokeWidth={2.4} aria-hidden="true" /> : null}
+            {p.state === "waiting" ? <WaitMark ask={onlyQuestions(props.summary.byId)} /> : null}
             {t(p.key, { n: counts[p.state] })}
           </span>
         ))}

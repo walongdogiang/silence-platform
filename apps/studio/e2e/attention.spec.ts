@@ -35,3 +35,45 @@ test("attention chip: a background chat's question is counted, shown and one cli
   await expect(chip).toHaveCount(0);
   await expect(reason).toHaveCount(0);
 });
+
+// T-329: the marks of the phone app. A question is a bubble with "?", an approval a circle with "!", wherever the chat is shown.
+test("waiting marks: ? for a question, ! for an approval, one ! for both together", async ({ studio }, info) => {
+  const { win } = studio;
+  const chip = win.locator(".attention-part.waiting");
+  const [ask, approve] = ["svg.wait-mark.lucide-message-circle-question", "svg.wait-mark.lucide-circle-alert"];
+  const looks = async (name: string) => {
+    const was = await win.evaluate(() => document.documentElement.dataset.theme);
+    for (const theme of ["dark", "light"]) {
+      await win.evaluate((t) => void (document.documentElement.dataset.theme = t), theme);
+      await win.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: "disabled" });
+    }
+    await win.evaluate((t) => void (document.documentElement.dataset.theme = t), was);
+  };
+
+  await studio.send("question");
+  await expect(win.getByRole("dialog", { name: "Claude is asking you" })).toBeVisible();
+  await expect(chip.locator(ask)).toHaveCount(1);
+  await expect(win.locator(".msg-pulse")).toContainText("Waiting for your answer");
+  await expect(win.locator(".msg-pulse").locator(ask)).toHaveCount(1);
+  await looks("question");
+
+  await newChatButton(win).click();
+  await expect(win.getByText("How do you want to start?")).toBeVisible();
+  await expect(async () => {
+    await studio.send("ask");
+    await expect(win.locator(".msg-pulse")).toBeVisible({ timeout: 3_000 });
+  }).toPass();
+  await expect(win.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await expect(chip).toHaveText("2 waiting");
+  await expect(chip.locator(approve)).toHaveCount(1);
+  await expect(win.locator(".msg-pulse")).toContainText("Waiting for approval");
+  await expect(win.locator(".msg-pulse").locator(approve)).toHaveCount(1);
+  await expect(win.locator(".history-list").locator(ask)).toHaveCount(1);
+  await expect(win.locator(".history-list").locator(approve)).toHaveCount(1);
+
+  await win.getByRole("button", { name: /^Chats that need you:/ }).click();
+  const menu = win.getByRole("menu", { name: "Chats that need you" });
+  await expect(menu.locator(ask)).toHaveCount(1);
+  await expect(menu.locator(approve)).toHaveCount(1);
+  await looks("both");
+});

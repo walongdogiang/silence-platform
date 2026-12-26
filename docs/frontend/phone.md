@@ -36,7 +36,7 @@ Cho phép HTTPS thì **tên máy nằm trong sổ chứng chỉ công khai**; t�
 
 ## Khung Remote control ở Studio
 
-- Nút trên thanh tiêu đề (`RemotePanel.tsx` → `RemoteButton`), cạnh Away jobs. Chấm: xanh = đang nối, vàng = điện thoại không vào được, màu chú ý = có máy xin ghép. Cùng khung đó đứng đầu **Settings → Phone**.
+- Nút trên thanh tiêu đề (`RemotePanel.tsx` → `RemoteButton`), cạnh Away jobs. Chấm: xanh = đang nối, vàng = điện thoại không vào được, dấu chờ duyệt (tròn vàng `!`) = có máy xin ghép. Cùng khung đó đứng đầu **Settings → Phone**.
 - Khung có công tắc, một câu và **chỉ một việc kế tiếp**. Mỗi lúc một trạng thái, trên thắng dưới (`renderer/remote.ts` → `panelState`):
 
 | Trạng thái | Nút |

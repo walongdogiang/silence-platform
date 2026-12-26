@@ -33,7 +33,7 @@ Mỗi màu một nghĩa. Accent do user chọn (6 màu ở Settings → Appearan
 | --- | --- | --- |
 | `--accent` | Hành động chính | Nút Gửi, `.btn-solid`, Allow, mode pill, công tắc, viền focus |
 | `--accent-text` | Chữ / icon vẽ bằng màu accent | Dấu ✓ menu, tiêu đề nhóm Settings… (thẻ câu hỏi trung tính, không dùng accent trừ nút Gửi) Tối = chính accent; sáng = accent trộn dần với đen tới 4.5:1 trên nền sáng tối nhất (`accentTextFor`). Ở sáng `--accent-soft` (chỉ dùng làm màu chữ) cũng lấy giá trị này |
-| `--attention` | Đang chờ bạn (duyệt, câu hỏi, plan) | Chip "N waiting", dòng "Waiting for approval", dòng chat đang chờ ở lịch sử; luôn kèm icon bàn tay (`Hand`). Cố định, không theo accent |
+| `--attention` + `--on-attention` | Đang chờ bạn (duyệt, câu hỏi, plan) | Nền và dấu trong hình của `WaitMark` ([status.md](status.md) → Dấu "chờ bạn"), viền khung câu hỏi của việc chạy nền. Vàng của app điện thoại; sáng cùng tông, đậm hơn để đạt 3:1. Gần `--warning` và accent Copper nên **hình và chữ** gánh phần phân biệt: không dùng làm màu chữ. Cố định, không theo accent (T-329) |
 | `--warning` | Cẩn thận / sắp đầy | Mức rủi ro caution, nhãn diff M, context sắp đầy |
 | `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ; nút phụ phá huỷ (Discard worktree) là `perm-ghost danger`: chữ và viền đỏ |
 | `--success` / `--info` | Xong / đang chạy, thông tin | Mức safe, sao đang chạy |

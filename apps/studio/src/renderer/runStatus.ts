@@ -18,7 +18,12 @@ export type RunMeter = {
 
 export type Retry = { why: "network" | "overloaded"; attempt: number };
 
-export type RunPhase = "working" | "awaiting_permission" | "stopping";
+export type RunPhase = "working" | "awaiting_permission" | "awaiting_answer" | "stopping";
+/** Lượt đang chờ user: duyệt một việc, hay trả lời câu hỏi của AI. */
+export type RunWait = "approval" | "answer" | null;
+
+/** Thẻ quyền đứng trước câu hỏi, như `attention.ts`. */
+export const runWait = (perm: unknown, question: unknown): RunWait => (perm ? "approval" : question ? "answer" : null);
 
 export function startRun(now: number): RunMeter {
   return { startedAt: now, inputTokens: 0, outputTokens: 0, usd: 0, stopping: false };
@@ -47,9 +52,9 @@ export function markStopping(m: RunMeter | null): RunMeter | null {
 }
 
 /** Stop thắng permission: đã bấm dừng thì không còn "chờ bạn". */
-export function runPhase(m: RunMeter | null, awaitingPermission: boolean): RunPhase {
+export function runPhase(m: RunMeter | null, wait: RunWait): RunPhase {
   if (m?.stopping) return "stopping";
-  if (awaitingPermission) return "awaiting_permission";
+  if (wait) return wait === "answer" ? "awaiting_answer" : "awaiting_permission";
   return "working";
 }
 
@@ -68,6 +73,7 @@ export function formatDuration(ms: number): string {
 const PHASE_LABEL: Record<RunPhase, MsgKey> = {
   working: "run.working",
   awaiting_permission: "run.waiting",
+  awaiting_answer: "history.waitingQuestion",
   stopping: "run.stopping",
 };
 
@@ -75,8 +81,8 @@ const PHASE_LABEL: Record<RunPhase, MsgKey> = {
 export const RETRY_LABEL: Record<Retry["why"], MsgKey> = { network: "run.retry.network", overloaded: "run.retry.overloaded" };
 
 /** Dòng summary của lượt live: `Working · 1m 12s · 5.9K tokens`. Token = output (model sinh ra). */
-export function pulseLabel(m: RunMeter | null, now: number, awaitingPermission: boolean, t: T): string {
-  const phase = runPhase(m, awaitingPermission);
+export function pulseLabel(m: RunMeter | null, now: number, wait: RunWait, t: T): string {
+  const phase = runPhase(m, wait);
   if (!m) return phase === "working" ? t("run.workingDots") : t(PHASE_LABEL[phase]);
   const what = phase === "working" && m.retry ? t(RETRY_LABEL[m.retry.why], { n: m.retry.attempt }) : t(PHASE_LABEL[phase]);
   const parts = [what, formatDuration(now - m.startedAt)];

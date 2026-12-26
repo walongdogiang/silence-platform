@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { AttentionSummary } from "../attention";
+import type { AttentionSummary, WaitKind } from "../attention";
 import { LangContext, translator } from "../i18n";
 import type { ChatThread } from "../models";
 import { AttentionChip, attentionItems } from "./AttentionChip";
@@ -29,14 +29,25 @@ describe("AttentionChip", () => {
     expect(render(summary({ waitingElsewhere: 2 }))).toBe("");
   });
 
-  it("shows only the counts above 0, waiting with the hand icon, with a full label", () => {
+  it("shows only the counts above 0, waiting with its mark, with a full label", () => {
     const out = render(summary({ counts: { waiting: 2, running: 0, new: 3 } }));
-    expect(out).toMatch(/class="attention-part waiting"><svg[^>]*lucide-hand[^>]*>.*?<\/svg>2 waiting<\/span>/);
+    expect(out).toMatch(/class="attention-part waiting"><svg[^>]*lucide-circle-alert[^>]*>.*?<\/svg>2 waiting<\/span>/);
     expect(out).toContain("3 new");
     expect(out).not.toContain("running");
     expect(out).toContain('aria-label="Chats that need you: 2 waiting · 3 new"');
     expect(out).toContain('aria-haspopup="menu"');
     expect(out).toContain('aria-expanded="false"');
+  });
+});
+
+describe("the one mark of the chip (T-329)", () => {
+  const mark = (...kinds: WaitKind[]) => render(summary({ counts: { waiting: kinds.length, running: 1, new: 0 }, byId: { r: { state: "running" }, ...Object.fromEntries(kinds.map((kind, i) => [i, { state: "waiting", kind }])) } }));
+  it("is the bubble when every chat that waits asks a question, else the circle", () => {
+    expect(mark("question", "question")).toContain("lucide-message-circle-question");
+    for (const kinds of [["perm"], ["plan"], ["question", "perm"]] as WaitKind[][]) {
+      expect(mark(...kinds)).toContain("lucide-circle-alert");
+      expect(mark(...kinds)).not.toContain("lucide-message-circle-question");
+    }
   });
 });
 
