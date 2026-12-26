@@ -6,7 +6,7 @@ import { type ChatItem, chatName } from "./chatState";
 import { type ConnState, RemoteClient } from "./client";
 import { Connect } from "./Connect";
 import { clearDrafts } from "./drafts";
-import { Home, type HomeKept } from "./Home";
+import { ConnectNow, Home, type HomeKept } from "./Home";
 import type { Unsent } from "./NewChat";
 import { loadSeen, markSeen, type Seen } from "./homeState";
 import { studioT, t, useLang } from "./i18n";
@@ -85,11 +85,12 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
     const off = client.onState(setConn);
     client.connect();
     const wake = () => document.visibilityState === "visible" && client.wake();
-    document.addEventListener("visibilitychange", wake);
+    const seen = () => (document.visibilityState === "visible" ? client.wake() : client.hide());
+    document.addEventListener("visibilitychange", seen);
     window.addEventListener("online", wake);
     return () => {
       off();
-      document.removeEventListener("visibilitychange", wake);
+      document.removeEventListener("visibilitychange", seen);
       window.removeEventListener("online", wake);
       client.close();
     };
@@ -193,7 +194,12 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
           <span className="led" role="img" aria-label={t(`conn.${conn}`)} />
         </span>
       </header>
-      {conn !== "open" && <div className="banner">{t(conn === "connecting" ? "conn.trying" : "conn.none")}</div>}
+      {conn !== "open" && (
+        <div className="banner">
+          {t(conn === "connecting" ? "conn.trying" : "conn.none")}
+          <ConnectNow client={client} conn={conn} />
+        </div>
+      )}
       {page}
     </div>
   );

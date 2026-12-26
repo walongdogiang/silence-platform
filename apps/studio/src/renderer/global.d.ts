@@ -35,6 +35,8 @@ declare global {
       keepAwake?: (on: boolean) => Promise<boolean>;
       /** Closing the window keeps Studio in the tray (T-007); returns the value main keeps. */
       trayPrefs?: (prefs: { closeToTray: boolean }) => Promise<boolean>;
+      /** Start with Windows (T-349): the state Windows has, after changing it when `on` is given; `null` = this Studio cannot. */
+      startup?: (on?: boolean) => Promise<{ on: boolean } | null>;
       /** Mở thư mục dữ liệu của lõi trong Explorer (main tự lấy đường dẫn). */
       openDataDir?: () => Promise<boolean>;
       /** Title bar menus (T-217): commands only main can run. */

@@ -1,6 +1,6 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, session, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray } from "electron";
 import { doneNotice, noticeOpts, permissionNotice, shouldNotify, type Notice } from "./notify";
-import { existsSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isAppNavigation, isSafeExternalUrl } from "./safeUrl";
@@ -10,7 +10,9 @@ import { appMenuTemplate, isAppCommand } from "./appMenu";
 import { isPngBytes } from "./clipboardImage";
 import { folderPickerStart } from "./pickFolder";
 import { loadCoreDataDirs, startCore, type CoreHandle } from "./core";
-import { secondStudioNotice, studioUserData } from "./singleStudio";
+import { sameDir, secondStudioNotice, studioUserData } from "./singleStudio";
+import { ENTRY_NAME, HIDDEN_ENV, loginEntry, QUIT_MARK_ENV, type StartupState } from "./startup";
+import { StayAwake } from "./stayAwake";
 import { CORE_DOWN, routeRpc } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
@@ -32,6 +34,20 @@ const jobWatch = new JobWatch((on) => {
     jobAwakeId = null;
   }
 });
+/** So does Remote control while the PC is plugged in (T-349): a sleeping PC cannot be reached from the phone. */
+let phoneAwakeId: number | null = null;
+const stayAwake = new StayAwake((on) => {
+  if (on) phoneAwakeId = powerSaveBlocker.start("prevent-app-suspension");
+  else if (phoneAwakeId !== null) {
+    powerSaveBlocker.stop(phoneAwakeId);
+    phoneAwakeId = null;
+  }
+});
+/** From login-start.cjs (T-349), taken out of the environment: the core hands that on to every command an AI runs. */
+let startHidden = process.env[HIDDEN_ENV] === "1";
+const quitMark = process.env[QUIT_MARK_ENV];
+delete process.env[HIDDEN_ENV];
+delete process.env[QUIT_MARK_ENV];
 /** Repo config cards waiting for the user (T-116); a closed or reloaded window cancels them. */
 const reviews = new ReviewBroker();
 /**
@@ -129,7 +145,7 @@ function createWindow() {
     minHeight: 720,
     title: "5ilence Studio",
     backgroundColor: "#171819",
-    show: true,
+    show: !startHidden,
     frame: false,
     autoHideMenuBar: true,
     icon: appIcon(),
@@ -140,6 +156,7 @@ function createWindow() {
       sandbox: false,
     },
   });
+  startHidden = false;
   win.setMenuBarVisibility(false);
   // X / Alt+F4 / the title bar's close: hide to the tray so running chats go on (T-007). `preventDefault`
   // must run synchronously, before any core call or dialog.
@@ -239,10 +256,13 @@ app.commandLine.appendSwitch("disable-features", "OverlayScrollbar");
  * An explicit `--user-data-dir` (e2e) is kept as given.
  */
 let dataDirForLock = "";
+/** On the default data dir and profile: the user's own Studio, not one for trying things out. */
+let ownData = false;
 if (!app.commandLine.hasSwitch("user-data-dir")) {
   try {
     const { dataDir, defaultDir } = await loadCoreDataDirs();
     dataDirForLock = dataDir;
+    ownData = sameDir(dataDir, defaultDir);
     const profile = studioUserData(dataDir, defaultDir);
     if (profile) app.setPath("userData", profile);
   } catch (err) {
@@ -272,6 +292,15 @@ app.whenReady().then(async () => {
     if (e.sender !== liveContents()) return closeToTray;
     closeToTray = trayPrefs(prefs, closeToTray);
     return closeToTray;
+  });
+  // Settings → General → Start with Windows (T-349). The answer is read back from Windows, never assumed.
+  ipcMain.handle("silence-startup", (e, on: unknown): StartupState => {
+    const entry = loginEntry({ platform: process.platform, repoRoot, execPath: process.execPath, ownData, exists: existsSync, isDir: (p) => statSync(p, { throwIfNoEntry: false })?.isDirectory() === true });
+    if (!entry || e.sender !== liveContents()) return null;
+    if (typeof on === "boolean") app.setLoginItemSettings({ ...entry, name: ENTRY_NAME, openAtLogin: on, enabled: on });
+    const now = app.getLoginItemSettings(entry);
+    // Off in Task Manager → Startup: the entry is there, but Windows does not run it.
+    return { on: now.openAtLogin && now.executableWillLaunchAtLogin !== false };
   });
   // Pane Xem trước: trang localhost trong WebContentsView riêng (sandbox, session riêng, chỉ loopback).
   installPreview(ipcMain, () => win);
@@ -356,6 +385,9 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform)));
   createWindow();
   createTray();
+  stayAwake.onBattery(powerMonitor.isOnBatteryPower());
+  powerMonitor.on("on-ac", () => stayAwake.onBattery(false));
+  powerMonitor.on("on-battery", () => stayAwake.onBattery(true));
   void core.connect();
 });
 
@@ -387,7 +419,10 @@ const core = new CoreSupervisor<CoreHandle>({
       // Adding a CLI account (T-227): the sign-in link, then done / failed. Never a token.
       else if (method === "accounts.login") sendToRenderer({ accounts_login: params });
       // The phone's access (T-345).
-      else if (method === "remote.changed") sendToRenderer({ remote_changed: params });
+      else if (method === "remote.changed") {
+        stayAwake.remote(params);
+        sendToRenderer({ remote_changed: params });
+      }
       // Away jobs (T-280.9).
       else if (method === "job.changed") {
         jobWatch.changed(params);
@@ -404,7 +439,10 @@ const core = new CoreSupervisor<CoreHandle>({
     );
     // Likewise `remote.status` to `remote.changed`.
     c.call("remote.status").then(
-      (res) => sendToRenderer({ remote_changed: res }),
+      (res) => {
+        stayAwake.remote(res);
+        sendToRenderer({ remote_changed: res });
+      },
       (err: unknown) => console.error("[core] remote.status:", err instanceof Error ? err.message : String(err)),
     );
     // Subscribe on every core start (a restarted core forgets its listeners); the renderer asks `pr.list` too.
@@ -475,6 +513,14 @@ ipcMain.handle("silence-core", async (_e, method: string, params?: unknown) => {
 
 app.on("before-quit", () => {
   quitting = true;
+  // On purpose: login-start.cjs does not start the Studio again (T-349).
+  if (quitMark) {
+    try {
+      writeFileSync(quitMark, "");
+    } catch {
+      // Then the exit code tells it.
+    }
+  }
 });
 
 app.on("window-all-closed", () => app.quit());

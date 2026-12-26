@@ -130,7 +130,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [ ] T-280.8 Phần còn lại của thông báo đẩy: cho câu trả lời và cho duyệt đẩy code (Web Push và `tailscale serve`: T-280.10)
 - [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
 - [ ] T-280.12 Kho gói phía proxy: không tải lại thư viện mỗi việc (mục 6; tách từ T-280.4, user chọn 2026-12-24)
-- [ ] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4, user chọn 2026-12-24)
+- [x] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4; làm trong T-349)
 
 ## Tiêu chí xong
 

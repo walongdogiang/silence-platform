@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld("silence", {
   notifyTest: (title: string, body: string) => ipcRenderer.invoke("silence-notify-test", title, body) as Promise<boolean>,
   keepAwake: (on: boolean) => ipcRenderer.invoke("silence-keep-awake", on) as Promise<boolean>,
   trayPrefs: (prefs: { closeToTray: boolean }) => ipcRenderer.invoke("silence-tray-prefs", prefs) as Promise<boolean>,
+  /** Start with Windows (T-349): ask, or change it. `null` = this Studio cannot. */
+  startup: (on?: boolean) => ipcRenderer.invoke("silence-startup", on) as Promise<{ on: boolean } | null>,
   openDataDir: () => ipcRenderer.invoke("silence-open-data-dir") as Promise<boolean>,
   /** Title bar menus (T-217): reload, DevTools, quit (asks while chats run). */
   appCommand: (cmd: "reload" | "devTools" | "quit") => ipcRenderer.invoke("silence-app-command", cmd) as Promise<boolean>,

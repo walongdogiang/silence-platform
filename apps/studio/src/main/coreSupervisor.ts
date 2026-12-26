@@ -1,6 +1,7 @@
 // Keeps the TS core running for the Studio (T-155). When the core process exits on its own, the UI is
 // told at once and the core is started again, at most `maxRestarts` times per `windowMs` (no crash
-// loop); after that, or when the first start fails, only the user's "Restart core" starts it.
+// loop); after that, or when a start by hand fails, it is tried every `slowMs`, for as long as the Studio
+// runs: the user may only have the phone (T-349). "Restart core" does not wait for that.
 // Never two cores: a start only begins when no core is up and no start is under way.
 
 /** What the UI shows (`core_state` event, `core.status`). `code`: exit code of the core that stopped. */
@@ -22,6 +23,8 @@ export interface CoreSupervisorOpts<H> {
   maxRestarts?: number;
   windowMs?: number;
   delayMs?: number;
+  /** Waits before the slow tries; the last one repeats. */
+  slowMs?: number[];
 }
 
 export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
@@ -36,16 +39,22 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
   private wake: (() => void) | null = null;
   /** When each automatic restart was planned, for the crash-loop limit. */
   private restarts: number[] = [];
+  /** The next slow try, and how many were planned since the core last ran well. */
+  private slowTimer: ReturnType<typeof setTimeout> | null = null;
+  private slow = 0;
+  private upAt = 0;
   private disposed = false;
   private st: CoreState = { running: false, restarting: false };
   private readonly max: number;
   private readonly windowMs: number;
   private readonly delayMs: number;
+  private readonly slowMs: number[];
 
   constructor(private readonly o: CoreSupervisorOpts<H>) {
     this.max = o.maxRestarts ?? 3;
     this.windowMs = o.windowMs ?? 10 * 60_000;
     this.delayMs = o.delayMs ?? 1_000;
+    this.slowMs = o.slowMs ?? [60_000, 5 * 60_000, 15 * 60_000];
   }
 
   /** The core that is up, or null. */
@@ -62,7 +71,7 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
     return this.readyP;
   }
 
-  /** First start, when the app opens. A failure is reported, not retried by itself. */
+  /** First start, when the app opens. A failure is reported, and tried again a minute later. */
   connect(): Promise<void> {
     return this.begin(0, false);
   }
@@ -95,6 +104,8 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.slowTimer) clearTimeout(this.slowTimer);
+    this.slowTimer = null;
     this.wake?.();
     this.wake = null;
     this.handle?.stop();
@@ -103,6 +114,8 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
 
   private begin(delay: number, auto: boolean): Promise<void> {
     this.inFlight = true;
+    if (this.slowTimer) clearTimeout(this.slowTimer);
+    this.slowTimer = null;
     const p = new Promise<void>((resolve) => {
       const go = () => {
         this.timer = null;
@@ -133,6 +146,7 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
         }
         this.handle = h;
         this.upGen = gen;
+        this.upAt = Date.now();
         this.o.onUp(h);
         this.emit({ running: true, restarting: false });
       },
@@ -141,7 +155,7 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
         if (this.disposed) return;
         this.o.onStartError?.(err, auto);
         if (auto) return this.down(this.st.code);
-        this.emit({ running: false, restarting: false, ...(this.st.code === undefined ? {} : { code: this.st.code }) });
+        this.later(this.st.code);
       },
     );
   }
@@ -150,22 +164,33 @@ export class CoreSupervisor<H extends { quit(): Promise<void>; stop(): void }> {
     // An exit while starting is the start's failure (handled there); a late or repeated one is ignored.
     if (this.disposed || gen !== this.upGen || !this.handle) return;
     this.handle = null;
+    if (Date.now() - this.upAt >= this.windowMs) this.slow = 0;
     void this.down(code);
   }
 
-  /** The core is down: restart it after a short delay unless the crash-loop limit is reached. */
+  /** The core is down: restart it after a short delay, or much later once the crash-loop limit is reached. */
   private down(code: number | undefined): Promise<void> {
     const now = Date.now();
     this.restarts = this.restarts.filter((t) => now - t < this.windowMs);
-    const withCode = code === undefined ? {} : { code };
-    if (this.restarts.length >= this.max) {
-      this.emit({ running: false, restarting: false, ...withCode });
+    if (this.slow > 0 || this.restarts.length >= this.max) {
+      this.later(code);
       this.readyP = Promise.resolve();
       return this.readyP;
     }
     this.restarts.push(now);
-    this.emit({ running: false, restarting: true, ...withCode });
+    this.emit({ running: false, restarting: true, ...(code === undefined ? {} : { code }) });
     return this.begin(this.delayMs, true);
+  }
+
+  /** The next try is minutes away: calls do not wait for it, and the user can restart the core before. */
+  private later(code: number | undefined): void {
+    const st = { running: false, ...(code === undefined ? {} : { code }) };
+    this.emit({ ...st, restarting: false });
+    const wait = this.slowMs[Math.min(this.slow++, this.slowMs.length - 1)]!;
+    this.slowTimer = setTimeout(() => {
+      this.emit({ ...st, restarting: true });
+      void this.begin(0, true);
+    }, wait);
   }
 
   private emit(s: CoreState): void {
