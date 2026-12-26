@@ -81,3 +81,40 @@ export function prTip(prs: PrInfo[], tr: T): string {
   }
   return `${[tr("pr.many", { count: prs.length }), ...prs.map((p) => `#${p.number} ${prStateText(p, tr)}`)].join(" · ")} — ${tr("pr.openOnGitHub")}`;
 }
+
+/** Whether one of these PRs has a conflict or failed CI. */
+export function prsNeedYou(prs: PrInfo[]): boolean {
+  return prs.some((p) => PR_TONE[prKind(p)] === "error");
+}
+
+export type PrNote = { text: string; tone: PrTone; tip?: string; checks?: true };
+export type PrRow = {
+  /** State in words, for a screen reader. */
+  word: string;
+  size: boolean;
+  /** After the number of a finished PR: "Merged" / "Closed". */
+  end?: string;
+  /** CI, whatever the icon says (a PR in conflict can have green checks). */
+  dot?: { kind: "pass" | "pending" | "fail"; label: string };
+  /** Lines under the number: what is wrong, or why the state may be old. */
+  notes: PrNote[];
+};
+
+/** What one PR shows in the open chat's Changes block (T-351.1). The badge has room for one word, this has it all. */
+export function prRow(p: PrInfo, tr: T): PrRow {
+  const word = prStateText(p, tr);
+  if (p.checked_at === undefined) return { word, size: false, notes: [{ text: word, tone: "muted" }] };
+  const stale: PrNote[] = p.error ? [{ text: tr(p.error === "gh_missing" ? "pr.ghMissing" : "pr.readFailed"), tone: "muted" }] : [];
+  if (p.state !== "open") return { word, size: false, end: tr(LABEL[prKind(p)]), notes: [] };
+  const notes: PrNote[] = [];
+  if (p.conflict) notes.push({ text: tr("changes.conflicts"), tone: "error" });
+  if (p.checks === "fail") {
+    const names = p.failed_checks ?? [];
+    const text = !names.length ? tr("pr.ciFailed") : names.length === 1 ? tr("changes.failed", { name: names[0]! }) : tr("changes.failedMore", { name: names[0]!, count: names.length });
+    notes.push({ text, tone: "error", tip: [...names.slice(0, 5), tr("changes.seeChecks")].join(" · "), checks: true });
+  }
+  if (p.draft) notes.push({ text: tr("pr.draft"), tone: "muted" });
+  if (p.checks === "pending") notes.push({ text: tr("pr.ciRunning"), tone: "muted", tip: tr("changes.seeChecks"), checks: true });
+  const label = p.checks === "pass" ? tr("changes.ciPassed") : tr(p.checks === "fail" ? "pr.ciFailed" : "pr.ciRunning");
+  return { word, size: true, ...(p.checks === "none" ? {} : { dot: { kind: p.checks, label } }), notes: [...notes, ...stale] };
+}

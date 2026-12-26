@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createdPr, firstPrUrl, GhError, githubRepos, parsePrInput, parseView, PrWatch, rollupChecks, type GhRun } from "./prs.js";
+import { createdPr, firstPrUrl, GhError, githubRepos, parsePrInput, parseView, PrWatch, PR_FRESH_MS, readChecks, type GhRun } from "./prs.js";
 
 const URL1 = "https://github.com/acme/app/pull/12";
 const URL2 = "https://github.com/acme/app/pull/13";
@@ -61,7 +61,24 @@ describe("githubRepos (T-194)", () => {
   });
 });
 
-describe("rollupChecks", () => {
+const rollupChecks = (r: unknown) => readChecks(r).checks;
+
+describe("readChecks", () => {
+  const job = (run: number, name: string, conclusion: string, startedAt: string) => ({ name, conclusion, status: "COMPLETED", startedAt, detailsUrl: `https://github.com/acme/app/actions/runs/${run}/job/1` });
+  it("names the failed checks on one line, commit statuses too", () => {
+    expect(readChecks([job(1, "unit", "SUCCESS", "2026-01-01T00:00:00Z"), job(1, "e2e\n(1/2)", "FAILURE", "2026-01-01T00:00:00Z"), { context: "deploy", state: "ERROR" }, { status: "IN_PROGRESS", name: "lint" }])).toEqual({ checks: "fail", failed: ["e2e (1/2)", "deploy"] });
+    expect(readChecks([{ name: "x".repeat(200), conclusion: "FAILURE" }]).failed[0]).toHaveLength(80);
+  });
+  it("counts only the latest attempt of a job, in any order", () => {
+    const red = job(1, "e2e", "FAILURE", "2026-01-01T00:00:00Z");
+    const green = job(1, "e2e", "SUCCESS", "2026-01-01T00:10:00Z");
+    expect(readChecks([red, green])).toEqual({ checks: "pass", failed: [] });
+    expect(readChecks([green, red])).toEqual({ checks: "pass", failed: [] });
+  });
+  it("never lets a green run hide a red one of another workflow run", () => {
+    expect(readChecks([job(1, "e2e", "FAILURE", "2026-01-01T00:00:00Z"), job(2, "e2e", "SUCCESS", "2026-01-01T00:10:00Z")])).toEqual({ checks: "fail", failed: ["e2e"] });
+  });
+
   it("rolls check runs and statuses into one word", () => {
     expect(rollupChecks([])).toBe("none");
     expect(rollupChecks(null)).toBe("none");
@@ -184,6 +201,69 @@ describe("PrWatch", () => {
     calls = [];
     await w.turnEnded("s1");
     expect(calls).toEqual([URL2]);
+  });
+
+  it("refresh reads the chat's open PRs, at most once per 30 seconds unless forced (T-351.1)", async () => {
+    let now = 1_000_000;
+    const w = mk({ now: () => now });
+    await w.link("s1", firstPrUrl(URL1)!);
+    await w.link("s1", firstPrUrl(URL2)!);
+    await w.link("s2", firstPrUrl("https://github.com/acme/app/pull/14")!);
+    calls = [];
+    now += PR_FRESH_MS - 1;
+    await w.refresh("s1");
+    expect(calls).toEqual([]);
+    await w.refresh("s1", { url: URL2, force: true });
+    expect(calls).toEqual([URL2]);
+    now += 1;
+    await w.refresh("s1");
+    expect(calls).toEqual([URL2, URL1]);
+    // A read that failed counts too: coming back to the window does not ask again and again.
+    answer = async () => Promise.reject(new GhError("offline", false));
+    now += PR_FRESH_MS;
+    calls = [];
+    await w.refresh("s1");
+    await w.refresh("s1");
+    expect(calls).toEqual([URL1, URL2]);
+    await w.refresh("nobody", { force: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a merge reads the other open PRs of that repo once (T-351.1)", async () => {
+    const other = "https://github.com/acme/other/pull/1";
+    const w = mk();
+    await w.link("s1", firstPrUrl(URL1)!);
+    await w.link("s2", firstPrUrl(URL2)!);
+    await w.link("s1", firstPrUrl(other)!);
+    calls = [];
+    answer = async (u) => (u === URL1 ? view({ state: "MERGED" }) : view({ mergeable: "CONFLICTING" }));
+    await w.refresh("s1", { url: URL1, force: true });
+    expect(calls).toEqual([URL1, URL2]);
+    expect((await w.list()).find((p) => p.url === URL2)).toMatchObject({ conflict: true });
+    await w.refresh("s1", { url: URL1, force: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("keeps the last known conflict while GitHub works it out, and tells when only the read time moved (T-351.1)", async () => {
+    let now = 1000;
+    const w = mk({ now: () => now });
+    const got: { prs: { checked_at?: number }[] }[] = [];
+    await w.subscribe((_m, p) => got.push(p as (typeof got)[number]));
+    answer = async () => view({ mergeable: "CONFLICTING", statusCheckRollup: [{ name: "unit", conclusion: "FAILURE" }] });
+    await w.link("s1", firstPrUrl(URL1)!);
+    expect((await w.list())[0]).toMatchObject({ conflict: true, checks: "fail", failed_checks: ["unit"] });
+    await w.settle();
+    expect((await mk().list())[0]).toMatchObject({ failed_checks: ["unit"] });
+    answer = async () => view({ mergeable: "UNKNOWN" });
+    await w.refresh("s1", { force: true });
+    expect((await w.list())[0]).toMatchObject({ conflict: true, checks: "none" });
+    expect((await w.list())[0]).not.toHaveProperty("failed_checks");
+    now = 9000;
+    await w.refresh("s1", { force: true });
+    expect(got.at(-1)!.prs[0]!.checked_at).toBe(9000);
+    answer = async () => view();
+    await w.refresh("s1", { force: true });
+    expect((await w.list())[0]).toMatchObject({ conflict: false });
   });
 
   it("keeps the last good read when gh fails, and clears the error on the next good read", async () => {

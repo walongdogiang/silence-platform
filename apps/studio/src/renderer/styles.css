@@ -2757,6 +2757,37 @@ button.ctx-row:hover { color: var(--text-primary); }
   padding: 4px;
   opacity: 0;
 }
+/* The open chat's PRs (T-351.1), above New chat. At most half the column: the chat list keeps the rest. */
+.chat-changes { flex: none; max-height: 50%; min-width: 0; overflow-y: auto; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+.chat-changes::-webkit-scrollbar { width: 8px; }
+.chat-changes::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9999px; background: var(--scroll-thumb-idle); background-clip: padding-box; }
+.chat-changes > .history-group { padding-top: 2px; }
+.chat-changes ul { margin: 0; padding: 0; list-style: none; }
+.chat-changes-count { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
+.chat-pr { display: grid; grid-template-columns: 16px minmax(0, 1fr) 22px; column-gap: 6px; align-items: center; padding: 4px 4px 6px 8px; border-radius: var(--radius-md); }
+.chat-pr:hover, .chat-pr.menu-open { background: var(--surface-hover); }
+.chat-pr button { border: 0; background: transparent; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+.chat-pr-icon { display: inline-flex; }
+.chat-pr .chat-pr-title { min-width: 0; padding: 2px 0; font-size: var(--font-size-base); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-xs); }
+.chat-pr .chat-pr-title:hover, .chat-pr button.chat-pr-line:hover { text-decoration: underline; }
+.chat-pr .chat-pr-more { display: grid; place-items: center; padding: 4px; color: var(--text-muted); border-radius: var(--radius-sm); }
+.chat-pr .chat-pr-more:hover, .chat-pr.menu-open .chat-pr-more { color: var(--text-primary); background: var(--surface-2); }
+.chat-pr-sub { grid-column: 2; display: flex; gap: 6px; min-width: 0; font-size: var(--font-size-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chat-pr-add { color: var(--success); }
+.chat-pr-del { color: var(--error); }
+.chat-pr-note { overflow: hidden; text-overflow: ellipsis; }
+.chat-pr-dot { width: 7px; height: 7px; border-radius: 50%; justify-self: center; background: var(--success); }
+.chat-pr-dot.fail { background: var(--error); }
+.chat-pr-dot.pending { background: var(--warning); animation: chat-pr-wait 1.6s ease-in-out infinite; }
+@keyframes chat-pr-wait { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .chat-pr-dot.pending { animation: none; } }
+.chat-pr .chat-pr-line { grid-column: 2 / -1; min-width: 0; justify-self: start; max-width: 100%; font-size: var(--font-size-xs); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pr .tone-ok { color: var(--success); }
+.chat-pr .tone-error { color: var(--error); }
+.chat-pr .tone-merged { color: var(--pr-merged); }
+.chat-pr .tone-muted { color: var(--text-muted); }
+.chat-changes-more { border: 0; background: transparent; padding: 2px 8px 2px 30px; font: inherit; font-size: var(--font-size-xs); color: var(--text-muted); cursor: pointer; }
+.chat-changes-more:hover { color: var(--text-primary); }
 /* PR badge (T-101): between the row and ⋯; colour by state (`prBadge.ts::PR_TONE`). */
 .history-pr {
   grid-column: 2;

@@ -3,13 +3,10 @@ id: T-351
 title: Bảng thông tin của chat ở bên phải Studio (môi trường, thay đổi và PR, file AI tạo, việc chạy nền)
 type: feature
 status: todo
-phase:
 area: [studio, core]
 size: L
 model: opus
-model-build: sonnet
 depends: []
-branch:
 created: 2026-12-26
 updated: 2026-12-26
 ---
@@ -19,6 +16,7 @@ updated: 2026-12-26
 - 👤 **Muốn:** Studio có bảng bên phải bố cục như app Claude (gửi 7 ảnh chụp), "nhất là phần PR và icon tròn status xanh lá, tím".
 - 👤 **Yêu cầu:** kiểm đã có hay đã có việc nào chưa; "nếu chưa thì thêm task vào todo để làm sau".
 - 🤖 **Trả lời:** huy hiệu PR xanh/tím đã có ở danh sách chat (T-101); bảng bên phải mới là phác thảo S2, S4 trong `docs/frontend/status.md`, chưa làm và chưa có việc.
+- 👤 **Yêu cầu (2026-12-26):** "Bắt đầu T-351 luôn, từ thiết kế phần PR", tham khảo Claude desktop và tài liệu Claude, "có thể cải thiện nếu muốn".
 - Nguồn: chat hỏi về bảng bên phải (phiên `3b826ec9`) · 2026-12-26
 
 ## Mục tiêu
@@ -39,12 +37,7 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 | Outputs | file AI tạo ra, bấm để mở | chưa |
 | Background tasks | lệnh đang chạy + thời gian + nút dừng, "27 finished", "4 failed" | chưa; lõi chưa theo dõi lệnh nền |
 
-**Làm**, dự kiến tách việc con theo thứ tự (chốt ở design):
-
-1. Khung bảng, Environment và Changes có PR (icon, chấm, menu với các mục làm được ngay). Phần user cần nhất, dữ liệu đã có.
-2. Outputs và Connectors.
-3. Background tasks: lõi theo dõi lệnh nền của từng CLI, dừng được.
-4. Auto-archive on merge or close.
+**Làm:** theo mục Việc con.
 
 **Không làm:** nút Create PR và luồng đưa code lên GitHub (T-089); Auto-fix và Merge when ready (T-009). Bảng chừa chỗ, hai việc đó cắm vào sau.
 
@@ -55,8 +48,19 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 - Khung bên phải hiện có: `apps/studio/src/renderer/components/SidePanel.tsx` (Terminal, Output, Preview, Browser).
 - T-348 (danh sách bước của AI) cũng sửa `status.md` mục S3 và nhiều file renderer; đọc bản mới nhất trên `main`.
 
-## Câu hỏi mở
+## Thiết kế chung
 
-- [ ] Bảng nằm đâu: tab mới trong cột pane, hay bảng nổi riêng có nút trên thanh tiêu đề như app Claude?
-- [ ] Chấm tròn bên phải dòng PR nghĩa là gì: đoán là CI (xanh = đạt), chưa kiểm với app Claude. Khi CI đang chạy, CI hỏng hoặc xung đột thì hiện gì?
-- [ ] Codex và agy có báo lệnh chạy nền không? Không thì mục Background tasks hiện gì cho hai AI đó?
+- **Chỗ đặt (user duyệt 2026-12-26):** khối của chat đang mở, nằm đầu cột lịch sử bên phải. Các việc con sau thêm mục vào cùng khối. Lý do và phương án khác: [T-351.1](T-351.1-pr-card.md) → Thiết kế.
+- Mục không có gì thì ẩn; dữ liệu do lõi đưa, renderer không gọi GitHub hay git.
+
+## Việc con
+
+- [x] T-351.1 Khung khối và mục Changes khi chat có PR · [chi tiết](T-351.1-pr-card.md)
+- [ ] T-351.2 Environment (thư mục, nhánh, worktree), Outputs và Connectors · blocked-by: T-351.1
+- [ ] T-351.3 Background tasks: lõi theo dõi lệnh nền của từng CLI, dừng được. Tra trước: Codex và agy có báo lệnh nền không · blocked-by: T-351.1
+- [ ] T-351.4 Auto-archive on merge or close · blocked-by: T-351.1
+
+## Tiêu chí xong
+
+- [ ] Mỗi mục của bảng ở Phạm vi đã có, hoặc ghi rõ thuộc việc khác (T-089, T-009) — kiểm: đối chiếu bảng với `docs/frontend/status.md`
+- [ ] (user) Dùng thử trên màn hình 1366×768: khối không làm chật chat và danh sách chat

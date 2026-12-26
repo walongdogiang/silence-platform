@@ -1928,6 +1928,23 @@ export function App() {
     }
   }
 
+  /** Changes block → Refresh (T-351.1). What was read comes with `pr.changed`; a failed read shows on the PR's row. */
+  async function refreshPr(threadId: string, url: string) {
+    const sid = threads.find((x) => x.id === threadId)?.sessionId;
+    if (sid) await window.silence.rpc("pr.refresh", { session_id: sid, url, force: true }).catch(() => undefined);
+  }
+
+  // The open chat's PRs are on screen: read them when the chat opens and when the user comes back to the window.
+  // The core leaves alone what it read in the last 30 seconds.
+  const hasPrs = prs.some((p) => p.state === "open" && p.sessions.includes(sessionId));
+  useEffect(() => {
+    if (!coreOn || !sessionId || !hasPrs) return;
+    const read = () => void window.silence.rpc("pr.refresh", { session_id: sessionId }).catch(() => undefined);
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [coreOn, sessionId, hasPrs]);
+
   /** Summarize dialog (T-103.13): resolves with the optional focus, `null` = cancelled. */
   const [summarizeReq, setSummarizeReq] = useState<(Omit<SummarizeDialogProps, "onResult"> & { resolve: (c: { instructions: string } | null) => void }) | null>(null);
   const answerSummarize = useCallback((c: { instructions: string } | null) => {
@@ -3263,6 +3280,7 @@ export function App() {
                 : undefined
             }
             onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
+            onRefreshPr={coreOn ? refreshPr : undefined}
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}
