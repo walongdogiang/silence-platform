@@ -2080,7 +2080,7 @@ export function App() {
     const run = () => window.silence.rpc("session.compact", { session_id: sid, cli: activeCli });
     setCompacting((xs) => [...xs, sid]);
     const asked = sessionId;
-    const sending = { stopped: false, over: Promise.resolve() };
+    const sending = { stopped: false, over: Promise.resolve(), sid: asked };
     sendingRef.current.set(asked, sending);
     const ifStopped = () => {
       if (sending.stopped) throw new Error("compacting was stopped");
@@ -2095,8 +2095,9 @@ export function App() {
         ifStopped();
         // `haltChat` waits for the opening, not for the compacting: that one the core stops.
         const opening = createLiveSession(workspace, { reopen_session_id: old }, pick);
-        sending.over = opening.then(() => undefined, () => undefined);
+        sending.over = opening.then((x) => void (sending.sid = x), () => undefined);
         const opened = await opening;
+        sending.sid = opened;
         ifStopped();
         if (opened !== old) {
           if (sessionIdRef.current === old) switchSession(opened);
@@ -2209,7 +2210,7 @@ export function App() {
   }
 
   /** Messages on their way to the core, by session: the chat may first have to be opened again, which takes seconds. */
-  const sendingRef = useRef(new Map<string, { stopped: boolean; over: Promise<void> }>());
+  const sendingRef = useRef(new Map<string, { stopped: boolean; over: Promise<void>; sid: string }>());
 
   /** End all of it in the core (T-351.5); resolves once it is over. False: something goes on. */
   async function haltChat(sid: string): Promise<boolean> {
@@ -2218,6 +2219,7 @@ export function App() {
       // Not in the core yet: it must not start a turn after the core said that nothing runs.
       sending.stopped = true;
       await sending.over;
+      sid = sending.sid; // the core may have opened it as a new session
     }
     updateRunFor(sid, (m) => (m ? markStopping(m) : m));
     setPermFor(sid, null);
@@ -2244,17 +2246,19 @@ export function App() {
         icon: <Archive size={16} aria-hidden />,
       });
       if (!go) return;
-      if (chat && !(await haltChat(chat.sessionId))) {
+      // Asked for again each time: a message sent while the dialog was open can have moved the chat to a new session.
+      const sidOf = () => (id === activeThreadRef.current ? sessionIdRef.current : (threadsRef.current.find((x) => x.id === id)?.sessionId ?? ""));
+      if (!(await haltChat(sidOf()))) {
         window.alert(t("history.stopArchiveFailed", { title }));
         return;
       }
       // Asked again as it is archived: the phone can send at any time.
       const { busy: again } = (await window.silence
-        .rpc("session.archive", { session_id: chat?.sessionId, archived: true, if_stopped: true })
+        .rpc("session.archive", { session_id: sidOf(), archived: true, if_stopped: true })
         .catch((e: unknown) => (logRpcError(e), {}))) as { busy?: boolean };
       // Or it has just sent: its turn was told before the answer. What comes later was sent to an archived chat.
-      if (!again && chat && chat.sessionId in runsRef.current) {
-        void window.silence.rpc("session.archive", { session_id: chat.sessionId, archived: false }).catch(logRpcError);
+      if (!again && sidOf() in runsRef.current) {
+        void window.silence.rpc("session.archive", { session_id: sidOf(), archived: false }).catch(logRpcError);
         window.alert(t("history.stopArchiveFailed", { title }));
       } else if (again) window.alert(t("history.stopArchiveFailed", { title }));
       else archiveRef.current(id, true, "stopped");
@@ -2562,7 +2566,7 @@ export function App() {
     let sid = sessionId;
     const asked = sessionId;
     let over = () => {};
-    const sending = { stopped: false, over: new Promise<void>((r) => (over = r)) };
+    const sending = { stopped: false, over: new Promise<void>((r) => (over = r)), sid: asked };
     sendingRef.current.set(asked, sending);
     if (turnImages.length) {
       // Lưu ảnh vào IndexedDB để mở lại thread vẫn thấy; dòng user được nhận ra qua mảng ảnh.
@@ -2584,6 +2588,7 @@ export function App() {
         // User có thể đã đổi tab trong lúc chờ: gắn session mới vào đúng thread đã gửi, không kéo khung chat theo.
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));
+        sending.sid = sid;
         rekeyRun(old, sid);
         await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
       }

@@ -192,7 +192,7 @@ function runOne(command: string, cwd: string, timeoutSec: number, env: NodeJS.Pr
     };
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(exe as string, args as string[], { cwd, env, windowsHide: true });
+      child = spawn(exe as string, args as string[], { cwd, env, windowsHide: true, detached: process.platform !== "win32" }); // its own group there, for `killTree`
     } catch (e) {
       resolve({ command, ok: false, exit_code: null, ms: 0, output: `could not start: ${e instanceof Error ? e.message : String(e)}` });
       return;
