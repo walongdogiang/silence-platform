@@ -2996,17 +2996,47 @@ export class SessionManager {
     return { ok: true, synced: true };
   }
 
-  /** `session.archive`: archive / unarchive the Claude session too (Studio's Archive, T-032.5). */
-  async archive(params: unknown): Promise<{ ok: true; synced: boolean }> {
+  /**
+   * Work left in a chat, or something in it that waits for the user: a turn, a rewind, a card, a plan, a turn that was cut off,
+   * a message of the phone that did not go out, a command in the background (its end can start a turn).
+   */
+  private async unfinished(id: string): Promise<boolean> {
+    await this.waiting.ready();
+    if ((await this.cutHere(id)).cut) return true;
+    const now = this.states().chats.find((c) => c.session_id === id)?.state ?? "idle";
+    const s = this.sessions.get(id);
+    return now !== "idle" || this.waiting.of(id).length > 0 || Boolean(s && (this.busy(s) || s.background?.running.length));
+  }
+
+  /**
+   * `session.archive`: archive / unarchive the Claude session too (Studio's Archive, T-032.5). `if_idle` (T-351.4, Studio
+   * archives by itself): a chat that is not finished stays as it is, and the answer is `busy`.
+   */
+  async archive(params: unknown): Promise<{ ok: true; synced: boolean; busy?: true }> {
     const archived = obj(params).archived !== false;
+    const ifIdle = obj(params).if_idle === true;
     const known = await this.backendOf(params).catch((e: unknown) => {
       if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
       throw e;
     });
-    if (known) await this.chatRecord(str(obj(params).session_id)!, { type: "archived", value: archived });
-    if (!known?.backendSessionId || !this.o.archiveBackend) return { ok: true, synced: false };
-    await this.o.archiveBackend(known.backendSessionId, archived);
-    return { ok: true, synced: true };
+    const id = str(obj(params).session_id)!;
+    const was = known && ifIdle ? (await this.chatState(id))?.archived === true : false;
+    if (known && ifIdle && (await this.unfinished(id))) return { ok: true, synced: false, busy: true };
+    if (known) await this.chatRecord(id, { type: "archived", value: archived });
+    const backend = known?.backendSessionId;
+    let synced = false;
+    const tell = async (value: boolean) => {
+      if (backend && this.o.archiveBackend) await this.o.archiveBackend(backend, value).then(() => (synced = true));
+    };
+    // Nobody clicked: the chat is archived here, and the CLI's own list is not worth a second try.
+    await (ifIdle ? tell(archived).catch(() => undefined) : tell(archived));
+    // A turn that started meanwhile wins: put back what was there. One that starts later, Studio sees by itself.
+    if (known && ifIdle && was !== archived && (await this.unfinished(id))) {
+      await this.chatRecord(id, { type: "archived", value: was });
+      await tell(was).catch(() => undefined);
+      return { ok: true, synced: false, busy: true };
+    }
+    return { ok: true, synced };
   }
 
   /**

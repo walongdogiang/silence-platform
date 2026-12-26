@@ -412,6 +412,8 @@ export function ChatHistoryPanel(props: {
   onDetachPr?: (id: string, url: string) => void;
   /** Changes block → Refresh (T-351.1): read one PR of the chat now; missing = the core is off. */
   onRefreshPr?: (id: string, url: string) => Promise<void>;
+  /** ⋯ of a PR of the open chat → Auto-archive on merge or close (T-351.4). */
+  onAutoArchive?: (id: string, on: boolean) => void;
   /** The open chat's folder, files and connectors (T-351.2); missing until the core told them. */
   overview?: SessionOverview;
   /** A file of Outputs was clicked. */
@@ -574,6 +576,7 @@ export function ChatHistoryPanel(props: {
     };
   }, [newestAt]);
 
+  const active = props.threads.find((t) => t.id === props.activeId);
   const { groups, archived } = useMemo(
     () => groupThreads(props.threads, props.workspace, q),
     [props.threads, props.workspace, q],
@@ -704,6 +707,11 @@ export function ChatHistoryPanel(props: {
           onOpen: (url) => props.onOpenPr?.(url),
           onRefresh: props.onRefreshPr && ((url) => props.onRefreshPr!(props.activeId, url)),
           onDetach: props.onDetachPr && ((url) => props.onDetachPr!(props.activeId, url)),
+          autoArchive: props.onAutoArchive && {
+            on: Boolean(active?.autoArchive),
+            pinned: Boolean(active?.pinned),
+            onChange: (on) => props.onAutoArchive!(props.activeId, on),
+          },
         }}
         onOpenOutput={(path) => props.onOpenOutput?.(path)}
         onStopTask={async (id) => (await props.onStopTask?.(id)) ?? false}

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff, Unlink } from "lucide-react";
+import { Archive, ArchiveRestore, Check, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff, Unlink } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { T } from "../i18n";
 import type { ChatThread } from "../models";
@@ -16,6 +16,8 @@ export type MenuItem =
       kbd?: string;
       danger?: boolean;
       disabled?: boolean;
+      /** A switch: on or off. Missing = an ordinary item. */
+      checked?: boolean;
       run: () => void;
     };
 
@@ -99,7 +101,8 @@ export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose
           <button
             key={x.id}
             type="button"
-            role="menuitem"
+            role={x.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={x.checked}
             className={`history-menu-item${x.danger ? " danger" : ""}${x.detail ? " has-desc" : ""}`}
             disabled={x.disabled}
             onClick={x.run}
@@ -113,7 +116,7 @@ export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose
             ) : (
               <span>{x.label}</span>
             )}
-            {x.kbd ? <kbd>{x.kbd}</kbd> : <i />}
+            {x.kbd ? <kbd>{x.kbd}</kbd> : x.checked ? <Check size={14} className="history-menu-check" aria-hidden /> : <i />}
           </button>
         ),
       )}

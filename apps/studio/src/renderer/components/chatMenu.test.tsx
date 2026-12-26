@@ -1,7 +1,8 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { translator } from "../i18n";
 import type { PrInfo } from "../types";
-import { archiveItem, attachPrItem, closeTargets, copySessionIdItem, detachPrItems, forkItem, pinItem, type MenuItem } from "./chatMenu";
+import { archiveItem, attachPrItem, ChatMenu, closeTargets, copySessionIdItem, detachPrItems, forkItem, pinItem, type MenuItem } from "./chatMenu";
 
 const tabs = ["a", "b", "c", "d"];
 const tr = translator("en");
@@ -85,5 +86,15 @@ describe("detachPrItems (T-259)", () => {
     expect(second.danger).toBeUndefined();
     second.run();
     expect(run.mock.calls).toEqual([["https://github.com/acme/app/pull/12"]]);
+  });
+});
+
+describe("ChatMenu", () => {
+  it("a switch says whether it is on (T-351.4), an ordinary item does not", () => {
+    const item = (id: string, checked?: boolean): MenuItem => ({ id, label: id, icon: null, ...(checked === undefined ? {} : { checked }), run: () => {} });
+    const html = renderToStaticMarkup(<ChatMenu anchor={{ x: 0, y: 0 }} items={[item("plain"), item("on", true), item("off", false)]} onClose={() => {}} />);
+    expect(html.match(/role="menuitem"/g)).toHaveLength(1);
+    expect(html.match(/role="menuitemcheckbox" aria-checked="(true|false)"/g)).toEqual(['role="menuitemcheckbox" aria-checked="true"', 'role="menuitemcheckbox" aria-checked="false"']);
+    expect(html.match(/history-menu-check/g)).toHaveLength(1);
   });
 });

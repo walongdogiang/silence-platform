@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
@@ -1030,6 +1030,116 @@ describe("SessionManager", () => {
     expect(await t.client.call("session.archive", { session_id: sid, archived: true })).toEqual({ ok: true, synced: true });
     expect(await t.client.call("session.archive", { session_id: sid, archived: false })).toEqual({ ok: true, synced: true });
     expect(t.calls.archived).toEqual([["b-1", true], ["b-1", false]]);
+  });
+
+  it("session.archive with if_idle leaves a chat alone that runs or waits for the user (T-351.4)", async () => {
+    let go = () => {};
+    const gate = new Promise<void>((r) => (go = r));
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await gate;
+        await hook("Bash", { command: "npm install lodash" }, "t1");
+        yield result;
+        await input.next();
+        yield result;
+      },
+    );
+    const sid = await t.start();
+    const tidy = () => t.client.call("session.archive", { session_id: sid, archived: true, if_idle: true });
+    const archived = async () => (await new ChatLog(t.dataDir).state(sid)).archived;
+    const busy = { ok: true, synced: false, busy: true };
+
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    expect(await tidy()).toEqual(busy); // a turn runs
+    go();
+    const card = await t.next((e) => e.type === "permission");
+    if (card.type !== "permission") throw new Error("unreachable");
+    expect(await tidy()).toEqual(busy); // a card waits
+    await t.client.call("session.permission", { session_id: sid, request_id: card.request_id, allow: false });
+    await t.next((e) => e.type === "done");
+    expect(await archived()).toBe(false);
+    expect(t.calls.archived).toEqual([]);
+
+    expect(await tidy()).toEqual({ ok: true, synced: true });
+    expect(await archived()).toBe(true);
+    expect(t.calls.archived).toEqual([["b-1", true]]);
+    // By hand it is archived whatever it does.
+    await t.client.call("session.prompt", { session_id: sid, text: "y" });
+    expect(await t.client.call("session.archive", { session_id: sid, archived: true })).toEqual({ ok: true, synced: true });
+  });
+
+  it("session.archive with if_idle: a turn that starts while it is being recorded wins (T-351.4)", async () => {
+    let go = () => {};
+    const gate = new Promise<void>((r) => (go = r));
+    const t = setup(async function* ({ input }) {
+      await input.next();
+      yield init;
+      await gate;
+      yield result;
+    });
+    const sid = await t.start();
+    const chats = (t.core.sessions as unknown as { o: { chats: ChatLog } }).o.chats;
+    const live = (t.core.sessions as unknown as { sessions: Map<string, { rewinding?: boolean }> }).sessions.get(sid)!;
+    live.rewinding = true;
+    expect(await t.client.call("session.archive", { session_id: sid, if_idle: true })).toMatchObject({ busy: true });
+    live.rewinding = false;
+    const append = chats.append.bind(chats);
+    let sent: Promise<unknown> | undefined;
+    chats.append = async (id, body) => {
+      const rec = await append(id, body);
+      if (body.type === "archived" && !sent) {
+        sent = t.client.call("session.prompt", { session_id: sid, text: "x" });
+        await vi.waitFor(() => expect(t.core.sessions.states().chats[0]?.state).toBe("running"));
+      }
+      return rec;
+    };
+    expect(await t.client.call("session.archive", { session_id: sid, if_idle: true })).toEqual({ ok: true, synced: false, busy: true });
+    expect((await chats.state(sid)).archived).toBe(false);
+    expect(t.calls.archived).toEqual([]);
+    go();
+    await sent;
+    await t.next((e) => e.type === "done");
+  });
+
+  it("session.archive with if_idle: a plan, a turn that was cut off and a message of the phone wait for the user (T-351.4)", async () => {
+    const t = setup(
+      async function* ({ input, hook }) {
+        await input.next();
+        yield init;
+        await hook("ExitPlanMode", { plan: "1. edit a.txt" }, "p1");
+        yield result;
+        await input.next();
+      },
+      { mode: "plan" },
+    );
+    const tidy = (session_id: string) => t.client.call("session.archive", { session_id, archived: true, if_idle: true });
+    const busy = { ok: true, synced: false, busy: true };
+    const sid = await t.start();
+    await t.client.call("session.prompt", { session_id: sid, text: "x" });
+    await t.next((e) => e.type === "done");
+    expect(await tidy(sid)).toEqual(busy);
+
+    const log = new EventLog(t.dataDir);
+    const chats = new ChatLog(t.dataDir);
+    for (const id of ["cut", "phone", "free"]) {
+      await log.append(id, { type: "session.start", cwd: t.ws, backend: "claude", mode: "agent" });
+      await chats.append(id, { type: "chat.start", cwd: t.ws, backend: "claude", mode: "agent" });
+      await chats.append(id, { type: "user", turn: 1, text: "go" });
+      if (id !== "cut") await chats.append(id, { type: "turn_end", turn: 1, stop: "end_turn" });
+    }
+    const request = "0a0a0a0a-0000-4000-8000-000000000001";
+    const box = path.join(t.dataDir, "waiting", "phone");
+    mkdirSync(box, { recursive: true });
+    writeFileSync(path.join(box, `${request}.json`), JSON.stringify({ id: request, text: "and the tests", images: [], at: 1 }));
+    // Read once at the start of a core: this one has read it already.
+    const again = createCoreWithSessions({ host: "test", dataDir: t.dataDir, home: t.home, sessions: { backends: {}, listExternal: async () => [], archiveBackend: async () => {} } }).sessions;
+    const later = (session_id: string) => again.archive({ session_id, if_idle: true });
+    expect(await later("cut")).toEqual(busy);
+    expect(await later("phone")).toEqual(busy);
+    expect(await later("free")).toEqual({ ok: true, synced: false });
+    expect((await chats.state("free")).archived).toBe(true);
   });
 
   it("session.delete closes a running chat, deletes its Claude session, then its log; unknown ids are handed back", async () => {

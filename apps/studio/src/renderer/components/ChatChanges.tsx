@@ -1,4 +1,4 @@
-import { ExternalLink, FileDiff, Link, MoreHorizontal, RefreshCw, Unlink } from "lucide-react";
+import { Archive, ExternalLink, FileDiff, Link, MoreHorizontal, RefreshCw, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { PR_TONE, prKind, prRow, prsNeedYou } from "../prBadge";
@@ -19,6 +19,8 @@ export interface ChatChangesProps {
   /** Missing = the core is off. Resolves when the PR was read. */
   onRefresh?: (url: string) => Promise<void>;
   onDetach?: (url: string) => void;
+  /** The chat's switch "archive once all PRs are merged or closed" (T-351.4). It belongs to the chat: the same in the menu of each PR. */
+  autoArchive?: { on: boolean; pinned: boolean; onChange: (on: boolean) => void };
 }
 
 /**
@@ -76,6 +78,17 @@ export function ChatChanges(props: ChatChangesProps) {
           setNote({ url: p.url, kind: "checking" });
           void refresh(p.url).finally(() => setNote((n) => (n?.url === p.url && n.kind === "checking" ? null : n)));
         }),
+      });
+    const auto = props.autoArchive;
+    if (auto)
+      out.push({
+        id: "auto-archive",
+        label: tr("changes.autoArchive"),
+        ...(auto.pinned ? { detail: tr("changes.autoArchivePinned") } : {}),
+        icon: <Archive size={14} />,
+        checked: auto.on,
+        // The menu stays: the check mark is the answer to the click.
+        run: () => auto.onChange(!auto.on),
       });
     if (props.onDetach)
       out.push("divider", {

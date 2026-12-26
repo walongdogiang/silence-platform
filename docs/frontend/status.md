@@ -216,10 +216,16 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
 - **Dòng dưới,** chỉ khi có chuyện: **Merge conflicts** · **CI failed: tên check**, nhiều check thì **CI failed (2): …** (tên các check hỏng trong tooltip, bấm mở trang checks) · **Draft** · **CI running** · **Could not refresh**. Nhiều chuyện thì hiện đủ.
 - **PR đã merge / đóng:** `#số Merged` hoặc `Closed`, không số dòng, không chấm.
 - **Nhiều PR:** thứ tự như huy hiệu, 3 PR đầu, còn lại sau **Show n more**.
-- **⋯:** Open on GitHub · View changes on GitHub · Copy link · Refresh (chỉ PR còn mở) | Detach from this chat.
+- **⋯:** Open on GitHub · View changes on GitHub · Copy link · Refresh (chỉ PR còn mở) · Auto-archive on merge or close (công tắc) | Detach from this chat.
+- **Auto-archive on merge or close (T-351.4):** công tắc của cả chat (menu của PR nào cũng hiện cùng trạng thái), mặc định tắt. Bật thì chat tự vào nhóm Archived khi **mọi** PR của nó đã merge hoặc đóng; bật lúc PR đã xong hết thì chat được cất ngay khi rảnh. Chỉ lưu trữ, không xoá.
+  - **Đợi xong mới cất:** chat đang chạy hoặc xếp hàng, còn lệnh chạy nền, đang tua lại, đang chờ bạn (thẻ hỏi quyền, câu hỏi, plan, tin từ điện thoại chưa gửi), hoặc lượt cuối bị ngắt giữa chừng. Chat đang mở còn đợi thêm khi ô soạn có chữ hay ảnh, hoặc một hộp thoại, menu hay trang khác đang mở, bạn đang chọn ảnh, đang gõ ở terminal hay ô nhập khác, worktree đang được gộp hoặc bỏ. Đang gõ tên chat thì cũng đợi.
+  - **Chat đã ghim không tự cất,** kể cả khi bỏ ghim sau đó (menu ghi "Not while this chat is pinned").
+  - **Mở lại thì ở lại:** PR đã khiến chat bị cất không tính lần nữa. PR mới của chat, hoặc PR đã đóng rồi mở lại, thì tính tiếp. Tắt rồi bật lại công tắc là tính lại từ đầu.
+  - Cất xong có thông báo "Archived …" kèm nút **Open** trong 8 giây (không đếm khi cửa sổ đang ẩn).
+  - Studio quyết định vì chỉ nó biết chat nào được ghim; lõi kiểm lần cuối (`session.archive` với `if_idle`) và từ chối khi chat chưa xong, Studio hỏi lại sau 30 giây. Studio phải đang chạy (kể cả ở khay); đã thoát thì cất ở lần mở sau.
 - **Đọc lại:** ngoài nhịp của huy hiệu, lõi đọc PR còn mở của chat khi mở chat và khi quay lại cửa sổ Studio (PR vừa đọc trong 30 giây thì thôi), khi bấm Refresh (đọc ngay), và khi một PR cùng repo vừa merge vì nó có thể làm các PR khác xung đột. GitHub đang tính lại xung đột thì giữ kết quả cũ. Chạy lại một job của cùng lượt workflow thì chỉ tính lần mới nhất.
-- Chưa có: Create PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009); Auto-archive (T-351.4).
-- Code: `renderer/components/ChatChanges.tsx`, `PrIcon.tsx`, chữ và màu ở `prBadge.ts::prRow`; `App.tsx::refreshPr`; lõi `PrWatch.refresh`, `readChecks`, RPC `pr.refresh`; e2e `pr-card.spec.ts`.
+- Chưa có: Create PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009).
+- Code: `renderer/components/ChatChanges.tsx`, `PrIcon.tsx`, chữ và màu ở `prBadge.ts::prRow`; `App.tsx::refreshPr`; Auto-archive ở `renderer/autoArchive.ts`, `ArchivedToast.tsx`; lõi `PrWatch.refresh`, `readChecks`, RPC `pr.refresh`; e2e `pr-card.spec.ts`.
 
 ### Background tasks (T-351.3)
 
