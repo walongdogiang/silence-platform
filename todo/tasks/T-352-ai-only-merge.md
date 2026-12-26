@@ -48,3 +48,4 @@ User không phải duyệt thứ họ không đọc (kích thước diff). Máy 
 - [ ] Ghi kết quả soát ở đâu để script kiểm được, thay vì tin lời agent viết PR?
 - [ ] AI soát hết hạn mức thì chờ hay dùng hãng khác?
 - [ ] Đỏ do test chập chờn thì phân biệt với hỏng thật thế nào, để không revert nhầm? Phụ thuộc kết quả T-324.
+- [ ] User duyệt ở chat điều phối của `/sprint` nhưng chế độ Auto của Claude Code chặn chat con chạy `pr-merge.mjs --user-approved` (PR 562, 2026-12-26): nó không thấy lời duyệt đó. Để chat điều phối merge, hay hỏi thẳng user ở chat con ngay từ đầu? Không lách bộ kiểm.
