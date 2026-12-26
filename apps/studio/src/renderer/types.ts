@@ -294,7 +294,12 @@ export type JobRecord = {
 export type JobCli = "claude" | "codex" | "agy";
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; rescuing?: boolean; expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
-export type JobProblem = { code: string; message: string };
+export type JobProblem = { code: string; message: string; fix?: "install" | "finish" | "repair" | "sign_in" };
+/** Copies of the `SandboxSetup*` types (0.1.52, T-286): `sandbox.setup` and the `sandbox.changed` event. */
+export type SandboxSetupNow = { kind: "install" | "sign_in"; cli?: JobCli; started_at: string; step?: string; place?: string; seen?: number; url?: string };
+export type SandboxSetupReason = "refused" | "other_account" | "interrupted" | "cancelled" | "timeout" | "no_link" | "sandbox" | "failed";
+export type SandboxSetupEnd = { kind: SandboxSetupNow["kind"]; cli?: JobCli; ok: boolean; at: string; reason?: SandboxSetupReason; detail?: string };
+export type SandboxSetupState = { now: SandboxSetupNow | null; last: SandboxSetupEnd | null; program: string | null };
 export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };
 export type JobWatchFile = { path: string; why: "runs" | "link" | "packages" | "tests" | "check_config" };
 export type JobGetResult = { job: JobRecord; events: JobEvent[]; watch: JobWatchFile[]; left_ms?: number };

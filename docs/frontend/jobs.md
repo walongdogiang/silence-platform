@@ -1,5 +1,5 @@
 ---
-description: Trang Away jobs (T-280.9) — giao việc vắng mặt, tiến độ, trả lời câu hỏi, làm tiếp, đọc kết quả, lấy về bằng nhánh, mở PR nháp, bỏ việc; giữ máy thức, câu hỏi khi thoát.
+description: Trang Away jobs (T-280.9) — giao việc vắng mặt, tiến độ, trả lời, làm tiếp, đọc kết quả, lấy về bằng nhánh, mở PR nháp, bỏ việc; cài sandbox, đăng nhập AI; giữ máy thức, câu hỏi khi thoát.
 type: spec
 code:
   - apps/studio/src/renderer/components/jobs
@@ -22,7 +22,7 @@ Việc vắng mặt là gì, chạy thế nào, an toàn ra sao: [security/permi
 ## Giao việc (`JobForm.tsx`)
 
 - Dự án = thư mục đang mở, ghi rõ tên và đường dẫn. **AI** (Claude mặc định, Codex hoặc Antigravity, T-280.5) đứng trên kết quả kiểm vì kiểm phụ thuộc vào nó. Goal, 1–5 tiêu chí (Enter thêm dòng), model và effort của AI đó; đổi AI thì hai ô này về mặc định. Bản nháp giữ **theo thư mục** trong lúc Studio chạy, không theo sang dự án khác.
-- `job.check` chạy khi mở form, khi đổi AI, khi cửa sổ được focus lại, sau lần giao bị từ chối, và mỗi 5 giây khi đang bận vì việc khác. Bận vì một việc tạm dừng thì có **Show that job**. Kết quả nằm **trên** ô Goal: lý do chưa giao được, số file chưa commit ở lại, dự án không có lệnh kiểm. Với Codex và Antigravity: chưa cài, hoặc chưa đăng nhập trong sandbox (kèm lệnh đăng nhập; chưa có nút, T-286).
+- `job.check` chạy khi mở form, khi đổi AI, khi cửa sổ được focus lại, sau lần giao bị từ chối, và mỗi 5 giây khi đang bận vì việc khác. Bận vì một việc tạm dừng thì có **Show that job**. Kết quả nằm **trên** ô Goal: lý do chưa giao được, số file chưa commit ở lại, dự án không có lệnh kiểm. AI được chọn chưa cài hoặc chưa đăng nhập trong sandbox, sandbox chưa cài hay hỏng: có nút ngay dưới lý do (mục **Cài sandbox, đăng nhập AI**).
 - `job.start` chỉ trả lời khi việc đã chạy, có thể vài phút (cứu file của việc cũ): trạng thái "Starting…" nằm ở `useJobs` trong App nên rời trang vẫn còn.
 
 ## Đang chạy
@@ -40,10 +40,21 @@ Tên AI đứng cạnh tên dự án ở danh sách và đầu trang; mọi câu
 `needs_you` kèm `paused`: AI hỏi (mục dưới), hạn mức, mạng hay AI không có lại sau 8 giờ chờ, hết đăng nhập AI trong sandbox, lõi khởi động lại lần hai, hoặc không mở lại được hội thoại. File và hội thoại còn trong sandbox nên việc khác chưa giao được.
 
 - Khung trên cùng: vì sao dừng, và làm tiếp được. Dưới nó là phần đã làm được, như một kết quả chưa xong.
-- **Continue** (`job.resume`): làm tiếp trong đúng hội thoại cũ; hạn 8 giờ chờ và lần tự làm tiếp tính lại từ đầu, 4 giờ làm thì không. Hết đăng nhập thì phải đăng nhập lại trong sandbox trước; chưa có nút, chạy `node native/sandbox/trial/cli.mjs claude auth login`, `… codex login` hoặc `… agy login` (T-286).
+- **Continue** (`job.resume`): làm tiếp trong đúng hội thoại cũ; hạn 8 giờ chờ và lần tự làm tiếp tính lại từ đầu, 4 giờ làm thì không. Hết đăng nhập thì đăng nhập lại trong sandbox trước, bằng nút ngay trong khung (mục **Cài sandbox, đăng nhập AI**).
 - **End…** (`job.stop`): không làm tiếp nữa, giữ kết quả chưa xong, trả sandbox cho việc khác. **Discard…** bỏ hết. **Create branch…** lấy phần đã làm.
 - Không có **Use as new job**: việc mới chưa chạy được. Đang gọi thì các nút mờ ("Continuing…", "Ending…").
 - Việc làm tiếp rồi lại kết thúc thì được coi là chưa xem (`useJobs.ts`).
+
+## Cài sandbox, đăng nhập AI (T-286)
+
+`SandboxSetup.tsx`, `useSandbox.ts` (giữ trong App, vì cả hai mất nhiều phút và user rời trang). Lõi làm gì, giữ an toàn ra sao: [security/permissions.md](../security/permissions.md) → Cài và đăng nhập từ Studio. RPC `sandbox.*`: [adapters/protocol.md](../adapters/protocol.md).
+
+- **Nút nào hiện là do lõi:** mỗi lý do của `job.check` có thể kèm `fix`: `install`, `finish` (cài dở), `repair` (hỏng), `sign_in`. Trang không tự đoán. Không có `fix` cho `sandbox_missing` nghĩa là bản 5ilence này không có chương trình cài.
+- **Cài:** hộp hỏi nói trước: Windows sẽ xin quyền quản trị, thay đổi gì trên máy, mất bao lâu, chương trình nào. Chỉ sau **Install** mới gọi `sandbox.install`. Rồi: chờ trả lời Windows (chưa có `step`) → từng bước, ổ đang đi qua, số file, thời gian. Không có nút huỷ: phần chạy bằng quyền quản trị không dừng từ đây được. Đóng Studio thì nó vẫn chạy, mở lại thì trang nối tiếp tiến độ.
+- **Đăng nhập:** bấm → vài giây sau trang của hãng tự mở trong trình duyệt, một lần, chỉ ở cửa sổ đã bấm; có **Open the page**, **Copy link**, **Cancel**. Không có ô dán mã: AI tự nghe trình duyệt. Quá 10 phút thì dừng. Link không hiện thành chữ trên trang.
+- **Xong thì tự kiểm lại** (`job.check`). Hỏng thì lý do đứng cạnh đúng nút đó, làm lại được; user tự huỷ thì không báo gì.
+- **Ở việc tạm dừng:** `auth` → nút đăng nhập nằm trong khung, xong thì khung nói đã đăng nhập lại và **Continue** thành nút chính. Tạm dừng vì sandbox (`wall`, `sandbox`), hoặc **Continue** không được → hỏi `sandbox.check`, có nút cài hay sửa.
+- Đang cài hay đăng nhập thì không giao, không làm tiếp việc nào được, và ngược lại.
 
 ## AI hỏi (T-280.6)
 

@@ -1,8 +1,9 @@
 // `silence-sandbox.exe` as an away job uses it (T-280.3; the program: native/sandbox, ADR 0008). There is no other way to
 // run something of the job: when the wall is not whole the job stops, nothing falls back to the user's own account.
 import type { ChildProcess } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { collect, type CollectOptions, type Done, exitText, type Procs } from "./proc.js";
 
 /** Exit codes of `run` (native/sandbox/src/spec.rs). */
@@ -55,6 +56,28 @@ export function findSandboxExe(root = sandboxRoot()): string | null {
   }
 }
 
+/**
+ * The program that puts the sandbox up or repairs it (T-286): the installed one, else the one that came with Studio, else the
+ * one built in this repository. In this order: the user lets it work as administrator, and a build is what an AI in a chat
+ * about 5ilence can write most easily. `null`: this copy of 5ilence has none.
+ */
+export function findInstaller(root = sandboxRoot(), others = [
+  path.join((process as { resourcesPath?: string }).resourcesPath ?? "", "silence-sandbox.exe"),
+  fileURLToPath(new URL("../../../../native/sandbox/target/release/silence-sandbox.exe", import.meta.url)),
+]): string | null {
+  return findSandboxExe(root) ?? others.find((f) => path.isAbsolute(f) && existsSync(f)) ?? null;
+}
+
+/** Folders the sandbox was told to keep readable (Git, on a drive that is closed to it): a repair must name them again. */
+export function readableDirs(userDir = sandboxUserDir()): string[] {
+  try {
+    const { readable } = JSON.parse(readFileSync(path.join(userDir, "state.json"), "utf8")) as { readable?: unknown };
+    return Array.isArray(readable) ? readable.filter((d): d is string => typeof d === "string") : [];
+  } catch {
+    return []; // not installed
+  }
+}
+
 /** Git's folder: the one the sandbox was told to keep readable, else the one on PATH. */
 export function findGitDir(userDir = sandboxUserDir(), env: NodeJS.ProcessEnv = process.env): string | null {
   const isGit = (d: string) => {
@@ -64,13 +87,8 @@ export function findGitDir(userDir = sandboxUserDir(), env: NodeJS.ProcessEnv = 
       return false;
     }
   };
-  try {
-    const readable = (JSON.parse(readFileSync(path.join(userDir, "state.json"), "utf8")) as { readable?: unknown }).readable;
-    const hit = Array.isArray(readable) ? readable.find((d): d is string => typeof d === "string" && isGit(d)) : undefined;
-    if (hit) return hit;
-  } catch {
-    /* not installed */
-  }
+  const hit = readableDirs(userDir).find(isGit);
+  if (hit) return hit;
   const dirs = (Object.entries(env).find(([k]) => k.toUpperCase() === "PATH")?.[1] ?? "").split(path.delimiter).filter(Boolean);
   // `<git>\cmd` or `<git>\mingw64\bin`.
   return dirs.flatMap((d) => [path.dirname(d), path.dirname(path.dirname(d))]).find(isGit) ?? null;

@@ -45,6 +45,12 @@ const PASS = new Set([
   "job.push_check",
   "job.resume",
   "job.stop",
+  // The sandbox of away jobs (T-286): the core refuses them to remote clients.
+  "sandbox.cancel",
+  "sandbox.check",
+  "sandbox.install",
+  "sandbox.setup",
+  "sandbox.sign_in",
   "lesson.propose",
   "lesson.apply",
   "metrics.summary",

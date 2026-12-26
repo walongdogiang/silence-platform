@@ -579,6 +579,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       return { ok: true, ...(await jobs.discard(jobId(p), params(p).leftovers_only === true)) };
     }),
   );
+  // The sandbox itself (T-286): only for the user who presses a button in Studio. `localOnly`, and not in `REMOTE_ALLOW`.
+  server.register("sandbox.setup", (_p, ctx) => jobCall(ctx, () => jobs.setup.state(ctx.notify)));
+  server.register("sandbox.check", (_p, ctx) => jobCall(ctx, async () => ({ problem: await jobs.sandboxProblem() })));
+  server.register("sandbox.install", (_p, ctx) => jobCall(ctx, () => jobs.setup.install()));
+  server.register("sandbox.sign_in", (p, ctx) => jobCall(ctx, () => jobs.setup.signIn(jobCli(p))));
+  server.register("sandbox.cancel", (_p, ctx) => jobCall(ctx, () => jobs.setup.cancel()));
   // Always allowed, like Stop: no switch and no project is asked (T-327.6).
   server.register("core.stop_all", async (_p, ctx) => {
     if (ctx.origin === "remote") remoteAudit("core.stop_all", "");

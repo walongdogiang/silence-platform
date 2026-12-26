@@ -114,7 +114,7 @@ export function JobsPage(props: {
             {shown ? (
               <JobDetail key={shown.id} summary={shown} state={state} workspace={props.workspace} confirm={props.confirm} onNotice={setNotice} />
             ) : (
-              <JobForm workspace={props.workspace} wsName={props.wsName} state={state} models={props.models} onModels={props.onModels} onOpenWorkspace={props.onOpenWorkspace} />
+              <JobForm workspace={props.workspace} wsName={props.wsName} state={state} models={props.models} onModels={props.onModels} confirm={props.confirm} onOpenWorkspace={props.onOpenWorkspace} />
             )}
           </div>
         </div>

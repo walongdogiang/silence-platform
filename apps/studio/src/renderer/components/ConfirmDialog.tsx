@@ -4,6 +4,8 @@ import { useT } from "../i18n";
 export type ConfirmRequest = {
   title: string;
   body: string;
+  /** Thêm chi tiết dưới lời hỏi (danh sách, đường dẫn). */
+  details?: ReactNode;
   /** Nhãn nút xác nhận (mặc định "OK"). */
   confirmLabel?: string;
   /** Hành động phá huỷ: nút xác nhận đỏ. Nút mặc định (focus) luôn là Huỷ. */
@@ -67,7 +69,10 @@ export function ConfirmDialog(props: ConfirmRequest & { onResult: (ok: boolean) 
           {props.icon ? <span className={props.danger ? "confirm-ico danger" : "confirm-ico"}>{props.icon}</span> : null}
           {props.title}
         </h3>
-        <p id="confirm-body">{props.body}</p>
+        <div id="confirm-body">
+          <p>{props.body}</p>
+          {props.details}
+        </div>
         <div className="unsaved-actions">
           <button type="button" className="btn-light" ref={cancelRef} onClick={() => onResult(false)}>
             {t("common.cancel")}

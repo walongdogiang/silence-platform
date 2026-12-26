@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.51";
+export const PROTOCOL_VERSION = "0.1.52";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -801,9 +801,10 @@ export type JobRecord = {
 };
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; /** Its files are being taken out of the sandbox right now. */ rescuing?: boolean; /** When the core removes the job and its result by itself. */ expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
-/** `ai_missing`, `ai_signed_out` (0.1.37): the program of the chosen AI is not on this PC, or it is not signed in inside the sandbox. Said of Codex and agy; Claude pauses with `auth` once it runs. */
+/** `ai_missing`, `ai_signed_out` (0.1.37): the program of the chosen AI is not on this PC, or it is not signed in inside the sandbox (Claude too since 0.1.52). A sign-in that runs out later pauses the job with `auth`. */
 export type JobProblemCode = "sandbox_missing" | "sandbox_broken" | "git_missing" | "node_missing" | "not_git" | "no_commit" | "shallow" | "partial" | "submodules" | "lfs" | "git_failed" | "config_unapproved" | "config_changed" | "verify_broken" | "ai_missing" | "ai_signed_out" | "busy" | "work_kept";
-export type JobProblem = { code: JobProblemCode; message: string };
+/** `fix` (0.1.52, T-286): what the user can press for it in Studio: `sandbox.install` (put it up, go on with an installation that was cut off, repair it) or `sandbox.sign_in`. */
+export type JobProblem = { code: JobProblemCode; message: string; fix?: "install" | "finish" | "repair" | "sign_in" };
 /** `job.check { workspace, cli? }`: `cli` (0.1.37) = the AI the job would go to, default Claude; `uncommitted` = files whose changes stay behind; `checks` = where the check commands come from. */
 export type JobCheckResult = { ready: boolean; problems: JobProblem[]; root?: string; git_dir?: string; base?: string; uncommitted: number; checks: "user" | "repo" | "none"; job?: string };
 /** `job.start`: 1–5 criteria; `cli` (0.1.37), default Claude; `model` and `effort` are that AI's. Refused: error with `data.problems: JobProblem[]`. */
@@ -844,6 +845,19 @@ export type JobDiscardParams = { id: string; leftovers_only?: boolean };
 /** `kept_ref`: the project's folder is not there any more, so the result stays in its repository under this ref. */
 export type JobDiscardResult = { ok: true; kept_ref?: string };
 export type JobChangedEvent = { id: string; job: JobSummary } | { id: string; gone: true };
+
+// Installing the sandbox and signing an AI in there (0.1.52, T-286). Local clients only, and only for a button the user pressed.
+/** `step`: of an installation, as its program names it; not there while Windows asks for permission. `place`, `seen`: the drive it walks and the files seen. `url`: the sign-in page to open in the user's browser; the AI's program hears from the browser itself, no code comes back through here. */
+export type SandboxSetupNow = { kind: "install" | "sign_in"; cli?: JobCli; started_at: string; step?: string; place?: string; seen?: number; url?: string };
+export type SandboxSetupReason = "refused" | "other_account" | "interrupted" | "cancelled" | "timeout" | "no_link" | "sandbox" | "failed";
+/** How the last one ended. `refused`: no to the Windows prompt. `other_account`: answered as another Windows user. `interrupted`: the installation stopped without a word; it can go on. `no_link`: the AI's program gave no page to open. */
+export type SandboxSetupEnd = { kind: SandboxSetupNow["kind"]; cli?: JobCli; ok: boolean; at: string; reason?: SandboxSetupReason; detail?: string };
+/** `sandbox.setup`, `sandbox.install`, `sandbox.sign_in { cli }`, and the notification `sandbox.changed`, which the caller of `sandbox.setup` gets from then on. `program`: what Windows will ask about; `null`: this copy of 5ilence cannot install. */
+export type SandboxSetupState = { now: SandboxSetupNow | null; last: SandboxSetupEnd | null; program: string | null };
+/** `sandbox.check`: what is wrong with the sandbox itself. */
+export type SandboxCheckResult = { problem: JobProblem | null };
+/** `sandbox.cancel`: calls a sign-in off; an installation cannot be. */
+export type SandboxCancelResult = { cancelled: boolean };
 
 // ---- Remote control: turning the phone's access on and pairing it (0.1.44, T-345): `remote.*`, local clients only ----
 
