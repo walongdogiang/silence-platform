@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.46";
+export const PROTOCOL_VERSION = "0.1.47";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -531,6 +531,8 @@ export type PrInfo = {
   /** GitHub reports a merge conflict with the base branch. */
   conflict: boolean;
   checks: PrChecks;
+  /** Names of the failed checks (0.1.47), only with `checks: "fail"`. Whoever wrote the workflow chose them: show as plain text. */
+  failed_checks?: string[];
   additions: number;
   deletions: number;
   sessions: string[];
@@ -608,6 +610,13 @@ export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: fa
  */
 export type PrDetachParams = { session_id: string; url: string };
 export type PrDetachResult = { detached: boolean };
+
+/**
+ * `pr.refresh { session_id, url?, force? }` (0.1.47, T-351.1; local clients only): read the chat's open PRs now (one of them
+ * with `url`), leaving alone those read in the last 30 seconds unless `force`. Answers `{}` once read; what it found comes
+ * with `pr.changed`, which is also sent when only `checked_at` moved.
+ */
+export type PrRefreshParams = { session_id: string; url?: string; force?: boolean };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

@@ -177,6 +177,19 @@ Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không 
 - **Bấm** mở PR đang hiện trên trình duyệt hệ thống (`openExternal`), không mở chat.
 - Code: lõi `packages/core/src/github/prs.ts` (`PrWatch`, `createdPr`), gắn ở `sessions/manager.ts::linkPr`, RPC `pr.list` + thông báo `pr.changed` (`core.ts`); gắn tay: RPC `pr.attach` (`core.ts`, `PrWatch.attach`, `parsePrInput`, `readGithubRepos`), renderer `AttachPrDialog.tsx` (`attachPrError`), mục `chatMenu.tsx::attachPrItem`, `App.tsx` state `attachPrFor`; gỡ: RPC `pr.detach` (`PrWatch.detach`), mục `chatMenu.tsx::detachPrItems`, `App.tsx::detachPr`; Studio main đăng ký mỗi lần lõi lên (`main/index.ts` → `onUp`); renderer `prBadge.ts`, `ChatHistoryPanel` prop `prs`.
 
+## Khối Changes của chat đang mở (T-351.1)
+
+Mở một chat là thấy mọi PR của nó, không phải rê chuột vào huy hiệu. Khối nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ chỗ cho một cột riêng cạnh chat). Chat không có PR thì không có khối; ẩn cột lịch sử thì khối ẩn theo. Bấm **Changes** để gập, nhớ chung cho mọi chat (`silence.shell.changesOpen`); khi gập vẫn ghi số PR và chấm đỏ nếu có PR xung đột hoặc CI hỏng. Cao tối đa nửa cột, quá thì cuộn trong khối.
+
+- **Một PR:** icon và màu như huy hiệu, tên (bấm mở GitHub; tooltip có repo và "Checked 2m ago"), `#số +n −m`, chấm CI bên phải (xanh đạt, vàng nhấp nháy đang chạy, đỏ hỏng; không có check thì không có chấm). Chấm chỉ nói về CI: PR xung đột mà CI đạt thì chấm vẫn xanh.
+- **Dòng dưới,** chỉ khi có chuyện: **Merge conflicts** · **CI failed: tên check**, nhiều check thì **CI failed (2): …** (tên các check hỏng trong tooltip, bấm mở trang checks) · **Draft** · **CI running** · **Could not refresh**. Nhiều chuyện thì hiện đủ.
+- **PR đã merge / đóng:** `#số Merged` hoặc `Closed`, không số dòng, không chấm.
+- **Nhiều PR:** thứ tự như huy hiệu, 3 PR đầu, còn lại sau **Show n more**.
+- **⋯:** Open on GitHub · View changes on GitHub · Copy link · Refresh (chỉ PR còn mở) | Detach from this chat.
+- **Đọc lại:** ngoài nhịp của huy hiệu, lõi đọc PR còn mở của chat khi mở chat và khi quay lại cửa sổ Studio (PR vừa đọc trong 30 giây thì thôi), khi bấm Refresh (đọc ngay), và khi một PR cùng repo vừa merge vì nó có thể làm các PR khác xung đột. GitHub đang tính lại xung đột thì giữ kết quả cũ. Chạy lại một job của cùng lượt workflow thì chỉ tính lần mới nhất.
+- Chưa có: Create PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009); Auto-archive (T-351.4).
+- Code: `renderer/components/ChatChanges.tsx`, `PrIcon.tsx`, chữ và màu ở `prBadge.ts::prRow`; `App.tsx::refreshPr`; lõi `PrWatch.refresh`, `readChecks`, RPC `pr.refresh`; e2e `pr-card.spec.ts`.
+
 ## Ai quyết định cái gì (3 tầng)
 
 Áp dụng cho mọi dòng trạng thái, theo mẫu của Claude Code:

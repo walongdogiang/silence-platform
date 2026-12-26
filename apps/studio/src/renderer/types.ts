@@ -219,7 +219,7 @@ export type ModelInfo = {
 };
 
 
-/** Copy of `PrInfo` (`packages/protocol`, 0.1.26, T-101): a PR a chat opened, from `pr.list` / `pr.changed`. */
+/** Copy of `PrInfo` (`packages/protocol`, 0.1.47, T-101): a PR a chat opened, from `pr.list` / `pr.changed`. */
 export type PrInfo = {
   url: string;
   repo: string;
@@ -229,6 +229,7 @@ export type PrInfo = {
   draft: boolean;
   conflict: boolean;
   checks: "pass" | "fail" | "pending" | "none";
+  failed_checks?: string[];
   additions: number;
   deletions: number;
   sessions: string[];

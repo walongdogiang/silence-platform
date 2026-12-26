@@ -16,6 +16,7 @@ export type PrInfo = {
   draft: boolean;
   conflict: boolean;
   checks: PrChecks;
+  failed_checks?: string[];
   additions: number;
   deletions: number;
   sessions: string[];
@@ -35,6 +36,8 @@ export const PR_IDLE_MS = 5 * 60_000;
 export const PR_QUIET_MS = 15 * 60_000;
 /** Unchanged this long → quiet rhythm. */
 export const PR_QUIET_AFTER_MS = 24 * 3_600_000;
+/** `refresh` leaves a PR alone that was read (or tried) this recently. */
+export const PR_FRESH_MS = 30_000;
 const GH_TIMEOUT_MS = 20_000;
 const FIELDS = "number,title,state,isDraft,mergeable,statusCheckRollup,additions,deletions";
 /** `attach` also asks for GitHub's own spelling of the link, the book's key (a pasted `Acme/App` is `acme/app`). */
@@ -106,20 +109,59 @@ export function createdPr(command: unknown, output: string): { url: string; repo
 
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 
-/** `statusCheckRollup` of `gh pr view --json` → one word. Check runs and commit statuses both count. */
-export function rollupChecks(rollup: unknown): PrChecks {
-  if (!Array.isArray(rollup) || rollup.length === 0) return "none";
-  let pending = false;
+/** Most names of failed checks kept per PR, and the longest one. */
+const FAILED_NAMES = 50;
+const FAILED_NAME_CHARS = 80;
+
+/**
+ * Only the latest attempt of each job: "Re-run failed jobs" keeps the workflow run (its id is in `detailsUrl`) and
+ * adds a check of the same name. Two runs of one workflow (push and pull_request) stay apart, so a red one is
+ * never hidden by a green one. Anything without a run id, a name or a start time counts as it is.
+ */
+function latestAttempts(rollup: unknown[]): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const at = new Map<string, number>();
   for (const c of rollup) {
     if (typeof c !== "object" || c === null) continue;
     const r = c as Record<string, unknown>;
+    const run = /\/actions\/runs\/(\d+)\//.exec(typeof r.detailsUrl === "string" ? r.detailsUrl : "")?.[1];
+    const started = Date.parse(typeof r.startedAt === "string" ? r.startedAt : "");
+    if (!run || typeof r.name !== "string" || !r.name || !Number.isFinite(started)) {
+      out.push(r);
+      continue;
+    }
+    const key = `${run}/${r.name}`;
+    const i = at.get(key);
+    if (i === undefined) {
+      at.set(key, out.length);
+      out.push(r);
+    } else if (started > Date.parse(String(out[i]!.startedAt))) out[i] = r;
+  }
+  return out;
+}
+
+/** `statusCheckRollup` of `gh pr view --json` → one word, and the names of the failed checks. Check runs and commit statuses both count. */
+export function readChecks(rollup: unknown): { checks: PrChecks; failed: string[] } {
+  if (!Array.isArray(rollup) || rollup.length === 0) return { checks: "none", failed: [] };
+  let pending = false;
+  let fail = false;
+  const failed: string[] = [];
+  for (const r of latestAttempts(rollup)) {
     const conclusion = String(r.conclusion ?? "").toUpperCase();
     const state = String(r.state ?? "").toUpperCase();
     const status = String(r.status ?? "").toUpperCase();
-    if (FAILED.has(conclusion) || FAILED.has(state)) return "fail";
-    if (state === "PENDING" || state === "EXPECTED" || (status && status !== "COMPLETED")) pending = true;
+    if (FAILED.has(conclusion) || FAILED.has(state)) {
+      fail = true;
+      const name = checkName(typeof r.name === "string" ? r.name : r.context);
+      if (name && failed.length < FAILED_NAMES && !failed.includes(name)) failed.push(name);
+    } else if (state === "PENDING" || state === "EXPECTED" || (status && status !== "COMPLETED")) pending = true;
   }
-  return pending ? "pending" : "pass";
+  return { checks: fail ? "fail" : pending ? "pending" : "pass", failed };
+}
+
+/** A check's name on one line: whoever wrote the workflow chose it. */
+function checkName(v: unknown): string {
+  return typeof v === "string" ? v.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, FAILED_NAME_CHARS) : "";
 }
 
 export class GhError extends Error {
@@ -145,7 +187,7 @@ export const runGh: GhRun = (args) =>
     );
   });
 
-type View = Pick<PrInfo, "title" | "state" | "draft" | "conflict" | "checks" | "additions" | "deletions">;
+type View = Pick<PrInfo, "title" | "state" | "draft" | "conflict" | "checks" | "failed_checks" | "additions" | "deletions">;
 
 /** Parsed `gh pr view --json` → the fields this book keeps (+ `unknown`: GitHub has not computed mergeability yet); null when it is not a PR object. */
 export function parseView(raw: string): (View & { unknown: boolean }) | null {
@@ -158,12 +200,14 @@ export function parseView(raw: string): (View & { unknown: boolean }) | null {
   if (typeof v !== "object" || v === null || typeof v.number !== "number") return null;
   const st = String(v.state ?? "").toUpperCase();
   const state: PrState = st === "MERGED" ? "merged" : st === "CLOSED" ? "closed" : "open";
+  const { checks, failed } = readChecks(v.statusCheckRollup);
   return {
     title: typeof v.title === "string" ? v.title : "",
     state,
     draft: v.isDraft === true,
     conflict: String(v.mergeable ?? "").toUpperCase() === "CONFLICTING",
-    checks: rollupChecks(v.statusCheckRollup),
+    checks,
+    ...(failed.length ? { failed_checks: failed } : {}),
     additions: typeof v.additions === "number" ? v.additions : 0,
     deletions: typeof v.deletions === "number" ? v.deletions : 0,
     unknown: String(v.mergeable ?? "").toUpperCase() === "UNKNOWN",
@@ -171,6 +215,19 @@ export function parseView(raw: string): (View & { unknown: boolean }) | null {
 }
 
 const VIEW_KEYS = ["title", "state", "draft", "conflict", "checks", "additions", "deletions"] as const;
+
+/**
+ * Put a read into the record; true = something the user sees changed. GitHub answers "unknown" for a while after a
+ * push or a merge into the base: an open PR keeps its last known conflict then, so the word does not blink.
+ */
+function apply(pr: PrInfo, view: View & { unknown: boolean }): boolean {
+  const next: View = { ...view, conflict: view.unknown && view.state === "open" ? pr.conflict : view.conflict };
+  const changed = VIEW_KEYS.some((k) => pr[k] !== next[k]) || (pr.failed_checks ?? []).join("\n") !== (next.failed_checks ?? []).join("\n");
+  for (const k of VIEW_KEYS) (pr as Record<string, unknown>)[k] = next[k];
+  if (next.failed_checks) pr.failed_checks = next.failed_checks;
+  else delete pr.failed_checks;
+  return changed;
+}
 
 export interface PrWatchOptions {
   /** `prs.json` in the core data folder. */
@@ -186,7 +243,9 @@ type Notify = (method: string, params?: unknown) => void;
 /**
  * The book of linked PRs. Reads: right after a link, when a turn of a chat with an open PR ends, and open PRs
  * on the `docs/pr-watch.md` rhythm (60 s busy, 5 min idle, 15 min after a day unchanged) once a client
- * listens (`subscribe`; Studio main does it on every core start). Merged and closed PRs are not read again.
+ * listens (`subscribe`; Studio main does it on every core start). Also when the user looks at the chat (`refresh`),
+ * and when another PR of the same repo was merged: that may have put them in conflict. Merged and closed PRs are
+ * not read again.
  * One read at a time; a tick that finds a read running skips its turn.
  */
 export class PrWatch {
@@ -200,6 +259,8 @@ export class PrWatch {
   private due = new Map<string, number>();
   /** Since when each PR's read has not changed (quiet rhythm). */
   private stableSince = new Map<string, number>();
+  /** When each PR was last read or tried (`refresh`). */
+  private tried = new Map<string, number>();
   private saving: Promise<void> = Promise.resolve();
   private readonly gh: GhRun;
   private readonly now: () => number;
@@ -310,8 +371,9 @@ export class PrWatch {
       pr = { url: key.url, repo: key.repo, number: key.number, title: "", state: "open", draft: false, conflict: false, checks: "none", additions: 0, deletions: 0, sessions: [sessionId], linked_at: now };
       this.prs.set(key.url, pr);
     }
-    for (const k of VIEW_KEYS) (pr as Record<string, unknown>)[k] = view[k];
+    apply(pr, view);
     pr.checked_at = now;
+    this.tried.set(pr.url, now);
     delete pr.error;
     this.schedule(pr, view.unknown, true, now);
     this.changed();
@@ -322,6 +384,20 @@ export class PrWatch {
   async turnEnded(sessionId: string): Promise<void> {
     await this.ready;
     const urls = [...this.prs.values()].filter((p) => p.state === "open" && p.sessions.includes(sessionId)).map((p) => p.url);
+    if (urls.length) await this.read(urls);
+  }
+
+  /**
+   * The user looks at this chat (opened it, came back to the window), or asked for a fresh read of one PR
+   * (`force`): read its open PRs, except those read within `PR_FRESH_MS`. Resolves when they are read.
+   */
+  async refresh(sessionId: string, o: { url?: string; force?: boolean } = {}): Promise<void> {
+    await this.ready;
+    const now = this.now();
+    const urls = [...this.prs.values()]
+      .filter((p) => p.state === "open" && p.sessions.includes(sessionId) && (!o.url || p.url === o.url))
+      .filter((p) => o.force || now - (this.tried.get(p.url) ?? -Infinity) >= PR_FRESH_MS)
+      .map((p) => p.url);
     if (urls.length) await this.read(urls);
   }
 
@@ -356,6 +432,7 @@ export class PrWatch {
       this.prs.delete(p.url);
       this.due.delete(p.url);
       this.stableSince.delete(p.url);
+      this.tried.delete(p.url);
     }
     return true;
   }
@@ -402,6 +479,7 @@ export class PrWatch {
       const url = this.queue.shift()!;
       const pr = this.prs.get(url);
       if (!pr) continue;
+      this.tried.set(url, this.now());
       try {
         const view = parseView(await this.gh(["pr", "view", url, "--json", FIELDS]));
         if (this.prs.get(url) !== pr) continue; // unlinked while reading (and maybe linked again: that record has its own read)
@@ -409,12 +487,17 @@ export class PrWatch {
           this.fail(pr, "gh_failed");
           continue;
         }
-        const changed = VIEW_KEYS.some((k) => pr[k] !== view[k]) || pr.error !== undefined || pr.checked_at === undefined;
-        for (const k of VIEW_KEYS) (pr as Record<string, unknown>)[k] = view[k];
+        const merged = pr.state === "open" && view.state === "merged";
+        const changed = [apply(pr, view), pr.error !== undefined, pr.checked_at === undefined].includes(true);
         pr.checked_at = this.now();
         delete pr.error;
         this.schedule(pr, view.unknown, changed, pr.checked_at);
         if (changed) this.changed();
+        else this.tell(); // only `checked_at` moved
+        if (merged) {
+          const repo = pr.repo.toLowerCase();
+          for (const p of this.prs.values()) if (p.state === "open" && p.repo.toLowerCase() === repo && !this.queue.includes(p.url)) this.queue.push(p.url);
+        }
       } catch (e) {
         if (this.prs.get(url) !== pr) continue;
         this.fail(pr, e instanceof GhError && e.missing ? "gh_missing" : "gh_failed");
@@ -431,6 +514,10 @@ export class PrWatch {
 
   private changed(): void {
     this.save();
+    this.tell();
+  }
+
+  private tell(): void {
     const prs = [...this.prs.values()].map((p) => ({ ...p, sessions: [...p.sessions] }));
     for (const n of this.listeners) {
       try {
@@ -473,6 +560,7 @@ function clean(p: unknown): PrInfo | null {
   const sessions = Array.isArray(r.sessions) ? r.sessions.filter((s): s is string => typeof s === "string" && s !== "") : [];
   if (!sessions.length) return null;
   const state: PrState = r.state === "merged" || r.state === "closed" ? r.state : "open";
+  const failed = Array.isArray(r.failed_checks) ? r.failed_checks.map(checkName).filter(Boolean).slice(0, FAILED_NAMES) : [];
   const checks: PrChecks = r.checks === "pass" || r.checks === "fail" || r.checks === "pending" ? r.checks : "none";
   return {
     url: found.url,
@@ -483,6 +571,7 @@ function clean(p: unknown): PrInfo | null {
     draft: r.draft === true,
     conflict: r.conflict === true,
     checks,
+    ...(checks === "fail" && failed.length ? { failed_checks: failed } : {}),
     additions: typeof r.additions === "number" ? r.additions : 0,
     deletions: typeof r.deletions === "number" ? r.deletions : 0,
     sessions: [...new Set(sessions)],
