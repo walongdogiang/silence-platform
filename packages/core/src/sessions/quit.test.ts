@@ -73,6 +73,17 @@ describe("SessionManager.shutdown (T-279)", () => {
     expect(types).not.toContain("turn_end");
   });
 
+  it("a turn the user stopped is not taken for one that was cut off, though its CLI had not ended it yet (T-359)", async () => {
+    const t = setup();
+    const id = await t.create();
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    await expect.poll(() => t.backend.chats[0]!.sent).toBe(true);
+    await t.client.call("session.abort", { session_id: id });
+    await t.core.sessions.shutdown();
+    expect((await t.chats.read(id)).filter((r) => r.type === "turn_end" || r.type === "turn_stop")).toHaveLength(1);
+    expect((await t.chats.state(id)).ended).toEqual({ at: expect.any(String) as string, outcome: "stopped" });
+  });
+
   it("runs no tool any more", async () => {
     const t = setup();
     await t.create();

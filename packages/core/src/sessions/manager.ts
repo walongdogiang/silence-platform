@@ -3194,7 +3194,7 @@ export class SessionManager {
 
   /**
    * End every CLI, the side ones too, and wait for the log writes under way (Studio quits, T-279). Unlike
-   * `closeSession` it writes nothing about it: a turn cut off here stays open in `chat.jsonl`, as when the core
+   * `closeSession` it writes nothing about it (but that the user had stopped it): a turn cut off here stays open in `chat.jsonl`, as when the core
    * is killed, so reopening the chat fills it in from the CLI's own history (`backfill`). Never rejects.
    * Bounded by `QUIT_MS`. The snapshots of a turn are ~15 git runs, over 3 s on a busy machine: waiting for all of
    * them is what got the core cut off (T-335). `times` = what it waited for.
@@ -3205,6 +3205,8 @@ export class SessionManager {
     const closing: Array<Promise<unknown>> = [times.watch("browser", this.browser.shutdown())];
     for (const s of this.sessions.values()) {
       this.denyPending(s);
+      // Stopped by the user, and its CLI has not said so yet: that turn was not cut off (T-359).
+      if (s.aborted && s.openTurn !== undefined) this.chat(s, { type: "turn_stop", turn: s.openTurn, stop: "interrupted" });
       // A chat still being created has no handle yet.
       const handles: Array<SessionHandle | undefined> = [s.handle, ...s.children];
       for (const h of handles) if (h) closing.push(times.watch(h === s.handle ? `${s.backend} chat` : "side AI", h.close({ quit: true })));

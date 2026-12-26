@@ -9,6 +9,7 @@ import { hasSnapshot } from "../git/snapshot.js";
 import { toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
 import { promptText } from "./promptText.js";
+import { CONTINUE_TAG } from "./split.js";
 import { turnFiles, type SnapshotFn } from "./turnFiles.js";
 
 export const LOST_DISPATCH = "lost: the core restarted";
@@ -26,6 +27,8 @@ export interface BackfillPlan {
 }
 
 const isEdit = (name: string) => name === "edit" || name === "write";
+/** Starts of the messages the core itself sends in the middle of a turn (`fixPrompt`, `writerPrompt`, `splitContinueText`): no prompt of the user. */
+const OWN = ["[5ilence verify]", "[Automatic review", CONTINUE_TAG];
 /** How long reading a CLI's history may take before the turn is closed without it. */
 export const HISTORY_TIMEOUT_MS = 30_000;
 
@@ -100,21 +103,24 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
  * before ("continue", an image alone), this time cut off before the CLI wrote them down.
  */
 function itemsOfTurn(history: HistoryItem[], written: Array<{ type: string; ref?: string }>, text: string, old: (h: HistoryItem) => boolean): HistoryItem[] | null {
+  // The first message of a session is the user's, also when it says to go on in another folder (a new session after a split).
+  const first = history.findIndex((h) => h.kind === "user");
+  const typed = (h: HistoryItem, k: number) => h.kind === "user" && (k === first || !OWN.some((x) => h.text.trimStart().startsWith(x)));
   const firstRef = written.find((r) => r.type === "assistant" && r.ref)?.ref;
   let start = -1;
   if (firstRef) {
     const at = history.findIndex((h) => h.kind !== "user" && h.ref === firstRef);
-    if (at >= 0) for (let k = at - 1; k >= 0 && start < 0; k--) if (history[k]!.kind === "user") start = k;
+    if (at >= 0) for (let k = at - 1; k >= 0 && start < 0; k--) if (typed(history[k]!, k)) start = k;
   }
   if (start < 0) {
     const want = text.trim();
     for (let k = history.length - 1; k >= 0 && start < 0; k--) {
       const h = history[k]!;
-      if (h.kind === "user" && want && maskings(h.text).some((t) => t.includes(want))) start = k;
+      if (h.kind === "user" && typed(h, k) && want && maskings(h.text).some((t) => t.includes(want))) start = k;
     }
   }
   if (start < 0 || history.slice(start + 1).some(old)) return null;
-  const next = history.findIndex((h, k) => k > start && h.kind === "user");
+  const next = history.findIndex((h, k) => k > start && typed(h, k));
   return history.slice(start + 1, next < 0 ? undefined : next);
 }
 

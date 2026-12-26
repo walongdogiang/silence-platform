@@ -11,7 +11,10 @@ import { takeSnapshot } from "../git/snapshot.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, toolSummary, type ChatBody, type ChatRecord } from "../store/chatLog.js";
 import { redactValue } from "../store/redact.js";
+import { writerPrompt } from "../review/auto.js";
+import { type CheckResult, fixPrompt } from "../verify/verify.js";
 import { backfill, LOST_DISPATCH, planBackfill } from "./backfill.js";
+import { splitContinueText } from "./split.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -94,6 +97,18 @@ describe("planBackfill", () => {
     ];
     const hist = [u("one"), a("x1", "first"), u(`${typed}\n\n<context>`), a("x2", `${typed} now`), a("x3", "done", "end_turn")];
     expect(planBackfill(recs, hist, "agy").records).toEqual([{ type: "assistant", turn: 2, cli: "agy", text: "done", ref: "x3", backfilled: true }]);
+  });
+
+  it("goes on past what the core itself sent in the turn: a fix round cut off is lost, a finished one is not (T-359)", () => {
+    const failed = [{ command: "npm test", ok: false, ms: 1, output: "two failed" }] as unknown as CheckResult[];
+    for (const own of [fixPrompt(failed, 1), writerPrompt("r1", []), splitContinueText({ from: "/a", to: "/b", dirty: [] })]) {
+      const before = [...HISTORY.slice(0, 7), u(own)];
+      expect(planBackfill(RECORDS(), before, "claude").stop, "nothing done yet").toBe("lost");
+      expect(planBackfill(RECORDS(), [...before, a("m6", "fixing"), t("m6", "edit", "c.txt")], "claude")).toMatchObject({ stop: "lost", edited: ["a.txt", "b.txt", "c.txt"] });
+      const whole = planBackfill(RECORDS(), [...before, a("m6", "fixed", "end_turn"), u("typed later"), a("m7", "not ours")], "claude");
+      expect(whole.stop).toBe("end_turn");
+      expect(whole.records.at(-1)).toMatchObject({ text: "fixed" });
+    }
   });
 
   it("history cut mid-turn: stop is lost", () => {
