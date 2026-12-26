@@ -22,7 +22,6 @@ Mã tiếp theo: T-352
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-348 Danh sách bước AI đang làm (`3/8`, bước nào xong, bước nào đang chạy) hiện trong chat, chung cho Claude, Codex, agy; giao diện như app Claude. User yêu cầu 2026-12-26 · model: opus · [chi tiết](tasks/T-348-step-list.md)
 
 
 

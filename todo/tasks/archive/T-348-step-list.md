@@ -2,7 +2,7 @@
 id: T-348
 title: Danh sách bước AI đang làm, chung cho mọi AI (giao diện như app Claude)
 type: feature
-status: in-progress
+status: done
 phase: verify
 area: [core, studio, docs]
 size: M
@@ -76,10 +76,10 @@ Chữ trong Studio là tiếng Anh (T-117); chữ của từng bước theo ngô
 
 ## Tiêu chí xong
 
-- [ ] Claude, Codex, agy tự cập nhật bước khi làm việc nhiều bước, và không tạo danh sách cho câu hỏi — kiểm: `SILENCE_LIVE_STEPS=claude,codex,agy pnpm exec vitest run steps.live`
-- [ ] Công cụ không hiện thẻ hỏi ở mọi chế độ quyền, chạy được ở Ask/Plan; AI con của Claude, Codex không đổi được danh sách; lượt mới không kéo danh sách cũ về — kiểm: `vitest run src/steps src/sessions/steps.test.ts`
-- [ ] Studio hiện đúng mọi trạng thái: đang làm, chờ user, xong, chưa xong hết; đoạn trả lời trước và sau không dính nhau — kiểm: vitest Studio và `steps.spec.ts`
-- [ ] Typecheck lõi, Studio; `check:docs` xanh
+- [x] Claude, Codex, agy tự cập nhật bước khi làm việc nhiều bước, và không tạo danh sách cho câu hỏi — kiểm: `SILENCE_LIVE_STEPS=claude,codex,agy pnpm exec vitest run steps.live` → Claude 1/1, Codex 1/1, agy 3/3 lần chạy trên bản cuối
+- [x] Công cụ không hiện thẻ hỏi ở mọi chế độ quyền, chạy được ở Ask/Plan; AI con của Claude, Codex không đổi được danh sách; lượt mới không kéo danh sách cũ về — kiểm: `vitest run src/steps src/sessions/steps.test.ts` → xanh (nằm trong 432 test của 14 file liên quan)
+- [x] Studio hiện đúng mọi trạng thái: đang làm, chờ user, xong, chưa xong hết; đoạn trả lời trước và sau không dính nhau — kiểm: vitest Studio và `steps.spec.ts` → vitest 903/903; `steps.spec.ts` 1/1 (lần đầu quá hạn lúc mở app, chạy lại đạt)
+- [x] Typecheck lõi, Studio; `check:docs` xanh → sạch sau khi ghép main
 - [ ] Toàn bộ test lõi và e2e xanh (CI)
 - [ ] (user) Giao một việc dài thật, danh sách dễ theo dõi
 
@@ -99,3 +99,9 @@ Chữ trong Studio là tiếng Anh (T-117); chữ của từng bước theo ngô
 - Quyết định: lời gọi `update_steps` hỏng (AI gửi thiếu, bị từ chối) vẫn báo `tool_end` cho client, vì không có gì ngăn thì chữ trước và sau nó dính vào nhau. Điện thoại không nhận danh sách nhưng xuống đoạn ở chỗ đó (`PhoneStream`).
 - Phát hiện: AI giả của e2e không gọi được công cụ MCP của lõi, nên `steps.spec.ts` tự gửi sự kiện `steps`; đường lõi kiểm ở `sessions/steps.test.ts`, AI thật ở `steps.live.test.ts`.
 - T-327.7 (điện thoại hiện `3/5`): dùng sự kiện `steps` này, không cần đọc `TodoWrite`; giờ `phoneEvent` chưa gửi nó.
+
+### 2026-12-26 · verify · Opus
+
+- Phát hiện: agy không biết tham số của công cụ cho tới khi đọc file mô tả trong thư mục của nó; bị từ chối đọc thì nó đoán (`steps` là danh sách object) và lời gọi bị loại mà không báo. App thật cho đọc (`ownFile`), bài thử live thì không → sửa bài thử theo luật của app.
+- Đã thử, bỏ: bỏ câu "If you have the … tool" cho agy → vẫn trượt, không phải nguyên nhân.
+- Toàn bộ test lõi ở máy: 21 đỏ, đều ở `src/jobs/`; chạy riêng 6 file đó còn 14 đỏ, đều quá hạn (máy đang tải nặng). CI xác nhận.

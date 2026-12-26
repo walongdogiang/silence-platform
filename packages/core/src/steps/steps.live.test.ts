@@ -45,7 +45,8 @@ async function run(backend: Backend, extra: { model?: string } = {}) {
     { sessionId: "live-steps", cwd: ws, mode: "agent", coreTools: [tool], systemAppend: CHAT_SYSTEM, ...extra },
     {
       decide: async (call): Promise<Decision> => {
-        if (call.name === STEPS_TOOL) return { action: "allow" };
+        // `ownFile`: agy reads what the tool does and its parameters in a file of its own, which the core lets it (`ownFiles.ts`).
+        if (call.name === STEPS_TOOL || call.ownFile) return { action: "allow" };
         const v = classify(call.name, call.args, { workspace: ws, tainted: false, mcpReadOnly: false });
         const inside = (call.kind === "write" || call.kind === "edit") && !v.codes.includes("FS_OUTSIDE_WS");
         const tests = call.kind === "shell" && /\bnode(\.exe)?["']? (\.[\\/])?cart\.test\.js\b/.test(String(call.args.command));
