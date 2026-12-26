@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Kiểm tra frontmatter của docs/**/*.md (trừ docs/archive/) và việc file có mặt trong mục lục.
+// Kiểm thêm: mọi file code được nhắc tên trong docs/codemap.md, để PR thêm file mà quên ghi bảng thì đỏ.
 // Schema: description (bắt buộc), type (bắt buộc), status (tuỳ chọn), code (tuỳ chọn, path phải tồn tại).
 // Chạy: node scripts/check-docs-meta.mjs   (exit 1 nếu có lỗi)
 import { readdirSync, readFileSync, existsSync } from "node:fs";
@@ -117,6 +118,41 @@ export function checkDoc(rel, text, { pathExists = (p) => existsSync(path.join(r
   return errors;
 }
 
+const CODEMAP = "docs/codemap.md";
+
+/** File code phải có trong codemap: .ts/.tsx, trừ test, testkit và khai báo kiểu. */
+export const isMapped = (p) => /\.tsx?$/.test(p) && !/\.(test|testkit|d)\.tsx?$/.test(p);
+
+/** Mọi file code dưới các thư mục (đường dẫn repo), dạng posix. */
+function listCode(dirs) {
+  const out = [];
+  for (const dir of dirs) {
+    for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) out.push(...listCode([rel]));
+      else if (isMapped(rel)) out.push(rel);
+    }
+  }
+  return out.sort();
+}
+
+/**
+ * Các file chưa được nhắc trong codemap. Chỉ tính chữ nằm trong dấu backtick, để từ thường trong câu không được
+ * tính là tên file. Tên có chữ hoa (JobDiff) được bỏ đuôi; index.ts phải kèm thư mục (codex/index.ts).
+ * Hai file trùng tên khác thì chỉ cần nhắc một lần.
+ */
+export function missingFromCodemap(text, files) {
+  const spans = text.matchAll(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g);
+  const code = [...spans].map((m) => m[2]).join("\n");
+  const named = new Set(code.match(/[\w.-]+/g) ?? []);
+  return files.filter((f) => {
+    const [dir, name] = f.split("/").slice(-2);
+    if (/^index\.tsx?$/.test(name)) return !code.includes(`${dir}/${name}`);
+    const stem = name.replace(/\.tsx?$/, "");
+    return !named.has(name) && !(/[A-Z]/.test(stem) && named.has(stem));
+  });
+}
+
 export function check() {
   const errors = [];
   const indexed = indexedPaths();
@@ -128,6 +164,11 @@ export function check() {
     }
     for (const e of errs) errors.push(`${rel}: ${e}`);
   }
+  const map = readFileSync(path.join(root, CODEMAP), "utf8");
+  const dirs = parseFrontmatter(splitFrontmatter(map).front).data.code ?? [];
+  for (const f of missingFromCodemap(map, listCode(dirs.filter((d) => existsSync(path.join(root, d)))))) {
+    errors.push(`${CODEMAP}: chưa nhắc tới ${f} (thêm vào hàng của tính năng liên quan; file phụ thì vào mục "File phụ")`);
+  }
   return { errors, count: docs.length };
 }
 
@@ -137,5 +178,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(`Docs metadata lỗi (${errors.length}):\n- ` + errors.join("\n- "));
     process.exit(1);
   }
-  console.log(`OK: ${count} file docs có frontmatter hợp lệ và có trong mục lục.`);
+  console.log(`OK: ${count} file docs có frontmatter hợp lệ và có trong mục lục; codemap nhắc đủ file code.`);
 }
