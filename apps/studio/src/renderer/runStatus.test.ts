@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCost, formatDuration, markStopping, pulseLabel, pulseTip, runPhase, setRetry, startRun } from "./runStatus";
+import { addCost, formatDuration, markStopping, pulseLabel, pulseTip, runPhase, runWait, setRetry, startRun } from "./runStatus";
 import { translator } from "./i18n";
 
 const enT = translator("en");
@@ -26,32 +26,35 @@ describe("run status pulse", () => {
 
   it("shows elapsed and output tokens while working", () => {
     const m = addCost(startRun(0), { input_tokens: 10, output_tokens: 5900, usd: 0 });
-    expect(pulseLabel(m, 72_000, false, en)).toBe("Working · 1m 12s · 5.9K tokens");
-    expect(pulseLabel(startRun(0), 3_000, false, en)).toBe("Working · 3s");
+    expect(pulseLabel(m, 72_000, null, en)).toBe("Working · 1m 12s · 5.9K tokens");
+    expect(pulseLabel(startRun(0), 3_000, null, en)).toBe("Working · 3s");
       });
 
   it("stop beats a pending permission", () => {
     const m = startRun(0);
-    expect(runPhase(m, true)).toBe("awaiting_permission");
-    expect(pulseLabel(m, 5_000, true, en)).toBe("Waiting for approval · 5s");
+    expect(runPhase(m, "approval")).toBe("awaiting_permission");
+    expect(pulseLabel(m, 5_000, "approval", en)).toBe("Waiting for approval · 5s");
     const s = markStopping(m);
-    expect(runPhase(s, true)).toBe("stopping");
-    expect(pulseLabel(s, 5_000, true, en)).toBe("Stopping… · 5s");
+    expect(runPhase(s, "approval")).toBe("stopping");
+    expect(pulseLabel(s, 5_000, "approval", en)).toBe("Stopping… · 5s");
   });
 
   it("says that Claude tries again, until it answers (T-306)", () => {
     const m = setRetry(startRun(0), { why: "network", attempt: 3 });
-    expect(pulseLabel(m, 72_000, false, en)).toBe("No connection. Trying again (attempt 3) · 1m 12s");
-    expect(pulseLabel(setRetry(m, { why: "overloaded", attempt: 4 }), 5_000, false, en)).toBe("Claude is overloaded. Trying again (attempt 4) · 5s");
-    expect(pulseLabel(setRetry(m, null), 5_000, false, en)).toBe("Working · 5s");
+    expect(pulseLabel(m, 72_000, null, en)).toBe("No connection. Trying again (attempt 3) · 1m 12s");
+    expect(pulseLabel(setRetry(m, { why: "overloaded", attempt: 4 }), 5_000, null, en)).toBe("Claude is overloaded. Trying again (attempt 4) · 5s");
+    expect(pulseLabel(setRetry(m, null), 5_000, null, en)).toBe("Working · 5s");
     // What the user did, or has to do, comes first.
-    expect(pulseLabel(markStopping(m), 5_000, false, en)).toBe("Stopping… · 5s");
-    expect(pulseLabel(m, 5_000, true, en)).toBe("Waiting for approval · 5s");
+    expect(pulseLabel(markStopping(m), 5_000, null, en)).toBe("Stopping… · 5s");
+    expect(pulseLabel(m, 5_000, "approval", en)).toBe("Waiting for approval · 5s");
+    expect(runPhase(m, runWait(null, {}))).toBe("awaiting_answer");
+    expect(runPhase(m, runWait({}, {}))).toBe("awaiting_permission");
+    expect(pulseLabel(m, 5_000, "answer", en)).toBe("Waiting for your answer · 5s");
     expect(setRetry(null, { why: "network", attempt: 1 })).toBeNull();
   });
 
   it("falls back when no meter exists", () => {
-    expect(pulseLabel(null, 0, false, en)).toBe("Working…");
+    expect(pulseLabel(null, 0, null, en)).toBe("Working…");
     expect(pulseTip(null, enT)).toBe("");
   });
 

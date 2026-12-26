@@ -25,6 +25,7 @@ import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
+import { WaitMark } from "./WaitMark";
 import { PR_TONE, prKind, prTip } from "../prBadge";
 import type { PrInfo } from "../types";
 import { ChatChanges } from "./ChatChanges";
@@ -377,7 +378,7 @@ export function ChatHistoryPanel(props: {
   workspace: string;
   threads: ChatThread[];
   activeId: string;
-  /** Per thread: running (star), waiting for the user (copper dot; a question adds its text), new (`attention.ts`, T-177). */
+  /** Per thread: running (star), waiting for the user (`WaitMark`; a question adds its text), new (`attention.ts`, T-177). */
   attention?: Record<string, ChatAttention>;
   onNewChat: () => void;
   onSelect: (id: string) => void;
@@ -613,7 +614,7 @@ export function ChatHistoryPanel(props: {
             onDoubleClick={() => startRename(t)}
           >
             <span className={`${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id)}>
-              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <RunIndicator phase="awaiting_permission" size="sm" /> : null}
+              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <WaitMark ask={attOf(t.id)?.kind === "question"} /> : null}
             </span>
             <strong>{shownTitle(t.title, tr)}</strong>
             <em>{copiedId === t.id ? tr("common.copied") : relativeTime(t.updatedAt, now)}</em>

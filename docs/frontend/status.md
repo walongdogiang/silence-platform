@@ -110,8 +110,19 @@ Theo pha (`runPhase`):
 | Pha | Icon | Shimmer |
 | --- | --- | --- |
 | working | sao 4 tia màu `--info`, chỉ xoay đều (không co giãn, sáng cố định), 1,5s mỗi nửa vòng | dải sáng quét ngang chữ, 2,2s |
-| awaiting_permission | bàn tay (lucide `Hand`) màu `--attention` **đứng yên**: màu và icon này chỉ dành cho "cần bạn làm gì đó", không theo accent (T-221) | không |
+| awaiting_permission | tròn vàng `!`, đứng yên; chữ "Waiting for approval" | không |
+| awaiting_answer | bong bóng vàng `?`, đứng yên; chữ "Waiting for your answer" | không |
 | stopping | sao chậm lại (4s), mờ; chữ bước về `--text-muted` | không |
+
+### Dấu "chờ bạn" (T-329)
+
+`WaitMark.tsx`, cùng hình và màu với app điện thoại ([phone.md](phone.md)), nên nhìn ở đâu cũng hiểu như nhau:
+
+- **Tròn vàng `!`** = chờ duyệt: thẻ quyền, plan, điện thoại xin ghép, việc chạy nền cần bạn xem.
+- **Bong bóng vàng `?`** = AI hỏi: thẻ câu hỏi, việc chạy nền dừng để hỏi.
+- Dùng ở: dòng trạng thái và bước của lượt, danh sách bước, chip trên TitleBar và danh sách của nó, lịch sử chat, Away jobs, nút Remote control.
+- Chỉ hình có màu (`--attention`), chữ bên cạnh giữ màu chữ. Đứng yên, `aria-hidden`; chỗ dùng phải có chữ, tooltip hoặc nhãn.
+- Bàn tay (`Hand`) chỉ còn là chế độ quyền Manual (`PermModeMenu.tsx`).
 
 Quy tắc:
 
@@ -133,7 +144,7 @@ Thẻ viền mảnh ở cuối lượt, dưới câu trả lời, trên các th�
 | --- | --- | --- |
 | Xong | tròn đặc xám có ✓ (không xanh lá: AI tự báo, chưa phải kết quả kiểm) | `--text-secondary` |
 | Đang làm | vòng quay | `--text-primary`, đậm vừa |
-| Đang làm, có thẻ quyền hay câu hỏi chờ user | bàn tay `--attention` đứng yên | như trên |
+| Đang làm, có thẻ quyền hay câu hỏi chờ user | dấu "chờ bạn" (`!` hoặc `?`) đứng yên | như trên |
 | Đang làm, user đã bấm Dừng | vòng tròn đứng yên | như trên |
 | Chưa làm | tròn nét đứt | `--text-muted` |
 
@@ -152,16 +163,16 @@ Trạng thái mỗi chat, xét từ trên xuống:
 
 | Trạng thái | Khi nào | Chấm lịch sử |
 | --- | --- | --- |
-| `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | chấm accent, tooltip "Waiting for your approval" |
-| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | chấm accent + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`), tooltip "Waiting for your answer" |
-| `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | chấm accent, tooltip "Plan waiting for your review" |
+| `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | tròn vàng `!`, tooltip "Waiting for your approval" |
+| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | bong bóng vàng `?` + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`), tooltip "Waiting for your answer" |
+| `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | tròn vàng `!`, tooltip "Plan waiting for your review" |
 | `running` | Có lượt đang chạy (kể cả đang xếp hàng) | sao, tooltip "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
 | `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | chấm unread như cũ |
 
 - Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
 - Mở chat bằng bất kỳ đường nào (bấm, đóng tab, xoá chat, tự chọn tab) đều xoá `unread`.
-- **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. Chỉ "waiting" màu accent. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
-- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
+- **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. "Waiting" đứng đầu bằng một dấu: `?` khi mọi chat đang chờ đều là câu hỏi, còn lại `!`. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
+- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: dấu hoặc chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
 
 ## Huy hiệu PR ở lịch sử (T-101)
 

@@ -260,15 +260,18 @@ body.soft-scroll-dragging {
 }
 .chrome-icon:disabled { opacity: 0.35; cursor: default; }
 .chrome-evals.running { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--accent-text); }
-/* Attention chip (T-177): "2 waiting · 1 running · 3 new"; only "waiting" is coloured: --attention + hand (T-221). */
+/* Attention chip (T-177): "2 waiting · 1 running · 3 new"; "waiting" leads with a yellow WaitMark (T-329). */
 .attention-chip { width: auto; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .attention-part { display: inline-flex; align-items: center; gap: 4px; }
-.attention-part.waiting { color: var(--attention); font-weight: var(--font-weight-medium); }
-.attention-part.waiting > svg { flex: none; }
+.attention-part.waiting { color: var(--text-primary); font-weight: var(--font-weight-medium); }
+/* Waiting for you (WaitMark.tsx): a filled shape (its first element) with its sign on top. Stands still. */
+.wait-mark { flex: none; stroke: var(--on-attention); stroke-width: 2.6; }
+.wait-mark > :first-child { fill: var(--attention); stroke: var(--attention); }
 .attention-sep { color: var(--text-muted); }
 .attention-menu { min-width: 260px; max-width: 340px; }
 .attention-menu .msg-menu-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attention-menu .history-menu-item > .history-dot { justify-self: center; margin-top: 6px; }
+.attention-menu .history-menu-item > .history-dot.on.waiting { margin-top: 2px; }
 .chrome-evals-chip { font-size: var(--font-size-xs, 11px); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chrome-title {
   position: absolute;
@@ -1139,9 +1142,9 @@ body.soft-scroll-dragging {
 .msg-agent-meta.live > summary {
   color: var(--text-secondary);
 }
-/* Run pulse: số đếm không nhảy bề ngang; chờ duyệt dùng --attention (docs/frontend/status.md, T-221). */
+/* Run pulse: số đếm không nhảy bề ngang; chờ bạn thì dấu vàng, chữ màu thường (docs/frontend/status.md, T-329). */
 .msg-pulse { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-.msg-pulse.awaiting_permission { color: var(--attention); }
+.msg-pulse.awaiting_permission, .msg-pulse.awaiting_answer { color: var(--text-primary); }
 .msg-pulse.stopping { color: var(--text-muted); }
 
 /* ── Run indicator (RunIndicator.tsx, docs/frontend/status.md → Run indicator) ──
@@ -1170,9 +1173,6 @@ body.soft-scroll-dragging {
 .run-ind.sm .run-ind-star { stroke-width: 2.4; }
 .run-ind.stopping { color: var(--text-muted); }
 .run-ind.stopping .run-ind-star { animation-duration: 4s; opacity: 0.6; }
-/* Chờ bạn (duyệt / câu hỏi): bàn tay đứng yên màu --attention, không theo accent (T-221). */
-.run-ind.awaiting_permission { color: var(--attention); }
-.run-ind-hand { width: 100%; height: 100%; }
 /* Sao đối xứng 4 tia: nửa vòng là về đúng hình ban đầu, nên lặp liền mạch. */
 @keyframes run-ind-spin {
   to { transform: rotate(180deg); }
@@ -2702,9 +2702,9 @@ button.ctx-row:hover { color: var(--text-primary); }
   background: var(--text-primary);
   opacity: 0.7;
 }
-/* Đang chạy: chấm nhường chỗ cho RunIndicator (cùng sao như trong chat); chờ bạn: bàn tay --attention (T-221). */
+/* Đang chạy: chấm nhường chỗ cho RunIndicator (cùng sao như trong chat); chờ bạn: WaitMark (T-329). */
 .history-dot.on.running { width: 10px; height: 10px; background: none; opacity: 1; display: inline-flex; }
-.history-dot.on.waiting { width: 10px; height: 10px; background: none; opacity: 1; display: inline-flex; color: var(--attention); }
+.history-dot.on.waiting { width: 14px; height: 14px; margin: 0 -2px; background: none; opacity: 1; display: inline-flex; }
 .history-open strong {
   color: var(--text-primary);
   font-size: var(--font-size-base);
@@ -4012,7 +4012,7 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .chrome-remote-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 99px; }
 .chrome-remote-dot.on { background: var(--success); }
 .chrome-remote-dot.warn { background: var(--warning); }
-.chrome-remote-dot.ask { background: var(--attention); }
+.chrome-remote-ask { position: absolute; top: 1px; right: 1px; display: inline-flex; }
 .remote-pop {
   position: fixed;
   right: 12px;
@@ -4446,7 +4446,7 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .job-status svg { flex: none; }
 .job-status.running { color: var(--info); }
 .job-status.ok { color: var(--success); }
-.job-status.you { color: var(--attention); }
+.job-status.you { color: var(--text-primary); }
 .job-status.bad { color: var(--error); }
 .job-spin { animation: job-spin 1.6s linear infinite; }
 @keyframes job-spin { to { transform: rotate(360deg); } }

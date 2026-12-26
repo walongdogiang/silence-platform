@@ -39,6 +39,12 @@ export type AttentionSummary = {
   waitingElsewhere: number;
 };
 
+/** The chip has one mark for all chats that wait: `?` when each of them asks a question, else `!` (T-329). */
+export function onlyQuestions(byId: AttentionSummary["byId"]): boolean {
+  const waiting = Object.values(byId).filter((a) => a.state === "waiting");
+  return waiting.length > 0 && waiting.every((a) => a.kind === "question");
+}
+
 export const MAX_ROWS = 8;
 const RANK: Record<AttentionState, number> = { waiting: 0, running: 1, new: 2 };
 
