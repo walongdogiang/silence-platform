@@ -171,8 +171,19 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await expect(stop).toBeVisible();
     await expect(group).toHaveCount(0);
 
+    // The chat pane is hidden, and the user types somewhere else while the blank chat that takes its place starts.
+    const pane = win.getByRole("button", { name: /^(Show|Hide) Chat Workspace/ });
     await stop.click();
-    await expect(group).toHaveText(/Archived \(1\)/, { timeout: 45_000 });
+    await pane.click();
+    await expect.poll(inCore, { timeout: 45_000 }).toBe(true);
+    const filter = win.getByPlaceholder("Filter files");
+    await filter.pressSequentially("zzz zzz zzz zzz", { delay: 200 });
+    await expect(filter).toBeFocused();
+    await expect(filter).toHaveValue("zzz zzz zzz zzz");
+    await expect(win.getByRole("textbox", { name: /for skills, @ for context/ })).toHaveCount(0);
+    await filter.fill("");
+    await pane.click();
+    await expect(group).toHaveText(/Archived \(1\)/);
     await expect(row).toHaveCount(0);
     const notice = win.getByRole("status").filter({ hasText: "pull requests are merged or closed" });
     await expect(notice).toBeVisible();
