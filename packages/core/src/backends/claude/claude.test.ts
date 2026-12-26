@@ -166,6 +166,73 @@ describe("closing (T-279)", () => {
   });
 });
 
+describe("background tasks (T-351.3)", () => {
+  // As 2.1.358 sends them: the list first, then `task_started`; at the end `task_notification`, then the list.
+  const list = (...tasks: Array<Record<string, unknown>>) => ({ type: "system", subtype: "background_tasks_changed", tasks: tasks.map((t) => ({ task_type: "local_bash", start_time: 1000, ...t })) });
+  const started = (task_id: string, tool_use_id: string) => ({ type: "system", subtype: "task_started", task_id, tool_use_id, task_type: "local_bash", is_backgrounded: true });
+  const ended = (task_id: string, status: string) => ({ type: "system", subtype: "task_notification", task_id, status, summary: "" });
+  const told = (events: BackendEvent[]) => events.filter((e) => e.type === "background");
+
+  it("what runs, with its command line, and how each ended; a command Claude waits for and its own housekeeping are not told", async () => {
+    const { events } = await run(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      await hook("Bash", { command: "npm run dev", description: "Dev server", run_in_background: true }, "u1");
+      yield list({ task_id: "a", description: "Dev server" });
+      yield started("a", "u1");
+      yield list({ task_id: "a", description: "Dev server" }, { task_id: "w", description: "watcher", ambient: true });
+      yield { ...started("fg", "u9"), is_backgrounded: false };
+      yield ended("fg", "completed");
+      yield list({ task_id: "a", description: "Dev server" }, { task_id: "b", description: "Look around", task_type: "local_agent" });
+      yield ended("b", "completed");
+      yield list({ task_id: "a", description: "Dev server" });
+      yield ended("a", "failed");
+      yield list();
+      yield result;
+    }, async () => ({ action: "allow" }));
+    const a = { id: "a", kind: "command", title: "Dev server", since: 1000 };
+    const dev = { ...a, command: "npm run dev" };
+    expect(told(events)).toEqual([
+      { type: "background", running: [a] },
+      { type: "background", running: [dev] },
+      { type: "background", running: [dev, { id: "b", kind: "agent", title: "Look around", since: 1000 }] },
+      { type: "background", running: [dev], ended: "finished" },
+      { type: "background", running: [], ended: "failed" },
+      // Claude's process ended: nothing more to say, the list was empty already.
+    ]);
+  });
+
+  it("one that leaves the list without a word is gone; closing the chat, or Claude dying, leaves none running", async () => {
+    for (const how of ["leaves", "close", "dies"] as const) {
+      const fq = fakeQuery(async function* ({ input }) {
+        await input.next();
+        yield init;
+        yield list({ task_id: "a", description: "x" });
+        if (how === "leaves") yield list();
+        yield result;
+        if (how === "dies") throw new Error("exited with code 1");
+        await new Promise(() => {});
+      });
+      const events: BackendEvent[] = [];
+      const h = await new ClaudeBackend({ queryFn: fq.fn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: (e) => events.push(e) });
+      await h.send({ text: "hi" });
+      await vi.waitFor(() => expect(events.some((e) => e.type === "turn.end")).toBe(true));
+      if (how === "close") await h.close();
+      await vi.waitFor(() => expect(told(events)).toHaveLength(2));
+      expect(told(events)[1], how).toEqual({ type: "background", running: [] });
+    }
+  });
+
+  it("stops one through Claude, by its id", async () => {
+    const fq = fakeQuery(async function* () {});
+    const stopped: string[] = [];
+    const queryFn: QueryFn = (p) => Object.assign(fq.fn(p), { stopTask: async (id: string) => void stopped.push(id) });
+    const h = await new ClaudeBackend({ queryFn, env: {} }).start({ sessionId: "c", cwd: "D:/ws", mode: "agent" }, { decide: async () => ({ action: "allow" }), emit: () => {} });
+    await h.stopBackground!("a");
+    expect(stopped).toEqual(["a"]);
+  });
+});
+
 describe("ClaudeBackend options", () => {
   it("setModel changes model and effort mid-session; no effort clears it (T-132)", async () => {
     const fq = fakeQuery(async function* () {});

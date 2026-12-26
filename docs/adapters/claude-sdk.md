@@ -38,6 +38,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | `setMode` | `agent` → `setPermissionMode('default')`; `plan` → `'plan'`; `ask` → giữ `'default'`, lõi trả `deny` cho mọi `write`/`edit`/`shell` có tác dụng phụ |
 | `setModel` | `query.setModel(model)` + `query.applyFlagSettings({ effortLevel })` (T-132; thiếu effort = `null`, mặc định của Claude Code); lúc start là option `effort` |
 | `close` | đang có lượt: `query.interrupt()` trước, chờ tối đa 2 giây (`CLOSE_INTERRUPT_MS`), rồi kết thúc iterable input và `query.close()`. Đóng thẳng thì trên Windows lệnh Claude đang chạy (và có khi cả `claude.exe`) sống tiếp (đo 2026-12-23, T-279). Studio thoát (`close({ quit: true })`): báo dừng cả khi rảnh, để lệnh nền dừng theo; đóng chat, quay lại hay đổi tài khoản thì không đụng lệnh nền |
+| `stopBackground` (T-351.3) | `query.stopTask(id)`: kết thúc cả tiến trình; gọi cho lệnh đã xong thì không sao |
 | `exited` (T-268) | vòng đọc `query` kết thúc hay ném lỗi mà lõi không gọi `close`. Đã có `init` → nối phiên đó. Chưa có `init`: đang rảnh → mở lại đúng như lúc đầu (giữ điểm cắt của rewind); chết ngay ở tin đầu → phiên mới, vì thường là phiên cũ không nối được (Claude chỉ báo khi có tin đầu, `start` không ném lỗi) |
 
 Không bao giờ dùng `acceptEdits`, `bypassPermissions`, `dontAsk`, `auto`: các mode này cho phép ở bước 4 của thứ tự đánh giá, bỏ qua `canUseTool`.
@@ -95,6 +96,7 @@ SDK `0.3.327` (kèm Claude Code `2.1.327`), Windows 10, phiên đăng nhập Cla
 - **Tool theo tài khoản vẫn có dù chỉ nạp `project`:** connector claude.ai (`mcp__claude_ai_*`), `CronCreate`, `RemoteTrigger`, `SendToProject`, `PushNotification`… Cách xử lý lúc spike: truyền `tools` là danh sách rõ ràng. Từ 2026-11-28 đổi sang preset + `disallowedTools` cho đúng các tool này (mục Cấu hình như terminal).
 - **Mỗi session mới tốn khoảng 40k token tạo cache** (system prompt + định nghĩa tool). Thu gọn danh sách tool giảm con số này; tái dùng session (resume) rẻ hơn mở mới.
 - **Kiểu message mới** ngoài tài liệu: `system/task_summary`, `system/thinking_tokens`, `system/post_turn_summary`, `system/background_tasks_changed`, `system/task_started|progress|updated|notification`; `system/init` xuất hiện lại khi có subagent. Adapter bỏ qua kiểu không biết, không lỗi.
+- **Lệnh nền** (T-351.3, đo với 2.1.358, 2026-12-27): `background_tasks_changed` là **cả** danh sách, tới trước `task_started` của lệnh mới và sau `task_notification` (`completed` / `failed` / `stopped`) của lệnh vừa xong, cả khi không có lượt. `task_started.tool_use_id` nối về lời gọi có dòng lệnh. `start_time` của từng lệnh có trong tin nhưng không có trong kiểu của SDK. `ambient` là việc riêng của Claude, bỏ. Lệnh nền xong thì Claude tự chạy thêm một lượt để nói về nó.
 - **`electron.exe` trên Windows** là app giao diện nên không in ra console; lõi chạy dưới Electron phải giao tiếp qua pipe/MessagePort, không dựa vào stdout của console.
 
 Test còn lại (4, 7, và chờ 5 phút) làm trong PR adapter thật.

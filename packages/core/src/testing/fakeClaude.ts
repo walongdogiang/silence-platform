@@ -16,6 +16,8 @@
 //            "Fake reply: README.md edited, new-note.md not created." (what each call got);
 //   "make-files" → really writes a plan with its tool, then a page, a table, a picture and 12 code files as a command would
 //            (T-351.2), and reports four MCP servers from then on; says "Fake reply: files made.";
+//   "dev-server" → starts three commands in the background (T-351.3): a server that goes on until it is stopped, one that
+//            ends well and one that fails, both 1 s after the turn; says "Fake reply: three commands started.";
 //   "edit-blind" → edits `app/[id]/page.tsx` with text the file does not hold, so the card has no preview,
 //            like a Codex or agy edit (T-276);
 //   "chat-file" → reads and then writes this chat's own folder (`chat.jsonl`), then reads another chat's folder
@@ -97,6 +99,16 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
   let compacted = false;
   let turns = 0;
   let calls = 0;
+  /** "dev-server": what runs in the background, and what the fake says about it between turns. */
+  let tasks: Msg[] = [];
+  const later: Msg[] = [];
+  let wake: () => void = () => {};
+  const endTask = (id: string, status: string) => {
+    if (!tasks.some((t) => t.task_id === id)) return;
+    tasks = tasks.filter((t) => t.task_id !== id);
+    later.push({ type: "system", subtype: "task_notification", task_id: id, status }, { type: "system", subtype: "background_tasks_changed", tasks });
+    wake();
+  };
 
   const hook = async (tool_name: string, tool_input: Msg): Promise<{ id: string; out: HookOut }> => {
     const id = `fake-tool-${++calls}`;
@@ -276,6 +288,19 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       yield* say("Fake reply: files made.", `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
+    if (/\bdev-server\b/i.test(text)) {
+      for (const [task_id, description, command] of [["bg-1", "Start the dev server with a description that is too long for the column", "echo server"], ["bg-2", "Run the tests", "echo tests"], ["bg-3", "Build", "echo build"]] as const) {
+        const { id, out } = await hook("Bash", { command, description, run_in_background: true });
+        if (out.continue === false) return yield result("tool_use");
+        tasks = [...tasks, { task_id, task_type: "local_bash", description, start_time: Date.now() }];
+        yield { type: "system", subtype: "background_tasks_changed", tasks };
+        yield { type: "system", subtype: "task_started", task_id, tool_use_id: id, description, task_type: "local_bash", is_backgrounded: true };
+        yield toolResult(id, `Command running in background with ID: ${task_id}`);
+      }
+      setTimeout(() => (endTask("bg-2", "completed"), endTask("bg-3", "failed")), 1000);
+      yield* say("Fake reply: three commands started.", `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
     if (/\bedit-blind\b/i.test(text)) {
       const { id, out } = await hook("Edit", { file_path: path.join(options.cwd ?? "", "app", "[id]", "page.tsx"), old_string: "not in the file", new_string: "x" });
       if (out.continue === false) return yield result("tool_use");
@@ -319,9 +344,13 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
   }
 
   async function* run(): AsyncGenerator<Msg> {
+    let asked = input.next();
     for (;;) {
-      const next = await input.next();
+      yield* later.splice(0);
+      const next = await Promise.race([asked, new Promise<null>((r) => (wake = () => r(null)))]);
+      if (!next) continue;
       if (next.done) return;
+      asked = input.next();
       if (turns++ === 0) {
         yield { type: "system", subtype: "init", session_id: SESSION, model: "fake", tools: ["Bash"], claude_code_version: "fake", apiKeySource: "none" };
       }
@@ -353,6 +382,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     setModel: async () => {},
     applyFlagSettings: async () => {},
     mcpServerStatus: async () => servers,
+    stopTask: async (id: string) => endTask(id, "stopped"),
     getContextUsage: async () => (compacted ? FAKE_COMPACTED : FAKE_CONTEXT),
     supportedModels: async () => [{ value: "fake", displayName: "Fake", description: "Scripted test model" }],
   }) as unknown as Query;

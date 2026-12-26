@@ -8,7 +8,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, BackendModel, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume, OutOfQuota } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
@@ -73,8 +73,18 @@ const CONTEXT_ASK_MS = 2000;
 const COMPACT_STOPPED = "stopped";
 /** The same for its connectors (~50 ms once Claude runs, seconds while it starts): folder and files are not held back for them. */
 const CONNECTORS_ASK_MS = 1000;
+/** How long a CLI may take to end a background task. */
+const STOP_BACKGROUND_MS = 10_000;
 /** How long `session.overview` waits for the end of a turn to be written. */
 const OUTPUTS_WAIT_MS = 15_000;
+
+/** Same shape as in packages/protocol (T-351.3). */
+export interface ChatBackground {
+  running: BackgroundTask[];
+  finished: number;
+  failed: number;
+  stopped: number;
+}
 
 /** `SessionEvent` of `packages/protocol` (subset the core emits). */
 export type ClientEvent =
@@ -109,6 +119,8 @@ export type ClientEvent =
   | { type: "mode_changed"; mode: Mode }
   /** The CLI tries its API again (Claude, T-306); `null` = that is over. Sent before the turn ends, not kept. */
   | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
+  /** What the AI runs in the background changed (T-351.3), also between turns: all of it. Not kept. */
+  | { type: "background"; background: ChatBackground }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; cache_read_tokens?: number; cache_write_tokens?: number }
@@ -284,6 +296,8 @@ interface Session {
   /** No one is watching: `ask` becomes `deny` (job queue, schedules). */
   unattended: boolean;
   handle: SessionHandle;
+  /** What its AI runs in the background, and how many ended since the chat was opened (T-351.3). */
+  background?: ChatBackground;
   clients: Set<CallContext>;
   pending: Map<string, Pending>;
   /** Card generation, bumped whenever waiting cards expire: a call asked before that shows no card (T-107). */
@@ -1612,13 +1626,15 @@ export class SessionManager {
    * Also for a chat of an earlier run; its CLI does not run, so it has no connectors. What a turn just made is written
    * after its `done`: waited for, or the client would miss it.
    */
-  async overview(params: unknown): Promise<{ environment: ChatEnvironment | null; outputs: ChatOutputs; connectors: Connector[] }> {
+  async overview(params: unknown): Promise<{ environment: ChatEnvironment | null; outputs: ChatOutputs; connectors: Connector[]; background?: ChatBackground }> {
     const id = str(obj(params).session_id) ?? "";
     const s = this.sessions.get(id);
     if (s?.closing) await within(s.closing, OUTPUTS_WAIT_MS);
     const connectors = s ? this.connectorsOf(s) : [];
     const [environment, outputs] = await this.madeIn(id, s);
-    return { environment, outputs, connectors: await connectors };
+    const told = { environment, outputs, connectors: await connectors };
+    // Last: an event sent while the rest was read must not be older than this answer.
+    return { ...told, ...(s?.background ? { background: s.background } : {}) };
   }
 
   private async madeIn(id: string, s: Session | undefined): Promise<[ChatEnvironment | null, ChatOutputs]> {
@@ -1636,6 +1652,23 @@ export class SessionManager {
     const [, outputs] = await this.madeIn(id, this.sessions.get(id));
     const file = outputs.files.find((f) => f.path === obj(params).path);
     return { path: folder && file ? path.resolve(folder, file.path) : null };
+  }
+
+  private noteBackground(s: Session, ev: Extract<BackendEvent, { type: "background" }>): void {
+    const b = s.background ?? { running: [], finished: 0, failed: 0, stopped: 0 };
+    s.background = { ...b, running: ev.running, ...(ev.ended ? { [ev.ended]: b[ev.ended] + 1 } : {}) };
+    this.emit(s, { type: "background", background: s.background });
+  }
+
+  /** `session.stop_background` (T-351.3): the user ends one task of `background`. What becomes of it comes as an event. */
+  async stopBackground(params: unknown): Promise<{ ok: boolean }> {
+    const p = obj(params);
+    const s = this.sessions.get(str(p.session_id) ?? "");
+    const task = s?.background?.running.find((t) => t.id === p.id);
+    if (!s || !task || !s.handle.stopBackground) return { ok: false };
+    this.track(this.o.audit.append({ session: s.id, kind: "background.stop", detail: { cli: s.backend, title: task.title, ...(task.command ? { command: task.command } : {}) } }));
+    if (!(await within(s.handle.stopBackground(task.id).then(() => true), STOP_BACKGROUND_MS))) throw new RpcFailure(ErrorCodes.Internal, `${cliName(s.backend)} did not stop it`);
+    return { ok: true };
   }
 
   /** None when the CLI does not say, or not soon. */
@@ -4273,6 +4306,7 @@ export class SessionManager {
   // ---- events ------------------------------------------------------------------------------
 
   private onEvent(s: Session, ev: BackendEvent): void {
+    if (ev.type === "background" && !this.quitting) return this.noteBackground(s, ev);
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
     if (s.compacting && !this.compactEvent(s, ev)) return;
     if (ev.type === "context") return this.noteContext(s, ev);
@@ -4464,6 +4498,7 @@ export class SessionManager {
         return quotaEvent(s.backend, ev);
       case "retrying":
         return ev;
+      case "background": // kept by `noteBackground`
       case "context": // kept by `noteContext`
         return null;
       case "compacted":

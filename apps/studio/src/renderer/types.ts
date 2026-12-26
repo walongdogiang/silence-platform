@@ -92,6 +92,8 @@ export type SessionEvent =
   /** Claude tries its API again (0.1.33, T-306); `null` = that is over. */
   | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
+  /** What the AI runs in the background changed (T-351.3), always all of it; also between turns. */
+  | { type: "background"; background: ChatBackground }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   /** `slot` on Auto (`frontier|strong|small`); `escalated` when Auto moved up on trouble. */
@@ -243,7 +245,10 @@ export type CutOffChat = { session_id: string; at: string; cli: CliId; text: str
 export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
 export type ChatOutput = { path: string; view?: true };
 export type ChatConnector = { name: string; status: "connected" | "connecting" | "needs_auth" | "failed" };
-export type SessionOverview = { environment: ChatEnvironment | null; outputs: { files: ChatOutput[]; cut?: true }; connectors: ChatConnector[] };
+export type SessionOverview = { environment: ChatEnvironment | null; outputs: { files: ChatOutput[]; cut?: true }; connectors: ChatConnector[]; background?: ChatBackground };
+/** 0.1.51 (T-351.3): also the event `background`. */
+export type ChatBackground = { running: BackgroundTask[]; finished: number; failed: number; stopped: number };
+export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
 /** Copy of `PrAttachResult` (`packages/protocol`, 0.1.27, T-194): answer of `pr.attach`. */
 export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
 export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };

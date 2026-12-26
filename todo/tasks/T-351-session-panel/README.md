@@ -8,7 +8,7 @@ size: L
 model: opus
 depends: []
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 ## Ý bạn
@@ -35,7 +35,7 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 | Changes, có PR | icon theo trạng thái (xanh lá = đang mở, tím = đã merge), tên PR, `#543 +2,456 −202`, chấm tròn bên phải | đủ dữ liệu (`pr.list`: tên, trạng thái, CI, xung đột, số dòng), mới vẽ ở danh sách chat |
 | Menu ⋯ của PR | Open on GitHub, Copy link, View changes, Auto-fix, Merge when ready, Auto-archive on merge or close, Convert to draft, Dismiss | có mở GitHub và Detach PR; còn lại chưa |
 | Outputs | file AI tạo ra, bấm để mở | chưa |
-| Background tasks | lệnh đang chạy + thời gian + nút dừng, "27 finished", "4 failed" | chưa; lõi chưa theo dõi lệnh nền |
+| Background tasks | lệnh đang chạy + thời gian + nút dừng, "27 finished", "4 failed" | có (T-351.3) với Claude và Codex; agy không báo |
 
 **Làm:** theo mục Việc con.
 
@@ -57,7 +57,7 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 
 - [x] T-351.1 Khung khối và mục Changes khi chat có PR · [chi tiết](T-351.1-pr-card.md)
 - [x] T-351.2 Environment (thư mục, nhánh, worktree), Outputs và Connectors · [chi tiết](T-351.2-session-sections.md)
-- [ ] T-351.3 Background tasks: lõi theo dõi lệnh nền của từng CLI, dừng được. Tra trước: Codex và agy có báo lệnh nền không · blocked-by: T-351.1
+- [x] T-351.3 Background tasks: lệnh AI để chạy nền, dừng được · [chi tiết](T-351.3-background-tasks.md)
 - [ ] T-351.4 Auto-archive on merge or close · blocked-by: T-351.1
 
 ## Tiêu chí xong

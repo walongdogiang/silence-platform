@@ -24,6 +24,49 @@ const pr = (number: number, session: string, over = {}) => ({
   ...over,
 });
 
+test("Background tasks: what runs, Stop, and nothing left of them once the core is gone (T-351.3)", async ({ studio }, info) => {
+  test.setTimeout(240_000);
+  const { win, app } = studio;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1366, 728));
+  const tasks = part(win, "Background tasks");
+  await studio.send("dev-server");
+  await expect(win.getByText("Fake reply: three commands started.", { exact: true })).toBeVisible({ timeout: 60_000 });
+  // Two of them end after the turn: told without anything being asked.
+  await expect(tasks).toContainText("1 finished");
+  await expect(tasks).toContainText("1 failed");
+  const stop = tasks.getByRole("button", { name: /^Stop / });
+  await expect(stop).toHaveCount(1);
+  await expect(tasks).toContainText(/[1-9]\d*s/);
+  await win.screenshot({ path: info.outputPath("running-dark.png") });
+  const wide = await win.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".chat-overview")!;
+    return el.scrollWidth - el.clientWidth;
+  });
+  expect(wide).toBeLessThanOrEqual(0);
+
+  // Another chat has none, and the way back shows it at once.
+  await newChatButton(win).click();
+  await expect(tasks).toHaveCount(0);
+  await win.locator(".history-open").first().click();
+  await expect(stop).toHaveCount(1);
+
+  await stop.focus();
+  await win.keyboard.press("Enter");
+  await expect(tasks).toContainText("1 stopped");
+  await expect(stop).toHaveCount(0);
+  await expect(tasks.getByRole("button", { name: /^Background tasks/ })).toBeFocused();
+  await win.screenshot({ path: info.outputPath("ended-dark.png") });
+
+  // The core dies while one runs.
+  await studio.send("dev-server");
+  await expect(stop).not.toHaveCount(0);
+  await app.evaluate(({ app: a }) => {
+    const core = a.getAppMetrics().find((m) => m.type === "Utility" && (m.serviceName === "5ilence core" || m.name === "5ilence core"));
+    process.kill(core!.pid);
+  });
+  await expect(tasks).toHaveCount(0);
+});
+
 test("Environment, Connectors, Changes and Outputs of the open chat", async ({ studio }, info) => {
   test.setTimeout(240_000);
   const { win, app } = studio;

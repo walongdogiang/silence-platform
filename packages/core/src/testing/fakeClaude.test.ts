@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
@@ -52,6 +52,19 @@ async function setup(workspace = tmp("fake-ws-")) {
 }
 
 describe("fake Claude for Studio e2e", () => {
+  it("dev-server: three commands in the background, two end by themselves, one when it is stopped (T-351.3)", async () => {
+    const { client, sid, say, next, events } = await setup();
+    const told = () => events.flatMap((e) => (e.type === "background" ? [e.background] : []));
+    await say("dev-server");
+    await next((e) => e.type === "done");
+    await vi.waitFor(() => expect(told().at(-1)).toMatchObject({ finished: 1, failed: 1, running: [{ id: "bg-1", command: "echo server" }] }), 5000);
+    expect(Math.max(...told().map((b) => b.running.length))).toBe(3);
+    expect(await client.call("session.stop_background", { session_id: sid, id: "bg-1" })).toEqual({ ok: true });
+    await vi.waitFor(() => expect(told().at(-1)).toEqual({ running: [], finished: 1, failed: 1, stopped: 1 }), 5000);
+    await say("hello");
+    await next((e) => e.type === "done");
+  });
+
   it("an Auto chat in a git repo moves to its own worktree first, then asks there (T-228)", async () => {
     const repo = tmp("fake-repo-");
     writeFileSync(`${repo}/README.md`, "# e2e\n");
