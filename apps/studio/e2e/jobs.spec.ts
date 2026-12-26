@@ -177,9 +177,11 @@ test("give a job: what is in the way, the order, and that a slow start survives 
   await expect(page.getByRole("heading", { name: "Add a CSV export" })).toBeVisible();
   const orders = await f.calls("job.start");
   expect(orders.at(-1)).toEqual({ workspace: repo, goal: "Add a CSV export", criteria: ["pnpm test passes", "criterion 2", "criterion 3"], cli: "claude", effort: "high" });
-  // The draft is used up.
-  await page.getByRole("button", { name: "New job" }).click();
-  await expect(page.getByLabel("What should be done?")).toHaveValue("");
+  // The draft is used up. The job is listed before `job.start` answers, and that answer opens the job: a click before it is undone.
+  await expect(async () => {
+    await page.getByRole("button", { name: "New job" }).click();
+    await expect(page.getByLabel("What should be done?")).toHaveValue("", { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
 });
 
 test("give a job to Codex: checked for that AI, and all sentences name it (T-280.5)", async ({ studio }, info) => {
