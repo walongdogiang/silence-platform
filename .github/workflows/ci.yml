@@ -21,6 +21,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Máy CI dùng một lần nên không có kho gói chung để dùng lại (`virtualStoreType` trong pnpm-workspace.yaml).
+  PNPM_CONFIG_VIRTUAL_STORE_TYPE: project
+
 jobs:
   changes:
     name: changes
