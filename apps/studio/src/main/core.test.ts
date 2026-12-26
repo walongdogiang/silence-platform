@@ -46,6 +46,9 @@ vi.mock("electron", () => ({
 }));
 
 const { CORE_STOPPED, coreEntry, coreModuleUrl, pickCoreDir, startCore } = await import("./core");
+// `startCore` loads the whole core (0.6 s of CPU, many times that on a busy machine). Loaded here, that counts against no
+// test: the first one went over its 5 s, and its late start then took the exit meant for the second one (T-358).
+await import(/* @vite-ignore */ coreModuleUrl());
 
 /** Let the fake process exit with `code`. */
 const exitCore = (code: number) => fake.exitHandlers.splice(0).forEach((h) => h(code));
