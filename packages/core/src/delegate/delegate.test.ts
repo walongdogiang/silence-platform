@@ -12,7 +12,7 @@ import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
-import { CHILD_SYSTEM, childPrompt, DELEGATE_HINT, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
+import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -136,7 +136,7 @@ describe("delegate in a chat", () => {
       ];
       answer(hooks, "a.ts:1 the constant changed without a test.");
     });
-    expect(t.parent.opts.systemAppend).toBe(DELEGATE_HINT);
+    expect(t.parent.opts.systemAppend).toBe(CHAT_SYSTEM);
     // Auto: a read-only delegate runs without asking.
     expect(await t.parent.hooks.decide(delegateCall("p1", { goal: "Review the change" }))).toEqual({ action: "allow" });
 

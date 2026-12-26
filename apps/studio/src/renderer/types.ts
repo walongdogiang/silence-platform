@@ -69,6 +69,8 @@ export type SessionEvent =
   /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). */
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
+  /** 0.1.46 (T-348): the steps the AI works through, the whole list; `current` = index of the one it is on, `steps.length` = all done. */
+  | { type: "steps"; steps: string[]; current: number }
   /** TS core (0.1.22): the agent asks the user; answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A question was answered or skipped by some client: close that card (T-015). */

@@ -482,7 +482,7 @@ class CodexSession implements SessionHandle {
 
   /** A core tool (`delegate`) Codex called through `dynamicTools`: decide, run, answer. */
   private async runCoreTool(p: Record<string, unknown>): Promise<unknown> {
-    const call = coreToolCall(p, this.start.cwd);
+    const call = coreToolCall(p, this.start.cwd, this.threadId);
     const tool = this.start.coreTools?.find((t) => t.name === call.name);
     // Images (a browser screenshot, T-152.4) go to the model as `inputImage` data URLs after the text.
     const reply = (text: string, success: boolean, images: CoreToolImage[] = []) => ({

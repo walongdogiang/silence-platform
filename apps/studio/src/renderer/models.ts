@@ -30,6 +30,8 @@ export type ChatLine =
   /** `note`: what else the failure cut short, e.g. an approval card that expired (T-107). */
   | { kind: "error"; message: string; info?: ErrorInfo; note?: string }
   | { kind: "worked"; ms: number; at: number }
+  /** The AI's list of steps (`steps` event, T-348), one per turn (`steps.ts`). `current`: index of the one it is on; `steps.length` = all done. */
+  | { kind: "steps"; steps: string[]; current: number }
   /** Checks after the turn (TS core, `verify` event). One line per round; `final` = no fix follows. */
   | {
       kind: "verify";

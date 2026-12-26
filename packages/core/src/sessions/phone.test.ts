@@ -16,6 +16,23 @@ describe("PhoneStream", () => {
     expect(s.push({ type: "tool_start", call_id: "1", name: "shell", input: {} }).map((e) => e.type)).toEqual(["token", "tool_start"]);
   });
 
+  it("keeps the text before and after a change of the list of steps apart, and does not send the list (T-348)", () => {
+    for (const change of [{ type: "steps", steps: ["a"], current: 0 }, { type: "tool_end", call_id: "1", name: "update_steps", ok: false, output: "no list" }] satisfies ClientEvent[]) {
+      const s = new PhoneStream();
+      expect(s.push(change)).toEqual([]);
+      say(s, "Read.");
+      expect(s.push(change)).toEqual([{ type: "token", text: "Read." }]);
+      expect(s.push(change)).toEqual([]);
+      say(s, "Now", " the tests.");
+      expect(s.end()).toEqual([{ type: "token", text: "\n\nNow the tests." }]);
+      // Another tool call ends the text by itself.
+      s.push(change);
+      s.push({ type: "tool_start", call_id: "2", name: "shell", input: {} });
+      say(s, "Done.");
+      expect(s.end()).toEqual([{ type: "token", text: "Done." }]);
+    }
+  });
+
   it("keeps a name together with the value on the next line, and a key in one piece", () => {
     for (const head of ["token:", '"password":', "secret =", "Authorization: Bearer", "**API key**"]) expect(maskableLength(`fine\n${head}\n\n`), head).toBe(5);
     expect(maskableLength("token:\nabc\n")).toBe(11);

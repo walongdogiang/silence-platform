@@ -389,7 +389,7 @@ describe("browser tools in a chat", () => {
     const { session_id: sid } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission: "auto" });
     await client.call("session.create", { workspace: ws, permission: "auto", backend: "codex" });
     for (const s of [claude.started[0]!, codex.started[0]!]) {
-      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "browser_open", "browser_open_app", "browser_snapshot", "browser_screenshot", "browser_act", "browser_close"]);
+      expect(s.opts.coreTools!.map((t) => t.name)).toEqual(["delegate", "update_steps", "browser_open", "browser_open_app", "browser_snapshot", "browser_screenshot", "browser_act", "browser_close"]);
     }
 
     // A new localhost origin asks once; once allowed, the tool runs and the Browser tab gets a frame.

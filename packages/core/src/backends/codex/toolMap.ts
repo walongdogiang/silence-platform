@@ -126,8 +126,9 @@ export function mcpCall(p: Record<string, unknown>, cwd: string, callId: string)
 /**
  * `item/tool/call` for a core tool (`delegate`) → agent call under its neutral name. `raw.tool` is the
  * name Claude sees (`mcp__silence__<name>`), so rules and permission cards match on both CLIs (T-152.1).
+ * `thread`: the chat's own; a call from another one is of an agent that Codex started.
  */
-export function coreToolCall(p: Record<string, unknown>, cwd: string): ToolCall {
+export function coreToolCall(p: Record<string, unknown>, cwd: string, thread?: string): ToolCall {
   return {
     callId: str(p.callId),
     kind: "agent",
@@ -135,6 +136,7 @@ export function coreToolCall(p: Record<string, unknown>, cwd: string): ToolCall 
     args: (p.arguments as Record<string, unknown>) ?? {},
     raw: { tool: `mcp__${CORE_TOOL_SERVER}__${str(p.tool)}`, input: p },
     cwd,
+    ...(thread && str(p.threadId) && p.threadId !== thread ? { parentCallId: str(p.threadId) } : {}),
   };
 }
 

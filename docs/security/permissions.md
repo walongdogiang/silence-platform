@@ -64,7 +64,7 @@ Chế độ quyết định theo mức (`modeAction`):
 
 ## Work mode Ask và Plan
 
-**Ask là work mode, không phải chế độ quyền** (session `mode: "ask"`, menu cách làm việc trong Composer). Ở Ask chỉ có đọc, tìm kiếm, shell chỉ đọc (`READ_CMD`, `GIT_READ`, `VERSION`) và tool nội bộ (`askModeAllows`); công cụ của lõi chỉ có `delegate` (trình duyệt `browser_*` bị từ chối: mở trang là chạy app, T-152.1); mọi tool khác (sửa file, MCP, mạng) bị từ chối kèm lời nhắc chuyển sang Agent (`ASK_MODE_REASON`), ở **mọi** chế độ quyền, kể cả Bypass, và allow rule cũng không mở rộng được. Lượt Ask không chạy kiểm chứng.
+**Ask là work mode, không phải chế độ quyền** (session `mode: "ask"`, menu cách làm việc trong Composer). Ở Ask chỉ có đọc, tìm kiếm, shell chỉ đọc (`READ_CMD`, `GIT_READ`, `VERSION`) và tool nội bộ (`askModeAllows`); công cụ của lõi chỉ có `delegate` và `update_steps` (danh sách bước, chỉ để hiện; T-348) (trình duyệt `browser_*` bị từ chối: mở trang là chạy app, T-152.1); mọi tool khác (sửa file, MCP, mạng) bị từ chối kèm lời nhắc chuyển sang Agent (`ASK_MODE_REASON`), ở **mọi** chế độ quyền, kể cả Bypass, và allow rule cũng không mở rộng được. Lượt Ask không chạy kiểm chứng.
 
 **Plan cũng do lõi cưỡng chế** (T-103.9), cùng tập được phép như Ask (`askModeAllows`), lý do `PLAN_MODE_REASON`, ở mọi chế độ quyền kể cả Bypass, allow rule không mở rộng được; không trông vào plan mode của CLI. Nộp plan (`submit_plan`, Claude `ExitPlanMode`) ở Plan: lõi phát sự kiện `plan` cho UI rồi trả từ chối kèm `PLAN_SUBMITTED_REASON` (model dừng lượt, vẫn ở Plan), kể cả khi nộp rỗng (Claude Code gọi `ExitPlanMode {}`): nội dung plan lấy theo thứ tự input của tool → file plan của Claude → câu trả lời cuối của lượt (T-115). Ngoại lệ ghi duy nhất của Plan: backend Claude ghi/sửa một file `.md` nằm trực tiếp trong `<thư mục Claude>/plans/` (`~/.claude/plans`, hoặc `CLAUDE_CONFIG_DIR`) thì lõi cho phép không hỏi, ghi audit kèm `plan_file: true`; luật deny của user vẫn thắng, chỗ khác của `~/.claude` vẫn bị chặn; chỉ user rời Plan (`session.set_mode`, nút **Duyệt plan**). Backend chỉ được **thu hẹp** chế độ (Claude `EnterPlanMode`: Agent → Plan); backend báo Plan → Agent thì lõi bỏ qua, ghi audit `mode_ignored` và đưa CLI về plan. Codex nộp plan bằng công cụ `submit_plan` của adapter (`dynamicTools`, T-113). CLI không có công cụ nộp plan (`Capabilities.planTool = false`: agy): câu trả lời cuối của lượt Plan là plan.
 
@@ -94,7 +94,7 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 `SessionManager.decide` → `decideInner` (`sessions/manager.ts`), cho mỗi lệnh gọi:
 
 1. Chờ bản chụp đầu lượt (để Hoàn tác được, T-163), trừ khi user đã bấm Dừng.
-2. Đã Dừng → từ chối, không hiện thẻ (mục **Dừng**).
+2. Đã Dừng → từ chối, không hiện thẻ (mục **Dừng**). Sau đó, `update_steps` do AI con của CLI gọi (`parentCallId`) → từ chối, không thẻ: danh sách bước là của AI chính (T-348). Claude và Codex cho biết AI con gọi, agy thì không.
 3. Luật deny khớp → từ chối. Deny thắng tất cả, kể cả Bypass.
 4. Plan + Claude ghi file plan của nó → cho phép (mục **Work mode Ask và Plan**).
 5. Ask/Plan mà lệnh không phải đọc → từ chối.
@@ -358,7 +358,7 @@ Chat bị **taint** khi model đã đọc nội dung có thể chứa prompt inj
 
 ## Công cụ của lõi và trình duyệt của agent (T-152.1)
 
-Công cụ của lõi (`delegate`, `browser_open` / `browser_open_app` / `browser_snapshot` / `browser_screenshot` / `browser_act` / `browser_close`) mang cùng tên luật ở mọi CLI: `mcp__silence__<tên>` (Claude thấy đúng tên này; Codex nhận qua `dynamicTools`, lõi đặt `raw.tool` như vậy). Luật `mcp__silence__delegate` vì thế không phủ công cụ trình duyệt, còn `mcp__silence` phủ mọi công cụ của lõi.
+Công cụ của lõi (`delegate`, `update_steps`, `browser_open` / `browser_open_app` / `browser_snapshot` / `browser_screenshot` / `browser_act` / `browser_close`) mang cùng tên luật ở mọi CLI: `mcp__silence__<tên>` (Claude thấy đúng tên này; Codex nhận qua `dynamicTools`, lõi đặt `raw.tool` như vậy). Luật `mcp__silence__delegate` vì thế không phủ công cụ trình duyệt, còn `mcp__silence` phủ mọi công cụ của lõi.
 
 - **Taint:** công cụ của lõi tự báo kết quả có nội dung từ ngoài (`CoreTool.run` → `untrusted`); lõi đặt taint cho chat, như nhau ở mọi CLI (Claude không còn taint theo tiền tố `mcp__silence__`). `delegate` luôn báo (câu trả lời của AI khác), trừ khi lỗi.
 - **Taint giữ cho cả chat** (T-162): nội dung từ ngoài vẫn nằm trong hội thoại CLI giữ, nên sang lượt mới không xoá taint. Lõi ghi một record `taint` (`turn`, `source`) vào `chat.jsonl` lần đầu chat bị taint; chat mở lại sau khi khởi động lại đọc lại từ đó, fork chép theo (fork cắt trước lượt bị taint thì sạch), rewind hội thoại về trước lượt đó thì hết taint, rewind chỉ code thì giữ, tóm tắt lượt vẫn giữ. Đổi CLI giữa chat giữ nguyên. Chat tạo trước T-162 không có record nên mở lại là sạch. Muốn bỏ taint: rewind hoặc fork về trước lượt đã đọc nội dung ngoài.
@@ -368,6 +368,7 @@ Công cụ của lõi (`delegate`, `browser_open` / `browser_open_app` / `browse
 - Cổng 9222 (gỡ lỗi Chrome/Edge), 9229 (Node inspector), 2375 (Docker) → `BROWSER_DEBUG_PORT` (đỏ). Ngoài máy → `BROWSER_NOT_LOCAL` (đỏ). Hai mã này là tầng `block` chứ không phải chặn cứng (Bypass vẫn chạy); "tường" tuyệt đối nằm ở bộ chạy trình duyệt (dưới).
 - **`browser_open_app`** (T-152.3, app Electron của project; `path` = thư mục app hoặc file main, mặc định thư mục workspace): app chưa cho chạy trong chat → `LOCAL_APP_NEW` (hỏi); đã cho chạy → `LOCAL_APP` (tầng 1: chạy lại sau khi sửa code không hỏi lại). Lõi nhớ app theo chat (`Session.appPaths`, đường dẫn đã chuẩn hoá), như origin. Thẻ hỏi **không có "Luôn cho phép"** (luật không ghi được app nào). Ngoài workspace → thêm `FS_OUTSIDE_WS`. Lượt đã taint → `TAINTED_CONTEXT` (hỏi), như lệnh shell: mở app là chạy mã của project.
 - Ask/Plan: không có `browser_*` (xem trên).
+- `update_steps` (T-348) → `INTERNAL`: chỉ đổi danh sách bước user thấy trong chat, không đụng file, lệnh hay mạng, nên không hỏi ở mọi chế độ. Luật ask/deny của user cho nó hoặc cho `mcp__silence` vẫn thắng.
 - `browser_act` → `LOCAL_BROWSER` (tầng 1: Auto tự chạy, Manual hỏi). `browser_snapshot` / `browser_screenshot` / `browser_close` → `INTERNAL`.
 
 **Bộ chạy trình duyệt** (T-152.2, `packages/core/src/browser/`): Edge, không có thì Chrome, đã cài trên máy (`playwright-core`, không tải Chromium), headless; một tiến trình cho cả lõi, mỗi chat một context (profile tạm, không cookie, tải file tắt, service worker tắt). "Tường" giữ ở **mọi** chế độ quyền, kể cả Bypass:

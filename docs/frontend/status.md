@@ -27,7 +27,7 @@ Mọi chỉ báo đều **do renderer dựng từ event của lõi**. Model khô
 | --- | --- | --- | --- | --- |
 | Run pulse | Spinner, nhãn hoạt động, elapsed, token, Stop | "Generating…", Stop | "Working (Ns • esc to interrupt)" | Nhãn bước + `Working · 1m 12s · 5.9K tokens` |
 | Chờ user | Phiên "waiting on you" | Thẻ Accept/Run | Approval prompt | `Waiting for approval` (accent) + chấm ở lịch sử |
-| Task list | TodoWrite, checklist ghim | Agent To-dos | `update_plan` | `update_todos` (S3) |
+| Task list | TodoWrite, checklist ghim | Agent To-dos | `update_plan` | `update_steps` (T-348, mục **Danh sách bước**) |
 | Context | `Context 8%`, auto-compact | Vòng % | "% context left" | `UsageRing` (đã có) + báo compact (S2) |
 | Changes | `+N −M`, Create PR | Review changes, Keep/Undo all | PR | Tổng `+N −M` (S2); PR sau v1 |
 | Environment | Máy, folder, nhánh | Workspace, nhánh | | Workspace + nhánh (S2) |
@@ -122,6 +122,27 @@ Quy tắc:
 - Bước đang chạy từ 3s trở lên hiện thời gian đã chạy (`msg-step-time`, từ `narrate.at` do `tool_start` gắn). Dưới 3s không hiện để Read/Search nhanh không nháy số.
 - Lượt xong thì icon biến mất (về `Worked for Ns`). Không vẽ ✓ vì dòng `worked` không phân biệt xong hay bị dừng.
 - Chỉ animate `transform`, `opacity`, `mask-position`, không có timer JS. `prefers-reduced-motion`: icon tĩnh, bỏ shimmer.
+
+## Danh sách bước (T-348)
+
+Việc nhiều bước thì nhìn một chỗ là biết AI định làm gì, đang ở bước nào, còn bao nhiêu; giống nhau với Claude, Codex, agy. AI tự gửi bằng công cụ lõi `update_steps` ([protocol.md](../adapters/protocol.md) → Công cụ của lõi); việc ngắn và câu hỏi thì không có danh sách. Component `StepsCard.tsx`, dòng `steps` trong `ChatLine`, `steps.ts::putSteps`.
+
+Thẻ viền mảnh ở cuối lượt, dưới câu trả lời, trên các thẻ báo (file bị chặn, Checks, review, lỗi). Mỗi lượt một thẻ; lần cập nhật sau thay lần trước.
+
+| Bước | Icon | Chữ |
+| --- | --- | --- |
+| Xong | tròn đặc xám có ✓ (không xanh lá: AI tự báo, chưa phải kết quả kiểm) | `--text-secondary` |
+| Đang làm | vòng quay | `--text-primary`, đậm vừa |
+| Đang làm, có thẻ quyền hay câu hỏi chờ user | bàn tay `--attention` đứng yên | như trên |
+| Đang làm, user đã bấm Dừng | vòng tròn đứng yên | như trên |
+| Chưa làm | tròn nét đứt | `--text-muted` |
+
+Khi lượt kết thúc:
+
+- Xong hết → thu thành một dòng `5/5 steps`, bấm để mở. Trong lúc lượt còn chạy thì chưa thu, để thẻ không nhảy.
+- Chưa xong hết → thẻ vẫn mở, dòng cuối `Last update: step 3 of 5`. Không tự đánh dấu xong, không viết "đã dừng": AI cũng có thể làm xong mà quên báo.
+
+Giới hạn: chat Codex mở trước T-348 không có công cụ này; chat do điện thoại mở rồi đọc lại từ `chat.jsonl` không có danh sách của lượt cũ. Điện thoại chưa hiện (T-327.7).
 
 ## Bảng chú ý (T-177)
 
@@ -225,7 +246,7 @@ Quy tắc cho "Duyệt + tự sửa file":
 | S0 ✅ | Spec này | docs | — |
 | S1 ✅ | Run pulse + chấm lịch sử; gộp Read liên tiếp cùng file | renderer (`runStatus.ts`, `chatMeta.mergeReadSteps`) | 1 |
 | S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`windowRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout) | 1–2 |
-| S3 | **Task list**: tool `update_todos{items:[{content,status}]}` → event `todos`. `TodoList` ghim dưới lượt cuối và trong rail. Plan card dùng `done/total` thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, lõi (`sessions/manager.ts`), protocol, eval mới | 2 |
+| S3 | **Danh sách bước** ✅ (T-348, mục riêng ở trên); còn lại: hiện trong rail, Plan card dùng số bước thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, lõi (`sessions/manager.ts`), protocol, eval mới | 2 |
 | Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, adapter của từng CLI | 3 |
 | S4 | **Background tasks**: shell `run_in_background`, registry process, RPC `task.list`/`task.kill`, event `task_update`. Rail hiện lệnh đang chạy, nút ■, "N finished". Sub-agent đang chạy; gồm cả AI `delegate`/review đang chạy nền, chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
 | S5 | **Cost/Audit**: tổng theo session (không phải toàn cục như `cost.summary`), panel audit | runtime, renderer | 6 |
@@ -237,7 +258,7 @@ Quy tắc cho "Duyệt + tự sửa file":
 ┌ Lịch sử | Phiên ┐
 │ Environment      │  workspace · nhánh main · ● dirty
 │ Context    8% ── │  UsageRing + "đã tóm tắt 1 lần"
-│ Tasks     2/5    │  (S3) checklist
+│ Steps     2/5    │  (S3) danh sách bước
 │ Background  1 ■  │  (S4)
 │ Changes +530 −69 │  → mở DiffPane
 └──────────────────┘

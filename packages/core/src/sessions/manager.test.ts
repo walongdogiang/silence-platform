@@ -16,7 +16,7 @@ import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { applyEdit, parseImages, type ClientEvent } from "./manager.js";
 import type { SnapshotName } from "../git/snapshot.js";
-import { DELEGATE_HINT } from "../delegate/delegate.js";
+import { CHAT_SYSTEM } from "../delegate/delegate.js";
 import { PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../permissions/modes.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -130,8 +130,8 @@ describe("SessionManager", () => {
     const sid = await t.start();
     expect(sid).toBe("core-1");
     const o = t.options();
-    // Only the delegate hint (ADR 0007), never the profile; the core tool server is offered.
-    expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: DELEGATE_HINT });
+    // Only the hints for the core's own tools (ADR 0007, T-348), never the profile; the core tool server is offered.
+    expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: CHAT_SYSTEM });
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["silence"]);
     expect(o.plugins).toBeUndefined();
     expect(o.cwd).toBe(path.resolve(t.ws));
