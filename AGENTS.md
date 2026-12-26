@@ -6,6 +6,15 @@ Danh mục tài liệu: [`docs/README.md`](docs/README.md), hoặc `rg -m1 "^des
 
 Tìm code: grep từ khoá trong [`docs/codemap.md`](docs/codemap.md) (`rg -n "<từ khoá>" docs/codemap.md`; câu hỏi → file + hàm) trước khi grep rộng; không đọc cả file.
 
+## AI làm, người duyệt
+
+Chỉ AI viết, đọc và sửa code ở repo này; user đưa ý tưởng, duyệt kết quả và rủi ro (user, 2026-12-26).
+
+- **Không lấy giới hạn của người viết code làm lý do.** Trước khi áp một luật hay thói quen, hỏi: nó còn đúng khi chỉ AI đọc và viết code không? Không thì bỏ. Đừng bác một phương án vì khó viết, nhiều code, phải viết lại hay ngôn ngữ khó (vd Rust); chọn theo kết quả: đúng, nhanh, an toàn, máy kiểm được.
+- **Giới hạn vẫn thật thì nêu ra:** kiểm chứng được hay không, thời gian CI và máy, hạn mức AI, các chat sửa đụng nhau, việc không hoàn tác được (mất dữ liệu, lộ bí mật), thời gian chú ý của user.
+- **Không hỏi user về code.** Hỏi về kết quả, hành vi và rủi ro, nói hậu quả bằng lời thường.
+- Không nới các mục **Hỏi user trước** ở phần Tự chủ, và không phải cớ để làm quá phạm vi việc.
+
 ## Stack và lệnh
 
 - Studio (UI): `apps/studio` — renderer chỉ `window.silence.rpc` → main → lõi TS (`packages/core`, chạy trong utility process, JSON-RPC qua MessagePort).
