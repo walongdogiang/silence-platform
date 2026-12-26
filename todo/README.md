@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-359
+Mã tiếp theo: T-360
 
 ## Now
 
@@ -66,6 +66,7 @@ Mã tiếp theo: T-359
 - T-356 Bảo mật: đo xem công cụ tìm chữ của agy bỏ qua file nào rồi áp luật T-354 cho đúng. Giờ lõi chấm nó như `Grep` của Claude (bỏ file git bỏ qua), mà có dấu hiệu agy đọc cả file đó: `.env` trong `.gitignore` có thể bị đọc mà không hỏi (`backends/agy/toolMap.ts`, `risk/secretTrees.ts::grepTree`). Kèm ghi `Grep` và lệnh chuyển thư mục vào `docs/security/risk-catalog.md`. Cần agy còn hạn mức (khoảng 2027-01-01, như T-346). Phát sinh T-354, user chọn 2026-12-26 · model: opus
 - T-357 App điện thoại: việc nền đã kết thúc mà không làm tiếp được (vd hết 4 giờ) có chấm đỏ "Bị lỗi" trong danh sách nhưng chữ bên cạnh ghi "Cần bạn"; Studio hiện `!` vàng. Cho hai nơi khớp nhau (`remote/homeState.ts` → `jobRow`). Phát sinh T-355, user chọn 2026-12-26 · model: sonnet
 - T-358 Test: hai test mở lõi ở `apps/studio/src/main/core.test.ts` quá hạn 5 giây khi máy đầy tải (gặp ở hai chat cùng ngày), sửa chỗ chậm hoặc nới hạn; thêm test còn thiếu cho thông báo đẩy: việc xong tới lúc gửi, chat chờ câu hỏi, chat chờ plan (`core.ts` → `tellPhone`, `tellOfChat`). Phát sinh T-351.2 và T-280.8, user chọn 2026-12-26 · model: sonnet
+- T-359 Chat bị ngắt vì máy tắt hay app chết: mở lại thì hiện "Bị ngắt giữa chừng" kèm nút **Chạy tiếp** trên Studio và điện thoại, điện thoại hết báo nhầm "Đã xong" · [chi tiết](tasks/T-359-interrupted-chat.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); liên quan T-175, T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
 - T-286 Studio: nút cài sandbox của việc vắng mặt và nút đăng nhập lại Claude trong đó; giờ hết hạn đăng nhập thì phải chạy lệnh (`node native/sandbox/trial/cli.mjs claude auth login`), trang Away jobs chỉ báo lỗi. Phát sinh T-280.9 · model: opus
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
