@@ -96,6 +96,20 @@ test("written to on the phone while it can still come back, a deleted chat stays
   await tell({ type: "waiting", messages: [{ id: "m", text: "later", at: 1 }] });
   await expect(toast).toHaveCount(0);
   await expect(row).toHaveCount(1);
+  // Written to in Archived, it leaves it, in the core too.
+  await tell({ type: "waiting", messages: [] });
+  await row.hover();
+  await row.locator(".history-more").click();
+  await win.getByRole("menuitem", { name: /^Archive/ }).click();
+  const group = win.locator("aside.history-panel").getByRole("button", { name: /^Archived/ });
+  await expect(group).toHaveText(/Archived \(1\)/);
+  const archived = () => win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { archived: boolean }[] }).sessions.some((s) => s.archived));
+  await expect.poll(archived).toBe(true);
+  await tell({ type: "user_prompt", text: "one more thing" });
+  await expect(group).toHaveCount(0);
+  await expect(row.locator(".history-dot.running")).toBeVisible();
+  await expect.poll(archived).toBe(false);
+  await tell({ type: "done", stop: "end_turn" });
   // Nothing was deleted in the core.
   await win.waitForTimeout(500);
   expect(await win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { session_id: string }[] }).sessions.map((s) => s.session_id))).toEqual(expect.arrayContaining(ids));
@@ -146,4 +160,31 @@ test("deleted while its message goes to a new session: the message never reaches
   } finally {
     await app.close().catch(() => {});
   }
+});
+
+test("something in a deleted chat that cannot be stopped is told while Undo is there (T-351.5)", async ({ studio }) => {
+  const { win, app } = studio;
+  await studio.send("slow");
+  await expect(win.getByText("Running a slow command.")).toBeVisible();
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      const r = await rpc(e, method, params);
+      return method === "session.halt" ? { result: { ok: false } } : r;
+    });
+  });
+  const said: string[] = [];
+  win.on("dialog", (d) => {
+    said.push(d.message());
+    void d.accept();
+  });
+  const row = win.locator("aside.history-panel .history-item").filter({ hasText: "Slow" });
+  await row.hover();
+  await row.locator(".history-more").click();
+  await win.getByRole("menuitem", { name: /^Delete/ }).click();
+  await win.locator(".delete-chat-confirm").click();
+  await expect.poll(() => said.length, { timeout: 15_000 }).toBe(1);
+  expect(said[0]).toContain("could not be stopped and may still be running");
+  await expect(win.locator(".undo-toast")).toBeVisible();
 });

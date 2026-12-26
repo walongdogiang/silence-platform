@@ -1170,7 +1170,12 @@ export function App() {
       const running = Object.keys(runsRef.current);
       const sid = p.session_id || (running.length === 1 ? running[0]! : "") || sessionIdRef.current || "";
       // `here`: thread đang mở. `bg`: thread khác (đang chạy song song, hoặc vừa rời đi) — vẫn ghi vào thread đó.
-      if (ev.type === "user_prompt") keepWritten(sid);
+      if (ev.type === "user_prompt") {
+        keepWritten(sid);
+        // Nothing runs in Archived: a chat the phone writes to leaves it, however long after (T-351.5).
+        const put = threadsRef.current.find((x) => x.sessionId === sid && x.archived);
+        if (put) archiveRef.current(put.id, false);
+      }
       // `gone`: deleted, and Undo can still bring it back: how its turn ends is written into that copy (T-351.5).
       const gone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : undefined;
       const here = !gone && (!sid || sid === sessionIdRef.current);
@@ -2449,7 +2454,11 @@ export function App() {
     if (index >= 0) {
       const old = threads[index];
       // It runs: the AI stops now, not when the notice goes away. Undo gives the chat back, not the turn (T-351.5).
-      if (old.sessionId && chatRuns(id)) void haltChat(old.sessionId);
+      if (old.sessionId && chatRuns(id))
+        void haltChat(old.sessionId).then((ok) => {
+          // Told while Undo can still show what it is. Not when the phone wrote to it: then the chat is back.
+          if (!ok && !threadsRef.current.some((x) => x.id === id)) window.alert(t("history.stopDeleteFailed", { title: shownTitle(old.title, t) }));
+        });
       // Chat đang mở: `lines` mới nhất nằm ở state, không phải bản trong `threads`.
       const thread = id === activeThreadId ? { ...old, sessionId, lines } : old;
       setUndoDel({ thread, index, tabIndex: openTabIds.indexOf(id), wasActive: id === activeThreadId });
