@@ -128,3 +128,23 @@ export const faintTexts = (page: Page): Promise<string[]> =>
     }
     return out;
   });
+
+/** Both looks: every text can be read, nothing is wider than the phone, and there is a picture of it. */
+export const looks = (page: Page, shot: (name: string) => Promise<void>) => async (name: string) => {
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    // A panel that is still coming up is see-through.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+    expect(await faintTexts(page), `${name} ${colorScheme}`).toEqual([]);
+    expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#root, .app, .page, .card, footer, header")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.tagName)), `${name} ${colorScheme}: wider than the phone`).toEqual([]);
+    await shot(`${name}-${colorScheme}`);
+  }
+};
+
+/** Texts on the screen that are the app's own English. What also is a word in Vietnamese ("AI") does not count. */
+export const english = (page: Page) =>
+  page.evaluate((known) => {
+    const own = new Set<string>(known);
+    const seen = [...document.querySelectorAll("#root *")].filter((e) => e.getClientRects().length).flatMap((e) => [...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()), e.getAttribute("aria-label") ?? "", e.getAttribute("placeholder") ?? ""]);
+    return seen.filter((x) => own.has(x));
+  }, Object.values(TEXT).filter(([en, vi]) => en !== vi).map(([en]) => en));

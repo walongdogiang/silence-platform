@@ -82,6 +82,9 @@ const PASS = new Set([
   "session.set_mode",
   "session.set_permission",
   "session.summarize",
+  // The phone's messages that wait (T-327.6).
+  "session.waiting_remove",
+  "session.waiting_send",
   "terminal.resize",
   "terminal.start",
   "terminal.write",

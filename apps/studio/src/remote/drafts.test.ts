@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, dropDraft, EMPTY_DRAFT, loadAnswer, loadChatDraft, loadDraft, newRequestId, saveAnswer, saveChatDraft, saveDraft } from "./drafts";
+import { clearDrafts, dropDraft, EMPTY_DRAFT, loadAnswer, loadChatDraft, loadDraft, newRequestId, saveAnswer, saveChatDraft, saveDraft, loadSay, saveSay } from "./drafts";
 
 function memory(): Storage {
   const s = {} as Record<string, unknown>;
@@ -63,5 +63,20 @@ describe("drafts of away jobs (T-280.7)", () => {
     const id = newRequestId();
     expect(id).toMatch(/^[0-9a-f-]{8,64}$/);
     expect(newRequestId()).not.toBe(id);
+  });
+});
+
+describe("what is written in a chat (T-327.6)", () => {
+  it("is kept with the message nobody knows the end of, per chat; nothing left is nothing kept", () => {
+    const kept: Record<string, string> = {};
+    const store = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => void (kept[k] = v), removeItem: (k: string) => void delete kept[k] };
+    const d = { text: "next", images: 2, sent: { id: "ab", text: "first", images: 1 } };
+    saveSay(store, "a", d);
+    expect(loadSay(store, "a")).toEqual(d);
+    expect(loadSay(store, "b")).toEqual({ text: "" });
+    saveSay(store, "a", { text: "", images: 0 });
+    expect(kept).toEqual({});
+    kept["silence.remote.draft.say.a"] = "{";
+    expect(loadSay(store, "a")).toEqual({ text: "" });
   });
 });

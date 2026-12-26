@@ -19,6 +19,8 @@ export type ChatItem = {
   updated_at: string;
   state?: "needs_you" | "running" | "queued" | "idle";
   ended?: { at: string; outcome: "done" | "stopped" | "failed" };
+  /** Messages from here that did not go out, for another reason than Stop (T-327.6). */
+  unsent?: number;
   prs?: Array<{ url: string; number: number; state: "open" | "merged" | "closed"; draft: boolean; checks: "pass" | "fail" | "pending" | "none" }>;
 };
 
@@ -43,8 +45,16 @@ export function nextLabel({ cli, model, effort }: NextTurn): string {
   return [cliName(cli), name, ...(effort ? [t(`effort.${effort}` as Key)] : [])].join(" · ");
 }
 
+/** A message from here that has not gone out yet (`WaitingMessage` of `packages/protocol`). `held`: it does not by itself any more. */
+export interface WaitingMsg {
+  id: string;
+  text: string;
+  images?: number;
+  held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string };
+}
+
 export type Line =
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; images?: number }
   | { kind: "assistant"; text: string; streaming?: boolean }
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
   | { kind: "error"; text: string; info?: ErrorInfo };
@@ -68,13 +78,6 @@ export function blocks(lines: Line[]): Block[] {
 export function toolNow(v: ChatView): string | null {
   const last = v.lines[v.lines.length - 1];
   return v.running && last?.kind === "tool" && last.id !== undefined && last.ok === undefined ? [last.name, last.summary].filter(Boolean).join(" ") : null;
-}
-
-/** Is `kept`, from the history, the message that was sent? What looks like a secret is masked there. */
-export function sameMessage(sent: string, kept: string | undefined): boolean {
-  if (kept === undefined) return false;
-  const parts = kept.split("[REDACTED]");
-  return parts.length === 1 ? kept === sent : sent.startsWith(parts[0]!) && sent.endsWith(parts.at(-1)!) && sent !== kept.replaceAll("[REDACTED]", "");
 }
 
 export interface QuestionReq {
@@ -111,6 +114,10 @@ export interface ChatView {
   questions: QuestionReq[];
   /** Steps that wait for a yes or no (T-327.4). */
   permissions: PermissionReq[];
+  /** Messages from here that wait for this turn, or were held, in the order they go out. */
+  waiting: WaitingMsg[];
+  /** The message of the turn that runs, when it was seen live. `gap`: the connection was lost since, so the history knows more. */
+  asked?: { request: string; line: Line; gap?: true };
   /** The turn waits for a free slot (Settings → turns at once). */
   queued: boolean;
   /** Claude has no connection or is overloaded, and tries again (T-312). */
@@ -122,7 +129,7 @@ export interface ChatView {
   errors?: { list: TurnError[]; turn?: number };
 }
 
-export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permissions: [], queued: false, next: null };
+export const EMPTY_VIEW: ChatView = { lines: [], running: false, questions: [], permissions: [], waiting: [], queued: false, next: null };
 
 /** The line under a running turn. As in Studio, a wait for the user wins over a retry. */
 export function runLine(v: ChatView): string {
@@ -133,12 +140,13 @@ export function runLine(v: ChatView): string {
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
-  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean }>;
+  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string }>;
   running: boolean;
   questions: QuestionReq[];
   /** Permission cards that wait on the computer. */
   permissions?: PermissionReq[];
   next?: NextTurn;
+  waiting?: WaitingMsg[];
   /** The chat is not open on the computer: the permission mode a message from here opens it in (T-327.5). */
   opens_as?: string;
 }
@@ -146,15 +154,32 @@ export interface History {
 /** The core's summary has the tool's name first (`toolSummary` in its `chatLog.ts`); the line shows the name itself (T-308). */
 const withoutName = (name: string, summary: string): string => (`${summary} `.startsWith(`${name} `) ? summary.slice(name.length + 1) : summary);
 
+/**
+ * How many records are older than the turn that runs, when all of it was seen live: then what stands on the screen is newer than any
+ * history. Else null.
+ */
+function seenLive(h: History, { asked, lines }: ChatView): { before: number; at: number } | null {
+  const at = asked && h.running && !asked.gap ? lines.indexOf(asked.line) : -1;
+  if (at < 0) return null;
+  const mine = h.records.findIndex((r) => r.request === asked!.request);
+  // Not there: not written yet, or, in a long turn, older than what the history still holds.
+  return { at, before: mine >= 0 ? mine : h.records.map((r) => r.type).lastIndexOf("turn_end") + 1 };
+}
+
 export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
+  const live = seenLive(h, prev);
   const lines: Line[] = [];
-  for (const r of h.records) {
-    if (r.type === "user" && typeof r.text === "string") lines.push({ kind: "user", text: r.text });
+  for (const r of live ? h.records.slice(0, live.before) : h.records) {
+    if (r.type === "user" && typeof r.text === "string") lines.push({ kind: "user", text: r.text, ...(r.images ? { images: r.images } : {}) });
     else if (r.type === "assistant" && typeof r.text === "string") lines.push({ kind: "assistant", text: r.text });
     else if (r.type === "tool" && typeof r.name === "string") lines.push({ kind: "tool", name: r.name, summary: withoutName(r.name, r.summary ?? ""), ok: r.ok !== false });
   }
+  if (live) lines.push(...prev.lines.slice(live.at).filter((l) => l.kind !== "error")); // the errors come below
   const turn = h.records.filter((r) => r.type === "user").at(-1)?.turn;
   const errors = prev.errors && (prev.errors.turn ?? turn) === turn ? { ...prev.errors, turn } : undefined;
+  // Its message may not be written yet.
+  const last = h.records.at(-1);
+  if (!live && h.running && prev.asked && (!last || last.type === "turn_end")) lines.push(prev.asked.line);
   // No `retry`: its end may have been missed while the phone was away. The next attempt says it again.
   return {
     lines: [...lines, ...(errors?.list ?? []).map((e) => ({ kind: "error" as const, ...e }))],
@@ -162,6 +187,8 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     running: h.running,
     questions: h.questions,
     permissions: h.permissions ?? [],
+    waiting: h.waiting ?? [],
+    asked: h.running ? prev.asked : undefined,
     queued: h.running ? prev.queued : false,
     next: h.next ?? prev.next,
     opensAs: h.opens_as,
@@ -213,8 +240,12 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "retrying":
       return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
-    case "user_prompt":
-      return { ...view, running: true, errors: undefined, lines: [...view.lines, { kind: "user", text: String(ev.text ?? "") }] };
+    case "user_prompt": {
+      const line: Line = { kind: "user", text: String(ev.text ?? ""), ...(ev.images ? { images: Number(ev.images) } : {}) };
+      return { ...view, running: true, errors: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
+    }
+    case "waiting":
+      return { ...view, waiting: (ev.messages as WaitingMsg[]) ?? [] };
     case "trace":
       if (ev.event === "queued") return { ...view, queued: true };
       if (ev.event === "dequeued") return { ...view, queued: false };
@@ -228,6 +259,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return {
         ...view,
         running: false,
+        asked: undefined,
         queued: false,
         retry: undefined,
         permissions: [],

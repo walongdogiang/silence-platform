@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, toolSummary, updatedAgo, type ChatItem, type ChatView, sameMessage } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, toolNow, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { stopAllText } from "./Computer";
+import { waitingLine } from "./WaitingList";
 
 const Q = [{ question: "Which?", header: "", options: [{ label: "A", description: "" }], multiSelect: false }];
 
@@ -197,12 +199,64 @@ describe("Claude tries again (T-312)", () => {
   });
 });
 
-describe("sameMessage", () => {
-  it("knows a sent message in the history, masked or not (T-280.7)", () => {
-    expect(sameMessage("hi", "hi")).toBe(true);
-    expect(sameMessage("hi", "hi there")).toBe(false);
-    expect(sameMessage("hi", undefined)).toBe(false);
-    expect(sameMessage("use password=abc now", "use [REDACTED] now")).toBe(true);
-    expect(sameMessage("something else", "use [REDACTED] now")).toBe(false);
+describe("messages sent while a turn runs (T-327.6)", () => {
+  const h = (records: Array<Record<string, unknown>>, more = {}) => ({ records, running: true, questions: [], ...more }) as never;
+
+  it("stand in the view as the core says, live and from the history", () => {
+    const two = [{ id: "a", text: "two" }, { id: "b", text: "", images: 2, held: { why: "stopped" as const } }];
+    const v = applyEvent(EMPTY_VIEW, { type: "waiting", messages: two });
+    expect(v.waiting).toEqual(two);
+    expect(v.running).toBe(false);
+    expect(fromHistory(h([], { waiting: [two[0]] }), v).waiting).toEqual([two[0]]);
+    expect(fromHistory(h([]), v).waiting).toEqual([]);
+  });
+
+  const one = { type: "user", text: "one", turn: 1, request: "r1" };
+  const two = { type: "user", text: "two", turn: 2, images: 1, request: "r2" };
+  const over = { type: "turn_end", turn: 1 };
+  const went = applyEvent(EMPTY_VIEW, { type: "user_prompt", text: "two", images: 1, request: "r2" });
+  const texts = (v: ChatView) => v.lines.map((l) => (l.kind === "tool" ? l.summary : l.text));
+
+  it("the bubble of one that just went out stays when the history does not have it yet, and is not there twice when it does", () => {
+    const before = fromHistory(h([one, over]), went);
+    expect(before.lines).toEqual([{ kind: "user", text: "one" }, { kind: "user", text: "two", images: 1 }]);
+    expect(fromHistory(h([one, over, two]), before).lines).toEqual(before.lines);
+    // Its turn is over and it is not there: it did not run.
+    expect(fromHistory(h([], { running: false }), went).lines).toEqual([]);
+  });
+
+  it("a history that comes late takes nothing away from the turn that runs", () => {
+    const works = applyEvent(applyEvent(went, { type: "token", text: "Let me see" }), { type: "tool_start", call_id: "c", name: "shell", input: { command: "npm test" } });
+    const said = { type: "assistant", text: "Let me see", turn: 2 };
+    for (const records of [[one, over], [one, over, two], [one, over, two, said]]) {
+      const v = fromHistory(h(records), works);
+      expect(texts(v)).toEqual(["one", "two", "Let me see", "npm test"]);
+      expect(toolNow(v)).toBe("shell npm test");
+    }
+    // A long turn: its message is older than the part of the history that came.
+    expect(texts(fromHistory(h([{ type: "tool", name: "read", summary: "a", turn: 2 }]), works))).toEqual(["two", "Let me see", "npm test"]);
+    expect(texts(fromHistory(h([one, over, two, said], { running: false }), works))).toEqual(["one", "two", "Let me see"]);
+  });
+
+  it("after a lost connection the history knows more", () => {
+    const cut: ChatView = { ...went, asked: { ...went.asked!, gap: true } };
+    const tool = { type: "tool", name: "read", summary: "a", turn: 2 };
+    expect(texts(fromHistory(h([one, over, two, tool]), cut))).toEqual(["one", "two", "a"]);
+    expect(texts(fromHistory(h([one, over]), cut))).toEqual(["one", "two"]);
+    expect(texts(fromHistory(h([tool]), cut))).toEqual(["a"]);
+  });
+
+  it("each says what it waits for, or why it does not go out", () => {
+    expect(waitingLine({ id: "a", text: "x" }, true)).toBe("Goes out when this turn is over");
+    expect(waitingLine({ id: "a", text: "x" }, false)).toBe("Goes out when a slot is free");
+    expect(waitingLine({ id: "a", text: "x", held: { why: "stopped" } }, true)).toBe("Not sent: you pressed Stop");
+    expect(waitingLine({ id: "a", text: "x", held: { why: "failed", code: "no_images" } }, false)).toMatch(/^Not sent\. The AI of this chat takes no pictures/);
+  });
+
+  it("stop everything names what still runs and what was kept", () => {
+    const name = (id: string) => `«${id}»`;
+    expect(stopAllText({ chats: { stopped: 2, failed: [] }, job: "stopped", held: 1 }, name)).toBe("Everything is stopped. 1 message was kept in its chat.");
+    expect(stopAllText({ chats: { stopped: 0, failed: [] }, job: "none", held: 0 }, name)).toBe("Nothing was running.");
+    expect(stopAllText({ chats: { stopped: 1, failed: ["a"] }, job: "failed", held: 2 }, name)).toBe("Not stopped yet: «a», the background job. Look at the computer, or try again. 2 messages were kept in their chats.");
   });
 });
