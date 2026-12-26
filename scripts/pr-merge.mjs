@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// Cổng merge PR cho agent: chỉ squash merge khi PR đạt chính sách trong .claude/git-policy.json.
+// Cổng merge PR cho agent: chỉ squash merge khi PR đạt chính sách trong .claude/git-policy.json (đọc từ origin/main).
 // Chạy: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved] [--session <id>]
-//   --wait           chờ CI xong rồi mới merge (skill sprint, chạy nền). Dừng ngay khi CI đỏ, xung đột, cần hỏi user;
-//                    quá WAIT_LIMIT_MS thì exit 1.
-//   --session        mã phiên đang merge; ghi vào sự kiện `merged` của sổ chung (ADR 0006) để phiên đó không tự nhận báo.
-//   --dry-run        chỉ kiểm tra, không merge.
-//   --user-approved  chỉ dùng khi user đã nói rõ trong chat là duyệt merge PR này (bỏ qua giới hạn rủi ro/kích thước,
-//                    KHÔNG bỏ qua CI xanh, xung đột, draft, base khác main).
-// Exit: 0 = đã merge (hoặc dry-run đạt) · 1 = chưa sẵn sàng/lỗi (CI chưa xanh, xung đột…) · 2 = cần hỏi user (rủi ro cao/diff lớn).
+//   --wait           chạy nền tới cùng: AI soát PR lớn, chờ CI, chờ `main` hết đỏ, merge, rồi chờ CI của `main`.
+//                    Dừng ngay khi CI đỏ, xung đột, AI thấy lỗi nặng, cần hỏi user.
+//   --session        mã phiên đang merge; ghi vào sự kiện `merged` của sổ chung (ADR 0006) và vào việc gỡ PR được giao.
+//   --dry-run        kiểm tra (kể cả AI soát PR lớn), không merge, không chạy lại CI.
+//   --user-approved  chỉ dùng khi user đã nói rõ trong chat là duyệt. Chỉ bỏ qua file rủi ro cao, và mục AI soát xếp vào "cần
+//                    user" nếu mục đó đã được in ra cho đúng commit này từ lần chạy trước. KHÔNG bỏ qua AI soát, CI xanh,
+//                    `main` đỏ, xung đột, draft, base khác main.
+// Exit: 0 = đã merge (hoặc dry-run đạt) · 1 = chưa sẵn sàng/lỗi · 2 = cần hỏi user · 3 = AI soát thấy lỗi nặng: sửa hoặc trả lời
+//   (scripts/pr-review.mjs reply) rồi chạy lại · 4 = `main` hỏng, chat này nhận việc gỡ (dòng in ra nói PR này đã merge chưa) ·
+//   5 = đã merge nhưng `main` chưa xanh hoặc chưa kiểm xong. Cách xử lý từng mã: skill task-git → Merge.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -15,6 +18,9 @@ import { fileURLToPath } from "node:url";
 import { recordEvent } from "./todo-claims.mjs";
 import { taskIdIn } from "./todo-events.mjs";
 import { cleanWorktrees, describe } from "./worktree-clean.mjs";
+import { docsOnly, ghIn, mainReader, provesFix, settle, sleepSync } from "./main-state.mjs";
+import { describeRound, gateFile, review, roundsOf, verdict } from "./pr-review.mjs";
+import { update } from "./todo-store.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -41,12 +47,14 @@ export function otherChecks(pr) {
 }
 
 /**
- * Đánh giá PR theo chính sách. Trả { blockers: string[], needsUser: string[] }.
- * blockers: không merge được dù user duyệt (CI, xung đột…). needsUser: phải hỏi user.
+ * Đánh giá PR theo chính sách. Trả { blockers, needsUser, big }, đều là danh sách lời.
+ * blockers: không merge được dù user duyệt (CI, xung đột…). needsUser: phải hỏi user. big: vượt ngưỡng cỡ, phải có AI soát.
+ * `revert`: PR gỡ đúng commit đang làm hỏng `main`: không cần soát, chỉ vùng bảo mật mới phải hỏi (user chọn 2026-12-26).
  */
-export function evaluate(pr, policy) {
+export function evaluate(pr, policy, { revert = false } = {}) {
   const blockers = [];
   const needsUser = [];
+  const big = [];
   if (pr.state !== "OPEN") blockers.push(`PR không ở trạng thái OPEN (${pr.state})`);
   if (pr.isDraft) blockers.push("PR đang là draft");
   if (pr.baseRefName !== "main") blockers.push(`base là ${pr.baseRefName}, không phải main`);
@@ -62,13 +70,14 @@ export function evaluate(pr, policy) {
 
   const files = pr.files ?? [];
   const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
-  if (files.length > policy.maxFilesAutoMerge) needsUser.push(`${files.length} file > ${policy.maxFilesAutoMerge}`);
-  if (lines > policy.maxLinesAutoMerge) needsUser.push(`${lines} dòng > ${policy.maxLinesAutoMerge}`);
+  if (!revert && files.length > policy.maxFilesAutoMerge) big.push(`${files.length} file > ${policy.maxFilesAutoMerge}`);
+  if (!revert && lines > policy.maxLinesAutoMerge) big.push(`${lines} dòng > ${policy.maxLinesAutoMerge}`);
+  const risky = revert ? (policy.securityPaths ?? policy.highRiskPaths) : policy.highRiskPaths;
   for (const f of files) {
-    const hit = policy.highRiskPaths.find((p) => f.path.startsWith(p) || f.path.endsWith(`/${p}`) || f.path === p);
+    const hit = risky.find((p) => f.path.startsWith(p) || f.path.endsWith(`/${p}`) || f.path === p);
     if (hit) needsUser.push(`file rủi ro cao: ${f.path} (khớp ${hit})`);
   }
-  return { blockers, needsUser };
+  return { blockers, needsUser, big };
 }
 
 /** Giới hạn chờ và nhịp hỏi GitHub của --wait. */
@@ -109,94 +118,260 @@ export function waitForPr(read, { stop = () => false, sleep = sleepSync, now = D
   }
 }
 
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
+/** Các script của cổng: phải giống bản trên `main`, để worktree cũ không merge theo luật cũ. */
+const GATE = ["scripts/pr-merge.mjs", "scripts/pr-review.mjs", "scripts/main-state.mjs"];
+/** Chờ `main` hết đỏ trước khi merge, và chờ CI của `main` sau khi merge. */
+const MAIN_LIMIT_MS = 60 * 60_000;
+/** Chat nhận việc gỡ mà quá chừng này `main` vẫn đỏ thì chat khác được nhận. */
+const REVERT_HOLD_MS = 2 * 3_600_000;
 
 /**
- * Lời cảnh báo khi lượt CI đã xong gần nhất của `main` đỏ, không thì null. runs: mới → cũ (gh run list).
- * Lượt đang chạy hoặc bị huỷ (có push mới hơn) không nói gì về `main` nên bỏ qua.
+ * Giao việc gỡ commit `sha` cho đúng một chat. Trả { mine, by }. Chat đã nhận gọi lại vẫn là của nó.
  */
-export function mainCiWarning(runs) {
-  const last = (runs ?? []).find((r) => r.status === "completed" && r.conclusion !== "cancelled");
-  if (!last || last.conclusion === "success") return null;
-  return `⚠️ CI của main đang đỏ (${last.conclusion}): ${last.displayTitle} · ${last.url}`;
+export function assignRevert(file, sha, session, now = Date.now()) {
+  return update(file, (book) => {
+    book.reverts ??= {};
+    for (const [k, v] of Object.entries(book.reverts)) if (now - v.at > 30 * 86_400_000) delete book.reverts[k];
+    const held = book.reverts[sha];
+    if (held && held.session !== session && now - held.at < REVERT_HOLD_MS) return { mine: false, by: held.session };
+    if (held?.session !== session) book.reverts[sha] = { session, at: now };
+    return { mine: true, by: session };
+  });
 }
 
-function gh(args) {
-  return execFileSync("gh", args, { cwd: root, encoding: "utf8" });
+/** Mã lượt `ci` của PR, lấy từ link của check `ci-ok`. */
+export function ciRunId(pr) {
+  const ci = (pr.statusCheckRollup ?? []).find((c) => (c.name ?? c.context) === "ci-ok");
+  return ci?.detailsUrl?.match(/\/runs\/(\d+)/)?.[1] ?? null;
 }
 
-function main() {
-  const argv = process.argv.slice(2);
+/** Commit mà nhánh `revert/<sha>` nói là gỡ. */
+export const revertTarget = (branch) => /^revert\/([0-9a-f]{7,40})$/.exec(branch ?? "")?.[1] ?? null;
+
+/**
+ * PR có đúng là phần ngược của commit `target` không. Trừ `todo/` và codemap: hai chỗ đó giữ theo `main` khi gỡ, vì hầu như
+ * PR nào cũng sửa chúng. `git(args, input?)` trả stdout.
+ */
+export function isExactRevert(git, target, base, head) {
+  const paths = ["--", ".", ":(exclude)todo", ":(exclude)docs/codemap.md"];
+  const id = (from, to) => git(["patch-id", "--stable"], git(["diff", "--no-ext-diff", "--binary", from, to, ...paths])).split(" ")[0].trim();
+  const want = id(target, `${target}^`);
+  return want !== "" && want === id(base, head);
+}
+
+const git = (args, input) => execFileSync("git", args, { cwd: root, encoding: "utf8", input, maxBuffer: 256 * 1024 * 1024, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+/** Thế giới bên ngoài của lệnh này; test thay bằng bản giả. */
+const world = () => ({ gh: ghIn(root), git, file: gateFile(root), review, sleep: sleepSync, now: Date.now, record: recordEvent, clean: cleanWorktrees });
+const list = (items) => items.map((i) => `\n- ${i}`).join("");
+const PR_FIELDS = "number,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,statusCheckRollup,files,additions,deletions,title";
+
+/** Dừng với mã thoát và lời; `main()` in ra. */
+class Stop extends Error {
+  constructor(code, text) {
+    super(text);
+    this.code = code;
+  }
+}
+
+/** Lời cho chat nhận việc gỡ, hoặc null khi chat khác đang gỡ. `merged`: PR này đã merge chưa. */
+function revertOrder(state, { file, session, num, merged }) {
+  const { job, culprit, unsure } = state.red[0];
+  const { mine } = assignRevert(file, culprit.sha, session);
+  if (!mine) return null;
+  return [
+    `MAIN HỎNG (job ${job}), chạy lại vẫn đỏ. PR #${num} ${merged ? "ĐÃ merge" : "CHƯA merge"}.`,
+    `Commit gây hỏng${unsure ? " (chưa chắc, tự kiểm trước khi gỡ)" : ""}: ${culprit.sha.slice(0, 10)} ${culprit.title} · ${culprit.url}`,
+    "Chat này nhận việc gỡ: skill task-git → Gỡ PR làm hỏng main.",
+  ].join("\n");
+}
+
+/** Chờ `main` cho phép merge PR code. PR chứng minh sửa được lỗi thì qua ngay. */
+function mainGate(pr, reader, o) {
+  const { sleep, now } = o.w;
+  const end = now() + (o.wait ? MAIN_LIMIT_MS : 0);
+  const id = ciRunId(pr);
+  for (;;) {
+    const first = settle(reader, { limit: 0, act: false, step: 10_000, sleep, now });
+    if (first.red.length && id && provesFix(reader.run(id), first)) {
+      console.log(`main đang đỏ (${first.red.map((r) => r.job).join(", ")}); CI của PR này chạy xanh đúng phần đó trên bản đã ghép với main nên được merge.`);
+      return;
+    }
+    const s = first.status === "green" ? first : settle(reader, { limit: Math.max(0, end - now()), act: o.wait && !o.dryRun, log: console.log, sleep, now });
+    for (const f of s.flaky) console.log(`⚠️ Test chập chờn trên main (hai lần chạy hỏng hai test khác nhau): ${f.tests.flat().join(" · ")} · ${f.url}`);
+    if (s.status === "green") return;
+    if (s.status !== "red" || !o.wait || o.dryRun)
+      throw new Stop(1, `CHƯA MERGE ĐƯỢC: main đang đỏ hoặc đang chạy lại (${s.red.map((r) => `${r.job}: ${r.culprit.title} ${r.culprit.url}`).join("; ") || "chưa có kết luận"}). Chạy lại với --wait để chờ.`);
+    const order = revertOrder(s, { ...o, merged: false });
+    if (order) throw new Stop(4, order);
+    if (now() >= end) throw new Stop(1, "CHƯA MERGE ĐƯỢC: main vẫn hỏng, chat khác đang gỡ. Chạy lại sau.");
+    sleep(60_000);
+  }
+}
+
+/** AI soát PR lớn ở commit cuối; dừng khi có lỗi nặng hoặc cần user. `seen`: commit mà user đã được xem kết quả soát. */
+async function reviewGate(pr, big, { file, num, seen, w }) {
+  const sha = pr.headRefOid;
+  if (verdict(roundsOf(file, num), sha).state === "none") {
+    console.log(`PR lớn (${big.join(", ")}): AI độc lập đang soát commit ${sha.slice(0, 8)}…`);
+    const r = await w.review({ root, file, pr: num, sha });
+    if (!r.ok) throw new Stop(1, `CHƯA MERGE ĐƯỢC: AI chưa soát được (${r.why}). Chạy lại sau.`);
+  }
+  const v = verdict(roundsOf(file, num), sha);
+  console.log(describeRound(v.round).join("\n"));
+  if (v.state === "fix") throw new Stop(3, "AI SOÁT THẤY LỖI NẶNG: kiểm từng lỗi, sửa rồi push, hoặc trả lời lỗi báo nhầm (scripts/pr-review.mjs reply), rồi chạy lại.");
+  if (v.state === "ask" && seen !== sha) throw new Stop(2, `CẦN HỎI USER trước khi merge (AI soát nêu):${list(v.items)}`);
+}
+
+/** Sau khi merge: chờ CI của `main` cho đúng commit này. Trả mã thoát. */
+function watchMain(sha, reader, o) {
+  const { sleep, now } = o.w;
+  const end = now() + MAIN_LIMIT_MS;
+  console.log("Đang chờ CI của main cho commit vừa merge…");
+  let errors = 0;
+  for (;;) {
+    try {
+      const run = reader.runOf(sha);
+      errors = 0;
+      if (run?.done) {
+        if (Object.values(run.groups).every((g) => g === "success" || g === "skipped")) {
+          console.log("CI của main xanh.");
+          return 0;
+        }
+        break;
+      }
+    } catch (e) {
+      if (++errors >= 5) throw e;
+    }
+    if (now() >= end) {
+      console.error("ĐÃ MERGE, nhưng CI của main chưa xong sau thời gian chờ.");
+      return 5;
+    }
+    sleep(30_000);
+  }
+  const s = settle(reader, { limit: MAIN_LIMIT_MS, log: console.log, sleep, now });
+  if (s.status === "green") {
+    console.log("CI của main đỏ một lần rồi xanh khi chạy lại: có test chập chờn, không gỡ.");
+    return 0;
+  }
+  const order = s.status === "red" ? revertOrder(s, { ...o, merged: true }) : null;
+  if (order) {
+    console.error(order);
+    return 4;
+  }
+  console.error(s.status === "red" ? "ĐÃ MERGE. main đang hỏng, chat khác đã nhận việc gỡ." : "ĐÃ MERGE, nhưng CI của main chưa có kết luận sau thời gian chờ.");
+  return 5;
+}
+
+/** Chính sách và script của cổng lấy theo `origin/main`: PR không tự nới được cổng, worktree cũ không dùng luật cũ. */
+function loadPolicy(pr, git) {
+  git(["fetch", "--quiet", "origin", "main"]);
+  const stale = git(["diff", "--name-only", "origin/main", "--", ...GATE]).split(/\r?\n/).filter(Boolean);
+  const own = new Set((pr.files ?? []).map((f) => f.path));
+  if (stale.some((f) => !own.has(f))) throw new Stop(1, `Script merge ở thư mục này khác bản trên main (${stale.join(", ")}): chạy git merge origin/main, hoặc chạy lệnh này từ một worktree mới.`);
+  return JSON.parse(git(["show", "origin/main:.claude/git-policy.json"]));
+}
+
+/** PR này gỡ đúng commit đang làm hỏng `main`? */
+function revertsCulprit(pr, reader, { git, sleep, now }) {
+  const target = revertTarget(pr.headRefName);
+  if (!target) return false;
+  const culprit = settle(reader, { limit: 0, act: false, step: 10_000, sleep, now }).red.find((r) => !r.unsure && r.culprit.sha.startsWith(target))?.culprit.sha;
+  if (!culprit) return false;
+  git(["fetch", "--quiet", "origin", `pull/${pr.number}/head`]);
+  return isExactRevert(git, culprit, git(["merge-base", "origin/main", pr.headRefOid]).trim(), pr.headRefOid);
+}
+
+/** Chạy lệnh; trả mã thoát hoặc ném `Stop`. */
+export async function run(argv, w = world()) {
+  const { gh, git, file } = w;
   const num = argv.find((a) => /^\d+$/.test(a));
   const dryRun = argv.includes("--dry-run");
   const userApproved = argv.includes("--user-approved");
   const wait = argv.includes("--wait");
-  if (!num) {
-    console.error("Dùng: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved]");
-    process.exit(1);
-  }
-  const policy = JSON.parse(readFileSync(path.join(root, ".claude", "git-policy.json"), "utf8"));
-  const read = () =>
-    JSON.parse(
-      gh(["pr", "view", num, "--json", "number,state,isDraft,baseRefName,headRefName,mergeable,statusCheckRollup,files,additions,deletions,title"]),
-    );
-  // Cần hỏi user thì báo ngay, không bắt chờ hết CI rồi mới hỏi.
-  const pr = wait ? waitForPr(read, { stop: (p) => !userApproved && evaluate(p, policy).needsUser.length > 0 }) : read();
-  const { blockers, needsUser } = evaluate(pr, policy);
+  const at = argv.indexOf("--session");
+  const session = (at >= 0 ? argv[at + 1] : null) ?? process.env.CLAUDE_CODE_SESSION_ID ?? null;
+  if (!num) throw new Stop(1, "Dùng: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved] [--session <id>]");
+  const read = () => JSON.parse(gh(["pr", "view", num, "--json", PR_FIELDS]));
+  const reader = mainReader(gh, JSON.parse(gh(["repo", "view", "--json", "nameWithOwner"])).nameWithOwner);
 
+  let pr = read();
+  const policy = loadPolicy(pr, git);
   console.log(`PR #${pr.number}: ${pr.title}`);
-  if (wait && needsUser.length && !userApproved) {
-    console.error("CẦN HỎI USER trước khi merge:\n- " + needsUser.join("\n- "));
-    process.exit(2);
+  // User chỉ duyệt được điều đã được in ra: kết quả soát có trong sổ trước khi lệnh này chạy.
+  const seen = userApproved && verdict(roundsOf(file, num), pr.headRefOid).state === "ask" ? pr.headRefOid : null;
+  const o = { w, wait, dryRun, file, session: session ?? "?", num, seen };
+  const notReady = (blockers) => new Stop(1, `CHƯA MERGE ĐƯỢC:${list(blockers)}`);
+  for (;;) {
+    const head = pr.headRefOid;
+    const revert = revertsCulprit(pr, reader, w);
+    const ev = evaluate(pr, policy, { revert });
+    if (ev.blockers.length && !shouldWait(pr)) throw notReady(ev.blockers);
+    // Cần user hay AI soát thì làm trước, không bắt chờ hết CI.
+    if (ev.needsUser.length && !userApproved) throw new Stop(2, `CẦN HỎI USER trước khi merge:${list(ev.needsUser)}`);
+    if (ev.big.length) await reviewGate(pr, ev.big, o);
+    pr = wait ? waitForPr(read, { stop: (p) => p.headRefOid !== head, sleep: w.sleep, now: w.now }) : read();
+    if (pr.headRefOid !== head) continue; // có commit mới: xét lại từ đầu
+    const { blockers } = evaluate(pr, policy, { revert });
+    if (blockers.length) throw notReady(blockers);
+    if (!docsOnly((pr.files ?? []).map((f) => f.path))) {
+      const started = w.now();
+      mainGate(pr, reader, o);
+      // Đã chờ lâu thì PR có thể đã đổi.
+      if (w.now() - started > 60_000) {
+        pr = read();
+        continue;
+      }
+    }
+    if (ev.needsUser.length) console.log(`Rủi ro đã được user duyệt:${list(ev.needsUser)}`);
+    break;
   }
-  if (blockers.length) {
-    console.error("CHƯA MERGE ĐƯỢC:\n- " + blockers.join("\n- "));
-    process.exit(1);
-  }
-  if (needsUser.length && !userApproved) {
-    console.error("CẦN HỎI USER trước khi merge:\n- " + needsUser.join("\n- "));
-    process.exit(2);
-  }
-  // Chỉ báo, không chặn: PR này có thể chính là bản sửa cho main.
-  try {
-    const runs = gh(["run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push", "--limit", "10", "--json", "status,conclusion,displayTitle,url"]);
-    const warning = mainCiWarning(JSON.parse(runs));
-    if (warning) console.log(warning);
-  } catch {
-    console.error("Không đọc được CI của main.");
-  }
-  if (needsUser.length) console.log("Rủi ro đã được user duyệt:\n- " + needsUser.join("\n- "));
   if (dryRun) {
     console.log("OK (dry-run): đủ điều kiện merge.");
-    return;
+    return 0;
   }
-  gh(["pr", "merge", num, "--squash", "--delete-branch"]);
+  gh(["pr", "merge", num, "--squash", "--delete-branch", "--match-head-commit", pr.headRefOid]);
   console.log("Đã squash merge và xoá nhánh.");
   try {
-    const i = argv.indexOf("--session");
-    const r = recordEvent(mergedEvent(pr, i >= 0 ? argv[i + 1] : null));
+    const r = w.record(mergedEvent(pr, session));
     if (!r.ok) console.error(`Không ghi được sự kiện merged: ${r.msg}`);
   } catch (e) {
     console.error(`Không ghi được sự kiện merged: ${e?.message ?? e}`);
   }
   // Tải origin/main mới về ngay (ref dùng chung mọi worktree): hook đầu phiên đọc todo/ từ đó, không cần mạng hay pull.
   try {
-    execFileSync("git", ["fetch", "--quiet", "origin", "main"], { cwd: root, stdio: "ignore", timeout: 30000 });
+    git(["fetch", "--quiet", "origin", "main"]);
   } catch {
     console.error("Không tải được origin/main sau merge; phiên sau có thể thấy bảng việc cũ tới lần fetch kế.");
   }
-  // Dọn worktree + nhánh local của PR vừa merge (T-168). `gh --delete-branch` không xoá được khi nhánh đang mở trong một
-  // worktree, nên việc này làm ở đây. Phiên đang đứng trong worktree đó thì không tự xoá được: chạy lại từ thư mục chính.
+  let code = 0;
+  if (wait && !docsOnly((pr.files ?? []).map((f) => f.path))) {
+    try {
+      code = watchMain(JSON.parse(gh(["pr", "view", num, "--json", "mergeCommit"])).mergeCommit.oid, reader, o);
+    } catch (e) {
+      console.error(`ĐÃ MERGE, nhưng không theo dõi được CI của main: ${e?.message ?? e}`);
+      code = 5;
+    }
+  }
+  // Dọn worktree + nhánh local của PR vừa merge (T-168), sau khi theo dõi `main` vì các lệnh trên chạy trong thư mục đó.
+  // `gh --delete-branch` không xoá được khi nhánh đang mở trong một worktree. Phiên đang đứng trong worktree đó thì không
+  // tự xoá được: chạy lại từ thư mục chính.
   try {
-    const i = argv.indexOf("--session");
-    const lines = describe(cleanWorktrees({ onlyBranch: pr.headRefName, session: i >= 0 ? argv[i + 1] : null }));
+    const lines = describe(w.clean({ onlyBranch: pr.headRefName, session }));
     for (const l of lines) console.log(l);
     if (lines.some((l) => l.includes("đang đứng trong đó")))
       console.log("Dọn sau từ thư mục chính của repo: node scripts/worktree-clean.mjs");
   } catch (e) {
     console.error(`Không dọn được worktree: ${e?.message ?? e}`);
+  }
+  return code;
+}
+
+async function main() {
+  try {
+    process.exitCode = await run(process.argv.slice(2));
+  } catch (e) {
+    console.error(e instanceof Stop ? e.message : `Lỗi: ${e?.stderr || e?.message || e}`);
+    process.exitCode = e instanceof Stop ? e.code : 1;
   }
 }
 

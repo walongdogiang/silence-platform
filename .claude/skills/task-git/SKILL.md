@@ -20,11 +20,11 @@ Chính sách gốc: mục **Tự chủ** trong `AGENTS.md`. Ngưỡng và đư�
 | Commit sau | Chỉ để sửa CI đỏ, góp ý review hoặc xung đột, cùng nhánh | Commit chỉ sửa `todo/` (số PR, tick CI, việc mới); kéo `main` về khi không xung đột; amend/rebase commit đã push |
 | Push | Ngay sau mỗi commit | Force, `--no-verify`, đích `main` |
 | Mở PR | Ngay sau push đầu | Mở PR cho việc chưa xong |
-| Merge | `pr-merge.mjs` exit 0 | Gọi `gh pr merge` trực tiếp; bật auto-merge GitHub |
+| Merge | `pr-merge.mjs` tự merge | Gọi `gh pr merge` trực tiếp; bật auto-merge GitHub |
 
 Việc không có `T-xxx` (user nhờ trong chat):
 - **Nhỏ** (trong ngưỡng `maxFilesAutoMerge` / `maxLinesAutoMerge`, không đụng `highRiskPaths`): câu nhờ của user = đồng ý. Xong và check xanh thì tự commit, push, PR, merge; báo bằng thẻ Báo xong.
-- **Lớn hoặc đụng `highRiskPaths`**: hỏi **một lần ở đầu** kèm phạm vi (hoặc tạo việc qua skill `todo`). Merge PR rủi ro cao vẫn cần user duyệt (exit 2).
+- **Lớn hoặc đụng `highRiskPaths`**: hỏi **một lần ở đầu** kèm phạm vi (hoặc tạo việc qua skill `todo`). PR đụng `highRiskPaths` cần user duyệt mới merge (exit 2); PR chỉ lớn thì AI soát, không hỏi.
 - Lỗi trong code chính chat này vừa merge: sửa luôn như việc nhỏ. Lỗi ở chỗ khác: đề xuất thêm vào Later, không tự sửa.
 - File do chính việc kéo theo (mục lục `docs/README.md`, `docs/codemap.md`, test của file vừa sửa) thuộc phạm vi việc, không cần hỏi.
 
@@ -54,7 +54,7 @@ Ghi `docs/codemap.md` **trước commit đầu**, cùng PR với code; không đ
 - Ghi vào sổ chung (ADR 0006): `node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>`.
 - **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (release, báo cáo, dọn) trong lúc CI chạy. **Không tự poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
 - **Mọi PR tự merge khi CI xanh** (user chốt 2026-12-26): mở PR xong thì chạy nền (`run_in_background`) `node scripts/pr-merge.mjs <n> --wait --session <id>`, thêm `--user-approved` chỉ khi user đã duyệt đúng các file rủi ro cao trong diff. Rồi kết thúc lượt với dòng `⏳ … PR #n tự merge khi CI xanh`; script xong thì app gọi lại chat này.
-- **Khi script xong:** exit 0 → làm **Sau merge** rồi báo `🏁`. Exit 1 → CI đỏ hay xung đột thì sửa, push, chạy nền lại; Auto-fix có thể gọi cùng lúc nên xem trạng thái PR trước, không để hai bản script cùng chờ một PR. Exit 2 → hỏi user. App bị đóng giữa chừng thì script mất: lượt kế thấy PR còn mở mà không có script nào đang chờ thì chạy lại.
+- **Khi script xong:** xử lý theo mã thoát ở **Merge**. Auto-fix có thể gọi cùng lúc nên xem trạng thái PR trước, không để hai bản script cùng chờ một PR. App bị đóng giữa chừng thì script mất: lượt kế thấy PR còn mở mà không có script nào đang chờ thì chạy lại; PR đã merge thì xem CI của `main` cho commit đó.
 - **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn cần `pr-merge.mjs --wait` như trên.
 
 ## CI đỏ
@@ -62,11 +62,35 @@ Ghi `docs/codemap.md` **trước commit đầu**, cùng PR với code; không đ
 - Cấm sửa CI bằng cách tắt/giảm test hoặc workflow.
 
 ## Merge
-Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --session <id>` (thêm `--dry-run` để chỉ kiểm). Merge xong script tự ghi sự kiện `merged` kèm danh sách file; `--session` để phiên này không tự nhận báo. Script kiểm: PR mở, không draft, base `main`, không xung đột, `ci-ok` xanh, không check nào khác đỏ hay đang chạy (vd `docs-check`), diff trong ngưỡng, không file nào khớp `highRiskPaths`; đạt hết thì squash merge và xoá nhánh remote.
-- Exit 0 = xong. Exit 1 = chưa sẵn sàng (CI chưa xanh, xung đột…): chờ hoặc sửa, không ép.
-- Exit 2 = rủi ro cao/diff lớn → **hỏi user**, kèm các dòng script in ra. Chỉ chạy lại với `--user-approved` khi user nói rõ duyệt trong chat, hoặc việc đã qua cổng duyệt của `todo`.
-- Script in `⚠️ CI của main đang đỏ` (chỉ báo, không chặn) → đọc log lượt đó và nói với user một dòng: do việc của mình thì sửa ngay như việc nhỏ, không thì nêu PR nghi ngờ. PR không phải cập nhật theo `main` trước khi merge, nên lỗi do hai PR ghép lại chỉ lộ ra ở CI của `main`.
+Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --wait --session <id>` (`--dry-run` thay `--wait` để chỉ kiểm). Script làm lần lượt, bỏ bước không cần:
+1. **PR lớn** (vượt `maxFilesAutoMerge` / `maxLinesAutoMerge`): Claude Opus mới và Codex cùng soát commit cuối (~2 phút). Chat không tự soát thay, không tự ghi kết quả.
+2. **CI của PR:** `ci-ok` xanh, không check nào khác đỏ hay đang chạy (vd `docs-check`), không xung đột, không draft, base `main`.
+3. **`main`** không hỏng (luật: `docs/ci.md` → **`main` đỏ**); PR chỉ có ghi chú thì bỏ qua.
+4. Squash merge, xoá nhánh remote, ghi sự kiện `merged`.
+5. Chờ CI của `main` cho commit vừa merge (~8–14 phút), rồi dọn worktree. PR chỉ có ghi chú thì bỏ qua.
+
+| Exit | Nghĩa | Làm |
+|---|---|---|
+| 0 | Đã merge, `main` xanh | **Sau merge**, rồi `🏁`. Script in tên test chập chờn → ghi một việc `[kit]` nếu chưa có |
+| 1 | Chưa sẵn sàng | Theo lời in ra: CI đỏ, xung đột thì sửa, push, chạy nền lại; AI chưa soát được, `main` đang chờ gỡ thì chạy lại sau. Không ép |
+| 2 | Cần user | **Hỏi user**, kèm các dòng script in ra bằng lời thường |
+| 3 | AI soát thấy lỗi nặng | Tự kiểm **từng** lỗi. Có thật → sửa, test, push. Báo nhầm → `node scripts/pr-review.mjs reply <n> --file <f>`, nói vì sao kèm dữ kiện. Rồi chạy nền lại. Lỗi nhỏ có thật thì sửa cùng lúc; không sửa thì ghi Phát sinh |
+| 4 | `main` hỏng, **chat này nhận việc gỡ** | **Gỡ PR làm hỏng main** ngay, trước việc đang làm. Dòng in ra nói PR của mình đã merge chưa |
+| 5 | Đã merge, `main` chưa xanh hoặc chưa kiểm xong | Không chạy lại `pr-merge.mjs`. Làm **Sau merge**, báo user một dòng là `main` chưa xác nhận |
+
+- `--user-approved` chỉ dùng khi user nói rõ duyệt trong chat, hoặc việc đã qua cổng duyệt của `todo` và mọi file rủi ro cao trong diff đã kể tên ở đó. Cờ này không bỏ được AI soát, CI hay `main` đỏ. Với mục AI soát xếp vào "cần user": chạy lần đầu để script in ra, rồi mới thêm cờ, và chỉ khi user đã duyệt **đúng điều đó**.
+- Script báo khác bản trên `main` → `git merge origin/main` vào nhánh, hoặc chạy lệnh từ một worktree mới tạo.
+- Xem lại kết quả soát: `node scripts/pr-review.mjs show <n>`. Không chép lỗi bảo mật chưa sửa lên GitHub: repo công khai.
 - Script không biết phạm vi việc: tự rà `git diff --stat` trước đó.
+
+## Gỡ PR làm hỏng main
+Khi script exit 4. Gỡ trước, sửa sau ở PR khác; không sửa thẳng trên `main` vì mọi PR code đang chờ.
+1. Đọc log lượt CI hỏng: đúng do commit đó không (script ghi "chưa chắc" thì phải tự kiểm). Không phải → nói với user một dòng, sửa nguyên nhân thật.
+2. Worktree mới, nhánh **đúng tên** `revert/<sha đầy đủ của commit gây hỏng>` từ `origin/main`: script nhận ra PR gỡ nhờ tên này.
+3. `git revert --no-commit <sha>`, rồi lấy lại `todo/` và `docs/codemap.md` theo `main`: `git checkout origin/main -- todo docs/codemap.md`. Thêm một dòng việc "làm lại <T-xxx>: đã gỡ vì …" vào đầu Next; sửa codemap nếu `pnpm check:docs` đỏ. Không sửa gì khác: diff phải đúng là phần ngược của commit thì mới được miễn soát.
+4. Commit `revert: <tiêu đề cũ> (#n)`, push, PR (`## Why`: job nào hỏng, link lượt CI), `pr-merge.mjs --wait`. Đụng `securityPaths` thì script hỏi user.
+5. Báo user một dòng: PR nào bị gỡ, vì sao, việc làm lại là mã nào.
+- Revert xung đột ở file code → bỏ revert, sửa thẳng lỗi bằng PR thường. Script cho qua khi CI của PR đó tạo sau commit hỏng và chạy xanh đúng phần đang đỏ.
 
 ## Sau merge
 - Tự làm, không hỏi: `pr-merge.mjs` tự dọn worktree + nhánh local của PR vừa merge, trừ thư mục phiên đang đứng. Còn lại thì **đứng ở thư mục khác** (vd thư mục chính, chỉ đọc; Claude Code chặn xoá thư mục đang là cwd) và chạy `node scripts/worktree-clean.mjs --session <id>`. Nhánh remote đã do `pr-merge.mjs` xoá. Không `switch --detach` để giữ lại worktree. Script báo giữ lại vì Windows khoá thư mục thì nói một dòng, dọn lần sau.

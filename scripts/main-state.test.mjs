@@ -1,0 +1,124 @@
+// Test cho scripts/main-state.mjs. Chạy: pnpm test:pr-merge
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { docsOnly, failedTests, groupJobs, judge, provesFix, settle } from "./main-state.mjs";
+
+const ALL = { studio: "success", "core-tests": "success", "studio-e2e": "success", sandbox: "skipped" };
+const DOCS = { studio: "skipped", "core-tests": "skipped", "studio-e2e": "skipped", sandbox: "skipped" };
+/** Lượt CI thứ `n` của main (n lớn = mới hơn). */
+const run = (n, groups = {}, over = {}) => ({ id: n, sha: `sha${n}`, title: `pr ${n}`, url: `u${n}`, createdAt: `2026-01-01T00:${String(n).padStart(2, "0")}:00Z`, attempt: 1, done: true, groups: { ...ALL, ...groups }, ...over });
+const red = (n, over = {}) => run(n, { "core-tests": "failure" }, over);
+const twice = (n, a = ["t1"], b = ["t1"]) => red(n, { attempt: 2, tests: [a, b] });
+
+test("job: gộp các máy, một máy đỏ là đỏ; bỏ job chọn việc và job gom", () => {
+  const j = (name, conclusion, status = "completed") => ({ name, status, conclusion });
+  assert.deepEqual(
+    groupJobs([j("changes", "success"), j("core-tests (vitest, 1/3)", "success"), j("core-tests (vitest, 2/3)", "timed_out"), j("core-tests (vitest, 3/3)", null, "in_progress"), j("studio-e2e (Playwright, ${{ matrix.part }})", "skipped"), j("ci-ok", "failure")]),
+    { "core-tests": "failure", "studio-e2e": "skipped" },
+  );
+});
+
+test("PR chỉ có ghi chú không che lần đỏ trước nó", () => {
+  const s = judge([run(3, DOCS), red(2), run(1)]);
+  assert.equal(s.status, "rerun");
+  assert.deepEqual(s.rerun, [2]);
+});
+
+test("mỗi job xét riêng: sandbox đỏ không bị lượt sau (bỏ qua sandbox) che", () => {
+  const s = judge([run(3), run(2, { sandbox: "failure" }, { attempt: 2, tests: [[], []] }), run(1, { sandbox: "success" })]);
+  assert.equal(s.status, "red");
+  assert.deepEqual([s.red[0].job, s.red[0].culprit.id], ["sandbox", 2]);
+});
+
+test("đỏ hai lần là hỏng; commit gây hỏng là lượt đỏ cũ nhất sau lần xanh cuối", () => {
+  const s = judge([twice(4), run(3, DOCS), twice(2), run(1)]);
+  assert.equal(s.status, "red");
+  assert.equal(s.red[0].culprit.sha, "sha2");
+  assert.equal(s.red[0].last.sha, "sha4");
+  assert.equal(s.red[0].unsure, false);
+});
+
+test("xanh khi chạy lại, hoặc hai lần hỏng hai test khác nhau: không phải hỏng", () => {
+  assert.equal(judge([run(2, {}, { attempt: 2 }), run(1)]).status, "green");
+  const s = judge([twice(2, ["a"], ["b"]), run(1)]);
+  assert.equal(s.status, "green");
+  assert.equal(s.flaky[0].id, 2);
+  // Còn chung một test, hoặc không đọc được tên: không được coi là chập chờn.
+  assert.equal(judge([twice(2, ["a", "b"], ["b"]), run(1)]).status, "red");
+  assert.equal(judge([twice(2, ["a"], []), run(1)]).status, "red");
+});
+
+test("đang chạy lại thì chờ, không lấy lần xanh cũ hơn; lần chạy lại bị huỷ thì chạy lại nữa", () => {
+  const again = red(2, { attempt: 2, done: false, groups: { ...ALL, "core-tests": "pending" } });
+  assert.equal(judge([run(3, DOCS), again, run(1)]).status, "waiting");
+  const cancelled = run(2, { "core-tests": "cancelled" }, { attempt: 2 });
+  assert.deepEqual([judge([cancelled, run(1)]).status, judge([cancelled, run(1)]).rerun], ["rerun", [2]]);
+});
+
+test("lượt mới đang chạy không cản; lượt chưa xong nằm trước lần đỏ thì chờ để biết commit nào", () => {
+  const busy = (n) => run(n, { "core-tests": "pending" }, { done: false });
+  assert.equal(judge([busy(3), run(2)]).status, "green");
+  assert.equal(judge([twice(3), busy(2), run(1)]).status, "waiting");
+});
+
+test("có lượt bị huỷ ở giữa hoặc không thấy lần xanh: chưa chắc commit nào", () => {
+  assert.equal(judge([twice(3), run(2, { "core-tests": "cancelled" }), run(1)]).red[0].unsure, true);
+  const s = judge([twice(3)]);
+  assert.deepEqual([s.red[0].unsure, s.open], [true, true]);
+});
+
+test("PR sửa được main: CI tạo sau commit hỏng và đúng job đang đỏ chạy xanh", () => {
+  const s = judge([twice(4), run(3)]);
+  assert.equal(provesFix(run(5), s), true);
+  assert.equal(provesFix(run(2), s), false, "CI tạo trước commit hỏng");
+  assert.equal(provesFix(run(5, { "core-tests": "skipped" }), s), false, "job đang đỏ bị bỏ qua");
+  assert.equal(provesFix(null, s), false);
+  assert.equal(provesFix(run(5), judge([run(1)])), false, "main không đỏ thì không có gì để chứng minh");
+});
+
+test("chỉ có ghi chú: như bộ lọc của ci.yml", () => {
+  assert.equal(docsOnly(["docs/ci.md", "todo/README.md"]), true);
+  assert.equal(docsOnly(["docs/ci.md", "scripts/a.mjs"]), false);
+  assert.equal(docsOnly(["docs/security/risk-catalog.md"]), false);
+  assert.equal(docsOnly([]), false);
+});
+
+test("tên test hỏng: vitest, Playwright, cargo; kể cả khi gh in ESC thành ^[", () => {
+  const at = "job\tstep\t2026-01-01T00:00:00.0000000Z ";
+  assert.deepEqual(
+    failedTests(
+      [
+        `${at}^[[41m^[[1m FAIL ^[[22m^[[49m src/a.test.ts^[[2m > ^[[22mone`,
+        `${at}\u001b[41m FAIL \u001b[49m src/a.test.ts\u001b[2m > \u001b[22mone`,
+        `${at}  1) [fake] › e2e\\jobs.spec.ts:1:1 › give a job ─────────`,
+        `${at}test net::blocks ... FAILED`,
+        `${at}  ✓ a failed start is told`,
+      ].join("\n"),
+    ),
+    ["src/a.test.ts > one", "[fake] › e2e\\jobs.spec.ts:1:1 › give a job", "net::blocks"],
+  );
+});
+
+test("settle: chạy lại mỗi lượt đúng một lần rồi chờ; --dry-run không chạy lại; lỗi mạng lẻ thì thử lại", () => {
+  let t = 0;
+  const clock = { now: () => t, sleep: (ms) => void (t += ms) };
+  const states = [judge([red(2), run(1)]), judge([red(2), run(1)]), new Error("mạng"), judge([twice(2), run(1)])];
+  const asked = [];
+  const reader = (list) => {
+    let i = 0;
+    return {
+      state: () => {
+        const s = list[Math.min(i++, list.length - 1)];
+        if (s instanceof Error) throw s;
+        return s;
+      },
+      rerun: (id) => asked.push(id) > 0,
+    };
+  };
+  assert.equal(settle(reader(states), { limit: 1e9, ...clock }).status, "red");
+  assert.deepEqual(asked, [2]);
+  assert.equal(settle(reader(states), { limit: 1e9, act: false, ...clock }).status, "rerun");
+  assert.deepEqual(asked, [2]);
+  assert.equal(settle(reader(states.slice(0, 1)), { limit: 100_000, ...clock }).status, "rerun", "quá giờ thì trả trạng thái đang có");
+  assert.throws(() => settle(reader([new Error("hỏng")]), { limit: 1e9, ...clock }), /hỏng/);
+});

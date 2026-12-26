@@ -11,10 +11,28 @@
     ".claude/git-policy.json",
     ".claude/skills/",
     "scripts/pr-merge.mjs",
+    "scripts/pr-review.mjs",
+    "scripts/main-state.mjs",
     "AGENTS.md",
     "CLAUDE.md",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml"
+  ],
+  "_securityPaths": "PR gỡ commit làm hỏng main (T-352) chỉ hỏi user khi đụng các đường dẫn này.",
+  "securityPaths": [
+    "docs/security/",
+    ".github/workflows/",
+    ".githooks/",
+    ".claude/",
+    "scripts/pr-merge.mjs",
+    "scripts/pr-review.mjs",
+    "scripts/main-state.mjs",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "native/sandbox/",
+    "packages/core/src/risk/",
+    "packages/core/src/permissions/",
+    "packages/core/policy/"
   ],
   "forbidden": [
     "push main",
