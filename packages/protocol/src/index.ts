@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.53";
+export const PROTOCOL_VERSION = "0.1.54";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -109,10 +109,17 @@ export type SessionRenameParams = { session_id: string; title: string };
  * session (`archived` defaults to true). Result `{ ok: true, synced }`, as `session.rename`.
  * `if_idle` (T-351.4): only a chat with nothing left in it; else nothing is done and the result has `busy: true`.
  * Not finished = a turn runs or is queued, a card or a plan waits, the last turn was cut off, a message of the phone did
- * not go out, or a command runs in the background.
+ * not go out, or a command runs in the background. `if_stopped` (0.1.54, after `session.halt`): the same, but only a turn or a
+ * background command counts.
  */
-export type SessionArchiveParams = { session_id: string; archived?: boolean; if_idle?: boolean };
+export type SessionArchiveParams = { session_id: string; archived?: boolean; if_idle?: boolean; if_stopped?: boolean };
 export type SessionArchiveResult = { ok: true; synced: boolean; busy?: true };
+/**
+ * `session.halt { session_id }` (0.1.54, T-351.5, local clients only): stop everything in a chat, before it is deleted or archived.
+ * Answers once nothing runs (at most about 30 seconds). `closed`: the CLI did not end its turn and was closed, so no `done` comes.
+ * `ok: false`: a background command goes on, or a message sent meanwhile started a new turn. A chat that is not open: `{ ok: true }`.
+ */
+export type SessionHaltResult = { ok: boolean; closed?: true };
 /** Params of `session.context`. */
 export type SessionContextParams = { session_id: string };
 /**
@@ -397,7 +404,8 @@ export type SessionEventNotification = { session_id: string; event: SessionEvent
  * as their events were sent (a countdown card with the seconds left). `seq`: the last event number sent;
  * the caller's events up to it are in this answer, later ones are newer. `plans` (T-214): plans shown and
  * not yet answered by a turn, a conversation rewind or a summary. `modes` (T-216): the work mode of each of
- * the caller's chats. `opened` (0.1.42): those the phone opened, which the page may not know.
+ * the caller's chats. `opened` (0.1.42): those the phone opened, which the page may not know. `background` (0.1.54): what runs
+ * in the background of each chat that has or had some.
  */
 export type SessionPendingResult = {
   seq: number;
@@ -406,6 +414,7 @@ export type SessionPendingResult = {
   plans: Array<{ session_id: string; markdown: string }>;
   modes: Array<{ session_id: string; mode: SessionMode }>;
   opened: Array<{ session_id: string } & OpenedChat>;
+  background: Array<{ session_id: string; background: ChatBackground }>;
 };
 
 /**

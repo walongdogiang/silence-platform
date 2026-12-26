@@ -1,0 +1,121 @@
+// T-351.5: archiving a chat by hand while something runs in it asks first, and really stops it in the core.
+import type { Page } from "@playwright/test";
+import { expect, startAgain, test } from "./fixtures";
+
+const history = (win: Page) => win.locator("aside.history-panel");
+const row = (win: Page) => history(win).locator(".history-item");
+const ask = (win: Page) => win.getByRole("alertdialog", { name: "Stop and archive?" });
+const archivedGroup = (win: Page) => history(win).getByRole("button", { name: /^Archived/ });
+
+async function choose(win: Page, item: RegExp): Promise<void> {
+  await row(win).first().hover();
+  await row(win).first().locator(".history-more").click();
+  await win.getByRole("menuitem", { name: item }).click();
+}
+
+const inCore = (win: Page) =>
+  win.evaluate(async () => {
+    const { sessions } = (await window.silence.rpc("session.list", { external: false })) as { sessions: { session_id: string; archived: boolean }[] };
+    const chat = sessions.find((s) => s.archived) ?? sessions.at(-1)!;
+    const { running } = (await window.silence.rpc("session.pending")) as { running: { session_id: string }[] };
+    const o = (await window.silence.rpc("session.overview", { session_id: chat.session_id })) as { background?: { running: unknown[] } };
+    return { archived: chat.archived, turns: running.length, commands: o.background?.running.length ?? 0 };
+  });
+
+test("a turn runs: every way to archive asks first; Cancel changes nothing", async ({ studio }, info) => {
+  const { win } = studio;
+  await studio.send("slow");
+  await expect(win.getByText("Running a slow command.")).toBeVisible();
+  const stop = win.getByRole("button", { name: /^Stop/ }).first();
+
+  await choose(win, /^Archive/);
+  await expect(ask(win)).toContainText("is still running");
+  await expect(ask(win).getByRole("button", { name: "Cancel" })).toBeFocused();
+  await win.screenshot({ path: info.outputPath("ask.png") });
+  await win.keyboard.press("Escape");
+  await expect(ask(win)).toHaveCount(0);
+  await expect(stop).toBeVisible();
+  expect(await inCore(win)).toEqual({ archived: false, turns: 1, commands: 0 });
+
+  // The delete dialog's way out asks the same.
+  await choose(win, /^Delete/);
+  await win.getByRole("button", { name: "Archive instead" }).click();
+  await ask(win).getByRole("button", { name: "Cancel" }).click();
+  await expect(stop).toBeVisible();
+
+  // The menu of the tab, by its key.
+  await win.getByRole("main").getByRole("tab").first().click({ button: "right" });
+  await win.keyboard.press("a");
+  await ask(win).getByRole("button", { name: "Stop and archive" }).click();
+  await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 20_000 });
+  await expect.poll(() => inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
+});
+
+test("only a background command runs: it asks and stops the command; a chat at rest is archived at once", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("dev-server");
+  await expect.poll(async () => (await inCore(win)).commands, { timeout: 20_000 }).toBe(1);
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  // Also after the page was loaded again.
+  await win.reload();
+  await expect(row(win)).toHaveCount(1);
+  await expect(win.getByRole("region", { name: "Background tasks" })).toBeVisible({ timeout: 20_000 });
+
+  await choose(win, /^Archive/);
+  await ask(win).getByRole("button", { name: "Stop and archive" }).click();
+  await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 20_000 });
+  await expect.poll(() => inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
+
+  await archivedGroup(win).click();
+  await row(win).first().locator(".history-open").click();
+  await expect(archivedGroup(win)).toHaveCount(0);
+  // A message of the phone in line for a slot will run: it asks. One that is held will not.
+  const ids = await win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { session_id: string }[] }).sessions.map((s) => s.session_id));
+  const line = (held: object) =>
+    studio.app.evaluate(
+      ({ BrowserWindow }, evs) => evs.forEach((ev) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", ev)),
+      ids.map((session_id) => ({ session_id, event: { type: "waiting", messages: [{ id: "m", text: "later", at: 1, ...held }] } })),
+    );
+  await line({});
+  await choose(win, /^Archive/);
+  await ask(win).getByRole("button", { name: "Cancel" }).click();
+  await line({ held: { why: "stopped" } });
+  await choose(win, /^Archive/);
+  await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/);
+  await expect(ask(win)).toHaveCount(0);
+});
+
+test("a message still on its way when the chat is archived never reaches the AI", async ({ studio }) => {
+  test.setTimeout(90_000);
+  await studio.send("alpha");
+  await expect(studio.win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  await expect(studio.win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await studio.app.close();
+  const app = await startAgain(studio);
+  try {
+    const win = await app.firstWindow();
+    await row(win).first().locator(".history-open").click();
+    // The core opens the chat again before the message goes out: hold that up.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+      const rpc = handlers.get("silence-rpc")!;
+      handlers.set("silence-rpc", async (...a) => {
+        if (a.includes("session.create") || JSON.stringify(a.slice(1)).includes('"reopen_session_id"')) await new Promise((r) => setTimeout(r, 4000));
+        return rpc(...a);
+      });
+    });
+    await win.getByRole("textbox", { name: /for skills, @ for context/ }).fill("beta");
+    await win.getByRole("button", { name: "Send", exact: true }).click();
+    await choose(win, /^Archive/);
+    await ask(win).getByRole("button", { name: "Stop and archive" }).click();
+    await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 30_000 });
+    await win.waitForTimeout(2000);
+    expect(await inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
+    await archivedGroup(win).click();
+    await row(win).first().locator(".history-open").click();
+    await expect(win.locator(".msg-error-body", { hasText: "This message was not sent" })).toBeVisible();
+    await expect(win.getByText("Fake reply: beta")).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => {});
+  }
+});

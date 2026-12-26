@@ -4,7 +4,7 @@
 // (seq ≤ the answer's) changes nothing, a newer one wins over the answer.
 
 import type { SessionMode } from "./modes";
-import type { WaitingMessage } from "./types";
+import type { ChatBackground, WaitingMessage } from "./types";
 
 /** `session.pending` answer (core `SessionManager.pending`). */
 export interface PendingSnapshot {
@@ -17,6 +17,13 @@ export interface PendingSnapshot {
   plans?: Array<{ session_id: string; markdown: string }>;
   /** What the phone sent and has not gone out (T-327.6), also in chats that are not open in the core. */
   waiting?: Array<{ session_id: string; messages: WaitingMessage[] }>;
+  /** What runs in the background (T-351.5); missing from an older core. */
+  background?: Array<{ session_id: string; background: ChatBackground }>;
+}
+
+/** The background tasks of the answer, but not of a chat that told newer ones while the call was out. */
+export function restoreBackground(snap: Pick<PendingSnapshot, "seq" | "background">, live: LiveMark[]): NonNullable<PendingSnapshot["background"]> {
+  return (snap.background ?? []).filter((b) => !live.some((m) => m.type === "background" && m.session_id === b.session_id && m.seq > snap.seq));
 }
 
 /** The waiting messages of every chat: the answer's, but `now` for a chat that sent newer ones while the call was out. */

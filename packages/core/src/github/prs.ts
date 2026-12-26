@@ -296,7 +296,8 @@ export class PrWatch {
       this.timer = setInterval(() => void this.poll(), this.o.pollMs ?? PR_POLL_MS);
       this.timer.unref?.();
     }
-    void this.poll();
+    // After the answer has gone out: what this read finds must not reach the client before the older list.
+    setTimeout(() => void this.poll(), 0).unref?.();
     return this.list();
   }
 

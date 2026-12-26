@@ -10,6 +10,8 @@ export function DeleteChatDialog(props: {
   title: string;
   /** Số tin nhắn của user trong chat, để người dùng biết sắp mất bao nhiêu. */
   turns: number;
+  /** An AI or a command still runs in it: say that Delete stops it (T-351.5). */
+  running?: boolean;
   onCancel: () => void;
   onDelete: () => void;
   /** Có thì hiện nút "Lưu trữ thay vì xoá". */
@@ -56,7 +58,7 @@ export function DeleteChatDialog(props: {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="delete-chat-title"
-        aria-describedby="delete-chat-body"
+        aria-describedby={props.running ? "delete-chat-body delete-chat-running" : "delete-chat-body"}
       >
         <h3 id="delete-chat-title">
           <Trash2 size={16} aria-hidden />
@@ -69,6 +71,7 @@ export function DeleteChatDialog(props: {
             { count: props.turns },
           )}
         </p>
+        {props.running ? <p id="delete-chat-running">{t("history.deleteRunning")}</p> : null}
         <div className="unsaved-actions">
           {props.onArchive && (
             <button type="button" className="btn-light delete-chat-archive" onClick={props.onArchive}>

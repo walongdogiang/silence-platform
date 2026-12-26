@@ -11,7 +11,7 @@ const TICK_MS = 100;
  * Rê chuột / focus vào toast thì dừng đếm. Ctrl+Z (khi không gõ trong ô nhập) cũng hoàn tác.
  * Nằm giữa trên cùng cửa sổ để không đè composer / menu chế độ ở đáy.
  */
-export function UndoToast(props: { title: string; onUndo: () => void; onDismiss: () => void }) {
+export function UndoToast(props: { title: string; /** The time does not run yet: the chat is still being stopped (T-351.5). */ hold?: boolean; onUndo: () => void; onDismiss: () => void }) {
   const t = useT();
   const [left, setLeft] = useState(UNDO_MS);
   const paused = useRef(false);
@@ -20,7 +20,7 @@ export function UndoToast(props: { title: string; onUndo: () => void; onDismiss:
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (paused.current) return;
+      if (paused.current || cb.current.hold) return;
       setLeft((ms) => Math.max(0, ms - TICK_MS));
     }, TICK_MS);
     const onKey = (e: KeyboardEvent) => {

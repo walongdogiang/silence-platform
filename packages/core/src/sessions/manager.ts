@@ -75,6 +75,8 @@ const COMPACT_STOPPED = "stopped";
 const CONNECTORS_ASK_MS = 1000;
 /** How long a CLI may take to end a background task. */
 const STOP_BACKGROUND_MS = 10_000;
+/** How long a turn that was stopped may take to end before its CLI is closed (`halt`). */
+const HALT_MS = 10_000;
 /** How long `session.overview` waits for the end of a turn to be written. */
 const OUTPUTS_WAIT_MS = 15_000;
 
@@ -198,6 +200,8 @@ export interface SessionManagerOptions {
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
   /** PRs the chats open (T-101): `gh pr create` output links one; a turn's end re-reads the chat's open PRs. */
+  /** Tests: instead of `HALT_MS`. */
+  haltMs?: number;
   prs?: Pick<PrWatch, "link" | "turnEnded">;
   /** Write the worktree-merge commit message with a model call (T-174). Off unless set or `oneShot` is injected, so tests never call Claude. */
   aiCommitMessage?: boolean;
@@ -296,6 +300,10 @@ interface Session {
   /** No one is watching: `ask` becomes `deny` (job queue, schedules). */
   unattended: boolean;
   handle: SessionHandle;
+  /** Ends the checks that run after its turn (`halt`, T-351.5). */
+  checks?: AbortController;
+  /** `halt` is at work: checks that were about to start do not. */
+  halting?: boolean;
   /** What its AI runs in the background, and how many ended since the chat was opened (T-351.3). */
   background?: ChatBackground;
   clients: Set<CallContext>;
@@ -1671,6 +1679,45 @@ export class SessionManager {
     return { ok: true };
   }
 
+  /**
+   * `session.halt` (T-351.5): the user deletes or archives a chat in the middle of something. Unlike `abort` it answers once
+   * nothing runs any more: the turn, then what it left in the background. A CLI that does not end its turn is closed (`closed`);
+   * the chat goes on with its next message. `ok: false`: a background command could not be stopped, or a newer turn runs.
+   */
+  async halt(params: unknown): Promise<{ ok: boolean; closed?: true }> {
+    const s = this.sessions.get(str(obj(params).session_id) ?? "");
+    if (!s) return { ok: true }; // not open: nothing of it runs
+    const ms = this.o.haltMs ?? HALT_MS;
+    const here = () => this.sessions.get(s.id) === s;
+    // The turn it was asked to stop: a message sent since has reset `aborted`, and its turn is not ours to end.
+    const stuck = () => here() && (s.running || s.starting === true) && s.aborted;
+    s.halting = true; // stays when its CLI is closed: this `Session` starts nothing more
+    const aborting = this.abort({ session_id: s.id });
+    s.checks?.abort();
+    await within(aborting, ms);
+    for (const until = Date.now() + ms; stuck() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    const left = await Promise.all((here() ? (s.background?.running ?? []) : []).map((t) => this.stopBackground({ session_id: s.id, id: t.id }).then((r) => r.ok || !s.background?.running.some((x) => x.id === t.id), () => false)));
+    const ok = left.every(Boolean);
+    // A CLI may say a moment later that they are gone.
+    for (const until = Date.now() + Math.min(ms, 3000); ok && here() && s.background?.running.length && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    if (!stuck()) {
+      s.halting = false;
+      return { ok: ok && !this.goesOn(s.id) };
+    }
+    await this.inTurn(s.id, async () => {
+      if (!stuck()) return;
+      await within(this.closeSession(s, "halted"), ms);
+      s.clients.clear(); // whatever it still says is not about the chat that is opened next
+    });
+    return { ok, closed: true };
+  }
+
+  /** Something runs in the chat, or will as soon as there is room for it: also a message of the phone in line (T-327.6). */
+  private goesOn(id: string): boolean {
+    const s = this.sessions.get(id);
+    return this.waiting.of(id).some((m) => !m.held) || Boolean(s && (this.busy(s) || s.background?.running.length));
+  }
+
   /** None when the CLI does not say, or not soon. */
   private async connectorsOf(s: Session): Promise<Connector[]> {
     if (!s.handle.connectors || this.stale(s)) return [];
@@ -1868,8 +1915,10 @@ export class SessionManager {
     modes: Array<{ session_id: string; mode: Mode }>;
     opened: Array<{ session_id: string } & OpenedChat>;
     waiting: Array<{ session_id: string; messages: ShownWaiting[] }>;
+    background: Array<{ session_id: string; background: ChatBackground }>;
   } {
     const now = Date.now();
+    const background: Array<{ session_id: string; background: ChatBackground }> = [];
     const running: Array<{ session_id: string; started_at: number }> = [];
     const plans: Array<{ session_id: string; markdown: string }> = [];
     const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
@@ -1878,6 +1927,7 @@ export class SessionManager {
     for (const s of this.sessions.values()) {
       if (!s.clients.has(ctx)) continue;
       if (s.opened) opened.push({ session_id: s.id, ...s.opened });
+      if (s.background) background.push({ session_id: s.id, background: s.background });
       modes.push({ session_id: s.id, mode: s.mode });
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
       if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
@@ -1886,7 +1936,7 @@ export class SessionManager {
     cards.sort((a, b) => a.at - b.at);
     // Also of chats that are not open: the core was started again, and they did not go out.
     const waiting = this.waiting.ids().map((id) => ({ session_id: id, messages: this.waiting.shown(id) }));
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, background };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
@@ -3010,18 +3060,21 @@ export class SessionManager {
 
   /**
    * `session.archive`: archive / unarchive the Claude session too (Studio's Archive, T-032.5). `if_idle` (T-351.4, Studio
-   * archives by itself): a chat that is not finished stays as it is, and the answer is `busy`.
+   * archives by itself): a chat that is not finished stays as it is, and the answer is `busy`. `if_stopped` (T-351.5, after
+   * `halt`): the same, but only for what runs; a plan or a turn that was cut off does not matter then.
    */
   async archive(params: unknown): Promise<{ ok: true; synced: boolean; busy?: true }> {
     const archived = obj(params).archived !== false;
-    const ifIdle = obj(params).if_idle === true;
+    const ifStopped = obj(params).if_stopped === true;
+    const ifIdle = obj(params).if_idle === true || ifStopped;
+    const unfinished = async (chat: string) => (ifStopped ? this.goesOn(chat) : this.unfinished(chat));
     const known = await this.backendOf(params).catch((e: unknown) => {
       if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
       throw e;
     });
     const id = str(obj(params).session_id)!;
     const was = known && ifIdle ? (await this.chatState(id))?.archived === true : false;
-    if (known && ifIdle && (await this.unfinished(id))) return { ok: true, synced: false, busy: true };
+    if (known && ifIdle && (await unfinished(id))) return { ok: true, synced: false, busy: true };
     if (known) await this.chatRecord(id, { type: "archived", value: archived });
     const backend = known?.backendSessionId;
     let synced = false;
@@ -3031,7 +3084,7 @@ export class SessionManager {
     // Nobody clicked: the chat is archived here, and the CLI's own list is not worth a second try.
     await (ifIdle ? tell(archived).catch(() => undefined) : tell(archived));
     // A turn that started meanwhile wins: put back what was there. One that starts later, Studio sees by itself.
-    if (known && ifIdle && was !== archived && (await this.unfinished(id))) {
+    if (known && ifIdle && was !== archived && (await unfinished(id))) {
       await this.chatRecord(id, { type: "archived", value: was });
       await tell(was).catch(() => undefined);
       return { ok: true, synced: false, busy: true };
@@ -3941,13 +3994,22 @@ export class SessionManager {
         return;
       }
       const checks: CheckResult[] = plan.pairErrors.map((e) => ({ command: "pairs", ok: false, ms: 0, output: e }));
+      const { signal } = (s.checks = new AbortController());
+      if (s.halting && s.aborted) s.checks.abort();
       for (const c of plan.commands) {
+        if (signal.aborted) break;
         const gate = cfg.source === "repo" ? await this.gateVerify(s, c.run) : "run";
         if (gate !== "run") {
           checks.push({ command: c.run, ok: false, skipped: gate, ms: 0, output: "" });
           continue;
         }
-        checks.push(await runCheck(c.run, s.cwd, c.timeoutSec));
+        if (!signal.aborted) checks.push(await runCheck(c.run, s.cwd, c.timeoutSec, process.env, signal));
+      }
+      s.checks = undefined;
+      if (signal.aborted) {
+        // They say nothing about the code. An open review ends with the turn.
+        if (s.review) await this.closeReview(s);
+        return this.finishTurn(s, "interrupted");
       }
       const failed = checks.filter((r) => !r.ok && !r.skipped);
       const ok = failed.length === 0; // nothing failed: skipped checks start no fix round, clients tell them from passed ones

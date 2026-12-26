@@ -172,6 +172,18 @@ describe("messages while a turn runs", () => {
 });
 
 describe("what holds them", () => {
+  it("a chat with a message in line for a slot is not archived as stopped (T-351.5)", async () => {
+    const t = run({ max: 1 });
+    const [a, b] = [await t.create(), await t.create()];
+    await t.studio.call("session.prompt", { session_id: b, text: "holds the only slot" });
+    expect(await t.say(a, "when there is room")).toMatchObject({ waiting: true });
+    const archive = () => t.studio.call("session.archive", { session_id: a, archived: true, if_stopped: true });
+    expect(await archive()).toMatchObject({ busy: true });
+    // Stop holds it: it does not go out any more.
+    expect(await t.studio.call("session.halt", { session_id: a })).toEqual({ ok: true });
+    expect(await archive()).not.toHaveProperty("busy");
+  });
+
   it.each(["error", "quota", "max_turns"])("a turn that ends with %s: they stay until the user sends or removes them", async (stop) => {
     const t = run();
     const id = await t.create();

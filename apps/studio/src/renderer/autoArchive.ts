@@ -1,5 +1,5 @@
 // Auto-archive (T-351.4): a chat whose switch is on goes to Archived once all its PRs are merged or closed. Studio decides,
-// because only it knows which chats are pinned and what is typed in the open one; the core has the last word on whether
+// because only it knows which chats are pinned and which one is open; the core has the last word on whether
 // the chat is finished (`session.archive` with `if_idle`).
 import { useEffect, useRef, useState } from "react";
 import type { ChatThread } from "./models";
@@ -10,29 +10,8 @@ export const RETRY_MS = 30_000;
 
 const LOOK_MS = 2_000;
 
-/**
- * The user is in the middle of something in the open chat: a dialog or a menu, whoever drew it, or typing somewhere. The
- * terminal is one for all chats, so the rest of a command would go to the shell of the next chat. The box of the chat
- * itself counts only with a draft in it, which App knows.
- */
-export function inUse(): boolean {
-  if (Date.now() < pickingUntil) return true;
-  if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return true;
-  const el = document.hasFocus() ? document.activeElement : null;
-  return Boolean(el?.matches("input, textarea, [contenteditable='true']") && !el.closest(".composer"));
-}
-
 /** A chat's name is being typed: it would go with the row or the tab. */
 export const renaming = (): boolean => Boolean(document.activeElement?.closest(".chat-tab-rename, .history-rename"));
-
-/** Windows' own file picker is no part of the page: from its click until the files were read (some time after `change`). */
-let pickingUntil = 0;
-const READ_MS = 3_000;
-function onPick(e: Event): void {
-  const el = e.target;
-  if (!(el instanceof HTMLInputElement) || el.type !== "file") return;
-  pickingUntil = e.type === "click" ? Infinity : Date.now() + (e.type === "change" ? READ_MS : 0);
-}
 
 type AutoThread = Pick<ChatThread, "id" | "sessionId" | "archived" | "pinned" | "autoArchive">;
 
@@ -40,7 +19,7 @@ export interface AutoArchiveView {
   threads: AutoThread[];
   /** By thread id (`prsByThread`). */
   prs: Record<string, PrInfo[]>;
-  /** Not now: it runs, waits for the user, or the user has something open in it. */
+  /** Not now: it is the open chat, runs, or waits for the user. */
   held: (id: string) => boolean;
 }
 
@@ -109,7 +88,7 @@ export function autoArchiver(d: AutoArchiveDeps) {
           later.delete(t.id);
           const v = d.view();
           if (autoArchiveStep(v).archive.some((x) => x.id === t.id)) d.archive(t.id);
-          // Something was sent, typed or switched while the core answered. Archived by hand meanwhile: it stays so.
+          // Something was sent in it, or it was opened, while the core answered. Archived by hand meanwhile: it stays so.
           else if (!v.threads.some((x) => x.id === t.id && x.archived)) await d.ask(t.sessionId, false);
         }
       } catch (e) {
@@ -126,7 +105,7 @@ export function autoArchiver(d: AutoArchiveDeps) {
   };
 }
 
-/** Looks after every render: PRs, runs, cards, pins and the composer all count. A look at chats without the switch costs nothing. */
+/** Looks after every render: PRs, runs, cards, pins and which chat is open all count. A look at chats without the switch costs nothing. */
 export function useAutoArchive(o: AutoArchiveView & Omit<AutoArchiveDeps, "view" | "again" | "now"> & { on: boolean }): void {
   const ref = useRef(o);
   ref.current = o;
@@ -142,12 +121,7 @@ export function useAutoArchive(o: AutoArchiveView & Omit<AutoArchiveDeps, "view"
     }),
   );
   useEffect(() => void archiver.look());
-  useEffect(() => {
-    const types = ["click", "change", "cancel"];
-    for (const x of types) document.addEventListener(x, onPick, true);
-    return () => types.forEach((x) => document.removeEventListener(x, onPick, true));
-  }, []);
-  // What `inUse` and `renaming` see can end without a render here.
+  // A rename can end without a render here.
   useEffect(() => {
     const id = window.setInterval(() => void archiver.look(), LOOK_MS);
     return () => window.clearInterval(id);

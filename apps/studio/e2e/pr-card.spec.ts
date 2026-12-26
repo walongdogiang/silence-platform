@@ -127,7 +127,7 @@ test("⋯ of a PR: copy link, and Detach takes it off the chat and its badge", a
   }
 });
 
-test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the turn, and leaves a chat alone that was opened again", async ({ studio }, info) => {
+test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the turn and until another chat is open, and leaves a chat alone that was opened again", async ({ studio }, info) => {
   test.setTimeout(180_000);
   await studio.send("alpha");
   await expect(studio.win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
@@ -141,6 +141,8 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
   await toggle(studio.win).click();
   await expect(toggle(studio.win)).toHaveAttribute("aria-checked", "true");
   await studio.win.screenshot({ path: info.outputPath("switch.png") });
+  // Closed in the middle of the turn, the chat would come back as interrupted.
+  await expect(studio.win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await studio.app.close();
   writeFileSync(path.join(studio.dataDir, "prs.json"), JSON.stringify({ v: 1, prs: [pr(7, id)] }));
 
@@ -164,25 +166,19 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await win.getByRole("textbox", { name: /for skills, @ for context/ }).fill("slow beta");
     await win.getByRole("button", { name: "Send", exact: true }).click();
     const stop = win.getByRole("button", { name: /^Stop/ }).first();
-    await expect(stop).toBeVisible();
+    await expect(win.getByText("Running a slow command.")).toBeVisible();
     await show(app, [pr(7, id, { state: "merged" })]);
     await expect(rows(win).first()).toContainText("Merged");
     await win.waitForTimeout(1000);
     await expect(stop).toBeVisible();
     await expect(group).toHaveCount(0);
 
-    // The chat pane is hidden, and the user types somewhere else while the blank chat that takes its place starts.
-    const pane = win.getByRole("button", { name: /^(Show|Hide) Chat Workspace/ });
+    // The turn is over, but the chat is open: it stays until the user goes to another one.
     await stop.click();
-    await pane.click();
-    await expect.poll(inCore, { timeout: 45_000 }).toBe(true);
-    const filter = win.getByPlaceholder("Filter files");
-    await filter.pressSequentially("zzz zzz zzz zzz", { delay: 200 });
-    await expect(filter).toBeFocused();
-    await expect(filter).toHaveValue("zzz zzz zzz zzz");
-    await expect(win.getByRole("textbox", { name: /for skills, @ for context/ })).toHaveCount(0);
-    await filter.fill("");
-    await pane.click();
+    await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await win.waitForTimeout(3000);
+    await expect(group).toHaveCount(0);
+    await newChatButton(win).click();
     await expect(group).toHaveText(/Archived \(1\)/);
     await expect(row).toHaveCount(0);
     const notice = win.getByRole("status").filter({ hasText: "pull requests are merged or closed" });
@@ -190,68 +186,29 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     expect(await inCore()).toBe(true);
     await win.screenshot({ path: info.outputPath("archived.png") });
 
+    // Opened again, it stays, also when the user leaves it: the old PR does not count.
     await notice.getByRole("button", { name: "Open" }).click();
     await expect(rows(win)).toHaveCount(1);
     await expect(group).toHaveCount(0);
     await expect(notice).toHaveCount(0);
     await expect.poll(inCore).toBe(false);
-    await show(app, [pr(7, id, { state: "merged", title: "read again" })]);
-    await expect(rows(win).first()).toContainText("read again");
-    await win.waitForTimeout(1500);
-    await expect(group).toHaveCount(0);
-    // Another PR counts again; a draft in the box keeps the chat until it is gone.
-    const box = win.getByRole("textbox", { name: /for skills, @ for context/ });
-    await box.fill("half a thought");
-    await show(app, [pr(7, id, { state: "merged" }), pr(8, id, { state: "closed" })]);
-    await expect(rows(win)).toHaveCount(2);
-    await win.waitForTimeout(1000);
-    await expect(group).toHaveCount(0);
-    // So does typing in the terminal (one for all chats), and a name being typed, also when it ends without a change.
-    await win.keyboard.press("Control+j");
-    const shell = win.locator(".xterm-helper-textarea");
-    await shell.focus();
-    await box.evaluate((el: HTMLTextAreaElement) => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "");
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await expect(box).toHaveValue("");
+    await newChatButton(win).click();
+    await expect(block(win)).toHaveCount(0);
     await win.waitForTimeout(3000);
-    await expect(shell).toBeFocused();
     await expect(group).toHaveCount(0);
-    await box.fill("again");
-    await win.keyboard.press("Control+j"); // the history column may be folded beside the pane
+
+    // Another PR counts again; a name being typed is not cut off, and may end without a change.
     await row.hover();
     await row.locator(".history-more").click();
     await win.getByRole("menuitem", { name: "Rename" }).click();
     const name = history.locator(".history-rename input");
     await expect(name).toBeFocused();
-    await box.evaluate((el: HTMLTextAreaElement) => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "");
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await expect(box).toHaveValue("");
-    await win.waitForTimeout(1000);
+    await show(app, [pr(7, id, { state: "merged" }), pr(8, id, { state: "closed" })]);
+    await win.waitForTimeout(3000);
     await expect(name).toBeFocused();
     await expect(group).toHaveCount(0);
     await name.press("Escape");
     await expect(group).toHaveText(/Archived \(1\)/);
-
-    // Opened again at once, before the blank chat that takes its place is ready: it keeps the front, and what is typed in it.
-    await group.click();
-    await row.locator(".history-open").click();
-    await box.fill("typed at once");
-    await win.waitForTimeout(4000);
-    await expect(box).toHaveValue("typed at once");
-    await expect(rows(win)).toHaveCount(2);
-    // The file picker of Windows is outside the page.
-    await show(app, [pr(7, id, { state: "merged" }), pr(8, id, { state: "closed" }), pr(9, id, { state: "merged" })]);
-    const [picker] = await Promise.all([win.waitForEvent("filechooser"), win.locator("input[type=file]").first().evaluate((el: HTMLInputElement) => el.click())]);
-    await box.fill("");
-    await win.waitForTimeout(3000);
-    await expect(rows(win)).toHaveCount(3);
-    await picker.setFiles([]);
-    await win.locator("input[type=file]").first().dispatchEvent("cancel");
-    await expect(history.getByRole("button", { name: /^Archived/ })).toBeVisible();
   } finally {
     await app.close().catch(() => {});
   }

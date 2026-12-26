@@ -169,13 +169,14 @@ describe("turnFiles: what came with an older commit is marked `pulled`", { timeo
 type Overview = { environment: ChatEnvironment | null; outputs: { files: ChatOutput[] }; connectors: Connector[] };
 
 describe("session.overview", { timeout: 120_000 }, () => {
-  function run(o: { connectors?: () => Promise<Connector[]>; stopBackground?: (id: string) => Promise<void>; slowEnd?: number; git?: boolean } = {}) {
+  function run(o: { connectors?: () => Promise<Connector[]>; stopBackground?: (id: string) => Promise<void>; interrupt?: () => Promise<void>; slowEnd?: number; git?: boolean } = {}) {
     let hooks!: BackendHooks;
+    let closed = 0;
     const backend: Backend = {
       info: { id: "claude", version: "0", capabilities: { decide: "callback" } as never },
       start: async (_o, h) => {
         hooks = h;
-        return { send: async () => {}, interrupt: async () => {}, close: async () => {}, ...(o.connectors ? { connectors: o.connectors } : {}), ...(o.stopBackground ? { stopBackground: o.stopBackground } : {}) };
+        return { send: async () => {}, interrupt: o.interrupt ?? (async () => {}), close: async () => void closed++, ...(o.connectors ? { connectors: o.connectors } : {}), ...(o.stopBackground ? { stopBackground: o.stopBackground } : {}) };
       },
     };
     const dataDir = tmp("ov-data-");
@@ -207,7 +208,7 @@ describe("session.overview", { timeout: 120_000 }, () => {
     };
     const overview = (session_id: string) => client.call<Overview>("session.overview", { session_id });
     const create = async (workspace: string, more: object = {}) => (await client.call<{ session_id: string }>("session.create", { workspace, permission: "auto", worktree: "off", ...more })).session_id;
-    return { client, emit: (e: BackendEvent) => hooks.emit(e), connect, call, end, overview, create, dataDir, core };
+    return { client, emit: (e: BackendEvent) => hooks.emit(e), connect, call, end, overview, create, dataDir, core, closed: () => closed };
   }
 
   it("git: what a command made is there right after `done`, though it is written down later", async () => {
@@ -308,6 +309,113 @@ describe("session.overview", { timeout: 120_000 }, () => {
 
     await t.client.call("session.close", { session_id: id });
     expect(await background()).toBeUndefined();
+  });
+
+  it("session.halt (T-351.5): the turn ends, then what it left in the background; answers only when nothing runs", async () => {
+    const seen: string[] = [];
+    const task = (x: string) => ({ id: x, kind: "command" as const, title: x, since: 1 });
+    const t = run({
+      interrupt: async () => {
+        seen.push("interrupt");
+        setTimeout(() => (seen.push("over"), t.emit({ type: "turn.end", stop: "interrupted", durationMs: 1 })), 150);
+      },
+      stopBackground: async (id) => {
+        seen.push(`stop ${id}`);
+        t.emit({ type: "background", running: [], ended: "stopped" });
+      },
+    });
+    const id = await t.create(tmp("ov-halt-"));
+    const halt = (session_id = id) => t.client.call("session.halt", { session_id });
+    expect(await halt("nope")).toEqual({ ok: true });
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    t.emit({ type: "background", running: [task("server")] });
+    // A page that reloaded is told of it.
+    expect(await t.client.call("session.pending")).toMatchObject({ background: [{ session_id: id, background: { running: [{ id: "server" }] } }] });
+    expect(await halt()).toEqual({ ok: true });
+    expect(seen).toEqual(["interrupt", "over", "stop server"]);
+    expect(t.core.sessions.states().chats[0]).toMatchObject({ state: "idle", ended: { outcome: "stopped" } });
+    expect(t.closed()).toBe(0);
+    await expect(t.connect("remote").call("session.halt", { session_id: id })).rejects.toThrow();
+  });
+
+  it("session.halt: a CLI that does not end its turn is closed; a command that goes on is told", async () => {
+    const t = run({ interrupt: () => new Promise(() => {}), stopBackground: async () => Promise.reject(new Error("no")) });
+    (t.core.sessions as unknown as { o: { haltMs: number } }).o.haltMs = 200;
+    const id = await t.create(tmp("ov-halt2-"));
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    t.emit({ type: "background", running: [{ id: "a", kind: "command", title: "a", since: 1 }] });
+    expect(await t.client.call("session.halt", { session_id: id })).toEqual({ ok: false, closed: true });
+    expect(t.closed()).toBe(1);
+    expect(t.core.sessions.states().chats).toEqual([]);
+  });
+
+  it("session.halt ends the checks after a turn, with what they started, and starts no more", async () => {
+    const t = run({ git: true });
+    const root = repo();
+    writeFileSync(path.join(root, "slow.js"), 'const fs = require("fs"); fs.writeFileSync("started.log", ""); setTimeout(() => fs.writeFileSync("late.log", ""), 3000);');
+    commit(root, "kept.txt");
+    const home = (t.core.sessions as unknown as { o: { home: string } }).o.home;
+    const project = path.join(home, "projects", path.basename(root));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(path.join(project, "verify.yaml"), "rules:\n  - when: ['*.ts']\n    run: node slow.js\n  - when: ['*.ts']\n    run: node -e \"require('fs').writeFileSync('second.log','')\"\n");
+    const id = await t.create(root);
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    await t.call({ args: { path: path.join(root, "a.ts"), content: "x" } }); // waits for the start snapshot
+    put(root, "a.ts");
+    const done = t.end();
+    await expect.poll(() => existsSync(path.join(root, "started.log")), { timeout: 20_000 }).toBe(true);
+    expect(await t.client.call("session.halt", { session_id: id })).toEqual({ ok: true });
+    await done;
+    await new Promise((r) => setTimeout(r, 3200));
+    expect(existsSync(path.join(root, "late.log"))).toBe(false);
+    expect(existsSync(path.join(root, "second.log"))).toBe(false);
+  }, 40_000);
+
+  it("session.halt before the checks of a turn have started: they do not start", async () => {
+    const t = run({ git: true, slowEnd: 1 });
+    const root = repo();
+    const home = (t.core.sessions as unknown as { o: { home: string } }).o.home;
+    const project = path.join(home, "projects", path.basename(root));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(path.join(project, "verify.yaml"), "rules:\n  - when: ['*.ts']\n    run: node -e \"require('fs').writeFileSync('ran.log','')\"\n");
+    const id = await t.create(root);
+    await t.client.call("session.prompt", { session_id: id, text: "go" });
+    await t.call({ args: { path: path.join(root, "a.ts"), content: "x" } });
+    put(root, "a.ts");
+    // The changed files are being read when the stop comes.
+    const inner = t.core.sessions as unknown as { changedFiles: (s: unknown) => Promise<string[]> };
+    const changed = inner.changedFiles.bind(inner);
+    let reached = () => {};
+    const reading = new Promise<void>((r) => (reached = r));
+    inner.changedFiles = async (s) => {
+      reached();
+      await new Promise((r) => setTimeout(r, 500));
+      return changed(s);
+    };
+    const done = t.end();
+    await reading;
+    expect(await t.client.call("session.halt", { session_id: id })).toEqual({ ok: true });
+    await done;
+    expect(existsSync(path.join(root, "ran.log"))).toBe(false);
+  }, 30_000);
+
+  it("session.halt leaves a turn alone that was started while it waited, and says that something runs", async () => {
+    let free = () => {};
+    const t = run({ stopBackground: () => new Promise((r) => (free = r)) });
+    const id = await t.create(tmp("ov-halt3-"));
+    t.emit({ type: "background", running: [{ id: "a", kind: "command", title: "a", since: 1 }] });
+    const halted = t.client.call("session.halt", { session_id: id });
+    await new Promise((r) => setTimeout(r, 100));
+    await t.client.call("session.prompt", { session_id: id, text: "one more thing" });
+    t.emit({ type: "background", running: [], ended: "stopped" });
+    free();
+    expect(await halted).toEqual({ ok: false });
+    expect(t.closed()).toBe(0);
+    const archive = () => t.client.call("session.archive", { session_id: id, archived: true, if_stopped: true });
+    expect(await archive()).toMatchObject({ busy: true });
+    await t.end();
+    // A plan or a cut off turn would not matter here; nothing runs.
+    await expect.poll(archive).not.toHaveProperty("busy");
   });
 
   it("an unknown chat has nothing, and a remote client is refused", async () => {
