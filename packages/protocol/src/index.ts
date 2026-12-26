@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.52";
+export const PROTOCOL_VERSION = "0.1.53";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
