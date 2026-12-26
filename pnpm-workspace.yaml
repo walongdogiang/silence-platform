@@ -11,3 +11,7 @@ allowBuilds:
   electron: true
   esbuild: true
   node-pty: true
+
+# Every worktree links to one shared copy of the packages: installing in a new worktree takes seconds, not minutes.
+# CI has no copy to reuse and sets PNPM_CONFIG_VIRTUAL_STORE_TYPE=project (.github/workflows/ci.yml).
+virtualStoreType: global

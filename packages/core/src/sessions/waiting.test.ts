@@ -70,16 +70,26 @@ function run(o: { dataDir?: string; max?: number; send?: (text: string) => Promi
   };
   let n = 100;
   const say = (session_id: string, text: string, more: Record<string, unknown> = {}) => phone.call<{ ok: true; turn: number; waiting?: true }>("session.prompt", { session_id, text, request_id: uuid(n++), ...more });
-  const end = async (id: string, stop = "completed") => {
+  const chats = () => (core.sessions as unknown as { sessions: Map<string, { running?: boolean; starting?: boolean; draining?: boolean }> }).sessions;
+  const turnsOver = (id: string) => studio.events.filter((e) => e.session_id === id && e.event.type === "done").length;
+  /** Ends the turn, and waits until the core says so. What goes out next may still be on its way. */
+  const endOnly = async (id: string, stop = "completed") => {
+    const [ran, before] = [chats().get(id)?.running, turnsOver(id)];
     ctl.get(ws.get(id)!)!.hooks.emit({ type: "turn.end", stop, durationMs: 1 } as never);
+    if (ran) await vi.waitFor(() => expect(turnsOver(id)).toBeGreaterThan(before), { timeout: 10_000, interval: 5 });
+  };
+  /** Also waits until no message is on its way to an AI, however slow the machine is; the pause is for what must not happen. */
+  const end = async (id: string, stop?: string) => {
+    await endOnly(id, stop);
     await wait(80);
+    await vi.waitFor(() => expect([...chats().values()].some((s) => s.starting || s.draining)).toBe(false), { timeout: 10_000, interval: 5 });
   };
   const line = async (session_id: string) => (await phone.call<{ waiting: ShownWaiting[] }>("session.history", { session_id })).waiting;
   const lines = async (id: string) => (await line(id)).map((m) => `${m.text}${m.held ? ` (${[m.held.why, m.held.code].filter(Boolean).join(" ")})` : ""}`);
   const files = (id: string) => (existsSync(path.join(dataDir, "waiting", id)) ? readdirSync(path.join(dataDir, "waiting", id)).length : 0);
   const release = async (session_id: string, text: string) => phone.call<{ ok: boolean }>("session.waiting_send", { session_id, id: (await line(session_id)).find((m) => m.text === text)!.id });
   const remove = async (session_id: string, text: string, by = phone) => by.call<{ ok: boolean }>("session.waiting_remove", { session_id, id: (await line(session_id)).find((m) => m.text === text)!.id });
-  return { core, dataDir, studio, phone, sent, pictures, ctl: (id: string) => ctl.get(ws.get(id)!)!, create, say, end, line, lines, files, release, remove, connect };
+  return { core, dataDir, studio, phone, sent, pictures, ctl: (id: string) => ctl.get(ws.get(id)!)!, create, say, end, endOnly, line, lines, files, release, remove, connect };
 }
 
 describe("messages while a turn runs", () => {
@@ -99,8 +109,6 @@ describe("messages while a turn runs", () => {
     expect(await t.lines(id)).toEqual(["three"]);
     expect(t.studio.events.filter((e) => e.event.type === "user_prompt").map((e) => e.event.text)).toEqual(["two"]);
     await t.end(id);
-    // On a busy machine "three" is still on its way after the fixed wait in `end`; its turn may only end once it is out.
-    await vi.waitFor(() => expect(t.sent).toEqual(["one", "two", "three"]), { timeout: 10_000 });
     await t.end(id);
     expect(t.sent).toEqual(["one", "two", "three"]);
     await t.core.sessions.settle();
@@ -206,7 +214,8 @@ describe("what holds them", () => {
     await t.say(id, "two");
     let go!: (v: boolean) => void;
     (t.core.sessions as unknown as { o: { phoneMayWrite: () => Promise<boolean> } }).o.phoneMayWrite = () => new Promise((r) => (go = r));
-    await t.end(id);
+    await t.endOnly(id);
+    await vi.waitFor(() => expect(go).toBeDefined());
     await t.phone.call("session.abort", { session_id: id });
     go(true);
     await wait();
@@ -281,7 +290,8 @@ describe("Studio and the slots", () => {
     let go!: (v: boolean) => void;
     const o = (t.core.sessions as unknown as { o: { phoneMayWrite: () => Promise<boolean> } }).o;
     o.phoneMayWrite = () => new Promise((r) => (go = r));
-    await t.end(id);
+    await t.endOnly(id);
+    await vi.waitFor(() => expect(go).toBeDefined());
     await t.studio.call("session.prompt", { session_id: id, text: "from Studio" });
     o.phoneMayWrite = async () => true;
     go(true);
@@ -325,8 +335,7 @@ describe("Studio and the slots", () => {
     await t.say(a, "a1");
     await t.say(b, "b1");
     await t.studio.call("session.close", { session_id: a });
-    await wait();
-    expect(t.sent).toEqual(["a1", "b1"]);
+    await vi.waitFor(() => expect(t.sent).toEqual(["a1", "b1"]), { timeout: 10_000 });
   });
 });
 
