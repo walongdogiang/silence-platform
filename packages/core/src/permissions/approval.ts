@@ -65,15 +65,22 @@ const topOf = (dir: string): string => {
   }
 };
 
-/** Why the phone may not allow a write or an edit (T-327.7), or null. */
-function editOnComputer(call: ToolCall, cwd: string, change: PhoneChange | null): ComputerOnly | null {
-  if (!change || call.raw.input.grantRoot != null) return "edit"; // `grantRoot`: Codex wants more than this file
-  const file = path.resolve(call.cwd || cwd, String(call.args.path));
+const fileOf = (call: ToolCall, cwd: string) => path.resolve(call.cwd || cwd, String(call.args.path));
+
+/** Does the file stand outside the chat's folder, or is it reached through a link or a short name of Windows? Then the name on the card is not where it writes. */
+function elsewhere(call: ToolCall, cwd: string): boolean {
+  const file = fileOf(call, cwd);
   const rel = path.relative(path.resolve(cwd), file);
   const there = path.relative(real(cwd), real(file));
-  const same = process.platform === "win32" ? rel.toLowerCase() === there.toLowerCase() : rel === there;
-  // Through a link, or a short name of Windows: the name on the card is not where it writes.
-  if (isOutside(there) || !same) return "folder";
+  return isOutside(there) || (process.platform === "win32" ? rel.toLowerCase() !== there.toLowerCase() : rel !== there);
+}
+
+/** Why the phone may not allow a write or an edit (T-327.7), or null. */
+function editOnComputer(call: ToolCall, cwd: string, change: PhoneChange | null, away: boolean): ComputerOnly | null {
+  if (!change || call.raw.input.grantRoot != null) return "edit"; // `grantRoot`: Codex wants more than this file
+  if (away) return "folder";
+  const file = fileOf(call, cwd);
+  const rel = path.relative(path.resolve(cwd), file);
   if (rel.includes(":")) return "edit"; // a second stream of the file (NTFS)
   if (runsItself(path.relative(topOf(real(cwd)), real(file)))) return "runs";
   return change.unfit ?? (unseen(rel) ? "hidden" : phoneText(rel) !== rel ? "secret" : null);
@@ -95,9 +102,10 @@ export function phoneApproval(call: ToolCall, o: { cwd: string; level: Level; co
   const rel = path.relative(real(o.cwd), real(path.resolve(o.cwd, at ?? "")));
   const outside = isOutside(rel);
   const edit = call.kind === "write" || call.kind === "edit";
+  const away = !!o.change && elsewhere(call, o.cwd);
   const computer: ComputerOnly | null =
     o.level === "hard_block" || o.countdown || o.bypass ? "blocked"
-    : edit ? editOnComputer(call, o.cwd, o.change ?? null)
+    : edit ? editOnComputer(call, o.cwd, o.change ?? null, away)
     : !shown || !shown.needs.some((k) => k in input) || unsaid(call) ? "tool"
     : outside ? "folder"
     : [...Object.values(input), rel].some(unclear) ? "text"
@@ -106,8 +114,8 @@ export function phoneApproval(call: ToolCall, o: { cwd: string; level: Level; co
   return {
     input,
     ...(rel && !outside && !edit ? { folder: rel.replaceAll("\\", "/") } : {}),
-    // What stands in a file outside the chat's folder stays here, and through a link its name says nothing of what it holds.
-    ...(o.change ? { change: { ...change, ...(patch !== undefined && computer !== "folder" ? { patch } : {}) } as PhoneApproval["change"] } : {}),
+    // What stands in a file outside the chat's folder stays here, whatever else keeps the card on the computer (T-361), and through a link its name says nothing of what it holds.
+    ...(o.change ? { change: { ...change, ...(patch !== undefined && !away ? { patch } : {}) } as PhoneApproval["change"] } : {}),
     ...(computer ? { computer } : {}),
   };
 }

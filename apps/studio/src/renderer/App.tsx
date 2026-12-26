@@ -1138,6 +1138,10 @@ export function App() {
         if (p.session_id) setWaiting((all) => ({ ...all, [p.session_id!]: ev.messages }));
         return;
       }
+      if (ev.type === "background") {
+        if (p.session_id) overview.noteBackground(p.session_id, ev.background);
+        return;
+      }
       // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
       if (ev.type === "quota") {
         setQuota((m) => applyQuota(m, ev, Date.now()));
@@ -2378,6 +2382,17 @@ export function App() {
     if (!(await window.silence.showOutput?.(sid, path).catch(() => false))) overview.read();
   }
 
+  /** Stop of a background task (T-351.3). The row goes with the core's `background` event; one that was gone already, by reading again. */
+  async function stopTask(id: string): Promise<boolean> {
+    try {
+      const { ok } = (await window.silence.rpc("session.stop_background", { session_id: sessionId, id })) as { ok: boolean };
+      if (!ok) overview.read();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** False: it could not be read (the reason is in Output). */
   async function openFile(rel: string, line?: number): Promise<boolean> {
     if (!workspace) return false;
@@ -3356,6 +3371,7 @@ export function App() {
             onRefreshPr={coreOn ? refreshPr : undefined}
             overview={overview.overview}
             onOpenOutput={(path) => void openOutput(path)}
+            onStopTask={stopTask}
             onDelete={deleteThread}
             onRename={renameThread}
             onPin={(id, pinned) => patchThread(id, { pinned })}

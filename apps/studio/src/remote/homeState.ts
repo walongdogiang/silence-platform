@@ -90,7 +90,8 @@ function jobRow(j: PhoneJobSummary, seen: Seen, now: number): Row {
   const row = { key, kind: "job" as const, id: j.id, title: j.title, at, prs: [] };
   const status = t("row.job", { status: jobStatus(j, studioT) });
   if (j.state === "running") return { ...row, dot: "run", line: status };
-  const dot: Dot = j.paused ? "wait" : !isNew(seen, key, at) ? "none" : j.state === "done" ? "new" : j.state === "stopped" ? "stopped" : "failed";
+  // Over, but it needs the user (out of time, say): it waits like the `!` of Studio, until it was looked at here (T-357).
+  const dot: Dot = j.paused ? "wait" : !isNew(seen, key, at) ? "none" : j.state === "done" ? "new" : j.state === "stopped" ? "stopped" : j.state === "needs_you" ? "wait" : "failed";
   return { ...row, dot, line: `${status} · ${ago(at, now)}`, ...(j.paused && j.reason === "question" ? { asks: true as const } : {}) };
 }
 

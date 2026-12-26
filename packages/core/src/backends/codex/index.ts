@@ -10,6 +10,7 @@ import { cannotRead, CliNotFoundError } from "../types.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agentsMd } from "./agentsMd.js";
 import { toCodexHistory } from "./history.js";
+import { BackgroundTasks } from "../shared/background.js";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
 import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, mcpToolName, planCall, type CodexFileChange } from "./toolMap.js";
 
@@ -245,6 +246,11 @@ class CodexSession implements SessionHandle {
   private readonly reservedMcp = new Set<string>();
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
+  /** Commands of this thread that did not end yet, by item id; `since` = when it was let run. */
+  private readonly commands = new Map<string, { command: string; since: number }>();
+  /** Of them, those somebody ends: they come back as failed. */
+  private readonly stopping = new Set<string>();
+  private readonly background = new BackgroundTasks((e) => this.emit(e));
   /** MCP servers Codex said it starts for this thread. */
   private readonly servers = new Map<string, Connector["status"]>();
   /** Commands and file changes sent to `decide`, until the item completes. */
@@ -418,6 +424,8 @@ class CodexSession implements SessionHandle {
         // Text for a program that runs already: whatever the command line says, it is not what would be run.
         if (p.kind === "writeStdin") return { decision: "decline" };
         const d = await this.decide(call);
+        const c = this.commands.get(str(p.itemId));
+        if (c) c.since = Date.now();
         if (this.away && d.action === "deny" && !d.interrupt) await this.tellWhy(d.reason, AWAY_REFUSED);
         return { decision: d.action === "deny" ? (d.interrupt ? "cancel" : "decline") : "accept" };
       }
@@ -526,6 +534,8 @@ class CodexSession implements SessionHandle {
         // What a search is about comes only with its end: it is shown then.
         const s = item.type === "webSearch" ? null : itemStart(item);
         if (s) this.emit({ type: "tool.start", ...s });
+        // Not of an agent that Codex started: the list of this thread does not have those.
+        if (s && item.type === "commandExecution" && !this.away && (!p.threadId || p.threadId === this.threadId)) this.commands.set(s.callId, { command: str(s.args.command), since: Date.now() });
         return;
       }
       case "item/completed": {
@@ -543,6 +553,7 @@ class CodexSession implements SessionHandle {
         const e = itemEnd(item);
         const reserved = this.reservedMcp.delete(str(item.id));
         if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
+        if (e && this.commands.delete(e.callId)) this.background.end(e.callId, this.stopping.delete(e.callId) ? "stopped" : e.ok ? "finished" : "failed");
         // Safety net (T-204): an MCP call the core never decided still ran.
         // The same for commands and file changes (T-321). Outside Windows, Codex runs a command it knows to be safe without asking.
         const asks = item.type === "fileChange" || (item.type === "commandExecution" && (this.away || process.platform === "win32"));
@@ -552,6 +563,7 @@ class CodexSession implements SessionHandle {
       }
       case "item/commandExecution/terminalInteraction":
         // Ctrl-C only ends the command.
+        if (str(p.stdin).includes("\u0003") && this.commands.has(str(p.itemId))) this.stopping.add(str(p.itemId));
         if (str(p.stdin).replaceAll("\u0003", "")) this.stopUndecided("input for a running command");
         return;
       case "thread/tokenUsage/updated": {
@@ -562,6 +574,7 @@ class CodexSession implements SessionHandle {
         if (u && this.running && typeof p.turnId === "string" && p.turnId !== this.turnId) this.usageAtTurnStart = u;
         // `last` = the last model call, so what the thread holds; `total` counts the history again on every call.
         const { last, modelContextWindow: window } = usage ?? {};
+        void this.findBackground();
         if (last?.totalTokens && window) this.emit({ type: "context", used: last.totalTokens, window, ...(last.inputTokens ? { input: last.inputTokens } : {}), model: this.model });
         return;
       }
@@ -590,10 +603,45 @@ class CodexSession implements SessionHandle {
       }
       case "turn/completed":
         this.onTurnCompleted((p.turn ?? {}) as Record<string, unknown>);
+        void this.findBackground();
         return;
       default:
         return; // other notifications (realtime, hooks, fs…) are not used
     }
+  }
+
+  /** Codex's own list of commands that run. It also has those Codex waits for. */
+  private async terminals(): Promise<Array<{ itemId?: unknown; processId?: unknown }>> {
+    const out: Array<{ itemId?: unknown; processId?: unknown }> = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const res = await this.rpc.request<{ data?: typeof out; nextCursor?: string | null }>("thread/backgroundTerminals/list", { threadId: this.threadId, ...(cursor ? { cursor } : {}) });
+      out.push(...(res?.data ?? []));
+      cursor = str(res?.nextCursor) || undefined;
+      if (!cursor) break;
+    }
+    return out;
+  }
+
+  /**
+   * Called where Codex has the answers of all calls the model made together (token usage: measured with 0.178, it comes only
+   * then) and at the end of a turn: a command that has not ended by then runs in the background (T-351.3), if Codex still
+   * has it. An older Codex without that list: nothing is told, as it could not be ended either.
+   */
+  private async findBackground(): Promise<void> {
+    const open = [...this.commands.keys()];
+    if (!open.length || this.closed) return;
+    let alive: Set<unknown>;
+    try {
+      alive = new Set((await this.terminals()).map((t) => t.itemId));
+    } catch {
+      return;
+    }
+    if (this.closed) return;
+    this.background.set(open.flatMap((id) => {
+      const c = this.commands.get(id); // may have ended meanwhile
+      return c && alive.has(id) ? [{ id, kind: "command" as const, title: c.command, command: c.command, since: c.since }] : [];
+    }));
   }
 
   /** A web search that Codex did (T-334): shown, and the chat is tainted by it. Where it may not search (any more), the turn stops as well. */
@@ -663,6 +711,7 @@ class CodexSession implements SessionHandle {
     if (this.closed) return;
     this.closed = true;
     this.processExited = true;
+    this.background.clear();
     if (this.running) {
       this.emit({ type: "error", code: "backend_crashed", message: `codex app-server ${reason}`, retryable: true });
       this.endTurn("error");
@@ -677,6 +726,21 @@ class CodexSession implements SessionHandle {
 
   async connectors(): Promise<Connector[]> {
     return [...this.servers].map(([name, status]) => ({ name, status }));
+  }
+
+  async stopBackground(id: string): Promise<void> {
+    const processId = (await this.terminals()).find((t) => t.itemId === id)?.processId;
+    if (processId === undefined) return this.findBackground();
+    this.stopping.add(id);
+    try {
+      const res = await this.rpc.request<{ terminated?: boolean }>("thread/backgroundTerminals/terminate", { threadId: this.threadId, processId });
+      if (res?.terminated === true) return;
+    } catch (e) {
+      this.stopping.delete(id);
+      throw e;
+    }
+    this.stopping.delete(id);
+    await this.findBackground();
   }
 
   async send(msg: UserMessage): Promise<void> {
@@ -770,6 +834,7 @@ class CodexSession implements SessionHandle {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.background.clear();
     this.rpc.close();
   }
 }

@@ -111,3 +111,146 @@ test("T-190 ownership: chủ là phiên gọi hoặc phiên gọi đang claim wo
   assert.match(ownership(claimed, key, "X").heldBy, /việc T-1/);
   assert.deepEqual(ownership({ claims: {}, worktrees: {} }, key, "S"), { heldBy: null, mine: false });
 });
+
+// T-363: dọn trên repo git tạm có worktree thật. Sổ nằm trong .git của repo tạm nên sổ thật không bị đụng.
+import { describe as group, after } from "node:test";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readdirSync, realpathSync, renameSync, symlinkSync, utimesSync } from "node:fs";
+import { cleanWorktrees } from "./worktree-clean.mjs";
+
+const made = [];
+after(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+const HOUR = 3_600_000;
+const ago = (h) => new Date(Date.now() - h * HOUR);
+
+/** Repo tạm + một worktree nhánh fix/w1 (không có commit riêng) của chat "old", im `idle` giờ; HEAD đổi lần cuối `head` giờ trước. */
+function repo({ idle = 5, head = 6, inside = false, owner = {} } = {}) {
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "wt-clean-")));
+  made.push(root);
+  const dir = path.join(root, "r");
+  const g = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  mkdirSync(path.join(dir, "docs"), { recursive: true });
+  for (const f of ["AGENTS.md", "docs/a.md", "zz.md"]) writeFileSync(path.join(dir, f), "x\n");
+  writeFileSync(path.join(dir, ".gitignore"), "node_modules\n.claude\n");
+  g("init", "-q", "-b", "main");
+  g("add", "AGENTS.md", "docs/a.md", "zz.md", ".gitignore");
+  g("commit", "-qm", "x");
+  g("update-ref", "refs/remotes/origin/main", "HEAD");
+  const wt = inside ? path.join(dir, ".claude", "worktrees", "w1") : path.join(root, "r-worktrees", "w1");
+  g("worktree", "add", "-q", "-b", "fix/w1", wt);
+  const headFile = path.join(dir, ".git", "worktrees", "w1", "HEAD");
+  utimesSync(headFile, ago(head), ago(head));
+  const p = wt.replaceAll("\\", "/");
+  const book = { claims: {}, sessions: {}, moved: {}, master: null, worktrees: { [p.toLowerCase()]: { path: p, session: "old", chat: "old", branch: "fix/w1", lastSeen: ago(idle).toISOString(), ...owner } } };
+  const file = path.join(dir, ".git", "todo-claims.json");
+  writeFileSync(file, JSON.stringify(book));
+  const branches = () => g("branch", "--format=%(refname:short)").trim().split(/\r?\n/);
+  return { root, dir, wt, home: path.dirname(wt), g, headFile, branches, clean: (o = {}) => cleanWorktrees({ cwd: dir, ...o }) };
+}
+const files = (wt) => ["AGENTS.md", "docs/a.md", "zz.md", ".git"].filter((f) => existsSync(path.join(wt, f)));
+
+group("T-363: worktree được app cấp lại cho chat khác", () => {
+  test("HEAD đổi sau lần cuối chủ trong sổ hoạt động → giữ", () => {
+    const r = repo({ idle: 5, head: 0 });
+    const [res] = r.clean();
+    assert.equal(res.action, "keep");
+    assert.match(res.why, /chat khác/);
+    assert.equal(files(r.wt).length, 4);
+  });
+
+  test("nhánh khác nhánh chủ cũ đã ghi → giữ, dù chủ cũ còn hoạt động ở nơi khác sau đó", () => {
+    const r = repo({ idle: 5, head: 6, owner: { branch: "feat/cu" } });
+    assert.equal(r.clean()[0].action, "keep");
+    assert.equal(files(r.wt).length, 4);
+  });
+
+  test("chủ im, không ai mở lại → vẫn dọn cả thư mục lẫn nhánh; liên kết node_modules không kéo theo dữ liệu thật", () => {
+    const r = repo();
+    const store = path.join(r.root, "store");
+    mkdirSync(store);
+    writeFileSync(path.join(store, "k"), "1");
+    mkdirSync(path.join(r.wt, "node_modules"));
+    symlinkSync(store, path.join(r.wt, "node_modules", "x"), "junction");
+    const [res] = r.clean();
+    assert.equal(res.done, true);
+    assert.deepEqual(readdirSync(r.home), []);
+    assert.deepEqual(r.branches(), ["main"]);
+    assert.ok(existsSync(path.join(store, "k")));
+  });
+
+  test("phiên gọi là chủ thì giờ đổi HEAD không giữ lại worktree đã merge của chính nó", () => {
+    assert.equal(act({ mergedHeads: ["aaa"], reused: true, mine: true }), "remove");
+    assert.equal(act({ mergedHeads: ["aaa"], reused: true }), "keep");
+  });
+});
+
+group("T-363: xoá không được dừng nửa chừng trong im lặng", () => {
+  test("đường dẫn quá dài trong node_modules (git worktree remove hỏng nửa chừng trên Windows) → dọn sạch", () => {
+    const r = repo();
+    const deep = path.join(r.wt, "node_modules", "a".repeat(120), "b".repeat(120));
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(path.join(deep, "f.js"), "1");
+    const [res] = r.clean();
+    assert.equal(res.done, true, res.why);
+    assert.deepEqual(readdirSync(r.home), []);
+  });
+
+  test("một chương trình đang mở file trong thư mục → giữ, còn nguyên mọi file", { skip: process.platform !== "win32" && "chỉ Windows khoá file đang mở" }, async () => {
+    const r = repo();
+    const cmd = `$f=[IO.File]::Open('${path.join(r.wt, "docs", "a.md")}','Open','Read','Read'); 'ready'; [Console]::In.ReadLine() | Out-Null; $f.Close()`;
+    const p = spawn("powershell", ["-NoProfile", "-Command", cmd], { stdio: ["pipe", "pipe", "ignore"] });
+    try {
+      await new Promise((ok) => p.stdout.once("data", ok));
+      const [res] = r.clean();
+      assert.equal(res.action, "keep");
+      assert.match(res.why, /chưa xoá gì/);
+      assert.equal(files(r.wt).length, 4);
+      assert.deepEqual(r.branches(), ["fix/w1", "main"]);
+    } finally {
+      const closed = new Promise((ok) => p.once("close", ok));
+      p.stdin.end("\n");
+      await closed;
+    }
+    assert.equal(r.clean()[0].done, true, "hết bị giữ thì lần sau dọn được");
+  });
+
+  test("xoá dở (vd bị ngắt) → báo rõ còn sót ở đâu; lần chạy sau xoá nốt", () => {
+    const r = repo();
+    const [res] = r.clean({
+      rm: () => {
+        throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      },
+    });
+    assert.equal(res.done, true);
+    assert.equal(existsSync(r.wt), false);
+    const [line] = describe([res]);
+    assert.match(line, /chưa xoá hết/);
+    assert.match(line, /w1\.removing-/);
+    // Tiến trình này còn sống nên phần sót của nó chưa bị đụng; đổi sang pid đã chết như khi script đã thoát.
+    const dead = execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }).trim();
+    assert.equal(r.clean().length, 0);
+    renameSync(res.left, path.join(r.home, `w1.removing-${dead}`));
+    assert.equal(r.clean()[0].done, true);
+    assert.deepEqual(readdirSync(r.home), []);
+  });
+
+  test("worktree bị khoá bằng git worktree lock → trả thư mục về chỗ cũ, còn nguyên", () => {
+    const r = repo();
+    r.g("worktree", "lock", r.wt);
+    assert.equal(r.clean()[0].action, "keep");
+    assert.equal(files(r.wt).length, 4);
+    assert.deepEqual(readdirSync(r.home), ["w1"]);
+  });
+
+  test("worktree nằm trong thư mục chính đã mất .git → không đọc nhầm trạng thái của thư mục chính, giữ và nói là hỏng", () => {
+    const r = repo({ inside: true });
+    rmSync(path.join(r.wt, ".git"));
+    writeFileSync(path.join(r.wt, "viec-do.md"), "chưa lưu");
+    const [res] = r.clean();
+    assert.equal(res.action, "keep");
+    assert.match(res.why, /mất file \.git/);
+    assert.ok(existsSync(path.join(r.wt, "viec-do.md")));
+  });
+});

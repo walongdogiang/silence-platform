@@ -416,6 +416,8 @@ export function ChatHistoryPanel(props: {
   overview?: SessionOverview;
   /** A file of Outputs was clicked. */
   onOpenOutput?: (path: string) => void;
+  /** Stop of a background task (T-351.3); false: it could not be stopped. */
+  onStopTask?: (id: string) => Promise<boolean>;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -704,6 +706,7 @@ export function ChatHistoryPanel(props: {
           onDetach: props.onDetachPr && ((url) => props.onDetachPr!(props.activeId, url)),
         }}
         onOpenOutput={(path) => props.onOpenOutput?.(path)}
+        onStopTask={async (id) => (await props.onStopTask?.(id)) ?? false}
       />
       <button
         type="button"

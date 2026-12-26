@@ -842,3 +842,111 @@ describe("how a turn ended (T-280.5)", () => {
     expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 });
+
+describe("background commands (T-351.3)", () => {
+  const item = (id: string, over: object = {}) => ({ threadId: "th1", turnId: "tu1", item: { type: "commandExecution", id, command: `node ${id}.js`, status: "inProgress", ...over } });
+  const usage = (srv: FakeServer) => srv.notify("thread/tokenUsage/updated", { threadId: "th1", turnId: "tu1", tokenUsage: { total: { inputTokens: 1, cachedInputTokens: 0, outputTokens: 1 }, last: {} } });
+  const told = (events: BackendEvent[]) => events.filter((e) => e.type === "background");
+  /** A chat whose commands `alive` Codex still has. */
+  async function chat(alive: string[], away?: true) {
+    const srv = new FakeServer();
+    srv.handlers.set("thread/backgroundTerminals/list", (p) => (p.cursor ? { data: alive.slice(1).map((id) => ({ itemId: id, processId: `p-${id}` })), nextCursor: null } : { data: alive.slice(0, 1).map((id) => ({ itemId: id, processId: `p-${id}` })), nextCursor: alive.length > 1 ? "2" : null }));
+    const t = await open({ mode: "agent" }, undefined, srv, away);
+    await t.h.send({ text: "go" });
+    return t;
+  }
+  const start = async (srv: FakeServer, id: string) => {
+    srv.notify("item/started", item(id));
+    await srv.request("item/commandExecution/requestApproval", { itemId: id, threadId: "th1", turnId: "tu1", command: `node ${id}.js` });
+  };
+
+  it("a command that outlives the calls it was made with runs in the background; one that Codex waits for does not", async () => {
+    const alive = ["dev", "tests"];
+    const { srv, events, h } = await chat(alive);
+    await start(srv, "dev");
+    await start(srv, "tests");
+    await start(srv, "quick");
+    await tick();
+    expect(told(events)).toEqual([]); // Codex lists them already, but still waits
+    srv.notify("item/completed", item("quick", { status: "completed", exitCode: 0 }));
+    usage(srv);
+    await tick();
+    const dev = { id: "dev", kind: "command", title: "node dev.js", command: "node dev.js", since: expect.any(Number) };
+    const tests = { ...dev, id: "tests", title: "node tests.js", command: "node tests.js" };
+    expect(told(events)).toEqual([{ type: "background", running: [dev, tests] }]);
+
+    // Between turns too: Codex tells the end of a command when it comes.
+    srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "completed" } });
+    alive.pop();
+    srv.notify("item/completed", item("tests", { status: "failed", exitCode: 1 }));
+    await tick();
+    expect(told(events).slice(1)).toEqual([{ type: "background", running: [dev], ended: "failed" }]);
+
+    srv.handlers.set("thread/backgroundTerminals/terminate", (p) => {
+      alive.pop();
+      srv.notify("item/completed", item("dev", { status: "failed", exitCode: -1 }));
+      return { terminated: p.processId === "p-dev" && p.threadId === "th1" };
+    });
+    await h.stopBackground!("dev");
+    await tick();
+    expect(told(events).slice(2)).toEqual([{ type: "background", running: [], ended: "stopped" }]);
+    await h.stopBackground!("dev"); // gone already
+    expect(srv.sent("thread/backgroundTerminals/terminate")).toHaveLength(1);
+  });
+
+  it("one that Codex has no more is not running, though its end was not told; nor after Codex went away", async () => {
+    const alive = ["dev"];
+    const { srv, events, h } = await chat(alive);
+    await start(srv, "dev");
+    usage(srv);
+    await tick();
+    alive.pop();
+    srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "interrupted" } });
+    await tick();
+    expect(told(events)[1]).toEqual({ type: "background", running: [] });
+    // Its end comes late: it still counts.
+    srv.notify("item/completed", item("dev", { status: "completed", exitCode: 0 }));
+    await tick();
+    expect(told(events)[2]).toEqual({ type: "background", running: [], ended: "finished" });
+
+    for (const how of ["close", "exit"] as const) {
+      const c = await chat(["dev"]);
+      await start(c.srv, "dev");
+      usage(c.srv);
+      await tick();
+      expect(told(c.events)).toHaveLength(1);
+      if (how === "close") await c.h.close();
+      else c.srv.exit(1);
+      expect(told(c.events)[1], how).toEqual({ type: "background", running: [] });
+    }
+    await h.close();
+  });
+
+  it("a Codex without the list, an away job, and the command of an agent of Codex's own: nothing is told", async () => {
+    const old = await chat([]);
+    old.srv.handlers.set("thread/backgroundTerminals/list", () => {
+      throw new Error("unknown variant");
+    });
+    await start(old.srv, "dev");
+    const job = await chat(["dev"], true);
+    await start(job.srv, "dev");
+    const child = await chat(["dev"]);
+    child.srv.notify("item/started", { ...item("dev"), threadId: "th-agent" });
+    for (const t of [old, job, child]) {
+      usage(t.srv);
+      await tick();
+      expect(told(t.events)).toEqual([]);
+    }
+  });
+
+  it("ended by the AI with Ctrl-C: stopped, not failed", async () => {
+    const { srv, events } = await chat(["dev"]);
+    await start(srv, "dev");
+    usage(srv);
+    await tick();
+    srv.notify("item/commandExecution/terminalInteraction", { threadId: "th1", turnId: "tu1", itemId: "dev", processId: "p-dev", stdin: "\u0003" });
+    srv.notify("item/completed", item("dev", { status: "failed", exitCode: 1 }));
+    await tick();
+    expect(told(events)[1]).toMatchObject({ running: [], ended: "stopped" });
+  });
+});

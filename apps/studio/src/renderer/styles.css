@@ -2777,6 +2777,10 @@ button.ctx-row:hover { color: var(--text-primary); }
 .overview-dim { flex: 0 1000 auto; margin-left: auto; font-size: var(--font-size-xs); color: var(--text-muted); }
 .overview-dim.keep { flex: none; }
 .overview-tag { flex: none; margin-left: auto; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 9999px; font-size: var(--font-size-xs); color: var(--text-muted); }
+.overview-ended { color: var(--text-muted); }
+.overview-stop { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
+.overview-stop:hover { background: var(--surface-hover); color: var(--text-primary); }
+.overview-stop[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .overview-file { border: 0; border-radius: var(--radius-sm); background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
 .overview-file .overview-name { color: var(--text-primary); }
 .overview-file:hover { background: var(--surface-hover); }

@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import type { Backend, BackendHooks, Connector, ToolCall } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendHooks, Connector, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import { ChatLog, type ChatBody, type ChatRecord } from "../store/chatLog.js";
@@ -169,13 +169,13 @@ describe("turnFiles: what came with an older commit is marked `pulled`", { timeo
 type Overview = { environment: ChatEnvironment | null; outputs: { files: ChatOutput[] }; connectors: Connector[] };
 
 describe("session.overview", { timeout: 120_000 }, () => {
-  function run(o: { connectors?: () => Promise<Connector[]>; slowEnd?: number; git?: boolean } = {}) {
+  function run(o: { connectors?: () => Promise<Connector[]>; stopBackground?: (id: string) => Promise<void>; slowEnd?: number; git?: boolean } = {}) {
     let hooks!: BackendHooks;
     const backend: Backend = {
       info: { id: "claude", version: "0", capabilities: { decide: "callback" } as never },
       start: async (_o, h) => {
         hooks = h;
-        return { send: async () => {}, interrupt: async () => {}, close: async () => {}, ...(o.connectors ? { connectors: o.connectors } : {}) };
+        return { send: async () => {}, interrupt: async () => {}, close: async () => {}, ...(o.connectors ? { connectors: o.connectors } : {}), ...(o.stopBackground ? { stopBackground: o.stopBackground } : {}) };
       },
     };
     const dataDir = tmp("ov-data-");
@@ -207,7 +207,7 @@ describe("session.overview", { timeout: 120_000 }, () => {
     };
     const overview = (session_id: string) => client.call<Overview>("session.overview", { session_id });
     const create = async (workspace: string, more: object = {}) => (await client.call<{ session_id: string }>("session.create", { workspace, permission: "auto", worktree: "off", ...more })).session_id;
-    return { client, connect, call, end, overview, create, dataDir, core };
+    return { client, emit: (e: BackendEvent) => hooks.emit(e), connect, call, end, overview, create, dataDir, core };
   }
 
   it("git: what a command made is there right after `done`, though it is written down later", async () => {
@@ -265,6 +265,45 @@ describe("session.overview", { timeout: 120_000 }, () => {
       const id = await t.create(root);
       expect(await t.overview(id)).toEqual({ environment: { folder: root, name: path.basename(root) }, outputs: { files: [] }, connectors: expected });
     }
+  });
+
+  it("background tasks (T-351.3): what runs, what became of the others, and Stop; none after the chat was closed", async () => {
+    const stopped: string[] = [];
+    let fail = false;
+    const t = run({
+      stopBackground: async (id) => {
+        if (fail) throw new Error("no");
+        stopped.push(id);
+      },
+    });
+    const seen: unknown[] = [];
+    t.client.onNotification((_m, p) => {
+      const e = (p as { event?: { type?: string; background?: unknown } }).event;
+      if (e?.type === "background") seen.push(e.background);
+    });
+    const id = await t.create(tmp("ov-nogit-"));
+    const background = async () => ((await t.overview(id)) as { background?: unknown }).background;
+    expect(await background()).toBeUndefined();
+    const task = (x: string) => ({ id: x, kind: "command" as const, title: x, since: 1 });
+    const none = { running: [], finished: 0, failed: 0, stopped: 0 };
+    t.emit({ type: "background", running: [task("a"), task("b")] });
+    t.emit({ type: "background", running: [task("a")], ended: "failed" });
+    expect(await background()).toEqual({ ...none, running: [task("a")], failed: 1 });
+    expect(seen).toEqual([{ ...none, running: [task("a"), task("b")] }, { ...none, running: [task("a")], failed: 1 }]);
+
+    const stop = (task_id: string, session_id = id) => t.client.call("session.stop_background", { session_id, id: task_id });
+    expect(await stop("b")).toEqual({ ok: false });
+    expect(await stop("a", "nope")).toEqual({ ok: false });
+    expect(await stop("a")).toEqual({ ok: true });
+    expect(stopped).toEqual(["a"]);
+    fail = true;
+    await expect(stop("a")).rejects.toThrow(/did not stop/);
+    await expect(t.connect("remote").call("session.stop_background", { session_id: id, id: "a" })).rejects.toThrow();
+    t.emit({ type: "background", running: [], ended: "stopped" });
+    expect(await background()).toEqual({ ...none, failed: 1, stopped: 1 });
+
+    await t.client.call("session.close", { session_id: id });
+    expect(await background()).toBeUndefined();
   });
 
   it("an unknown chat has nothing, and a remote client is refused", async () => {

@@ -31,7 +31,7 @@ Mọi chỉ báo đều **do renderer dựng từ event của lõi**. Model khô
 | Context | `Context 8%`, auto-compact | Vòng % | "% context left" | `UsageRing` (đã có) + báo compact (S2) |
 | Changes | `+N −M`, Create PR | Review changes, Keep/Undo all | PR | Tổng `+N −M` (S2); PR sau v1 |
 | Environment | Máy, folder, nhánh | Workspace, nhánh | | Workspace + nhánh (S2) |
-| Background | Lệnh nền, ■, "N finished" | Background Agents | | S4 (Phase 5) |
+| Background | Lệnh nền, ■, "N finished" | Background Agents | | Mục **Background tasks** (T-351.3) |
 | Cost | `/cost` | Usage dashboard | | S5 (Phase 6) |
 
 ## Kiến trúc
@@ -191,7 +191,7 @@ Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không 
 
 ## Khối của chat đang mở (T-351)
 
-Nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ chỗ cho một cột riêng cạnh chat); ẩn cột lịch sử thì khối ẩn theo. Bốn mục, theo thứ tự: **Environment**, **Connectors**, **Changes**, **Outputs**. Mục không có gì thì không hiện. Bấm tên mục để gập, nhớ chung cho mọi chat; khi gập vẫn ghi một thông tin ngắn (nhánh, số đang nối, số PR, số file). Cả khối cao tối đa nửa cột, quá thì cuộn trong khối.
+Nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ chỗ cho một cột riêng cạnh chat); ẩn cột lịch sử thì khối ẩn theo. Năm mục, theo thứ tự: **Environment**, **Connectors**, **Changes**, **Outputs**, **Background tasks**. Mục không có gì thì không hiện. Bấm tên mục để gập, nhớ chung cho mọi chat; khi gập vẫn ghi một thông tin ngắn (nhánh, số đang nối, số PR, số file, số lệnh đang chạy). Cả khối cao tối đa nửa cột, quá thì cuộn trong khối.
 
 ### Environment, Connectors, Outputs (T-351.2)
 
@@ -205,7 +205,7 @@ Nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ c
   - File ngoài thư mục chat mà nằm trong thư mục tạm hay thư mục cấu hình (`~/.claude`…) là nháp của AI: nằm trong nhóm file khác.
   - File bạn hoặc chat khác tạo trong cùng thư mục khi lượt đang chạy cũng hiện, vì lõi không phân biệt được với file do lệnh tạo. Tua lại hội thoại thì file của đoạn bị cắt rời danh sách, dù còn trên đĩa. Tối đa 500 file để xem và 500 file khác, mới nhất trước; nhiều hơn thì ghi "over 500".
 - **Đọc lại:** khi mở chat, lượt bắt đầu và kết thúc, chat chuyển sang worktree, sau khi tua lại, khi quay lại cửa sổ Studio; trong lượt thì sau công cụ, tối đa 10 giây một lần; 5 và 15 giây sau khi mở chat nếu công cụ ngoài còn đang nối.
-- Chưa có: Instructions, Memory, công tắc Remote control trong Environment; Background tasks (T-351.3).
+- Chưa có: Instructions, Memory, công tắc Remote control trong Environment.
 - Code: `renderer/components/ChatOverview.tsx`, `OverviewSection.tsx`, `outputs.ts`, `chatOverview.ts` (khi nào đọc lại), `App.tsx::openOutput`; lõi `sessions/overview.ts`, RPC `session.overview`, `session.output_path`; e2e `chat-overview.spec.ts`.
 
 ### Changes (T-351.1)
@@ -220,6 +220,19 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
 - **Đọc lại:** ngoài nhịp của huy hiệu, lõi đọc PR còn mở của chat khi mở chat và khi quay lại cửa sổ Studio (PR vừa đọc trong 30 giây thì thôi), khi bấm Refresh (đọc ngay), và khi một PR cùng repo vừa merge vì nó có thể làm các PR khác xung đột. GitHub đang tính lại xung đột thì giữ kết quả cũ. Chạy lại một job của cùng lượt workflow thì chỉ tính lần mới nhất.
 - Chưa có: Create PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009); Auto-archive (T-351.4).
 - Code: `renderer/components/ChatChanges.tsx`, `PrIcon.tsx`, chữ và màu ở `prBadge.ts::prRow`; `App.tsx::refreshPr`; lõi `PrWatch.refresh`, `readChecks`, RPC `pr.refresh`; e2e `pr-card.spec.ts`.
+
+### Background tasks (T-351.3)
+
+Thứ AI khởi động rồi không chờ: dev server, bộ test dài, AI con chạy nền.
+
+- **Đang chạy:** mỗi cái một dòng: tên AI đặt (không có thì là chính lệnh; lệnh đầy đủ ở tooltip), đã chạy bao lâu, nút ■. Bấm ■ là dừng ngay, không hỏi lại: chỉ dừng đúng cái đó. Không dừng được thì dòng ghi "Could not stop".
+- **Đã kết thúc:** chỉ còn số đếm: "27 finished", "4 failed" (kết thúc với lỗi), "1 stopped" (bạn hoặc AI dừng). Đếm từ lúc chat được mở trong lõi; mở lại 5ilence thì đếm lại từ đầu.
+- **Lệnh AI đang chờ** kết quả thì không nằm ở đây, nó là bước của lượt.
+- **Claude, Codex** có báo. **agy không báo** lệnh nền cho app và không cho app dừng, nên chat dùng agy không có mục này, dù nó có thể đang chạy lệnh nền.
+- **Chỉ hiện cái còn biết chắc.** CLI của chat kết thúc (đóng chat, đổi AI, đổi tài khoản, CLI chết, lõi dừng) thì không còn dòng nào "đang chạy". Với Claude, đóng chat, tua lại hay đổi tài khoản không dừng lệnh nền (T-279), nên lệnh đó có thể vẫn chạy trên máy mà không hiện ở đây. Thoát 5ilence thì lệnh nền của các chat còn mở dừng theo.
+- Lõi tự báo khi có thay đổi, kể cả giữa hai lượt; Studio không hỏi tiến trình. Điện thoại chưa có mục này.
+- Chưa có: AI được giao việc (`delegate`) và review đang chạy; xem output của lệnh.
+- Code: `renderer/components/BackgroundTasks.tsx`, `chatOverview.ts::noteBackground`, `App.tsx::stopTask`; lõi `backends/shared/background.ts`, `SessionHandle.stopBackground`, sự kiện `background`, RPC `session.stop_background`; e2e `chat-overview.spec.ts`.
 
 ## Ai quyết định cái gì (3 tầng)
 
@@ -292,7 +305,7 @@ Quy tắc cho "Duyệt + tự sửa file":
 | S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`windowRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout) | 1–2 |
 | S3 | **Danh sách bước** ✅ (T-348, mục riêng ở trên); còn lại: hiện trong rail, Plan card dùng số bước thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, lõi (`sessions/manager.ts`), protocol, eval mới | 2 |
 | Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, adapter của từng CLI | 3 |
-| S4 | **Background tasks**: shell `run_in_background`, registry process, RPC `task.list`/`task.kill`, event `task_update`. Rail hiện lệnh đang chạy, nút ■, "N finished". Sub-agent đang chạy; gồm cả AI `delegate`/review đang chạy nền, chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
+| S4 | **Background tasks** ✅ cho lệnh nền và AI con của CLI (T-351.3, mục riêng ở trên). Còn lại: AI `delegate`/review đang chạy nền, chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
 | S5 | **Cost/Audit**: tổng theo session (không phải toàn cục như `cost.summary`), panel audit | runtime, renderer | 6 |
 | — | Create PR, Remote/cloud | ngoài v1 (không bind LAN, commit/push phải hỏi) | sau v1 |
 

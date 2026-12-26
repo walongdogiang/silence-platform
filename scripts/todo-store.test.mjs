@@ -147,6 +147,9 @@ describe("sổ giữ việc, nhiều tiến trình", { concurrency: 3 }, () => {
     execFileSync("git", ["worktree", "add", "-q", "-b", "fix/w1", wt], { cwd: sb.dir, stdio: "ignore" });
     const key = wt.replaceAll("\\", "/").toLowerCase();
     writeFileSync(sb.file, JSON.stringify({ claims: {}, sessions: {}, moved: {}, master: null, worktrees: { [key]: { path: wt.replaceAll("\\", "/"), session: "old", chat: "old", lastSeen: "2026-01-01T00:00:00.000Z" } } }));
+    // Worktree tạo trước lần cuối chủ hoạt động: mới hơn thì script coi là chat khác vừa mở (T-363)
+    const old = new Date("2025-12-31T00:00:00Z");
+    utimesSync(path.join(sb.dir, ".git", "worktrees", "w1", "HEAD"), old, old);
     // Một chat khác nhận việc sau khi script đã đọc sổ và trước khi nó ghi lại: chèn ngay lúc nó gỡ worktree.
     const claims = path.join(sb.dir, "scripts", "todo-claims.mjs");
     const f = path.join(sb.dir, "preload-clean.mjs");

@@ -47,7 +47,7 @@ Dạng dòng trong mục lục:
 - **Dọn worktree** (hook đầu phiên in "Thư mục worktree có thể dọn"): chạy `node scripts/worktree-clean.mjs` (thêm `--dry-run` để chỉ xem), không hỏi, rồi báo một dòng `Đã dọn: …`. Script tự xoá thư mục + nhánh local khi đạt **cả 3** (T-167):
   1. Sạch: `git status --porcelain` rỗng (file ignored không tính).
   2. Không còn việc chưa lên main: không có commit ngoài `origin/main`, **hoặc** PR của nhánh đã MERGED và đầu nhánh đúng là commit cuối của PR đó (squash merge không để commit của nhánh trên main, nên chỉ xét `origin/main..HEAD` thì không bao giờ đạt).
-  3. Không chat khác giữ (sổ chủ worktree, `todo-claims.mjs`) và không phải thư mục phiên này đang đứng.
+  3. Không chat khác giữ (sổ chủ worktree, `todo-claims.mjs`), không ai mở lại thư mục sau lần cuối chủ trong sổ hoạt động, và không phải thư mục phiên này đang đứng.
   Thư mục còn sót sau khi chạy (script nói lý do) hoặc thư mục không còn là worktree (xoá thủ công nếu rỗng) → thẻ **Dọn worktree** (`cards.md` → 3), chỉ liệt kê những thư mục đó. Không bao giờ tự xoá thư mục chính của repo.
 - **Ý tưởng sửa kit agent** (`CLAUDE.md`, `AGENTS.md`, skill, `scripts/todo-*.mjs`…) nảy ra khi làm việc: ghi thẳng một dòng `[kit]` vào Later (theo **Thêm việc**), không hỏi; báo một dòng.
 

@@ -15,7 +15,7 @@ const view = (...paths: string[]) => paths.map((path) => ({ path, view: true as 
 const render = (overview?: SessionOverview, prs: PrInfo[] = []) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <ChatOverview overview={overview} changes={{ prs, ago: () => "2m", onOpen: noop }} onOpenOutput={noop} />
+      <ChatOverview overview={overview} changes={{ prs, ago: () => "2m", onOpen: noop }} onOpenOutput={noop} onStopTask={async () => true} />
     </LangContext.Provider>,
   );
 const parts = (html: string) => [...html.matchAll(/<section[^>]*aria-label="([^"]+)"/g)].map((m) => m[1]);
@@ -67,6 +67,24 @@ describe("ChatOverview (T-351.2)", () => {
     expect(render(o({ outputs: { files: [{ path: "x.ts" }] } }))).toContain("+ 1 other file<");
     expect(render(o({ outputs: { files: [{ path: "x.ts" }, { path: "y.ts" }], cut: true } }))).toContain("+ over 2 other files");
     expect(html.match(/Show in folder/g)).toBeNull(); // the first three are shown in the app
+  });
+
+  it("Background tasks (T-351.3): each that runs, with its time and Stop, then how the others ended", () => {
+    const none = { running: [], finished: 0, failed: 0, stopped: 0 };
+    expect(render(o({ background: none }))).toBe("");
+    const running = [{ id: "a", kind: "command" as const, title: "Dev <b>server</b>", command: "npm run dev", since: Date.now() - 72_500 }, { id: "b", kind: "agent" as const, title: "Look around", since: Date.now() }];
+    const html = render(o({ background: { ...none, running, finished: 27, failed: 4 } }));
+    expect(parts(html)).toEqual(["Background tasks"]);
+    for (const s of ["Dev &lt;b&gt;server&lt;/b&gt;", "npm run dev", "1m 12s", 'aria-label="Stop Look around"', "27 finished", "4 failed"]) expect(html).toContain(s);
+    expect(html.match(/class="overview-stop"/g)).toHaveLength(2);
+    expect(html).not.toContain("stopped");
+    expect(render(o({ background: { ...none, stopped: 1 } }))).toContain("1 stopped");
+    // A clock that was set back: not a negative time.
+    expect(render(o({ background: { ...none, running: [{ ...running[1]!, since: Date.now() + 60_000 }] } }))).toContain(">0s<");
+
+    vi.stubGlobal("localStorage", { getItem: () => "0", setItem: noop });
+    expect(render(o({ background: { ...none, running, finished: 27 } }))).toContain("2 running");
+    expect(render(o({ background: { ...none, finished: 27, failed: 1 } }))).toContain("27 finished");
   });
 
   it("folded parts say the least there is to know", () => {
