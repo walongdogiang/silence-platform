@@ -2079,6 +2079,12 @@ export function App() {
     const ai = CLIS.find((c) => c.id === activeCli)?.name ?? activeCli;
     const run = () => window.silence.rpc("session.compact", { session_id: sid, cli: activeCli });
     setCompacting((xs) => [...xs, sid]);
+    const asked = sessionId;
+    const sending = { stopped: false, over: Promise.resolve() };
+    sendingRef.current.set(asked, sending);
+    const ifStopped = () => {
+      if (sending.stopped) throw new Error("compacting was stopped");
+    };
     try {
       try {
         await run();
@@ -2086,7 +2092,12 @@ export function App() {
         // A chat of an earlier run is open in the core only after its first message: open it as `send` does.
         if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
         const old = sid;
-        const opened = await createLiveSession(workspace, { reopen_session_id: old }, pick);
+        ifStopped();
+        // `haltChat` waits for the opening, not for the compacting: that one the core stops.
+        const opening = createLiveSession(workspace, { reopen_session_id: old }, pick);
+        sending.over = opening.then(() => undefined, () => undefined);
+        const opened = await opening;
+        ifStopped();
         if (opened !== old) {
           if (sessionIdRef.current === old) switchSession(opened);
           else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: opened } : x)));
@@ -2104,6 +2115,7 @@ export function App() {
       window.alert(line);
       return undefined;
     } finally {
+      if (sendingRef.current.get(asked) === sending) sendingRef.current.delete(asked);
       const done = sid;
       setCompacting((xs) => xs.filter((x) => x !== done));
     }
@@ -2240,7 +2252,11 @@ export function App() {
       const { busy: again } = (await window.silence
         .rpc("session.archive", { session_id: chat?.sessionId, archived: true, if_stopped: true })
         .catch((e: unknown) => (logRpcError(e), {}))) as { busy?: boolean };
-      if (again) window.alert(t("history.stopArchiveFailed", { title }));
+      // Or it has just sent: its turn was told before the answer. What comes later was sent to an archived chat.
+      if (!again && chat && chat.sessionId in runsRef.current) {
+        void window.silence.rpc("session.archive", { session_id: chat.sessionId, archived: false }).catch(logRpcError);
+        window.alert(t("history.stopArchiveFailed", { title }));
+      } else if (again) window.alert(t("history.stopArchiveFailed", { title }));
       else archiveRef.current(id, true, "stopped");
       return;
     }

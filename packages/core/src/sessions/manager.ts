@@ -1691,11 +1691,19 @@ export class SessionManager {
     for (const until = Date.now() + ms; stuck() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
     const left = await Promise.all((here() ? (s.background?.running ?? []) : []).map((t) => this.stopBackground({ session_id: s.id, id: t.id }).then((r) => r.ok || !s.background?.running.some((x) => x.id === t.id), () => false)));
     const ok = left.every(Boolean);
-    if (!stuck()) return { ok: ok && !(here() && this.busy(s)) };
+    // A CLI may say a moment later that they are gone.
+    for (const until = Date.now() + Math.min(ms, 3000); ok && here() && s.background?.running.length && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    if (!stuck()) return { ok: ok && !this.goesOn(s.id) };
     await this.inTurn(s.id, async () => {
       if (stuck()) await within(this.closeSession(s, "halted"), ms);
     });
     return { ok, closed: true };
+  }
+
+  /** Something runs in the chat, or will as soon as there is room for it: also a message of the phone in line (T-327.6). */
+  private goesOn(id: string): boolean {
+    const s = this.sessions.get(id);
+    return this.waiting.of(id).some((m) => !m.held) || Boolean(s && (this.busy(s) || s.background?.running.length));
   }
 
   /** None when the CLI does not say, or not soon. */
@@ -3047,11 +3055,7 @@ export class SessionManager {
     const archived = obj(params).archived !== false;
     const ifStopped = obj(params).if_stopped === true;
     const ifIdle = obj(params).if_idle === true || ifStopped;
-    const unfinished = async (chat: string) => {
-      if (!ifStopped) return this.unfinished(chat);
-      const s = this.sessions.get(chat);
-      return Boolean(s && (this.busy(s) || s.background?.running.length));
-    };
+    const unfinished = async (chat: string) => (ifStopped ? this.goesOn(chat) : this.unfinished(chat));
     const known = await this.backendOf(params).catch((e: unknown) => {
       if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
       throw e;
