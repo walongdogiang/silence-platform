@@ -7,6 +7,7 @@ import { CodexBackend } from "../backends/codex/index.js";
 import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import type { BackendEvent, SessionHandle } from "../backends/types.js";
 import { type AwayAi, type AwayAiOptions, NoConversation, openTwice, START_MS } from "./ai.js";
+import { exitText } from "./proc.js";
 import { type Sandbox, sandboxFailure, SandboxError } from "./sandbox.js";
 import { codexExe } from "./tools.js";
 
@@ -46,7 +47,7 @@ async function forgetSettings(sandbox: Sandbox): Promise<void> {
   // A link instead of the folder would lead the deletion somewhere else.
   const script = `[ -L "$1" ] && rm -- "$1"; cd "$1" 2>/dev/null || exit 0; /usr/bin/find . -mindepth 1 -maxdepth 1 ! -name auth.json ! -name sessions ! -name '*.sqlite*' -exec rm -rf -- {} +`;
   const r = await sandbox.run([sandbox.bash, "-c", script, "forget", home], { serve: true, timeoutMs: 60_000 });
-  if (r.code !== 0) throw new SandboxError("sandbox", [`the settings of the last Codex could not be removed: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || `exit ${r.code}`}`]);
+  if (r.code !== 0) throw new SandboxError("sandbox", [`the settings of the last Codex could not be removed: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || exitText(r.code)}`]);
 }
 
 async function open(o: AwayCodexOptions): Promise<AwayAi> {
@@ -104,5 +105,5 @@ export async function codexSignedIn(sandbox: Sandbox): Promise<boolean> {
   const said = `${r.stdout.toString("utf8")}\n${r.stderr}`;
   if (/\bnot logged in\b/i.test(said)) return false;
   if (r.code === 0 && /\blogged in\b/i.test(said)) return true;
-  throw new SandboxError("sandbox", [`Codex did not say whether it is signed in: ${r.timedOut ? "no answer in time" : said.trim().slice(-400) || `exit ${r.code}`}`]);
+  throw new SandboxError("sandbox", [`Codex did not say whether it is signed in: ${r.timedOut ? "no answer in time" : said.trim().slice(-400) || exitText(r.code)}`]);
 }

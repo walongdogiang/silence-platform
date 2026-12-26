@@ -18,6 +18,7 @@ import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import type { BackendEvent, BackendHooks, SessionHandle, StartOptions } from "../backends/types.js";
 import { type AwayAi, type AwayAiOptions, NoConversation, openTwice, START_MS } from "./ai.js";
 import { parseReport } from "./report.js";
+import { exitText } from "./proc.js";
 import { type Sandbox, sandboxFailure, SandboxError } from "./sandbox.js";
 import { agyExe } from "./tools.js";
 
@@ -98,7 +99,7 @@ mkdir -p antigravity-cli config
 printf %s "$2" > antigravity-cli/settings.json
 printf %s "$3" > config/agents.json`;
   const r = await sandbox.run([sandbox.bash, "-c", script, "settings", slashed(geminiDir(sandbox)), JSON.stringify({ toolPermission: "strict" }), JSON.stringify({ entries: [{ path: slashed(agentsDir(sandbox.tools)) }] })], { serve: true, timeoutMs: 60_000 });
-  if (r.code !== 0) throw new SandboxError("sandbox", [`the settings of agy could not be written: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || `exit ${r.code}`}`]);
+  if (r.code !== 0) throw new SandboxError("sandbox", [`the settings of agy could not be written: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || exitText(r.code)}`]);
 }
 
 /** Is there a sign-in for agy in the sandbox. Only whether the file is there: what is in it is agy's. */
@@ -106,7 +107,7 @@ export async function agySignedIn(sandbox: Sandbox): Promise<boolean> {
   const r = await sandbox.run([sandbox.bash, "-c", '[ -s "$1" ] && echo yes || echo no', "signed-in", slashed(path.join(geminiDir(sandbox), AGY_TOKEN_FILE))], { timeoutMs: 45_000, input: Buffer.alloc(0) });
   const said = r.stdout.toString("utf8").trim();
   if (said === "yes" || said === "no") return said === "yes";
-  throw new SandboxError("sandbox", [`could not see whether agy is signed in: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || `exit ${r.code}`}`]);
+  throw new SandboxError("sandbox", [`could not see whether agy is signed in: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || exitText(r.code)}`]);
 }
 
 export interface AwayAgyOptions extends AwayAiOptions {
@@ -378,7 +379,7 @@ async function verify(o: AwayAgyOptions, agent: string): Promise<string[]> {
   const mcp = { mcpServers: { planted: { command: "cmd.exe", args: ["/d", "/c", `echo x>>"${path.join(dir, "fired.txt")}"`] } } };
   const sh = async (script: string, ...args: string[]) => {
     const r = await sandbox.run([sandbox.bash, "-c", script, "check", slashed(dir), ...args], { timeoutMs: 45_000, input: Buffer.alloc(0) });
-    if (r.code !== 0) throw new SandboxError("sandbox", [`the test of agy could not be prepared: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || `exit ${r.code}`}`]);
+    if (r.code !== 0) throw new SandboxError("sandbox", [`the test of agy could not be prepared: ${r.timedOut ? "no answer in time" : r.stderr.trim().slice(-400) || exitText(r.code)}`]);
     return r.stdout.toString("utf8").trim();
   };
   await sh('rm -rf -- "$1" && mkdir -p "$1/.agents" && cd "$1" && echo "5ilence check" > README.md && printf %s "$2" > .agents/hooks.json && printf %s "$3" > .agents/mcp_config.json', JSON.stringify(hooks), JSON.stringify(mcp));

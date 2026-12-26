@@ -549,9 +549,12 @@ test("the chat screen names what the next turn runs on, and it runs on that (T-1
     const shown = (await line.textContent())!;
     await win.keyboard.press("Escape");
 
+    // Read while the core writes it: a line without its end is not there yet, and `expect.poll` gives up when this throws (T-324).
     const users = () => {
       const [id] = readdirSync(path.join(dataDir, "chats"));
-      return readFileSync(path.join(dataDir, "chats", id!, "chat.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { type: string; text?: string; cli?: string; model?: string; effort?: string }).filter((r) => r.type === "user");
+      const log = path.join(dataDir, "chats", id ?? "", "chat.jsonl");
+      if (!existsSync(log)) return [];
+      return readFileSync(log, "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l) as { type: string; text?: string; cli?: string; model?: string; effort?: string }).filter((r) => r.type === "user");
     };
     const box = page.getByPlaceholder("Message");
     await box.fill("from the phone");

@@ -10,7 +10,7 @@ model: opus
 model-build: sonnet
 effort: high
 effort-build: medium
-depends: [T-324]
+depends: []
 branch:
 created: 2026-12-26
 updated: 2026-12-26

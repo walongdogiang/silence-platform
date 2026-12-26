@@ -1,14 +1,17 @@
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { fakeSandbox } from "./jobs.testkit.js";
-import { launcherEnv } from "./proc.js";
+import { PassThrough } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
+import { fakeGitHub, fakeSandbox, leftIn, repoWith } from "./jobs.testkit.js";
+import { collect, type Done, exitText, launcherEnv, Procs } from "./proc.js";
 import { sandboxFailure, SandboxError } from "./sandbox.js";
 import { CODEX_BIN, codexExe, findTools, syncTools } from "./tools.js";
 
 const node = process.execPath;
+const alive = (pid: number) => spawnSync(node, ["-e", `try { process.kill(${pid}, 0) } catch { process.exit(1) }`], { windowsHide: true }).status === 0;
 
 describe("running in the sandbox", () => {
   it("passes input, output and the exit code", async () => {
@@ -46,6 +49,16 @@ describe("running in the sandbox", () => {
     await f.sandbox.stop();
   });
 
+  it("does not say a program took too long that was done while the core was busy (T-324)", async () => {
+    const busy = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    const child = spawn(node, ["-e", "console.log('done')"], { stdio: "pipe", windowsHide: true });
+    const r = collect(child, { timeoutMs: 1000, input: Buffer.alloc(0) });
+    // Until it is gone for sure; this process sees neither its end nor the time.
+    for (const until = Date.now() + 20_000; alive(child.pid!) && Date.now() < until; ) busy(50);
+    busy(1100);
+    expect(await r).toMatchObject({ code: 0, timedOut: false });
+  });
+
   it("keeps the core's environment to itself", async () => {
     const secret = { NPM_CONFIG__AUTH: "x", GIT_CONFIG_VALUE_0: "Authorization: x", ANTHROPIC_API_KEY: "x", SILENCE_X: "x" };
     expect(Object.keys(launcherEnv({ ...process.env, ...secret })).filter((k) => k in secret)).toEqual([]);
@@ -71,6 +84,65 @@ describe("running in the sandbox", () => {
     await f.sandbox.clean();
     expect(dirs.flatMap((d) => readdirSync(d))).toEqual([]);
     expect(ids()).toEqual(before);
+  });
+});
+
+/** What the tests stand on (T-324). */
+describe("the fake programs", () => {
+  const WAITS = "console.log(process.pid); setInterval(() => {}, 1000)";
+  /** A bash with a command of its own, as most of a job's are. */
+  async function running() {
+    const f = fakeSandbox();
+    const launcher = f.sandbox.start([f.sandbox.bash, "-c", '"$1" -e "$2"; echo over', "x", node.replaceAll("\\", "/"), WAITS]);
+    const pid = Number(await new Promise((r) => launcher.stdout!.once("data", (d: Buffer) => r(String(d)))));
+    const marks = () => readdirSync(path.join(f.root, "pids"));
+    expect([alive(pid), marks().length]).toEqual([true, 1]);
+    return { f, launcher, pid, marks };
+  }
+
+  it("a command ends with its launcher, and no file about it stays that could be taken for another process later", async () => {
+    const { f, launcher, pid, marks } = await running();
+    launcher.kill();
+    await vi.waitFor(() => expect([alive(pid), marks()]).toEqual([false, []]), { timeout: 20_000, interval: 50 });
+    await f.sandbox.stop();
+  });
+
+  it("`stop` ends what runs, and is over when it is gone", async () => {
+    const { f, launcher, pid, marks } = await running();
+    const over = collect(launcher, { timeoutMs: 20_000 });
+    await f.sandbox.stop();
+    expect([alive(pid), marks()]).toEqual([false, []]);
+    expect((await over).timedOut).toBe(false);
+  });
+
+  it("two `gh` at once lose no call", async () => {
+    const f = fakeSandbox();
+    const hub = fakeGitHub(repoWith({ "a.txt": "one\n" }));
+    const procs = new Procs({ sandbox: f.command, gitDir: f.gitDir, dataDir: f.dataDir, gh: hub.options.gh });
+    const api = (method: string, to: string, ...more: string[]) => ["api", "--hostname", "github.com", "--method", method, to, ...more];
+    // The first one has begun, and waits for its text while the others come and go.
+    const text = new PassThrough();
+    const first = procs.gh(api("POST", "repos/acme/shop/pulls", "--input", "-"), { input: () => text });
+    for (let i = 0; i < 3; i++) expect((await procs.gh(api("GET", "repos/acme/shop"))).code).toBe(0);
+    text.end(JSON.stringify({ head: "job/x", base: "main", title: "t", body: "b", draft: true }));
+    expect((await first).code).toBe(0);
+    expect(hub.state().calls.map((c) => c.method)).toEqual(["GET", "GET", "GET", "POST"]);
+  });
+
+  it("what is left inside is listed, or it is said why not (T-336)", async () => {
+    const f = fakeSandbox();
+    const list = () => leftIn(f.sandbox);
+    expect(await list()).toEqual([]);
+    writeFileSync(path.join(f.root, "home", ".gitconfig"), "");
+    mkdirSync(path.join(f.root, "tmp", "job"));
+    expect(await list()).toEqual(["./.gitconfig", "job"]);
+    const end = (r: Partial<Done>) => leftIn({ bash: "bash", tmp: "tmp", run: async () => ({ code: 1, stdout: Buffer.alloc(0), stderr: "", timedOut: false, tooBig: false, ...r }) }, 60_000);
+    await expect(end({ stderr: "find: no\n" })).rejects.toThrow("could not be listed: exit 1: find: no");
+    await expect(end({ code: null, timedOut: true })).rejects.toThrow("could not be listed: no answer in 60 s");
+  });
+
+  it("a program that Windows could not start is not taken for one that said no", () => {
+    expect([exitText(1), exitText(3221225794), exitText(null)]).toEqual(["exit 1", "Windows stopped it or could not start it (0xC0000142)", "it was ended"]);
   });
 });
 

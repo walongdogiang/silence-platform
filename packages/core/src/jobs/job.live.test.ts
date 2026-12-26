@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { RepoApprovals, scanRepoConfig } from "../repoConfig/review.js";
 import { silenceHome } from "../sessions/personal.js";
 import { AuditLog } from "../store/audit.js";
-import { git, repoWith, stateOf } from "./jobs.testkit.js";
+import { git, leftIn, repoWith, stateOf } from "./jobs.testkit.js";
 import { Procs } from "./proc.js";
 import { Jobs, type StartJob } from "./runner.js";
 import { findGitDir, findSandboxExe, Sandbox, sandboxRoot } from "./sandbox.js";
@@ -48,9 +48,7 @@ async function job(name: string, home: string, order: StartJob) {
 /** Names left in the sandbox's home and temp folder, seen from inside. */
 async function leftInside(): Promise<string[]> {
   const gitDir = findGitDir()!;
-  const s = new Sandbox(new Procs({ sandbox: [findSandboxExe()!], gitDir, dataDir: base }), sandboxRoot(), gitDir);
-  const r = await s.run([s.bash, "-c", 'cd "$USERPROFILE" && find . -type f; cd "$1" && ls -A', "x", s.tmp.replaceAll("\\", "/")], { timeoutMs: 60_000, input: Buffer.alloc(0) });
-  return r.stdout.toString("utf8").trim().split("\n").filter((l) => !/^[0-9a-f]{16}$/.test(l)); // the temp folder of this very command
+  return leftIn(new Sandbox(new Procs({ sandbox: [findSandboxExe()!], gitDir, dataDir: base }), sandboxRoot(), gitDir));
 }
 
 /** What may not be there: all but the sign-ins and the settings every job starts with. */

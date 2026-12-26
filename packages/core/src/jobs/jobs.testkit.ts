@@ -1,7 +1,7 @@
 // Shared by the away-job tests (T-280.3): the fake sandbox and throwaway repositories.
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import { execFileSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { FakeServer } from "../backends/shared/fakeServer.testkit.js";
 import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import { RepoApprovals } from "../repoConfig/review.js";
 import { AuditLog } from "../store/audit.js";
-import { Procs } from "./proc.js";
+import { exitText, Procs } from "./proc.js";
 import { JobRefused, Jobs, type JobsOptions } from "./runner.js";
 import { findGitDir, Sandbox } from "./sandbox.js";
 import { CODEX_BIN } from "./tools.js";
@@ -34,6 +34,8 @@ export function fakeSandbox(env?: NodeJS.ProcessEnv) {
   const root = path.join(base, "sbx");
   const dataDir = path.join(base, "core");
   for (const d of [root, dataDir, path.join(root, "tmp"), path.join(root, "home"), path.join(root, "tools")]) mkdirSync(d, { recursive: true });
+  // The core does not pass this variable on (`launcherEnv`); the CI machine has one.
+  if (process.env.PSModuleAnalysisCachePath) writeFileSync(path.join(root, "ps-notes"), process.env.PSModuleAnalysisCachePath);
   const starts: Array<{ file: string; args: string[]; cwd: string }> = [];
   const gitDir = findGitDir(path.join(base, "none"))!;
   const command = [process.execPath, FAKE, "--root", root];
@@ -52,20 +54,37 @@ export function fakeSandbox(env?: NodeJS.ProcessEnv) {
   };
 }
 
+/** Names left in the sandbox's home and temp folder, seen from inside. Throws when they could not be listed. */
+export async function leftIn(s: Pick<Sandbox, "run" | "bash" | "tmp">, timeoutMs = 60_000): Promise<string[]> {
+  const r = await s.run([s.bash, "-c", 'cd "$USERPROFILE" && find . -type f && cd "$1" && ls -A', "x", s.tmp.replaceAll("\\", "/")], { timeoutMs, input: Buffer.alloc(0) });
+  if (r.code !== 0) throw new Error(`what is left in the sandbox could not be listed: ${r.timedOut ? `no answer in ${timeoutMs / 1000} s` : [exitText(r.code), r.stderr.trim()].filter(Boolean).join(": ")}`);
+  return r.stdout.toString("utf8").split(/\r?\n/).filter((l) => l && !/^[0-9a-f]{16}$/.test(l)); // the temp folder of this very command
+}
+
 export const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-/** A repository of the user with one commit. */
+/** The `.git` of each set of files, made once and copied: five processes less for each test on a busy machine (T-324). */
+const firstCommits = new Map<string, string>();
+
+/** A repository of the user with one commit. A copy's index has old file times: a plain `git status` in a test writes it anew, which `stateOf` sees. */
 export function repoWith(files: Record<string, string>, base = mkdtempSync(path.join(os.tmpdir(), "job-repo-"))): string {
-  mkdirSync(base, { recursive: true });
-  git(base, "init", "-q", "-b", "main");
-  git(base, "config", "user.name", "Owner");
-  git(base, "config", "user.email", "owner@example.com");
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(base, name)), { recursive: true });
     writeFileSync(path.join(base, name), text);
   }
+  const key = JSON.stringify(files);
+  const made = firstCommits.get(key);
+  if (made) {
+    cpSync(made, path.join(base, ".git"), { recursive: true });
+    return base;
+  }
+  git(base, "init", "-q", "-b", "main");
+  appendFileSync(path.join(base, ".git", "config"), "[user]\n\tname = Owner\n\temail = owner@example.com\n");
   git(base, "add", "--", ...Object.keys(files));
   git(base, "commit", "-q", "-m", "first");
+  const kept = path.join(mkdtempSync(path.join(os.tmpdir(), "job-first-")), "git");
+  cpSync(path.join(base, ".git"), kept, { recursive: true });
+  firstCommits.set(key, kept);
   return base;
 }
 
@@ -488,11 +507,15 @@ export const codexOrder = (root: string, criteria?: string[]) => ({ ...order(roo
 
 export const agyOrder = (root: string, criteria?: string[]) => ({ ...order(root, criteria), cli: "agy" as const });
 
-/** Wait until the job is over. */
+/** Wait until the job is over. What went wrong in it is printed: an assertion on the record does not show it (T-324). */
 export async function over(jobs: Jobs, id: string): Promise<JobRecord> {
   for (;;) {
-    const { job } = await jobs.get(id);
-    if (job.state !== "running") return job;
+    const { job, events } = await jobs.get(id);
+    if (job.state !== "running") {
+      const problems = events.filter((e) => e.kind === "problem").map((e) => e.text);
+      if (job.state === "failed" || problems.length) console.warn(`job ${id}: ${[job.state, job.reason, job.detail, ...problems].filter(Boolean).join(" | ")}`);
+      return job;
+    }
     await new Promise((r) => setTimeout(r, 40));
   }
 }
@@ -513,22 +536,39 @@ export interface FakeGitHub {
   calls: Array<{ method: string; path: string; body?: Record<string, unknown>; cwd: string }>;
 }
 
+/** The bare repository for each first commit, made once like `firstCommits`. */
+const firstPushes = new Map<string, string>();
+
 /** `origin` of a project: a bare repository on this PC that counts as `acme/shop` on GitHub, and a `gh` that knows it. */
 export function fakeGitHub(root: string) {
   const base = mkdtempSync(path.join(os.tmpdir(), "job-gh-"));
   const bare = path.join(base, "shop.git");
-  git(base, "init", "-q", "--bare", "-b", "main", bare);
-  git(root, "remote", "add", "origin", bare);
-  git(root, "push", "-q", "origin", "main");
+  const main = readFileSync(path.join(root, ".git", "refs", "heads", "main"), "utf8");
+  const made = firstPushes.get(main);
+  if (made) {
+    cpSync(made, bare, { recursive: true });
+    appendFileSync(path.join(root, ".git", "config"), `[remote "origin"]\n\turl = ${bare.replaceAll("\\", "\\\\")}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
+    mkdirSync(path.join(root, ".git", "refs", "remotes", "origin"), { recursive: true });
+    writeFileSync(path.join(root, ".git", "refs", "remotes", "origin", "main"), main);
+  } else {
+    git(base, "init", "-q", "--bare", "-b", "main", bare);
+    git(root, "remote", "add", "origin", bare);
+    git(root, "push", "-q", "origin", "main");
+    const kept = path.join(mkdtempSync(path.join(os.tmpdir(), "job-first-")), "shop.git");
+    cpSync(bare, kept, { recursive: true });
+    firstPushes.set(main, kept);
+  }
   const file = path.join(base, "gh.json");
-  const start: FakeGitHub = { repo: { full_name: "acme/shop", default_branch: "main", private: true, archived: false, permissions: { push: true } }, pulls: [], calls: [] };
+  const start: Omit<FakeGitHub, "calls"> = { repo: { full_name: "acme/shop", default_branch: "main", private: true, archived: false, permissions: { push: true } }, pulls: [] };
   writeFileSync(file, JSON.stringify({ ...start, bare }));
-  const state = () => JSON.parse(readFileSync(file, "utf8")) as FakeGitHub;
+  const calls = `${file}.calls`;
+  const kept = () => JSON.parse(readFileSync(file, "utf8")) as Omit<FakeGitHub, "calls">;
+  const state = (): FakeGitHub => ({ ...kept(), calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as FakeGitHub["calls"][number]) : [] });
   return {
     bare,
     state,
     /** Change how it behaves (`fakeGh.testkit.mjs`). */
-    set: (more: Record<string, unknown>) => writeFileSync(file, JSON.stringify({ ...state(), ...more })),
+    set: (more: Record<string, unknown>) => writeFileSync(file, JSON.stringify({ ...kept(), ...more })),
     /** Branches on it, with their commits. */
     heads: () => Object.fromEntries(git(bare, "for-each-ref", "--format=%(refname) %(objectname)").split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string])),
     /** `core.jobs` with it. */
