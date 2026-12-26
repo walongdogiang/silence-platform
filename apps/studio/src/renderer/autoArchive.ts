@@ -8,6 +8,22 @@ import type { PrInfo } from "./types";
 /** The core said a chat is not finished: it is asked again this much later (nothing tells when a background command ends). */
 export const RETRY_MS = 30_000;
 
+const LOOK_MS = 2_000;
+
+/**
+ * The user is in the middle of something in the open chat: a dialog or a menu, whoever drew it, or typing somewhere. The
+ * terminal is one for all chats, so the rest of a command would go to the shell of the next chat. The box of the chat
+ * itself counts only with a draft in it, which App knows.
+ */
+export function inUse(): boolean {
+  if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return true;
+  const el = document.hasFocus() ? document.activeElement : null;
+  return Boolean(el?.matches("input, textarea, [contenteditable='true']") && !el.closest(".composer"));
+}
+
+/** A chat's name is being typed: it would go with the row or the tab. */
+export const renaming = (): boolean => Boolean(document.activeElement?.closest(".chat-tab-rename, .history-rename"));
+
 type AutoThread = Pick<ChatThread, "id" | "sessionId" | "archived" | "pinned" | "autoArchive">;
 
 export interface AutoArchiveView {
@@ -116,10 +132,9 @@ export function useAutoArchive(o: AutoArchiveView & Omit<AutoArchiveDeps, "view"
     }),
   );
   useEffect(() => void archiver.look());
-  // A rename that ends without a change renders nothing here.
+  // What `inUse` and `renaming` see can end without a render here.
   useEffect(() => {
-    const onLeave = () => void window.setTimeout(() => void archiver.look(), 0);
-    window.addEventListener("focusout", onLeave);
-    return () => window.removeEventListener("focusout", onLeave);
+    const id = window.setInterval(() => void archiver.look(), LOOK_MS);
+    return () => window.clearInterval(id);
   }, [archiver]);
 }

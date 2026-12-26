@@ -195,7 +195,20 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await expect(rows(win)).toHaveCount(2);
     await win.waitForTimeout(1000);
     await expect(group).toHaveCount(0);
-    // So does a name being typed, also when it ends without a change.
+    // So does typing in the terminal (one for all chats), and a name being typed, also when it ends without a change.
+    await win.keyboard.press("Control+j");
+    const shell = win.locator(".xterm-helper-textarea");
+    await shell.focus();
+    await box.evaluate((el: HTMLTextAreaElement) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(box).toHaveValue("");
+    await win.waitForTimeout(3000);
+    await expect(shell).toBeFocused();
+    await expect(group).toHaveCount(0);
+    await box.fill("again");
+    await win.keyboard.press("Control+j"); // the history column may be folded beside the pane
     await row.hover();
     await row.locator(".history-more").click();
     await win.getByRole("menuitem", { name: "Rename" }).click();

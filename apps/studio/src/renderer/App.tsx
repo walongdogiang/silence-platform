@@ -102,7 +102,7 @@ import {
 } from "./theme/appearance";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, CutOffChat, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
 import { prsByThread } from "./prBadge";
-import { useAutoArchive } from "./autoArchive";
+import { inUse, renaming, useAutoArchive } from "./autoArchive";
 import { ArchivedToast } from "./components/ArchivedToast";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
@@ -747,7 +747,6 @@ export function App() {
   undoDelRef.current = undoDel;
   /** Chats that just went to Archived by themselves (T-351.4), until the notice closes. */
   const [autoArchived, setAutoArchived] = useState<string[]>([]);
-  const [editingImage, setEditingImage] = useState(false);
   /** Calls whose answer changes the open chat (a rewind): it must still be the open one then. */
   const [changing, setChanging] = useState(0);
   async function working(fn: () => Promise<void>): Promise<void> {
@@ -2872,10 +2871,8 @@ export function App() {
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
   const attentionInput: AttentionInput = { threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow };
   const attention = chatAttention(attentionInput);
-  /** Something the user is in the middle of would be lost, or lose the focus, if the open chat went away now. */
-  const inHand = Boolean(
-    prompt.trim() || images.length || page || settings || confirmReq || rewindReq || summarizeReq || attachPrFor || lessonFor || quickOpen || editingImage || changing,
-  );
+  /** A draft or the answer of a call would be lost, or land in another chat, if the open one went away now (dialogs, typing: `inUse`). */
+  const inHand = Boolean(prompt.trim() || images.length || page || changing || wtBusy);
   useAutoArchive({
     on: coreOn,
     threads,
@@ -2883,9 +2880,7 @@ export function App() {
     held: (id) => {
       const x = threads.find((y) => y.id === id);
       const state = x && attentionOf(x, attentionInput)?.state;
-      // A name being typed goes with its row or tab.
-      const renaming = Boolean(document.activeElement?.closest(".chat-tab-rename, .history-rename"));
-      return !x || renaming || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]) || (id === activeThreadId && (busy || inHand));
+      return !x || renaming() || state === "running" || state === "waiting" || Boolean(cuts[x.sessionId]) || (id === activeThreadId && (busy || inHand || inUse()));
     },
     ask: (sid, archived) =>
       window.silence.rpc("session.archive", { session_id: sid, archived, ...(archived ? { if_idle: true } : {}) }) as Promise<{ busy?: boolean }>,
@@ -3034,7 +3029,6 @@ export function App() {
             void send(again, undefined, resend);
           }}
           onAttachEdited={attachEdited}
-          onEditingImage={setEditingImage}
           reveal={hitReveal && hitReveal.threadId === activeThreadId ? hitReveal : null}
         />
         {worktrees[sessionId] && wtStatus?.sid === sessionId && (wtStatus.files.length > 0 || wtOutcome) && wtKept[sessionId] !== wtStatus.files.map((f) => f.path).join("|") ? (
