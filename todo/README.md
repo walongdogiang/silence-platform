@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-360
+Mã tiếp theo: T-361
 
 ## Now
 
@@ -92,9 +92,9 @@ Mã tiếp theo: T-360
 - T-272 [kit] Skill `/sprint` bước chốt đợt: chờ CI của `main` cho PR code cuối chạy xong rồi mới merge PR chốt đợt; merge sớm thì `cancel-in-progress` huỷ lượt CI đó (gặp ở đợt 2026-12-22, PR 419 và 421; đợt 2026-12-23: PR con chỉ sửa docs, 443, cũng huỷ lượt của PR 442 và lượt mới bỏ qua test, phải chạy lại tay) · model: sonnet
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file, file bị xoá, file vừa được tạo trong lúc thẻ chờ): trong `packages/core`, đặt `SILENCE_LIVE_CHANGED=agy` rồi `pnpm exec vitest run src/sessions/changedWhileAsking.live.test.ts`; hỏng thì sửa. Phần chặn ở lõi đã có test. Phát sinh T-274 · model: sonnet
-- T-352 [kit] Luật merge khi chỉ AI viết code: PR lớn thì AI độc lập soát rồi tự merge thay vì hỏi user; `main` đỏ thì ngừng merge PR code khác; PR làm hỏng `main` thì gỡ trước, sửa sau. User chọn 2026-12-26 · model: opus, build sonnet · [chi tiết](tasks/T-352-ai-only-merge.md)
 - T-325 Lõi gọi `git rev-parse` lặp nhiều: khoảng 129 trong 270–320 lệnh git của `splitOnWrite.test.ts`, mỗi lần mở git mất ~0,24 giây khi máy bận. Đo trên app trước (một lượt chat thật tốn bao nhiêu lệnh, bao nhiêu giây); đáng thì mới gộp hay nhớ kết quả. Phát sinh T-273 (PR 506), user chọn 2026-12-25 · model: sonnet
 - T-346 Kiểm số context và nút nén phiên (T-344) của agy thật qua 5ilence khi agy có lại hạn mức (khoảng 2027-01-01): `SILENCE_LIVE_CONTEXT=agy pnpm exec vitest run context.live` trong `packages/core`. Tiêu chí còn thiếu của T-343, user chọn merge trước 2026-12-26
+- T-360 [kit] Hai lỗi nhỏ AI soát thấy ở cổng merge (T-352, PR 567): (1) hai commit cùng làm hỏng `main` ở hai job khác nhau thì gỡ từng cái đều bị chặn (`provesFix` đòi mọi job đỏ phải xanh), cần cho PR gỡ qua khi nó sửa đúng phần của mình, hoặc hướng dẫn sửa cả hai trong một PR; (2) `gh pr merge` merge xong mới lỗi thì nhánh trên GitHub có thể còn mà script vẫn in "xoá nhánh" · model: opus
 
 ## Ideas
 

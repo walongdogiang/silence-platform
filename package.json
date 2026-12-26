@@ -13,7 +13,7 @@
     "check:rules": "node scripts/check-rules.mjs",
     "check:docs": "node scripts/check-docs-meta.mjs",
     "test:todo": "node --test scripts/todo.test.mjs",
-    "test:pr-merge": "node --test scripts/pr-merge.test.mjs",
+    "test:pr-merge": "node --test scripts/pr-merge.test.mjs scripts/pr-review.test.mjs scripts/main-state.test.mjs",
     "test:worktree-clean": "node --test scripts/worktree-clean.test.mjs",
     "test:git-hooks": "node --test scripts/git-hooks.test.mjs",
     "build:core": "pnpm --filter @silence/core build",
