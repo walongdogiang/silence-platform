@@ -308,8 +308,13 @@ describe("Studio and the slots", () => {
     await t.say(b, "b1");
     await t.say(a, "a2");
     expect((await t.phone.call<{ chats: Array<{ session_id: string; state: string }> }>("session.states")).chats.find((x) => x.session_id === c)!.state).toBe("queued");
-    for (const id of [a, c, b, a]) await t.end(id);
-    expect(t.sent).toEqual(["a1", "c1", "b1", "a2"]);
+    // Each turn ends once its message is out: on a busy machine that takes longer than `end` waits.
+    const order = ["a1", "c1", "b1", "a2"];
+    for (const [i, id] of [a, c, b, a].entries()) {
+      await vi.waitFor(() => expect(t.sent).toEqual(order.slice(0, i + 1)), 10_000);
+      await t.end(id);
+    }
+    expect(t.sent).toEqual(order);
   });
 
   it("a closed chat makes room", async () => {
