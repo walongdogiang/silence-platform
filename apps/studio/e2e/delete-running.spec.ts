@@ -47,6 +47,8 @@ test("deleting a running chat says so and ends its run at once; Undo brings back
   await toast.hover(); // holds its countdown
   await expect.poll(awake, { timeout: 15_000 }).toBe(0);
   await expect(toast).toBeVisible();
+  // The blank chat that takes its place comes a moment later, and to the front.
+  await expect(win.getByRole("main").getByRole("tab", { name: "New chat" })).toBeVisible();
 
   // Undo: the chat is back with the turn ended, and goes on.
   await toast.getByRole("button", { name: /Undo/ }).click();
