@@ -18,8 +18,8 @@ const ws = (files: Record<string, string | Buffer> = {}) => {
   }
   return cwd;
 };
-const see = async (call: ToolCall, cwd: string, o: { bypass?: boolean; level?: "danger" | "hard_block" } = {}) =>
-  phoneApproval(call, { cwd, level: o.level ?? "caution", countdown: false, bypass: o.bypass ?? false, change: await phoneChange(call, call.cwd || cwd, unseen) });
+const see = async (call: ToolCall, cwd: string, o: { bypass?: boolean; countdown?: boolean; level?: "danger" | "hard_block" } = {}) =>
+  phoneApproval(call, { cwd, level: o.level ?? "caution", countdown: o.countdown ?? false, bypass: o.bypass ?? false, change: await phoneChange(call, call.cwd || cwd, unseen) });
 const claude = (cwd: string, toolName: string, input: Record<string, unknown>) => toToolCall({ toolName, input, toolUseId: "1", cwd });
 const write = (cwd: string, file: string, content: string) => claude(cwd, "Write", { file_path: path.join(cwd, file), content });
 const edit = (cwd: string, file: string, old_string: string, new_string: string, more = {}) => claude(cwd, "Edit", { file_path: path.join(cwd, file), old_string, new_string, ...more });
@@ -115,6 +115,37 @@ describe("a write or an edit on the phone", () => {
       const got = await see(write(cwd, file, "x\n"), cwd);
       expect([got.computer, got.change!.patch], file).toEqual(["folder", undefined]);
     }
+  });
+
+  it("sends nothing of a file outside the chat's folder, also when another reason keeps the card on the computer (T-361)", async () => {
+    const [cwd, other] = [ws({ "a.ts": "a\n" }), ws({ "a.ts": "outside\n" })];
+    symlinkSync(other, path.join(cwd, "linked"), "junction");
+    const direct = claude(cwd, "Edit", { file_path: path.join(other, "a.ts"), old_string: "outside", new_string: "b" });
+    const linked = edit(cwd, "linked/a.ts", "outside", "b");
+    const more = (file: string) => codex(cwd, { path: file, kind: { type: "update" }, diff: "@@ -1 +1 @@\n-outside\n+b\n" }, [], other);
+    const stream = write(cwd, "linked/n.ts:x", "outside\n");
+    const cases: Array<[string, ToolCall, Parameters<typeof see>[2], string]> = [
+      ...([["Bypass", { bypass: true }], ["a hard block", { level: "hard_block" }], ["a countdown", { countdown: true }]] as const).flatMap(([why, o]) => [
+        [why, direct, o, "blocked"] as [string, ToolCall, Parameters<typeof see>[2], string],
+        [`${why}, through a link`, linked, o, "blocked"] as [string, ToolCall, Parameters<typeof see>[2], string],
+      ]),
+      ["Codex wants more rights", more(path.join(other, "a.ts")), {}, "edit"],
+      ["Codex wants more rights, through a link", more("linked/a.ts"), {}, "edit"],
+      ["no other reason", direct, {}, "folder"],
+      ["a second stream, through a link", stream, {}, "folder"],
+    ];
+    for (const [why, call, o, computer] of cases) {
+      const got = await see(call, cwd, o);
+      expect.soft([got.computer, got.change?.patch], why).toEqual([computer, undefined]);
+      expect.soft(JSON.stringify(got.change), why).not.toContain("outside");
+    }
+    // In the chat's folder the change is still shown, whatever keeps the card on the computer.
+    for (const o of [{ bypass: true }, { level: "hard_block" as const }, { countdown: true }]) {
+      const got = await see(edit(cwd, "a.ts", "a", "b"), cwd, o);
+      expect([got.computer, got.change!.patch]).toEqual(["blocked", expect.stringContaining("+b")]);
+    }
+    const inside = await see(codex(cwd, { path: "a.ts", kind: { type: "update" }, diff: "@@ -1 +1 @@\n-a\n+b\n" }, [], cwd), cwd);
+    expect([inside.computer, inside.change!.patch]).toEqual(["edit", expect.stringContaining("+b")]);
   });
 
   it("not a file that runs by itself or says what is installed", async () => {
