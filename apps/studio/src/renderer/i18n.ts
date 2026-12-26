@@ -1098,6 +1098,7 @@ const en = {
   "history.deleteBodyEmpty": "will be permanently removed from this computer, in Claude Code too. You can undo for a few seconds.",
   "history.deleteRunning": "It is still running. Deleting stops the AI and its background commands at once; Undo brings back the chat, not the work in progress. Files already changed stay as they are.",
   "history.deleteArchiveInstead": "Archive instead",
+  "app.notSent": "This message was not sent: the chat was stopped first.",
   "history.stopArchiveTitle": "Stop and archive?",
   "history.stopArchiveBody": "“{title}” is still running. This stops the AI and its background commands, then archives the chat. Files already changed stay as they are.",
   "history.stopArchive": "Stop and archive",

@@ -1,6 +1,6 @@
 // T-351.5: archiving a chat by hand while something runs in it asks first, and really stops it in the core.
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, startAgain, test } from "./fixtures";
 
 const history = (win: Page) => win.locator("aside.history-panel");
 const row = (win: Page) => history(win).locator(".history-item");
@@ -72,4 +72,39 @@ test("only a background command runs: it asks and stops the command; a chat at r
   await choose(win, /^Archive/);
   await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/);
   await expect(ask(win)).toHaveCount(0);
+});
+
+test("a message still on its way when the chat is archived never reaches the AI", async ({ studio }) => {
+  test.setTimeout(90_000);
+  await studio.send("alpha");
+  await expect(studio.win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  await expect(studio.win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await studio.app.close();
+  const app = await startAgain(studio);
+  try {
+    const win = await app.firstWindow();
+    await row(win).first().locator(".history-open").click();
+    // The core opens the chat again before the message goes out: hold that up.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+      const rpc = handlers.get("silence-rpc")!;
+      handlers.set("silence-rpc", async (...a) => {
+        if (a.includes("session.create") || JSON.stringify(a.slice(1)).includes('"reopen_session_id"')) await new Promise((r) => setTimeout(r, 4000));
+        return rpc(...a);
+      });
+    });
+    await win.getByRole("textbox", { name: /for skills, @ for context/ }).fill("beta");
+    await win.getByRole("button", { name: "Send", exact: true }).click();
+    await choose(win, /^Archive/);
+    await ask(win).getByRole("button", { name: "Stop and archive" }).click();
+    await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 30_000 });
+    await win.waitForTimeout(2000);
+    expect(await inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
+    await archivedGroup(win).click();
+    await row(win).first().locator(".history-open").click();
+    await expect(win.locator(".msg-error-body", { hasText: "This message was not sent" })).toBeVisible();
+    await expect(win.getByText("Fake reply: beta")).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => {});
+  }
 });

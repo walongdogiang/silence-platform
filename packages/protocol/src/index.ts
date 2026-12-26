@@ -109,14 +109,15 @@ export type SessionRenameParams = { session_id: string; title: string };
  * session (`archived` defaults to true). Result `{ ok: true, synced }`, as `session.rename`.
  * `if_idle` (T-351.4): only a chat with nothing left in it; else nothing is done and the result has `busy: true`.
  * Not finished = a turn runs or is queued, a card or a plan waits, the last turn was cut off, a message of the phone did
- * not go out, or a command runs in the background.
+ * not go out, or a command runs in the background. `if_stopped` (0.1.54, after `session.halt`): the same, but only a turn or a
+ * background command counts.
  */
-export type SessionArchiveParams = { session_id: string; archived?: boolean; if_idle?: boolean };
+export type SessionArchiveParams = { session_id: string; archived?: boolean; if_idle?: boolean; if_stopped?: boolean };
 export type SessionArchiveResult = { ok: true; synced: boolean; busy?: true };
 /**
  * `session.halt { session_id }` (0.1.54, T-351.5, local clients only): stop everything in a chat, before it is deleted or archived.
  * Answers once nothing runs (at most about 30 seconds). `closed`: the CLI did not end its turn and was closed, so no `done` comes.
- * `ok: false`: a background command goes on. A chat that is not open: `{ ok: true }`.
+ * `ok: false`: a background command goes on, or a message sent meanwhile started a new turn. A chat that is not open: `{ ok: true }`.
  */
 export type SessionHaltResult = { ok: boolean; closed?: true };
 /** Params of `session.context`. */

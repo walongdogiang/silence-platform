@@ -2196,8 +2196,17 @@ export function App() {
     return Boolean(sid && (sid in runsRef.current || summarizing === sid || compacting.includes(sid) || overview.background[sid]?.running.length));
   }
 
+  /** Messages on their way to the core, by session: the chat may first have to be opened again, which takes seconds. */
+  const sendingRef = useRef(new Map<string, { stopped: boolean; over: Promise<void> }>());
+
   /** End all of it in the core (T-351.5); resolves once it is over. False: something goes on. */
   async function haltChat(sid: string): Promise<boolean> {
+    const sending = sendingRef.current.get(sid);
+    if (sending) {
+      // Not in the core yet: it must not start a turn after the core said that nothing runs.
+      sending.stopped = true;
+      await sending.over;
+    }
     updateRunFor(sid, (m) => (m ? markStopping(m) : m));
     setPermFor(sid, null);
     try {
@@ -2227,18 +2236,22 @@ export function App() {
         window.alert(t("history.stopArchiveFailed", { title }));
         return;
       }
+      // Asked again as it is archived: the phone can send at any time.
+      const { busy: again } = (await window.silence
+        .rpc("session.archive", { session_id: chat?.sessionId, archived: true, if_stopped: true })
+        .catch((e: unknown) => (logRpcError(e), {}))) as { busy?: boolean };
+      if (again) window.alert(t("history.stopArchiveFailed", { title }));
+      else archiveRef.current(id, true, "stopped");
+      return;
     }
     // Time has passed since the click: the tabs and the open chat may be others.
     archiveRef.current(id, archived);
   }
 
-  /** `told`: the core did its part already (Auto-archive). */
-  function archiveThread(id: string, archived: boolean, told = false) {
-    if (told) setAutoArchived((ids) => [...ids.filter((x) => x !== id), id]);
-    else {
-      tellArchived(id, archived);
-      setAutoArchived((ids) => ids.filter((x) => x !== id));
-    }
+  /** `told`: the core did its part already, for Auto-archive (which leaves a notice) or after the chat was stopped. */
+  function archiveThread(id: string, archived: boolean, told?: "auto" | "stopped") {
+    if (!told) tellArchived(id, archived);
+    setAutoArchived((ids) => [...ids.filter((x) => x !== id), ...(told === "auto" ? [id] : [])]);
     if (archived) {
       // Lưu trữ thì rời khỏi tab (như đóng tab), thread vẫn còn trong lịch sử.
       const wasActive = id === activeThreadId;
@@ -2531,6 +2544,10 @@ export function App() {
     ]);
     startRunFor(sessionId, startedAt);
     let sid = sessionId;
+    const asked = sessionId;
+    let over = () => {};
+    const sending = { stopped: false, over: new Promise<void>((r) => (over = r)) };
+    sendingRef.current.set(asked, sending);
     if (turnImages.length) {
       // Lưu ảnh vào IndexedDB để mở lại thread vẫn thấy; dòng user được nhận ra qua mảng ảnh.
       void putImages(turnImages).then((ids) => {
@@ -2556,6 +2573,14 @@ export function App() {
       }
       // Session cũ (resume) giữ chế độ quyền lúc tạo: đồng bộ lại theo Settings trước mỗi lượt.
       await window.silence.rpc("session.set_permission", { session_id: sid, permission: permEff }).catch(() => undefined);
+      if (sending.stopped) {
+        // Archived or deleted before it went out.
+        const note: ChatLine = { kind: "error", message: t("app.notSent") };
+        linesFor(sid, (xs) => [...xs, note]);
+        setUndoDel((u) => (u?.thread.sessionId === asked ? { ...u, thread: { ...u.thread, lines: [...u.thread.lines, note] } } : u));
+        endRunFor(sid);
+        return;
+      }
       await window.silence.rpc("session.prompt", {
         session_id: sid,
         text,
@@ -2578,6 +2603,9 @@ export function App() {
         setPrompt((p) => (p.trim() ? p : text));
         setImages((xs) => (xs.length ? xs : turnImages));
       }
+    } finally {
+      if (sendingRef.current.get(asked) === sending) sendingRef.current.delete(asked);
+      over();
     }
   }
 
@@ -2927,7 +2955,7 @@ export function App() {
     },
     ask: (sid, archived) =>
       window.silence.rpc("session.archive", { session_id: sid, archived, ...(archived ? { if_idle: true } : {}) }) as Promise<{ busy?: boolean }>,
-    archive: (id) => archiveThread(id, true, true),
+    archive: (id) => archiveThread(id, true, "auto"),
     setDone: (id, done) => patchThread(id, { autoArchive: { done } }),
     onError: logRpcError,
   });

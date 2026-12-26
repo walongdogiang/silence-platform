@@ -349,6 +349,25 @@ describe("session.overview", { timeout: 120_000 }, () => {
     expect(t.core.sessions.states().chats).toEqual([]);
   });
 
+  it("session.halt leaves a turn alone that was started while it waited, and says that something runs", async () => {
+    let free = () => {};
+    const t = run({ stopBackground: () => new Promise((r) => (free = r)) });
+    const id = await t.create(tmp("ov-halt3-"));
+    t.emit({ type: "background", running: [{ id: "a", kind: "command", title: "a", since: 1 }] });
+    const halted = t.client.call("session.halt", { session_id: id });
+    await new Promise((r) => setTimeout(r, 100));
+    await t.client.call("session.prompt", { session_id: id, text: "one more thing" });
+    t.emit({ type: "background", running: [], ended: "stopped" });
+    free();
+    expect(await halted).toEqual({ ok: false });
+    expect(t.closed()).toBe(0);
+    const archive = () => t.client.call("session.archive", { session_id: id, archived: true, if_stopped: true });
+    expect(await archive()).toMatchObject({ busy: true });
+    await t.end();
+    // A plan or a cut off turn would not matter here; nothing runs.
+    await expect.poll(archive).not.toHaveProperty("busy");
+  });
+
   it("an unknown chat has nothing, and a remote client is refused", async () => {
     const t = run();
     expect(await t.overview("nope")).toEqual({ environment: null, outputs: { files: [] }, connectors: [] });

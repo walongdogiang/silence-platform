@@ -1678,20 +1678,22 @@ export class SessionManager {
   /**
    * `session.halt` (T-351.5): the user deletes or archives a chat in the middle of something. Unlike `abort` it answers once
    * nothing runs any more: the turn, then what it left in the background. A CLI that does not end its turn is closed (`closed`);
-   * the chat goes on with its next message. `ok: false`: a background command could not be stopped.
+   * the chat goes on with its next message. `ok: false`: a background command could not be stopped, or a newer turn runs.
    */
   async halt(params: unknown): Promise<{ ok: boolean; closed?: true }> {
     const s = this.sessions.get(str(obj(params).session_id) ?? "");
     if (!s) return { ok: true }; // not open: nothing of it runs
     const ms = this.o.haltMs ?? HALT_MS;
     const here = () => this.sessions.get(s.id) === s;
+    // The turn it was asked to stop: a message sent since has reset `aborted`, and its turn is not ours to end.
+    const stuck = () => here() && (s.running || s.starting === true) && s.aborted;
     await within(this.abort({ session_id: s.id }), ms);
-    for (const until = Date.now() + ms; here() && (s.running || s.starting) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    for (const until = Date.now() + ms; stuck() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
     const left = await Promise.all((here() ? (s.background?.running ?? []) : []).map((t) => this.stopBackground({ session_id: s.id, id: t.id }).then((r) => r.ok || !s.background?.running.some((x) => x.id === t.id), () => false)));
     const ok = left.every(Boolean);
-    if (!here() || !(s.running || s.starting)) return { ok };
+    if (!stuck()) return { ok: ok && !(here() && this.busy(s)) };
     await this.inTurn(s.id, async () => {
-      if (here()) await within(this.closeSession(s, "halted"), ms);
+      if (stuck()) await within(this.closeSession(s, "halted"), ms);
     });
     return { ok, closed: true };
   }
@@ -3038,18 +3040,25 @@ export class SessionManager {
 
   /**
    * `session.archive`: archive / unarchive the Claude session too (Studio's Archive, T-032.5). `if_idle` (T-351.4, Studio
-   * archives by itself): a chat that is not finished stays as it is, and the answer is `busy`.
+   * archives by itself): a chat that is not finished stays as it is, and the answer is `busy`. `if_stopped` (T-351.5, after
+   * `halt`): the same, but only for what runs; a plan or a turn that was cut off does not matter then.
    */
   async archive(params: unknown): Promise<{ ok: true; synced: boolean; busy?: true }> {
     const archived = obj(params).archived !== false;
-    const ifIdle = obj(params).if_idle === true;
+    const ifStopped = obj(params).if_stopped === true;
+    const ifIdle = obj(params).if_idle === true || ifStopped;
+    const unfinished = async (chat: string) => {
+      if (!ifStopped) return this.unfinished(chat);
+      const s = this.sessions.get(chat);
+      return Boolean(s && (this.busy(s) || s.background?.running.length));
+    };
     const known = await this.backendOf(params).catch((e: unknown) => {
       if (e instanceof RpcFailure && /unknown session/.test(e.message)) return null;
       throw e;
     });
     const id = str(obj(params).session_id)!;
     const was = known && ifIdle ? (await this.chatState(id))?.archived === true : false;
-    if (known && ifIdle && (await this.unfinished(id))) return { ok: true, synced: false, busy: true };
+    if (known && ifIdle && (await unfinished(id))) return { ok: true, synced: false, busy: true };
     if (known) await this.chatRecord(id, { type: "archived", value: archived });
     const backend = known?.backendSessionId;
     let synced = false;
@@ -3059,7 +3068,7 @@ export class SessionManager {
     // Nobody clicked: the chat is archived here, and the CLI's own list is not worth a second try.
     await (ifIdle ? tell(archived).catch(() => undefined) : tell(archived));
     // A turn that started meanwhile wins: put back what was there. One that starts later, Studio sees by itself.
-    if (known && ifIdle && was !== archived && (await this.unfinished(id))) {
+    if (known && ifIdle && was !== archived && (await unfinished(id))) {
       await this.chatRecord(id, { type: "archived", value: was });
       await tell(was).catch(() => undefined);
       return { ok: true, synced: false, busy: true };
