@@ -115,6 +115,12 @@ import { buildMenus, nextNeedingYou, shortcutFor, stepTab, type MenuCmd } from "
 import { vscodeAvailable } from "./components/VsCodeButton";
 import { vscodeTarget } from "./vscodeTarget";
 
+/**
+ * A chat that was just deleted. `halt`: what ran in it is being stopped; it is deleted for good only after that, and the
+ * time to undo starts then (T-351.5). `sending`: a message on its way, which can move the chat to a new session.
+ */
+type Deleted = { thread: ChatThread; index: number; tabIndex: number; wasActive: boolean; halt?: Promise<boolean>; sending?: { sid: string } };
+
 /** Write the pending chat history (if any) to localStorage and clear it. */
 function flushHistory(pending: { current: ChatThread[] | null }) {
   const xs = pending.current;
@@ -743,7 +749,7 @@ export function App() {
   const missedImagesRef = useRef(new Set<string>());
   const [openTabIds, setOpenTabIds] = useState<string[]>(() => loadOpenTabs());
   /** Chat vừa xoá, còn hoàn tác được (toast). `index`/`tabIndex` = chỗ cũ trong danh sách / dải tab (-1 = không mở). */
-  const [undoDel, setUndoDel] = useState<{ thread: ChatThread; index: number; tabIndex: number; wasActive: boolean } | null>(
+  const [undoDel, setUndoDel] = useState<Deleted | null>(
     null,
   );
   const undoDelRef = useRef(undoDel);
@@ -1170,12 +1176,7 @@ export function App() {
       const running = Object.keys(runsRef.current);
       const sid = p.session_id || (running.length === 1 ? running[0]! : "") || sessionIdRef.current || "";
       // `here`: thread đang mở. `bg`: thread khác (đang chạy song song, hoặc vừa rời đi) — vẫn ghi vào thread đó.
-      if (ev.type === "user_prompt") {
-        keepWritten(sid);
-        // Nothing runs in Archived: a chat the phone writes to leaves it, however long after (T-351.5).
-        const put = threadsRef.current.find((x) => x.sessionId === sid && x.archived);
-        if (put) archiveRef.current(put.id, false);
-      }
+      if (ev.type === "user_prompt") keepWritten(sid);
       // `gone`: deleted, and Undo can still bring it back: how its turn ends is written into that copy (T-351.5).
       const gone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : undefined;
       const here = !gone && (!sid || sid === sessionIdRef.current);
@@ -2312,6 +2313,10 @@ export function App() {
   }
   const archiveRef = useRef(archiveThread);
   archiveRef.current = archiveThread;
+  // Nothing runs in Archived (T-351.5): a chat with a turn leaves it, whoever started that turn, and however close to the archiving.
+  useEffect(() => {
+    for (const x of threads) if (x.archived && runs[x.sessionId]?.stopping === false) archiveRef.current(x.id, false);
+  }, [threads, runs]);
 
   /** Thêm tab cho thread mà không đổi thread đang mở. */
   function openInNewTab(id: string) {
@@ -2428,9 +2433,11 @@ export function App() {
   }
 
   /** Hết thời gian hoàn tác (toast đóng, hoặc một lần xoá khác thay toast): xoá thật ở lõi, cả phiên Claude (T-032.5). */
-  function commitDelete(u: { thread: ChatThread } | null) {
-    const sid = u?.thread.sessionId;
-    if (!sid || !u) return;
+  async function commitDelete(u: Deleted | null) {
+    if (!u?.thread.sessionId) return;
+    // Deleting closes its CLI, and with it the way to stop what runs in the background.
+    await u.halt;
+    const sid = u.sending?.sid ?? u.thread.sessionId;
     void window.silence
       ?.rpc("session.delete", { session_ids: [sid] })
       .then((r) => {
@@ -2444,24 +2451,28 @@ export function App() {
   }
 
   function dismissUndo() {
-    commitDelete(undoDel);
+    void commitDelete(undoDel);
     setUndoDel(null);
   }
 
   function deleteThread(id: string) {
     const index = threads.findIndex((t) => t.id === id);
-    commitDelete(undoDel);
+    void commitDelete(undoDel);
     if (index >= 0) {
       const old = threads[index];
       // It runs: the AI stops now, not when the notice goes away. Undo gives the chat back, not the turn (T-351.5).
-      if (old.sessionId && chatRuns(id))
-        void haltChat(old.sessionId).then((ok) => {
-          // Told while Undo can still show what it is. Not when the phone wrote to it: then the chat is back.
-          if (!ok && !threadsRef.current.some((x) => x.id === id)) window.alert(t("history.stopDeleteFailed", { title: shownTitle(old.title, t) }));
-        });
+      const sending = sendingRef.current.get(old.sessionId);
+      const halt = old.sessionId && chatRuns(id) ? haltChat(old.sessionId) : undefined;
+      void halt?.then((ok) => {
+        setUndoDel((u) => (u?.halt === halt ? { ...u, halt: undefined } : u));
+        // Not when the phone wrote to it, or it was undone: then the chat is there and shows what runs.
+        if (ok || threadsRef.current.some((x) => x.id === id)) return;
+        const title = shownTitle(old.title, t);
+        window.alert(t(undoDelRef.current?.thread.id === id ? "history.stopDeleteFailed" : "history.stopDeleteFailedGone", { title }));
+      });
       // Chat đang mở: `lines` mới nhất nằm ở state, không phải bản trong `threads`.
       const thread = id === activeThreadId ? { ...old, sessionId, lines } : old;
-      setUndoDel({ thread, index, tabIndex: openTabIds.indexOf(id), wasActive: id === activeThreadId });
+      setUndoDel({ thread, index, tabIndex: openTabIds.indexOf(id), wasActive: id === activeThreadId, ...(halt ? { halt } : {}), ...(sending ? { sending } : {}) });
     }
     const rest = threads.filter((t) => t.id !== id);
     const nextOpenIds = openTabIds.filter((x) => x !== id);
@@ -3495,6 +3506,7 @@ export function App() {
           <UndoToast
             key={undoDel.thread.id}
             title={shownTitle(undoDel.thread.title, t)}
+            hold={undoDel.halt !== undefined}
             onUndo={undoDelete}
             onDismiss={dismissUndo}
           />

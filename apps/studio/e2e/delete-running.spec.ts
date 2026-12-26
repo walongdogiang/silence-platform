@@ -162,29 +162,79 @@ test("deleted while its message goes to a new session: the message never reaches
   }
 });
 
-test("something in a deleted chat that cannot be stopped is told while Undo is there (T-351.5)", async ({ studio }) => {
+for (const closed of [false, true])
+  test(`something in a deleted chat takes long and cannot be stopped: told before it is gone${closed ? ", also when the notice was closed" : ", and Undo is still there"} (T-351.5)`, async ({ studio }) => {
+    test.setTimeout(90_000);
+    const { win, app } = studio;
+    await studio.send("slow");
+    await expect(win.getByText("Running a slow command.")).toBeVisible();
+    await app.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as { __calls: string[] };
+      g.__calls = [];
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+      const rpc = handlers.get("silence-rpc")!;
+      handlers.set("silence-rpc", async (e, method, params) => {
+        if (method === "session.delete") g.__calls.push("delete");
+        const r = await rpc(e, method, params);
+        if (method !== "session.halt") return r;
+        await new Promise((x) => setTimeout(x, 11_000)); // longer than the notice stays
+        g.__calls.push("halted");
+        return { result: { ok: false } };
+      });
+    });
+    const calls = () => app.evaluate(() => (globalThis as unknown as { __calls: string[] }).__calls);
+    const said: string[] = [];
+    win.on("dialog", (d) => {
+      said.push(d.message());
+      void d.accept();
+    });
+    const row = win.locator("aside.history-panel .history-item").filter({ hasText: "Slow" });
+    await row.hover();
+    await row.locator(".history-more").click();
+    await win.getByRole("menuitem", { name: /^Delete/ }).click();
+    await win.locator(".delete-chat-confirm").click();
+    const toast = win.locator(".undo-toast");
+    await expect(toast).toBeVisible();
+    if (closed) await toast.getByRole("button", { name: "Close" }).click();
+    else await win.mouse.move(5, 400); // nothing but the stopping holds the time
+    await expect.poll(() => said.length, { timeout: 20_000 }).toBe(1);
+    expect(said[0]).toContain("could not be stopped and may still be running");
+    if (closed) {
+      expect(said[0]).not.toContain("Undo");
+      await expect.poll(calls).toEqual(["halted", "delete"]);
+      return;
+    }
+    expect(said[0]).toContain("Undo");
+    await expect(toast).toBeVisible();
+    expect(await calls()).toEqual(["halted"]);
+    // Then the time runs, and it is deleted.
+    await expect(toast).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(calls).toEqual(["halted", "delete"]);
+  });
+
+test("a turn of the phone that starts just as the chat is archived takes it out of Archived (T-351.5)", async ({ studio }) => {
   const { win, app } = studio;
   await studio.send("slow");
   await expect(win.getByText("Running a slow command.")).toBeVisible();
-  await app.evaluate(({ ipcMain }) => {
+  await app.evaluate(({ ipcMain, BrowserWindow }) => {
     const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
     const rpc = handlers.get("silence-rpc")!;
     handlers.set("silence-rpc", async (e, method, params) => {
       const r = await rpc(e, method, params);
-      return method === "session.halt" ? { result: { ok: false } } : r;
+      const p = params as { session_id: string; if_stopped?: boolean };
+      // The core's answer is on its way when the turn starts.
+      if (method === "session.archive" && p.if_stopped) BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { session_id: p.session_id, event: { type: "user_prompt", text: "from the phone" } });
+      return r;
     });
   });
-  const said: string[] = [];
-  win.on("dialog", (d) => {
-    said.push(d.message());
-    void d.accept();
-  });
+  win.on("dialog", (d) => void d.accept());
   const row = win.locator("aside.history-panel .history-item").filter({ hasText: "Slow" });
   await row.hover();
   await row.locator(".history-more").click();
-  await win.getByRole("menuitem", { name: /^Delete/ }).click();
-  await win.locator(".delete-chat-confirm").click();
-  await expect.poll(() => said.length, { timeout: 15_000 }).toBe(1);
-  expect(said[0]).toContain("could not be stopped and may still be running");
-  await expect(win.locator(".undo-toast")).toBeVisible();
+  await win.getByRole("menuitem", { name: /^Archive/ }).click();
+  await win.getByRole("button", { name: "Stop and archive" }).click();
+  await expect(row.locator(".history-dot.running")).toBeVisible({ timeout: 20_000 });
+  await win.waitForTimeout(1000);
+  await expect(win.locator("aside.history-panel").getByRole("button", { name: /^Archived/ })).toHaveCount(0);
+  await expect.poll(() => win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { archived: boolean }[] }).sessions.some((s) => s.archived))).toBe(false);
 });
