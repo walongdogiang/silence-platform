@@ -237,9 +237,9 @@ describe("backfill", { timeout: 30_000 }, () => {
     expect(tail.every((r) => (r as { backfilled?: boolean }).backfilled)).toBe(true);
     const files = tail.find((r) => r.type === "turn_files") as { files: Array<{ path: string; change: string; by: string }> };
     expect(files.files.sort((x, y) => x.path.localeCompare(y.path))).toEqual([
-      { path: "a.txt", change: "modified", by: "other" },
-      { path: "b.txt", change: "added", by: "tool" },
-      { path: "shell.txt", change: "modified", by: "other" },
+      { path: "a.txt", change: "modified", by: "other", added: 1, removed: 1 },
+      { path: "b.txt", change: "added", by: "tool", added: 1, removed: 0 },
+      { path: "shell.txt", change: "modified", by: "other", added: 1, removed: 1 },
     ]);
     expect(tail.at(-1)).toEqual({ type: "turn_end", turn: 1, stop: "end_turn", backfilled: true });
 
