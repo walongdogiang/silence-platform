@@ -7,7 +7,8 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { type Core, createCoreWithSessions } from "../core.js";
-import { fakeSandbox } from "../jobs/jobs.testkit.js";
+import { done, fakeClaude, fakeSandbox, IDLE_CLAUDE, order, over, repoWith } from "../jobs/jobs.testkit.js";
+import type { JobsOptions } from "../jobs/runner.js";
 import { browser } from "./push.testkit.js";
 import { newKeys } from "./webPush.js";
 
@@ -20,7 +21,7 @@ afterEach(async () => {
 });
 const PHONE = browser();
 
-function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean; sandbox?: ReturnType<typeof fakeSandbox>; chat?: (dataDir: string) => void } = {}) {
+function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: object; phone?: boolean; sandbox?: ReturnType<typeof fakeSandbox>; jobs?: Partial<Pick<JobsOptions, "tools" | "port" | "queryFn">>; chat?: (dataDir: string) => void } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "push-core-"));
   writeFileSync(path.join(dataDir, "remote.json"), JSON.stringify({ enabled: o.enabled !== false, keyHash: "a".repeat(64) }));
   writeFileSync(path.join(dataDir, "push.json"), JSON.stringify({ keys: newKeys(), ...(o.phone === false ? {} : { phone: PHONE.phone }), ...(o.waiting ? { waiting: o.waiting } : {}) }));
@@ -31,7 +32,7 @@ function start(o: { enabled?: boolean; job?: Record<string, unknown>; waiting?: 
   o.chat?.(dataDir);
   const sent: string[] = [];
   const f = o.sandbox;
-  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, tellPhoneMs: 20, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }), ...(f ? { jobs: { port: 0, sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") } } } : {}) });
+  const core = createCoreWithSessions({ host: "test", dataDir, home: path.join(dataDir, "home"), remote: { port: 0 }, tellPhoneMs: 20, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }), ...(f ? { jobs: { port: 0, sandbox: { command: f.command, root: f.root, gitDir: f.gitDir, userDir: path.join(f.base, "user") }, ...o.jobs } } : {}) });
   cores.push(core);
   const client = (origin: "local" | "remote") => {
     const [a, b] = memoryPair();
@@ -60,6 +61,20 @@ describe("notices of the core", () => {
     await w.core.jobs.recover(); // Studio's core does this right away: whether the phone may be told is not known yet
     await vi.waitFor(() => expect(w.sent).toEqual(["need"]));
     expect(await start({ job: { goal: "g" }, sandbox: fakeSandbox() }).settled()).toEqual([]);
+  });
+
+  it("tells of one that is done, from the order to the notice (T-358)", { timeout: 120_000 }, async () => {
+    const f = fakeSandbox();
+    const claude = path.join(f.base, "claude.exe");
+    writeFileSync(claude, "x");
+    writeFileSync(path.join(f.root, "claude.mjs"), IDLE_CLAUDE);
+    const { queryFn } = fakeClaude([(t) => (t.write("a.txt", "two\n"), done())]);
+    const w = start({ sandbox: f, jobs: { tools: { claude, codex: null, agy: null, pnpm: null }, queryFn } });
+    await w.core.remote.start();
+    const { id } = await w.core.jobs.start(order(repoWith({ "a.txt": "one\n" })));
+    expect(w.sent, "it still runs").toEqual([]);
+    expect(await over(w.core.jobs, id)).toMatchObject({ state: "done" });
+    await vi.waitFor(() => expect(w.sent).toEqual(["done"]), { timeout: 10_000 });
   });
 
   it("says nothing of one that ended because the user closed Studio, or while phone access is off", async () => {

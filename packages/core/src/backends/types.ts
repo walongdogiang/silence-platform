@@ -284,7 +284,7 @@ export interface SessionHandle {
   contextUsage?(): Promise<ContextSnapshot>;
   /** The MCP servers of this session, without the core's own and those that are off. Missing: the CLI does not say. */
   connectors?(): Promise<Connector[]>;
-  /** End one of the tasks told with `background`; a `background` event says that it is gone. Missing (agy): the CLI tells nobody but its model what runs, and lets nobody else end it. */
+  /** End one of the tasks told with `background`; a `background` event says that it is gone. Rejects when it goes on. Missing (agy): the CLI tells nobody but its model what runs, and lets nobody else end it. */
   stopBackground?(id: string): Promise<void>;
   /** Models this backend accepts for `setModel` (Claude: `Query.supportedModels`). */
   models?(): Promise<BackendModel[]>;

@@ -50,7 +50,23 @@ test("Background tasks: what runs, Stop, and nothing left of them once the core 
   await win.locator(".history-open").first().click();
   await expect(stop).toHaveCount(1);
 
+  // The AI does not stop it (T-366): the row says so, and the button asks again.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (e: unknown, method: string, params?: unknown) => Promise<unknown>;
+    const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers.get("silence-rpc")!;
+    let refused = false;
+    ipcMain.removeHandler("silence-rpc");
+    ipcMain.handle("silence-rpc", async (e, method: string, params?: unknown) => {
+      if (method !== "session.stop_background" || refused) return real(e, method, params);
+      refused = true;
+      return { error: "Codex did not stop it" };
+    });
+  });
   await stop.focus();
+  await win.keyboard.press("Enter");
+  await expect(tasks).toContainText("Could not stop");
+  await expect(tasks).not.toContainText("Stopping…");
+  await expect(stop).toHaveAttribute("aria-disabled", "false");
   await win.keyboard.press("Enter");
   await expect(tasks).toContainText("1 stopped");
   await expect(stop).toHaveCount(0);

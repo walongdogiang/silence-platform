@@ -730,17 +730,20 @@ class CodexSession implements SessionHandle {
 
   async stopBackground(id: string): Promise<void> {
     const processId = (await this.terminals()).find((t) => t.itemId === id)?.processId;
-    if (processId === undefined) return this.findBackground();
-    this.stopping.add(id);
-    try {
-      const res = await this.rpc.request<{ terminated?: boolean }>("thread/backgroundTerminals/terminate", { threadId: this.threadId, processId });
-      if (res?.terminated === true) return;
-    } catch (e) {
+    if (processId !== undefined) {
+      this.stopping.add(id);
+      try {
+        const res = await this.rpc.request<{ terminated?: boolean }>("thread/backgroundTerminals/terminate", { threadId: this.threadId, processId });
+        if (res?.terminated === true) return;
+      } catch (e) {
+        this.stopping.delete(id);
+        throw e;
+      }
       this.stopping.delete(id);
-      throw e;
     }
-    this.stopping.delete(id);
+    // Not ended by this call: fine when it ended by itself meanwhile, a failure when it is still told as running (T-366).
     await this.findBackground();
+    if (this.background.since(id) !== undefined) throw new Error("Codex did not stop the command");
   }
 
   async send(msg: UserMessage): Promise<void> {

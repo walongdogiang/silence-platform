@@ -1116,4 +1116,37 @@ describe("steps allowed from the phone (T-327.4)", () => {
     expect(sent).toEqual(["chat"]);
     for (const id of cards()) await deny(id);
   });
+
+  /** A phone that has notices on, and a chat with a turn running. */
+  async function told(mode: "agent" | "plan") {
+    const sent: string[] = [];
+    const t = setup({}, undefined, { tellPhoneMs: 20, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }) });
+    await enable(t);
+    await t.local.call("push.subscribe", { subscription: browser().subscription });
+    const { session_id } = await t.local.call<{ session_id: string }>("session.create", { workspace: t.ws, mode });
+    await t.local.call("session.prompt", { session_id, text: "go" });
+    return { t, sent, session_id };
+  }
+
+  it("tells the phone of a chat that asks a question (T-358)", async () => {
+    const { t, sent, session_id } = await told("agent");
+    const asked = t.hooks().decide(toToolCall({ toolName: "AskUserQuestion", input: { questions: QUESTIONS }, toolUseId: "q1", cwd: t.ws }));
+    await until(() => sent.length > 0, "the notice");
+    expect(sent).toEqual(["chat"]);
+    const [card] = t.core.sessions.states().cards;
+    expect(card!.event.type).toBe("question");
+    await t.local.call("session.answer", { session_id, request_id: card!.event.request_id, answers: { "Which color?": "Blue" } });
+    await asked;
+  });
+
+  it("tells the phone of a plan that waits, once the turn that handed it in is over (T-358)", async () => {
+    const { t, sent } = await told("plan");
+    const looks = vi.spyOn(t.core.sessions, "states");
+    await t.hooks().decide(toToolCall({ toolName: "ExitPlanMode", input: { plan: "1. edit a.txt" }, toolUseId: "p1", cwd: t.ws }));
+    await until(() => looks.mock.calls.length >= 2, "the core to look twice whether the plan waits");
+    expect(sent, "the turn still runs").toEqual([]);
+    t.hooks().emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await until(() => sent.length > 0, "the notice");
+    expect(sent).toEqual(["chat"]);
+  });
 });
