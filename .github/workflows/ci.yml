@@ -6,7 +6,7 @@ name: ci
 # `ci-ok` gom kết quả: đỏ nếu job nào hỏng hoặc bị huỷ, xanh nếu còn lại là success/skipped.
 # `main-guard` coi `skipped` là đạt (scripts/main-guard.mjs).
 # Không dùng paths-ignore ở cấp workflow: PR chỉ đổi docs/*.md vẫn chạy để luôn có `ci-ok`
-# (scripts/pr-merge.mjs cần nó); job `studio` khi đó là skipped (bộ lọc `code`), trừ khi đụng
+# (scripts/pr-merge.mjs cần nó); job `studio`, `core-tests` khi đó là skipped (bộ lọc `code`), trừ khi đụng
 # file docs mà test TS đọc (bộ lọc `studio_docs`).
 
 on:
@@ -58,7 +58,7 @@ jobs:
               - "!**/*.md"
 
   studio:
-    name: studio (core + tsc + vitest)
+    name: studio (type-checks + Studio vitest)
     needs: changes
     if: needs.changes.outputs.code == 'true' || needs.changes.outputs.studio_docs == 'true'
     runs-on: windows-latest
@@ -80,8 +80,6 @@ jobs:
       # nên test lõi đỏ mà job vẫn xanh.
       - name: Core type-check
         run: pnpm --filter @silence/core typecheck
-      - name: Core tests
-        run: pnpm --filter @silence/core test
       - name: Core build
         run: pnpm --filter @silence/core build
       - name: Type-check
@@ -89,11 +87,39 @@ jobs:
       - name: Unit tests
         run: pnpm --filter @silence/studio exec vitest run
 
+  # Test lõi chia ba máy: chạy chung một máy mất 6–10 phút. vitest chia theo file; file lâu nhất
+  # (`jobs/publish.test.ts`, ~3,5 phút) là mức sàn, nên thêm máy nữa không nhanh hơn.
+  core-tests:
+    name: core-tests (vitest, ${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.studio_docs == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Phiên bản pnpm lấy từ "packageManager" trong package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 11+ cần ≥ v6)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Core tests
+        run: pnpm --filter @silence/core test --shard=${{ matrix.shard }}/3
+
   # Playwright mở Studio thật (bản build) với AI giả SILENCE_E2E_FAKE_AI: không gọi model (T-151,
   # docs/testing-e2e.md). Cần binary Electron nên không đặt ELECTRON_SKIP_BINARY_DOWNLOAD.
-  # Chia hai máy vì đây là job lâu nhất; mỗi nửa vẫn chạy lần lượt (workers: 1).
+  # Chia bốn máy theo nhóm (`E2E_GROUP`, apps/studio/playwright.config.ts): `--shard` một mình chia theo số
+  # test nên dồn các spec điện thoại, chiếm nửa thời gian, vào một máy. Mỗi máy vẫn chạy lần lượt (workers: 1).
   studio-e2e:
-    name: studio-e2e (Playwright, fake AI, ${{ matrix.shard }}/2)
+    name: studio-e2e (Playwright, fake AI, ${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
@@ -101,7 +127,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        include:
+          - { part: phone, group: phone, shard: 1/1 }
+          - { part: phone-more, group: phone-more, shard: 1/1 }
+          - { part: studio-1, group: studio, shard: 1/2 }
+          - { part: studio-2, group: studio, shard: 2/2 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Phiên bản pnpm lấy từ "packageManager" trong package.json.
@@ -113,12 +143,14 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: End-to-end (build + fake-AI specs)
-        run: pnpm --filter @silence/studio test:e2e --shard=${{ matrix.shard }}/2
+        env:
+          E2E_GROUP: ${{ matrix.group }}
+        run: pnpm --filter @silence/studio test:e2e --shard=${{ matrix.shard }}
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ matrix.part }}
           path: |
             apps/studio/playwright-report
             apps/studio/test-results
@@ -150,7 +182,7 @@ jobs:
 
   ci-ok:
     name: ci-ok
-    needs: [changes, studio, studio-e2e, sandbox]
+    needs: [changes, studio, core-tests, studio-e2e, sandbox]
     if: always()
     runs-on: ubuntu-latest
     steps:
