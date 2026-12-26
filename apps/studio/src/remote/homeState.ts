@@ -29,6 +29,8 @@ export type Row = {
   chat?: ChatItem;
   /** Messages from here that did not go out: the user should decide. */
   unsent?: number;
+  /** A paused job whose AI asked something; any other pause only needs a look. */
+  asks?: true;
 };
 
 /** When the user last looked at each chat or job on this phone; `since`: the first time the app was open, so that old ones are not all new. */
@@ -87,7 +89,7 @@ function jobRow(j: PhoneJobSummary, seen: Seen, now: number): Row {
   const status = t("row.job", { status: jobStatus(j, studioT) });
   if (j.state === "running") return { ...row, dot: "run", line: status };
   const dot: Dot = j.paused ? "wait" : !isNew(seen, key, at) ? "none" : j.state === "done" ? "new" : j.state === "stopped" ? "stopped" : "failed";
-  return { ...row, dot, line: `${status} · ${ago(at, now)}` };
+  return { ...row, dot, line: `${status} · ${ago(at, now)}`, ...(j.paused && j.reason === "question" ? { asks: true as const } : {}) };
 }
 
 const RANK: Record<Dot, number> = { wait: 0, run: 1, new: 2, failed: 2, stopped: 2, none: 2 };

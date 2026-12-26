@@ -237,7 +237,7 @@ function Card({ n, on, mayWrite, mayApprove, open, answer, decide }: CardProps &
     );
   if (n.kind === "plan") return card(<NeedIcon />, t("home.plan"), <>{from}<p className="muted small">{t("home.planHow")}</p></>, <button onClick={open}>{t("openChat")}</button>);
   if (n.kind === "unsent") return card(<NeedIcon />, n.row.line, <>{from}<p className="muted small">{t("home.unsentHow")}</p></>, <button className="primary" onClick={open}>{t("openChat")}</button>);
-  if (n.kind === "job") return card(<AskIcon />, t("home.job"), from, <button className="primary" onClick={open}>{t("home.openJob")}</button>);
+  if (n.kind === "job") return card(n.row.asks ? <AskIcon /> : <NeedIcon />, t(n.row.asks ? "home.jobAsks" : "home.job"), from, <button className="primary" onClick={open}>{t("home.openJob")}</button>);
   const q = quick(n.req);
   const say = (label: string) => {
     setBusy(true);
