@@ -205,8 +205,6 @@ Thêm vào cuối **Nhật ký**, cập nhật `updated`. Chỉ ghi điều mà 
 
 User nói "xong" / "đóng" → trước tiên trình bày thẻ **Review đóng việc** (`cards.md` → 2): tiêu chí, còn dở, rủi ro nếu đóng, Phát sinh, kết luận nên/chưa nên đóng. Chỉ đóng khi user chọn. Luồng tự động sau cổng duyệt (mọi tiêu chí đã tick) không dừng hỏi; review gộp vào thẻ Báo xong.
 
-**Ngoại lệ:** việc thuộc đợt `/sprint` thì chat con không sửa `todo/`; chat điều phối đóng mọi việc của đợt trong một PR (skill `sprint` → Chốt đợt).
-
 Làm **trong commit đầu của việc, trước khi mở PR**, khi mọi tiêu chí (trừ `(user)`, `(CI)`) đã tick. An toàn vì việc chỉ thành "đã đóng" trên `main` khi PR merge, tức CI đã xanh:
 
 1. Xoá dòng khỏi `todo/README.md`.
