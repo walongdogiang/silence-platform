@@ -99,6 +99,8 @@ describe("messages while a turn runs", () => {
     expect(await t.lines(id)).toEqual(["three"]);
     expect(t.studio.events.filter((e) => e.event.type === "user_prompt").map((e) => e.event.text)).toEqual(["two"]);
     await t.end(id);
+    // On a busy machine "three" is still on its way after the fixed wait in `end`; its turn may only end once it is out.
+    await vi.waitFor(() => expect(t.sent).toEqual(["one", "two", "three"]), { timeout: 10_000 });
     await t.end(id);
     expect(t.sent).toEqual(["one", "two", "three"]);
     await t.core.sessions.settle();
