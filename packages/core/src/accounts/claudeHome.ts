@@ -3,7 +3,7 @@
 // (`~/.claude`), so a chat goes on under any account. Removing such a folder must never reach what the links lead to.
 // Not in the core's data: Claude writes its memory through this path, and the core's data is closed to every AI (`POLICY_TAMPER`).
 import { randomUUID } from "node:crypto";
-import { appendFile, lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { appendFile, cp, lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { LoginNeeded } from "../backends/types.js";
@@ -94,19 +94,44 @@ export class ClaudeHomes {
     const from = path.join(dir, name);
     const to = path.join(this.main, name);
     // `sessions/personal.ts` links the user's own styles there only while the name is free.
-    if (name === "output-styles" && (await stat(to).catch(() => null)) === null) return;
+    if (name === "output-styles" && (await stat(to).catch(() => null)) === null && !(await holds(from))) return;
     await mkdir(to, { recursive: true });
     const now = await lstat(from).catch(missing);
     if (now?.isSymbolicLink()) {
       if ((await real(from)) === (await real(to))) return;
       await unlink(from);
     } else if (now) {
-      // Claude made its own while signing in: gone when empty, else it holds something and is not ours to drop.
-      await rmdir(from).catch(() => {
-        throw new Error(`${from} is not empty, so this account cannot share "${name}" with your main Claude folder`);
-      });
+      // Claude made its own: what is in it moves to the shared one.
+      await this.carry(from, to);
+      await rm(from, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
     await symlink(to, from, "junction");
+  }
+
+  /** Copy what `from` holds into `to`; a file that is there with other text stays, the new one gets a name next to it. */
+  private async carry(from: string, to: string): Promise<void> {
+    await mkdir(to, { recursive: true });
+    for (const e of await readdir(from, { withFileTypes: true })) {
+      const [a, b] = [path.join(from, e.name), path.join(to, e.name)];
+      const there = await lstat(b).catch(missing);
+      if (e.isDirectory() && (there === null || (await stat(b)).isDirectory())) {
+        await this.carry(a, b);
+        continue;
+      }
+      if (there?.isFile() && e.isFile() && (await readFile(a)).equals(await readFile(b))) continue;
+      const { name, ext } = path.parse(e.name);
+      const free = there === null ? b : path.join(to, `${name}.from-account-${randomUUID().slice(0, 8)}${ext}`);
+      await cp(a, free, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+    }
+  }
+
+  /** Signed in to the same account again: the MCP servers the user added for it go along (`.claude.json` holds no token). */
+  async succeed(old: string, next: string): Promise<void> {
+    const read = async (folder: string) => JSON.parse(await readFile(path.join(this.dir(folder), ".claude.json"), "utf8")) as { mcpServers?: Record<string, unknown> };
+    const { mcpServers } = await read(old);
+    if (!mcpServers || Object.keys(mcpServers).length === 0) return;
+    const now = await read(next);
+    await retry(() => replace(path.join(this.dir(next), ".claude.json"), JSON.stringify({ ...now, mcpServers: { ...mcpServers, ...now.mcpServers } }, null, 2)));
   }
 
   private async ours(folder: string): Promise<boolean> {
@@ -125,10 +150,15 @@ export class ClaudeHomes {
     await this.bringRules(dir);
     for (const e of await readdir(dir, { withFileTypes: true })) if (e.isSymbolicLink()) await unlink(path.join(dir, e.name));
     if ((await readdir(dir, { withFileTypes: true })).some((e) => e.isSymbolicLink())) throw new Error(`${dir} still has links: not removed`);
+    // What was written under a shared name while it was no link belongs to the user. It stays when it cannot be moved; the login goes anyway.
+    const stay = new Set<string>();
+    for (const name of LINKS)
+      if (await holds(path.join(dir, name))) await this.carry(path.join(dir, name), path.join(this.main, name)).catch(() => stay.add(name));
     // The marker last: a removal cut short is finished by the next sweep. One file that is held does not keep the others (the login).
-    const rest = (await readdir(dir)).filter((name) => name !== MARKER);
+    const rest = (await readdir(dir)).filter((name) => name !== MARKER && !stay.has(name));
     const held = (await Promise.allSettled(rest.map((name) => rm(path.join(dir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))).find((r) => r.status === "rejected");
     if (held) throw held.reason;
+    if (stay.size) throw new Error(`${dir}: could not move ${[...stay].join(", ")} to ${this.main}`);
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
@@ -139,6 +169,9 @@ export class ClaudeHomes {
     }
   }
 }
+
+/** Whether `dir` has anything in it. */
+const holds = (dir: string): Promise<boolean> => readdir(dir).then((x) => x.length > 0, () => false);
 
 /** Write only what changed: a Claude that runs has the file open, and a new one is held for a moment by Windows' virus scan. */
 async function keep(file: string, text: string): Promise<void> {

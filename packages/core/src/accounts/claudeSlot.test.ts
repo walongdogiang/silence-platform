@@ -40,6 +40,7 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
     setTimeout(() => {
       // Claude's own files, among them the login.
       writeFileSync(path.join(e.CLAUDE_CONFIG_DIR!, ".credentials.json"), SECRET);
+      writeFileSync(path.join(e.CLAUDE_CONFIG_DIR!, ".claude.json"), JSON.stringify({ who }));
       mkdirSync(path.join(e.CLAUDE_CONFIG_DIR!, "projects"), { recursive: true });
       p.stdout.write("Visit: https://claude.ai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Fcode \n");
       const back = "https://claude.ai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A5123%2Fcallback&state=s";
@@ -123,10 +124,12 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     const t = setup();
     const first = await t.add("b");
     const [old] = t.folders();
+    writeFileSync(path.join(t.homes.dir(old!), ".claude.json"), '{"mcpServers":{"mine":{"command":"x"}}}');
     const again = await t.add("b");
     expect(again.account!.id).toBe(first.account!.id);
     expect(t.folders()).toHaveLength(1);
     expect(t.folders()).not.toContain(old);
+    expect(JSON.parse(readFileSync(path.join(t.homes.dir(t.folders()[0]!), ".claude.json"), "utf8"))).toEqual({ who: "b", mcpServers: { mine: { command: "x" } } });
   });
 
   it("signed in to again while it ran, then the core restarted: the newer folder wins, and is kept", async () => {
@@ -165,7 +168,7 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(existsSync(t.homes.dir(left))).toBe(false);
   });
 
-  it("does not start Claude in a folder that is gone, or whose history is not the shared one", async () => {
+  it("does not start Claude in a folder that is gone, and moves a history of its own to the shared one", async () => {
     const t = setup();
     await t.client.call("accounts.switch", { cli: "claude", id: (await t.add("b")).account!.id });
     const dir = (await t.slot.home())!;
@@ -174,7 +177,10 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(lstatSync(path.join((await t.slot.home())!, "projects")).isSymbolicLink()).toBe(true);
     rmSync(path.join(dir, "projects"));
     mkdirSync(path.join(dir, "projects", "own"), { recursive: true });
-    await expect(t.slot.home()).rejects.toThrow("not empty");
+    writeFileSync(path.join(dir, "projects", "own", "c.jsonl"), "own chat");
+    await t.slot.home();
+    expect(readFileSync(path.join(t.main, "projects", "own", "c.jsonl"), "utf8")).toBe("own chat");
+    expect(t.history()).toBe("history");
     rmSync(dir, { recursive: true, force: true });
     await expect(t.slot.home()).rejects.toMatchObject({ hint: expect.stringContaining("Settings → Accounts") });
   });
@@ -186,10 +192,8 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     const gone = tmp("clacc-gone-");
     symlinkSync(gone, path.join(t.main, "agents"), "junction");
     rmSync(gone, { recursive: true });
-    mkdirSync(path.join(t.homes.dir(folder), "plugins", "own"), { recursive: true });
     const dir = await t.homes.prepare(folder);
     expect(existsSync(path.join(dir, "projects", "p", "chat.jsonl"))).toBe(true);
-    expect(existsSync(path.join(dir, "plugins", "own"))).toBe(true);
     expect(existsSync(path.join(t.main, "output-styles"))).toBe(false);
   });
 
@@ -215,6 +219,34 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     await t.homes.remove(folder);
     expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n\n- rule\n\n- rule two\n");
     expect(readFileSync(path.join(t.main, "agent-memory", "note.md"), "utf8")).toBe("learned");
+  });
+
+  it("moves the user's files to the main folder before an account goes, and keeps what it cannot move", async () => {
+    const t = setup();
+    await t.core.accounts.sweep();
+    const folder = await t.homes.create();
+    const dir = await t.homes.prepare(folder);
+    const put = (d: string, name: string, text: string) => (mkdirSync(path.join(d, path.dirname(name)), { recursive: true }), writeFileSync(path.join(d, name), text));
+    put(dir, "output-styles/brief.md", "brief");
+    rmSync(path.join(dir, "agents"));
+    put(dir, "agents/a.md", "new");
+    put(t.main, "agents/a.md", "old");
+    rmSync(path.join(t.main, "commands"), { recursive: true });
+    const gone = tmp("clacc-gone-");
+    symlinkSync(gone, path.join(t.main, "commands"), "junction");
+    rmSync(gone, { recursive: true });
+    rmSync(path.join(dir, "commands"));
+    put(dir, "commands/c.md", "kept");
+    put(dir, ".credentials.json", SECRET);
+    await expect(t.homes.remove(folder)).rejects.toThrow("commands");
+    expect(readFileSync(path.join(t.main, "output-styles", "brief.md"), "utf8")).toBe("brief");
+    expect(readdirSync(path.join(t.main, "agents")).map((n) => readFileSync(path.join(t.main, "agents", n), "utf8")).sort()).toEqual(["new", "old"]);
+    // The login is gone although the folder stays for the next try.
+    expect(readdirSync(dir).sort()).toEqual([".5ilence.json", "commands"]);
+    rmSync(path.join(t.main, "commands"));
+    await t.homes.remove(folder);
+    expect(readFileSync(path.join(t.main, "commands", "c.md"), "utf8")).toBe("kept");
+    expect(existsSync(dir)).toBe(false);
   });
 
   it("judges a path behind a link by where it is, and only while the link leads there", async () => {

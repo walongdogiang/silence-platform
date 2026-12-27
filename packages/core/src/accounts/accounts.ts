@@ -310,6 +310,7 @@ export class Accounts {
           const now = await slot.read().catch(() => null);
           const inUse = now !== null && this.who(slot, now)?.key === who.key;
           const old = (await this.o.store.byKey(cli, who.key))?.folder;
+          if (old && who.folder && old !== who.folder) await slot.succeed?.(old, who.folder).catch(() => undefined);
           const e = await this.o.store.put(cli, who, out.data);
           // Signed in to again in a new folder: the old one goes, unless Claude still runs in it (the next start's sweep takes it then).
           if (old && old !== who.folder && !inUse) await slot.dropFolder?.(old).catch(() => undefined);

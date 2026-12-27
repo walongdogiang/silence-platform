@@ -45,6 +45,8 @@ export interface CredentialSlot {
   newFolder?(): Promise<{ dir: string; drop: () => Promise<void> }>;
   /** Studio let go of this folder: no saved account names it any more. */
   dropFolder?(folder: string): Promise<void>;
+  /** The account of folder `old` was signed in to again in `next`: its own settings go along. */
+  succeed?(old: string, next: string): Promise<void>;
   /** At startup: remove the folders that no saved account names. */
   sweepFolders?(used: ReadonlySet<string>): Promise<void>;
   /**
@@ -347,6 +349,10 @@ export class ClaudeSlot implements CredentialSlot {
 
   dropFolder(folder: string): Promise<void> {
     return this.homes.remove(folder);
+  }
+
+  succeed(old: string, next: string): Promise<void> {
+    return this.homes.succeed(old, next);
   }
 
   async sweepFolders(used: ReadonlySet<string>): Promise<void> {
