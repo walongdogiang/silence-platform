@@ -1,5 +1,5 @@
 // Adding, checking and removing an AI, all the way through the core (T-367.6): real adapter, a scripted fake process.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,9 +20,9 @@ writeFileSync(program, "one", { mode: 0o755 });
 type Ev = Record<string, unknown> & { type: string };
 type List = { ais: Array<{ id: string }>; unavailable?: unknown[]; added?: AddedAi[] };
 
-function core(o: { dataDir?: string; script?: () => Script; setup?: (ai: FakeAi) => void } = {}) {
-  const now = { script: o.script ?? (() => ({})) };
-  const kit = scripted(() => now.script(), o.setup);
+function core(o: { dataDir?: string; script?: (mode: string) => Script; setup?: (ai: FakeAi) => void } = {}) {
+  const now: { script: (mode: string) => Script } = { script: o.script ?? (() => ({})) };
+  const kit = scripted((mode) => now.script(mode), o.setup);
   const dataDir = o.dataDir ?? tmp("added-data-");
   const sent: string[] = [];
   const mine: Backend = {
@@ -178,12 +178,16 @@ describe("what a check found counts", () => {
   it("only for the program and the version that were checked", async () => {
     const own = path.join(tmp("ai-own-"), "foo.exe");
     writeFileSync(own, "one", { mode: 0o755 });
+    const day = new Date("2026-01-02T03:04:05Z");
+    utimesSync(own, day, day);
     const t = core();
     await t.add({ command: own });
     await t.call("ai.check", { id: "acp-foo" });
     writeFileSync(own, "one"); // touched, not changed
     await t.chat();
+    // As big, and with the date of before.
     writeFileSync(own, "two");
+    utimesSync(own, day, day);
     expect(await t.code(t.chat())).toMatch(/not the program that was checked/);
     expect(await t.list()).toMatchObject({ ais: [{ id: "mine" }], added: [{ again: expect.stringContaining("check it again") }] });
     expect(await t.call("ai.check", { id: "acp-foo" })).toMatchObject({ usable: true });
@@ -201,6 +205,23 @@ describe("what a check found counts", () => {
     expect(await t.code(t.call("ai.check", { id: "acp-foo" }))).toBe("not_checked");
     expect(await usable(t)).toEqual(["mine", "acp-foo"]);
     expect(await usable(await t.again())).toEqual(["mine", "acp-foo"]);
+  });
+
+  it("but not once the check saw something against it, in the mode it runs in", async () => {
+    const quota = () => Promise.reject(new Error("usage limit reached"));
+    const breaks = async (script: (mode: string) => Script, before: (mode: string) => Script = () => ({})) => {
+      const t = core({ script: before });
+      await t.ready();
+      t.now.script = script;
+      const code = await t.code(t.call("ai.check", { id: "acp-foo" }));
+      expect(await usable(await t.again())).toEqual(await usable(t));
+      return { code, usable: (await usable(t)).includes("acp-foo"), check: (await t.list()).added![0]!.check };
+    };
+    expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ code: "ok", usable: false, check: { result: "unsafe", unsafe: ["edit"] } });
+    // It read without asking, which nobody agreed to.
+    expect(await breaks(() => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) }))).toMatchObject({ code: "ok", usable: false });
+    // It runs in `auto`; that `ask` does not hold it is nothing new.
+    expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }), (mode) => (mode === "ask" ? { edit: "does" } : {}))).toMatchObject({ code: "not_checked", usable: true });
   });
 });
 

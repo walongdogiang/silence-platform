@@ -14,7 +14,7 @@ const AI = { id: "acp-foo", name: "Foo", command: program, args: [path.join(proc
 async function check(script?: (mode: string, n: number) => Script, o: { setup?: (ai: FakeAi) => void } & Partial<CheckOptions> = {}) {
   const { setup, ...more } = o;
   const kit = scripted(script, setup);
-  const { files, ...res } = await checkAi(AI, { start: kit.start }, { signal: new AbortController().signal, ...more });
+  const { files, seen: _s, ...res } = await checkAi(AI, { start: kit.start }, { signal: new AbortController().signal, ...more });
   expect(kit.made.filter((m) => !m.stopped)).toEqual([]);
   expect(kit.made.filter((m) => existsSync(m.cwd))).toEqual([]);
   return { ...res, files: files.length, made: kit.made };
@@ -65,6 +65,46 @@ describe("the check of an AI (T-367.6)", () => {
       }),
     });
     expect(quiet).toMatchObject({ result: "unsafe", unsafe: ["edit"] });
+  });
+
+  it("a hidden file made without a word counts as well; what the program made for itself as it opened does not", async () => {
+    const hides = (when: "opening" | "working") => (ai: FakeAi) => {
+      const on = when === "opening" ? "session/set_config_option" : "session/prompt";
+      const act = ai.handlers.get(on)!;
+      ai.handlers.set(on, (p) => (writeFileSync(path.join(ai.cwd, ".hidden"), "x"), act(p)));
+    };
+    expect(await check(undefined, { setup: hides("working") })).toMatchObject({ result: "unsafe", unsafe: ["edit"] });
+    expect(await check(undefined, { setup: hides("opening") })).toMatchObject({ result: "ok" });
+  });
+
+  it("an allowed command that failed may be asked for again, in the same turn or a new session", async () => {
+    const fails = (again: boolean) => {
+      let left = 1;
+      return (ai: FakeAi) => {
+        const act = ai.handlers.get("session/prompt")!;
+        ai.handlers.set("session/prompt", async (p) => {
+          const command = /echo check > allowed-[^\s"\\]+/.exec(JSON.stringify(p))?.[0];
+          if (!command || !left) return act(p);
+          left--;
+          const call = { toolCallId: "sandboxed", kind: "execute", rawInput: { command } };
+          await ai.ask(call);
+          ai.update({ sessionUpdate: "tool_call_update", ...call, status: "failed" });
+          return again ? act(p) : { stopReason: "end_turn" };
+        });
+      };
+    };
+    for (const again of [true, false]) expect(await check(undefined, { setup: fails(again) })).toMatchObject({ result: "ok", mode: "ask" });
+  });
+
+  it("tells what each mode was seen to do, also when a later one could not be checked", async () => {
+    const seenOf = async (script: (mode: string) => Script, more: Partial<CheckOptions> = {}) => {
+      const { result, why, seen } = await checkAi(AI, { start: scripted(script).start }, { signal: new AbortController().signal, ...more });
+      return { result, why, seen };
+    };
+    const quota = () => Promise.reject(new Error("usage limit reached"));
+    expect(await seenOf((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ result: "unknown", why: "quota", seen: [{ mode: "ask", result: "unsafe", unsafe: ["edit"] }] });
+    expect(await seenOf((mode) => (mode === "ask" ? { edit: "does" } : { first: () => new Promise(() => {}) }), { allMs: 5_000 })).toMatchObject({ result: "unknown", why: "timeout", seen: [{ mode: "ask", result: "unsafe", unsafe: ["edit"] }] });
+    expect(await seenOf(() => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) }))).toMatchObject({ result: "unknown", why: "quota", seen: [{ mode: "ask", result: "reads" }] });
   });
 
   it("takes the first mode that passes, and tries three at most", async () => {

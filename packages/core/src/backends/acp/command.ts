@@ -75,6 +75,8 @@ export interface FileStamp {
   path: string;
   size: number;
   mtime: number;
+  /** Last change of any kind, as the system keeps it. A program that writes the file can set `mtime` back, and an installer may give every version the same. */
+  ctime: number;
   hash: string;
 }
 
@@ -101,19 +103,19 @@ async function filesOf(program: string, args: readonly string[]): Promise<string
 
 export async function stampsOf(program: string, args: readonly string[]): Promise<FileStamp[]> {
   return Promise.all((await filesOf(program, args)).map(async (file) => {
-    const { size, mtimeMs } = await stat(file);
-    return { path: file, size, mtime: mtimeMs, hash: await hashOf(file) };
+    const { size, mtimeMs, ctimeMs } = await stat(file);
+    return { path: file, size, mtime: mtimeMs, ctime: ctimeMs, hash: await hashOf(file) };
   }));
 }
 
-/** Are these still the files of `was`? A file is read again only when its size or date is another one. */
+/** Are these still the files of `was`? A file is read again only when one of its dates is another one: a big program takes seconds. */
 export async function sameFiles(was: readonly FileStamp[], program: string, args: readonly string[]): Promise<boolean> {
   const now = await filesOf(program, args);
   if (now.length !== was.length) return false;
   const same = await Promise.all(was.map(async (w, i) => {
     if (now[i] !== w.path) return false;
-    const { size, mtimeMs } = await stat(w.path);
-    return size === w.size && (mtimeMs === w.mtime || (await hashOf(w.path)) === w.hash);
+    const { size, mtimeMs, ctimeMs } = await stat(w.path);
+    return size === w.size && ((mtimeMs === w.mtime && ctimeMs === w.ctime) || (await hashOf(w.path)) === w.hash);
   }));
   return same.every(Boolean);
 }

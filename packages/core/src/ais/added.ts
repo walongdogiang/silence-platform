@@ -97,6 +97,8 @@ function idFrom(name: string, taken: ReadonlySet<string>): string {
   }
 }
 
+const sameContent = (a: FileStamp[], b: FileStamp[] = []): boolean => a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.hash === b[i]!.hash);
+
 /** Stands in the audit for an answer: what was started, and what came out. */
 const markOf = ({ id, command, args, mode, check }: Entry): string => createHash("sha256").update(JSON.stringify([id, command, args, mode ?? null, check ?? null])).digest("hex");
 
@@ -250,14 +252,17 @@ export class AddedAis {
 
   private async runCheck(a: Entry, signal: AbortSignal, onStep?: (mode: string | undefined, step: CheckStep) => void): Promise<void> {
     const { id, name, command, args } = a;
-    const { mode, files, ...res } = await checkAi({ id, name, command, args }, this.acpOptions(a), { signal, ...(onStep ? { onStep } : {}), ...this.o.times }).catch((e: unknown) => {
+    const { files, seen, ...found } = await checkAi({ id, name, command, args }, this.acpOptions(a), { signal, ...(onStep ? { onStep } : {}), ...this.o.times }).catch((e: unknown) => {
       if (signal.aborted) throw new AiError("stopped", `the check of ${name} was stopped`);
       throw e;
     });
     return this.serial(async () => {
       if (signal.aborted || !this.ais.includes(a)) throw new AiError("stopped", `the check of ${name} was stopped`);
-      // Nothing is known that speaks against the answer of before.
-      if (["login", "quota", "timeout"].includes(res.why ?? "") && this.o.backends[id] && JSON.stringify(files) === JSON.stringify(a.check?.files)) throw new AiError("not_checked", `${name} could not be checked now (${res.why}), so its last answer still counts.${res.detail ? ` ${res.detail}` : ""}`);
+      // Seen in the mode it runs in, whatever kept the check from its end.
+      const against = seen.find((s) => s.mode === a.mode && (s.result === "unsafe" || (s.result === "reads" && a.check?.result === "ok")));
+      const open = ["login", "quota", "timeout"].includes(found.why ?? "") && this.o.backends[id] !== undefined;
+      const { mode, ...res } = open && against?.result === "unsafe" ? against : found;
+      if (open && !against && sameContent(files, a.check?.files)) throw new AiError("not_checked", `${name} could not be checked now (${res.why}), so its last answer still counts.${res.detail ? ` ${res.detail}` : ""}`);
       if (mode === undefined) delete a.mode;
       else a.mode = mode;
       a.check = { ...res, at: new Date().toISOString(), files };
