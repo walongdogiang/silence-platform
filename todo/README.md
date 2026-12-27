@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-370
+Mã tiếp theo: T-371
 
 ## Now
 
@@ -50,7 +50,6 @@ Mã tiếp theo: T-370
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-367 Mở danh sách AI: thêm AI mới bằng lệnh chạy của nó, một đầu nối ACP dùng chung, không AI nào là chính, tự kiểm AI có xin phép không. User chọn làm trước 2026-12-27 · model: opus · [chi tiết](tasks/T-367-open-ai-list/README.md)
-- T-351 Bảng thông tin của chat ở bên phải Studio, bố cục như app Claude: thư mục và nhánh, thay đổi và PR (icon xanh lá / tím, chấm trạng thái, menu ⋯), file AI tạo, việc chạy nền; làm phần PR trước. User yêu cầu 2026-12-26 · model: opus, build sonnet · [chi tiết](tasks/T-351-session-panel/README.md)
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); thư viện đã tải giữ lại cho việc sau; thông báo đẩy đủ cho việc xong, AI hỏi, tạm dừng và chat chờ duyệt · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
@@ -96,6 +95,7 @@ Mã tiếp theo: T-370
 - T-360 [kit] Hai lỗi nhỏ AI soát thấy ở cổng merge (T-352, PR 567): (1) hai commit cùng làm hỏng `main` ở hai job khác nhau thì gỡ từng cái đều bị chặn (`provesFix` đòi mọi job đỏ phải xanh), cần cho PR gỡ qua khi nó sửa đúng phần của mình, hoặc hướng dẫn sửa cả hai trong một PR; (2) `gh pr merge` merge xong mới lỗi thì nhánh trên GitHub có thể còn mà script vẫn in "xoá nhánh" · model: opus
 - T-368 [kit] Cổng merge phải thật sự dừng hỏi user khi quá 2 vòng soát còn lỗi nặng: giờ `pr-review.mjs::verdict` chỉ xét commit cuối, nên chat sửa rồi push tiếp thì script soát lại như thường và không ai được hỏi (PR 581: ít nhất 7 vòng, vòng 3–5 không hỏi). Cách sửa: từ vòng thứ 3, commit mới cũng bị giữ tới khi user cho sửa tiếp hoặc nhận lỗi còn lại; ghi rõ trong `task-git` và `sprint`. Phát sinh T-351.5, user chọn 2026-12-27 · model: opus
 - T-369 Studio: xoá chat duy nhất rồi bấm Undo trong khoảng một giây thì một chat trống chen lên trước chat vừa lấy lại (`App.tsx` → `deleteThread`, `undoDelete`, `newChat`: chat trống mở xong sau khi Undo đã chạy). Không mất dữ liệu. Phát sinh T-351.5, user chọn 2026-12-27 · model: sonnet
+- T-370 Studio: bấm New chat rồi gửi tin ngay thì tin vào chat cũ, vì chat mới chỉ mở sau khi lõi tạo xong phiên (`App.tsx::newChat` chờ `createLiveSession`), rồi `beginThread` xoá ô soạn. Bài test tự động gặp được, người gõ thì hiếm. Phát sinh T-351, 2026-12-27 · model: sonnet
 
 ## Ideas
 
