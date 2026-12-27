@@ -3,7 +3,7 @@
 // (`read_file`, `write_file`, `run_command`…), `rawInput` its arguments (`Path`, `Content`, `CommandLine`).
 import path from "node:path";
 import { CORE_TOOL_SERVER, type ToolCall } from "../types.js";
-import type { AcpToolCall } from "./acp.js";
+import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { isTaskTyping } from "./limited.js";
 
 export type { AcpToolCall };

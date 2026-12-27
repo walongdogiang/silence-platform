@@ -13,6 +13,7 @@ code:
   - packages/core/src/backends/claude/index.ts
   - packages/core/src/backends/codex/index.ts
   - packages/core/src/backends/agy/index.ts
+  - packages/core/src/backends/shared/acp/session.ts
   - native/sandbox/src/win/selfcheck.rs
   - packages/core/src/jobs/awayPolicy.ts
   - packages/core/src/jobs/runner.ts
