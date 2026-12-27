@@ -3,7 +3,7 @@
 // and only a label. What cannot be read for sure, or says two things at once, is `unreadable`: the user gets the whole request to read.
 import path from "node:path";
 import { UNREADABLE } from "../../permissions/rules.js";
-import { hasAddress, SEARCH_WORDS } from "../../permissions/unasked.js";
+import { hasAddress } from "../../permissions/unasked.js";
 import { unwrapShell } from "../../risk/unwrap.js";
 import { type AcpToolCall, callOutput } from "../shared/acp/protocol.js";
 import { oneQuotedScript } from "../shared/oneQuotedScript.js";
@@ -197,7 +197,7 @@ function move(t: AcpToolCall, cwd: string): Shape[] {
 }
 
 /** Is one of its values the address of a page? Not the words of a search: those are looked for, not opened. */
-const givesAddress = (t: AcpToolCall): boolean => hasAddress([t.rawInput, t.locations], t.kind === "search" ? SEARCH_WORDS : undefined);
+const givesAddress = (t: AcpToolCall): boolean => hasAddress([t.rawInput, t.locations], mcpOf(t) ? undefined : t.kind);
 
 /** Codex reports the web as a `search` with an `action` (T-367.1). */
 const isWeb = (input: Args) => urlOf(input) !== "" || isObject(input.action);

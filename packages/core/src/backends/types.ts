@@ -274,9 +274,9 @@ export interface BackendHooks {
   emit(event: BackendEvent): void;
   /**
    * An AI nobody vouches for (`backends/acp/`, T-367.5) did `calls` without asking, or other than it was allowed: `how`. The core has the rules
-   * and puts it in the audit. `stop`: the turn ends here. `off`: the AI is not used any more. Answers at once: the AI's next line may end its turn.
+   * and puts it in the audit. `stop`: the turn ends here. `off`: the AI is not used any more; as an argument: the adapter knows that already, whatever the rules say. Answers at once: the AI's next line may end its turn.
    */
-  unasked?(calls: ToolCall[], how?: UnaskedHow): Unasked;
+  unasked?(calls: ToolCall[], how?: UnaskedHow, off?: boolean): Unasked;
 }
 
 /** One category of a context window; copy of `ContextRow` in packages/protocol, which says what each field means. */

@@ -455,9 +455,8 @@ class AcpChat extends AcpSession {
     this.ran.add(str(t.toolCallId));
     const calls = toolCalls(t, this.of);
     const { name } = this.backend.ai;
-    const said = this.verdictOn(calls, how); // always: the core writes the call into the audit
     // Its word was that it cannot open pages.
-    const v: Unasked = how === "unasked" && this.backend.opts.webUnchecked && takesAddress(t, calls) ? { action: "off" } : said;
+    const v = this.verdictOn(calls, how, how === "unasked" && this.backend.opts.webUnchecked === true && takesAddress(t, calls));
     if (v.action === "go_on") return;
     // Files stay on this machine, and a command is judged by its own codes. Of a call nobody can read, not even the kind is sure.
     const sendsKey = (c: ToolCall) => (c.name === UNREADABLE || !["shell", "write", "edit", "read", "search"].includes(c.kind)) && secretArgs([c.raw.input, c.args]).length > 0;
@@ -473,12 +472,13 @@ class AcpChat extends AcpSession {
   }
 
   /** The core has the rules. Without an answer, what can change something counts as a breach. */
-  private verdictOn(calls: ToolCall[], how: UnaskedHow): Unasked {
+  private verdictOn(calls: ToolCall[], how: UnaskedHow, off: boolean): Unasked {
     try {
-      if (this.core.unasked) return this.core.unasked(calls, how);
+      if (this.core.unasked) return this.core.unasked(calls, how, off);
     } catch {
       /* as if there were no core to ask */
     }
+    if (off) return { action: "off" };
     if (how === "changed") return { action: "stop", why: "it is not what was allowed" };
     if (how !== "late" && calls.some(canChange)) return { action: "off" };
     return how === "refused" ? { action: "stop", why: "after it was refused" } : { action: "go_on" };

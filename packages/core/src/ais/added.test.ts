@@ -264,13 +264,20 @@ describe("an AI that says it cannot open web pages (T-367.11)", () => {
       t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", status: "completed", ...call }) });
       expect(await t.say(await t.chat(), "hi")).toBe("error");
       expect(await usable(t)).toEqual(["mine"]);
-      expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).toContain('"unasked_call"');
+      expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).toMatch(/"unasked_call".*"action":"off"/);
       // The only AI there is, and it has no answer now: it is remembered all the same.
       const later = await t.again({ script: () => NONE });
       expect(await recheck(later)).toMatchObject({ usable: false, check: { result: "unknown", why: "not_tried" } });
       later.now.script = () => ({});
       expect(await recheck(later)).toMatchObject({ usable: true, check: { result: "ok" } });
     }
+  });
+
+  it("a search of the web with an option nobody knows ends the turn, not the AI", async () => {
+    const t = await accepted();
+    t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "fetch", status: "completed", rawInput: { query: "news", days: 1, include_domains: ["https://x.y"] } }) });
+    expect(await t.say(await t.chat(), "hi")).toBe("error");
+    expect(await usable(t)).toEqual(["mine", "acp-foo"]);
   });
 
   it("a tool for pages seen in a check that was cut short: the yes of before is void, one not given yet cannot be given", async () => {

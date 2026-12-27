@@ -1021,7 +1021,7 @@ export class SessionManager {
           if (ev.type === "tool.end") mcp?.ended(ev.callId);
           this.onEvent(s, ev);
         },
-        unasked: (calls, how) => this.unasked(s, calls, cli, how),
+        unasked: (calls, how, off) => this.unasked(s, calls, cli, how, off),
       },
     );
     return (mcp && !this.o.mcp?.loaded ? this.o.mcp!.ready().then(open) : open()).then(async (h) => {
@@ -3476,12 +3476,12 @@ export class SessionManager {
   }
 
   /** `cli` did `calls` without asking (T-367.5): each goes to the audit, and the worst of them says whether the AI goes on. */
-  private unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked"): Unasked {
+  private unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked", off = false): Unasked {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
       const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, sent: call.raw.input, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
-      const did = judgeUnasked(call, v, s.rules, how);
+      const did: Unasked = off ? { action: "off" } : judgeUnasked(call, v, s.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
       const p = typeof call.args.path === "string" && !v.codes.includes("SECRET_ARG") ? call.args.path : undefined;
       // Not awaited: the verdict has to be there before the AI goes on.
@@ -3967,7 +3967,7 @@ export class SessionManager {
           },
           {
             decide: o.decide,
-            unasked: (calls, how) => this.unasked(s, calls, o.cli, how),
+            unasked: (calls, how, off) => this.unasked(s, calls, o.cli, how, off),
             emit: (ev) => {
               if (this.quitting) return;
               if (ev.type === "message" && ev.role === "assistant") {

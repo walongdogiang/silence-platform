@@ -24,19 +24,19 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 /** Codes of a command whose real work is out of sight: Codex wraps a plain `find … & git status` in two shells (seen 2026-12-27). */
 const HIDES = new Set(["INLINE_CODE", "DYNAMIC_EXEC"]);
 
-/** What a search looks for, and where: an address there is not opened. */
-export const SEARCH_WORDS = /quer|search|pattern|regex|domain/i;
+/** What names the place a call goes to. An address in any other parameter of a search (`q`, `queries`, `include_domains`) is looked for, not opened. */
+const PLACE = /path|file|ur[il]|href|link|page|target|address|location/i;
 
-/** Is a value in `v` all of it the address of a page? `but`: names of parameters that do not count. */
-export function hasAddress(v: unknown, but?: RegExp): boolean {
-  if (typeof v === "string") return /^\s*https?:\/\/\S+\s*$/i.test(v);
-  return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => !but?.test(k) && hasAddress(x, but));
+/** Is a value in `v` all of it the address of a page? For a call that may be a search only where it names a place. */
+export function hasAddress(v: unknown, kind?: unknown, place = kind !== "search" && kind !== "fetch"): boolean {
+  if (typeof v === "string") return place && /^\s*https?:\/\/\S+\s*$/i.test(v);
+  return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => hasAddress(x, kind, place || PLACE.test(k)));
 }
 
 /** An unreadable fetch that names the page all the same. Not what came back: a search gives addresses too. */
 function saysAddress(call: ToolCall): boolean {
-  const { rawInput, locations } = (call.raw.input as { request?: Record<string, unknown> }).request ?? {};
-  return hasAddress([rawInput, locations], SEARCH_WORDS);
+  const { kind, rawInput, locations } = (call.raw.input as { request?: Record<string, unknown> }).request ?? {};
+  return hasAddress([rawInput, locations], kind);
 }
 
 /**
