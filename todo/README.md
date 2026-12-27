@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-381
+Mã tiếp theo: T-384
 
 ## Now
 
@@ -40,6 +40,9 @@ Mã tiếp theo: T-381
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-381 Lõi giới hạn thời gian chờ của `session.rewind` và `session.fork`: CLI treo thì màn khoá của Studio (`BusyVeil`) ở lại tới khi thoát app. Quá giờ thì báo lỗi và mở khoá, nhưng việc cắt đến muộn không được làm màn hình và lõi đếm tin lệch nhau; tải lại cửa sổ (Ctrl+R) lúc lõi đang cắt cũng lệch như vậy. Phát sinh T-372.3, user chọn 2026-12-28 · model: opus
+- T-382 Mất điện hoặc app bị giết thì màn hình có thể thiếu tin của hơn 16 giây cuối: Chromium hoãn ghi `localStorage` xuống đĩa (đo 2026-12-27), còn lõi giữ đủ trong `chat.jsonl`. Mở lại app thì lấy phần thiếu từ lõi, hoặc ghi xuống đĩa ngay. `cut-off.spec.ts` (test đầu) đỏ trên máy user vì lỗi này, xanh là đạt. Phát sinh T-372.3, user chọn 2026-12-28 · model: opus
+- T-383 Tách nhánh một chat chưa mở lại từ lần chạy trước thì AI bắt đầu với trí nhớ trống, chỉ báo ở Output (`App.tsx` → `forkLiveSession`): mở lại phiên gốc rồi mới tách để AI nhớ; không được thì nói rõ ngay trong chat. Phát sinh T-372.3, user chọn 2026-12-28 · model: opus
 - T-380 Giới hạn token và số vòng cho chat thường: chạm mức thì AI dừng, báo đã làm tới đâu và hỏi có làm tiếp không; lõi tự đếm cho mọi AI (ý tưởng Quorum, user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-380-chat-limits.md)
 - T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus
 - T-373 Ctrl+J (và phím tắt khác của app ghi `inTerminal`) không chạy khi con trỏ đang trong terminal: đo 2026-12-27 thì Ctrl+J không đóng khung công cụ, xterm có vẻ nuốt phím trước `App.tsx → onKey`. Thêm e2e đỏ trước (`e2e/terminal.spec.ts`). Phát sinh T-372.2, user chọn 2026-12-27 · type fix, size S · model: sonnet
