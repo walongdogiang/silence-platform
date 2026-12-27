@@ -19,6 +19,7 @@ import { parseImages, type ClientEvent } from "./manager.js";
 import type { SnapshotName } from "../git/snapshot.js";
 import { CHAT_SYSTEM } from "../delegate/delegate.js";
 import { PLAN_MODE_REASON, PLAN_SUBMITTED_REASON } from "../permissions/modes.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -626,7 +627,7 @@ describe("SessionManager", () => {
     let hooks: BackendHooks | undefined;
     const decisions: string[] = [];
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: { planTool: false } as never },
+      info: fakeInfo("claude", { planTool: false }),
       start: async (_o, h) => {
         hooks = h;
         return {
@@ -920,7 +921,7 @@ describe("SessionManager", () => {
   it("a failure while deciding is a deny", async () => {
     let hooks: BackendHooks | undefined;
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (_o, h) => {
         hooks = h;
         return { send: async () => {}, interrupt: async () => {}, close: async () => {} };

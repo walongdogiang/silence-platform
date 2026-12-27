@@ -16,6 +16,7 @@ import { RpcClient } from "./jsonrpc.js";
 import { ASK_MS, PAIRING_MS, REMOTE_HOST, type RemoteStatus, REMOTE_PATH, REMOTE_PROTOCOL, wsTransport } from "./remote.js";
 import type { NetView, Tailscale } from "./tailscale.js";
 import { memoryPair } from "./transport.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const NOT_ALLOWED = -32011;
@@ -42,7 +43,7 @@ function setup(opts: Exclude<CoreOptions["remote"], false | undefined> = {}, rem
   let hooks: BackendHooks | undefined;
   const sent: string[] = [];
   const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (_o, h) => {
       hooks = h;
       return { send: async (m: unknown) => void sent.push(JSON.stringify(m)), interrupt: async () => {}, close: async () => {} };

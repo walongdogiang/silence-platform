@@ -4,6 +4,7 @@
 // (`chatLog.ts`, T-103.4); a rewind cuts that file, never this one. One writer: the core.
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { OLD_RECORD_CLI } from "./chatLog.js";
 import { appendJsonl, readJsonl } from "./jsonl.js";
 import { redactValue } from "./redact.js";
 
@@ -81,14 +82,14 @@ export interface SessionSummary {
   startedAt: string;
   updatedAt: string;
   records: number;
-  /** Claude's session of this chat (title, rename, delete, metrics read Claude's store). */
+  /** Its session of the AI `list` was asked about: title, rename, delete and metrics read that AI's own store. */
   backendSessionId?: string;
 }
 
 /** Latest session id of `cli` in a chat's event log (records without `cli` belong to the starting backend). */
 export function backendSession(recs: LogRecord[], cli: string): string | undefined {
   const start = recs.find((r) => r.body.type === "session.start");
-  const first = start?.body.type === "session.start" ? start.body.backend : "claude";
+  const first = start?.body.type === "session.start" ? start.body.backend : OLD_RECORD_CLI;
   for (let i = recs.length - 1; i >= 0; i--) {
     const b = recs[i]!.body;
     if (b.type === "session.backend" && (b.cli ?? first) === cli) return b.backendSessionId;
@@ -130,7 +131,8 @@ export class EventLog {
     await rm(dir, { recursive: true, force: true });
   }
 
-  async list(): Promise<SessionSummary[]> {
+  /** `cli`: whose session ids to look up. */
+  async list(cli?: string): Promise<SessionSummary[]> {
     let ids: string[];
     try {
       ids = await readdir(path.join(this.dataDir, "sessions"));
@@ -142,7 +144,7 @@ export class EventLog {
       const recs = await this.read(id);
       const start = recs.find((r) => r.body.type === "session.start");
       if (!start || start.body.type !== "session.start") continue;
-      const claude = backendSession(recs, "claude");
+      const theirs = cli === undefined ? undefined : backendSession(recs, cli);
       out.push({
         id,
         cwd: currentCwd(recs) ?? start.body.cwd,
@@ -152,7 +154,7 @@ export class EventLog {
         startedAt: start.ts,
         updatedAt: recs.at(-1)?.ts ?? start.ts,
         records: recs.length,
-        ...(claude ? { backendSessionId: claude } : {}),
+        ...(theirs ? { backendSessionId: theirs } : {}),
       });
     }
     return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));

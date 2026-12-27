@@ -9,6 +9,7 @@ import type { Backend, BackendHooks, UserMessage } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { changedSince, takeSnapshot } from "../git/snapshot.js";
 import { fixPrompt, loadVerify, planChecks, runCheck, splitSequence, VerifyApprovals, type VerifyConfig } from "./verify.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const write = (root: string, rel: string, text: string) => {
@@ -117,7 +118,7 @@ describe("verify after a turn", () => {
     const calls = { interrupt: 0 };
     let hooks: BackendHooks | undefined;
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (_o, h) => {
         hooks = h;
         return {
@@ -214,7 +215,7 @@ describe("verify after a turn", () => {
     const sent: UserMessage[] = [];
     let hooks: BackendHooks | undefined;
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (_o, h) => {
         hooks = h;
         return {

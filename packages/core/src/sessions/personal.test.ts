@@ -9,6 +9,7 @@ import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
 import { linkPersonalToCli, loadPersonal, looksLikeSecret, profileImportLine, projectName, PROFILE_MAX_LINES } from "./personal.js";
 import { CHAT_SYSTEM } from "../delegate/delegate.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -247,7 +248,7 @@ describe("personal layer in sessions", () => {
   it("links ~/.silence into Claude before each session, never appends it to the prompt, and reports it", async () => {
     const started: StartOptions[] = [];
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (o) => {
         started.push(o);
         return { send: async () => {}, interrupt: async () => {}, close: async () => {} };
@@ -269,7 +270,7 @@ describe("personal layer in sessions", () => {
 
   it("never touches the real ~/.claude for a home that is not the real ~/.silence", async () => {
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async () => ({ send: async () => {}, interrupt: async () => {}, close: async () => {} }),
     };
     const h = home({ "profile.md": "v1" });

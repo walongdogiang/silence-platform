@@ -21,6 +21,7 @@ import { BackgroundTasks } from "../shared/background.js";
 import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, reservedNameReason, toToolCall } from "./toolMap.js";
 import { toContextSnapshot } from "./context.js";
+import { claudeCatalog, FALLBACK_MODELS } from "./models.js";
 import { findTranscript, repairTranscript } from "./repair.js";
 import os from "node:os";
 import path from "node:path";
@@ -61,12 +62,18 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   images: true,
   externalSessions: true,
   planTool: true,
+  planFiles: true,
+  historyTellsEnd: true,
 };
 
 const SDK_VERSION = "0.3.358";
 
 export class ClaudeBackend implements Backend {
-  readonly info = { id: "claude", version: SDK_VERSION, capabilities: CLAUDE_CAPABILITIES };
+  readonly info = { id: "claude", name: "Claude", about: "Anthropic Claude Code", version: SDK_VERSION, capabilities: CLAUDE_CAPABILITIES };
+
+  // No `installed`: the SDK brings its own Claude Code.
+  readonly fallbackModels = FALLBACK_MODELS;
+  readonly catalog = claudeCatalog;
 
   constructor(private readonly opts: ClaudeBackendOptions = {}) {}
 

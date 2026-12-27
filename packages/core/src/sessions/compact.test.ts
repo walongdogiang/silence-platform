@@ -8,6 +8,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendEvent, BackendHooks, Decision, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -23,7 +24,7 @@ interface Opened {
 function run(o: { cannot?: string; none?: boolean } = {}) {
   const opened: Opened[] = [];
   const fake = (id: string): Backend => ({
-    info: { id, version: "0", capabilities: { decide: "callback" } as never },
+    info: fakeInfo(id, { decide: "callback" }),
     start: async (start, hooks) => {
       const x: Opened = { start, hooks, sent: [], compacts: 0, reverted: [], closed: false };
       opened.push(x);

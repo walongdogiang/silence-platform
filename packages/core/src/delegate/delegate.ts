@@ -1,9 +1,10 @@
 // `delegate` (ADR 0007 Decision 4, first wave: read only): the chat's AI hands a task to a NEW session
-// of an AI (Claude, Codex or agy) that sees the goal and the diff, not the parent's reasoning, and
+// of an AI, any the core has, that sees the goal and the diff, not the parent's reasoning, and
 // answers once. The result goes back as data, never as the user's instruction. The session manager
 // runs the child; this file checks arguments and builds the texts.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { AiList } from "../ais/list.js";
 import type { CoreTool } from "../backends/types.js";
 import { STEPS_HINT } from "../steps/steps.js";
 
@@ -13,9 +14,6 @@ const run = promisify(execFile);
 export const MAX_DELEGATES_PER_TURN = 2;
 /** Diff sent to the child (~8k tokens). */
 export const DIFF_MAX_CHARS = 32_000;
-/** CLIs a child may run on (ADR 0007 first wave). */
-export const DELEGATE_CLIS = ["claude", "codex", "agy"] as const;
-export type DelegateCli = (typeof DELEGATE_CLIS)[number];
 /** Permissions a child may get now (`edit`, `shell`: postponed, ADR 0007 Decision 10, T-136). */
 export const DELEGATE_PERMISSIONS = ["read"] as const;
 
@@ -24,25 +22,26 @@ export interface DelegateArgs {
   scope: string[];
   done: string;
   permission: "read";
-  cli: DelegateCli;
+  cli: string;
 }
 
-/** Valid arguments, or the reason they are not (sent back to the model as a tool error). */
-export function parseDelegateArgs(raw: Record<string, unknown>): DelegateArgs | { error: string } {
+/** Valid arguments, or the reason they are not (sent back to the model as a tool error). `clis`: the AIs there are; `own`: the one that asks, taken when it names none. */
+export function parseDelegateArgs(raw: Record<string, unknown>, clis: readonly string[], own: string): DelegateArgs | { error: string } {
   const goal = typeof raw.goal === "string" ? raw.goal.trim() : "";
   if (!goal) return { error: "goal is required: what the other AI should do, in one or two sentences." };
   const permission = raw.permission ?? "read";
   if (!DELEGATE_PERMISSIONS.includes(permission as "read")) return { error: `permission "${String(permission)}" is not available yet; only "read" (review, research) can be delegated.` };
-  const cli = raw.cli ?? "claude";
-  if (!DELEGATE_CLIS.includes(cli as DelegateCli)) return { error: `cli "${String(cli)}" is not available; use one of: ${DELEGATE_CLIS.join(", ")}.` };
+  const cli = raw.cli ?? own;
+  if (typeof cli !== "string" || !clis.includes(cli)) return { error: `cli "${String(cli)}" is not available; use one of: ${clis.join(", ")}.` };
   const scope = Array.isArray(raw.scope) ? raw.scope.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()) : [];
   if (scope.some((p) => p.startsWith("-"))) return { error: "scope entries must be paths." };
   const done = typeof raw.done === "string" && raw.done.trim() ? raw.done.trim() : "A list of concrete problems (file, line, why, how to fix), most severe first; say so if you found none.";
-  return { goal, scope, done, permission: "read", cli: cli as DelegateCli };
+  return { goal, scope, done, permission: "read", cli };
 }
 
-/** The tool as the parent AI sees it; `run` is supplied by the session manager. */
-export function delegateTool(runIt: CoreTool["run"]): CoreTool {
+/** The tool as the parent AI (`own`) sees it; `run` is supplied by the session manager. */
+export function delegateTool(runIt: CoreTool["run"], ais: AiList, own: string): CoreTool {
+  const others = ais.ids().filter((id) => id !== own).map((id) => `"${id}" (${ais.get(id)!.info.about ?? ais.name(id)})`);
   return {
     name: "delegate",
     description:
@@ -57,8 +56,10 @@ export function delegateTool(runIt: CoreTool["run"]): CoreTool {
       permission: { type: "string", enum: [...DELEGATE_PERMISSIONS], description: "What the other AI may do. Only \"read\" for now." },
       cli: {
         type: "string",
-        enum: [...DELEGATE_CLIS],
-        description: "Which AI (default \"claude\", a fresh session of the same family). Pick \"codex\" (OpenAI Codex) or \"agy\" (Google Antigravity) only when the user asks for that AI or for a second opinion from another AI.",
+        enum: ais.ids(),
+        description:
+          `Which AI (default "${own}", a fresh session of the same family).` +
+          (others.length ? ` Pick ${others.join(" or ")} only when the user asks for that AI or for a second opinion from another AI.` : ""),
       },
     },
     // Another AI's answer is outside text for the parent (docs/adapters/protocol.md → delegate).

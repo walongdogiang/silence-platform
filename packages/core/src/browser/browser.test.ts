@@ -13,6 +13,7 @@ import type { ClientEvent } from "../sessions/manager.js";
 import { appKey } from "../risk/classify.js";
 import type { AppOptions, BrowserAction, BrowserEngine, BrowserPage, OpenOptions, PageNotes } from "./engine.js";
 import { BrowserService, type BrowserChat, type BrowserFrameEvent } from "./tools.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -346,7 +347,7 @@ describe("browser tools", () => {
 function fakeCli(id: string): { backend: Backend; started: { opts: StartOptions; hooks: BackendHooks }[] } {
   const started: { opts: StartOptions; hooks: BackendHooks }[] = [];
   const backend: Backend = {
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (opts, hooks) => {
       started.push({ opts, hooks });
       return { send: async () => {}, interrupt: async () => {}, close: async () => {} };

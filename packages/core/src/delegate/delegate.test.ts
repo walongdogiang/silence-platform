@@ -7,12 +7,15 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { CliNotFoundError, OutOfQuota, type Backend, type BackendHooks, type Decision, type StartOptions, type ToolCall } from "../backends/types.js";
+import { CliNotFoundError, LoginNeeded, OutOfQuota, type Backend, type BackendHooks, type Decision, type StartOptions, type ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
-import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
+import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
+import { AiList } from "../ais/list.js";
+import { coreToolCall } from "../backends/codex/toolMap.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -30,15 +33,31 @@ function gitRepo(): string {
   return ws;
 }
 
+const CLIS = ["claude", "codex", "agy"];
+
 describe("parseDelegateArgs", () => {
   it("needs a goal and allows only read, on claude, codex or agy", () => {
-    expect(parseDelegateArgs({})).toHaveProperty("error");
-    expect(parseDelegateArgs({ goal: "review", permission: "edit" })).toMatchObject({ error: expect.stringContaining("only \"read\"") });
-    expect(parseDelegateArgs({ goal: "review", cli: "gemini" })).toMatchObject({ error: expect.stringContaining("claude, codex") });
-    expect(parseDelegateArgs({ goal: "review", cli: "codex" })).toMatchObject({ cli: "codex" });
-    expect(parseDelegateArgs({ goal: "review", cli: "agy" })).toMatchObject({ cli: "agy" });
-    expect(parseDelegateArgs({ goal: " review ", scope: ["src", 3, ""] })).toMatchObject({ goal: "review", scope: ["src"], permission: "read", cli: "claude" });
-    expect(parseDelegateArgs({ goal: "x", scope: ["--output=x"] })).toHaveProperty("error");
+    expect(parseDelegateArgs({}, CLIS, "claude")).toHaveProperty("error");
+    expect(parseDelegateArgs({ goal: "review", permission: "edit" }, CLIS, "claude")).toMatchObject({ error: expect.stringContaining("only \"read\"") });
+    expect(parseDelegateArgs({ goal: "review", cli: "gemini" }, CLIS, "claude")).toMatchObject({ error: expect.stringContaining("claude, codex") });
+    expect(parseDelegateArgs({ goal: "review", cli: "codex" }, CLIS, "claude")).toMatchObject({ cli: "codex" });
+    expect(parseDelegateArgs({ goal: "review", cli: "agy" }, CLIS, "claude")).toMatchObject({ cli: "agy" });
+    expect(parseDelegateArgs({ goal: " review ", scope: ["src", 3, ""] }, CLIS, "claude")).toMatchObject({ goal: "review", scope: ["src"], permission: "read", cli: "claude" });
+    expect(parseDelegateArgs({ goal: "x", scope: ["--output=x"] }, CLIS, "claude")).toHaveProperty("error");
+  });
+
+  it("goes to the AI that asks when it names none, and only to one that is there (T-367.2)", () => {
+    expect(parseDelegateArgs({ goal: "review" }, CLIS, "codex")).toMatchObject({ cli: "codex" });
+    for (const cli of ["constructor", "", 3]) expect(parseDelegateArgs({ goal: "review", cli }, CLIS, "codex"), String(cli)).toHaveProperty("error");
+  });
+
+  it("the tool tells each AI of the others, itself being the default", () => {
+    const ais = new AiList({ claude: { info: { ...fakeInfo("claude"), about: "Anthropic Claude Code" } } as Backend, mine: { info: fakeInfo("mine") } as Backend });
+    const cli = delegateTool(async () => ({ text: "" }), ais, "mine").params.cli!;
+    expect(cli.enum).toEqual(["claude", "mine"]);
+    expect(cli.description).toContain('default "mine"');
+    expect(cli.description).toContain('Pick "claude" (Anthropic Claude Code) only when');
+    expect(delegateTool(async () => ({ text: "" }), new AiList({ mine: { info: fakeInfo("mine") } as Backend }), "mine").params.cli!.description).not.toContain("Pick");
   });
 });
 
@@ -48,7 +67,7 @@ describe("child prompt", () => {
     const d = await workspaceDiff(ws, []);
     expect(d.diff).toContain("+export const a = 2;");
     expect(d.untracked).toEqual(["b.ts"]);
-    const a = parseDelegateArgs({ goal: "Review the change", done: "Bugs only" });
+    const a = parseDelegateArgs({ goal: "Review the change", done: "Bugs only" }, CLIS, "claude");
     if ("error" in a) throw new Error(a.error);
     const p = childPrompt(a, d);
     expect(p).toContain("Review the change");
@@ -71,7 +90,7 @@ interface Started {
 function fakeBackend(child: (hooks: BackendHooks, prompt: string) => Promise<void>): { backend: Backend; started: Started[] } {
   const started: Started[] = [];
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (opts, hooks) => {
       const st: Started = { opts, hooks, sent: [], closed: false };
       started.push(st);
@@ -92,7 +111,7 @@ function delegateCall(id: string, args: Record<string, unknown> = {}): ToolCall 
   return { callId: id, kind: "agent", name: "delegate", args, raw: { tool: "mcp__silence__delegate", input: args }, cwd: "" };
 }
 
-async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}) {
+async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}, parentOf?: Started[]) {
   const ws = gitRepo();
   const dataDir = tmp("deleg-data-");
   const { backend, started } = fakeBackend(child);
@@ -106,7 +125,7 @@ async function setup(permission: string, child: (hooks: BackendHooks, prompt: st
   });
   // Never split here (T-228): these tests are about the child and taint, and the repo is a git repo.
   const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, worktree: "off", ...create });
-  const parent = started[0]!;
+  const parent = (parentOf ?? started)[0]!;
   const tool = parent.opts.coreTools!.find((t) => t.name === "delegate")!;
   const waitFor = async (pred: (e: ClientEvent) => boolean) => {
     for (let i = 0; i < 200; i++) {
@@ -125,6 +144,31 @@ const answer = (hooks: BackendHooks, text: string) => {
 };
 
 describe("delegate in a chat", () => {
+  it("the step and the card name the AI that gets the task when the call names none: the one that asks (T-367.2)", async () => {
+    const codex = fakeBackend(async (hooks) => answer(hooks, "ok"));
+    const t = await setup("manual", async (hooks) => answer(hooks, "ok"), { codex: { ...codex.backend, info: fakeInfo("codex") } }, { backend: "codex" }, codex.started);
+    void t.parent.hooks.decide(delegateCall("p1", { goal: "Review" }));
+    const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
+    expect(card.input).toEqual({ goal: "Review", cli: "codex" });
+    // Codex wraps the arguments: the AI that is named in there is the one the task goes to, and the card names no other.
+    const wrapped = (callId: string, args: Record<string, unknown>) => ({ callId, threadId: "t", tool: "delegate", arguments: args });
+    const cardOf = async (p: Record<string, unknown>) => {
+      const from = t.events.length;
+      void t.parent.hooks.decide(coreToolCall(p, ""));
+      return ((await t.waitFor((e) => e.type === "permission" && t.events.indexOf(e) >= from)) as typeof card).input;
+    };
+    const named = wrapped("p3", { goal: "Review", cli: "claude" });
+    expect(await cardOf(named)).toEqual(named);
+    const open = wrapped("p4", { goal: "Review" });
+    expect(await cardOf(open)).toEqual({ ...open, cli: "codex" });
+    t.parent.hooks.emit({ type: "tool.start", callId: "p1", name: "delegate", args: { goal: "Review" } });
+    t.parent.hooks.emit({ type: "tool.start", callId: "p2", name: "delegate", args: { goal: "Review", cli: "claude" } });
+    await t.waitFor((e) => e.type === "tool_start" && e.call_id === "p2");
+    expect(t.events.flatMap((e) => (e.type === "tool_start" ? [e.input] : []))).toEqual([{ goal: "Review", cli: "codex" }, { goal: "Review", cli: "claude" }]);
+    expect((await t.tool.run({ goal: "Review" })).isError).toBeUndefined();
+    expect([codex.started.length, t.started.length]).toEqual([2, 0]);
+  });
+
   it("offers the tool, runs a fresh read-only child that sees only goal + diff, returns its answer as data and logs it", async () => {
     let childDecisions: Decision[] = [];
     const t = await setup("auto", async (hooks) => {
@@ -303,7 +347,7 @@ describe("delegate in a chat", () => {
     await t.tool.run({ goal: "Same family" });
     expect(t.started[1]!.opts.model).toBe("opus");
 
-    const missing: Backend = { info: { id: "codex", version: "0", capabilities: {} as never }, start: async () => { throw new Error("Codex CLI not found: install it"); } };
+    const missing: Backend = { info: fakeInfo("codex"), start: async () => { throw new Error("Codex CLI not found: install it"); } };
     const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing });
     expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex CLI not found") });
   });
@@ -316,19 +360,19 @@ describe("delegate in a chat", () => {
     expect(agy.started[0]!.opts).toMatchObject({ mode: "ask", systemAppend: CHILD_SYSTEM });
     expect(agy.started[0]!.opts.model).toBeUndefined();
 
-    const blocked: Backend = { info: { id: "agy", version: "0", capabilities: {} as never }, start: async () => { throw new Error('agy does not apply toolPermission "strict"'); } };
+    const blocked: Backend = { info: fakeInfo("agy"), start: async () => { throw new Error('agy does not apply toolPermission "strict"'); } };
     const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { agy: blocked });
     expect(await t2.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("strict") });
   });
 
   it("an AI found not installed, not logged in or out of quota is refused at once next time, with why (T-173)", async () => {
     let starts = 0;
-    const missing: Backend = { info: { id: "codex", version: "0", capabilities: {} as never }, start: async () => { starts += 1; throw new CliNotFoundError("Codex CLI not found: install it"); } };
+    const missing: Backend = { info: fakeInfo("codex"), start: async () => { starts += 1; throw new CliNotFoundError("Codex CLI not found: install it"); } };
     const loggedOut = fakeBackend(async (hooks) => {
       hooks.emit({ type: "error", code: "auth_required", message: "agy login required: run `agy` once and log in", retryable: false });
       hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
     });
-    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing, agy: loggedOut.backend });
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing, agy: { ...loggedOut.backend, info: fakeInfo("agy") } });
     expect(await t.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex CLI not found") });
     expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy login required") });
     // Known now: refused without starting, and it does not use up this turn's delegations.
@@ -343,7 +387,7 @@ describe("delegate in a chat", () => {
       hooks.emit({ type: "quota", status: "exhausted", resetsAt: resets });
       answer(hooks, "You've hit your usage limit.");
     });
-    const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: outOfQuota.backend });
+    const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: { ...outOfQuota.backend, info: fakeInfo("codex") } });
     expect((await t2.tool.run({ goal: "r", cli: "codex" })).isError).toBe(true);
     expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining(`Codex is out of quota until ${new Date(resets).toISOString()}`) });
     expect(outOfQuota.started).toHaveLength(1);
@@ -352,7 +396,7 @@ describe("delegate in a chat", () => {
   it("out of quota already when it starts (T-347): the next call is refused with the reset time", async () => {
     const resets = Date.now() + 3_600_000;
     let starts = 0;
-    const agy: Backend = { info: { id: "agy", version: "0", capabilities: {} as never }, start: async () => { starts += 1; throw new OutOfQuota("Individual quota reached.", resets); } };
+    const agy: Backend = { info: fakeInfo("agy"), start: async () => { starts += 1; throw new OutOfQuota("Individual quota reached.", resets); } };
     const t = await setup("auto", async (hooks) => answer(hooks, "x"), { agy });
     expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("out of quota") });
     expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining(`agy is out of quota until ${new Date(resets).toISOString()}`) });
@@ -363,7 +407,7 @@ describe("delegate in a chat", () => {
 describe("agy signed out refuses to open a session (T-270)", () => {
   const signedOut = (id: string, words: string) => {
     let starts = 0;
-    const backend: Backend = { info: { id, version: "0", capabilities: {} as never }, start: async () => { starts += 1; throw new Error(words); } };
+    const backend: Backend = { info: fakeInfo(id), start: async () => { starts += 1; throw id === "agy" ? new LoginNeeded(words, "agy login required: run `agy`") : new Error(words); } };
     return { backend, starts: () => starts };
   };
 

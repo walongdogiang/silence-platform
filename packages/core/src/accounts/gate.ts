@@ -156,10 +156,14 @@ export class CliGate {
 /** The same backend, each entry point passing through `gate`. */
 export function gatedBackend(b: Backend, gate: CliGate): Backend {
   const out: Backend = {
+    ...(b.fallbackModels ? { fallbackModels: b.fallbackModels } : {}),
     info: b.info,
     start: (opts, hooks) => gate.through<SessionHandle>(() => b.start(opts, hooks)),
   };
   if (b.history) out.history = (id: string, cwd: string) => gate.through<HistoryItem[]>(() => b.history!(id, cwd));
+  // These start no process.
+  if (b.catalog) out.catalog = (models) => b.catalog!(models);
+  if (b.installed) out.installed = () => b.installed!();
   if (b.listModels) out.listModels = () => gate.through<BackendModel[]>(() => b.listModels!());
   return out;
 }

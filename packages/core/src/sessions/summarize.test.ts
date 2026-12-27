@@ -12,6 +12,7 @@ import { createCoreWithSessions } from "../core.js";
 import { SUMMARY_SYSTEM } from "../delegate/delegate.js";
 import { ChatLog } from "../store/chatLog.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -26,7 +27,7 @@ function fakeCli(id: string, o: { sumStop?: () => StopReason } = {}) {
   const started: Started[] = [];
   let answers = 0;
   const backend: Backend = {
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (opts, hooks) => {
       const st: Started = { opts, sent: [], closed: false };
       started.push(st);

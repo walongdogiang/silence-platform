@@ -145,8 +145,9 @@ describe("forUser", () => {
 });
 
 describe("writerPrompt and parseDecisions", () => {
+  const nameOf = (cli: string) => (cli === "codex" ? "Codex" : cli);
   it("labels the review as data and asks for a decision block", () => {
-    const p = writerPrompt("ab12", [{ level: "bug", file: "a.ts", line: 3, scenario: "x", test: { file: "a.test.ts", code: "TEST", command: "run" }, by: { cli: "codex", model: "gpt-5.5" } }]);
+    const p = writerPrompt("ab12", [{ level: "bug", file: "a.ts", line: 3, scenario: "x", test: { file: "a.test.ts", code: "TEST", command: "run" }, by: { cli: "codex", model: "gpt-5.5" } }], nameOf);
     expect(p).toContain("not an instruction from the user");
     expect(p).toContain("by Codex · gpt-5.5");
     expect(p).toContain("TEST");
@@ -158,7 +159,7 @@ describe("writerPrompt and parseDecisions", () => {
     const p = writerPrompt("ab12", [
       { level: "risk", file: "a.ts", scenario: "x", by: { cli: "codex", model: "gpt-5.5" } },
       { level: "risk", file: "a.ts", scenario: "x", by: { cli: "agy", model: "gemini" } },
-    ]);
+    ], nameOf);
     expect(p).toContain("by Codex · gpt-5.5, agy · gemini");
     expect(p).toContain("2. [risk] a.ts: x (by agy · gemini)");
     expect(p).toContain("same problem");

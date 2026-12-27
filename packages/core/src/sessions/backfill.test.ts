@@ -15,6 +15,7 @@ import { writerPrompt } from "../review/auto.js";
 import { type CheckResult, fixPrompt } from "../verify/verify.js";
 import { backfill, LOST_DISPATCH, planBackfill } from "./backfill.js";
 import { splitContinueText } from "./split.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -101,7 +102,7 @@ describe("planBackfill", () => {
 
   it("goes on past what the core itself sent in the turn: a fix round cut off is lost, a finished one is not (T-359)", () => {
     const failed = [{ command: "npm test", ok: false, ms: 1, output: "two failed" }] as unknown as CheckResult[];
-    for (const own of [fixPrompt(failed, 1), writerPrompt("r1", []), splitContinueText({ from: "/a", to: "/b", dirty: [] })]) {
+    for (const own of [fixPrompt(failed, 1), writerPrompt("r1", [], String), splitContinueText({ from: "/a", to: "/b", dirty: [] })]) {
       const before = [...HISTORY.slice(0, 7), u(own)];
       expect(planBackfill(RECORDS(), before, "claude").stop, "nothing done yet").toBe("lost");
       expect(planBackfill(RECORDS(), [...before, a("m6", "fixing"), t("m6", "edit", "c.txt")], "claude")).toMatchObject({ stop: "lost", edited: ["a.txt", "b.txt", "c.txt"] });
@@ -246,7 +247,7 @@ function repo(): string {
 }
 
 const fakeBackend = (items: HistoryItem[] | null, calls: string[] = []): Backend => ({
-  info: { id: "claude", version: "0", capabilities: {} as never },
+  info: fakeInfo("claude"),
   start: async () => ({}) as never,
   ...(items ? { history: async (sid: string) => (calls.push(sid), items) } : {}),
 });

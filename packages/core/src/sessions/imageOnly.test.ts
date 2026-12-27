@@ -14,6 +14,7 @@ import { planBackfill } from "./backfill.js";
 import { buildDelta } from "./delta.js";
 import { promptText } from "./promptText.js";
 import { cutPoint } from "./rewind.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const PNG = "data:image/png;base64,QUJD";
@@ -22,7 +23,7 @@ function setup() {
   const sent: Array<UserMessage & { cli: string }> = [];
   const hooks = new Map<string, BackendHooks>();
   const fake = (id: string): Backend => ({
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (_o, h) => {
       hooks.set(id, h);
       return { send: async (m) => void sent.push({ cli: id, ...m }), interrupt: async () => {}, close: async () => {} };

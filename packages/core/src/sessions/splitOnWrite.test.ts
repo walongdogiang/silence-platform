@@ -14,6 +14,7 @@ import { SPLIT_STOP_REASON } from "../permissions/modes.js";
 import { classify } from "../risk/classify.js";
 import { cutPoint } from "./rewind.js";
 import { CONTINUE_TAG, DIRTY_LIST_MAX, splitContinueText, splitTrigger } from "./split.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -55,7 +56,7 @@ function setup(opts: { realSnapshots?: boolean; base?: string } = {}) {
   const starts: Start[] = [];
   const ctl: { fail?: (o: StartOptions) => boolean; gate?: Promise<void> } = {};
   const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: { decide: "callback" } as never },
+    info: fakeInfo("claude", { decide: "callback" }),
     start: async (o, h) => {
       if (o.resume && ctl.gate) await ctl.gate;
       if (ctl.fail?.(o)) throw new Error("the CLI did not start");

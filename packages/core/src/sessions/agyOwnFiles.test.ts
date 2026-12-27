@@ -18,6 +18,7 @@ import type { Backend, BackendHooks, Decision, ToolCall } from "../backends/type
 import { createCoreWithSessions } from "../core.js";
 import { AuditLog } from "../store/audit.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 type Ask = (t: AcpToolCall) => Promise<string>;
@@ -164,7 +165,7 @@ describe("agy's own files through the core (T-255, T-262)", () => {
       const decisions: Decision[] = [];
       const cliDir = path.join(dataDir, "agy", "antigravity-cli");
       const backend: Backend = {
-        info: { id: cli, version: "0", capabilities: {} as never },
+        info: fakeInfo(cli),
         start: async (_o, hooks: BackendHooks) => ({
           send: async () => {
             hooks.emit({ type: "ready", backendSessionId: "conv-1", model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });

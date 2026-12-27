@@ -4,13 +4,10 @@
 // time a CLI that outlived the core has written down all it did.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Backend } from "../backends/types.js";
+import type { AiList } from "../ais/list.js";
 import type { ChatEnded } from "../store/chatEnd.js";
-import type { ChatLog, ChatRecord, ChatState } from "../store/chatLog.js";
+import { OLD_RECORD_CLI, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { planBackfill, readHistory } from "./backfill.js";
-
-/** agy is not asked: its history does not say why it stopped, and reading it starts agy in a folder whose config the user may not have approved. */
-const ASKED = new Set(["claude", "codex"]);
 
 const KNOWN_MS = 5_000;
 
@@ -26,7 +23,7 @@ export interface CutOff {
 
 export interface CutOffsOptions {
   chats: ChatLog;
-  backends: Record<string, Backend | undefined>;
+  ais: AiList;
   /** Every chat with the folder it works in. */
   list: () => Promise<Array<{ id: string; cwd: string }>>;
 }
@@ -64,11 +61,11 @@ export class CutOffs {
   }
 
   private async ask(id: string, cwd: string, st: ChatState): Promise<void> {
-    const cli = st.cli ?? "claude";
+    const cli = st.cli ?? OLD_RECORD_CLI;
     const session = st.links.get(cli);
-    const backend = this.o.backends[cli];
+    const backend = this.o.ais.get(cli);
     let more: string[] = [];
-    if (st.open && session && ASKED.has(cli) && backend?.history) {
+    if (st.open && session && this.o.ais.can(cli, "historyTellsEnd") && backend?.history) {
       const history = await readHistory(backend.history.bind(backend), session, cwd);
       const plan = planBackfill(await this.o.chats.read(id), history, cli);
       if (plan.stop === "end_turn") {
@@ -109,7 +106,7 @@ export class CutOffs {
       if (!user) continue;
       const answers = records.flatMap((r) => (r.type === "assistant" && r.turn === user.turn ? [r.text] : []));
       // Once the chat was opened again its file holds `more` too.
-      out.push({ session_id: id, at: st.ended.at, cli: st.cli ?? "claude", text: user.text, answers: [...answers, ...(st.open ? more : [])], turn });
+      out.push({ session_id: id, at: st.ended.at, cli: st.cli ?? OLD_RECORD_CLI, text: user.text, answers: [...answers, ...(st.open ? more : [])], turn });
     }
     return out;
   }

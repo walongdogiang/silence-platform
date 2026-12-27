@@ -3,12 +3,13 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, m
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CannotResume, OutOfQuota, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
+import { CannotResume, LoginNeeded, OutOfQuota, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { MCP_CALL, OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
 import { AGY_BRIDGE, AgyBackend, STRICT_CHECK_FILE, coreServerName, ensureStrictSettings } from "./index.js";
 import net from "node:net";
+import { AGY_ACCOUNT_FILE } from "./account.js";
 import type { CoreTool } from "../types.js";
 
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
@@ -137,6 +138,24 @@ describe("AgyBackend start", () => {
     await open(f, {}, undefined, backend);
     expect(f.check.sent("session/prompt")).toHaveLength(1);
     expect(existsSync(path.join(dir, STRICT_CHECK_FILE))).toBe(true);
+  });
+
+  it("signed out, it refuses to open a session: the error says how to sign in with the login it uses (T-270)", async () => {
+    const dir = dataDir();
+    const refused = (at = "session/new") => {
+      const f = fakeAgy();
+      f.srv.handlers.set(at, () => {
+        throw new Error("Authentication required");
+      });
+      return open(f, {}, undefined, new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir })).then(() => undefined, (x: unknown) => x);
+    };
+    const e = await refused();
+    expect(e).toBeInstanceOf(LoginNeeded);
+    expect(e).toMatchObject({ code: "auth_required", hint: "agy login required: run `agy` once and log in" });
+    expect(await refused("initialize"), "or says it before that").toMatchObject({ code: "auth_required" });
+    // An account chosen in Settings: the terminal's login would not help. Studio's card reads these words (`errorCopy.ts::authCopy`).
+    writeFileSync(path.join(dir, AGY_ACCOUNT_FILE), "{}");
+    expect(((await refused()) as LoginNeeded).hint).toContain("Settings → Accounts");
   });
 
   it("out of quota in the check of the agent without the repository's configuration is no fault of that agent (T-347)", async () => {

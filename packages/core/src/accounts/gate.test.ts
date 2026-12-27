@@ -3,6 +3,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { CliGate, gatedBackend } from "./gate.js";
 import type { Backend } from "../backends/types.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 class FakeProc extends EventEmitter {
   stdin = new PassThrough();
@@ -95,7 +96,7 @@ describe("CliGate", () => {
   it("gatedBackend sends start, history and listModels through the gate", async () => {
     const gate = new CliGate(fast, async () => {});
     const b: Backend = {
-      info: { id: "codex", version: "1", capabilities: {} as Backend["info"]["capabilities"] },
+      info: fakeInfo("codex"),
       start: vi.fn(async () => ({}) as never),
       history: vi.fn(async () => []),
       listModels: vi.fn(async () => []),
@@ -109,5 +110,15 @@ describe("CliGate", () => {
     gate.open();
     await Promise.all(calls);
     expect(b.history).toHaveBeenCalledWith("t", "/");
+  });
+
+  it("gatedBackend hands on all that a backend may have: what it forgets, the core takes for missing (T-367.2)", async () => {
+    const row = { id: "m" } as never;
+    const b: Backend = { info: fakeInfo("codex"), start: vi.fn(), history: vi.fn(), listModels: vi.fn(), fallbackModels: [{ id: "f", label: "F" }], catalog: () => [row], installed: async () => false };
+    const gate = new CliGate(fast, async () => {});
+    const g = gatedBackend(b, gate);
+    expect(Object.keys(g).sort()).toEqual(Object.keys(b).sort());
+    gate.close(); // these start nothing, so they do not wait
+    expect([g.fallbackModels, g.catalog!([]), await g.installed!()]).toEqual([b.fallbackModels, [row], false]);
   });
 });

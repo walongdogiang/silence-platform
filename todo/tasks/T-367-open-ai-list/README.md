@@ -75,7 +75,7 @@ Thêm một AI mới bằng cách nhập lệnh chạy của nó, không sửa c
 ## Việc con
 
 - [x] T-367.1 Thử thật 3 AI qua ACP: xin phép khi nào, gửi dữ liệu gì · [chi tiết](T-367.1-acp-spike.md)
-- [ ] T-367.2 Lõi giữ danh sách AI, hỏi theo tính năng thay tên · [chi tiết](T-367.2-core-ai-list.md)
+- [x] T-367.2 Lõi giữ danh sách AI, hỏi theo tính năng thay tên · [chi tiết](T-367.2-core-ai-list.md)
 - [ ] T-367.3 Studio và điện thoại lấy danh sách AI từ lõi · [chi tiết](T-367.3-studio-ai-list.md) · blocked-by: T-367.2
 - [ ] T-367.4 Tách phần phiên ACP dùng chung khỏi adapter agy · [chi tiết](T-367.4-acp-shared.md) · blocked-by: T-367.1
 - [ ] T-367.5 Đầu nối ACP cho AI bất kỳ · [chi tiết](T-367.5-acp-backend.md) · blocked-by: T-367.2, T-367.4

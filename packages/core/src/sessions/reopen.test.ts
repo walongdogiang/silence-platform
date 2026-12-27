@@ -10,6 +10,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, HistoryItem, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -35,7 +36,7 @@ function run(dataDir: string, prefix: string, renamed: Array<[string, string, st
   const hooks: BackendHooks[] = [];
   const sent: string[] = [];
   const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (o, h) => {
       started.push(o);
       hooks.push(h);

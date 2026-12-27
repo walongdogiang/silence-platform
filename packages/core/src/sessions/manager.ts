@@ -9,7 +9,7 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
-import { CannotResume, OutOfQuota } from "../backends/types.js";
+import { CannotResume, LoginNeeded, OutOfQuota } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
@@ -24,8 +24,7 @@ import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
-import { agyLoginHint } from "../backends/agy/account.js";
-import { toToolCall } from "../backends/claude/toolMap.js";
+import { AiList, type AiListResult } from "../ais/list.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
 import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
@@ -40,8 +39,8 @@ import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUB
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
-import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type WorktreeMode } from "../store/eventLog.js";
-import { toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
+import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
+import { OLD_RECORD_CLI, startCliOf, toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
@@ -51,7 +50,7 @@ import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
 import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
 import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
-import { catalog, FALLBACK_MODELS, type CatalogModel } from "../models/catalog.js";
+import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
 import { playwrightEngine } from "../browser/playwright.js";
 
@@ -537,8 +536,12 @@ function turnPick(p: Record<string, unknown>): TurnPick | null {
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
-function cliName(cli: string): string {
-  return cli === "codex" ? "Codex" : cli === "agy" ? "agy" : cli === "claude" ? "Claude" : cli;
+/**
+ * `shown` (what the user sees of a call) with the AI a `delegate` goes to when `args` names none: the one that asks, which only the core
+ * knows. `args` = the neutral ones: `shown` may be the CLI's own envelope around them (Codex), where the name is not at the top.
+ */
+function withTarget(name: string, args: Record<string, unknown>, own: string, shown = args): Record<string, unknown> {
+  return name === "delegate" && args.cli == null ? { ...shown, cli: own } : shown;
 }
 
 /** Errors Studio's card names the AI for (T-103.7, T-253). */
@@ -572,9 +575,8 @@ const UNREADY_HOLD_MS = 5 * 60_000;
 /** Quitting (T-335): how long the end snapshot of a turn that just ended may still take, and the whole `shutdown`. Studio cuts the core off after 3 s (`CORE_STOP_MS`). */
 export const QUIT_GIT_MS = 1_500;
 export const QUIT_MS = 2_500;
-/** What the delegating AI reads when `cli` cannot take the task now (T-173). */
-function notReadyText(cli: string, why: Unready | "quota", quotaUntil?: number): string {
-  const name = cliName(cli);
+/** What the delegating AI reads when the AI it named cannot take the task now (T-173). */
+function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number): string {
   const what =
     why === "quota"
       ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
@@ -656,8 +658,7 @@ function wasCompacted(records: ChatRecord[], cli: string): boolean {
  * one that could not start took none (T-269).
  */
 function clisOf(records: ChatRecord[], from = 1): Set<string> {
-  const start = records.find((r) => r.type === "chat.start");
-  const first = start?.type === "chat.start" ? start.backend : "claude";
+  const first = startCliOf(records);
   return new Set(records.flatMap((r) => (r.type === "user" && !r.undelivered && r.turn >= from ? [r.cli ?? first] : [])));
 }
 
@@ -671,12 +672,12 @@ function turnAfter(records: ChatRecord[], keep: number): number {
   return turns[keep] ?? Math.max(keep, turns.at(-1) ?? 0) + 1;
 }
 
-/** `cliCut` for the chat's CLI; refused when the picked message is one no AI got and `text` is not its text. */
-function cutInCli(records: ChatRecord[], from: number, keep: number, text: string | undefined, cli: string): CliCut | null {
+/** `cliCut` for the chat's CLI; refused when the picked message is one no AI got and `text` is not its text. `cutsItself`: `cutFor` finds the place. */
+function cutInCli(records: ChatRecord[], from: number, keep: number, text: string | undefined, cutsItself: boolean): CliCut | null {
   const cut = cliCut(records, from, keep, text);
   if (cut !== "mismatch") return cut;
-  // Claude's transcript still tells whether the client is right (`cutFor`).
-  if (cli === "claude" && clisOf(records).size <= 1) return { keep, turn: from, text };
+  // The CLI's transcript still tells whether the client is right.
+  if (cutsItself && clisOf(records).size <= 1) return { keep, turn: from, text };
   throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
 }
 
@@ -732,10 +733,14 @@ export class SessionManager {
   /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
   private unready = new Map<string, { reason: Unready; until: number }>();
 
+  /** What each AI is called and can do. */
+  private readonly ais: AiList;
+
   constructor(private readonly o: SessionManagerOptions) {
+    this.ais = new AiList(o.backends);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
-    this.cuts = new CutOffs({ chats: o.chats, backends: o.backends, list: () => o.log.list() });
+    this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
   }
 
@@ -753,8 +758,10 @@ export class SessionManager {
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
     const permMode = normalizeMode(p.permission);
     if (!permMode) throw new RpcFailure(ErrorCodes.InvalidParams, "permission yolo is not allowed over RPC");
-    let backendId = str(p.backend) ?? "claude";
-    if (!this.o.backends[backendId]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${backendId}`);
+    // A session made outside 5ilence goes on with the AI it is from. Nobody named one (Studio, whose first message says which): not
+    // `newChat.cli`, as the model that came along is not always one of its own.
+    let backendId = str(p.backend) ?? (str(p.resume_backend_session) ? this.ais.withSessions() : undefined) ?? (await this.ais.pick());
+    this.known(backendId);
     // Reopen a chat after the app restarted (T-032.2): same id, same folder (Claude keeps sessions per
     // folder), resume the session of the CLI that took its last turn (T-103.5). Not found → a new chat, as before.
     const reopenId = str(p.reopen_session_id);
@@ -770,7 +777,7 @@ export class SessionManager {
       if (!reopen && own.onlyReopen) throw chatGone();
       if (reopen) {
         cwd = reopen.cwd;
-        if (this.o.backends[reopen.cli]) backendId = reopen.cli;
+        if (this.ais.get(reopen.cli)) backendId = reopen.cli;
       }
     }
     const id = reopen?.id ?? own.id ?? (this.o.newId ?? randomUUID)();
@@ -967,7 +974,7 @@ export class SessionManager {
     const mode = s.mode;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     const cli = s.backend;
-    return this.o.backends[cli]!.start(
+    return this.known(cli).start(
       {
         sessionId: s.id,
         cwd: s.cwd,
@@ -976,7 +983,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s.cwd, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.runDelegate(s, args)), stepsTool((args) => this.updateSteps(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
+        coreTools: [delegateTool((args) => this.runDelegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), ...this.browserTools(s)].map((t) => this.tainting(s, t)),
         systemAppend: CHAT_SYSTEM,
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
@@ -1002,10 +1009,7 @@ export class SessionManager {
       return existsSync(s.cwd) ? { code: "backend_not_found", retryable: false, detail, cli } : undefined;
     }
     if (e instanceof OutOfQuota) return { code: "quota_exhausted", retryable: false, detail, cli };
-    // Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in.
-    if (cli === "agy" && /\bauthentication required\b/i.test(detail)) {
-      return { code: "auth_required", retryable: false, detail: agyLoginHint(path.join(this.o.chats.dataDir, "agy")), cli };
-    }
+    if (e instanceof LoginNeeded) return { code: "auth_required", retryable: false, detail: e.hint, cli };
     return undefined;
   }
 
@@ -1030,6 +1034,11 @@ export class SessionManager {
     return backendSession(await this.o.log.read(s.id).catch(() => []), s.backend);
   }
 
+  /** Its AI goes on from any message of its own transcript, which the core can read (`cutFor`). */
+  private cutsItself(s: Session): boolean {
+    return this.ais.can(s.backend, "fork") && this.ais.can(s.backend, "externalSessions");
+  }
+
   /**
    * Cut point in the chat's Claude transcript: `cut`, else as the client counts (`asked`: a chat continued from a
    * session made outside has older messages the core has no record of); throws when it cannot be found.
@@ -1042,40 +1051,34 @@ export class SessionManager {
     return point;
   }
 
-  /** Last list a backend reported (T-034); `null` until a session could answer. */
-  private modelList: BackendModel[] | null = null;
-  /** Codex / agy lists (T-132), kept for this run; a failure is retried after a minute. */
+  /** The models of each AI (T-034, T-132), kept for this run; a failure of `listModels` is retried after a minute. */
   private readonly cliModels = new Map<string, { at: number; list: BackendModel[] | null }>();
 
   /**
-   * `models.list {cli}`: the picker's models for one CLI (default Claude).
-   * Claude (T-034): asks a live session that already talked to Claude (`supportedModels` needs a started
-   * query) once; none yet → Claude's aliases. Codex / agy (T-132): the backend's `listModels`, else a live
-   * session of that CLI; nothing → an empty list (the picker keeps its "Default" row).
+   * `models.list {cli}`: the picker's models for one CLI. Asks the backend's `listModels` (T-132), else a live session of that CLI
+   * (T-034); nothing yet → its `fallbackModels`, else an empty list (the picker keeps its "Default" row).
    */
   async models(params?: unknown): Promise<{ models: CatalogModel[]; source: "backend" | "fallback" }> {
-    const cli = str(obj(params ?? {}).cli) ?? "claude";
-    if (cli !== "claude") {
-      if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
-      const list = await this.cliModelList(cli);
-      return list ? { models: catalog(list, cli), source: "backend" } : { models: [], source: "fallback" };
-    }
-    for (const s of this.modelList ? [] : this.sessions.values()) {
-      if (s.backend !== "claude" || !s.handle.models || !s.backendSessionId || this.stale(s)) continue;
-      try {
-        const got = await s.handle.models();
-        if (got.length) {
-          this.modelList = got;
-          break;
-        }
-      } catch {
-        // A session that cannot answer (closed, older CLI): try the next one.
-      }
-    }
-    return this.modelList ? { models: catalog(this.modelList), source: "backend" } : { models: catalog(FALLBACK_MODELS), source: "fallback" };
+    const cli = str(obj(params ?? {}).cli) ?? (await this.ais.pick());
+    const backend = this.known(cli);
+    const list = await this.cliModelList(cli, backend);
+    const shown = list ?? backend.fallbackModels ?? [];
+    return { models: backend.catalog?.(shown) ?? catalog(shown, cli, backend.info.name), source: list ? "backend" : "fallback" };
   }
 
-  private async cliModelList(cli: string): Promise<BackendModel[] | null> {
+  /** `ai.list` (T-367.2): the AIs, and the one a new chat gets. */
+  aiList(): Promise<AiListResult> {
+    return this.ais.list(this.newChat.cli);
+  }
+
+  /** The backend of an AI a client named, or an error that says it is not there. */
+  private known(cli: string): Backend {
+    const backend = this.ais.get(cli);
+    if (!backend) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+    return backend;
+  }
+
+  private async cliModelList(cli: string, backend: Backend): Promise<BackendModel[] | null> {
     const known = this.cliModels.get(cli);
     if (known && (known.list || Date.now() - known.at < 60_000)) return known.list;
     let list: BackendModel[] | null = null;
@@ -1083,7 +1086,7 @@ export class SessionManager {
     let fromBackend = "not supported";
     const fromSessions: string[] = [];
     try {
-      const got = await this.o.backends[cli]!.listModels?.();
+      const got = await backend.listModels?.();
       if (got?.length) list = got;
       else if (got) fromBackend = "returned an empty list";
     } catch (e) {
@@ -1091,7 +1094,8 @@ export class SessionManager {
       fromBackend = `threw: ${whyFailed(e)}`;
     }
     for (const s of list ? [] : this.sessions.values()) {
-      if (s.backend !== cli || !s.handle.models || this.stale(s)) continue;
+      // Claude answers only once it was talked to.
+      if (s.backend !== cli || !s.handle.models || !s.backendSessionId || this.stale(s)) continue;
       let why = "returned an empty list";
       const got = await s.handle.models().catch((e: unknown) => {
         why = `threw: ${whyFailed(e)}`;
@@ -1103,6 +1107,8 @@ export class SessionManager {
       }
       fromSessions.push(why);
     }
+    // The picker has something to show meanwhile: nothing is wrong, and the next session that opens is asked at once.
+    if (!list && backend.fallbackModels) return null;
     if (!list) console.warn(`[core] models.list ${cli}: no models (listModels: ${fromBackend}; live session: ${fromSessions.join(", ") || "none"})`);
     this.cliModels.set(cli, { at: Date.now(), list });
     return list;
@@ -1118,7 +1124,7 @@ export class SessionManager {
     const s = typeof id === "string" ? this.sessions.get(id) : undefined;
     const closed = s ? undefined : await this.liveOrClosed(id);
     const all = latestContexts(s ? await this.o.chats.read(s.id).catch(() => []) : await closed!.records());
-    const current = s?.backend ?? (await this.o.chats.state(closed!.id)).cli ?? "claude";
+    const current = s?.backend ?? (await this.o.chats.state(closed!.id)).cli ?? OLD_RECORD_CLI;
     if (s) {
       for (const [cli, m] of s.measured) {
         const base = m.base ?? all.get(cli)?.base;
@@ -1242,7 +1248,7 @@ export class SessionManager {
     const from = turnAfter(records, keep);
     // What the CLI's own history loses; `null` = nothing (only messages it never got are dropped, T-269), so it is
     // not touched and need not be able to start.
-    const cut = conversation ? cutInCli(records, from, keep, str(p.text), s.backend) : null;
+    const cut = conversation ? cutInCli(records, from, keep, str(p.text), this.cutsItself(s)) : null;
     // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
     if (cut && this.stale(s)) await this.reopenStale(s);
     const bid = await this.backendIdOf(s);
@@ -1251,7 +1257,7 @@ export class SessionManager {
     const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend);
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
-    const point = cut && bid && s.backend === "claude" && keep > 0 && !multi ? await this.cutFor(s, bid, cut, { keep, text: str(p.text) }) : null;
+    const point = cut && bid && this.cutsItself(s) && keep > 0 && !multi ? await this.cutFor(s, bid, cut, { keep, text: str(p.text) }) : null;
     // Code next: a refusal leaves the conversation as it was.
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;
@@ -1571,7 +1577,7 @@ export class SessionManager {
     let at: string | undefined;
     let copy = Boolean(bid);
     // No cut in the CLI's history when only messages it never got are left out (T-269): the whole of it is copied.
-    const cut = bid && typeof keep === "number" ? cutInCli(records, turnAfter(records, keep), keep, str(p.text), s.backend) : null;
+    const cut = bid && typeof keep === "number" ? cutInCli(records, turnAfter(records, keep), keep, str(p.text), this.cutsItself(s)) : null;
     if (bid && cut) {
       const point = await this.cutFor(s, bid, cut, { keep: keep as number, text: str(p.text) });
       at = point.beforeUuid;
@@ -1675,7 +1681,7 @@ export class SessionManager {
     const task = s?.background?.running.find((t) => t.id === p.id);
     if (!s || !task || !s.handle.stopBackground) return { ok: false };
     this.track(this.o.audit.append({ session: s.id, kind: "background.stop", detail: { cli: s.backend, title: task.title, ...(task.command ? { command: task.command } : {}) } }));
-    if (!(await within(s.handle.stopBackground(task.id).then(() => true), STOP_BACKGROUND_MS))) throw new RpcFailure(ErrorCodes.Internal, `${cliName(s.backend)} did not stop it`);
+    if (!(await within(s.handle.stopBackground(task.id).then(() => true), STOP_BACKGROUND_MS))) throw new RpcFailure(ErrorCodes.Internal, `${this.ais.name(s.backend)} did not stop it`);
     return { ok: true };
   }
 
@@ -1728,7 +1734,7 @@ export class SessionManager {
   private async backfillChat(id: string, cwd: string, cli: string, fallbackSession?: string): Promise<void> {
     try {
       const session = (await this.o.chats.state(id)).links.get(cli) ?? fallbackSession;
-      const n = await backfill({ chats: this.o.chats, chat: id, cwd, cli, backend: this.o.backends[cli], ...(session ? { session } : {}), ...(this.o.snapshot ? { snapshot: this.o.snapshot } : {}) });
+      const n = await backfill({ chats: this.o.chats, chat: id, cwd, cli, backend: this.ais.get(cli), ...(session ? { session } : {}), ...(this.o.snapshot ? { snapshot: this.o.snapshot } : {}) });
       if (n) this.track(this.o.audit.append({ session: id, kind: "backfill", detail: { records: n } }));
     } catch (e) {
       this.track(this.o.audit.append({ session: id, kind: "backfill", detail: { error: e instanceof Error ? e.message : String(e) } }));
@@ -1805,7 +1811,7 @@ export class SessionManager {
       // The AI that takes this turn (T-103.5); missing = what Studio's picker shows (`turn_defaults`), else the chat's current one.
       const next = this.nextTurn(s, str(p.cli));
       cli = next.cli;
-      if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+      this.known(cli);
       // Before the first await: an account switch checks it to see whether this CLI is busy (T-227).
       s.turnCli = cli;
       // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
@@ -2083,7 +2089,7 @@ export class SessionManager {
     const ready = this.startSnapshot(s, s.turn, () => closingWait, logged);
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
     // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
-    if (this.o.backends[s.backend]?.info.capabilities.decide !== "callback") await ready;
+    if (this.ais.get(s.backend)?.info.capabilities.decide !== "callback") await ready;
     // Stopped while the turn was being prepared: the CLI never gets the message (T-110). Nor when Studio quits.
     if (s.aborted || this.quitting) {
       this.finishTurn(s, "interrupted");
@@ -2641,7 +2647,7 @@ export class SessionManager {
 
   /** Chats other than `id` (open now, or only in their log) that work in the worktree at `dir`. */
   private async otherChatsIn(dir: string, id: string): Promise<string[]> {
-    const chats = [...this.sessions.values(), ...(await this.o.log.list())].filter((c) => c.id !== id);
+    const chats = [...this.sessions.values(), ...(await this.chatsLogged())].filter((c) => c.id !== id);
     // As real paths: a chat may spell the folder through a junction or a Windows 8.3 name.
     const real = await realExistingPrefix(dir);
     const inside = await Promise.all(chats.map(async (c) => isInside(real, await realExistingPrefix(c.cwd))));
@@ -2650,7 +2656,7 @@ export class SessionManager {
 
   /** What to call those chats in a message to the user: their name, else how their first message starts. */
   private async chatNames(ids: string[]): Promise<string[]> {
-    const logged = new Map((await this.o.log.list()).map((r) => [r.id, r]));
+    const logged = new Map((await this.chatsLogged()).map((r) => [r.id, r]));
     return Promise.all(
       ids.map(async (id) => {
         const own = (await this.chatState(id))?.title;
@@ -2756,7 +2762,7 @@ export class SessionManager {
     const next: TurnDefaults = { ...(s ? s.defaults : this.newChat) };
     const cli = str(p.cli);
     if (cli !== undefined) {
-      if (!this.o.backends[cli]) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+      this.known(cli);
       next.cli = cli;
     }
     const pick = turnPick(p);
@@ -2918,7 +2924,7 @@ export class SessionManager {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     await this.settle();
     if (mask) await this.cuts.known();
-    const ours = await this.o.log.list();
+    const ours = await this.chatsLogged();
     const live = new Set(this.sessions.keys());
     const states = new Map(await Promise.all(ours.map(async (r) => [r.id, await this.chatState(r.id)] as const)));
     // The name lives in `chat.jsonl`; ask Claude only for chats that have none there yet (older chats).
@@ -2946,7 +2952,8 @@ export class SessionManager {
       })
       .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
     let external: unknown[] = [];
-    if (this.o.listExternal && p.external !== false) {
+    const theirs = this.ais.withSessions();
+    if (theirs && this.o.listExternal && p.external !== false) {
       const known = new Set(ours.map((r) => r.backendSessionId).filter(Boolean));
       try {
         const dir = str(p.workspace);
@@ -2954,7 +2961,7 @@ export class SessionManager {
         external = (await this.o.listExternal({ ...(dir ? { dir } : {}), limit }))
           .filter((x) => !known.has(x.sessionId))
           .map((x) => ({
-            backend: "claude",
+            backend: theirs,
             backend_session_id: x.sessionId,
             title: x.customTitle || x.summary || x.firstPrompt || "",
             workspace: x.cwd ?? "",
@@ -2984,7 +2991,12 @@ export class SessionManager {
     return out;
   }
 
-  /** Folder and Claude session id of a 5ilence chat, from its event log (title, rename, archive, delete use Claude's store). */
+  /** Our own chats, with the session each has in the store of the AI that keeps one (`AiList.withSessions`). */
+  private chatsLogged(): Promise<SessionSummary[]> {
+    return this.o.log.list(this.ais.withSessions());
+  }
+
+  /** Folder of a 5ilence chat and its session in the AI's own store, from its event log (title, rename, archive, delete use that store). */
   private async backendOf(params: unknown): Promise<{ cwd: string; backendSessionId?: string }> {
     const sid = str(obj(params).session_id);
     if (!sid || !SAFE_SESSION_ID.test(sid)) throw new RpcFailure(ErrorCodes.InvalidParams, "session_id is required");
@@ -2992,7 +3004,8 @@ export class SessionManager {
     const recs = await this.o.log.read(sid);
     const start = recs.find((r) => r.body.type === "session.start");
     if (!start || start.body.type !== "session.start") throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${sid}`);
-    const b = backendSession(recs, "claude");
+    const theirs = this.ais.withSessions();
+    const b = theirs && backendSession(recs, theirs);
     return { cwd: currentCwd(recs) ?? start.body.cwd, ...(b ? { backendSessionId: b } : {}) };
   }
 
@@ -3175,7 +3188,7 @@ export class SessionManager {
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
     await this.settle();
     const deleted: string[] = [];
-    for (const r of await this.o.log.list()) {
+    for (const r of await this.chatsLogged()) {
       if (keep.has(r.id) || this.sessions.has(r.id) || Date.parse(r.updatedAt) >= cutoff) continue;
       const st = await this.chatState(r.id);
       if (st?.turns) {
@@ -3205,7 +3218,7 @@ export class SessionManager {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     if (!this.o.listExternal) return { sessions: [] };
     await this.settle();
-    const known = new Set((await this.o.log.list()).map((r) => r.backendSessionId).filter(Boolean));
+    const known = new Set((await this.chatsLogged()).map((r) => r.backendSessionId).filter(Boolean));
     const home = path.resolve(this.o.home).toLowerCase();
     const dir = str(p.workspace);
     const limit = typeof p.limit === "number" ? Math.min(p.limit, 500) : 100;
@@ -3254,7 +3267,7 @@ export class SessionManager {
     for (const e of await this.o.audit.query(undefined, Number.MAX_SAFE_INTEGER).catch(() => [])) {
       if (e.kind === "usage" && e.session) usd.set(e.session, (usd.get(e.session) ?? 0) + (Number(e.usd) || 0));
     }
-    for (const s of await this.o.log.list()) {
+    for (const s of await this.chatsLogged()) {
       const recs = await this.o.log.read(s.id);
       const own = { usd: usd.get(s.id) ?? 0 };
       // Chat content is in Claude's transcript; read it only for chats the summary can show.
@@ -3388,7 +3401,7 @@ export class SessionManager {
     }
     // In Plan, Claude writes its plan to its own plan file before `ExitPlanMode` (T-115): only a
     // Markdown file directly in `<claudeDir>/plans/`, nothing else of `~/.claude`.
-    const planFile = s.mode === "plan" && s.backend === "claude" ? this.claudePlanFile(s, call) : null;
+    const planFile = s.mode === "plan" && this.ais.can(s.backend, "planFiles") ? this.claudePlanFile(s, call) : null;
     if (planFile) {
       s.planFile = planFile;
       await this.record(s, call, v, level, "allow", "policy", { plan_file: true });
@@ -3624,7 +3637,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: call.raw.input, reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -3721,12 +3734,13 @@ export class SessionManager {
   }
 
   /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
-  private async runDelegate(s: Session, raw: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
-    const a = parseDelegateArgs(raw);
+  /** `own`: the AI that calls. */
+  private async runDelegate(s: Session, raw: Record<string, unknown>, own: string): Promise<{ text: string; isError?: boolean }> {
+    const a = parseDelegateArgs(raw, this.ais.ids(), own);
     if ("error" in a) return { text: a.error, isError: true };
     // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
-    const why = this.o.backends[a.cli] ? this.notReady(a.cli) : undefined;
-    if (why) return { text: notReadyText(a.cli, why, this.quotaUntil.get(a.cli)), isError: true };
+    const why = this.ais.get(a.cli) ? this.notReady(a.cli) : undefined;
+    if (why) return { text: notReadyText(this.ais.name(a.cli), why, this.quotaUntil.get(a.cli)), isError: true };
     if (s.delegates >= MAX_DELEGATES_PER_TURN) {
       return {
         text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
@@ -3782,7 +3796,7 @@ export class SessionManager {
    * its last answer when the turn completes. Used by `delegate` and by `session.summarize`.
    */
   private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; taint: () => void; timeoutMs?: number; abortable?: boolean; model?: string; effort?: Effort }): Promise<string> {
-    const backend = this.o.backends[o.cli];
+    const backend = this.ais.get(o.cli);
     if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
     const { prompt, id } = o;
     return new Promise<string>((resolve, reject) => {
@@ -4071,7 +4085,7 @@ export class SessionManager {
     for (const r of s.reviewers) {
       const base = { cli: r.cli, model: r.model };
       let st: ReviewerState;
-      const why = this.o.backends[r.cli] ? this.notReady(r.cli) : "unavailable";
+      const why = this.ais.get(r.cli) ? this.notReady(r.cli) : "unavailable";
       if (why) st = { ...base, phase: "skipped", reason: why };
       else if (!(await this.takeDailyReview())) st = { ...base, phase: "skipped", reason: "daily_limit" };
       else {
@@ -4164,7 +4178,7 @@ export class SessionManager {
     // The writer's reply to the review is read from lastAnswer; an old answer must not stand in for it.
     s.lastAnswer = "";
     s.sent = true;
-    await s.handle.send({ text: writerPrompt(id, findings) });
+    await s.handle.send({ text: writerPrompt(id, findings, (cli) => this.ais.name(cli)) });
     return true;
   }
 
@@ -4299,7 +4313,7 @@ export class SessionManager {
    */
   private async gateVerify(s: Session, command: string): Promise<"run" | string> {
     // Named after the shell `runCheck` starts, so that the rules read the line as that shell does.
-    const call = { ...toToolCall({ toolName: process.platform === "win32" ? "PowerShell" : "Bash", input: { command }, toolUseId: `verify-${randomUUID()}`, cwd: s.cwd }), origin: "verify" as const };
+    const call: ToolCall = { callId: `verify-${randomUUID()}`, kind: "shell", name: "shell", args: { command }, raw: { tool: process.platform === "win32" ? "PowerShell" : "Bash", input: { command } }, cwd: s.cwd, origin: "verify" };
     const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
@@ -4513,11 +4527,11 @@ export class SessionManager {
         return { type: "thinking", text: ev.text };
       case "tool.start":
         s.toolNames.set(ev.callId, ev.name);
-        // Codex searches without a `decide`, and what it asked for left this computer (T-334).
-        if (ev.name === "web_search" && s.backend === "codex") this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
+        // No `decide` saw it, and what the AI asked for left this computer (T-334).
+        if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if (ev.name === "write" || ev.name === "edit") s.edits.set(ev.callId, toolPaths(ev.args));
-        return { type: "tool_start", call_id: ev.callId, name: ev.name, input: ev.args };
+        return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };
       case "tool.end":
         if (!ev.ok) s.edits.delete(ev.callId);
         if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
@@ -4552,11 +4566,11 @@ export class SessionManager {
         if (stop === "completed" && !s.quotaOut) this.quotaUntil.delete(s.backend);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
-          const message = `${cliName(s.backend)} usage limit reached`;
+          const message = `${this.ais.name(s.backend)} usage limit reached`;
           this.emit(s, { type: "error", message, error: { code: "quota_exhausted", retryable: false, detail: message, cli: s.backend } });
         }
         // A Plan turn of a backend without a plan tool: its last answer is the plan (T-103.9).
-        if (stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.o.backends[s.backend]?.info.capabilities.planTool) {
+        if (stop === "completed" && s.mode === "plan" && !s.planSubmitted && s.lastAnswer.trim() && !this.ais.can(s.backend, "planTool")) {
           s.planSubmitted = true;
           this.showPlan(s, s.lastAnswer);
         }
@@ -4788,8 +4802,9 @@ export class SessionManager {
       }
       if (!live) {
         if (there) await may((await this.closedChat(id)).cwd);
-        const { cli: wanted = "claude", pick = {} } = this.newChat;
-        const cli = this.o.backends[wanted] ? wanted : "claude";
+        const { cli: wanted, pick: picked = {} } = this.newChat;
+        const cli = await this.ais.pick(wanted);
+        const pick = wanted === undefined || wanted === cli ? picked : {}; // a model belongs to its own AI
         // One whose message never went out may have been put in another mode in Studio meanwhile.
         const kept = lastModes(recs)?.permission;
         await this.open({ workspace: o.workspace, backend: cli, mode: "agent", permission: kept ? phoneMode(kept) : "auto", ...pick, ...(there ? { reopen_session_id: id } : {}) }, ctx, there ? { onlyReopen: true } : { id });

@@ -10,6 +10,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { inCheckoutOf } from "../phone/settings.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -35,7 +36,7 @@ async function run(dataDir: string, o: { slow?: number; fail?: () => Error | nul
   const sent: string[] = [];
   let closed = 0;
   const backend = (id: string): Backend => ({
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (opts, h) => {
       if (o.slow) await wait(o.slow);
       const e = o.fail?.();

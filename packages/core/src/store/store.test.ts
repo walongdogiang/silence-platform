@@ -63,7 +63,8 @@ describe("EventLog", () => {
     const recs = await again.read("s1");
     expect(recs.map((r) => r.seq)).toEqual([1, 2, 3, 4]);
     expect(JSON.stringify(recs)).not.toContain("supersecret99");
-    const [sum] = await again.list();
+    expect((await again.list())[0]).not.toHaveProperty("backendSessionId");
+    const [sum] = await again.list("claude");
     expect(sum).toMatchObject({ id: "s1", backend: "claude", records: 4, backendSessionId: "b-1" });
   });
 

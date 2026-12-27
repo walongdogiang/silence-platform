@@ -17,6 +17,7 @@ import { ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { redact, redactBefore314, redactBefore323, redactBefore340, redactBroad } from "../store/redact.js";
 import { cliCut, cutPoint, startsAlike } from "./rewind.js";
 import { turnFiles } from "./turnFiles.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -170,7 +171,7 @@ function run(opts: { gitSnapshots?: boolean } = {}) {
   const closed: number[] = [];
   const reverted: string[] = [];
   const fake = (id: string, extra: Partial<SessionHandle> = {}): Backend => ({
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (o, h) => {
       const i = started.length;
       started.push(o);

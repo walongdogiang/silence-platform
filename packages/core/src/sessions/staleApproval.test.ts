@@ -11,6 +11,7 @@ import type { Backend, BackendHooks, Decision, ToolCall } from "../backends/type
 import { createCoreWithSessions } from "../core.js";
 import { EventLog } from "../store/eventLog.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -30,7 +31,7 @@ function fakeCli() {
   const procs: Proc[] = [];
   let sent: () => void = () => {};
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (_opts, hooks) => {
       const p: Proc = {
         gen: procs.length + 1,

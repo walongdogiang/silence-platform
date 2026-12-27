@@ -14,6 +14,7 @@ import { unwrapShell } from "../risk/unwrap.js";
 import { askModeAllows, BYPASS_COUNTDOWN_SEC, levelOf, modeAction, normalizeMode, type PermMode } from "./modes.js";
 import { execFileSync } from "node:child_process";
 import { addClaudeRule, addRule, loadRules, matchRules, parseRule, ruleFor, ruleMatches, type Rule } from "./rules.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const WS = tmp("perm-ws-");
@@ -457,7 +458,7 @@ describe("decisions in a session", () => {
     }
     let hooks: BackendHooks | undefined;
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (_o, h) => {
         hooks = h;
         return { send: async () => {}, interrupt: async () => {}, close: async () => {} };

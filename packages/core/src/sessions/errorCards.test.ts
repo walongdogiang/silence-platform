@@ -1,15 +1,15 @@
 // What Studio's error card is told (T-253): the AI's name with the codes that have their own words, also
 // when the CLI never started, and a retry that really runs again once the user signed in or installed it.
-import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { AGY_ACCOUNT_FILE } from "../backends/agy/account.js";
-import { CliNotFoundError, OutOfQuota, type Backend, type BackendErrorCode, type StartOptions } from "../backends/types.js";
+import { CliNotFoundError, LoginNeeded, OutOfQuota, type Backend, type BackendErrorCode, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -23,7 +23,7 @@ function fakeCli(id: string) {
   const closed: number[] = [];
   let tries = 0;
   const backend: Backend = {
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (opts, hooks) => {
       tries++;
       if (ctl.startError) throw ctl.startError();
@@ -77,7 +77,7 @@ function setup(clis: string[], dataDir = tmp("cards-data-")) {
 }
 
 const notFound = () => new CliNotFoundError("CLI not found: install it");
-const agySignedOut = () => new Error("Authentication required");
+const agySignedOut = () => new LoginNeeded("Authentication required", "agy login required: run `agy` once and log in");
 
 describe("error events name the AI (T-253)", () => {
   for (const cli of ["claude", "codex", "agy"]) {
@@ -161,16 +161,11 @@ describe("retry after signing in (T-253)", () => {
     });
   }
 
-  it("agy signed out refuses to open a session: auth_required with the hint for the login it uses", async () => {
+  it("a signed-out AI that refuses to open a session: auth_required with its hint (which one agy gives: `agy.test.ts`)", async () => {
     const t = setup(["claude", "agy"]);
     const sid = await t.create();
     t.ai.agy!.ctl.startError = agySignedOut;
     expect((await t.turn(sid, "agy")).errors).toEqual([{ code: "auth_required", retryable: false, detail: "agy login required: run `agy` once and log in", cli: "agy" }]);
-    // An account chosen in Settings: the terminal's login would not help.
-    mkdirSync(path.join(t.dataDir, "agy"), { recursive: true });
-    writeFileSync(path.join(t.dataDir, "agy", AGY_ACCOUNT_FILE), "{}");
-    // Studio's card reads these words (`errorCopy.ts::authCopy`).
-    expect((await t.turn(sid, "agy")).errors[0]?.detail).toContain("Settings → Accounts");
     t.ai.agy!.ctl.startError = undefined;
     expect((await t.turn(sid, "agy")).stops).toEqual(["completed"]);
   });
