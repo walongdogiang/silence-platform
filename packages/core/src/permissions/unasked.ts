@@ -8,6 +8,12 @@ import { matchRules, ruleMatches, type RuleSet, UNREADABLE } from "./rules.js";
 
 export type Unasked = { action: "go_on" } | { action: "stop"; why: string } | { action: "off" };
 
+/**
+ * `refused`: it was told no. `changed`: its input or its kind is not the one that was allowed. `late`: it was allowed without an input, which
+ * came only at the end.
+ */
+export type UnaskedHow = "unasked" | "refused" | "changed" | "late";
+
 /** An allow rule the user gave any AI for this command: a CLI that reads the same settings as Claude does not ask about it. */
 function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
   if (v.neverRemember() || levelOf(v) === "danger" || levelOf(v) === "hard_block") return false;
@@ -16,21 +22,20 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 }
 
 /**
- * `v`: the verdict on the call as in a chat without outside content, or a plain `git status` would count. Whatever surely changes
- * something turns the AI off. A command that may only read does not: `sed -n`, `diff` and `jq` are commands the policy does not know,
- * and AIs run them without asking.
+ * `v`: the verdict on the call as in a chat without outside content, or a plain `git status` would count. The AI is turned off only for what
+ * surely changed something without a yes. What nobody can tell ends the turn. A command that may only read does neither: `sed -n`, `diff`
+ * and `jq` are commands the policy does not know, and AIs run them without asking.
  */
-export function judgeUnasked(call: ToolCall, v: Verdict, set: RuleSet, refused = false): Unasked {
-  // It was told no and did it all the same: no doubt about the command, and no rule, speaks for it.
-  if (refused && (["write", "edit", "shell"].includes(call.kind) || (call.kind === "fetch" && call.name !== "web_search"))) return { action: "off" };
-  const readable = call.name !== UNREADABLE;
-  const sure = new Set([...policy().read_only_shell, ...policy().unasked_unsure]);
-  const changes =
-    call.kind === "write" || call.kind === "edit" ? true
-    : call.kind === "fetch" ? call.name !== "web_search"
-    : call.kind === "shell" ? readable && !v.codes.every((c) => sure.has(c)) && !userAllows(call, v, set)
-    : false;
-  if (changes) return { action: "off" };
+export function judgeUnasked(call: ToolCall, v: Verdict, set: RuleSet, how: UnaskedHow = "unasked"): Unasked {
+  const acts = ["write", "edit", "shell"].includes(call.kind) || (call.kind === "fetch" && call.name !== "web_search");
+  if (acts && how === "refused") return { action: "off" };
+  if (acts && how === "changed") return { action: "stop", why: "it is not what was allowed" };
+  if (acts && how === "unasked") {
+    if (call.kind === "write" || call.kind === "edit") return { action: "off" };
+    if (call.name === UNREADABLE) return { action: "stop", why: "without asking, in a way 5ilence cannot read" };
+    const mayOnlyRead = new Set([...policy().read_only_shell, ...policy().unasked_unsure]);
+    if (call.kind === "fetch" || !(v.codes.every((c) => mayOnlyRead.has(c)) || userAllows(call, v, set))) return { action: "off" };
+  }
   const rule = matchRules(set, call);
   return rule?.behavior === "deny" ? { action: "stop", why: `your rule ${rule.text} forbids it` } : { action: "go_on" };
 }

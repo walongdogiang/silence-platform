@@ -2,7 +2,7 @@
 // (Claude Code via the Agent SDK first). The core decides every tool call; adapters never allow on their own.
 
 import type { CatalogModel } from "../models/catalog.js";
-import type { Unasked } from "../permissions/unasked.js";
+import type { Unasked, UnaskedHow } from "../permissions/unasked.js";
 
 export type Mode = "agent" | "plan" | "ask";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -236,10 +236,10 @@ export interface BackendHooks {
   decide(call: ToolCall): Promise<Decision>;
   emit(event: BackendEvent): void;
   /**
-   * An AI nobody vouches for (`backends/acp/`, T-367.5) did `calls` without asking, or other than it was allowed; `refused`: after a no. The core has the rules
+   * An AI nobody vouches for (`backends/acp/`, T-367.5) did `calls` without asking, or other than it was allowed: `how`. The core has the rules
    * and puts it in the audit. `stop`: the turn ends here. `off`: the AI is not used any more.
    */
-  unasked?(calls: ToolCall[], refused?: boolean): Promise<Unasked>;
+  unasked?(calls: ToolCall[], how?: UnaskedHow): Promise<Unasked>;
 }
 
 /** One category of a context window; copy of `ContextRow` in packages/protocol, which says what each field means. */

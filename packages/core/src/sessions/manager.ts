@@ -36,8 +36,8 @@ import { applyEdit } from "../permissions/applyEdit.js";
 import { phoneApproval, type PhoneApproval, unseen } from "../permissions/approval.js";
 import { phoneChange } from "../permissions/phoneChange.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
-import { judgeUnasked, type Unasked } from "../permissions/unasked.js";
-import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
+import { judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
+import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, UNREADABLE, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
@@ -996,7 +996,7 @@ export class SessionManager {
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
       },
-      { decide: (call) => this.decide(s, call, cli), emit: (ev) => this.onEvent(s, ev), unasked: (calls, refused) => this.unasked(s, calls, cli, refused) },
+      { decide: (call) => this.decide(s, call, cli), emit: (ev) => this.onEvent(s, ev), unasked: (calls, how) => this.unasked(s, calls, cli, how) },
     ).then(async (h) => {
       s.epoch = epoch;
       s.reopen = false;
@@ -3389,15 +3389,15 @@ export class SessionManager {
   }
 
   /** `cli` did `calls` without asking (T-367.5): each goes to the audit, and the worst of them says whether the AI goes on. */
-  private async unasked(s: Session, calls: ToolCall[], cli: string, refused = false): Promise<Unasked> {
+  private async unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked"): Promise<Unasked> {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
       const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
-      const did = judgeUnasked(call, v, s.rules, refused);
+      const did = judgeUnasked(call, v, s.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
       const p = typeof call.args.path === "string" ? call.args.path : undefined;
-      await this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, ...(refused ? { refused: true } : {}), mode: this.modeOf(s), callId: call.callId, ...(typeof call.args.command === "string" ? { command: call.args.command } : {}) } });
+      await this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: this.modeOf(s), callId: call.callId, ...(typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } });
     }
     return worst;
   }
@@ -3864,7 +3864,7 @@ export class SessionManager {
           },
           {
             decide: o.decide,
-            unasked: (calls, refused) => this.unasked(s, calls, o.cli, refused),
+            unasked: (calls, how) => this.unasked(s, calls, o.cli, how),
             emit: (ev) => {
               if (this.quitting) return;
               if (ev.type === "message" && ev.role === "assistant") {

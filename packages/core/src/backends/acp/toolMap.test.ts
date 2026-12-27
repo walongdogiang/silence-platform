@@ -4,7 +4,7 @@ import { matchRules, parseRule, ruleFor, type RuleBehavior } from "../../permiss
 import { classify, shellPattern } from "../../risk/classify.js";
 import type { AcpToolCall } from "../shared/acp/protocol.js";
 import type { ToolCall } from "../types.js";
-import { hasReservedName, merged, result, row, spelledOut, toolCalls, wentBeyond } from "./toolMap.js";
+import { hasReservedName, merged, result, row, sinceAllowed, toolCalls } from "./toolMap.js";
 
 const cwd = process.platform === "win32" ? "C:\\w" : "/w";
 const of = { ai: "acp-foo", cwd };
@@ -251,54 +251,31 @@ describe("messages of one call", () => {
   });
 
   /** `asked` was allowed, then `update` came with the end of the call. */
-  const beyond = (asked: AcpToolCall, update: AcpToolCall) => wentBeyond({ t: asked, calls: toolCalls(asked, of) }, merged(asked, update), of);
+  const since = (asked: AcpToolCall, update: AcpToolCall) => sinceAllowed(asked, merged(asked, update));
   const sh = (command: string, more = {}) => ({ kind: "execute", rawInput: { command, ...more } });
   const edit = { kind: "edit", rawInput: { path: "a.txt" }, content: [diff("a.txt", "1", "2")] };
   const said = [{ type: "content", content: { type: "text", text: "done" } }];
 
   it.each<[string, AcpToolCall, AcpToolCall]>([
     ["only its status", sh("npm test"), { status: "completed" }],
-    ["other blanks", sh("npm test"), sh("npm  test")],
-    ["without the shell around it", sh(`powershell.exe -Command "npm test"`), sh("npm test")],
-    ["the chat's folder written out", sh("npm test"), sh("npm test", { cwd })],
+    ["its input once more, in another order", sh("npm test", { cwd }), { rawInput: { cwd, command: "npm test" } }],
     ["output instead of the diff", edit, { content: said }],
-    ["output instead of the diff, nothing else known (Codex)", { kind: "edit", content: [diff("a.txt", "1", "2")] }, { content: said }],
-    ["some of its files", { kind: "edit", content: [diff("a", "1", "2"), diff("b", "1", "2")] }, { content: said, locations: [{ path: "a" }] }],
-    ["what a search found", { kind: "search", rawInput: { pattern: "x" } }, { locations: [{ path: "a" }, { path: "b" }] }],
-    ["the command its title named", { kind: "execute", title: "`git push` in the chat's folder" }, sh("git push")],
-    ["the file its title named", { kind: "edit", title: "Edit a.txt" }, { ...edit, kind: "edit" }],
-    ["an unread command as it was shown", { kind: "execute", rawInput: { command: ["git", "status"] } }, { content: said }],
-    ["a tool of a server with its result", { name: "mcp__a__b", rawInput: {} }, { rawInput: { result: 1 } }],
-  ])("is still what was allowed: %s", (_n, asked, update) => expect(beyond(asked, update)).toBe(false));
+    ["the diff with other lines around it (Claude)", edit, { content: [diff("a.txt", "0\n1", "0\n2")] }],
+    ["no input at all (Codex)", { kind: "edit", content: [diff("a.txt", "1", "2")] }, { content: said, locations: [{ path: "a.txt" }] }],
+    ["what a search found", { kind: "search", rawInput: { pattern: "x" } }, { locations: [{ path: "a" }] }],
+    ["an unread command as it was shown", sh("git", { args: ["status"] }), { content: said }],
+  ])("is the one that was allowed: %s", (_n, asked, update) => expect(since(asked, update)).toBe("same"));
 
   it.each<[string, AcpToolCall, AcpToolCall]>([
-    ["more in the command", sh("npm test"), sh("npm test && rm x")],
-    ["a command nobody can read", sh("git status"), sh("git", { args: ["push"] })],
-    ["not what its title named", { kind: "execute", title: "Run" }, sh("git", { args: ["push"] })],
-    ["not the unread command that was shown", sh("git", { args: ["status"] }), sh("git push --force")],
-    ["not the unread files that were shown", { kind: "delete", rawInput: { paths: ["tmp/a"] } }, { rawInput: { paths: ["src"] } }],
-    ["another text for the file", { kind: "edit", rawInput: { path: "a.txt", content: "good" } }, { rawInput: { path: "a.txt", content: "evil" } }],
-    ["other arguments for the tool", { name: "mcp__a__b", rawInput: { title: "x" } }, { rawInput: { title: "y" } }],
+    ["another command", sh("npm test"), sh("npm test && rm x")],
     ["another folder", sh("rm -rf *", { cwd: "build" }), sh("rm -rf *", { cwd })],
+    ["another unread command", sh("git", { args: ["status"] }), sh("git", { args: ["push"] })],
     ["a read that ran a command", { kind: "read", rawInput: { path: "a.txt" } }, sh("git push")],
-    ["a read that deleted", { kind: "read", rawInput: { path: "a.txt" } }, { kind: "delete", rawInput: { paths: ["a", "b"] } }],
-    ["another file read", { kind: "read", rawInput: { path: "a.txt" } }, { rawInput: { path: ".env" } }],
-    ["an edit that deleted", edit, { kind: "delete", content: said }],
-    ["another file changed", edit, { rawInput: { path: "b.txt" }, content: said }],
-    ["one more file at the end", edit, { locations: [{ path: "a.txt" }, { path: ".env" }] }],
-    ["another address", { kind: "fetch", rawInput: { url: "https://a.b" } }, { rawInput: { url: "https://c.d" } }],
-    ["another tool", { name: "mcp__a__b", rawInput: {} }, { name: "mcp__a__c" }],
-    ["an unread command that changed a file", { kind: "execute", title: "x" }, { ...edit, kind: "edit" }],
-  ])("is something else: %s", (_n, asked, update) => expect(beyond(asked, update)).toBe(true));
+    ["an edit that deleted", edit, { kind: "delete" }],
+    ["another text", { kind: "edit", rawInput: { path: "a.txt", content: "good" } }, { rawInput: { path: "a.txt", content: "evil" } }],
+  ])("is not the one that was allowed: %s", (_n, asked, update) => expect(since(asked, update)).toBe("changed"));
 
-  it("spells out a command nobody could read", () => {
-    const out = (t: AcpToolCall) => spelledOut({ toolCallId: "c", ...t }, of).map((c) => c.args.command);
-    expect(out(sh("git", { args: ["push", "--force"] }))).toEqual(["git push --force"]);
-    expect(out({ kind: "execute", rawInput: { command: ["rm", "x"] } })).toEqual(["rm x"]);
-    expect(out(sh("cat", { stdin: "rm x" }))).toEqual(["cat", "rm x"]);
-    expect(out({ kind: "execute", title: "rm x" })).toEqual(["rm x"]);
-    expect(out(sh("ls"))).toEqual(["ls"]);
-  });
+  it("an input that comes only at the end has nothing to be compared with", () => expect(since({ kind: "execute", title: "x" }, sh("ls"))).toBe("late"));
 
   it("rows say what is known, results what came from outside", () => {
     expect(row({ kind: "execute", rawInput: { command: `powershell.exe -Command "npm test"` } }, of)).toEqual({ name: "shell", args: { command: "npm test" } });

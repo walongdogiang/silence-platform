@@ -97,15 +97,19 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 - **Chỉ chạy ở mode đã kiểm.** AI tự rời mode đó → dừng lượt và đóng.
 - **Đọc lời gọi theo nội dung**, không theo nhãn hay tên AI gửi. Không đọc chắc được → `UNREADABLE_CALL`: hỏi ở mọi chế độ kể cả Bypass, không có "Luôn cho phép". Luật deny có mẫu (`Bash(git push:*)`) với lời gọi này thành hỏi kèm tên luật; deny cả công cụ (`Bash`) vẫn từ chối.
 - **Luật đã lưu:** deny / ask giữ được AI này như mọi CLI (MCP so theo `mcp__máy-chủ__công-cụ`). Allow chỉ mở đúng AI đã được cho (`acp-foo__shell(npm test:*)`).
-- **Làm mà không hỏi** (hoặc đã bị từ chối, hay khác cái đã duyệt): lõi chỉ biết **sau khi** nó chạy. Mỗi lần ghi audit `unasked_call`, rồi (`permissions/unasked.ts`):
+- **Làm mà không hỏi, hoặc khác cái đã duyệt:** lõi chỉ biết **sau khi** nó chạy. Mỗi lần ghi audit `unasked_call`, rồi (`permissions/unasked.ts`):
 
   | Việc | Xử lý |
   | --- | --- |
-  | Ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi lõi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
+  | Không hỏi mà ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi lõi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
   | Đã bị từ chối mà vẫn làm (ghi, sửa, lệnh, tải trang) | Như trên, kể cả khi có luật cho phép |
-  | Đọc, tìm, tìm web, MCP hay lệnh mà một luật deny của user cấm | Dừng lượt |
-  | Lệnh user đã cho phép bằng luật; đọc, tìm; lệnh chỉ đọc | Đi tiếp |
-  | Lệnh có thể chỉ đọc (`unasked_unsure`: lệnh lạ, đọc ngoài dự án…) | Đi tiếp. Lệnh đọc không ra thì ghép các chữ của nó lại rồi xét như trên. **Lỗ hổng đã biết:** một chương trình lạ có tác dụng cũng lọt; khoá ở đây thì AI lành bị khoá vì `sed -n`, `diff`, `jq` |
+  | Được duyệt, nhưng lúc xong có tham số hay loại việc khác lúc xin | Dừng lượt |
+  | Không hỏi mà chạy lệnh hay tải trang theo cách lõi không đọc được | Dừng lượt |
+  | Việc mà một luật deny của user cấm | Dừng lượt |
+  | Đọc, tìm; lệnh chỉ đọc; lệnh user đã cho phép bằng luật | Đi tiếp |
+  | Lệnh có thể chỉ đọc (`unasked_unsure`: lệnh lạ, đọc ngoài dự án…) | Đi tiếp. **Lỗ hổng đã biết:** một chương trình lạ có tác dụng cũng lọt; khoá ở đây thì AI lành bị khoá vì `sed -n`, `diff`, `jq` |
+
+  Phần so với cái đã duyệt chỉ nhìn điều AI tự khai (tham số và loại việc), không diễn giải: AI cố tình gian thì không khai. Khối diff khác lúc xin không tính, vì Claude gửi lại nó với các dòng xung quanh khác.
 
 **CLI không gửi được yêu cầu duyệt** (Decision 1): Manual và Auto mờ trong menu của CLI đó kèm lý do; cảnh báo trước chế độ rủi ro cao nói rõ chặn cứng không áp được; `delegate` không giao `edit`/`shell` cho CLI đó ở Manual/Auto (Decision 6). Hiện **chưa có CLI nào** thuộc nhóm này nên phần UI và luật `delegate` ấy **chưa làm**. Chỗ đã có trong lõi: `Capabilities.decide = "mcpOnly"` làm lõi chờ bản chụp đầu lượt xong rồi mới gửi tin cho CLI (CLI kiểu `callback` thì `decide` tự giữ lệnh đầu tiên tới khi có bản chụp).
 

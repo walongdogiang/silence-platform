@@ -284,85 +284,19 @@ export const isReadable = (calls: ToolCall[]) => calls.every((c) => c.name !== U
 /** Does the call change something, or could it? An unreadable read could not. */
 export const canChange = (c: ToolCall) => ["write", "edit", "shell"].includes(c.kind) || (c.kind === "fetch" && c.name !== "web_search");
 
-const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : isObject(v) ? Object.values(v).flatMap(strings) : []);
+/** The same value whatever the order of its keys. */
+const canonical = (v: unknown): unknown => (Array.isArray(v) ? v.map(canonical) : isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v);
 
 /**
- * The calls of `t` for the question whether what ran did harm: a command that cannot be read is spelled out as well as it goes, its
- * list put together and each other text on its own; without an input its title. Never for a decision before it runs.
+ * How the finished call `t` stands to the request that was allowed. Only what the AI itself wrote down is compared, its input and its kind,
+ * and nothing is read into it: Claude and Codex keep both to the end, while the diff may come back with other lines around it (measured
+ * 2026-12-27). `late`: the request had no input, so there is nothing to hold the call to.
  */
-export function spelledOut(t: AcpToolCall, of: CallOf): ToolCall[] {
-  return toolCalls(t, of).flatMap((c) => {
-    if (c.name !== UNREADABLE || c.kind !== "shell") return [c];
-    const input = inputOf(t);
-    const line = Object.entries(input).filter(([k]) => COMMAND.has(plain(k)) || /^arg(?:s|uments)$/.test(plain(k))).flatMap(([, v]) => strings(v)).join(" ");
-    const rest = others(input, COMMAND, COMMAND_NOTES, FOLDER).filter(([k]) => !/^arg(?:s|uments)$/.test(plain(k))).flatMap(([, v]) => strings(v));
-    const lines = [line, ...rest].filter((l) => l.trim());
-    return (lines.length ? lines : [str(t.title) || str(t.name)]).filter(Boolean).map((command): ToolCall => ({ ...c, name: "shell", args: { command: oneQuotedScript(command) } }));
-  });
+export function sinceAllowed(request: AcpToolCall, t: AcpToolCall): "same" | "late" | "changed" {
+  if (request.kind && t.kind && request.kind !== t.kind) return "changed";
+  const [before, now] = [inputOf(request), inputOf(t)].map((i) => JSON.stringify(canonical(i)));
+  return before === now ? "same" : isEmpty(request.rawInput) ? "late" : "changed";
 }
-
-/** What was allowed: the call as it stood then, and how it was read. */
-export interface Allowed {
-  t: AcpToolCall;
-  calls: ToolCall[];
-}
-
-/** An edit and a write are the same work: an AI may send the old text later. */
-const work = (c: ToolCall) => (c.kind === "write" ? "edit" : c.kind);
-
-/** One line that says what a call does; equal lines are the same work on the same thing. */
-function lineOf(c: ToolCall): string {
-  const place = (p: unknown) => (str(p) ? placeOf(str(p), c.cwd) : "");
-  switch (work(c)) {
-    case "shell":
-      return `shell ${placeOf(c.cwd, c.cwd)} ${unwrapShell(str(c.args.command)).replace(/\s+/g, " ").trim()}`;
-    case "edit":
-      return `${c.args.delete === true ? "delete" : c.args.moveTo === undefined ? "edit" : "move"} ${place(c.args.path)} ${place(c.args.moveTo)}`;
-    case "read":
-      return `read ${place(c.args.path)}`;
-    case "fetch":
-      return `${c.name} ${str(c.args.url) || str(c.args.query)}`;
-    default:
-      return c.name;
-  }
-}
-
-const inputText = (t: AcpToolCall) => JSON.stringify(inputOf(t));
-
-/**
- * Is the finished call `t` something else than what was allowed? The end of a call often says less than its start (its diff is replaced
- * by the output, only some files are named), so a call that can no longer be read is the same one while its input and its files are.
- */
-export function wentBeyond(allowed: Allowed, t: AcpToolCall, of: CallOf): boolean {
-  const lines = new Set(allowed.calls.map(lineOf));
-  const unread = allowed.calls.some((c) => c.name === UNREADABLE);
-  const [before, now] = [inputOf(allowed.t), inputOf(t)];
-  const sameInput = inputText(allowed.t) === inputText(t);
-  const texts = [before, now].map((i) => pick(i, NEW_TEXT)).filter((x) => x.length).map((x) => JSON.stringify(x));
-  return toolCalls(t, of).some((c) => {
-    if (!allowed.calls.some((a) => work(a) === work(c))) return true;
-    if (unread) {
-      // The card had the whole request: with an input it is that one, with a title alone it is what the title says.
-      if (!isEmpty(before)) return !sameInput;
-      if (c.name === UNREADABLE) return !sameInput;
-      const title = str(allowed.t.title).replace(/\s+/g, " ");
-      const says = c.kind === "shell" ? unwrapShell(str(c.args.command)).replace(/\s+/g, " ").trim() : c.kind === "fetch" ? str(c.args.url) : path.basename(str(c.args.path).replace(/\\/g, "/"));
-      return says !== "" && !title.includes(says);
-    }
-    if (c.name === UNREADABLE) {
-      const files = new Set(allowed.calls.flatMap((a) => [a.args.path, a.args.moveTo]).filter(Boolean).map((p) => placeOf(str(p), of.cwd)));
-      return !sameInput || (work(c) === "edit" && !(namedPaths(t, of.cwd) ?? [""]).every((p) => files.has(placeOf(p, of.cwd))));
-    }
-    // Another text for the file, other arguments for the tool. An input that comes only at the end says nothing new.
-    if (work(c) === "edit" && texts.length === 2 && texts[0] !== texts[1]) return true;
-    if (c.kind === "mcp" && !isEmpty(before) && !sameInput) return true;
-    // What a search found is in its locations.
-    return c.kind === "search" ? !sameInput : !lines.has(lineOf(c));
-  });
-}
-
-/** Do two messages tell of the same call? */
-export const isSame = (a: AcpToolCall, b: AcpToolCall, of: CallOf) => !wentBeyond({ t: a, calls: toolCalls(a, of) }, b, of);
 
 /**
  * Name and arguments of the chat row. Never the AI's own name for a tool alone: the core acts on some names (`update_steps` is shown as the

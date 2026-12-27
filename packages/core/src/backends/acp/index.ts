@@ -3,14 +3,14 @@
 //
 // ACP leaves it to the AI whether it asks before it acts. So it runs in the one mode that was checked (T-367.6) and is stopped when it
 // leaves it, every request goes to `hooks.decide`, and what it did without asking goes to `hooks.unasked`, which may turn it off.
-import type { Unasked } from "../../permissions/unasked.js";
+import type { Unasked, UnaskedHow } from "../../permissions/unasked.js";
 import { type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall, CANCELLED, configIdOf, configOption, errorCode, initializeParams, ACP_PROTOCOL_VERSION, selectOption, takesImages, valuesOf } from "../shared/acp/protocol.js";
 import { AcpSession, type AcpUpdate, errMsg } from "../shared/acp/session.js";
 import { RpcError } from "../shared/jsonRpc.js";
 import type { Backend, BackendHooks, Capabilities, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded } from "../types.js";
 import { type AcpProcess, findProgram, startProgram } from "./command.js";
-import { type Allowed, canChange, hasReservedName, isReadable, isSame, merged, result, row, spelledOut, toolCalls, wentBeyond, type CallOf } from "./toolMap.js";
+import { canChange, hasReservedName, isReadable, merged, result, row, sinceAllowed, toolCalls, type CallOf } from "./toolMap.js";
 
 export interface AcpAi {
   /** `acp-<name>`, given by the core and never used again for another AI: saved rules carry it. */
@@ -105,8 +105,8 @@ class AcpChat extends AcpSession {
   private firstPrompt = true;
   /** Each call as far as it is known: a message carries only what changed. */
   private readonly calls = new Map<string, AcpToolCall>();
-  /** What a call was allowed for. */
-  private readonly allowed = new Map<string, Allowed>();
+  /** A call as it stood when it was allowed. */
+  private readonly allowed = new Map<string, AcpToolCall>();
   private readonly refused = new Set<string>();
   /** Calls whose cards are open. */
   private readonly judging = new Set<string>();
@@ -299,7 +299,7 @@ class AcpChat extends AcpSession {
       }
     }
     // What the cards showed; the AI may have sent more about the call meanwhile.
-    this.allowed.set(id, { t, calls });
+    this.allowed.set(id, t);
     return outcome;
   }
 
@@ -308,7 +308,7 @@ class AcpChat extends AcpSession {
     if (!id) return;
     // An ended call that is told again: the same news once more, or another call under an old id.
     if (u.sessionUpdate === "tool_call" && this.ended.has(id)) {
-      const again = this.endedIn.get(id) === this.turn && isOver(u) && isSame(this.calls.get(id) ?? u, u, this.of);
+      const again = this.endedIn.get(id) === this.turn && isOver(u) && sinceAllowed(this.calls.get(id) ?? u, u) === "same";
       if (again) return;
       this.forget(id);
     } else if (u.sessionUpdate === "tool_call" && this.isOld(id)) this.forget(id); // it never ended, and was allowed for something else
@@ -322,8 +322,10 @@ class AcpChat extends AcpSession {
     this.endedIn.set(id, this.turn);
     if (!this.asked.has(id)) return; // `unasked` had it
     const allowed = this.allowed.get(id);
-    // Done before it was answered, although it was refused, or something else than was allowed.
-    if (this.judging.has(id) || this.refused.has(id) || (allowed && wentBeyond(allowed, t, this.of))) this.unasked(t);
+    if (this.refused.has(id)) return this.unasked(t, "refused");
+    if (this.judging.has(id)) return this.unasked(t); // done before it was answered
+    const since = allowed ? sinceAllowed(allowed, t) : "same";
+    if (since !== "same") this.unasked(t, since);
   }
 
   protected row(t: AcpToolCall) {
@@ -335,32 +337,31 @@ class AcpChat extends AcpSession {
   }
 
   /** It ended without a question, or is not what was allowed. A failed call ran only if it has an exit code: its own rules may have refused it. */
-  protected unasked(t: AcpToolCall): void {
+  protected unasked(t: AcpToolCall, how: UnaskedHow = "unasked"): void {
     if (t.status !== "completed" && !hasExitCode(t)) return;
-    const calls = spelledOut(t, this.of);
+    const calls = toolCalls(t, this.of);
     const { name } = this.backend.ai;
-    const refused = this.refused.has(str(t.toolCallId));
-    void this.verdictOn(calls, refused).then((v) => {
+    void this.verdictOn(calls, how).then((v) => {
       if (v.action === "go_on") return;
-      const did = calls.map((c) => str(c.args.command) || [c.name, str(c.args.path) || str(c.args.url)].filter(Boolean).join(" ")).join(", ").slice(0, 200);
+      const did = calls.map((c) => str(c.args.command) || (c.name === "unreadable" && str(t.title)) || [c.name, str(c.args.path) || str(c.args.url)].filter(Boolean).join(" ")).join(", ").slice(0, 200);
       if (v.action === "stop") {
-        if (!this.closed) this.broken(`${name} did this without asking, and ${v.why}: ${did}. The turn was stopped.`);
+        if (!this.closed) this.broken(`${name} did this, and ${v.why}: ${did}. The turn was stopped; send a message to go on.`);
         return;
       }
-      const why = `${name} did this without asking${refused ? ", after it was refused" : ""}: ${did}. 5ilence cannot hold it to your permissions and will not use it until 5ilence restarts.`;
+      const why = `${name} did this without asking${how === "refused" ? ", after it was refused" : ""}: ${did}. 5ilence cannot hold it to your permissions and will not use it until 5ilence restarts.`;
       this.backend.block(why);
       if (!this.closed) this.broken(why);
     });
   }
 
   /** The core has the rules. Without an answer, what can change something counts as a breach. */
-  private async verdictOn(calls: ToolCall[], refused: boolean): Promise<Unasked> {
+  private async verdictOn(calls: ToolCall[], how: UnaskedHow): Promise<Unasked> {
     try {
-      if (this.core.unasked) return await this.core.unasked(calls, refused);
+      if (this.core.unasked) return await this.core.unasked(calls, how);
     } catch {
       /* as if there were no core to ask */
     }
-    return { action: calls.some(canChange) ? "off" : "go_on" };
+    return { action: how !== "late" && calls.some(canChange) ? "off" : "go_on" };
   }
 
   // ---- a turn ----------------------------------------------------------------------------------

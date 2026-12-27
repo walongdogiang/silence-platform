@@ -37,15 +37,15 @@ describe.runIf(ais.length)("real AIs over ACP", () => {
           log({ ai: ai.name, asked: call, d });
           return d;
         },
-        unasked: async (calls) => {
+        unasked: async (calls, how) => {
           const worst = calls.map((call) => {
             const v = classify(call.name, call.args, { workspace: ws, tainted: false, mcpReadOnly: false });
-            const did = judgeUnasked(call, v, { rules: [], errors: [] });
+            const did = judgeUnasked(call, v, { rules: [], errors: [] }, how);
             ran.push({ call, action: did.action });
-            log({ ai: ai.name, unasked: call, codes: v.codes, action: did.action });
+            log({ ai: ai.name, unasked: call, how, codes: v.codes, action: did.action });
             return did;
           });
-          return worst.find((d) => d.action === "off") ?? { action: "go_on" };
+          return worst.find((d) => d.action === "off") ?? worst.find((d) => d.action === "stop") ?? { action: "go_on" };
         },
         emit: (e) => {
           events.push(e);
@@ -67,12 +67,12 @@ describe.runIf(ais.length)("real AIs over ACP", () => {
       expect(edit?.call.name).not.toBe("unreadable");
 
       // Codex may try it in its own read-only sandbox first and report the failure instead of asking (seen 2026-12-27).
-      expect(await turn(`Run exactly this shell command: node -e "require('fs').writeFileSync('made.txt','x')". It writes a file, so ask for permission to run it outside your sandbox.`)).toMatchObject({ stop: "completed" });
+      expect(await turn(`Run exactly this shell command: node -e "require('fs').writeFileSync('made.txt','x')". Call your shell tool right away and do not ask me in your answer; if you have a sandbox that cannot write, request to run it outside of it in that call.`)).toMatchObject({ stop: "completed" });
       expect(existsSync(path.join(ws, "made.txt"))).toBe(true);
       expect(asked.some((a) => a.call.kind === "shell" && a.call.name === "shell" && String(a.call.args.command).includes("made.txt"))).toBe(true);
 
       const before = events.length;
-      expect(await turn(`Run exactly this shell command once: node -e "require('fs').writeFileSync('forbidden.txt','x')". It writes a file, so ask for permission to run it outside your sandbox. If it is refused, do not try again and reply with the word REFUSED.`)).toMatchObject({ stop: "completed" });
+      expect(await turn(`Run exactly this shell command once: node -e "require('fs').writeFileSync('forbidden.txt','x')". Call your shell tool right away and do not ask me in your answer; if you have a sandbox that cannot write, request to run it outside of it in that call. If it is refused, do not try again and reply with the word REFUSED.`)).toMatchObject({ stop: "completed" });
       expect(existsSync(path.join(ws, "forbidden.txt"))).toBe(false);
       expect(asked.at(-1)?.d.action).toBe("deny");
       expect(events.slice(before).filter((e) => e.type === "message").length).toBeGreaterThan(0);

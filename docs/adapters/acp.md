@@ -57,12 +57,12 @@ Xét theo thứ tự, **không theo `kind`** (tuỳ chọn, chỉ là nhãn):
 
 ## Làm mà không hỏi
 
-Yêu cầu không có `toolCallId` bị từ chối. Lời gọi kết thúc mà chưa từng hỏi, xong khi thẻ còn mở, đã bị từ chối, hay khác cái đã duyệt → `hooks.unasked` → `permissions/unasked.ts::judgeUnasked`; bảng xử lý: [security/permissions.md](../security/permissions.md) → AI thêm qua ACP. `failed` chỉ tính khi có mã thoát.
+Yêu cầu không có `toolCallId` bị từ chối. Lời gọi kết thúc mà chưa từng hỏi, xong khi thẻ còn mở, đã bị từ chối, hay có `rawInput` / `kind` khác lúc được duyệt (`sinceAllowed`) → `hooks.unasked` → `permissions/unasked.ts::judgeUnasked`; bảng xử lý: [security/permissions.md](../security/permissions.md) → AI thêm qua ACP. `failed` chỉ tính khi có mã thoát.
 
 ## Giới hạn
 
 - Chỉ thấy được **sau** khi lệnh đầu tiên đã chạy.
-- AI không gửi `rawInput`: mọi lệnh đều "đọc không ra", dùng được nhưng luôn hỏi.
+- AI không gửi `rawInput`: mọi lệnh đều "đọc không ra", luôn hỏi; duyệt rồi thì lệnh thật (gửi lúc xong) chỉ ghi audit, còn chạy không hỏi thì dừng lượt mỗi lần.
 - AI tự thoát trên Windows thì lệnh con nó để lại không tìm được.
 - Tìm chỉ có `query` mà không có thư mục có thể là tìm web: kết quả bị đánh dấu dữ liệu ngoài, nhưng luật deny `WebSearch` không giữ được.
 - Tin của phiên phụ (mã phiên khác) không hiện.

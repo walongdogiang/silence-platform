@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Unasked } from "../../permissions/unasked.js";
+import type { Unasked, UnaskedHow } from "../../permissions/unasked.js";
 import { DENIED_PROMPT_HEAD } from "../shared/acp/session.js";
 import { type BackendEvent, CannotResume, CliNotFoundError, type Decision, LoginNeeded, type StartOptions, type ToolCall } from "../types.js";
 import { CANCELLED, type FakeAi, fakeAcp, NO, OPTIONS, tick, YES } from "./acp.testkit.js";
@@ -9,18 +9,19 @@ const START: StartOptions = { sessionId: "chat", cwd: process.cwd(), mode: "agen
 const RUN = { toolCallId: "c1", kind: "execute", title: "Run", rawInput: { command: "npm test" } };
 const text = (t: string) => [{ type: "content", content: { type: "text", text: t } }];
 
-async function open(o: Parameters<typeof fakeAcp>[0] & { start?: Partial<StartOptions>; decide?: (c: ToolCall) => Decision | Promise<Decision>; unasked?: (c: ToolCall[]) => Unasked | Promise<Unasked> } = {}) {
+async function open(o: Parameters<typeof fakeAcp>[0] & { start?: Partial<StartOptions>; decide?: (c: ToolCall) => Decision | Promise<Decision>; unasked?: (c: ToolCall[], how?: UnaskedHow) => Unasked | Promise<Unasked> } = {}) {
   const kit = fakeAcp(o);
   const events: BackendEvent[] = [];
   const asked: ToolCall[] = [];
   const ran: ToolCall[][] = [];
+  const hows: Array<UnaskedHow | undefined> = [];
   const chat = await kit.backend.start({ ...START, ...o.start }, {
     decide: async (c) => (asked.push(c), (await o.decide?.(c)) ?? { action: "allow" }),
     emit: (e) => events.push(e),
-    unasked: async (c) => (ran.push(c), (await o.unasked?.(c)) ?? { action: "go_on" }),
+    unasked: async (c, how) => (ran.push(c), hows.push(how), (await o.unasked?.(c, how)) ?? { action: "go_on" }),
   });
   const of = <T extends BackendEvent["type"]>(type: T) => events.filter((e): e is Extract<BackendEvent, { type: T }> => e.type === type);
-  return { ...kit, ai: kit.last(), chat, events, asked, ran, of };
+  return { ...kit, ai: kit.last(), chat, events, asked, ran, hows, of };
 }
 const sets = (ai: FakeAi) => ai.sent("session/set_config_option").map((m) => [(m.params as Record<string, unknown>).configId, (m.params as Record<string, unknown>).value]);
 
@@ -184,7 +185,7 @@ describe("what it did without asking", () => {
     const t = await open({ decide: (c) => (c.args.command === "rm x" ? { action: "deny", reason: "no" } : { action: "allow" }) });
     await t.chat.send({ text: "hi" });
     await t.ai.ask({ ...RUN, toolCallId: "a" });
-    t.ai.update(over("a", { rawInput: { command: "npm  test" }, content: text("ok") }));
+    t.ai.update(over("a", { rawInput: { command: "npm test" }, content: text("ok") }));
     await t.ai.ask({ ...RUN, toolCallId: "b" });
     t.ai.update(over("b", { rawInput: { command: "npm test && git push" } }));
     await t.ai.ask({ ...RUN, toolCallId: "c", rawInput: { command: "rm x" } });
@@ -257,31 +258,18 @@ describe("the same id again, and answers out of order", () => {
     expect(t.ran.map((c) => c[0]!.args.command)).toEqual(["git push"]);
   });
 
-  it("an edit that names only some of its files at the end is the one that was allowed, one that names more is not", async () => {
-    const t = await open();
-    await t.chat.send({ text: "hi" });
-    const content = ["a", "b"].map((path) => ({ type: "diff", path, oldText: "1", newText: "2" }));
-    for (const id of ["x", "y"]) await t.ai.ask({ toolCallId: id, kind: "edit", content });
-    t.ai.update(over("x", { content: text("ok"), locations: [{ path: "a" }] }));
-    t.ai.update(over("y", { content: text("ok"), locations: [{ path: "a" }, { path: "c" }] }));
-    await tick();
-    expect(t.ran.map((c) => c[0]!.callId.split("#")[0])).toEqual(["y"]);
-  });
-
-  it("allowed to read, it ran a command; allowed by its title, it ran just that", async () => {
+  it("tells the core how the end differs from what was allowed", async () => {
     const t = await open();
     await t.chat.send({ text: "hi" });
     const push = { kind: "execute", rawInput: { command: "git push" } };
-    await t.ai.ask({ toolCallId: "r", kind: "read", rawInput: { path: "a.txt" } });
-    t.ai.update(over("r", push));
-    await t.ai.ask({ toolCallId: "u", kind: "execute", title: "git push" });
-    t.ai.update(over("u", push));
-    await t.ai.ask({ toolCallId: "v", kind: "edit", title: "Edit" });
-    t.ai.update(over("v", push));
-    await t.ai.ask({ toolCallId: "ok", kind: "read", rawInput: { path: "a.txt" } });
-    t.ai.update(over("ok"));
+    await t.ai.ask({ toolCallId: "read", kind: "read", rawInput: { path: "a.txt" } });
+    t.ai.update(over("read", push));
+    await t.ai.ask({ toolCallId: "title", kind: "execute", title: "git push" });
+    t.ai.update(over("title", push));
+    await t.ai.ask({ toolCallId: "same", kind: "edit", content: [{ type: "diff", path: "a", oldText: "1", newText: "2" }] });
+    t.ai.update(over("same", { content: text("ok") }));
     await tick();
-    expect(t.ran.map((c) => [c[0]!.callId, c[0]!.args.command])).toEqual([["r", "git push"], ["v", "git push"]]);
+    expect(t.ran.map((c, i) => [c[0]!.callId, t.hows[i]])).toEqual([["read", "changed"], ["title", "late"]]);
   });
 
   it("a request without an id is refused; so is all else once the AI is off", async () => {
@@ -296,12 +284,12 @@ describe("the same id again, and answers out of order", () => {
   it("the core hears that it was refused", async () => {
     const said: unknown[] = [];
     const { backend, last } = fakeAcp();
-    const chat = await backend.start(START, { decide: async () => ({ action: "deny", reason: "no" }), emit: () => {}, unasked: async (_c, refused) => (said.push(refused), { action: "off" }) });
+    const chat = await backend.start(START, { decide: async () => ({ action: "deny", reason: "no" }), emit: () => {}, unasked: async (_c, how) => (said.push(how), { action: "off" }) });
     await chat.send({ text: "hi" });
     await last().ask(RUN);
     last().update(over("c1"));
     await tick();
-    expect([said, backend.blocked]).toEqual([[true], expect.stringContaining("after it was refused")]);
+    expect([said, backend.blocked]).toEqual([["refused"], expect.stringContaining("after it was refused")]);
   });
 
   it.each(["npx", "npx.cmd", "C:\\\\nodejs\\\\npx.cmd", "pnpm", "bunx"])("is not started through %s, which prefers what the repository has", async (command) => {
