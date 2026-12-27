@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_MIN, CHATS, clampColumn, DETAILS, detailsFit, fitPaneWidth, historySqueezed, loadColumn, PANE_DEFAULT, PANE_MIN } from "./paneLayout";
+import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, leftColumns, loadColumn, PANE_MIN } from "./paneLayout";
 
 const chats = CHATS.start;
 const files = 240;
@@ -13,26 +13,37 @@ describe("side columns (T-372.1)", () => {
     expect(clampColumn(9999, DETAILS)).toBe(DETAILS.max);
   });
 
-  it("the details leave the chat its room at both window sizes, and give way to the file tree in a small one", () => {
-    expect(1366 - chats - DETAILS.start).toBeGreaterThanOrEqual(860);
-    expect(detailsFit({ window: 1100, explorer: 0, history: chats, details: DETAILS.start })).toBe(true);
-    expect(detailsFit({ window: 1366, explorer: files, history: chats, details: DETAILS.start })).toBe(true);
-    expect(detailsFit({ window: 1100, explorer: files, history: chats, details: DETAILS.start })).toBe(false);
+  it("the details leave the chat its room: narrowed first, gone only when they would be too narrow", () => {
+    expect(1366 - chats - fitDetails(280, 1366, { files: 0, chats })).toBeGreaterThanOrEqual(860);
+    expect(fitDetails(280, 1100, { files: 0, chats })).toBe(280);
+    expect(fitDetails(280, 1366, { files, chats })).toBe(280);
+    // 1004px: the smallest window, one step zoomed in.
+    expect(fitDetails(440, 1004, { files: 0, chats })).toBe(364);
+    expect(fitDetails(280, 1100, { files, chats })).toBe(0);
   });
 });
 
-// T-220: opening the pane at 1366px left the chat ~290px wide and hid the model button.
-describe("historySqueezed", () => {
-  it("the chat list stays next to the pane, also in the smallest window and with a wide pane", () => {
-    expect(historySqueezed({ window: 1366, explorer: 0, history: chats, pane: PANE_DEFAULT })).toBe(false);
-    expect(historySqueezed({ window: 1100, explorer: 0, history: chats, pane: PANE_DEFAULT })).toBe(false);
-    // The pane gives way first (`fitPaneWidth`).
-    expect(historySqueezed({ window: 1366, explorer: files, history: chats, pane: 900 })).toBe(false);
+describe("leftColumns: what is left of the chat never leaves it under CHAT_MIN", () => {
+  it("shows the saved widths when there is room", () => {
+    expect(leftColumns({ window: 1366, files, chats, pane: true })).toEqual({ files, chats, fits: true });
+    expect(leftColumns({ window: 1100, files: 0, chats, pane: true })).toEqual({ files: 0, chats, fits: true });
+    expect(leftColumns({ window: 1100, files: 0, chats: 0, pane: false })).toEqual({ files: 0, chats: 0, fits: true });
   });
 
-  it("folds only when the file tree and the narrowest pane leave the chat too little", () => {
-    expect(historySqueezed({ window: 1100, explorer: files, history: chats, pane: PANE_DEFAULT })).toBe(true);
-    expect(historySqueezed({ window: 1366, explorer: 480, history: CHATS.max, pane: PANE_DEFAULT })).toBe(true);
+  it("columns made wide in a large window are narrowed in a small one, the file tree first", () => {
+    expect(leftColumns({ window: 1100, files: 480, chats: CHATS.max, pane: false })).toEqual({ files: 260, chats: 420, fits: true });
+    for (const window of [1004, 1100, 1366])
+      for (const f of [0, 180, 480])
+        for (const c of [0, 180, 420]) {
+          const l = leftColumns({ window, files: f, chats: c, pane: false });
+          expect(window - l.files - l.chats).toBeGreaterThanOrEqual(CHAT_MIN);
+        }
+  });
+
+  // T-220: opening the pane at 1366px left the chat ~290px wide and hid the model button.
+  it("says when it cannot fit: the pane and the file tree in a small window", () => {
+    expect(leftColumns({ window: 1100, files, chats, pane: true }).fits).toBe(false);
+    expect(leftColumns({ window: 1366, files: 480, chats: CHATS.max, pane: true }).fits).toBe(true);
   });
 
   it("uses a chat minimum that fits the settings row", () => {

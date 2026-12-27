@@ -66,6 +66,30 @@ test("the smallest window: nothing sticks out, and the file tree gives way to th
   await expect(details(win)).toBeVisible();
   await expect(files(win)).toHaveCount(0);
 
+  // The pane and the file tree folded the chat list: one press closes both and shows the details.
+  await win.keyboard.press("Control+Shift+F");
+  await win.keyboard.press("Control+J");
+  await expect(chats(win)).toHaveCount(0);
+  await win.getByRole("button", { name: "Show chat details" }).click();
+  await expect(details(win)).toBeVisible();
+  await expect(chats(win)).toBeVisible();
+  await expect(files(win)).toHaveCount(0);
+
+  // One column takes another's place with the focus in it: the focus is not lost either.
+  await details(win).getByRole("button", { name: "Environment" }).focus();
+  await win.keyboard.press("Control+Shift+F");
+  await expect(details(win)).toHaveCount(0);
+  await expect(win.locator(".composer textarea")).toBeFocused();
+
+  // Columns saved wide in a large window leave the chat its room in this one.
+  await win.evaluate(() => {
+    localStorage.setItem("silence.shell.chatsWidth", "420");
+    localStorage.setItem("silence.shell.explorerWidth", "480");
+  });
+  await win.reload();
+  await expect(files(win)).toBeVisible({ timeout: 30_000 });
+  expect(await width(win.getByRole("main"))).toBeGreaterThanOrEqual(419);
+
   // Hidden with the focus in it: the focus goes to the message box, where Esc denies nothing.
   await chats(win).getByPlaceholder("Search").focus();
   await win.keyboard.press("Control+B");

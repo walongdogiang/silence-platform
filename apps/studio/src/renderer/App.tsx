@@ -14,7 +14,7 @@ import { chatFolder, inRoots, readRoot } from "./chatFolder";
 import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
-import { CHAT_MIN, CHATS, clampColumn, DETAILS, detailsFit, fitPaneWidth, historySqueezed, LEGACY_COLUMN_KEYS, loadColumn, loadPaneWidth, PANE_MIN } from "./paneLayout";
+import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumns, loadColumn, loadPaneWidth, PANE_MIN } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
 import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
@@ -373,17 +373,13 @@ export function App() {
    * keeps it shown until the pane closes. Neither is saved: `historyHidden` stays the user's own choice. */
   const [winWidth, setWinWidth] = useState(() => window.innerWidth);
   const [historyKept, setHistoryKept] = useState(false);
-  const historyFolded =
-    panelOpen &&
-    !paneMax &&
-    !historyHidden &&
-    !historyKept &&
-    shellView !== "hidden" &&
-    historySqueezed({ window: winWidth, explorer: explorerOpen ? explorerWidth : 0, history: chatsWidth, pane: paneWidth });
+  /** The columns left of the chat, as wide as they are shown. */
+  const leftWith = (o: { files?: boolean; chats?: boolean; pane?: boolean }) =>
+    leftColumns({ window: winWidth, files: (o.files ?? explorerOpen) ? explorerWidth : 0, chats: (o.chats ?? !historyHidden) ? chatsWidth : 0, pane: o.pane ?? panelOpen });
+  const historyFolded = panelOpen && !paneMax && !historyHidden && !historyKept && shellView !== "hidden" && !leftWith({}).fits;
   const historyOff = historyHidden || historyFolded;
-  /** What the columns left of the chat take. */
-  const leftWidths = { window: winWidth, explorer: explorerOpen ? explorerWidth : 0, history: historyOff ? 0 : chatsWidth };
-  const paneShown = fitPaneWidth(paneWidth, leftWidths);
+  const left = leftWith({ chats: !historyOff });
+  const paneShown = fitPaneWidth(paneWidth, { window: winWidth, explorer: left.files, history: left.chats });
 
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("silence.shell.workspace") ?? "");
   const [sessionId, setSessionId] = useState("");
@@ -1708,7 +1704,7 @@ export function App() {
 
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
-  }, [panelOpen, panelTab, reviewSub, paneShown, paneMax, shellView, historyOff, chatsWidth, explorerOpen, explorerWidth]);
+  }, [panelOpen, panelTab, reviewSub, paneShown, paneMax, shellView, left.chats, left.files]);
 
   // Another chat became active (T-099): show its own terminal output, make sure its shell runs
   // (a chat opened again from history, T-081) and give that shell the pane's size (T-080).
@@ -3285,31 +3281,33 @@ export function App() {
 
   /** The open conversation has something to tell: not a chat nobody wrote in, a page or a session from elsewhere. */
   const hasDetails = !chatHidden && !page && !externalView && Boolean(activeThreadId) && activeStarted;
-  const detailsHaveRoom = detailsFit({ ...leftWidths, details: detailsWidth });
   /** The pane takes the place of the details: closing it brings them back. */
-  const showDetails = hasDetails && detailsOn && !panelOpen && detailsHaveRoom;
+  const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left) : 0;
+  const showDetails = detailsShown > 0;
   function toggleDetails() {
     if (!hasDetails) return;
     if (showDetails) return setDetailsOn(false);
     setDetailsOn(true);
     setPanelOpen(false);
-    if (detailsHaveRoom) return;
-    // Asked for by hand: the file tree gives way, then a chat list made wide.
+    // Asked for by hand: without the pane (the chat list is back then), does it fit? Else the file tree gives way, then
+    // a chat list made wide.
+    if (fitDetails(detailsWidth, winWidth, leftWith({ pane: false }))) return;
     setExplorerOpen(false);
-    if (!detailsFit({ ...leftWidths, explorer: 0, details: detailsWidth })) setChatsWidth(CHATS.start);
+    if (!fitDetails(detailsWidth, winWidth, leftWith({ pane: false, files: false }))) setChatsWidth(CHATS.start);
   }
-  /** Room a side column may take while it is dragged: the chat keeps `CHAT_MIN`, so no column folds under the pointer. */
-  const roomBeside = (others: number) => winWidth - (explorerOpen ? explorerWidth : 0) - others - CHAT_MIN;
-  const resizeChats = (w: number) => setChatsWidth(clampColumn(Math.min(w, roomBeside(showDetails ? detailsWidth : panelOpen ? PANE_MIN : 0)), CHATS));
-  const resizeDetails = (w: number) => setDetailsWidth(clampColumn(Math.min(w, roomBeside(historyOff ? 0 : chatsWidth)), DETAILS));
+  /** Dragging a left column stops where the column right of the chat would have to go: nothing folds under the pointer. */
+  const roomBeside = (other: number) => winWidth - other - CHAT_MIN - (showDetails ? DETAILS.min : panelOpen ? PANE_MIN : 0);
+  const resizeChats = (w: number) => setChatsWidth(clampColumn(Math.min(w, roomBeside(left.files)), CHATS));
+  const resizeFiles = (w: number) => setExplorerWidth(clampExplorerWidth(Math.min(w, roomBeside(left.chats))));
 
   // A column went away with the focus in it: with the focus on nothing, Esc would deny a waiting approval card.
-  const columnsShown = useRef(0);
-  const columnsNow = Number(!historyOff) + Number(showDetails) + Number(explorerOpen);
+  const columnsBefore = useRef<boolean[]>([]);
   useEffect(() => {
-    if (columnsNow < columnsShown.current && document.activeElement === document.body) focusComposer();
-    columnsShown.current = columnsNow;
-  }, [columnsNow]);
+    const now = [!historyOff, showDetails, explorerOpen];
+    const gone = columnsBefore.current.some((was, i) => was && !now[i]);
+    columnsBefore.current = now;
+    if (gone && document.activeElement === document.body) focusComposer();
+  }, [historyOff, showDetails, explorerOpen]);
 
   function togglePage(which: "metrics" | "jobs") {
     setExternalView(null);
@@ -3410,7 +3408,7 @@ export function App() {
       }`}
       data-wp={appearance.wallpaper}
       data-blur={appearance.blur ? "on" : "off"}
-      style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneShown}px`, ["--details-w" as string]: `${detailsWidth}px` } as CSSProperties}
+      style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneShown}px`, ["--details-w" as string]: `${detailsShown}px` } as CSSProperties}
     >
       <TooltipLayer />
       {lightbox ? (
@@ -3468,7 +3466,7 @@ export function App() {
       <div className="shell-row">
       {!historyOff ? (
         <ChatHistoryPanel
-          width={chatsWidth}
+          width={left.chats}
           onResize={resizeChats}
           onReset={() => setChatsWidth(CHATS.start)}
           cuts={cuts}
@@ -3534,8 +3532,8 @@ export function App() {
           activePath={reviewOpen ? file : null}
           badges={explorerBadges}
           gitTick={gitTick}
-          width={explorerWidth}
-          onResize={setExplorerWidth}
+          width={left.files}
+          onResize={resizeFiles}
           onOpen={(p) => void openFile(p)}
           onOpenWorkspace={() => void openWorkspace()}
         />
@@ -3637,8 +3635,8 @@ export function App() {
           <ChatDetails
             // Not the bare chat id: the Undo notice next to it has the deleted chat's id as its key.
             key={`details-${activeThreadId}`}
-            width={detailsWidth}
-            onResize={resizeDetails}
+            width={detailsShown}
+            onResize={(w) => setDetailsWidth(clampColumn(w, DETAILS))}
             onReset={() => setDetailsWidth(DETAILS.start)}
             overview={overview.overview}
             changes={{

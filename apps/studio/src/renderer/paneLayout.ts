@@ -36,18 +36,25 @@ export function loadColumn(raw: string | null, c: { min: number; max: number; st
   return clampColumn(raw ? Number(raw) : NaN, c);
 }
 
+/** Narrowest file tree (`Explorer.tsx`). */
+export const FILES_MIN = 180;
+
 /**
- * Whether the open pane would leave the chat narrower than `CHAT_MIN` with the chat list shown (T-220): only with the
- * file tree open too, in a narrow window. Then the list folds for as long as the pane is open; the user's own
- * show/hide choice is not touched.
+ * The columns left of the chat as they are shown: the saved widths (0 = closed), narrowed so the chat keeps `CHAT_MIN`,
+ * the file tree first. Saved widths are not touched. `fits` false: even at their narrowest the chat has too little, which
+ * takes the pane and the file tree together in a small window; then the chat list folds while the pane is open (T-220).
  */
-export function historySqueezed(w: { window: number; explorer: number; history: number; pane: number }): boolean {
-  return w.window - w.explorer - w.history - Math.min(w.pane, PANE_MIN) < CHAT_MIN;
+export function leftColumns(w: { window: number; files: number; chats: number; pane: boolean }): { files: number; chats: number; fits: boolean } {
+  const room = w.window - CHAT_MIN - (w.pane ? PANE_MIN : 0);
+  const files = w.files && Math.min(w.files, Math.max(FILES_MIN, room - w.chats));
+  const chats = w.chats && Math.min(w.chats, Math.max(CHATS.min, room - files));
+  return { files, chats, fits: files + chats <= room };
 }
 
-/** Whether the details column leaves the chat its `CHAT_MIN` next to the columns on the left. */
-export function detailsFit(w: { window: number; explorer: number; history: number; details: number }): boolean {
-  return w.window - w.explorer - w.history - w.details >= CHAT_MIN;
+/** The details column as it is shown next to `left`: narrowed so the chat keeps `CHAT_MIN`, 0 = no room for it. */
+export function fitDetails(details: number, window: number, left: { files: number; chats: number }): number {
+  const room = window - left.files - left.chats - CHAT_MIN;
+  return room < DETAILS.min ? 0 : Math.min(details, room);
 }
 
 /**
