@@ -596,16 +596,15 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await win.getByRole("main").getByText("alpha", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
-  await expect(veil.getByRole("button", { name: "Reload the window" })).toBeFocused();
-  // Really loaded again: nothing that waited goes on later.
-  await win.evaluate(() => void ((window as unknown as { __old: boolean }).__old = true));
-  await win.keyboard.press("Enter");
-  await expect.poll(() => win.evaluate(() => (window as unknown as { __old?: boolean }).__old ?? false).catch(() => true)).toBe(false);
-  await expect(row(win, "Alpha")).toHaveCount(1);
-  await expect(veil).toHaveCount(0);
-  // The core had cut the turn by then: it is gone here too, and its message is back in the box.
-  await expect(box(win)).toHaveValue("alpha");
-  await expect(win.getByText("Fake reply: alpha", { exact: true })).toHaveCount(0);
+  await expect(veil).toHaveCount(1);
+  /** Whether a click there reaches this button. */
+  const reached = (name: string) =>
+    win.getByRole("button", { name, exact: true }).first().evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
+  for (const name of ["Minimize", "Maximize", "Close"]) expect(await reached(name), name).toBe(true);
+  expect(await reached("Settings")).toBe(false);
   expect(alerts).toEqual([]);
 });
 

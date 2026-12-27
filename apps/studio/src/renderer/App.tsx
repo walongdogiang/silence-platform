@@ -39,7 +39,7 @@ import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./compo
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
 import { AttachPrDialog } from "./components/AttachPrDialog";
 import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound } from "./rewindPlan";
-import { MSG_SEARCH_LIMIT, userLineAt, type Reveal, type SearchResult } from "./chatSearch";
+import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
 import { GoneAiBar } from "./components/GoneAiBar";
@@ -304,9 +304,6 @@ function sealThoughtMs(lines: ChatLine[], startedAt: number): ChatLine[] {
 type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; mode: SessionMode; /** The AI that takes the turn; the user may pick another one meanwhile. */ cli?: CliId };
 
 const samePath = (a: string, b: string) => folderKey(a) === folderKey(b);
-
-/** Session of the chat the core is cutting: still there when the window is loaded again meanwhile. */
-const CUTTING_KEY = "silence.chat.cutting";
 
 /** An archived chat and what Undo gives back besides the chat. */
 type PutAway = { id: string; title: string; pinned: boolean; tabIndex: number; wasActive: boolean };
@@ -830,8 +827,6 @@ export function App() {
   const rewindSeqRef = useRef(0);
   /** Hoàn tác chat đang mở: chờ `threads` có lại thread rồi mới mở nó. */
   const reopenRef = useRef("");
-  /** Text for the message box of the chat `reopenRef` opens. */
-  const backInBoxRef = useRef("");
   activeThreadRef.current = activeThreadId;
   /** Title of the open chat, for the "agent finished" notice. */
   const threadTitleRef = useRef("");
@@ -1582,27 +1577,6 @@ export function App() {
         marks.delete(seen);
       }
     };
-    /** The window was loaded again in the middle of a Rewind or Retry: the core cuts first, so what it no longer has goes here too. */
-    const finishCut = async (sid: string) => {
-      const r = (await window.silence.rpc("session.history", { session_id: sid, all: true }).catch(() => null)) as { records: ChatRecordLite[] } | null;
-      if (!r) return;
-      const has = r.records.filter((x) => x.type === "user").length;
-      const cut = (xs: ChatLine[]) => {
-        const at = userLineAt(xs, has);
-        return at < 0 ? xs : xs.slice(0, at);
-      };
-      const chat = threadsRef.current.find((x) => x.sessionId === sid);
-      const first = chat?.lines[userLineAt(chat.lines, has)];
-      if (!chat || first?.kind !== "user") return;
-      // The user was in this chat, and its message goes back to the box, as after any Rewind.
-      reopenRef.current = chat.id;
-      backInBoxRef.current = first.text;
-      if (sid === sessionIdRef.current) setLinesState(cut);
-      setThreads((xs) => xs.map((x) => (x.sessionId === sid ? { ...x, lines: cut(x.lines) } : x)));
-    };
-    const cutOff = sessionStorage.getItem(CUTTING_KEY);
-    sessionStorage.removeItem(CUTTING_KEY);
-    if (cutOff) void finishCut(cutOff);
     resyncRef.current = () => void resync(false);
     void resync(true);
     return off;
@@ -2066,14 +2040,12 @@ export function App() {
     // A new chat still on its way does not take the front any more.
     openSeqRef.current++;
     setVeil("rewind.working");
-    sessionStorage.setItem(CUTTING_KEY, sessionId);
     let r: RewindResult | null = null;
     try {
       if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
       r = await cutEngineHistory(lines, userLine, files);
     } finally {
       setVeil("");
-      sessionStorage.removeItem(CUTTING_KEY);
       focusComposer();
     }
     if (!r) return;
@@ -2692,9 +2664,6 @@ export function App() {
     reopenRef.current = "";
     const placeholder = activeThreadId && activeThreadId !== id && !activeStarted ? activeThreadId : "";
     openChat(id);
-    const back = backInBoxRef.current;
-    backInBoxRef.current = "";
-    if (back) setPrompt((p) => rewindPrompt(back, p));
     if (placeholder) {
       setOpenTabIds((ids) => ids.filter((x) => x !== placeholder));
       setThreads((xs) => xs.filter((x) => x.id !== placeholder));
@@ -3768,7 +3737,7 @@ export function App() {
           </div>
         </main>
 
-        {veil ? <BusyVeil label={t(veil)} onReload={() => void window.silence?.appCommand?.("reload")} /> : null}
+        {veil ? <BusyVeil label={t(veil)} /> : null}
         {confirmReq ? (
           <ConfirmDialog
             title={confirmReq.title}

@@ -2730,7 +2730,10 @@ button.ctx-row:hover { color: var(--text-primary); }
 }
 /* The chat is being cut in the core: nothing behind takes a click, the notices (1100) neither (T-372.3). */
 .busy-veil { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; outline: none; cursor: progress; }
-.busy-veil > span { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border: 1px solid var(--border-ui); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-primary); font-size: var(--font-size-sm); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); }
+/* An AI that never answers must not lock the window: it can still be put away or closed. */
+.app:has(.busy-veil) .chrome-right { z-index: 9002; pointer-events: none; }
+.app:has(.busy-veil) .win-btns { pointer-events: auto; }
+.busy-veil > span { padding: 10px 16px; border: 1px solid var(--border-ui); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-primary); font-size: var(--font-size-sm); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); }
 /* Card beside the list (T-372.3): what a row has no room for. Takes no clicks. */
 .chat-card { position: fixed; z-index: 70; width: 300px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border-ui); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); color: var(--text-primary); font-size: var(--font-size-sm); line-height: 18px; pointer-events: none; }
 .chat-card-name { margin-bottom: 2px; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); line-height: 20px; overflow-wrap: anywhere; }
