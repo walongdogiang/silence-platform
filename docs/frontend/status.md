@@ -205,7 +205,7 @@ Nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ c
   - File ngoài thư mục chat mà nằm trong thư mục tạm hay thư mục cấu hình (`~/.claude`…) là nháp của AI: nằm trong nhóm file khác.
   - File bạn hoặc chat khác tạo trong cùng thư mục khi lượt đang chạy cũng hiện, vì lõi không phân biệt được với file do lệnh tạo. Tua lại hội thoại thì file của đoạn bị cắt rời danh sách, dù còn trên đĩa. Tối đa 500 file để xem và 500 file khác, mới nhất trước; nhiều hơn thì ghi "over 500".
 - **Đọc lại:** khi mở chat, lượt bắt đầu và kết thúc, chat chuyển sang worktree, sau khi tua lại, khi quay lại cửa sổ Studio; trong lượt thì sau công cụ, tối đa 10 giây một lần; 5 và 15 giây sau khi mở chat nếu công cụ ngoài còn đang nối.
-- Chưa có: Instructions, Memory, công tắc Remote control trong Environment.
+- Không làm (user chọn 2026-12-27): Instructions, Memory, công tắc Remote control trong Environment. Memory files có ở bảng Context; Remote control có nút ở thanh tiêu đề và bật cho cả máy, không cho riêng chat.
 - Code: `renderer/components/ChatOverview.tsx`, `OverviewSection.tsx`, `outputs.ts`, `chatOverview.ts` (khi nào đọc lại), `App.tsx::openOutput`; lõi `sessions/overview.ts`, RPC `session.overview`, `session.output_path`; e2e `chat-overview.spec.ts`.
 
 ### Changes (T-351.1)
@@ -225,7 +225,7 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
   - Cất xong có thông báo "Archived …" kèm nút **Open** trong 8 giây (không đếm khi cửa sổ đang ẩn).
   - Studio quyết định vì chỉ nó biết chat nào được ghim; lõi kiểm lần cuối (`session.archive` với `if_idle`) và từ chối khi chat chưa xong, Studio hỏi lại sau 30 giây. Studio phải đang chạy (kể cả ở khay); đã thoát thì cất ở lần mở sau.
 - **Đọc lại:** ngoài nhịp của huy hiệu, lõi đọc PR còn mở của chat khi mở chat và khi quay lại cửa sổ Studio (PR vừa đọc trong 30 giây thì thôi), khi bấm Refresh (đọc ngay), và khi một PR cùng repo vừa merge vì nó có thể làm các PR khác xung đột. GitHub đang tính lại xung đột thì giữ kết quả cũ. Chạy lại một job của cùng lượt workflow thì chỉ tính lần mới nhất.
-- Chưa có: Create PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009).
+- Chưa có: Create PR và số dòng đã đổi khi chưa có PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009).
 - Code: `renderer/components/ChatChanges.tsx`, `PrIcon.tsx`, chữ và màu ở `prBadge.ts::prRow`; `App.tsx::refreshPr`; Auto-archive ở `renderer/autoArchive.ts`, `ArchivedToast.tsx`; lõi `PrWatch.refresh`, `readChecks`, RPC `pr.refresh`; e2e `pr-card.spec.ts`.
 
 ### Background tasks (T-351.3)

@@ -29,9 +29,9 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 
 | Mục | Trong ảnh | 5ilence hiện có |
 | --- | --- | --- |
-| Environment | máy, thư mục, nhánh + nhãn Worktree, Instructions, Memory, công tắc Remote Control | có thư mục, nhánh, nhãn Worktree (T-351.2); **thiếu** Instructions, Memory, công tắc Remote control, chưa việc nào nhận; tên máy không cần vì Studio chỉ chạy ở máy này |
+| Environment | máy, thư mục, nhánh + nhãn Worktree, Instructions, Memory, công tắc Remote Control | có thư mục, nhánh, nhãn Worktree (T-351.2); bỏ Instructions, Memory, công tắc Remote control (user chọn 2026-12-27: bảng Context đã có Memory files, Remote control có nút ở thanh tiêu đề và là công tắc của cả máy); tên máy không cần vì Studio chỉ chạy ở máy này |
 | Connectors | số connector đang nối, bấm để mở | có (T-351.2) với Claude và Codex; agy không báo |
-| Changes, chưa có PR | `+2,429 −200`, nút Create PR | nút Create PR thuộc T-089; **thiếu** số dòng đã đổi khi chưa có PR, chưa việc nào nhận |
+| Changes, chưa có PR | `+2,429 −200`, nút Create PR | nút Create PR và số dòng đã đổi thuộc T-089 (user chọn 2026-12-27) |
 | Changes, có PR | icon theo trạng thái (xanh lá = đang mở, tím = đã merge), tên PR, `#543 +2,456 −202`, chấm tròn bên phải | có (T-351.1) |
 | Menu ⋯ của PR | Open on GitHub, Copy link, View changes, Auto-fix, Merge when ready, Auto-archive on merge or close, Convert to draft, Dismiss | có Open, View changes, Copy link (T-351.1), Auto-archive (T-351.4), Dismiss là Detach; Auto-fix, Merge when ready, Convert to draft thuộc T-009 |
 | Outputs | file AI tạo ra, bấm để mở | có (T-351.2) |
@@ -63,5 +63,5 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 
 ## Tiêu chí xong
 
-- [ ] Mỗi mục của bảng ở Phạm vi đã có, hoặc ghi rõ thuộc việc khác (T-089, T-009) — kiểm: đối chiếu bảng với `docs/frontend/status.md` → 2026-12-27: còn hai chỗ **thiếu** trong bảng, chờ user chọn làm thêm hay bỏ
+- [x] Mỗi mục của bảng ở Phạm vi đã có, hoặc ghi rõ thuộc việc khác (T-089, T-009) — kiểm: đối chiếu bảng với `docs/frontend/status.md` → 2026-12-27: đủ, trừ các mục ghi trong bảng là thuộc T-089, T-009 hoặc user chọn bỏ
 - [ ] (user) Dùng thử trên màn hình 1366×768: khối không làm chật chat và danh sách chat
