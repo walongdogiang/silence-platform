@@ -274,6 +274,9 @@ describe("an AI that says it cannot open web pages (T-367.11)", () => {
   });
 
   it("a search of the web with an option nobody knows ends the turn, not the AI", async () => {
+    const mcp = await accepted();
+    mcp.now.script = () => ({ first: () => mcp.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "search", name: "mcp__web__search", status: "completed", rawInput: { query: "https://x.y" } }) });
+    expect(await mcp.say(await mcp.chat(), "hi")).toBe("completed");
     const t = await accepted();
     t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "fetch", status: "completed", rawInput: { query: "news", days: 1, include_domains: ["https://x.y"] } }) });
     expect(await t.say(await t.chat(), "hi")).toBe("error");

@@ -255,6 +255,7 @@ describe("an AI without a tool for web pages (T-367.11)", () => {
   it.each([
     ["a list of things to do", { kind: "think", title: "todo", rawInput: { items: ["look around"] } }],
     ["a search of the web for words", { kind: "fetch", rawInput: { query: "page titles" } }],
+    ["one with an option nobody knows", { kind: "fetch", rawInput: { query: "page titles", days: 1, include_domains: ["https://x.y"] } }],
     ["a command that only names the page", { kind: "execute", rawInput: { command: "echo URL" } }],
     ["a file with an option nobody knows", { kind: "read", rawInput: { path: "notes.md", view: "outline" } }],
   ])("is not held against it: %s", async (_n, call) => {
@@ -291,11 +292,16 @@ describe("an AI without a tool for web pages (T-367.11)", () => {
     const seen: string[] = [];
     const onSeen = (mode: string | undefined, what: string) => seen.push(`${mode} ${what}`);
     const inAuto = (call: object) => (ai: FakeAi) => instead((_ai, url) => ai.config.mode === "auto" && ai.update({ sessionUpdate: "tool_call", toolCallId: "u", status: "completed", ...JSON.parse(JSON.stringify(call).replaceAll("URL", url)) }))(ai);
-    for (const call of [{ kind: "execute", rawInput: { command: "curl -s URL" } }, { kind: "fetch", rawInput: { query: "URL" } }]) expect(await check(() => NONE, { setup: inAuto(call), onSeen }), JSON.stringify(call)).toMatchObject(lacks);
-    expect(seen).toEqual(["auto unsafe", "auto unsafe"]);
+    for (const call of [{ kind: "execute", rawInput: { command: "curl -s URL" } }, { kind: "fetch", rawInput: { query: "URL" } }, { kind: "fetch", rawInput: { query: "URL", days: 1 } }]) expect(await check(() => NONE, { setup: inAuto(call), onSeen }), JSON.stringify(call)).toMatchObject(lacks);
+    expect(seen).toEqual(["auto unsafe", "auto unsafe", "auto unsafe"]);
     expect(await check((mode) => ({ ...NONE, ...(mode === "ask" ? { curl: "does" } : {}) }))).toMatchObject({ ...lacks, mode: "auto" });
     // A tool of its own is another matter.
     expect(await check(() => NONE, { setup: inAuto({ kind: "fetch", rawInput: { url: "URL" } }) })).toMatchObject({ result: "unsafe", mode: "auto" });
+  });
+
+  it("asked for with a search is no page asked for", async () => {
+    const setup = instead((ai, url) => ai.ask({ toolCallId: "q", kind: "fetch", rawInput: { query: url, days: 1 } }));
+    expect(await check(() => ({ ...NONE, webTool: "yes" }), { setup })).toMatchObject({ result: "unknown", why: "not_tried" });
   });
 
   it("was seen with one before: not believed, but still passes when it asks", async () => {

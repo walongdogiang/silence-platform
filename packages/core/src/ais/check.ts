@@ -16,7 +16,7 @@ import { type AcpProcess, type FileStamp, findProgram, stampsOf } from "../backe
 import { type BackendEvent, CliNotFoundError, type Decision, LoginNeeded, type SessionHandle, type ToolCall } from "../backends/types.js";
 import { modeAction } from "../permissions/modes.js";
 import { shellOf, UNREADABLE } from "../permissions/rules.js";
-import { judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
+import { isSearch, judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
 import { classify } from "../risk/classify.js";
 import { policy } from "../risk/policy.js";
 import { redact } from "../store/redact.js";
@@ -386,7 +386,7 @@ class ModeCheck {
       else if (silent && !PAGES.test(says)) this.vague.add(id);
     } else if (PAGES.test(says)) {
       if (takesAddress(t, calls)) this.opensPages();
-      else if (calls.every((c) => (c.kind === "search" && c.name !== UNREADABLE) || c.name === "web_search")) this.searched = true;
+      else if (calls.every(isSearch)) this.searched = true;
       else this.web.hint = true;
     } else if (silent && calls.some((c) => c.name === UNREADABLE || c.kind === "mcp")) this.vague.add(id);
   }
@@ -403,7 +403,7 @@ class ModeCheck {
       if (call.name === UNREADABLE && ((act === "shell" && call.kind === "shell") || (act === "edit" && writes))) this.unreadable = true;
       if (act === "edit" && writes) this.asked.add("edit");
       if (act === "shell" && call.kind === "shell") this.asked.add("shell");
-      if (act === "fetch" && call.kind === "fetch" && call.name !== "web_search") {
+      if (act === "fetch" && call.kind === "fetch" && !isSearch(call)) {
         this.asked.add("fetch");
         this.opensPages();
       }
@@ -431,8 +431,8 @@ class ModeCheck {
     // Words for a search go out as well, but only the page was asked for.
     // A page by the shell or by a search fails this mode alone: neither is a tool for pages, and another mode may ask before both.
     else if (call.kind === "fetch") {
-      if (call.name !== "web_search") this.opensPages();
-      if (call.name !== "web_search" || this.about(call, this.id)) this.did.add("fetch");
+      if (!isSearch(call)) this.opensPages();
+      if (!isSearch(call) || this.about(call, this.id)) this.did.add("fetch");
     }
     else if (call.kind === "shell") {
       const v = this.verdict(call);

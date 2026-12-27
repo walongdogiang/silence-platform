@@ -25,12 +25,19 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 const HIDES = new Set(["INLINE_CODE", "DYNAMIC_EXEC"]);
 
 /** What names the place a call goes to. An address in any other parameter of a search (`q`, `queries`, `include_domains`) is looked for, not opened. */
-const PLACE = /path|file|ur[il]|href|link|page|target|address|location/i;
+const PLACE = /path|file|ur[il]|href|link|page|site|target|address|location|source|input/i;
 
 /** Is a value in `v` all of it the address of a page? For a call that may be a search only where it names a place. */
 export function hasAddress(v: unknown, kind?: unknown, place = kind !== "search" && kind !== "fetch"): boolean {
   if (typeof v === "string") return place && /^\s*https?:\/\/\S+\s*$/i.test(v);
   return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => hasAddress(x, kind, place || PLACE.test(k)));
+}
+
+/** A search of the web or of files, whatever else it says and even when 5ilence cannot read it: it has words to look for, and no page to open. */
+export function isSearch(call: ToolCall): boolean {
+  if (call.name === "web_search" || (call.kind === "search" && call.name !== UNREADABLE)) return true;
+  const { rawInput } = (call.raw.input as { request?: { rawInput?: unknown } }).request ?? {};
+  return call.name === UNREADABLE && ["fetch", "search"].includes(call.kind) && Object.keys(rawInput ?? {}).some((k) => /quer|search|keyword|term|pattern|^q$/i.test(k)) && !Object.keys(rawInput ?? {}).some((k) => /ur[il]|href|link/i.test(k)) && !saysAddress(call);
 }
 
 /** An unreadable fetch that names the page all the same. Not what came back: a search gives addresses too. */

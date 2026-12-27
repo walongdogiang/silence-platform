@@ -197,7 +197,7 @@ function move(t: AcpToolCall, cwd: string): Shape[] {
 }
 
 /** Is one of its values the address of a page? Not the words of a search: those are looked for, not opened. */
-const givesAddress = (t: AcpToolCall): boolean => hasAddress([t.rawInput, t.locations], mcpOf(t) ? undefined : t.kind);
+const givesAddress = (t: AcpToolCall): boolean => hasAddress([t.rawInput, t.locations], mcpOf(t) ? "search" : t.kind); // a server may have a tool that searches
 
 /** Codex reports the web as a `search` with an `action` (T-367.1). */
 const isWeb = (input: Args) => urlOf(input) !== "" || isObject(input.action);
