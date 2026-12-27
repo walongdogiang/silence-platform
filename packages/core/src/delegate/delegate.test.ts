@@ -14,6 +14,7 @@ import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
 import { AiList } from "../ais/list.js";
+import { coreToolCall } from "../backends/codex/toolMap.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -149,6 +150,17 @@ describe("delegate in a chat", () => {
     void t.parent.hooks.decide(delegateCall("p1", { goal: "Review" }));
     const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
     expect(card.input).toEqual({ goal: "Review", cli: "codex" });
+    // Codex wraps the arguments: the AI that is named in there is the one the task goes to, and the card names no other.
+    const wrapped = (callId: string, args: Record<string, unknown>) => ({ callId, threadId: "t", tool: "delegate", arguments: args });
+    const cardOf = async (p: Record<string, unknown>) => {
+      const from = t.events.length;
+      void t.parent.hooks.decide(coreToolCall(p, ""));
+      return ((await t.waitFor((e) => e.type === "permission" && t.events.indexOf(e) >= from)) as typeof card).input;
+    };
+    const named = wrapped("p3", { goal: "Review", cli: "claude" });
+    expect(await cardOf(named)).toEqual(named);
+    const open = wrapped("p4", { goal: "Review" });
+    expect(await cardOf(open)).toEqual({ ...open, cli: "codex" });
     t.parent.hooks.emit({ type: "tool.start", callId: "p1", name: "delegate", args: { goal: "Review" } });
     t.parent.hooks.emit({ type: "tool.start", callId: "p2", name: "delegate", args: { goal: "Review", cli: "claude" } });
     await t.waitFor((e) => e.type === "tool_start" && e.call_id === "p2");

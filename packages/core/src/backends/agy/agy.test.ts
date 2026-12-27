@@ -142,9 +142,9 @@ describe("AgyBackend start", () => {
 
   it("signed out, it refuses to open a session: the error says how to sign in with the login it uses (T-270)", async () => {
     const dir = dataDir();
-    const refused = () => {
+    const refused = (at = "session/new") => {
       const f = fakeAgy();
-      f.srv.handlers.set("session/new", () => {
+      f.srv.handlers.set(at, () => {
         throw new Error("Authentication required");
       });
       return open(f, {}, undefined, new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir })).then(() => undefined, (x: unknown) => x);
@@ -152,6 +152,7 @@ describe("AgyBackend start", () => {
     const e = await refused();
     expect(e).toBeInstanceOf(LoginNeeded);
     expect(e).toMatchObject({ code: "auth_required", hint: "agy login required: run `agy` once and log in" });
+    expect(await refused("initialize"), "or says it before that").toMatchObject({ code: "auth_required" });
     // An account chosen in Settings: the terminal's login would not help. Studio's card reads these words (`errorCopy.ts::authCopy`).
     writeFileSync(path.join(dir, AGY_ACCOUNT_FILE), "{}");
     expect(((await refused()) as LoginNeeded).hint).toContain("Settings → Accounts");

@@ -489,6 +489,11 @@ class AgySession implements SessionHandle {
     );
   }
 
+  /** Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in. */
+  private signedOut(msg: string): LoginNeeded | undefined {
+    return !this.backend.away && /\bauthentication required\b/i.test(msg) ? new LoginNeeded(msg, agyLoginHint(this.dir)) : undefined;
+  }
+
   /** initialize → strict check (once per agy version) → session/new or session/load; emits `ready`. */
   async open(): Promise<void> {
     const s = this.start;
@@ -501,7 +506,7 @@ class AgySession implements SessionHandle {
       this.rpc.close();
       const msg = errMsg(e);
       if (looksMissing(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
-      throw new Error(`agy could not start: ${msg}`);
+      throw this.signedOut(msg) ?? new Error(`agy could not start: ${msg}`);
     }
     try {
       if (!this.backend.away && !strictPassed(this.dir, version)) await this.backend.checkStrict(version);
@@ -543,10 +548,7 @@ class AgySession implements SessionHandle {
     } catch (e) {
       this.pipe?.close();
       this.rpc.close();
-      // Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in.
-      const msg = errMsg(e);
-      if (!this.backend.away && /\bauthentication required\b/i.test(msg)) throw new LoginNeeded(msg, agyLoginHint(this.dir));
-      throw e instanceof Error ? e : new Error(msg);
+      throw this.signedOut(errMsg(e)) ?? (e instanceof Error ? e : new Error(String(e)));
     }
     this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: version, auth: { source: "agy" } });
   }

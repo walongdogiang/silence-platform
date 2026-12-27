@@ -536,9 +536,12 @@ function turnPick(p: Record<string, unknown>): TurnPick | null {
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
-/** Arguments as the user sees them: a `delegate` that names no AI goes to the one that asks, which only the core knows. */
-function shownArgs(name: string, args: Record<string, unknown>, own: string): Record<string, unknown> {
-  return name === "delegate" && args.cli == null ? { ...args, cli: own } : args;
+/**
+ * `shown` (what the user sees of a call) with the AI a `delegate` goes to when `args` names none: the one that asks, which only the core
+ * knows. `args` = the neutral ones: `shown` may be the CLI's own envelope around them (Codex), where the name is not at the top.
+ */
+function withTarget(name: string, args: Record<string, unknown>, own: string, shown = args): Record<string, unknown> {
+  return name === "delegate" && args.cli == null ? { ...shown, cli: own } : shown;
 }
 
 /** Errors Studio's card names the AI for (T-103.7, T-253). */
@@ -3634,7 +3637,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: shownArgs(call.name, call.raw.input, s.backend), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -4528,7 +4531,7 @@ export class SessionManager {
         if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if (ev.name === "write" || ev.name === "edit") s.edits.set(ev.callId, toolPaths(ev.args));
-        return { type: "tool_start", call_id: ev.callId, name: ev.name, input: shownArgs(ev.name, ev.args, s.backend) };
+        return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };
       case "tool.end":
         if (!ev.ok) s.edits.delete(ev.callId);
         if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
