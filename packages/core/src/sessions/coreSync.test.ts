@@ -211,6 +211,82 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
     expect(t.sent.at(-1)!.text).toContain("two");
   });
 
+  it("a copy of a chat whose AI started anew: a rewind there does not look for the older turns either", async () => {
+    const t = run();
+    const id = await t.three();
+    t.hold(() => new Promise(() => {}));
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" });
+    t.hold(undefined);
+    const next = async (sid: string, text: string, session: string) => {
+      await t.client.call("session.prompt", { session_id: sid, text });
+      const i = t.sent.at(-1)!.i;
+      await t.ready(i, session);
+      t.hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+      await t.settle();
+      await t.core.sessions.settle();
+    };
+    await next(id, "on", "claude-2");
+    const { session_id: copy } = await t.client.call<{ session_id: string }>("session.fork", { session_id: id });
+    await next(copy, "more", "claude-3");
+    await expect(t.client.call("session.rewind", { session_id: copy, keep_user_turns: 3, text: "more" })).resolves.toEqual({ ok: true });
+    expect(await t.users(copy)).toEqual(["one", "two", "on"]);
+    await t.client.call("session.prompt", { session_id: copy, text: "again" });
+    expect(t.sent.at(-1)!.text).toContain("two");
+  });
+
+  it("Codex that started anew and went back once: going back to before its first turn starts anew again, with the older turns", async () => {
+    const reverted: string[] = [];
+    let stuck = true;
+    const t = run({ revertTo: (ref) => (stuck ? new Promise(() => {}) : Promise.resolve(void reverted.push(ref))) });
+    const id = await t.three("codex");
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "two" });
+    stuck = false;
+    await t.client.call("session.prompt", { session_id: id, text: "a" });
+    await t.ready(1, "codex-2");
+    t.hooks[1]!.emit({ type: "turn.end", stop: "completed", durationMs: 1, ref: "a-1" });
+    await t.settle();
+    await t.turn(id, 1, "b", "b-1");
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "b" });
+    expect(reverted).toEqual(["b-1"]);
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "a" });
+    expect(reverted).toEqual(["b-1"]);
+    await t.client.call("session.prompt", { session_id: id, text: "again" });
+    expect(t.sent.at(-1)!.text).toContain("one");
+  });
+
+  it("two rewinds in a row, the first of all that the new session had: the second one finds its message", async () => {
+    const t = run();
+    const id = await t.three();
+    t.hold(() => new Promise(() => {}));
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" });
+    t.hold(undefined);
+    await t.client.call("session.prompt", { session_id: id, text: "a" });
+    await t.ready(2, "claude-2");
+    t.hooks[2]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await t.settle();
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "a" });
+    await expect(t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "two" })).resolves.toEqual({ ok: true });
+    expect(await t.users(id)).toEqual(["one"]);
+    expect(t.started.at(-1)!.resume).toMatchObject({ backendSessionId: "claude-1", atMessageId: "a1" });
+  });
+
+  it("a copy that goes on from the session of its source keeps it over several rewinds", async () => {
+    const t = run();
+    const id = await t.three();
+    const { session_id: copy } = await t.client.call<{ session_id: string }>("session.fork", { session_id: id, keep_user_turns: 2, text: "three" });
+    await t.client.call("session.prompt", { session_id: copy, text: "three" });
+    await t.ready(1, "claude-copy");
+    t.hooks[1]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await t.settle();
+    await t.client.call("session.rewind", { session_id: copy, keep_user_turns: 2, text: "three" });
+    await t.client.call("session.prompt", { session_id: copy, text: "three" });
+    await t.ready(2, "claude-copy");
+    t.hooks[2]!.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await t.settle();
+    await t.client.call("session.rewind", { session_id: copy, keep_user_turns: 1, text: "two" });
+    expect(t.started.at(-1)!.resume).toMatchObject({ backendSessionId: "claude-copy", atMessageId: "a1" });
+  });
+
   it("it is told to end; and the next message fails in time when it still hangs, and can be sent again", async () => {
     const t = run();
     const id = await t.three();

@@ -694,22 +694,27 @@ function wasCompacted(records: ChatRecord[], cli: string): boolean {
   return records.filter((r) => (r.type === "link" || r.type === "compact") && r.cli === cli).at(-1)?.type === "compact";
 }
 
+/** The session `cli` is on by the chat's own links, or was on last, when it was let go of and none came after it. */
+const lastSession = (records: ChatRecord[], cli: string): string | undefined =>
+  records.flatMap((r) => (r.type === "link" && r.cli === cli && r.session ? [r.session] : [])).at(-1);
+
 /**
- * Where in `records` the session `cli` is on now begins; 0 = it got every turn that went to this CLI. Later when an earlier one was
- * lost (T-381): the turns of that one are only told in the first message of this one, so none of them can be found in its history.
+ * Where in `records` the session `cli` is on now begins; 0 = it got every turn that went to this CLI. Later when it took the place of
+ * another one (T-381): the turns before are only told in its first message, so none of them can be found in its history.
  */
 function sessionStart(records: ChatRecord[], cli: string): number {
-  const links = records.flatMap((r, at) => (r.type === "link" && r.cli === cli ? [{ at, session: r.session, told: r.told }] : []));
-  // Let go of, and no new one yet: it is about the one before.
-  while (links.at(-1)?.session === "") links.pop();
-  const now = links.at(-1)?.session;
+  const now = lastSession(records, cli);
   if (!now) return 0;
+  const links = records.flatMap((r, at) => (r.type === "link" && r.cli === cli ? [{ at, session: r.session, told: r.told }] : []));
   const told = links.filter((l) => l.told && l.session === now).at(-1);
   if (told) return told.at;
-  const other = links.filter((l) => l.session !== now).at(-1);
-  // Lost and then back: a rewind lets go of the session until it is cut too.
-  if (!other || links.some((l) => l.at < other.at && l.session === now)) return 0;
-  return clisOf(records.slice(0, other.at)).has(cli) ? other.at : 0;
+  const first = links.find((l) => l.session === now)!.at;
+  // The first of the chat, or a copy of the session of the chat it was forked from: that has the turns.
+  if (links[0]!.at === first) return 0;
+  // Claude tells its session only once it has the message: that one is its own.
+  let start = first;
+  for (let at = first - 1; at >= 0 && records[at]!.type !== "turn_end"; at--) if (records[at]!.type === "user") start = at;
+  return clisOf(records.slice(0, start)).has(cli) ? start : 0;
 }
 
 /** A rewind let go of the session of `cli`, and no message started another one: the old one still knows what was cut. */
@@ -1434,7 +1439,8 @@ export class SessionManager {
         lost = whyFailed(e);
       });
     }
-    const bid = await this.inTime(s, this.backendIdOf(s));
+    // As the links say it, not the event log, which also has a session whose turns were all cut.
+    const bid = s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.inTime(s, this.backendIdOf(s)));
     // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
     // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
     const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend) || sessionStart(records, s.backend) > 0;
@@ -1467,7 +1473,9 @@ export class SessionManager {
       // own gets its link back below, once it is cut too.
       const gone = new Set([...clisOf(records, from)].filter((cli) => cli !== s.backend));
       if (cut) gone.add(s.backend);
-      const then: ChatBody[] = [...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
+      // Claude goes on in the same session: its link may be among what is cut.
+      const same: ChatBody[] = bid && point?.beforeUuid ? [{ type: "link", cli: s.backend, session: bid }] : [];
+      const then: ChatBody[] = [...same, ...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
       if (cut) await this.o.chats.truncate(s.id, from, then);
       else await this.o.chats.dropUndelivered(s.id, from, then);
       // Taint read in a dropped turn is gone from the conversation; one read before stays (T-162).
@@ -1787,8 +1795,8 @@ export class SessionManager {
     // A chat several CLIs answered (T-103.5): the copy starts a new session and gets the copied turns as context.
     const records = await this.inTime(s, this.chatRecords(s));
     // So does one of an AI that opens no old session, or is gone (T-367.6).
-    const multi = clisOf(records).size > 1 || (keep !== undefined && (wasCompacted(records, s.backend) || sessionStart(records, s.backend) > 0)) || !this.ais.can(s.backend, "resume");
-    const bid = multi ? undefined : await this.inTime(s, this.backendIdOf(s));
+    const multi = clisOf(records).size > 1 || sessionStart(records, s.backend) > 0 || (keep !== undefined && wasCompacted(records, s.backend)) || !this.ais.can(s.backend, "resume");
+    const bid = multi ? undefined : (s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.inTime(s, this.backendIdOf(s))));
     let at: string | undefined;
     let copy = Boolean(bid) && !letGo(records, s.backend);
     // No cut in the CLI's history when only messages it never got are left out (T-269): the whole of it is copied.
