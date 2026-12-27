@@ -52,10 +52,12 @@
   --error: #ff7d78;
   --info: #79afc8;
   --on-error: #171819;
-  /* Main buttons: grey and white only, never the accent (T-372.2). */
-  --btn: #cfcfcf;
-  --btn-hover: #e2e2e2;
+  /* Main buttons: white with a soft glow below, never the accent (T-372.2). Pointed at, only the glow grows. */
+  --btn: #ffffff;
+  --btn-hover: #ffffff;
   --on-btn: #171717;
+  --btn-glow: 0 6px 16px rgba(255, 255, 255, 0.22);
+  --btn-glow-hover: 0 8px 22px rgba(255, 255, 255, 0.38);
   /* Dots of the chat list (T-372.2); waiting = --attention, failed = --error. */
   --state-done: #3ee65c;
   --state-run: #c8c8c8;
@@ -216,9 +218,12 @@
   --overlay-sidebar: rgba(242, 242, 242, 0.82);
   --border-divider: #dcdcdc;
   --surface-active: #dedede;
-  --btn: #3a3a3a;
-  --btn-hover: #222222;
+  /* White would vanish on a light page: near black, no glow. */
+  --btn: #1a1a1a;
+  --btn-hover: #3a3a3a;
   --on-btn: #ffffff;
+  --btn-glow: none;
+  --btn-glow-hover: none;
   --state-done: #15803a;
   --state-run: #6f6f6f;
 }

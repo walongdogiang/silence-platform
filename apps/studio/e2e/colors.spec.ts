@@ -43,7 +43,7 @@ test("waiting keeps its own colour under every accent, accent text follows the t
       const colour = await shape.evaluate((el) => getComputedStyle(el).fill);
       expect(colour, `${theme}/${accent}: waiting is not the accent`).not.toBe(rgb(vars.accent));
       waitingColours.add(colour);
-      // Buttons are grey under every accent (T-372.2); the "Recommended" tag is not drawn in it either.
+      // Buttons are grey or white under every accent (T-372.2); the "Recommended" tag is not drawn in it either.
       expect(await send.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rgb(vars.btn));
       expect(await badge.evaluate((el) => getComputedStyle(el).color)).not.toBe(rgb(vars.text));
       // Accent-coloured text uses --accent-text: the accent in dark, darker in light.

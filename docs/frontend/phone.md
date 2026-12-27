@@ -101,7 +101,7 @@ User chọn ở Studio → **Settings → Phone**, lõi giữ trong `phone.json`
 
 ## Giao diện (T-327.2)
 
-Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng (nền sáng: đen), nút phụ xám. Bản mẫu và lý do: `todo/tasks/archive/T-327-phone-redesign/README.md`. Màu ở `styles.css`, icon ở `marks.tsx`.
+Nền xám đậm hoặc trắng, viền mỏng, nút chính trắng có quầng sáng nhẹ `--glow` (nền sáng: đen, không quầng), nút phụ xám. Bản mẫu và lý do: `todo/tasks/archive/T-327-phone-redesign/README.md`. Màu ở `styles.css`, icon ở `marks.tsx`.
 
 - **Màu chỉ dùng khi có nghĩa**, và mỗi nghĩa còn có hình hoặc chỗ đứng riêng:
   - Chấm bên trái dòng: vàng = chờ bạn (việc nền đã kết thúc mà cần bạn: tới khi mở xem) · xám nhấp nháy = đang chạy · xanh lá = xong, chưa xem · đỏ = lỗi, chưa xem · vòng rỗng = đã dừng, chưa xem · không chấm = đã xem.
