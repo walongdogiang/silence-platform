@@ -2427,7 +2427,8 @@ export function App() {
   function leaveNotice(act: () => void) {
     const within = Boolean(document.activeElement?.closest(".undo-toast"));
     act();
-    if (within) focusComposer();
+    // At once, not with the next frame: Esc may come before it.
+    if (within) document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
   }
 
   const archiveRef = useRef(archiveThread);

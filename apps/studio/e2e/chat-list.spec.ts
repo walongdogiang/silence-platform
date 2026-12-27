@@ -255,7 +255,10 @@ test("names have the room, the PR and the dot stand in one column at every width
     await say(win, text);
   }
   await newChat(win);
-  const ids = await win.evaluate(() => (JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as { sessionId: string; title: string }[]).map((c) => [c.title, c.sessionId] as const));
+  const saved = () => win.evaluate(() => (JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as { sessionId: string; title: string }[]).map((c) => [c.title, c.sessionId] as const));
+  // The list is saved a moment after it changed.
+  await expect.poll(async () => (await saved()).filter(([t]) => /^(Upgrade|Faster|Translate)/.test(t)).length).toBe(3);
+  const ids = await saved();
   const id = (t: string) => ids.find(([x]) => x.startsWith(t))![1];
   await app.evaluate(({ BrowserWindow }, prs) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { pr_changed: { prs } }), [pr(1042, id("Faster")), pr(1038, id("Faster"), { state: "merged" }), pr(11, id("Translate"), { conflict: true })]);
   await expect(row(win, "Translate").getByRole("img", { name: "A pull request has a conflict or failed CI" })).toBeVisible();
