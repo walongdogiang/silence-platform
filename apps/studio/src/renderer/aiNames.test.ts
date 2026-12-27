@@ -21,6 +21,7 @@ const ALLOWED: Record<string, string> = {
   "main/repoReview.ts::callReviewed": "repo config: T-367.7",
   "renderer/components/RepoTrustCard.tsx::RepoTrustCard": "repo config: T-367.7",
   "renderer/components/settings/AccountsSection.tsx::loadTab": "saved accounts: three AIs, this tab opens first",
+  "renderer/components/settings/AccountsSection.tsx::AccountsView": "saved accounts: Claude keeps each login in a folder of its own, so its texts differ (T-227.3)",
   "renderer/components/jobs/useJobs.ts::EMPTY_DRAFT": "away jobs: three AIs",
   "remote/drafts.ts::JobDraft": "away jobs: three AIs",
   "remote/drafts.ts::loadDraft": "away jobs: three AIs",
