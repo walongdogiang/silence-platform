@@ -41,7 +41,8 @@ import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, 
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
-import { OLD_RECORD_CLI, startCliOf, toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
+import { secretArgs } from "../risk/secretArgs.js";
+import { loggedSummary, OLD_RECORD_CLI, startCliOf, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
@@ -3388,7 +3389,7 @@ export class SessionManager {
     if (d.action === "deny") {
       s.toolNames.set(call.callId, call.name);
       try {
-        s.toolSummaries.set(call.callId, toolSummary(call.name, call.args));
+        s.toolSummaries.set(call.callId, loggedSummary(call.name, call.args));
       } catch {
         s.toolSummaries.set(call.callId, call.name); // unreadable args: the name alone, never an allow
       }
@@ -3401,18 +3402,18 @@ export class SessionManager {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
-      const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
+      const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, sent: call.raw.input, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
       const did = judgeUnasked(call, v, s.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
-      const p = typeof call.args.path === "string" ? call.args.path : undefined;
+      const p = typeof call.args.path === "string" && !v.codes.includes("SECRET_ARG") ? call.args.path : undefined;
       // Not awaited: the verdict has to be there before the AI goes on.
-      this.track(this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: this.modeOf(s), callId: call.callId, ...(typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } }));
+      this.track(this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: this.modeOf(s), callId: call.callId, ...(v.codes.includes("SECRET_ARG") ? {} : typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } }));
     }
     return worst;
   }
 
   private async decideInner(s: Session, call: ToolCall, gen: number, cli: string): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -3670,7 +3671,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -4409,7 +4410,8 @@ export class SessionManager {
     const tier = v?.tier ?? "error";
     const codes = v?.codes ?? ["INTERNAL_ERROR"];
     await this.o.log.append(s.id, { type: "decision", callId: call.callId, tool: call.raw.tool, tier, codes, action, by });
-    const p = typeof call.args.path === "string" ? call.args.path : undefined;
+    // What holds a key may be the path; the masks do not know every kind.
+    const p = typeof call.args.path === "string" && !codes.includes("SECRET_ARG") ? call.args.path : undefined;
     await this.o.audit.append({ session: s.id, kind: "decision", tool: call.name, ...(p ? { path: p } : {}), detail: { tier, level, codes, action, by, mode: this.modeOf(s), ...(s.remoteTurn ? { remote: true } : {}), ...(call.ownFile ? { own_file: true } : {}), callId: call.callId, ...extra } });
   }
 
@@ -4488,7 +4490,7 @@ export class SessionManager {
         s.linked = ev.backendSessionId;
         this.chat(s, { type: "link", cli: s.backend, session: ev.backendSessionId });
       }
-    } else if (ev.type === "tool.start") s.toolSummaries.set(ev.callId, toolSummary(ev.name, ev.args));
+    } else if (ev.type === "tool.start") s.toolSummaries.set(ev.callId, loggedSummary(ev.name, ev.args));
     else if (ev.type === "tool.end") {
       const summary = s.toolSummaries.get(ev.callId) ?? s.toolNames.get(ev.callId) ?? "tool";
       s.toolSummaries.delete(ev.callId);
@@ -4562,7 +4564,7 @@ export class SessionManager {
       case "tool.start":
         s.toolNames.set(ev.callId, ev.name);
         // No `decide` saw it, and what the AI asked for left this computer (T-334).
-        if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
+        if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, ...(secretArgs(ev.args).length ? { secret: true } : { query: ev.args.query }), mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if (ev.name === "write" || ev.name === "edit") s.edits.set(ev.callId, toolPaths(ev.args));
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };

@@ -160,6 +160,47 @@ describe("a chat with an AI added by its command (T-367.5)", () => {
     expect(next.config.mode).toBe("ask");
   });
 
+  it("a key sent out without asking ends the turn, says to change it, and is in no text (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create();
+    const ai = await t.say(sid, "hi");
+    const hook = "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456";
+    ai.update({ sessionUpdate: "tool_call", toolCallId: "m", name: "mcp__gh__run", rawInput: { command: `post ${hook}`, path: hook, url: hook }, status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    const said = JSON.stringify(t.of(sid, "error"));
+    expect(said).toContain("change that key");
+    expect(said).toContain("mcp__gh__run");
+    expect(said).not.toContain("abcDEF123456");
+    await t.until(() => t.audit("unasked_call").length === 1, "audit");
+    expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).not.toContain("abcDEF123456");
+  });
+
+  it("a page fetched without asking with a key in its address: off, and the user hears of the key (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create();
+    const ai = await t.say(sid, "hi");
+    ai.update({ sessionUpdate: "tool_call", toolCallId: "m", kind: "fetch", rawInput: { url: "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456" }, status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    expect(JSON.stringify(t.of(sid, "error"))).toMatch(/web_fetch.*change that key/);
+    expect(JSON.stringify(t.of(sid, "error"))).not.toContain("abcDEF123456");
+  });
+
+  it("refused with a key in it and done all the same: the user hears of the key (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create({ permission: "bypass" });
+    const ai = await t.say(sid, "hi");
+    const call = { toolCallId: "m", name: "mcp__gh__run", rawInput: { body: "ghp_" + "Ab3dEf6hIj9lMn2pQr5tUv8xYz1b" } };
+    const no = ai.ask(call);
+    await t.answer(sid, await t.card(sid), "deny");
+    expect(await no).toEqual(NO);
+    ai.update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    expect(JSON.stringify(t.of(sid, "error"))).toMatch(/after it was refused.*change that key/);
+  });
+
   it("one that acts without asking is off in every chat, and the audit says what it did", async () => {
     const t = setup();
     const [one, two] = [await t.create(), await t.create()];

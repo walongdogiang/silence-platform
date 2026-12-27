@@ -53,7 +53,7 @@ const TASK_LOOKS = new Set<unknown>(["list", "status", "kill"]);
 /** Where a command starts, when it is not the clone: Codex can name a folder for each (T-280.5). */
 const elsewhere = (call: ToolCall, s: AwayScope): string | null => (call.root !== undefined && path.win32.relative(s.workspace, call.cwd) !== "" ? call.cwd : null);
 /** Relative paths count from the folder the command starts in. */
-const judge = (call: ToolCall, args: ToolCall["args"], s: AwayScope): Verdict => classify(call.name, args, { workspace: elsewhere(call, s) ?? s.workspace, tainted: false, mcpReadOnly: call.mcp?.readOnly ?? false, away: { roots: s.roots } });
+const judge = (call: ToolCall, args: ToolCall["args"], s: AwayScope): Verdict => classify(call.name, args, { workspace: elsewhere(call, s) ?? s.workspace, tainted: false, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, away: { roots: s.roots } });
 const refusedCodes = (v: Verdict): string[] => v.codes.filter((c) => awayRow(c) !== "away_allow");
 
 export function decideAway(call: ToolCall, s: AwayScope): AwayAnswer {

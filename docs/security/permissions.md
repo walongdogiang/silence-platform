@@ -6,6 +6,7 @@ code:
   - packages/core/src/risk/command.ts
   - packages/core/src/risk/fileUses.ts
   - packages/core/src/risk/globs.ts
+  - packages/core/src/risk/secretArgs.ts
   - packages/core/src/risk/gitConfig.ts
   - packages/core/src/permissions/modes.ts
   - packages/core/src/permissions/rules.ts
@@ -53,7 +54,7 @@ Chế độ quyết định theo mức (`modeAction`):
 | `auto` (mặc định) | chạy | chạy | chạy | hỏi | hỏi | từ chối |
 | `manual` | chạy | hỏi | hỏi | hỏi | hỏi | từ chối |
 | `accept_edits` | chạy | chạy | hỏi | hỏi | hỏi | từ chối |
-| `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`, `UNREADABLE_CALL`: hỏi; `POLICY_TAMPER`: chạy |
+| `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`, `UNREADABLE_CALL`, `SECRET_ARG`: hỏi; `POLICY_TAMPER`: chạy |
 
 - **Bypass** chỉ bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Luật deny và work mode Ask/Plan vẫn thắng Bypass. Lượt do client từ xa (điện thoại) gửi không bao giờ chạy Bypass: chat đang Bypass từ chối prompt từ xa, chat bị bật Bypass giữa lượt từ xa thì lượt đó quyết định như Auto (`modeOf`, [protocol.md](../adapters/protocol.md) → Kênh WebSocket). User tắt được hẳn việc nhắn vào chat từ điện thoại (Settings → Phone → **Messages to chats**, T-280.7), vì chat không có sandbox.
 - **Tạo và mở lại chat từ điện thoại** (T-327.5, user chọn 2026-12-26; `SessionManager.newFromPhone`, `promptFromPhone`): chat làm trên file thật, không sandbox, nên cần cả hai: dự án nằm trong danh sách user cho phép và **Messages to chats** bật. Lõi xét lại ở mỗi lần gọi.
@@ -446,6 +447,17 @@ Repo clone về có thể mang theo thứ chạy lệnh ngay khi mở chat (hook
   - **`manage_task`** gõ chữ vào lệnh đang chạy mà không hỏi: hook của lõi (`<thư mục agy>/config/hooks.json`) bắt nó hỏi; xem và tắt lệnh thì tự chạy. Bị từ chối thì lượt dừng và lệnh đang chờ bị tắt. Hook hỏng thì agy cho qua, nên gõ mà chưa hỏi thì dừng lượt và chặn agy như `strict`.
   - **Còn hở:** trong một lượt, AI tự ghi `.agents/hooks.json` rồi gọi AI con của agy thì chưa đo xem AI con có nạp hook đó không. Ở Auto thì không hơn quyền sẵn có (AI vốn tự chạy được script trong workspace); ở Accept edits thì hơn.
 - Mỗi lệnh gọi MCP (của repo hay của user) vẫn qua Risk Engine (`MCP_CALL`) và taint chat; ngoại lệ Codex còn lại (máy chủ không ghi đè được) ở mục **CLI gửi yêu cầu duyệt về lõi**.
+
+## Khoá trong tham số
+
+Mã `SECRET_ARG` (T-379.2, user chốt 2026-12-28; `risk/secretArgs.ts`). Lời gọi MCP của mọi AI, tải trang, tìm web và công cụ lạ (`UNKNOWN_TOOL`: MCP ngoài của agy đi đường này) có thứ giống khoá trong tham số → hỏi ở mọi chế độ, kể cả Bypass và khi có luật allow. Không người trông, việc vắng mặt → từ chối.
+
+- **Tính là khoá:** chữ có hình dạng của khoá đã biết (bộ dò trước khi push, `jobs/leaks.ts`), ở bất kỳ ô nào, kể cả trong JSON nằm trong chữ; mọi giá trị ở ô tên `password`, `api_key`, `client_secret`…; giá trị trông ngẫu nhiên ở ô tên `token`, `secret`, `authorization`, `cookie`; cặp `{ name: "API_KEY", value }` và ô mật khẩu mà MCP trình duyệt điền.
+- **Không tính:** tên biến (`OPENAI_API_KEY`), `${X}`, `op://…`, chỗ trống, mật khẩu thử thường gặp (`test1234`), mã trang (`page_token`, `nextPageToken`).
+- **Quá dài** (hơn 128.000 ký tự, 5.000 ô hay 40 lớp) → hỏi, thẻ nói chưa soát hết. Ảnh hay file dạng base64 (một dải liền hơn 16.000 ký tự) thì bỏ qua.
+- **Thẻ:** lý do này đứng đầu; `risk.secret_args` nói ô nào và loại gì, không có giá trị. Khung nội dung của thẻ vẫn hiện nguyên yêu cầu như mọi thẻ, để user biết mình duyệt gì. Chỉ duyệt được ở máy, không duyệt từ điện thoại. Nhật ký chat ghi tên công cụ thay cho địa chỉ có khoá, audit bỏ `path`.
+- **AI thêm qua ACP** đã gửi mà không hỏi, hay gửi khác cái đã duyệt → dừng lượt và nhắc user đổi khoá đó (`permissions/unasked.ts`): lõi chỉ biết sau khi nó đi.
+- **Đây là lưới, không phải tường.** Lọt: khoá đã mã hoá, cắt nhỏ, JSON từng dòng (JSON Lines), mật khẩu không có tên ô nói rõ; lời gọi MCP của AI thêm qua ACP không nêu máy chủ mà trông như đọc, tìm hay sửa file, và tìm web của nó mà không nói là tìm web; tìm web của Codex và agy (chạy không hỏi).
 
 ## Không người trông
 

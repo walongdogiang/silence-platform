@@ -13,6 +13,7 @@ import { bunRuns, type BunRun, inlineCode, MAX_NAMES, pythonModules, remoteCode,
 import { policy, TIER_ORDER, tierOf, type CommandRule, type Tier } from "./policy.js";
 import { shellView } from "./shellView.js";
 import { asLine, assignmentRuns, beyondReading, callsMethod, expandedWords, isOwnShell, powershellWords, type ReadCall, runsVariable } from "./reads.js";
+import { type SecretArg, secretArgs } from "./secretArgs.js";
 import { grepTree, secretScan, type TreeRead } from "./secretTrees.js";
 import { plainlyReads, skillReader } from "./skills.js";
 import type { Shell } from "./shellVars.js";
@@ -25,6 +26,8 @@ export interface RiskCtx {
   tainted: boolean;
   /** For `mcp__*` calls: the server marked the tool `readOnlyHint`. */
   mcpReadOnly: boolean;
+  /** The arguments as the AI sent them (`ToolCall.raw.input`): `args` leaves out what a call is not judged by, such as a second query (T-379.2). */
+  sent?: unknown;
   /** Localhost origins this chat already let `browser_open` reach (T-152.1); missing = none. */
   browserOrigins?: ReadonlySet<string>;
   /** Electron apps (`appKey`) this chat already let `browser_open_app` run (T-152.3); missing = none. */
@@ -116,6 +119,8 @@ export class Verdict {
   away: string[] | null = null;
   /** A path of the call was let through as a file of a skill (`RiskCtx.skillDirs`). */
   skillRead = false;
+  /** Where the arguments hold what looks like a secret (`SECRET_ARG`). */
+  secretArgs: SecretArg[] = [];
 
   add(code: string): void {
     const t = tierOf(code);
@@ -124,7 +129,9 @@ export class Verdict {
   }
 
   finish(): this {
-    this.codes.sort((a, b) => TIER_ORDER[tierOf(b)] - TIER_ORDER[tierOf(a)] || (a < b ? -1 : a > b ? 1 : 0));
+    // `SECRET_ARG` before the others of its tier: the card has the first one as its title, and "calls an MCP server" would hide it.
+    const leads = (c: string) => Number(c === "SECRET_ARG");
+    this.codes.sort((a, b) => TIER_ORDER[tierOf(b)] - TIER_ORDER[tierOf(a)] || leads(b) - leads(a) || (a < b ? -1 : a > b ? 1 : 0));
     if (this.codes.length === 0) this.add("UNKNOWN_TOOL");
     return this;
   }
@@ -170,11 +177,12 @@ export class Verdict {
   }
 
   /** Shape the permission card uses (`PermissionRisk` in the protocol). */
-  toRisk(pattern?: string): { tier: Tier; reasons: Array<{ code: string; title: string; detail: string }>; pattern?: string } {
+  toRisk(pattern?: string): { tier: Tier; reasons: Array<{ code: string; title: string; detail: string }>; pattern?: string; secret_args?: SecretArg[] } {
     return {
       tier: this.tier,
       reasons: this.shownCodes().map((c) => ({ code: c, title: policy().codes[c]?.title ?? "", detail: policy().codes[c]?.detail ?? "" })),
       ...(pattern ? { pattern } : {}),
+      ...(this.secretArgs.length ? { secret_args: this.secretArgs } : {}),
     };
   }
 }
@@ -312,6 +320,10 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     default:
       if (tool.startsWith("mcp__")) v.add(ctx.mcpReadOnly ? "MCP_READ" : "MCP_CALL");
       else v.add("UNKNOWN_TOOL");
+      // All of this may leave the machine: MCP under any name, web pages, tools nobody knows (T-379.2).
+      v.secretArgs = secretArgs(ctx.sent);
+      if (!v.secretArgs.length) v.secretArgs = secretArgs(args);
+      if (v.secretArgs.length) v.add("SECRET_ARG");
   }
   return v.finish();
 }

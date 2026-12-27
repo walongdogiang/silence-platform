@@ -87,6 +87,17 @@ describe("Codex web search in a chat (T-334)", () => {
     expect((await new AuditLog(t.dataDir).query(sid)).find((e) => e.kind === "web_search")).toMatchObject({ detail: { cli: "codex", query: "node lts" } });
   });
 
+  it("a search with a key in it leaves the key in no file (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create();
+    const query = "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456";
+    await t.say(sid, "one", (srv: FakeServer) => srv.notify("item/completed", { item: { type: "webSearch", id: "w1", query, action: { type: "search", query, queries: [query] }, results: null } }));
+    expect(JSON.stringify(await t.records(sid))).not.toContain("abcDEF123456");
+    const audit = await new AuditLog(t.dataDir).query(sid);
+    expect(audit.find((e) => e.kind === "web_search")).toMatchObject({ detail: { cli: "codex", secret: true } });
+    expect(JSON.stringify(audit)).not.toContain("abcDEF123456");
+  });
+
   it("Ask and Plan open the same Codex session again without it, Agent with it", async () => {
     const t = setup();
     const sid = await t.create();

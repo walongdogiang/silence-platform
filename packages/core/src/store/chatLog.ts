@@ -7,6 +7,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
 import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
+import { hitsIn } from "../jobs/leaks.js";
 import { redactValue } from "./redact.js";
 import { type ChatEnded, CUT_OFF_MS, outcomeOf } from "./chatEnd.js";
 
@@ -322,10 +323,20 @@ export function toolPaths(args: Record<string, unknown>): string[] {
   return all.filter((p): p is string => typeof p === "string" && p !== "");
 }
 
+/**
+ * `toolSummary` for the chat file. A key in it is masked there, but not every kind (a webhook address, T-379.2): then the name alone. Not for
+ * a command: people look for it, and its keys are masked by the names around them.
+ */
+export function loggedSummary(name: string, args: Record<string, unknown> | undefined): string {
+  const main = name === "shell" ? undefined : mainArg(args ?? {});
+  return main && hitsIn(main.slice(0, 4096), true).length ? name : toolSummary(name, args);
+}
+
+const mainArg = (a: Record<string, unknown>) => [toolPaths(a).join(", "), ...["command", "pattern", "url", "query", "description"].map((k) => a[k])].find((v): v is string => typeof v === "string" && v.trim() !== "");
+
 /** One-line summary of a tool call from its neutral name and arguments (`edit src/x.ts`). */
 export function toolSummary(name: string, args: Record<string, unknown> | undefined): string {
-  const a = args ?? {};
-  const main = [toolPaths(a).join(", "), ...["command", "pattern", "url", "query", "description"].map((k) => a[k])].find((v): v is string => typeof v === "string" && v.trim() !== "");
+  const main = mainArg(args ?? {});
   const line = (main ? `${name} ${main}` : name).replace(/\s+/g, " ").trim();
   return line.length > TOOL_SUMMARY_MAX ? `${line.slice(0, TOOL_SUMMARY_MAX - 1)}…` : line;
 }

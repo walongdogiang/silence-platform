@@ -25,6 +25,8 @@ export type PermissionRisk = {
   allow_rule?: string;
   deny_rule?: string;
   rule?: PermissionRule;
+  /** Where the arguments hold what looks like a key (T-379.2); `arg` is the AI's text. */
+  secret_args?: { arg: string; kind: string }[];
   /** Bypass: seconds before the card refuses on its own. */
   countdown_s?: number;
 };

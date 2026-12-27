@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, FileCode2, FilePen, FilePlus2, Globe, Info, MessageSquare, Plug, ShieldQuestion, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, FileCode2, FilePen, FilePlus2, Globe, Info, KeyRound, MessageSquare, Plug, ShieldQuestion, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { useRiskText, useT, type T } from "../i18n";
@@ -255,6 +255,30 @@ export function permHead(perm: Perm, t: T): string {
   return t("perm.title.tool", { tool: perm.name });
 }
 
+/** Where the call holds what looks like a key (T-379.2). The place is the AI's own text; the core lets only plain names through. */
+function SecretPlaces(props: { places: NonNullable<PermissionRisk["secret_args"]> }) {
+  const t = useT();
+  const unread = props.places.some((p) => p.kind === "too long to check");
+  const places = props.places.filter((p) => p.kind !== "too long to check");
+  return (
+    <div className="perm-why">
+      <KeyRound size={14} aria-hidden />
+      <span>
+        {places.length ? `${t("perm.secretAt")} ` : null}
+        {places.map((p, i) => (
+          <Fragment key={p.arg}>
+            {i ? ", " : null}
+            {p.arg === "?" ? null : <code className="perm-rule">{p.arg}</code>}
+            {p.arg === "?" ? p.kind : ` (${p.kind})`}
+          </Fragment>
+        ))}
+        {places.length && unread ? ". " : null}
+        {unread ? t("perm.secretUnread") : null}
+      </span>
+    </div>
+  );
+}
+
 /** Which rule asks (T-297). A repo may have written its text: quoted whole as code, hidden characters boxed, no tooltip (it would not box them). */
 function RuleWhy(props: { rule: PermissionRule }) {
   const t = useT();
@@ -460,6 +484,7 @@ export function PermissionCard(props: {
             </span>
           </div>
         ) : null}
+        {risk.secret_args?.length ? <SecretPlaces places={risk.secret_args} /> : null}
         {reasonsOpen ? (
           <ul className="perm-reasons">
             {more.map((c) => {

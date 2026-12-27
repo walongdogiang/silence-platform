@@ -90,7 +90,8 @@ function editOnComputer(call: ToolCall, cwd: string, change: PhoneChange | null,
 const unsaid = (call: ToolCall): boolean =>
   call.raw.input.additionalPermissions != null || (call.kind === "search" && typeof call.args.path !== "string" && Object.keys(call.raw.input).some((k) => /^[A-Z]/.test(k)));
 
-export function phoneApproval(call: ToolCall, o: { cwd: string; level: Level; countdown: boolean; bypass: boolean; change?: PhoneChange | null }): PhoneApproval {
+/** `secret`: the call has the code `SECRET_ARG`; the key may be in an argument the phone does not show (T-379.2). */
+export function phoneApproval(call: ToolCall, o: { cwd: string; level: Level; countdown: boolean; bypass: boolean; secret?: boolean; change?: PhoneChange | null }): PhoneApproval {
   const input: Record<string, string> = {};
   const shown = SHOWN[call.kind];
   for (const k of shown ? [...shown.needs, ...shown.also] : ["path", "url", "query"]) {
@@ -108,7 +109,7 @@ export function phoneApproval(call: ToolCall, o: { cwd: string; level: Level; co
     : edit ? editOnComputer(call, o.cwd, o.change ?? null, away)
     : !shown || !shown.needs.some((k) => k in input) || unsaid(call) ? "tool"
     : outside ? "folder"
-    : [...Object.values(input), rel].some(unclear) ? "text"
+    : o.secret || [...Object.values(input), rel].some(unclear) ? "text"
     : null;
   const { unfit: _, patch, ...change } = o.change ?? {};
   return {
