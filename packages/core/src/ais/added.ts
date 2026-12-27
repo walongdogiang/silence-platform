@@ -14,7 +14,7 @@ import type { Backend } from "../backends/types.js";
 import { secretArgs } from "../risk/secretArgs.js";
 import type { AuditEvent, AuditLog } from "../store/audit.js";
 import { redact } from "../store/redact.js";
-import { checkAi, type CheckResult, type CheckStep } from "./check.js";
+import { checkAi, type CheckResult, type CheckStep, type Seen } from "./check.js";
 
 export type AiErrorCode = "invalid" | "name_taken" | BadCommand | "not_found" | "secret" | "not_there" | "busy" | "stale" | "stopped" | "not_checked" | "locked";
 
@@ -28,7 +28,10 @@ export class AiError extends Error {
   }
 }
 
-type Checked = Omit<CheckResult, "mode"> & { at: string; files: FileStamp[]; /** The user knows that it reads files without asking. */ accepted?: true };
+type Checked = Omit<CheckResult, "mode"> & { at: string; files: FileStamp[]; /** The user knows what `needsYes` is about. */ accepted?: true };
+
+/** It reads files without asking, or was not seen to ask for web pages because it says that it cannot open any. */
+const needsYes = (c: Checked): boolean => c.result === "reads" || c.noFetch === true;
 
 interface Entry {
   id: string;
@@ -102,21 +105,23 @@ const sameContent = (a: FileStamp[], b: FileStamp[] = []): boolean => a.length =
 /** Stands in the audit for an answer: what was started, and what came out. */
 const markOf = ({ id, command, args, mode, check }: Entry): string => createHash("sha256").update(JSON.stringify([id, command, args, mode ?? null, check ?? null])).digest("hex");
 
-/** What the audit says of added AIs: every id there ever was, and the mark of the last word on each. */
-function marksIn(audit: Buffer): Map<string, string | undefined> {
+/** What the audit says of added AIs: every id there ever was with the mark of the last word on it, and those that have a tool for web pages (`ai.web`). */
+function marksIn(audit: Buffer): { marks: Map<string, string | undefined>; web: Set<string> } {
   const marks = new Map<string, string | undefined>();
+  const web = new Set<string>();
   for (let i = audit.indexOf('"kind":"ai.'); i >= 0; i = audit.indexOf('"kind":"ai.', i + 1)) {
     const end = audit.indexOf(10, i);
     try {
       const e = JSON.parse(audit.toString("utf8", audit.lastIndexOf(10, i) + 1, end < 0 ? audit.length : end)) as AuditEvent;
       const { id, mark } = (e.detail ?? {}) as { id?: unknown; mark?: unknown };
       // The kind of the event itself: a call may have one in its arguments.
-      if (/^ai\./.test(e.kind) && typeof id === "string") marks.set(id, typeof mark === "string" ? mark : undefined);
+      if (e.kind === "ai.web" && typeof id === "string") web.add(id); // no word on its answer
+      else if (/^ai\./.test(e.kind) && typeof id === "string") marks.set(id, typeof mark === "string" ? mark : undefined);
     } catch {
       /* a line cut short */
     }
   }
-  return marks;
+  return { marks, web };
 }
 
 /** What the file holds, without what the core did not write that way. */
@@ -134,6 +139,8 @@ export class AddedAis {
   private ais: Entry[] = [];
   /** Removed ones: their chats still say whose they were, and their ids are in saved rules, so nobody else gets them. */
   private gone: Known[] = [];
+  /** Seen to have a tool for web pages, or to act without asking in a chat: never again believed that it has none (T-367.11). */
+  private web = new Set<string>();
   private readonly checks = new Map<string, { stop: AbortController; done: Promise<void> }>();
   private queue: Promise<unknown> = Promise.resolve();
   /** The file is there and cannot be read: nothing is written over it. */
@@ -158,10 +165,10 @@ export class AddedAis {
       this.queue = rename(this.file, `${this.file}.old`).catch(() => {});
       return;
     }
-    if (!this.ais.some((a) => a.check)) return;
+    if (!this.ais.length) return;
     let marks = new Map<string, string | undefined>();
     try {
-      marks = marksIn(readFileSync(o.audit.file));
+      ({ marks, web: this.web } = marksIn(readFileSync(o.audit.file)));
     } catch {
       /* no audit, no marks */
     }
@@ -220,7 +227,7 @@ export class AddedAis {
       // The command is kept as it is and shown in Settings.
       if (secretArgs([{ args }]).length) throw new AiError("secret", "an argument looks like a key: set it as an environment variable, or sign in with the AI's own command");
       if (!(await findProgram(command, this.o.acp?.env))) throw new AiError("not_found", `there is no program \`${command}\` in PATH`);
-      const used = [...marksIn(await readFile(this.o.audit.file).catch(() => Buffer.alloc(0))).keys(), ...Object.keys(this.o.backends), ...this.ais.map((a) => a.id), ...this.gone.map((a) => a.id)];
+      const used = [...marksIn(await readFile(this.o.audit.file).catch(() => Buffer.alloc(0))).marks.keys(), ...Object.keys(this.o.backends), ...this.ais.map((a) => a.id), ...this.gone.map((a) => a.id)];
       const entry: Entry = { id: idFrom(name, new Set(used)), name, command, args: args as string[] };
       await this.log("ai.add", entry.id);
       this.ais.push(entry);
@@ -252,30 +259,38 @@ export class AddedAis {
 
   private async runCheck(a: Entry, signal: AbortSignal, onStep?: (mode: string | undefined, step: CheckStep) => void): Promise<void> {
     const { id, name, command, args } = a;
-    const { files, seen, ...found } = await checkAi({ id, name, command, args }, this.acpOptions(a), { signal, ...(onStep ? { onStep } : {}), ...this.o.times }).catch((e: unknown) => {
+    // The answer in force. What speaks against it counts at once: the check may take minutes more, or never come to its end.
+    const was = { mode: a.mode, result: a.check?.result, noFetch: a.check?.noFetch };
+    let against = false;
+    const onSeen = (at: string | undefined, what: Seen) => {
+      if (!this.ais.includes(a)) return;
+      if (what === "web") this.hasWeb(id);
+      // Also one the user has not agreed to yet: they may do so while the check runs.
+      if (against || (a.check?.result !== "ok" && a.check?.result !== "reads") || !(what === "web" ? was.noFetch : at === was.mode && (what !== "reads" || was.result === "ok"))) return;
+      against = true;
+      this.suspend(a, `${name} ${what === "web" ? "has a tool that opens web pages, though it said it had none" : what === "differs" ? "ran another command than the one it had asked for" : "did something without asking"} when it was checked again: it is not used until a check finds it in order.`);
+    };
+    const { files, mode, ...res } = await checkAi({ id, name, command, args }, this.acpOptions(a), { signal, onSeen, hasWeb: this.web.has(id), ...(onStep ? { onStep } : {}), ...this.o.times }).catch((e: unknown) => {
       if (signal.aborted) throw new AiError("stopped", `the check of ${name} was stopped`);
       throw e;
     });
     return this.serial(async () => {
       if (signal.aborted || !this.ais.includes(a)) throw new AiError("stopped", `the check of ${name} was stopped`);
-      // Seen in the mode it runs in, whatever kept the check from its end.
-      const against = seen.find((s) => s.mode === a.mode && (s.result === "unsafe" || (s.result === "reads" && a.check?.result === "ok")));
-      const open = ["login", "quota", "timeout"].includes(found.why ?? "") && this.o.backends[id] !== undefined;
-      const { mode, ...res } = open && against?.result === "unsafe" ? against : found;
-      if (open && !against && sameContent(files, a.check?.files)) throw new AiError("not_checked", `${name} could not be checked now (${res.why}), so its last answer still counts.${res.detail ? ` ${res.detail}` : ""}`);
+      const cut = ["login", "quota", "timeout"].includes(res.why ?? "");
+      if (cut && this.o.backends[id] && sameContent(files, a.check?.files)) throw new AiError("not_checked", `${name} could not be checked now (${res.why}), so its last answer still counts.${res.detail ? ` ${res.detail}` : ""}`);
       if (mode === undefined) delete a.mode;
       else a.mode = mode;
       a.check = { ...res, at: new Date().toISOString(), files };
-      delete a.again;
-      await this.settle(a, "ai.check", { result: res.result, version: res.version, ...(mode === undefined ? {} : { mode }), ...(res.unsafe ? { unsafe: res.unsafe } : {}), ...(res.why ? { why: res.why } : {}) });
+      if (!cut || !against) delete a.again; // else it says more than that the check was cut short
+      await this.settle(a, "ai.check", { result: res.result, version: res.version, ...(mode === undefined ? {} : { mode }), ...(res.unsafe ? { unsafe: res.unsafe } : {}), ...(res.why ? { why: res.why } : {}), ...(res.noFetch ? { noFetch: true } : {}) });
     });
   }
 
-  /** The user read the warning of the check of `at`: the AI reads files without asking. */
+  /** The user read the warning of the check of `at` (`needsYes`). */
   accept(id: string, at: string): Promise<AddedAi> {
     return this.serial(async () => {
       const a = this.entry(id);
-      if (a.check?.result !== "reads" || a.check.at !== at) throw new AiError("stale", `${a.name} was checked again since: look at the new answer`);
+      if (!a.check || !needsYes(a.check) || a.check.at !== at || (a.check.noFetch && this.web.has(id))) throw new AiError("stale", `${a.name} was checked again since: look at the new answer`);
       if (!a.check.accepted) {
         a.check.accepted = true;
         await this.settle(a, "ai.accept", {});
@@ -337,19 +352,23 @@ export class AddedAis {
       throw e;
     }
     // Removed while it was written.
-    if (this.ais.includes(a) && (a.check?.result === "ok" || (a.check?.result === "reads" && a.check.accepted))) this.use(a);
+    if (this.ais.includes(a) && this.mayUse(a)) this.use(a);
     else this.drop(a.id, `${a.name} was checked again, and may not be used now: look at it in Settings.`);
     this.o.replaced(a.id);
+  }
+
+  private mayUse({ id, check }: Entry): boolean {
+    return check !== undefined && (check.result === "ok" || check.result === "reads") && (!needsYes(check) || check.accepted === true) && !(check.noFetch && this.web.has(id));
   }
 
   /** From here on it can be picked. */
   private use(a: Entry): void {
     const { check } = a;
-    if (!check || (check.result !== "ok" && !(check.result === "reads" && check.accepted))) return;
+    if (!check || !this.mayUse(a)) return;
     const { id, name, command, args, mode } = a;
     const backend: AcpBackend = new AcpBackend(
       { id, name, command, args, ...(mode === undefined ? {} : { mode }) },
-      { ...this.acpOptions(a), checked: { files: check.files, version: check.version }, ...(check.result === "reads" ? { readsUnasked: true } : {}), onOff: (why, breach) => this.off(a, backend, why, breach) },
+      { ...this.acpOptions(a), checked: { files: check.files, version: check.version }, ...(check.result === "reads" ? { readsUnasked: true } : {}), ...(check.noFetch ? { webUnchecked: true } : {}), onOff: (why, breach) => this.off(a, backend, why, breach) },
     );
     this.o.backends[id] = backend;
   }
@@ -371,8 +390,23 @@ export class AddedAis {
   private off(a: Entry, backend: AcpBackend, why: string, breach: boolean): void {
     // Of an older start only what it did counts, not what it was.
     if (!this.ais.includes(a) || (!breach && this.o.backends[a.id] !== backend)) return;
-    // The check under way began before this was known.
-    if (breach) this.checks.get(a.id)?.stop.abort();
+    if (breach) {
+      // The check under way began before this was known.
+      this.checks.get(a.id)?.stop.abort();
+      this.hasWeb(a.id);
+    }
+    this.suspend(a, why);
+  }
+
+  /** Its word that it cannot open web pages counts for nothing from now on. */
+  private hasWeb(id: string): void {
+    if (this.web.has(id)) return;
+    this.web.add(id);
+    void this.serial(() => this.log("ai.web", id)).catch((e: unknown) => console.warn(`[core] added AIs: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  /** Its answer does not count any more, from now on and after a restart. */
+  private suspend(a: Entry, why: string): void {
     this.drop(a.id, why);
     this.o.replaced(a.id);
     delete a.check;

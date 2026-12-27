@@ -32,6 +32,8 @@ export interface Capabilities {
   sharedMcp?: true;
   /** Reads files without asking the core (seen when it was checked, T-367.6): not for chats nobody watches. */
   readsUnasked?: true;
+  /** Says that it has no tool for web pages, so nobody saw it ask before it opens one (T-367.11): not for chats nobody watches. */
+  webUnchecked?: true;
   /** `Backend.history` says why the last answer stopped, and reading it runs nothing of the repo (T-359). */
   historyTellsEnd?: true;
 }

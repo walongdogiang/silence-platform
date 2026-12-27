@@ -12,7 +12,7 @@ import { RpcError } from "../shared/jsonRpc.js";
 import type { Backend, BackendHooks, Capabilities, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded } from "../types.js";
 import { type AcpProcess, badCommand, type FileStamp, findProgram, sameFiles, startProgram } from "./command.js";
-import { canChange, hasReservedName, isReadable, merged, result, row, sinceAllowed, toolCalls, type CallOf } from "./toolMap.js";
+import { canChange, hasReservedName, isReadable, merged, result, row, sinceAllowed, takesAddress, toolCalls, type CallOf } from "./toolMap.js";
 
 export interface AcpAi {
   /** `acp-<name>`, given by the core and never used again for another AI: saved rules carry it. */
@@ -40,6 +40,10 @@ export interface AcpBackendOptions {
   onOff?: (why: string, breach: boolean) => void;
   /** It reads files without asking: not for chats nobody watches. */
   readsUnasked?: true;
+  /** It says that it has no tool for web pages (T-367.11): not for chats nobody watches, and the first page it opens without asking turns it off. */
+  webUnchecked?: true;
+  /** Each time more is known of a call: asked for, begun, ended, also one that failed (for the check). */
+  onCall?: (t: AcpToolCall, calls: ToolCall[]) => void;
 }
 
 /** A mode the AI offers. */
@@ -82,7 +86,7 @@ export class AcpBackend implements Backend {
     readonly ai: AcpAi,
     readonly opts: AcpBackendOptions = {},
   ) {
-    this.info = { id: ai.id, name: ai.name, version: "", capabilities: { ...ACP_CAPABILITIES, ...(opts.readsUnasked ? { readsUnasked: true } : {}) } };
+    this.info = { id: ai.id, name: ai.name, version: "", capabilities: { ...ACP_CAPABILITIES, ...(opts.readsUnasked ? { readsUnasked: true } : {}), ...(opts.webUnchecked ? { webUnchecked: true } : {}) } };
   }
 
   async installed(): Promise<boolean> {
@@ -354,6 +358,7 @@ class AcpChat extends AcpSession {
     const all = merged(this.calls.get(str(t.toolCallId)), t);
     this.calls.set(str(t.toolCallId), all);
     this.seenIn.set(str(t.toolCallId), this.turn);
+    this.backend.opts.onCall?.(all, toolCalls(all, this.of));
     return all;
   }
 
@@ -450,7 +455,8 @@ class AcpChat extends AcpSession {
     this.ran.add(str(t.toolCallId));
     const calls = toolCalls(t, this.of);
     const { name } = this.backend.ai;
-    const v = this.verdictOn(calls, how);
+    // Its word was that it cannot open pages.
+    const v: Unasked = how === "unasked" && this.backend.opts.webUnchecked && takesAddress(t, calls) ? { action: "off" } : this.verdictOn(calls, how);
     if (v.action === "go_on") return;
     // Files stay on this machine, and a command is judged by its own codes. Of a call nobody can read, not even the kind is sure.
     const sendsKey = (c: ToolCall) => (c.name === UNREADABLE || !["shell", "write", "edit", "read", "search"].includes(c.kind)) && secretArgs([c.raw.input, c.args]).length > 0;

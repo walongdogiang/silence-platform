@@ -1140,9 +1140,10 @@ export class SessionManager {
     return backend;
   }
 
-  /** Nobody is there to see what it reads (the user's word, 2026-12-27). */
+  /** Nobody is there to see what it reads (the user's word, 2026-12-27), or that it opens a page after all (2026-12-28). */
   private watchedOnly(s: Session, cli: string): void {
     if (s.unattended && this.ais.can(cli, "readsUnasked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} reads files without asking, so it does not work while nobody is watching`);
+    if (s.unattended && this.ais.can(cli, "webUnchecked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} was not seen to ask before it opens web pages, so it does not work while nobody is watching`);
   }
 
   private async cliModelList(cli: string, backend: Backend): Promise<BackendModel[] | null> {

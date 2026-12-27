@@ -24,6 +24,12 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 /** Codes of a command whose real work is out of sight: Codex wraps a plain `find … & git status` in two shells (seen 2026-12-27). */
 const HIDES = new Set(["INLINE_CODE", "DYNAMIC_EXEC"]);
 
+/** An unreadable fetch that names the page all the same. Not what came back: a search gives addresses too. */
+function saysAddress(call: ToolCall): boolean {
+  const { content: _c, ...asked } = (call.raw.input as { request?: Record<string, unknown> }).request ?? {};
+  return /https?:\/\//i.test(JSON.stringify(asked));
+}
+
 /**
  * `v`: the verdict on the call as in a chat without outside content, or a plain `git status` would count. The AI is turned off only for what
  * surely changed something without a yes. What nobody can tell ends the turn. A command that may only read does neither: `sed -n`, `diff`
@@ -38,10 +44,10 @@ export function judgeUnasked(call: ToolCall, v: Verdict, set: RuleSet, how: Unas
   if (how === "changed") return { action: "stop", why: "it is not what was allowed" };
   if (acts && how === "unasked") {
     if (call.kind === "write" || call.kind === "edit") return { action: "off" };
+    if (call.kind === "fetch" && (call.name !== UNREADABLE || saysAddress(call))) return { action: "off" };
     if (call.name === UNREADABLE) return { action: "stop", why: "without asking, in a way 5ilence cannot read" };
     const mayOnlyRead = new Set([...policy().read_only_shell, ...policy().unasked_unsure]);
     const does = v.codes.filter((c) => !mayOnlyRead.has(c));
-    if (call.kind === "fetch") return { action: "off" };
     if (does.length && !userAllows(call, v, set)) return does.every((c) => HIDES.has(c)) ? { action: "stop", why: "without asking, in a way 5ilence cannot read" } : { action: "off" };
   }
   const rule = matchRules(set, call);

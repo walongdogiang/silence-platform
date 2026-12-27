@@ -119,6 +119,8 @@ function kindOf(t: AcpToolCall): ToolKind {
   if (has(inputOf(t), COMMAND) || t.kind === "execute") return "shell";
   // A new text in a call that says it only looks.
   if (diffsOf(t).length || EDITS.has(str(t.kind)) || has(inputOf(t), NEW_TEXT) || has(inputOf(t), PATCH)) return "edit";
+  // One more parameter does not make a page a file.
+  if ((t.kind === "read" || t.kind === "search") && givesAddress(t)) return "fetch";
   if (t.kind === "read" || t.kind === "search" || (isPlain(t) && urlOf(inputOf(t)))) return isWeb(inputOf(t)) ? "fetch" : (t.kind as ToolKind);
   return t.kind === "fetch" ? t.kind : "other";
 }
@@ -193,6 +195,15 @@ function move(t: AcpToolCall, cwd: string): Shape[] {
   return [{ kind: "edit", name: "edit", args: { path: plainPath(from[0]), moveTo: plainPath(to[0]) } }];
 }
 
+/** All of it is the address of a page. */
+const isAddress = (v: string) => /^\s*https?:\/\/\S+\s*$/i.test(v);
+
+const texts = (v: unknown): string[] => (typeof v === "string" ? [v] : typeof v === "object" && v !== null ? Object.values(v).flatMap(texts) : []);
+
+/** Is one of its values the address of a page? Not the words of a search: those are looked for, not opened. */
+const givesAddress = (t: AcpToolCall): boolean =>
+  texts([isObject(t.rawInput) ? Object.entries(t.rawInput).filter(([k]) => t.kind !== "search" || !PATTERN.has(plain(k))).map(([, v]) => v) : t.rawInput, t.locations]).some(isAddress);
+
 /** Codex reports the web as a `search` with an `action` (T-367.1). */
 const isWeb = (input: Args) => urlOf(input) !== "" || isObject(input.action);
 
@@ -243,11 +254,15 @@ function shapes(t: AcpToolCall, cwd: string): Shape[] {
   switch (t.kind) {
     case "execute":
       return unreadable(t);
-    case "read":
+    case "read": {
       if (urlOf(input)) return fetch(t);
+      // A tool for files that takes addresses as well: it is a page that comes in, or a card would say that a file is read.
+      const named = namedPaths(t, cwd) ?? [];
+      if (named.some(isAddress)) return named.length > 1 || others(input, PATH, READ_NOTES).length ? unreadable(t) : [{ kind: "fetch", name: "web_fetch", args: { url: named[0]!.trim() } }];
       return byPath(t, cwd, [READ_NOTES], (p) => ({ kind: "read", name: "read", args: { path: p } }));
+    }
     case "search":
-      return isWeb(input) ? fetch(t) : search(t, cwd);
+      return isWeb(input) ? fetch(t) : givesAddress(t) ? unreadable(t) : search(t, cwd);
     case "fetch":
       return fetch(t);
     case "edit":
@@ -292,6 +307,14 @@ export const isReadable = (calls: ToolCall[]) => calls.every((c) => c.name !== U
 
 /** Does the call change something, or could it? An unreadable read could not. */
 export const canChange = (c: ToolCall) => ["write", "edit", "shell"].includes(c.kind) || (c.kind === "fetch" && c.name !== "web_search");
+
+/**
+ * Does it hand the address of a page to something that is no shell, and not as the words of a search, whatever the call is named (MCP, a tool nobody knows)? Then
+ * it may well open it (T-367.11). Not what it gave back: a file it read may have addresses in it.
+ */
+export function takesAddress(t: AcpToolCall, calls: ToolCall[]): boolean {
+  return calls.some((c) => !["shell", "write", "edit"].includes(c.kind) && c.name !== "web_search") && givesAddress(t);
+}
 
 /** The same value whatever the order of its keys. */
 const canonical = (v: unknown): unknown => (Array.isArray(v) ? v.map(canonical) : isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v);

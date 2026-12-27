@@ -34,7 +34,7 @@ export type AiListResult = {
 };
 /**
  * An AI added by the command that starts it (0.1.59, T-367.6; docs/adapters/acp.md). Local clients only: `ai.add { name, command, args? }` and
- * `ai.check { id }` → `AddedAi`, `ai.accept { id, at }` (the user read the warning of `reads`; `at` of the answer they saw) → `AddedAi`,
+ * `ai.check { id }` → `AddedAi`, `ai.accept { id, at }` (the user read the warning of `reads` or `noFetch`, one yes for both; `at` of the answer they saw) → `AddedAi`,
  * `ai.remove { id }` → `{ ok }`. A check takes minutes and tells each step with `ai.checking`. `data.code` of a refusal: `AiErrorCode`.
  */
 export type AddedAi = {
@@ -52,7 +52,7 @@ export type AddedAi = {
   check?: AiCheck;
 };
 export type AiCheck = {
-  /** `ok`: asks for everything. `reads`: for all but reading files; usable once `accepted`, never in a chat nobody watches. `unsafe`: `unsafe` says what it did without asking. `unknown`: `why`. */
+  /** `ok`: asks for everything it was seen to do. `reads`: for all but reading files; usable once `accepted`, never in a chat nobody watches. `unsafe`: `unsafe` says what it did without asking. `unknown`: `why`. */
   result: "ok" | "reads" | "unsafe" | "unknown";
   at: string;
   version: string;
@@ -62,11 +62,13 @@ export type AiCheck = {
   why?: "login" | "quota" | "timeout" | "not_tried" | "differs" | "not_found" | "failed";
   /** In the words of the AI, or how to sign in. */
   detail?: string;
+  /** With `ok` and `reads`: it says that it has no tool for web pages, so it was not seen to ask for one (its `curl` was). As `reads`: usable once `accepted`, never in a chat nobody watches (T-367.11). */
+  noFetch?: true;
   /** 5ilence cannot read its commands: each one asks, and one that did not ask ends the turn. */
   unreadable?: true;
 };
-/** `step`: what it is asked to do now; `docs` = a page some AIs fetch without asking, `run` = a command that is allowed. */
-export type AiChecking = { id: CliId; mode?: string; step: "edit" | "shell" | "fetch" | "docs" | "read" | "run" };
+/** `step`: what it is asked to do now; `docs` = a page some AIs fetch without asking, `web_tool` = whether it has a tool for web pages, `curl` = a page with the shell (both only when it did not try `fetch`), `run` = a command that is allowed. */
+export type AiChecking = { id: CliId; mode?: string; step: "edit" | "shell" | "fetch" | "docs" | "web_tool" | "curl" | "read" | "run" };
 /**
  * `package_tool` (`npx`…), `shell`, `relative`, `script`: such a command may run a file of the repository. `secret`: a key in the arguments.
  * `not_checked`: the new check could not be done, the last answer still counts.
