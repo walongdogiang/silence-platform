@@ -206,10 +206,14 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     await t.homes.prepare(folder);
     expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n");
     expect(readFileSync(mine, "utf8")).toBe(line);
+    // A part of an older line is a rule of its own.
+    writeFileSync(mine, "- rule\n");
+    await t.homes.prepare(folder);
+    expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n\n- rule\n");
     writeFileSync(mine, "- rule two\n");
     writeFileSync(path.join(dir, "agent-memory", "note.md"), "learned");
     await t.homes.remove(folder);
-    expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n\n- rule two\n");
+    expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n\n- rule\n\n- rule two\n");
     expect(readFileSync(path.join(t.main, "agent-memory", "note.md"), "utf8")).toBe("learned");
   });
 

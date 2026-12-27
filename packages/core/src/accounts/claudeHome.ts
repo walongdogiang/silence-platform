@@ -3,7 +3,7 @@
 // (`~/.claude`), so a chat goes on under any account. Removing such a folder must never reach what the links lead to.
 // Not in the core's data: Claude writes its memory through this path, and the core's data is closed to every AI (`POLICY_TAMPER`).
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { LoginNeeded } from "../backends/types.js";
@@ -84,8 +84,10 @@ export class ClaudeHomes {
     if (!added) return;
     const file = path.join(this.main, "CLAUDE.md");
     const now = (await readFile(file, "utf8").catch(missing)) ?? "";
-    if (now.replaceAll("\r\n", "\n").includes(added)) return;
-    await retry(() => replace(file, `${now.trimEnd()}${now.trim() ? "\n\n" : ""}${added}\n`));
+    // Whole lines: a rule that is only a part of an older one is new.
+    if (`\n${now.replaceAll("\r\n", "\n")}\n`.includes(`\n${added}\n`)) return;
+    // Added in place, not by a rename: the file may be a link into the user's dotfiles.
+    await retry(() => appendFile(file, `${!now.trim() ? "" : now.endsWith("\n") ? "\n" : "\n\n"}${added}\n`));
   }
 
   private async link(dir: string, name: string): Promise<void> {
