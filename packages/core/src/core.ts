@@ -23,6 +23,8 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
+import { McpServers } from "./mcp/servers.js";
+import { McpError, type McpServerInput } from "./mcp/types.js";
 import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
 import type { Effort } from "./backends/types.js";
@@ -77,6 +79,7 @@ export interface Core {
   server: RpcServer;
   sessions: SessionManager;
   accounts: Accounts;
+  mcp: McpServers;
   prs: PrWatch;
   remote: RemoteServer;
   jobs: Jobs;
@@ -750,6 +753,27 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("accounts.add", (p, ctx) => accountCall(ctx, () => accounts.add(text(params(p).cli, "cli"), (ev) => ctx.notify("accounts.login", ev))));
   server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"))));
 
+  // Shared MCP servers (T-379.1): local clients only; nothing here returns a secret.
+  const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
+  const mcpCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T>): Promise<T> => {
+    if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof McpError) throw new RpcFailure(ErrorCodes.InvalidRequest, e.message, { code: e.code, ...(e.detail ? { detail: e.detail } : {}) });
+      if (e instanceof RpcFailure) throw e;
+      // Its text could hold what was typed.
+      throw new RpcFailure(ErrorCodes.Internal, "the MCP servers could not be read or saved");
+    }
+  };
+  server.register("mcp.list", (_p, ctx) => mcpCall(ctx, () => mcp.list()));
+  server.register("mcp.save", (p, ctx) => mcpCall(ctx, async () => mcp.save(mcpInput(params(p)))));
+  server.register("mcp.remove", (p, ctx) => mcpCall(ctx, async () => (await mcp.remove(text(params(p).id, "id")), { ok: true })));
+  server.register("mcp.set_enabled", (p, ctx) => mcpCall(ctx, async () => mcp.setEnabled(text(params(p).id, "id"), params(p).enabled === true)));
+  server.register("mcp.check", (p, ctx) => mcpCall(ctx, async () => mcp.check(text(params(p).id, "id"))));
+  server.register("mcp.approve", (p, ctx) => mcpCall(ctx, async () => mcp.approve(text(params(p).id, "id"), Number(params(p).revision), text(params(p).hash, "hash"))));
+  server.register("mcp.reset", (_p, ctx) => mcpCall(ctx, () => mcp.reset()));
+
   // Remote clients over WebSocket (roadmap 4.1, T-014): loopback + token, `REMOTE_ALLOW` only.
   const remote: RemoteServer = new RemoteServer({
     dataDir,
@@ -887,7 +911,24 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       })
       .catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
   }
-  return { server, sessions, accounts, prs, remote, jobs, push };
+  return { server, sessions, accounts, mcp, prs, remote, jobs, push };
+}
+
+/** `mcp.save`'s parameters. A refusal names the field, never what is in it. */
+function mcpInput(p: Record<string, unknown>): McpServerInput {
+  const wrong = (field: string): never => {
+    throw new RpcFailure(ErrorCodes.InvalidParams, `${field} is missing or of the wrong kind`);
+  };
+  const str = (v: unknown, field: string): string => (typeof v === "string" ? v : wrong(field));
+  if (!Array.isArray(p.vars)) return wrong("vars");
+  const vars = p.vars.map((v) => {
+    const o = params(v);
+    return { name: str(o.name, "vars.name"), secret: o.secret !== false, ...(o.value === undefined ? {} : { value: str(o.value, "vars.value") }) };
+  });
+  const base = { name: str(p.name, "name"), vars, ...(p.id === undefined ? {} : { id: str(p.id, "id") }) };
+  if (p.type === "stdio") return { ...base, type: "stdio", command: str(p.command, "command"), args: Array.isArray(p.args) ? p.args.map((a) => str(a, "args")) : wrong("args") };
+  if (p.type === "http") return { ...base, type: "http", ...(p.url === undefined ? {} : { url: str(p.url, "url") }) };
+  return wrong("type");
 }
 
 function params(p: unknown): Record<string, unknown> {

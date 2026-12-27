@@ -1,0 +1,60 @@
+---
+description: Máy chủ MCP dùng chung (T-379) — kho niêm cả danh sách, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, giới hạn.
+type: spec
+code:
+  - packages/core/src/mcp/servers.ts
+  - packages/core/src/mcp/store.ts
+  - packages/core/src/mcp/client.ts
+  - packages/core/src/mcp/validate.ts
+  - packages/core/src/mcp/mask.ts
+  - packages/core/src/mcp/tools.ts
+---
+# Máy chủ MCP dùng chung
+
+TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có** (T-379.1): kho, client, RPC. **Chưa có:** đưa cho AI (T-379.2, T-379.3), màn Settings (T-379.4).
+
+## Kho
+
+- Một file `<coreDataDir>/mcp/servers.bin`, niêm **cả danh sách** bằng `Vault` ([accounts.md](../security/accounts.md)) kèm nhãn loại dữ liệu. Sửa file, tráo file niêm của việc khác, khoá khác → `locked`: không nối, không ghi đè. `mcp.reset` (user bấm) đổi tên file cũ thành `….old` rồi bắt đầu lại.
+- Lõi đọc một lần. Ghi: file tạm, đẩy xuống đĩa, đọc lại, rồi đổi tên; mỗi lúc một thay đổi.
+- Không có khoá của Studio → `no_key`; khoá tới sau thì dùng được ngay.
+
+## Khai một máy chủ
+
+| Loại | Luật |
+| --- | --- |
+| Địa chỉ | `https`, trừ máy này (`localhost`, `127.0.0.1`, `[::1]`); không có `user:pass@`. Khoá để ở header |
+| Lệnh | Chương trình tìm trong `PATH`, không qua shell (`cmd`, `bash`… bị từ chối). `npx`, `uvx` phải có phiên bản chính xác; trình quản lý gói khác (`npm`, `pnpm`, `bunx`, `uv tool`…) bị từ chối; `docker` phải có image theo digest (`@sha256:`). Tham số giống khoá bị từ chối vì chương trình khác đọc được dòng lệnh |
+| Tên | 1–32 chữ, số, `-`, `_`; không có `__`, không đầu hay cuối bằng `_`; không bắt đầu bằng `silence`, `claude_ai`: tên nằm trong luật quyền `mcp__<tên>__<công cụ>` |
+
+- Biến và header mặc định là bí mật (`secret`). `mcp.list` không trả giá trị bí mật, và chỉ trả `origin` của địa chỉ vì đường dẫn cũng có thể là khoá.
+- Lưu mà bỏ trống giá trị = giữ khoá cũ, nhưng chỉ khi lệnh / địa chỉ không đổi; đổi thì `secrets_needed`. Nếu không, khoá cũ sẽ được gửi tới chỗ mới.
+
+## Duyệt
+
+1. `mcp.save`: chỉ lưu, không chạy gì.
+2. `mcp.check` (user bấm): chạy chương trình hoặc nối, trả danh sách công cụ và mã băm. Đây là chạy chương trình **ngoài `decide`**, nên Studio phải cho xem đúng lệnh trước.
+3. `mcp.approve { id, revision, hash }`: chỉ nhận đúng cái `check` vừa cho xem.
+
+- Đổi lệnh, địa chỉ, tên, tên biến, giá trị không bí mật → mất duyệt. Chỉ đổi khoá thì không, nếu tên biến cho biết đó là khoá (`NODE_OPTIONS` đánh dấu bí mật vẫn mất duyệt). Duyệt danh sách công cụ mới → số bản tăng, lời gọi đã cho phép trước đó không chạy.
+- Mỗi lần nối, và khi máy chủ báo công cụ đã đổi (`list_changed`, xem lại trên cùng kết nối), lõi so lại mã băm (tên, mô tả, schema của mọi công cụ): khác → tắt máy chủ (`changed`), user xem lại. Mô tả công cụ là chữ của người lạ mà AI đọc như chỉ dẫn.
+- Tên công cụ ngoài `[A-Za-z0-9_-]{1,64}` bị bỏ qua (`skipped`): `*` trong luật quyền nghĩa là cả máy chủ.
+
+## Client (`client.ts`)
+
+- Tự viết, không dùng SDK: mọi byte đi vào được đếm và che ở một chỗ. Chỉ công cụ; máy chủ hỏi gì khác ngoài `ping` thì bị từ chối.
+- **HTTP:** không theo chuyển hướng nào (header mang khoá). **Lệnh:** chạy trong `<coreDataDir>/mcp/run/<id>`, không phải repo (`npx` ưu tiên `node_modules` của repo); chỉ nhận biến hệ thống và biến của nó. Dừng = tắt cả cây tiến trình.
+- Trần 8 MB mỗi câu trả lời; hạn nối 120 s, liệt kê 30 s, gọi 300 s. Lời gọi không bao giờ được thử lại: lần đầu có thể đã làm xong.
+- **Che khoá** (`mask.ts`): kết quả, lỗi, mô tả công cụ, cuối stderr; khoá từ 8 ký tự, dạng thường, URL, JSON, base64, hex. Là lưới, không phải tường.
+- `McpError.message` là chữ của lõi, ghi log được; `detail` là chữ của máy chủ (đã che), chỉ cho user hoặc AI, không vào log hay audit.
+
+## RPC
+
+`mcp.list`, `mcp.save`, `mcp.check`, `mcp.approve`, `mcp.set_enabled`, `mcp.remove`, `mcp.reset`; kiểu ở `packages/protocol` → Shared MCP servers. Chỉ client cục bộ, điện thoại bị từ chối ở cả danh sách cho phép lẫn từng lệnh. Studio chưa gọi được: thêm vào `PASS` của `coreRoute.ts` khi làm màn Settings (T-379.4). Audit (`mcp_add`, `mcp_change`, `mcp_approve`, `mcp_changed`…) chỉ có mã máy chủ, loại, số bản; không có tên, vì user có thể dán nhầm khoá vào đó.
+
+## Giới hạn
+
+- Không chống được chương trình độc chạy dưới cùng user Windows: nó mở được kho, và đọc được biến môi trường của máy chủ chạy bằng lệnh.
+- Chép lại bản niêm **cũ** lúc 5ilence đang tắt thì vẫn mở được (máy chủ đã xoá sống lại).
+- Ghim phiên bản không ghim các gói mà gói đó kéo theo.
+- Lõi chết đột ngột: máy chủ chạy bằng lệnh chỉ tự thoát khi thấy stdin đóng.

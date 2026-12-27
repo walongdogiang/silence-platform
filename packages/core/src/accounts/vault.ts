@@ -35,20 +35,23 @@ export class Vault {
     return this.key;
   }
 
-  seal(plain: Buffer): Buffer {
+  /** `label` says what this is and must be given again to open it: a sealed file put in the place of another kind does not open. */
+  seal(plain: Buffer, label?: string): Buffer {
     const iv = randomBytes(IV);
     const c = createCipheriv("aes-256-gcm", this.need(), iv);
+    if (label !== undefined) c.setAAD(Buffer.from(label));
     const body = Buffer.concat([c.update(plain), c.final()]);
     return Buffer.concat([MAGIC, iv, c.getAuthTag(), body]);
   }
 
-  open(sealed: Buffer): Buffer {
+  open(sealed: Buffer, label?: string): Buffer {
     const key = this.need();
     if (sealed.length < MAGIC.length + IV + TAG || !sealed.subarray(0, MAGIC.length).equals(MAGIC)) throw new AccountsUnavailable("a saved account is damaged");
     const iv = sealed.subarray(MAGIC.length, MAGIC.length + IV);
     const tag = sealed.subarray(MAGIC.length + IV, MAGIC.length + IV + TAG);
     const d = createDecipheriv("aes-256-gcm", key, iv);
     d.setAuthTag(tag);
+    if (label !== undefined) d.setAAD(Buffer.from(label));
     try {
       return Buffer.concat([d.update(sealed.subarray(MAGIC.length + IV + TAG)), d.final()]);
     } catch {

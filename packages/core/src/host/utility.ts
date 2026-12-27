@@ -49,7 +49,7 @@ const tailscale = fakeAi ? (fakeNet ? new FakeTailscale(fakeNet) : undefined) : 
 // Key of the saved accounts (T-227): Studio main posts it before `connect`; never in the environment,
 // which the CLIs inherit.
 const vault = new Vault();
-const { server, sessions, jobs } = createCoreWithSessions({
+const { server, sessions, jobs, mcp } = createCoreWithSessions({
   vault,
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
@@ -71,7 +71,7 @@ parentPort.on("message", (e) => {
     // Through Studio: what this process writes to its own output does not reach Studio's log on Windows (T-335).
     const report = (done: boolean) => parentPort.postMessage({ type: "stopping", done, ms: times.ms(), parts: times.text() });
     const late = setTimeout(() => report(false), STOP_LATE_MS);
-    void Promise.all([sessions.shutdown(times), times.watch("away jobs", jobs.shutdown())])
+    void Promise.all([sessions.shutdown(times), times.watch("away jobs", jobs.shutdown()), times.watch("MCP servers", mcp.shutdown())])
       .catch((err: unknown) => console.error("[core] shutdown:", err instanceof Error ? err.message : String(err)))
       .finally(() => {
         clearTimeout(late);
