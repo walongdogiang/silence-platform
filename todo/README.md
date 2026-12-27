@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-375
+Mã tiếp theo: T-377
 
 ## Now
 
@@ -60,6 +60,7 @@ Mã tiếp theo: T-375
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
 - T-374 [kit] Test màn hình trên CI đỏ chập chờn: còn ca `main` a5c2ff48, nhóm phone, lượt CI 52113005510 lần 1, chưa đọc được log nên chưa biết test nào. Ca kẹt ở `fixtures.ts:128` đã sửa 2026-12-27 (`Ctrl+O` bấm trước khi giao diện vẽ xong nên mất). Tìm nguyên nhân, không nới hạn chờ. User chọn 2026-12-27 · model: opus
+- T-375 [kit] `scripts/pr-merge.mjs` đọc check `ci-ok` đầu tiên (`find`, dòng 64, 94, 145) thay vì mới nhất: một commit có hai lượt CI (đóng rồi mở lại PR) thì lượt cũ đỏ chặn merge dù lượt mới xanh. Gặp thật ở PR #595, 2026-12-27; `otherChecks` đã xét lần mới nhất, dùng lại cách đó · model: sonnet
 - T-371 [kit] `scripts/pr-review.mjs` báo sai nguyên nhân khi AI soát hỏng: in cảnh báo "workspace has not been trusted" từ stderr, che mất lỗi thật trong stdout (2026-12-27: Claude Code hết hạn đăng nhập, PR #585 soát hỏng 2 lần). In lỗi trong stdout trước, và nói rõ khi cần `claude auth login` · model: sonnet
 - T-158 [kit] Skill dự án "chạy/kiểm Studio" (Playwright, `docs/testing-e2e.md`) để skill `run` có sẵn của Claude Code chọn Playwright thay vì tự mở app hay điều khiển máy; thêm hook chặn computer use với Studio chỉ khi Claude vẫn dùng sai chỗ từ lần thứ hai (phát sinh T-154)
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)
