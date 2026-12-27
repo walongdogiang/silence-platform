@@ -128,6 +128,26 @@ describe("rules", () => {
     expect(ruleMatches(r("mcp__dbx"), CALLS.mcp)).toBe(false);
   });
 
+  it("`mcp__server__*` in a rules file covers every tool of that server and of no other (T-376)", async () => {
+    const tools = ["mcp__db__query", "mcp__db__drop_table"];
+    const others = ["mcp__db2__query", "mcp__db_b__query", "mcp__dbx__query", "mcp__my_db__query", "Bash"];
+    for (const b of ["deny", "ask", "allow"] as const) {
+      const home = tmp("perm-mcp-home-");
+      await addRule(path.join(home, "permissions.yaml"), b, "mcp__db__*");
+      const set = await loadRules(home, "p", tmp("perm-mcp-ws-"), tmp("perm-mcp-claude-"));
+      expect(set.errors).toEqual([]);
+      for (const t of tools) expect(matchRules(set, call(t, {}))?.behavior, `${b} ${t}`).toBe(b);
+      for (const t of others) expect(matchRules(set, call(t, { command: "ls" })), `${b} ${t}`).toBeNull();
+    }
+  });
+
+  it("no other wildcard in a tool name is a rule (T-376)", () => {
+    for (const text of ["*", "mcp__*", "mcp__*__query", "mcp__db*", "mcp__db__qu*", "mcp__db__**", "mcp____*", "Bash*", "Bash__*", "mcp__db__*(select)"]) {
+      expect(parseRule(text, "deny", "user"), text).toBeNull();
+    }
+    expect(parseRule("mcp__db__*(*)", "deny", "user")).toMatchObject({ tool: "mcp__db__*" });
+  });
+
   it("deny wins over ask and allow", () => {
     const set = { rules: [r("Bash(npm:*)"), r("Bash(npm install:*)", "ask"), r("Bash(npm install lodash)", "deny")], errors: [] };
     expect(matchRules(set, CALLS.install)?.behavior).toBe("deny");

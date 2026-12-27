@@ -208,7 +208,7 @@ describe("MCP and tools nobody knows", () => {
     const c = one(t);
     expect(c).toMatchObject({ kind: "mcp", name: "mcp__github__create_issue", raw: { tool: "acp-foo__mcp__github__create_issue" }, mcp: { server: "github", tool: "create_issue", readOnly: false } });
     expect(codes(c)).toEqual(["MCP_CALL"]);
-    for (const r of ["mcp__github", "mcp__github__create_issue"]) {
+    for (const r of ["mcp__github", "mcp__github__create_issue", "mcp__github__*"]) {
       expect(rule(r, "deny", c)?.behavior, r).toBe("deny");
       expect(rule(r, "ask", c)?.behavior, r).toBe("ask");
       expect(rule(r, "allow", c), r).toBeNull();
