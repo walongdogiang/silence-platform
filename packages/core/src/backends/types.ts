@@ -242,7 +242,8 @@ export type BackendEvent =
   | { type: "ready"; backendSessionId: string; model: string; tools: string[]; backendVersion: string; auth: { source: string; account?: string } }
   | { type: "text.delta"; text: string }
   | { type: "thinking.delta"; text: string }
-  | { type: "message"; role: "assistant" | "user"; content: unknown; messageId: string }
+  /** `notice`: the CLI's own words for an error that has an `error` event too; never streamed (T-381). */
+  | { type: "message"; role: "assistant" | "user"; content: unknown; messageId: string; notice?: true }
   | { type: "tool.start"; callId: string; name: string; args: Record<string, unknown> }
   | { type: "tool.end"; callId: string; ok: boolean; output: string; files?: string[]; untrusted: boolean }
   | { type: "usage"; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number; usdKind: "exact" | "estimate" | "none"; model: string }

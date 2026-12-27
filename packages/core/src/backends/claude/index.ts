@@ -344,7 +344,7 @@ class ClaudeSession implements SessionHandle {
         this.answered();
         if (any.parent_tool_use_id == null) {
           this.release();
-          const said = { type: "message", role: "assistant", content: msg?.content ?? [], messageId: String(msg?.id ?? any.uuid ?? "") } as const;
+          const said = { type: "message", role: "assistant", content: msg?.content ?? [], messageId: String(msg?.id ?? any.uuid ?? ""), ...(err && OWN_ERROR.has(err) ? { notice: true as const } : {}) } as const;
           if (err && !OWN_ERROR.has(err)) this.held = said;
           else this.emit(said);
           this.lastError = err;

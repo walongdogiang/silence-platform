@@ -334,6 +334,18 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
     expect(await t.chat(id)).toEqual([]);
   });
 
+  it("fork: the copy is there too when its AI cannot start", async () => {
+    const t = run();
+    const id = await t.three();
+    t.hold(() => Promise.reject(new Error("no such program")));
+    const r = await t.client.call<{ session_id: string; ai_lost?: string }>("session.fork", { session_id: id, keep_user_turns: 2, text: "three" });
+    expect(r.ai_lost).toBe("no such program");
+    expect(await t.users(r.session_id)).toEqual(["one", "two"]);
+    t.hold(undefined);
+    await t.client.call("session.prompt", { session_id: r.session_id, text: "on" });
+    expect(t.sent.at(-1)!.text).toContain("two");
+  });
+
   it("the file has the cut and what says so in one step", async () => {
     const t = run();
     const id = await t.three();

@@ -34,7 +34,9 @@ describe("withMissing (T-359)", () => {
   it("gives the same lines back when nothing is missing, a secret is masked or it is about another message", () => {
     const all = [user, token("Looking.\n\nNow  the fix.")];
     expect(withMissing(all, cut("Looking.", "Now the fix."))).toBe(all);
-    expect(withMissing(all, cut("key [REDACTED]"))).toBe(all);
+    const key = [user, token("The key is sk-123, keep it.")];
+    expect(withMissing(key, cut("The key is [REDACTED], keep it."))).toBe(key);
+    expect(withMissing(all, cut("Looking.", "Done: [REDACTED] is set."))).toEqual([user, token("Looking.\n\nNow  the fix.\n\nDone: [REDACTED] is set.")]);
     const other: ChatLine[] = [{ kind: "user", text: "else" }];
     expect(withMissing(other, cut("Hi."))).toBe(other);
     expect(withMissing([], cut("Hi."))).toEqual([]);

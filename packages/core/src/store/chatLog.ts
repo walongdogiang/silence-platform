@@ -34,7 +34,7 @@ export type ChatBody =
    */
   | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string }
   /** `ref` = the CLI's own id of that message. */
-  | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
+  | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean; /** The CLI's words for an error Studio shows as a card (T-381). */ notice?: true }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. `paths`: the files of an edit whose summary does not hold them all (T-353). */
   | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; paths?: string[]; backfilled?: boolean }
   /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1). */

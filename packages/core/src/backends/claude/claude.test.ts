@@ -484,7 +484,9 @@ describe("ClaudeBackend events", () => {
       expect(events.filter((e) => e.type === "error")).toMatchObject([{ code }]);
       expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
     }
-    expect((await failing("rate_limit", false)).events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    const recovered = (await failing("rate_limit", false)).events;
+    expect(recovered.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+    expect(recovered.filter((e) => e.type === "message")).toMatchObject([{ notice: true }]);
     // No money left there: the quota card, and not a finished turn either (T-307).
     const billing = (await failing("billing_error", true)).events;
     expect(billing.filter((e) => e.type === "error")).toMatchObject([{ code: "quota_exhausted" }]);

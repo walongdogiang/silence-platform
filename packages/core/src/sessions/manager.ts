@@ -982,8 +982,8 @@ export class SessionManager {
       // A chat of an earlier run stays open when its AI is missing or signed out (T-253): its next message
       // shows the card for it, or goes to another AI.
       // The same for a conversation agy cannot go on with (T-326): the next message starts another one, with the whole chat.
-      // And for one that does not answer (T-381), also in a new chat or a copy: that starts anew, with the turns copied.
-      if (!(e instanceof AiSilent) && (!reopen || !(this.startError(s, backendId, e) || e instanceof CannotResume))) {
+      // And for one that does not answer (T-381), also in a new chat. A copy is there whatever its AI does: it starts anew, with the turns copied.
+      if (!(e instanceof AiSilent) && !own.fork && (!reopen || !(this.startError(s, backendId, e) || e instanceof CannotResume))) {
         this.sessions.delete(id);
         if (own.id) {
           // Nothing was said in it, and the phone tries again: no empty chat for each try (T-327.5).
@@ -4810,7 +4810,7 @@ export class SessionManager {
     } else if (ev.type === "message" && ev.role === "assistant") {
       const text = assistantText(ev.content);
       if (text) s.lastAnswer = text;
-      if (text) this.chat(s, { type: "assistant", turn, cli: s.backend, text, ...(ev.messageId ? { ref: ev.messageId } : {}) });
+      if (text) this.chat(s, { type: "assistant", turn, cli: s.backend, text, ...(ev.messageId ? { ref: ev.messageId } : {}), ...(ev.notice ? { notice: true as const } : {}) });
     }
   }
 

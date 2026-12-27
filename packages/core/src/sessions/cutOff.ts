@@ -104,7 +104,7 @@ export class CutOffs {
       const records = await this.o.chats.read(id).catch(() => []); // it hides no other
       const user = lastAsked(records);
       if (!user) continue;
-      const answers = records.flatMap((r) => (r.type === "assistant" && r.turn === user.turn ? [r.text] : []));
+      const answers = records.flatMap((r) => (r.type === "assistant" && r.turn === user.turn && !r.notice ? [r.text] : []));
       // Once the chat was opened again its file holds `more` too.
       out.push({ session_id: id, at: st.ended.at, cli: st.cli ?? OLD_RECORD_CLI, text: user.text, answers: [...answers, ...(st.open ? more : [])], turn });
     }

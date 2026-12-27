@@ -145,6 +145,9 @@ describe("syncLines (T-381)", () => {
     ] as ChatLine[][]) {
       const after = syncLines(before, recs, LATER);
       expect(said(after)).toBe("Let me look. It is the port. Change it.");
+      // Stopped by the user later on; and with what Claude itself said of the limit, which the card says already.
+      const [u, a, b] = recs as [ChatRecordLite, ChatRecordLite, ChatRecordLite];
+      expect(syncLines(before, [u, a, { type: "assistant", ts: ts(2), text: "API Error: 429", notice: true }, b, { type: "turn_end", ts: ts(6), stop: "interrupted" }], LATER)).toEqual(after);
       expect(syncLines(after, recs, LATER)).toBe(after);
     }
   });

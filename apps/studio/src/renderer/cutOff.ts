@@ -18,6 +18,17 @@ function beforeCut(text: string, answer: string): string | null {
 /** Lines that close a turn on the screen: what is filled in goes before them. */
 const END: ReadonlySet<ChatLine["kind"]> = new Set(["error", "worked"]);
 
+/** Is `answer` in `said`? Where the core masked a secret, the screen has it in full. */
+function has(said: string, answer: string): boolean {
+  let at = 0;
+  for (const part of answer.split("[REDACTED]").map(bare)) {
+    const i = said.indexOf(part, at);
+    if (i < 0) return false;
+    at = i + part.length;
+  }
+  return at > 0;
+}
+
 /**
  * `lines` with what the AI said in the turn that was cut off and Studio had not saved. Steps the user saw stay as they are.
  * Calling it again changes nothing; the same array comes back when nothing is missing.
@@ -29,11 +40,9 @@ export function withMissing(lines: ChatLine[], cut: Pick<CutOffChat, "text" | "a
   if (asked?.kind !== "user" || bare(asked.text) !== bare(cut.text)) return lines;
   const next = [...lines];
   let changed = false;
-  const some = next.slice(at + 1).some((l) => l.kind === "token");
   for (const answer of cut.answers) {
     const said = bare(next.slice(at + 1).map((l) => (l.kind === "token" ? l.text : "")).join(""));
-    // A masked secret is shown in full above it, when anything is.
-    if (!bare(answer) || said.includes(bare(answer)) || (some && answer.includes("[REDACTED]"))) continue;
+    if (!bare(answer) || has(said, answer)) continue;
     changed = true;
     let end = next.length;
     while (end > at + 1 && END.has(next[end - 1]!.kind)) end--;

@@ -152,6 +152,8 @@ function match(blocks: Block[], turns: Turn[], n: number): { blocks: number; tur
   return best;
 }
 
+/** The turn went no further than the error. */
+const FAILED: ReadonlySet<string> = new Set(["error", "quota", "lost"]);
 const CLOSED: ReadonlySet<ChatLine["kind"]> = new Set(["worked", "error"]);
 
 /**
@@ -195,10 +197,10 @@ export function syncLines(shown: ChatLine[], records: ChatRecordLite[], asked: n
   const turn = known.took ? turns[known.turns - 1] : undefined;
   const goesOn = running && known.turns === turns.length;
   // Also below an error that was saved when the AI had not got past it yet.
-  const wentOn = last?.lines.some((l) => l.kind === "error") && turn?.records.some((r) => r.type === "turn_end" && r.stop === "completed");
+  const wentOn = last?.lines.some((l) => l.kind === "error") && turn?.records.some((r) => r.type === "turn_end" && !FAILED.has(r.stop ?? ""));
   if (!goesOn && last?.lines[0]?.kind === "user" && turn && (wentOn || !last.lines.some((l) => CLOSED.has(l.kind)))) {
     const text = last.lines[0].text;
-    const answers = turn.records.flatMap((r) => (r.type === "assistant" && r.text ? [r.text] : []));
+    const answers = turn.records.flatMap((r) => (r.type === "assistant" && r.text && !r.notice ? [r.text] : []));
     let lines = withMissing(last.lines, { text, answers });
     const end = turn.records.find((r) => r.type === "turn_end");
     const worked = end && end.stop !== "lost" ? linesOfRecords(turn.records).find((l) => l.kind === "worked") : undefined;
