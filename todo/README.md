@@ -16,12 +16,11 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-377
+Mã tiếp theo: T-378
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-
 
 ## Next
 

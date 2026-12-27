@@ -118,6 +118,11 @@ export interface ToolCall {
   /** The backend's original call, for audit and `modify`. */
   raw: { tool: string; input: Record<string, unknown> };
   mcp?: { server: string; tool: string; readOnly: boolean };
+  /**
+   * `mcp__server__tool` names that ask / deny `mcp__…` rules match instead of `raw.tool`, for a CLI that calls an MCP tool under
+   * a name of its own (agy, T-377). Several when the name does not say where the server ends. Allow rules never read it.
+   */
+  ruleNames?: string[];
   /** Set when the call runs inside a subagent. */
   parentCallId?: string;
   /** Not from the model: a check the core runs after a turn (`verify`) or a hook (`hook`). */
