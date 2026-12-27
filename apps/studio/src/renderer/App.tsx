@@ -2022,6 +2022,9 @@ export function App() {
     const target = lines[userLine];
     if (target?.kind !== "user") return;
     if (retry && cannotSend(target.images?.length ?? 0)) return; // it would be cut and not sent again
+    const left = () => sessionIdRef.current !== sessionId;
+    // A new chat still on its way does not take the front now.
+    openSeqRef.current++;
     let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
@@ -2030,6 +2033,7 @@ export function App() {
       if (!choice) return;
       files = choice.code ? choice.files : undefined;
     }
+    if (left()) return; // opened while the preview was read; nothing is cut yet
     // What follows is for the chat on the screen: no other one can be opened until the core is through.
     setCutting(true);
     let r: RewindResult | null = null;
@@ -2041,6 +2045,8 @@ export function App() {
       focusComposer();
     }
     if (!r) return;
+    // The veil keeps the user here; should the chat change by another way, its lines are never written over.
+    if (left()) return linesFor(sessionId, () => lines.slice(0, userLine));
     setLines(lines.slice(0, userLine));
     setCuts(({ [sessionId]: _cut, ...rest }) => rest);
     setPlanFor(sessionId, null);

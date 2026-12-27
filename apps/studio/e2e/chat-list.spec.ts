@@ -453,6 +453,7 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
 });
 
 test("Retry and Rewind: no other chat can be opened while the core cuts, so nothing lands in the wrong one", async ({ studio }) => {
+  test.setTimeout(150_000);
   const { win, app } = studio;
   await say(win, "alpha");
   await newChat(win);
@@ -488,6 +489,44 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(box(win)).toHaveValue("bravo");
   await expect(box(win)).toBeFocused();
   await open(win, "Alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+
+  // Nor by Undo of the notice, which lies above everything else.
+  await say(win, "charlie");
+  await newChat(win);
+  await say(win, "delta");
+  await row(win, "Delta").hover();
+  await row(win, "Delta").getByRole("button", { name: "Archive" }).click();
+  const undo = win.locator(".undo-toast").getByRole("button", { name: /Undo/ });
+  await expect(undo).toBeVisible();
+  await open(win, "Alpha");
+  await win.mouse.move(700, 400);
+  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
+  const at = (await undo.boundingBox())!;
+  await win.getByRole("main").getByText("charlie", { exact: true }).hover();
+  await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
+  await expect(veil).toHaveCount(1);
+  await win.mouse.click(at.x + 10, at.y + 10);
+  await expect(veil).toHaveCount(0);
+  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
+  await expect(win.getByText("Fake reply: delta", { exact: true })).toHaveCount(0);
+
+  // A new chat that was still on its way does not come in between.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "session.create") await new Promise((r) => setTimeout(r, 1500));
+      return rpc(e, method, params);
+    });
+  });
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await newChatButton(win).click();
+  await win.getByRole("main").getByText("charlie", { exact: true }).hover();
+  await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
+  await expect(veil).toHaveCount(1);
+  await expect(veil).toHaveCount(0);
+  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
 });
 

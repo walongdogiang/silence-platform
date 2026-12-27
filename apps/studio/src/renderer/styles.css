@@ -2728,8 +2728,8 @@ button.ctx-row:hover { color: var(--text-primary); }
   padding: 1px 4px;
   outline: none;
 }
-/* The chat is being cut in the core: nothing behind takes a click (T-372.3). */
-.busy-veil { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; outline: none; cursor: progress; }
+/* The chat is being cut in the core: nothing behind takes a click, the notices (1100) neither (T-372.3). */
+.busy-veil { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; outline: none; cursor: progress; }
 .busy-veil > span { padding: 10px 16px; border: 1px solid var(--border-ui); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-primary); font-size: var(--font-size-sm); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); }
 /* Card beside the list (T-372.3): what a row has no room for. Takes no clicks. */
 .chat-card { position: fixed; z-index: 70; width: 300px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border-ui); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); color: var(--text-primary); font-size: var(--font-size-sm); line-height: 18px; pointer-events: none; }
