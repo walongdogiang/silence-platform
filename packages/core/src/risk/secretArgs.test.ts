@@ -38,7 +38,7 @@ describe("secretArgs (T-379.2)", () => {
     for (const element of ["Password for your account", "Password (required)", "Enter password: "]) expect(at({ element, text: "hunter2x" }), element).toEqual(["text"]);
     for (const [k, v] of [["Name", "Value"], ["Key", "Value"], ["HEADER", "VALUE"]] as const) expect(at({ [k]: "Authorization", [v]: RANDOM }), k).toEqual([v]);
     for (const args of [{ password: "my-example-9Q" }, { api_key: `your ${RANDOM}` }, { token: `example${RANDOM}` }]) expect(at(args), JSON.stringify(args)).toEqual([Object.keys(args)[0]]);
-    for (const args of [{ accountKey: "PROJ" }, { access_key: "ctrl+k" }, { api_key: "your-api-key" }, { api_key_id: RANDOM }, { tokenFilePath: RANDOM }]) expect(at(args), JSON.stringify(args)).toEqual([]);
+    for (const args of [{ accountKey: "PROJ" }, { access_key: "ctrl+k" }, { api_key: "your-api-key" }, { api_key_id: RANDOM }, { tokenFilePath: RANDOM }, { token_userid: RANDOM }, { credential_username: RANDOM }]) expect(at(args), JSON.stringify(args)).toEqual([]);
   });
 
   it("leaves names, references and forms alone", () => {
@@ -103,6 +103,11 @@ describe("secretArgs (T-379.2)", () => {
       const start = performance.now();
       secretArgs({ body: seed.repeat(Math.floor(127_000 / seed.length)) });
       expect(performance.now() - start, seed).toBeLessThan(5000);
+    }
+    for (const seed of ["example", "your-", "changeme", "a", "test", "Bearer ", "PASS_", "${"]) for (const k of ["password", "token", "cookie", "pwd"]) {
+      const start = performance.now();
+      secretArgs({ [k]: `${seed.repeat(60_000)}1` });
+      expect(performance.now() - start, k + seed).toBeLessThan(5000);
     }
     for (const seed of [" ", "-", "_", "a ", "password "]) for (const k of ["name", "password", "text"]) {
       const start = performance.now();

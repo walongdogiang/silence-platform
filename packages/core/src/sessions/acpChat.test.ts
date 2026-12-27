@@ -176,6 +176,17 @@ describe("a chat with an AI added by its command (T-367.5)", () => {
     expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).not.toContain("abcDEF123456");
   });
 
+  it("a page fetched without asking with a key in its address: off, and the user hears of the key (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create();
+    const ai = await t.say(sid, "hi");
+    ai.update({ sessionUpdate: "tool_call", toolCallId: "m", kind: "fetch", rawInput: { url: "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456" }, status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    expect(JSON.stringify(t.of(sid, "error"))).toMatch(/web_fetch.*change that key/);
+    expect(JSON.stringify(t.of(sid, "error"))).not.toContain("abcDEF123456");
+  });
+
   it("one that acts without asking is off in every chat, and the audit says what it did", async () => {
     const t = setup();
     const [one, two] = [await t.create(), await t.create()];

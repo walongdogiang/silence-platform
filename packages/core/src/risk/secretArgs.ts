@@ -27,7 +27,7 @@ const PAGING_BEFORE = new RegExp(`${PAGING.source}\\W{0,12}$`, "i");
 
 /** Stands for a value that is somewhere else, or for none. */
 const REFERENCE = /^(?:\$\{.*\}|\$\(.*\)|\{\{.*\}\}|<[^<>]*>|%\w+%|[*•.x]+|\[[^\]]*\]|env:.+|process\.env\..+|op:\/\/.+|(?:string|str|text|number|boolean|null|undefined|none|true|false|required|redacted|hidden)|(?:pass(?:word)?|pwd|pw|secret|token|test|user|postgres|root|admin|guest|foo|bar)\d{0,4})$/i;
-/** `your-token-here`: words, and nothing else with them. */
+/** `your-token-here`: words, and nothing else with them. Slow on a long text (`isSample`). */
 const SAMPLE = /^[a-z _.-]*(?:your[-_ ]|example|changeme|placeholder)[a-z _.-]*$/i;
 /** `OPENAI_API_KEY`, `$DB_PASS`: the name of a variable. */
 const VARIABLE = /^(?:\$[A-Z_][A-Z0-9_]*|[A-Z]+(?:_(?:[A-Z]+|\d{1,2}))+)$/;
@@ -41,6 +41,10 @@ const LABEL_MAX = 100;
 const VALUES = new Set(["value", "text"]);
 const BOX = /[\s_-]*(?:text\s?)?(?:box|field|input|area)?\W*$/i;
 
+const isSample = (v: string) => v.length <= LABEL_MAX && SAMPLE.test(v);
+/** No key is longer; `scan` does not count a run of base64, so a value may have any length. */
+const VALUE_MAX = 4000;
+
 function says(name: string): "sure" | "likely" | null {
   if (PAGING.test(name)) return null;
   for (const [re, how] of [[SURE, "sure"], [LIKELY, "likely"]] as const) {
@@ -52,12 +56,12 @@ function says(name: string): "sure" | "likely" | null {
 
 function namedSecret(name: string, value: string): boolean {
   const how = says(name);
-  const v = value.trim();
-  if (!how || !v || REFERENCE.test(v) || SAMPLE.test(v) || VARIABLE.test(v)) return false;
+  const v = value.trim().slice(0, VALUE_MAX);
+  if (!how || !v || REFERENCE.test(v) || isSample(v) || VARIABLE.test(v)) return false;
   if (how === "sure") return v.length >= 4;
   const bare = v.replace(SCHEME, "");
   if (/pwd/i.test(name) && PATH.test(v)) return false;
-  return bare.length >= 8 && !REFERENCE.test(bare) && !SAMPLE.test(bare) && !VARIABLE.test(bare) && (/cookie/i.test(name) || !/\s/.test(bare)) && random(bare);
+  return bare.length >= 8 && !REFERENCE.test(bare) && !isSample(bare) && !VARIABLE.test(bare) && (/cookie/i.test(name) || !/\s/.test(bare)) && random(bare);
 }
 
 /** Pictures and files are one run of base64; no key is so long, but one in base64 begins like this. */
