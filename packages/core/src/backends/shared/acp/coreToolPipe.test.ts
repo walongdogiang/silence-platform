@@ -3,9 +3,9 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CoreTool } from "../types.js";
+import type { CoreTool } from "../../types.js";
 import { CoreToolPipe, WAIT_TOOL } from "./coreToolPipe.js";
-import { AGY_BRIDGE } from "./index.js";
+import { AGY_BRIDGE } from "../../agy/index.js";
 
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 

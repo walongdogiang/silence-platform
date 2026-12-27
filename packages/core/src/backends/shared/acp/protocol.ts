@@ -1,8 +1,7 @@
-// Agent Client Protocol (ACP) pieces that are not agy's own: the initialize request, tool-call and
-// permission-option shapes, permission outcomes, stop reasons and usage. agy's rules (`strict`, its
-// settings directory, sending refusal reasons back) stay in `index.ts`, its tool names in `toolMap.ts`.
-// Not a general ACP layer and not `@agentclientprotocol/sdk` (T-103.9: wait for a second ACP agent or ACP 1.0).
-import type { StopReason } from "../types.js";
+// Agent Client Protocol (ACP): the initialize request, tool-call and permission-option shapes, permission outcomes, stop reasons,
+// usage, models and commands. The chat over it is `session.ts`; what is one agent's own (its tool names, its settings) stays in its
+// adapter. Not `@agentclientprotocol/sdk` (T-103.9).
+import type { BackendModel, Effort, StopReason } from "../../types.js";
 
 export const ACP_PROTOCOL_VERSION = 1;
 
@@ -66,3 +65,45 @@ export function addUsage(total: Usage | undefined, u: unknown): Usage | undefine
   const b = total ?? { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0 };
   return { inputTokens: b.inputTokens + (x.inputTokens ?? 0), outputTokens: b.outputTokens + (x.outputTokens ?? 0), cacheRead: b.cacheRead + (x.cachedReadTokens ?? 0), cacheWrite: b.cacheWrite + (x.cachedWriteTokens ?? 0) };
 }
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
+/** One `select` entry of `configOptions` (the model, the thinking level, the mode). */
+export type ConfigOption = { id?: unknown; currentValue?: unknown; options?: Array<{ value?: unknown; name?: unknown }> };
+
+/** Config option `id` of a `session/new` / `session/load` answer. */
+export function configOption(res: Record<string, unknown> | undefined, id: string): ConfigOption | undefined {
+  const all = Array.isArray(res?.configOptions) ? (res.configOptions as ConfigOption[]) : [];
+  return all.find((o) => o?.id === id);
+}
+
+/**
+ * Models (T-132): the values of the option `model`, each with the levels of `thought`. The current values are the agent's
+ * defaults on a new session.
+ */
+export function modelsOf(model: ConfigOption | undefined, thought: ConfigOption | undefined, images: boolean): BackendModel[] {
+  const efforts = (thought?.options ?? []).map((o) => o.value).filter((v): v is Effort => EFFORTS.includes(v as Effort));
+  const defEffort = EFFORTS.includes(thought?.currentValue as Effort) ? (thought!.currentValue as Effort) : undefined;
+  return (model?.options ?? [])
+    .filter((o) => typeof o.value === "string" && o.value)
+    .map((o) => ({
+      id: o.value as string,
+      label: str(o.name) || (o.value as string),
+      efforts,
+      ...(defEffort ? { defaultEffort: defEffort } : {}),
+      ...(o.value === model!.currentValue ? { isDefault: true } : {}),
+      ...(images ? {} : { vision: false }),
+    }));
+}
+
+/** Whether the agent takes images, from its `initialize` answer: it says so for all its models at once. */
+export const takesImages = (init: Record<string, unknown> | undefined): boolean =>
+  (init?.agentCapabilities as { promptCapabilities?: { image?: unknown } } | undefined)?.promptCapabilities?.image === true;
+
+/** Names in an `available_commands_update`. */
+export const commandNames = (u: object): string[] => {
+  const all = (u as { availableCommands?: unknown }).availableCommands;
+  return (Array.isArray(all) ? all : []).map((c: { name?: unknown }) => str(c?.name));
+};

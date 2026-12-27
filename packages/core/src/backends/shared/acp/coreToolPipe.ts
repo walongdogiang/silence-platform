@@ -14,8 +14,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { coreToolSchema } from "../shared/coreToolSchema.js";
-import type { CoreTool, CoreToolImage } from "../types.js";
+import { coreToolSchema } from "../coreToolSchema.js";
+import type { CoreTool, CoreToolImage } from "../../types.js";
 
 /** Tool agy calls to keep waiting for a parked call. Runs nothing new, so it is not judged again. */
 export const WAIT_TOOL = "core_wait";

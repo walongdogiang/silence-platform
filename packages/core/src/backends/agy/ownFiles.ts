@@ -4,7 +4,7 @@
 // conversations) stays closed (`risk/classify.ts::inCoreData`). Unsure = no. docs/security/permissions.md → File riêng của agy.
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import type { AcpToolCall } from "./acp.js";
+import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { PATH_KEYS, plainPath, type AgyCoreTools } from "./toolMap.js";
 
 export interface AgyOwn {

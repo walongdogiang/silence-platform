@@ -3,7 +3,7 @@ import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } 
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AcpToolCall } from "./acp.js";
+import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { MCP_CALL } from "./fixtures.testkit.js";
 import { isOwnFile, type AgyOwn } from "./ownFiles.js";
 

@@ -2,7 +2,7 @@
 // MCP stdio server that agy starts for a 5ilence chat (T-152.5). It runs nothing itself: every
 // `tools/list` and `tools/call` goes to the 5ilence core over the local pipe in SILENCE_CORE_PIPE
 // (named pipe / Unix socket, never a network port), with the token in SILENCE_CORE_TOKEN. The core
-// runs a call only when it approved that exact call (packages/core/src/backends/agy/coreToolPipe.ts).
+// runs a call only when it approved that exact call (packages/core/src/backends/shared/acp/coreToolPipe.ts).
 // Plain JS without dependencies: run by Node or by Electron with ELECTRON_RUN_AS_NODE=1.
 import net from "node:net";
 

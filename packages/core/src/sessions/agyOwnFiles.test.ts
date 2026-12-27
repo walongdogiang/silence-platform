@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { AgyBackend, coreServerName, STRICT_CHECK_FILE } from "../backends/agy/index.js";
-import type { AcpToolCall } from "../backends/agy/acp.js";
+import type { AcpToolCall } from "../backends/shared/acp/protocol.js";
 import { MCP_CALL, OPTIONS } from "../backends/agy/fixtures.testkit.js";
 import { FakeServer } from "../backends/shared/fakeServer.testkit.js";
 import { toToolCall } from "../backends/claude/toolMap.js";

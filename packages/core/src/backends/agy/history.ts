@@ -4,11 +4,11 @@
 // message ids and no stop reason. Text is cut into messages as the live stream does (`flushMessage`), so
 // the core matches an answer it already wrote by its text; ids here are only `history:<n>`.
 import type { HistoryItem } from "../types.js";
-import type { AcpToolCall } from "./acp.js";
+import type { AcpToolCall } from "../shared/acp/protocol.js";
+import { DENIED_PROMPT_HEAD } from "../shared/acp/session.js";
 import { shown } from "./toolMap.js";
 
-/** Start of the prompt the adapter sends itself after refused calls: part of the same turn, not a typed prompt. */
-export const DENIED_PROMPT_HEAD = "5ilence refused these calls:";
+export { DENIED_PROMPT_HEAD };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
