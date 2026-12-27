@@ -6,12 +6,18 @@ import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
-import { replace } from "./vault.js";
+import { claudeEnv } from "../backends/claude/env.js";
+import { LoginNeeded } from "../backends/types.js";
+import { findTools } from "../jobs/tools.js";
+import { ClaudeHomes } from "./claudeHome.js";
+import { LoginRefused } from "./login.js";
+import { replace, retry } from "./vault.js";
 
 export interface Identity {
   /** Stable id of the account (not a secret): saves a login back into the right entry. */
   key: string;
   email?: string;
+  folder?: string;
 }
 
 export interface CredentialSlot {
@@ -35,6 +41,14 @@ export interface CredentialSlot {
   loginEnv?(dir: string): Record<string, string>;
   /** Turns the login file a login wrote in `dir` into what the store keeps (runs before `dir` is removed). */
   adopt?(dir: string, data: Buffer): Promise<Buffer>;
+  /** The CLI keeps each login in a folder of its own (Claude): a new one to sign in to. */
+  newFolder?(): Promise<{ dir: string; drop: () => Promise<void> }>;
+  /** Studio let go of this folder: no saved account names it any more. */
+  dropFolder?(folder: string): Promise<void>;
+  /** The account of folder `old` was signed in to again in `next`: its own settings go along. */
+  succeed?(old: string, next: string): Promise<void>;
+  /** At startup: remove the folders that no saved account names. */
+  sweepFolders?(used: ReadonlySet<string>): Promise<void>;
   /**
    * The CLI can also run on the login it shares with the terminal, which Studio never touches (agy):
    * `usesShared` says it does now, `useShared` goes back to it.
@@ -278,16 +292,144 @@ export class AgySlot implements CredentialSlot {
   }
 }
 
-/** Windows refuses to replace a file another process has open: a few short retries. */
-async function retry(fn: () => Promise<void>): Promise<void> {
-  for (let i = 0; ; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (i >= 4 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
-      await new Promise((r) => setTimeout(r, 100 * (i + 1)));
-    }
+/** What the store keeps for Claude: who, and which folder. Not a secret: the login stays with Claude Code. */
+interface ClaudeLogin {
+  key: string;
+  email?: string;
+  folder: string;
+}
+
+interface ClaudeStatus {
+  loggedIn?: boolean;
+  authMethod?: string;
+  email?: string;
+  orgId?: string;
+}
+
+/** `claude auth status` in `env`; `{}` when it gives no answer. */
+const claudeStatus = (env: NodeJS.ProcessEnv): Promise<ClaudeStatus> =>
+  new Promise((resolve) => {
+    const exe = findTools({}).claude;
+    if (!exe) return resolve({});
+    execFile(exe, ["auth", "status"], { env, timeout: 20_000, windowsHide: true }, (_e, out) => {
+      try {
+        resolve(JSON.parse(String(out)) as ClaudeStatus);
+      } catch {
+        resolve({});
+      }
+    });
+  });
+
+const claudeKey = (s: ClaudeStatus): string => `claude:${str(s.orgId) ?? "-"}:${str(s.email)?.toLowerCase() ?? "-"}`;
+
+/**
+ * Claude (T-227.3): Anthropic does not let other programs hold a Claude.ai login, so nothing is swapped. Each added account is a
+ * CLAUDE_CONFIG_DIR in which Claude Code signed in by itself (`claudeHome.ts`); switching only picks the folder. `activeFile` names it,
+ * no file = the terminal's own login.
+ */
+export class ClaudeSlot implements CredentialSlot {
+  readonly cli = "claude";
+  readonly unsupported = null;
+  readonly homeVar = "CLAUDE_CONFIG_DIR";
+  private readonly activeFile: string;
+
+  constructor(
+    coreDir: string,
+    readonly homes: ClaudeHomes,
+    private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly status: (env: NodeJS.ProcessEnv) => Promise<ClaudeStatus> = claudeStatus,
+  ) {
+    this.activeFile = path.join(coreDir, "accounts", "claude-active.json");
+  }
+
+  async newFolder(): Promise<{ dir: string; drop: () => Promise<void> }> {
+    const folder = await this.homes.create();
+    return { dir: this.homes.dir(folder), drop: () => this.homes.remove(folder) };
+  }
+
+  dropFolder(folder: string): Promise<void> {
+    return this.homes.remove(folder);
+  }
+
+  succeed(old: string, next: string): Promise<void> {
+    return this.homes.succeed(old, next);
+  }
+
+  async sweepFolders(used: ReadonlySet<string>): Promise<void> {
+    const now = await this.active();
+    await this.homes.sweep(now ? new Set([...used, now.folder]) : used);
+  }
+
+  async adopt(dir: string): Promise<Buffer> {
+    const [s, main] = await Promise.all([this.status(claudeEnv(this.env, { CLAUDE_CONFIG_DIR: dir })), this.status(claudeEnv(this.env))]);
+    if (!s.loggedIn || !str(s.email)) throw new LoginRefused("failed", "Claude Code does not report a signed-in account");
+    if (s.authMethod !== "claude.ai") throw new LoginRefused("failed", "this is not a Claude subscription sign-in");
+    if (main.loggedIn && claudeKey(main) === claudeKey(s)) throw new LoginRefused("same_account", "this account is the terminal's own");
+    return pack({ key: claudeKey(s), email: s.email!, folder: path.basename(dir) });
+  }
+
+  /** The added account in use, or null on the terminal's login. */
+  private async active(): Promise<ClaudeLogin | null> {
+    const text = await readFile(this.activeFile, "utf8").catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
+    if (text === null) return null;
+    const l = unpackClaude(Buffer.from(text));
+    // Damaged: never a quiet return to the other account.
+    if (!l) throw new LoginNeeded("the chosen Claude account cannot be read", "the chosen Claude account cannot be read: choose one again in Settings → Accounts");
+    return l;
+  }
+
+  /** The folder Claude has to run in, brought up to date; undefined = the terminal's login. */
+  async home(): Promise<string | undefined> {
+    const l = await this.active();
+    return l ? this.homes.prepare(l.folder) : undefined;
+  }
+
+  async usesShared(): Promise<boolean> {
+    return (await stat(this.activeFile).catch(() => null)) === null;
+  }
+
+  private shared: { at: number; who: Promise<{ email?: string; signedOut?: boolean }> } | undefined;
+
+  sharedWho(): Promise<{ email?: string; signedOut?: boolean }> {
+    if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS)
+      this.shared = { at: Date.now(), who: this.status(claudeEnv(this.env)).then((s) => (s.loggedIn && str(s.email) ? { email: s.email! } : s.loggedIn === false ? { signedOut: true } : {}), () => ({})) };
+    return this.shared.who;
+  }
+
+  async useShared(): Promise<void> {
+    await retry(() => rm(this.activeFile, { force: true }));
+  }
+
+  async read(): Promise<Buffer | null> {
+    const l = await this.active().catch(() => null);
+    return l ? pack(l) : null;
+  }
+
+  async write(data: Buffer): Promise<void> {
+    const l = unpackClaude(data);
+    if (!l) throw new Error("the saved Claude account cannot be read");
+    // A folder that cannot be used fails the switch, not the next message.
+    await this.homes.prepare(l.folder);
+    await mkdir(path.dirname(this.activeFile), { recursive: true });
+    await retry(() => replace(this.activeFile, pack(l)));
+  }
+
+  identity(data: Buffer): Identity | null {
+    return unpackClaude(data);
+  }
+}
+
+const pack = (l: ClaudeLogin): Buffer => Buffer.from(JSON.stringify(l));
+
+function unpackClaude(data: Buffer): ClaudeLogin | null {
+  try {
+    const j = JSON.parse(data.toString("utf8")) as Partial<ClaudeLogin>;
+    return str(j.key) && str(j.folder) ? { key: j.key!, folder: j.folder!, ...(str(j.email) ? { email: j.email! } : {}) } : null;
+  } catch {
+    return null;
   }
 }
 
@@ -307,14 +449,14 @@ class Unsupported implements CredentialSlot {
   }
 }
 
-/** The slots the core knows; `agyDir` is the core's own agy folder. Claude waits for a second account to try (T-227.3). */
-export function defaultSlots(agyDir: string, env: NodeJS.ProcessEnv = process.env): Record<string, CredentialSlot> {
+/** The slots the core knows; `coreDir` is the core's data folder, agy runs in `agy/` there. */
+export function defaultSlots(coreDir: string, env: NodeJS.ProcessEnv = process.env): Record<string, CredentialSlot> {
   const win = process.platform === "win32";
   const notWin = "only Windows is supported for now";
   return {
-    claude: new Unsupported("claude", "not supported yet. To change it, run `claude auth login` in a terminal"),
+    claude: win ? new ClaudeSlot(coreDir, new ClaudeHomes(coreDir, env), env) : new Unsupported("claude", notWin),
     codex: win ? new CodexSlot(env) : new Unsupported("codex", notWin),
-    agy: win ? new AgySlot(agyDir, env) : new Unsupported("agy", notWin),
+    agy: win ? new AgySlot(path.join(coreDir, "agy"), env) : new Unsupported("agy", notWin),
   };
 }
 

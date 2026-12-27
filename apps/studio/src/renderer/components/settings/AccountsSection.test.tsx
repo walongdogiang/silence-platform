@@ -84,6 +84,16 @@ describe("AccountsView (T-227.2)", () => {
     expect(useButton(html({ cli: "agy", shared: { active: false }, busy: 1 }), "Same sign-in as Antigravity in the terminal")).toContain("disabled");
   });
 
+  it("Claude: says what is shared, that history goes along, and that removing deletes the sign-in (T-227.3)", () => {
+    const out = html({ cli: "claude", shared: { active: false, email: "t@example.invalid" }, accounts: [{ ...B, active: true }] });
+    expect(useButton(out, "Same sign-in as Claude in the terminal")).not.toContain("disabled");
+    expect(out).toContain("its history is sent with that account");
+    expect(out).toContain("connectors");
+    expect(out).not.toContain("Antigravity");
+    expect(html({ cli: "claude", shared: { active: true, signedOut: true } })).toContain("claude auth login");
+    expect(loginFailedText("same_account", "Claude", translator("en"))).toContain("already uses in the terminal");
+  });
+
   it("agy: names the account the terminal is signed in to", () => {
     expect(html({ cli: "agy", shared: { active: true, email: "t@example.invalid" } })).toContain("Now: t@example.invalid");
     expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("Antigravity is not signed in in the terminal");

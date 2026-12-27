@@ -198,6 +198,8 @@ export interface SessionManagerOptions {
   externalMessages?: (sessionId: string, dir?: string) => Promise<TranscriptMessage[]>;
   /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
   oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
+  /** Folder of the added Claude account in use (T-227.3), for that call; none = the terminal's login. */
+  claudeHome?: () => Promise<string | undefined>;
   /** PRs the chats open (T-101): `gh pr create` output links one; a turn's end re-reads the chat's open PRs. */
   /** Tests: instead of `HALT_MS`. */
   haltMs?: number;
@@ -2599,7 +2601,7 @@ export class SessionManager {
     const ctx: LessonContext = { ...(str(p.user) ? { user: str(p.user)! } : {}), ...(str(p.answer) ? { answer: str(p.answer)! } : {}), ...(workspace ? { workspace } : {}) };
     const targets = await lessonTargets(this.o.home, project);
     const model = str(p.model) ?? "haiku";
-    const run = this.o.oneShot ?? ((system, prompt, o) => claudeOneShot(system, prompt, o));
+    const run = this.o.oneShot ?? this.askClaude;
     const res = await run(LESSON_SYSTEM, lessonPrompt(lesson, ctx, project, targets), { model, cwd: this.o.home });
     let proposal: LessonProposal;
     try {
@@ -2642,13 +2644,19 @@ export class SessionManager {
     return { worktree: publicWorktree(s.worktree), ...ch };
   }
 
+  /** A one-shot Claude call on the account in use. */
+  private readonly askClaude = async (system: string, prompt: string, o: { model?: string; cwd: string }): Promise<OneShotResult> => {
+    const home = await this.o.claudeHome?.();
+    return claudeOneShot(system, prompt, { ...o, ...(home ? { env: { ...process.env, CLAUDE_CONFIG_DIR: home } } : {}) });
+  };
+
   /** Merge the chat's worktree into its base branch (conflict → aborted, files listed). */
   async worktreeMerge(params: unknown): Promise<Awaited<ReturnType<typeof mergeWorktree>>> {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "wait for the turn to finish before merging");
-    const ai = this.o.oneShot ?? (this.o.aiCommitMessage ? (system: string, prompt: string, o: { model?: string; cwd: string }) => claudeOneShot(system, prompt, o) : undefined);
+    const ai = this.o.oneShot ?? (this.o.aiCommitMessage ? this.askClaude : undefined);
     const res = await mergeWorktree(s.worktree, str(p.title) ?? "chat changes", ai ? { oneShot: ai } : undefined);
     await this.o.audit.append({ session: s.id, kind: "worktree.merge", path: s.worktree.path, detail: { branch: s.worktree.branch, base: s.worktree.base, ...res } });
     return res;

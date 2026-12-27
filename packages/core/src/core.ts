@@ -21,7 +21,7 @@ import type { Tailscale } from "./api/tailscale.js";
 import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult, type PrDetachResult } from "./github/prs.js";
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
-import { defaultSlots, type CredentialSlot } from "./accounts/slots.js";
+import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
 import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
@@ -105,8 +105,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Every Codex and agy process passes through its CLI's gate, so an account switch can wait until none runs (T-227).
   const codexGate = new CliGate(opts.accounts?.gate, opts.accounts?.killTree);
   const agyGate = new CliGate(opts.accounts?.gate, opts.accounts?.killTree);
-  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend(), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
-  const backends = { ...rawBackends, ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
+  // Claude's processes hold no login file that a switch would replace: only its calls wait (T-227.3).
+  const claudeGate = new CliGate(opts.accounts?.gate, opts.accounts?.killTree);
+  const vault = opts.vault ?? new Vault();
+  const store = new AccountStore(dataDir, vault);
+  const slots = opts.accounts?.slots ?? defaultSlots(dataDir);
+  const claudeSlot = slots.claude instanceof ClaudeSlot ? slots.claude : undefined;
+  const claudeAccount = async () => {
+    const home = await claudeSlot?.home();
+    return { ...(home ? { home } : {}), added: home !== undefined || (await store.list("claude").catch(() => [])).length > 0 };
+  };
+  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
+  const backends = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
   const sessions = new SessionManager({
     backends,
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
@@ -130,6 +140,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
+    claudeHome: async () => (await claudeAccount()).home,
     // Only the real Studio core writes merge commit messages with a model; tests and fake-ai runs do not.
     aiCommitMessage: opts.sessions?.aiCommitMessage ?? opts.host === "electron-utility",
     ...(opts.sessions?.worktreeBase ? { worktreeBase: opts.sessions.worktreeBase } : {}),
@@ -711,11 +722,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("core.data_dir", () => ({ path: dataDir }));
 
   // Saved CLI accounts (T-227): local clients only; nothing here returns a token.
-  const vault = opts.vault ?? new Vault();
   const accounts = new Accounts({
-    store: new AccountStore(dataDir, vault),
-    slots: opts.accounts?.slots ?? defaultSlots(join(dataDir, "agy")),
-    gates: { codex: codexGate, agy: agyGate },
+    store,
+    slots,
+    gates: { claude: claudeGate, codex: codexGate, agy: agyGate },
     host: sessions,
     audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
     ...(opts.accounts?.loginSpawn ? { loginSpawn: opts.accounts.loginSpawn } : {}),

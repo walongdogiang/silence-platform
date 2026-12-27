@@ -148,3 +148,17 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     expect(who(authFile)).toBe("acc-a");
   });
 });
+
+test("Claude has the terminal's sign-in as a row and can add an account (T-227.3)", async () => {
+  await withAccounts(async ({ win }) => {
+    await win.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = win.getByRole("dialog", { name: "Settings" });
+    await dialog.getByRole("button", { name: "Accounts" }).click();
+    await dialog.getByRole("radio", { name: "Claude" }).or(dialog.getByRole("button", { name: "Claude", exact: true })).or(dialog.getByRole("tab", { name: "Claude" })).first().click();
+    await expect(dialog.getByText("Same sign-in as Claude in the terminal")).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByText("In use")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add account" })).toBeEnabled();
+    await expect(dialog.getByText("its history is sent with that account")).toBeVisible();
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(process.env.E2E_SHOTS, "claude-accounts.png") });
+  });
+});

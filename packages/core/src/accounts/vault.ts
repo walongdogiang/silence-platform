@@ -68,6 +68,8 @@ export interface AccountEntry {
   email?: string;
   /** Who this login is (`identity().key`), to save a login back into the right entry. Not a secret. */
   key: string;
+  /** Claude: the account's folder in `~/.claude-accounts` (T-227.3). */
+  folder?: string;
   addedAt: string;
   usedAt?: string;
 }
@@ -133,7 +135,7 @@ export class AccountStore {
    * Save `secret` for the login `who`: the entry with the same identity is updated, else a new one is added.
    * The sealed file is read back and opened before the index points at it.
    */
-  put(cli: string, who: { key: string; email?: string; label?: string }, secret: Buffer): Promise<AccountEntry> {
+  put(cli: string, who: { key: string; email?: string; label?: string; folder?: string }, secret: Buffer): Promise<AccountEntry> {
     return this.serial(async () => {
       const ix = await this.read();
       const list = (ix.clis[cli] ??= []);
@@ -143,6 +145,7 @@ export class AccountStore {
         list.push(entry);
       }
       if (who.email) entry.email = who.email;
+      if (who.folder) entry.folder = who.folder;
       const sealed = this.vault.seal(secret); // no key: throws before anything is written
       const file = this.secretFile(cli, entry.id);
       await mkdir(path.dirname(file), { recursive: true });
@@ -205,5 +208,18 @@ export async function replace(file: string, data: string | Buffer): Promise<void
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw e;
+  }
+}
+
+/** Windows refuses to replace a file another process has open: a few short retries. */
+export async function retry(fn: () => Promise<void>): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 4 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
+      await new Promise((r) => setTimeout(r, 100 * (i + 1)));
+    }
   }
 }

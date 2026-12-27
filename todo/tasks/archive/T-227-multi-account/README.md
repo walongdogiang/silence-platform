@@ -2,13 +2,13 @@
 id: T-227
 title: Nhiều tài khoản Claude / Codex / agy, bấm để đổi
 type: feature
-status: todo
+status: done
 area: [core, protocol, studio, docs]
 size: L
 model: opus
 depends: []
 created: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-27
 ---
 
 ## Ý bạn
@@ -76,13 +76,13 @@ Settings có mục Tài khoản, 3 tab Claude / Codex / agy. Thêm tài khoản 
 
 **Studio**: Settings → Tài khoản, 3 tab; tab của CLI chưa hỗ trợ ghi lý do. Dải hết quota có nút "Đổi tài khoản" khi CLI đó có tài khoản khác trong kho.
 
-**Đã thử, bỏ**: mỗi tài khoản một thư mục cấu hình (mất CLAUDE.md, memory, transcript, không resume); token qua biến môi trường (ADR 0004 Decision 6); khoá bằng DPAPI qua PowerShell trong lõi (chậm, chỉ Windows; `safeStorage` ở main làm được cả hai).
+**Đã thử, bỏ** (Codex, agy; Claude làm cách này kèm nối chung thư mục, T-227.3): mỗi tài khoản một thư mục cấu hình (mất CLAUDE.md, memory, transcript, không resume); token qua biến môi trường (ADR 0004 Decision 6); khoá bằng DPAPI qua PowerShell trong lõi (chậm, chỉ Windows; `safeStorage` ở main làm được cả hai).
 
 ## Việc con
 
 - [x] T-227.1 Lõi: kho tài khoản + thêm / đổi tài khoản Codex · [chi tiết](T-227.1-codex-accounts-core.md)
 - [x] T-227.2 Studio: Settings → Tài khoản + nút trên dải hết quota · [chi tiết](T-227.2-accounts-ui.md) · blocked-by: T-227.1
-- [ ] T-227.3 Claude: thư mục cấu hình riêng (gác 2026-12-22, chờ có tài khoản Claude trả phí thứ hai) · [chi tiết](T-227.3-claude-accounts.md)
+- [x] T-227.3 Claude: thư mục cấu hình riêng · [chi tiết](T-227.3-claude-accounts.md)
 - [x] T-227.4 agy: tài khoản riêng của Studio, đổi một chạm · [chi tiết](T-227.4-agy-accounts.md)
 
 ## Tiêu chí xong

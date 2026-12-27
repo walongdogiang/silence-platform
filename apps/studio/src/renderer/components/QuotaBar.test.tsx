@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { getAis } from "../ais";
-import { LangContext } from "../i18n";
+import { LangContext, translator } from "../i18n";
 import type { QuotaMap } from "../quotaState";
 import type { AccountView, CliId } from "../types";
-import { QuotaBar } from "./QuotaBar";
+import { otherAccounts, QuotaBar } from "./QuotaBar";
 
 const now = new Date(2026, 11, 7, 10, 0).getTime();
 const html = (cli: CliId, quota: QuotaMap, more: { accounts?: AccountView[]; switching?: boolean; error?: string } = {}) =>
@@ -44,6 +44,16 @@ describe("QuotaBar (T-103.7)", () => {
     expect(out).toContain("Use Lab");
     expect(out).not.toContain("Use Old");
     expect(out.indexOf("Use Work")).toBeLessThan(out.indexOf("Switch to Claude"));
+  });
+
+  it("offers the way back to the terminal's sign-in, also with many accounts (T-227.3)", () => {
+    const t = translator("en");
+    const saved = ["b", "c", "d"].map((id) => ({ id, label: id, active: false }));
+    const at = (shared: { active: boolean; email?: string; signedOut?: boolean }, accounts: AccountView[]) => otherAccounts({ cli: "claude", supported: true, busy: 0, accounts, shared }, t).map((a) => a.id);
+    expect(at({ active: false, email: "a@x.invalid" }, [{ ...saved[0]!, active: true }])).toEqual(["shared"]);
+    expect(at({ active: false }, saved)).toEqual(["b", "c", "shared"]);
+    expect(at({ active: true }, saved)).toEqual(["b", "c", "d"]);
+    expect(at({ active: false, signedOut: true }, saved)).toEqual(["b", "c", "d"]);
   });
 
   it("says a switch is running or was refused", () => {
