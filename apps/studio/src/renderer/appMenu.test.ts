@@ -25,7 +25,7 @@ const state = (over: Partial<MenuState> = {}): MenuState => ({
   chatShown: true,
   agentsShown: true,
   detailsShown: true,
-  hasDetails: true,
+  canToggleDetails: true,
   panelOpen: false,
   previewOpen: false,
   needingYou: false,
@@ -89,7 +89,7 @@ describe("buildMenus (T-217)", () => {
     expect(find(s, "nextTab")?.disabled).toBe(true);
     // The chat list stays when the chat area is hidden; the details need a chat with a message (T-372.1).
     expect(find(state({ chatShown: false }), "toggleAgents")).toMatchObject({ checked: true });
-    expect(find(state({ hasDetails: false, detailsShown: false }), "toggleDetails")).toMatchObject({ disabled: true, checked: false });
+    expect(find(state({ canToggleDetails: false, detailsShown: false }), "toggleDetails")).toMatchObject({ disabled: true, checked: false });
   });
 
   it("Metrics and Evals only when they exist", () => {

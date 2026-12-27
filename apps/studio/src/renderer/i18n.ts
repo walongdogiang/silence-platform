@@ -993,6 +993,7 @@ const en = {
   "history.failed": "Stopped with an error",
   "history.failedChecks": "Checks failed",
   "history.done": "Done, not opened yet",
+  "history.unread": "Unread",
   "history.search": "Search",
   "history.messages": "Messages",
   "history.messagesCount": "Messages ({count})",

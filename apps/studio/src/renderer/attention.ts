@@ -115,7 +115,8 @@ export function dotOf(t: ChatThread, inp: AttentionInput, prs?: PrInfo[]): ChatD
   if (att?.state === "waiting") return { state: "waiting", label: WAIT_LABEL[att.kind!] };
   if (prs && !t.archived && prsNeedYou(prs)) return { state: "failed", label: "changes.needsYou" };
   if (att?.state === "running") return { state: "running", label: "history.running" };
-  if (!att) return null;
+  // The open chat and an archived one are not news, but "Mark as unread" has to show on them too.
+  if (!att) return t.unread ? { state: "done", label: "history.unread" } : null;
   const bad = att.cut ? "cut.row" : badEnd(t.lines);
   return bad ? { state: "failed", label: bad } : { state: "done", label: "history.done" };
 }
