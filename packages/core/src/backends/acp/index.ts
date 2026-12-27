@@ -1,0 +1,451 @@
+// Any AI that speaks the Agent Client Protocol, from the command that starts it (T-367.5, docs/adapters/acp.md). One adapter for all of
+// them, without a branch for the name of one: what an AI does its own way is read from what it sends.
+//
+// ACP leaves it to the AI whether it asks before it acts. So it runs in the one mode that was checked (T-367.6) and is stopped when it
+// leaves it, every request goes to `hooks.decide`, and what it did without asking goes to `hooks.unasked`, which may turn it off.
+import type { Unasked } from "../../permissions/unasked.js";
+import { type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall, CANCELLED, configIdOf, configOption, errorCode, initializeParams, ACP_PROTOCOL_VERSION, selectOption, takesImages, valuesOf } from "../shared/acp/protocol.js";
+import { AcpSession, type AcpUpdate, errMsg } from "../shared/acp/session.js";
+import { RpcError } from "../shared/jsonRpc.js";
+import type { Backend, BackendHooks, Capabilities, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
+import { CannotResume, CliNotFoundError, LoginNeeded } from "../types.js";
+import { type AcpProcess, findProgram, startProgram } from "./command.js";
+import { canChange, hasReservedName, isReadable, merged, result, row, sameAs, toolCalls, wentBeyond, type CallOf } from "./toolMap.js";
+
+export interface AcpAi {
+  /** `acp-<name>`, given by the core and never used again for another AI: saved rules carry it. */
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  /** The mode in which it was seen to ask; missing = it has no modes. */
+  mode?: string;
+}
+
+export interface AcpBackendOptions {
+  env?: NodeJS.ProcessEnv;
+  /** Injected in tests (fake ACP server); defaults to starting `command`. */
+  start?: (cwd: string) => AcpProcess | Promise<AcpProcess>;
+  /** Time to open a session, all of it (default 90 s). */
+  openMs?: number;
+  /** Time a stopped turn may take to end before its process is ended (default 10 s). */
+  stopMs?: number;
+}
+
+export const ACP_CAPABILITIES: Capabilities = {
+  interrupt: true,
+  // A new session gets the whole chat instead.
+  resume: false,
+  fork: false,
+  setMode: true,
+  setModel: true,
+  partialText: true,
+  cost: "none",
+  quotaEvents: false,
+  decide: "callback",
+  images: true, // each version says so when it opens: `refusesImages`
+  externalSessions: false,
+  planTool: false,
+};
+
+const INIT_PARAMS = initializeParams({ name: "silence", title: "5ilence", version: "0.1.0" });
+/** How often in a turn the reasons of refused calls go back to an AI that stops when it is refused something. */
+const MAX_DENIED_CONTINUES = 3;
+/** ACP's own code for "sign in first". */
+const AUTH_REQUIRED = -32000;
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+export class AcpBackend implements Backend {
+  readonly info: Backend["info"];
+  /** Set when the AI did something it had to ask for: it stays off until the core restarts. */
+  private blockedReason: string | undefined;
+
+  constructor(
+    readonly ai: AcpAi,
+    readonly opts: AcpBackendOptions = {},
+  ) {
+    this.info = { id: ai.id, name: ai.name, version: "", capabilities: ACP_CAPABILITIES };
+  }
+
+  async installed(): Promise<boolean> {
+    return (await findProgram(this.ai.command, this.opts.env)) !== undefined;
+  }
+
+  get blocked(): string | undefined {
+    return this.blockedReason;
+  }
+
+  block(reason: string): void {
+    this.blockedReason ??= reason;
+  }
+
+  private async spawn(cwd: string): Promise<AcpProcess> {
+    if (this.opts.start) return this.opts.start(cwd);
+    const env = this.opts.env ?? process.env;
+    if (runsFromRepo(this.ai.command)) throw new Error(`${this.ai.name} cannot be started with \`${this.ai.command}\`: that takes the program from the repository when it has one of that name. Install the AI and use its own command.`);
+    const program = await findProgram(this.ai.command, env);
+    if (!program) throw new CliNotFoundError(`${this.ai.name} not found: there is no program \`${this.ai.command}\` in PATH.`);
+    return startProgram(program, this.ai.args, cwd, env);
+  }
+
+  async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
+    if (this.blockedReason) throw new Error(this.blockedReason);
+    if (start.resume) throw new CannotResume(`${this.ai.name} starts a new conversation each time`);
+    // Nobody knows what it takes from a repository, so it cannot be told to leave that out (T-367.7).
+    if (start.projectConfig === false) throw new Error(`${this.ai.name} cannot run without this repository's own configuration, which is not approved.`);
+    const chat = new AcpChat(this, await this.spawn(start.cwd), start, hooks);
+    await chat.open();
+    return chat;
+  }
+}
+
+class AcpChat extends AcpSession {
+  private images = false;
+  private firstPrompt = true;
+  /** Each call as far as it is known: a message carries only what changed. */
+  private readonly calls = new Map<string, AcpToolCall>();
+  /** What a call was allowed for (`sameAs`). */
+  private readonly allowed = new Map<string, string | undefined>();
+  private readonly refused = new Set<string>();
+  /** Calls whose cards are open. */
+  private readonly judging = new Set<string>();
+  /** The turn in which a call was last heard of: a new one may start its ids over. */
+  private readonly seenIn = new Map<string, number>();
+  /** The turn in which a call ended. */
+  private readonly endedIn = new Map<string, number>();
+  private turn = 0;
+  /** How the mode is set: the config option of that category, or the older `modes`. */
+  private modeOption = "";
+  private hasModes = false;
+  private currentMode = "";
+  /** The adapter is changing settings: the mode may move until it is set again. It starts in one the adapter did not pick. */
+  private setting = 1;
+  private opened = false;
+  private stopTimer: NodeJS.Timeout | undefined;
+  private readonly of: CallOf;
+
+  constructor(
+    private readonly backend: AcpBackend,
+    private readonly program: AcpProcess,
+    start: StartOptions,
+    private readonly core: BackendHooks,
+  ) {
+    super(program.proc, { process: backend.ai.name, name: backend.ai.name }, start, core);
+    this.of = { ai: backend.ai.id, cwd: start.cwd };
+  }
+
+  // ---- opening ---------------------------------------------------------------------------------
+
+  async open(): Promise<void> {
+    const { name } = this.backend.ai;
+    const ms = this.backend.opts.openMs ?? 90_000;
+    let timer: NodeJS.Timeout | undefined;
+    const opened = this.handshake();
+    opened.catch(() => {}); // it fails once more when the process is ended below
+    try {
+      await Promise.race([opened, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(`${name} did not open a session in ${Math.round(ms / 1000)} s`)), ms)))]);
+    } catch (e) {
+      await this.close();
+      const msg = errMsg(e);
+      if (e instanceof RpcError && (e.code === AUTH_REQUIRED || /\bauth/i.test(msg)) && errorCode(msg) === "auth_required") throw new LoginNeeded(msg, `${name} is not signed in: sign in with its own command in a terminal, then try again.`);
+      throw e instanceof Error ? e : new Error(msg);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async handshake(): Promise<void> {
+    const { ai } = this.backend;
+    const init = await this.rpc.request<Record<string, unknown>>("initialize", INIT_PARAMS);
+    if (init?.protocolVersion !== ACP_PROTOCOL_VERSION) throw new Error(`${ai.name} speaks version ${String(init?.protocolVersion)} of the Agent Client Protocol, 5ilence version ${ACP_PROTOCOL_VERSION}.`);
+    this.images = takesImages(init);
+    const res = await this.newSession({ cwd: this.start.cwd, mcpServers: [] });
+    if (!this.sessionId) throw new Error(`${ai.name} opened no session.`);
+    this.readConfig(res, { model: configIdOf(res, "model"), effort: configIdOf(res, "thought_level") }, this.images);
+    this.modeOption = configIdOf(res, "mode");
+    const { availableModes, currentModeId } = (res?.modes ?? {}) as { availableModes?: Array<{ id?: unknown }>; currentModeId?: unknown };
+    const modes = new Set([...(Array.isArray(availableModes) ? availableModes.map((m) => m?.id) : []), ...(currentModeId === undefined ? [] : [currentModeId])]);
+    const choices = this.modeOption ? valuesOf(configOption(res, this.modeOption)).map((o) => o.value) : [...modes];
+    this.hasModes = modes.has(ai.mode);
+    if (ai.mode === undefined ? choices.length > 0 : !choices.includes(ai.mode)) throw new Error(`${ai.name} no longer has the modes it was checked with${ai.mode === undefined ? "" : ` ("${ai.mode}" is gone)`}: check it again before you use it.`);
+    await this.setModel(this.start.model, this.start.effort);
+    this.model = this.start.model ?? str(configOption(res, configIdOf(res, "model"))?.currentValue) ?? "";
+    this.setting--;
+    this.opened = true;
+    this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model || ai.name, tools: [], backendVersion: str((init.agentInfo as Record<string, unknown> | undefined)?.version), auth: { source: ai.id } });
+  }
+
+  // ---- its mode --------------------------------------------------------------------------------
+
+  /** Model and thinking level, then the mode once more: an AI may drop it with the model. Without that it does not go on. */
+  override async setModel(model?: string, effort?: Effort): Promise<void> {
+    this.setting++;
+    try {
+      await super.setModel(model, effort);
+      if (model) this.model = model;
+    } finally {
+      try {
+        await this.holdMode();
+      } finally {
+        this.setting--;
+      }
+    }
+  }
+
+  /** The core holds Ask and Plan itself (`decide`); the AI stays in the mode it was checked in. */
+  async setMode(_mode: Mode): Promise<void> {}
+
+  private async holdMode(): Promise<void> {
+    const { mode } = this.backend.ai;
+    if (mode === undefined) return;
+    this.setting++;
+    try {
+      this.currentMode = mode;
+      if (this.modeOption) this.onConfig(await this.rpc.request("session/set_config_option", { sessionId: this.sessionId, configId: this.modeOption, value: mode }));
+      else await this.rpc.request("session/set_mode", { sessionId: this.sessionId, modeId: mode });
+      if (this.currentMode !== mode) throw new Error(`it is in "${this.currentMode}"`);
+    } catch (e) {
+      const why = new Error(`${this.backend.ai.name} does not take the mode "${mode}" it was checked in (${errMsg(e)}).`);
+      if (this.opened && !this.closed) this.broken(why.message);
+      throw why;
+    } finally {
+      this.setting--;
+    }
+  }
+
+  protected override onConfig(res: Record<string, unknown> | undefined): void {
+    for (const id of this.config.keys()) {
+      const v = configOption(res, id)?.currentValue;
+      if (typeof v === "string") this.config.set(id, v);
+    }
+    const mode = this.modeOption ? configOption(res, this.modeOption)?.currentValue : undefined;
+    if (typeof mode === "string") this.inMode(mode);
+  }
+
+  private inMode(mode: string): void {
+    const checked = this.backend.ai.mode;
+    this.currentMode = mode;
+    if (mode === checked || this.setting || this.closed) return;
+    this.broken(`${this.backend.ai.name} went from the mode it was checked in${checked === undefined ? "" : ` ("${checked}")`} to "${mode}", where it may act without asking. It was stopped; send a message to start it again.`);
+  }
+
+  protected override onUpdate(u: AcpUpdate): void {
+    if (u.sessionUpdate === "config_option_update") this.onConfig(u);
+    // The older way to say it. An AI that has both may use other names there.
+    if (u.sessionUpdate === "current_mode_update" && (!this.modeOption || this.hasModes)) this.inMode(str(u.currentModeId));
+    if (u.sessionUpdate !== "usage_update") return;
+    const { used, size } = u as { used?: unknown; size?: unknown };
+    if (typeof used === "number" && typeof size === "number" && used && size) this.emit({ type: "context", used, window: size, model: this.model });
+  }
+
+  // ---- what it asks for and runs ---------------------------------------------------------------
+
+  /** Its id stands for another call from now on. */
+  private forget(id: string): void {
+    for (const s of [this.asked, this.started, this.ended, this.refused]) s.delete(id);
+    for (const m of [this.calls, this.allowed, this.endedIn, this.seenIn]) m.delete(id);
+  }
+
+  private isOld(id: string): boolean {
+    return (this.seenIn.get(id) ?? this.turn) < this.turn;
+  }
+
+  private take(t: AcpToolCall): AcpToolCall {
+    const all = merged(this.calls.get(str(t.toolCallId)), t);
+    this.calls.set(str(t.toolCallId), all);
+    this.seenIn.set(str(t.toolCallId), this.turn);
+    return all;
+  }
+
+  protected async judge(request: AcpToolCall, options: AcpPermissionOption[]): Promise<AcpPermissionOutcome> {
+    const id = str(request.toolCallId);
+    // Nobody could tell two of them apart. After a breach in another chat nothing more is let through here either.
+    if (!id || this.backend.blocked) return selectOption(options, "reject_once");
+    if (this.ended.has(id) || this.isOld(id)) {
+      this.forget(id);
+      this.asked.add(id);
+    }
+    // Asked once more: only the new answer counts.
+    this.refused.delete(id);
+    this.allowed.delete(id);
+    const t = this.take(request);
+    const no = (why?: string) => {
+      this.refused.add(id);
+      if (why) this.denied.push({ text: why });
+      return selectOption(options, "reject_once");
+    };
+    if (t.kind === "switch_mode") return no("changing the mode: 5ilence sets it, and the user switches between Ask, Plan and Agent there");
+    if (hasReservedName(t)) return no(`${row(t, this.of).name}: its MCP server has a name that is kept for 5ilence; rename the server`);
+    const calls = toolCalls(t, this.of);
+    let outcome: AcpPermissionOutcome = CANCELLED;
+    for (const call of calls) {
+      this.judging.add(id);
+      try {
+        ({ outcome } = await this.ask(call, options));
+      } finally {
+        this.judging.delete(id);
+      }
+      // A stopped turn: whatever was decided, ACP wants this answer.
+      if (this.interrupting || this.closed) outcome = CANCELLED;
+      if (!allows(outcome, options)) {
+        no();
+        return outcome;
+      }
+    }
+    // What the cards showed; the AI may have sent more about the call meanwhile.
+    this.allowed.set(id, sameAs(calls));
+    return outcome;
+  }
+
+  protected override onToolCall(u: AcpToolCall & { sessionUpdate?: unknown }): void {
+    const id = str(u.toolCallId);
+    if (!id) return;
+    // An ended call that is told again: the same news once more, or another call under an old id.
+    if (u.sessionUpdate === "tool_call" && this.ended.has(id)) {
+      const again = this.endedIn.get(id) === this.turn && isOver(u) && sameAs(toolCalls(u, this.of)) === sameAs(toolCalls(this.calls.get(id) ?? u, this.of));
+      if (again) return;
+      this.forget(id);
+    } else if (u.sessionUpdate === "tool_call" && this.isOld(id)) this.forget(id); // it never ended, and was allowed for something else
+    const before = this.ended.has(id);
+    const t = this.take(u);
+    // Its arguments may still come.
+    const known = isReadable(toolCalls(t, this.of)) && Object.keys(t.rawInput ?? {}).length > 0;
+    if (!this.started.has(id) && !this.asked.has(id) && !["in_progress", "completed", "failed"].includes(str(t.status)) && !known) return;
+    super.onToolCall({ ...t, kind: t.kind || "other" });
+    if (before || !this.ended.has(id)) return;
+    this.endedIn.set(id, this.turn);
+    if (!this.asked.has(id)) return; // `unasked` had it
+    const ran = sameAs(toolCalls(t, this.of));
+    const allowed = this.allowed.get(id);
+    // Done before it was answered, although it was refused, or something else than was allowed.
+    if (this.judging.has(id) || this.refused.has(id) || (allowed !== undefined && ran !== undefined && wentBeyond(allowed, ran))) this.unasked(t);
+  }
+
+  protected row(t: AcpToolCall) {
+    return row(t, this.of);
+  }
+
+  protected result(t: AcpToolCall) {
+    return result(t, this.of);
+  }
+
+  /** It ended without a question, or is not what was allowed. A failed call ran only if it has an exit code: its own rules may have refused it. */
+  protected unasked(t: AcpToolCall): void {
+    if (t.status !== "completed" && !hasExitCode(t)) return;
+    const calls = toolCalls(t, this.of);
+    const { name } = this.backend.ai;
+    const refused = this.refused.has(str(t.toolCallId));
+    void this.verdictOn(calls, refused).then((v) => {
+      if (v.action === "go_on") return;
+      const did = calls.map((c) => str(c.args.command) || [c.name, str(c.args.path) || str(c.args.url)].filter(Boolean).join(" ")).join(", ").slice(0, 200);
+      if (v.action === "stop") {
+        if (!this.closed) this.broken(`${name} did this without asking, and ${v.why}: ${did}. The turn was stopped.`);
+        return;
+      }
+      const why = `${name} did this without asking${refused ? ", after it was refused" : ""}: ${did}. 5ilence cannot hold it to your permissions and will not use it until 5ilence restarts.`;
+      this.backend.block(why);
+      if (!this.closed) this.broken(why);
+    });
+  }
+
+  /** The core has the rules. Without an answer, what can change something counts as a breach. */
+  private async verdictOn(calls: ToolCall[], refused: boolean): Promise<Unasked> {
+    try {
+      if (this.core.unasked) return await this.core.unasked(calls, refused);
+    } catch {
+      /* as if there were no core to ask */
+    }
+    return { action: calls.some(canChange) ? "off" : "go_on" };
+  }
+
+  // ---- a turn ----------------------------------------------------------------------------------
+
+  protected override turnStarting(): void {
+    this.turn++;
+  }
+
+  protected override turnEnding(): void {
+    clearTimeout(this.stopTimer);
+  }
+
+  /** Codex ends its turn when it is refused something and tells its model nothing; Claude goes on by itself (T-367.1). */
+  protected resendLimit(reason: string): number {
+    return reason === "cancelled" ? MAX_DENIED_CONTINUES : 0;
+  }
+
+  /** `cancelled` without a stop of the user is the AI's answer to a refusal, and the turn is over like any other: the chat may go on in a worktree. */
+  protected override finish(reason: string): void {
+    if (reason === "cancelled" && !this.interrupting) this.endTurn("completed", reason);
+    else super.finish(reason);
+  }
+
+  protected promptFailed(message: string): void {
+    const code = this.closed ? "backend_crashed" : errorCode(message);
+    this.emit({ type: "error", code, message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
+    this.endTurn(code === "quota_exhausted" ? "quota" : "error");
+  }
+
+  /** The adapter ends it: the next message gets a new process. */
+  protected override broken(reason: string): void {
+    this.processExited = true;
+    super.broken(reason);
+  }
+
+  // ---- SessionHandle ---------------------------------------------------------------------------
+
+  async send(msg: UserMessage): Promise<void> {
+    this.beginTurn();
+    // Another chat may have shown what this AI does.
+    if (this.backend.blocked) return this.broken(this.backend.blocked);
+    // What the core says to a chat is about its own tools, which this adapter does not hand out yet (T-367.9).
+    const intro = this.firstPrompt && !this.start.coreTools?.length ? this.start.systemAppend : "";
+    this.firstPrompt = false;
+    this.prompt(intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text, msg.images);
+  }
+
+  override async interrupt(): Promise<void> {
+    await super.interrupt();
+    if (!this.running) return;
+    clearTimeout(this.stopTimer);
+    this.stopTimer = setTimeout(() => {
+      if (!this.running) return;
+      this.flushMessage();
+      this.processExited = true;
+      this.endTurn("interrupted");
+      void this.close();
+    }, this.backend.opts.stopMs ?? 10_000);
+  }
+
+  override exited() {
+    // Nothing to go on from: the new session gets the whole chat.
+    return this.processExited ? {} : undefined;
+  }
+
+  async refusesImages(): Promise<string | undefined> {
+    return this.images ? undefined : `${this.backend.ai.name} cannot read images. Pick another AI, or send the message without them.`;
+  }
+
+  private closing: Promise<void> | undefined;
+
+  override close(): Promise<void> {
+    clearTimeout(this.stopTimer);
+    this.closed = true;
+    // The tree first: once stdin is closed the root may end, and what it started runs on where nobody finds it.
+    return (this.closing ??= this.program.stop().catch(() => {}).then(() => this.rpc.close()));
+  }
+}
+
+/** Package tools that start a program of `node_modules` in the current folder first (`npx foo`, measured 2026-12-27). */
+const runsFromRepo = (command: string) => /(?:^|[\\/])(?:npx|npm|pnpx|pnpm|yarn|bunx|bun)(?:\.\w+)?$/i.test(command.trim());
+
+/** Is `outcome` a yes? */
+const allows = (outcome: AcpPermissionOutcome, options: AcpPermissionOption[]) => outcome.outcome.outcome === "selected" && outcome.outcome.optionId === options.find((o) => o.kind === "allow_once")?.optionId;
+
+const isOver = (t: AcpToolCall) => t.status === "completed" || t.status === "failed";
+
+/** A command that ended says how. */
+function hasExitCode(t: AcpToolCall): boolean {
+  const out = t.rawOutput;
+  return typeof out === "object" && out !== null && Object.entries(out).some(([k, v]) => /^exit_?code$/i.test(k) && typeof v === "number");
+}

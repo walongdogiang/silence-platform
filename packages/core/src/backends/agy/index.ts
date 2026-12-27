@@ -14,12 +14,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
-import type { Backend, BackendErrorCode, BackendHooks, BackendModel, Capabilities, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import type { Backend, BackendHooks, BackendModel, Capabilities, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota } from "../types.js";
 import { onPath } from "../shared/onPath.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "../shared/acp/coreToolPipe.js";
-import { commandNames, configOption, initializeParams, modelsOf, selectOption, takesImages, type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall } from "../shared/acp/protocol.js";
+import { callOutput, commandNames, configOption, errorCode, initializeParams, modelsOf, selectOption, takesImages, type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall } from "../shared/acp/protocol.js";
 import { AcpSession, errMsg, type AcpUpdate } from "../shared/acp/session.js";
 import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { type AgyFailure, failureOf, shownLength, splitFailure } from "./failure.js";
@@ -27,7 +27,7 @@ import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limited
 import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
-import { breaksStrict, callFiles, callOutput, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
+import { breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
@@ -157,14 +157,6 @@ function strictPassed(dir: string, version: string): boolean {
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const looksMissing = (msg: string) => /ENOENT|is not recognized|command not found/i.test(msg);
-
-function errorCode(message: string): BackendErrorCode {
-  if (/quota|RESOURCE_EXHAUSTED|exhausted|usage limit/i.test(message)) return "quota_exhausted";
-  if (/\b429\b|rate.?limit/i.test(message)) return "rate_limited";
-  if (/unauthori[sz]ed|unauthenticated|log ?in|auth/i.test(message)) return "auth_required";
-  if (/overloaded|\b503\b|unavailable/i.test(message)) return "overloaded";
-  return "internal";
-}
 
 /** agy's config options for the model and the thinking level. */
 const CONFIG = { model: "model", effort: "thought_level" };

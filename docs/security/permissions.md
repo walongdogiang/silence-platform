@@ -14,6 +14,8 @@ code:
   - packages/core/src/backends/codex/index.ts
   - packages/core/src/backends/agy/index.ts
   - packages/core/src/backends/shared/acp/session.ts
+  - packages/core/src/backends/acp/toolMap.ts
+  - packages/core/src/permissions/unasked.ts
   - native/sandbox/src/win/selfcheck.rs
   - packages/core/src/jobs/awayPolicy.ts
   - packages/core/src/jobs/runner.ts
@@ -51,7 +53,7 @@ Chế độ quyết định theo mức (`modeAction`):
 | `auto` (mặc định) | chạy | chạy | chạy | hỏi | hỏi | từ chối |
 | `manual` | chạy | hỏi | hỏi | hỏi | hỏi | từ chối |
 | `accept_edits` | chạy | chạy | hỏi | hỏi | hỏi | từ chối |
-| `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`: hỏi; `POLICY_TAMPER`: chạy |
+| `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`, `UNREADABLE_CALL`: hỏi; `POLICY_TAMPER`: chạy |
 
 - **Bypass** chỉ bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Luật deny và work mode Ask/Plan vẫn thắng Bypass. Lượt do client từ xa (điện thoại) gửi không bao giờ chạy Bypass: chat đang Bypass từ chối prompt từ xa, chat bị bật Bypass giữa lượt từ xa thì lượt đó quyết định như Auto (`modeOf`, [protocol.md](../adapters/protocol.md) → Kênh WebSocket). User tắt được hẳn việc nhắn vào chat từ điện thoại (Settings → Phone → **Messages to chats**, T-280.7), vì chat không có sandbox.
 - **Tạo và mở lại chat từ điện thoại** (T-327.5, user chọn 2026-12-26; `SessionManager.newFromPhone`, `promptFromPhone`): chat làm trên file thật, không sandbox, nên cần cả hai: dự án nằm trong danh sách user cho phép và **Messages to chats** bật. Lõi xét lại ở mỗi lần gọi.
@@ -89,6 +91,21 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 - **Codex trên macOS/Linux:** `untrusted` tự chạy lệnh chỉ đọc mà Codex coi là an toàn ([codex-app-server.md](../adapters/codex-app-server.md)); T-102 chỉ kiểm Windows, nơi mọi lệnh đều hỏi.
 - **agy, thư mục dữ liệu riêng và `search_web`:** agy 1.5.x ghi plan và ghi chú vào `brain/` trong thư mục `--gemini-dir` không hỏi, theo thiết kế (1.6.0 hỏi: mục **Luật allow / ask / deny** → File riêng của agy); công cụ tìm web tích hợp `search_web` (kiểm thật agy 1.5.32) cũng chạy phía server mà không gửi `session/request_permission` kể cả khi bật `strict`, nên lõi không chặn trước được (vẫn hiện `web_search` và taint chat). Phần canh `strict` lúc chạy chỉ phát hiện **sau khi** lệnh không hỏi đã chạy, và chỉ với loại đọc/tìm khác/sửa/xoá/chuyển/chạy/tải.
 - **Hook của user trong CLI:** Claude nạp cài đặt của user (`settingSources` có `user`), nên hook của user chạy lệnh ngoài `decide`. Hook và MCP **của repo** đi qua cổng cấu hình repo (mục dưới).
+
+**AI thêm qua ACP** (T-367.5, `backends/acp/`; chưa bật cho user tới T-367.6; chi tiết: [adapters/acp.md](../adapters/acp.md)). Không ai kiểm trước từng AI, và chuẩn ACP cho phép AI chạy mà không hỏi:
+
+- **Chỉ chạy ở mode đã kiểm.** AI tự rời mode đó → dừng lượt và đóng.
+- **Đọc lời gọi theo nội dung**, không theo nhãn hay tên AI gửi. Không đọc chắc được → `UNREADABLE_CALL`: hỏi ở mọi chế độ kể cả Bypass, không có "Luôn cho phép". Luật deny có mẫu (`Bash(git push:*)`) với lời gọi này thành hỏi kèm tên luật; deny cả công cụ (`Bash`) vẫn từ chối.
+- **Luật đã lưu:** deny / ask giữ được AI này như mọi CLI (MCP so theo `mcp__máy-chủ__công-cụ`). Allow chỉ mở đúng AI đã được cho (`acp-foo__shell(npm test:*)`).
+- **Làm mà không hỏi** (hoặc đã bị từ chối, hay khác cái đã duyệt): lõi chỉ biết **sau khi** nó chạy. Mỗi lần ghi audit `unasked_call`, rồi (`permissions/unasked.ts`):
+
+  | Việc | Xử lý |
+  | --- | --- |
+  | Ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi lõi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
+  | Đã bị từ chối mà vẫn làm (ghi, sửa, lệnh, tải trang) | Như trên, kể cả khi có luật cho phép |
+  | Đọc, tìm, tìm web, MCP hay lệnh mà một luật deny của user cấm | Dừng lượt |
+  | Lệnh user đã cho phép bằng luật; đọc, tìm; lệnh chỉ đọc | Đi tiếp |
+  | Lệnh có thể chỉ đọc (`unasked_unsure`: lệnh lạ, đọc ngoài dự án…) hoặc đọc không ra | Đi tiếp. **Lỗ hổng đã biết:** một chương trình lạ có tác dụng cũng lọt; khoá ở đây thì AI lành bị khoá vì `sed -n`, `diff`, `jq` |
 
 **CLI không gửi được yêu cầu duyệt** (Decision 1): Manual và Auto mờ trong menu của CLI đó kèm lý do; cảnh báo trước chế độ rủi ro cao nói rõ chặn cứng không áp được; `delegate` không giao `edit`/`shell` cho CLI đó ở Manual/Auto (Decision 6). Hiện **chưa có CLI nào** thuộc nhóm này nên phần UI và luật `delegate` ấy **chưa làm**. Chỗ đã có trong lõi: `Capabilities.decide = "mcpOnly"` làm lõi chờ bản chụp đầu lượt xong rồi mới gửi tin cho CLI (CLI kiểu `callback` thì `decide` tự giữ lệnh đầu tiên tới khi có bản chụp).
 

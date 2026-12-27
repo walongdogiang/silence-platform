@@ -7,6 +7,7 @@ import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { isTaskTyping } from "./limited.js";
 
 export type { AcpToolCall };
+export { callOutput } from "../shared/acp/protocol.js";
 import { unwrapShell } from "../../risk/unwrap.js";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -222,16 +223,6 @@ function isStrictlyInside(p: string, dir: string): boolean {
   const norm = (x: string) => path.resolve(x.replace(/\\/g, "/")).replace(/\\/g, "/").toLowerCase();
   const d = norm(dir).replace(/\/+$/, "");
   return norm(p).startsWith(`${d}/`);
-}
-
-/** Text a finished call produced (content blocks, else `rawOutput`). */
-export function callOutput(t: AcpToolCall): string {
-  const texts = (t.content ?? []).map((c) => (c.type === "content" ? str(c.content?.text) : "")).filter(Boolean);
-  if (texts.length) return texts.join("\n").slice(0, 8000);
-  const raw = t.rawOutput;
-  if (typeof raw === "string") return raw.slice(0, 8000);
-  if (raw && typeof raw === "object" && typeof (raw as { output?: unknown }).output === "string") return ((raw as { output: string }).output).slice(0, 8000);
-  return str(t.status);
 }
 
 /** Files a finished edit touched (for `tool.end.files`). */

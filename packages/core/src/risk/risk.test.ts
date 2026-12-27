@@ -175,6 +175,9 @@ describe("classify", () => {
     expect([v.tier, v.primary()]).toEqual(["auto", "READ_WS"]);
     v = classify("frobnicate", {}, c);
     expect([v.tier, v.primary()]).toEqual(["ask", "UNKNOWN_TOOL"]);
+    // Whatever it carries: a call nobody could read is never judged by a part of it (T-367.5).
+    v = classify("unreadable", { path: "src/a.py", command: "git status" }, c);
+    expect([v.tier, v.codes, v.neverRemember()]).toEqual(["ask", ["UNREADABLE_CALL"], true]);
   });
 
   it("the chat's own folder is open to reading and closed to writing; other chats stay closed (T-226)", () => {

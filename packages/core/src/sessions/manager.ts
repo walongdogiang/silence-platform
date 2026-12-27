@@ -36,6 +36,7 @@ import { applyEdit } from "../permissions/applyEdit.js";
 import { phoneApproval, type PhoneApproval, unseen } from "../permissions/approval.js";
 import { phoneChange } from "../permissions/phoneChange.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
+import { judgeUnasked, type Unasked } from "../permissions/unasked.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
@@ -995,7 +996,7 @@ export class SessionManager {
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
       },
-      { decide: (call) => this.decide(s, call, cli), emit: (ev) => this.onEvent(s, ev) },
+      { decide: (call) => this.decide(s, call, cli), emit: (ev) => this.onEvent(s, ev), unasked: (calls, refused) => this.unasked(s, calls, cli, refused) },
     ).then(async (h) => {
       s.epoch = epoch;
       s.reopen = false;
@@ -3387,6 +3388,20 @@ export class SessionManager {
     return d;
   }
 
+  /** `cli` did `calls` without asking (T-367.5): each goes to the audit, and the worst of them says whether the AI goes on. */
+  private async unasked(s: Session, calls: ToolCall[], cli: string, refused = false): Promise<Unasked> {
+    let worst: Unasked = { action: "go_on" };
+    for (const call of calls) {
+      // Not tainted: that is a reason to ask, and says nothing of what the command does.
+      const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
+      const did = judgeUnasked(call, v, s.rules, refused);
+      if (did.action === "off" || worst.action === "go_on") worst = did;
+      const p = typeof call.args.path === "string" ? call.args.path : undefined;
+      await this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, ...(refused ? { refused: true } : {}), mode: this.modeOf(s), callId: call.callId, ...(typeof call.args.command === "string" ? { command: call.args.command } : {}) } });
+    }
+    return worst;
+  }
+
   private async decideInner(s: Session, call: ToolCall, gen: number, cli: string): Promise<Decision> {
     const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
@@ -3646,7 +3661,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -3849,6 +3864,7 @@ export class SessionManager {
           },
           {
             decide: o.decide,
+            unasked: (calls, refused) => this.unasked(s, calls, o.cli, refused),
             emit: (ev) => {
               if (this.quitting) return;
               if (ev.type === "message" && ev.role === "assistant") {

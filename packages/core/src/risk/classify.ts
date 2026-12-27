@@ -305,6 +305,10 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "code_intel":
       v.add("INTERNAL");
       break;
+    // A call whose parts are missing or contradict each other (`backends/acp/toolMap.ts`): nobody can judge it, so the user reads it.
+    case "unreadable":
+      v.add("UNREADABLE_CALL");
+      break;
     default:
       if (tool.startsWith("mcp__")) v.add(ctx.mcpReadOnly ? "MCP_READ" : "MCP_CALL");
       else v.add("UNKNOWN_TOOL");

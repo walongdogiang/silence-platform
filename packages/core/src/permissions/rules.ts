@@ -111,6 +111,9 @@ function globToRegex(glob: string): RegExp {
   return new RegExp(`^${re}$`, process.platform === "win32" ? "i" : "");
 }
 
+/** `ToolCall.name` of a call nobody can read (`UNREADABLE_CALL`). */
+export const UNREADABLE = "unreadable";
+
 const slash = (p: string) => p.replace(/\\/g, "/");
 
 /** agy may write a Windows path as a URI path: `/C:/x` is `C:/x`. */
@@ -232,7 +235,8 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
 }
 
 function covers(rule: Rule, call: ToolCall): boolean | "unsure" {
-  const tool = call.raw.tool;
+  // The server and tool of an AI added over ACP have that AI's own name in `raw.tool`, so no saved allow rule opens it (T-367.5).
+  const tool = rule.behavior !== "allow" && call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool;
   if (rule.tool.startsWith("mcp__")) {
     if (!tool.startsWith("mcp__")) return false;
     if (rule.tool === tool) return true;
@@ -240,12 +244,14 @@ function covers(rule: Rule, call: ToolCall): boolean | "unsure" {
     return parts.length === 2 ? tool.startsWith(`${rule.tool}__`) : rule.tool.endsWith("__*") && tool.startsWith(rule.tool.slice(0, -1));
   }
   const tightens = rule.behavior !== "allow";
-  if (tightens && call.kind === "shell" && rule.specifier !== undefined && Object.hasOwn(SHELL_USE, rule.tool)) return shellFileMatch(rule, call);
-  const names = tightens ? [tool, ...claudeNames(call)] : [tool];
+  if (tightens && call.kind === "shell" && call.name !== UNREADABLE && rule.specifier !== undefined && Object.hasOwn(SHELL_USE, rule.tool)) return shellFileMatch(rule, call);
+  const names = tightens ? [tool, call.raw.tool, ...claudeNames(call)] : [tool];
   const family = TOOL_FAMILY[rule.tool] ?? [rule.tool];
   if (!names.some((n) => family.includes(n))) return false;
   const spec = rule.specifier;
   if (spec === undefined) return true;
+  // It could be about what the rule names, and the user is asked anyway: the card names the rule (T-367.5).
+  if (call.name === UNREADABLE) return tightens && "unsure";
   if (call.kind === "shell") {
     const command = typeof call.args.command === "string" ? call.args.command : "";
     if (tightens && !command.trim()) return true;
@@ -509,6 +515,7 @@ export function ruleFor(call: ToolCall, shellPattern: string | null, behavior: "
   // server; a localhost origin is approved once per chat instead (T-152.1).
   // `browser_open_app` likewise: a rule cannot name the app, so it would run any of them (T-152.3).
   if (call.kind === "agent" && (call.name === "browser_open" || call.name === "browser_open_app")) return null;
-  if (tool.startsWith("mcp__")) return tool;
+  if (behavior === "deny" && call.mcp && call.name.startsWith("mcp__")) return call.name;
+  if (tool.startsWith("mcp__") || (call.mcp && call.name.startsWith("mcp__") && tool.endsWith(`__${call.name}`))) return tool;
   return null;
 }

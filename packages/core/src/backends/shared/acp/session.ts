@@ -32,7 +32,7 @@ export abstract class AcpSession implements SessionHandle {
   /** Which config options are the model and the thinking level; agents name them differently (T-367.1). */
   private configIds = { model: "", effort: "" };
   /** Config values sent so far: a value already set is not sent again. */
-  private readonly config = new Map<string, string>();
+  protected readonly config = new Map<string, string>();
   protected running = false;
   /** Goes up when the agent gets a prompt and when a turn ends: a decision asked for before that is dropped (T-263). */
   private promptGen = 0;
@@ -54,9 +54,9 @@ export abstract class AcpSession implements SessionHandle {
   /** Core tools (T-152.5): the pipe the MCP bridge talks to. Its tickets live as long as a prompt. */
   protected pipe: CoreToolPipe | undefined;
   /** Tool calls the agent asked permission for. */
-  private readonly asked = new Set<string>();
-  private readonly started = new Set<string>();
-  private readonly ended = new Set<string>();
+  protected readonly asked = new Set<string>();
+  protected readonly started = new Set<string>();
+  protected readonly ended = new Set<string>();
 
   /** `agent.process` and `agent.name`: how errors name its process, and the agent itself. No method of the adapter is called in here: its fields are not set yet. */
   constructor(
@@ -106,6 +106,8 @@ export abstract class AcpSession implements SessionHandle {
   protected onCommands(_names: string[]): void {}
   /** Every update of this session, before it is shown. */
   protected onUpdate(_u: AcpUpdate): void {}
+  /** The answer to a config option that was set: it lists all options with their values now. */
+  protected onConfig(_res: Record<string, unknown> | undefined): void {}
   /** How much of the text so far may be shown. */
   protected showable(text: string): number {
     return text.length;
@@ -228,8 +230,9 @@ export abstract class AcpSession implements SessionHandle {
     if (method !== "session/update") return;
     const u = (p.update ?? {}) as AcpUpdate;
     if (u.sessionUpdate === "available_commands_update") return this.onCommands(commandNames(u));
-    if (str(p.sessionId) !== this.sessionId || this.loading) return;
+    if (str(p.sessionId) !== this.sessionId || this.loading || this.closed) return;
     this.onUpdate(u);
+    if (this.closed) return; // the adapter stopped it for what this update says
     switch (u.sessionUpdate) {
       case "agent_message_chunk": {
         const c = u.content as { type?: string; text?: string } | undefined;
@@ -306,6 +309,7 @@ export abstract class AcpSession implements SessionHandle {
     this.turnStartedAt = Date.now();
     this.running = true;
     this.text = "";
+    this.shownText = 0; // a turn that failed half-way left it where it was
     this.continues = 0;
     this.usage = undefined;
     this.turnStarting();
@@ -398,9 +402,10 @@ export abstract class AcpSession implements SessionHandle {
     const m = model ?? this.modelList.find((x) => x.isDefault)?.id;
     const e = effort ?? this.modelList.find((x) => x.id === m)?.defaultEffort;
     for (const [id, value] of [[this.configIds.model, m], [this.configIds.effort, e]] as const) {
-      if (!value || this.config.get(id) === value) continue;
-      await this.rpc.request("session/set_config_option", { sessionId: this.sessionId, configId: id, value });
+      if (!id || !value || this.config.get(id) === value) continue;
+      const res = await this.rpc.request<Record<string, unknown>>("session/set_config_option", { sessionId: this.sessionId, configId: id, value });
       this.config.set(id, value);
+      this.onConfig(res);
     }
   }
 

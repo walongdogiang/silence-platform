@@ -134,6 +134,9 @@ describe("permission card helpers", () => {
     expect(alwaysAllowText("mcp__db__query", en)).toBe("Always allow query (db)");
     expect(alwaysAllowText("mcp__db", en)).toBe("Always allow MCP db");
     expect(alwaysAllowText("npm run lint", en)).toBe("Always allow npm run lint");
+    // An AI added by its command (T-367.5).
+    expect(alwaysAllowText("acp-my-ai__shell(npm install:*)", en)).toBe("Always allow npm install …");
+    expect(alwaysAllowText("acp-my-ai__mcp__db__query", en)).toBe("Always allow query (db)");
   });
 
   it("builds a Blocked step from the policy.blocked trace", () => {

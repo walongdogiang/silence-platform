@@ -66,6 +66,7 @@ Agent không được làm. User muốn thì tự chạy ngoài 5ilence.
 | `TAINTED_CONTEXT` | Lệnh shell tầng 0–1 trong chat đã nhận output MCP, trang web, câu trả lời của AI khác hoặc nội dung tải từ mạng (`curl`, `iwr`); giữ cho cả chat, không chỉ lượt đó (T-162) | Lệnh có thể do nội dung bên ngoài điều khiển |
 | `UNKNOWN_COMMAND` | Chương trình chưa có trong policy | Mặc định thận trọng |
 | `UNKNOWN_TOOL` | Tool chưa có trong policy | Mặc định thận trọng |
+| `UNREADABLE_CALL` | Yêu cầu của một AI thêm qua ACP thiếu lệnh hay đường dẫn, lệnh kèm tham số lạ, chạy ngoài thư mục chat, hoặc hai phần nói khác nhau (`backends/acp/toolMap.ts`, T-367.5) | Không ai xét được nó sẽ làm gì. Hỏi ở mọi chế độ, **kể cả Bypass**; không có "Luôn cho phép"; thẻ hiện nguyên yêu cầu |
 
 ## Tầng 1 — Tự chạy, ghi audit
 
