@@ -11,7 +11,7 @@ const noop = () => {};
 const card = (questions: Question[], lang: "en" = "en", error = false) =>
   renderToStaticMarkup(
     <LangContext.Provider value={lang}>
-      <QuestionCard req={{ session_id: "s", request_id: "r", questions }} busy={false} error={error} onSend={noop} onSkip={noop} />
+      <QuestionCard ai="Claude" req={{ session_id: "s", request_id: "r", questions }} busy={false} error={error} onSend={noop} onSkip={noop} />
     </LangContext.Provider>,
   );
 

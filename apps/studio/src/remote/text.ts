@@ -112,6 +112,7 @@ export const TEXT = {
   "pr.many": ["{what} #{n}, {all} in all", "{what} #{n}, có {all} cái"],
 
   // Chat
+  "chat.aiGone": ["{ai} is no longer in 5ilence. Send the next message from Studio, with another AI.", "{ai} không còn trong 5ilence. Hãy gửi tin tiếp theo từ Studio, bằng AI khác."],
   "chat.off": ["Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.", "Đang tắt nhắn tin vào chat từ điện thoại. Bật trong Studio: Settings, Phone."],
   "chat.next": ["Next turn: {what}", "Lượt sau: {what}"],
   "mode.auto": ["Auto", "Auto"],
@@ -184,6 +185,7 @@ export const TEXT = {
   "img.unreadable": ["This phone's browser cannot open one of the pictures. Take a screenshot of it and send that.", "Trình duyệt trên điện thoại không mở được một ảnh. Hãy chụp màn hình ảnh đó rồi gửi."],
   "img.tooMany": ["At most {n} pictures go with one message.", "Mỗi tin gửi được tối đa {n} ảnh."],
   "img.tooBig": ["These pictures are too large together. Send them in two messages.", "Các ảnh cộng lại quá nặng. Hãy chia ra hai tin."],
+  "img.noAi": ["{ai} takes no pictures.", "{ai} không nhận ảnh."],
   "img.noJob": ["A background job takes no pictures.", "Việc nền không nhận ảnh."],
   "img.again": ["The pictures are gone since the app was closed. Add them again.", "App đã đóng nên ảnh không còn. Hãy thêm lại ảnh."],
 

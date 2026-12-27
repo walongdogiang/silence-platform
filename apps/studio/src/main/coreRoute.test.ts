@@ -17,11 +17,14 @@ describe("routeRpc (T-034: core only)", () => {
       params: { workspace: "D:/w", mode: "plan", model: "opus", permission: "auto", worktree: "on", reopen_session_id: "c1" },
     });
     expect(routeRpc("session.create", { workspace: "D:/w", model: "default" }, true)).toEqual({ to: "core", method: "session.create", params: { workspace: "D:/w" } });
+    // Another AI's model goes as it is, with whose it is (T-367.3).
+    expect(routeRpc("session.create", { workspace: "D:/w", cli: "codex", model: "gpt-a", effort: "high" }, true)).toMatchObject({ params: { cli: "codex", model: "gpt-a", effort: "high" } });
+    expect(routeRpc("session.create", { workspace: "D:/w", cli: "acp-nova", model: "auto" }, true)).toMatchObject({ params: { workspace: "D:/w", cli: "acp-nova" } });
   });
 
   it("passes core methods through, renames the Engine-era ones", () => {
     const p = { session_id: "s", keep_user_turns: 1 };
-    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.rewind_state", "session.search", "remote.status", "remote.set", "remote.answer", "phone.settings", "phone.set", "session.fork", "session.context", "session.folder", "session.overview", "session.output_path", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "metrics.summary", "pr.list", "pr.attach", "pr.detach", "pr.refresh", "job.check", "job.list", "job.get", "job.diff", "job.branch", "job.stop", "job.resume", "job.push_check", "job.push", "job.discard"]) {
+    for (const m of ["session.rewind", "session.rewind_preview", "session.rewind_undo", "session.rewind_state", "session.search", "remote.status", "remote.set", "remote.answer", "phone.settings", "phone.set", "session.fork", "session.context", "session.folder", "session.overview", "session.output_path", "fs.tree", "fs.list", "fs.git_status", "fs.watch", "fs.unwatch", "terminal.start", "worktree.status", "models.list", "ai.list", "metrics.summary", "pr.list", "pr.attach", "pr.detach", "pr.refresh", "job.check", "job.list", "job.get", "job.diff", "job.branch", "job.stop", "job.resume", "job.push_check", "job.push", "job.discard"]) {
       expect(routeRpc(m, p, true)).toEqual({ to: "core", method: m, params: p });
     }
     expect(routeRpc("chat.title", { session_id: "s", text: "x" }, true)).toEqual({ to: "core", method: "session.title", params: { session_id: "s" } });

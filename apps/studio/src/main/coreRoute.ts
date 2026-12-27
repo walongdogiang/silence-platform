@@ -19,6 +19,7 @@ const PASS = new Set([
   "accounts.remove",
   "accounts.rename",
   "accounts.switch",
+  "ai.list",
   "core.data_dir",
   "core.set_limit",
   // Remote control and Settings → Phone (T-015.3, T-345): the core refuses them to remote clients.
@@ -122,6 +123,12 @@ export function toCoreModel(model: unknown): string | undefined {
   return undefined;
 }
 
+/** The model of the picker as the core takes it; "" = the default one of that AI. */
+function coreModel(cli: unknown, model: unknown): string {
+  if (cli === undefined || cli === "claude") return toCoreModel(model) ?? "";
+  return typeof model === "string" && model !== "auto" ? model : "";
+}
+
 /** `session.prompt` `reviewers` (T-133): Claude model ids mapped by `toCoreModel`, rows without a model dropped. */
 export function coreReviewers(list: unknown[]): unknown[] {
   return list.flatMap((r) => {
@@ -141,7 +148,7 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
   if (!coreOn) return { to: "error", message: CORE_DOWN };
   const p = record(params);
   if (method === "session.create") {
-    const model = toCoreModel(p.model);
+    const model = coreModel(p.cli, p.model);
     return {
       to: "core",
       method,
@@ -150,6 +157,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
         ...(p.mode ? { mode: p.mode } : {}),
         ...(model ? { model } : {}),
         ...(p.effort ? { effort: p.effort } : {}),
+        // Whose model and effort these are (T-367.3): the core opens the chat on an AI of its own choice.
+        ...(typeof p.cli === "string" ? { cli: p.cli } : {}),
         ...(p.permission ? { permission: p.permission } : {}),
         // Worktree for this chat: auto (default), on, off (roadmap 1.11).
         ...(p.worktree === "on" || p.worktree === "off" || p.worktree === "auto" ? { worktree: p.worktree } : {}),
@@ -170,10 +179,7 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
   // `session.turn_defaults` (T-015) carries the same picker values, so it is mapped the same way.
   if (method === "session.prompt" || method === "session.turn_defaults") {
     const out: Record<string, unknown> = { ...p };
-    if (typeof p.model === "string") {
-      const cli = typeof p.cli === "string" ? p.cli : "claude";
-      out.model = cli === "claude" ? (toCoreModel(p.model) ?? "") : p.model === "auto" ? "" : p.model;
-    }
+    if (typeof p.model === "string") out.model = coreModel(p.cli, p.model);
     if (Array.isArray(p.reviewers)) out.reviewers = coreReviewers(p.reviewers);
     return { to: "core", method, params: out };
   }

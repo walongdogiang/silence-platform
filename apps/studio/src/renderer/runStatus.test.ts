@@ -42,7 +42,7 @@ describe("run status pulse", () => {
   it("says that Claude tries again, until it answers (T-306)", () => {
     const m = setRetry(startRun(0), { why: "network", attempt: 3 });
     expect(pulseLabel(m, 72_000, null, en)).toBe("No connection. Trying again (attempt 3) · 1m 12s");
-    expect(pulseLabel(setRetry(m, { why: "overloaded", attempt: 4 }), 5_000, null, en)).toBe("Claude is overloaded. Trying again (attempt 4) · 5s");
+    expect(pulseLabel(setRetry(m, { why: "overloaded", attempt: 4 }), 5_000, null, en)).toBe("The AI is overloaded. Trying again (attempt 4) · 5s");
     expect(pulseLabel(setRetry(m, null), 5_000, null, en)).toBe("Working · 5s");
     // What the user did, or has to do, comes first.
     expect(pulseLabel(markStopping(m), 5_000, null, en)).toBe("Stopping… · 5s");

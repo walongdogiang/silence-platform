@@ -2,7 +2,7 @@
 // fetched when the phone attaches, after every `done`, and after a reconnect. Live events only draw the turn
 // that runs now (`chat.jsonl` gets the answer when the turn ends).
 import { formatAgo } from "../renderer/components/MessageTime";
-import { cliName } from "../renderer/reviewView";
+import { aiName } from "../renderer/ais";
 import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
 import type { ErrorInfo, Question } from "../renderer/types";
 import { type Key, studioT, t } from "./i18n";
@@ -42,7 +42,7 @@ export interface NextTurn {
 /** "Claude · Opus · High". Claude's short names get a capital; other ids stay as they are. */
 export function nextLabel({ cli, model, effort }: NextTurn): string {
   const name = !model ? t("chat.defaultModel") : /^(opus|sonnet|haiku|fable)\b/.test(model) ? model[0]!.toUpperCase() + model.slice(1) : model;
-  return [cliName(cli), name, ...(effort ? [t(`effort.${effort}` as Key)] : [])].join(" · ");
+  return [aiName(cli), name, ...(effort ? [t(`effort.${effort}` as Key)] : [])].join(" · ");
 }
 
 /** A message from here that has not gone out yet (`WaitingMessage` of `packages/protocol`). `held`: it does not by itself any more. */

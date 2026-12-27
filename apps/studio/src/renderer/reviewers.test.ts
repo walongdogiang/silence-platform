@@ -17,11 +17,11 @@ const AGY = { cli: "agy" as const, model: "gemini-3" };
 const CLAUDE = { cli: "claude" as const, model: "claude-opus@cli" };
 
 describe("reviewers of a chat", () => {
-  it("a stored list keeps known AIs with a concrete model, once, at most 3", () => {
+  it("a stored list keeps AIs, also ones Studio does not know, with a concrete model, once, at most 3", () => {
     expect(
       normalizeReviewers([
         { ...CODEX, effort: "high" },
-        { cli: "gemini", model: "x" },
+        { cli: "../gemini", model: "x" },
         { cli: "agy", model: "auto" },
         { cli: "agy", model: "" },
         { ...CODEX },
@@ -30,6 +30,7 @@ describe("reviewers of a chat", () => {
         { cli: "claude", model: "sonnet" },
       ]),
     ).toEqual([{ ...CODEX, effort: "high" }, AGY, CLAUDE]);
+    expect(normalizeReviewers([{ cli: "acp-nova", model: "n1" }])).toEqual([{ cli: "acp-nova", model: "n1" }]);
     expect(normalizeReviewers("x")).toEqual([]);
   });
 

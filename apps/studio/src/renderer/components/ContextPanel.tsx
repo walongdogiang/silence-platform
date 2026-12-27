@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { contextPct, fmtTok, leftBeforeSummary, rowColor, rowLabel, rowPct, windowRows } from "../contextUsage";
+import { aiName } from "../ais";
 import { useT } from "../i18n";
 import type { CliId, ContextRow, ContextUsage } from "../types";
 
@@ -11,7 +12,6 @@ import type { CliId, ContextRow, ContextUsage } from "../types";
 export function ContextPanel(props: {
   ais: ContextUsage[];
   cli: CliId;
-  clis: Array<{ id: CliId; name: string }>;
   /** The chat runs a turn or compacts; `compacting` = the latter. */
   busy?: boolean;
   compacting?: boolean;
@@ -22,16 +22,15 @@ export function ContextPanel(props: {
   const [open, setOpen] = useState<string>(props.cli);
   const mine = props.ais.find((a) => a.cli === props.cli) ?? { cli: props.cli, current: false, turn: 0, used: 0, window: 0, model: "", measured: false, rows: [] };
   const all = [mine, ...props.ais.filter((a) => a.cli !== props.cli && a.measured)];
-  const nameOf = (cli: string) => props.clis.find((c) => c.id === cli)?.name ?? cli;
   return (
     <>
       {all.map((a) => (
-        <AiContext key={a.cli} usage={a} name={nameOf(a.cli)} open={open === a.cli} onToggle={all.length > 1 ? () => setOpen((o) => (o === a.cli ? "" : a.cli)) : undefined}>
+        <AiContext key={a.cli} usage={a} name={aiName(a.cli)} open={open === a.cli} onToggle={all.length > 1 ? () => setOpen((o) => (o === a.cli ? "" : a.cli)) : undefined}>
           {/* Only the AI that holds the chat has its session open. */}
           {a === mine && a.current && (a.measured || note) && props.onCompact ? (
             <CompactRow
               usage={a}
-              name={nameOf(a.cli)}
+              name={aiName(a.cli)}
               busy={props.busy}
               compacting={props.compacting}
               note={note}

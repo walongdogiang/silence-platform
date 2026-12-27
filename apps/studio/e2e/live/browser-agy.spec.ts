@@ -43,8 +43,8 @@ test("real agy: opens a local app with the core's browser tools, clicks a button
   await expect(async () => {
     await win.keyboard.press("Escape");
     await win.getByRole("button", { name: "AI, model and effort" }).click();
-    await win.getByRole("menuitemradio", { name: "agy" }).click({ timeout: 2_000 });
-    await expect(win.getByRole("menuitemradio", { name: "agy" })).toHaveAttribute("aria-checked", "true", { timeout: 2_000 });
+    await win.getByRole("menuitemradio", { name: "Antigravity" }).click({ timeout: 2_000 });
+    await expect(win.getByRole("menuitemradio", { name: "Antigravity" })).toHaveAttribute("aria-checked", "true", { timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await win.keyboard.press("Escape");
 

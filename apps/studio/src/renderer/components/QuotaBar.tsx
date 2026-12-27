@@ -1,5 +1,5 @@
 import { Gauge, X } from "lucide-react";
-import { cliLabel } from "../errorCopy";
+import { aiName } from "../ais";
 import { useT } from "../i18n";
 import { outNow, resetLabel, type QuotaMap } from "../quotaState";
 import type { AccountView, CliId } from "../types";
@@ -30,7 +30,7 @@ export function QuotaBar(props: {
   const t = useT();
   const out = outNow(props.quota, props.cli, props.now);
   if (!out) return null;
-  const name = cliLabel(props.cli);
+  const name = aiName(props.cli);
   return (
     <div className="quota-bar" role="status">
       <Gauge size={14} strokeWidth={1.75} aria-hidden />

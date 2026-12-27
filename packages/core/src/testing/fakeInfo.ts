@@ -5,7 +5,7 @@ import { CLAUDE_CAPABILITIES } from "../backends/claude/index.js";
 import { CODEX_CAPABILITIES } from "../backends/codex/index.js";
 import type { Backend, Capabilities } from "../backends/types.js";
 
-const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
+const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
 const KNOWN: Record<string, Capabilities> = { claude: CLAUDE_CAPABILITIES, codex: CODEX_CAPABILITIES, agy: AGY_CAPABILITIES };
 
 export function fakeInfo(id: string, over: Partial<Capabilities> = {}): Backend["info"] {

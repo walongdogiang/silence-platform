@@ -94,8 +94,8 @@ test("while Claude tries again the chat says so; an answer, Stop and a reload en
     }
   };
   await studio.send("retry-busy");
-  await expect(pulse).toContainText("Claude is overloaded. Trying again (attempt 1)");
-  await expect(pulse).toContainText("Claude is overloaded. Trying again (attempt 3)");
+  await expect(pulse).toContainText("The AI is overloaded. Trying again (attempt 1)");
+  await expect(pulse).toContainText("The AI is overloaded. Trying again (attempt 3)");
   await shot("retry-busy");
   await expect(main.getByText("Fake reply: back again.")).toBeVisible();
   await expect(main.getByText("Trying again")).toHaveCount(0);

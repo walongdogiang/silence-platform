@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext, translator } from "../i18n";
 import type { CliId, ModelInfo } from "../types";
+import { setAis } from "../ais";
+import { GoneAiBar } from "./GoneAiBar";
 import { Composer, modelTip } from "./Composer";
 
 const base = {
@@ -88,9 +90,9 @@ describe("Composer AI picker (T-103.5, T-139)", () => {
     expect(out).not.toContain("cli-trigger");
   });
 
-  it("another AI: its default model is named after it and the trigger works (T-132)", () => {
+  it("another AI: the trigger names it, and works (T-132)", () => {
     const out = render({ cli: "codex", onCli: () => {}, model: "auto" });
-    expect(out).toMatch(/class="model-trigger-name">Codex · Codex default model/);
+    expect(out).toMatch(/class="model-trigger-name">Codex · Default/);
     expect(out).not.toMatch(/class="model-trigger"[^>]*disabled=""/);
   });
 
@@ -119,18 +121,44 @@ describe("Composer layout (T-139)", () => {
 });
 describe("Composer default-model hover card", () => {
   const t = translator("en");
-  it("names the chat's AI for Codex and agy, not Claude Code", () => {
-    for (const cli of ["Codex", "agy"]) {
+  it("names the chat's AI", () => {
+    for (const cli of ["Codex", "Nova"]) {
       const tip = modelTip("auto", [], t, cli)!;
       expect(tip.kicker).toBe(cli);
-      expect(tip.name).toBe(`${cli} default model`);
+      expect(tip.name).toBe("Default");
       expect(tip.body).toContain(cli);
       expect(tip.body).not.toContain("Claude");
     }
   });
-  it("keeps the Claude Code text for Claude chats", () => {
-    const tip = modelTip("auto", [], t)!;
-    expect(tip.kicker).toBe("Claude");
-    expect(tip.body).toContain("Claude Code");
+});
+
+describe("Composer and the AIs of the core (T-367.3)", () => {
+  const ai = (id: string, name: string, features = {}) => ({ id, name, installed: true, features });
+  const PNG = "data:image/png;base64,QUJD";
+  const render = (cli: string, over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(
+      <LangContext.Provider value="en">
+        <Composer {...base} busy={false} prompt="x" cli={cli} onCli={() => {}} onImages={() => {}} {...over} />
+      </LangContext.Provider>,
+    );
+  const canSend = (out: string) => !/<button class="send"[^>]*disabled/.test(out);
+
+  it("says that the AI takes no pictures, and does not offer to add or send them", () => {
+    setAis({ ais: [ai("claude", "Claude", { images: true, model: true }), ai("acp-nova", "Nova")], default: "claude" });
+    const none = render("acp-nova");
+    expect([canSend(none), canSend(render("claude", { images: [PNG] }))]).toEqual([true, true]);
+    expect(none).toMatch(/title="Nova takes no pictures\."[^>]*disabled=""/);
+    const has = render("acp-nova", { images: [PNG] });
+    expect(canSend(has)).toBe(false);
+    expect(has).toContain("Nova takes no pictures. Remove them or pick another AI.");
+  });
+
+  it("an AI that is gone keeps its name and gets no message; a note on a card still goes out", () => {
+    expect(render("codex")).toMatch(/model-trigger-name">Codex · /);
+    expect(canSend(render("codex"))).toBe(false);
+    expect(canSend(render("codex", { note: { onCancel: () => {} } }))).toBe(true);
+    const bar = renderToStaticMarkup(<GoneAiBar cli="codex" onSwitch={() => {}} />);
+    expect(bar).toContain("Codex is no longer in 5ilence. Pick another AI to go on with this chat.");
+    expect(bar.match(/Switch to \w+/g)).toEqual(["Switch to Claude", "Switch to Nova"]);
   });
 });

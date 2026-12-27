@@ -141,6 +141,59 @@ describe("a core without Claude", () => {
   });
 });
 
+describe("a chat whose AI is no longer there", () => {
+  /** A chat that `gone` answered, in a core that only has the other ones. */
+  async function left(ids: string[]) {
+    const ws = tmp("ais-ws-");
+    const was = core(["gone", ...ids]);
+    const { session_id } = await was.client.call<{ session_id: string }>("session.create", { workspace: ws, backend: "gone" });
+    await was.say(session_id, "hello");
+    return { ...core(ids, { dataDir: was.dataDir }), ws, session_id };
+  }
+
+  it("goes on with the AI the user picks, which gets the chat but not the other one's session", async () => {
+    const t = await left(["mine", "other"]);
+    expect(await t.client.call("session.create", { workspace: t.ws, reopen_session_id: t.session_id })).toMatchObject({ session_id: t.session_id, reopened: true });
+    await t.say(t.session_id, "go on", { cli: "other" });
+    expect(t.started.map((s) => [s.id, s.opts.resume])).toEqual([["other", undefined]]);
+    expect(t.sent[0]).toContain("hello");
+    expect(t.sent[0]).toContain("go on");
+  });
+
+  it("starts no AI while nobody picked one", async () => {
+    const t = await left(["mine"]);
+    await t.client.call("session.create", { workspace: t.ws, reopen_session_id: t.session_id });
+    await expect(t.client.call("session.prompt", { session_id: t.session_id, text: "x" })).rejects.toThrow("unknown backend: gone");
+    await expect(t.client.call("session.compact", { session_id: t.session_id, cli: "gone" })).rejects.toThrow("unknown backend: gone");
+    expect(t.started).toEqual([]);
+    expect(await t.client.call("session.history", { session_id: t.session_id })).toMatchObject({ next: { cli: "gone" }, records: [{ text: "hello" }, { text: "ok" }, { type: "turn_end" }] });
+  });
+});
+
+describe("what a chat starts on", () => {
+  it("takes a model and an effort only for the AI they belong to", async () => {
+    const t = core(["mine", "other"]);
+    const make = async (more: object) => {
+      await t.client.call("session.create", { workspace: tmp("ais-ws-"), model: "m1", effort: "high", ...more });
+      const { id, opts } = t.started.at(-1)!;
+      return [id, opts.model, opts.effort];
+    };
+    expect(await make({ cli: "other" })).toEqual(["mine", undefined, undefined]);
+    expect(await make({ cli: "mine" })).toEqual(["mine", "m1", "high"]);
+    expect(await make({})).toEqual(["mine", "m1", "high"]);
+    expect(await make({ cli: "other", backend: "other" })).toEqual(["other", "m1", "high"]);
+  });
+
+  it("refuses pictures for an AI that does not say it takes them, before it starts", async () => {
+    const t = core(["claude", "mine"]);
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("ais-ws-") });
+    const images = ["data:image/png;base64,QUJD"];
+    await expect(t.client.call("session.prompt", { session_id, text: "x", images, cli: "mine" })).rejects.toMatchObject({ data: { code: "no_images" } });
+    expect(t.started.map((s) => s.id)).toEqual(["claude"]);
+    await t.say(session_id, "x", { images, cli: "claude" });
+  });
+});
+
 describe("ai.list", () => {
   it("tells Studio and the phone the same, with no path or command in it", async () => {
     let here = false;

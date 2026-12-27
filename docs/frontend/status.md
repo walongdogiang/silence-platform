@@ -78,7 +78,7 @@ Vị trí: dòng summary của lượt live (`AgentMeta` trong `ChatPane.tsx`), 
 | Pha | Hiển thị | Màu |
 | --- | --- | --- |
 | working | `Working · 1m 12s · 5.9K tokens` | `--text-secondary` |
-| working, Claude đang tự thử lại (T-306) | `No connection. Trying again (attempt 3) · 1m 12s · …`, hoặc `Claude is overloaded. Trying again (attempt 3) · …` | `--text-secondary` |
+| working, Claude đang tự thử lại (T-306) | `No connection. Trying again (attempt 3) · 1m 12s · …`, hoặc `The AI is overloaded. Trying again (attempt 3) · …` | `--text-secondary` |
 | awaiting_permission | `Waiting for approval · 1m 12s · …` | `--accent` |
 | stopping | `Stopping… · 1m 12s · …` | `--text-muted` |
 

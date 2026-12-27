@@ -1,10 +1,10 @@
 import { Plus, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import { aiName, isGone, useAis } from "../ais";
 import { effortOptions, type Effort } from "../effort";
 import { useT } from "../i18n";
 import { addReviewer, isStaleModel, MAX_REVIEWERS, removeReviewer, setReviewer } from "../reviewers";
 import type { CliId, ModelInfo, ReviewerPick } from "../types";
-import { CLIS } from "./Composer";
 
 /** `models.list {cli}` once per AI for this editor; `undefined` while loading. */
 function useModels(clis: CliId[]): Partial<Record<CliId, ModelInfo[]>> {
@@ -27,8 +27,6 @@ function useModels(clis: CliId[]): Partial<Record<CliId, ModelInfo[]>> {
   return byCli;
 }
 
-const aiName = (cli: CliId) => CLIS.find((c) => c.id === cli)?.name ?? cli;
-
 /**
  * The reviewers of a chat, or of new chats in Settings (T-133): up to 3 rows, each an AI with one of its
  * own models (no "Default": a reviewer always names its model) and an optional effort. A new row is
@@ -37,10 +35,13 @@ const aiName = (cli: CliId) => CLIS.find((c) => c.id === cli)?.name ?? cli;
 export function ReviewersEditor(props: { value: ReviewerPick[]; onChange: (next: ReviewerPick[]) => void; /** The chat's AI: a new row starts on another one. */ writer?: CliId }) {
   const t = useT();
   const list = props.value;
+  const { ais } = useAis();
+  /** A reviewer always names its model, so an AI whose model cannot be picked is none. */
+  const able = ais.filter((a) => a.features.model);
   const [draft, setDraft] = useState<CliId | null>(null);
-  const models = useModels([...list.map((r) => r.cli), ...(draft ? [draft] : [])]);
+  const models = useModels([...list.map((r) => r.cli), ...(draft ? [draft] : [])].filter((cli) => !isGone(cli)));
   const full = list.length >= MAX_REVIEWERS;
-  const firstOther = CLIS.find((c) => c.id !== props.writer)?.id ?? "codex";
+  const firstOther = (able.find((a) => a.id !== props.writer) ?? able[0])?.id;
   return (
     <div className="reviewers-editor">
       {list.length === 0 && !draft ? <p className="muted reviewers-none">{t("reviewers.none")}</p> : null}
@@ -81,7 +82,11 @@ export function ReviewersEditor(props: { value: ReviewerPick[]; onChange: (next:
               <X size={13} />
             </button>
           </div>
-          {isStaleModel(ms, r.model) ? (
+          {isGone(r.cli) ? (
+            <p className="reviewer-stale" role="alert">
+              {t("reviewers.gone", { ai: aiName(r.cli) })}
+            </p>
+          ) : isStaleModel(ms, r.model) ? (
             <p className="reviewer-stale" role="alert">
               {t("reviewers.stale", { ai: aiName(r.cli), model: r.model })}
             </p>
@@ -92,7 +97,7 @@ export function ReviewersEditor(props: { value: ReviewerPick[]; onChange: (next:
       {draft ? (
         <div className="reviewer-row reviewer-draft">
           <select aria-label={t("reviewers.ai")} value={draft} onChange={(e) => setDraft(e.target.value as CliId)}>
-            {CLIS.map((c) => (
+            {able.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -122,7 +127,7 @@ export function ReviewersEditor(props: { value: ReviewerPick[]; onChange: (next:
           </button>
         </div>
       ) : (
-        <button type="button" className="reviewers-add" disabled={full} title={full ? t("reviewers.full", { n: MAX_REVIEWERS }) : undefined} onClick={() => setDraft(firstOther)}>
+        <button type="button" className="reviewers-add" disabled={full || !firstOther} title={full ? t("reviewers.full", { n: MAX_REVIEWERS }) : undefined} onClick={() => setDraft(firstOther ?? null)}>
           <Plus size={13} />
           {t("reviewers.add")}
         </button>

@@ -168,7 +168,7 @@ describe("Claude tries again (T-312)", () => {
     expect(runLine(running)).toBe("Working…");
     expect(runLine(down)).toBe("No connection. Trying again (attempt 3)");
     const busy = applyEvent(down, retrying("overloaded", 4));
-    expect(runLine(busy)).toBe("Claude is overloaded. Trying again (attempt 4)");
+    expect(runLine(busy)).toBe("The AI is overloaded. Trying again (attempt 4)");
     expect(runLine(applyEvent(busy, { type: "retrying", retry: null }))).toBe("Working…");
   });
 

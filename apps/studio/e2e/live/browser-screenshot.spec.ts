@@ -34,7 +34,7 @@ async function canvasPage(secret: string): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 }
 
-async function pick(win: Page, cli: "Claude" | "Codex" | "agy"): Promise<void> {
+async function pick(win: Page, cli: "Claude" | "Codex" | "Antigravity"): Promise<void> {
   await expect(async () => {
     await win.keyboard.press("Escape");
     await win.getByRole("button", { name: "AI, model and effort" }).click();
@@ -48,7 +48,7 @@ async function pick(win: Page, cli: "Claude" | "Codex" | "agy"): Promise<void> {
   await win.keyboard.press("Escape");
 }
 
-for (const cli of ["Claude", "Codex", "agy"] as const) {
+for (const cli of ["Claude", "Codex", "Antigravity"] as const) {
   test(`real ${cli}: reads a word that only the screenshot shows`, async () => {
     test.setTimeout(480_000);
     const secret = `${WORDS[Math.floor(Math.random() * WORDS.length)]} ${10 + Math.floor(Math.random() * 90)}`;

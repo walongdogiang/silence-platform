@@ -3,7 +3,7 @@ import { errorCopy, errorDetail, errorReason, resetTime } from "./errorCopy";
 import { translator } from "./i18n";
 
 const enT = translator("en");
-const AIS = [["claude", "Claude"], ["codex", "Codex"], ["agy", "agy"]] as const;
+const AIS = [["claude", "Claude"], ["codex", "Codex"], ["agy", "Antigravity"]] as const;
 
 describe("errorCopy", () => {
   it("an AI out of quota (TS core, T-103.7): its name and reset, no retry", () => {
@@ -75,7 +75,7 @@ describe("errorCopy", () => {
   it("auth_required on an agy account picked in Settings points there, not to the terminal", () => {
     // The adapter's message (`packages/core/src/backends/agy/account.ts::agyLoginHint`).
     const c = errorCopy({ code: "auth_required", retryable: false, detail: "this agy account is signed out: add it again in Settings → Accounts, or use another one", cli: "agy" }, enT);
-    expect(c.title).toBe("agy is not signed in");
+    expect(c.title).toBe("Antigravity is not signed in");
     expect(c.hint).toContain("Settings → Accounts");
     expect(c.hint).not.toContain("agy login");
   });

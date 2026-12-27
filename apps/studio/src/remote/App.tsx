@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { setAis } from "../renderer/ais";
 import { TextContext } from "../renderer/i18n";
 import { Chat } from "./Chat";
 import { type ChatItem, chatName } from "./chatState";
@@ -115,6 +116,17 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
       clearInterval(timer);
       document.removeEventListener("visibilitychange", look);
     };
+  }, [client, conn, open]);
+
+  // The AIs there are, for their names and what they take (T-367.3). The core does not tell a phone when they change.
+  useEffect(() => {
+    if (conn !== "open") return;
+    const look = () => {
+      if (document.visibilityState === "visible") client.call("ai.list").then(setAis, () => undefined);
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
   }, [client, conn, open]);
 
   // A notice about a chat leads to the home screen, where the card is; opened from it, the app begins there.

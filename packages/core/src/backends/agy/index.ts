@@ -208,7 +208,7 @@ const takesImages = (init: Record<string, unknown> | undefined): boolean =>
   (init?.agentCapabilities as { promptCapabilities?: { image?: unknown } } | undefined)?.promptCapabilities?.image === true;
 
 export class AgyBackend implements Backend {
-  readonly info = { id: "agy", name: "agy", about: "Google Antigravity", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
+  readonly info = { id: "agy", name: "Antigravity", about: "Google Antigravity", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
   /** Set when agy ran a call without asking: agy stays off until the core restarts. */
   private blockedReason: string | undefined;
 

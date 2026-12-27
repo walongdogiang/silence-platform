@@ -97,8 +97,8 @@ export type ChatThread = {
   autoArchive?: { done: string[] };
   /** Đánh dấu chưa đọc (tay); tự xoá khi mở thread. */
   unread?: boolean;
-  /** AI that answers the next turn (T-103.5); missing = Claude. */
-  cli?: "claude" | "codex" | "agy";
+  /** AI that answers the next turn (T-103.5); missing = `OLD_CHAT_AI`. */
+  cli?: CliId;
   /** Model and effort of this chat's AI (T-132); `auto` = the AI's default; missing = see `chatPick.ts::threadPick`. */
   model?: string;
   effort?: Effort;

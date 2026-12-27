@@ -377,7 +377,7 @@ describe("delegate in a chat", () => {
     expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy login required") });
     // Known now: refused without starting, and it does not use up this turn's delegations.
     expect(await t.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex is not installed") });
-    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy is not logged in") });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("Antigravity is not logged in") });
     expect(starts).toBe(1);
     expect(loggedOut.started).toHaveLength(1);
 
@@ -399,7 +399,7 @@ describe("delegate in a chat", () => {
     const agy: Backend = { info: fakeInfo("agy"), start: async () => { starts += 1; throw new OutOfQuota("Individual quota reached.", resets); } };
     const t = await setup("auto", async (hooks) => answer(hooks, "x"), { agy });
     expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("out of quota") });
-    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining(`agy is out of quota until ${new Date(resets).toISOString()}`) });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining(`Antigravity is out of quota until ${new Date(resets).toISOString()}`) });
     expect(starts).toBe(1);
   });
 });
@@ -415,7 +415,7 @@ describe("agy signed out refuses to open a session (T-270)", () => {
     const agy = signedOut("agy", "Authentication required");
     const t = await setup("auto", async (hooks) => answer(hooks, "x"), { agy: agy.backend });
     expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy login required") });
-    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("agy is not logged in") });
+    expect(await t.tool.run({ goal: "r", cli: "agy" })).toMatchObject({ isError: true, text: expect.stringContaining("Antigravity is not logged in") });
     expect(agy.starts()).toBe(1);
   });
 

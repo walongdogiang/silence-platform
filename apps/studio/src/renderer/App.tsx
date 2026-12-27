@@ -40,7 +40,8 @@ import { AttachPrDialog } from "./components/AttachPrDialog";
 import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound } from "./rewindPlan";
 import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
-import { CLIS, Composer } from "./components/Composer";
+import { Composer } from "./components/Composer";
+import { GoneAiBar } from "./components/GoneAiBar";
 import { QuotaBar } from "./components/QuotaBar";
 import { WaitingMessages } from "./components/WaitingMessages";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
@@ -72,7 +73,8 @@ import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
 import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
-import { forkPick, needsModelList, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from "./ais";
+import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { useRemote } from "./components/RemotePanel";
 import { putSteps } from "./steps";
@@ -296,7 +298,7 @@ function sealThoughtMs(lines: ChatLine[], startedAt: number): ChatLine[] {
 }
 
 /** Bookkeeping of one session's running turn (roadmap 1.11: one per session, several at once). */
-type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; mode: SessionMode };
+type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; mode: SessionMode; /** The AI that takes the turn; the user may pick another one meanwhile. */ cli?: CliId };
 
 const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 
@@ -576,6 +578,7 @@ export function App() {
   };
   /** Per-session turn bookkeeping (start time, files of the turn, thinking start, prompt, mode). */
   const tracksRef = useRef(new Map<string, TurnTrack>());
+  const threadCli = (sid: string): CliId => threadsRef.current.find((x) => x.sessionId === sid)?.cli ?? OLD_CHAT_AI;
   const trackOf = (sid: string): TurnTrack => {
     let tr = tracksRef.current.get(sid);
     if (!tr) {
@@ -654,10 +657,14 @@ export function App() {
   /** Pick while no chat is open (T-132); a new chat starts on it, else on the Settings default. */
   const [draftPick, setDraftPick] = useState<ChatPick | null>(null);
   /** AI · model · effort of the open chat (T-132): each chat keeps its own. */
-  const pick = activeThread ? threadPick(activeThread, prefs.newChatPick) : (draftPick ?? prefs.newChatPick);
+  useAis(); // what is read from the list below is read again when it changes
+  const usual = usualPick(prefs.newChatPick);
+  const pick = activeThread ? threadPick(activeThread, usual) : usualPick(draftPick ?? usual);
   const { model, effort } = pick;
   /** AI of the open chat (T-103.5). */
   const activeCli: CliId = pick.cli;
+  /** It is no longer in 5ilence: every way to send asks this first (T-367.3), before anything is cut or taken out of the box. */
+  const goneAi = isGone(activeCli);
   const models = modelsByCli[activeCli] ?? [];
   function setPick(next: ChatPick) {
     if (activeThread) patchThread(activeThread.id, next);
@@ -705,6 +712,11 @@ export function App() {
       }),
     [],
   );
+  // The AIs there are (T-367.3): main sends the list when a core comes up and when it changes; a page that was reloaded asks.
+  useEffect(() => window.silence?.onEvent((payload) => setAis((payload as { ais?: unknown }).ais)), []);
+  useEffect(() => {
+    if (coreOn) void window.silence?.rpc("ai.list").then(setAis, () => undefined);
+  }, [coreOn]);
   useEffect(() => {
     setQuotaAccounts(null);
     setAccountSwitch((s) => (s?.busy ? s : null));
@@ -823,14 +835,13 @@ export function App() {
   // carries none of them, and must not fall back to the chat's old or default model (T-015).
   const reviewersKey = JSON.stringify(reviewers);
   useEffect(() => {
-    if (!coreOn || !sessionId) return;
+    if (!coreOn || !sessionId || goneAi) return;
     void window.silence
       ?.rpc("session.turn_defaults", { session_id: sessionId, cli: activeCli, ...promptPick(pick), auto_review: prefs.autoReview, reviewers })
       .catch(() => undefined); // a chat not open in the core (history only) has nothing to update
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `pick` / `reviewers` are new objects each render
-  }, [coreOn, sessionId, activeCli, pick.model, pick.effort, prefs.autoReview, reviewersKey]);
+  }, [coreOn, sessionId, activeCli, goneAi, pick.model, pick.effort, prefs.autoReview, reviewersKey]);
   // The same for a chat made on the phone (T-327.5): it starts on what a new chat here starts on.
-  const usual = prefs.newChatPick;
   const usualReviewers = JSON.stringify(prefs.newChatReviewers);
   useEffect(() => {
     if (!coreOn) return;
@@ -1316,7 +1327,7 @@ export function App() {
       } else if (ev.type === "user_prompt") {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();
-        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.request ? "" : ev.text, images: [] }); // one with a request stays with the phone, or waits, when it fails
+        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.request ? "" : ev.text, images: [], cli: threadCli(sid) }); // one with a request stays with the phone, or waits, when it fails
         const note = ev.images ? `\n\n${t("remote.promptImages", { n: ev.images })}` : "";
         setLines((xs) => [...xs, { kind: "user", text: ev.text + note, at }]);
         setPlanFor(sid, null);
@@ -1409,7 +1420,7 @@ export function App() {
         setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
       } else if (ev.type === "done") {
         // A turn that ended normally: that AI has quota again (agy sends no quota reports).
-        const turnCli = threadsRef.current.find((x) => x.sessionId === sid)?.cli ?? "claude";
+        const turnCli = tr.cli ?? threadCli(sid);
         const quotaTurnStart = tr.startedAt;
         setQuota((m) => clearOnTurn(m, turnCli, ev.stop, quotaTurnStart));
         setGitTick((n) => n + 1);
@@ -1430,8 +1441,8 @@ export function App() {
         setPermFor(sid, null);
         setQuestionFor(sid, null);
         if (!here) flagBg();
-        // Claude's own model list is known once a chat has talked to Claude (`models.list`).
-        loadModels();
+        // An AI may know its own models only once a chat has talked to it (`models.list`).
+        loadModels(turnCli);
         // Chỉ gửi tên chat, không gửi nội dung trả lời (thông báo hiện cả trên màn hình khoá).
         const np = prefsRef.current;
         if (!gone && (np.notifyDone || np.flashTaskbar)) {
@@ -1488,7 +1499,7 @@ export function App() {
           title: titleFrom(said, t("history.newChat")),
           preview: previewFrom(said),
           now: Date.now(),
-          usual: prefsRef.current.newChatPick,
+          usual: usualPick(prefsRef.current.newChatPick),
         });
       threadsRef.current = [thread, ...threadsRef.current];
       setThreads((xs) => (xs.some((x) => x.sessionId === sid) ? xs : [thread, ...xs]));
@@ -1533,13 +1544,13 @@ export function App() {
     return off;
   }, []);
 
-  function loadModels(cli: CliId = "claude") {
-    if (!window.silence) return;
+  function loadModels(cli: CliId) {
+    if (!window.silence || isGone(cli)) return;
     setModelsLoading((all) => ({ ...all, [cli]: true }));
     void window.silence
       .rpc("models.list", { cli })
       .then((r) => setModelsByCli((all) => ({ ...all, [cli]: (r as { models: ModelInfo[] }).models ?? [] })))
-      .catch((err: Error) => setLines((xs) => [...xs, { kind: "sys", text: String(err.message ?? err) }]))
+      .catch((err: Error) => setOutputLog((xs) => [...xs.slice(-199), `[warn] models of ${aiName(cli)}: ${String(err.message ?? err)}`]))
       .finally(() => setModelsLoading((all) => ({ ...all, [cli]: false })));
   }
 
@@ -1556,13 +1567,6 @@ export function App() {
 
   /** The catalog (`models.list` of the core), minus models switched off in an earlier version's Settings. */
   const allModels = models;
-
-  // The picker's list. The core answers Claude's own list once a chat has talked to Claude, its
-  // aliases before that: load at start and again after each chat is created.
-  useEffect(() => {
-    loadModels();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Chats the last core left in the middle of a turn (T-359): read whenever a core comes up. It answers once it is sure.
   useEffect(() => {
@@ -1623,12 +1627,12 @@ export function App() {
     };
   }, [coreOn]);
 
-  // Codex / agy lists are asked the first time a chat (or Settings) uses that AI (T-132), and again
+  // The picker's list is asked the first time a chat (or Settings) uses that AI (T-132), and again
   // when switching to an AI whose last answer was empty (T-140).
   useEffect(() => {
     if (coreOn && needsModelList(modelsByCli[activeCli], modelsLoading[activeCli])) loadModels(activeCli);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCli, coreOn]);
+  }, [activeCli, goneAi, coreOn]);
   // A model the AI no longer lists (a model Claude dropped) → Default; an effort it does not take → Auto.
   useEffect(() => {
     if (models.length === 0) return;
@@ -1747,11 +1751,11 @@ export function App() {
   }, []);
 
   /** `start`: the chat's pick, for the CLI session the core starts (the first turn sends it again). */
-  async function createLiveSession(dir: string, extra: Record<string, unknown> = {}, start: ChatPick = prefsRef.current.newChatPick) {
+  async function createLiveSession(dir: string, extra: Record<string, unknown> = {}, start: ChatPick = usualPick(prefsRef.current.newChatPick)) {
     // Cân bằng (mặc định): tầng 0–1 tự chạy có hiển thị, tầng 2 hỏi, tầng 3 chặn — docs/security/permissions.md.
     // Chọn mode trong Settings là B4. Engine cũ (protocol < 0.1.9) chưa biết `balanced` → lùi về `ask`.
     const create = (permission: string) =>
-      window.silence.rpc("session.create", { workspace: dir, model: start.model, ...(start.effort !== "auto" ? { effort: start.effort } : {}), mode, permission, ...extra }) as Promise<Created>;
+      window.silence.rpc("session.create", { workspace: dir, cli: start.cli, model: start.model, ...(start.effort !== "auto" ? { effort: start.effort } : {}), mode, permission, ...extra }) as Promise<Created>;
     type Created = { session_id: string; folder?: string; worktree?: WorktreeView | null; reopened?: boolean; shared_with_running?: boolean };
     let created: Created;
     try {
@@ -1799,7 +1803,7 @@ export function App() {
       titleSource: opts?.titleSource ?? "auto",
       // A new chat starts on the pick made with no chat open, else the Settings default (T-132).
       // A fork starts on its parent's pick and reviewers instead (T-137).
-      ...(opts?.pick ?? draftPick ?? prefsRef.current.newChatPick),
+      ...(opts?.pick ?? usualPick(draftPick ?? usualPick(prefsRef.current.newChatPick))),
       // Reviewers likewise (T-133).
       reviewers: opts?.reviewers ?? draftReviewers ?? prefsRef.current.newChatReviewers,
     };
@@ -1878,7 +1882,7 @@ export function App() {
     snapshotActive();
     const parent = threads.find((t) => t.id === parentId);
     const parentSid = parentId === activeThreadId ? sessionId : (parent?.sessionId ?? "");
-    const pick = forkPick(parent, prefsRef.current.newChatPick);
+    const pick = forkPick(parent, usualPick(prefsRef.current.newChatPick));
     const liveId = await forkLiveSession(workspace, parentSid, opts.cut, pick);
     // Cha đã có tiêu đề chốt (AI / user) thì fork dùng lại, không sinh thêm.
     const parentLocked = parent?.titleSource === "ai" || parent?.titleSource === "user";
@@ -1929,6 +1933,13 @@ export function App() {
     }
   }
 
+  /** A message that is sent again cannot go to the AI of the chat. Pictures: the chat says so, the box does not hold them. */
+  function cannotSend(images: number): boolean {
+    const why = whyNotSend(activeCli, images);
+    if (why === "images") setLines((xs) => [...xs, { kind: "sys", text: t("composer.noImages", { ai: aiName(activeCli) }) }]);
+    return why !== null;
+  }
+
   /** After a code rewind: offer "Undo rewind" until the next message; drop the stale diff. */
   function codeRewound(r: RewindResult) {
     rewindSeqRef.current++;
@@ -1947,6 +1958,7 @@ export function App() {
     if (busy) return;
     const target = lines[userLine];
     if (target?.kind !== "user") return;
+    if (retry && cannotSend(target.images?.length ?? 0)) return; // it would be cut and not sent again
     let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
@@ -2093,7 +2105,7 @@ export function App() {
   async function compactChat(): Promise<string | undefined> {
     if (busy || !sessionId) return undefined;
     let sid = sessionId;
-    const ai = CLIS.find((c) => c.id === activeCli)?.name ?? activeCli;
+    const ai = aiName(activeCli);
     const run = () => window.silence.rpc("session.compact", { session_id: sid, cli: activeCli });
     setCompacting((xs) => [...xs, sid]);
     const asked = sessionId;
@@ -2213,7 +2225,7 @@ export function App() {
 
   /** AI of the open chat (T-103.5); applies from its next message. Another AI starts on its default (T-132). */
   function setThreadCli(cli: CliId) {
-    setPick(withCli(pick, cli, prefsRef.current.newChatPick));
+    setPick(withCli(pick, cli, usualPick(prefsRef.current.newChatPick)));
   }
 
   /** Lõi bật: lưu trữ / bỏ lưu trữ cả phiên Claude (T-032.5); lõi tắt thì main trả lời tại chỗ. */
@@ -2580,6 +2592,11 @@ export function App() {
     // Thử lại (retry): ảnh do nơi gọi đưa vào (Retry trong menu tin nhắn); không thì chỉ gửi lại chữ.
     const turnImages = retryText === undefined ? images : (retryImages ?? []);
     if (!sessionId || (!text && turnImages.length === 0) || busy) return;
+    if (whyNotSend(activeCli, turnImages.length)) {
+      // The box or the bar above it says why. What was written elsewhere (the note on a card) must not be lost.
+      setPrompt((p) => (p.trim() ? p : text));
+      return;
+    }
     // `mode` là state nên không kịp cập nhật khi vừa setMode: dùng giá trị ghi đè cho lượt này.
     const turnMode = modeOverride ?? mode;
     modeSettledRef.current = true;
@@ -2594,7 +2611,7 @@ export function App() {
     // A new turn answers the plan card in words ("go ahead", feedback): close it (T-177).
     setPlanFor(sessionId, null);
     const startedAt = Date.now();
-    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, mode: turnMode });
+    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, mode: turnMode, cli: activeCli });
     const plan = planningStep();
     setLines((xs) => [
       ...xs,
@@ -2869,7 +2886,7 @@ export function App() {
   }
 
   async function approvePlan() {
-    if (!sessionId || busy) return;
+    if (!sessionId || busy || goneAi) return;
     // Claude has left plan mode already (its ExitPlanMode is allowed): ask it to implement in Agent mode.
     setPlanFor(sessionId, null);
     setMode("agent");
@@ -3056,6 +3073,7 @@ export function App() {
       onSend={() => void (noteActive ? denyWithNote() : send())}
       note={noteActive ? { onCancel: () => setNoteFor(null) } : undefined}
       onSendAs={(m) => {
+        if (whyNotSend(activeCli, images.length)) return;
         setMode(m);
         void send(undefined, m);
       }}
@@ -3075,7 +3093,7 @@ export function App() {
       disabled={!sessionId || busyElsewhere}
       context={contextUsage}
       onContextOpen={() => setContextTick((n) => n + 1)}
-      {...(coreOn ? { onCompact: compactChat, compacting: compacting.includes(sessionId) } : {})}
+      {...(coreOn && !goneAi ? { onCompact: compactChat, compacting: compacting.includes(sessionId) } : {})}
       chatId={activeThreadId}
       spend={spend}
     />
@@ -3093,6 +3111,7 @@ export function App() {
           question={question}
           questionBusy={questionBusy}
           questionError={questionError}
+          turnAi={aiName(tracksRef.current.get(sessionId)?.cli ?? activeCli)}
           onAnswerQuestion={(a) => void answerQuestion(a)}
           onOpenPermissions={() => openSettings("permissions")}
           diff={diff}
@@ -3138,7 +3157,7 @@ export function App() {
               ? { text: rewound.text, onUndo: rewound.undo ? () => void undoRewind() : undefined }
               : undefined
           }
-          onRetryTurn={(userLine) => void rewindTo(userLine, true)}
+          onRetryTurn={goneAi ? undefined : (userLine) => void rewindTo(userLine, true)}
           onSummarize={(userLine, range) => void summarizeAt(userLine, range)}
           onPinChapter={(userLine, title) =>
             setLines((xs) =>
@@ -3154,7 +3173,8 @@ export function App() {
           onOpenWorkspace={() => void openWorkspace()}
           onChip={onChip}
           onUsePrompt={setPrompt}
-          onRetry={outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
+          onRetry={goneAi || outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
+            if (cannotSend(resend.length)) return;
             const again = text ?? lastPromptRef.current;
             // Lỗi đã trả prompt về composer: gửi lại thì dọn đi để không gửi trùng lần nữa.
             // Câu đã sửa thì là bản nháp mới: giữ nguyên cả chữ lẫn ảnh.
@@ -3202,11 +3222,12 @@ export function App() {
         ) : null}
         {activeThreadId ? (
           <>
-            {coreOn && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
-            {coreOn && sessionId && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
+            {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} /> : null}
+            {coreOn && !goneAi && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
+            {coreOn && sessionId && !goneAi && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
               <QuotaBar
                 cli={activeCli}
-                clis={CLIS}
+                clis={getAis().ais}
                 quota={quota}
                 now={quotaNow}
                 onSwitch={setThreadCli}

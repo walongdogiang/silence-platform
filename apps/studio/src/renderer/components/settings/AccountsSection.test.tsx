@@ -75,19 +75,19 @@ describe("AccountsView (T-227.2)", () => {
 
   it("agy: the terminal's sign-in is a row of its own, and Use goes back to it", () => {
     const on = html({ cli: "agy", shared: { active: true }, accounts: [{ ...B }] });
-    expect(on).toContain("Same sign-in as agy in the terminal");
-    expect(useButton(on, "Same sign-in as agy in the terminal")).toBeUndefined();
+    expect(on).toContain("Same sign-in as Antigravity in the terminal");
+    expect(useButton(on, "Same sign-in as Antigravity in the terminal")).toBeUndefined();
     expect(on).toContain("Switching here changes Studio only");
     expect(on).not.toContain("uses the same login. Close it");
     const off = html({ cli: "agy", shared: { active: false }, accounts: [{ ...B, active: true }] });
-    expect(useButton(off, "Same sign-in as agy in the terminal")).not.toContain("disabled");
-    expect(useButton(html({ cli: "agy", shared: { active: false }, busy: 1 }), "Same sign-in as agy in the terminal")).toContain("disabled");
+    expect(useButton(off, "Same sign-in as Antigravity in the terminal")).not.toContain("disabled");
+    expect(useButton(html({ cli: "agy", shared: { active: false }, busy: 1 }), "Same sign-in as Antigravity in the terminal")).toContain("disabled");
   });
 
   it("agy: names the account the terminal is signed in to", () => {
     expect(html({ cli: "agy", shared: { active: true, email: "t@example.invalid" } })).toContain("Now: t@example.invalid");
-    expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("agy is not signed in in the terminal");
-    expect(html({ cli: "agy", shared: { active: true } })).toContain("whichever account agy is signed in to");
+    expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("Antigravity is not signed in in the terminal");
+    expect(html({ cli: "agy", shared: { active: true } })).toContain("whichever account Antigravity is signed in to");
   });
 
   it("rename sits right after the name", () => {
@@ -101,6 +101,6 @@ describe("AccountsView (T-227.2)", () => {
     const texts = ["cancelled", "timeout", "not_found", "failed"].map((r) => loginFailedText(r, "Codex", t));
     expect(new Set(texts).size).toBe(4);
     expect(loginFailedText("anything else", "Codex", t)).toBe(texts[3]);
-    expect(loginFailedText("failed", "agy", t, "Error: access denied")).toContain("agy said: Error: access denied");
+    expect(loginFailedText("failed", "Antigravity", t, "Error: access denied")).toContain("Antigravity said: Error: access denied");
   });
 });

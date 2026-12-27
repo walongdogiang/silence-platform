@@ -2,6 +2,7 @@
 // project, and that it can be a background job instead, stands above it once the user writes.
 import { ArrowUp } from "lucide-react";
 import { type ReactNode, useCallback, useRef, useState } from "react";
+import { aiCan, aiName, useAis } from "../renderer/ais";
 import { Add, Thumbs } from "./Add";
 import type { ChatItem } from "./chatState";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
@@ -39,6 +40,10 @@ export function NewChat({ client, conn, mayWrite, onChat, onJob, children }: { c
   const [used, setUsed] = useState(false);
   const [error, setError] = useState("");
   const box = useRef<HTMLElement>(null);
+  /** A new chat begins with this one. */
+  const { default: ai } = useAis();
+  const noImages = aiCan(ai, "images") ? undefined : t("img.noAi", { ai: aiName(ai) });
+  const noSend = images.length > 0 && noImages !== undefined;
   const writing = used || d.text.trim() !== "" || images.length > 0 || gone;
   const load = useCallback(() => client.call<{ projects: PhoneProject[] }>("job.projects"), [client]);
   // Asked again while there is none: the user may be allowing one in Studio right now.
@@ -85,7 +90,7 @@ export function NewChat({ client, conn, mayWrite, onChat, onJob, children }: { c
     onJob(d.text.trim());
   };
   const begin = () => {
-    if (!project || busy || reading || !on || (!d.text.trim() && !images.length)) return;
+    if (!project || busy || reading || !on || noSend || (!d.text.trim() && !images.length)) return;
     setError("");
     const sent = { id: d.sent?.id ?? newRequestId(), at: Date.now() };
     const text = d.text.trim();
@@ -150,6 +155,7 @@ export function NewChat({ client, conn, mayWrite, onChat, onJob, children }: { c
           )}
         </div>
       )}
+      {mayWrite && noSend && <p className="err">{noImages}</p>}
       {mayWrite && <Thumbs images={images} onRemove={busy || reading ? undefined : (at) => pictures(images.filter((_, i) => i !== at))} />}
       <div className="row">
         <form
@@ -168,11 +174,12 @@ export function NewChat({ client, conn, mayWrite, onChat, onJob, children }: { c
               onWrite={(x) => type(d.text.trim() ? `${d.text.trimEnd()}\n${x}` : x)}
               onCommand={() => type(d.text.startsWith("/") ? d.text : `/${d.text}`)}
               onReading={setReading}
+              noImages={noImages}
               disabled={!on || busy !== ""}
             />
           )}
           <GrowingText value={d.text} onChange={change} placeholder={t(!on ? "home.boxOff" : mayWrite ? "home.boxChat" : "home.box")} disabled={!on || busy !== ""} />
-          <button type="submit" className="round" disabled={!on || busy !== "" || reading || (mayWrite && ((!d.text.trim() && !images.length) || !project))} aria-label={t(!mayWrite ? "home.new" : d.sent && !busy ? "form.again" : "home.newChat")}>
+          <button type="submit" className="round" disabled={!on || busy !== "" || reading || (mayWrite && (noSend || (!d.text.trim() && !images.length) || !project))} aria-label={t(!mayWrite ? "home.new" : d.sent && !busy ? "form.again" : "home.newChat")}>
             <ArrowUp size={20} aria-hidden />
           </button>
         </form>

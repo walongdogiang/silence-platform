@@ -1,5 +1,6 @@
 // Automatic review card (T-103.8, T-133, docs/frontend/chat.md "Review card"): how `review` events become
 // one chat line per review, and the texts of the card. Pure: no React, no RPC.
+import { aiName } from "./ais";
 import type { T } from "./i18n";
 import type { ChatLine } from "./models";
 import type { ReviewerState } from "./types";
@@ -17,14 +18,9 @@ export function mergeReview(lines: ChatLine[], line: ReviewLine): ChatLine[] {
   return next;
 }
 
-/** "Codex", "Claude", "Antigravity". */
-export function cliName(cli: string | undefined): string {
-  return cli === "codex" ? "Codex" : cli === "agy" ? "Antigravity" : cli === "claude" ? "Claude" : cli ?? "";
-}
-
 /** "Codex · gpt-5.5". */
 export function reviewerName(r: { cli: string; model: string }): string {
-  return `${cliName(r.cli)} · ${r.model}`;
+  return `${aiName(r.cli)} · ${r.model}`;
 }
 
 /** Headline of the card. One reviewer that ran is named with its model; several are counted. */
@@ -45,7 +41,7 @@ export function reviewTitle(l: ReviewLine, t: T): string {
     return one ? t("review.clean", { who: name }) : t("review.cleanMany", { n });
   }
   // A card saved before T-133: one reviewer, no model.
-  const who = cliName(l.reviewer);
+  const who = aiName(l.reviewer);
   if (l.phase === "running") return t("review.running", { who });
   if (l.phase === "fixing") return t("review.fixing", { who, n: l.findings?.length ?? 0 });
   if (l.phase === "skipped") return t("review.skipped");

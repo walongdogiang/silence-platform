@@ -1,5 +1,6 @@
 /** Helpers meta lượt chat kiểu Cursor — narration, thought brief, checkpoint. */
 
+import { aiName, OLD_CHAT_AI } from "./ais";
 import type { MsgKey, T } from "./i18n";
 
 export type CheckpointFile = { path: string; before: string; after: string };
@@ -146,8 +147,7 @@ function isTestCommand(cmd: string): boolean {
 function delegateDetail(input: unknown): string {
   const o = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   // The core names the AI since T-367.2; a step from before that without one went to Claude.
-  const cli = typeof o.cli === "string" && o.cli ? o.cli : "claude";
-  const who = `${cli.charAt(0).toUpperCase()}${cli.slice(1)} (new session)`;
+  const who = `${aiName(typeof o.cli === "string" && o.cli ? o.cli : OLD_CHAT_AI)} (new session)`;
   return typeof o.goal === "string" && o.goal.trim() ? `${who} · ${clip(o.goal.trim(), 48)}` : who;
 }
 

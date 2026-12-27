@@ -1,11 +1,11 @@
 import { Check, Pencil, Plus, Terminal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { cliLabel } from "../../errorCopy";
+import { aiName, BUILT_IN_AIS } from "../../ais";
 import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
 import { SettingRow, Segmented } from "./SettingRow";
 
-const TABS: CliId[] = ["claude", "codex", "agy"];
+const TABS: readonly CliId[] = BUILT_IN_AIS;
 /** While chats use the CLI, look again this often so Use comes back by itself. */
 const BUSY_POLL_MS = 3000;
 
@@ -224,7 +224,7 @@ export function AccountsView(props: {
 }) {
   const t = useT();
   const { state: s } = props;
-  const cli = cliLabel(s.cli);
+  const cli = aiName(s.cli);
   if (!s.supported) return <p className="set-empty">{t("accounts.unsupported", { cli, reason: s.reason ?? "" })}</p>;
   if (!props.available) return <p className="set-empty">{t("accounts.unavailable")}</p>;
   return (
@@ -333,7 +333,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
       seq.current++;
       setCopied(false);
       if (ev.status === "done") setMsg({ cli: ev.cli, text: t("accounts.login.done", { label: ev.account.label }), bad: false });
-      if (ev.status === "failed") setMsg({ cli: ev.cli, text: loginFailedText(ev.reason, cliLabel(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
+      if (ev.status === "failed") setMsg({ cli: ev.cli, text: loginFailedText(ev.reason, aiName(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
       // The event is the truth about this login: the core may still list it for a moment after it ended.
       setList((l) =>
         l && {
@@ -388,7 +388,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
         <Segmented
           value={cli}
           label={t("accounts.saved")}
-          options={TABS.map((id) => ({ id, label: cliLabel(id) }))}
+          options={TABS.map((id) => ({ id, label: aiName(id) }))}
           onChange={setCli}
         />
       </SettingRow>

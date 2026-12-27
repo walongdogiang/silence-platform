@@ -1,3 +1,4 @@
+import { aiName } from "./ais";
 import type { T } from "./i18n";
 import type { ErrorInfo } from "./types";
 
@@ -31,14 +32,9 @@ export function resetTime(detail: string): string {
   return m ? m[1].trim().replace(/[.\s]+$/, "") : "";
 }
 
-/** Product name of a CLI id for the cards ("claude" → "Claude"). */
-export function cliLabel(cli: string): string {
-  return cli === "claude" ? "Claude" : cli === "codex" ? "Codex" : cli;
-}
-
 /** Out of quota (T-103.7): retrying cannot help until the reset. */
 function quotaCopy(info: ErrorInfo, t: T, message: string): ErrorCopy {
-  const cli = info.cli ? cliLabel(info.cli) : t("err.thisAi");
+  const cli = info.cli ? aiName(info.cli) : t("err.thisAi");
   const reset = resetTime(info.detail || message);
   return {
     title: t("err.QUOTA.title", { cli }),
@@ -48,7 +44,7 @@ function quotaCopy(info: ErrorInfo, t: T, message: string): ErrorCopy {
   };
 }
 
-/** Command that signs in to a CLI, inside its hint. */
+/** Command that signs in to a CLI, inside its hint; another AI gets a hint without one. */
 const SIGN_IN_HINT = { claude: "err.AUTH.hint.claude", codex: "err.AUTH.hint.codex", agy: "err.AUTH.hint.agy" } as const;
 
 /**
@@ -57,7 +53,7 @@ const SIGN_IN_HINT = { claude: "err.AUTH.hint.claude", codex: "err.AUTH.hint.cod
  * account picked in Settings (`agy/account.ts::agyLoginHint`).
  */
 function authCopy(info: ErrorInfo, t: T): ErrorCopy {
-  const cli = info.cli ? cliLabel(info.cli) : t("err.thisAi");
+  const cli = info.cli ? aiName(info.cli) : t("err.thisAi");
   // Retry although the core says `retryable: false`: the user signs in, then goes on from here (T-253).
   const source = info.detail.match(/credential source "([^"]*)"/);
   if (source) {
@@ -75,7 +71,7 @@ function authCopy(info: ErrorInfo, t: T): ErrorCopy {
 }
 
 export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): ErrorCopy {
-  const cli = info?.cli ? cliLabel(info.cli) : t("err.thisAi");
+  const cli = info?.cli ? aiName(info.cli) : t("err.thisAi");
   switch (info?.code) {
     case "quota_exhausted":
       return quotaCopy(info, t, message);

@@ -1,16 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { getAis } from "../ais";
 import { LangContext } from "../i18n";
 import type { QuotaMap } from "../quotaState";
 import type { AccountView, CliId } from "../types";
-import { CLIS } from "./Composer";
 import { QuotaBar } from "./QuotaBar";
 
 const now = new Date(2026, 11, 7, 10, 0).getTime();
 const html = (cli: CliId, quota: QuotaMap, more: { accounts?: AccountView[]; switching?: boolean; error?: string } = {}) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <QuotaBar cli={cli} clis={CLIS} quota={quota} now={now} onSwitch={() => {}} onDismiss={() => {}} {...more} />
+      <QuotaBar cli={cli} clis={getAis().ais} quota={quota} now={now} onSwitch={() => {}} onDismiss={() => {}} {...more} />
     </LangContext.Provider>,
   );
 
@@ -25,7 +25,7 @@ describe("QuotaBar (T-103.7)", () => {
     const out = html("claude", { claude: { at: 0, resetsAt: now + 5 * 3600_000 } });
     expect(out).toContain("Claude usage limit reached · resets 3:00 PM");
     expect(out).toContain("Switch to Codex");
-    expect(out).toContain("Switch to agy");
+    expect(out).toContain("Switch to Antigravity");
     expect(out).not.toContain("Switch to Claude");
   });
 
