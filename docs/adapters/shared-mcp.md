@@ -11,7 +11,7 @@ code:
 ---
 # Máy chủ MCP dùng chung
 
-TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có** (T-379.1): kho, client, RPC. **Chưa có:** đưa cho AI (T-379.2, T-379.3), màn Settings (T-379.4).
+TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có** (T-379.1): kho, client, RPC. **Chưa có:** đưa cho AI (T-379.3, T-379.4, T-379.6), màn Settings (T-379.5).
 
 ## Kho
 
@@ -37,7 +37,7 @@ TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ
 3. `mcp.approve { id, revision, hash }`: chỉ nhận đúng cái `check` vừa cho xem.
 
 - Đổi lệnh, địa chỉ, tên, tên biến, giá trị không bí mật → mất duyệt. Chỉ đổi khoá thì không, nếu tên biến cho biết đó là khoá (`NODE_OPTIONS` đánh dấu bí mật vẫn mất duyệt). Duyệt danh sách công cụ mới → số bản tăng, lời gọi đã cho phép trước đó không chạy.
-- Mỗi lần nối, và khi máy chủ báo công cụ đã đổi (`list_changed`, xem lại trên cùng kết nối), lõi so lại mã băm (tên, mô tả, schema của mọi công cụ): khác → tắt máy chủ (`changed`), user xem lại. Mô tả công cụ là chữ của người lạ mà AI đọc như chỉ dẫn.
+- Mỗi lần nối, và khi máy chủ báo công cụ đã đổi (`list_changed`, xem lại trên cùng kết nối; máy chủ HTTP không báo được thì lõi tự hỏi lại sau mỗi 10 phút), lõi so lại mã băm (tên, mô tả, schema của mọi công cụ): khác → tắt máy chủ (`changed`), user xem lại. Mô tả công cụ là chữ của người lạ mà AI đọc như chỉ dẫn.
 - Tên công cụ ngoài `[A-Za-z0-9_-]{1,64}` bị bỏ qua (`skipped`): `*` trong luật quyền nghĩa là cả máy chủ.
 
 ## Client (`client.ts`)
@@ -50,7 +50,7 @@ TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ
 
 ## RPC
 
-`mcp.list`, `mcp.save`, `mcp.check`, `mcp.approve`, `mcp.set_enabled`, `mcp.remove`, `mcp.reset`; kiểu ở `packages/protocol` → Shared MCP servers. Chỉ client cục bộ, điện thoại bị từ chối ở cả danh sách cho phép lẫn từng lệnh. Studio chưa gọi được: thêm vào `PASS` của `coreRoute.ts` khi làm màn Settings (T-379.4). Audit (`mcp_add`, `mcp_change`, `mcp_approve`, `mcp_changed`…) chỉ có mã máy chủ, loại, số bản; không có tên, vì user có thể dán nhầm khoá vào đó.
+`mcp.list`, `mcp.save`, `mcp.check`, `mcp.approve`, `mcp.set_enabled`, `mcp.remove`, `mcp.reset`; kiểu ở `packages/protocol` → Shared MCP servers. Chỉ client cục bộ, điện thoại bị từ chối ở cả danh sách cho phép lẫn từng lệnh. Studio chưa gọi được: thêm vào `PASS` của `coreRoute.ts` khi làm màn Settings (T-379.5). Audit (`mcp_add`, `mcp_change`, `mcp_approve`, `mcp_changed`…) chỉ có mã máy chủ, loại, số bản; không có tên, vì user có thể dán nhầm khoá vào đó.
 
 ## Giới hạn
 

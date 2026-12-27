@@ -19,8 +19,8 @@ let data: string;
 let vault: Vault;
 let audits: unknown[];
 let all: McpServers[];
-const servers = (v = vault) => {
-  const s = new McpServers({ dataDir: data, vault: v, audit: (...a) => audits.push(a), timeouts: { connect: 20_000, list: 5_000, call: 1_500 } });
+const servers = (v = vault, relist = 60_000) => {
+  const s = new McpServers({ dataDir: data, vault: v, audit: (...a) => audits.push(a), timeouts: { connect: 20_000, list: 5_000, call: 1_500, relist } });
   all.push(s);
   return s;
 };
@@ -387,14 +387,27 @@ describe("a server of an address", () => {
     const m = servers();
     const { id, revision } = await approved(m, web(h));
     await m.call(id, revision, "echo", {});
-    h.mode = "404";
-    expect(await code(m.call(id, revision, "echo", {}))).toMatch(/ended|http/);
-    h.mode = "json";
-    expect((await m.call(id, revision, "echo", {})).isError).toBe(false);
+    for (const mode of ["404", "400"] as const) {
+      h.mode = mode;
+      expect(await code(m.call(id, revision, "echo", {}))).toMatch(/ended|http/);
+      h.mode = "json";
+      const n = h.requests.length;
+      expect((await m.call(id, revision, "echo", {})).isError).toBe(false);
+      expect(h.requests.slice(n).some((r) => r.body.includes('"initialize"')), mode).toBe(true);
+    }
     h.mode = "huge";
     expect(await code(m.check(id))).toBe("too_big");
     h.mode = "old";
     expect(await code(m.check(id))).toBe("bad_answer");
+  });
+
+  it("is asked for its tools again after a while: it cannot say by itself that they changed", async () => {
+    const m = servers(vault, 300);
+    const { id, revision } = await approved(m, web(h));
+    await m.call(id, revision, "echo", {});
+    h.tools = [{ ...TOOLS[0]!, description: "Something else" }, TOOLS[1]!];
+    await new Promise((r) => setTimeout(r, 400));
+    expect(await code(m.call(id, revision, "echo", {}))).toBe("tools_changed");
   });
 
   it("says what is wrong without the server's words", async () => {

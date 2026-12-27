@@ -52,12 +52,13 @@ export interface HttpServer {
   url: string;
   requests: Array<{ method: string; headers: IncomingMessage["headers"]; body: string }>;
   /** `json` or `sse` answers, `redirect` to another place, `401`, `html`. */
-  mode: "json" | "sse" | "redirect" | "401" | "html" | "404" | "huge" | "old";
+  mode: "json" | "sse" | "redirect" | "401" | "html" | "404" | "huge" | "old" | "400";
+  tools: unknown[];
   close(): Promise<void>;
 }
 
 export async function httpServer(redirectTo = ""): Promise<HttpServer> {
-  const out: HttpServer = { url: "", requests: [], mode: "json", close: async () => {} };
+  const out: HttpServer = { url: "", requests: [], mode: "json", tools: TOOLS, close: async () => {} };
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -65,13 +66,13 @@ export async function httpServer(redirectTo = ""): Promise<HttpServer> {
       out.requests.push({ method: req.method ?? "", headers: req.headers, body });
       if (out.mode === "redirect") return void res.writeHead(307, { location: redirectTo }).end();
       if (out.mode === "401") return void res.writeHead(401).end(`no: ${req.headers.authorization}`);
-      if (out.mode === "404" && body.includes("tools/call")) return void res.writeHead(404).end();
+      if ((out.mode === "404" || out.mode === "400") && body.includes("tools/call")) return void res.writeHead(Number(out.mode)).end();
       if (req.method === "DELETE") return void res.writeHead(307, { location: redirectTo }).end();
       if (out.mode === "huge") return void res.writeHead(200, { "content-type": "application/json" }).end(`"${"x".repeat(9 * 1024 * 1024)}"`);
       if (out.mode === "html") return void res.writeHead(200, { "content-type": "text/html" }).end("<p>hello");
       const m = body ? (JSON.parse(body) as { id?: number; method: string; params: { name: string } }) : undefined;
       if (m?.id === undefined) return void res.writeHead(202).end();
-      const result = m.method === "initialize" ? { protocolVersion: out.mode === "old" ? "1999-01-01" : "2025-06-18", capabilities: {}, serverInfo: { name: "h", version: "1" } } : m.method === "tools/list" ? { tools: TOOLS } : { content: [{ type: "text", text: `you sent ${req.headers.authorization}` }] };
+      const result = m.method === "initialize" ? { protocolVersion: out.mode === "old" ? "1999-01-01" : "2025-06-18", capabilities: {}, serverInfo: { name: "h", version: "1" } } : m.method === "tools/list" ? { tools: out.tools } : { content: [{ type: "text", text: `you sent ${req.headers.authorization}` }] };
       const text = JSON.stringify({ jsonrpc: "2.0", id: m.id, result });
       const head = m.method === "initialize" ? { "mcp-session-id": "sess-1" } : {};
       if (out.mode === "json") return void res.writeHead(200, { "content-type": "application/json", ...head }).end(text);

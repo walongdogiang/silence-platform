@@ -1,4 +1,4 @@
-// Shared MCP servers (T-379.1): what Studio asks for (`mcp.*`) and what a chat will use (T-379.2). Spec: docs/adapters/shared-mcp.md.
+// Shared MCP servers (T-379.1): what Studio asks for (`mcp.*`) and what a chat will use (T-379.3). Spec: docs/adapters/shared-mcp.md.
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { rm } from "node:fs/promises";
@@ -228,7 +228,7 @@ export class McpServers {
     return this.list();
   }
 
-  // ---- for chats (T-379.2) ----
+  // ---- for chats (T-379.3) ----
 
   /** The servers a chat may use, with their approved tools. */
   async usable(): Promise<Array<{ id: string; name: string; revision: number; tools: McpTool[] }>> {

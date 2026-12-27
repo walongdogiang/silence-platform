@@ -24,8 +24,10 @@ export interface Timeouts {
   connect: number;
   list: number;
   call: number;
+  /** Over HTTP a server has no way to say that its tools changed (no stream is kept open for that): asked again after this. */
+  relist: number;
 }
-export const TIMEOUTS: Timeouts = { connect: 120_000, list: 30_000, call: 300_000 };
+export const TIMEOUTS: Timeouts = { connect: 120_000, list: 30_000, call: 300_000, relist: 600_000 };
 
 interface Msg {
   id?: number | string | null;
@@ -179,7 +181,7 @@ function httpWire(t: Extract<McpTarget, { type: "http" }>, on: WireEvents): Wire
       try {
         if (res.status >= 300 && res.status < 400) throw new McpError("redirect", "the MCP server sends 5ilence to another address; give that address instead");
         if (!res.ok) {
-          if (res.status === 404 && session) on.onEnd(new McpError("ended", "the MCP server closed the session"));
+          if ((res.status === 404 || res.status === 400) && session) on.onEnd(new McpError("ended", "the MCP server closed the session"));
           throw new McpError("http", res.status === 401 || res.status === 403 ? `the MCP server does not accept the key (HTTP ${res.status})` : `the MCP server answered with HTTP ${res.status}`);
         }
         const id = res.headers.get("mcp-session-id");
@@ -240,8 +242,8 @@ export class McpClient {
   private ended: McpError | undefined;
   private readonly mask: Masker;
   private readonly http: boolean;
-  /** The server said its tools are others now. */
-  toolsChanged = false;
+  private saidChanged = false;
+  private listedAt = 0;
 
   private constructor(
     target: McpTarget,
@@ -249,6 +251,11 @@ export class McpClient {
   ) {
     this.mask = masker(secretsOf(target));
     this.http = target.type === "http";
+  }
+
+  /** The tools may be others than those last listed. */
+  get toolsChanged(): boolean {
+    return this.saidChanged || (this.http && Date.now() - this.listedAt > this.times.relist);
   }
 
   get open(): boolean {
@@ -279,7 +286,8 @@ export class McpClient {
 
   /** Every tool on every page, as sent. */
   async listTools(signal?: AbortSignal): Promise<unknown[]> {
-    this.toolsChanged = false;
+    this.saidChanged = false;
+    this.listedAt = Date.now();
     const out: unknown[] = [];
     let cursor: unknown;
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -350,7 +358,7 @@ export class McpClient {
 
   private take(m: Msg): void {
     if (m.method !== undefined) {
-      if (m.method === "notifications/tools/list_changed") this.toolsChanged = true;
+      if (m.method === "notifications/tools/list_changed") this.saidChanged = true;
       if (m.id === undefined || m.id === null || this.replies >= MAX_REPLIES) return;
       this.replies++;
       // A server may ask whether we are there. All else it could ask for (files, the user, a model) it does not get.
