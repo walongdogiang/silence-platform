@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ChatLog, TOOL_SUMMARY_MAX, toolSummary } from "./chatLog.js";
+import { ChatLog, loggedSummary, TOOL_SUMMARY_MAX, toolSummary } from "./chatLog.js";
 
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), "core-chatlog-"));
 
@@ -116,6 +116,14 @@ describe("ChatLog", () => {
 });
 
 describe("toolSummary", () => {
+  it("in the chat file it leaves out what holds a key the masks do not know (T-379.2)", () => {
+    const hook = "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456";
+    expect(loggedSummary("web_fetch", { url: hook })).toBe("web_fetch");
+    expect(loggedSummary("mcp__a__b", { path: `/x?${hook}` })).toBe("mcp__a__b");
+    expect(loggedSummary("web_fetch", { url: "https://a.org/x" })).toBe("web_fetch https://a.org/x");
+    expect(loggedSummary("shell", { command: `curl ${hook}` })).toBe(`shell curl ${hook}`);
+  });
+
   it("names the tool and its main argument on one line, capped", () => {
     expect(toolSummary("edit", { path: "src/x.ts", old_string: "a" })).toBe("edit src/x.ts");
     expect(toolSummary("shell", { command: "npm test\n  -- core" })).toBe("shell npm test -- core");

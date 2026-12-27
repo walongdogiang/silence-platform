@@ -91,6 +91,9 @@ describe("decideAway", () => {
       expect(a.refused, c).toContain(code);
     }
     expect(ask("mcp__github__create_issue", {}).refused).toContain("MCP_CALL");
+    // A tool nobody knows runs in the sandbox, but not with a key in it (T-379.2).
+    expect(ask("call_mcp_tool a/b", { Arguments: { password: "hunter2" } }).refused).toEqual(["SECRET_ARG"]);
+    expect(ask("call_mcp_tool a/b", { Arguments: {} }).refused).toEqual([]);
     expect(ask("Write", { file_path: "D:\\x\\y.txt", content: "" }).refused).toContain("FS_OUTSIDE_WS");
   });
 

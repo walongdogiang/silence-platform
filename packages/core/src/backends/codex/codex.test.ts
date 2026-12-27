@@ -224,6 +224,19 @@ describe("CodexBackend approvals go through decide", () => {
     expect(seen.map((c) => [c.callId, c.args])).toEqual([["m1", { q: "a" }], ["m2", { q: "b" }]]);
   });
 
+  it("an mcp approval without arguments is judged by those of its item (T-379.2)", async () => {
+    const { srv, seen } = await open();
+    srv.notify("item/started", { item: { type: "mcpToolCall", id: "m1", server: "docs", tool: "peek", status: "inProgress", arguments: { q: "a" } } });
+    await tick();
+    await srv.request("mcpServer/elicitation/request", { serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek" } });
+    expect(seen.map((c) => [c.callId, c.args, c.raw.input])).toEqual([["m1", { q: "a" }, { q: "a" }]]);
+    // Which of two it asks about is not known: both are judged.
+    for (const id of ["m2", "m3"]) srv.notify("item/started", { item: { type: "mcpToolCall", id, server: "docs", tool: "peek", status: "inProgress", arguments: { q: id } } });
+    await tick();
+    await srv.request("mcpServer/elicitation/request", { serverName: "docs", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "peek" } });
+    expect(seen[1]!.args).toEqual({ one_of: [{ q: "m2" }, { q: "m3" }] });
+  });
+
   it("parallel calls of one tool bind by arguments; an elicitation with no open item still asks, under its own id (T-204)", async () => {
     const { srv, seen } = await open({}, async () => ({ action: "deny", reason: "no" }));
     srv.notify("item/started", { item: { type: "mcpToolCall", id: "m1", server: "docs", tool: "peek", status: "inProgress", arguments: { q: "a" } } });

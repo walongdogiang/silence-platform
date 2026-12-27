@@ -99,6 +99,16 @@ describe("PermissionCard", () => {
     expect(out).toContain(">JSON</button>");
   });
 
+  it("a key in the arguments: the reason comes first, and the place is named, not the value (T-379.2)", () => {
+    const key = (secret_args: PermissionRisk["secret_args"]) => card({ tier: "ask", reasons: [], level: "caution", codes: ["SECRET_ARG", "MCP_CALL"], secret_args }, "en", { name: "mcp__github__create_issue", input: { body: "x" } });
+    const out = key([{ arg: "body", kind: "GitHub token" }, { arg: "<b>x</b>", kind: "password or key" }]);
+    expect(out).toContain("<h4>May send a key out</h4>");
+    expect(out).toContain('<code class="perm-rule">body</code> (GitHub token)');
+    expect(out).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(out).not.toContain("Always allow");
+    expect(key([{ arg: "?", kind: "too long to check" }])).toContain("<span>The request is too long, so not all of it was checked.</span>");
+  });
+
   it("an MCP tool with no parameters shows no empty table", () => {
     const out = card({ tier: "ask", reasons: [], level: "caution", codes: ["MCP_CALL"] }, "en", {
       name: "mcp__codex_apps__pets.list_pets",

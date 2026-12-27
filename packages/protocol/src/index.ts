@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.57";
+export const PROTOCOL_VERSION = "0.1.58";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -291,6 +291,11 @@ export type PermissionRisk = {
   deny_rule?: string;
   /** Only when a rule asks. With `unsure`, `level` is at least `caution`, whatever `tier` says. */
   rule?: PermissionRule;
+  /**
+   * 0.1.58 (T-379.2): with the code `SECRET_ARG`, where the arguments hold what looks like a key, five places at most. `arg`: the place
+   * (`headers.Authorization`), written by the AI, so plain text only. Never the value.
+   */
+  secret_args?: { arg: string; kind: string }[];
   countdown_s?: number;
 };
 

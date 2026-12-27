@@ -100,7 +100,7 @@ export function modeAction(mode: PermMode, call: ToolCall, v: Verdict): ModeActi
 }
 
 /** Codes that mean the call reaches the network. */
-const NETWORK = new Set(["NET_ACCESS", "PKG_INSTALL", "PKG_EXEC", "PKG_PUBLISH", "GIT_NETWORK", "GH_READ", "GH_WRITE", "GH_MERGE", "NET_DOWNLOAD_EXEC", "SECRET_EXFIL", "MCP_CALL", "GIT_PUSH_DEFAULT"]);
+const NETWORK = new Set(["NET_ACCESS", "PKG_INSTALL", "PKG_EXEC", "PKG_PUBLISH", "GIT_NETWORK", "GH_READ", "GH_WRITE", "GH_MERGE", "NET_DOWNLOAD_EXEC", "SECRET_EXFIL", "MCP_CALL", "SECRET_ARG", "GIT_PUSH_DEFAULT"]);
 const DELETES = new Set(["FS_DELETE", "FS_DELETE_SYSTEM", "GIT_DESTRUCTIVE", "DISK_DESTROY"]);
 const ADMIN = new Set(["SYSTEM_CHANGE", "DISK_DESTROY"]);
 const OUTSIDE = new Set(["FS_OUTSIDE_WS", "WRITE_UNCLEAR", "FS_DELETE_SYSTEM", "SYSTEM_CHANGE", "DISK_DESTROY", "SECRET_EXFIL"]);

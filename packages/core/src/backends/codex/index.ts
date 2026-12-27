@@ -460,7 +460,14 @@ class CodexSession implements SessionHandle {
       case "mcpServer/elicitation/request": {
         const call = mcpCall(p, this.start.cwd, "");
         if (!call) return { action: "decline" };
-        call.callId = this.mcpItemFor(call) ?? `elicit-${++this.elicitSeq}`;
+        const { item, open } = this.mcpItemFor(call);
+        call.callId = item ? str(item.id) : `elicit-${++this.elicitSeq}`;
+        // A question without the arguments (not seen so far): the item has them, and what is judged must be what runs.
+        const meta = (p._meta ?? {}) as Record<string, unknown>;
+        if (meta.tool_params == null && meta.arguments == null && open.some((i) => i.arguments != null)) {
+          call.args = open.length === 1 ? (open[0]!.arguments as Record<string, unknown>) : { one_of: open.map((i) => i.arguments) };
+          call.raw = { ...call.raw, input: call.args };
+        }
         this.decidedMcp.add(call.callId);
         if (call.mcp && hasReservedName(call.mcp.server, call.mcp.tool)) {
           this.reservedMcp.add(call.callId);
@@ -483,11 +490,11 @@ class CodexSession implements SessionHandle {
    * The open `mcpToolCall` item an approval request is about (Codex starts the item, then asks): same server and
    * tool, not decided yet, same arguments first. Its id becomes the call id, so audit and `tool.start` join.
    */
-  private mcpItemFor(call: ToolCall): string | undefined {
+  private mcpItemFor(call: ToolCall): { item?: Record<string, unknown> | undefined; open: Array<Record<string, unknown>> } {
     const open = [...this.items.values()].filter((i) => i.type === "mcpToolCall" && str(i.server) === call.mcp?.server && str(i.tool) === call.mcp?.tool && !this.decidedMcp.has(str(i.id)));
     const args = JSON.stringify(call.args);
     const item = open.find((i) => JSON.stringify(i.arguments ?? {}) === args) ?? open[0];
-    return item ? str(item.id) : undefined;
+    return { item, open };
   }
 
   /** `submit_plan`: the core shows the plan on `decide` (in Plan it answers deny + "end your turn"). */

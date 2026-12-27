@@ -56,12 +56,17 @@ const TAG = new RegExp(String.raw`<[\w:.-]{0,40}?${NAME}>\s{0,20}([^<\s]{8,2000}
 /** `DB_PASSWORD=…`, `password: …  # prod`. */
 const PLAIN = new RegExp(String.raw`${NAME}["']?(?:[ \t]{0,20}[:=][ \t]{0,20}|\s{1,40}value[ \t]{0,3}:[ \t]{0,3})([^\s"'\x60;,(){}\[\]<>]{8,2000})(?=[\s;]|$)`, "gi");
 /** What follows the telling word makes it a name for something else: `tokenHash`, `secretName`, `password_url`. */
-const OTHER = /(?:hash|digest|sha\d*|id|ids|name|type|url|uri|path|file|count|limit|length|size|version|field|param|header|prefix|suffix|label|hint|text|title|kind|regex|pattern|key_?id)$/i;
+const OTHER = /^(?:key|hash|digest|sha\d*|ids?|name|type|url|uri|path|file|count|limit|length|size|version|field|param|header|prefix|suffix|label|hint|text|title|kind|regex|pattern)*(?<!key)$/i;
+/** By its last word: `API_KEY_ANDROID` does not end in `id`. */
+export const isOther = (rest: string): boolean => {
+  const word = rest.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean).at(-1);
+  return word !== undefined && OTHER.test(word);
+};
 /** Files in which a value stands without quotes. In code the same line is a variable. */
 const SETTINGS = /(?:^|\/)(?:\.env[^/]*|\.npmrc|\.pypirc|\.netrc|credentials|dockerfile[^/]*|[^/]*\.(?:env|ini|cfg|conf|config|properties|ya?ml|toml|tfvars|txt|md|sh|bash|bat|cmd))$/i;
 
 /** Looks made by a machine or typed as a password: not a name such as `app-tls-2027` or `getTokenFromStorage2`. */
-function random(value: string): boolean {
+export function random(value: string): boolean {
   if (!/[a-z]/i.test(value) || !/\d/.test(value) || value.includes("://")) return false;
   if (/[!@#$%^&*?~]/.test(value)) return true;
   const mixed = (part: string) => part.length >= 10 && /[a-z]/i.test(part) && /\d/.test(part) && !/^[a-z]+\d$/i.test(part) && new Set(part).size >= 5;
@@ -70,7 +75,7 @@ function random(value: string): boolean {
   return value.length >= 24 && /[a-z]/.test(value) && /[A-Z]/.test(value) && value.replace(/[A-Za-z][a-z]{2,}/g, "").length * 2 > value.length;
 }
 /** Nothing, a variable, a word for one, or the version of a package (`"auth-token": "^5.0.0-beta.3"`). */
-const placeholder = (value: string): boolean =>
+export const placeholder = (value: string): boolean =>
   /^\$|^[\^~v]?\d{1,4}\.\d{1,4}\.\d|\$[{(]|[<>{}]|%\w+%|^(?:\*+|\.+)$|x{4}|\*{3}|your[-_]|example|changeme|placeholder|^(?:pass(?:word)?|pwd|pw|secret|token|test|user|postgres|root|admin|guest|foo|bar)\d{0,4}$/i.test(value);
 
 /** Whether `findLeaks` reads a file by the rules of settings: the same text can hold more there. */
@@ -82,7 +87,8 @@ interface Hit extends Omit<Leak, "line"> {
   at: number;
 }
 
-function hitsIn(text: string, settings: boolean): Hit[] {
+/** All at once: `findLeaks` for a text of any length. */
+export function hitsIn(text: string, settings: boolean): Hit[] {
   const taken = new Uint8Array(text.length);
   const found: Hit[] = [];
   const add = (kind: string, from: number, at: number, raw: string, value = raw) => {
@@ -104,7 +110,7 @@ function hitsIn(text: string, settings: boolean): Hit[] {
   for (const [re, group] of [[QUOTED, 3], [INSIDE, 2], [TAG, 2], ...(settings ? [[PLAIN, 2] as const] : [])] as const) {
     for (const m of text.matchAll(re)) {
       const value = m[group]!;
-      if (!OTHER.test(m[1] ?? "") && !placeholder(value) && random(value)) add("password or key", m.index, last(m, value), value);
+      if (!isOther(m[1] ?? "") && !placeholder(value) && random(value)) add("password or key", m.index, last(m, value), value);
     }
   }
   return found.sort((a, b) => a.at - b.at);

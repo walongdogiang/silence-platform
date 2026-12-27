@@ -6,7 +6,7 @@
 import path from "node:path";
 import type { Backend, HistoryItem } from "../backends/types.js";
 import { hasSnapshot } from "../git/snapshot.js";
-import { toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
+import { loggedSummary, toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
 import { promptText } from "./promptText.js";
 import { CONTINUE_TAG } from "./split.js";
@@ -78,9 +78,9 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
       out.push({ type: "taint", turn, source: it.name });
     }
     if (isEdit(it.name)) edited.push(...toolPaths(it.args)); // written already too: its summary may be cut short or masked
-    const summary = toolSummary(it.name, it.args);
+    const summary = loggedSummary(it.name, it.args);
     // Before T-353 the summary of a Codex patch had no file in it.
-    const same = [...maskings(summary), ...(Array.isArray(it.args.paths) ? [it.name] : [])];
+    const same = [summary, ...maskings(toolSummary(it.name, it.args)), ...(Array.isArray(it.args.paths) ? [it.name] : [])];
     let j = 0;
     while (j < left.length && left[j]!.type === "tool" && !same.includes((left[j] as { summary: string }).summary)) j++;
     if (j < left.length && left[j]!.type === "tool") {

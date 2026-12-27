@@ -11,7 +11,7 @@ effort: high
 effort-build: medium
 depends: [T-376, T-377]
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 ## Ý bạn
@@ -58,7 +58,7 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 
 **Quyền**
 - `MCP_CALL` qua `decide` như MCP hiện nay; không tin `readOnlyHint`. Kết quả **và lỗi** đều taint.
-- Tham số chứa thứ giống khoá (`findLeaks`) → mã mới `MCP_SECRET_ARG`: luôn hỏi, kể cả ở Bypass và khi đã có luật allow; việc vắng mặt thì từ chối. Không dùng `SECRET_EXFIL`: mã đó chặn cứng ở Auto / Manual, nhận nhầm thì user không cho qua được. Áp cho mọi MCP, kể cả máy chủ lạ của agy (mã `UNKNOWN_TOOL`); bản đồng bộ có trần kích thước, quá trần thì hỏi; bỏ qua tên phân trang (`page_token`, `cursor`). Là lưới, không phải bảo đảm.
+- Tham số chứa thứ giống khoá (`findLeaks`) → mã mới `SECRET_ARG`: luôn hỏi, kể cả ở Bypass và khi đã có luật allow; việc vắng mặt thì từ chối. Không dùng `SECRET_EXFIL`: mã đó chặn cứng ở Auto / Manual, nhận nhầm thì user không cho qua được. Áp cho mọi MCP, kể cả máy chủ lạ của agy (mã `UNKNOWN_TOOL`); bản đồng bộ có trần kích thước, quá trần thì hỏi; bỏ qua tên phân trang (`page_token`, `cursor`). Là lưới, không phải bảo đảm.
 - Ask, Plan, `unattended`, AI phụ do lõi mở, việc vắng mặt: không đưa máy chủ vào, và `decide` cũng từ chối **trước khi** xét luật allow, theo mã máy chủ do adapter gắn chứ không theo tên (tên có thể là máy chủ riêng của CLI). AI con của chính Claude/Codex thì dùng được, vẫn hỏi như chat.
 - Tên: `[A-Za-z0-9_-]`, không có `__`, không bắt đầu hay kết thúc bằng `_`, không bắt đầu bằng `silence`, không trùng máy chủ CLI tự nạp. Lúc thêm hay đổi lệnh / URL mà tên đã khớp một luật allow cũ → nêu luật đó, bắt đổi tên hoặc xoá luật; xét lại lúc mở chat vì mỗi dự án có luật riêng.
 - Chỉ Studio sửa được danh sách, có màn xác nhận ghi đúng lệnh sẽ chạy. Danh sách công cụ (tên, mô tả, schema) đổi so với lúc duyệt → tắt máy chủ tới khi user duyệt lại.
@@ -67,8 +67,8 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 ## Việc con
 
 - [x] T-379.1 Lõi: kho niêm, client MCP, che khoá, duyệt công cụ, RPC `mcp.*` · [chi tiết](T-379.1-mcp-store.md)
-- [ ] T-379.2 Mã rủi ro `MCP_SECRET_ARG` cho tham số giống khoá, mọi MCP
-- [ ] T-379.3 Cầu và vé, đưa cho Claude và Codex. Thử thật trước: Claude nhận JSON Schema gốc không; Codex có hỏi ở AI con không, có nhận máy chủ mới khi mở lại chat không · blocked-by: T-379.2
+- [x] T-379.2 Mã rủi ro `SECRET_ARG` cho tham số giống khoá: mọi MCP, công cụ lạ, tải trang · [chi tiết](T-379.2-mcp-secret-arg.md)
+- [ ] T-379.3 Cầu và vé, đưa cho Claude và Codex. Thử thật trước: Claude nhận JSON Schema gốc không; Codex có hỏi ở AI con không, có nhận máy chủ mới khi mở lại chat không
 - [ ] T-379.4 agy (đã có cầu) · blocked-by: T-379.3
 - [ ] T-379.5 Settings → Tools; ADR 0007 Decision 9; tên dòng cũ ở `docs/security/accounts.md` (T-378) · blocked-by: T-379.3
 - [ ] T-379.6 AI thêm qua ACP · blocked-by: T-379.3, T-367.9

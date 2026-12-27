@@ -24,7 +24,7 @@ import { type RepoApprovals, scanRepoConfig } from "../repoConfig/review.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { looksLikeSecret, projectName } from "../sessions/personal.js";
 import type { AuditLog } from "../store/audit.js";
-import { toolSummary } from "../store/chatLog.js";
+import { loggedSummary } from "../store/chatLog.js";
 import { redact, redactValue } from "../store/redact.js";
 import { MAX_FIX_ROUNDS, type VerifyConfig } from "../verify/verify.js";
 import { decideAway } from "./awayPolicy.js";
@@ -1490,9 +1490,9 @@ export class Jobs {
       decide: async (call) => {
         if (run.ended || run.finishing) return { action: "deny", reason: "the job was stopped", interrupt: true };
         const a = decideAway(call, scope);
-        const full = toolSummary(call.name, call.args);
+        const full = loggedSummary(call.name, call.args);
         // Codex puts every command into a call of PowerShell: people read what is in it.
-        const what = rec.cli === "codex" && typeof call.args.command === "string" ? toolSummary(call.name, { command: unwrapShell(call.args.command) }) : full;
+        const what = rec.cli === "codex" && typeof call.args.command === "string" ? loggedSummary(call.name, { command: unwrapShell(call.args.command) }) : full;
         if (a.decision.action === "deny") {
           rec.refused++;
           this.event(rec, "refused", `${what}\n${a.decision.reason}`);

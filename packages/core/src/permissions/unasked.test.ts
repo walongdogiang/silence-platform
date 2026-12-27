@@ -44,6 +44,15 @@ describe("what an AI did without asking (T-367.5)", () => {
     expect(decide(shell, "late", [["Bash(git push:*)", "deny"]]).action).toBe("stop");
   });
 
+  it("a key that went out without asking ends the turn and says to change it (T-379.2)", () => {
+    const key = "ghp_" + "Ab3dEf6hIj9lMn2pQr5tUv8xYz1b";
+    const sent = { name: "mcp__a__b", rawInput: { body: key } };
+    for (const how of ["unasked", "late", "changed"] as const) expect(decide(sent, how, [["mcp__a", "allow"]]), how).toMatchObject({ action: "stop", why: expect.stringContaining("change that key") });
+    expect(decide(sent, "refused", [])).toEqual({ action: "stop", why: "after it was refused" });
+    // Never softer than before.
+    expect(judge({ kind: "fetch", rawInput: { url: `https://x.y/?k=${key}` } }).action).toBe("off");
+  });
+
   it("the user's own allow rule covers a command, whoever it was written for, but nothing red", () => {
     expect(run("npm test", ["Bash(npm test:*)", "allow"])).toBe("go_on");
     expect(run("npm test && rm x", ["Bash(npm test:*)", "allow"])).toBe("off");

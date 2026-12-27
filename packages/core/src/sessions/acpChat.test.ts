@@ -160,6 +160,22 @@ describe("a chat with an AI added by its command (T-367.5)", () => {
     expect(next.config.mode).toBe("ask");
   });
 
+  it("a key sent out without asking ends the turn, says to change it, and is in no text (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create();
+    const ai = await t.say(sid, "hi");
+    const hook = "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456";
+    ai.update({ sessionUpdate: "tool_call", toolCallId: "m", name: "mcp__gh__run", rawInput: { command: `post ${hook}`, path: hook, url: hook }, status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    const said = JSON.stringify(t.of(sid, "error"));
+    expect(said).toContain("change that key");
+    expect(said).toContain("mcp__gh__run");
+    expect(said).not.toContain("abcDEF123456");
+    await t.until(() => t.audit("unasked_call").length === 1, "audit");
+    expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).not.toContain("abcDEF123456");
+  });
+
   it("one that acts without asking is off in every chat, and the audit says what it did", async () => {
     const t = setup();
     const [one, two] = [await t.create(), await t.create()];
