@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.58";
+export const PROTOCOL_VERSION = "0.1.59";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -441,6 +441,18 @@ export type SessionPendingResult = {
  */
 export type CutOffResult = { chats: Array<{ session_id: string; at: string; cli: string; text: string; answers: string[] }> };
 
+/**
+ * `session.sync { since, known, session_id? }` (0.1.59, T-381, Studio only): the chats written since `since` (ms), or only
+ * `session_id`, for the page to put right what it shows: it was loaded again in the middle of a rewind, or 5ilence went away before
+ * the page's store was on the disk. Answers after a rewind or a fork under way. `records`: `user`, `assistant`, `turn_end` and
+ * `rewind` (of the conversation: everything sent before its `ts`, past the messages above it, is gone). `opened`: only of a chat
+ * not in `known`, which has a message in it.
+ */
+export type SessionSyncParams = { since?: number; known?: string[]; session_id?: string };
+export type SessionSyncResult = {
+  chats: Array<{ session_id: string; records: Array<{ type: string; ts: string; text?: string; images?: number; stop?: string }>; running: boolean; opened?: OpenedChat & { archived: boolean } }>;
+};
+
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the core). */
 export type LogRecord = {
   v: number;
@@ -490,9 +502,11 @@ export type SessionRewindParams = {
   files?: string[];
 };
 /**
- * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are.
+ * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are. `ai_lost` (0.1.59, T-381): the
+ * chat is cut, but its AI failed or did not answer in time (the reason): the next message starts a new session of it, with the
+ * turns that stay. An error: nothing was cut.
  */
-export type SessionRewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[] };
+export type SessionRewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string };
 
 /** `session.rewind_preview` (T-103.11): what a code rewind to before user message `keep_user_turns` would do. */
 export type SessionRewindPreviewParams = { session_id: string; keep_user_turns: number };
@@ -708,7 +722,7 @@ export type ChatBackground = { running: BackgroundTask[]; finished: number; fail
 /** `title`: the AI's own words for it, else the command. `command`: the command line. `since`: when it started, ms. */
 export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
 
-/** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id }`. */
+/** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id, ai_lost? }`; `ai_lost` (0.1.59): as for `session.rewind`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };
 
 /** `records` omit `messages_replaced`. Pending permissions and staged diffs are not restored. */

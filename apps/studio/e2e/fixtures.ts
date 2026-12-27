@@ -4,7 +4,7 @@
 // see packages/core/src/testing/fakeClaude.ts); live specs use the real Claude CLI.
 import { _electron as electron, test as base, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -216,13 +216,23 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
 export async function killStudio(studio: Studio): Promise<void> {
   const proc = studio.app.process();
   const gone = new Promise((r) => proc.once("exit", r));
-  if (process.platform === "win32") execFileSync("taskkill", ["/T", "/F", "/PID", String(proc.pid)], { stdio: "ignore" });
-  else proc.kill("SIGKILL");
+  if (process.platform === "win32") {
+    try {
+      execFileSync("taskkill", ["/T", "/F", "/PID", String(proc.pid)], { stdio: "ignore" });
+    } catch {
+      // It also says so when a child (git) ended by itself meanwhile.
+    }
+  } else proc.kill("SIGKILL");
   await gone;
 }
 
 /** The same Studio after `killStudio`: its data, its profile. */
-export const startAgain = (studio: Studio) => electron.launch({ args: [studioDir, `--user-data-dir=${studio.profileDir}`], env: studio.env });
+export async function startAgain(studio: Studio): Promise<ElectronApplication> {
+  // Windows lets go of Chromium's lock a moment after the process is gone; until then the new Studio takes the old one for running and quits.
+  const lock = path.join(studio.profileDir!, "lockfile");
+  for (let i = 0; i < 100 && existsSync(lock); i++) await new Promise((r) => setTimeout(r, 100));
+  return electron.launch({ args: [studioDir, `--user-data-dir=${studio.profileDir}`], env: studio.env });
+}
 
 /** `studio`: a fake-AI Studio per test, closed and cleaned up afterwards. */
 export const test = base.extend<{ studio: Studio }>({

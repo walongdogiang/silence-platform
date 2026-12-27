@@ -324,6 +324,8 @@ const en = {
   "summarize.failed": "Could not summarize: {message}",
   "app.rewindFailed": "Could not rewind the session: {message}",
   "app.rewindOldEngine": "This Engine cannot cut the session's history yet (needs protocol 0.1.16). Restart the Engine and try again.",
+  "app.forkFailed": "Could not fork the chat: {message}",
+  "app.aiLost": "{ai} could not go on in its session: {message}. Your next message starts a new one, with the messages above.",
   "app.forkHistoryFailed": "The fork starts without the earlier conversation on the model's side: {message}",
   "app.reopenLost": "Could not continue this chat's earlier Claude session (its folder is gone or it is an old Engine chat): Claude starts over.",
   "app.reopenShared": "Another chat is running in the same folder: both can edit the same files.",

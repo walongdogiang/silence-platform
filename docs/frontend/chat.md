@@ -88,6 +88,19 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 - Chat fork chép AI · model · effort và danh sách AI review của chat gốc (`chatPick.ts::forkPick`, T-137), không lấy mặc định chat mới; session CLI của fork cũng khởi động bằng model đó.
 - Session mới tạo bằng `session.fork` (protocol 0.1.16): lõi fork phiên của CLI (Claude: `forkSession`) cắt đúng chỗ UI cắt, nên model thấy hội thoại trước đó; xem `docs/adapters/claude-sdk.md` → Rewind, fork.
 - Thread gốc không đổi; không revert file workspace (khác Rewind có trả code).
+- AI treo lúc nhân bản: xem **Màn hình và lõi luôn cùng số tin**.
+
+## Màn hình và lõi luôn cùng số tin (T-381)
+
+Rewind, Fork, Summarize chỉ chỗ bằng số tin user, nên Studio và `chat.jsonl` của lõi phải có cùng các tin.
+
+- **AI treo hoặc không khởi động được khi Rewind / Fork:** lõi chờ mỗi việc của AI tối đa 30 giây, rồi màn khoá (`BusyVeil`) mở. Chat **vẫn được cắt / chép** như user muốn; phiên của AI đó bị bỏ, và dòng ngay trên ô soạn tin (chỗ của **Undo rewind**, mất khi gửi tin kế; cũng ghi Output) nói `app.aiLost`: "Claude could not go on in its session: …. Your next message starts a new one, with the messages above." Lõi không đọc được chat đúng hạn → không cắt gì, hộp báo lỗi.
+- **Không có việc cắt đến muộn:** `chat.jsonl` hoặc đã cắt, hoặc chưa; bản ghi `rewind` ghi cùng một lần với việc cắt. AI trả lời sau hạn thì bị đóng và không ghi gì vào chat.
+- **Đối chiếu với lõi** (`renderer/coreSync.ts` → `syncLines`, gọi từ `App.tsx` → `syncWithCore`, RPC `session.sync`): mỗi khi lõi lên, khi trang tải lại, và sau một lần Rewind lỗi. Lõi đang cắt hay đang chép thì trả lời sau khi xong.
+  - Bỏ các tin bị một lần Rewind cắt (gửi trước lần đó và nằm sau phần giữ lại); thêm tin và phần trả lời còn thiếu ở cuối; các bước đã hiện giữ nguyên. Tin thêm vào không có các bước của AI.
+  - Lần đối chiếu đầu của một trang: tin gửi từ lúc trang mở (kể cả khi lõi chưa lên) nằm dưới các tin lấy lại.
+  - Tin trên màn hình khác tin của lõi (chat có từ trước `chat.jsonl`, chat từ bên ngoài) → để nguyên, không đoán.
+- **Mất điện, app bị giết:** Chromium hoãn ghi `localStorage` xuống đĩa (đo được hơn 16 giây), nên danh sách chat lưu ở đó có thể cũ hoặc trống. Studio lưu kèm mốc `silence.chat.savedAt` và hỏi lõi mọi chat có ghi từ 5 phút trước mốc đó; chat thiếu hẳn được thêm lại (tối đa 50, mới nhất trước), chưa mở chat nào thì mở chat mới nhất. Chat vừa xoá không quay lại (`silence.chat.removed`; Undo hoặc điện thoại nhắn vào thì bỏ dấu). Không lấy lại được: ghim, AI đang chọn cho tin kế, bản nháp, chat có thư mục không còn.
 
 ## Menu chuột phải trên tin nhắn
 
@@ -119,7 +132,7 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 
 **Giờ của tin** (`MessageTime`) — cả tin user (lúc gửi, `at` trên dòng `user`; tin cũ chưa lưu `at` thì suy ra từ `worked.at − worked.ms`, vì lượt bắt đầu đúng lúc gửi; lượt chưa xong và không có `at` thì chưa có giờ) và câu trả lời AI (lúc xong lượt, `worked.at`; hiện sau Copy / Fork ở chân câu trả lời, không hiện khi đang stream). Kiểu Claude: tương đối — "just now" (< 45 giây), "28 phút trước", "3 giờ trước", "hôm qua", "2 ngày trước"; quá 7 ngày thì ngày tháng ("18 thg 11", năm khác kèm năm). Tự cập nhật bằng **một** đồng hồ chung 30 giây (dừng khi không còn tin nào). Chữ nhỏ mờ, tooltip ngày giờ đầy đủ (`Nov 20, 2026, 3:03 PM` / `20 thg 11, 2026 15:03`). Retry thuộc về tin của user (như Claude), không còn trong menu câu trả lời AI. Mục đổi hội thoại (Retry, Rewind, Fork) khoá khi đang `busy` và dòng phụ đổi thành lý do khoá. Rê chuột chọn item (một dòng sáng duy nhất), ↑↓ / Home / End di chuyển, Esc trả focus về tin nhắn. Rewind dùng `RewindDialog` (không còn `window.confirm`). Toast "Copied" dùng chung với nút Copy.
 
-- **Rewind to here:** cắt hội thoại trước tin đó (lõi cắt `chat.jsonl` và lịch sử của CLI; audit `session.rewind`), tuỳ chọn trả code. Rồi UI cắt `lines` trước tin đó, xoá diff đang chờ, plan, và đưa nội dung tin (và ảnh nếu còn) về composer để sửa — nháp chưa gửi giữ ở dưới, ảnh đang đính kèm trong nháp giữ lại sau ảnh của tin (`rewindImages`). Lõi từ chối (đang chạy lượt, không tìm thấy tin) → UI không cắt, báo lỗi. Session đã mất do lõi khởi động lại → chỉ cắt UI. Retry chỉ cắt hội thoại, không hỏi, không trả code.
+- **Rewind to here:** cắt hội thoại trước tin đó (lõi cắt `chat.jsonl` và lịch sử của CLI; audit `session.rewind`), tuỳ chọn trả code. Rồi UI cắt `lines` trước tin đó, xoá diff đang chờ, plan, và đưa nội dung tin (và ảnh nếu còn) về composer để sửa — nháp chưa gửi giữ ở dưới, ảnh đang đính kèm trong nháp giữ lại sau ảnh của tin (`rewindImages`). Lõi từ chối (đang chạy lượt, không tìm thấy tin) → UI không cắt, báo lỗi. Chat của lần chạy trước chưa mở trong lõi → Studio mở lại nó rồi mới cắt (T-381); lõi không còn chat đó → chỉ cắt UI. AI không theo được (treo, không khởi động được) → vẫn cắt, xem **Màn hình và lõi luôn cùng số tin**. Retry chỉ cắt hội thoại, không hỏi, không trả code.
 
 ### Rewind và trả code (T-103.14)
 

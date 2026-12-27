@@ -69,6 +69,8 @@ export interface StartOptions {
   webSearch?: () => boolean;
   /** The user's shared MCP servers (T-379.3). Missing: nobody is there to be asked, or the AI does not take them. */
   mcp?: SharedMcp;
+  /** Aborted when the core no longer waits for the start (T-381): what was started for it has to end. */
+  signal?: AbortSignal;
 }
 
 /** A shared MCP server as an AI is given it. Where it is and its keys stay in the core. */

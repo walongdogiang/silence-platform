@@ -29,10 +29,11 @@ export function withMissing(lines: ChatLine[], cut: Pick<CutOffChat, "text" | "a
   if (asked?.kind !== "user" || bare(asked.text) !== bare(cut.text)) return lines;
   const next = [...lines];
   let changed = false;
+  const some = next.slice(at + 1).some((l) => l.kind === "token");
   for (const answer of cut.answers) {
     const said = bare(next.slice(at + 1).map((l) => (l.kind === "token" ? l.text : "")).join(""));
-    // A masked secret is shown in full above it.
-    if (!bare(answer) || said.includes(bare(answer)) || answer.includes("[REDACTED]")) continue;
+    // A masked secret is shown in full above it, when anything is.
+    if (!bare(answer) || said.includes(bare(answer)) || (some && answer.includes("[REDACTED]"))) continue;
     changed = true;
     let end = next.length;
     while (end > at + 1 && END.has(next[end - 1]!.kind)) end--;

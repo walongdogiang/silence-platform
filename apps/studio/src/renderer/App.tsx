@@ -76,6 +76,7 @@ import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
 import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
+import { markRemoved, markSaved, savedSince, syncLines, unmarkRemoved, wasRemoved } from "./coreSync";
 import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from "./ais";
 import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
@@ -106,7 +107,7 @@ import {
   saveAppearance,
   type Appearance,
 } from "./theme/appearance";
-import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, CutOffChat, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent } from "./types";
+import type { AccountsListResult, AccountsLoginEvent, AccountView, ChatRecordLite, CliId, ContextUsage, CutOffChat, ModelInfo, OpenedChat, PrAttachResult, PrInfo, ReviewerPick, SessionEvent, SyncedChat } from "./types";
 import { prsByThread } from "./prBadge";
 import { renaming, useAutoArchive } from "./autoArchive";
 import { ArchivedToast } from "./components/ArchivedToast";
@@ -126,13 +127,14 @@ import { vscodeTarget } from "./vscodeTarget";
  */
 type Deleted = { thread: ChatThread; index: number; tabIndex: number; wasActive: boolean; halt?: Promise<boolean>; sending?: { sid: string } };
 
-/** Write the pending chat history (if any) to localStorage and clear it. */
-function flushHistory(pending: { current: ChatThread[] | null }) {
+/** Write the pending chat history (if any) to localStorage and clear it. `synced`: it has all the core had (T-381). */
+function flushHistory(pending: { current: ChatThread[] | null }, synced: { current: boolean }) {
   const xs = pending.current;
   if (!xs) return;
   pending.current = null;
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(threadsForStorage(xs)));
+    if (synced.current) markSaved(Date.now());
   } catch {
     // Out of localStorage quota: keep the previously saved copy rather than crash the app.
   }
@@ -529,6 +531,12 @@ export function App() {
   const [cuts, setCuts] = useState<Record<string, CutOffChat>>({});
   /** Chats a turn ran in since the core was last asked for them: its answer may be older than that turn. */
   const ranSinceRef = useRef(new Set<string>());
+  /** The list on the screen has what the core has (T-381). Before, `sinceRef` is where to look from: as the saved list was found, before this page writes it. */
+  const syncedRef = useRef(false);
+  const [listSince] = useState(() => savedSince(localStorage.getItem(HISTORY_KEY) !== null, Date.now()));
+  const [loadedAt] = useState(() => Date.now());
+  /** When a chat was last cut from here, by session: what the core said of it before is no longer so. */
+  const cutAtRef = useRef(new Map<string, number>());
   /** The message of a turn that ended in an error, as it was put back in the box. */
   const givenBackRef = useRef<{ sid: string; text: string; images: string[] } | null>(null);
   /** What the phone sent and has not gone out yet, by session (T-327.6). */
@@ -1078,7 +1086,7 @@ export function App() {
   // chat synchronously each time blocked the UI thread. Flush on hide/close so nothing is lost.
   const threadsToSaveRef = useRef<ChatThread[] | null>(null);
   useEffect(() => {
-    const flush = () => flushHistory(threadsToSaveRef);
+    const flush = () => flushHistory(threadsToSaveRef, syncedRef);
     const onHide = () => {
       if (document.visibilityState === "hidden") flush();
     };
@@ -1094,7 +1102,7 @@ export function App() {
   }, []);
   useEffect(() => {
     threadsToSaveRef.current = threads;
-    const id = window.setTimeout(() => flushHistory(threadsToSaveRef), 800);
+    const id = window.setTimeout(() => flushHistory(threadsToSaveRef, syncedRef), 800);
     return () => window.clearTimeout(id);
   }, [threads]);
 
@@ -1501,6 +1509,7 @@ export function App() {
       if (!thread || thread.sessionId !== sid) return;
       undoDelRef.current = null;
       setUndoDel(null);
+      unmarkRemoved(sid);
       threadsRef.current = [thread, ...threadsRef.current];
       setThreads((xs) => (xs.some((x) => x.id === thread.id) ? xs : [thread, ...xs]));
     };
@@ -1523,6 +1532,7 @@ export function App() {
       const w = o.worktree;
       if (w) setWorktrees((all) => ({ ...all, [sid]: w }));
       if (sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid)) return;
+      unmarkRemoved(sid);
       // Deleted here a moment ago, and written to on the phone before that was final: it stays.
       const undone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : null;
       if (undone) {
@@ -1611,8 +1621,11 @@ export function App() {
     if (!coreOn) return;
     let live = true;
     ranSinceRef.current = new Set(Object.keys(runsRef.current));
-    window.silence
-      ?.rpc("session.cut_off")
+    // What is missing comes first: the chat that was cut off may not even be in the list (T-381).
+    syncWithCore()
+      .then(() => void (live && (syncedRef.current = true)))
+      .catch(() => undefined) // an older core
+      .then(() => window.silence?.rpc("session.cut_off"))
       .then((r) => {
         const list = (r as { chats?: CutOffChat[] } | null)?.chats;
         if (!live || !Array.isArray(list)) return;
@@ -1917,18 +1930,25 @@ export function App() {
    * New live session for a fork: `session.fork` copies the parent's model history (cut like the
    * UI lines). Old Engine / lost session: an empty session, as before 0.1.16 (warned in Output).
    */
-  async function forkLiveSession(dir: string, parentSid: string, cut: { keep_user_turns?: number; text?: string }, pick: ChatPick) {
+  async function forkLiveSession(dir: string, parentSid: string, cut: { keep_user_turns?: number; text?: string }, pick: ChatPick): Promise<{ id: string; lost?: string }> {
     if (parentSid) {
       try {
-        const r = (await window.silence.rpc("session.fork", { session_id: parentSid, ...cut })) as { session_id: string };
-        await window.silence.rpc("terminal.start", { session_id: r.session_id, ...termSize() });
-        return r.session_id;
+        const r = (await window.silence.rpc("session.fork", { session_id: parentSid, ...cut })) as { session_id: string; ai_lost?: string };
+        await window.silence.rpc("terminal.start", { session_id: r.session_id, ...termSize() }).catch(() => undefined);
+        return { id: r.session_id, lost: r.ai_lost };
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
+        // It hangs (T-381): an empty chat in place of the copy would only hang as well.
+        if (/did not answer within/i.test(message)) {
+          const line = t("app.forkFailed", { message });
+          setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+          window.alert(line);
+          return { id: "" };
+        }
         setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.forkHistoryFailed", { message })}`]);
       }
     }
-    return createLiveSession(dir, {}, pick);
+    return { id: await createLiveSession(dir, {}, pick) };
   }
 
   async function forkLines(
@@ -1946,39 +1966,117 @@ export function App() {
     const dir = parent?.workspace || workspace;
     openSeqRef.current++;
     setVeil("app.opening");
-    const liveId = await forkLiveSession(dir, parentSid, opts.cut, pick)
+    const live = await forkLiveSession(dir, parentSid, opts.cut, pick)
       .catch((e: unknown) => noChatIn(dir, e))
       .finally(() => setVeil(""));
-    if (!liveId) return;
+    if (!live?.id) return;
     // Cha đã có tiêu đề chốt (AI / user) thì fork dùng lại, không sinh thêm.
     const parentLocked = parent?.titleSource === "ai" || parent?.titleSource === "user";
-    beginThread(dir, liveId, sliced, {
+    beginThread(dir, live.id, sliced, {
       forkedFromId: parentId,
       title: parentLocked && parent ? parent.title : titleFrom(sliced, parent?.title ?? t("history.newChat")),
       titleSource: parentLocked ? "ai" : "auto",
       pick,
       reviewers: parent ? threadReviewers(parent) : undefined,
     });
+    if (live.lost) tellAiLost(live.id, pick.cli, live.lost);
     if (opts.prompt !== undefined) setPrompt(opts.prompt);
     if (opts.images?.length) setImages(opts.images);
   }
 
+  /** Chat `sid` is as the user asked, but its AI did not follow (T-381): said above the box until the next message, below what was put back. */
+  function tellAiLost(sid: string, cli: CliId, message: string) {
+    const text = t("app.aiLost", { ai: aiName(cli), message: message.replace(/[.\s]+$/, "") });
+    setOutputLog((xs) => [...xs.slice(-199), `[warn] ${text}`]);
+    setRewound((r) => (r?.sessionId === sid ? { ...r, text: `${r.text}. ${text}` } : { sessionId: sid, text, undo: false }));
+  }
+
+  /**
+   * Put what Studio shows right by what the core has (T-381, `coreSync.ts`): one chat, or all it wrote in since the list was
+   * last saved, also those that are not in the list.
+   */
+  async function syncWithCore(only?: string): Promise<void> {
+    const now = Date.now();
+    // The first time: a message sent before the core was up is not one the saved list had, though the core may lack it or have it by now.
+    const asked = only || syncedRef.current ? now : loadedAt;
+    const known = threadsRef.current.map((x) => x.sessionId).filter(Boolean);
+    const since = syncedRef.current ? savedSince(true, listSince) : listSince;
+    const { chats } = (await window.silence.rpc("session.sync", only ? { session_id: only } : { since, known })) as { chats: SyncedChat[] };
+    const added: ChatThread[] = [];
+    for (const { session_id: sid, records, running, opened: o } of chats) {
+      if ((cutAtRef.current.get(sid) ?? 0) >= now) continue;
+      const put = (xs: ChatLine[]) => {
+        try {
+          return syncLines(xs, records, asked, running);
+        } catch (e) {
+          // It runs while React draws: a chat it cannot do must not take the window with it.
+          console.error("[sync]", e);
+          return xs;
+        }
+      };
+      if (sid === sessionIdRef.current) setLinesState(put);
+      else if (threadsRef.current.some((x) => x.sessionId === sid)) {
+        setThreads((xs) =>
+          xs.map((x) => {
+            if (x.sessionId !== sid) return x;
+            const next = put(x.lines);
+            return next === x.lines ? x : syncThread(x, next, sid);
+          }),
+        );
+      } else if (o && !wasRemoved(sid) && undoDelRef.current?.thread.sessionId !== sid) {
+        const { worktree: w } = o;
+        setFolders((all) => ({ ...all, [sid]: o.folder }));
+        if (w) setWorktrees((all) => ({ ...all, [sid]: w }));
+        const lines = linesOfRecords(records);
+        const at = {
+          workspace: sameSpelling(o.workspace, [workspaceRef.current, ...threadsRef.current.map((x) => x.workspace), ...added.map((x) => x.workspace)]),
+          title: o.title || titleFrom(lines, t("history.newChat")),
+          preview: previewFrom(lines),
+          now: Date.parse(records.at(-1)?.ts ?? "") || Date.now(),
+          usual: usualPick(prefsRef.current.newChatPick),
+        };
+        added.push({ ...openedThread(crypto.randomUUID(), sid, { ...o, records }, at), ...(o.archived ? { archived: true } : {}) });
+      }
+    }
+    if (!added.length) return;
+    setThreads((xs) => [...added.filter((a) => !xs.some((x) => x.sessionId === a.sessionId)), ...xs]);
+    // Nothing is open, as what was open is not known either: the last chat, as after any other start.
+    const last = added.find((x) => !x.archived);
+    if (last && !activeThreadRef.current) {
+      goTo(last.workspace);
+      setTopProject(last.workspace);
+      rememberThread(last.id);
+    }
+  }
+
   /**
    * Cut the chat's history before line `idx` of `src` (Rewind, Retry); `files` = also put back these
-   * files (code rewind, T-103.14). Result = cut (`{}` when there is nothing to cut: the session is gone
-   * after a core restart, so the next send starts a new one). `null` = the core refused; the UI must not cut either.
+   * files (code rewind, T-103.14). Result = cut (`{}` when there is nothing to cut: the core has no such chat
+   * any more, so the next send starts a new one). `null` = the core refused; the UI must not cut either.
    */
   async function cutEngineHistory(src: ChatLine[], idx: number, files?: string[]): Promise<RewindResult | null> {
     const cut = cutParams(src, idx);
     if (!sessionId || cut.keep_user_turns === undefined) return {};
+    const code = files?.length ? { code: true, files } : {};
+    const run = () => window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, ...code }) as Promise<RewindResult>;
     try {
-      const code = files?.length ? { code: true, files } : {};
-      const done = (await window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, ...code })) as RewindResult;
+      const done = await run().catch(async (e: unknown) => {
+        // A chat of an earlier run is open in the core only after its first message: open it as `send` does, or the core
+        // would keep what goes from the screen (T-381).
+        if (!workspace || !/unknown session/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        const opened = await createLiveSession(workspace, { reopen_session_id: sessionId }, pick);
+        if (opened === sessionId) return run();
+        void window.silence.rpc("session.delete", { session_ids: [opened] }).catch(() => undefined);
+        throw e;
+      });
+      cutAtRef.current.set(sessionId, Date.now());
       setContextTick((n) => n + 1);
       return done;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (/unknown session/i.test(message)) return {};
+      // Whatever went wrong, the core knows whether the chat is cut.
+      void syncWithCore(sessionId).catch(() => undefined);
       const line = /unknown method/i.test(message) ? t("app.rewindOldEngine") : t("app.rewindFailed", { message });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
@@ -2052,12 +2150,14 @@ export function App() {
     // The veil keeps the user here; should the chat change by another way, its lines are never written over.
     if (left()) return linesFor(sessionId, () => lines.slice(0, userLine));
     setLines(lines.slice(0, userLine));
+    setRewound((x) => (x?.sessionId === sessionId ? null : x));
     setCuts(({ [sessionId]: _cut, ...rest }) => rest);
     setPlanFor(sessionId, null);
     setChatDiff(null);
     setPermFor(sessionId, null);
     tracksRef.current.delete(sessionId);
     if (files?.length) codeRewound(r);
+    if (r.ai_lost) tellAiLost(sessionId, activeCli, r.ai_lost);
     if (retry) {
       // Retry gửi lại cả ảnh của tin gốc (nếu còn trong bộ nhớ).
       void send(target.text, undefined, target.images);
@@ -2573,6 +2673,7 @@ export function App() {
     };
     const ids = new Set([...threads.map((t) => t.sessionId), ...listed.sessions.map((s) => s.session_id)]);
     ids.delete("");
+    for (const id of ids) markRemoved(id);
     const r = (await window.silence.rpc("session.delete", { session_ids: [...ids] })) as { deleted: string[] };
     for (const id of r.deleted) forgetSession(id);
     setThreads([]);
@@ -2616,6 +2717,7 @@ export function App() {
     setUndoArc((u) => (u?.id === id ? null : u));
     if (index >= 0) {
       const old = threads[index];
+      markRemoved(old.sessionId);
       // It runs: the AI stops now, not when the notice goes away. Undo gives the chat back, not the turn (T-351.5).
       const sending = sendingRef.current.get(old.sessionId);
       const halt = old.sessionId && chatRuns(id) ? haltChat(old.sessionId) : undefined;
@@ -2655,6 +2757,7 @@ export function App() {
     const u = undoDel;
     if (!u) return;
     setUndoDel(null);
+    unmarkRemoved(u.thread.sessionId);
     const id = u.thread.id;
     setThreads((xs) => (xs.some((x) => x.id === id) ? xs : [...xs.slice(0, u.index), u.thread, ...xs.slice(u.index)]));
     if (u.tabIndex >= 0)
@@ -2785,7 +2888,7 @@ export function App() {
         if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
         const old = sid;
         // Lõi: mở lại đúng chat cũ (cùng id, Claude nối tiếp phiên cũ); không được thì là phiên mới.
-        sid = await createLiveSession(workspace, coreOn ? { reopen_session_id: old } : {}, pick);
+        sid = await createLiveSession(workspace, { reopen_session_id: old }, pick);
         // User có thể đã đổi tab trong lúc chờ: gắn session mới vào đúng thread đã gửi, không kéo khung chat theo.
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));

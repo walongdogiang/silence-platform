@@ -50,6 +50,7 @@ Cả hai lệnh (và `pnpm studio`) chạy `ensure:electron` (script cài của 
 | `rate-limited`, `overloaded`, `no-network` | Lượt kết thúc bằng lỗi đó, đúng hình Claude thật gửi; `overloaded` sau 2 giây (T-253, T-305, `e2e/error-cards.spec.ts`) |
 | `bad-request` | API từ chối (400), lượt kết thúc bằng lỗi (T-307, `e2e/error-cards.spec.ts`) |
 | `retry-net`, `retry-busy` | Claude tự thử lại 3 lần trong 2 giây vì mất mạng / quá tải (T-306, `e2e/error-cards.spec.ts`); `retry-net` rồi chờ tới khi bấm Stop, `retry-busy` 3 giây sau thì "Fake reply: back again." |
+| `start-hangs`, `start-lags` | Trả lời như tin khác; tiến trình AI kế tiếp (Rewind, Fork mở một cái) không bao giờ lên, hoặc 3 giây sau mới lên (T-381, `e2e/core-sync.spec.ts`; `SILENCE_E2E_CUT_MS` = lõi chờ bao lâu) |
 | khác | "Fake reply: &lt;tin nhắn&gt;" |
 
 Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packages/core/src/testing/fakeClaude.test.ts`. `race` chỉ kiểm ở đây, không cần giao diện.

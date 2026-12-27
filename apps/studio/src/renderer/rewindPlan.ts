@@ -4,8 +4,8 @@
  */
 /** `session.rewind_preview` result (mirrors `SessionRewindPreviewResult` in packages/protocol). */
 export type RewindPreview = { restore: string[]; remove: string[]; conflict: string[]; other: string[]; unavailable?: string };
-/** `session.rewind` result with `code: true`. */
-export type RewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[] };
+/** `session.rewind` result; the counts with `code: true`. `ai_lost`: the chat is cut, but its AI starts anew (why; T-381). */
+export type RewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string };
 
 export type RewindGroup = "restore" | "remove" | "other" | "conflict";
 export type RewindRow = { path: string; group: RewindGroup; picked: boolean };

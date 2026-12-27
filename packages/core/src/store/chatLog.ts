@@ -3,7 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
-import { rm } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
 import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
@@ -258,15 +258,25 @@ export class ChatLog {
   /**
    * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
    * turn and every record after it, except chat name and archive flag. Returns the records kept.
-   * Seq goes on from the highest kept one.
+   * Seq goes on from the highest kept one. `then`: records written in the same step, so that the file never has the cut
+   * without what says so, whenever the core goes away (T-381).
    */
-  async truncate(chat: string, turn: number): Promise<ChatRecord[]> {
-    const file = this.file(chat);
-    await this.seqs.get(chat)?.catch(() => 0);
-    const kept = rewriteJsonl<ChatRecord>(file, (recs) => {
+  truncate(chat: string, turn: number, then: ChatBody[] = []): Promise<ChatRecord[]> {
+    return this.rewrite(chat, then, (recs) => {
       const cut = recs.findIndex((r) => r.type === "user" && r.turn >= turn);
       if (cut < 0) return recs;
       return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+    });
+  }
+
+  private async rewrite(chat: string, then: ChatBody[], edit: (recs: ChatRecord[]) => ChatRecord[]): Promise<ChatRecord[]> {
+    const file = this.file(chat);
+    await this.seqs.get(chat)?.catch(() => 0);
+    const kept = rewriteJsonl<ChatRecord>(file, (recs) => {
+      const left = edit(recs);
+      const last = Math.max(0, ...left.map((x) => x.seq));
+      const ts = new Date().toISOString();
+      return [...left, ...then.map((body, i) => ({ v: CHAT_VERSION, seq: last + 1 + i, ts, ...redactValue(body) }) as ChatRecord)];
     });
     this.seqs.set(
       chat,
@@ -275,13 +285,19 @@ export class ChatLog {
     return kept;
   }
 
+  /** Chats whose file was written since `since` (ms), newest first. */
+  async changed(since: number): Promise<string[]> {
+    const ids = await readdir(path.join(this.dataDir, "chats")).catch(() => [] as string[]);
+    const files = await Promise.all(ids.filter((id) => SAFE_ID.test(id)).map(async (id) => ({ id, at: await stat(this.file(id)).then((x) => x.mtimeMs, () => -1) })));
+    return files.filter((f) => f.at >= 0 && f.at >= since).sort((a, b) => b.at - a.at).map((f) => f.id);
+  }
+
   /**
    * Remove the messages no AI got from turn `turn` on (T-269), nothing else: links, summaries and taint written
-   * after them belong to turns that stay.
+   * after them belong to turns that stay. `then`: as for `truncate`.
    */
-  async dropUndelivered(chat: string, turn: number): Promise<void> {
-    await this.seqs.get(chat)?.catch(() => 0);
-    await rewriteJsonl<ChatRecord>(this.file(chat), (recs) => {
+  async dropUndelivered(chat: string, turn: number, then: ChatBody[] = []): Promise<void> {
+    await this.rewrite(chat, then, (recs) => {
       const gone = new Set(recs.flatMap((r) => (r.type === "user" && r.undelivered && r.turn >= turn ? [r.turn] : [])));
       return recs.filter((r) => !((r.type === "user" || r.type === "turn_end") && gone.has(r.turn)));
     });

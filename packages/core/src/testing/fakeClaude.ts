@@ -28,6 +28,8 @@
 //   "bad-request" → the API refuses the request (400), which ends the turn (T-307);
 //   "retry-net" / "retry-busy" → Claude tries its API again, 3 times in 2 s: no connection, or overloaded (T-306). The
 //            first then waits for "Stop"; the second gets through 3 s later and says "Fake reply: back again.";
+//   "start-hangs" / "start-lags" → replies as to anything else, and the next process of it never starts, or only after 3 s
+//            (a rewind or a fork starts one, T-381; `SILENCE_E2E_CUT_MS` = how long the core waits for it);
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -46,6 +48,8 @@ const SESSION = "fake-session";
 let replay: string | null = null;
 /** "signed-out": the process (its input) that holds the old login. */
 let oldLogin: unknown = null;
+/** "start-hangs", "start-lags": what the next process waits for, once. */
+let nextStart: (() => Promise<void>) | null = null;
 /** "make-files": the MCP servers it says it has from then on. */
 let servers: Msg[] = [];
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -175,6 +179,8 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       // Claude's shape: a success that says `is_error`.
       yield { ...result("stop_sequence"), is_error: true, terminal_reason: "api_error", api_error_status: null, ...fields };
     };
+    const start = /\bstart-(hangs|lags)\b/i.exec(text)?.[1]?.toLowerCase();
+    if (start) nextStart = () => new Promise((r) => start === "lags" && setTimeout(r, 3000));
     if (/\bsigned-out\b/i.test(text)) {
       oldLogin ??= input;
       if (oldLogin === input) return yield* apiError("authentication_failed", "Please run /login");
@@ -430,14 +436,24 @@ const fakeDemo: Backend = {
 };
 
 /** Core overrides for SILENCE_E2E_FAKE_AI=1 (SILENCE_E2E_NO_DEMO=1: the third AI was removed): fake AIs, and no reads or writes of real Claude sessions. */
+class FakeClaude extends ClaudeBackend {
+  override async start(...args: Parameters<ClaudeBackend["start"]>): ReturnType<ClaudeBackend["start"]> {
+    const wait = nextStart;
+    nextStart = null;
+    await wait?.();
+    return super.start(...args);
+  }
+}
+
 export function fakeAiSessions(): NonNullable<CoreOptions["sessions"]> {
   return {
-    backends: { claude: new ClaudeBackend({ queryFn: fakeClaudeQuery }), codex: fakeCodex, ...(process.env.SILENCE_E2E_NO_DEMO === "1" ? {} : { "acp-demo": fakeDemo }) },
+    backends: { claude: new FakeClaude({ queryFn: fakeClaudeQuery }), codex: fakeCodex, ...(process.env.SILENCE_E2E_NO_DEMO === "1" ? {} : { "acp-demo": fakeDemo }) },
     listExternal: async () => [],
     sessionInfo: async () => undefined,
     renameBackend: async () => {},
     deleteBackend: async () => {},
     archiveBackend: async () => {},
     externalMessages: async () => [],
+    ...(process.env.SILENCE_E2E_CUT_MS ? { cutMs: Number(process.env.SILENCE_E2E_CUT_MS) } : {}),
   };
 }
