@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-368
+Mã tiếp theo: T-370
 
 ## Now
 
@@ -94,6 +94,8 @@ Mã tiếp theo: T-368
 - T-325 Lõi gọi `git rev-parse` lặp nhiều: khoảng 129 trong 270–320 lệnh git của `splitOnWrite.test.ts`, mỗi lần mở git mất ~0,24 giây khi máy bận. Đo trên app trước (một lượt chat thật tốn bao nhiêu lệnh, bao nhiêu giây); đáng thì mới gộp hay nhớ kết quả. Phát sinh T-273 (PR 506), user chọn 2026-12-25 · model: sonnet
 - T-346 Kiểm số context và nút nén phiên (T-344) của agy thật qua 5ilence khi agy có lại hạn mức (khoảng 2027-01-01): `SILENCE_LIVE_CONTEXT=agy pnpm exec vitest run context.live` trong `packages/core`. Tiêu chí còn thiếu của T-343, user chọn merge trước 2026-12-26
 - T-360 [kit] Hai lỗi nhỏ AI soát thấy ở cổng merge (T-352, PR 567): (1) hai commit cùng làm hỏng `main` ở hai job khác nhau thì gỡ từng cái đều bị chặn (`provesFix` đòi mọi job đỏ phải xanh), cần cho PR gỡ qua khi nó sửa đúng phần của mình, hoặc hướng dẫn sửa cả hai trong một PR; (2) `gh pr merge` merge xong mới lỗi thì nhánh trên GitHub có thể còn mà script vẫn in "xoá nhánh" · model: opus
+- T-368 [kit] Cổng merge phải thật sự dừng hỏi user khi quá 2 vòng soát còn lỗi nặng: giờ `pr-review.mjs::verdict` chỉ xét commit cuối, nên chat sửa rồi push tiếp thì script soát lại như thường và không ai được hỏi (PR 581: ít nhất 7 vòng, vòng 3–5 không hỏi). Cách sửa: từ vòng thứ 3, commit mới cũng bị giữ tới khi user cho sửa tiếp hoặc nhận lỗi còn lại; ghi rõ trong `task-git` và `sprint`. Phát sinh T-351.5, user chọn 2026-12-27 · model: opus
+- T-369 Studio: xoá chat duy nhất rồi bấm Undo trong khoảng một giây thì một chat trống chen lên trước chat vừa lấy lại (`App.tsx` → `deleteThread`, `undoDelete`, `newChat`: chat trống mở xong sau khi Undo đã chạy). Không mất dữ liệu. Phát sinh T-351.5, user chọn 2026-12-27 · model: sonnet
 
 ## Ideas
 
