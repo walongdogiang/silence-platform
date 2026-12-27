@@ -96,6 +96,23 @@ export function shortcutLabel(cmd: MenuCmd): string | undefined {
   return c ? comboKeys(c).join("+") : undefined;
 }
 
+/** Keys one box or view handles itself (find in a file, picture viewer and editor, Preview): shown in tooltips, never matched here. */
+export const LOCAL_KEYS = {
+  find: "Ctrl+F",
+  findNext: "Enter",
+  findPrev: "Shift+Enter",
+  close: "Esc",
+  undo: "Ctrl+Z",
+  redo: "Ctrl+Y",
+  previewDevTools: "F12",
+} as const;
+
+/** A tooltip with the key that does the same, "Hide chats (Ctrl+B)"; the tooltip layer draws the key apart. Never type a key into `i18n.ts`. */
+export function withKeys(label: string, key: MenuCmd | keyof typeof LOCAL_KEYS): string {
+  const keys = key in LOCAL_KEYS ? LOCAL_KEYS[key as keyof typeof LOCAL_KEYS] : shortcutLabel(key as MenuCmd);
+  return keys ? `${label} (${keys})` : label;
+}
+
 export type KeyLike = { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey?: boolean };
 
 /**

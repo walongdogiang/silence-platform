@@ -1,6 +1,9 @@
 import type { QuestionReq } from "./components/QuestionCard";
-import type { ChatThread, Perm } from "./models";
+import type { MsgKey } from "./i18n";
+import type { ChatLine, ChatThread, Perm } from "./models";
+import { prsNeedYou } from "./prBadge";
 import type { RunMeter } from "./runStatus";
+import type { PrInfo } from "./types";
 
 /**
  * Which chats need the user, for the titlebar chip and the history dots (T-177, `docs/frontend/status.md`
@@ -85,4 +88,44 @@ export function chatAttention(inp: AttentionInput): AttentionSummary {
   }
   rows.sort((a, b) => RANK[a.att.state] - RANK[b.att.state] || b.thread.updatedAt - a.thread.updatedAt);
   return { byId, counts, rows: rows.slice(0, MAX_ROWS), waitingElsewhere };
+}
+
+/** What the dot of a chat says (T-372.2). When several are true the first one counts: waiting, failed, running, done. */
+export type DotState = "waiting" | "failed" | "running" | "done";
+export type ChatDot = { state: DotState; label: MsgKey };
+
+const WAIT_LABEL: Record<WaitKind, MsgKey> = { perm: "history.waiting", question: "history.waitingQuestion", plan: "history.waitingPlan" };
+
+/** How the last turn went wrong: it ended with an error, or its last checks failed. */
+function badEnd(lines: ChatLine[]): MsgKey | null {
+  if (lines[lines.length - 1]?.kind === "error") return "history.failed";
+  for (let i = lines.length - 1; i >= 0 && lines[i]!.kind !== "user"; i--) {
+    const l = lines[i]!;
+    if (l.kind === "verify") return l.ok ? null : "history.failedChecks";
+  }
+  return null;
+}
+
+/**
+ * The dot of one chat. A PR with a conflict or failed CI stays red until it is put right; everything else that ended
+ * (done, error, cut off) is told once: opening the chat takes it away.
+ */
+export function dotOf(t: ChatThread, inp: AttentionInput, prs?: PrInfo[]): ChatDot | null {
+  const att = attentionOf(t, inp);
+  if (att?.state === "waiting") return { state: "waiting", label: WAIT_LABEL[att.kind!] };
+  if (prs && !t.archived && prsNeedYou(prs)) return { state: "failed", label: "changes.needsYou" };
+  if (att?.state === "running") return { state: "running", label: "history.running" };
+  if (!att) return null;
+  const bad = att.cut ? "cut.row" : badEnd(t.lines);
+  return bad ? { state: "failed", label: bad } : { state: "done", label: "history.done" };
+}
+
+/** Dots of the open folder's chats, by thread id: the chat list and the chip's list draw these, nobody builds their own. */
+export function chatDots(inp: AttentionInput, prs: Record<string, PrInfo[]>): Record<string, ChatDot> {
+  const out: Record<string, ChatDot> = {};
+  for (const t of inp.threads) {
+    const dot = t.workspace === inp.workspace ? dotOf(t, inp, prs[t.id]) : null;
+    if (dot) out[t.id] = dot;
+  }
+  return out;
 }

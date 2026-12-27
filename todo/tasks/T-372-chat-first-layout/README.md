@@ -2,7 +2,7 @@
 id: T-372
 title: Bố cục Studio lấy chat làm chính
 type: feature
-status: in-progress
+status: todo
 area: [studio, core]
 size: L
 model: opus
@@ -62,7 +62,7 @@ Luôn nằm bên trái: không có tuỳ chọn đổi bên.
 ## Việc con
 
 - [x] T-372.1 Ba cột mới: chat bên trái, chi tiết chat bên phải, cây file ẩn sẵn · [chi tiết](T-372.1-columns.md)
-- [ ] T-372.2 Màu, chữ, icon, nút và chú thích theo thiết kế chung · [chi tiết](T-372.2-look.md) · blocked-by: T-372.1
+- [x] T-372.2 Màu, chữ, icon, nút và chú thích theo thiết kế chung · [chi tiết](T-372.2-look.md) · blocked-by: T-372.1
 - [ ] T-372.3 Danh sách chat: gom theo dự án, icon đứng một cột, chat con, thẻ thông tin, lọc, lưu trữ nhanh · [chi tiết](T-372.3-chat-list.md) · blocked-by: T-372.2
 - [ ] T-372.4 Khung công cụ: mọi file AI đã đổi, cây file thành tab · [chi tiết](T-372.4-tools-panel.md) · blocked-by: T-372.1
 - [ ] T-372.5 Thanh trên một hàng, bỏ tab và 5 menu, tìm cả trong tin nhắn, màn mở app · [chi tiết](T-372.5-header-start.md) · blocked-by: T-372.3, T-372.4
@@ -72,7 +72,7 @@ Luôn nằm bên trái: không có tuỳ chọn đổi bên.
 ## Tiêu chí xong
 
 - [ ] 12 việc hay làm xong trong tối đa 2 lần bấm trên app thật (trả lời AI đang chờ, dừng AI, xem thay đổi, mở Terminal, tìm chat theo chữ trong tin, đổi AI, chat mới ở dự án khác, xử lý conflict, xếp theo trạng thái, gập dự án, dùng từ điện thoại, chọn quyền) — kiểm: spec e2e của T-372.5 và T-372.6
-- [ ] Nút chỉ có icon nào cũng có tên và chú thích — kiểm: test của T-372.2
+- [x] Nút chỉ có icon nào cũng có tên và chú thích — kiểm: test của T-372.2 → `iconButtons.test.ts` pass
 - [ ] (user) Dùng một ngày trên màn hình 1366×768: không thấy rối, không phải tìm chức năng cũ
 
 ## Nhật ký

@@ -38,6 +38,7 @@ import {
   type Pt,
   type Tool,
 } from "../imageEdit";
+import { withKeys } from "../appMenu";
 import { useT, type MsgKey } from "../i18n";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -269,7 +270,7 @@ export function ImageEditor(props: {
   return (
     <div className="ie" role="dialog" aria-modal="true" aria-label={tr("ie.title")}>
       <div className="ie-top">
-        <button ref={closeRef} type="button" className="ie-icon" onClick={requestClose} title={tr("img.closeEsc")} aria-label={tr("common.close")}>
+        <button ref={closeRef} type="button" className="ie-icon" onClick={requestClose} title={withKeys(tr("common.close"), "close")} aria-label={tr("common.close")}>
           <ArrowLeft size={18} />
         </button>
         <span className="ie-title" title={title ?? path}>
@@ -281,10 +282,10 @@ export function ImageEditor(props: {
           </span>
         ) : null}
         <span className="ie-spacer" />
-        <button type="button" className="ie-icon" disabled={!hist.past.length} onClick={() => dispatch({ type: "undo" })} title={tr("ie.undoKey")} aria-label={tr("ie.undo")}>
+        <button type="button" className="ie-icon" disabled={!hist.past.length} onClick={() => dispatch({ type: "undo" })} title={withKeys(tr("ie.undo"), "undo")} aria-label={tr("ie.undo")}>
           <Undo2 size={17} />
         </button>
-        <button type="button" className="ie-icon" disabled={!hist.future.length} onClick={() => dispatch({ type: "redo" })} title={tr("ie.redoKey")} aria-label={tr("ie.redo")}>
+        <button type="button" className="ie-icon" disabled={!hist.future.length} onClick={() => dispatch({ type: "redo" })} title={withKeys(tr("ie.redo"), "redo")} aria-label={tr("ie.redo")}>
           <Redo2 size={17} />
         </button>
         <button
@@ -429,6 +430,7 @@ export function ImageEditor(props: {
               type="button"
               role="radio"
               aria-checked={c === color}
+              title={tr("ie.colorN", { c })}
               aria-label={tr("ie.colorN", { c })}
               className={`ie-color${c === color ? " on" : ""}`}
               style={{ background: c }}

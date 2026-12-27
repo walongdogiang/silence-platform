@@ -3,13 +3,13 @@ import {
   CircleDot,
   MoreHorizontal,
   PanelTop,
-  Plug,
   Search,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   TerminalSquare } from "lucide-react";
-import type { ChatAttention } from "../attention";
+import type { ChatAttention, ChatDot as Dot } from "../attention";
+import { ChatDot } from "./ChatDot";
 import {
   useEffect,
   useMemo,
@@ -24,8 +24,6 @@ import { hitRows, messageQuery, MSG_SEARCH_DEBOUNCE_MS, searchScope, type Search
 import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
-import { RunIndicator } from "./RunIndicator";
-import { WaitMark } from "./WaitMark";
 import { PR_TONE, prKind, prTip } from "../prBadge";
 import type { PrInfo } from "../types";
 import { ColumnGrip } from "./ColumnGrip";
@@ -382,7 +380,9 @@ export function ChatHistoryPanel(props: {
   workspace: string;
   threads: ChatThread[];
   activeId: string;
-  /** Per thread: running (star), waiting for the user (`WaitMark`; a question adds its text), new (`attention.ts`, T-177). */
+  /** The dot of each chat, by thread id (`attention.ts::chatDots`). */
+  dots?: Record<string, Dot>;
+  /** Per thread: a question of the AI adds its text under the title (`attention.ts`, T-177). */
   attention?: Record<string, ChatAttention>;
   /** Session ids of chats whose last turn was cut off when 5ilence went away (T-359). */
   cuts?: Record<string, unknown>;
@@ -454,7 +454,7 @@ export function ChatHistoryPanel(props: {
         {
           id: "tab",
           label: tr("history.openInTab"),
-          icon: <PanelTop size={14} />,
+          icon: <PanelTop size={18} />,
           run: done(() => props.onOpenInTab?.(t.id)),
         },
         "divider",
@@ -465,7 +465,7 @@ export function ChatHistoryPanel(props: {
       items.push({
         id: "unread",
         label: tr(t.unread ? "history.markRead" : "history.markUnread"),
-        icon: <CircleDot size={14} />,
+        icon: <CircleDot size={18} />,
         kbd: "U",
         run: done(() => props.onMarkUnread?.(t.id, !t.unread)),
       });
@@ -483,7 +483,7 @@ export function ChatHistoryPanel(props: {
     items.push({
       id: "delete",
       label: `${tr("history.deleteShort")}…`,
-      icon: <Trash2 size={14} />,
+      icon: <Trash2 size={18} />,
       kbd: "D",
       danger: true,
       run: () => {
@@ -495,23 +495,7 @@ export function ChatHistoryPanel(props: {
     return items;
   }
   const attOf = (id: string) => props.attention?.[id];
-  const stateOf = (id: string) => {
-    const s = attOf(id)?.state;
-    return s === "running" || s === "waiting" ? s : undefined;
-  };
-  const cutOff = (t: ChatThread) => !stateOf(t.id) && Boolean(t.sessionId && props.cuts?.[t.sessionId]);
-  const dotClass = (id: string) => {
-    const state = stateOf(id);
-    if (state) return `history-dot on ${state}`;
-    return id === props.activeId ? "history-dot on" : "history-dot";
-  };
-  /** `undefined` = no tip (TooltipLayer clears a tip it showed once `title` goes away, T-247). */
-  const dotTitle = (id: string) => {
-    const a = attOf(id);
-    if (a?.state === "running") return tr("history.running");
-    if (a?.state !== "waiting") return undefined;
-    return a.kind === "question" ? tr("history.waitingQuestion") : a.kind === "plan" ? tr("history.waitingPlan") : tr("history.waiting");
-  };
+  const cutOff = (t: ChatThread) => !(attOf(t.id)?.state === "running" || attOf(t.id)?.state === "waiting") && Boolean(t.sessionId && props.cuts?.[t.sessionId]);
   const [editingId, setEditingId] = useState("");
   const [draft, setDraft] = useState("");
 
@@ -596,7 +580,7 @@ export function ChatHistoryPanel(props: {
       >
         {editingId === t.id ? (
           <div className="history-open history-rename">
-            <span className={`history-dot ${t.id === props.activeId ? "on" : ""}`} />
+            <ChatDot dot={props.dots?.[t.id]} />
             <input
               autoFocus
               value={draft}
@@ -619,9 +603,7 @@ export function ChatHistoryPanel(props: {
             onClick={() => props.onSelect(t.id)}
             onDoubleClick={() => startRename(t)}
           >
-            <span className={cutOff(t) ? "history-dot on cut" : `${dotClass(t.id)}${t.unread ? " unread" : ""}`} title={dotTitle(t.id)}>
-              {stateOf(t.id) === "running" ? <RunIndicator size="sm" /> : stateOf(t.id) === "waiting" ? <WaitMark ask={attOf(t.id)?.kind === "question"} /> : cutOff(t) ? <Plug size={12} strokeWidth={2} aria-hidden /> : null}
-            </span>
+            <ChatDot dot={props.dots?.[t.id]} />
             <strong>{shownTitle(t.title, tr)}</strong>
             <em>{copiedId === t.id ? tr("common.copied") : relativeTime(t.updatedAt, now)}</em>
             {attOf(t.id)?.reason ? <span className="history-reason">{attOf(t.id)!.reason}</span> : cutOff(t) ? <span className="history-reason">{tr("cut.row")}</span> : null}
@@ -646,7 +628,7 @@ export function ChatHistoryPanel(props: {
             setMenu({ id: t.id, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget });
           }}
         >
-          <MoreHorizontal size={14} />
+          <MoreHorizontal size={18} />
         </button>
         {prBadge(t.id)}
       </div>
@@ -671,7 +653,7 @@ export function ChatHistoryPanel(props: {
           props.onOpenPr?.(main.url);
         }}
       >
-        <PrIcon kind={kind} />
+        <PrIcon kind={kind} size={15} />
         <span>#{main.number}</span>
         {list.length > 1 ? <span className="history-pr-more">+{list.length - 1}</span> : null}
       </button>
@@ -687,15 +669,15 @@ export function ChatHistoryPanel(props: {
         disabled={!props.workspace}
         onClick={props.onNewChat}
       >
-        <Sparkles size={15} />
+        <Sparkles size={20} />
         {tr("history.newChat")}
       </button>
       <label className="history-action history-search">
-        <Search size={15} />
+        <Search size={20} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("history.search")} />
       </label>
       <button type="button" className="history-action" onClick={props.onCustomize}>
-        <SlidersHorizontal size={15} />
+        <SlidersHorizontal size={20} />
         {tr("history.customize")}
       </button>
       <SoftScroll className="history-list" deps={[groups, archived, showArchived, q, props.workspace, empty, props.activeId, now, msgs]}>

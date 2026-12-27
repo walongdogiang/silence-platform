@@ -51,7 +51,7 @@ export function BackgroundTasks({ background, onStop }: { background: ChatBackgr
     const Icon = t.kind === "agent" ? Bot : SquareTerminal;
     return (
       <li key={t.id} className="overview-row">
-        <Icon size={14} aria-hidden="true" />
+        <Icon size={18} aria-hidden="true" />
         <span className="overview-name" title={t.command && t.command !== t.title ? `${t.title}\n${t.command}` : t.title}>{t.title}</span>
         <span className="overview-dim keep">{state ? tr(state === "failed" ? "background.stopFailed" : "background.stopping") : formatDuration(now - t.since)}</span>
         <button type="button" className="overview-stop" aria-label={tr("background.stopOne", { name: t.title })} title={tr("background.stop")} aria-disabled={state === "stopping"} onClick={() => void stop(t.id)}>
@@ -69,7 +69,7 @@ export function BackgroundTasks({ background, onStop }: { background: ChatBackgr
         {running.map(row)}
         {ended.map(([k, label, Icon]) => (
           <li key={k} className="overview-row overview-ended">
-            <Icon size={14} aria-hidden="true" />
+            <Icon size={18} aria-hidden="true" />
             <span className="overview-name">{tr(label, { count: background[k] })}</span>
           </li>
         ))}

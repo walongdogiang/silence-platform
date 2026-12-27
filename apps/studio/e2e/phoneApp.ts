@@ -102,7 +102,8 @@ export async function withPhoneStudio(port: number, run: (studio: Studio) => Pro
 /** Texts on screen with less contrast than 4.5:1 to what is behind them; buttons that are off do not count. */
 export const faintTexts = (page: Page): Promise<string[]> =>
   page.evaluate(() => {
-    const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+    // `color-mix` comes back as `color(srgb 0.9 0.9 0.9 / 0.5)`: parts of 1, not of 255.
+    const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map((v, i) => Number(v) * (c.startsWith("color(") && i < 3 ? 255 : 1));
     const lum = (c: number[]) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => sum + k * ((c[i]! /= 255) <= 0.03928 ? c[i]! / 12.92 : ((c[i]! + 0.055) / 1.055) ** 2.4), 0);
     const out: string[] = [];
     const check = (el: Element, color: string, text: string) => {
@@ -114,6 +115,7 @@ export const faintTexts = (page: Page): Promise<string[]> =>
         const b = rgba(s.backgroundColor);
         if (!behind && (b[3] ?? 1) === 1) behind = b.slice(0, 3);
       }
+      if (opacity === 0) return; // not on screen: shown under the pointer
       const back = behind ?? [255, 255, 255];
       const front = rgba(color).slice(0, 3).map((v, i) => v * opacity + back[i]! * (1 - opacity));
       const [a, b] = [lum(front), lum([...back])];

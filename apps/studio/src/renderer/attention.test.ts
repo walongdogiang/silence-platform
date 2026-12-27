@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { chatAttention, MAX_ROWS, type AttentionInput } from "./attention";
-import type { ChatThread } from "./models";
+import { chatAttention, chatDots, MAX_ROWS, type AttentionInput } from "./attention";
+import type { ChatLine, ChatThread } from "./models";
 import { startRun } from "./runStatus";
+import type { PrInfo } from "./types";
 
 const WS = "D:/w";
 function thread(id: string, over: Partial<ChatThread> = {}): ChatThread {
@@ -83,5 +84,54 @@ describe("chatAttention", () => {
     expect(m.rows).toHaveLength(MAX_ROWS);
     expect(m.counts.new).toBe(12);
     expect(m.rows[0]!.thread.id).toBe("n11");
+  });
+});
+
+describe("chatDots (T-372.2)", () => {
+  const pr = (over: Partial<PrInfo> = {}): PrInfo => ({ url: "u", repo: "a/b", number: 1, title: "", state: "open", draft: false, conflict: false, checks: "pass", additions: 0, deletions: 0, sessions: [], linked_at: 0, checked_at: 1, ...over }) as PrInfo;
+  const red = [pr({ checks: "fail" })];
+  const states = (inp: AttentionInput, prs: Record<string, PrInfo[]> = {}) => Object.fromEntries(Object.entries(chatDots(inp, prs)).map(([id, d]) => [id, d.state]));
+  const user = { kind: "user", text: "go" } as const;
+  const error = { kind: "error", message: "x" } as const;
+  const verify = (ok: boolean): ChatLine => ({ kind: "verify", ok, round: 1, final: true, source: "user", changed: 1, checks: [] });
+
+  it("the first of waiting, failed, running, done counts", () => {
+    const run = { "s-a": startRun(0) };
+    const perms = { "s-a": perm("s-a") };
+    const t = [thread("a", { unread: true })];
+    expect(states(input(t, { runs: run, perms }), { a: red })).toEqual({ a: "waiting" });
+    expect(states(input(t, { runs: run }), { a: red })).toEqual({ a: "failed" });
+    expect(states(input(t, { runs: run }))).toEqual({ a: "running" });
+    expect(states(input(t))).toEqual({ a: "done" });
+    expect(states(input([thread("a")]))).toEqual({});
+  });
+
+  it("an error, failed checks and a cut-off turn are red until the chat is opened", () => {
+    const t = [
+      thread("err", { unread: true, lines: [user, error] }),
+      thread("checks", { unread: true, lines: [user, verify(false)] }),
+      thread("cut", { unread: true }),
+      thread("fixed", { unread: true, lines: [user, verify(false), verify(true)] }),
+      thread("later", { unread: true, lines: [user, verify(false), user] }),
+    ];
+    const cuts = { "s-cut": {} };
+    expect(states(input(t, { cuts }))).toEqual({ err: "failed", checks: "failed", cut: "failed", fixed: "done", later: "done" });
+    expect(states(input(t.map((x) => ({ ...x, unread: false })), { cuts }))).toEqual({});
+    expect(states(input([t[0]!], { activeId: "err" }))).toEqual({});
+  });
+
+  it("a PR in trouble stays red after the chat was opened, but not in an archived chat", () => {
+    const inp = input([thread("a"), thread("b", { archived: true })], { activeId: "a" });
+    expect(states(inp, { a: [pr({ conflict: true })], b: red })).toEqual({ a: "failed" });
+  });
+
+  it("a red PR does not change what the chip counts", () => {
+    const inp = input([thread("a"), thread("b")], { runs: { "s-a": startRun(0) } });
+    expect(states(inp, { a: red, b: red })).toEqual({ a: "failed", b: "failed" });
+    expect(chatAttention(inp).counts).toEqual({ waiting: 0, running: 1, new: 0 });
+  });
+
+  it("leaves chats of other folders out", () => {
+    expect(states(input([thread("a", { unread: true, workspace: "D:/other" })]))).toEqual({});
   });
 });

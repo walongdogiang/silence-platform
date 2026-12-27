@@ -30,9 +30,8 @@ describe("UserMessage", () => {
     );
     expect(order.every((n) => n >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // Tooltip kiểu Claude: tiêu đề + dòng mô tả, hiện phía trên.
+    // Tooltip kiểu Claude: tiêu đề + dòng mô tả.
     expect(row).toContain('data-tip-desc="Starts a new chat with what came before, keeps this one"');
-    expect(row).toContain('data-tip-side="above"');
   });
 
   it("đang chạy, không giờ: không có hàng thao tác; bận: nút khoá vẫn rê được, mô tả là lý do", () => {

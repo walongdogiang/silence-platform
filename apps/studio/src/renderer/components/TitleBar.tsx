@@ -1,8 +1,8 @@
 import { ArrowLeft, ArrowRight, Check, FlaskConical, FolderTree, Globe, List, MessageSquare, Minus, Moon, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
-import type { AppMenu, MenuCmd, MenuId } from "../appMenu";
-import type { AttentionSummary } from "../attention";
+import { withKeys, type AppMenu, type MenuCmd, type MenuId } from "../appMenu";
+import type { AttentionSummary, ChatDot } from "../attention";
 import { AttentionChip } from "./AttentionChip";
 import { type Remote, RemoteButton } from "./RemotePanel";
 import { useT } from "../i18n";
@@ -11,6 +11,8 @@ export function TitleBar(props: {
   wsName: string;
   /** Chats that wait / run / finished unseen in this folder (T-177); the chip hides while all are 0. */
   attention?: AttentionSummary;
+  /** Dots of the chats in the chip's list. */
+  dots?: Record<string, ChatDot>;
   onOpenChat?: (threadId: string) => void;
   chatHidden: boolean;
   panelOpen: boolean;
@@ -120,7 +122,7 @@ export function TitleBar(props: {
             disabled={!props.canBack}
             onClick={props.onBack}
           >
-            <ArrowLeft size={16} strokeWidth={1.75} />
+            <ArrowLeft size={18} />
           </button>
           <button
             type="button"
@@ -129,7 +131,7 @@ export function TitleBar(props: {
             disabled={!props.canForward}
             onClick={props.onForward}
           >
-            <ArrowRight size={16} strokeWidth={1.75} />
+            <ArrowRight size={18} />
           </button>
         </div>
       </div>
@@ -137,52 +139,52 @@ export function TitleBar(props: {
       <div className="chrome-title">{props.wsName}</div>
 
       <div className="chrome-right no-drag">
-        {props.attention && props.onOpenChat ? <AttentionChip summary={props.attention} onOpen={props.onOpenChat} /> : null}
+        {props.attention && props.onOpenChat ? <AttentionChip summary={props.attention} dots={props.dots} onOpen={props.onOpenChat} /> : null}
         <button
           type="button"
           className={`chrome-icon ${props.chatsShown ? "on" : ""}`}
           aria-pressed={props.chatsShown}
-          title={t(props.chatsShown ? "shell.hideAgents" : "shell.showAgents")}
+          title={withKeys(t(props.chatsShown ? "shell.hideAgents" : "shell.showAgents"), "toggleAgents")}
           onClick={props.onToggleChats}
         >
-          <PanelLeft size={15} />
+          <PanelLeft size={18} />
         </button>
         <button
           type="button"
           className={`chrome-icon ${props.explorerOpen ? "on" : ""}`}
           aria-pressed={props.explorerOpen}
-          title={t(props.explorerOpen ? "shell.hideFiles" : "shell.showFiles")}
+          title={withKeys(t(props.explorerOpen ? "shell.hideFiles" : "shell.showFiles"), "toggleExplorer")}
           onClick={props.onToggleExplorer}
         >
-          <FolderTree size={15} />
+          <FolderTree size={18} />
         </button>
         <button
           type="button"
           className={`chrome-icon ${props.details.open ? "on" : ""}`}
           aria-pressed={props.details.open}
-          title={t(props.details.open ? "shell.hideDetails" : "shell.showDetails")}
+          title={withKeys(t(props.details.open ? "shell.hideDetails" : "shell.showDetails"), "toggleDetails")}
           disabled={props.details.disabled}
           onClick={props.details.onToggle}
         >
-          <List size={15} />
+          <List size={18} />
         </button>
         <button
           type="button"
           className={`chrome-icon ${props.panelOpen ? "on" : ""}`}
           aria-pressed={props.panelOpen}
-          title={t("shell.togglePanelKey")}
+          title={withKeys(t("shell.togglePanel"), "togglePanel")}
           onClick={props.onTogglePanel}
         >
-          <PanelRight size={15} />
+          <PanelRight size={18} />
         </button>
         <button
           type="button"
           className={`chrome-icon ${props.previewOpen ? "on" : ""}`}
           aria-pressed={props.previewOpen}
-          title={t("shell.preview")}
+          title={withKeys(t("shell.preview"), "togglePreview")}
           onClick={props.onTogglePreview}
         >
-          <Globe size={15} />
+          <Globe size={18} />
         </button>
         <button
           type="button"
@@ -191,17 +193,17 @@ export function TitleBar(props: {
           title={chat ? t("shell.hideChat") : t("shell.showChat")}
           onClick={props.onToggleChatWorkspace}
         >
-          <MessageSquare size={15} />
+          <MessageSquare size={18} />
         </button>
         {props.evals ? (
           <button
             type="button"
             className={`chrome-icon chrome-evals ${props.evals.open ? "on" : ""} ${props.evals.running ? "running" : ""}`}
             aria-pressed={props.evals.open}
-            title={props.evals.running ? props.evals.progress : t("evals.openKey")}
+            title={props.evals.running ? props.evals.progress : t("evals.menu")}
             onClick={props.evals.onToggle}
           >
-            <FlaskConical size={15} />
+            <FlaskConical size={18} />
             {props.evals.running ? <span className="chrome-evals-chip">{props.evals.progress}</span> : null}
           </button>
         ) : null}
@@ -213,7 +215,7 @@ export function TitleBar(props: {
             title={props.jobs.running ? t("jobs.buttonRunning") : props.jobs.unseen ? t("jobs.buttonUnseen", { n: props.jobs.unseen }) : t("jobs.button")}
             onClick={props.jobs.onToggle}
           >
-            <Moon size={15} />
+            <Moon size={18} />
             {props.jobs.unseen ? <span className="chrome-jobs-dot" aria-hidden /> : null}
           </button>
         ) : null}
@@ -226,21 +228,21 @@ export function TitleBar(props: {
             title={t("metrics.title")}
             onClick={props.metrics.onToggle}
           >
-            <BarChart3 size={15} />
+            <BarChart3 size={18} />
           </button>
         ) : null}
-        <button type="button" className="chrome-icon" title={t("shell.settings")} onClick={props.onSettings}>
-          <Settings size={15} />
+        <button type="button" className="chrome-icon" title={withKeys(t("shell.settings"), "settings")} onClick={props.onSettings}>
+          <Settings size={18} />
         </button>
         <div className="win-btns">
-          <button type="button" onClick={() => void window.silence?.window.minimize()} aria-label={t("shell.minimize")}>
+          <button type="button" onClick={() => void window.silence?.window.minimize()} title={t("shell.minimize")} aria-label={t("shell.minimize")}>
             <Minus size={16} strokeWidth={2.4} aria-hidden />
           </button>
-          <button type="button" onClick={() => void window.silence?.window.maximize()} aria-label={t("shell.maximize")}>
-            <Square size={11} strokeWidth={1.75} aria-hidden />
+          <button type="button" onClick={() => void window.silence?.window.maximize()} title={t("shell.maximize")} aria-label={t("shell.maximize")}>
+            <Square size={11} aria-hidden />
           </button>
-          <button type="button" className="x" onClick={props.onQuit} aria-label={t("common.close")}>
-            <X size={12} strokeWidth={1.75} aria-hidden />
+          <button type="button" className="x" onClick={props.onQuit} title={withKeys(t("common.close"), "closeWindow")} aria-label={t("common.close")}>
+            <X size={12} aria-hidden />
           </button>
         </div>
       </div>

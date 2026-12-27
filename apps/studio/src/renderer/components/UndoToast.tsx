@@ -65,7 +65,7 @@ export function UndoToast(props: { title: string; /** The time does not run yet:
           {secs}s
         </span>
       </button>
-      <button type="button" className="undo-toast-close" aria-label={t("common.close")} onClick={props.onDismiss}>
+      <button type="button" className="undo-toast-close" title={t("common.close")} aria-label={t("common.close")} onClick={props.onDismiss}>
         <X size={13} aria-hidden />
       </button>
       <i className="undo-toast-bar" aria-hidden style={{ transform: `scaleX(${left / UNDO_MS})` }} />

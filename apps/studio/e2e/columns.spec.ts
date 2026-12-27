@@ -129,3 +129,40 @@ test("widths and choices are kept; a profile from before opens with the new colu
   await win.getByRole("separator", { name: "Resize the chat list" }).dblclick();
   await expect.poll(() => width(chats(win))).toBe(220);
 });
+
+// T-372.2: the pane is only hidden when it closes, so the focus falls to the page a moment later than with the other columns.
+test("the pane closed with the focus in it: the message box gets it, and Esc denies nothing", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("ask");
+  const allow = win.getByRole("button", { name: "Allow", exact: true });
+  await expect(allow).toBeVisible({ timeout: 30_000 });
+  await win.keyboard.press("Control+J");
+  const tab = win.getByRole("tab", { name: "Terminal", exact: true });
+  await tab.focus();
+  await win.keyboard.press("Control+J");
+  await expect(tab).toBeHidden();
+  await expect(win.locator(".composer textarea")).toBeFocused();
+  await win.keyboard.press("Escape");
+  await win.waitForTimeout(500);
+  await expect(allow).toBeVisible();
+});
+
+test("no room for the details even alone (page zoomed in): the button is off and nothing closes", async ({ studio }) => {
+  const { win, app } = studio;
+  await studio.send("hello zoom");
+  await expect(details(win)).toBeVisible();
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0]!;
+    w.setSize(1100, 720);
+    w.webContents.setZoomFactor(1.4);
+  });
+  await expect(details(win)).toHaveCount(0);
+  await win.keyboard.press("Control+J");
+  await win.locator(".composer textarea").focus();
+  const pane = win.locator(".side-panel");
+  await expect(pane).toBeVisible();
+  await win.keyboard.press("Control+Alt+U");
+  await win.waitForTimeout(300);
+  await expect(pane).toBeVisible();
+  await expect(win.getByRole("button", { name: "Show chat details" })).toBeDisabled();
+});

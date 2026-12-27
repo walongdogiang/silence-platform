@@ -17,7 +17,7 @@ export function ErrorCard(props: {
   return (
     <div className="msg-error" role="alert">
       <div className="msg-error-head">
-        <AlertCircle size={15} strokeWidth={1.75} />
+        <AlertCircle size={15} />
         <b>{c.title}</b>
       </div>
       <p className="msg-error-body">{c.body}</p>
@@ -26,7 +26,7 @@ export function ErrorCard(props: {
       {c.canRetry && props.onRetry ? (
         <div className="row">
           <button type="button" className="perm-btn perm-allow sm" disabled={props.retryDisabled} onClick={props.onRetry}>
-            <RotateCcw size={12} strokeWidth={1.75} /> {t("err.retry")}
+            <RotateCcw size={12} /> {t("err.retry")}
           </button>
         </div>
       ) : null}

@@ -1,7 +1,7 @@
 import { DEFAULT_LANG, isLang, type Lang } from "../i18n";
 export type ThemeMode = "dark" | "light" | "auto";
 export type PaletteId = "espresso" | "graphite" | "forest" | "ocean" | "plum";
-export type AccentId = "copper" | "blue" | "teal" | "green" | "violet" | "rose";
+export type AccentId = "copper" | "blue" | "rose";
 export type DensityId = "compact" | "default" | "spacious";
 export type WallpaperId = "none" | "mountains" | "aurora" | "forest" | "desert" | "ocean";
 
@@ -34,11 +34,8 @@ const KEY = "silence.appearance.v2";
 
 export const ACCENTS: Record<AccentId, { accent: string; hover: string; soft: string; muted: string }> = {
   copper: { accent: "#E5A05B", hover: "#F0B273", soft: "#F0D4B0", muted: "rgba(229, 160, 91, 0.12)" },
-  blue: { accent: "#6EA4D8", hover: "#86B6E4", soft: "#B7D4F2", muted: "#35516E" },
-  teal: { accent: "#5FB8A8", hover: "#74C8B8", soft: "#A9DDD4", muted: "#2F5E56" },
-  green: { accent: "#6BB57A", hover: "#7FC48C", soft: "#B4DDBB", muted: "#355C3E" },
-  violet: { accent: "#A48BCC", hover: "#B59DD8", soft: "#D3C4EA", muted: "#52446C" },
-  rose: { accent: "#C97A8A", hover: "#D5909D", soft: "#E8B8C1", muted: "#6A3D47" },
+  blue: { accent: "#4CB5FF", hover: "#73C5FF", soft: "#B5DFFF", muted: "rgba(76, 181, 255, 0.14)" },
+  rose: { accent: "#FF8FB8", hover: "#FFA9C8", soft: "#FFD0E1", muted: "rgba(255, 143, 184, 0.14)" },
 };
 
 /** WCAG relative luminance of a `#rrggbb` colour. */
@@ -91,6 +88,8 @@ export function loadAppearance(): Appearance {
     if (!raw) return { ...DEFAULT_APPEARANCE };
     const parsed = JSON.parse(raw) as Partial<Appearance>;
     const merged = { ...DEFAULT_APPEARANCE, ...parsed, version: 1 as const };
+    // Teal, green and violet are gone (T-372.2): a saved one becomes the default.
+    if (!Object.hasOwn(ACCENTS, merged.accent)) merged.accent = DEFAULT_APPEARANCE.accent;
     return isLang(merged.lang) ? merged : { ...merged, lang: DEFAULT_LANG };
   } catch {
     return { ...DEFAULT_APPEARANCE };

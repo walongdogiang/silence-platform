@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
-import { onlyQuestions, type AttentionState, type AttentionSummary } from "../attention";
+import { onlyQuestions, type AttentionState, type AttentionSummary, type ChatDot as Dot } from "../attention";
 import { useT, type MsgKey, type T } from "../i18n";
+import { ChatDot } from "./ChatDot";
 import { ChatMenu, type MenuAnchor, type MenuItem } from "./chatMenu";
 import { relativeTime, shownTitle } from "./ChatHistoryPanel";
-import { RunIndicator } from "./RunIndicator";
 import { WaitMark } from "./WaitMark";
 
 const PARTS: { state: AttentionState; key: MsgKey }[] = [
@@ -13,25 +13,12 @@ const PARTS: { state: AttentionState; key: MsgKey }[] = [
 ];
 
 /** Popover rows: chat title, the AI's question or the time, then the count of other folders. */
-export function attentionItems(summary: AttentionSummary, t: T, now: number, open: (threadId: string) => void): MenuItem[] {
+export function attentionItems(summary: AttentionSummary, t: T, now: number, open: (threadId: string) => void, dots: Record<string, Dot> = {}): MenuItem[] {
   const items: MenuItem[] = summary.rows.map(({ thread, att }) => ({
     id: thread.id,
     label: shownTitle(thread.title, t),
     detail: att.reason ?? (att.cut ? t("cut.row") : relativeTime(thread.updatedAt, now)),
-    icon:
-      att.state === "running" ? (
-        <span className="history-dot on running">
-          <RunIndicator size="sm" />
-        </span>
-      ) : (
-        att.state === "waiting" ? (
-          <span className="history-dot on waiting">
-            <WaitMark ask={att.kind === "question"} />
-          </span>
-        ) : (
-          <span className="history-dot on" />
-        )
-      ),
+    icon: <ChatDot dot={dots[thread.id]} />,
     run: () => open(thread.id),
   }));
   if (summary.waitingElsewhere > 0) {
@@ -44,7 +31,7 @@ export function attentionItems(summary: AttentionSummary, t: T, now: number, ope
  * Titlebar chip "2 waiting · 1 running · 3 new" for the open folder; click lists those chats (T-177,
  * `docs/frontend/status.md` → Attention board). Hidden while every count is 0.
  */
-export function AttentionChip(props: { summary: AttentionSummary; onOpen: (threadId: string) => void }) {
+export function AttentionChip(props: { summary: AttentionSummary; dots?: Record<string, Dot>; onOpen: (threadId: string) => void }) {
   const t = useT();
   const btn = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
@@ -61,7 +48,7 @@ export function AttentionChip(props: { summary: AttentionSummary; onOpen: (threa
   const items = attentionItems(props.summary, t, Date.now(), (id) => {
     close(false);
     props.onOpen(id);
-  });
+  }, props.dots);
 
   return (
     <>

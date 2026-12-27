@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, X } from "lucide-react";
+import { withKeys } from "../../appMenu";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
 import type { Prefs } from "../../prefs";
@@ -171,7 +172,7 @@ export function SettingsDialog(props: {
       >
         <header className="set-head">
           <h2 id="set-title">{t("settings.title")}</h2>
-          <button type="button" className="icon-btn" onClick={close} aria-label={t("common.close")}>
+          <button type="button" className="icon-btn" onClick={close} title={withKeys(t("common.close"), "close")} aria-label={t("common.close")}>
             <X size={18} />
           </button>
         </header>

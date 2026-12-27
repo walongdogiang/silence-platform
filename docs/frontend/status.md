@@ -26,7 +26,7 @@ Mọi chỉ báo đều **do renderer dựng từ event của lõi**. Model khô
 | Nhóm | Claude Code | Cursor | Codex / khác | 5ilence |
 | --- | --- | --- | --- | --- |
 | Run pulse | Spinner, nhãn hoạt động, elapsed, token, Stop | "Generating…", Stop | "Working (Ns • esc to interrupt)" | Nhãn bước + `Working · 1m 12s · 5.9K tokens` |
-| Chờ user | Phiên "waiting on you" | Thẻ Accept/Run | Approval prompt | `Waiting for approval` (accent) + chấm ở lịch sử |
+| Chờ user | Phiên "waiting on you" | Thẻ Accept/Run | Approval prompt | `Waiting for approval` + chấm ở lịch sử |
 | Task list | TodoWrite, checklist ghim | Agent To-dos | `update_plan` | `update_steps` (T-348, mục **Danh sách bước**) |
 | Context | `Context 8%`, auto-compact | Vòng % | "% context left" | `UsageRing` (đã có) + báo compact (S2) |
 | Changes | `+N −M`, Create PR | Review changes, Keep/Undo all | PR | Tổng `+N −M` (S2); PR sau v1 |
@@ -89,7 +89,7 @@ Quy tắc:
 - Token = **output** của lượt, format bằng `fmtTok`. Chưa có `cost` thì không hiện phần token.
 - Tooltip: `This turn: 12K input · 800 output · $0.0042` (VI: `Lượt này: …`). Input cộng qua nhiều call nên lớn hơn kích thước context; đó là số đã tính phí, không phải context.
 - Mọi nhãn (pulse, tooltip, thông báo lỗi) theo ngôn ngữ UI ([i18n.md](i18n.md)); ví dụ trong file này ghi bản tiếng Anh. Động từ bước lưu trong lịch sử bằng tiếng Anh (`Read`, `Searched`…) và chỉ dịch lúc hiển thị (`stepText` trong `chatMeta.ts`).
-- Lịch sử (`ChatHistoryPanel`): thread đang chạy hiện cùng icon sao như trong chat (cỡ `sm`), chờ bạn (thẻ quyền, câu hỏi, plan) là chấm accent đứng yên. Xem mục Run indicator và Bảng chú ý.
+- Lịch sử (`ChatHistoryPanel`): mỗi chat một chấm màu, xem **Chấm của danh sách chat**.
 - Không toast, không âm thanh, không đếm ngược giả.
 
 ## Run indicator
@@ -120,7 +120,7 @@ Theo pha (`runPhase`):
 
 - **Tròn vàng `!`** = chờ duyệt: thẻ quyền, plan, điện thoại xin ghép, việc chạy nền cần bạn xem.
 - **Bong bóng vàng `?`** = AI hỏi: thẻ câu hỏi, việc chạy nền dừng để hỏi.
-- Dùng ở: dòng trạng thái và bước của lượt, danh sách bước, chip trên TitleBar và danh sách của nó, lịch sử chat, Away jobs, nút Remote control.
+- Dùng ở: dòng trạng thái và bước của lượt, danh sách bước, chip trên TitleBar, Away jobs, nút Remote control.
 - Chỉ hình có màu (`--attention`), chữ bên cạnh giữ màu chữ. Đứng yên, `aria-hidden`; chỗ dùng phải có chữ, tooltip hoặc nhãn.
 - Bàn tay (`Hand`) chỉ còn là chế độ quyền Manual (`PermModeMenu.tsx`).
 
@@ -161,19 +161,32 @@ Chạy nhiều chat cùng lúc mà không phải mở từng chat để biết c
 
 Trạng thái mỗi chat, xét từ trên xuống:
 
-| Trạng thái | Khi nào | Chấm lịch sử |
+| Trạng thái | Khi nào | Chú thích của chấm |
 | --- | --- | --- |
-| `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | tròn vàng `!`, tooltip "Waiting for your approval" |
-| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | bong bóng vàng `?` + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`), tooltip "Waiting for your answer" |
-| `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | tròn vàng `!`, tooltip "Plan waiting for your review" |
-| `running` | Có lượt đang chạy (kể cả đang xếp hàng) | sao, tooltip "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
-| `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | chấm unread như cũ |
+| `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | "Waiting for your approval" |
+| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | "Waiting for your answer" + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`) |
+| `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | "Plan waiting for your review" |
+| `running` | Có lượt đang chạy (kể cả đang xếp hàng) | "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
+| `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | "Done, not opened yet", hoặc lý do hỏng |
 
-- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): hàng trong lịch sử có icon phích cắm vàng và dòng thứ hai **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên chip đếm vào `new` (dòng phụ "Interrupted") tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
+- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): hàng trong lịch sử có dòng thứ hai **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên chip đếm vào `new` (dòng phụ "Interrupted") tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
 - Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
 - Mở chat bằng bất kỳ đường nào (bấm, đóng tab, xoá chat, tự chọn tab) đều xoá `unread`.
 - **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. "Waiting" đứng đầu bằng một dấu: `?` khi mọi chat đang chờ đều là câu hỏi, còn lại `!`. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
-- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: dấu hoặc chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
+- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
+
+### Chấm của danh sách chat (T-372.2)
+
+`attention.ts → dotOf` / `chatDots`, vẽ bằng `ChatDot.tsx`; lịch sử và danh sách của chip dùng chung, không nơi nào tự dựng. Chấm tròn 7px, `role="img"`, có nhãn và chú thích. Nhiều điều cùng đúng thì lấy điều đầu tiên:
+
+| Chấm | Khi nào | Màu |
+| --- | --- | --- |
+| Chờ bạn | `waiting` ở bảng trên | `--attention` |
+| Hỏng | PR của chat xung đột hoặc CI hỏng (đỏ tới khi PR ổn, kể cả chat đang mở; chat lưu trữ thì không). Hoặc chat chưa mở mà lượt cuối kết thúc bằng lỗi, kiểm tra không đạt, hay bị ngắt | `--error` |
+| Đang chạy | `running` | `--state-run`, nhấp nháy 2,6 giây xuống 50% (đứng yên khi giảm chuyển động) |
+| Xong, chưa mở | `new`; mở chat thì tắt | `--state-done` |
+
+Không có gì để báo thì chỗ chấm để trống, tên vẫn thẳng hàng. Chip vẫn đếm `waiting/running/new`: PR hỏng không vào số đếm, chat đang chạy có CI đỏ vẫn nằm trong "running".
 
 ## Huy hiệu PR ở lịch sử (T-101)
 
