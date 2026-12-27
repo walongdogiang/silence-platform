@@ -48,7 +48,7 @@ Luôn nằm bên trái: không có tuỳ chọn đổi bên.
 **Màu** (nền tối; nền sáng tính lại từ cùng ý nghĩa, chữ phải đạt 4.5:1)
 
 - Chữ chính `#efefef`, tiêu đề nhóm và chữ phụ `#a3a3a3`; nền cột `#1f1f1f`, nền giữa `#191919`, viền `#303030`. Xám trung tính, không ngả xanh.
-- Nút và viền thẻ chỉ xám và trắng: nút chính nền `#cfcfcf` chữ `#171717`; nút phụ viền `#505050`. Không dùng màu nhấn cho nút.
+- Nút và viền thẻ chỉ xám và trắng: nút chính nền `#ffffff` chữ `#171717`, có quầng trắng hắt xuống (user đổi 2026-12-27, trước là `#cfcfcf`); nút phụ viền `#505050`. Không dùng màu nhấn cho nút.
 - Màu nhấn mặc định giữ cam `#E5A05B`; Settings rút còn cam, xanh da trời, hồng.
 - Chấm 7px, không quầng: chờ bạn `#ffb42b`; thất bại hoặc conflict `#ff7d78`; đang chạy `#c8c8c8` nhấp nháy 2,6 giây xuống 50%; xong mà chưa mở `#3ee65c` (mở chat thì tắt). Ưu tiên khi trùng: chờ > hỏng > chạy > xong.
 - PR: đã merge tím `#b796ff`, đang mở xanh lá, conflict hoặc CI hỏng đỏ; hai hình icon như `PrIcon.tsx` đang có, nét 2.5, số đếm màu xám. Số dòng: `+` xanh lá, `−` `#ff7d78`.

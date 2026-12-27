@@ -19,7 +19,8 @@ Nguồn: `theme/tokens.css`, `theme/appearance.ts`. Xám trung tính, không ng�
 | `--workspace` `#191919` | Nền chat |
 | `--surface-1..3` | Cột hai bên, menu nổi, thẻ |
 | `--surface-hover` / `--surface-active` | Dòng dưới con trỏ / dòng đang chọn, nút đang bật. Mọi màu chữ, kể cả đỏ, đạt 4.5:1 trên `--surface-active`. Menu nổi đặt `--surface-hover` = `--surface-active` vì nền của nó gần màu rê chuột |
-| `--btn` `--btn-hover` `--on-btn` | Nút chính: xám sáng chữ đen (nền sáng: xám đậm chữ trắng) |
+| `--btn` `--btn-hover` `--on-btn` | Nút chính: trắng tinh chữ đen (nền sáng: gần đen chữ trắng) |
+| `--btn-glow` `--btn-glow-hover` | Quầng trắng hắt xuống dưới mọi nút chính, rê chuột thì sáng hơn. Không có ở nền sáng, nút đang tắt và nút đỏ (user chọn 2026-12-27) |
 | `--row-h` 34px (compact 30, spacious 38) | Chiều cao một dòng: chat, menu trái, cột chi tiết, menu nổi |
 | `--accent` `#e5a05b` | Công tắc, viền focus, dấu ✓, tab đang mở |
 | `--on-accent` `#171819` | Chữ trên accent |

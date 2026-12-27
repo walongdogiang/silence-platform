@@ -1,4 +1,4 @@
-// T-372.2: the look on real screens, in both themes. Every text reads, every button can be hit, buttons are grey.
+// T-372.2: the look on real screens, in both themes. Every text reads, every button can be hit, buttons are grey or white.
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, newChatButton, test } from "./fixtures";
 import { faintTexts } from "./phoneApp";

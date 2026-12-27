@@ -92,6 +92,20 @@ describe("red means risky", () => {
       for (const r of rules) expect(r[2], r[1]!.trim()).not.toMatch(/--(on-)?accent/);
     }
   });
+  it("main buttons are white with a glow in dark, near black without one in light, and off when disabled", () => {
+    const dark = block(":root");
+    expect(token(dark, "btn")).toBe("#ffffff");
+    expect(dark).toMatch(/--btn-glow: 0 6px 16px rgba\(255, 255, 255/);
+    expect(lightBase).toMatch(/--btn-glow: none;\s+--btn-glow-hover: none;/);
+    for (const body of [dark, lightBase]) for (const bg of ["btn", "btn-hover"]) expect(contrast(token(body, "on-btn")!, token(body, bg)!)).toBeGreaterThanOrEqual(4.5);
+    for (const cls of [".btn-solid", ".btn-strong", ".run-btn", ".primary", ".send", ".perm-btn.perm-allow"]) {
+      const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(",").some((s) => s.trim().replace(/^.*\*\/\s*/s, "").startsWith(cls)));
+      const has = (state: RegExp, value: string) => rules.some((r) => r[1]!.split(",").some((s) => s.includes(cls) && state.test(s)) && r[2]!.includes(`box-shadow: ${value}`));
+      expect(has(/^[^:]*$/, "var(--btn-glow)"), cls).toBe(true);
+      expect(has(/:hover/, "var(--btn-glow-hover)"), `${cls} hover`).toBe(true);
+      expect(has(/:disabled\s*$/, "none"), `${cls} disabled`).toBe(true);
+    }
+  });
   it("Allow on a dangerous command is red; Deny keeps the plain button", () => {
     expect(styles).toMatch(/\.perm-level-danger \.perm-btn\.perm-allow \{ background: var\(--error\); color: var\(--on-error\); \}/);
     expect(styles).not.toMatch(/\.perm-deny[^{]*\{[^}]*--error/);
