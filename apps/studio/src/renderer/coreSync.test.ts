@@ -71,6 +71,17 @@ describe("syncLines (T-381)", () => {
     expect(users(syncLines(xs, [...turn("a", 0), ...turn("b", 10), ...turn("c", 20)], LATER))).toEqual(["a", "lost", "b", "c"]);
   });
 
+  it("a message sent again after it did not reach the core: the core's is the second one", () => {
+    const failed: ChatLine[] = [user("fix it", 5), { kind: "error", message: "the core is not running" }];
+    const xs = [...failed, ...shown("fix it", 10)];
+    expect(users(syncLines(xs, [...turn("fix it", 10), ...turn("next", 20)], LATER))).toEqual(["fix it", "fix it", "next"]);
+    // The core has both when the first one got as far as it.
+    const both = [...turn("fix it", 5, "error"), ...turn("fix it", 10)];
+    expect(syncLines(xs, both, LATER)).toBe(xs);
+    expect(users(syncLines(xs, [...both, ...turn("next", 20)], LATER))).toEqual(["fix it", "fix it", "next"]);
+    expect(users(syncLines(xs, [...turn("fix it", 10), cut(30)], LATER))).toEqual(["fix it", "fix it"]);
+  });
+
   it("knows a message by what is not masked in it, and one with pictures by its text", () => {
     const xs = [user("use sk-123 (not a real one)", 0)];
     expect(texts(syncLines(xs, [{ type: "user", ts: ts(0), text: "use [REDACTED] (not a real one)" }, { type: "assistant", ts: ts(1), text: "Key [REDACTED] taken." }], LATER))).toEqual(["use sk-123 (not a real one)", "Key [REDACTED] taken."]);

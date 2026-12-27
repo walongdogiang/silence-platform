@@ -84,7 +84,8 @@ export type ChatBody =
    * The chat's session in one CLI (ADR 0007 Decision 2); a later link of the same CLI replaces it.
    * `session: ""` = the CLI lost it (a rewind cut turns it took, T-103.5): its next turn starts a new one.
    */
-  | { type: "link"; cli: string; session: string }
+  /** `told`: the turns before it were copied from another chat, and `session` only hears of them in its first message (T-381). */
+  | { type: "link"; cli: string; session: string; told?: true }
   /**
    * How full the session of `cli` was after turn `turn` (T-343); a later `link` of that CLI makes it void.
    * `base` = tokens of the CLI's own prompt and tools (`sessions/contextMeter.ts`); `rows` = Claude's categories.

@@ -105,6 +105,14 @@ interface Turn {
 }
 
 /**
+ * `failed` ended in an error, and `next` is the same message sent again: `turn` is the second one, unless it failed in the core too.
+ */
+function sentAgain(failed: Block, next: Block | undefined, turn: Turn): boolean {
+  const again = next?.lines[0];
+  return again?.kind === "user" && failed.lines.some((l) => l.kind === "error") && !turn.records.some((r) => r.type === "turn_end" && r.stop === "error") && sameMessage(turn.user, again.text);
+}
+
+/**
  * How many of `blocks` stand for the first `n` of `turns`; null when they are not the same messages. One that ended in an error and
  * the core does not have never reached it.
  */
@@ -115,7 +123,7 @@ function match(blocks: Block[], turns: Turn[], n: number): { blocks: number; tur
     const { lines, turns: many } = blocks[b]!;
     const first = lines[0]!;
     if (first.kind !== "user") t += many;
-    else if (sameMessage(turns[t]!.user, first.text)) t++;
+    else if (sameMessage(turns[t]!.user, first.text)) t += sentAgain(blocks[b]!, blocks[b + 1], turns[t]!) ? 0 : 1;
     else if (!lines.some((l) => l.kind === "error")) return null;
     b++;
   }

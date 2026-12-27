@@ -188,6 +188,29 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
     expect(t.sent.at(-1)!.text).not.toContain("three");
   });
 
+  it.each(["claude", "codex"])("%s: a rewind in a copy whose AI started anew does not look for the copied turns in its session", async (cli) => {
+    const reverted: string[] = [];
+    const t = run({ revertTo: async (ref) => void reverted.push(ref) });
+    const id = await t.three(cli);
+    t.hold(() => new Promise(() => {}));
+    await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" }); // Codex goes back, Claude hangs
+    const r = await t.client.call<{ session_id: string }>("session.fork", { session_id: id });
+    t.hold(undefined);
+    const copy = r.session_id;
+    await t.client.call("session.prompt", { session_id: copy, text: "on" });
+    const i = t.started.length - 1;
+    await t.ready(i, `${cli}-copy`);
+    t.hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1, ref: "copy-1" });
+    await t.settle();
+    await t.core.sessions.settle();
+    reverted.length = 0;
+    await expect(t.client.call("session.rewind", { session_id: copy, keep_user_turns: 2, text: "on" })).resolves.toEqual({ ok: true });
+    expect(reverted).toEqual([]);
+    expect(await t.users(copy)).toEqual(["one", "two"]);
+    await t.client.call("session.prompt", { session_id: copy, text: "again" });
+    expect(t.sent.at(-1)!.text).toContain("two");
+  });
+
   it("it is told to end; and the next message fails in time when it still hangs, and can be sent again", async () => {
     const t = run();
     const id = await t.three();

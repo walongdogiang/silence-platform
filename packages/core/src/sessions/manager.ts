@@ -699,11 +699,13 @@ function wasCompacted(records: ChatRecord[], cli: string): boolean {
  * lost (T-381): the turns of that one are only told in the first message of this one, so none of them can be found in its history.
  */
 function sessionStart(records: ChatRecord[], cli: string): number {
-  const links = records.flatMap((r, at) => (r.type === "link" && r.cli === cli ? [{ at, session: r.session }] : []));
+  const links = records.flatMap((r, at) => (r.type === "link" && r.cli === cli ? [{ at, session: r.session, told: r.told }] : []));
   // Let go of, and no new one yet: it is about the one before.
   while (links.at(-1)?.session === "") links.pop();
   const now = links.at(-1)?.session;
   if (!now) return 0;
+  const told = links.filter((l) => l.told && l.session === now).at(-1);
+  if (told) return told.at;
   const other = links.filter((l) => l.session !== now).at(-1);
   // Lost and then back: a rewind lets go of the session until it is cut too.
   if (!other || links.some((l) => l.at < other.at && l.session === now)) return 0;
@@ -1820,6 +1822,8 @@ export class SessionManager {
     const forked = this.sessions.get(r.session_id);
     if (forked) {
       forked.turn = copied ?? 0;
+      // A new session, open already (Codex) or not before the next message (Claude): the copied turns are not in it.
+      if (copied && (!copy || r.ai_lost)) await this.chatNow(forked, { type: "link", cli: forked.backend, session: forked.backendSessionId ?? "", told: true });
       // The copy carries the source's taint up to the cut (T-162); a failed copy keeps the source's.
       forked.tainted = copied === null ? s.tainted : await this.o.chats.state(r.session_id).then((x) => x.tainted, () => s.tainted);
     }
