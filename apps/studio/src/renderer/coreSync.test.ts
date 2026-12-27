@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markRemoved, markSaved, savedSince, syncLines, unmarkRemoved, wasRemoved } from "./coreSync";
+import { planningStep } from "./chatMeta";
 import type { ChatLine } from "./models";
 import type { ChatRecordLite } from "./types";
 
@@ -14,6 +15,8 @@ const turn = (text: string, s: number, stop = "completed"): ChatRecordLite[] => 
 ];
 const cut = (s: number): ChatRecordLite => ({ type: "rewind", ts: ts(s) });
 const user = (text: string, s: number): ChatLine => ({ kind: "user", text, at: T0 + s * 1000 });
+/** What `send` writes below each message; an answer takes its place. */
+const planning: ChatLine = { kind: "narrate", ...planningStep() };
 const step: ChatLine = { kind: "narrate", verb: "Read", detail: "a.ts" };
 /** The same turn on the screen, with a step the core's answer does not have. */
 const shown = (text: string, s: number): ChatLine[] => [user(text, s), step, { kind: "token", text: `Re: ${text}` }, { kind: "worked", ms: 2000, at: T0 + (s + 2) * 1000 }];
@@ -72,7 +75,7 @@ describe("syncLines (T-381)", () => {
   });
 
   it("a message sent again after it did not reach the core: the core's is the second one", () => {
-    const failed: ChatLine[] = [user("fix it", 5), { kind: "error", message: "the core is not running" }];
+    const failed: ChatLine[] = [user("fix it", 5), planning, { kind: "error", message: "the core is not running" }];
     const xs = [...failed, ...shown("fix it", 10)];
     expect(users(syncLines(xs, [...turn("fix it", 10), ...turn("next", 20)], LATER))).toEqual(["fix it", "fix it", "next"]);
     // The core has both when the first one got as far as it.
@@ -89,7 +92,7 @@ describe("syncLines (T-381)", () => {
   });
 
   it("a message that failed in the core and was sent again: both are there, whatever the clock says", () => {
-    const failed = (s: number): ChatLine[] => [user("go on", s), { kind: "error", message: "out of quota" }];
+    const failed = (s: number): ChatLine[] => [user("go on", s), planning, { kind: "worked", ms: 1, at: T0 }, { kind: "error", message: "out of quota" }];
     for (const stop of ["error", "quota", "lost", "interrupted"]) {
       // A fork: the core wrote all of it down when it was copied, the page keeps when it was sent.
       const xs = [...failed(0), ...shown("go on", 60)];
@@ -105,13 +108,15 @@ describe("syncLines (T-381)", () => {
   });
 
   it("the same message three times, one of which never reached the core", () => {
-    const failed = (s: number): ChatLine[] => [user("go on", s), { kind: "error", message: "failed" }];
+    const failed = (s: number): ChatLine[] => [user("go on", s), planning, { kind: "error", message: "failed" }];
     const xs = [...failed(0), ...failed(10), ...shown("go on", 20)];
     const recs = [...turn("go on", 10, "quota"), ...turn("go on", 20)];
     expect(syncLines(xs, recs, LATER)).toBe(xs);
     expect(users(syncLines(xs, [...recs, ...turn("next", 30)], LATER))).toEqual(["go on", "go on", "go on", "next"]);
     // Killed before the one that got there was saved.
     expect(texts(syncLines(failed(0), turn("go on", 20), LATER))).toEqual(["go on", "go on", "Re: go on"]);
+    const limit: ChatLine[] = [user("go on", 10), planning, { kind: "worked", ms: 1, at: T0 }, { kind: "error", message: "out of quota" }];
+    expect(texts(syncLines([...failed(0), ...limit], recs, LATER))).toEqual(["go on", "go on", "go on", "Re: go on"]);
     // Only the first one was saved.
     expect(users(syncLines(failed(10), recs, LATER))).toEqual(["go on", "go on"]);
   });
