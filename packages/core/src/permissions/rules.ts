@@ -238,14 +238,19 @@ export function ruleMatches(rule: Rule, call: ToolCall): boolean {
   return m === "unsure" ? rule.behavior === "ask" : m;
 }
 
+/** Whether an `mcp__…` rule names the tool `tool`: the tool itself, its server, or `server__*`. */
+function mcpCovers(rule: string, tool: string): boolean {
+  if (!tool.startsWith("mcp__")) return false;
+  if (rule === tool) return true;
+  return rule.split("__").length === 2 ? tool.startsWith(`${rule}__`) : rule.endsWith("__*") && tool.startsWith(rule.slice(0, -1));
+}
+
 function covers(rule: Rule, call: ToolCall): boolean | "unsure" {
   // The server and tool of an AI added over ACP have that AI's own name in `raw.tool`, so no saved allow rule opens it (T-367.5).
   const tool = rule.behavior !== "allow" && call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool;
   if (rule.tool.startsWith("mcp__")) {
-    if (!tool.startsWith("mcp__")) return false;
-    if (rule.tool === tool) return true;
-    const parts = rule.tool.split("__");
-    return parts.length === 2 ? tool.startsWith(`${rule.tool}__`) : rule.tool.endsWith("__*") && tool.startsWith(rule.tool.slice(0, -1));
+    const names = rule.behavior !== "allow" && call.ruleNames ? call.ruleNames : [tool];
+    return names.some((n) => mcpCovers(rule.tool, n));
   }
   const tightens = rule.behavior !== "allow";
   if (tightens && call.kind === "shell" && call.name !== UNREADABLE && rule.specifier !== undefined && Object.hasOwn(SHELL_USE, rule.tool)) return shellFileMatch(rule, call);

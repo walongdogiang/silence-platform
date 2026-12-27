@@ -137,7 +137,7 @@ Lỗi trong lúc quyết định (harness error) → từ chối. Mọi quyết 
 
 Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đúng lệnh), `Edit(src/**)` (Edit gồm cả Write/MultiEdit/NotebookEdit), `Read(~/.ssh/**)`, `WebFetch(domain:example.com)`, `mcp__server`, `mcp__server__tool`, `mcp__server__*`.
 
-- **Cả máy chủ MCP:** `mcp__server` và `mcp__server__*` như nhau: mọi công cụ của máy chủ đó (deny, ask, allow). `*` trong tên công cụ chỉ có ở dạng này; `mcp__*`, `mcp__server__get*` hay dạng kèm ngoặc `mcp__server__*(…)` không phải luật (bị bỏ qua và báo cảnh báo). Tên công cụ không cho biết máy chủ kết thúc ở đâu, nên luật cho `db` cũng khớp máy chủ tên `db__x`. agy chưa chịu luật `mcp__…` (mục giới hạn về MCP của agy).
+- **Cả máy chủ MCP:** `mcp__server` và `mcp__server__*` như nhau: mọi công cụ của máy chủ đó (deny, ask, allow). `*` trong tên công cụ chỉ có ở dạng này; `mcp__*`, `mcp__server__get*` hay dạng kèm ngoặc `mcp__server__*(…)` không phải luật (bị bỏ qua và báo cảnh báo). Tên công cụ không cho biết máy chủ kết thúc ở đâu, nên luật cho `db` cũng khớp máy chủ tên `db__x`. MCP ngoài của agy: dòng **MCP ngoài của agy** bên dưới.
 
 **Một luật, ba CLI** (T-294, `rules.ts::claudeNames`). Mỗi CLI đặt tên công cụ một kiểu (`Edit` của Claude, `write_file` của agy, `fileChange` của Codex). Luật deny và ask viết theo tên của Claude áp cho **mọi CLI**; luật allow chỉ áp cho CLI có đúng tên công cụ đó, nên quyền cấp cho Claude không mở agy hay Codex (user chốt 2026-12-24).
 
@@ -150,7 +150,8 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 | `WebFetch(…)` | tải trang | tắt hẳn tìm web của Codex (T-334) |
 | `WebSearch` | không chặn trước được (mục **CLI gửi yêu cầu duyệt về lõi**) | tắt hẳn tìm web của Codex (T-334) |
 
-- **Xét theo loại việc** (`ToolCall.kind`) chứ không theo bảng tên, nên CLI đổi tên công cụ thì luật vẫn giữ; `Bash(…)` nhờ đó cũng chặn lệnh của công cụ `Monitor` bên Claude. Luật viết bằng tên riêng của một CLI (`write_file(src/**)`) vẫn dùng được, chỉ cho CLI đó. `mcp__…` so đúng tên như trước.
+- **Xét theo loại việc** (`ToolCall.kind`) chứ không theo bảng tên, nên CLI đổi tên công cụ thì luật vẫn giữ; `Bash(…)` nhờ đó cũng chặn lệnh của công cụ `Monitor` bên Claude. Luật viết bằng tên riêng của một CLI (`write_file(src/**)`) vẫn dùng được, chỉ cho CLI đó. `mcp__…` so theo tên máy chủ và công cụ.
+- **MCP ngoài của agy** (T-377): thẻ và dòng chat ghi `call_mcp_tool <server>/<tool>`, còn luật deny / ask viết như cho AI khác: `mcp__<server>`, `mcp__<server>__<tool>`. Ký tự ngoài chữ, số, `_`, `-` trong hai tên viết thành `_` (máy chủ `my.db` → `mcp__my_db`). agy tới 1.5.x gửi `mcp_<server>_<tool>`, không biết chỗ tách, nên mọi cách tách đều tính (luật chỉ chặn rộng hơn). Luật allow `mcp__…` không mở lời gọi nào của agy (`ToolCall.ruleNames`, `toolMap.ts::mcpRuleNames`).
 - **Chuyển file:** deny / ask khớp khi nguồn **hoặc** đích khớp; allow cần cả hai.
 - **Không đọc được** file, lệnh hay URL từ lời gọi (CLI đổi tên tham số): luật deny / ask có điều kiện coi là khớp, vì có thể chính là thứ bị cấm. Tìm kiếm không ghi đường dẫn thì không tính.
 - **"Luôn từ chối"** lưu theo tên của Claude nên bấm ở CLI nào cũng áp cho cả ba. **"Luôn cho phép"** ở agy và Codex chỉ có cho lệnh shell (`run_command(npm test:*)`, `commandExecution(npm test:*)`, chỉ cho CLI đó); thẻ đọc / sửa file của hai CLI này không có mục đó, vì `Edit(src/**)` chỉ mở quyền cho Claude.
@@ -626,7 +627,6 @@ User giao một việc cho Claude, Codex hoặc agy (T-280.5) rồi đi; AI làm
   - **Lệnh git đổi nhánh, gộp, lấy lại stash** ghi file nào là theo kho git, không theo chữ của lệnh.
 - **Lệnh ẩn mà bộ tách lệnh còn bỏ sót trong bash** (rà T-315): `$(…)` trong ngoặc đơn ở thân here-document có từ kết thúc không trích dẫn (`cat <<EOF` … `'$(rm -rf src)'`), và ngoặc trong `"${x:-"'"}"`. Cả hai tự chạy.
 - **Nhãn chỉ đọc nhưng không ghi file:** `git branch x` / `-f` / `-M` (đổi nhánh), `git remote show` (đi mạng), `pytest -v`, `./x.sh -v`, `bash version` (mang nhãn `VERSION` nhưng chạy mã). Chúng tự chạy, kể cả ở Ask.
-- **MCP của agy và luật `mcp__…`:** agy gọi mọi MCP ngoài dưới tên `call_mcp_tool <server>/<tool>`, nên deny `mcp__<server>` không khớp; ở Auto những lời gọi này hỏi, ở Bypass thì tự chạy.
 - Chat thường trong sandbox, allowlist domain, model phân loại vùng xám: [backlog.md](backlog.md).
 - Phần UI và luật `delegate` cho CLI không gửi được yêu cầu duyệt (mục **CLI gửi yêu cầu duyệt về lõi**).
 - Codex: MCP của máy chủ không ghi đè được chỉ bị phát hiện sau khi chạy (mục **CLI gửi yêu cầu duyệt về lõi**). Trên macOS/Linux Codex tự chạy lệnh chỉ đọc nên chat đã taint vẫn không hỏi lại những lệnh đó.

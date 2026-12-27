@@ -215,3 +215,40 @@ describe("in a chat (T-294)", () => {
     expect(existsSync(t.saved)).toBe(false);
   });
 });
+
+describe("outside MCP servers of agy (T-377)", () => {
+  it.each([
+    ["mcp__db", [agy.mcp("db", "query"), agy.oldMcp("db", "query")], [agy.mcp("db2", "query"), agy.mcp("dbx", "query"), agy.oldMcp("dbx", "query")]],
+    ["mcp__db__query", [agy.mcp("db", "query"), agy.oldMcp("db", "query")], [agy.mcp("db", "query2"), agy.mcp("db2", "query"), agy.oldMcp("db", "drop")]],
+    ["mcp__db__*", [agy.mcp("db", "query"), agy.oldMcp("db", "query")], [agy.mcp("db2", "query"), agy.mcp("db_b", "query")]],
+    // Characters that no rule can write count as `_`, as Claude names the tools of such a server.
+    ["mcp__my_db__run_it", [agy.mcp("my.db", "run it")], [agy.mcp("my", "db")]],
+    ["mcp__my_db__run_query", [agy.oldMcp("my_db", "run_query")], [agy.oldMcp("my", "db")]],
+  ] as const)("%s", (rule, stopped, free) => {
+    for (const b of ["deny", "ask"] as const) {
+      for (const c of stopped) expect(hit(rule, c, b), `${b} ${rule} ← ${c.name} ${c.raw.tool}`).toBe(true);
+      for (const c of free) expect(hit(rule, c, b), `${b} ${rule} ← ${c.name} ${c.raw.tool}`).toBe(false);
+    }
+  });
+
+  it("an allow rule of another AI does not open them, also for a server that takes the core's name", () => {
+    for (const rule of ["mcp__db", "mcp__db__query", "mcp__silence", "mcp__silence__delegate"]) {
+      for (const c of [agy.mcp("db", "query"), agy.oldMcp("db", "query"), agy.mcp("silence", "delegate")]) expect(hit(rule, c, "allow"), `${rule} ← ${c.name}`).toBe(false);
+    }
+    // Only an ask / deny rule sees the name: the call keeps agy's own one.
+    expect(agy.mcp("silence", "delegate")).toMatchObject({ kind: "other", name: "call_mcp_tool silence/delegate", raw: { tool: "call_mcp_tool" } });
+  });
+
+  it.each(["auto", "bypass"])("deny refuses without a card in %s", async (mode) => {
+    const t = await chat(mode, "deny: ['mcp__db']\n");
+    await expect(t.decide(t.agy.mcp("db", "query"))).resolves.toMatchObject({ action: "deny", reason: expect.stringContaining("denied by the user's rule") });
+    expect(t.cards).toEqual([]);
+  });
+
+  it("ask shows a card, also in Bypass", async () => {
+    const t = await chat("bypass", "ask: ['mcp__db__query']\n");
+    await expect(t.decide(t.agy.mcp("db", "drop"))).resolves.toEqual({ action: "allow" });
+    await expect(t.decide(t.agy.mcp("db", "query"))).resolves.toMatchObject({ action: "deny" });
+    expect(t.cards).toHaveLength(1);
+  });
+});

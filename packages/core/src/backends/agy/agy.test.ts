@@ -958,6 +958,8 @@ describe("AgyBackend core tools (T-152.5)", () => {
       expect(t.seen.map((c) => [c.kind, c.name, c.raw.input])).toEqual(["other_srv", "silence", server.toUpperCase()].map((s) => ["other", `call_mcp_tool ${s}/browser_open`, { ServerName: s, ToolName: "browser_open", Arguments: URL }]));
       const params = t.srv.sent("session/new")[0]!.params as Msg;
       expect(await bridgeCall(params, "browser_open", URL)).toMatchObject({ isError: true, text: expect.stringContaining("not approved") });
+      // An ask / deny `mcp__…` rule finds them by server and tool (T-377).
+      expect(t.seen.map((c) => c.ruleNames)).toEqual([["mcp__other_srv__browser_open"], ["mcp__silence__browser_open"], [`mcp__${server.toUpperCase()}__browser_open`]]);
       // The refusal names that server's tool: agy's core tools go through the same `call_mcp_tool`.
       t.finish("s1", { stopReason: "end_turn" });
       await tick();
