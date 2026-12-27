@@ -73,7 +73,7 @@ function deliver(text: string, on: WireEvents): boolean {
 /** Text in pieces → whole lines. A long line is put together once, not again with every piece. */
 class Lines {
   private parts: string[] = [];
-  /** Characters of the line that is not whole yet. */
+  /** Bytes of the line that is not whole yet. */
   size = 0;
 
   push(text: string): string[] {
@@ -85,7 +85,7 @@ class Lines {
       this.size = 0;
     }
     this.parts.push(rest);
-    this.size += rest.length;
+    this.size += Buffer.byteLength(rest);
     return lines.map((l) => l.replace(/\r$/, ""));
   }
 }
@@ -135,7 +135,7 @@ async function stdioWire(t: Extract<McpTarget, { type: "stdio" }>, dir: string, 
     if (over) return;
     // A line that is no message is chatter of a launcher.
     for (const l of lines.push(utf8.write(d))) {
-      if (l.length > MAX_BYTES) return flood();
+      if (Buffer.byteLength(l) > MAX_BYTES) return flood();
       if (l.trim()) deliver(l, on);
     }
     if (lines.size > MAX_BYTES) flood();

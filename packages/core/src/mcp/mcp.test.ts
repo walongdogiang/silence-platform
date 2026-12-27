@@ -333,7 +333,7 @@ describe("a server of a command", () => {
 
   it("stop, no answer, an end and a flood each end the call, and the server is told", async () => {
     const m = servers();
-    const { input } = stdio([...TOOLS, ...["slow", "quit", "big", "bigline"].map((name) => ({ name, inputSchema: {} }))]);
+    const { input } = stdio([...TOOLS, ...["slow", "quit", "big", "bigline", "bigwide"].map((name) => ({ name, inputSchema: {} }))]);
     const { id, revision } = await approved(m, input);
     const stop = new AbortController();
     const c = m.call(id, revision, "slow", {}, stop.signal);
@@ -342,7 +342,7 @@ describe("a server of a command", () => {
     await expect.poll(() => existsSync(path.join(dir, "cancelled"))).toBe(true);
     expect(await code(m.call(id, revision, "slow", {}))).toBe("timeout");
     expect(await code(m.call(id, revision, "quit", {}))).toBe("ended");
-    for (const t of ["big", "bigline"]) expect(await code(m.call(id, revision, t, {})), t).toBe("too_big");
+    for (const t of ["big", "bigline", "bigwide"]) expect(await code(m.call(id, revision, t, {})), t).toBe("too_big");
     // It is started again for the next one.
     expect((await m.call(id, revision, "echo", {})).isError).toBe(false);
   });

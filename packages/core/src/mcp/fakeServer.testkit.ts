@@ -34,6 +34,7 @@ rl.on("line", (l) => {
   if (name === "fail") return say({ id: m.id, error: { code: 1, message: "bad key " + process.env.API_KEY } });
   if (name === "big") return process.stdout.write("x".repeat(9 * 1024 * 1024));
   if (name === "bigline") return say({ id: m.id, result: { content: [{ type: "text", text: "x".repeat(9 * 1024 * 1024) }] } });
+  if (name === "bigwide") return say({ id: m.id, result: { content: [{ type: "text", text: "漢".repeat(3 * 1024 * 1024) }] } });
   if (name === "quit") process.exit(0);
   if (name === "odd") return say({ id: m.id, error: { message: { toString: 1, valueOf: 1 } } });
   if (name === "changed") { say({ method: "notifications/tools/list_changed" }); return say({ id: m.id, result: { content: [] } }); }
