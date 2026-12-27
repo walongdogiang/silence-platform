@@ -165,4 +165,6 @@ test("no room for the details even alone (page zoomed in): the button is off and
   await win.waitForTimeout(300);
   await expect(pane).toBeVisible();
   await expect(win.getByRole("button", { name: "Show chat details" })).toBeDisabled();
+  await win.getByRole("menubar").getByRole("button", { name: "View" }).click();
+  await expect(win.getByRole("menuitemcheckbox", { name: /Details/ })).toBeDisabled();
 });

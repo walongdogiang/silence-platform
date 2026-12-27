@@ -117,7 +117,13 @@ describe("chatDots (T-372.2)", () => {
     const cuts = { "s-cut": {} };
     expect(states(input(t, { cuts }))).toEqual({ err: "failed", checks: "failed", cut: "failed", fixed: "done", later: "done" });
     expect(states(input(t.map((x) => ({ ...x, unread: false })), { cuts }))).toEqual({});
-    expect(states(input([t[0]!], { activeId: "err" }))).toEqual({});
+  });
+
+  it("a chat marked as unread shows it, also the open one and an archived one; the chip does not count those", () => {
+    const inp = input([thread("open", { unread: true, lines: [user, error] }), thread("old", { unread: true, archived: true })], { activeId: "open" });
+    const unread = { state: "done", label: "history.unread" };
+    expect(chatDots(inp, {})).toEqual({ open: unread, old: unread });
+    expect(chatAttention(inp).counts.new).toBe(0);
   });
 
   it("a PR in trouble stays red after the chat was opened, but not in an archived chat", () => {

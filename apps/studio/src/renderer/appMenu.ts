@@ -170,8 +170,8 @@ export type MenuState = {
   /** The chat list, left column. */
   agentsShown: boolean;
   detailsShown: boolean;
-  /** A chat with a message is open. */
-  hasDetails: boolean;
+  /** A chat with a message is open, and there is room for its details. */
+  canToggleDetails: boolean;
   panelOpen: boolean;
   previewOpen: boolean;
   /** Away jobs page (T-280.9). Absent: the TS core is not running. */
@@ -276,7 +276,7 @@ export function buildMenus(s: MenuState): AppMenu[] {
       items: tidy([
         item("toggleAgents", { checked: s.agentsShown }),
         item("toggleChat", { checked: s.chatShown }),
-        item("toggleDetails", { checked: s.detailsShown, disabled: !s.hasDetails }),
+        item("toggleDetails", { checked: s.detailsShown, disabled: !s.canToggleDetails }),
         item("toggleExplorer", { checked: s.explorerOpen }),
         item("togglePanel", { checked: s.panelOpen }),
         "sep",
