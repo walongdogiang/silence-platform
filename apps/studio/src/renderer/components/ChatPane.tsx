@@ -440,12 +440,11 @@ function AiFooter(props: {
         type="button"
         className={`msg-ai-action msg-ai-copy${copied ? " is-copied" : ""}`}
         title={copied ? t("common.copied") : t("chat.copyMessage")}
-        data-tip-side="above"
         aria-label={copied ? t("common.copied") : t("chat.copyMessage")}
         onClick={() => void copy()}
       >
         <span className="msg-ai-ico msg-ai-ico-copy" aria-hidden>
-          <Copy size={13} strokeWidth={1.75} />
+          <Copy size={13} />
         </span>
         <span className="msg-ai-ico msg-ai-ico-check" aria-hidden>
           <Check size={13} strokeWidth={2.25} />
@@ -457,12 +456,11 @@ function AiFooter(props: {
           className="msg-ai-action"
           title={t("chat.fork")}
           data-tip-desc={t(props.forkDisabled ? "msgMenu.busyDesc" : "msgMenu.forkAiDesc")}
-          data-tip-side="above"
           aria-label={t("chat.fork")}
           aria-disabled={props.forkDisabled || undefined}
           onClick={props.forkDisabled ? undefined : () => props.onFork?.()}
         >
-          <ForkIcon size={14} strokeWidth={1.75} />
+          <ForkIcon size={14} />
         </button>
       ) : null}
       {props.onPin ? (
@@ -471,12 +469,11 @@ function AiFooter(props: {
           className={`msg-ai-action${props.pinned ? " is-on" : ""}`}
           title={t(props.pinned ? "chapter.unpin" : "chapter.pin")}
           data-tip-desc={t(props.pinned ? "chapter.unpinDesc" : "chapter.pinDesc")}
-          data-tip-side="above"
           aria-label={t(props.pinned ? "chapter.unpin" : "chapter.pin")}
           aria-pressed={Boolean(props.pinned)}
           onClick={props.onPin}
         >
-          <Pin size={14} strokeWidth={1.75} />
+          <Pin size={14} />
         </button>
       ) : null}
       {props.speechId && canReadAloud() ? <ReadAloudButtons id={props.speechId} text={props.text} /> : null}
@@ -486,11 +483,10 @@ function AiFooter(props: {
           className="msg-ai-action"
           title={t("lesson.button")}
           data-tip-desc={t("lesson.buttonDesc")}
-          data-tip-side="above"
           aria-label={t("lesson.button")}
           onClick={props.onLesson}
         >
-          <GraduationCap size={14} strokeWidth={1.75} />
+          <GraduationCap size={14} />
         </button>
       ) : null}
       {props.at ? <MessageTime at={props.at} /> : null}
@@ -512,7 +508,6 @@ function ReadAloudButtons(props: { id: string; text: string }) {
         type="button"
         className={`msg-ai-action${status !== "idle" ? " is-on" : ""}`}
         title={label}
-        data-tip-side="above"
         aria-label={label}
         onClick={() => {
           if (status === "speaking") pauseSpeech();
@@ -520,14 +515,13 @@ function ReadAloudButtons(props: { id: string; text: string }) {
           else speak(props.id, props.text);
         }}
       >
-        {status === "speaking" ? <Pause size={14} strokeWidth={1.75} /> : <Volume2 size={14} strokeWidth={1.75} />}
+        {status === "speaking" ? <Pause size={14} /> : <Volume2 size={14} />}
       </button>
       {status !== "idle" ? (
         <button
           type="button"
           className="msg-ai-action"
           title={t("speech.stop")}
-          data-tip-side="above"
           aria-label={t("speech.stop")}
           onClick={stopSpeech}
         >
@@ -864,7 +858,7 @@ export function ChatPane(props: {
         {
           id: "sel",
           label: t("msgMenu.copySelection"),
-          icon: <TextSelect size={14} />,
+          icon: <TextSelect size={18} />,
           run: done(() => copyText(selection)),
         },
         "divider",
@@ -873,7 +867,7 @@ export function ChatPane(props: {
       {
         id: "copy",
         label: t("msgMenu.copy"),
-        icon: <Copy size={14} />,
+        icon: <Copy size={18} />,
         kbd: "C",
         disabled: !source.trim(),
         // Tin của user là chữ người dùng tự gõ: copy nguyên văn. Câu trả lời AI: bỏ Markdown.
@@ -884,7 +878,7 @@ export function ChatPane(props: {
       items.push({
         id: "md",
         label: t("msgMenu.copyMarkdown"),
-        icon: <FileText size={14} />,
+        icon: <FileText size={18} />,
         kbd: "M",
         disabled: !source.trim(),
         run: done(() => copyText(source)),
@@ -893,7 +887,7 @@ export function ChatPane(props: {
       items.push("divider", {
         id: "attach",
         label: t("msgMenu.attach"),
-        icon: <Quote size={14} />,
+        icon: <Quote size={18} />,
         kbd: "A",
         disabled: !source.trim(),
         run: done(() => props.onAttachMessage?.(source)),
@@ -913,7 +907,7 @@ export function ChatPane(props: {
               ? "msgMenu.retryNoImages"
               : "msgMenu.retryDesc",
         ),
-        icon: <RefreshCw size={14} />,
+        icon: <RefreshCw size={18} />,
         kbd: "T",
         disabled: locked,
         run: done(() => props.onRetryTurn?.(turn.startLine)),
@@ -923,7 +917,7 @@ export function ChatPane(props: {
         id: "rewind",
         label: t("msgMenu.rewind"),
         desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.rewindDesc"),
-        icon: <History size={14} />,
+        icon: <History size={18} />,
         kbd: "R",
         danger: true,
         disabled: locked,
@@ -934,7 +928,7 @@ export function ChatPane(props: {
         id: "restore-code",
         label: t("msgMenu.restoreCode"),
         desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.restoreCodeDesc"),
-        icon: <FileClock size={14} />,
+        icon: <FileClock size={18} />,
         kbd: "O",
         disabled: locked,
         run: done(() => props.onRestoreCode?.(turn.startLine)),
@@ -944,7 +938,7 @@ export function ChatPane(props: {
         id: "summarize-from",
         label: t("msgMenu.summarizeFrom"),
         desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.summarizeFromDesc"),
-        icon: <ListCollapse size={14} />,
+        icon: <ListCollapse size={18} />,
         disabled: locked,
         run: done(() => props.onSummarize?.(turn.startLine, "from")),
       });
@@ -954,7 +948,7 @@ export function ChatPane(props: {
           id: "summarize-upto",
           label: t("msgMenu.summarizeUpto"),
           desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.summarizeUptoDesc"),
-          icon: <ListCollapse size={14} />,
+          icon: <ListCollapse size={18} />,
           disabled: locked,
           run: done(() => props.onSummarize?.(turn.startLine, "upto")),
         });
@@ -964,7 +958,7 @@ export function ChatPane(props: {
         id: "fork",
         label: t("msgMenu.fork"),
         desc: t(locked ? "msgMenu.busyDesc" : "msgMenu.forkDesc"),
-        icon: <ForkIcon size={14} />,
+        icon: <ForkIcon size={18} />,
         kbd: "F",
         disabled: locked,
         run: done(() => props.onForkFrom?.(turn.startLine)),
@@ -974,7 +968,7 @@ export function ChatPane(props: {
         id: "fork",
         label: t("chat.fork"),
         desc: t("msgMenu.forkAiDesc"),
-        icon: <ForkIcon size={14} />,
+        icon: <ForkIcon size={18} />,
         kbd: "F",
         disabled: Boolean(props.busy),
         run: done(() => props.onForkChat?.(turn.endLine)),
@@ -1259,7 +1253,7 @@ export function ChatPane(props: {
       {props.rewound ? (
         // Docked above the composer, outside the scrolling log, so "Undo rewind" is never scrolled away (T-148).
         <div className="msg-rewound" role="status">
-          <RotateCcw size={12} strokeWidth={1.75} aria-hidden />
+          <RotateCcw size={12} aria-hidden />
           <span>{props.rewound.text}</span>
           {props.rewound.onUndo ? (
             <button

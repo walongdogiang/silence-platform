@@ -50,7 +50,7 @@ export function ArchivedToast(props: { titles: string[]; onOpen?: () => void; on
           {t("history.openArchived")}
         </button>
       ) : null}
-      <button type="button" className="undo-toast-close" aria-label={t("common.close")} onClick={props.onClose}>
+      <button type="button" className="undo-toast-close" title={t("common.close")} aria-label={t("common.close")} onClick={props.onClose}>
         <X size={13} aria-hidden />
       </button>
     </div>

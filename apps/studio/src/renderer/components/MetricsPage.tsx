@@ -184,7 +184,7 @@ export function MetricsPage(props: { onClose: () => void }) {
         <button type="button" className="icon-btn" aria-label={t("metrics.refresh")} title={t("metrics.refresh")} disabled={loading} onClick={() => void load()}>
           <RefreshCw size={15} />
         </button>
-        <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={props.onClose}>
+        <button type="button" className="icon-btn" title={t("common.close")} aria-label={t("common.close")} onClick={props.onClose}>
           <X size={16} />
         </button>
       </header>

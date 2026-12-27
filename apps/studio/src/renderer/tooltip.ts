@@ -53,9 +53,8 @@ export type Rect = { left: number; top: number; width: number; height: number };
 export type Placement = { x: number; y: number; side: "below" | "above" };
 
 /**
- * Center the tip under the anchor (above when it does not fit below), clamped to the
- * viewport with `margin` px on each side. `prefer: "above"` flips the preference
- * (above unless it does not fit) — used by message action rows, like Claude.
+ * Center the tip above the anchor, below when it does not fit there (the title bar), clamped to the
+ * viewport with `margin` px on each side.
  */
 export function placeTip(
   anchor: Rect,
@@ -63,14 +62,12 @@ export function placeTip(
   viewport: { width: number; height: number },
   gap = 6,
   margin = 8,
-  prefer: Placement["side"] = "below",
 ): Placement {
   const below = anchor.top + anchor.height + gap;
   const above = anchor.top - gap - tip.height;
   const fitsBelow = below + tip.height <= viewport.height - margin;
   const fitsAbove = above >= margin;
-  const side: Placement["side"] =
-    prefer === "above" ? (fitsAbove || !fitsBelow ? "above" : "below") : fitsBelow || !fitsAbove ? "below" : "above";
+  const side: Placement["side"] = fitsAbove || !fitsBelow ? "above" : "below";
   const rawX = anchor.left + anchor.width / 2 - tip.width / 2;
   const maxX = Math.max(margin, viewport.width - margin - tip.width);
   const x = Math.round(Math.min(Math.max(rawX, margin), maxX));

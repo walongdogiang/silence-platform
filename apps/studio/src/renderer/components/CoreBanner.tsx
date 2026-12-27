@@ -26,7 +26,7 @@ export function CoreBanner(props: { down: CoreDown; onRestart: () => Promise<voi
       : t("core.notRunning");
   return (
     <div className="quota-bar core-banner" role="alert">
-      <TriangleAlert size={14} strokeWidth={1.75} aria-hidden />
+      <TriangleAlert size={14} aria-hidden />
       <span className="quota-bar-text">{text}</span>
       {restarting ? null : (
         <span className="quota-bar-actions">
@@ -39,7 +39,7 @@ export function CoreBanner(props: { down: CoreDown; onRestart: () => Promise<voi
               void props.onRestart().finally(() => setClicked(false));
             }}
           >
-            <RotateCw size={12} strokeWidth={1.75} aria-hidden /> {busy ? t("core.restartBusy") : t("core.restart")}
+            <RotateCw size={12} aria-hidden /> {busy ? t("core.restartBusy") : t("core.restart")}
           </button>
         </span>
       )}

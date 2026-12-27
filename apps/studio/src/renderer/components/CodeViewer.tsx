@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { blocksOf, findInRows, lineOfRow, MAX_MATCHES, newLineAt, place, rowOfLine, rowOfNewLine, rowTokens, sidesOf, textBetween, type Block, type Point } from "../codeRows";
 import { foldRows, type DiffPart, type DiffRow } from "../diffSummary";
+import { withKeys } from "../appMenu";
 import { useT } from "../i18n";
 import { useTokenSets, type Tok } from "../syntax";
 import { pickLine } from "../vscodeTarget";
@@ -332,13 +333,13 @@ export const CodeViewer = memo(forwardRef<
           <span className="code-find-count" role="status">
             {!query ? "" : matches.length ? t("code.find.count", { n: Math.min(find.at, matches.length - 1) + 1, total }) : t("code.find.none")}
           </span>
-          <button type="button" className="icon-btn" title={t("code.find.prev")} aria-label={t("code.find.prev")} disabled={!matches.length} onClick={() => step(-1)}>
+          <button type="button" className="icon-btn" title={withKeys(t("code.find.prev"), "findPrev")} aria-label={t("code.find.prev")} disabled={!matches.length} onClick={() => step(-1)}>
             <ChevronUp size={14} aria-hidden />
           </button>
-          <button type="button" className="icon-btn" title={t("code.find.next")} aria-label={t("code.find.next")} disabled={!matches.length} onClick={() => step(1)}>
+          <button type="button" className="icon-btn" title={withKeys(t("code.find.next"), "findNext")} aria-label={t("code.find.next")} disabled={!matches.length} onClick={() => step(1)}>
             <ChevronDown size={14} aria-hidden />
           </button>
-          <button type="button" className="icon-btn" title={t("code.find.close")} aria-label={t("code.find.close")} onClick={closeFind}>
+          <button type="button" className="icon-btn" title={withKeys(t("code.find.close"), "close")} aria-label={t("code.find.close")} onClick={closeFind}>
             <X size={14} aria-hidden />
           </button>
         </div>

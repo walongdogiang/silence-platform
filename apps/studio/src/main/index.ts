@@ -144,7 +144,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 720,
     title: "5ilence Studio",
-    backgroundColor: "#171819",
+    backgroundColor: "#191919",
     show: !startHidden,
     frame: false,
     autoHideMenuBar: true,

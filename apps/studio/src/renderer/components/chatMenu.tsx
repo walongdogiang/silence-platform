@@ -116,7 +116,7 @@ export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose
             ) : (
               <span>{x.label}</span>
             )}
-            {x.kbd ? <kbd>{x.kbd}</kbd> : x.checked ? <Check size={14} className="history-menu-check" aria-hidden /> : <i />}
+            {x.kbd ? <kbd>{x.kbd}</kbd> : x.checked ? <Check size={18} className="history-menu-check" aria-hidden /> : <i />}
           </button>
         ),
       )}
@@ -131,23 +131,23 @@ export function pinItem(t: Pick<ChatThread, "pinned">, tr: T, run: () => void): 
   return {
     id: "pin",
     label: tr(t.pinned ? "history.unpin" : "history.pin"),
-    icon: t.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+    icon: t.pinned ? <PinOff size={18} /> : <Pin size={18} />,
     kbd: "P",
     run,
   };
 }
 
 export function renameItem(tr: T, run: () => void): MenuItem {
-  return { id: "rename", label: tr("history.renameShort"), icon: <Pencil size={14} />, kbd: "R", run };
+  return { id: "rename", label: tr("history.renameShort"), icon: <Pencil size={18} />, kbd: "R", run };
 }
 
 export function forkItem(tr: T, disabled: boolean | undefined, run: () => void): MenuItem {
-  return { id: "fork", label: tr("history.fork"), icon: <GitFork size={14} />, kbd: "F", disabled, run };
+  return { id: "fork", label: tr("history.fork"), icon: <GitFork size={18} />, kbd: "F", disabled, run };
 }
 
 /** History ⋯ only (T-194): attach a PR opened outside the chat; needs the core's chat id. */
 export function attachPrItem(t: Pick<ChatThread, "sessionId">, tr: T, run: () => void): MenuItem {
-  return { id: "attach-pr", label: tr("history.attachPr"), icon: <GitPullRequest size={14} />, disabled: !t.sessionId, run };
+  return { id: "attach-pr", label: tr("history.attachPr"), icon: <GitPullRequest size={18} />, disabled: !t.sessionId, run };
 }
 
 /**
@@ -159,23 +159,23 @@ export function detachPrItems(prs: PrInfo[] | undefined, tr: T, run: (url: strin
   if (!prs) return [];
   return [...prs].sort((a, b) => a.number - b.number || a.url.localeCompare(b.url)).map((p) => {
     const twin = prs.some((x) => x !== p && x.number === p.number);
-    return { id: `detach-pr:${p.url}`, label: tr("history.detachPr", { pr: `${twin ? p.repo : ""}#${p.number}` }), icon: <Unlink size={14} />, run: run(p.url) };
+    return { id: `detach-pr:${p.url}`, label: tr("history.detachPr", { pr: `${twin ? p.repo : ""}#${p.number}` }), icon: <Unlink size={18} />, run: run(p.url) };
   });
 }
 
 export function copyMarkdownItem(tr: T, run: () => void): MenuItem {
-  return { id: "md", label: tr("history.copyMarkdown"), icon: <FileText size={14} />, run };
+  return { id: "md", label: tr("history.copyMarkdown"), icon: <FileText size={18} />, run };
 }
 
 export function copySessionIdItem(t: Pick<ChatThread, "sessionId">, tr: T, run: () => void): MenuItem {
-  return { id: "sid", label: tr("history.copySessionId"), icon: <Hash size={14} />, disabled: !t.sessionId, run };
+  return { id: "sid", label: tr("history.copySessionId"), icon: <Hash size={18} />, disabled: !t.sessionId, run };
 }
 
 export function archiveItem(t: Pick<ChatThread, "archived">, tr: T, run: () => void): MenuItem {
   return {
     id: "archive",
     label: tr(t.archived ? "history.unarchive" : "history.archive"),
-    icon: t.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />,
+    icon: t.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />,
     kbd: "A",
     run,
   };

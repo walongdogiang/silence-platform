@@ -257,7 +257,7 @@ export function RemoteButton({ remote, open, onOpen, onUse }: { remote: Remote; 
   return (
     <>
       <button ref={btn} type="button" className={`chrome-icon chrome-remote ${open ? "on" : ""}`} aria-haspopup="dialog" aria-expanded={open} title={says} aria-label={says} onClick={() => (open || remote.look(), onOpen(!open))}>
-        <Smartphone size={15} />
+        <Smartphone size={18} />
         {asking ? <span className="chrome-remote-ask"><WaitMark size={13} /></span> : dot ? <span className={`chrome-remote-dot ${dot}`} aria-hidden /> : null}
       </button>
       {open

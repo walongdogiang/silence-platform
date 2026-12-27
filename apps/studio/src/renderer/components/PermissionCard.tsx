@@ -131,6 +131,7 @@ function AllowSplit(props: {
           type="button"
           className="perm-btn perm-allow perm-caret"
           disabled={props.busy}
+          title={t("perm.scopeMenu")}
           aria-label={t("perm.scopeMenu")}
           aria-haspopup="menu"
           aria-expanded={props.open}

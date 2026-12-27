@@ -3,7 +3,7 @@
   --link-hover: #a3c8ff;
   --syn-keyword: #c99be6;
   --syn-string: #a5d6a7;
-  --syn-comment: #7d8681;
+  --syn-comment: #929b96;
   --syn-number: #e5a05b;
   --syn-type: #7cc7d9;
   --syn-tag: #e5a05b;
@@ -11,26 +11,28 @@
   --syn-regexp: #e28b8b;
   --syn-punct: #b8b5b0;
   /* Diff: đỏ/xanh lá bão hoà kiểu GitHub/Claude, tách khỏi --success/--error của UI. */
-  --diff-add: #3fb950;
-  --diff-del: #f85149;
+  --diff-add: #32d74b;
+  --diff-del: #ff7d78;
   /* PR merged (T-101): GitHub's merged purple, the one state no UI colour covers. */
-  --pr-merged: #a371f7;
+  --pr-merged: #b796ff;
   --diff-add-bg: rgba(46, 160, 67, 0.17);
   --diff-del-bg: rgba(248, 81, 73, 0.15);
   --diff-add-chg: rgba(46, 160, 67, 0.42);
   --diff-del-chg: rgba(248, 81, 73, 0.40);
-  --app-bg: #171819;
-  --workspace: #191a1c;
-  --sidebar-bg: #1e1f21;
-  --surface-1: #1e1f21;
-  --surface-2: #232426;
-  --surface-3: #28292b;
-  --surface-hover: #303134;
-  --input-bg: #202123;
-  --border-subtle: #2d2e30;
-  --border-divider: #2d2e30;
-  --border-ui: #353638;
-  --border-strong: #4a4b4e;
+  --app-bg: #191919;
+  --workspace: #191919;
+  --sidebar-bg: #1f1f1f;
+  --surface-1: #1f1f1f;
+  --surface-2: #262626;
+  --surface-3: #303030;
+  --surface-hover: #2b2b2b;
+  /* The row that is open, a button that is on, a menu row under the pointer: every text colour, red too, reads on it. */
+  --surface-active: #333333;
+  --input-bg: #212121;
+  --border-subtle: #303030;
+  --border-divider: #303030;
+  --border-ui: #3d3d3d;
+  --border-strong: #505050;
   --accent: #e5a05b;
   --accent-hover: #f0b273;
   --accent-soft: #f0d4b0;
@@ -40,18 +42,25 @@
   --on-accent: #171819;
   /* "Waiting for you": fills the shapes of WaitMark, the yellow of the phone app (T-329). Close to --warning, so the shape
      tells them apart: never a text colour. --on-attention is the sign inside. */
-  --attention: #f5b83d;
+  --attention: #ffb42b;
   --on-attention: #171819;
-  --text-primary: #f0efec;
-  --text-secondary: #b8b5b0;
-  --text-muted: #888681;
-  --success: #4ccb91;
+  --text-primary: #efefef;
+  --text-secondary: #cfcfcf;
+  --text-muted: #a3a3a3;
+  --success: #3ee65c;
   --warning: #e9b765;
-  --error: #e87979;
+  --error: #ff7d78;
   --info: #79afc8;
   --on-error: #171819;
-  --overlay-app: rgba(23, 24, 25, 0.55);
-  --overlay-sidebar: rgba(23, 24, 25, 0.82);
+  /* Main buttons: grey and white only, never the accent (T-372.2). */
+  --btn: #cfcfcf;
+  --btn-hover: #e2e2e2;
+  --on-btn: #171717;
+  /* Dots of the chat list (T-372.2); waiting = --attention, failed = --error. */
+  --state-done: #3ee65c;
+  --state-run: #c8c8c8;
+  --overlay-app: rgba(25, 25, 25, 0.55);
+  --overlay-sidebar: rgba(31, 31, 31, 0.82);
   --gap: 12px;
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -82,6 +91,8 @@
   --control-h-sm: 24px;
   --control-h-md: 28px;
   --control-h: 32px;
+  /* One line of a list: chat, left menu, details column, popover menu. */
+  --row-h: 34px;
   --scroll-size: 6px;
   --scroll-thumb-idle: color-mix(in srgb, var(--text-primary) 12%, transparent);
   --scroll-thumb: color-mix(in srgb, var(--text-primary) 28%, transparent);
@@ -90,23 +101,24 @@
 
 [data-palette="espresso"][data-theme="dark"],
 [data-palette="graphite"][data-theme="dark"] {
-  --app-bg: #171819;
-  --workspace: #191a1c;
-  --sidebar-bg: #1e1f21;
-  --surface-1: #1e1f21;
-  --surface-2: #232426;
-  --surface-3: #28292b;
-  --surface-hover: #303134;
-  --input-bg: #202123;
-  --border-subtle: #2d2e30;
-  --border-divider: #2d2e30;
-  --border-ui: #353638;
-  --border-strong: #4a4b4e;
-  --text-primary: #f0efec;
-  --text-secondary: #b8b5b0;
-  --text-muted: #888681;
-  --overlay-app: rgba(23, 24, 25, 0.55);
-  --overlay-sidebar: rgba(23, 24, 25, 0.82);
+  --app-bg: #191919;
+  --workspace: #191919;
+  --sidebar-bg: #1f1f1f;
+  --surface-1: #1f1f1f;
+  --surface-2: #262626;
+  --surface-3: #303030;
+  --surface-hover: #2b2b2b;
+  --input-bg: #212121;
+  --border-subtle: #303030;
+  --border-divider: #303030;
+  --border-ui: #3d3d3d;
+  --border-strong: #505050;
+  --text-primary: #efefef;
+  --text-secondary: #cfcfcf;
+  --text-muted: #a3a3a3;
+  --overlay-app: rgba(25, 25, 25, 0.55);
+  --overlay-sidebar: rgba(31, 31, 31, 0.82);
+  --surface-active: #333333;
 }
 
 [data-palette="forest"][data-theme="dark"] {
@@ -121,7 +133,8 @@
   --border-strong: #3f5d4e;
   --text-primary: #c7ebda;
   --text-secondary: #8fb9a6;
-  --text-muted: #6a8c7c;
+  --text-muted: #93aca0;
+  --surface-active: #233a30;
 }
 
 [data-palette="ocean"][data-theme="dark"] {
@@ -136,7 +149,8 @@
   --border-strong: #4e6d82;
   --text-primary: #e4eef4;
   --text-secondary: #a7bcc8;
-  --text-muted: #7c93a0;
+  --text-muted: #abbac2;
+  --surface-active: #283d4b;
 }
 
 [data-palette="plum"][data-theme="dark"] {
@@ -151,7 +165,8 @@
   --border-strong: #655575;
   --text-primary: #f0e8f4;
   --text-secondary: #b9adc0;
-  --text-muted: #8a7d94;
+  --text-muted: #aea5b5;
+  --surface-active: #3e3549;
 }
 
 [data-theme="light"] {
@@ -159,7 +174,7 @@
   --link-hover: #0f4bab;
   --syn-keyword: #8a3fb8;
   --syn-string: #2f7d32;
-  --syn-comment: #7b8079;
+  --syn-comment: #646962;
   --syn-number: #b0601a;
   --syn-type: #1c7c92;
   --syn-tag: #b0601a;
@@ -168,25 +183,25 @@
   --syn-punct: #5f5b55;
   --diff-add: #1a7f37;
   --diff-del: #cf222e;
-  --pr-merged: #8250df;
+  --pr-merged: #7340cf;
   --diff-add-bg: rgba(46, 160, 67, 0.14);
   --diff-del-bg: rgba(255, 129, 130, 0.22);
   --diff-add-chg: rgba(46, 160, 67, 0.32);
   --diff-del-chg: rgba(255, 129, 130, 0.50);
-  --app-bg: #efe8df;
-  --workspace: #f7f1ea;
-  --sidebar-bg: #e7ddd2;
-  --surface-1: #f7f1ea;
-  --surface-2: #fffaf4;
-  --surface-3: #ece3d8;
-  --surface-hover: #e0d5c8;
-  --input-bg: #fffaf4;
-  --border-subtle: #d2c4b5;
-  --border-ui: #d2c4b5;
-  --border-strong: #b8a492;
-  --text-primary: #2a221c;
-  --text-secondary: #5c5148;
-  --text-muted: #7d7166;
+  --app-bg: #fbfbfb;
+  --workspace: #fbfbfb;
+  --sidebar-bg: #f2f2f2;
+  --surface-1: #f2f2f2;
+  --surface-2: #ffffff;
+  --surface-3: #e6e6e6;
+  --surface-hover: #e9e9e9;
+  --input-bg: #ffffff;
+  --border-subtle: #dcdcdc;
+  --border-ui: #d2d2d2;
+  --border-strong: #a8a8a8;
+  --text-primary: #1c1c1c;
+  --text-secondary: #3d3d3d;
+  --text-muted: #616161;
   --on-accent: #171819;
   /* Status colours as text reach 4.5:1 on every light background (theme/contrast.test.ts). */
   --success: #136534;
@@ -195,11 +210,17 @@
   --info: #1c5f80;
   --on-error: #ffffff;
   /* The phone's hue, deeper: its #d97706 is too pale on the tinted light palettes. */
-  --attention: #bd6705;
+  --attention: #a85b04;
   --on-attention: #ffffff;
-  --overlay-app: rgba(239, 232, 223, 0.42);
-  --overlay-sidebar: rgba(247, 241, 234, 0.82);
-  --border-divider: #d2c4b5;
+  --overlay-app: rgba(251, 251, 251, 0.42);
+  --overlay-sidebar: rgba(242, 242, 242, 0.82);
+  --border-divider: #dcdcdc;
+  --surface-active: #dedede;
+  --btn: #3a3a3a;
+  --btn-hover: #222222;
+  --on-btn: #ffffff;
+  --state-done: #15803a;
+  --state-run: #6f6f6f;
 }
 
 [data-palette="graphite"][data-theme="light"] {
@@ -214,7 +235,8 @@
   --border-strong: #9aa6bb;
   --text-primary: #1b2230;
   --text-secondary: #4a5568;
-  --text-muted: #6b7588;
+  --text-muted: #57606f;
+  --surface-active: #d8e0ec;
 }
 
 [data-palette="forest"][data-theme="light"] {
@@ -229,7 +251,8 @@
   --border-strong: #8aa392;
   --text-primary: #14241c;
   --text-secondary: #3d5a48;
-  --text-muted: #5d7768;
+  --text-muted: #4a5f53;
+  --surface-active: #cfded4;
 }
 
 [data-palette="ocean"][data-theme="light"] {
@@ -244,7 +267,8 @@
   --border-strong: #89a3b0;
   --text-primary: #152028;
   --text-secondary: #3d5460;
-  --text-muted: #5d7380;
+  --text-muted: #4c5e69;
+  --surface-active: #cfdde4;
 }
 
 [data-palette="plum"][data-theme="light"] {
@@ -259,18 +283,21 @@
   --border-strong: #a08ea0;
   --text-primary: #241824;
   --text-secondary: #5a465a;
-  --text-muted: #7a667a;
+  --text-muted: #645364;
+  --surface-active: #dfd4de;
 }
 
 [data-density="compact"] {
   --space: 4px;
   --control-h: 28px;
   --gap: 8px;
+  --row-h: 30px;
 }
 [data-density="spacious"] {
   --space: 12px;
   --control-h: 32px;
   --gap: 16px;
+  --row-h: 38px;
 }
 
 [data-motion="reduce"] *,

@@ -71,7 +71,7 @@ export function UserMessage(props: {
       key: "fork",
       label: t("msgMenu.fork"),
       desc: locked ? lockTip : t("msgMenu.forkDesc"),
-      icon: <ForkIcon size={14} strokeWidth={1.75} />,
+      icon: <ForkIcon size={18} />,
       disabled: locked,
       onClick: props.onFork,
     });
@@ -80,7 +80,7 @@ export function UserMessage(props: {
       key: "rewind",
       label: t("msgMenu.rewind"),
       desc: locked ? lockTip : t("chat.rewindDesc"),
-      icon: <RotateCcw size={14} strokeWidth={1.75} />,
+      icon: <RotateCcw size={18} />,
       disabled: locked,
       onClick: props.onRewind,
     });
@@ -89,7 +89,7 @@ export function UserMessage(props: {
       key: "restore-code",
       label: t("msgMenu.restoreCode"),
       desc: locked ? lockTip : t("msgMenu.restoreCodeDesc"),
-      icon: <FileClock size={14} strokeWidth={1.75} />,
+      icon: <FileClock size={18} />,
       disabled: locked,
       onClick: props.onRestoreCode,
     });
@@ -98,7 +98,7 @@ export function UserMessage(props: {
       key: "retry",
       label: t("msgMenu.retry"),
       desc: locked ? lockTip : t("msgMenu.retryDesc"),
-      icon: <RefreshCw size={14} strokeWidth={1.75} />,
+      icon: <RefreshCw size={18} />,
       disabled: locked,
       onClick: props.onRetry,
     });
@@ -142,7 +142,6 @@ export function UserMessage(props: {
                   className="msg-ai-action"
                   title={a.label}
                   data-tip-desc={a.desc}
-                  data-tip-side="above"
                   aria-label={a.label}
                   aria-description={a.desc}
                   // aria-disabled (không phải disabled): vẫn rê chuột / focus được để đọc lý do khoá.
@@ -156,12 +155,11 @@ export function UserMessage(props: {
                 type="button"
                 className="msg-ai-action"
                 title={copied ? t("common.copied") : t("chat.copyMessage")}
-                data-tip-side="above"
                 aria-label={t("chat.copyMessage")}
                 disabled={!props.text.trim()}
                 onClick={copy}
               >
-                {copied ? <Check size={14} strokeWidth={1.75} /> : <Copy size={14} strokeWidth={1.75} />}
+                {copied ? <Check size={14} /> : <Copy size={14} />}
               </button>
             </span>
           )}

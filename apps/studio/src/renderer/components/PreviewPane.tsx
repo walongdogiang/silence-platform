@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Code2, ExternalLink, RotateCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { withKeys } from "../appMenu";
 import { useT } from "../i18n";
 import {
   asPreviewState,
@@ -219,7 +220,7 @@ export function PreviewPane(props: {
         >
           <ExternalLink size={14} />
         </button>
-        <button type="button" className="side-tab-icon" title={t("preview.devtools")} disabled={!state.url} onClick={() => void api.nav("devtools")}>
+        <button type="button" className="side-tab-icon" title={withKeys(t("preview.devtools"), "previewDevTools")} disabled={!state.url} onClick={() => void api.nav("devtools")}>
           <Code2 size={14} />
         </button>
       </form>

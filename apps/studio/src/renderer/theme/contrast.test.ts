@@ -20,6 +20,40 @@ const lightBase = block('[data-theme="light"]');
 const lightBlocks = [lightBase, ...[...css.matchAll(/\[data-palette="\w+"\]\[data-theme="light"\] \{[^}]*\}/g)].map((m) => m[0])];
 const lightBgs = [...new Set(lightBlocks.flatMap((b) => BG_KEYS.map((k) => token(b, k)).filter((v): v is string => Boolean(v))))];
 
+/** Every palette in both themes, with the tokens it takes from its base. */
+const themes = ["dark", "light"].flatMap((theme) => {
+  const base = theme === "dark" ? block(":root") : lightBase;
+  const own = [...css.matchAll(new RegExp(`\\[data-palette="(\\w+)"\\]\\[data-theme="${theme}"\\] \\{([^}]*)\\}`, "g"))];
+  const names = ["espresso", ...own.map((m) => m[1]!).filter((n) => n !== "espresso")];
+  return names.map((name) => {
+    const body = own.find((m) => m[1] === name)?.[2] ?? "";
+    return { name: `${theme} ${name}`, get: (k: string) => (token(body, k) ?? token(base, k) ?? token(block(":root"), k))! };
+  });
+});
+
+// T-372.2: the neutral look. Words have to read on a row under the pointer and on the open one too.
+describe("every palette, dark and light", () => {
+  it("covers the five palettes in both themes", () => {
+    expect(themes.map((t) => t.name).sort()).toEqual(["dark", "light"].flatMap((x) => ["espresso", "forest", "graphite", "ocean", "plum"].map((p) => `${x} ${p}`)));
+  });
+  it.each(themes)("$name: words reach 4.5:1 on every background, under the pointer and selected", ({ get }) => {
+    for (const bg of [...BG_KEYS, "surface-hover", "surface-active"])
+      for (const text of ["text-primary", "text-secondary", "text-muted"]) expect(contrast(get(text), get(bg)), `${text} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const bg of [...BG_KEYS, "surface-active"]) expect(contrast(get("error"), get(bg)), `error on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const bg of ["workspace", "surface-1", "surface-2"]) expect(contrast(get("syn-comment"), get(bg)), `syn-comment on ${bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(themes)("$name: dots and PR icons reach 3:1, also on a row under the pointer", ({ get }) => {
+    for (const bg of [...BG_KEYS, "surface-hover", "surface-active"])
+      for (const dot of ["attention", "error", "state-done", "state-run", "pr-merged", "success"]) expect(contrast(get(dot), get(bg)), `${dot} on ${bg}`).toBeGreaterThanOrEqual(3);
+  });
+  it.each(themes)("$name: a main button reads, and is grey", ({ get }) => {
+    for (const bg of ["btn", "btn-hover"]) {
+      expect(contrast(get("on-btn"), get(bg))).toBeGreaterThanOrEqual(7);
+      expect(get(bg)).toMatch(/^#(..)\1\1$/);
+    }
+  });
+});
+
 describe("light theme contrast", () => {
   it("knows every light background, and LIGHT_DARKEST_BG is the darkest one", () => {
     expect(lightBgs.length).toBeGreaterThanOrEqual(20);
@@ -51,6 +85,13 @@ describe("light theme contrast", () => {
 
 describe("red means risky", () => {
   const styles = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+  it("buttons never take the accent (T-372.2)", () => {
+    for (const cls of [".btn-solid", ".btn-strong", ".run-btn", ".primary", ".send", ".mode-trigger", ".perm-btn.perm-allow"]) {
+      const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(",").some((s) => s.trim().startsWith(cls) && !s.includes(":focus-visible")));
+      expect(rules.length, cls).toBeGreaterThan(0);
+      for (const r of rules) expect(r[2], r[1]!.trim()).not.toMatch(/--(on-)?accent/);
+    }
+  });
   it("Allow on a dangerous command is red; Deny keeps the plain button", () => {
     expect(styles).toMatch(/\.perm-level-danger \.perm-btn\.perm-allow \{ background: var\(--error\); color: var\(--on-error\); \}/);
     expect(styles).not.toMatch(/\.perm-deny[^{]*\{[^}]*--error/);
@@ -59,14 +100,14 @@ describe("red means risky", () => {
 
 // T-329: the yellow of the phone app. It is close to --warning and to the copper accent, so the shape (WaitMark: a filled
 // circle with `!`, a filled bubble with `?`) and the words tell them apart; it only fills that shape.
-describe("waiting for you: the phone's yellow, in a shape of its own", () => {
+describe("waiting for you: the phone's hue, in a shape of its own", () => {
   const dark = block(":root");
   const phone = readFileSync(join(__dirname, "..", "..", "remote", "styles.css"), "utf8");
   const [phoneDark, phoneLight] = [...phone.matchAll(/--wait:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1]!);
   const styles = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
 
   it("has the phone's hue in both themes", () => {
-    expect(token(dark, "attention")).toBe(phoneDark);
+    expect(hueDistance(token(dark, "attention")!, phoneDark!)).toBeLessThanOrEqual(3);
     expect(hueDistance(token(lightBase, "attention")!, phoneLight!)).toBeLessThanOrEqual(3);
   });
   it("the shape reaches 3:1 on every light background, its sign 4:1 on the shape", () => {

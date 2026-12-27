@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Copy, Download, PencilLine, X } from "lucide
 import { useEffect, useRef, useState } from "react";
 import { copyImageToClipboard } from "../pastedImages";
 import { downloadImage, downloadPng, fileNameFor, isSvgDataUrl } from "../imageActions";
+import { withKeys } from "../appMenu";
 import { useT } from "../i18n";
 
 /** Ảnh đang phóng to: danh sách ảnh của cùng một tin + vị trí đang xem. */
@@ -129,7 +130,7 @@ export function ImageLightbox(props: {
             <span>{t("common.save")}</span>
           </button>
         )}
-        <button ref={closeRef} type="button" className="lightbox-btn" onClick={onClose} title={t("img.closeEsc")} aria-label={t("common.close")}>
+        <button ref={closeRef} type="button" className="lightbox-btn" onClick={onClose} title={withKeys(t("common.close"), "close")} aria-label={t("common.close")}>
           <X size={16} />
         </button>
       </div>
@@ -151,6 +152,7 @@ export function ImageLightbox(props: {
           <button
             type="button"
             className="lightbox-nav prev"
+            title={t("img.prev")}
             aria-label={t("img.prev")}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => setIndex((i) => (i - 1 + count) % count)}
@@ -160,6 +162,7 @@ export function ImageLightbox(props: {
           <button
             type="button"
             className="lightbox-nav next"
+            title={t("img.next")}
             aria-label={t("img.next")}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => setIndex((i) => (i + 1) % count)}

@@ -75,7 +75,7 @@ export function ChatTabBar(props: {
     const closeItem = (id: string, label: string, mode: CloseMode, disabled = false): MenuItem => ({
       id,
       label,
-      icon: <X size={14} />,
+      icon: <X size={18} />,
       disabled,
       run: close(mode),
     });
@@ -148,7 +148,7 @@ export function ChatTabBar(props: {
                 onClick={() => props.onSelect(t.id)}
                 onDoubleClick={() => startRename(t)}
               >
-                <MessageSquare size={14} strokeWidth={1.75} />
+                <MessageSquare size={14} />
                 <span>{shownTitle(t.title, tr)}</span>
               </button>
             )}
@@ -174,7 +174,7 @@ export function ChatTabBar(props: {
         title={tr("history.newChat")}
         onClick={props.onNew}
       >
-        <Plus size={15} strokeWidth={1.75} />
+        <Plus size={15} />
       </button>
       {menu && menuTab ? <ChatMenu anchor={menu.at} items={menuItems(menuTab)} onClose={closeMenu} /> : null}
     </div>

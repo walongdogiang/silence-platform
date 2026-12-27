@@ -42,12 +42,12 @@ function Environment({ env }: { env: ChatEnvironment }) {
     <OverviewSection storageKey="silence.shell.environmentOpen" title={tr("env.title")} brief={<span>{at || env.name}</span>}>
       <ul>
         <li className="overview-row" title={env.folder}>
-          <Folder size={14} aria-hidden="true" />
+          <Folder size={18} aria-hidden="true" />
           <span className="overview-name">{env.name}</span>
         </li>
         {at ? (
           <li className="overview-row" title={at}>
-            <GitBranch size={14} aria-hidden="true" />
+            <GitBranch size={18} aria-hidden="true" />
             <span className="overview-name">{at}</span>
             {env.worktree ? <span className="overview-tag" title={tr("env.worktreeTip")}>{tr("env.worktree")}</span> : null}
           </li>
