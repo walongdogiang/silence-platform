@@ -3768,6 +3768,7 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .confirm-ico { display: inline-flex; color: var(--text-secondary); }
 .confirm-ico.danger { color: var(--error); }
 /* Repo config review card (RepoTrustCard.tsx, T-116): one line, path chip, details folded. */
+.unsaved-backdrop:has(> .repo-trust) { z-index: 9001; } /* above .busy-veil: it waits for this answer */
 .unsaved-dialog.repo-trust { width: min(480px, 100%); max-height: calc(100vh - 48px); overflow: auto; }
 .repo-trust h3 { display: flex; align-items: center; gap: 8px; }
 .repo-trust-ico { color: var(--warning); flex: none; }

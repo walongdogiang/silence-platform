@@ -14,6 +14,8 @@ export function BusyVeil(props: { label: string }) {
     ref.current?.focus();
     const id = window.setTimeout(() => setSaid(true), SAY_AFTER_MS);
     const stop = (e: KeyboardEvent) => {
+      // The question about the repo's config comes in the middle of opening a chat, and stands above the veil.
+      if (document.querySelector(".repo-trust")) return;
       e.preventDefault();
       e.stopPropagation();
     };

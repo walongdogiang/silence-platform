@@ -454,7 +454,7 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
 
 test("Retry and Rewind: no other chat can be opened while the core cuts, so nothing lands in the wrong one", async ({ studio }) => {
   test.setTimeout(150_000);
-  const { win, app } = studio;
+  const { win, app, repo } = studio;
   await say(win, "alpha");
   await newChat(win);
   await say(win, "bravo");
@@ -490,6 +490,44 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(box(win)).toBeFocused();
   await open(win, "Alpha");
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+
+  // A fork takes its moment too: Retry cannot be clicked in between.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "session.fork") await new Promise((r) => setTimeout(r, 1500));
+      return rpc(e, method, params);
+    });
+  });
+  await row(win, "Alpha").hover();
+  await row(win, "Alpha").locator(".history-more").click();
+  await win.getByRole("menuitem", { name: "Fork" }).click();
+  const opening = win.getByRole("dialog", { name: "Opening the chat…" });
+  await expect(opening).toHaveCount(1);
+  await expect(opening).toHaveCount(0);
+  await expect(win.getByRole("main").getByRole("tab", { name: /^Fork · Alpha/ })).toHaveAttribute("aria-selected", "true");
+  // Back in Alpha itself; the fork leaves, so its name is one chat's again.
+  await win.locator(".history-item.child").hover();
+  await win.locator(".history-item.child").getByRole("button", { name: "Archive" }).click();
+  await open(win, "Alpha");
+  // The question about the repo's own config stands above the veil and can be answered.
+  mkdirSync(path.join(repo, ".claude"));
+  writeFileSync(path.join(repo, ".claude", "settings.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo hi" }] }] } }));
+  await row(win, "Alpha").hover();
+  await row(win, "Alpha").locator(".history-more").click();
+  await win.getByRole("menuitem", { name: "Fork" }).click();
+  const trust = win.locator(".repo-trust");
+  await expect(trust).toBeVisible();
+  await win.keyboard.press("Tab");
+  await trust.locator(".btn-solid").click();
+  await expect(trust).toHaveCount(0);
+  await expect(opening).toHaveCount(0);
+  await expect(win.getByRole("main").getByRole("tab", { name: /^Fork · Alpha/ })).toHaveAttribute("aria-selected", "true");
+  await win.locator(".history-item.child").hover();
+  await win.locator(".history-item.child").getByRole("button", { name: "Archive" }).click();
+  await win.locator(".undo-toast").getByRole("button", { name: "Close" }).click();
+  await open(win, "Alpha");
 
   // Nor by Undo of the notice, which lies above everything else.
   await say(win, "charlie");

@@ -414,8 +414,8 @@ export function App() {
   /** The open chat's project folder when it is not on the disk any more: the chat can be read, nothing can be sent. */
   const [goneFolder, setGoneFolder] = useState("");
   const [folderTick, setFolderTick] = useState(0);
-  /** The core cuts the open chat (Rewind, Retry): a moment in which nothing else can be opened. */
-  const [cutting, setCutting] = useState(false);
+  /** The core works on what comes to the screen next (Rewind, Retry, a fork, an outside session): a moment in which nothing else can be opened. */
+  const [veil, setVeil] = useState<"" | "rewind.working" | "app.opening">("");
   const modelsRef = useRef<ModelInfo[]>([]);
   // A stored legacy "Ask" permission mode becomes the Ask work mode (with Auto permissions).
   const [mode, setModeState] = useState<SessionMode>(() => (takeLegacyAskMode() ? "ask" : "agent"));
@@ -1944,7 +1944,11 @@ export function App() {
     const parentSid = parentId === activeThreadId ? sessionId : (parent?.sessionId ?? "");
     const pick = forkPick(parent, usualPick(prefsRef.current.newChatPick));
     const dir = parent?.workspace || workspace;
-    const liveId = await forkLiveSession(dir, parentSid, opts.cut, pick).catch((e: unknown) => noChatIn(dir, e));
+    openSeqRef.current++;
+    setVeil("app.opening");
+    const liveId = await forkLiveSession(dir, parentSid, opts.cut, pick)
+      .catch((e: unknown) => noChatIn(dir, e))
+      .finally(() => setVeil(""));
     if (!liveId) return;
     // Cha đã có tiêu đề chốt (AI / user) thì fork dùng lại, không sinh thêm.
     const parentLocked = parent?.titleSource === "ai" || parent?.titleSource === "user";
@@ -2035,13 +2039,13 @@ export function App() {
     }
     if (left()) return; // opened while the preview was read; nothing is cut yet
     // What follows is for the chat on the screen: no other one can be opened until the core is through.
-    setCutting(true);
+    setVeil("rewind.working");
     let r: RewindResult | null = null;
     try {
       if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
       r = await cutEngineHistory(lines, userLine, files);
     } finally {
-      setCutting(false);
+      setVeil("");
       focusComposer();
     }
     if (!r) return;
@@ -2913,12 +2917,16 @@ export function App() {
         initial.push({ kind: "worked", ms: 0, at });
       }
     }
+    openSeqRef.current++;
+    setVeil("app.opening");
     try {
       const sid = await createLiveSession(workspace, { resume_backend_session: item.backend_session_id });
       setExternalView(null);
       beginThread(workspace, sid, initial, { title: item.title || undefined });
     } catch (e) {
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${e instanceof Error ? e.message : String(e)}`]);
+    } finally {
+      setVeil("");
     }
   }
 
@@ -3728,7 +3736,7 @@ export function App() {
           </div>
         </main>
 
-        {cutting ? <BusyVeil label={t("rewind.working")} /> : null}
+        {veil ? <BusyVeil label={t(veil)} /> : null}
         {confirmReq ? (
           <ConfirmDialog
             title={confirmReq.title}
