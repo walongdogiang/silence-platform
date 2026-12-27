@@ -3671,7 +3671,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));

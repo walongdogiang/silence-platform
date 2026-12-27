@@ -455,9 +455,9 @@ Mã `SECRET_ARG` (T-379.2, user chốt 2026-12-28; `risk/secretArgs.ts`). Lời 
 - **Tính là khoá:** chữ có hình dạng của khoá đã biết (bộ dò trước khi push, `jobs/leaks.ts`), ở bất kỳ ô nào, kể cả trong JSON nằm trong chữ; mọi giá trị ở ô tên `password`, `api_key`, `client_secret`…; giá trị trông ngẫu nhiên ở ô tên `token`, `secret`, `authorization`, `cookie`; cặp `{ name: "API_KEY", value }` và ô mật khẩu mà MCP trình duyệt điền.
 - **Không tính:** tên biến (`OPENAI_API_KEY`), `${X}`, `op://…`, chỗ trống, mật khẩu thử thường gặp (`test1234`), mã trang (`page_token`, `nextPageToken`).
 - **Quá dài** (hơn 128.000 ký tự, 5.000 ô hay 40 lớp) → hỏi, thẻ nói chưa soát hết. Ảnh hay file dạng base64 (một dải liền hơn 16.000 ký tự) thì bỏ qua.
-- **Thẻ:** lý do này đứng đầu; `risk.secret_args` nói ô nào và loại gì, không bao giờ có giá trị. Nhật ký chat ghi tên công cụ thay cho địa chỉ có khoá, audit bỏ `path`.
+- **Thẻ:** lý do này đứng đầu; `risk.secret_args` nói ô nào và loại gì, không có giá trị. Khung nội dung của thẻ vẫn hiện nguyên yêu cầu như mọi thẻ, để user biết mình duyệt gì. Chỉ duyệt được ở máy, không duyệt từ điện thoại. Nhật ký chat ghi tên công cụ thay cho địa chỉ có khoá, audit bỏ `path`.
 - **AI thêm qua ACP** đã gửi mà không hỏi, hay gửi khác cái đã duyệt → dừng lượt và nhắc user đổi khoá đó (`permissions/unasked.ts`): lõi chỉ biết sau khi nó đi.
-- **Đây là lưới, không phải tường.** Lọt: khoá đã mã hoá, cắt nhỏ, JSON từng dòng (JSON Lines), mật khẩu không có tên ô nói rõ; lời gọi MCP của AI thêm qua ACP không nêu máy chủ mà trông như đọc, tìm hay sửa file; tìm web của Codex và agy (chạy không hỏi).
+- **Đây là lưới, không phải tường.** Lọt: khoá đã mã hoá, cắt nhỏ, JSON từng dòng (JSON Lines), mật khẩu không có tên ô nói rõ; lời gọi MCP của AI thêm qua ACP không nêu máy chủ mà trông như đọc, tìm hay sửa file, và tìm web của nó mà không nói là tìm web; tìm web của Codex và agy (chạy không hỏi).
 
 ## Không người trông
 

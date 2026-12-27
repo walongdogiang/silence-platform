@@ -56,7 +56,7 @@ const TAG = new RegExp(String.raw`<[\w:.-]{0,40}?${NAME}>\s{0,20}([^<\s]{8,2000}
 /** `DB_PASSWORD=…`, `password: …  # prod`. */
 const PLAIN = new RegExp(String.raw`${NAME}["']?(?:[ \t]{0,20}[:=][ \t]{0,20}|\s{1,40}value[ \t]{0,3}:[ \t]{0,3})([^\s"'\x60;,(){}\[\]<>]{8,2000})(?=[\s;]|$)`, "gi");
 /** What follows the telling word makes it a name for something else: `tokenHash`, `secretName`, `password_url`. */
-const OTHER = /^(?:key|user|host|sub|base|hash|digest|sha\d*|ids?|name|type|url|uri|path|file|count|limit|length|size|version|field|param|header|prefix|suffix|label|hint|text|title|kind|regex|pattern)*(?<!key|user|host|sub|base)$/i;
+const OTHER = /^(?:key|user|host|sub|base|hash|digest|sha\d*|uuid|guid|ids?|name|type|url|uri|path|file|count|limit|length|size|version|field|param|header|prefix|suffix|label|hint|text|title|kind|regex|pattern)*(?<!key|user|host|sub|base)$/i;
 /** By its last word: `API_KEY_ANDROID` does not end in `id`. */
 export const isOther = (rest: string): boolean => {
   const word = rest.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean).at(-1);

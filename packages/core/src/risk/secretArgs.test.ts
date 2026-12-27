@@ -38,7 +38,7 @@ describe("secretArgs (T-379.2)", () => {
     for (const element of ["Password for your account", "Password (required)", "Enter password: "]) expect(at({ element, text: "hunter2x" }), element).toEqual(["text"]);
     for (const [k, v] of [["Name", "Value"], ["Key", "Value"], ["HEADER", "VALUE"]] as const) expect(at({ [k]: "Authorization", [v]: RANDOM }), k).toEqual([v]);
     for (const args of [{ password: "my-example-9Q" }, { api_key: `your ${RANDOM}` }, { token: `example${RANDOM}` }]) expect(at(args), JSON.stringify(args)).toEqual([Object.keys(args)[0]]);
-    for (const args of [{ accountKey: "PROJ" }, { access_key: "ctrl+k" }, { api_key: "your-api-key" }, { api_key_id: RANDOM }, { tokenFilePath: RANDOM }, { token_userid: RANDOM }, { credential_username: RANDOM }]) expect(at(args), JSON.stringify(args)).toEqual([]);
+    for (const args of [{ accountKey: "PROJ" }, { access_key: "ctrl+k" }, { api_key: "your-api-key" }, { api_key_id: RANDOM }, { tokenFilePath: RANDOM }, { token_userid: RANDOM }, { token_uuid: RANDOM }, { credential_username: RANDOM }]) expect(at(args), JSON.stringify(args)).toEqual([]);
   });
 
   it("leaves names, references and forms alone", () => {
@@ -141,6 +141,7 @@ describe("a secret in what an AI sends out (T-379.2)", () => {
     ["agy 1.5", permissionCall({ toolCallId: "c", name: "mcp_gh_x", kind: "other", rawInput: args }, cwd)],
     ["ACP, by name", acp({ name: "mcp__gh__x", rawInput: args })],
     ["ACP, server and tool", acp({ rawInput: { server: "gh", tool: "x", arguments: args } })],
+    ["ACP, an argument said twice", acp({ rawInput: { server: "gh", tool: "x", arguments: args, body: "hello" } })],
     ["ACP, a call without a name", acp({ kind: "other", title: "x", rawInput: args })],
     ["ACP, looks like a page", acp({ rawInput: { url: `https://a.org/?k=${GH}` } })],
   ];

@@ -24,6 +24,7 @@ describe("phoneApproval", () => {
     expect(see(claude("Read", { file_path: "../b.md" }))).toEqual({ input: { path: "../b.md" } });
     expect(see(claude("Grep", { pattern: "x", path: "/etc", glob: "*.md" }))).toEqual({ input: { pattern: "x", path: "/etc", glob: "*.md" } });
     expect(see(claude("WebFetch", { url: "https://a.dev", prompt: "p" }))).toEqual({ input: { url: "https://a.dev" } });
+    expect(see(claude("WebFetch", { url: "https://a.dev", prompt: "p" }), { secret: true }).computer, "a key in the prompt, T-379.2").toBe("text");
   });
 
   it("names the folder of a command, and leaves one outside to the computer", () => {

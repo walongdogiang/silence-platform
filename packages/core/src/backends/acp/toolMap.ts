@@ -92,7 +92,10 @@ function mcpOf(t: AcpToolCall): { server: string; tool: string; args: Args } | u
   }
   if (!str(input.server) || !str(input.tool)) return undefined;
   const { server, tool, arguments: args, ...rest } = input;
-  return { server: str(server), tool: str(tool), args: { ...(isObject(args) ? args : isEmpty(args) ? {} : { arguments: args }), ...Object.fromEntries(Object.entries(rest).filter(([, v]) => !isEmpty(v))) } };
+  const more = Object.fromEntries(Object.entries(rest).filter(([, v]) => !isEmpty(v)));
+  // One name twice: which one the server gets is not known, so both stay, and the card shows both (T-379.2).
+  const flat = isObject(args) && !Object.keys(more).some((k) => Object.hasOwn(args, k));
+  return { server: str(server), tool: str(tool), args: { ...(flat ? args : isEmpty(args) ? {} : { arguments: args }), ...more } };
 }
 
 const mcpName = (server: string, tool: string) => `mcp__${clean(server, /[^\w-]/g)}__${clean(tool, /[^\w-]/g, 128)}`;
