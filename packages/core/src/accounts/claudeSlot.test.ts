@@ -18,6 +18,21 @@ import type { LoginSpawn } from "./login.js";
 import { ClaudeSlot } from "./slots.js";
 import { AccountStore, Vault } from "./vault.js";
 
+/** Holds up the next sweep at its first step. */
+let slowSweep: Promise<void> | undefined;
+vi.mock("./login.js", async (load) => {
+  const real = await load<typeof import("./login.js")>();
+  return {
+    ...real,
+    sweepTempLogins: async (dir: string) => {
+      const wait = slowSweep;
+      slowSweep = undefined;
+      await wait;
+      return real.sweepTempLogins(dir);
+    },
+  };
+});
+
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const SECRET = "made-up-claude-token";
 
@@ -182,6 +197,17 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     await t.core.accounts.sweep();
     expect(t.folders().sort()).toEqual([used, other].sort());
     expect(existsSync(t.homes.dir(left))).toBe(false);
+  });
+
+  it("a sweep asked for while the startup one still runs ends after it: a folder made next is no leftover", async () => {
+    slowSweep = new Promise((r) => setTimeout(r, 300));
+    const t = setup();
+    const sweeps = vi.spyOn(t.slot, "sweepFolders");
+    await t.core.accounts.sweep();
+    const folder = await t.homes.create();
+    await vi.waitFor(() => expect(sweeps).toHaveBeenCalledTimes(2), 5000);
+    await Promise.all(sweeps.mock.results.map((r) => r.value as Promise<void>));
+    expect(t.folders()).toEqual([folder]);
   });
 
   it("does not start Claude in a folder that is gone, and moves a history of its own to the shared one", async () => {
