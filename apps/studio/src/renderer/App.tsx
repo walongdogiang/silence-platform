@@ -2027,8 +2027,6 @@ export function App() {
     if (target?.kind !== "user") return;
     if (retry && cannotSend(target.images?.length ?? 0)) return; // it would be cut and not sent again
     const left = () => sessionIdRef.current !== sessionId;
-    // A new chat still on its way does not take the front now.
-    openSeqRef.current++;
     let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
@@ -2039,6 +2037,8 @@ export function App() {
     }
     if (left()) return; // opened while the preview was read; nothing is cut yet
     // What follows is for the chat on the screen: no other one can be opened until the core is through.
+    // A new chat still on its way does not take the front any more.
+    openSeqRef.current++;
     setVeil("rewind.working");
     let r: RewindResult | null = null;
     try {
@@ -3736,7 +3736,7 @@ export function App() {
           </div>
         </main>
 
-        {veil ? <BusyVeil label={t(veil)} /> : null}
+        {veil ? <BusyVeil label={t(veil)} onGiveUp={() => setVeil("")} /> : null}
         {confirmReq ? (
           <ConfirmDialog
             title={confirmReq.title}

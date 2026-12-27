@@ -453,7 +453,7 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
 });
 
 test("Retry and Rewind: no other chat can be opened while the core cuts, so nothing lands in the wrong one", async ({ studio }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(200_000);
   const { win, app, repo } = studio;
   await say(win, "alpha");
   await newChat(win);
@@ -559,6 +559,13 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
     });
   });
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  // It does when the Rewind is not confirmed.
+  await newChatButton(win).click();
+  await win.getByRole("main").getByText("charlie", { exact: true }).click({ button: "right" });
+  await win.getByRole("menuitem", { name: /^Rewind to here/ }).click();
+  await win.getByRole("button", { name: "Cancel", exact: true }).click();
+  await blank(win);
+  await open(win, "Alpha");
   await newChatButton(win).click();
   await win.getByRole("main").getByText("charlie", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
@@ -566,6 +573,25 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(veil).toHaveCount(0);
   await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+
+  // An AI that never answers does not lock the window for good.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    // Held by a timer: Electron answers for a promise that nothing holds any more.
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "session.rewind") await new Promise((r) => setTimeout(r, 90_000));
+      return rpc(e, method, params);
+    });
+  });
+  await win.waitForTimeout(1000); // the message sent again is a turn of its own
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await win.getByRole("main").getByText("charlie", { exact: true }).hover();
+  await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
+  await expect(veil.getByRole("button", { name: "Stop waiting" })).toBeFocused();
+  await win.keyboard.press("Enter");
+  await expect(veil).toHaveCount(0);
+  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
 });
 
 test("by status, and the search looks past the filter in every project", async ({ studio }) => {
