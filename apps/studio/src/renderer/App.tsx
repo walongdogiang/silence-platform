@@ -3736,7 +3736,7 @@ export function App() {
           </div>
         </main>
 
-        {veil ? <BusyVeil label={t(veil)} onGiveUp={() => setVeil("")} /> : null}
+        {veil ? <BusyVeil label={t(veil)} onReload={() => void window.silence?.appCommand?.("reload")} /> : null}
         {confirmReq ? (
           <ConfirmDialog
             title={confirmReq.title}

@@ -1137,7 +1137,7 @@ const en = {
   "history.stopDeleteFailedGone": "“{title}” is deleted, but something in it could not be stopped and may still be running on this computer.",
   "history.deleteArchiveInstead": "Archive instead",
   "app.opening": "Opening the chat…",
-  "veil.giveUp": "Stop waiting",
+  "veil.reload": "Reload the window",
   "app.notSent": "This message was not sent: the chat was stopped first.",
   "history.stopArchiveTitle": "Stop and archive?",
   "history.stopArchiveBody": "“{title}” is still running. This stops the AI and its background commands, then archives the chat. Files already changed stay as they are.",

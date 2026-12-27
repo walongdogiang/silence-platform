@@ -588,9 +588,14 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await win.getByRole("main").getByText("charlie", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
-  await expect(veil.getByRole("button", { name: "Stop waiting" })).toBeFocused();
+  await expect(veil.getByRole("button", { name: "Reload the window" })).toBeFocused();
+  // Really loaded again: nothing that waited goes on later.
+  await win.evaluate(() => void ((window as unknown as { __old: boolean }).__old = true));
   await win.keyboard.press("Enter");
+  await expect.poll(() => win.evaluate(() => (window as unknown as { __old?: boolean }).__old ?? false).catch(() => true)).toBe(false);
+  await expect(row(win, "Alpha")).toHaveCount(1);
   await expect(veil).toHaveCount(0);
+  await open(win, "Alpha");
   await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
 });
 

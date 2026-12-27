@@ -3,21 +3,27 @@ import { useT } from "../i18n";
 
 /** Said only when it takes longer than this. */
 const SAY_AFTER_MS = 400;
-/** An AI's CLI can start and never answer: from here on the user can go on without it. */
+/** An AI's CLI can start and never answer: from here on the user can load the window again. Turns go on in the core. */
 const WAY_OUT_AFTER_MS = 12_000;
 
 /**
  * Over the whole window while something must end in the chat on the screen (T-372.3): it takes every click and key, and has the
  * focus, so neither a chat nor a card behind it gets them.
  */
-export function BusyVeil(props: { label: string; onGiveUp: () => void }) {
+export function BusyVeil(props: { label: string; onReload: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const t = useT();
   const [said, setSaid] = useState(false);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     ref.current?.focus();
-    const ids = [window.setTimeout(() => setSaid(true), SAY_AFTER_MS), window.setTimeout(() => setSlow(true), WAY_OUT_AFTER_MS)];
+    const say = window.setTimeout(() => setSaid(true), SAY_AFTER_MS);
+    let out = 0;
+    // Not while the question above the veil is read: that wait is the user's own, and it has the focus.
+    const arm = () => {
+      out = window.setTimeout(() => (document.querySelector(".repo-trust") ? arm() : setSlow(true)), WAY_OUT_AFTER_MS);
+    };
+    arm();
     const stop = (e: KeyboardEvent) => {
       // The question about the repo's config comes in the middle of opening a chat, and stands above the veil.
       if (document.querySelector(".repo-trust")) return;
@@ -28,7 +34,8 @@ export function BusyVeil(props: { label: string; onGiveUp: () => void }) {
     };
     window.addEventListener("keydown", stop, true);
     return () => {
-      ids.forEach((id) => window.clearTimeout(id));
+      window.clearTimeout(say);
+      window.clearTimeout(out);
       window.removeEventListener("keydown", stop, true);
     };
   }, []);
@@ -38,8 +45,8 @@ export function BusyVeil(props: { label: string; onGiveUp: () => void }) {
         <span>
           {props.label}
           {slow ? (
-            <button type="button" className="btn-light" autoFocus onClick={props.onGiveUp}>
-              {t("veil.giveUp")}
+            <button type="button" className="btn-light" autoFocus onClick={props.onReload}>
+              {t("veil.reload")}
             </button>
           ) : null}
         </span>
