@@ -1,5 +1,5 @@
 // Added Claude accounts (T-227.3): folders with real junctions to a made-up main folder; no Claude runs and no login is read.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import os from "node:os";
@@ -177,6 +177,20 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     await expect(t.slot.home()).rejects.toThrow("not empty");
     rmSync(dir, { recursive: true, force: true });
     await expect(t.slot.home()).rejects.toMatchObject({ hint: expect.stringContaining("Settings → Accounts") });
+  });
+
+  it("starts although an optional folder cannot be shared, and leaves the name of the user's styles free", async () => {
+    const t = setup();
+    await t.core.accounts.sweep();
+    const folder = await t.homes.create();
+    const gone = tmp("clacc-gone-");
+    symlinkSync(gone, path.join(t.main, "agents"), "junction");
+    rmSync(gone, { recursive: true });
+    mkdirSync(path.join(t.homes.dir(folder), "plugins", "own"), { recursive: true });
+    const dir = await t.homes.prepare(folder);
+    expect(existsSync(path.join(dir, "projects", "p", "chat.jsonl"))).toBe(true);
+    expect(existsSync(path.join(dir, "plugins", "own"))).toBe(true);
+    expect(existsSync(path.join(t.main, "output-styles"))).toBe(false);
   });
 
   it("judges a path behind a link by where it is, and only while the link leads there", async () => {

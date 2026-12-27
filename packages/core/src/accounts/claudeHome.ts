@@ -3,7 +3,7 @@
 // (`~/.claude`), so a chat goes on under any account. Removing such a folder must never reach what the links lead to.
 // Not in the core's data: Claude writes its memory through this path, and the core's data is closed to every AI (`POLICY_TAMPER`).
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { LoginNeeded } from "../backends/types.js";
@@ -63,13 +63,20 @@ export class ClaudeHomes {
     const settings = await wholeJson(path.join(this.main, "settings.json"));
     if (settings === null) await rm(path.join(dir, "settings.json"), { force: true });
     else await keep(path.join(dir, "settings.json"), settings);
-    for (const name of LINKS) await this.link(dir, name);
+    // Without the shared history chats would be lost; anything else that cannot be shared must not keep Claude from starting.
+    for (const name of LINKS)
+      await this.link(dir, name).catch((e: unknown) => {
+        if (name === "projects") throw e;
+        console.warn(`[core] Claude account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`);
+      });
     return dir;
   }
 
   private async link(dir: string, name: string): Promise<void> {
     const from = path.join(dir, name);
     const to = path.join(this.main, name);
+    // `sessions/personal.ts` links the user's own styles there only while the name is free.
+    if (name === "output-styles" && (await stat(to).catch(() => null)) === null) return;
     await mkdir(to, { recursive: true });
     const now = await lstat(from).catch(missing);
     if (now?.isSymbolicLink()) {
