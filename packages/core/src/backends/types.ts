@@ -28,6 +28,8 @@ export interface Capabilities {
   planFiles?: true;
   /** Searches the web without asking the core (Codex, T-334): the core puts each search in the audit itself. */
   searchUnasked?: true;
+  /** Takes the shared MCP servers (`StartOptions.mcp`, T-379.3). */
+  sharedMcp?: true;
   /** `Backend.history` says why the last answer stopped, and reading it runs nothing of the repo (T-359). */
   historyTellsEnd?: true;
 }
@@ -65,6 +67,31 @@ export interface StartOptions {
    * `SessionHandle.outdated`. Missing = no.
    */
   webSearch?: () => boolean;
+  /** The user's shared MCP servers (T-379.3). Missing: nobody is there to be asked, or the AI does not take them. */
+  mcp?: SharedMcp;
+}
+
+/** A shared MCP server as an AI is given it. Where it is and its keys stay in the core. */
+export interface SharedMcpServer {
+  id: string;
+  name: string;
+  /** Another one means other tools. */
+  hash: string;
+  tools: Array<{ name: string; title?: string; description?: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }>;
+}
+
+/** An MCP tool result, as the AI gets it. */
+export interface SharedMcpResult {
+  content: Array<Record<string, unknown>>;
+  isError?: true;
+  structuredContent?: unknown;
+}
+
+export interface SharedMcp {
+  /** Those of now: the user may add or turn off one while the chat is open. */
+  servers(): SharedMcpServer[];
+  /** Runs the call if `decide` allowed just this one (`ToolCall.mcp.shared`) and it did not run yet. Never throws: a refusal is a result too. */
+  call(id: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<SharedMcpResult>;
 }
 
 /** One parameter of a core tool (kept simple so every adapter can map it: zod, JSON Schema…). */
@@ -117,7 +144,8 @@ export interface ToolCall {
   args: Record<string, unknown>;
   /** The backend's original call, for audit and `modify`. */
   raw: { tool: string; input: Record<string, unknown> };
-  mcp?: { server: string; tool: string; readOnly: boolean };
+  /** `shared`: id of the shared server (T-379.3), set by the adapter only when it knows for sure that the call goes there; names do not tell. */
+  mcp?: { server: string; tool: string; readOnly: boolean; shared?: string };
   /**
    * `mcp__server__tool` names that ask / deny `mcp__…` rules match instead of `raw.tool`, for a CLI that calls an MCP tool under
    * a name of its own (agy, T-377). Several when the name does not say where the server ends. Allow rules never read it.
@@ -323,6 +351,8 @@ export interface SessionHandle {
   refusesImages?(): Promise<string | undefined>;
   /** What it was opened with no longer fits the chat, and only a new process of the same session changes that (Codex's web search, T-334). */
   outdated?(): boolean;
+  /** Takes over what changed in `StartOptions.mcp.servers()`, before the next message. Missing: `outdated` tells, or never. */
+  syncMcp?(): Promise<void>;
   /**
    * Set once the CLI process ended by itself (not by `close`), mid-turn or idle: this handle takes no more
    * turns (T-268). `resume` = where its replacement goes on from; missing = nothing to resume, start anew.

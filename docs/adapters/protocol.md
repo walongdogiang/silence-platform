@@ -102,7 +102,7 @@ interface SessionHandle {
 }
 ```
 
-`StartOptions`: `sessionId` (của lõi), `cwd`, `model?`, `effort?`, `mode` (`agent`/`plan`/`ask`), `systemAppend?`, `plugins?` (không dùng cho hồ sơ/skill cá nhân: Claude CLI tự nạp, T-091), `resume?` = `{ backendSessionId, fork, atMessageId? }`, `limits?` = `{ maxTurns?, maxUsd? }`.
+`StartOptions`: `sessionId` (của lõi), `cwd`, `model?`, `effort?`, `mode` (`agent`/`plan`/`ask`), `systemAppend?`, `plugins?` (không dùng cho hồ sơ/skill cá nhân: Claude CLI tự nạp, T-091), `resume?` = `{ backendSessionId, fork, atMessageId? }`, `limits?` = `{ maxTurns?, maxUsd? }`, `mcp?` = máy chủ MCP dùng chung (`servers()`, `call()`; chỉ cho AI có `capabilities.sharedMcp`, T-379.3, [shared-mcp.md](shared-mcp.md) → Trong chat).
 
 `Capabilities`: `interrupt`, `resume`, `fork`, `setMode`, `setModel`, `partialText`, `cost` (`exact`/`estimate`/`none`), `quotaEvents`, `decide` (`callback`/`mcpOnly`), `images`, `externalSessions` (liệt kê được session tạo ngoài 5ilence), `planTool` (có công cụ nộp plan; không có thì lõi lấy câu trả lời cuối của lượt Plan làm plan). Tuỳ chọn, **thiếu = không có**: `planFiles` (viết plan ra file riêng ở `<claudeDir>/plans/`, không hỏi), `searchUnasked` (tìm web không hỏi, lõi tự ghi audit), `historyTellsEnd` (lịch sử nói vì sao câu trả lời cuối dừng, và đọc nó không chạy gì của repo).
 

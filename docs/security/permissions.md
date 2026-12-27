@@ -448,6 +448,16 @@ Repo clone về có thể mang theo thứ chạy lệnh ngay khi mở chat (hook
   - **Còn hở:** trong một lượt, AI tự ghi `.agents/hooks.json` rồi gọi AI con của agy thì chưa đo xem AI con có nạp hook đó không. Ở Auto thì không hơn quyền sẵn có (AI vốn tự chạy được script trong workspace); ở Accept edits thì hơn.
 - Mỗi lệnh gọi MCP (của repo hay của user) vẫn qua Risk Engine (`MCP_CALL`) và taint chat; ngoại lệ Codex còn lại (máy chủ không ghi đè được) ở mục **CLI gửi yêu cầu duyệt về lõi**.
 
+### Máy chủ MCP dùng chung (T-379.3, user duyệt 2026-12-28)
+
+Máy chủ user khai một lần trong 5ilence ([shared-mcp.md](../adapters/shared-mcp.md)). Lời gọi qua `decide` như mọi MCP (`MCP_CALL`, `SECRET_ARG`, taint), thêm các luật sau. Lõi nhận ra nó bằng `ToolCall.mcp.shared` (mã máy chủ do adapter gắn), không bằng tên.
+
+- **Cho phép một lần = chạy một lần:** lõi chỉ chạy đúng máy chủ, công cụ và tham số đã xét, kể cả ở Bypass.
+- **Luật allow trong file không mở được nó**, dù ghi `mcp__<tên>`: luật đi theo tên, mà tên đó có thể từng là máy chủ khác. Luật deny và ask vẫn có hiệu lực.
+- **"Always allow"** trên thẻ của nó không ghi ra file luật, mà vào mục của máy chủ trong kho niêm: đúng công cụ đó, đúng dự án đó (worktree tính là checkout chính), cho mọi AI được đưa máy chủ. Mất khi máy chủ mất duyệt: đổi lệnh, địa chỉ, tên, biến không phải khoá, hay danh sách công cụ. Nhờ vậy nó không mở máy chủ cùng tên của repo hay của `claude` trong terminal. "Always deny" vẫn ghi file.
+- **Từ chối không hỏi:** chat không người trông, AI phụ do lõi mở, máy chủ vừa bị tắt hay sửa (kể cả trong lúc thẻ chờ).
+- **Claude, trùng tên:** máy chủ của user hay của repo có tên trùng máy chủ dùng chung của chat (không phân biệt hoa thường, `-` và `_`) thì bị từ chối kèm lý do, vì thẻ không cho thấy hai cái khác nhau.
+
 ## Khoá trong tham số
 
 Mã `SECRET_ARG` (T-379.2, user chốt 2026-12-28; `risk/secretArgs.ts`). Lời gọi MCP của mọi AI, tải trang, tìm web và công cụ lạ (`UNKNOWN_TOOL`: MCP ngoài của agy đi đường này) có thứ giống khoá trong tham số → hỏi ở mọi chế độ, kể cả Bypass và khi có luật allow. Không người trông, việc vắng mặt → từ chối.
@@ -456,7 +466,7 @@ Mã `SECRET_ARG` (T-379.2, user chốt 2026-12-28; `risk/secretArgs.ts`). Lời 
 - **Không tính:** tên biến (`OPENAI_API_KEY`), `${X}`, `op://…`, chỗ trống, mật khẩu thử thường gặp (`test1234`), mã trang (`page_token`, `nextPageToken`).
 - **Quá dài** (hơn 128.000 ký tự, 5.000 ô hay 40 lớp) → hỏi, thẻ nói chưa soát hết. Ảnh hay file dạng base64 (một dải liền hơn 16.000 ký tự) thì bỏ qua.
 - **Thẻ:** lý do này đứng đầu; `risk.secret_args` nói ô nào và loại gì, không có giá trị. Khung nội dung của thẻ vẫn hiện nguyên yêu cầu như mọi thẻ, để user biết mình duyệt gì. Chỉ duyệt được ở máy, không duyệt từ điện thoại. Nhật ký chat ghi tên công cụ thay cho địa chỉ có khoá, audit bỏ `path`.
-- **AI thêm qua ACP** đã gửi mà không hỏi, hay gửi khác cái đã duyệt → dừng lượt và nhắc user đổi khoá đó (`permissions/unasked.ts`): lõi chỉ biết sau khi nó đi.
+- **AI thêm qua ACP** đã gửi mà không hỏi, hay gửi khác cái đã duyệt → dừng lượt và nhắc user đổi khoá đó (`permissions/unasked.ts`): lõi chỉ biết sau khi nó đi. Yêu cầu lõi không đọc được mà có khoá cũng tính, dù nó tự nhận là đọc hay sửa file; audit không ghi nội dung của nó (T-379.3).
 - **Đây là lưới, không phải tường.** Lọt: khoá đã mã hoá, cắt nhỏ, JSON từng dòng (JSON Lines), mật khẩu không có tên ô nói rõ; lời gọi MCP của AI thêm qua ACP không nêu máy chủ mà trông như đọc, tìm hay sửa file, và tìm web của nó mà không nói là tìm web; tìm web của Codex và agy (chạy không hỏi).
 
 ## Không người trông

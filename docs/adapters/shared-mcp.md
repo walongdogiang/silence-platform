@@ -1,5 +1,5 @@
 ---
-description: Máy chủ MCP dùng chung (T-379) — kho niêm cả danh sách, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, giới hạn.
+description: Máy chủ MCP dùng chung (T-379) — kho niêm cả danh sách, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho Claude và Codex bằng vé dùng một lần, giới hạn.
 type: spec
 code:
   - packages/core/src/mcp/servers.ts
@@ -8,10 +8,14 @@ code:
   - packages/core/src/mcp/validate.ts
   - packages/core/src/mcp/mask.ts
   - packages/core/src/mcp/tools.ts
+  - packages/core/src/mcp/chat.ts
+  - packages/core/src/backends/shared/pipe.ts
+  - packages/core/src/backends/claude/sharedMcp.ts
+  - packages/core/src/backends/codex/sharedMcp.ts
 ---
 # Máy chủ MCP dùng chung
 
-TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có** (T-379.1): kho, client, RPC. **Chưa có:** đưa cho AI (T-379.3, T-379.4, T-379.6), màn Settings (T-379.5).
+TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude và Codex gọi được (T-379.3). **Chưa có:** agy (T-379.4), AI thêm qua ACP (T-379.6), màn Settings (T-379.5): tới lúc đó chưa ai khai được máy chủ từ app.
 
 ## Kho
 
@@ -48,6 +52,29 @@ TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ
 - **Che khoá** (`mask.ts`): kết quả, lỗi, mô tả công cụ, cuối stderr; khoá từ 8 ký tự, dạng thường, URL, JSON, base64, hex. Là lưới, không phải tường.
 - `McpError.message` là chữ của lõi, ghi log được; `detail` là chữ của máy chủ (đã che), chỉ cho user hoặc AI, không vào log hay audit.
 
+## Trong chat (T-379.3)
+
+AI tới máy chủ bằng đường riêng của nó, và đường đó tự nó không chạy được gì: lõi chỉ chạy lời gọi có **vé** (`mcp/chat.ts::ChatMcp`).
+
+1. AI hỏi như mọi công cụ. Adapter gắn `ToolCall.mcp.shared` = mã máy chủ, chỉ khi biết chắc lời gọi tới máy chủ đó; tên không đủ để biết.
+2. `SessionManager.decide` cho phép → để lại vé `{máy chủ, số bản, công cụ, tham số}`. Số bản đọc trước khi hiện thẻ: user sửa máy chủ trong lúc thẻ chờ thì cái "cho phép" đó không tính.
+3. Lời gọi tới bằng đường của AI: khớp vé thì taint chat, ghi audit `mcp_call` (mã máy chủ, công cụ, số bản, không tham số), rồi chạy **tham số trong vé**. Không khớp → trả lỗi cho AI, máy chủ không nhận gì.
+
+- **Vé:** dùng một lần, hạn 10 phút, so tham số bằng `canonical`. Không gắn mã lời gọi: Codex không nói mã lúc hỏi. Từ chối một lời gọi thì huỷ mọi vé giống hệt.
+- **Mất vé:** lời gọi kết thúc, Dừng, rewind, đóng hay mở lại AI. Dừng và đóng còn huỷ lời gọi đang chạy; máy chủ có thể đã làm xong, và câu trả cho AI nói vậy. "Cho phép" tới sau khi Dừng không để vé.
+- **Quyền:** [permissions.md](../security/permissions.md) → Máy chủ MCP dùng chung.
+- **Ai không có:** chat không người trông, AI phụ do lõi mở, việc vắng mặt, agy và AI thêm qua ACP (chưa làm). Ask và Plan vẫn thấy công cụ, `decide` từ chối.
+- **Kho không mở được, pipe không mở được** → chat mở như thường, không có máy chủ dùng chung.
+- Adapter chỉ nhận hai hàm (`SharedMcp`: `servers`, `call`), không nhận đối tượng giữ kho: `StartOptions` có thể bị ghi ra nhật ký.
+- Resource trong câu trả lời: AI nhận chữ của nó, hoặc một dòng nói lõi không mở được.
+
+| | Claude (`claude/sharedMcp.ts`) | Codex (`codex/sharedMcp.ts`) |
+| --- | --- | --- |
+| Đường đi | Máy chủ trong tiến trình lõi (`type: "sdk"`), tự viết để giữ nguyên JSON Schema | Cầu `bridge/agy-mcp-bridge.mjs`, một tiến trình mỗi máy chủ, nối về lõi qua named pipe; mỗi máy chủ một token |
+| Tên với AI | Tên thật | `<tên>-5i<8 chữ hex>`, riêng từng chat: Codex trộn khai báo trùng tên với `config.toml` của user. Thẻ, luật, nhật ký, lịch sử ghi tên thật |
+| Trùng tên với máy chủ của user hay repo | Claude nạp cả hai; lời gọi tới cái không phải của lõi bị từ chối kèm lý do | Không đụng nhau |
+| Danh sách đổi khi chat đang mở | Trước tin kế: `setMcpServers`; cùng tên mà đổi công cụ thì `tools/list_changed`. Không mở lại, việc chạy nền còn nguyên | Mở lại hội thoại trước tin kế (`outdated`), nhưng chờ khi còn lệnh chạy nền |
+
 ## RPC
 
 `mcp.list`, `mcp.save`, `mcp.check`, `mcp.approve`, `mcp.set_enabled`, `mcp.remove`, `mcp.reset`; kiểu ở `packages/protocol` → Shared MCP servers. Chỉ client cục bộ, điện thoại bị từ chối ở cả danh sách cho phép lẫn từng lệnh. Studio chưa gọi được: thêm vào `PASS` của `coreRoute.ts` khi làm màn Settings (T-379.5). Audit (`mcp_add`, `mcp_change`, `mcp_approve`, `mcp_changed`…) chỉ có mã máy chủ, loại, số bản; không có tên, vì user có thể dán nhầm khoá vào đó.
@@ -58,3 +85,12 @@ TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ
 - Chép lại bản niêm **cũ** lúc 5ilence đang tắt thì vẫn mở được (máy chủ đã xoá sống lại).
 - Ghim phiên bản không ghim các gói mà gói đó kéo theo.
 - Lõi chết đột ngột: máy chủ chạy bằng lệnh chỉ tự thoát khi thấy stdin đóng.
+- Lệnh shell của AI đọc được token của cầu (cùng user Windows): nó chỉ cướp được đúng lời gọi user vừa cho phép, chat vẫn bị taint và có audit.
+- Hai lời gọi giống hệt cùng lúc, một bị từ chối: cái kia có thể bị từ chối theo.
+- Codex: mỗi máy chủ là một tiến trình cầu (~46 MB, đo bằng Node) cho mỗi chat, và thêm một cho mỗi AI con.
+- Codex: máy chủ riêng của user trùng tên vẫn chạy, và thẻ của nó trông giống thẻ của máy chủ dùng chung.
+- Thẻ MCP không cho phép được từ điện thoại, chỉ từ chối.
+
+## Kiểm thật
+
+`SILENCE_LIVE_MCP=1 pnpm exec vitest run sharedMcp.live` (trong `packages/core`, ~1 phút, không tốn hạn mức): Claude Code và Codex thật, API giả trên máy này. Chạy sau mỗi lần nâng phiên bản. Đo 2026-12-28 với Agent SDK 0.3.358, Codex 0.178.0.

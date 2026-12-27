@@ -40,6 +40,15 @@ export class McpStore {
     }
   }
 
+  get loaded(): boolean {
+    return this.servers !== undefined;
+  }
+
+  /** What is in memory, or nothing before the first read worked. Not to be changed by the caller. */
+  now(): readonly McpServer[] {
+    return this.servers ?? [];
+  }
+
   async list(): Promise<McpServer[]> {
     // In the queue: a slow first read must not put an old list over a new one.
     return this.serial(async () => structuredClone(await this.load()));

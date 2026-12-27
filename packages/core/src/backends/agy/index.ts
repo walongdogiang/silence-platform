@@ -12,11 +12,11 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendHooks, BackendModel, Capabilities, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota } from "../types.js";
 import { onPath } from "../shared/onPath.js";
+import { BRIDGE } from "../shared/pipe.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { CoreToolPipe, DEFAULT_WAIT_MS, WAIT_TOOL } from "../shared/acp/coreToolPipe.js";
 import { callOutput, commandNames, configOption, errorCode, initializeParams, modelsOf, selectOption, takesImages, type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall } from "../shared/acp/protocol.js";
@@ -61,8 +61,8 @@ export interface AgyBackendOptions {
   coreToolWaitMs?: number;
 }
 
-/** The MCP stdio bridge agy starts for core tools (outside `src`, so `src` and `dist` both reach it). */
-export const AGY_BRIDGE = fileURLToPath(new URL("../../../bridge/agy-mcp-bridge.mjs", import.meta.url));
+/** The MCP stdio bridge agy starts for core tools. */
+export const AGY_BRIDGE = BRIDGE;
 
 /**
  * MCP server name of chat `sessionId`'s core tools: fixed per chat (agy's history keeps working after a
@@ -464,22 +464,16 @@ class AgySession extends AcpSession {
     const tools = this.start.coreTools ?? [];
     if (!tools.length) return [];
     const pipe = new CoreToolPipe(tools, this.backend.coreToolWaitMs);
-    const pipePath = await pipe.listen();
+    await pipe.listen();
     this.pipe = pipe;
     const server = coreServerName(this.start.sessionId);
     this.core = { server, has: (n) => pipe.has(n) };
-    // The core runs as Node or inside Electron's utility process: ELECTRON_RUN_AS_NODE makes Electron run
-    // the script as Node and is ignored by Node.
     return [
       {
         name: server,
         command: process.execPath,
         args: [AGY_BRIDGE],
-        env: [
-          { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-          { name: "SILENCE_CORE_PIPE", value: pipePath },
-          { name: "SILENCE_CORE_TOKEN", value: pipe.token },
-        ],
+        env: Object.entries(pipe.env).map(([name, value]) => ({ name, value })),
       },
     ];
   }

@@ -13,6 +13,8 @@ import { checkName, checkTarget } from "./validate.js";
 const place = (t: McpTarget) => canonical(t.type === "stdio" ? [t.type, t.command, t.args] : [t.type, t.url]);
 /** Its value is a key, and another key does not change what the program does. `NODE_OPTIONS` does, secret or not. */
 const isKey = (name: string) => /key|token|secret|pass|pwd|auth|credential|bearer|cookie/i.test(name);
+/** The same folder in the same words. */
+const folderKey = (dir: string) => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
 const varsOf = (t: McpTarget) => (t.type === "stdio" ? t.env : t.headers);
 
 /** For Studio: no secret value, and of an address only the server, since a path can be a key too. */
@@ -56,6 +58,15 @@ function targetOf(input: McpServerInput, old: McpTarget | undefined): McpTarget 
   return t;
 }
 
+export interface UsableServer {
+  id: string;
+  name: string;
+  revision: number;
+  /** Of its approved tools: another one means others. */
+  hash: string;
+  tools: McpTool[];
+}
+
 export interface McpServersOptions {
   dataDir: string;
   vault: Vault;
@@ -96,9 +107,9 @@ export class McpServers {
     this.store = new McpStore(o.dataDir, o.vault);
   }
 
-  private audit(kind: string, s: McpServer): void {
+  private audit(kind: string, s: McpServer, more: Record<string, unknown> = {}): void {
     // Not the name: a key pasted into the wrong field would stay in the audit for good.
-    this.o.audit?.(kind, { id: s.id, type: s.target.type, revision: s.revision });
+    this.o.audit?.(kind, { id: s.id, type: s.target.type, revision: s.revision, ...more });
   }
 
   private static of(servers: McpServer[], id: string): McpServer {
@@ -132,6 +143,7 @@ export class McpServers {
       const shape = (t: McpTarget) => canonical([place(t), varsOf(t).map((v) => [v.name, v.secret, v.secret && isKey(v.name) ? "" : v.value]).sort()]);
       if (old.name !== input.name || shape(old.target) !== shape(target)) {
         delete old.approved;
+        delete old.allow;
         delete old.changed;
         old.enabled = false;
       }
@@ -209,7 +221,10 @@ export class McpServers {
       const f = this.found.get(id);
       if (!f || f.hash !== hash || f.revision !== revision || x.revision !== revision) throw new McpError("stale", "the MCP server is another one than you looked at; look again");
       // A call allowed for the tools of before is not one for these.
-      if (x.approved?.hash !== hash) x.revision++;
+      if (x.approved?.hash !== hash) {
+        x.revision++;
+        delete x.allow;
+      }
       x.approved = { hash, tools: f.tools };
       x.enabled = true;
       delete x.changed;
@@ -230,9 +245,37 @@ export class McpServers {
 
   // ---- for chats (T-379.3) ----
 
-  /** The servers a chat may use, with their approved tools. */
-  async usable(): Promise<Array<{ id: string; name: string; revision: number; tools: McpTool[] }>> {
-    return (await this.store.list()).flatMap((s) => (s.enabled && s.approved ? [{ id: s.id, name: s.name, revision: s.revision, tools: s.approved.tools }] : []));
+  get loaded(): boolean {
+    return this.store.loaded;
+  }
+
+  /** Reads the list, once it can be read: without the key of Studio, or with a file that cannot be opened, chats go without. */
+  async ready(): Promise<void> {
+    await this.store.list().catch((e: unknown) => {
+      if (!(e instanceof McpError) || e.code !== "no_key") console.warn(`[core] shared MCP servers: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
+
+  /** The servers a chat may use now, with their approved tools; none before `ready`. */
+  usable(): UsableServer[] {
+    return this.store.now().flatMap((s) => (s.enabled && s.approved ? [{ id: s.id, name: s.name, revision: s.revision, hash: s.approved.hash, tools: s.approved.tools }] : []));
+  }
+
+  /** The user said "Always allow" for this tool in the project of `dir`, on a card about this `revision`. */
+  async grant(id: string, revision: number, tool: string, dir: string): Promise<void> {
+    const g = { dir: folderKey(dir), tool };
+    const s = await this.store.change((servers) => {
+      const x = McpServers.of(servers, id);
+      if (x.revision !== revision || !x.approved) throw new McpError("stale", "the MCP server was changed since this call was asked about");
+      if (!x.allow?.some((o) => o.dir === g.dir && o.tool === g.tool)) x.allow = [...(x.allow ?? []), g];
+      return x;
+    });
+    this.audit("mcp_grant", s, { ...g });
+  }
+
+  granted(id: string, tool: string, dir: string): boolean {
+    const at = folderKey(dir);
+    return this.store.now().find((s) => s.id === id)?.allow?.some((g) => g.dir === at && g.tool === tool) === true;
   }
 
   /** Runs a call that was allowed for this `revision`. The caller has asked `decide`; what comes back is outside content, an error too. */
@@ -322,6 +365,7 @@ export class McpServers {
       x.enabled = false;
       x.changed = true;
       delete x.approved;
+      delete x.allow;
     });
     this.audit("mcp_changed", s);
     throw new McpError("tools_changed", "the tools of this MCP server are not the approved ones any more; look at them in Settings");

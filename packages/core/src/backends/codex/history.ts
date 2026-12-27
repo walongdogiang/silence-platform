@@ -2,6 +2,7 @@
 // the core fills in `chat.jsonl` from it after it died mid-turn. Items have the same shape and ids as
 // the live `item/completed` (checked on 0.173.0), so tool calls map through the live `itemStart`.
 import type { HistoryItem } from "../types.js";
+import { withoutAlias } from "./sharedMcp.js";
 import { itemEnd, itemStart } from "./toolMap.js";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -44,7 +45,7 @@ export function toCodexHistory(turns: unknown, isAdapterText: IsAdapterText = ()
         lastWasAnswer = false;
         continue;
       }
-      const start = itemStart(item);
+      const start = itemStart(withoutAlias(item));
       if (!start) continue;
       const end = itemEnd(item);
       out.push({ kind: "tool", name: start.name, args: start.args, ok: end?.ok ?? false, ref: id, ...(end?.untrusted ? { untrusted: true as const } : {}) });

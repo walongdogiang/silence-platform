@@ -120,8 +120,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   };
   const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
   const backends = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
+  // Shared MCP servers (T-379): their keys stay in here.
+  const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
   const sessions = new SessionManager({
     backends,
+    mcp,
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
     sessionInfo: opts.sessions?.sessionInfo ?? ((id, dir) => getSessionInfo(id, dir ? { dir } : {})),
     renameBackend: opts.sessions?.renameBackend ?? ((id, title, dir) => renameSession(id, title, dir ? { dir } : {})),
@@ -754,7 +757,6 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"))));
 
   // Shared MCP servers (T-379.1): local clients only; nothing here returns a secret.
-  const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
   const mcpCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T>): Promise<T> => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
     try {

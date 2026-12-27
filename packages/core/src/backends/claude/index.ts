@@ -16,6 +16,7 @@ import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, t
 import { toHistory } from "./history.js";
 import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
+import { SharedServers } from "./sharedMcp.js";
 import { asInMain } from "../../accounts/claudeHome.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { BackgroundTasks } from "../shared/background.js";
@@ -66,6 +67,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   externalSessions: true,
   planTool: true,
   planFiles: true,
+  sharedMcp: true,
   historyTellsEnd: true,
 };
 
@@ -120,6 +122,8 @@ export function toSdkMode(mode: Mode): Options["permissionMode"] {
 class ClaudeSession implements SessionHandle {
   private readonly input = new InputQueue<SDKUserMessage>();
   private readonly q: Query;
+  private readonly coreServers: NonNullable<Options["mcpServers"]>;
+  private readonly shared: SharedServers;
   /** Decisions taken in the hook, reused by canUseTool for the same tool_use_id. */
   private readonly decided = new Map<string, Decision>();
   private readonly toolNames = new Map<string, string>();
@@ -155,6 +159,9 @@ class ClaudeSession implements SessionHandle {
     private readonly account?: { home?: string; added: boolean },
   ) {
     this.sdkMode = toSdkMode(start.mode) ?? "default";
+    const coreTools = coreToolServer(start.coreTools);
+    this.coreServers = coreTools ? { [CORE_TOOL_SERVER]: coreTools } : {};
+    this.shared = new SharedServers(start.mcp);
     const queryFn = opts.queryFn ?? (sdkQuery as unknown as QueryFn);
     this.q = queryFn({ prompt: this.input, options: this.options() });
   }
@@ -191,7 +198,7 @@ class ClaudeSession implements SessionHandle {
       if (d.action === "deny") return { behavior: "deny", message: d.reason, ...(d.interrupt ? { interrupt: true } : {}) };
       return { behavior: "allow", updatedInput: updatedInput(d, input) ?? input };
     };
-    const coreTools = coreToolServer(s.coreTools);
+    const mcpServers = { ...this.shared.configs(), ...this.coreServers };
     return {
       cwd: s.cwd,
       env: claudeEnv(this.opts.env, this.account?.home ? { CLAUDE_CONFIG_DIR: this.account.home } : {}),
@@ -208,7 +215,7 @@ class ClaudeSession implements SessionHandle {
       extraArgs: { "replay-user-messages": null, ...(s.resume && this.account?.added ? { "allow-account-switch": null } : {}) },
       hooks: { PreToolUse: [preToolUse] },
       canUseTool,
-      ...(coreTools ? { mcpServers: { [CORE_TOOL_SERVER]: coreTools } } : {}),
+      ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
       ...(s.plugins?.length ? { plugins: s.plugins.map((path) => ({ type: "local" as const, path })) } : {}),
       ...(s.model ? { model: s.model } : {}),
       ...(s.effort ? { effort: s.effort } : {}),
@@ -229,13 +236,15 @@ class ClaudeSession implements SessionHandle {
       this.decided.set(toolUseId, d);
       return d;
     }
-    const reserved = reservedNameReason({ toolName, ...(mcpServer ? { mcpServer } : {}) }, this.start.coreTools);
+    const reserved = reservedNameReason({ toolName, ...(mcpServer ? { mcpServer } : {}) }, this.start.coreTools) ?? this.shared.takenName(toolName, mcpServer);
     if (reserved) {
       const d: Decision = { action: "deny", reason: reserved };
       this.decided.set(toolUseId, d);
       return d;
     }
     const call = toToolCall({ toolName, input, toolUseId, cwd: this.start.cwd, ...(agentId ? { agentId } : {}), ...(mcpServer ? { mcpServer } : {}) });
+    const shared = this.shared.idOf(toolName, mcpServer);
+    if (shared && call.mcp) call.mcp.shared = shared;
     const home = this.account?.home;
     const asked = call.args.path;
     // Plans, skills and memory lie behind links in an added account's folder: judged by where they are.
@@ -552,6 +561,15 @@ class ClaudeSession implements SessionHandle {
   async setMode(mode: Mode): Promise<void> {
     this.sdkMode = toSdkMode(mode)!;
     await this.q.setPermissionMode(this.sdkMode as NonNullable<Options["permissionMode"]>);
+  }
+
+  /** The user added, changed or turned off a shared MCP server (T-379.3). Without a new process: that would end what runs in the background. */
+  async syncMcp(): Promise<void> {
+    if (this.exit || this.closed) return;
+    await this.shared.sync(async (servers) => {
+      const { errors } = await this.q.setMcpServers({ ...servers, ...this.coreServers });
+      if (Object.keys(errors).length) throw new Error("Claude did not take the shared MCP servers");
+    });
   }
 
   /** Model and effort for the next turns (T-132); `undefined` = Claude Code's default. */

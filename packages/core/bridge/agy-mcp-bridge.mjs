@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// MCP stdio server that agy starts for a 5ilence chat (T-152.5). It runs nothing itself: every
+// MCP stdio server that agy (T-152.5) and Codex (shared MCP servers, T-379.3) start for a 5ilence chat. It runs nothing itself: every
 // `tools/list` and `tools/call` goes to the 5ilence core over the local pipe in SILENCE_CORE_PIPE
 // (named pipe / Unix socket, never a network port), with the token in SILENCE_CORE_TOKEN. The core
-// runs a call only when it approved that exact call (packages/core/src/backends/shared/acp/coreToolPipe.ts).
+// runs a call only when it approved that exact call (coreToolPipe.ts for agy, mcp/chat.ts for Codex; packages/core/src).
 // Plain JS without dependencies: run by Node or by Electron with ELECTRON_RUN_AS_NODE=1.
 import net from "node:net";
 
@@ -87,6 +87,8 @@ async function handle(msg) {
         return reply(msg.id, await ask("list"));
       case "tools/call": {
         const r = await ask("call", { tool: String(msg.params?.name ?? ""), args: msg.params?.arguments ?? {} });
+        // From a shared MCP server: its own answer, as it is.
+        if (Array.isArray(r?.content)) return reply(msg.id, r);
         // Images from the core (a browser screenshot) become MCP image blocks after the text.
         const images = Array.isArray(r?.images) ? r.images.filter((i) => typeof i?.data === "string" && typeof i?.mimeType === "string") : [];
         const content = [{ type: "text", text: String(r?.text ?? "") }, ...images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }))];
