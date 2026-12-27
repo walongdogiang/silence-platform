@@ -2,7 +2,7 @@
 // that account's login; nothing here opens the login file. History, memory, skills and the like are links to the main folder
 // (`~/.claude`), so a chat goes on under any account. Removing such a folder must never reach what the links lead to.
 // Not in the core's data: Claude writes its memory through this path, and the core's data is closed to every AI (`POLICY_TAMPER`).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFile, cp, lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -58,8 +58,8 @@ export class ClaudeHomes {
     const dir = this.dir(folder);
     // Gone (removed by hand): Claude would make a new one without the history, signed out.
     if (!(await this.ours(folder))) throw new LoginNeeded("the folder of the Claude account is gone", "the folder of this Claude account is gone: add the account again in Settings → Accounts, or use another one");
-    await this.bringRules(dir);
-    await keep(path.join(dir, "CLAUDE.md"), `${this.importLine}\n`);
+    // The main file cannot be written: the rules stay here, where this Claude reads them.
+    if (await this.bringRules(dir).then(() => true, warn("CLAUDE.md"))) await keep(path.join(dir, "CLAUDE.md"), `${this.importLine}\n`);
     // Before the links: `cleanupPeriodDays` in it says how long Claude keeps the history that `projects` leads to.
     const settings = await wholeJson(path.join(this.main, "settings.json"));
     if (settings === null) await rm(path.join(dir, "settings.json"), { force: true });
@@ -68,7 +68,7 @@ export class ClaudeHomes {
     for (const name of LINKS)
       await this.link(dir, name).catch((e: unknown) => {
         if (name === "projects") throw e;
-        console.warn(`[core] Claude account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`);
+        warn(name)(e);
       });
     return dir;
   }
@@ -120,7 +120,10 @@ export class ClaudeHomes {
       }
       if (there?.isFile() && e.isFile() && (await readFile(a)).equals(await readFile(b))) continue;
       const { name, ext } = path.parse(e.name);
-      const free = there === null ? b : path.join(to, `${name}.from-account-${randomUUID().slice(0, 8)}${ext}`);
+      // Named after its text: a copy that was cut short and starts again makes no second one.
+      const id = e.isFile() ? createHash("sha256").update(await readFile(a)).digest("hex").slice(0, 8) : "link";
+      const free = there === null ? b : path.join(to, `${name}.from-account-${id}${ext}`);
+      if (free !== b && (await lstat(free).catch(missing)) !== null) continue;
       await cp(a, free, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
     }
   }
@@ -147,11 +150,13 @@ export class ClaudeHomes {
   async remove(folder: string): Promise<void> {
     const dir = this.dir(folder);
     if (!(await this.ours(folder))) return;
-    await this.bringRules(dir);
+    // The login before all else: whatever fails below, the account is signed out here.
+    await rm(path.join(dir, ".credentials.json"), { force: true, maxRetries: 5, retryDelay: 200 });
     for (const e of await readdir(dir, { withFileTypes: true })) if (e.isSymbolicLink()) await unlink(path.join(dir, e.name));
     if ((await readdir(dir, { withFileTypes: true })).some((e) => e.isSymbolicLink())) throw new Error(`${dir} still has links: not removed`);
     // What was written under a shared name while it was no link belongs to the user. It stays when it cannot be moved; the login goes anyway.
     const stay = new Set<string>();
+    await this.bringRules(dir).catch(() => stay.add("CLAUDE.md"));
     for (const name of LINKS)
       if (await holds(path.join(dir, name))) await this.carry(path.join(dir, name), path.join(this.main, name)).catch(() => stay.add(name));
     // The marker last: a removal cut short is finished by the next sweep. One file that is held does not keep the others (the login).
@@ -169,6 +174,11 @@ export class ClaudeHomes {
     }
   }
 }
+
+const warn = (name: string) => (e: unknown): false => {
+  console.warn(`[core] Claude account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`);
+  return false;
+};
 
 /** Whether `dir` has anything in it. */
 const holds = (dir: string): Promise<boolean> => readdir(dir).then((x) => x.length > 0, () => false);

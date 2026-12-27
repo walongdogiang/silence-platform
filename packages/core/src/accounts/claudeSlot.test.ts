@@ -238,14 +238,22 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     rmSync(path.join(dir, "commands"));
     put(dir, "commands/c.md", "kept");
     put(dir, ".credentials.json", SECRET);
+    // The main rules cannot be written either.
+    mkdirSync(path.join(t.main, "CLAUDE.md"));
+    writeFileSync(path.join(dir, "CLAUDE.md"), "- mine\n");
     await expect(t.homes.remove(folder)).rejects.toThrow("commands");
+    await expect(t.homes.remove(folder), "again: no second copy of a.md").rejects.toThrow("commands");
     expect(readFileSync(path.join(t.main, "output-styles", "brief.md"), "utf8")).toBe("brief");
     expect(readdirSync(path.join(t.main, "agents")).map((n) => readFileSync(path.join(t.main, "agents", n), "utf8")).sort()).toEqual(["new", "old"]);
     // The login is gone although the folder stays for the next try.
-    expect(readdirSync(dir).sort()).toEqual([".5ilence.json", "commands"]);
+    expect(readdirSync(dir).sort()).toEqual([".5ilence.json", "CLAUDE.md", "commands"]);
+    await t.homes.prepare(folder);
+    expect(readFileSync(path.join(dir, "CLAUDE.md"), "utf8")).toBe("- mine\n");
+    rmSync(path.join(t.main, "CLAUDE.md"), { recursive: true });
     rmSync(path.join(t.main, "commands"));
     await t.homes.remove(folder);
     expect(readFileSync(path.join(t.main, "commands", "c.md"), "utf8")).toBe("kept");
+    expect(readFileSync(path.join(t.main, "CLAUDE.md"), "utf8")).toBe("- mine\n");
     expect(existsSync(dir)).toBe(false);
   });
 
