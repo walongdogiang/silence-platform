@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-380
+Mã tiếp theo: T-381
 
 ## Now
 
@@ -40,6 +40,8 @@ Mã tiếp theo: T-380
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-380 Giới hạn token và số vòng cho chat thường: chạm mức thì AI dừng, báo đã làm tới đâu và hỏi có làm tiếp không; lõi tự đếm cho mọi AI (ý tưởng Quorum, user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-380-chat-limits.md)
+- T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus
 - T-373 Ctrl+J (và phím tắt khác của app ghi `inTerminal`) không chạy khi con trỏ đang trong terminal: đo 2026-12-27 thì Ctrl+J không đóng khung công cụ, xterm có vẻ nuốt phím trước `App.tsx → onKey`. Thêm e2e đỏ trước (`e2e/terminal.spec.ts`). Phát sinh T-372.2, user chọn 2026-12-27 · type fix, size S · model: sonnet
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-356 Bảo mật: đo xem công cụ tìm chữ của agy bỏ qua file nào rồi áp luật T-354 cho đúng. Giờ lõi chấm nó như `Grep` của Claude (bỏ file git bỏ qua), mà có dấu hiệu agy đọc cả file đó: `.env` trong `.gitignore` có thể bị đọc mà không hỏi (`backends/agy/toolMap.ts`, `risk/secretTrees.ts::grepTree`). Kèm ghi `Grep` và lệnh chuyển thư mục vào `docs/security/risk-catalog.md`. Cần agy còn hạn mức (khoảng 2027-01-01, như T-346). Phát sinh T-354, user chọn 2026-12-26 · model: opus
@@ -83,7 +85,6 @@ Mã tiếp theo: T-380
 - T-186 Taint dễ chịu hơn: chỉ taint chat cha khi AI con của `delegate` thật sự đã đọc nội dung ngoài (giờ câu trả lời `delegate` luôn taint nên chat nhờ review một lần thì mọi lệnh shell sau đều hỏi), và cho user thấy/bỏ trạng thái này (giờ chỉ rewind/fork); sửa `docs/security/` cần user đồng ý; mở lại khi thấy phiền thật (phát sinh T-162)
 - T-136 Giao AI khác viết code (đợt 2 ADR 0007: `delegate` quyền `edit`/`shell`, khoá ghi, cổng kiểm); mở lại khi quota master hết thường xuyên, cần sửa song song theo worktree, hoặc việc dài làm đầy ngữ cảnh master; cây chat cha–con ở lịch sử đã thuộc T-372.3, T-372.7 (ý tưởng ShanFlow) · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 - T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md)); việc sửa giao được cho CLI bất kỳ qua `delegate` ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native
-- T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù
 - T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR), mỗi bước giao được cho một vai trò/CLI ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có workflows, tra trước
 - T-019 Bảng "Việc" trong Studio đọc `todo/` (Now/Next, tiến độ tiêu chí, PR/CI) — thay bảng chữ của `/todo` · [chi tiết](tasks/T-019-studio-task-board.md)
 - T-004 Ngôn ngữ đợt 2: file agent đọc mỗi phiên sang tiếng Anh · [chi tiết](tasks/T-004-lang-batch-2.md)
