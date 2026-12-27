@@ -4,7 +4,7 @@
 // see packages/core/src/testing/fakeClaude.ts); live specs use the real Claude CLI.
 import { _electron as electron, test as base, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -229,8 +229,8 @@ export async function killStudio(studio: Studio): Promise<void> {
 /** The same Studio after `killStudio`: its data, its profile. */
 export async function startAgain(studio: Studio): Promise<ElectronApplication> {
   // Windows lets go of Chromium's lock a moment after the process is gone; until then the new Studio takes the old one for running and quits.
-  const lock = path.join(studio.profileDir!, "lockfile");
-  for (let i = 0; i < 100 && existsSync(lock); i++) await new Promise((r) => setTimeout(r, 100));
+  // Listed, not `existsSync`: that says no as well for a file that Windows is still about to delete.
+  for (let i = 0; i < 100 && readdirSync(studio.profileDir!).includes("lockfile"); i++) await new Promise((r) => setTimeout(r, 100));
   return electron.launch({ args: [studioDir, `--user-data-dir=${studio.profileDir}`], env: studio.env });
 }
 

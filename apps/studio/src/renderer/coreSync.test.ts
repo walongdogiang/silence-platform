@@ -134,6 +134,19 @@ describe("syncLines (T-381)", () => {
     expect(got.map((l) => l.kind)).toEqual(["user", "narrate", "token", "worked", "error"]);
     expect(texts(got)).toEqual(["a", "Re: a"]);
     expect(syncLines(got, turn("a", 0), LATER)).toBe(got);
+    // The AI had said something by then, or was saying it.
+    const recs: ChatRecordLite[] = [{ type: "user", ts: ts(0), text: "a" }, { type: "assistant", ts: ts(1), text: "Let me look." }, { type: "assistant", ts: ts(5), text: "It is the port. Change it." }, { type: "turn_end", ts: ts(6), stop: "completed" }];
+    const end: ChatLine[] = [{ kind: "worked", ms: 1, at: T0 }, { kind: "error", message: "limit" }];
+    const said = (xs: ChatLine[]) => texts(xs).slice(1).join(" ").replace(/\s+/g, " ");
+    for (const before of [
+      [user("a", 0), { kind: "token", text: "Let me look." }, step, ...end],
+      [user("a", 0), ...end.slice(0, 1), { kind: "token", text: "Let me look." }, step, ...end.slice(1)],
+      [user("a", 0), { kind: "token", text: "Let me look." }, step, ...end, { kind: "token", text: "It is the po" }],
+    ] as ChatLine[][]) {
+      const after = syncLines(before, recs, LATER);
+      expect(said(after)).toBe("Let me look. It is the port. Change it.");
+      expect(syncLines(after, recs, LATER)).toBe(after);
+    }
   });
 
   it("a message that never reached the core does not get the answer of the one above it", () => {

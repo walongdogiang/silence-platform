@@ -195,8 +195,8 @@ export function syncLines(shown: ChatLine[], records: ChatRecordLite[], asked: n
   const turn = known.took ? turns[known.turns - 1] : undefined;
   const goesOn = running && known.turns === turns.length;
   // Also below an error that was saved when the AI had not got past it yet.
-  const unanswered = last?.lines.some((l) => l.kind === "error") && !last.lines.some((l) => l.kind === "token") && turn?.records.some((r) => r.type === "turn_end" && r.stop === "completed");
-  if (!goesOn && last?.lines[0]?.kind === "user" && turn && (unanswered || !last.lines.some((l) => CLOSED.has(l.kind)))) {
+  const wentOn = last?.lines.some((l) => l.kind === "error") && turn?.records.some((r) => r.type === "turn_end" && r.stop === "completed");
+  if (!goesOn && last?.lines[0]?.kind === "user" && turn && (wentOn || !last.lines.some((l) => CLOSED.has(l.kind)))) {
     const text = last.lines[0].text;
     const answers = turn.records.flatMap((r) => (r.type === "assistant" && r.text ? [r.text] : []));
     let lines = withMissing(last.lines, { text, answers });
