@@ -65,11 +65,11 @@ export function acpEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /** `cmd.exe` puts variables into a line whatever the quotes, and a quote ends them: such an argument could become a command. */
 const UNSAFE = /["%\r\n]/;
 
-/** Starts `program` (from `findProgram`) with `args` in `cwd`. */
-export function startProgram(program: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): AcpProcess {
+/** Starts `program` (from `findProgram`) with `args` in `cwd`. `own`: variables given for this program, passed whatever their name. */
+export function startProgram(program: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, own: Record<string, string> = {}): AcpProcess {
   const script = WIN && /\.(?:cmd|bat)$/i.test(program);
   if (script && [program, ...args].some((a) => UNSAFE.test(a))) throw new Error(`cannot start ${path.basename(program)}: its command has a quote, a % or a line break, which cmd.exe would act on`);
-  const options = { cwd, env: acpEnv(env), stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"], windowsHide: true, detached: !WIN }; // its own group there, for `killTree`
+  const options = { cwd, env: { ...acpEnv(env), ...own }, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"], windowsHide: true, detached: !WIN }; // its own group there, for `killTree`
   // Quotes keep `&`, `|`, `<`, `>`, `^` and blanks as text; a backslash before the last quote would take it along.
   const quoted = (a: string) => `"${a.replace(/\\+$/, "$&$&")}"`;
   const child = script
