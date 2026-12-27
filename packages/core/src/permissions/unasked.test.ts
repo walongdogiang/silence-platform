@@ -32,6 +32,9 @@ describe("what an AI did without asking (T-367.5)", () => {
     expect(judge({ kind: "fetch", rawInput: { url: "https://x.y", more: 1 } }).action).toBe("off");
     for (const t of [{ kind: "read", rawInput: { path: "https://x.y" } }, { kind: "read", rawInput: { path: "https://x.y", raw: true } }, { kind: "read", rawInput: { uri: "https://x.y" } }, { kind: "search", rawInput: { path: "https://x.y", pattern: "a" } }]) expect(judge(t).action, JSON.stringify(t)).toBe("off");
     expect(judge({ kind: "search", rawInput: { query: "https://x.y" } }).action).toBe("go_on");
+    // Looked for, not opened.
+    expect(judge({ kind: "search", rawInput: { queries: ["https://x.y"], path: "src" } }).action).toBe("go_on");
+    for (const rawInput of [{ query: "https://x.y docs", days: 1 }, { query: "https://x.y", days: 1 }, { query: "a", days: 1, include_domains: ["https://x.y"] }]) expect(judge({ kind: "fetch", rawInput }).action).toBe("stop");
     expect(judge({ kind: "fetch", rawInput: { query: "news", days: 1 }, content: [{ type: "content", content: { type: "text", text: "https://x.y" } }] }).action).toBe("stop");
   });
 

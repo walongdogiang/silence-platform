@@ -3,6 +3,7 @@
 // and only a label. What cannot be read for sure, or says two things at once, is `unreadable`: the user gets the whole request to read.
 import path from "node:path";
 import { UNREADABLE } from "../../permissions/rules.js";
+import { hasAddress, SEARCH_WORDS } from "../../permissions/unasked.js";
 import { unwrapShell } from "../../risk/unwrap.js";
 import { type AcpToolCall, callOutput } from "../shared/acp/protocol.js";
 import { oneQuotedScript } from "../shared/oneQuotedScript.js";
@@ -195,14 +196,8 @@ function move(t: AcpToolCall, cwd: string): Shape[] {
   return [{ kind: "edit", name: "edit", args: { path: plainPath(from[0]), moveTo: plainPath(to[0]) } }];
 }
 
-/** All of it is the address of a page. */
-const isAddress = (v: string) => /^\s*https?:\/\/\S+\s*$/i.test(v);
-
-const texts = (v: unknown): string[] => (typeof v === "string" ? [v] : typeof v === "object" && v !== null ? Object.values(v).flatMap(texts) : []);
-
 /** Is one of its values the address of a page? Not the words of a search: those are looked for, not opened. */
-const givesAddress = (t: AcpToolCall): boolean =>
-  texts([isObject(t.rawInput) ? Object.entries(t.rawInput).filter(([k]) => t.kind !== "search" || !PATTERN.has(plain(k))).map(([, v]) => v) : t.rawInput, t.locations]).some(isAddress);
+const givesAddress = (t: AcpToolCall): boolean => hasAddress([t.rawInput, t.locations], t.kind === "search" ? SEARCH_WORDS : undefined);
 
 /** Codex reports the web as a `search` with an `action` (T-367.1). */
 const isWeb = (input: Args) => urlOf(input) !== "" || isObject(input.action);
@@ -258,7 +253,7 @@ function shapes(t: AcpToolCall, cwd: string): Shape[] {
       if (urlOf(input)) return fetch(t);
       // A tool for files that takes addresses as well: it is a page that comes in, or a card would say that a file is read.
       const named = namedPaths(t, cwd) ?? [];
-      if (named.some(isAddress)) return named.length > 1 || others(input, PATH, READ_NOTES).length ? unreadable(t) : [{ kind: "fetch", name: "web_fetch", args: { url: named[0]!.trim() } }];
+      if (named.some((p) => hasAddress(p))) return named.length > 1 || others(input, PATH, READ_NOTES).length ? unreadable(t) : [{ kind: "fetch", name: "web_fetch", args: { url: named[0]!.trim() } }];
       return byPath(t, cwd, [READ_NOTES], (p) => ({ kind: "read", name: "read", args: { path: p } }));
     }
     case "search":

@@ -455,8 +455,9 @@ class AcpChat extends AcpSession {
     this.ran.add(str(t.toolCallId));
     const calls = toolCalls(t, this.of);
     const { name } = this.backend.ai;
+    const said = this.verdictOn(calls, how); // always: the core writes the call into the audit
     // Its word was that it cannot open pages.
-    const v: Unasked = how === "unasked" && this.backend.opts.webUnchecked && takesAddress(t, calls) ? { action: "off" } : this.verdictOn(calls, how);
+    const v: Unasked = how === "unasked" && this.backend.opts.webUnchecked && takesAddress(t, calls) ? { action: "off" } : said;
     if (v.action === "go_on") return;
     // Files stay on this machine, and a command is judged by its own codes. Of a call nobody can read, not even the kind is sure.
     const sendsKey = (c: ToolCall) => (c.name === UNREADABLE || !["shell", "write", "edit", "read", "search"].includes(c.kind)) && secretArgs([c.raw.input, c.args]).length > 0;

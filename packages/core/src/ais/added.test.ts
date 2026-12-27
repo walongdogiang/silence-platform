@@ -264,6 +264,7 @@ describe("an AI that says it cannot open web pages (T-367.11)", () => {
       t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", status: "completed", ...call }) });
       expect(await t.say(await t.chat(), "hi")).toBe("error");
       expect(await usable(t)).toEqual(["mine"]);
+      expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).toContain('"unasked_call"');
       // The only AI there is, and it has no answer now: it is remembered all the same.
       const later = await t.again({ script: () => NONE });
       expect(await recheck(later)).toMatchObject({ usable: false, check: { result: "unknown", why: "not_tried" } });
