@@ -24,7 +24,7 @@ code:
 
 1. **Cả cây tiến trình của CLI** chạy dưới tài khoản Windows ẩn `silence-sbx`, qua `silence-sandbox.exe` (Rust, `native/sandbox/`). Phần còn lại của app vẫn TypeScript. Chat thường không dùng sandbox.
 2. **Các lớp tường:** token bỏ nhóm và quyền thừa; màn hình (window station) riêng; runner tự khoá; job do launcher giữ, launcher chết thì Windows diệt hết; cấm đọc và ghi theo đích danh tài khoản trên các ổ; tường lửa chặn ra ngoài và vào; bộ lọc cổng trong máy chỉ mở cổng proxy và dải 49152–65535.
-3. **Khoá ổ đĩa bằng một mục cấm trên từng file**, do chương trình tự đi từng file. Không dùng cách lan quyền của Windows: cách đó không báo tiến độ, ngắt thì làm lại, và tính lại quyền thừa kế của mọi file nên không trả lại được như cũ.
+3. **Khoá ổ đĩa bằng một mục cấm trên từng file**, do chương trình tự đi từng file. Không dùng cách lan quyền của Windows: cách đó không báo tiến độ, ngắt thì làm lại, và tính lại quyền thừa kế của mọi file nên không trả lại được như cũ. Ngoại lệ duy nhất: chính thư mục Thùng rác riêng của từng tài khoản (`$RECYCLE.BIN\<SID>`), khi nó vốn chỉ cho chủ, SYSTEM và quản trị viên vào. Thêm mục cấm ở đó thì Windows báo Thùng rác của cả ổ bị hỏng và đòi xoá hết. Những thứ bên trong và thư mục chung vẫn có mục cấm, vì file đã xoá giữ quyền cũ của nó, có thể cho mọi tài khoản đọc (`tree.rs::private_bin`).
 4. **Không có đường bỏ qua tự kiểm.** `run` nào cũng kiểm từ ngoài và từ trong; chỉ "Windows từ chối" mới tính là chặn, lỗi khác là chưa chứng minh và không chạy.
 5. **Không để gì sống sang việc sau:** không nạp hồ sơ Windows; `clean` xoá nhà sandbox, chỉ giữ file đăng nhập.
 6. **Một lần UAC** để cài và một lần để gỡ. Gỡ thì trả lại từng quyền cũ.
