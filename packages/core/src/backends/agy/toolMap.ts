@@ -95,6 +95,27 @@ export function hasReservedName(t: AcpToolCall): boolean {
   return rawName(t).startsWith("mcp__");
 }
 
+/** A server or tool name as a rule can write it: anything else is `_`, as Claude names MCP tools. */
+const ruleSafe = (v: string) => v.replace(/[^\w-]/g, "_");
+
+/**
+ * The names an ask / deny `mcp__…` rule finds an outside MCP call by (T-377). 1.6.0 gives server and tool apart. Up to 1.5.x
+ * `mcp_<server>_<tool>` does not say where the server ends, so every split counts: it only makes a rule stop more.
+ */
+function mcpRuleNames(t: AcpToolCall): string[] | undefined {
+  const name = str(t.name);
+  if (name === MCP_GATEWAY) {
+    const { ServerName, ToolName } = t.rawInput ?? {};
+    const server = str(ServerName);
+    const tool = str(ToolName);
+    return server && tool ? [`mcp__${ruleSafe(server)}__${ruleSafe(tool)}`] : undefined;
+  }
+  if (t.kind !== "other" || !name.startsWith("mcp_")) return undefined;
+  const rest = name.slice("mcp_".length);
+  const names = [...rest.matchAll(/_/g)].map(({ index }) => [rest.slice(0, index), rest.slice(index + 1)]).filter(([server, tool]) => server && tool);
+  return names.length ? names.map(([server, tool]) => `mcp__${ruleSafe(server!)}__${ruleSafe(tool!)}`) : undefined;
+}
+
 /** agy's own name of a call, for rules, chat rows and audit. A reserved name is written as the 1.6.0 calls below, which no rule can name. */
 function agyName(t: AcpToolCall): string {
   const n = rawName(t);
@@ -169,12 +190,14 @@ export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools)
   const n = neutral(t, core);
   // A core tool keeps the name Claude and Codex give it (`mcp__silence__<name>`): rules, permission
   // cards and the Ask check (`askModeAllows`) rely on it, never on agy's per-chat server name.
-  const raw = coreToolOf(t, core)
+  const own = coreToolOf(t, core);
+  const raw = own
     ? { tool: `mcp__${CORE_TOOL_SERVER}__${n.name}`, input: n.args }
     : { tool: agyName(t), input: isGateway(t) ? n.args : (t.rawInput ?? {}) };
   // A path agy names only in `locations` or a diff counts too when the core checks that the files did not change (T-274).
   const more = n.kind === "write" || n.kind === "edit" ? callPaths(t).filter((p) => ![n.args.path, n.args.moveTo].some((a) => slashed(a) === slashed(p))) : [];
-  return { callId: str(t.toolCallId), ...n, raw, ...(more.length ? { alsoWrites: more } : {}), cwd };
+  const ruleNames = own ? undefined : mcpRuleNames(t);
+  return { callId: str(t.toolCallId), ...n, raw, ...(ruleNames ? { ruleNames } : {}), ...(more.length ? { alsoWrites: more } : {}), cwd };
 }
 
 /** Kinds that touch files, commands or the network: under `strict` agy must ask before each one. */

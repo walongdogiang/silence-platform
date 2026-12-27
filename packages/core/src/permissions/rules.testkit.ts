@@ -31,6 +31,9 @@ export function clis(ws: string) {
       sh: (command: string) => agy("execute", "run_command", { CommandLine: command }),
       fetch: (url: string) => agy("fetch", "read_url", { Url: url }),
       raw: agy,
+      /** A tool of an outside MCP server: agy 1.6.0 sends it through `call_mcp_tool`, 1.5.x as `mcp_<server>_<tool>`. */
+      mcp: (server: string, tool: string) => permissionCall({ toolCallId: "a", kind: "execute", name: "call_mcp_tool", rawInput: { ServerName: server, ToolName: tool, Arguments: {} } }, ws),
+      oldMcp: (server: string, tool: string) => agy("other", `mcp_${server}_${tool}`, {}),
     },
     codex: {
       write: (rel: string) => codexFile("add", rel),
