@@ -22,8 +22,6 @@ Mã tiếp theo: T-378
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-377 Luật deny / ask cho máy chủ MCP ngoài phải chặn được agy · [chi tiết](tasks/T-377-agy-mcp-rules.md)
-
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->

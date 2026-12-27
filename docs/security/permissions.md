@@ -137,7 +137,7 @@ Lỗi trong lúc quyết định (harness error) → từ chối. Mọi quyết 
 
 Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đúng lệnh), `Edit(src/**)` (Edit gồm cả Write/MultiEdit/NotebookEdit), `Read(~/.ssh/**)`, `WebFetch(domain:example.com)`, `mcp__server`, `mcp__server__tool`, `mcp__server__*`.
 
-- **Cả máy chủ MCP:** `mcp__server` và `mcp__server__*` như nhau: mọi công cụ của máy chủ đó (deny, ask, allow). `*` trong tên công cụ chỉ có ở dạng này; `mcp__*`, `mcp__server__get*` hay dạng kèm ngoặc `mcp__server__*(…)` không phải luật (bị bỏ qua và báo cảnh báo). Tên công cụ không cho biết máy chủ kết thúc ở đâu, nên luật cho `db` cũng khớp máy chủ tên `db__x`. agy chưa chịu luật `mcp__…` (mục giới hạn về MCP của agy).
+- **Cả máy chủ MCP:** `mcp__server` và `mcp__server__*` như nhau: mọi công cụ của máy chủ đó (deny, ask, allow). `*` trong tên công cụ chỉ có ở dạng này; `mcp__*`, `mcp__server__get*` hay dạng kèm ngoặc `mcp__server__*(…)` không phải luật (bị bỏ qua và báo cảnh báo). Tên công cụ không cho biết máy chủ kết thúc ở đâu, nên luật cho `db` cũng khớp máy chủ tên `db__x`. MCP ngoài của agy: dòng **MCP ngoài của agy** bên dưới.
 
 **Một luật, ba CLI** (T-294, `rules.ts::claudeNames`). Mỗi CLI đặt tên công cụ một kiểu (`Edit` của Claude, `write_file` của agy, `fileChange` của Codex). Luật deny và ask viết theo tên của Claude áp cho **mọi CLI**; luật allow chỉ áp cho CLI có đúng tên công cụ đó, nên quyền cấp cho Claude không mở agy hay Codex (user chốt 2026-12-24).
 

@@ -2,8 +2,8 @@
 id: T-377
 title: Luật deny / ask cho máy chủ MCP ngoài phải chặn được agy
 type: fix
-status: in-progress
-phase: plan
+status: done
+phase: verify
 area: [core, docs]
 size: S
 model: opus
@@ -56,21 +56,26 @@ Ghi `deny: ["mcp__db"]`, chat agy gọi công cụ `query` của máy chủ `db`
 
 ## Kế hoạch
 
-1. [ ] `git merge origin/main` (đã có #602), `pnpm install`, `pnpm build:core` nếu cần.
-2. [ ] Test đỏ · `permissions/rulesAllClis.test.ts`: dựng lời gọi agy bằng `permissionCall` (mẫu 1.6.0 trong `fixtures.testkit.ts`): deny / ask `mcp__db`, `mcp__db__query`, `mcp__db__*` khớp; máy chủ, công cụ tên gần giống không khớp; allow (`mcp__db`, của Claude) không khớp; máy chủ có dấu chấm; dạng 1.5.x; `ServerName` giả `silence` không được allow mở. · kiểm: chạy file thấy đỏ.
-3. [ ] Test đỏ · `backends/agy/agy.test.ts`: deny `mcp__<server>` → agy nhận `reject_once` không có thẻ, cả ở Bypass; ask → có thẻ.
-4. [ ] Sửa `types.ts`, `toolMap.ts`, `rules.ts` · kiểm: các file test trên + `toolMap.test.ts` xanh, typecheck.
-5. [ ] Thử trên agy thật (một lượt, máy chủ MCP thử): viết sai hoa thường hay thừa dấu cách trong `ServerName` / `ToolName` mà agy vẫn chạy được thì luật deny / ask phải so như agy so (thêm test).
-6. [ ] Docs: bỏ mục giới hạn, viết cách khớp ở `permissions.md` và `agy-acp.md` · kiểm: `pnpm check:docs`.
+1. [x] `git merge origin/main` (đã có #602), `pnpm install`, `pnpm build:core` nếu cần.
+2. [x] Test đỏ · `permissions/rulesAllClis.test.ts`: dựng lời gọi agy bằng `permissionCall` (mẫu 1.6.0 trong `fixtures.testkit.ts`): deny / ask `mcp__db`, `mcp__db__query`, `mcp__db__*` khớp; máy chủ, công cụ tên gần giống không khớp; allow (`mcp__db`, của Claude) không khớp; máy chủ có dấu chấm; dạng 1.5.x; `ServerName` giả `silence` không được allow mở. · kiểm: chạy file thấy đỏ.
+3. [x] Lời gọi qua `decide` thật (`rulesAllClis.test.ts`, chat có luật): deny từ chối không thẻ ở Auto và Bypass, ask ra thẻ; `agy.test.ts` kiểm adapter đưa `ruleNames`.
+4. [x] Sửa `types.ts`, `toolMap.ts`, `rules.ts` · kiểm: các file test trên + `toolMap.test.ts` xanh, typecheck.
+5. [x] Thử trên agy thật (một lượt, máy chủ MCP thử): viết sai hoa thường hay thừa dấu cách trong `ServerName` / `ToolName` mà agy vẫn chạy được thì luật deny / ask phải so như agy so (thêm test).
+6. [x] Docs: bỏ mục giới hạn, viết cách khớp ở `permissions.md` và `agy-acp.md` · kiểm: `pnpm check:docs`.
 
 ## Tiêu chí xong
 
-- [ ] test tái hiện lỗi: đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/permissions/rulesAllClis.test.ts src/backends/agy/agy.test.ts`
-- [ ] deny / ask cả ba dạng giữ được với agy, không khớp tên gần giống — kiểm: cùng lệnh trên
-- [ ] allow đã lưu của AI khác không mở agy; công cụ lõi giữ tên dành riêng — kiểm: cùng lệnh trên + `src/backends/agy/toolMap.test.ts`
-- [ ] typecheck, test quyền, docs xanh — kiểm: `pnpm --filter @silence/core typecheck`, `vitest run src/permissions`, `pnpm check:docs`
+- [x] test tái hiện lỗi: đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/permissions/rulesAllClis.test.ts` → trước khi sửa 8 đỏ, sau khi sửa và gộp `main` xanh
+- [x] deny / ask cả ba dạng giữ được với agy, không khớp tên gần giống — kiểm: cùng lệnh trên → pass
+- [x] allow đã lưu của AI khác không mở agy; công cụ lõi giữ tên dành riêng — kiểm: `… vitest run src/permissions src/backends/agy/agy.test.ts src/backends/agy/toolMap.test.ts src/backends/acp/toolMap.test.ts` → 411 pass
+- [x] typecheck và docs xanh — kiểm: `pnpm --filter @silence/core typecheck`, `pnpm check:docs` → xanh
 - [ ] (CI) toàn bộ test lõi
 
 ## Phát sinh
 
 - Thẻ hỏi MCP của agy không có "Always allow" / "Always deny"; muốn cấm thì user tự viết luật. Có nên thêm là việc riêng.
+
+## Nhật ký
+
+### 2026-12-27 · bước 5 · Sonnet
+- Phát hiện (agy 1.6.4 thật, một lượt): tên máy chủ viết hoa hay thừa dấu cách → agy trả "is not enabled for server", không xin quyền; công cụ sai hoa thường → xin quyền rồi "unknown tool". Không cần so bỏ qua hoa thường.
