@@ -2019,7 +2019,9 @@ export function App() {
     const target = lines[userLine];
     if (target?.kind !== "user") return;
     if (retry && cannotSend(target.images?.length ?? 0)) return; // it would be cut and not sent again
+    const left = () => sessionIdRef.current !== sessionId;
     if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
+    if (left()) return;
     let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
@@ -2030,6 +2032,9 @@ export function App() {
     }
     const r = await cutEngineHistory(lines, userLine, files);
     if (!r) return;
+    // It cannot be sent again: the folder went away meanwhile, or another chat is on the screen. The answer stays to be read.
+    if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
+    if (left()) return void (retry || linesFor(sessionId, () => lines.slice(0, userLine)));
     setLines(lines.slice(0, userLine));
     setCuts(({ [sessionId]: _cut, ...rest }) => rest);
     setPlanFor(sessionId, null);

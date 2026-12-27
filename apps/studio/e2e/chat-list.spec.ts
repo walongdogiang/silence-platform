@@ -452,6 +452,46 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
   await expect(win.locator(".undo-toast")).toHaveCount(0);
 });
 
+test("Retry: another chat opened meanwhile keeps its own words; a folder that goes away as the turn is cut leaves the answer", async ({ studio }) => {
+  const { win, app } = studio;
+  await say(win, "alpha");
+  await newChat(win);
+  await say(win, "bravo");
+  // Slow as on a network drive; `gone`: the folder is not there any more once the core has cut the turn.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    const g = globalThis as unknown as { __slow: string; __gone: boolean; __cut: boolean };
+    g.__slow = "";
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === g.__slow) await new Promise((r) => setTimeout(r, 2500));
+      if (method === "fs.list" && g.__gone && g.__cut) throw new Error("ENOENT: no such file or directory");
+      if (method === "session.rewind") g.__cut = true;
+      return rpc(e, method, params);
+    });
+  });
+  const retry = async (said: string) => {
+    await win.getByRole("main").getByText(said, { exact: true }).hover();
+    await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
+  };
+  for (const slow of ["fs.list", "session.rewind"]) {
+    await open(win, "Bravo");
+    await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+    await win.waitForTimeout(500);
+    await app.evaluate((_, m) => void ((globalThis as unknown as { __slow: string }).__slow = m), slow);
+    await retry("bravo");
+    await open(win, "Alpha");
+    await win.waitForTimeout(3500);
+    await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+    await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
+    await app.evaluate(() => void ((globalThis as unknown as { __slow: string }).__slow = ""));
+  }
+  await app.evaluate(() => void Object.assign(globalThis, { __gone: true, __cut: false }));
+  await retry("alpha");
+  await expect(win.getByRole("status").filter({ hasText: "The project folder is not there any more" })).toBeVisible();
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+});
+
 test("by status, and the search looks past the filter in every project", async ({ studio }) => {
   test.setTimeout(120_000);
   const { win } = studio;
