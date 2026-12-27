@@ -81,6 +81,9 @@ describe("secretArgs (T-379.2)", () => {
     // A file in base64 beside it does not make room for more.
     const row = { a: "lorem ipsum ".repeat(8000), b: JSON.stringify(["A".repeat(150_000)]) };
     expect(secretArgs([row, row])).toEqual([{ arg: "?", kind: TOO_LONG }]);
+    let texts = "lorem ipsum";
+    for (let i = 0; i < 5; i++) texts = JSON.stringify([texts]);
+    expect(secretArgs({ texts })).toEqual([{ arg: "?", kind: TOO_LONG }]);
     let deep: unknown = "x";
     for (let i = 0; i < 5000; i++) deep = [deep];
     expect(secretArgs(deep)).toEqual([{ arg: "?", kind: TOO_LONG }]);
@@ -108,6 +111,11 @@ describe("secretArgs (T-379.2)", () => {
       const start = performance.now();
       secretArgs({ [k]: `${seed.repeat(60_000)}1` });
       expect(performance.now() - start, k + seed).toBeLessThan(5000);
+    }
+    for (const list of [Array(100_000).fill(1), Array(4900).fill("a")]) {
+      const start = performance.now();
+      secretArgs({ ["p".repeat(100_000)]: list, [`password${"p".repeat(100_000)}`]: list });
+      expect(performance.now() - start, "a long name of a list").toBeLessThan(5000);
     }
     for (const seed of [" ", "-", "_", "a ", "password "]) for (const k of ["name", "password", "text"]) {
       const start = performance.now();
@@ -143,6 +151,14 @@ describe("a secret in what an AI sends out (T-379.2)", () => {
       expect(v.codes.length).toBeGreaterThan(1); // what it was before stays: an outside call
       for (const mode of PERM_MODES) expect(modeAction(mode, call, v), mode).toEqual({ kind: "ask" });
       expect(JSON.stringify(v.toRisk())).not.toContain(GH);
+    }
+  });
+
+  it("reads what is sent, also what the core does not judge by", () => {
+    for (const rawInput of [{ url: "https://a.org/", query: GH }, { action: { type: "search", query: "x", queries: ["x", GH] } }]) {
+      const c = acp({ kind: "fetch", rawInput });
+      expect(JSON.stringify(c.args)).not.toContain(GH);
+      expect(classify(c.name, c.args, { workspace: cwd, tainted: false, mcpReadOnly: false, sent: c.raw.input }).primary()).toBe("SECRET_ARG");
     }
   });
 

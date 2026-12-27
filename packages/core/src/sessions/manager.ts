@@ -41,6 +41,7 @@ import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, 
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
+import { secretArgs } from "../risk/secretArgs.js";
 import { loggedSummary, OLD_RECORD_CLI, startCliOf, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
@@ -3401,7 +3402,7 @@ export class SessionManager {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
-      const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
+      const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, sent: call.raw.input, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
       const did = judgeUnasked(call, v, s.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
       const p = typeof call.args.path === "string" && !v.codes.includes("SECRET_ARG") ? call.args.path : undefined;
@@ -3412,7 +3413,7 @@ export class SessionManager {
   }
 
   private async decideInner(s: Session, call: ToolCall, gen: number, cli: string): Promise<Decision> {
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     const rule = matchRules(s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
@@ -4563,7 +4564,7 @@ export class SessionManager {
       case "tool.start":
         s.toolNames.set(ev.callId, ev.name);
         // No `decide` saw it, and what the AI asked for left this computer (T-334).
-        if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, query: ev.args.query, mode: this.modeOf(s), callId: ev.callId } }));
+        if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, ...(secretArgs(ev.args).length ? { secret: true } : { query: ev.args.query }), mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if (ev.name === "write" || ev.name === "edit") s.edits.set(ev.callId, toolPaths(ev.args));
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };

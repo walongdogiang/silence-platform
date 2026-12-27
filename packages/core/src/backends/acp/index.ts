@@ -351,13 +351,14 @@ class AcpChat extends AcpSession {
     void this.verdictOn(calls, how).then((v) => {
       if (v.action === "go_on") return;
       // Files stay on this machine, and a command is judged by its own codes.
-      const sendsKey = (c: ToolCall) => !["shell", "write", "edit", "read", "search"].includes(c.kind) && secretArgs(c.args).length > 0;
+      const sendsKey = (c: ToolCall) => !["shell", "write", "edit", "read", "search"].includes(c.kind) && secretArgs([c.raw.input, c.args]).length > 0;
+      const key = calls.some(sendsKey) ? " It may have sent out a key, token or password: if so, change that key." : "";
       const did = calls.map((c) => (sendsKey(c) ? c.name : str(c.args.command)) || (c.name === "unreadable" && str(t.title)) || [c.name, str(c.args.path) || str(c.args.url)].filter(Boolean).join(" ")).join(", ").slice(0, 200);
       if (v.action === "stop") {
-        if (!this.closed) this.broken(`${name} did this, and ${v.why}: ${did}. The turn was stopped; send a message to go on.`);
+        if (!this.closed) this.broken(`${name} did this, and ${v.why}: ${did}. The turn was stopped; send a message to go on.${key}`);
         return;
       }
-      const why = `${name} did this without asking${how === "refused" ? ", after it was refused" : ""}: ${did}. 5ilence cannot hold it to your permissions and will not use it until 5ilence restarts.${calls.some(sendsKey) ? " It may have sent out a key, token or password: if so, change that key." : ""}`;
+      const why = `${name} did this without asking${how === "refused" ? ", after it was refused" : ""}: ${did}. 5ilence cannot hold it to your permissions and will not use it until 5ilence restarts.${key}`;
       this.backend.block(why);
       if (!this.closed) this.broken(why);
     });

@@ -14,6 +14,10 @@ export const TOO_LONG = "too long to check";
 const MAX_CHARS = 128_000;
 const MAX_CELLS = 5000;
 const MAX_DEPTH = 40;
+/** JSON in a text counts for so many: the same text is read again for each. */
+const TEXT_DEPTH = 12;
+/** No name is longer; one that is gets cut, since each value of a list is held against it. */
+const NAME_MAX = 200;
 /** More than these help nobody to find them. */
 const MAX_FOUND = 5;
 
@@ -45,7 +49,13 @@ const isSample = (v: string) => v.length <= LABEL_MAX && SAMPLE.test(v);
 /** No key is longer; `scan` does not count a run of base64, so a value may have any length. */
 const VALUE_MAX = 4000;
 
+/** The last name asked about: a list asks for the same one with each of its values. */
+let last: { name: string; how: "sure" | "likely" | null } = { name: "", how: null };
 function says(name: string): "sure" | "likely" | null {
+  if (name !== last.name) last = { name, how: meaning(name) };
+  return last.how;
+}
+function meaning(name: string): "sure" | "likely" | null {
   if (PAGING.test(name)) return null;
   for (const [re, how] of [[SURE, "sure"], [LIKELY, "likely"]] as const) {
     const m = re.exec(name);
@@ -114,7 +124,7 @@ export function secretArgs(args: unknown): SecretArg[] {
         return;
       }
       chars = before; // the same text again
-      return walk(inner, at, "", depth + 1);
+      return walk(inner, at, "", depth + TEXT_DEPTH);
     }
     if (Array.isArray(v)) {
       // The lines of one key may stand apart.
@@ -127,7 +137,7 @@ export function secretArgs(args: unknown): SecretArg[] {
     }
     if (typeof v !== "object") return;
     const label = Object.entries(v).flatMap(([k, x]) => (typeof x === "string" && x.length <= LABEL_MAX && LABELS.has(k.toLowerCase()) ? [x.replace(BOX, "")] : [])).find((x) => says(x) !== null);
-    for (const [k, x] of Object.entries(v)) walk(x, step(at, k), VALUES.has(k.toLowerCase()) ? (label ?? name) : k, depth + 1);
+    for (const [k, x] of Object.entries(v)) walk(x, step(at, k), VALUES.has(k.toLowerCase()) ? (label ?? name) : k.slice(0, NAME_MAX), depth + 1);
   };
   let unread = false;
   try {

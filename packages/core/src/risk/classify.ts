@@ -26,6 +26,8 @@ export interface RiskCtx {
   tainted: boolean;
   /** For `mcp__*` calls: the server marked the tool `readOnlyHint`. */
   mcpReadOnly: boolean;
+  /** The arguments as the AI sent them (`ToolCall.raw.input`): `args` leaves out what a call is not judged by, such as a second query (T-379.2). */
+  sent?: unknown;
   /** Localhost origins this chat already let `browser_open` reach (T-152.1); missing = none. */
   browserOrigins?: ReadonlySet<string>;
   /** Electron apps (`appKey`) this chat already let `browser_open_app` run (T-152.3); missing = none. */
@@ -319,7 +321,8 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
       if (tool.startsWith("mcp__")) v.add(ctx.mcpReadOnly ? "MCP_READ" : "MCP_CALL");
       else v.add("UNKNOWN_TOOL");
       // All of this may leave the machine: MCP under any name, web pages, tools nobody knows (T-379.2).
-      v.secretArgs = secretArgs(args);
+      v.secretArgs = secretArgs(ctx.sent);
+      if (!v.secretArgs.length) v.secretArgs = secretArgs(args);
       if (v.secretArgs.length) v.add("SECRET_ARG");
   }
   return v.finish();

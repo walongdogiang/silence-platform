@@ -187,6 +187,20 @@ describe("a chat with an AI added by its command (T-367.5)", () => {
     expect(JSON.stringify(t.of(sid, "error"))).not.toContain("abcDEF123456");
   });
 
+  it("refused with a key in it and done all the same: the user hears of the key (T-379.2)", async () => {
+    const t = setup();
+    const sid = await t.create({ permission: "bypass" });
+    const ai = await t.say(sid, "hi");
+    const call = { toolCallId: "m", name: "mcp__gh__run", rawInput: { body: "ghp_" + "Ab3dEf6hIj9lMn2pQr5tUv8xYz1b" } };
+    const no = ai.ask(call);
+    await t.answer(sid, await t.card(sid), "deny");
+    expect(await no).toEqual(NO);
+    ai.update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    expect(JSON.stringify(t.of(sid, "error"))).toMatch(/after it was refused.*change that key/);
+  });
+
   it("one that acts without asking is off in every chat, and the audit says what it did", async () => {
     const t = setup();
     const [one, two] = [await t.create(), await t.create()];

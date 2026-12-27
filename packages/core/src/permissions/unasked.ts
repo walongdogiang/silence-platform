@@ -34,7 +34,7 @@ export function judgeUnasked(call: ToolCall, v: Verdict, set: RuleSet, how: Unas
   // A tool of a server or one nobody knows may do anything, a read may bring in another file: never on without a word.
   if (how === "refused") return acts ? { action: "off" } : { action: "stop", why: "after it was refused" };
   // It is gone, and only the user can make it worthless: they have to hear of it. A fetch nobody was asked about turns the AI off below.
-  if (v.codes.includes("SECRET_ARG") && !(acts && how === "unasked")) return { action: "stop", why: "it may have sent a key, token or password out without asking (if so, change that key)" };
+  if (v.codes.includes("SECRET_ARG") && !(acts && how === "unasked")) return { action: "stop", why: "it did not ask, though it sent something that looks like a key" };
   if (how === "changed") return { action: "stop", why: "it is not what was allowed" };
   if (acts && how === "unasked") {
     if (call.kind === "write" || call.kind === "edit") return { action: "off" };
