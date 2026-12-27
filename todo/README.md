@@ -60,7 +60,7 @@ Mã tiếp theo: T-375
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
-- T-374 [kit] Test màn hình trên CI đỏ chập chờn, 2 lần trong ngày 2026-12-27, chạy lại thì xanh: (1) PR #594, nhóm studio-1, `chat-overview.spec.ts:86` kẹt ở `fixtures.ts:128`: app mở lên mà thư mục làm việc không mở theo, nút New chat khoá suốt 30 giây (xem `pickFolder` / `openWorkspace`); (2) `main` a5c2ff48, nhóm phone, lượt CI 52113005510 lần 1, chưa đọc được log nên chưa biết test nào. Tìm nguyên nhân, không nới hạn chờ. User chọn 2026-12-27 · model: opus
+- T-374 [kit] Test màn hình trên CI đỏ chập chờn: còn ca `main` a5c2ff48, nhóm phone, lượt CI 52113005510 lần 1, chưa đọc được log nên chưa biết test nào. Ca kẹt ở `fixtures.ts:128` đã sửa 2026-12-27 (`Ctrl+O` bấm trước khi giao diện vẽ xong nên mất). Tìm nguyên nhân, không nới hạn chờ. User chọn 2026-12-27 · model: opus
 - T-371 [kit] `scripts/pr-review.mjs` báo sai nguyên nhân khi AI soát hỏng: in cảnh báo "workspace has not been trusted" từ stderr, che mất lỗi thật trong stdout (2026-12-27: Claude Code hết hạn đăng nhập, PR #585 soát hỏng 2 lần). In lỗi trong stdout trước, và nói rõ khi cần `claude auth login` · model: sonnet
 - T-158 [kit] Skill dự án "chạy/kiểm Studio" (Playwright, `docs/testing-e2e.md`) để skill `run` có sẵn của Claude Code chọn Playwright thay vì tự mở app hay điều khiển máy; thêm hook chặn computer use với Studio chỉ khi Claude vẫn dùng sai chỗ từ lần thứ hai (phát sinh T-154)
 - T-128 [kit] Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)

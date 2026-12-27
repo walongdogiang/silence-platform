@@ -180,6 +180,8 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
     if (opts.fakeAi !== host.endsWith("+fake-ai")) {
       throw new Error(`core host is "${host}" but this test wants fakeAi=${opts.fakeAi}; rebuild packages/core`);
     }
+    // The core can be ready before the page is drawn, and a key pressed then is lost: no folder, New chat stays off (T-374).
+    await expect(newChatButton(win)).toBeVisible({ timeout: 30_000 });
     await win.keyboard.press("Control+O");
     const composer = await openNewChat(win);
 
