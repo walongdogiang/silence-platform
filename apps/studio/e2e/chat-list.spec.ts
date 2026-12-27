@@ -230,6 +230,18 @@ test("the project folder is gone: the chat can be read, says so, and sends nothi
       said.push(d.message());
       void d.accept();
     });
+    // Its only chat is deleted while open: no new one can be made there, and the deleted one does not stay on screen.
+    await row(win, "Bravo").hover();
+    await row(win, "Bravo").locator(".history-more").click();
+    await win.getByRole("menuitem", { name: /^Delete/ }).click();
+    await win.locator(".delete-chat-confirm").click();
+    await expect.poll(() => said.length).toBe(1);
+    await expect(row(win, "Bravo")).toHaveCount(0);
+    await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
+    await win.getByRole("button", { name: /^Undo/ }).click();
+    await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+    await expect(bar).toContainText("site");
+    said.length = 0;
     await open(win, "Alpha");
     await expect(bar).toHaveCount(0);
     await project(win, "site").getByRole("button", { name: "New chat in site" }).click();

@@ -2555,6 +2555,11 @@ export function App() {
       showThread(next);
       return;
     }
+    showNoChat();
+  }
+
+  /** The open chat goes away and none takes its place yet; making a new one can fail (its folder is gone). */
+  function showNoChat() {
     setActiveThreadId("");
     switchSession("");
     setLines([]);
@@ -2573,8 +2578,7 @@ export function App() {
     setThreads([]);
     setUndoArc(null);
     setOpenTabIds([]);
-    setActiveThreadId("");
-    setLines([]);
+    showNoChat();
     void newChat();
     return r.deleted.length;
   }
@@ -2643,6 +2647,7 @@ export function App() {
       return;
     }
     setOpenTabIds(nextOpenIds);
+    showNoChat();
     void newChat();
   }
 
