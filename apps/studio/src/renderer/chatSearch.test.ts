@@ -14,7 +14,7 @@ describe("message search (T-180)", () => {
     expect(messageQuery("x".repeat(300))).toHaveLength(200);
   });
 
-  it("scope = started chats of this workspace with a core session, archived included", () => {
+  it("scope = started chats of every project with a core session, archived included", () => {
     const scope = searchScope(
       [
         thread("a"),
@@ -24,13 +24,12 @@ describe("message search (T-180)", () => {
         thread("e", { lines: [], started: true }),
         thread("f", { sessionId: "" }),
       ],
-      "D:/w",
     );
-    expect([...scope.keys()]).toEqual(["s-a", "s-b", "s-e"]);
+    expect([...scope.keys()]).toEqual(["s-a", "s-b", "s-c", "s-e"]);
   });
 
   it("drops hits of chats no longer in the history", () => {
-    const scope = searchScope([thread("a")], "D:/w");
+    const scope = searchScope([thread("a")]);
     expect(hitRows([hit("s-a"), hit("s-gone")], scope).map((r) => r.thread.id)).toEqual(["a"]);
   });
 

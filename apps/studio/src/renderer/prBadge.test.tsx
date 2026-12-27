@@ -55,16 +55,16 @@ describe("sortPrs / prsByThread", () => {
 
 describe("prTip", () => {
   it("one PR: number, title, repo, state, size", () => {
-    expect(prTip([pr(7, { title: "feat: x", conflict: true })], en)).toBe("#7 feat: x · acme/app · Conflict · +3 −1 — Click to open on GitHub");
+    expect(prTip([pr(7, { title: "feat: x", conflict: true })], en)).toBe("#7 feat: x · acme/app · Conflict · +3 −1");
   });
 
   it("says when a PR was never read or the last read failed", () => {
-    expect(prTip([pr(7, { checked_at: undefined, title: "" })], en)).toBe("#7 · acme/app · Not read yet — Click to open on GitHub");
+    expect(prTip([pr(7, { checked_at: undefined, title: "" })], en)).toBe("#7 · acme/app · Not read yet");
     expect(prTip([pr(7, { error: "gh_failed" })], en)).toContain("Open · Could not refresh");
   });
 
   it("several PRs: count and each state", () => {
-    expect(prTip([pr(9, { checks: "fail" }), pr(7, { state: "merged" })], en)).toBe("2 PRs · #9 CI failed · #7 Merged — Click to open on GitHub");
+    expect(prTip([pr(9, { checks: "fail" }), pr(7, { state: "merged" })], en)).toBe("2 PRs · #9 CI failed · #7 Merged");
   });
 });
 
@@ -76,12 +76,10 @@ describe("ChatHistoryPanel PR badge", () => {
       </LangContext.Provider>,
     );
 
-  it("shows the main PR's number, its colour and +n, outside the row's open button", () => {
-    const out = render({ a: [pr(9, { state: "merged" }), pr(7)] });
-    expect(out).toContain('class="history-pr tone-merged"');
-    expect(out).toContain("<span>#9</span>");
-    expect(out).toContain('class="history-pr-more">+1</span>');
-    expect(out).toMatch(/<\/button><button type="button" class="history-more"[\s\S]*<\/button><button type="button" class="history-pr/);
+  it("shows the main PR's icon in its colour and how many there are, not its number (T-372.3)", () => {
+    const two = render({ a: [pr(9, { state: "merged" }), pr(7)] });
+    expect(two).toMatch(/class="history-pr tone-merged" role="img" aria-label="2 PRs · #9 Merged · #7 [^"]*"><svg.*?<\/svg><span>2<\/span><\/span>/);
+    expect(render({ a: [pr(9)] })).toMatch(/class="history-pr tone-ok"[^>]*><svg.*?<\/svg><\/span><span class="history-dot"/);
   });
 
   it("draws nothing for a chat without PRs", () => {

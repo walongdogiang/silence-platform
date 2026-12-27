@@ -59,7 +59,7 @@ declare global {
       /** Pane Xem trước: main giữ WebContentsView và tự kiểm lại URL (chỉ loopback). */
       preview?: {
         open: (url: string) => Promise<boolean>;
-        nav: (action: "back" | "forward" | "reload" | "stop" | "devtools") => Promise<boolean>;
+        nav: (action: "close" | "back" | "forward" | "reload" | "stop" | "devtools") => Promise<boolean>;
         layout: (rect: { x: number; y: number; width: number; height: number } | null, show: boolean) => Promise<boolean>;
         capture: () => Promise<string | null>;
         state: () => Promise<unknown>;

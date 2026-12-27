@@ -31,10 +31,12 @@ test("deleting a running chat says so and ends its run at once; Undo brings back
   await composer.fill("slow");
   await win.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(awake).toBe(1);
+  // The turn has begun: before that the message is taken back instead of the AI being stopped.
+  await expect(win.getByText("Running a slow command.")).toBeVisible();
 
   const agents = win.getByRole("complementary", { name: "Chats" });
   await agents.getByText("Slow", { exact: true }).first().hover();
-  await agents.getByRole("button", { name: "More actions" }).first().click();
+  await agents.getByRole("button", { name: "Chat actions" }).first().click();
   await win.getByRole("menuitem", { name: /^Delete/ }).click();
   const dialog = win.getByRole("alertdialog", { name: "Delete chat?" });
   await expect(dialog).toContainText("It is still running.");
@@ -101,12 +103,11 @@ test("written to on the phone while it can still come back, a deleted chat stays
   await row.hover();
   await row.locator(".history-more").click();
   await win.getByRole("menuitem", { name: /^Archive/ }).click();
-  const group = win.locator("aside.history-panel").getByRole("button", { name: /^Archived/ });
-  await expect(group).toHaveText(/Archived \(1\)/);
+  await expect(row).toHaveCount(0);
   const archived = () => win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { archived: boolean }[] }).sessions.some((s) => s.archived));
   await expect.poll(archived).toBe(true);
   await tell({ type: "user_prompt", text: "one more thing" });
-  await expect(group).toHaveCount(0);
+  await expect(row).toHaveCount(1);
   await expect(row.locator(".history-dot.running")).toBeVisible();
   await expect.poll(archived).toBe(false);
   await tell({ type: "done", stop: "end_turn" });
@@ -235,6 +236,6 @@ test("a turn of the phone that starts just as the chat is archived takes it out 
   await win.getByRole("button", { name: "Stop and archive" }).click();
   await expect(row.locator(".history-dot.running")).toBeVisible({ timeout: 20_000 });
   await win.waitForTimeout(1000);
-  await expect(win.locator("aside.history-panel").getByRole("button", { name: /^Archived/ })).toHaveCount(0);
+  await expect(row).toHaveCount(1);
   await expect.poll(() => win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { archived: boolean }[] }).sessions.some((s) => s.archived))).toBe(false);
 });

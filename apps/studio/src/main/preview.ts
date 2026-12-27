@@ -86,6 +86,8 @@ export function installPreview(ipc: IpcMain, getWin: () => BrowserWindow | null)
     w.contentView.addChildView(view);
     view.setVisible(false);
     const wc = view.webContents;
+    /** A page that was closed can still have an event on its way: it says nothing about the one shown now. */
+    const current = () => view?.webContents === wc;
     wc.setWindowOpenHandler(({ url }) => {
       if (previewNavDecision(url) === "allow") void wc.loadURL(url);
       else routeAway(url);
@@ -116,6 +118,7 @@ export function installPreview(ipc: IpcMain, getWin: () => BrowserWindow | null)
       }
     });
     wc.on("did-start-loading", () => {
+      if (!current()) return;
       lastError = "";
       apply();
       push();
@@ -125,12 +128,13 @@ export function installPreview(ipc: IpcMain, getWin: () => BrowserWindow | null)
     wc.on("did-navigate-in-page", push);
     wc.on("page-title-updated", push);
     wc.on("did-fail-load", (_e, code, desc, _url, isMainFrame) => {
-      if (!isMainFrame || code === -3) return; // -3 = aborted (e.g. a new navigation started)
+      if (!current() || !isMainFrame || code === -3) return; // -3 = aborted (e.g. a new navigation started)
       lastError = desc || `ERR_${code}`;
       apply();
       push();
     });
     wc.on("render-process-gone", (_e, details) => {
+      if (!current()) return;
       lastError = `RENDERER_${details.reason.toUpperCase()}`;
       apply();
       push();
@@ -157,9 +161,24 @@ export function installPreview(ipc: IpcMain, getWin: () => BrowserWindow | null)
     push();
     return true;
   });
+  /** The page goes away for good, with its history: another project's page must not come back with Back (T-372.3). */
+  function close() {
+    const [old, w] = [view, owner];
+    view = null;
+    owner = null;
+    lastError = "";
+    if (old && w && !w.isDestroyed()) w.contentView.removeChildView(old);
+    if (old && !old.webContents.isDestroyed()) old.webContents.close();
+    push();
+  }
+
   ipc.handle("silence-preview-nav", (_e, action: unknown) => {
     const wc = view?.webContents;
     if (!wc || wc.isDestroyed()) return false;
+    if (action === "close") {
+      close();
+      return true;
+    }
     if (action === "back" && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     else if (action === "forward" && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     else if (action === "reload") {

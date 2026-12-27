@@ -1,6 +1,14 @@
 /** Which folder the open chat's file views read (T-082). */
 
 const norm = (p: string) => p.split("\\").join("/").replace(/\/+$/, "").toLowerCase();
+/** The same for every way to write one folder. */
+export const folderKey = norm;
+
+/** `dir` as it is already written in `known`, so that comparing folders with `===` holds (T-372.3). */
+export function sameSpelling(dir: string, known: Iterable<string>): string {
+  for (const k of known) if (k && norm(k) === norm(dir)) return k;
+  return dir;
+}
 const ABSOLUTE = /^(?:[a-z]:[\\/]|[\\/])/i;
 
 /**

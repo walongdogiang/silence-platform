@@ -66,11 +66,10 @@ describe("parallel chats", () => {
     );
     expect((out.match(/history-dot running/g) ?? []).length).toBe(1);
     expect((out.match(/history-dot waiting/g) ?? []).length).toBe(2);
-    // Only a question shows text under the title (T-177); a permission card stays a dot.
-    expect((out.match(/class="history-reason"/g) ?? []).length).toBe(1);
-    expect(out).toContain(">Postgres or SQLite?</span>");
-    expect(out).toContain('title="Waiting for your answer"');
-    expect(out).toContain('title="Waiting for your approval"');
+    // The question itself is on the chat's card (T-372.3).
+    expect(out).not.toContain("Postgres or SQLite?");
+    expect(out).toContain('aria-label="Waiting for your answer"');
+    expect(out).toContain('aria-label="Waiting for your approval"');
   });
 
   it("turns at once default to 2 and stay within 1..4", () => {

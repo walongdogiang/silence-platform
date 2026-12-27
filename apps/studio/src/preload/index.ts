@@ -47,7 +47,7 @@ contextBridge.exposeInMainWorld("silence", {
   /** Preview pane (main owns the WebContentsView; it re-checks every URL). */
   preview: {
     open: (url: string) => ipcRenderer.invoke("silence-preview-open", url) as Promise<boolean>,
-    nav: (action: "back" | "forward" | "reload" | "stop" | "devtools") =>
+    nav: (action: "close" | "back" | "forward" | "reload" | "stop" | "devtools") =>
       ipcRenderer.invoke("silence-preview-nav", action) as Promise<boolean>,
     layout: (rect: { x: number; y: number; width: number; height: number } | null, show: boolean) =>
       ipcRenderer.invoke("silence-preview-layout", rect, show) as Promise<boolean>,

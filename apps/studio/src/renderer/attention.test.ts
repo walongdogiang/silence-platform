@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatAttention, chatDots, MAX_ROWS, type AttentionInput } from "./attention";
+import { chatAttention, chatDots, type AttentionInput } from "./attention";
 import type { ChatLine, ChatThread } from "./models";
 import { startRun } from "./runStatus";
 import type { PrInfo } from "./types";
@@ -57,7 +57,7 @@ describe("chatAttention", () => {
     expect(s.counts.new).toBe(1);
   });
 
-  it("chats in other folders only count their waiting ones, outside the list", () => {
+  it("chats of other projects count and are listed too, with the name of their project (T-372.3)", () => {
     const other = { workspace: "D:/other" };
     const s = chatAttention(
       input([thread("a", other), thread("b", { ...other, unread: true }), thread("c")], {
@@ -65,12 +65,11 @@ describe("chatAttention", () => {
         runs: { "s-c": startRun(0) },
       }),
     );
-    expect(s.waitingElsewhere).toBe(1);
-    expect(s.byId.a).toBeUndefined();
-    expect(s.rows.map((r) => r.thread.id)).toEqual(["c"]);
+    expect(s.counts).toEqual({ waiting: 1, running: 1, new: 1 });
+    expect(s.rows.map((r) => [r.thread.id, r.project])).toEqual([["a", "other"], ["c", undefined], ["b", "other"]]);
   });
 
-  it("rows go waiting → running → new, newest first, capped", () => {
+  it("rows go waiting → running → new, newest first", () => {
     const ts = [
       thread("new1", { unread: true, updatedAt: 9 }),
       thread("run1", { updatedAt: 1 }),
@@ -81,7 +80,7 @@ describe("chatAttention", () => {
     expect(s.rows.map((r) => r.thread.id)).toEqual(["wait1", "run2", "run1", "new1"]);
     const many = Array.from({ length: 12 }, (_, i) => thread(`n${i}`, { unread: true, updatedAt: i }));
     const m = chatAttention(input(many));
-    expect(m.rows).toHaveLength(MAX_ROWS);
+    expect(m.rows).toHaveLength(12);
     expect(m.counts.new).toBe(12);
     expect(m.rows[0]!.thread.id).toBe("n11");
   });
@@ -137,7 +136,7 @@ describe("chatDots (T-372.2)", () => {
     expect(chatAttention(inp).counts).toEqual({ waiting: 0, running: 1, new: 0 });
   });
 
-  it("leaves chats of other folders out", () => {
-    expect(states(input([thread("a", { unread: true, workspace: "D:/other" })]))).toEqual({});
+  it("chats of every project have their dot (T-372.3)", () => {
+    expect(states(input([thread("a", { unread: true, workspace: "D:/other" })]))).toEqual({ a: "done" });
   });
 });

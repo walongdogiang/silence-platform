@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatLine } from "../models";
 import { translator } from "../i18n";
-import { HISTORY_KEY, chatStarted, firstExchange, groupThreads, loadThreads, shownTitle, syncThread, threadMarkdown, titleFrom, titleLocked } from "./ChatHistoryPanel";
+import { HISTORY_KEY, chatStarted, firstExchange, loadThreads, shownTitle, syncThread, threadMarkdown, titleFrom, titleLocked } from "./ChatHistoryPanel";
 import type { ChatThread } from "../models";
 
 describe("titleFrom", () => {
@@ -12,8 +12,8 @@ describe("titleFrom", () => {
 
   it("keeps the rest of the text as typed and still truncates", () => {
     expect(titleFrom([{ kind: "user", text: "fix getUserID bug" }], "New chat")).toBe("Fix getUserID bug");
-    const t = titleFrom([{ kind: "user", text: "a".repeat(80) }], "New chat");
-    expect(t.length).toBe(48);
+    const t = titleFrom([{ kind: "user", text: "a".repeat(200) }], "New chat");
+    expect(t.length).toBe(80);
     expect(t.endsWith("…")).toBe(true);
   });
 
@@ -72,45 +72,6 @@ describe("titleLocked", () => {
   });
 });
 
-describe("groupThreads", () => {
-  const now = Date.now();
-  const mk = (id: string, extra: Partial<ChatThread> = {}): ChatThread => ({
-    id,
-    sessionId: "s",
-    workspace: "w",
-    title: `chat ${id}`,
-    preview: "",
-    updatedAt: now,
-    lines: [{ kind: "user", text: "hi" }],
-    ...extra,
-  });
-
-  it("puts pinned first and splits archived out of the day groups", () => {
-    const r = groupThreads([mk("a"), mk("b", { pinned: true }), mk("c", { archived: true })], "w", "");
-    expect(r.groups.map((g) => g.id)).toEqual(["pinned", "today"]);
-    expect(r.groups[0].items.map((t) => t.id)).toEqual(["b"]);
-    expect(r.groups[1].items.map((t) => t.id)).toEqual(["a"]);
-    expect(r.archived.map((t) => t.id)).toEqual(["c"]);
-  });
-
-  it("filters archived chats by search too, and skips empty chats and other workspaces", () => {
-    const r = groupThreads(
-      [mk("a"), mk("x", { archived: true, title: "needle" }), mk("e", { lines: [] }), mk("o", { workspace: "o" })],
-      "w",
-      "NEED",
-    );
-    expect(r.groups).toEqual([]);
-    expect(r.archived.map((t) => t.id)).toEqual(["x"]);
-  });
-
-  // T-156: rewinding the whole chat empties its lines, but it is still a chat with history.
-  it("keeps a chat that was used and then rewound to empty", () => {
-    const rewound = mk("r", { lines: [], started: true } as Partial<ChatThread>);
-    const r = groupThreads([rewound, mk("n", { lines: [] })], "w", "");
-    expect(r.groups.flatMap((g) => g.items.map((t) => t.id))).toEqual(["r"]);
-  });
-});
-
 describe("syncThread / chatStarted (T-156)", () => {
   const blank: ChatThread = { id: "a", sessionId: "", workspace: "w", title: "New chat", preview: "", updatedAt: 1, lines: [] };
 
@@ -164,6 +125,29 @@ describe("threadMarkdown", () => {
 
 describe("loadThreads", () => {
   afterEach(() => vi.unstubAllGlobals());
+  const load = (saved: Partial<ChatThread>[], open = "") => {
+    const store = new Map([[HISTORY_KEY, JSON.stringify(saved)], ["silence.shell.workspace", open]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null });
+    return loadThreads();
+  };
+
+  it("gives a name that was cut at 48 the rest back, and leaves every other name alone (T-372.3)", () => {
+    const said = "upgrade the payment library to the latest version and tell me what changes";
+    const cut = "Upgrade the payment library to the latest versi…";
+    const lines: ChatLine[] = [{ kind: "user", text: said }];
+    const names = (t: Partial<ChatThread>[]) => load(t).map((x) => x.title);
+    expect(names([{ title: cut, lines }, { title: cut, titleSource: "ai", lines }, { title: "Named by the phone", titleSource: "auto", lines }, { title: cut, lines: [{ kind: "user", text: "another" }] }])).toEqual([
+      "Upgrade the payment library to the latest version and tell me what changes",
+      cut,
+      "Named by the phone",
+      cut,
+    ]);
+  });
+
+  it("writes each folder in one way, that of the open folder first (T-372.3)", () => {
+    const t = (workspace: string): Partial<ChatThread> => ({ title: "x", workspace, lines: [] });
+    expect(load([t("d:/work/shop"), t("D:\\site"), t("d:\\site\\")], "D:\\work\\shop").map((x) => x.workspace)).toEqual(["D:\\work\\shop", "D:\\site", "D:\\site"]);
+  });
 
   it("drops the `mode_suggest` lines old builds saved (the Rust Engine's mode switch card is gone, T-249)", () => {
     const saved = [

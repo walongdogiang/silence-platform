@@ -2,10 +2,9 @@ import { expect, newChatButton, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 // T-231: once a turn has ended, the history list must not show the chat as running, in any way a turn can end.
-// "Running" shows as the star dot (`.history-dot.running`) and as that dot's tooltip + accessible name. The tooltip layer
-// moves `title` into `data-tip` (and `aria-label`), so those are the attributes to look at.
+// "Running" shows as the dot (`.history-dot.running`), its accessible name and a line on the chat's card (T-372.3).
 const runningDot = (win: Page) => win.locator(".history-list .history-dot.running");
-const runningTip = (win: Page) => win.locator('.history-list [data-tip="Running"], .history-list [aria-label="Running"]');
+const runningTip = (win: Page) => win.locator('.history-list [aria-label="Running"]');
 
 async function expectIdle(win: Page) {
   await expect(runningDot(win)).toHaveCount(0, { timeout: 10_000 });
@@ -62,15 +61,14 @@ test("a chat that split into its own worktree ends: the other chat's list shows 
   await expectIdle(win);
 });
 
-test("a tip that is on screen when the turn ends goes away on its own", async ({ studio }) => {
+test("a card that is on screen when the turn ends stops saying Running on its own", async ({ studio }) => {
   const { win } = studio;
   await studio.send("later");
-  // One chat only: the row cannot move, so the pointer stays on the dot and only the label can take the tip away.
   await expect(runningDot(win)).toHaveCount(1);
-  await runningDot(win).hover();
-  await expect(win.locator(".app-tip")).toHaveText(/Running/, { timeout: 5_000 });
+  await win.locator(".history-list .history-open").hover();
+  const card = win.locator(".chat-card");
+  await expect(card).toContainText("Running", { timeout: 5_000 });
   await expect(win.getByText("Fake reply after a pause.")).toBeVisible({ timeout: 10_000 });
-  // Only that tip: the row may move under the pointer when the chat gets its title, and then the title's own tip shows.
-  await expect(win.locator(".app-tip", { hasText: "Running" })).toHaveCount(0);
+  await expect(card).not.toContainText("Running");
   await expectIdle(win);
 });

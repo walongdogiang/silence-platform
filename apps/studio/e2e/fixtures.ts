@@ -116,6 +116,12 @@ export function newChatButton(win: Page): Locator {
   return win.locator("aside.history-panel").getByRole("button", { name: "New chat", exact: true });
 }
 
+/** The chat list shows the archived chats instead of the others, or those again (T-372.3). */
+export async function listArchived(win: Page, on = true): Promise<void> {
+  await win.locator("aside.history-panel").getByRole("button", { name: "Group and filter chats" }).click();
+  await win.getByRole("menuitemcheckbox", { name: on ? "Archived chats" : "Active chats" }).click();
+}
+
 export async function openNewChat(win: Page): Promise<Locator> {
   const main = win.getByRole("main");
   const tabs = main.getByRole("tab");

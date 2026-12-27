@@ -120,7 +120,7 @@ test("⋯ of a PR: copy link, and Detach takes it off the chat and its badge", a
     await more.click();
     await win.getByRole("menuitem", { name: "Detach from this chat" }).click();
     await expect(rows(win)).toHaveCount(1);
-    await expect(row.getByRole("button", { name: /^#7 / })).toBeVisible();
+    await expect(row.getByRole("img", { name: /^#7 / })).toBeVisible();
   } finally {
     await app.close().catch(() => {});
   }
@@ -150,7 +150,6 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     const win = await app.firstWindow();
     const history = win.locator("aside.history-panel");
     const row = history.locator(".history-item").filter({ hasText: "alpha" });
-    const group = history.getByRole("button", { name: /^Archived/ });
     const inCore = async () => {
       const { sessions } = (await win.evaluate(() => window.silence.rpc("session.list", { external: false }))) as { sessions: { session_id: string; archived: boolean }[] };
       return sessions.find((s) => s.session_id === id)?.archived;
@@ -170,15 +169,14 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await expect(rows(win).first()).toContainText("Merged");
     await win.waitForTimeout(1000);
     await expect(stop).toBeVisible();
-    await expect(group).toHaveCount(0);
+    await expect(row).toHaveCount(1);
 
     // The turn is over, but the chat is open: it stays until the user goes to another one.
     await stop.click();
     await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await win.waitForTimeout(3000);
-    await expect(group).toHaveCount(0);
+    await expect(row).toHaveCount(1);
     await newChatButton(win).click();
-    await expect(group).toHaveText(/Archived \(1\)/);
     await expect(row).toHaveCount(0);
     const notice = win.getByRole("status").filter({ hasText: "pull requests are merged or closed" });
     await expect(notice).toBeVisible();
@@ -188,13 +186,13 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     // Opened again, it stays, also when the user leaves it: the old PR does not count.
     await notice.getByRole("button", { name: "Open" }).click();
     await expect(rows(win)).toHaveCount(1);
-    await expect(group).toHaveCount(0);
+    await expect(row).toHaveCount(1);
     await expect(notice).toHaveCount(0);
     await expect.poll(inCore).toBe(false);
     await newChatButton(win).click();
     await expect(block(win)).toHaveCount(0);
     await win.waitForTimeout(3000);
-    await expect(group).toHaveCount(0);
+    await expect(row).toHaveCount(1);
 
     // Another PR counts again; a name being typed is not cut off, and may end without a change.
     await row.hover();
@@ -205,9 +203,8 @@ test("Auto-archive (T-351.4): off at first, kept over a restart, waits for the t
     await show(app, [pr(7, id, { state: "merged" }), pr(8, id, { state: "closed" })]);
     await win.waitForTimeout(3000);
     await expect(name).toBeFocused();
-    await expect(group).toHaveCount(0);
     await name.press("Escape");
-    await expect(group).toHaveText(/Archived \(1\)/);
+    await expect(row).toHaveCount(0);
   } finally {
     await app.close().catch(() => {});
   }

@@ -46,7 +46,6 @@ test("real Claude: killed during a command, then Continue finishes the work", as
   const app = await startAgain(studio);
   try {
     const page = await app.firstWindow();
-    await page.locator(".history-item", { hasText: "Interrupted" }).locator(".history-open").click({ timeout: 60_000 });
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await until(page, () => expect(found(root, "word.txt").join().trim()).toBe("papaya"), 180_000);
     await until(page, () => expect(found(root, "log.txt").join()).toContain("finished"), 60_000);

@@ -27,13 +27,13 @@ async function reopen(studio: Studio): Promise<{ app: ElectronApplication; win: 
   return { app, win: await app.firstWindow() };
 }
 
-/** The history row of a chat (its open button, ⋯ and badge). */
+/** The history row of a chat (its open button, PR icon and ⋯). */
 const rowOf = (win: Page, title: string) => win.locator("aside.history-panel .history-item").filter({ hasText: title });
 
 async function openMenu(win: Page, title: string) {
   const row = rowOf(win, title);
   await row.hover();
-  await row.getByRole("button", { name: "More actions" }).click();
+  await row.getByRole("button", { name: "Chat actions" }).click();
   return win.getByRole("menu").getByRole("menuitem", { name: /PR/ });
 }
 
@@ -61,29 +61,29 @@ test("Detach PR takes one PR off one chat, also after a restart", async ({ studi
 
   let { app, win } = await reopen(studio);
   try {
-    await expect(rowOf(win, "alpha").getByRole("button", { name: /3 PRs/ })).toBeVisible();
+    await expect(rowOf(win, "alpha").getByRole("img", { name: /3 PRs/ })).toBeVisible();
     await expect(await openMenu(win, "charlie")).toHaveText(["Attach PR…"]);
     await win.keyboard.press("Escape");
-    await expect(await openMenu(win, "bravo")).toHaveText(["Attach PR…", "Detach PR #12"]);
+    await expect(await openMenu(win, "bravo")).toHaveText(["Open PR #12", "Attach PR…", "Detach PR #12"]);
     await win.keyboard.press("Escape");
 
     // By number; PRs that share one show their repo.
     const items = await openMenu(win, "alpha");
-    await expect(items).toHaveText(["Attach PR…", "Detach PR acme/app#7", "Detach PR me/app#7", "Detach PR #12"]);
-    await items.filter({ hasText: "#12" }).click();
+    await expect(items).toHaveText([/^Open PR #\d+$/, "Attach PR…", "Detach PR acme/app#7", "Detach PR me/app#7", "Detach PR #12"]);
+    await items.filter({ hasText: "Detach PR #12" }).click();
     await expect(win.getByRole("menu")).toHaveCount(0);
     await expect(win.getByRole("dialog")).toHaveCount(0);
-    await expect(rowOf(win, "alpha").getByRole("button", { name: /2 PRs/ })).toBeVisible();
-    await expect(rowOf(win, "bravo").getByRole("button", { name: /^#12 / })).toBeVisible();
+    await expect(rowOf(win, "alpha").getByRole("img", { name: /2 PRs/ })).toBeVisible();
+    await expect(rowOf(win, "bravo").getByRole("img", { name: /^#12 / })).toBeVisible();
 
     // Quit only once the core has written its book: the badge goes a moment before that.
     await expect.poll(() => (JSON.parse(readFileSync(prsFile, "utf8")) as { prs: { number: number; sessions: string[] }[] }).prs.find((p) => p.number === 12)?.sessions).toEqual([bravo]);
     await app.close();
     ({ app, win } = await reopen(studio));
-    await expect(rowOf(win, "bravo").getByRole("button", { name: /^#12 / })).toBeVisible();
-    await expect(rowOf(win, "alpha").getByRole("button", { name: /2 PRs/ })).toBeVisible();
+    await expect(rowOf(win, "bravo").getByRole("img", { name: /^#12 / })).toBeVisible();
+    await expect(rowOf(win, "alpha").getByRole("img", { name: /2 PRs/ })).toBeVisible();
     await (await openMenu(win, "bravo")).filter({ hasText: "Detach" }).click();
-    await expect(rowOf(win, "bravo").getByRole("button", { name: /#12/ })).toHaveCount(0);
+    await expect(rowOf(win, "bravo").getByRole("img", { name: /#12/ })).toHaveCount(0);
   } finally {
     await app.close().catch(() => {});
   }

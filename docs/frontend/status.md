@@ -164,20 +164,20 @@ Trạng thái mỗi chat, xét từ trên xuống:
 | Trạng thái | Khi nào | Chú thích của chấm |
 | --- | --- | --- |
 | `waiting` · `perm` | Thẻ quyền còn hạn và lượt không đang dừng. Thẻ có `countdown_s` hết giờ thì thôi tính (lõi tự từ chối, không báo) | "Waiting for your approval" |
-| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | "Waiting for your answer" + **dòng thứ hai là câu hỏi đầu** (mờ, một dòng, cắt `…`) |
+| `waiting` · `question` | Câu hỏi (`AskUserQuestion`) đang chờ, lượt không đang dừng | "Waiting for your answer"; câu hỏi đầu nằm ở thẻ thông tin của chat |
 | `waiting` · `plan` | Thẻ plan chờ Approve và chat đó không chạy lượt nào | "Plan waiting for your review" |
 | `running` | Có lượt đang chạy (kể cả đang xếp hàng) | "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
 | `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | "Done, not opened yet", hoặc lý do hỏng |
 
-- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): hàng trong lịch sử có dòng thứ hai **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên chip đếm vào `new` (dòng phụ "Interrupted") tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
+- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): thẻ thông tin của chat ghi **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên chip đếm vào `new` (dòng phụ "Interrupted") tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
 - Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
 - Mở chat bằng bất kỳ đường nào (bấm, đóng tab, xoá chat, tự chọn tab) đều xoá `unread`.
-- **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho workspace đang mở. Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. "Waiting" đứng đầu bằng một dấu: `?` khi mọi chat đang chờ đều là câu hỏi, còn lại `!`. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
-- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối. Bấm dòng → mở chat. Có chat chờ ở workspace khác → dòng cuối "n more waiting in other folders" (không bấm được; chuyển workspace nằm ngoài phạm vi).
+- **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho **mọi dự án** (T-372.3). Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. "Waiting" đứng đầu bằng một dấu: `?` khi mọi chat đang chờ đều là câu hỏi, còn lại `!`. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
+- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối, chat ở dự án khác thì kèm tên dự án phía trước ("shop · Which color?"). Bấm dòng → mở chat, thư mục đổi theo. F8 đi qua mọi chat đang chờ, không chỉ 8 dòng này.
 
 ### Chấm của danh sách chat (T-372.2)
 
-`attention.ts → dotOf` / `chatDots`, vẽ bằng `ChatDot.tsx`; lịch sử và danh sách của chip dùng chung, không nơi nào tự dựng. Chấm tròn 7px, `role="img"`, có nhãn và chú thích. Nhiều điều cùng đúng thì lấy điều đầu tiên:
+`attention.ts → dotOf` / `chatDots`, vẽ bằng `ChatDot.tsx`; lịch sử và danh sách của chip dùng chung, không nơi nào tự dựng. Chấm tròn 7px, `role="img"`, có nhãn; chú thích ở danh sách của chip, còn ở dòng chat thì thẻ thông tin nói thay. Nhiều điều cùng đúng thì lấy điều đầu tiên:
 
 | Chấm | Khi nào | Màu |
 | --- | --- | --- |
@@ -196,10 +196,10 @@ Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không 
 - **Gắn tay (T-194):** ⋯ của dòng chat → **Attach PR…** (sau Fork; chỉ khi lõi TS chạy, mờ khi chat chưa có session id) → hộp thoại "Attach pull request": ô dán link, Cancel / Attach (Enter = Attach, Esc / bấm nền = Cancel). Bấm Attach → nút "Checking…", lõi (`pr.attach`) kiểm theo thứ tự: đúng một link PR github.com (nhận thiếu `https://`, `www.`, đuôi `/files`, `#…`) → chat còn thư mục → thư mục có remote GitHub (mọi remote, kể cả `upstream`, để PR từ fork vào repo gốc vẫn gắn được) → repo của link là một trong các remote đó (không phân biệt hoa thường) → `gh` đọc được PR. Qua hết thì gắn như PR do chat tạo (khoá theo link GitHub trả về, nên `Acme/App` và `acme/app` là một PR) và hộp thoại đóng; trượt thì hiện một câu đỏ dưới ô (link sai dạng, mất thư mục, không có remote GitHub, PR không thuộc repo của chat (kèm các repo), không có PR này, thiếu `gh`, `gh` lỗi), giữ chữ đã dán, không lưu gì. Gắn lại PR chat đã có thì đóng hộp thoại, không đổi gì.
 - **Gỡ (T-259):** ⋯ của dòng chat, ngay dưới Attach PR…: mỗi PR của chat một mục **Detach PR #12** (xếp theo số PR, không theo trạng thái, để mục không đổi chỗ khi menu đang mở; chat không có PR thì không có mục nào; hai PR cùng số khác repo thì ghi cả repo: `Detach PR me/app#7`). Bấm là gỡ ngay, không hỏi lại; không tô đỏ vì gắn lại được bằng cách dán link. Áp dụng cho PR gắn tay lẫn PR chat tự mở. Chỉ gỡ khỏi chat này: chat khác cùng PR giữ huy hiệu, PR trên GitHub không đổi. Chat chạy lại `gh pr create` và lệnh in link PR đó thì PR được gắn lại. Gỡ lỗi thì báo như các lỗi khác của menu (Output + hộp báo), huy hiệu giữ nguyên. Menu cao quá cửa sổ thì cuộn trong menu.
 - **Trạng thái:** lõi đọc bằng `gh pr view <url> --json …` (không gọi model): ngay khi gắn, khi một lượt của chat có PR mở kết thúc, rồi theo nhịp `docs/pr-watch.md` → Monitor (60 s khi CI chạy / chưa biết xung đột / lỗi đọc, 5 phút khi rảnh, 15 phút sau 24 giờ không đổi). Merged / closed thì thôi đọc. Đọc lỗi thì giữ kết quả cũ kèm ghi chú.
-- **Hiển thị:** nút nhỏ giữa dòng chat và nút ⋯: icon + `#số`, thêm `+n` khi chat có nhiều PR. Một chữ cho mỗi PR, theo thứ tự: Merged (tím `--pr-merged`, `GitMerge`) · Closed (xám, `GitPullRequestClosed`) · Conflict (đỏ) · CI failed (đỏ) · Draft (xám, `GitPullRequestDraft`) · CI running / Open (xanh lá, `GitPullRequest`). Chưa đọc được lần nào thì mờ.
+- **Hiển thị:** icon trong khe bên phải dòng chat, kèm số lượng khi chat có từ 2 PR (T-372.3); số và tên PR ở thẻ thông tin. Một chữ cho mỗi PR, theo thứ tự: Merged (tím `--pr-merged`, `GitMerge`) · Closed (xám, `GitPullRequestClosed`) · Conflict (đỏ) · CI failed (đỏ) · Draft (xám, `GitPullRequestDraft`) · CI running / Open (xanh lá, `GitPullRequest`). Chưa đọc được lần nào thì mờ.
 - **Nhiều PR:** hiện PR cần chú ý nhất (Conflict/CI failed > CI running/Open > Draft > Merged > Closed; hoà thì PR gắn sau).
-- **Tooltip** (một dòng): `#7 Title · owner/repo · Conflict · +3 −1 — Click to open on GitHub`; nhiều PR: `2 PRs · #9 CI failed · #7 Merged — …`.
-- **Bấm** mở PR đang hiện trên trình duyệt hệ thống (`openExternal`), không mở chat.
+- **Trình đọc màn hình** nghe: `#7 Title · owner/repo · Conflict · +3 −1`; nhiều PR: `2 PRs · #9 CI failed · #7 Merged`.
+- **Mở PR:** ⋯ → **Open PR #n** (PR đang hiện) hoặc mục Changes ở cột chi tiết (`openExternal`). Icon không bấm được: rê chuột thì khe nhường chỗ cho nút của dòng.
 - Code: lõi `packages/core/src/github/prs.ts` (`PrWatch`, `createdPr`), gắn ở `sessions/manager.ts::linkPr`, RPC `pr.list` + thông báo `pr.changed` (`core.ts`); gắn tay: RPC `pr.attach` (`core.ts`, `PrWatch.attach`, `parsePrInput`, `readGithubRepos`), renderer `AttachPrDialog.tsx` (`attachPrError`), mục `chatMenu.tsx::attachPrItem`, `App.tsx` state `attachPrFor`; gỡ: RPC `pr.detach` (`PrWatch.detach`), mục `chatMenu.tsx::detachPrItems`, `App.tsx::detachPr`; Studio main đăng ký mỗi lần lõi lên (`main/index.ts` → `onUp`); renderer `prBadge.ts`, `ChatHistoryPanel` prop `prs`.
 
 ## Khối của chat đang mở (T-351)
@@ -230,7 +230,7 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
 - **PR đã merge / đóng:** `#số Merged` hoặc `Closed`, không số dòng, không chấm.
 - **Nhiều PR:** thứ tự như huy hiệu, 3 PR đầu, còn lại sau **Show n more**.
 - **⋯:** Open on GitHub · View changes on GitHub · Copy link · Refresh (chỉ PR còn mở) · Auto-archive on merge or close (công tắc) | Detach from this chat.
-- **Auto-archive on merge or close (T-351.4):** công tắc của cả chat (menu của PR nào cũng hiện cùng trạng thái), mặc định tắt. Bật thì chat tự vào nhóm Archived khi **mọi** PR của nó đã merge hoặc đóng; bật lúc PR đã xong hết thì cũng cất theo các luật dưới đây. Chỉ lưu trữ, không xoá.
+- **Auto-archive on merge or close (T-351.4):** công tắc của cả chat (menu của PR nào cũng hiện cùng trạng thái), mặc định tắt. Bật thì chat tự vào Archived khi **mọi** PR của nó đã merge hoặc đóng; bật lúc PR đã xong hết thì cũng cất theo các luật dưới đây. Chỉ lưu trữ, không xoá.
   - **Chat đang mở thì ở lại** tới khi bạn chuyển sang chat khác (T-351.5), nên không có gì biến mất dưới tay bạn. Tab không ở phía trước thì cất được, tab đóng theo.
   - **Đợi xong mới cất:** chat đang chạy hoặc xếp hàng, còn lệnh chạy nền, đang tua lại, đang chờ bạn (thẻ hỏi quyền, câu hỏi, plan, tin từ điện thoại chưa gửi), hoặc lượt cuối bị ngắt giữa chừng. Đang gõ tên một chat thì cũng đợi.
   - **Chat đã ghim không tự cất,** kể cả khi bỏ ghim sau đó (menu ghi "Not while this chat is pinned").

@@ -28,11 +28,11 @@ export function messageQuery(q: string): string {
   return t.length >= MSG_SEARCH_MIN ? t.slice(0, MSG_SEARCH_MAX) : "";
 }
 
-/** Chats of `workspace` that can have messages, by core session id (archived included). */
-export function searchScope(threads: ChatThread[], workspace: string): Map<string, ChatThread> {
+/** Chats that can have messages, of every project, by core session id (archived included). */
+export function searchScope(threads: ChatThread[]): Map<string, ChatThread> {
   const out = new Map<string, ChatThread>();
   // Started = has had a message (`ChatHistoryPanel.chatStarted`): chats not sent yet have nothing to find.
-  for (const t of threads) if (t.workspace === workspace && t.sessionId && (t.started || t.lines.length > 0)) out.set(t.sessionId, t);
+  for (const t of threads) if (t.sessionId && (t.started || t.lines.length > 0)) out.set(t.sessionId, t);
   return out;
 }
 

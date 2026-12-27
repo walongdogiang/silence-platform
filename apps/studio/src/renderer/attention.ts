@@ -1,3 +1,4 @@
+import { folderName } from "./chatList";
 import type { QuestionReq } from "./components/QuestionCard";
 import type { MsgKey } from "./i18n";
 import type { ChatLine, ChatThread, Perm } from "./models";
@@ -20,6 +21,7 @@ export type PendingPerm = Perm & { expiresAt?: number };
 
 export type AttentionInput = {
   threads: ChatThread[];
+  /** The open folder: rows of other projects say which one they are of. */
   workspace: string;
   activeId: string;
   /** Keyed by session id. */
@@ -33,16 +35,15 @@ export type AttentionInput = {
   now: number;
 };
 
-export type AttentionRow = { thread: ChatThread; att: ChatAttention };
+/** `project`: name of the project, for a chat of another one than the open. */
+export type AttentionRow = { thread: ChatThread; att: ChatAttention; project?: string };
 
 export type AttentionSummary = {
-  /** By thread id, threads of the open workspace only; a chat with nothing to show has no entry. */
+  /** By thread id, chats of every project (T-372.3); a chat with nothing to show has no entry. */
   byId: Record<string, ChatAttention>;
   counts: Record<AttentionState, number>;
-  /** Popover rows: waiting → running → new, newest first, at most `MAX_ROWS`. */
+  /** Waiting → running → new, newest first. The chip lists the first `MAX_ROWS`; F8 goes through all that wait. */
   rows: AttentionRow[];
-  /** Chats waiting in other folders (not clickable: switching folders is out of scope). */
-  waitingElsewhere: number;
 };
 
 /** The chip has one mark for all chats that wait: `?` when each of them asks a question, else `!` (T-329). */
@@ -74,20 +75,15 @@ export function chatAttention(inp: AttentionInput): AttentionSummary {
   const byId: Record<string, ChatAttention> = {};
   const counts: Record<AttentionState, number> = { waiting: 0, running: 0, new: 0 };
   const rows: AttentionRow[] = [];
-  let waitingElsewhere = 0;
   for (const t of inp.threads) {
     const att = attentionOf(t, inp);
     if (!att) continue;
-    if (t.workspace !== inp.workspace) {
-      if (att.state === "waiting") waitingElsewhere++;
-      continue;
-    }
     byId[t.id] = att;
     counts[att.state]++;
-    rows.push({ thread: t, att });
+    rows.push({ thread: t, att, ...(t.workspace === inp.workspace ? {} : { project: folderName(t.workspace) }) });
   }
   rows.sort((a, b) => RANK[a.att.state] - RANK[b.att.state] || b.thread.updatedAt - a.thread.updatedAt);
-  return { byId, counts, rows: rows.slice(0, MAX_ROWS), waitingElsewhere };
+  return { byId, counts, rows };
 }
 
 /** What the dot of a chat says (T-372.2). When several are true the first one counts: waiting, failed, running, done. */
@@ -121,11 +117,11 @@ export function dotOf(t: ChatThread, inp: AttentionInput, prs?: PrInfo[]): ChatD
   return bad ? { state: "failed", label: bad } : { state: "done", label: "history.done" };
 }
 
-/** Dots of the open folder's chats, by thread id: the chat list and the chip's list draw these, nobody builds their own. */
+/** Dots of every chat, by thread id: the chat list and the chip's list draw these, nobody builds their own. */
 export function chatDots(inp: AttentionInput, prs: Record<string, PrInfo[]>): Record<string, ChatDot> {
   const out: Record<string, ChatDot> = {};
   for (const t of inp.threads) {
-    const dot = t.workspace === inp.workspace ? dotOf(t, inp, prs[t.id]) : null;
+    const dot = dotOf(t, inp, prs[t.id]);
     if (dot) out[t.id] = dot;
   }
   return out;

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext, translator } from "../i18n";
-import { ChatHistoryPanel } from "./ChatHistoryPanel";
+import { ExternalList } from "./ChatHistoryPanel";
 import { ExternalTranscript, type ExternalItem } from "./ExternalSessionView";
 import { comparisonRows, compact, MetricsView, pct, perTurn, type MetricsSummary, type Totals } from "./MetricsPage";
 
@@ -63,12 +63,19 @@ describe("outside sessions", () => {
     expect(out).toContain("<strong>Done.</strong>");
   });
 
-  it("are listed in the history under Claude desktop / terminal", () => {
-    const out = renderToStaticMarkup(
-      <LangContext.Provider value="en">
-        <ChatHistoryPanel width={220} onResize={() => {}} onReset={() => {}} workspace="D:/w/shop" threads={[]} activeId="" onNewChat={() => {}} onSelect={() => {}} onDelete={() => {}} onRename={() => {}} onCustomize={() => {}} external={{ items: [item], onOpen: () => {} }} />
-      </LangContext.Provider>,
-    );
-    expect(out).toContain("Claude desktop / terminal (1)");
+  it("are listed by project, and in one group with their folder when searched (T-372.3)", () => {
+    const items = [item, { ...item, backend_session_id: "e2", title: "Write notes", workspace: "D:\\w\\site" }];
+    const draw = (q?: string) =>
+      renderToStaticMarkup(
+        <LangContext.Provider value="en">
+          <ExternalList external={{ items, onOpen: () => {} }} q={q} />
+        </LangContext.Provider>,
+      );
+    expect([...draw().matchAll(/history-group">([^<]*)</g)].map((m) => m[1])).toEqual(["shop", "site"]);
+    const found = draw("BUILD");
+    expect(found).toContain("Claude desktop / terminal (1)");
+    expect(found).toContain(">shop</small>");
+    expect(found).not.toContain("Write notes");
+    expect(draw("nothing like it")).toBe("");
   });
 });

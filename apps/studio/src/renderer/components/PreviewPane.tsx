@@ -15,6 +15,9 @@ import {
   type PreviewState,
 } from "../previewState";
 
+/** Folder of the project whose page main holds. */
+const PAGE_OF_KEY = "silence.preview.pageOf";
+
 /**
  * Preview tab: toolbar + a placeholder. Main draws the page (a native WebContentsView) over the
  * placeholder's box; the view sits above all DOM, so it hides while a dialog/menu/toast overlaps it
@@ -38,12 +41,21 @@ export function PreviewPane(props: {
   const occluded = useRef(false);
   const frame = useRef(0);
   const tried = useRef(false);
+  /** The project whose page main holds; it stays until this tab is looked at in another project (T-372.3). */
+  // Kept for the window's life: main holds the page over a reload.
+  const pageOf = useRef(sessionStorage.getItem(PAGE_OF_KEY) ?? props.workspace);
+  const ownPage = useCallback((workspace: string) => {
+    pageOf.current = workspace;
+    sessionStorage.setItem(PAGE_OF_KEY, workspace);
+  }, []);
   /** Last bounds/visibility sent to main: chat streaming mutates the DOM every frame, so skip repeats. */
   const sent = useRef("");
   const live = useRef({ active: props.active, hasPage: false, error: "" });
   // A refused (non-loopback) address shows its message where the page was: hide the page for it.
   live.current = { active: props.active, hasPage: Boolean(state.url) && !notLocal, error: state.error };
 
+  const workspace = useRef(props.workspace);
+  workspace.current = props.workspace;
   const open = useCallback(
     (raw: string) => {
       const url = normalizeInput(raw);
@@ -54,6 +66,8 @@ export function PreviewPane(props: {
       }
       setNotLocal("");
       setInput(url);
+      ownPage(workspace.current);
+      tried.current = true;
       void api.open(url);
     },
     [api],
@@ -68,20 +82,34 @@ export function PreviewPane(props: {
 
   useEffect(() => {
     if (!editing.current && state.url) setInput(state.url);
-    if (state.url && !state.error && props.workspace) {
+    if (state.url && !state.error && props.workspace && pageOf.current === props.workspace) {
       const all = readUrls(localStorage.getItem(URLS_KEY));
       if (all[props.workspace] !== state.url) localStorage.setItem(URLS_KEY, JSON.stringify(rememberUrl(all, props.workspace, state.url)));
     }
   }, [state.url, state.error, props.workspace]);
 
+  // Shown in another project than its page is of: that page goes, and this project's last one opens below.
+  useEffect(() => {
+    if (!api || !props.active || pageOf.current === props.workspace) return;
+    void api.nav("close").then(() => {
+      // Only now: until the answer, main may still tell of the old page, which is not this project's to remember.
+      if (pageOf.current === workspace.current) return; // a link opened its page meanwhile
+      ownPage(workspace.current);
+      tried.current = false;
+      setNotLocal("");
+      setInput("");
+      setState({ ...EMPTY_PREVIEW });
+    });
+  }, [api, props.active, props.workspace]);
+
   // First time the tab shows with no page: reopen the last URL of this workspace.
   useEffect(() => {
-    if (!props.active || tried.current || state.url) return;
+    if (!props.active || tried.current || state.url || pageOf.current !== props.workspace) return;
     tried.current = true;
     const last = readUrls(localStorage.getItem(URLS_KEY))[props.workspace];
     if (last) open(last);
     else setInput("");
-  }, [props.active, props.workspace, state.url, open]);
+  }, [props.active, props.workspace, state, open]);
 
   useEffect(() => {
     if (props.request) open(props.request.url);
