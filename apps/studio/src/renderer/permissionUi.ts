@@ -23,6 +23,7 @@ export const PERM_MODES: { id: UiPermMode; label: MsgKey; desc: MsgKey }[] = [
  */
 export function alwaysAllowText(rule: string, t: T): string {
   let m: RegExpMatchArray | null;
+  rule = rule.replace(/^acp-[\w-]+?__(?=mcp__)/, ""); // an AI added by its command: the rule names it first (T-367.5)
   if (rule === "Edit(**)") return t("perm.always.editAll");
   if ((m = rule.match(/^Edit\((.+)\/\*\*\)$/))) return t("perm.always.editIn", { path: `${m[1]}/` });
   if (rule === "Read(**)") return t("perm.always.readAll");
@@ -30,8 +31,8 @@ export function alwaysAllowText(rule: string, t: T): string {
   if ((m = rule.match(/^WebFetch\(domain:(.+)\)$/))) return t("perm.always.domain", { domain: m[1]! });
   if ((m = rule.match(/^mcp__(.+?)__(.+)$/))) return t("perm.always.mcpTool", { tool: m[2]!, server: m[1]! });
   if ((m = rule.match(/^mcp__(.+)$/))) return t("perm.always.mcp", { server: m[1]! });
-  if ((m = rule.match(/^\w+\((.+):\*\)$/))) return t("perm.always.cmdPrefix", { cmd: m[1]! });
-  if ((m = rule.match(/^\w+\((.+)\)$/))) return t("perm.always.cmd", { cmd: m[1]! });
+  if ((m = rule.match(/^[\w-]+\((.+):\*\)$/))) return t("perm.always.cmdPrefix", { cmd: m[1]! });
+  if ((m = rule.match(/^[\w-]+\((.+)\)$/))) return t("perm.always.cmd", { cmd: m[1]! });
   return t("perm.always.cmd", { cmd: rule }); // a repo verify command: the exact command line
 }
 

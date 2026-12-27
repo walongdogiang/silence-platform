@@ -1,7 +1,7 @@
 // Agent Client Protocol (ACP): the initialize request, tool-call and permission-option shapes, permission outcomes, stop reasons,
 // usage, models and commands. The chat over it is `session.ts`; what is one agent's own (its tool names, its settings) stays in its
 // adapter. Not `@agentclientprotocol/sdk` (T-103.9).
-import type { BackendModel, Effort, StopReason } from "../../types.js";
+import type { BackendErrorCode, BackendModel, Effort, StopReason } from "../../types.js";
 
 export const ACP_PROTOCOL_VERSION = 1;
 
@@ -23,7 +23,7 @@ export interface AcpToolCall {
   status?: string;
   rawInput?: Record<string, unknown>;
   locations?: Array<{ path?: string }>;
-  content?: Array<{ type?: string; content?: { type?: string; text?: string }; path?: string; newText?: string }>;
+  content?: Array<{ type?: string; content?: { type?: string; text?: string }; path?: string; oldText?: string | null; newText?: string }>;
   rawOutput?: unknown;
 }
 
@@ -70,8 +70,43 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
+/** What an error text of an agent is about. */
+export function errorCode(message: string): BackendErrorCode {
+  if (/quota|RESOURCE_EXHAUSTED|exhausted|usage limit/i.test(message)) return "quota_exhausted";
+  if (/\b429\b|rate.?limit/i.test(message)) return "rate_limited";
+  if (/unauthori[sz]ed|unauthenticated|log ?in|auth/i.test(message)) return "auth_required";
+  if (/overloaded|\b503\b|unavailable/i.test(message)) return "overloaded";
+  return "internal";
+}
+
+/** Text a finished call produced (content blocks, else `rawOutput`). */
+export function callOutput(t: AcpToolCall): string {
+  const texts = (t.content ?? []).map((c) => (c.type === "content" ? str(c.content?.text) : "")).filter(Boolean);
+  if (texts.length) return texts.join("\n").slice(0, 8000);
+  const raw = t.rawOutput;
+  if (typeof raw === "string") return raw.slice(0, 8000);
+  if (raw && typeof raw === "object" && typeof (raw as { output?: unknown }).output === "string") return ((raw as { output: string }).output).slice(0, 8000);
+  return str(t.status);
+}
+
+/** One value of a `select`; the values may also come in named groups. */
+interface ConfigValue {
+  value?: unknown;
+  name?: unknown;
+  options?: Array<{ value?: unknown; name?: unknown }>;
+}
+
 /** One `select` entry of `configOptions` (the model, the thinking level, the mode). */
-export type ConfigOption = { id?: unknown; currentValue?: unknown; options?: Array<{ value?: unknown; name?: unknown }> };
+export type ConfigOption = { id?: unknown; category?: unknown; currentValue?: unknown; options?: ConfigValue[] };
+
+/** The values of an option, out of their groups. */
+export const valuesOf = (o: ConfigOption | undefined): Array<{ value?: unknown; name?: unknown }> => (Array.isArray(o?.options) ? o.options : []).flatMap((v) => (Array.isArray(v?.options) ? v.options : [v]));
+
+/** Id of the config option of `category`: each agent has its own id for the thinking level (T-367.1). */
+export function configIdOf(res: Record<string, unknown> | undefined, category: string): string {
+  const all = Array.isArray(res?.configOptions) ? (res.configOptions as ConfigOption[]) : [];
+  return str(all.find((o) => o?.category === category)?.id);
+}
 
 /** Config option `id` of a `session/new` / `session/load` answer. */
 export function configOption(res: Record<string, unknown> | undefined, id: string): ConfigOption | undefined {
@@ -84,9 +119,9 @@ export function configOption(res: Record<string, unknown> | undefined, id: strin
  * defaults on a new session.
  */
 export function modelsOf(model: ConfigOption | undefined, thought: ConfigOption | undefined, images: boolean): BackendModel[] {
-  const efforts = (thought?.options ?? []).map((o) => o.value).filter((v): v is Effort => EFFORTS.includes(v as Effort));
+  const efforts = valuesOf(thought).map((o) => o.value).filter((v): v is Effort => EFFORTS.includes(v as Effort));
   const defEffort = EFFORTS.includes(thought?.currentValue as Effort) ? (thought!.currentValue as Effort) : undefined;
-  return (model?.options ?? [])
+  return valuesOf(model)
     .filter((o) => typeof o.value === "string" && o.value)
     .map((o) => ({
       id: o.value as string,
