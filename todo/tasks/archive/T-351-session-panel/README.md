@@ -2,7 +2,7 @@
 id: T-351
 title: Bảng thông tin của chat ở bên phải Studio (môi trường, thay đổi và PR, file AI tạo, việc chạy nền)
 type: feature
-status: todo
+status: done
 area: [studio, core]
 size: L
 model: opus
@@ -64,4 +64,10 @@ Bố cục theo ảnh, từ trên xuống; mục không có gì thì ẩn:
 ## Tiêu chí xong
 
 - [x] Mỗi mục của bảng ở Phạm vi đã có, hoặc ghi rõ thuộc việc khác (T-089, T-009) — kiểm: đối chiếu bảng với `docs/frontend/status.md` → 2026-12-27: đủ, trừ các mục ghi trong bảng là thuộc T-089, T-009 hoặc user chọn bỏ
-- [ ] (user) Dùng thử trên màn hình 1366×768: khối không làm chật chat và danh sách chat
+- [x] (user) Dùng thử trên màn hình 1366×768: khối không làm chật chat và danh sách chat — user xem ảnh chụp app thật 2026-12-27: chấp nhận được, hơi rối
+
+## Ghi cho lần đổi bố cục sau
+
+- 👤 **Dự định (2026-12-27):** đưa lịch sử chat sang trái, chỉnh khối này sau đó.
+- Đo ở 1366×728: khung chat 816px, cột lịch sử 310px. Khối đầy cao 341px (nửa cột) mà nội dung cần 450px; danh sách chat còn 214px, khoảng 6 dòng.
+- Chat có 3 PR thì Outputs và Background tasks nằm dưới chỗ cuộn, không thấy lệnh nền đang chạy.
