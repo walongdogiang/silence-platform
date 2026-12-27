@@ -1,4 +1,4 @@
-// T-351.2: where the open chat works, its connectors and what the AI made, at the top of the history column, at the size of
+// T-351.2: where the open chat works, its connectors and what the AI made, in the details column, at the size of
 // a small laptop screen. The files are really written, by the fake AI's tool and as a command would; git and the disk are real.
 import type { Page } from "@playwright/test";
 import { rmSync } from "node:fs";
@@ -100,7 +100,10 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
     await win.evaluate((t) => void (document.querySelector<HTMLElement>("[data-theme]")!.dataset.theme = t), was);
   };
 
-  // A new chat: only where it works.
+  // A chat without a message has no details column (T-372.1); then first only where it works.
+  await expect(part(win, "Environment")).toHaveCount(0);
+  await studio.send("hello");
+  await expect(win.getByText("Fake reply: hello", { exact: true })).toBeVisible();
   await expect(part(win, "Environment")).toContainText("repo");
   await expect(part(win, "Environment")).toContainText("main");
   await expect(part(win, "Environment")).not.toContainText("Worktree");
@@ -119,7 +122,7 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   await expect(part(win, "Connectors")).toContainText("2 connected");
   await both("files");
 
-  // Every part at once, and everything unfolded: the chat list keeps half the column, nothing sticks out.
+  // Every part at once, and everything unfolded: nothing sticks out of the column.
   const { sessions } = (await win.evaluate(() => window.silence.rpc("session.list", { external: false }))) as { sessions: { session_id: string }[] };
   await app.evaluate(({ BrowserWindow }, prs) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { pr_changed: { prs } }), [1, 2, 3, 4].map((n) => pr(n, sessions[0]!.session_id)));
   await expect(part(win, "Changes")).toContainText("Merge conflicts");
@@ -135,12 +138,11 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   await both("unfolded-end");
   const room = await win.evaluate(() => {
     const el = (s: string) => document.querySelector<HTMLElement>(s)!;
-    const [b, list, panel] = [el(".chat-overview"), el(".history-list"), el(".history-panel")];
-    return { wide: Math.max(b.scrollWidth - b.clientWidth, panel.scrollWidth - panel.clientWidth), block: b.offsetHeight / panel.clientHeight, list: list.offsetHeight };
+    const [b, panel] = [el(".chat-overview"), el(".chat-details")];
+    return { wide: Math.max(b.scrollWidth - b.clientWidth, panel.scrollWidth - panel.clientWidth), out: panel.scrollHeight - panel.clientHeight };
   });
   expect(room.wide).toBeLessThanOrEqual(0);
-  expect(room.block).toBeLessThanOrEqual(0.51);
-  expect(room.list).toBeGreaterThan(150);
+  expect(room.out).toBeLessThanOrEqual(0);
 
   // A click opens it: text here, a picture in the viewer, a page in its folder (Explorer itself is not opened in a test).
   await app.evaluate(({ shell }) => {
@@ -175,5 +177,9 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
 
   await newChatButton(win).click();
   await expect(outputs).toHaveCount(0);
+  await expect(async () => {
+    await studio.send("next");
+    await expect(win.getByRole("main").getByText("next", { exact: true })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(part(win, "Environment").getByRole("button")).toHaveAttribute("aria-expanded", "false");
 });

@@ -16,17 +16,17 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-372
+Mã tiếp theo: T-373
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
+- T-372 Bố cục Studio lấy chat làm chính: chat bên trái gom theo dự án, chi tiết chat bên phải, khung công cụ mở khi cần, bỏ hàng tab và 5 menu; gộp T-179, T-198, T-369, T-370 và phần số dòng đã đổi của T-089. User duyệt bản mẫu 2026-12-27 · model: opus · [chi tiết](tasks/T-372-chat-first-layout/README.md)
 - T-367 Mở danh sách AI: thêm AI mới bằng lệnh chạy của nó, một đầu nối ACP dùng chung, không AI nào là chính, tự kiểm AI có xin phép không. User chọn làm trước 2026-12-27 · model: opus · [chi tiết](tasks/T-367-open-ai-list/README.md)
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); thư viện đã tải giữ lại cho việc sau; thông báo đẩy đủ cho việc xong, AI hỏi, tạm dừng và chat chờ duyệt · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
@@ -48,13 +48,12 @@ Mã tiếp theo: T-372
 - T-365 Khi đóng gói Studio phải kèm `silence-sandbox.exe` trong `resources`, nếu không máy mới không có nút cài sandbox: lõi tìm nó ở `process.resourcesPath` (`packages/core/src/jobs/sandbox.ts` → `findInstaller`), chưa thấy cấu hình đóng gói nào chép nó vào. Làm cùng lúc dựng bản đóng gói. Phát sinh T-286, user chọn 2026-12-27 · model: sonnet
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
-- T-179 Xem và dừng AI con của `delegate`: chat con hiện thu gọn dưới chat cha ở thanh bên (xong thì tự ẩn), mở ra xem diễn biến, nút dừng riêng; làm trước hoặc cùng T-136; thẻ duyệt trước khi giao chỉ dùng khi AI con được sửa code, review chỉ đọc vẫn tự chạy. Lên Next khi ghi được 2–3 lần muốn xem/dừng AI review (ý tưởng ShanFlow, 2026-12-09)
 - T-175 Tab Browser cho user xem trang agent đang lái và giành lái, chọn một phần tử trên trang để chỉ cho agent ("sửa nút này"); giữ tường chỉ localhost của T-152 (ý tưởng từ ShanFlow, 2026-12-09) · blocked-by: T-152
 - T-164 Walkthrough có bằng chứng: cuối mỗi việc agent nộp bản tóm tắt (đã đổi gì, đã kiểm gì) kèm bằng chứng (kết quả test, ảnh chụp / bản ghi trình duyệt từ T-152), hiện như banner Duyệt plan, user bình luận lên đó để agent sửa tiếp; học từ Artifacts của Antigravity (phản biện 2026-12-09) · blocked-by: T-152
 - T-160 [kit] Pha design của skill `todo`: quyết định kiến trúc / bảo mật / khó hoàn tác thì tự chạy phản biện độc lập (subagent chỉ nhận bài toán + dữ kiện, phần "Phản biện độc lập" của `/phan-bien`) trước cổng duyệt, thay vì chờ user bảo "rà lại" nhiều lần (T-152: 3 lần tự rà vẫn sót 2 lỗ, phản biện độc lập tìm ra)
 
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user; khi làm, thêm dòng tiến độ nhóm AI "3 done · 1 running · 1 queued" (ý tưởng ShanFlow) · [chi tiết](tasks/T-127-ai-council.md) · blocked-by: T-103.8
-- T-089 Luồng giao code của chat: worktree riêng ngay khi mở chat (mang file sửa dở sang, cài thư viện khi cần, tự dọn worktree rỗng) → nút Push + mở PR kèm số dòng đã đổi trong mục Changes (repo không có remote thì gộp ở máy) → theo dõi CI → merge → dọn worktree; lõi quản lý cho mọi CLI (ADR 0007); size L, tách việc con khi bắt đầu · [chi tiết](tasks/T-089-worktree-split-gap.md)
+- T-089 Luồng giao code của chat: worktree riêng ngay khi mở chat (mang file sửa dở sang, cài thư viện khi cần, tự dọn worktree rỗng) → nút Push + mở PR trong mục Changes (số dòng đã đổi và nút gộp ở máy do T-372.6 làm) → theo dõi CI → merge → dọn worktree; lõi quản lý cho mọi CLI (ADR 0007); size L, tách việc con khi bắt đầu · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
@@ -66,15 +65,12 @@ Mã tiếp theo: T-372
 - T-092 [kit] Pha design của skill `todo`: việc thêm hoặc đổi tính năng thì tra công cụ đa AI có sẵn (T3 Code, Orca…) và CLI của cả ba hãng (Claude qua `/search-claude`, Codex, agy) trước khi đưa phương án, để không làm lại thứ đã có ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md); viết lại 2026-12-03, trước đây đối chiếu danh mục clone desktop)
 - T-071 [kit] Phát hiện lẫn việc trong một chat, đề xuất tách chat (luật CLAUDE.md + hook ngoài vùng) · [chi tiết](tasks/T-071-task-scope-guard.md)
 - T-108 [kit] Mở rộng skill `phan-bien` thêm chế độ chấm điểm (không tạo skill mới vì trùng): phạm vi dự án / chức năng / ý tưởng, mỗi phạm vi một danh sách dữ kiện phải thu trước khi chê; thang chấm cố định có mốc; lưu lịch sử chấm để thấy xu hướng; chấm cả dự án qua subagent độc lập (có thể `delegate` khác hãng); mỗi lỗi thành dòng todo hoặc ghi "chấp nhận"
-- T-198 Thẻ gộp báo trước khi chat khác dùng chung worktree: hộp xác nhận Discard đang hỏi như sẽ xoá rồi mới từ chối; cần `worktree.status` trả thêm các chat dùng chung (từ T-196, 2026-12-12)
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file, file bị xoá, file vừa được tạo trong lúc thẻ chờ): trong `packages/core`, đặt `SILENCE_LIVE_CHANGED=agy` rồi `pnpm exec vitest run src/sessions/changedWhileAsking.live.test.ts`; hỏng thì sửa. Phần chặn ở lõi đã có test. Phát sinh T-274 · model: sonnet
 - T-325 Lõi gọi `git rev-parse` lặp nhiều: khoảng 129 trong 270–320 lệnh git của `splitOnWrite.test.ts`, mỗi lần mở git mất ~0,24 giây khi máy bận. Đo trên app trước (một lượt chat thật tốn bao nhiêu lệnh, bao nhiêu giây); đáng thì mới gộp hay nhớ kết quả. Phát sinh T-273 (PR 506), user chọn 2026-12-25 · model: sonnet
 - T-346 Kiểm số context và nút nén phiên (T-344) của agy thật qua 5ilence khi agy có lại hạn mức (khoảng 2027-01-01): `SILENCE_LIVE_CONTEXT=agy pnpm exec vitest run context.live` trong `packages/core`. Tiêu chí còn thiếu của T-343, user chọn merge trước 2026-12-26
 - T-360 [kit] Hai lỗi nhỏ AI soát thấy ở cổng merge (T-352, PR 567): (1) hai commit cùng làm hỏng `main` ở hai job khác nhau thì gỡ từng cái đều bị chặn (`provesFix` đòi mọi job đỏ phải xanh), cần cho PR gỡ qua khi nó sửa đúng phần của mình, hoặc hướng dẫn sửa cả hai trong một PR; (2) `gh pr merge` merge xong mới lỗi thì nhánh trên GitHub có thể còn mà script vẫn in "xoá nhánh" · model: opus
 - T-368 [kit] Cổng merge phải thật sự dừng hỏi user khi quá 2 vòng soát còn lỗi nặng: giờ `pr-review.mjs::verdict` chỉ xét commit cuối, nên chat sửa rồi push tiếp thì script soát lại như thường và không ai được hỏi (PR 581: ít nhất 7 vòng, vòng 3–5 không hỏi). Cách sửa: từ vòng thứ 3, commit mới cũng bị giữ tới khi user cho sửa tiếp hoặc nhận lỗi còn lại; ghi rõ trong `task-git` và `sprint`. Phát sinh T-351.5, user chọn 2026-12-27 · model: opus
-- T-369 Studio: xoá chat duy nhất rồi bấm Undo trong khoảng một giây thì một chat trống chen lên trước chat vừa lấy lại (`App.tsx` → `deleteThread`, `undoDelete`, `newChat`: chat trống mở xong sau khi Undo đã chạy). Không mất dữ liệu. Phát sinh T-351.5, user chọn 2026-12-27 · model: sonnet
-- T-370 Studio: bấm New chat rồi gửi tin ngay thì tin vào chat cũ, vì chat mới chỉ mở sau khi lõi tạo xong phiên (`App.tsx::newChat` chờ `createLiveSession`), rồi `beginThread` xoá ô soạn. Bài test tự động gặp được, người gõ thì hiếm. Phát sinh T-351, 2026-12-27 · model: sonnet
 
 ## Ideas
 
@@ -82,7 +78,7 @@ Mã tiếp theo: T-372
 
 - Hook Stop chặn khi tin cuối thiếu dòng 🏁/⏳/⛔ hoặc báo 🏁 mà tiêu chí chưa tick / PR chưa merge (bỏ khỏi T-072 vì tốn usage; đọc `last_assistant_message`, chống lặp bằng `stop_hook_active`)
 - T-186 Taint dễ chịu hơn: chỉ taint chat cha khi AI con của `delegate` thật sự đã đọc nội dung ngoài (giờ câu trả lời `delegate` luôn taint nên chat nhờ review một lần thì mọi lệnh shell sau đều hỏi), và cho user thấy/bỏ trạng thái này (giờ chỉ rewind/fork); sửa `docs/security/` cần user đồng ý; mở lại khi thấy phiền thật (phát sinh T-162)
-- T-136 Giao AI khác viết code (đợt 2 ADR 0007: `delegate` quyền `edit`/`shell`, khoá ghi, cổng kiểm); mở lại khi quota master hết thường xuyên, cần sửa song song theo worktree, hoặc việc dài làm đầy ngữ cảnh master; khi làm, xét cây chat cha–con ở lịch sử, gập lại thì hiện trạng thái nặng nhất (lỗi > chờ > chạy) (ý tưởng ShanFlow) · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
+- T-136 Giao AI khác viết code (đợt 2 ADR 0007: `delegate` quyền `edit`/`shell`, khoá ghi, cổng kiểm); mở lại khi quota master hết thường xuyên, cần sửa song song theo worktree, hoặc việc dài làm đầy ngữ cảnh master; cây chat cha–con ở lịch sử đã thuộc T-372.3, T-372.7 (ý tưởng ShanFlow) · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 - T-009 3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../docs/adr/0003-pr-watch.md), [spec](../docs/pr-watch.md)); việc sửa giao được cho CLI bất kỳ qua `delegate` ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native
 - T-010 3.2 Việc theo lịch/sự kiện, chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù
 - T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR), mỗi bước giao được cho một vai trò/CLI ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có workflows, tra trước

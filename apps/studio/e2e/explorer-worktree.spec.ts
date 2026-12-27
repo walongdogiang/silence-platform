@@ -3,11 +3,11 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, newChatButton } from "./fixtures";
+import { expect, test, newChatButton, showFiles } from "./fixtures";
 
 test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   const { win, repo } = studio;
-  const explorer = win.getByRole("complementary", { name: "Explorer" });
+  const explorer = await showFiles(win);
   const inChat = explorer.getByRole("treeitem", { name: "only-in-chat.txt" });
   const inMain = explorer.getByRole("treeitem", { name: "only-in-main.txt" });
 

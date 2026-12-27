@@ -191,7 +191,7 @@ Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không 
 
 ## Khối của chat đang mở (T-351)
 
-Nằm đầu cột lịch sử, trên New chat (màn hình 1366px không đủ chỗ cho một cột riêng cạnh chat); ẩn cột lịch sử thì khối ẩn theo. Năm mục, theo thứ tự: **Environment**, **Connectors**, **Changes**, **Outputs**, **Background tasks**. Mục không có gì thì không hiện. Bấm tên mục để gập, nhớ chung cho mọi chat; khi gập vẫn ghi một thông tin ngắn (nhánh, số đang nối, số PR, số file, số lệnh đang chạy). Cả khối cao tối đa nửa cột, quá thì cuộn trong khối.
+Cột riêng bên phải hội thoại (T-372.1, [layout.md](layout.md) → Cột chi tiết chat). Năm mục, thứ hay đổi trước: **Changes**, **Background tasks**, **Outputs**, **Environment**, **Connectors**. Mục không có gì thì không hiện. Bấm tên mục để gập, nhớ chung cho mọi chat; khi gập vẫn ghi một thông tin ngắn (nhánh, số đang nối, số PR, số file, số lệnh đang chạy). Dài quá thì cả cột cuộn.
 
 ### Environment, Connectors, Outputs (T-351.2)
 

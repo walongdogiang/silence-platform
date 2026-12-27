@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { launchStudio, removeTemp } from "./fixtures";
+import { launchStudio, removeTemp, showFiles } from "./fixtures";
 
 const win32 = process.platform === "win32";
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
@@ -37,6 +37,7 @@ test("opens the folder and the viewed file", async () => {
     writeFileSync(path.join(repo, "index.js"), `require("fs").writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)))`);
     const argv = () => (existsSync(record) ? readFileSync(record, "utf8") : "");
 
+    await showFiles(win);
     await win.getByRole("button", { name: "Open folder in VS Code" }).click();
     await expect.poll(argv).toBe("[]");
 
@@ -156,7 +157,7 @@ test("no button without VS Code", async () => {
   const studio = await launchStudio({ fakeAi: true, env: { [pathKey]: cleanPath } });
   try {
     const { win } = studio;
-    await win.getByRole("treeitem", { name: "README.md" }).click();
+    await (await showFiles(win)).getByRole("treeitem", { name: "README.md" }).click();
     await expect(win.getByRole("button", { name: "Close the Changes panel" })).toBeVisible();
     await expect(win.getByRole("button", { name: /in VS Code/ })).toHaveCount(0);
   } finally {

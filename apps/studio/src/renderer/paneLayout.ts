@@ -17,17 +17,37 @@ export function loadPaneWidth(raw: string | null, windowWidth: number): number {
 
 /** Narrowest chat column that still fits the settings row under the input box (T-220). */
 export const CHAT_MIN = 420;
-/** Width of the chat history bar (`--context-w` in styles.css: 310px, 240px at 1280px and below). */
-export function historyWidth(windowWidth: number): number {
-  return windowWidth <= 1280 ? 240 : 310;
+/** Chat list, left column (`silence.shell.chatsWidth`). */
+export const CHATS = { min: 180, max: 420, start: 220 };
+/**
+ * Saved by Studio before T-372, when the file tree was open by default (and written as open on every start) and the chat
+ * list was on the right: nobody chose those, so the new columns have keys of their own.
+ */
+export const LEGACY_COLUMN_KEYS = ["silence.shell.explorer", "silence.shell.history"];
+/** Details of the open chat, right column (`silence.shell.detailsWidth`). */
+export const DETAILS = { min: 230, max: 440, start: 280 };
+
+export function clampColumn(width: number, c: { min: number; max: number; start: number }): number {
+  return Number.isFinite(width) ? Math.round(Math.min(c.max, Math.max(c.min, width))) : c.start;
+}
+
+/** A saved width; nothing saved = the default. */
+export function loadColumn(raw: string | null, c: { min: number; max: number; start: number }): number {
+  return clampColumn(raw ? Number(raw) : NaN, c);
 }
 
 /**
- * Whether the open pane would leave the chat narrower than `CHAT_MIN` with the chat history bar shown (T-220).
- * Then the bar folds for as long as the pane is open; the user's own show/hide choice is not touched.
+ * Whether the open pane would leave the chat narrower than `CHAT_MIN` with the chat list shown (T-220): only with the
+ * file tree open too, in a narrow window. Then the list folds for as long as the pane is open; the user's own
+ * show/hide choice is not touched.
  */
 export function historySqueezed(w: { window: number; explorer: number; history: number; pane: number }): boolean {
-  return w.window - w.explorer - w.history - w.pane < CHAT_MIN;
+  return w.window - w.explorer - w.history - Math.min(w.pane, PANE_MIN) < CHAT_MIN;
+}
+
+/** Whether the details column leaves the chat its `CHAT_MIN` next to the columns on the left. */
+export function detailsFit(w: { window: number; explorer: number; history: number; details: number }): boolean {
+  return w.window - w.explorer - w.history - w.details >= CHAT_MIN;
 }
 
 /**

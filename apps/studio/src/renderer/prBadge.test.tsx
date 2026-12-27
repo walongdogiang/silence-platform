@@ -72,7 +72,7 @@ describe("ChatHistoryPanel PR badge", () => {
   const render = (prs?: Record<string, PrInfo[]>) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatHistoryPanel workspace="D:/w" threads={[thread("a")]} activeId="" prs={prs} onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} onToggle={noop} />
+        <ChatHistoryPanel width={220} onResize={() => {}} onReset={() => {}} workspace="D:/w" threads={[thread("a")]} activeId="" prs={prs} onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} />
       </LangContext.Provider>,
     );
 

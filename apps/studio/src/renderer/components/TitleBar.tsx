@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, FlaskConical, Globe, MessageSquare, Minus, Moon, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, FlaskConical, FolderTree, Globe, List, MessageSquare, Minus, Moon, PanelLeft, PanelRight, Settings, Square, X, BarChart3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
 import type { AppMenu, MenuCmd, MenuId } from "../appMenu";
@@ -14,8 +14,14 @@ export function TitleBar(props: {
   onOpenChat?: (threadId: string) => void;
   chatHidden: boolean;
   panelOpen: boolean;
+  /** Chat list, left column. */
+  chatsShown: boolean;
+  onToggleChats: () => void;
+  /** Project files column. */
   explorerOpen: boolean;
   onToggleExplorer: () => void;
+  /** Details of the open chat, right column; `disabled`: no chat with a message is open. */
+  details: { open: boolean; disabled: boolean; onToggle: () => void };
   canBack: boolean;
   canForward: boolean;
   onBack: () => void;
@@ -134,12 +140,31 @@ export function TitleBar(props: {
         {props.attention && props.onOpenChat ? <AttentionChip summary={props.attention} onOpen={props.onOpenChat} /> : null}
         <button
           type="button"
-          className={`chrome-icon ${props.explorerOpen ? "on" : ""}`}
-          aria-pressed={props.explorerOpen}
-          title={t("shell.toggleExplorerKey")}
-          onClick={props.onToggleExplorer}
+          className={`chrome-icon ${props.chatsShown ? "on" : ""}`}
+          aria-pressed={props.chatsShown}
+          title={t(props.chatsShown ? "shell.hideAgents" : "shell.showAgents")}
+          onClick={props.onToggleChats}
         >
           <PanelLeft size={15} />
+        </button>
+        <button
+          type="button"
+          className={`chrome-icon ${props.explorerOpen ? "on" : ""}`}
+          aria-pressed={props.explorerOpen}
+          title={t(props.explorerOpen ? "shell.hideFiles" : "shell.showFiles")}
+          onClick={props.onToggleExplorer}
+        >
+          <FolderTree size={15} />
+        </button>
+        <button
+          type="button"
+          className={`chrome-icon ${props.details.open ? "on" : ""}`}
+          aria-pressed={props.details.open}
+          title={t(props.details.open ? "shell.hideDetails" : "shell.showDetails")}
+          disabled={props.details.disabled}
+          onClick={props.details.onToggle}
+        >
+          <List size={15} />
         </button>
         <button
           type="button"

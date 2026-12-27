@@ -31,7 +31,7 @@ describe("ChatOverview (T-351.2)", () => {
     expect(render(o())).toBe("");
     expect(parts(render(o({ environment: env })))).toEqual(["Environment"]);
     expect(parts(render(undefined, [PR]))).toEqual(["Changes"]);
-    expect(parts(render(o({ environment: env, outputs: { files: view("a.md") }, connectors: [{ name: "docs", status: "connected" }] }), [PR]))).toEqual(["Environment", "Connectors", "Changes", "Outputs"]);
+    expect(parts(render(o({ environment: env, outputs: { files: view("a.md") }, connectors: [{ name: "docs", status: "connected" }] }), [PR]))).toEqual(["Changes", "Outputs", "Environment", "Connectors"]);
   });
 
   it("Environment: the folder, the branch and the worktree label, each only when there is one", () => {

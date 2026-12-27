@@ -32,7 +32,7 @@ test("deleting a running chat says so and ends its run at once; Undo brings back
   await win.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(awake).toBe(1);
 
-  const agents = win.getByRole("complementary").filter({ has: win.getByRole("button", { name: "Hide chat history" }) });
+  const agents = win.getByRole("complementary", { name: "Chats" });
   await agents.getByText("Slow", { exact: true }).first().hover();
   await agents.getByRole("button", { name: "More actions" }).first().click();
   await win.getByRole("menuitem", { name: /^Delete/ }).click();

@@ -2,10 +2,10 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, test, type Studio } from "./fixtures";
+import { expect, showFiles, test, type Studio } from "./fixtures";
 
 const view = (win: Page, name: string) => win.getByRole("region", { name: `Code of ${name}` });
-const openFile = (win: Page, name: string) => win.getByRole("complementary", { name: "Explorer" }).getByRole("treeitem", { name }).click();
+const openFile = async (win: Page, name: string) => (await showFiles(win)).getByRole("treeitem", { name }).click();
 
 /** Rows drawn for real take exactly the room kept for them (25 rows of 20px), or places on screen drift. */
 const blocksFit = (win: Page) =>
@@ -104,7 +104,7 @@ test("a diff: old and new are coloured apart, folded parts open, VS Code gets th
     ipcMain.handle("silence-vscode-open", (_e, req: { line?: number }) => (asked.push(req.line ?? 0), { ok: true }));
   });
   await win.reload(); // the page asks once whether VS Code is there
-  await expect(win.getByRole("treeitem", { name: "README.md" })).toBeVisible();
+  await showFiles(win);
   const lastLine = () => app.evaluate(() => ((globalThis as Record<string, unknown>).asked as number[]).slice(-1)[0]);
 
   const body = Array.from({ length: 400 }, (_, i) => `const n${i + 1} = ${i + 1};`);

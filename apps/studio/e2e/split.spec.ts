@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "./fixtures";
+import { expect, showFiles, test } from "./fixtures";
 
 // T-228: an Auto chat reads in the opened repo; the AI's first change moves it into its own worktree in the
 // same turn. The fake AI's "ask" script runs `npm install` (soft-stopped in the repo, asked again there).
@@ -11,6 +11,7 @@ test("the AI's first change moves an Auto chat into its own worktree, and the tu
   const banner = win.getByRole("note").filter({ hasText: "Own worktree" });
   await expect(banner).toContainText("because the AI started changing files");
   // The Explorer now shows the chat's own copy, not the opened folder.
+  await showFiles(win);
   const copy = win.getByRole("img", { name: /^This chat's own copy \(worktree\): / });
   await expect(copy).toBeVisible();
   const where = ((await copy.getAttribute("aria-label")) ?? (await copy.getAttribute("title")) ?? "").replace(/^This chat's own copy \(worktree\): /, "");
@@ -50,6 +51,7 @@ test("a terminal that ran a command stays put when the chat moves, with a cd lin
 
   await studio.send("ask");
   await expect(win.getByText("Moving to its own worktree first.", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await showFiles(win);
   const copy = win.getByRole("img", { name: /^This chat's own copy \(worktree\): / });
   await expect(copy).toBeVisible();
   const where = ((await copy.getAttribute("aria-label")) ?? (await copy.getAttribute("title")) ?? "").replace(/^This chat's own copy \(worktree\): /, "");

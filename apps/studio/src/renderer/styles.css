@@ -114,24 +114,15 @@ body.soft-scroll-dragging {
   filter: blur(10px);
   transform: scale(1.04);
 }
-.app.view-chat .shell {
-  grid-template-columns: minmax(0, 1fr) var(--context-w);
-}
-.app.view-chat.no-history .shell,
-.app.view-hidden .shell {
-  grid-template-columns: minmax(0, 1fr);
-}
-/* Pane column (outermost right). --pane-w is set inline from silence.shell.paneWidth. */
+/* Conversation | details of the open chat | pane (outermost right). The chat list and the file tree sit left of .shell.
+   --details-w and --pane-w are set inline (silence.shell.detailsWidth, paneWidth); the pane takes the place of the details. */
+.app.details-open .shell { grid-template-columns: minmax(0, 1fr) var(--details-w); }
 .app.pane-open .shell { grid-template-columns: minmax(0, 1fr) var(--pane-w, 520px); }
-.app.view-chat.pane-open .shell { grid-template-columns: minmax(0, 1fr) var(--context-w) var(--pane-w, 520px); }
-.app.view-chat.no-history.pane-open .shell { grid-template-columns: minmax(0, 1fr) var(--pane-w, 520px); }
 /* Chat Workspace hidden or pane maximized: the pane takes the whole width. */
 .app.view-hidden.pane-open .shell,
-.app.view-chat.pane-open.pane-max .shell,
-.app.view-chat.no-history.pane-open.pane-max .shell { grid-template-columns: minmax(0, 1fr); }
+.app.pane-open.pane-max .shell { grid-template-columns: minmax(0, 1fr); }
 .app.view-hidden.pane-open .workspace,
-.app.pane-max .workspace,
-.app.pane-max .history-panel { display: none; }
+.app.pane-max .workspace { display: none; }
 
 .app-chrome {
   display: flex;
@@ -2590,41 +2581,36 @@ button.ctx-row:hover { color: var(--text-primary); }
 }
 .send-stop { cursor: pointer; }
 
-.context {
+/* Chat list, left column; its width is inline (silence.shell.chatsWidth). */
+.history-panel {
+  position: relative;
+  flex: none;
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px;
+  gap: 1px;
+  padding: 8px 8px 6px;
+  background: var(--surface-1);
+  border-right: 1px solid var(--border-ui);
+}
+/* Details of the open chat, right column. */
+.chat-details {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
   background: var(--surface-1);
   border-left: 1px solid var(--border-ui);
 }
-.history-panel {
-  overflow: hidden;
-  gap: 1px;
-  padding: 4px 8px 6px;
-}
-.history-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  flex: none;
-  min-height: 22px;
-}
-.history-toggle {
-  width: 24px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--text-muted);
-}
-.history-toggle:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
+.chat-details > .hint { margin: 4px 8px; }
+/* Drag handle on a column's inner edge (ColumnGrip). */
+.column-grip { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 2; touch-action: none; outline: none; }
+.column-grip.right { right: -4px; }
+.column-grip.left { left: -4px; }
+.column-grip:hover, .column-grip.on, .column-grip:focus-visible { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .history-action {
   display: flex;
   align-items: center;
@@ -2762,8 +2748,8 @@ button.ctx-row:hover { color: var(--text-primary); }
   padding: 4px;
   opacity: 0;
 }
-/* The open chat's PRs (T-351.1), above New chat. At most half the column: the chat list keeps the rest. */
-.chat-overview { flex: none; max-height: 50%; min-width: 0; overflow-y: auto; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+/* What the open chat did (T-351): the whole details column, scrolling when it is long. */
+.chat-overview { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; }
 .chat-overview::-webkit-scrollbar { width: 8px; }
 .chat-overview::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9999px; background: var(--scroll-thumb-idle); background-clip: padding-box; }
 .chat-overview > :first-child > .history-group { padding-top: 2px; }
@@ -3210,10 +3196,6 @@ button.ctx-row:hover { color: var(--text-primary); }
   border-radius: var(--radius-md);
   padding: 7px 9px;
   color: var(--text-primary);
-}
-
-@media (max-width: 1280px) {
-  .app.view-chat { --context-w: 240px; }
 }
 
 .perm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
