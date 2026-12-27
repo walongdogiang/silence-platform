@@ -287,6 +287,29 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
     expect(t.started.at(-1)!.resume).toMatchObject({ backendSessionId: "claude-copy", atMessageId: "a1" });
   });
 
+  it("a copy with turns of another AI: that one starts anew there too, so it does not go back past what it had", async () => {
+    const reverted: string[] = [];
+    const t = run({ revertTo: async (ref) => void reverted.push(ref) });
+    const { session_id: id } = await t.client.call<{ session_id: string }>("session.create", { workspace: tmp("sync-ws-"), backend: "codex" });
+    await t.ready(0, "codex-1");
+    await t.turn(id, 0, "one", "t1");
+    const next = async (sid: string, cli: string, text: string, session: string) => {
+      await t.client.call("session.prompt", { session_id: sid, text, cli });
+      const i = t.sent.at(-1)!.i;
+      await t.ready(i, session);
+      t.hooks[i]!.emit({ type: "turn.end", stop: "completed", durationMs: 1, ref: `${session}-t` });
+      await t.settle();
+      await t.core.sessions.settle();
+    };
+    await next(id, "claude", "two", "claude-1");
+    const { session_id: copy } = await t.client.call<{ session_id: string }>("session.fork", { session_id: id, keep_user_turns: 1, text: "two" });
+    await next(copy, "codex", "x", "codex-2");
+    await t.client.call("session.rewind", { session_id: copy, keep_user_turns: 1, text: "x" });
+    expect(reverted).toEqual([]);
+    await t.client.call("session.prompt", { session_id: copy, text: "again" });
+    expect(t.sent.at(-1)!.text).toContain("one");
+  });
+
   it("it is told to end; and the next message fails in time when it still hangs, and can be sent again", async () => {
     const t = run();
     const id = await t.three();

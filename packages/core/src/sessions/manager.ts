@@ -1832,6 +1832,10 @@ export class SessionManager {
       forked.turn = copied ?? 0;
       // A new session, open already (Codex) or not before the next message (Claude): the copied turns are not in it.
       if (copied && (!copy || r.ai_lost)) await this.chatNow(forked, { type: "link", cli: forked.backend, session: forked.backendSessionId ?? "", told: true });
+      // Nor in the one another AI that took some of them starts here.
+      const others = copied ? clisOf(records, 1) : new Set<string>();
+      others.delete(forked.backend);
+      for (const cli of others) await this.chatNow(forked, { type: "link", cli, session: "", told: true });
       // The copy carries the source's taint up to the cut (T-162); a failed copy keeps the source's.
       forked.tainted = copied === null ? s.tainted : await this.o.chats.state(r.session_id).then((x) => x.tainted, () => s.tainted);
     }

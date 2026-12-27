@@ -80,6 +80,12 @@ describe("syncLines (T-381)", () => {
     expect(syncLines(xs, both, LATER)).toBe(xs);
     expect(users(syncLines(xs, [...both, ...turn("next", 20)], LATER))).toEqual(["fix it", "fix it", "next"]);
     expect(users(syncLines(xs, [...turn("fix it", 10), cut(30)], LATER))).toEqual(["fix it", "fix it"]);
+    // Out of quota, cut off, stopped: the core got it, whatever its end is called.
+    for (const stop of ["quota", "lost", "interrupted"]) {
+      const got = [...turn("fix it", 5, stop), ...turn("fix it", 10)];
+      expect(syncLines(xs, got, LATER)).toBe(xs);
+      expect(users(syncLines([...xs, ...shown("y", 20)], [...got, cut(30)], LATER))).toEqual(["fix it", "fix it"]);
+    }
   });
 
   it("knows a message by what is not masked in it, and one with pictures by its text", () => {

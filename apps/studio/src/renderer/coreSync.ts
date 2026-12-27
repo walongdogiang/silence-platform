@@ -105,11 +105,13 @@ interface Turn {
 }
 
 /**
- * `failed` ended in an error, and `next` is the same message sent again: `turn` is the second one, unless it failed in the core too.
+ * `failed` ended in an error, and `next` is the same message sent again: is `turn`, which has that text, the second one? By when the core
+ * wrote it down, as many a turn that reached the core ends in an error too. A little later on the page when it is from the phone.
  */
 function sentAgain(failed: Block, next: Block | undefined, turn: Turn): boolean {
   const again = next?.lines[0];
-  return again?.kind === "user" && failed.lines.some((l) => l.kind === "error") && !turn.records.some((r) => r.type === "turn_end" && r.stop === "error") && sameMessage(turn.user, again.text);
+  if (again?.kind !== "user" || !again.at || !failed.lines.some((l) => l.kind === "error")) return false;
+  return Date.parse(turn.user.ts ?? "") + 2_000 >= again.at && sameMessage(turn.user, again.text);
 }
 
 /**
