@@ -130,14 +130,27 @@ describe("syncLines (T-381)", () => {
     expect(users(syncLines(two, [...turn("a", 0), cut(20)], LATER))).toEqual(["a"]);
     // Saved at the limit, before the answer came.
     const limit: ChatLine[] = [user("a", 0), planning, { kind: "worked", ms: 1, at: T0 }, { kind: "error", message: "limit" }];
-    expect(users(syncLines(limit, turn("a", 0), LATER))).toEqual(["a"]);
+    const got = syncLines(limit, turn("a", 0), LATER);
+    expect(got.map((l) => l.kind)).toEqual(["user", "narrate", "token", "worked", "error"]);
+    expect(texts(got)).toEqual(["a", "Re: a"]);
+    expect(syncLines(got, turn("a", 0), LATER)).toBe(got);
+  });
+
+  it("a message that never reached the core does not get the answer of the one above it", () => {
+    const xs: ChatLine[] = [...shown("a", 0), user("b", 10), planning, { kind: "error", message: "failed" }];
+    expect(syncLines(xs, turn("a", 0), LATER)).toBe(xs);
+    expect(texts(syncLines(xs, [...turn("a", 0), ...turn("c", 20)], LATER))).toEqual(["a", "Re: a", "b", "c", "Re: c"]);
   });
 
   it("a message that is all masked is no other message", () => {
     const recs: ChatRecordLite[] = [{ type: "user", ts: ts(0), text: "[REDACTED]" }, { type: "assistant", ts: ts(1), text: "Taken." }];
     expect(texts(syncLines([user("sk-ant-123", 0)], recs, LATER))).toEqual(["sk-ant-123", "Taken."]);
-    const other = [user("something else entirely", 0)];
-    expect(syncLines(other, recs, LATER)).toBe(other);
+    for (const key of ["token: 12345678abc", "password=hunter22 \n api_key: abcdefgh1", "Bearer abcdefghijkl1234", "-----BEGIN KEY-----\nabc\n-----END KEY-----"])
+      expect(texts(syncLines([user(key, 0)], recs, LATER))).toEqual([key, "Taken."]);
+    for (const text of ["something else entirely", "continue", "ok", "hello"]) {
+      const other = [user(text, 0)];
+      expect(syncLines(other, recs, LATER)).toBe(other);
+    }
   });
 
   it("knows a message by what is not masked in it, and one with pictures by its text", () => {

@@ -62,14 +62,16 @@ export const wasRemoved = (sid: string): boolean => removed().includes(sid);
 
 const bare = (s: string) => s.replace(/\s+/g, "");
 const MASK = "[REDACTED]";
+/** What the core masks looks so (`packages/core/src/store/redact.ts`), roughly: a key block, a name and its value, a long word or one with a digit. */
+const SECRET = /-----BEGIN |[:=]\s*\S{8}|bearer\s+\S|(?=\S*\d)\S{8}|\S{16}/i;
 
 /** `shown` is the message the core has, where secrets may be masked. Studio writes the number of pictures of the phone's below its text. */
 function sameMessage(r: ChatRecordLite, shown: string): boolean {
   // No RegExp made of the text: V8 throws at a long one (a pasted log).
   const parts = bare(r.text ?? "").split(MASK);
   const said = bare(shown);
-  // All of it is masked: a key, not just any message.
-  if (parts.length > 1 && parts.every((part) => !part)) return !/\s/.test(shown.trim()) || /-----BEGIN /.test(shown);
+  // All of it is masked: then it is a key, by itself or behind its name, not just any message.
+  if (parts.length > 1 && parts.every((part) => !part)) return SECRET.test(shown);
   const first = parts.shift()!;
   if (!said.startsWith(first)) return false;
   const last = parts.pop();
@@ -120,33 +122,34 @@ function misfit({ lines }: Block, turn: Turn): number {
 /**
  * How many of `blocks` stand for the first `n` of `turns`; null when they are not the same messages. One that ended in an error may
  * never have reached the core, and may have been sent again with the same text: of all the ways to put the two side by side, the
- * one that fits best. The clock does not help, as a fork writes its turns down anew.
+ * one that fits best. The clock does not help, as a fork writes its turns down anew. `took`: the last of the blocks is the last of
+ * the turns, not one the core never got.
  */
-function match(blocks: Block[], turns: Turn[], n: number): { blocks: number; turns: number } | null {
-  let best: { blocks: number; turns: number; cost: number } | null = null;
+function match(blocks: Block[], turns: Turn[], n: number): { blocks: number; turns: number; took: boolean } | null {
+  let best: { blocks: number; turns: number; took: boolean; cost: number } | null = null;
   /** Turns used up by the blocks so far -> how badly it fits. */
-  let ways = new Map([[0, 0]]);
+  let ways = new Map([[0, { cost: 0, took: false }]]);
   for (let b = 0; ways.size; b++) {
-    const next = new Map<number, number>();
-    const add = (t: number, cost: number) => void (t <= n && cost < (next.get(t) ?? Infinity) && next.set(t, cost));
-    for (const [t, cost] of ways) {
+    const next: typeof ways = new Map();
+    const add = (t: number, cost: number, took: boolean) => void (t <= n && cost < (next.get(t)?.cost ?? Infinity) && next.set(t, { cost, took }));
+    for (const [t, { cost, took }] of ways) {
       if (b === blocks.length || t === n) {
-        if (!best || cost < best.cost || (cost === best.cost && t > best.turns)) best = { blocks: b, turns: t, cost };
+        if (!best || cost < best.cost || (cost === best.cost && t > best.turns)) best = { blocks: b, turns: t, took, cost };
         continue;
       }
       const block = blocks[b]!;
       const first = block.lines[0]!;
       if (first.kind !== "user") {
-        add(t + block.turns, cost);
+        add(t + block.turns, cost, true);
         continue;
       }
-      if (sameMessage(turns[t]!.user, first.text)) add(t + 1, cost + misfit(block, turns[t]!));
+      if (sameMessage(turns[t]!.user, first.text)) add(t + 1, cost + misfit(block, turns[t]!), true);
       // Taken for one the core never got; hardly when the AI worked on it.
-      if (block.lines.some((l) => l.kind === "error")) add(t, cost + (block.lines.some((l) => l.kind === "worked") ? 2 : 1));
+      if (block.lines.some((l) => l.kind === "error")) add(t, cost + (block.lines.some((l) => l.kind === "worked") ? 2 : 1), false);
     }
     ways = next;
   }
-  return best && { blocks: best.blocks, turns: best.turns };
+  return best;
 }
 
 const CLOSED: ReadonlySet<ChatLine["kind"]> = new Set(["worked", "error"]);
@@ -189,15 +192,17 @@ export function syncLines(shown: ChatLine[], records: ChatRecordLite[], asked: n
   if (!known || known.blocks < blocks.length) return changed ? put() : shown;
 
   const last = blocks.at(-1);
-  const turn = turns[known.turns - 1];
+  const turn = known.took ? turns[known.turns - 1] : undefined;
   const goesOn = running && known.turns === turns.length;
-  if (!goesOn && last?.lines[0]?.kind === "user" && turn && !last.lines.some((l) => CLOSED.has(l.kind))) {
+  // Also below an error that was saved when the AI had not got past it yet.
+  const unanswered = last?.lines.some((l) => l.kind === "error") && !last.lines.some((l) => l.kind === "token") && turn?.records.some((r) => r.type === "turn_end" && r.stop === "completed");
+  if (!goesOn && last?.lines[0]?.kind === "user" && turn && (unanswered || !last.lines.some((l) => CLOSED.has(l.kind)))) {
     const text = last.lines[0].text;
     const answers = turn.records.flatMap((r) => (r.type === "assistant" && r.text ? [r.text] : []));
     let lines = withMissing(last.lines, { text, answers });
     const end = turn.records.find((r) => r.type === "turn_end");
     const worked = end && end.stop !== "lost" ? linesOfRecords(turn.records).find((l) => l.kind === "worked") : undefined;
-    if (worked) lines = [...lines, worked];
+    if (worked && !lines.some((l) => l.kind === "worked")) lines = [...lines, worked];
     if (lines !== last.lines) {
       changed = true;
       blocks = [...blocks.slice(0, -1), { ...last, lines }];
