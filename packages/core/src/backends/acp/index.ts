@@ -10,7 +10,7 @@ import { RpcError } from "../shared/jsonRpc.js";
 import type { Backend, BackendHooks, Capabilities, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded } from "../types.js";
 import { type AcpProcess, findProgram, startProgram } from "./command.js";
-import { type Allowed, canChange, hasReservedName, isReadable, isSame, merged, result, row, toolCalls, wentBeyond, type CallOf } from "./toolMap.js";
+import { type Allowed, canChange, hasReservedName, isReadable, isSame, merged, result, row, spelledOut, toolCalls, wentBeyond, type CallOf } from "./toolMap.js";
 
 export interface AcpAi {
   /** `acp-<name>`, given by the core and never used again for another AI: saved rules carry it. */
@@ -337,7 +337,7 @@ class AcpChat extends AcpSession {
   /** It ended without a question, or is not what was allowed. A failed call ran only if it has an exit code: its own rules may have refused it. */
   protected unasked(t: AcpToolCall): void {
     if (t.status !== "completed" && !hasExitCode(t)) return;
-    const calls = toolCalls(t, this.of);
+    const calls = spelledOut(t, this.of);
     const { name } = this.backend.ai;
     const refused = this.refused.has(str(t.toolCallId));
     void this.verdictOn(calls, refused).then((v) => {

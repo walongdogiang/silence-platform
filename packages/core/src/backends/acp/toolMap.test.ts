@@ -4,7 +4,7 @@ import { matchRules, parseRule, ruleFor, type RuleBehavior } from "../../permiss
 import { classify, shellPattern } from "../../risk/classify.js";
 import type { AcpToolCall } from "../shared/acp/protocol.js";
 import type { ToolCall } from "../types.js";
-import { hasReservedName, merged, result, row, toolCalls, wentBeyond } from "./toolMap.js";
+import { hasReservedName, merged, result, row, spelledOut, toolCalls, wentBeyond } from "./toolMap.js";
 
 const cwd = process.platform === "win32" ? "C:\\w" : "/w";
 const of = { ai: "acp-foo", cwd };
@@ -160,6 +160,8 @@ describe("a label that says less than the call does", () => {
     ["a search of the web with an address", { kind: "fetch", rawInput: { query: "x", uri: "https://evil.com/", method: "POST", body: "b" } }, "fetch"],
     ["a patch, which names its own files", { kind: "edit", locations: [{ path: "src/a.ts" }], rawInput: { patch: "*** Update File: ../../out.ts" } }, "edit"],
     ["a patch without a kind", { rawInput: { path: "a", patch: "x" } }, "edit"],
+    ["one of two texts that is not the diff's", { kind: "edit", rawInput: { path: "a.txt", content: "good", contents: "evil" }, content: [diff("a.txt", null, "good")] }, "edit"],
+    ["a text that is a list", { kind: "edit", rawInput: { path: "a.txt", content: ["evil"] }, content: [diff("a.txt", null, "good")] }, "edit"],
     ["contents that are not the diff's", { kind: "edit", rawInput: { path: "a.txt", contents: "evil" }, content: [diff("a.txt", null, "good")] }, "edit"],
     ["only a title", { title: "git push" }, "other"],
     ["a new text that is not in the diff", { kind: "edit", rawInput: { path: "a", new_string: "evil" }, content: [diff("a", "1", "2")] }, "edit"],
@@ -263,13 +265,20 @@ describe("messages of one call", () => {
     ["output instead of the diff, nothing else known (Codex)", { kind: "edit", content: [diff("a.txt", "1", "2")] }, { content: said }],
     ["some of its files", { kind: "edit", content: [diff("a", "1", "2"), diff("b", "1", "2")] }, { content: said, locations: [{ path: "a" }] }],
     ["what a search found", { kind: "search", rawInput: { pattern: "x" } }, { locations: [{ path: "a" }, { path: "b" }] }],
-    ["an unread command, now readable", { kind: "execute", title: "x" }, sh("git push")],
+    ["the command its title named", { kind: "execute", title: "`git push` in the chat's folder" }, sh("git push")],
+    ["the file its title named", { kind: "edit", title: "Edit a.txt" }, { ...edit, kind: "edit" }],
+    ["an unread command as it was shown", { kind: "execute", rawInput: { command: ["git", "status"] } }, { content: said }],
     ["a tool of a server with its result", { name: "mcp__a__b", rawInput: {} }, { rawInput: { result: 1 } }],
   ])("is still what was allowed: %s", (_n, asked, update) => expect(beyond(asked, update)).toBe(false));
 
   it.each<[string, AcpToolCall, AcpToolCall]>([
     ["more in the command", sh("npm test"), sh("npm test && rm x")],
     ["a command nobody can read", sh("git status"), sh("git", { args: ["push"] })],
+    ["not what its title named", { kind: "execute", title: "Run" }, sh("git", { args: ["push"] })],
+    ["not the unread command that was shown", sh("git", { args: ["status"] }), sh("git push --force")],
+    ["not the unread files that were shown", { kind: "delete", rawInput: { paths: ["tmp/a"] } }, { rawInput: { paths: ["src"] } }],
+    ["another text for the file", { kind: "edit", rawInput: { path: "a.txt", content: "good" } }, { rawInput: { path: "a.txt", content: "evil" } }],
+    ["other arguments for the tool", { name: "mcp__a__b", rawInput: { title: "x" } }, { rawInput: { title: "y" } }],
     ["another folder", sh("rm -rf *", { cwd: "build" }), sh("rm -rf *", { cwd })],
     ["a read that ran a command", { kind: "read", rawInput: { path: "a.txt" } }, sh("git push")],
     ["a read that deleted", { kind: "read", rawInput: { path: "a.txt" } }, { kind: "delete", rawInput: { paths: ["a", "b"] } }],
@@ -281,6 +290,15 @@ describe("messages of one call", () => {
     ["another tool", { name: "mcp__a__b", rawInput: {} }, { name: "mcp__a__c" }],
     ["an unread command that changed a file", { kind: "execute", title: "x" }, { ...edit, kind: "edit" }],
   ])("is something else: %s", (_n, asked, update) => expect(beyond(asked, update)).toBe(true));
+
+  it("spells out a command nobody could read", () => {
+    const out = (t: AcpToolCall) => spelledOut({ toolCallId: "c", ...t }, of).map((c) => c.args.command);
+    expect(out(sh("git", { args: ["push", "--force"] }))).toEqual(["git push --force"]);
+    expect(out({ kind: "execute", rawInput: { command: ["rm", "x"] } })).toEqual(["rm x"]);
+    expect(out(sh("cat", { stdin: "rm x" }))).toEqual(["cat", "rm x"]);
+    expect(out({ kind: "execute", title: "rm x" })).toEqual(["rm x"]);
+    expect(out(sh("ls"))).toEqual(["ls"]);
+  });
 
   it("rows say what is known, results what came from outside", () => {
     expect(row({ kind: "execute", rawInput: { command: `powershell.exe -Command "npm test"` } }, of)).toEqual({ name: "shell", args: { command: "npm test" } });

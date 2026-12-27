@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toolCalls } from "../backends/acp/toolMap.js";
+import { spelledOut } from "../backends/acp/toolMap.js";
 import type { AcpToolCall } from "../backends/shared/acp/protocol.js";
 import { classify } from "../risk/classify.js";
 import { parseRule, type RuleBehavior } from "./rules.js";
@@ -8,9 +8,11 @@ import { judgeUnasked } from "./unasked.js";
 const cwd = process.platform === "win32" ? "C:\\w" : "/w";
 const judge = (t: AcpToolCall, ...rules: Array<[string, RuleBehavior]>) => decide(t, false, rules);
 const decide = (t: AcpToolCall, refused: boolean, rules: Array<[string, RuleBehavior]>) => {
-  const call = toolCalls({ toolCallId: "c", ...t }, { ai: "acp-foo", cwd })[0]!;
+  const all = spelledOut({ toolCallId: "c", ...t }, { ai: "acp-foo", cwd }).map((call) => {
   const v = classify(call.name, call.args, { workspace: cwd, tainted: false, mcpReadOnly: false });
   return judgeUnasked(call, v, { rules: rules.map(([text, b]) => parseRule(text, b, "user")!), errors: [] }, refused);
+  });
+  return all.find((d) => d.action === "off") ?? all.find((d) => d.action === "stop") ?? all[0]!;
 };
 const run = (command: string, ...rules: Array<[string, RuleBehavior]>) => judge({ kind: "execute", rawInput: { command } }, ...rules).action;
 
@@ -25,7 +27,11 @@ describe("what an AI did without asking (T-367.5)", () => {
     for (const t of [{ kind: "read", rawInput: { path: "a" } }, { kind: "search", rawInput: { pattern: "a" } }, { kind: "fetch", rawInput: { query: "news" } }, { kind: "think" }, { kind: "other", name: "x" }, { name: "mcp__a__b" }]) expect(judge(t).action, JSON.stringify(t)).toBe("go_on");
   });
 
-  it("a command that cannot be read is not held against it: some AIs never send their commands", () => expect(judge({ kind: "execute", title: "ls" }).action).toBe("go_on"));
+  it("a command that cannot be read counts for what its words say", () => {
+    const run = (rawInput: object) => judge({ kind: "execute", rawInput: rawInput as Record<string, unknown> }).action;
+    expect([run({ command: "git", args: ["push"] }), run({ command: ["rm", "x"] }), run({ command: "cat", stdin: "rm x" }), judge({ kind: "execute", title: "git push" }).action]).toEqual(["off", "off", "off", "off"]);
+    expect([run({ command: ["git", "status"] }), run({ command: "sed", args: ["-n", "1p", "a"] }), judge({ kind: "execute", title: "Look at the files" }).action]).toEqual(["go_on", "go_on", "go_on"]);
+  });
 
   it("the user's own allow rule covers a command, whoever it was written for, but nothing red", () => {
     expect(run("npm test", ["Bash(npm test:*)", "allow"])).toBe("go_on");

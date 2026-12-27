@@ -153,10 +153,10 @@ function edits(t: AcpToolCall, cwd: string): Shape[] {
   if (t.kind === "delete" || t.kind === "move") return unreadable(t);
   // Not in the diff: it changes the first place only, and the AI all of them.
   const all = Object.entries(input).find(([k]) => plain(k) === "replaceall")?.[1];
-  const whole = Object.entries(input).find(([k, v]) => /^contents?$/.test(plain(k)) && !isEmpty(v))?.[1];
-  const part = Object.entries(input).find(([k]) => /^new(?:string|str|text)$/.test(plain(k)))?.[1];
-  if (typeof part === "string" && (diffs.length > 1 || !diffs[0]!.newText!.replace(/\r\n/g, "\n").includes(part.replace(/\r\n/g, "\n")))) return unreadable(t);
-  if (diffs.some((d) => typeof whole === "string" && !sameText(whole, d.newText!))) return unreadable(t);
+  // Every new text the input has must be the one of the diff: the card shows the diff alone.
+  const agrees = ([k, v]: [string, unknown]) =>
+    typeof v === "string" && diffs.length === 1 && (/^contents?$/.test(plain(k)) ? sameText(v, diffs[0]!.newText!) : diffs[0]!.newText!.replace(/\r\n/g, "\n").includes(v.replace(/\r\n/g, "\n")));
+  if (!Object.entries(input).filter(([k, v]) => NEW_TEXT.has(plain(k)) && !isEmpty(v)).every(agrees)) return unreadable(t);
   return each(
     diffs.map((d): Shape => {
       const file = plainPath(d.path!);
@@ -284,6 +284,23 @@ export const isReadable = (calls: ToolCall[]) => calls.every((c) => c.name !== U
 /** Does the call change something, or could it? An unreadable read could not. */
 export const canChange = (c: ToolCall) => ["write", "edit", "shell"].includes(c.kind) || (c.kind === "fetch" && c.name !== "web_search");
 
+const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : isObject(v) ? Object.values(v).flatMap(strings) : []);
+
+/**
+ * The calls of `t` for the question whether what ran did harm: a command that cannot be read is spelled out as well as it goes, its
+ * list put together and each other text on its own; without an input its title. Never for a decision before it runs.
+ */
+export function spelledOut(t: AcpToolCall, of: CallOf): ToolCall[] {
+  return toolCalls(t, of).flatMap((c) => {
+    if (c.name !== UNREADABLE || c.kind !== "shell") return [c];
+    const input = inputOf(t);
+    const line = Object.entries(input).filter(([k]) => COMMAND.has(plain(k)) || /^arg(?:s|uments)$/.test(plain(k))).flatMap(([, v]) => strings(v)).join(" ");
+    const rest = others(input, COMMAND, COMMAND_NOTES, FOLDER).filter(([k]) => !/^arg(?:s|uments)$/.test(plain(k))).flatMap(([, v]) => strings(v));
+    const lines = [line, ...rest].filter((l) => l.trim());
+    return (lines.length ? lines : [str(t.title) || str(t.name)]).filter(Boolean).map((command): ToolCall => ({ ...c, name: "shell", args: { command: oneQuotedScript(command) } }));
+  });
+}
+
 /** What was allowed: the call as it stood then, and how it was read. */
 export interface Allowed {
   t: AcpToolCall;
@@ -306,7 +323,7 @@ function lineOf(c: ToolCall): string {
     case "fetch":
       return `${c.name} ${str(c.args.url) || str(c.args.query)}`;
     default:
-      return c.name; // a tool of a server, or one nobody knows
+      return c.name;
   }
 }
 
@@ -319,15 +336,26 @@ const inputText = (t: AcpToolCall) => JSON.stringify(inputOf(t));
 export function wentBeyond(allowed: Allowed, t: AcpToolCall, of: CallOf): boolean {
   const lines = new Set(allowed.calls.map(lineOf));
   const unread = allowed.calls.some((c) => c.name === UNREADABLE);
+  const [before, now] = [inputOf(allowed.t), inputOf(t)];
   const sameInput = inputText(allowed.t) === inputText(t);
+  const texts = [before, now].map((i) => pick(i, NEW_TEXT)).filter((x) => x.length).map((x) => JSON.stringify(x));
   return toolCalls(t, of).some((c) => {
     if (!allowed.calls.some((a) => work(a) === work(c))) return true;
-    // The user allowed what could not be read; the same kind of work is what was asked.
-    if (unread) return false;
+    if (unread) {
+      // The card had the whole request: with an input it is that one, with a title alone it is what the title says.
+      if (!isEmpty(before)) return !sameInput;
+      if (c.name === UNREADABLE) return !sameInput;
+      const title = str(allowed.t.title).replace(/\s+/g, " ");
+      const says = c.kind === "shell" ? unwrapShell(str(c.args.command)).replace(/\s+/g, " ").trim() : c.kind === "fetch" ? str(c.args.url) : path.basename(str(c.args.path).replace(/\\/g, "/"));
+      return says !== "" && !title.includes(says);
+    }
     if (c.name === UNREADABLE) {
       const files = new Set(allowed.calls.flatMap((a) => [a.args.path, a.args.moveTo]).filter(Boolean).map((p) => placeOf(str(p), of.cwd)));
       return !sameInput || (work(c) === "edit" && !(namedPaths(t, of.cwd) ?? [""]).every((p) => files.has(placeOf(p, of.cwd))));
     }
+    // Another text for the file, other arguments for the tool. An input that comes only at the end says nothing new.
+    if (work(c) === "edit" && texts.length === 2 && texts[0] !== texts[1]) return true;
+    if (c.kind === "mcp" && !isEmpty(before) && !sameInput) return true;
     // What a search found is in its locations.
     return c.kind === "search" ? !sameInput : !lines.has(lineOf(c));
   });

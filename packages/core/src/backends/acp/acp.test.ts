@@ -268,7 +268,7 @@ describe("the same id again, and answers out of order", () => {
     expect(t.ran.map((c) => c[0]!.callId.split("#")[0])).toEqual(["y"]);
   });
 
-  it("allowed to read, it ran a command; allowed unread, it ran just that", async () => {
+  it("allowed to read, it ran a command; allowed by its title, it ran just that", async () => {
     const t = await open();
     await t.chat.send({ text: "hi" });
     const push = { kind: "execute", rawInput: { command: "git push" } };
