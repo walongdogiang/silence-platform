@@ -110,7 +110,7 @@ function delegateCall(id: string, args: Record<string, unknown> = {}): ToolCall 
   return { callId: id, kind: "agent", name: "delegate", args, raw: { tool: "mcp__silence__delegate", input: args }, cwd: "" };
 }
 
-async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}) {
+async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}, parentOf?: Started[]) {
   const ws = gitRepo();
   const dataDir = tmp("deleg-data-");
   const { backend, started } = fakeBackend(child);
@@ -124,7 +124,7 @@ async function setup(permission: string, child: (hooks: BackendHooks, prompt: st
   });
   // Never split here (T-228): these tests are about the child and taint, and the repo is a git repo.
   const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: ws, permission, worktree: "off", ...create });
-  const parent = started[0]!;
+  const parent = (parentOf ?? started)[0]!;
   const tool = parent.opts.coreTools!.find((t) => t.name === "delegate")!;
   const waitFor = async (pred: (e: ClientEvent) => boolean) => {
     for (let i = 0; i < 200; i++) {
@@ -143,6 +143,20 @@ const answer = (hooks: BackendHooks, text: string) => {
 };
 
 describe("delegate in a chat", () => {
+  it("the step and the card name the AI that gets the task when the call names none: the one that asks (T-367.2)", async () => {
+    const codex = fakeBackend(async (hooks) => answer(hooks, "ok"));
+    const t = await setup("manual", async (hooks) => answer(hooks, "ok"), { codex: { ...codex.backend, info: fakeInfo("codex") } }, { backend: "codex" }, codex.started);
+    void t.parent.hooks.decide(delegateCall("p1", { goal: "Review" }));
+    const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
+    expect(card.input).toEqual({ goal: "Review", cli: "codex" });
+    t.parent.hooks.emit({ type: "tool.start", callId: "p1", name: "delegate", args: { goal: "Review" } });
+    t.parent.hooks.emit({ type: "tool.start", callId: "p2", name: "delegate", args: { goal: "Review", cli: "claude" } });
+    await t.waitFor((e) => e.type === "tool_start" && e.call_id === "p2");
+    expect(t.events.flatMap((e) => (e.type === "tool_start" ? [e.input] : []))).toEqual([{ goal: "Review", cli: "codex" }, { goal: "Review", cli: "claude" }]);
+    expect((await t.tool.run({ goal: "Review" })).isError).toBeUndefined();
+    expect([codex.started.length, t.started.length]).toEqual([2, 0]);
+  });
+
   it("offers the tool, runs a fresh read-only child that sees only goal + diff, returns its answer as data and logs it", async () => {
     let childDecisions: Decision[] = [];
     const t = await setup("auto", async (hooks) => {

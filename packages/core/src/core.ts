@@ -307,7 +307,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // The AIs there are (T-367.2). A program that was installed or removed is noticed when somebody asks. The phone asks again itself.
   const aiWatchers = new Set<(method: string, params?: unknown) => void>();
   let aisTold = "";
-  async function tellAis(asking?: (method: string, params?: unknown) => void) {
+  let telling: Promise<unknown> = Promise.resolve();
+  /** One at a time: a slow look at the disk must not end after a newer one and tell the old list as news. */
+  function tellAis(asking?: (method: string, params?: unknown) => void) {
+    const next = telling.then(() => tellAisNow(asking));
+    telling = next.catch(() => undefined);
+    return next;
+  }
+  async function tellAisNow(asking?: (method: string, params?: unknown) => void) {
     const list = await sessions.aiList();
     const now = JSON.stringify(list);
     if (now !== aisTold) {

@@ -169,4 +169,21 @@ describe("ai.list", () => {
     expect(t.told).toMatchObject([{ default: "claude", ais: [{ installed: true }, { installed: true }] }, { default: "mine" }]);
     expect([phone.told.length, other.told.length]).toEqual([0, 1]);
   });
+
+  it("a slow look that began before a change does not tell the old list as news", async () => {
+    let wait: Promise<void> | undefined;
+    const t = core(["claude", "mine"], { more: { installed: async () => (await wait, true) } });
+    const other = t.connect();
+    await other.client.call("ai.list");
+    let go = () => {};
+    wait = new Promise((r) => (go = r));
+    const slow = t.client.call("ai.list");
+    await new Promise((r) => setTimeout(r, 20));
+    wait = undefined;
+    await t.client.call("session.turn_defaults", { cli: "mine" });
+    go();
+    await slow;
+    await new Promise((r) => setTimeout(r, 20));
+    expect([t.told.at(-1), other.told.at(-1)]).toMatchObject([{ default: "mine" }, { default: "mine" }]);
+  });
 });
