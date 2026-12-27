@@ -136,6 +136,8 @@ describe("what stays as it was (T-294)", () => {
       expect(hit("mcp__github", mcp, b)).toBe(true);
       expect(hit("mcp__github__create_issue", mcp, b)).toBe(true);
       expect(hit("mcp__gitlab", mcp, b)).toBe(false);
+      expect(hit("mcp__github__*", mcp, b)).toBe(true);
+      expect(hit("mcp__gitlab__*", mcp, b)).toBe(false);
       expect(hit("mcp__silence__delegate", delegate, b)).toBe(true);
       for (const rule of CLAUDE_RULES) for (const c of [mcp, delegate]) expect(hit(rule, c, b), rule).toBe(false);
     }
