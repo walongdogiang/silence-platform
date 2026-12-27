@@ -13,7 +13,7 @@ export const CLAUDE_ACCOUNTS_DIR = ".claude-accounts";
 /** Says which core made the folder: another core (a test copy of Studio) never removes it. */
 const MARKER = ".5ilence.json";
 /** Shared with the main folder, and made there when missing: else Claude makes its own here, which the main account never sees. */
-const LINKS = ["projects", "skills", "plans", "agents", "commands", "plugins", "rules", "output-styles"];
+const LINKS = ["projects", "skills", "plans", "agents", "agent-memory", "commands", "plugins", "rules", "output-styles"];
 
 const missing = (e: NodeJS.ErrnoException) => {
   if (e.code === "ENOENT") return null;
@@ -58,7 +58,8 @@ export class ClaudeHomes {
     const dir = this.dir(folder);
     // Gone (removed by hand): Claude would make a new one without the history, signed out.
     if (!(await this.ours(folder))) throw new LoginNeeded("the folder of the Claude account is gone", "the folder of this Claude account is gone: add the account again in Settings → Accounts, or use another one");
-    await keep(path.join(dir, "CLAUDE.md"), `@${path.join(this.main, "CLAUDE.md").replaceAll("\\", "/").replaceAll(" ", "\\ ")}\n`);
+    await this.bringRules(dir);
+    await keep(path.join(dir, "CLAUDE.md"), `${this.importLine}\n`);
     // Before the links: `cleanupPeriodDays` in it says how long Claude keeps the history that `projects` leads to.
     const settings = await wholeJson(path.join(this.main, "settings.json"));
     if (settings === null) await rm(path.join(dir, "settings.json"), { force: true });
@@ -70,6 +71,21 @@ export class ClaudeHomes {
         console.warn(`[core] Claude account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`);
       });
     return dir;
+  }
+
+  private get importLine(): string {
+    return `@${path.join(this.main, "CLAUDE.md").replaceAll("\\", "/").replaceAll(" ", "\\ ")}`;
+  }
+
+  /** What was written into the account's `CLAUDE.md` (for the Claude that runs there, the user's own) goes to the end of the main one. */
+  private async bringRules(dir: string): Promise<void> {
+    const text = await readFile(path.join(dir, "CLAUDE.md"), "utf8").catch(missing);
+    const added = (text ?? "").split(/\r?\n/).filter((l) => l.trim() !== this.importLine).join("\n").trim();
+    if (!added) return;
+    const file = path.join(this.main, "CLAUDE.md");
+    const now = (await readFile(file, "utf8").catch(missing)) ?? "";
+    if (now.replaceAll("\r\n", "\n").includes(added)) return;
+    await retry(() => replace(file, `${now.trimEnd()}${now.trim() ? "\n\n" : ""}${added}\n`));
   }
 
   private async link(dir: string, name: string): Promise<void> {
@@ -104,6 +120,7 @@ export class ClaudeHomes {
   async remove(folder: string): Promise<void> {
     const dir = this.dir(folder);
     if (!(await this.ours(folder))) return;
+    await this.bringRules(dir);
     for (const e of await readdir(dir, { withFileTypes: true })) if (e.isSymbolicLink()) await unlink(path.join(dir, e.name));
     if ((await readdir(dir, { withFileTypes: true })).some((e) => e.isSymbolicLink())) throw new Error(`${dir} still has links: not removed`);
     // The marker last: a removal cut short is finished by the next sweep. One file that is held does not keep the others (the login).

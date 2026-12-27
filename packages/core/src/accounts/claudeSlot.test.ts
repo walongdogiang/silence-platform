@@ -193,6 +193,26 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(existsSync(path.join(t.main, "output-styles"))).toBe(false);
   });
 
+  it("rules written into the account's CLAUDE.md reach the main one, once, and before the account goes", async () => {
+    const t = setup();
+    await t.core.accounts.sweep();
+    const folder = await t.homes.create();
+    const dir = await t.homes.prepare(folder);
+    const [mine, main] = [path.join(dir, "CLAUDE.md"), path.join(t.main, "CLAUDE.md")];
+    const line = readFileSync(mine, "utf8");
+    writeFileSync(main, "- old rule\n");
+    writeFileSync(mine, `${line}\n- rule one\n`);
+    await t.homes.prepare(folder);
+    await t.homes.prepare(folder);
+    expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n");
+    expect(readFileSync(mine, "utf8")).toBe(line);
+    writeFileSync(mine, "- rule two\n");
+    writeFileSync(path.join(dir, "agent-memory", "note.md"), "learned");
+    await t.homes.remove(folder);
+    expect(readFileSync(main, "utf8")).toBe("- old rule\n\n- rule one\n\n- rule two\n");
+    expect(readFileSync(path.join(t.main, "agent-memory", "note.md"), "utf8")).toBe("learned");
+  });
+
   it("judges a path behind a link by where it is, and only while the link leads there", async () => {
     const t = setup();
     await t.core.accounts.sweep();
