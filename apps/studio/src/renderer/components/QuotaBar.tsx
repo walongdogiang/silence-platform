@@ -2,10 +2,20 @@ import { Gauge, X } from "lucide-react";
 import { aiName } from "../ais";
 import { useT } from "../i18n";
 import { outNow, resetLabel, type QuotaMap } from "../quotaState";
-import type { AccountView, CliId } from "../types";
+import type { AccountView, CliAccounts, CliId } from "../types";
+import type { T } from "../i18n";
 
 /** Buttons for other accounts in the bar; the rest are in Settings → Accounts. */
 const MAX_ACCOUNTS = 3;
+
+/** The accounts the bar offers: every other one that can be used, the terminal's sign-in last (agy, Claude). */
+export function otherAccounts(c: CliAccounts, t: T): AccountView[] {
+  const saved = c.accounts.filter((a) => !a.active && !a.broken);
+  if (!c.shared || c.shared.active || c.shared.signedOut) return saved;
+  const { email } = c.shared;
+  // Before the cut at `MAX_ACCOUNTS`: it is the way back.
+  return [...saved.slice(0, MAX_ACCOUNTS - 1), { id: "shared", label: email ?? t("quota.terminalAccount"), ...(email ? { email } : {}), active: false }];
+}
 
 /**
  * Above the message box when the chat's AI is out of quota (T-103.7, ADR 0007 Decision 8): when it resets,

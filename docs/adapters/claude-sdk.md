@@ -30,7 +30,7 @@ Nguồn: tài liệu Agent SDK TypeScript tại `code.claude.com/docs/en/agent-s
 | --- | --- |
 | `start` | `query({ prompt: AsyncIterable<SDKUserMessage>, options })`, **streaming input** (bắt buộc cho `interrupt`, `setPermissionMode`, `setModel`) |
 | `options` cố định | `settingSources: ['user', 'project', 'local']` · `permissionMode: 'default'` · `tools: { type: 'preset', preset: 'claude_code' }` + `disallowedTools` (mục Cấu hình như terminal) · `systemPrompt: { type: 'preset', preset: 'claude_code' }` (hồ sơ, skill và output style cá nhân Claude CLI tự nạp qua `~/.claude`, T-091, T-093; SDK nhận `outputStyle` từ settings user cả khi `systemPrompt` là preset + `append`, đã thử 2026-11-30) · `includePartialMessages: true` · `hooks.PreToolUse` · `canUseTool` · `cwd` · `env` (mục Xác thực) |
-| `resume` / `fork` | `resume: backendSessionId`, `forkSession: true`, `resumeSessionAt: atMessageId` |
+| `resume` / `fork` | `resume: backendSessionId`, `forkSession: true`, `resumeSessionAt: atMessageId`. User đã thêm tài khoản Claude (T-227.3): `extraArgs["allow-account-switch"]` khi `resume`, `CLAUDE_CONFIG_DIR` theo tài khoản đang dùng ([accounts.md](../security/accounts.md)) |
 | `limits` | `maxTurns`, `maxBudgetUsd` (chi phí do client ước tính) |
 | `send` | đẩy `SDKUserMessage` vào hàng đợi input của `query` |
 | `interrupt` | `query.interrupt()` |

@@ -27,6 +27,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function loginFailedText(reason: string, cli: string, t: T, detail?: string): string {
   if (reason === "cancelled") return t("accounts.login.cancelled");
   if (reason === "timeout") return t("accounts.login.timeout");
+  if (reason === "same_account") return t("accounts.login.same", { cli });
   if (reason === "not_found") return t("accounts.login.notFound", { cli });
   return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
 }
@@ -61,6 +62,8 @@ function AccountRow(props: {
   busy: number;
   /** Removing it now also moves Studio to the terminal's sign-in (agy). */
   leaves?: boolean;
+  /** Claude: its sign-in lives in a folder that goes with the account. */
+  ownFolder?: boolean;
   /** An action of this tab is running; `switching`: it is the switch to this account. */
   working: boolean;
   switching: boolean;
@@ -145,7 +148,7 @@ function AccountRow(props: {
         <span className="acct-mark" aria-hidden="true">{mark}</span>
         <div className="set-row-text">
           <div className="set-row-label">{t("accounts.remove.ask", { label: a.label })}</div>
-          <div className="set-row-desc">{t(props.leaves ? "accounts.remove.whyActive" : "accounts.remove.why")}</div>
+          <div className="set-row-desc">{t(props.ownFolder ? (props.leaves ? "accounts.remove.whyActive.claude" : "accounts.remove.why.claude") : props.leaves ? "accounts.remove.whyActive" : "accounts.remove.why")}</div>
           <div className="acct-actions">
             <button type="button" className="btn-light" autoFocus onClick={stay}>{t("common.cancel")}</button>
             <button
@@ -225,12 +228,13 @@ export function AccountsView(props: {
   const t = useT();
   const { state: s } = props;
   const cli = aiName(s.cli);
+  const claude = s.cli === "claude";
   if (!s.supported) return <p className="set-empty">{t("accounts.unsupported", { cli, reason: s.reason ?? "" })}</p>;
   if (!props.available) return <p className="set-empty">{t("accounts.unavailable")}</p>;
   return (
     <>
       {s.shared ? (
-        <AccountLine id="account-shared" mark={<Terminal size={15} />} label={t("accounts.sharedRow", { cli })} desc={s.shared.email ? t("accounts.sharedRow.who", { email: s.shared.email }) : t(s.shared.signedOut ? "accounts.sharedRow.out" : "accounts.sharedRow.desc", { cli })} active={s.shared.active}>
+        <AccountLine id="account-shared" mark={<Terminal size={15} />} label={t("accounts.sharedRow", { cli })} desc={s.shared.email ? t("accounts.sharedRow.who", { email: s.shared.email }) : t(s.shared.signedOut ? (claude ? "accounts.sharedRow.out.claude" : "accounts.sharedRow.out") : "accounts.sharedRow.desc", { cli })} active={s.shared.active}>
           {s.shared.active ? null : (
             <button type="button" className="btn-strong" aria-label={t("accounts.use.label", { label: t("accounts.sharedRow", { cli }) })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
               {t(props.switchingTo === "shared" ? "accounts.using" : "accounts.use")}
@@ -245,6 +249,7 @@ export function AccountsView(props: {
           account={a}
           busy={s.busy}
           leaves={Boolean(s.shared) && a.active}
+          ownFolder={claude}
           working={props.working}
           switching={props.switchingTo === a.id}
           onUse={() => props.onUse(a.id)}
@@ -272,14 +277,14 @@ export function AccountsView(props: {
           </div>
         </SettingRow>
       ) : (
-        <SettingRow id="accounts-add" label={t("accounts.add")} desc={t("accounts.add.desc", { cli })}>
+        <SettingRow id="accounts-add" label={t("accounts.add")} desc={t(claude ? "accounts.add.desc.claude" : "accounts.add.desc", { cli })}>
           <button type="button" className="btn-light" disabled={props.working} onClick={props.onAdd}>
             <Plus size={15} aria-hidden="true" />
             {t("accounts.add.button")}
           </button>
         </SettingRow>
       )}
-      <p className="set-row-desc">{t(s.shared ? "accounts.own" : "accounts.shared", { cli })}</p>
+      <p className="set-row-desc">{t(claude ? "accounts.own.claude" : s.shared ? "accounts.own" : "accounts.shared", { cli })}</p>
     </>
   );
 }

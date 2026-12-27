@@ -497,6 +497,8 @@ const HOME = /^(?:~|\$home|\$\{home\}|\$(?:env:)?userprofile|\$\{(?:env:)?userpr
 /** Names of the permission files, folder by folder, wherever they are: `null` = any folder. */
 const policyNames = (): Array<Array<string | null>> => [
   [".claude", "settings.local.json"],
+  // An added Claude account's copy of the user's settings (T-227.3).
+  [".claude-accounts", null, "settings.json"],
   [".silence", "projects", null, "permissions.yaml"],
   [".silence", "projects", null, "verify.yaml"],
   ...policy().policy_files.map((f) => f.split("/")),
@@ -801,6 +803,8 @@ function isSystemVar(p: string): boolean {
  */
 function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
   if (norm === ".claude/settings.local.json" || norm.endsWith("/.claude/settings.local.json")) return true;
+  // The same rules in the folder of an added account (T-227.3), also as Claude's own shell knows it.
+  if (/(?:^|\/)\.claude-accounts\/[^/]+\/settings\.json$/.test(norm) || /^(?:\$(?:env:)?claude_config_dir|\$\{(?:env:)?claude_config_dir\}|%claude_config_dir%)\/settings(?:\.local)?\.json$/.test(norm)) return true;
   const configDir = process.env.CLAUDE_CONFIG_DIR;
   const abs = resolvePath(raw, ws);
   if (configDir && abs !== null && abs === normalize(path.join(configDir, "settings.json"))) return true;

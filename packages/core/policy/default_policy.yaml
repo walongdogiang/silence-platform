@@ -788,7 +788,7 @@ encoded_flags: ["-encodedcommand", "-enc", "-ec", "-en", "-encoded"]
 # Upload flags: combined with a secret path → SECRET_EXFIL.
 upload_flags: ["-d", "--data", "--data-binary", "-f", "--form", "-t", "--upload-file", "-infile", "-body"]
 # Secret path patterns (case-insensitive, matched on path basename or any segment).
-secret_patterns: [".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa", "id_rsa.*", "id_ed25519", "id_ed25519.*", ".ssh", ".aws", ".npmrc", ".pypirc", ".git-credentials", ".netrc", "credentials", "credentials.json", "secrets.*"]
+secret_patterns: [".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa", "id_rsa.*", "id_ed25519", "id_ed25519.*", ".ssh", ".aws", ".npmrc", ".pypirc", ".git-credentials", ".netrc", "credentials", "credentials.json", ".credentials.json", "secrets.*"]
 # Codes that always re-ask: "remember" is ignored for a verdict containing any of them.
 never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_WS, WRITE_UNCLEAR, SECRET_READ, ENV_READ, UNPARSED, DYNAMIC_EXEC, INLINE_CODE, TAINTED_CONTEXT, UNKNOWN_TOOL]
 # Codes whose approved run feeds arbitrary outside text to the model (sets session taint).

@@ -152,7 +152,7 @@ export function aimsAt(glob: string, name: string): boolean {
   if (/~[\d?*[]/.test(glob) && mayBe(glob, shortName(name, "?"))) return true;
   if (!hasWildcard(glob)) return false;
   // An extension says nothing about the name.
-  return canMeet(pattern(glob), pattern(name.replace(/^([^.*]+)\.\w+$/, "$1.*")), true, 0);
+  return canMeet(pattern(glob), pattern(name.replace(/^(\.?[^.*]+)\.\w+$/, "$1.*")), true, 0);
 }
 
 /** The first pair of braces that bash writes out in `word`, and where its top commas are (none: a range `{a..z}`). */

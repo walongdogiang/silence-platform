@@ -16,6 +16,7 @@ import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, t
 import { toHistory } from "./history.js";
 import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
+import { asInMain } from "../../accounts/claudeHome.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { BackgroundTasks } from "../shared/background.js";
 import { InputQueue } from "./inputQueue.js";
@@ -47,6 +48,8 @@ export interface ClaudeBackendOptions {
   sessionMessages?: (sessionId: string, dir: string) => Promise<TranscriptMessage[]>;
   /** Claude's config folder (transcripts in `projects/`); default `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   claudeDir?: string;
+  /** The added account Claude runs on (T-227.3): its folder, or none for the terminal's login; `added` = the user has added one at all. */
+  account?: () => Promise<{ home?: string; added: boolean }>;
 }
 
 export const CLAUDE_CAPABILITIES: Capabilities = {
@@ -79,7 +82,8 @@ export class ClaudeBackend implements Backend {
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
     if (start.resume) await this.repair(start.resume.backendSessionId, start.cwd, hooks);
-    const session = new ClaudeSession(start, hooks, this.opts);
+    const account = await this.opts.account?.();
+    const session = new ClaudeSession(start, hooks, this.opts, account);
     session.run();
     return session;
   }
@@ -87,9 +91,7 @@ export class ClaudeBackend implements Backend {
   /** Repair the transcript the session resumes from (T-172); a failure never stops the chat from opening. */
   private async repair(backendSessionId: string, cwd: string, hooks: BackendHooks): Promise<void> {
     try {
-      const env = this.opts.env ?? process.env;
-      const dir = this.opts.claudeDir ?? (env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"));
-      const file = await findTranscript(dir, cwd, backendSessionId);
+      const file = await findTranscript(claudeMain(this.opts), cwd, backendSessionId);
       if (!file) return;
       const r = await repairTranscript(file);
       if (r.emptyText || r.images) hooks.emit({ type: "history.repaired", ...r });
@@ -103,6 +105,11 @@ export class ClaudeBackend implements Backend {
     const read = this.opts.sessionMessages ?? (async (id: string, dir: string) => (await getSessionMessages(id, { dir })) as unknown as TranscriptMessage[]);
     return toHistory(await read(backendSessionId, cwd), cwd);
   }
+}
+
+/** Claude's main folder. */
+function claudeMain(o: ClaudeBackendOptions): string {
+  return o.claudeDir ?? ((o.env ?? process.env).CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"));
 }
 
 /** SDK permission mode for a work mode: only ever as strict as the core or stricter (never `acceptEdits` / `bypassPermissions`). */
@@ -124,6 +131,8 @@ class ClaudeSession implements SessionHandle {
   private turnStartedAt = 0;
   /** A message was sent and its `result` has not come yet. */
   private turnOpen = false;
+  /** A message was sent at all. */
+  private asked = false;
   private closed = false;
   private closing: Promise<void> | undefined;
   /** The process ended by itself: nobody reads `input` any more (T-268). */
@@ -143,6 +152,7 @@ class ClaudeSession implements SessionHandle {
     private readonly start: StartOptions,
     private readonly hooks: BackendHooks,
     private readonly opts: ClaudeBackendOptions,
+    private readonly account?: { home?: string; added: boolean },
   ) {
     this.sdkMode = toSdkMode(start.mode) ?? "default";
     const queryFn = opts.queryFn ?? (sdkQuery as unknown as QueryFn);
@@ -184,7 +194,7 @@ class ClaudeSession implements SessionHandle {
     const coreTools = coreToolServer(s.coreTools);
     return {
       cwd: s.cwd,
-      env: claudeEnv(this.opts.env),
+      env: claudeEnv(this.opts.env, this.account?.home ? { CLAUDE_CONFIG_DIR: this.account.home } : {}),
       // Like `claude` in a terminal; a repo config the user did not approve leaves only their own.
       settingSources: s.projectConfig === false ? ["user"] : ["user", "project", "local"],
       permissionMode: toSdkMode(s.mode),
@@ -194,7 +204,8 @@ class ClaudeSession implements SessionHandle {
       includePartialMessages: true,
       // Prompts get their uuids in the stream (rewind cuts the transcript at them, T-032.3). Files are
       // rewound by the core for every CLI (T-103.11), not by Claude's file checkpoint.
-      extraArgs: { "replay-user-messages": null },
+      // A chat keeps the account it began on: another one of the user's may go on with it only when told so (T-227.3).
+      extraArgs: { "replay-user-messages": null, ...(s.resume && this.account?.added ? { "allow-account-switch": null } : {}) },
       hooks: { PreToolUse: [preToolUse] },
       canUseTool,
       ...(coreTools ? { mcpServers: { [CORE_TOOL_SERVER]: coreTools } } : {}),
@@ -225,12 +236,18 @@ class ClaudeSession implements SessionHandle {
       return d;
     }
     const call = toToolCall({ toolName, input, toolUseId, cwd: this.start.cwd, ...(agentId ? { agentId } : {}), ...(mcpServer ? { mcpServer } : {}) });
+    const home = this.account?.home;
+    const asked = call.args.path;
+    // Plans, skills and memory lie behind links in an added account's folder: judged by where they are.
+    if (home && typeof call.args.path === "string") call.args = { ...call.args, path: await asInMain(call.args.path, home, claudeMain(this.opts)) };
     let d: Decision;
     try {
       d = await this.hooks.decide(at ? { ...call, at } : call);
     } catch (e) {
       d = { action: "deny", reason: `harness unavailable: ${e instanceof Error ? e.message : String(e)}` };
     }
+    // The link was turned elsewhere while the user looked at the card: the write would not land where they allowed it.
+    if (d.action !== "deny" && home && typeof asked === "string" && asked !== call.args.path && (await asInMain(asked, home, claudeMain(this.opts))) !== call.args.path) d = { action: "deny", reason: "the folder this file is in changed meanwhile" };
     this.decided.set(toolUseId, d);
     this.toolNames.set(toolUseId, toolName);
     if (d.action !== "deny" && call.kind === "shell" && typeof call.args.command === "string") this.shells.set(toolUseId, call.args.command);
@@ -267,7 +284,8 @@ class ClaudeSession implements SessionHandle {
       // replacement the same way (a rewind's cut is kept). Gone on that first message: most likely the session
       // cannot be resumed, so the replacement starts anew.
       if (this.backendSessionId) this.exit = { resume: { backendSessionId: this.backendSessionId, fork: false } };
-      else this.exit = this.turnOpen || !this.start.resume ? {} : { resume: this.start.resume };
+      // It may close that turn with a `result` of its own before it goes, so the open turn alone does not tell.
+      else this.exit = this.asked || !this.start.resume ? {} : { resume: this.start.resume };
       // Idle: nothing to tell, the next turn gets a new process (T-268).
       if (this.turnOpen) this.crashed(failure ?? "Claude Code exited before the turn finished");
     })();
@@ -324,7 +342,7 @@ class ClaudeSession implements SessionHandle {
         }
         if (err === "rate_limit" || err === "authentication_failed") this.apiError = true;
         if (err === "rate_limit") this.emit({ type: "error", code: "rate_limited", message: "rate limited", retryable: true });
-        else if (err === "authentication_failed") this.emit({ type: "error", code: "auth_required", message: "Claude login required: run `claude` then /login", retryable: false });
+        else if (err === "authentication_failed") this.emit({ type: "error", code: "auth_required", message: this.account?.home ? "this Claude account is signed out: add it again in Settings → Accounts, or use another one" : "Claude login required: run `claude` then /login", retryable: false });
         else if (err === "billing_error") this.emit({ type: "error", code: "quota_exhausted", message: "usage limit reached", retryable: false });
         else if (err) {
           const text = resultText(msg?.content);
@@ -509,6 +527,7 @@ class ClaudeSession implements SessionHandle {
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();
     this.turnOpen = true;
+    this.asked = true;
     this.apiError = false;
     this.lastError = undefined;
     this.held = undefined;

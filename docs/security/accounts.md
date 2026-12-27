@@ -1,5 +1,5 @@
 ---
-description: Kho tài khoản CLI của Studio (T-227) — cất bản sao đăng nhập Claude/Codex/agy thế nào, khoá ở đâu, ai đọc được, đổi tài khoản không làm mất đăng nhập ra sao, giới hạn.
+description: Kho tài khoản CLI của Studio (T-227) — cất bản sao đăng nhập Codex/agy thế nào, thư mục riêng của mỗi tài khoản Claude, khoá ở đâu, ai đọc được, đổi tài khoản không làm mất đăng nhập ra sao, giới hạn.
 type: spec
 code:
   - packages/core/src/accounts/vault.ts
@@ -7,12 +7,13 @@ code:
   - packages/core/src/accounts/gate.ts
   - packages/core/src/accounts/accounts.ts
   - packages/core/src/accounts/login.ts
+  - packages/core/src/accounts/claudeHome.ts
   - packages/core/src/backends/agy/account.ts
   - apps/studio/src/main/accountsKey.ts
 ---
 # Kho tài khoản CLI
 
-TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằng khoá chỉ user Windows đó mở được; đổi tài khoản = đổi file đăng nhập của CLI khi CLI rảnh, luôn cất lại bản đang dùng trước. Không có token nào đi qua RPC, log hay audit. Thiết kế và lý do: [T-227](../../todo/tasks/T-227-multi-account/README.md) → Thiết kế chung.
+TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằng khoá chỉ user Windows đó mở được; đổi tài khoản = đổi file đăng nhập của CLI khi CLI rảnh, luôn cất lại bản đang dùng trước. Không có token nào đi qua RPC, log hay audit. Thiết kế và lý do: [T-227](../../todo/tasks/archive/T-227-multi-account/README.md) → Thiết kế chung.
 
 ## Cất gì, ở đâu
 
@@ -22,6 +23,8 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 | Danh sách: nhãn, email, khoá danh tính (`account_id` + email), ngày thêm/dùng | `<coreDataDir>/accounts/index.json` | Không (không có token) |
 | Khoá 32 byte | `<coreDataDir>/accounts/key.bin` — niêm bằng Electron `safeStorage` (Windows: DPAPI của user) | Có, đã niêm |
 | Đăng nhập đang dùng | chỗ của CLI (Codex `~/.codex/auth.json`) | Có, chữ thường — như trước, do CLI quản |
+| Đăng nhập của tài khoản Claude đã thêm | `~/.claude-accounts/<id>/` — do Claude Code tự ghi, 5ilence không đọc; kho chỉ có email và tên thư mục | Có, như `~/.claude` |
+| Tài khoản Claude đang dùng | `<coreDataDir>/accounts/claude-active.json` (email, tên thư mục); không có file = đăng nhập của terminal | Không |
 | Tài khoản agy đang dùng | `<coreDataDir>/agy/antigravity-cli/antigravity-oauth-token-unified` (agy tự ghi; kèm file rỗng `…-unified-session`) + `<coreDataDir>/agy/silence-account.json` (email, không bí mật) | Có, chữ thường, chỉ khi đã chọn một tài khoản đã cất |
 
 - Studio main mở khoá rồi gửi cho lõi qua `parentPort` (`{type: "vault-key"}`) trước `connect`; **không** qua biến môi trường (lõi truyền env cho CLI con). Lõi chỉ giữ khoá trong bộ nhớ.
@@ -52,7 +55,19 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 - Biến trên không có trong tài liệu của Google (kiểm trên agy 1.6.0, 2026-12-22). Bản sau bỏ nó thì agy quay về đăng nhập chung trong khi Settings vẫn ghi tài khoản đã chọn: kiểm lại khi nâng agy.
 - Điều khoản: Antigravity mục 6(a) cấm dùng token của họ trong phần mềm ngoài runtime chính thức; Studio cất token nhưng chỉ `agy` dùng nó, và chưa ai xác nhận việc đổi giữa các tài khoản của mình khi hết quota là được phép. User đã biết và chọn cách này (2026-12-22).
 
+## Claude (T-227.3)
+
+- **Không tráo file đăng nhập:** Anthropic không cho nhà phát triển cất đăng nhập Claude.ai. Mỗi tài khoản thêm vào là một `CLAUDE_CONFIG_DIR` riêng, Claude Code tự đăng nhập trong đó. Đổi tài khoản = đổi thư mục cho lần mở Claude kế; đăng nhập của terminal là hàng riêng, không bao giờ bị đụng.
+- **Dùng chung với thư mục chính** (`accounts/claudeHome.ts`, làm lại trước **mỗi** lần mở Claude): junction `projects` (lịch sử, memory), `skills`, `plans`, `agents`, `commands`, `plugins`, `rules`, `output-styles` (thư mục chính thiếu thì tạo); `CLAUDE.md` là một dòng import; `settings.json` chép một chiều từ thư mục chính, nên sửa cài đặt ở `~/.claude`. Chép settings trước khi nối: `cleanupPeriodDays` quyết định Claude giữ lịch sử bao lâu.
+- **Không theo sang:** connector claude.ai, MCP server cấp user.
+- **Thêm:** `claude auth login` của bản kèm Agent SDK, trong thư mục mới. Link in ra màn hình kết thúc bằng một mã phải dán, nên lõi lấy link quay về máy này qua `BROWSER` giả (`login.ts::browserStandIn`). Trùng tài khoản của terminal thì từ chối (`same_account`).
+- **Chat của tài khoản khác:** Claude Code ghi chủ vào transcript (`session-owner`). Lõi truyền cờ chính thức `--allow-account-switch` khi resume, chỉ khi user đã thêm tài khoản; không sửa dòng chủ. Resume hỏng thì một lỗi, tin kế mở phiên mới kèm cả chat và một dòng báo. Ở terminal, mở chat của tài khoản kia bằng `claude --resume` ra một bản sao.
+- **Xoá:** gỡ từng junction trước, chỉ khi không còn liên kết nào mới xoá thư mục. Lõi chỉ xoá thư mục có dấu `.5ilence.json` của chính nó (Studio thử với `SILENCE_CORE_DATA` khác không đụng tài khoản thật). Test đổi chỗ bằng `SILENCE_CLAUDE_ACCOUNTS`.
+- **Thư mục mất, hay tài khoản bị đăng xuất:** báo lỗi đăng nhập, chỉ về Settings → Accounts; không lặng lẽ chạy bằng tài khoản của terminal.
+- **Quyền:** ngoài dữ liệu lõi vì Claude ghi memory qua đường này. `settings.json` ở đó là `POLICY_TAMPER`, `.credentials.json` là bí mật. File mà công cụ của Claude mở qua junction được xét theo chỗ thật trong `~/.claude` (`asInMain`). Còn hở: lệnh shell gọi file bằng đường `~/.claude-accounts/…` không khớp luật user viết cho `~/.claude/…`; và `cd $CLAUDE_CONFIG_DIR` rồi ghi `settings.json` thì hỏi chứ không chặn cứng. Cả hai vẫn hỏi vì ở ngoài workspace, trừ khi bật Bypass.
+- **Điều khoản:** chưa tra Anthropic có cho một người dùng nhiều gói để thêm hạn mức hay không. User đã biết và duyệt (2026-12-27).
+
 ## Giới hạn đã biết
 
 - Codex chạy ngoài Studio (terminal, VS Code, terminal trong Studio) dùng chung file đăng nhập: không qua cổng, cũng chuyển sang tài khoản mới; Settings cảnh báo nên đóng chúng trước khi đổi.
-- Chỉ Windows. Claude: chưa hỗ trợ (T-227.3; điều khoản Anthropic không cho nhà phát triển cất đăng nhập Claude.ai, hướng đã chọn là thư mục cấu hình riêng). Codex cấu hình `cli_auth_credentials_store` khác `"file"` (keyring): chưa hỗ trợ.
+- Chỉ Windows. Codex cấu hình `cli_auth_credentials_store` khác `"file"` (keyring): chưa hỗ trợ.

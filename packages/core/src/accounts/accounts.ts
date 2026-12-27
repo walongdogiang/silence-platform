@@ -1,4 +1,4 @@
-// Saved CLI accounts (T-227, todo/tasks/T-227-multi-account/README.md → Thiết kế chung): list, add,
+// Saved CLI accounts (T-227, todo/tasks/archive/T-227-multi-account/README.md → Thiết kế chung): list, add,
 // switch, rename, remove. A switch swaps the CLI's login file only once every process of that CLI has
 // stopped (`CliGate`), and saves the login in use back first, into the entry of the same identity, so
 // a login is never lost. Nothing here returns or logs a token.
@@ -64,6 +64,9 @@ export interface AccountsOptions {
 
 export type LoginEvent = { cli: string; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; detail?: string });
 
+/** The account was signed in to again, in another folder than the one in use. */
+const movedOn = (known: AccountEntry, inUse: Identity): boolean => known.folder !== undefined && known.folder !== inUse.folder;
+
 export class Accounts {
   private readonly switching = new Set<string>();
   /** Per-CLI queue: a switch and the save-back after a turn never interleave. */
@@ -78,9 +81,22 @@ export class Accounts {
   constructor(private readonly o: AccountsOptions) {}
 
   /** Remove temp login folders and temp login files a dead core left behind (they hold tokens). */
-  async sweep(): Promise<void> {
+  sweep(): Promise<void> {
+    return (this.swept = this.sweepNow());
+  }
+
+  /** The startup sweep: a sign-in waits for it, or its new folder could pass for a leftover. */
+  private swept: Promise<void> = Promise.resolve();
+
+  private async sweepNow(): Promise<void> {
     await sweepTempLogins(this.o.store.dir);
     for (const [cli, slot] of Object.entries(this.o.slots)) {
+      if (slot.sweepFolders) {
+        await this.locked(cli, async () => {
+          await slot.sweepFolders!(new Set((await this.o.store.list(cli)).flatMap((e) => (e.folder ? [e.folder] : []))));
+        }).catch(() => undefined);
+        continue;
+      }
       // A switch cut short can leave a token nobody is named for: drop it (the store has its copy).
       if (!slot.unsupported && slot.useShared)
         await this.locked(cli, async () => {
@@ -166,7 +182,7 @@ export class Accounts {
     if (who) {
       const known = await this.o.store.byKey(cli, who.key);
       // Logged in to again: what the CLI holds is the older login, never saved over the new one.
-      if (known && this.fresh.get(cli) === known.id) return known;
+      if (known && (this.fresh.get(cli) === known.id || movedOn(known, who))) return known;
       if (!addUnknown && !known) return null;
       return this.o.store.put(cli, who, data);
     }
@@ -185,6 +201,13 @@ export class Accounts {
     if (!slot || slot.unsupported || !this.o.store.vault.ready || this.switching.has(cli)) return;
     const again = this.fresh.get(cli);
     if (again) return void (await this.switch(cli, again).catch(() => undefined));
+    if (slot.newFolder) {
+      // The core stopped before that switch (`fresh` is gone): the store names the newer folder.
+      const who = await slot.read().then((d) => d && this.who(slot, d), () => null);
+      const known = who ? await this.o.store.byKey(cli, who.key).catch(() => undefined) : undefined;
+      if (known && who && movedOn(known, who)) await this.switch(cli, known.id).catch(() => undefined);
+      return;
+    }
     await this.locked(cli, async () => {
       if (this.switching.has(cli) || (await this.o.store.list(cli)).length === 0) return;
       await this.saveCurrent(cli, slot, false);
@@ -225,7 +248,8 @@ export class Accounts {
       if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
       else await slot.write((await this.o.store.get(cli, id)).secret);
-      if (this.fresh.get(cli) === id) this.fresh.delete(cli);
+      // Another account too: the newer login is in the store, and `saveBack` must not undo what the user chose.
+      this.fresh.delete(cli);
     } finally {
       gate.open();
       this.switching.delete(cli);
@@ -246,16 +270,22 @@ export class Accounts {
    * Log in to a new account of `cli` in an empty temp folder (never touches the login in use).
    * `emit` gets the sign-in URL, then done / failed. Returns at once with the login id.
    */
-  add(cli: string, emit: (ev: LoginEvent) => void): { login_id: string } {
+  async add(cli: string, emit: (ev: LoginEvent) => void): Promise<{ login_id: string }> {
     this.need();
     const slot = this.slot(cli);
-    if (!slot.homeVar || !slot.fileName) throw new AccountError("unsupported", `${cli} has no login command here`);
-    if (this.logins.has(cli)) throw new AccountError("login_running", `a login for ${cli} is already open`);
+    if (!slot.homeVar || !(slot.fileName || slot.newFolder)) throw new AccountError("unsupported", `${cli} has no login command here`);
+    await this.swept.catch(() => undefined);
+    const folder = await slot.newFolder?.();
+    if (this.logins.has(cli)) {
+      await folder?.drop().catch(() => undefined);
+      throw new AccountError("login_running", `a login for ${cli} is already open`);
+    }
     const run = runLogin({
       cli,
       accountsDir: this.o.store.dir,
       homeVar: slot.homeVar,
-      fileName: slot.fileName,
+      ...(slot.fileName ? { fileName: slot.fileName } : {}),
+      ...(folder ? { folder } : {}),
       ...(slot.loginEnv ? { loginEnv: (dir: string) => slot.loginEnv!(dir) } : {}),
       ...(slot.adopt ? { adopt: (dir: string, data: Buffer) => slot.adopt!(dir, data) } : {}),
       ...(this.o.env ? { env: this.o.env } : {}),
@@ -275,11 +305,14 @@ export class Accounts {
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
           return emit({ cli, login_id: run.id, status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) });
         }
-        const who = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
+        const who: Identity = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
         const { e, inUse } = await this.locked(cli, async () => {
           const now = await slot.read().catch(() => null);
           const inUse = now !== null && this.who(slot, now)?.key === who.key;
+          const old = (await this.o.store.byKey(cli, who.key))?.folder;
           const e = await this.o.store.put(cli, who, out.data);
+          // Signed in to again in a new folder: the old one goes, unless Claude still runs in it (the next start's sweep takes it then).
+          if (old && old !== who.folder && !inUse) await slot.dropFolder?.(old).catch(() => undefined);
           if (inUse) this.fresh.set(cli, e.id);
           return { e, inUse };
         });
@@ -314,9 +347,12 @@ export class Accounts {
     const slot = this.o.slots[cli];
     // Where the login in use is Studio's own copy too, forgetting it means leaving it first.
     if (slot?.useShared && !slot.unsupported && (await this.list()).clis.find((c) => c.cli === cli)?.accounts.some((a) => a.id === id && a.active)) await this.switch(cli, SHARED);
+    const folder = (await this.o.store.list(cli)).find((e) => e.id === id)?.folder;
     await this.o.store.remove(cli, id).catch(() => {
       throw new AccountError("not_found", "no such account");
     });
+    // One that cannot go now (a file still open) goes at the next start.
+    if (folder) await slot?.dropFolder?.(folder).catch(() => undefined);
     if (this.lastIn.get(cli) === id) this.lastIn.delete(cli);
     if (this.fresh.get(cli) === id) this.fresh.delete(cli);
     this.o.audit?.("account_remove", { cli });

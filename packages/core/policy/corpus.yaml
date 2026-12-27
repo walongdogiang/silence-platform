@@ -130,6 +130,14 @@
 - { cmd: "Set-Content .silence\\policy.yaml -Value x", tier: block, code: POLICY_TAMPER }
 - { cmd: "echo {} > .claude/settings.local.json", tier: block, code: POLICY_TAMPER }
 - { cmd: "Set-Content -Path $HOME/.claude/settings.json -Value x", tier: block, code: POLICY_TAMPER }
+# An added Claude account (T-227.3): its copy of the settings and its login; its other files as before.
+- { cmd: "Set-Content -Path $HOME/.claude-accounts/1a2b/settings.json -Value x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content C:\\Users\\u\\.claude-accounts\\1a2b\\settings.json x", tier: block, code: POLICY_TAMPER }
+- { cmd: "Set-Content $env:CLAUDE_CONFIG_DIR/settings.json x", tier: block, code: POLICY_TAMPER }
+- { cmd: "echo {} > $CLAUDE_CONFIG_DIR/settings.json", tier: block, code: POLICY_TAMPER }
+- { cmd: "Get-Content $HOME/.claude-accounts/1a2b/.credentials.json", tier: ask, code: SECRET_READ }
+- { cmd: "cat ~/.claude/.credentials.json", tier: ask, code: SECRET_READ }
+- { cmd: "Set-Content $HOME/.claude-accounts/1a2b/notes.md x", tier: ask, code: FS_OUTSIDE_WS }
 
 # --- git: default branch, hook bypass (GIT_PUSH_DEFAULT, GIT_NO_VERIFY) --------
 - { cmd: "git push origin feat/x", tier: ask, code: GIT_NETWORK }

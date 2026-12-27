@@ -43,7 +43,7 @@ import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
 import { GoneAiBar } from "./components/GoneAiBar";
-import { QuotaBar } from "./components/QuotaBar";
+import { otherAccounts, QuotaBar } from "./components/QuotaBar";
 import { WaitingMessages } from "./components/WaitingMessages";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
@@ -722,7 +722,7 @@ export function App() {
       ?.rpc("accounts.list")
       .then((r) => {
         const c = (r as AccountsListResult).clis.find((x) => x.cli === activeCli);
-        if (live && c?.supported) setQuotaAccounts({ cli: activeCli, list: c.accounts.filter((a) => !a.active && !a.broken) });
+        if (live && c?.supported) setQuotaAccounts({ cli: activeCli, list: otherAccounts(c, t) });
       })
       .catch(() => undefined);
     return () => {
@@ -1380,6 +1380,10 @@ export function App() {
         // The core repaired the Claude history the API had rejected (T-172) before resuming it.
         const d = (ev.detail ?? {}) as { empty_text?: number; images?: number };
         setLines((xs) => [...xs, { kind: "sys", text: t("history.repaired", { empty: d.empty_text ?? 0, images: d.images ?? 0 }) }]);
+      } else if (ev.type === "trace" && ev.event === "account_resume_failed") {
+        // The AI's own session could not be reopened (T-227): a new one got the chat so far.
+        const c = (ev.detail as { cli?: string } | undefined)?.cli;
+        setLines((xs) => [...xs, { kind: "sys", text: t("accounts.resumeFailed", { cli: c ? aiName(c) : t("err.thisAi") }) }]);
       } else if (ev.type === "trace" && ev.event === "policy.blocked") {
         // Risk Engine chặn lệnh (tầng 3): biến bước "Running …" đang chạy thành "Blocked <lý do>".
         const step = blockedStep(ev.detail);

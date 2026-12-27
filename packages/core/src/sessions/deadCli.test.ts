@@ -34,7 +34,7 @@ interface Fake {
 const textOf = (m: SDKUserMessage) => (m.message.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("");
 
 /** A message ending in "die" → the process exits after `init`; `resumeFails` → a resumed one exits on its first message, before `init`. */
-function claude(ctl: { resumeFails?: boolean } = {}): Fake {
+function claude(ctl: { resumeFails?: boolean | "result" } = {}): Fake {
   const procs: Proc[] = [];
   const queryFn: QueryFn = ({ prompt, options }) => {
     const n = procs.length;
@@ -51,6 +51,8 @@ function claude(ctl: { resumeFails?: boolean } = {}): Fake {
         if (m.done) return;
         const text = textOf(m.value);
         p.got.push(text);
+        // Claude closes the turn by itself, then goes (T-227.3).
+        if (ctl.resumeFails === "result" && resume) yield { type: "result", subtype: "error_during_execution", is_error: true, errors: ["Failed to resume session"], usage: {} };
         if (ctl.resumeFails && resume) throw new Error("No conversation found");
         yield { type: "system", subtype: "init", session_id: resume ?? `claude-s${n}`, model: "m", tools: [], claude_code_version: "2", apiKeySource: "none" };
         if (/\bdie$/.test(text)) throw new Error("Claude Code process exited with code 1");
@@ -199,6 +201,19 @@ describe("the CLI process died (T-268)", () => {
     expect(await t.turn("again")).toEqual(ok);
     expect(t.procs.map((p) => p.resume)).toEqual([undefined, "claude-s0", undefined]);
     expect(t.procs[2]!.got[0]).toContain("my first words");
+  });
+});
+
+describe("Claude refuses to resume with an answer of its own (T-227.3)", () => {
+  it("one error, then a new session that gets the whole chat, and a line that says so", async () => {
+    const t = await setup("claude", claude({ resumeFails: "result" }));
+    expect(await t.turn("my first words")).toEqual(ok);
+    expect(await t.turn("die")).toEqual(crashed);
+    await t.turn("again");
+    expect(await t.turn("again")).toEqual(ok);
+    expect(t.procs.map((p) => p.resume)).toEqual([undefined, "claude-s0", undefined]);
+    expect(t.procs[2]!.got[0]).toContain("my first words");
+    expect(t.events.some((e) => e.type === "trace" && e.event === "account_resume_failed")).toBe(true);
   });
 });
 
