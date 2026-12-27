@@ -31,6 +31,8 @@ test("deleting a running chat says so and ends its run at once; Undo brings back
   await composer.fill("slow");
   await win.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(awake).toBe(1);
+  // The turn has begun: before that the message is taken back instead of the AI being stopped.
+  await expect(win.getByText("Running a slow command.")).toBeVisible();
 
   const agents = win.getByRole("complementary", { name: "Chats" });
   await agents.getByText("Slow", { exact: true }).first().hover();

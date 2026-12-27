@@ -218,6 +218,8 @@ test("the project folder is gone: the chat can be read, says so, and sends nothi
     await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
     const bar = win.getByRole("status").filter({ hasText: "The project folder is not there any more" });
     await expect(bar).toContainText("site");
+    // Retry would take the answer away and send nothing.
+    await expect(win.getByRole("main").getByRole("button", { name: "Retry" })).toHaveCount(0);
     await box(win).fill("go on");
     await expect(win.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await win.keyboard.press("Enter");
@@ -352,11 +354,24 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
     await win.waitForTimeout(500);
     await expect(allow).toBeVisible();
   };
+  // The notice goes away with the button that was clicked.
+  await notice.getByRole("button", { name: /Undo/ }).click();
+  await expect(row(win, "Alpha")).toHaveCount(1);
+  await denied();
   for (const item of ["Group by status", "Group by project"]) {
     await list(win).getByRole("button", { name: "Group and filter chats" }).click();
     await win.getByRole("menuitemcheckbox", { name: item }).click();
     await denied();
+    // By status, this moves the row to another group.
+    await row(win, "Alpha").hover();
+    await row(win, "Alpha").locator(".history-more").click();
+    await win.getByRole("menuitem", { name: /^Mark as/ }).click();
+    await denied();
   }
+  await row(win, "Alpha").hover();
+  await row(win, "Alpha").getByRole("button", { name: "Archive", exact: true }).click();
+  await notice.getByRole("button", { name: "Close" }).click();
+  await denied();
   await listArchived(win);
   await denied();
   await list(win).getByRole("button", { name: "Back to active chats" }).click();

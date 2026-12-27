@@ -604,6 +604,12 @@ export function ChatHistoryPanel(props: {
       closeMenu(true);
       fn();
     };
+    /** These move the row, which can take the focus from it. */
+    const moves = (fn: () => void) =>
+      done(() => {
+        nextFocus.current = { next: t.id };
+        fn();
+      });
     const items: MenuItem[] = [];
     // Tabs are those of the open project.
     if (props.onOpenInTab && t.workspace === workspace)
@@ -617,14 +623,14 @@ export function ChatHistoryPanel(props: {
         "divider",
       );
     if (props.onPin && !t.archived)
-      items.push(pinItem(t, tr, done(() => props.onPin?.(t.id, !t.pinned))));
+      items.push(pinItem(t, tr, moves(() => props.onPin?.(t.id, !t.pinned))));
     if (props.onMarkUnread)
       items.push({
         id: "unread",
         label: tr(t.unread ? "history.markRead" : "history.markUnread"),
         icon: <CircleDot size={18} />,
         kbd: "U",
-        run: done(() => props.onMarkUnread?.(t.id, !t.unread)),
+        run: moves(() => props.onMarkUnread?.(t.id, !t.unread)),
       });
     items.push(renameItem(tr, done(() => setEditingId(t.id))));
     if (props.onFork) items.push(forkItem(tr, props.forkDisabled, done(() => props.onFork?.(t.id))));

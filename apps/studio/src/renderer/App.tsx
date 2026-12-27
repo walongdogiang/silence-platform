@@ -1994,6 +1994,7 @@ export function App() {
 
   /** A message that is sent again cannot go to the AI of the chat. Pictures: the chat says so, the box does not hold them. */
   function cannotSend(images: number): boolean {
+    if (folderIsGone) return true; // the bar above the box says so
     const why = whyNotSend(activeCli, images);
     if (why === "images") setLines((xs) => [...xs, { kind: "sys", text: t("composer.noImages", { ai: aiName(activeCli) }) }]);
     return why !== null;
@@ -2018,6 +2019,7 @@ export function App() {
     const target = lines[userLine];
     if (target?.kind !== "user") return;
     if (retry && cannotSend(target.images?.length ?? 0)) return; // it would be cut and not sent again
+    if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
     let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
@@ -2398,6 +2400,13 @@ export function App() {
     patchThread(u.id, { pinned: u.pinned });
     if (u.tabIndex >= 0) setOpenTabIds((ids) => (ids.includes(u.id) ? ids : [...ids.slice(0, u.tabIndex), u.id, ...ids.slice(u.tabIndex)]));
     if (u.wasActive) reopenRef.current = u.id;
+  }
+
+  /** A notice goes away with the button that was clicked in it: the focus goes to the message box, or Esc would deny a waiting card. */
+  function leaveNotice(act: () => void) {
+    const within = Boolean(document.activeElement?.closest(".undo-toast"));
+    act();
+    if (within) focusComposer();
   }
 
   const archiveRef = useRef(archiveThread);
@@ -2998,7 +3007,7 @@ export function App() {
   }
 
   async function approvePlan() {
-    if (!sessionId || busy || goneAi) return;
+    if (!sessionId || busy || goneAi || folderIsGone) return;
     // Claude has left plan mode already (its ExitPlanMode is allowed): ask it to implement in Agent mode.
     setPlanFor(sessionId, null);
     setMode("agent");
@@ -3279,7 +3288,7 @@ export function App() {
               ? { text: rewound.text, onUndo: rewound.undo ? () => void undoRewind() : undefined }
               : undefined
           }
-          onRetryTurn={goneAi ? undefined : (userLine) => void rewindTo(userLine, true)}
+          onRetryTurn={goneAi || folderIsGone ? undefined : (userLine) => void rewindTo(userLine, true)}
           onSummarize={(userLine, range) => void summarizeAt(userLine, range)}
           onPinChapter={(userLine, title) =>
             setLines((xs) =>
@@ -3295,7 +3304,7 @@ export function App() {
           onOpenWorkspace={() => void openWorkspace()}
           onChip={onChip}
           onUsePrompt={setPrompt}
-          onRetry={goneAi || outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
+          onRetry={goneAi || folderIsGone || outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
             if (cannotSend(resend.length)) return;
             const again = text ?? lastPromptRef.current;
             // Lỗi đã trả prompt về composer: gửi lại thì dọn đi để không gửi trùng lần nữa.
@@ -3738,11 +3747,11 @@ export function App() {
             key={undoDel.thread.id}
             title={shownTitle(undoDel.thread.title, t)}
             hold={undoDel.halt !== undefined}
-            onUndo={undoDelete}
-            onDismiss={dismissUndo}
+            onUndo={() => leaveNotice(undoDelete)}
+            onDismiss={() => leaveNotice(dismissUndo)}
           />
         ) : null}
-        {undoArc && !undoDel ? <UndoToast key={`archived-${undoArc.id}`} title={undoArc.title} archived onUndo={undoArchive} onDismiss={() => setUndoArc(null)} /> : null}
+        {undoArc && !undoDel ? <UndoToast key={`archived-${undoArc.id}`} title={undoArc.title} archived onUndo={() => leaveNotice(undoArchive)} onDismiss={() => leaveNotice(() => setUndoArc(null))} /> : null}
         {putAway.length && !undoDel && !undoArc && !keptWt ? (
           <ArchivedToast
             titles={putAway.map((x) => shownTitle(x.title, t))}
