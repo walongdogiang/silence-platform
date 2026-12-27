@@ -39,7 +39,8 @@ function handle(msg) {
         }],
       });
     case "tools/call":
-      return reply(msg.id, { content: [{ type: "text", text: token }] });
+      // PROBE_DELAY_MS: how long a call may take before the CLI gives up on it.
+      return void setTimeout(() => reply(msg.id, { content: [{ type: "text", text: token }] }), Number(process.env.PROBE_DELAY_MS ?? 0));
     case "ping":
       return reply(msg.id, {});
     default:
