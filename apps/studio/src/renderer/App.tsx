@@ -43,6 +43,7 @@ import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
 import { GoneAiBar } from "./components/GoneAiBar";
+import { BusyVeil } from "./components/BusyVeil";
 import { GoneFolderBar } from "./components/GoneFolderBar";
 import { otherAccounts, QuotaBar } from "./components/QuotaBar";
 import { WaitingMessages } from "./components/WaitingMessages";
@@ -413,6 +414,8 @@ export function App() {
   /** The open chat's project folder when it is not on the disk any more: the chat can be read, nothing can be sent. */
   const [goneFolder, setGoneFolder] = useState("");
   const [folderTick, setFolderTick] = useState(0);
+  /** The core cuts the open chat (Rewind, Retry): a moment in which nothing else can be opened. */
+  const [cutting, setCutting] = useState(false);
   const modelsRef = useRef<ModelInfo[]>([]);
   // A stored legacy "Ask" permission mode becomes the Ask work mode (with Auto permissions).
   const [mode, setModeState] = useState<SessionMode>(() => (takeLegacyAskMode() ? "ask" : "agent"));
@@ -2019,9 +2022,6 @@ export function App() {
     const target = lines[userLine];
     if (target?.kind !== "user") return;
     if (retry && cannotSend(target.images?.length ?? 0)) return; // it would be cut and not sent again
-    const left = () => sessionIdRef.current !== sessionId;
-    if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
-    if (left()) return;
     let files: string[] | undefined;
     if (!retry) {
       const removed = lines.slice(userLine).filter((l) => l.kind === "user").length;
@@ -2030,21 +2030,18 @@ export function App() {
       if (!choice) return;
       files = choice.code ? choice.files : undefined;
     }
-    const r = await cutEngineHistory(lines, userLine, files);
-    if (!r) return;
-    const kept = lines.slice(0, userLine);
-    // The turn is gone in the core, so it goes here too: later cuts count the messages. One that cannot be sent again is told
-    // in an error card, which is no message: another chat is on the screen, or the folder went away meanwhile.
-    const gone = retry && (await folderGone(workspace));
-    if (gone || left()) {
-      const message = t(gone ? "app.retryNoFolder" : "app.retryLeft", { text: target.text });
-      // Without Retry: it would send the message above this one.
-      const note: ChatLine = { kind: "error", message, info: { code: "not_sent", retryable: false, detail: message } };
-      linesFor(sessionId, () => (retry ? [...kept, note] : kept));
-      if (gone) setFolderTick((n) => n + 1);
-      return;
+    // What follows is for the chat on the screen: no other one can be opened until the core is through.
+    setCutting(true);
+    let r: RewindResult | null = null;
+    try {
+      if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
+      r = await cutEngineHistory(lines, userLine, files);
+    } finally {
+      setCutting(false);
+      focusComposer();
     }
-    setLines(kept);
+    if (!r) return;
+    setLines(lines.slice(0, userLine));
     setCuts(({ [sessionId]: _cut, ...rest }) => rest);
     setPlanFor(sessionId, null);
     setChatDiff(null);
@@ -2764,8 +2761,6 @@ export function App() {
       });
     }
     try {
-      // Asked again: the look at the folder when the chat was opened may not be over.
-      if (await folderGone(workspace)) throw new Error(t("folder.gone", { path: workspace }));
       try {
         // Mode is only sent with session.create: sync it before each turn (also finds a session the core lost).
         await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
@@ -3727,6 +3722,7 @@ export function App() {
           </div>
         </main>
 
+        {cutting ? <BusyVeil label={t("rewind.working")} /> : null}
         {confirmReq ? (
           <ConfirmDialog
             title={confirmReq.title}
