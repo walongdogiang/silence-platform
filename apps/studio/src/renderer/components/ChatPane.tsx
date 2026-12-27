@@ -1039,8 +1039,8 @@ export function ChatPane(props: {
                 <h3>{t("hub.noWsTitle")}</h3>
                 <p>{t("hub.noWsBody")}</p>
                 {props.onOpenWorkspace && (
-                  <button type="button" className="run-btn" onClick={props.onOpenWorkspace}>
-                    {t("common.openWorkspace")}
+                  <button type="button" className="sky-btn" onClick={props.onOpenWorkspace}>
+                    <span>{t("common.openWorkspace")}</span>
                   </button>
                 )}
               </>

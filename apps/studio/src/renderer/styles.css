@@ -935,9 +935,30 @@ body.soft-scroll-dragging {
   line-height: 1.55;
   animation: hub-in 150ms ease-out;
 }
-.empty-hub .run-btn {
-  width: auto;
-  align-self: center;
+/* Open workspace on the empty screen, the one button with a picture (tokens.md): a whole sky pressed into it, white
+   letters with a pale blue foot. The deep blue edge is what keeps them readable on the clouds. The font file has only
+   A-Z, a-z and the space. */
+@font-face { font-family: "Nunito Sky"; font-weight: 900; src: url("./assets/sky-button/nunito-900-letters.woff2") format("woff2"); }
+.sky-btn {
+  --sky-edge: #04409a;
+  --sky-foot: #cde4ff;
+  width: 224px;
+  max-width: 100%;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #0a9ee8 url("./assets/sky-button/sky.webp") center / 100% 100% no-repeat;
+  box-shadow: 0 6px 18px rgba(60, 175, 245, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.sky-btn:hover { box-shadow: 0 8px 28px rgba(60, 175, 245, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.45); }
+.sky-btn span {
+  display: inline-block;
+  padding: 4px;
+  font: 900 19.5px/1.2 "Nunito Sky", var(--font);
+  color: transparent;
+  background: linear-gradient(#ffffff 55%, var(--sky-foot) 82%) text;
+  filter: drop-shadow(0 0 0.7px var(--sky-edge)) drop-shadow(0 0 0.7px var(--sky-edge)) drop-shadow(0 0 1.6px var(--sky-edge)) drop-shadow(0 0 1.6px var(--sky-edge));
 }
 .empty-hub h3 { margin: 10px 0 6px; color: var(--text-primary); font-size: var(--font-size-display); font-weight: var(--font-weight-semibold); }
 .empty-hub p { margin: 0 auto 14px; max-width: 42ch; font-size: var(--font-size-base); }
