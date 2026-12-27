@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-378
+Mã tiếp theo: T-380
 
 ## Now
 
@@ -39,6 +39,7 @@ Mã tiếp theo: T-378
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-379 MCP dùng chung: khai một lần, mọi tài khoản và mọi AI gọi được, token chỉ lõi giữ; kế hoạch đã phản biện 2 vòng, chờ user duyệt · model: opus · [chi tiết](tasks/T-379-shared-mcp/README.md)
 - T-373 Ctrl+J (và phím tắt khác của app ghi `inTerminal`) không chạy khi con trỏ đang trong terminal: đo 2026-12-27 thì Ctrl+J không đóng khung công cụ, xterm có vẻ nuốt phím trước `App.tsx → onKey`. Thêm e2e đỏ trước (`e2e/terminal.spec.ts`). Phát sinh T-372.2, user chọn 2026-12-27 · type fix, size S · model: sonnet
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-356 Bảo mật: đo xem công cụ tìm chữ của agy bỏ qua file nào rồi áp luật T-354 cho đúng. Giờ lõi chấm nó như `Grep` của Claude (bỏ file git bỏ qua), mà có dấu hiệu agy đọc cả file đó: `.env` trong `.gitignore` có thể bị đọc mà không hỏi (`backends/agy/toolMap.ts`, `risk/secretTrees.ts::grepTree`). Kèm ghi `Grep` và lệnh chuyển thư mục vào `docs/security/risk-catalog.md`. Cần agy còn hạn mức (khoảng 2027-01-01, như T-346). Phát sinh T-354, user chọn 2026-12-26 · model: opus

@@ -4031,6 +4031,10 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .phone-pin-bad { color: var(--error); }
 /* Settings → Accounts (T-227.2). */
 .accounts { outline: none; }
+.acct-group { margin-top: 20px; }
+.acct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
+.acct-head h3 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); color: var(--text-primary); }
+.acct-group > .set-row-desc { padding-top: 10px; margin: 0; }
 .set-row.acct { justify-content: flex-start; align-items: center; gap: 12px; }
 .acct .set-row-text { flex: 1; }
 .acct .set-row-label { overflow-wrap: anywhere; }

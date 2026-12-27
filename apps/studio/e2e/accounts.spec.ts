@@ -62,6 +62,11 @@ function running(pid: number): boolean {
   }
 }
 
+/** A picture for a person to look at, only when `E2E_SHOTS` names a folder. */
+const shot = async (win: Studio["win"], name: string) => {
+  if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(process.env.E2E_SHOTS, `${name}.png`) });
+};
+
 test("add an account, switch in Settings, switch back from the quota bar", async () => {
   test.setTimeout(120_000);
   await withAccounts(async (studio, bin, authFile) => {
@@ -70,10 +75,9 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     const dialog = win.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("button", { name: "Accounts" }).click();
     await expect(dialog.getByText("a@example.invalid")).toBeVisible();
-    await expect(dialog.getByText("Not saved in Studio yet")).toBeVisible();
 
     // Cancelled first: nothing saved, and it can be started again.
-    await dialog.getByRole("button", { name: "Add account" }).click();
+    await dialog.getByRole("button", { name: "Add a Codex account" }).click();
     await expect(dialog.getByText(URL_TEXT)).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog.getByText("Sign-in cancelled.")).toBeVisible();
@@ -81,7 +85,7 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     const pid = Number(readFileSync(path.join(bin, "pid"), "utf8"));
     await expect.poll(() => running(pid)).toBe(false);
 
-    await dialog.getByRole("button", { name: "Add account" }).click();
+    await dialog.getByRole("button", { name: "Add a Codex account" }).click();
     await expect(dialog.getByText(URL_TEXT)).toBeVisible();
     writeFileSync(path.join(bin, "go"), "");
     await expect(dialog.getByRole("button", { name: "Use b@example.invalid" })).toBeVisible();
@@ -91,6 +95,8 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await dialog.getByRole("button", { name: "Use b@example.invalid" }).click();
     // The login that was in use is saved, so it can be used again.
     await expect(dialog.getByRole("button", { name: "Use a@example.invalid" })).toBeVisible();
+    await expect(dialog.getByText("also changes Codex in a terminal")).toBeVisible();
+    await shot(win, "accounts-two");
     expect(who(authFile)).toBe("acc-b");
 
     await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
@@ -121,6 +127,7 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     const remove = dialog.getByRole("button", { name: "Remove Work from Studio" });
     await remove.click();
     await expect(dialog.getByText("Remove Work from Studio?")).toBeVisible();
+    await shot(win, "accounts-removing");
     await win.keyboard.press("Escape");
     await expect(dialog.getByText("Remove Work from Studio?")).toHaveCount(0);
     await expect(remove).toBeFocused();
@@ -146,19 +153,42 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await bar.getByRole("button", { name: "Use Work" }).click();
     await expect(bar).toHaveCount(0);
     expect(who(authFile)).toBe("acc-a");
+
+    // Removing for real: the other account goes, the one in use stays.
+    await win.getByRole("button", { name: "Settings", exact: true }).click();
+    await dialog.getByRole("button", { name: "Accounts" }).click();
+    await dialog.getByRole("button", { name: "Remove b@example.invalid from Studio" }).click();
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(dialog.getByText("b@example.invalid")).toHaveCount(0);
+    await expect(dialog.getByRole("region", { name: "Codex", exact: true }).getByText("In use")).toHaveCount(1);
+    expect(who(authFile)).toBe("acc-a");
   });
 });
 
-test("Claude has the terminal's sign-in as a row and can add an account (T-227.3)", async () => {
+test("every AI is on one page with its accounts, and a result shows under its own AI (T-378)", async () => {
+  test.setTimeout(120_000);
   await withAccounts(async ({ win }) => {
     await win.getByRole("button", { name: "Settings", exact: true }).click();
     const dialog = win.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("button", { name: "Accounts" }).click();
-    await dialog.getByRole("radio", { name: "Claude" }).or(dialog.getByRole("button", { name: "Claude", exact: true })).or(dialog.getByRole("tab", { name: "Claude" })).first().click();
-    await expect(dialog.getByText("Same sign-in as Claude in the terminal")).toBeVisible({ timeout: 30_000 });
-    await expect(dialog.getByText("In use")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Add account" })).toBeEnabled();
-    await expect(dialog.getByText("its history is sent with that account")).toBeVisible();
-    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(process.env.E2E_SHOTS, "claude-accounts.png") });
+    const group = (name: string) => dialog.getByRole("region", { name, exact: true });
+    for (const ai of ["Claude", "Codex", "Antigravity"]) await expect(group(ai)).toBeVisible({ timeout: 30_000 });
+    await expect(group("Codex").getByText("a@example.invalid")).toBeVisible();
+    await expect(group("Codex").getByText("In use")).toHaveCount(1);
+    await expect(dialog.getByText("Same sign-in")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Add a Claude account" })).toBeEnabled();
+    await shot(win, "accounts");
+
+    await dialog.getByRole("button", { name: "Add a Codex account" }).click();
+    await expect(group("Codex").getByText(URL_TEXT)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add a Codex account" })).toHaveCount(0);
+    await expect(group("Claude").getByText(URL_TEXT)).toHaveCount(0);
+    await shot(win, "accounts-adding");
+    await group("Codex").getByRole("button", { name: "Cancel" }).click();
+    await expect(group("Codex").getByText("Sign-in cancelled.")).toBeVisible();
+    await expect(dialog.getByText("Sign-in cancelled.")).toHaveCount(1);
+    // The button pressed is gone: Esc still reaches the dialog.
+    await win.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   });
 });
