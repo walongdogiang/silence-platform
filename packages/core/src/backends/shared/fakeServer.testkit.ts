@@ -79,6 +79,11 @@ export class FakeServer {
     this.stdout.write(`${JSON.stringify(m)}\n`);
   }
 
+  /** Several messages in one piece, as a program that writes fast sends them. */
+  sendTogether(all: Msg[]): void {
+    this.stdout.write(all.map((m) => `${JSON.stringify(m)}\n`).join(""));
+  }
+
   notify(method: string, params: Msg): void {
     this.send({ jsonrpc: "2.0", method, params });
   }

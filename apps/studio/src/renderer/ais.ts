@@ -37,17 +37,18 @@ export function isAiId(v: unknown): v is CliId {
 
 /** The answer of `ai.list`, or `ai.changed`. Anything else is ignored. */
 export function setAis(raw: unknown): void {
-  const r = raw as { ais?: AiInfo[]; default?: string } | null;
+  const r = raw as { ais?: AiInfo[]; default?: string; unavailable?: Array<{ id: string; name: string }> } | null;
   if (!Array.isArray(r?.ais) || !r.ais.length || typeof r.default !== "string") return;
   const next: Ais = { ais: r.ais, default: r.default, known: true };
-  if (JSON.stringify(next) === JSON.stringify(now)) return;
-  now = next;
   let fresh = false;
-  for (const { id, name } of next.ais) {
+  // Also those that cannot be picked (T-367.6): this phone may never have seen them in the list.
+  for (const { id, name } of [...next.ais, ...(Array.isArray(r.unavailable) ? r.unavailable : [])]) {
     if (names.get(id) === name) continue;
     names.set(id, name);
     fresh = true;
   }
+  if (!fresh && JSON.stringify(next) === JSON.stringify(now)) return;
+  now = next;
   if (fresh) {
     try {
       localStorage.setItem(NAMES_KEY, JSON.stringify(Object.fromEntries(names)));

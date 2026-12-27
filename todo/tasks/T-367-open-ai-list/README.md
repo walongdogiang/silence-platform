@@ -9,7 +9,7 @@ model: opus
 effort: high
 depends: []
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 ## Ý bạn
@@ -79,7 +79,7 @@ Thêm một AI mới bằng cách nhập lệnh chạy của nó, không sửa c
 - [x] T-367.3 Studio và điện thoại lấy danh sách AI từ lõi · [chi tiết](T-367.3-studio-ai-list.md) · blocked-by: T-367.2
 - [x] T-367.4 Tách phần phiên ACP dùng chung khỏi adapter agy · [chi tiết](T-367.4-acp-shared.md) · blocked-by: T-367.1
 - [x] T-367.5 Đầu nối ACP cho AI bất kỳ · [chi tiết](T-367.5-acp-backend.md) · blocked-by: T-367.2, T-367.4
-- [ ] T-367.6 Tự kiểm và thêm / bỏ AI ở lõi · [chi tiết](T-367.6-ai-check.md) · blocked-by: T-367.5
+- [x] T-367.6 Tự kiểm và thêm / bỏ AI ở lõi · [chi tiết](T-367.6-ai-check.md) · blocked-by: T-367.5
 - [ ] T-367.7 Hỏi về cấu hình repo cho mọi AI · [chi tiết](T-367.7-repo-gate.md) · blocked-by: T-367.2
 - [ ] T-367.8 Màn hình thêm AI trong Settings · [chi tiết](T-367.8-add-ai-screen.md) · blocked-by: T-367.3, T-367.6, T-367.7, T-367.11
 - [ ] T-367.9 AI mới giao việc cho AI khác và được giao việc · [chi tiết](T-367.9-core-tools.md) · blocked-by: T-367.6
