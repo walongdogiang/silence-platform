@@ -22,6 +22,7 @@ export type MenuCmd =
   | "toggleExplorer"
   | "toggleChat"
   | "toggleAgents"
+  | "toggleDetails"
   | "togglePanel"
   | "terminal"
   | "output"
@@ -68,8 +69,9 @@ export const SHORTCUTS: Partial<Record<MenuCmd, Shortcut>> = {
   closeTab: { combos: [ctrl("KeyW"), ctrl("F4")] },
   settings: { combos: [ctrl("Comma")] },
   closeWindow: { combos: [{ alt: true, code: "F4" }], native: true },
-  toggleExplorer: { combos: [ctrl("KeyB")] },
-  toggleAgents: { combos: [ctrl("KeyU", { alt: true })], inTerminal: true },
+  toggleAgents: { combos: [ctrl("KeyB")] },
+  toggleDetails: { combos: [ctrl("KeyU", { alt: true })], inTerminal: true },
+  toggleExplorer: { combos: [ctrl("KeyF", { shift: true })] },
   togglePanel: { combos: [ctrl("KeyJ")], inTerminal: true },
   terminal: { combos: [ctrl("Backquote")] },
   togglePreview: { combos: [ctrl("KeyB", { shift: true })], inTerminal: true },
@@ -148,7 +150,11 @@ export type MenuState = {
   fileShown: boolean;
   explorerOpen: boolean;
   chatShown: boolean;
+  /** The chat list, left column. */
   agentsShown: boolean;
+  detailsShown: boolean;
+  /** A chat with a message is open. */
+  hasDetails: boolean;
   panelOpen: boolean;
   previewOpen: boolean;
   /** Away jobs page (T-280.9). Absent: the TS core is not running. */
@@ -188,6 +194,7 @@ export const CMD_LABEL: Record<MenuCmd, MsgKey> = {
   toggleExplorer: "menu.explorer",
   toggleChat: "menu.chatWorkspace",
   toggleAgents: "menu.agentsSidebar",
+  toggleDetails: "menu.details",
   togglePanel: "menu.panel",
   terminal: "panel.terminal",
   output: "panel.output",
@@ -250,9 +257,10 @@ export function buildMenus(s: MenuState): AppMenu[] {
       id: "view",
       label: "menu.view",
       items: tidy([
-        item("toggleExplorer", { checked: s.explorerOpen }),
+        item("toggleAgents", { checked: s.agentsShown }),
         item("toggleChat", { checked: s.chatShown }),
-        item("toggleAgents", { checked: s.chatShown && s.agentsShown, disabled: !s.chatShown }),
+        item("toggleDetails", { checked: s.detailsShown, disabled: !s.hasDetails }),
+        item("toggleExplorer", { checked: s.explorerOpen }),
         item("togglePanel", { checked: s.panelOpen }),
         "sep",
         item("terminal"),

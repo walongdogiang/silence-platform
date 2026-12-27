@@ -1,37 +1,42 @@
-import { expect, test } from "./fixtures";
+import { expect, showFiles, test } from "./fixtures";
 
 // T-220: three display bugs seen on the real app at 1366×728.
-// 1. Opening the pane left the chat ~290px wide and the AI·model·effort button shrank to nothing:
-//    now the chat history bar folds while the pane is open, and the button keeps a minimum width.
+// 1. Opening the pane left the chat ~290px wide and the AI·model·effort button shrank to nothing. Since T-372.1 the
+//    chat list is on the left and stays; with the file tree open too, in a small window, it folds while the pane is open.
 // 2. A turn that only ran a command said "Explored 1 file".
 // 3. The Context Usage panel ignored Esc, clicks elsewhere and a chat change.
 
-test("opening the pane folds the chat history bar; the model button stays", async ({ studio }) => {
+test("the chat list stays next to the pane; with the file tree in a small window it folds; the model button stays", async ({ studio }) => {
   const { win, app } = studio;
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1366, 728));
-  const hideAgents = win.getByRole("button", { name: "Hide chat history" });
-  const showAgents = win.getByRole("button", { name: "Show chat history" });
+  const size = (w: number, h: number) => app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setSize(s[0]!, s[1]!), [w, h]);
+  await size(1366, 728);
+  const list = win.getByRole("complementary", { name: "Chats" });
   const model = win.getByRole("button", { name: "AI, model and effort" });
-  await expect(hideAgents).toBeVisible();
+  await expect(list).toBeVisible();
 
   await win.keyboard.press("Control+j");
   await expect(win.getByRole("tab", { name: "Terminal", exact: true })).toBeVisible();
-  await expect(hideAgents).toHaveCount(0);
-  await expect(showAgents).toBeVisible();
+  await expect(list).toBeVisible();
   await expect(model).toBeVisible();
   expect((await model.boundingBox())?.width ?? 0).toBeGreaterThan(80);
   // T-222: the spelled-out worktree chip gives way first; the context ring stays in the row.
   await expect(win.getByRole("button", { name: "Show context usage" })).toBeVisible();
 
-  // Shown by hand: it stays while the pane is open.
-  await showAgents.click();
-  await expect(hideAgents).toBeVisible();
+  await size(1100, 720);
+  await expect(list).toBeVisible();
+  await expect(model).toBeVisible();
+  await showFiles(win);
+  await expect(list).toHaveCount(0);
 
-  // Pane closed: the bar is back as the user left it; next time the pane opens it folds again.
+  // Shown by hand: it stays while the pane is open.
+  await win.getByRole("button", { name: "Show chats" }).click();
+  await expect(list).toBeVisible();
+
+  // Pane closed: the list is as the user left it; next time the pane opens it folds again.
   await win.keyboard.press("Control+j");
-  await expect(hideAgents).toBeVisible();
+  await expect(list).toBeVisible();
   await win.keyboard.press("Control+j");
-  await expect(hideAgents).toHaveCount(0);
+  await expect(list).toHaveCount(0);
 });
 
 test("a turn that only ran a command says so", async ({ studio }) => {

@@ -75,6 +75,9 @@ const composer = (
 
 const history = (
   <ChatHistoryPanel
+    width={220}
+    onResize={noop}
+    onReset={noop}
     workspace="w"
     threads={[{ id: "1", sessionId: "s", workspace: "w", title: "New chat", preview: "", updatedAt: Date.now(), lines: [{ kind: "user", text: "hi" }] }]}
     activeId="1"
@@ -83,7 +86,6 @@ const history = (
     onDelete={noop}
     onRename={noop}
     onCustomize={noop}
-    onToggle={noop}
   />
 );
 
@@ -92,8 +94,11 @@ const titleBar = (
     wsName="demo"
     chatHidden={false}
     panelOpen={false}
+    chatsShown
+    onToggleChats={noop}
     explorerOpen
     onToggleExplorer={noop}
+    details={{ open: true, disabled: false, onToggle: noop }}
     canBack={false}
     canForward={false}
     onBack={noop}
@@ -112,6 +117,8 @@ const titleBar = (
       explorerOpen: true,
       chatShown: true,
       agentsShown: true,
+      detailsShown: true,
+      hasDetails: true,
       panelOpen: false,
       previewOpen: false,
       needingYou: false,

@@ -89,6 +89,8 @@ function useCardFocus(cardRef: RefObject<HTMLDivElement>, id: string, busy: bool
       if (e.key !== "Escape" || e.defaultPrevented || busyRef.current) return;
       const at = document.activeElement;
       if (at && at !== document.body && !cardRef.current?.contains(at)) return;
+      // Nobody denies a card they cannot see (the pane fills the window, T-372.1).
+      if (!cardRef.current?.getClientRects().length) return;
       e.preventDefault();
       esc.current();
     };

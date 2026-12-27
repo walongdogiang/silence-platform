@@ -3,7 +3,7 @@ import { useState } from "react";
 import { iconUrl } from "../fileIcons";
 import { useT } from "../i18n";
 import { CONNECTOR, namesOf, showsInApp, splitOutputs } from "../outputs";
-import type { ChatConnector, ChatEnvironment, ChatOutput, SessionOverview } from "../types";
+import type { ChatConnector, ChatEnvironment, ChatOutput, PrInfo, SessionOverview } from "../types";
 import { anyBackground, BackgroundTasks } from "./BackgroundTasks";
 import { ChatChanges, type ChatChangesProps } from "./ChatChanges";
 import { OverviewSection } from "./OverviewSection";
@@ -11,20 +11,26 @@ import { OverviewSection } from "./OverviewSection";
 /** Files shown before "Show n more". */
 const SHOWN = 3;
 
+/** Whether any part of `ChatOverview` has something in it. */
+export function hasOverview(overview: SessionOverview | undefined, prs: PrInfo[]): boolean {
+  return Boolean(prs.length || overview?.environment || overview?.connectors?.length || overview?.outputs?.files.length || anyBackground(overview?.background));
+}
+
 /**
- * The open chat at the top of the history column (T-351): where it works, its outside tools, its PRs, what the AI
- * made and runs in the background. A part with nothing in it is not there. Give it `key={chat id}`: what was unfolded in a list belongs to one chat.
+ * The open chat (T-351), in the details column: what changes while it works comes first (its PRs, what runs in the
+ * background, what the AI made), then where it works and its outside tools. A part with nothing in it is not there.
+ * Give it `key={chat id}`: what was unfolded in a list belongs to one chat.
  */
 export function ChatOverview(props: { overview?: SessionOverview; changes: ChatChangesProps; onOpenOutput: (path: string) => void; onStopTask: (id: string) => Promise<boolean> }) {
   const { environment, connectors = [], outputs, background } = props.overview ?? {};
-  if (!environment && !connectors.length && !props.changes.prs.length && !outputs?.files.length && !anyBackground(background)) return null;
+  if (!hasOverview(props.overview, props.changes.prs)) return null;
   return (
     <div className="chat-overview">
+      <ChatChanges {...props.changes} />
+      {anyBackground(background) ? <BackgroundTasks background={background} onStop={props.onStopTask} /> : null}
+      {outputs?.files.length ? <Outputs files={outputs.files} cut={outputs.cut === true} onOpen={props.onOpenOutput} /> : null}
       {environment ? <Environment env={environment} /> : null}
       {connectors.length ? <Connectors list={connectors} /> : null}
-      <ChatChanges {...props.changes} />
-      {outputs?.files.length ? <Outputs files={outputs.files} cut={outputs.cut === true} onOpen={props.onOpenOutput} /> : null}
-      {anyBackground(background) ? <BackgroundTasks background={background} onStop={props.onStopTask} /> : null}
     </div>
   );
 }

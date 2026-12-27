@@ -9,13 +9,14 @@ model: opus
 effort: high
 depends: []
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 ## Ý bạn
 
 - 👤 **Hỏi:** "tôi thấy chức năng claude như hình 1 khá hay, 5ilence có chức năng như này chưa, nếu chưa thêm vào 1 task để làm" (hình: khung Artifact của app Claude mở bên cạnh chat, một bảng lớn có nhiều màn, mỗi màn có nút chạy thử, tải về, toàn màn hình, và nút "Hỏi Claude").
 - 🤖 **Trả lời:** chưa có. Tab Xem trước chỉ mở trang localhost, từng trang một; T-175 (chọn phần tử trên trang để chỉ cho agent) và T-164 (bình luận lên kết quả của agent) mới là ý định.
+- 👤 **Muốn thêm (2026-12-27):** thấy khung này của Claude "khá hay và tiện lợi" (ảnh: chuyển giữa Bản 1 và Bản 2, danh sách màn để chạy thử, ẩn hiện bình luận, chỉnh cỡ và màu ngay trên khung). Nguồn: chat «Bố cục giao diện người dùng».
 - Nguồn: chat «Task UX/UI mobile trong todo» (`local_2e222b06-3a7f-4eac-87ac-7908b6f44646`) · 2026-12-25
 
 ## Mục tiêu
@@ -29,6 +30,9 @@ Khi bàn giao diện, AI đưa bản mẫu bấm thử được ngay cạnh chat
 - Bảng nhiều màn: kéo, phóng to thu nhỏ, mỗi màn có chạy thử, toàn màn hình, tải ảnh.
 - Chọn một màn hay một phần tử rồi bình luận; bình luận vào ô chat kèm vị trí và ảnh chụp.
 - Tự tải lại khi AI sửa file.
+- Nhiều bản trong một bảng để so sánh; danh sách màn chạy thử được; ẩn hiện bình luận.
+- User tự chỉnh màu, cỡ, chữ của một phần tử; AI nhận đúng chỗ đã chỉnh, không ghi đè.
+- Là một tab trong khung công cụ của T-372.4 (chờ con đó xong).
 
 **Không làm:** chia sẻ link ra ngoài (cần máy chủ), vẽ tay từng hình như công cụ thiết kế.
 

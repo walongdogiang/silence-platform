@@ -60,12 +60,11 @@ const EVENTS = [
 const explorer = (win: Page) => win.getByRole("complementary", { name: "Explorer" });
 
 /**
- * Put the table between the page and the core. The window gets its smallest size and no Explorer, so that the page has
+ * Put the table between the page and the core. The window gets its smallest size and no file tree, so that the page has
  * its wide layout (list and job side by side) on every screen: CI's is smaller than a desk's.
  */
 async function fake({ app, win }: Studio, start: Partial<Fake> = {}) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 720));
-  await win.keyboard.press("Control+B");
   await expect(explorer(win)).toBeHidden();
   await app.evaluate(({ ipcMain }, first) => {
     type Handler = (e: unknown, method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -572,7 +571,7 @@ test("a job that waits for Claude's limit, and one that waits for the user (T-28
   // Narrow and light, where the buttons need the most room.
   await f.jobs(paused());
   await win.evaluate(() => (document.documentElement.dataset.theme = "light"));
-  await win.keyboard.press("Control+B");
+  await win.keyboard.press("Control+Shift+F");
   await expect(explorer(win)).toBeVisible();
   await expect(detail.getByText("Nothing is lost: its files")).toBeVisible();
   expect(await page.evaluate((el) => el.scrollWidth <= el.clientWidth), "nothing sticks out").toBe(true);
@@ -640,7 +639,7 @@ test("answer the AI's question (T-280.6)", async ({ studio }, info) => {
   await expect(question).toContainText("It did not say what it needs.");
   await expect(question.getByText("This job has only 12m of work time left.")).toBeVisible();
   await win.evaluate(() => (document.documentElement.dataset.theme = "light"));
-  await win.keyboard.press("Control+B");
+  await win.keyboard.press("Control+Shift+F");
   await expect(explorer(win)).toBeVisible();
   expect(await page.evaluate((el) => el.scrollWidth <= el.clientWidth), "nothing sticks out").toBe(true);
   await shot("question-narrow-light");
@@ -769,7 +768,7 @@ test("light, narrow, and without the core", async ({ studio }, info) => {
   await win.evaluate(() => (document.documentElement.dataset.theme = "dark"));
 
   // With the Explorer there is less room: the list or one job.
-  await win.keyboard.press("Control+B");
+  await win.keyboard.press("Control+Shift+F");
   await expect(explorer(win)).toBeVisible();
   const back = page.getByRole("button", { name: "All jobs" });
   await expect(back).toBeVisible();

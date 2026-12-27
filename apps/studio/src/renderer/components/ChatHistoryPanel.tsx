@@ -2,7 +2,6 @@ import {
   ChevronRight,
   CircleDot,
   MoreHorizontal,
-  PanelRight,
   PanelTop,
   Plug,
   Search,
@@ -28,8 +27,8 @@ import { SoftScroll } from "./SoftScroll";
 import { RunIndicator } from "./RunIndicator";
 import { WaitMark } from "./WaitMark";
 import { PR_TONE, prKind, prTip } from "../prBadge";
-import type { PrInfo, SessionOverview } from "../types";
-import { ChatOverview } from "./ChatOverview";
+import type { PrInfo } from "../types";
+import { ColumnGrip } from "./ColumnGrip";
 import { PrIcon } from "./PrIcon";
 import {
   archiveItem,
@@ -376,6 +375,10 @@ function MessageHits(props: { state: MsgSearch; onOpen?: (threadId: string, hit:
 }
 
 export function ChatHistoryPanel(props: {
+  /** Column width in px; the user drags the right edge (`ColumnGrip`). */
+  width: number;
+  onResize: (width: number) => void;
+  onReset: () => void;
   workspace: string;
   threads: ChatThread[];
   activeId: string;
@@ -397,7 +400,6 @@ export function ChatHistoryPanel(props: {
   /** Đang chạy lượt: Fork tạm khoá (như Fork Chat trong hội thoại). */
   forkDisabled?: boolean;
   onCustomize: () => void;
-  onToggle: () => void;
   /** Sessions made in Claude desktop / terminal (TS core, roadmap 1.10); opened read-only. */
   external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void };
   /** Search the chats' messages (core `session.search`, T-180); missing = the core is off, titles only. */
@@ -412,16 +414,6 @@ export function ChatHistoryPanel(props: {
   onAttachPr?: (id: string) => void;
   /** ⋯ → Detach PR #n (T-259): take that PR off the chat at once; missing = the core is off. */
   onDetachPr?: (id: string, url: string) => void;
-  /** Changes block → Refresh (T-351.1): read one PR of the chat now; missing = the core is off. */
-  onRefreshPr?: (id: string, url: string) => Promise<void>;
-  /** ⋯ of a PR of the open chat → Auto-archive on merge or close (T-351.4). */
-  onAutoArchive?: (id: string, on: boolean) => void;
-  /** The open chat's folder, files and connectors (T-351.2); missing until the core told them. */
-  overview?: SessionOverview;
-  /** A file of Outputs was clicked. */
-  onOpenOutput?: (path: string) => void;
-  /** Stop of a background task (T-351.3); false: it could not be stopped. */
-  onStopTask?: (id: string) => Promise<boolean>;
 }) {
   const tr = useT();
   const [extOpen, setExtOpen] = useState(false);
@@ -578,7 +570,6 @@ export function ChatHistoryPanel(props: {
     };
   }, [newestAt]);
 
-  const active = props.threads.find((t) => t.id === props.activeId);
   const { groups, archived } = useMemo(
     () => groupThreads(props.threads, props.workspace, q),
     [props.threads, props.workspace, q],
@@ -688,36 +679,8 @@ export function ChatHistoryPanel(props: {
   }
 
   return (
-    <aside className="context history-panel">
-      <div className="history-toolbar">
-        <button
-          type="button"
-          className="history-toggle"
-          title={tr("shell.toggleAgents")}
-          aria-label={tr("shell.hideAgents")}
-          onClick={props.onToggle}
-        >
-          <PanelRight size={15} strokeWidth={1.75} />
-        </button>
-      </div>
-      <ChatOverview
-        key={props.activeId}
-        overview={props.overview}
-        changes={{
-          prs: props.prs?.[props.activeId] ?? [],
-          ago: (ts) => relativeTime(ts, now),
-          onOpen: (url) => props.onOpenPr?.(url),
-          onRefresh: props.onRefreshPr && ((url) => props.onRefreshPr!(props.activeId, url)),
-          onDetach: props.onDetachPr && ((url) => props.onDetachPr!(props.activeId, url)),
-          autoArchive: props.onAutoArchive && {
-            on: Boolean(active?.autoArchive),
-            pinned: Boolean(active?.pinned),
-            onChange: (on) => props.onAutoArchive!(props.activeId, on),
-          },
-        }}
-        onOpenOutput={(path) => props.onOpenOutput?.(path)}
-        onStopTask={async (id) => (await props.onStopTask?.(id)) ?? false}
-      />
+    <aside className="history-panel" aria-label={tr("history.title")} style={{ width: props.width }}>
+      <ColumnGrip edge="right" label={tr("history.resize")} title={tr("shell.resizeColumn")} width={props.width} onResize={props.onResize} onReset={props.onReset} />
       <button
         type="button"
         className="history-action"

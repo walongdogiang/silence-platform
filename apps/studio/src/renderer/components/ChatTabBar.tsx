@@ -1,4 +1,4 @@
-import { MessageSquare, PanelRight, Plus, X } from "lucide-react";
+import { MessageSquare, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../i18n";
 import type { ChatThread } from "../models";
@@ -31,8 +31,6 @@ export function ChatTabBar(props: {
   onFork: (id: string) => void;
   /** A turn is running: Fork is locked, same as in the history menu. */
   forkDisabled?: boolean;
-  historyHidden?: boolean;
-  onToggleHistory?: () => void;
 }) {
   const tr = useT();
   const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number }; trigger: HTMLElement } | null>(null);
@@ -178,17 +176,6 @@ export function ChatTabBar(props: {
       >
         <Plus size={15} strokeWidth={1.75} />
       </button>
-      {props.historyHidden && props.onToggleHistory ? (
-        <button
-          type="button"
-          className="chat-tab-new"
-          title={tr("shell.toggleAgents")}
-          aria-label={tr("shell.showAgents")}
-          onClick={props.onToggleHistory}
-        >
-          <PanelRight size={15} strokeWidth={1.75} />
-        </button>
-      ) : null}
       {menu && menuTab ? <ChatMenu anchor={menu.at} items={menuItems(menuTab)} onClose={closeMenu} /> : null}
     </div>
   );

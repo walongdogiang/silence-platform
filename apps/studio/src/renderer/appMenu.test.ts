@@ -24,6 +24,8 @@ const state = (over: Partial<MenuState> = {}): MenuState => ({
   explorerOpen: true,
   chatShown: true,
   agentsShown: true,
+  detailsShown: true,
+  hasDetails: true,
   panelOpen: false,
   previewOpen: false,
   needingYou: false,
@@ -85,7 +87,9 @@ describe("buildMenus (T-217)", () => {
     expect(find(s, "stop")?.disabled).toBe(true);
     expect(find(s, "nextNeedingYou")?.disabled).toBe(true);
     expect(find(s, "nextTab")?.disabled).toBe(true);
-    expect(find(state({ chatShown: false }), "toggleAgents")).toMatchObject({ disabled: true, checked: false });
+    // The chat list stays when the chat area is hidden; the details need a chat with a message (T-372.1).
+    expect(find(state({ chatShown: false }), "toggleAgents")).toMatchObject({ checked: true });
+    expect(find(state({ hasDetails: false, detailsShown: false }), "toggleDetails")).toMatchObject({ disabled: true, checked: false });
   });
 
   it("Metrics and Evals only when they exist", () => {
@@ -114,10 +118,11 @@ describe("shortcutFor", () => {
     expect(shortcutFor(key("Tab", { ctrl: true }))).toBe("nextTab");
     expect(shortcutFor(key("Tab", { ctrl: true, shift: true }))).toBe("prevTab");
     expect(shortcutFor(key("F8"))).toBe("nextNeedingYou");
-    expect(shortcutFor(key("KeyB", { ctrl: true }))).toBe("toggleExplorer");
+    expect(shortcutFor(key("KeyB", { ctrl: true }))).toBe("toggleAgents");
+    expect(shortcutFor(key("KeyF", { ctrl: true, shift: true }))).toBe("toggleExplorer");
     expect(shortcutFor(key("KeyB", { ctrl: true, shift: true }))).toBe("togglePreview");
     expect(shortcutFor(key("KeyJ", { ctrl: true }))).toBe("togglePanel");
-    expect(shortcutFor(key("KeyU", { ctrl: true, alt: true }))).toBe("toggleAgents");
+    expect(shortcutFor(key("KeyU", { ctrl: true, alt: true }))).toBe("toggleDetails");
   });
 
   it("needs the exact modifiers", () => {
@@ -138,7 +143,7 @@ describe("shortcutFor", () => {
     expect(shortcutFor(key("KeyB", { ctrl: true }), true)).toBeNull();
     expect(shortcutFor(key("KeyN", { ctrl: true }), true)).toBeNull();
     expect(shortcutFor(key("KeyJ", { ctrl: true }), true)).toBe("togglePanel");
-    expect(shortcutFor(key("KeyU", { ctrl: true, alt: true }), true)).toBe("toggleAgents");
+    expect(shortcutFor(key("KeyU", { ctrl: true, alt: true }), true)).toBe("toggleDetails");
   });
 
   it("no two commands share a key", () => {

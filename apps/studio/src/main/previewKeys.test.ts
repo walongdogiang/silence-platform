@@ -20,7 +20,9 @@ describe("forwardedShortcut", () => {
     expect(forwardedShortcut(key("Tab", { control: true }))).toBe(false);
     expect(forwardedShortcut(key("KeyO", { control: true }))).toBe(false);
   });
-  it("chuyển Ctrl+J, Ctrl+B, Ctrl+Shift+B, Ctrl+Alt+U về app", () => {
+  it("chuyển Ctrl+J, Ctrl+B, Ctrl+Shift+B, Ctrl+Shift+F, Ctrl+Alt+U về app", () => {
+    expect(forwardedShortcut(key("KeyF", { control: true, shift: true }))).toBe(true);
+    expect(forwardedShortcut(key("KeyF", { control: true }))).toBe(false); // the page's own search
     expect(forwardedShortcut(key("KeyB", { control: true }))).toBe(true);
     expect(forwardedShortcut(key("KeyJ", { control: true }))).toBe(true);
     expect(forwardedShortcut(key("KeyB", { control: true, shift: true }))).toBe(true);

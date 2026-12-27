@@ -1,4 +1,4 @@
-// T-351.1: the open chat's PRs at the top of the history column, at the size of a small laptop screen.
+// T-351.1: the open chat's PRs in the details column, at the size of a small laptop screen.
 // The states are sent to the window as main sends them (`pr_changed`), so GitHub is never asked; Detach runs in the
 // real core, on merged PRs written into prs.json while Studio is closed.
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -34,7 +34,7 @@ async function chatIds(win: Page): Promise<string[]> {
   return sessions.map((s) => s.session_id);
 }
 
-test("the Changes block shows each PR's state and leaves the chat list its room", async ({ studio }, info) => {
+test("the Changes block shows each PR's state and stays within its column", async ({ studio }, info) => {
   const { win, app } = studio;
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1366, 728));
   await studio.send("alpha");
@@ -73,12 +73,11 @@ test("the Changes block shows each PR's state and leaves the chat list its room"
   await win.screenshot({ path: info.outputPath("all.png") });
   const room = await win.evaluate(() => {
     const el = (s: string) => document.querySelector<HTMLElement>(s)!;
-    const [b, list, panel] = [el(".chat-overview"), el(".history-list"), el(".history-panel")];
-    return { wide: b.scrollWidth - b.clientWidth, block: b.offsetHeight / panel.clientHeight, list: list.offsetHeight };
+    const [b, panel] = [el(".chat-overview"), el(".chat-details")];
+    return { wide: b.scrollWidth - b.clientWidth, out: panel.scrollHeight - panel.clientHeight };
   });
   expect(room.wide).toBeLessThanOrEqual(0);
-  expect(room.block).toBeLessThanOrEqual(0.51);
-  expect(room.list).toBeGreaterThan(150);
+  expect(room.out).toBeLessThanOrEqual(0);
 
   // Folded: how many, and that one needs a look; kept for the next chat.
   await block(win).getByRole("button", { name: /^Changes/ }).click();

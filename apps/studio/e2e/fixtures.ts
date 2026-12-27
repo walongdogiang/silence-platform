@@ -100,8 +100,16 @@ function makeRepo(root: string): string {
  * reload, or the core failed to create it). Clicking while the app's own chat is still on its way
  * makes two chats, and the second one takes the front (seen on CI).
  */
+/** Open the project files column (Ctrl+Shift+F), closed by default since T-372.1. */
+export async function showFiles(win: Page): Promise<Locator> {
+  const files = win.getByRole("complementary", { name: "Explorer" });
+  if (!(await files.isVisible())) await win.keyboard.press("Control+Shift+F");
+  await expect(files.getByRole("treeitem").first()).toBeVisible({ timeout: 30_000 });
+  return files;
+}
+
 /**
- * The history bar's "New chat" button. Scoped to the bar and exact: an untitled chat's tab is also named
+ * The chat list's "New chat" button. Scoped to the list and exact: an untitled chat's tab is also named
  * "New chat", and its close button "Close New chat" (T-222).
  */
 export function newChatButton(win: Page): Locator {
@@ -172,8 +180,7 @@ export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string,
     if (opts.fakeAi !== host.endsWith("+fake-ai")) {
       throw new Error(`core host is "${host}" but this test wants fakeAi=${opts.fakeAi}; rebuild packages/core`);
     }
-    await win.getByRole("complementary", { name: "Explorer" }).getByRole("button", { name: "Open workspace" }).click();
-    await expect(win.getByRole("treeitem", { name: "README.md" })).toBeVisible({ timeout: 30_000 });
+    await win.keyboard.press("Control+O");
     const composer = await openNewChat(win);
 
     return {

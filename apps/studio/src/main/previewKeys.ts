@@ -6,9 +6,10 @@ export function forwardedShortcut(input: KeyInput): boolean {
   if (input.type !== "keyDown" || input.meta) return false;
   const { control: c, shift: s, alt: a, code } = input;
   if (c && !s && !a && code === "KeyJ") return true; // toggle pane column
-  if (c && !s && !a && code === "KeyB") return true; // Explorer column
+  if (c && !s && !a && code === "KeyB") return true; // chat list
   if (c && s && !a && code === "KeyB") return true; // Preview tab
-  if (c && !s && a && code === "KeyU") return true; // history rail
+  if (c && !s && a && code === "KeyU") return true; // details of the open chat
+  if (c && s && !a && code === "KeyF") return true; // project files
   // Title bar menu keys that do not belong to the page (T-217). Ctrl+W / Ctrl+Tab / Ctrl+O stay with the page.
   if (c && !s && !a && code === "KeyN") return true; // new chat
   if (c && !s && !a && code === "Comma") return true; // Settings

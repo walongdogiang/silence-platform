@@ -66,7 +66,7 @@ describe("outside sessions", () => {
   it("are listed in the history under Claude desktop / terminal", () => {
     const out = renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatHistoryPanel workspace="D:/w/shop" threads={[]} activeId="" onNewChat={() => {}} onSelect={() => {}} onDelete={() => {}} onRename={() => {}} onCustomize={() => {}} onToggle={() => {}} external={{ items: [item], onOpen: () => {} }} />
+        <ChatHistoryPanel width={220} onResize={() => {}} onReset={() => {}} workspace="D:/w/shop" threads={[]} activeId="" onNewChat={() => {}} onSelect={() => {}} onDelete={() => {}} onRename={() => {}} onCustomize={() => {}} external={{ items: [item], onOpen: () => {} }} />
       </LangContext.Provider>,
     );
     expect(out).toContain("Claude desktop / terminal (1)");

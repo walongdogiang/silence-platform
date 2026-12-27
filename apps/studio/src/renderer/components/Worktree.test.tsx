@@ -61,7 +61,7 @@ describe("parallel chats", () => {
   it("the history marks every running chat, waiting ones apart", () => {
     const out = renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatHistoryPanel workspace="D:/w" threads={[thread("a", "First"), thread("b", "Second"), thread("c", "Third")]} activeId="a" onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} onToggle={noop} attention={{ a: { state: "running" }, b: { state: "waiting", kind: "perm" }, c: { state: "waiting", kind: "question", reason: "Postgres or SQLite?" } }} />
+        <ChatHistoryPanel width={220} onResize={() => {}} onReset={() => {}} workspace="D:/w" threads={[thread("a", "First"), thread("b", "Second"), thread("c", "Third")]} activeId="a" onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} attention={{ a: { state: "running" }, b: { state: "waiting", kind: "perm" }, c: { state: "waiting", kind: "question", reason: "Postgres or SQLite?" } }} />
       </LangContext.Provider>,
     );
     expect((out.match(/history-dot on running/g) ?? []).length).toBe(1);

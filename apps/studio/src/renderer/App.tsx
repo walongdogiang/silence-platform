@@ -14,7 +14,7 @@ import { chatFolder, inRoots, readRoot } from "./chatFolder";
 import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
-import { fitPaneWidth, historySqueezed, historyWidth, loadPaneWidth } from "./paneLayout";
+import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumns, loadColumn, loadPaneWidth, PANE_MIN } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
 import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
@@ -29,6 +29,7 @@ import {
   syncThread,
   titleFrom,
 } from "./components/ChatHistoryPanel";
+import { ChatDetails } from "./components/ChatDetails";
 import { ChatPane } from "./components/ChatPane";
 import type { QuestionReq } from "./components/QuestionCard";
 import { ChatTabBar } from "./components/ChatTabBar";
@@ -331,8 +332,8 @@ export function App() {
   /** Pane column width in px (`silence.shell.paneWidth`); maximize hides the Chat Workspace for a while. */
   const [paneWidth, setPaneWidth] = useState(() => loadPaneWidth(localStorage.getItem("silence.shell.paneWidth"), window.innerWidth));
   const [paneMax, setPaneMax] = useState(false);
-  /** Left Explorer column (Ctrl+B): open state `silence.shell.explorer` (default open), width `silence.shell.explorerWidth`. */
-  const [explorerOpen, setExplorerOpen] = useState(() => localStorage.getItem("silence.shell.explorer") !== "0");
+  /** Project files column (Ctrl+Shift+F): closed until asked for (`silence.shell.files`), width `silence.shell.explorerWidth`. */
+  const [explorerOpen, setExplorerOpen] = useState(() => localStorage.getItem("silence.shell.files") === "1");
   /** Bumped when files may have changed (end of a chat turn, window focus): the Explorer reads git labels again (T-086). */
   const [gitTick, setGitTick] = useState(0);
   const [explorerWidth, setExplorerWidth] = useState(() => {
@@ -362,29 +363,23 @@ export function App() {
   const [outputLog, setOutputLog] = useState<string[]>([]);
   /** What the agent's headless browser shows (Browser tab); null = none open. */
   const [browserView, setBrowserView] = useState<BrowserView | null>(null);
-  const [historyHidden, setHistoryHidden] = useState(() => localStorage.getItem("silence.shell.history") === "1");
-  /* T-220: the chat history bar folds while the pane would leave the chat too narrow; showing it by hand keeps it
-   * shown until the pane closes. Neither is saved: `historyHidden` stays the user's own choice. */
+  /** Chat list, left column (Ctrl+B): `silence.shell.chats` (`0` = hidden), width `silence.shell.chatsWidth`. */
+  const [historyHidden, setHistoryHidden] = useState(() => localStorage.getItem("silence.shell.chats") === "0");
+  const [chatsWidth, setChatsWidth] = useState(() => loadColumn(localStorage.getItem("silence.shell.chatsWidth"), CHATS));
+  /** Details of the open chat, right column (Ctrl+Alt+U): `silence.shell.details` (`0` = hidden), width `silence.shell.detailsWidth`. */
+  const [detailsOn, setDetailsOn] = useState(() => localStorage.getItem("silence.shell.details") !== "0");
+  const [detailsWidth, setDetailsWidth] = useState(() => loadColumn(localStorage.getItem("silence.shell.detailsWidth"), DETAILS));
+  /* T-220: the chat list folds while the pane and the file tree would leave the chat too narrow; showing it by hand
+   * keeps it shown until the pane closes. Neither is saved: `historyHidden` stays the user's own choice. */
   const [winWidth, setWinWidth] = useState(() => window.innerWidth);
   const [historyKept, setHistoryKept] = useState(false);
-  const historyFolded =
-    panelOpen &&
-    !paneMax &&
-    !historyHidden &&
-    !historyKept &&
-    shellView !== "hidden" &&
-    historySqueezed({
-      window: winWidth,
-      explorer: explorerOpen ? explorerWidth : 0,
-      history: historyWidth(winWidth),
-      pane: paneWidth,
-    });
+  /** The columns left of the chat, as wide as they are shown. */
+  const leftWith = (o: { files?: boolean; chats?: boolean; pane?: boolean }) =>
+    leftColumns({ window: winWidth, files: (o.files ?? explorerOpen) ? explorerWidth : 0, chats: (o.chats ?? !historyHidden) ? chatsWidth : 0, pane: o.pane ?? panelOpen });
+  const historyFolded = panelOpen && !paneMax && !historyHidden && !historyKept && shellView !== "hidden" && !leftWith({}).fits;
   const historyOff = historyHidden || historyFolded;
-  const paneShown = fitPaneWidth(paneWidth, {
-    window: winWidth,
-    explorer: explorerOpen ? explorerWidth : 0,
-    history: historyOff || shellView === "hidden" ? 0 : historyWidth(winWidth),
-  });
+  const left = leftWith({ chats: !historyOff });
+  const paneShown = fitPaneWidth(paneWidth, { window: winWidth, explorer: left.files, history: left.chats });
 
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("silence.shell.workspace") ?? "");
   const [sessionId, setSessionId] = useState("");
@@ -990,7 +985,7 @@ export function App() {
   }, [paneChats]);
 
   useEffect(() => {
-    for (const k of LEGACY_PANE_KEYS) localStorage.removeItem(k);
+    for (const k of [...LEGACY_PANE_KEYS, ...LEGACY_COLUMN_KEYS]) localStorage.removeItem(k);
   }, []);
 
   useEffect(() => {
@@ -999,7 +994,7 @@ export function App() {
   }, [paneWidth]);
 
   useEffect(() => {
-    localStorage.setItem("silence.shell.explorer", explorerOpen ? "1" : "0");
+    localStorage.setItem("silence.shell.files", explorerOpen ? "1" : "0");
   }, [explorerOpen]);
 
   useEffect(() => {
@@ -1024,8 +1019,20 @@ export function App() {
   );
 
   useEffect(() => {
-    localStorage.setItem("silence.shell.history", historyHidden ? "1" : "0");
+    localStorage.setItem("silence.shell.chats", historyHidden ? "0" : "1");
   }, [historyHidden]);
+
+  useEffect(() => {
+    localStorage.setItem("silence.shell.details", detailsOn ? "1" : "0");
+  }, [detailsOn]);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      localStorage.setItem("silence.shell.chatsWidth", String(chatsWidth));
+      localStorage.setItem("silence.shell.detailsWidth", String(detailsWidth));
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [chatsWidth, detailsWidth]);
 
   useEffect(() => {
     localStorage.setItem("silence.shell.view", shellView);
@@ -1697,7 +1704,7 @@ export function App() {
 
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
-  }, [panelOpen, panelTab, reviewSub, paneShown, paneMax, shellView, historyHidden, historyFolded]);
+  }, [panelOpen, panelTab, reviewSub, paneShown, paneMax, shellView, left.chats, left.files]);
 
   // Another chat became active (T-099): show its own terminal output, make sure its shell runs
   // (a chat opened again from history, T-081) and give that shell the pane's size (T-080).
@@ -2346,6 +2353,7 @@ export function App() {
   async function newChat() {
     if (!workspace) return;
     setPage(null);
+    setPaneMax(false);
     // Đang ở chat trống thì dùng lại, không đẻ thêm chat rỗng.
     if (activeThreadId && !activeStarted && threads.some((t) => t.id === activeThreadId)) {
       setShellView("chat");
@@ -2384,6 +2392,8 @@ export function App() {
     if (!t) return;
     setShellView("chat");
     setPage(null);
+    // The chat list stays next to a pane that fills the window: a click there is for the conversation.
+    setPaneMax(false);
     rememberThread(id);
     // The core too: the phone lists only chats that are not archived there.
     if (t.archived) archiveThread(id, false);
@@ -3264,20 +3274,40 @@ export function App() {
   );
 
   const chatHidden = shellView === "hidden";
-  const showHistory = !chatHidden && !historyOff;
-
   function toggleHistory() {
-    if (chatHidden) {
-      setHistoryHidden(false);
-      setShellView("chat");
-      return;
-    }
-    if (historyFolded) {
-      setHistoryKept(true);
-      return;
-    }
-    setHistoryHidden((v) => !v);
+    if (historyFolded) setHistoryKept(true);
+    else setHistoryHidden((v) => !v);
   }
+
+  /** The open conversation has something to tell: not a chat nobody wrote in, a page or a session from elsewhere. */
+  const hasDetails = !chatHidden && !page && !externalView && Boolean(activeThreadId) && activeStarted;
+  /** The pane takes the place of the details: closing it brings them back. */
+  const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left) : 0;
+  const showDetails = detailsShown > 0;
+  function toggleDetails() {
+    if (!hasDetails) return;
+    if (showDetails) return setDetailsOn(false);
+    setDetailsOn(true);
+    setPanelOpen(false);
+    // Asked for by hand: without the pane (the chat list is back then), does it fit? Else the file tree gives way, then
+    // a chat list made wide.
+    if (fitDetails(detailsWidth, winWidth, leftWith({ pane: false }))) return;
+    setExplorerOpen(false);
+    if (!fitDetails(detailsWidth, winWidth, leftWith({ pane: false, files: false }))) setChatsWidth(CHATS.start);
+  }
+  /** Dragging a left column stops where the column right of the chat would have to go: nothing folds under the pointer. */
+  const roomBeside = (other: number) => winWidth - other - CHAT_MIN - (showDetails ? DETAILS.min : panelOpen ? PANE_MIN : 0);
+  const resizeChats = (w: number) => setChatsWidth(clampColumn(Math.min(w, roomBeside(left.files)), CHATS));
+  const resizeFiles = (w: number) => setExplorerWidth(clampExplorerWidth(Math.min(w, roomBeside(left.chats))));
+
+  // A column went away with the focus in it: with the focus on nothing, Esc would deny a waiting approval card.
+  const columnsBefore = useRef<boolean[]>([]);
+  useEffect(() => {
+    const now = [!historyOff, showDetails, explorerOpen];
+    const gone = columnsBefore.current.some((was, i) => was && !now[i]);
+    columnsBefore.current = now;
+    if (gone && document.activeElement === document.body) focusComposer();
+  }, [historyOff, showDetails, explorerOpen]);
 
   function togglePage(which: "metrics" | "jobs") {
     setExternalView(null);
@@ -3325,6 +3355,7 @@ export function App() {
       case "toggleExplorer": return setExplorerOpen((v) => !v);
       case "toggleChat": return setShellView((v) => (v === "chat" ? "hidden" : "chat"));
       case "toggleAgents": return toggleHistory();
+      case "toggleDetails": return toggleDetails();
       case "togglePanel": return setPanelOpen((v) => !v);
       case "terminal": return showPane("terminal");
       case "output": return showPane("output");
@@ -3359,6 +3390,8 @@ export function App() {
     explorerOpen,
     chatShown: !chatHidden,
     agentsShown: !historyOff,
+    detailsShown: showDetails,
+    hasDetails,
     panelOpen,
     previewOpen: panelOpen && panelTab === "preview",
     ...(coreOn ? { jobs: { open: page === "jobs" && !chatHidden }, metrics: { open: page === "metrics" && !chatHidden } } : {}),
@@ -3370,12 +3403,12 @@ export function App() {
   return (
     <LangContext.Provider value={appearance.lang}>
     <div
-      className={`app view-${shellView}${!chatHidden && historyOff ? " no-history" : ""}${panelOpen ? " pane-open" : ""}${
+      className={`app view-${shellView}${showDetails ? " details-open" : ""}${panelOpen ? " pane-open" : ""}${
         panelOpen && paneMax && !chatHidden ? " pane-max" : ""
       }`}
       data-wp={appearance.wallpaper}
       data-blur={appearance.blur ? "on" : "off"}
-      style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneShown}px` } as CSSProperties}
+      style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneShown}px`, ["--details-w" as string]: `${detailsShown}px` } as CSSProperties}
     >
       <TooltipLayer />
       {lightbox ? (
@@ -3387,8 +3420,11 @@ export function App() {
         onOpenChat={selectThread}
         chatHidden={chatHidden}
         panelOpen={panelOpen}
+        chatsShown={!historyOff}
+        onToggleChats={toggleHistory}
         explorerOpen={explorerOpen}
         onToggleExplorer={() => setExplorerOpen((v) => !v)}
+        details={{ open: showDetails, disabled: !hasDetails, onToggle: toggleDetails }}
         canBack={threadIdx >= 0 && threadIdx < openTabs.length - 1}
         canForward={threadIdx > 0}
         onBack={() => {
@@ -3428,6 +3464,64 @@ export function App() {
         onQuit={() => void window.silence?.window.close()}
       />
       <div className="shell-row">
+      {!historyOff ? (
+        <ChatHistoryPanel
+          width={left.chats}
+          onResize={resizeChats}
+          onReset={() => setChatsWidth(CHATS.start)}
+          cuts={cuts}
+          external={
+            coreOn
+              ? {
+                  items: externalItems,
+                  openId: externalView?.backend_session_id,
+                  onOpen: (item) => {
+                    setPage(null);
+                    setPaneMax(false);
+                    setShellView("chat");
+                    setExternalView(item);
+                  },
+                }
+              : undefined
+          }
+          workspace={workspace}
+          threads={threads}
+          activeId={activeThreadId}
+          attention={attention.byId}
+          onNewChat={() => void newChat()}
+          onSelect={selectThread}
+          searchMessages={
+            coreOn
+              ? (query, ids) => window.silence.rpc("session.search", { query, session_ids: ids, limit: MSG_SEARCH_LIMIT }) as Promise<SearchResult>
+              : undefined
+          }
+          onOpenHit={(threadId, hit, query) => {
+            selectThread(threadId);
+            setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
+          }}
+          prs={prsById}
+          onOpenPr={(url) => void window.silence?.openExternal(url)}
+          onAttachPr={
+            coreOn
+              ? (id) => {
+                  const sid = threads.find((t) => t.id === id)?.sessionId;
+                  if (sid) setAttachPrFor(sid);
+                }
+              : undefined
+          }
+          onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
+          onDelete={deleteThread}
+          isRunning={chatRuns}
+          onRename={renameThread}
+          onPin={(id, pinned) => patchThread(id, { pinned })}
+          onMarkUnread={(id, unread) => patchThread(id, { unread })}
+          onArchive={(id, on) => void archiveByHand(id, on)}
+          onOpenInTab={openInNewTab}
+          onFork={(id) => void forkThread(id)}
+          forkDisabled={busy}
+          onCustomize={() => openSettings()}
+        />
+      ) : null}
       {explorerOpen ? (
         <Explorer
           key={chatDir}
@@ -3438,8 +3532,8 @@ export function App() {
           activePath={reviewOpen ? file : null}
           badges={explorerBadges}
           gitTick={gitTick}
-          width={explorerWidth}
-          onResize={setExplorerWidth}
+          width={left.files}
+          onResize={resizeFiles}
           onOpen={(p) => void openFile(p)}
           onOpenWorkspace={() => void openWorkspace()}
         />
@@ -3460,8 +3554,6 @@ export function App() {
               onArchive={(id, on) => void archiveByHand(id, on)}
               onFork={(id) => void forkThread(id)}
               forkDisabled={busy}
-              historyHidden={historyOff}
-              onToggleHistory={toggleHistory}
             />
           ) : null}
           <div className="work-body">
@@ -3539,64 +3631,27 @@ export function App() {
             onClose={() => setAutoArchived([])}
           />
         ) : null}
-        {showHistory ? (
-          <ChatHistoryPanel
-            cuts={cuts}
-            external={
-              coreOn
-                ? {
-                    items: externalItems,
-                    openId: externalView?.backend_session_id,
-                    onOpen: (item) => {
-                      setPage(null);
-                      setShellView("chat");
-                      setExternalView(item);
-                    },
-                  }
-                : undefined
-            }
-            workspace={workspace}
-            threads={threads}
-            activeId={activeThreadId}
-            attention={attention.byId}
-            onNewChat={() => void newChat()}
-            onSelect={selectThread}
-            searchMessages={
-              coreOn
-                ? (query, ids) => window.silence.rpc("session.search", { query, session_ids: ids, limit: MSG_SEARCH_LIMIT }) as Promise<SearchResult>
-                : undefined
-            }
-            onOpenHit={(threadId, hit, query) => {
-              selectThread(threadId);
-              setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
-            }}
-            prs={prsById}
-            onOpenPr={(url) => void window.silence?.openExternal(url)}
-            onAttachPr={
-              coreOn
-                ? (id) => {
-                    const sid = threads.find((t) => t.id === id)?.sessionId;
-                    if (sid) setAttachPrFor(sid);
-                  }
-                : undefined
-            }
-            onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
-            onRefreshPr={coreOn ? refreshPr : undefined}
-            onAutoArchive={(id, on) => patchThread(id, { autoArchive: on ? { done: [] } : undefined })}
+        {showDetails ? (
+          <ChatDetails
+            // Not the bare chat id: the Undo notice next to it has the deleted chat's id as its key.
+            key={`details-${activeThreadId}`}
+            width={detailsShown}
+            onResize={(w) => setDetailsWidth(clampColumn(w, DETAILS))}
+            onReset={() => setDetailsWidth(DETAILS.start)}
             overview={overview.overview}
+            changes={{
+              prs: prsById[activeThreadId] ?? [],
+              onOpen: (url) => void window.silence?.openExternal(url),
+              onRefresh: coreOn ? (url) => refreshPr(activeThreadId, url) : undefined,
+              onDetach: coreOn ? (url) => void detachPr(activeThreadId, url) : undefined,
+              autoArchive: {
+                on: Boolean(activeThread?.autoArchive),
+                pinned: Boolean(activeThread?.pinned),
+                onChange: (on) => patchThread(activeThreadId, { autoArchive: on ? { done: [] } : undefined }),
+              },
+            }}
             onOpenOutput={(path) => void openOutput(path)}
             onStopTask={stopTask}
-            onDelete={deleteThread}
-            isRunning={chatRuns}
-            onRename={renameThread}
-            onPin={(id, pinned) => patchThread(id, { pinned })}
-            onMarkUnread={(id, unread) => patchThread(id, { unread })}
-            onArchive={(id, on) => void archiveByHand(id, on)}
-            onOpenInTab={openInNewTab}
-            onFork={(id) => void forkThread(id)}
-            forkDisabled={busy}
-            onCustomize={() => openSettings()}
-            onToggle={toggleHistory}
           />
         ) : null}
         <SidePanel

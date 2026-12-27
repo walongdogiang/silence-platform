@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { iconUrl } from "../fileIcons";
 import { ancestors, buildTree, dirsToReload, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
 import { useT } from "../i18n";
+import { FILES_MIN } from "../paneLayout";
 import { VsCodeButton } from "./VsCodeButton";
 
 export const EXPLORER_DEFAULT = 240;
-export const EXPLORER_MIN = 180;
+export const EXPLORER_MIN = FILES_MIN;
 export const EXPLORER_MAX = 480;
 
 export function clampExplorerWidth(w: number): number {
