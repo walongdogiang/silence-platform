@@ -105,8 +105,8 @@ class AcpChat extends AcpSession {
   private firstPrompt = true;
   /** Each call as far as it is known: a message carries only what changed. */
   private readonly calls = new Map<string, AcpToolCall>();
-  /** What a call was allowed for (`sameAs`). */
-  private readonly allowed = new Map<string, string | undefined>();
+  /** What a call was allowed for. */
+  private readonly allowed = new Map<string, ToolCall[]>();
   private readonly refused = new Set<string>();
   /** Calls whose cards are open. */
   private readonly judging = new Set<string>();
@@ -202,7 +202,12 @@ class AcpChat extends AcpSession {
     this.setting++;
     try {
       this.currentMode = mode;
-      if (this.modeOption) this.onConfig(await this.rpc.request("session/set_config_option", { sessionId: this.sessionId, configId: this.modeOption, value: mode }));
+      if (this.modeOption) {
+        const res = await this.rpc.request<Record<string, unknown>>("session/set_config_option", { sessionId: this.sessionId, configId: this.modeOption, value: mode });
+        this.onConfig(res);
+        // ACP has it answer with all options as they are now: no word of the mode is no mode.
+        if (configOption(res, this.modeOption)?.currentValue !== mode) throw new Error("it does not say that it took it");
+      }
       else await this.rpc.request("session/set_mode", { sessionId: this.sessionId, modeId: mode });
       if (this.currentMode !== mode) throw new Error(`it is in "${this.currentMode}"`);
     } catch (e) {
@@ -294,7 +299,7 @@ class AcpChat extends AcpSession {
       }
     }
     // What the cards showed; the AI may have sent more about the call meanwhile.
-    this.allowed.set(id, sameAs(calls));
+    this.allowed.set(id, calls);
     return outcome;
   }
 
@@ -316,10 +321,10 @@ class AcpChat extends AcpSession {
     if (before || !this.ended.has(id)) return;
     this.endedIn.set(id, this.turn);
     if (!this.asked.has(id)) return; // `unasked` had it
-    const ran = sameAs(toolCalls(t, this.of));
+    const ran = toolCalls(t, this.of);
     const allowed = this.allowed.get(id);
     // Done before it was answered, although it was refused, or something else than was allowed.
-    if (this.judging.has(id) || this.refused.has(id) || (allowed !== undefined && ran !== undefined && wentBeyond(allowed, ran))) this.unasked(t);
+    if (this.judging.has(id) || this.refused.has(id) || (allowed && wentBeyond(allowed, ran))) this.unasked(t);
   }
 
   protected row(t: AcpToolCall) {

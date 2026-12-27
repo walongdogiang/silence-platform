@@ -45,6 +45,7 @@ describe("opening (T-367.5)", () => {
     ["a mode that is gone", { ai: { mode: "strict" } }, /"strict" is gone/],
     ["modes nobody checked", { ai: { mode: undefined as never } }, /check it again/],
     ["a mode it does not take", { setup: (f) => f.handlers.set("session/set_config_option", () => ({ configOptions: f.options() })) }, /does not take the mode "ask"/],
+    ["a mode it says nothing about", { setup: (f) => f.handlers.set("session/set_config_option", () => ({})) }, /does not say that it took it/],
     ["another version of the protocol", { setup: (f) => f.handlers.set("initialize", () => ({ protocolVersion: 2 })) }, /version 2/],
     ["no session", { setup: (f) => f.handlers.set("session/new", () => ({})) }, /opened no session/],
     ["no answer", { opts: { openMs: 40 }, setup: (f) => f.handlers.set("session/new", () => new Promise(() => {})) }, /did not open a session/],
@@ -265,6 +266,22 @@ describe("the same id again, and answers out of order", () => {
     t.ai.update(over("y", { content: text("ok"), locations: [{ path: "a" }, { path: "c" }] }));
     await tick();
     expect(t.ran.map((c) => c[0]!.callId.split("#")[0])).toEqual(["y"]);
+  });
+
+  it("allowed to read, it ran a command; allowed unread, it ran just that", async () => {
+    const t = await open();
+    await t.chat.send({ text: "hi" });
+    const push = { kind: "execute", rawInput: { command: "git push" } };
+    await t.ai.ask({ toolCallId: "r", kind: "read", rawInput: { path: "a.txt" } });
+    t.ai.update(over("r", push));
+    await t.ai.ask({ toolCallId: "u", kind: "execute", title: "git push" });
+    t.ai.update(over("u", push));
+    await t.ai.ask({ toolCallId: "v", kind: "edit", title: "Edit" });
+    t.ai.update(over("v", push));
+    await t.ai.ask({ toolCallId: "ok", kind: "read", rawInput: { path: "a.txt" } });
+    t.ai.update(over("ok"));
+    await tick();
+    expect(t.ran.map((c) => [c[0]!.callId, c[0]!.args.command])).toEqual([["r", "git push"], ["v", "git push"]]);
   });
 
   it("a request without an id is refused; so is all else once the AI is off", async () => {

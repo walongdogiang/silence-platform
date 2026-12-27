@@ -38,6 +38,9 @@ const CONTENT_SEARCH = words("regex query search searchterm glob include outputm
 // `n`, `i`, `a`, `b`, `c`: the options of `rg` as Claude names them.
 const SEARCH_NOTES = words("description explanation type limit offset maxresults headlimit outputmode caseinsensitive ignorecase casesensitive multiline context action respectgitignore filepattern include includes n i a b c");
 const READ_NOTES = words("description explanation type offset limit line lines startline endline linestart lineend maxlines encoding pages");
+/** What a change of files may come with; anything else may be one more file. */
+const EDIT_NOTES = words("description explanation reason instruction instructions type oldstring oldstr oldtext oldcontent replaceall recursive");
+const QUERY_NOTES = words("numresults maxresults limit count alloweddomains blockeddomains");
 const URL_NOTES = words("url prompt description format type action query timeout maxlength maxchars");
 const MOVE_FROM = words("from source src sourcepath oldpath frompath path filepath");
 const MOVE_TO = words("to destination dest destinationpath newpath topath");
@@ -141,7 +144,7 @@ function edits(t: AcpToolCall, cwd: string): Shape[] {
   const input = inputOf(t);
   const diffs = diffsOf(t);
   const named = namedPaths(t, cwd);
-  if (!named || !diffs.every((d) => str(d.path) && typeof d.newText === "string" && (isEmpty(d.oldText) || typeof d.oldText === "string"))) return unreadable(t);
+  if (!named || others(input, PATH, NEW_TEXT, EDIT_NOTES).length || !diffs.every((d) => str(d.path) && typeof d.newText === "string" && (isEmpty(d.oldText) || typeof d.oldText === "string"))) return unreadable(t);
   const files = new Set(diffs.map((d) => placeOf(d.path!, cwd)));
   if (files.size !== diffs.length || named.some((p) => !files.has(placeOf(p, cwd)))) return unreadable(t);
   if (t.kind === "delete" && diffs.every((d) => d.newText === "")) return each(diffs.map((d) => ({ kind: "edit", name: "edit", args: { path: plainPath(d.path!), delete: true } })), t);
@@ -151,7 +154,7 @@ function edits(t: AcpToolCall, cwd: string): Shape[] {
   const whole = Object.entries(input).find(([k]) => plain(k) === "content")?.[1];
   const part = Object.entries(input).find(([k]) => /^new(?:string|str|text)$/.test(plain(k)))?.[1];
   if (typeof part === "string" && diffs.length === 1 && !diffs[0]!.newText!.replace(/\r\n/g, "\n").includes(part.replace(/\r\n/g, "\n"))) return unreadable(t);
-  if (diffs.some((d) => isEmpty(d.oldText) && typeof whole === "string" && !sameText(whole, d.newText!))) return unreadable(t);
+  if (diffs.some((d) => typeof whole === "string" && !sameText(whole, d.newText!))) return unreadable(t);
   return each(
     diffs.map((d): Shape => {
       const file = plainPath(d.path!);
@@ -170,14 +173,16 @@ function each(calls: Shape[], t: AcpToolCall): Shape[] {
   return calls.length === 1 || !["write", "edit"].includes(calls[0]!.kind) ? calls : calls.map((c) => ({ ...c, alsoWrites: all }));
 }
 
-function byPath(t: AcpToolCall, cwd: string, one: (p: string) => Shape): Shape[] {
+/** `known`: the other parameters such a call may have. One nobody knows may name another file. */
+function byPath(t: AcpToolCall, cwd: string, known: Array<Set<string>>, one: (p: string) => Shape): Shape[] {
+  if (others(inputOf(t), PATH, ...known).length) return unreadable(t);
   return each((namedPaths(t, cwd) ?? []).map(one), t);
 }
 
 function move(t: AcpToolCall, cwd: string): Shape[] {
   const input = inputOf(t);
   const [from, to] = [pick(input, MOVE_FROM), pick(input, MOVE_TO)];
-  if (from.length !== 1 || to.length !== 1 || typeof from[0] !== "string" || typeof to[0] !== "string") return unreadable(t);
+  if (others(input, MOVE_FROM, MOVE_TO, EDIT_NOTES).length || from.length !== 1 || to.length !== 1 || typeof from[0] !== "string" || typeof to[0] !== "string") return unreadable(t);
   const ends = new Set([placeOf(from[0], cwd), placeOf(to[0], cwd)]);
   if ((t.locations ?? []).some((l) => !isEmpty(l?.path) && !ends.has(placeOf(str(l.path), cwd)))) return unreadable(t);
   return [{ kind: "edit", name: "edit", args: { path: plainPath(from[0]), moveTo: plainPath(to[0]) } }];
@@ -195,7 +200,7 @@ function fetch(t: AcpToolCall): Shape[] {
   // A method or a body: the card would show the address only.
   if (url) return others(input, URL_NOTES).length ? unreadable(t) : [{ kind: "fetch", name: "web_fetch", args: { url } }];
   const [query] = [...pick(input, PATTERN), ...(isObject(input.action) ? pick(input.action, PATTERN) : [])];
-  return typeof query === "string" ? [{ kind: "fetch", name: "web_search", args: { query } }] : unreadable(t);
+  return typeof query === "string" && !others(input, PATTERN, URL_NOTES, QUERY_NOTES).length ? [{ kind: "fetch", name: "web_search", args: { query } }] : unreadable(t);
 }
 
 function search(t: AcpToolCall, cwd: string): Shape[] {
@@ -231,20 +236,20 @@ function shapes(t: AcpToolCall, cwd: string): Shape[] {
       return unreadable(t);
     case "read":
       if (urlOf(input)) return fetch(t);
-      return others(input, PATH, READ_NOTES).length ? unreadable(t) : byPath(t, cwd, (p) => ({ kind: "read", name: "read", args: { path: p } }));
+      return byPath(t, cwd, [READ_NOTES], (p) => ({ kind: "read", name: "read", args: { path: p } }));
     case "search":
       return isWeb(input) ? fetch(t) : search(t, cwd);
     case "fetch":
       return fetch(t);
     case "edit":
-      return byPath(t, cwd, (p) => ({ kind: "edit", name: "edit", args: { path: p } }));
+      return byPath(t, cwd, [NEW_TEXT, EDIT_NOTES], (p) => ({ kind: "edit", name: "edit", args: { path: p } }));
     case "delete":
-      return byPath(t, cwd, (p) => ({ kind: "edit", name: "edit", args: { path: p, delete: true } }));
+      return byPath(t, cwd, [EDIT_NOTES], (p) => ({ kind: "edit", name: "edit", args: { path: p, delete: true } }));
     case "move":
       return move(t, cwd);
     default:
       // A label the AI left out does not make a new text for a file something else.
-      if (has(input, PATH) && has(input, NEW_TEXT)) return byPath(t, cwd, (p) => ({ kind: "edit", name: "edit", args: { path: p } }));
+      if (has(input, PATH) && has(input, NEW_TEXT)) return byPath(t, cwd, [NEW_TEXT, EDIT_NOTES], (p) => ({ kind: "edit", name: "edit", args: { path: p } }));
       if (isPlain(t) && urlOf(input)) return fetch(t);
       // Nothing but a title: it may be a command.
       if (isPlain(t) && isEmpty(t.rawInput)) return unreadable(t);
@@ -298,10 +303,16 @@ export function row(t: AcpToolCall, of: CallOf): { name: string; args: Args } {
   return { name: first.name, args: first.args };
 }
 
-/** Did what ran go beyond what was allowed (both from `sameAs`)? A finished edit may name only some of its files. */
-export function wentBeyond(allowed: string, ran: string): boolean {
-  const yes = new Set(allowed.split("\n"));
-  return ran.split("\n").some((l) => !yes.has(l));
+const work = (c: ToolCall) => (c.kind === "write" ? "edit" : c.kind);
+
+/** Did what ran go beyond what was allowed? */
+export function wentBeyond(allowed: ToolCall[], ran: ToolCall[]): boolean {
+  const [yes, did] = [sameAs(allowed), sameAs(ran)];
+  if (did === undefined) return false; // it changed nothing, or does not say what it did
+  // A finished edit may name only some of its files.
+  if (yes !== undefined) return did.split("\n").some((l) => !yes.split("\n").includes(l));
+  // The user allowed what could not be read, and now it can: only another kind of work is something else.
+  return !(allowed.some((c) => c.name === UNREADABLE) && ran.every((r) => allowed.some((a) => work(a) === work(r))));
 }
 
 /** A search with words and no folder: it may have been one of the web. */
