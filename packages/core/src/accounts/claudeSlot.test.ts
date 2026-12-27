@@ -145,6 +145,22 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect((await t.store.list("claude"))[0]!.folder).toBe(newer);
   });
 
+  it("signed in to again while in use, then removed: neither login is left", async () => {
+    const t = setup();
+    const { account } = await t.add("b");
+    await t.client.call("accounts.switch", { cli: "claude", id: account!.id });
+    await t.add("b");
+    expect(t.folders()).toHaveLength(1);
+    expect(path.basename((await t.slot.home())!)).toBe(t.folders()[0]);
+    const busy = vi.spyOn(t.core.sessions, "cliBusy").mockReturnValue(1);
+    await t.add("b");
+    busy.mockRestore();
+    expect(t.folders()).toHaveLength(2);
+    await t.client.call("accounts.remove", { cli: "claude", id: account!.id });
+    expect(t.folders()).toEqual([]);
+    expect(t.history()).toBe("history");
+  });
+
   it("an account chosen after a new sign-in stays chosen", async () => {
     const t = setup();
     const { account } = await t.add("b");

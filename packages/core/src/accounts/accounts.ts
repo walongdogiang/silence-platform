@@ -245,11 +245,15 @@ export class Accounts {
       await this.o.host.closeCli(cli);
       await gate.drain();
       await this.saveCurrent(cli, slot, true);
+      const now = await slot.read();
+      const left = now ? this.who(slot, now)?.folder : undefined;
       if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
       else await slot.write((await this.o.store.get(cli, id)).secret);
       // Another account too: the newer login is in the store, and `saveBack` must not undo what the user chose.
       this.fresh.delete(cli);
+      // The folder just left may be the one from before a new sign-in: no account names it, and it still holds a login.
+      if (slot.dropFolder && left && !(await this.o.store.list(cli)).some((e) => e.folder === left)) await slot.dropFolder(left).catch(() => undefined);
     } finally {
       gate.open();
       this.switching.delete(cli);
