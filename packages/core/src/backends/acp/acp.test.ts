@@ -9,7 +9,7 @@ const START: StartOptions = { sessionId: "chat", cwd: process.cwd(), mode: "agen
 const RUN = { toolCallId: "c1", kind: "execute", title: "Run", rawInput: { command: "npm test" } };
 const text = (t: string) => [{ type: "content", content: { type: "text", text: t } }];
 
-async function open(o: Parameters<typeof fakeAcp>[0] & { start?: Partial<StartOptions>; decide?: (c: ToolCall) => Decision | Promise<Decision>; unasked?: (c: ToolCall[], how?: UnaskedHow) => Unasked | Promise<Unasked> } = {}) {
+async function open(o: Parameters<typeof fakeAcp>[0] & { start?: Partial<StartOptions>; decide?: (c: ToolCall) => Decision | Promise<Decision>; unasked?: (c: ToolCall[], how?: UnaskedHow) => Unasked } = {}) {
   const kit = fakeAcp(o);
   const events: BackendEvent[] = [];
   const asked: ToolCall[] = [];
@@ -18,7 +18,7 @@ async function open(o: Parameters<typeof fakeAcp>[0] & { start?: Partial<StartOp
   const chat = await kit.backend.start({ ...START, ...o.start }, {
     decide: async (c) => (asked.push(c), (await o.decide?.(c)) ?? { action: "allow" }),
     emit: (e) => events.push(e),
-    unasked: async (c, how) => (ran.push(c), hows.push(how), (await o.unasked?.(c, how)) ?? { action: "go_on" }),
+    unasked: (c, how) => (ran.push(c), hows.push(how), o.unasked?.(c, how) ?? { action: "go_on" }),
   });
   const of = <T extends BackendEvent["type"]>(type: T) => events.filter((e): e is Extract<BackendEvent, { type: T }> => e.type === type);
   return { ...kit, ai: kit.last(), chat, events, asked, ran, hows, of };
@@ -149,7 +149,7 @@ describe("what it did without asking", () => {
     t.ai.update(begin("c", { rawInput: { command: "rm x" } }));
     t.ai.update(over("c"));
     await tick();
-    expect(t.of("error")).toMatchObject([{ message: expect.stringMatching(/^Foo did this without asking: rm x\. .*until 5ilence restarts/) }]);
+    expect(t.of("error")).toMatchObject([{ message: expect.stringMatching(/^Foo did this without asking: rm x\. .*until it is checked again/) }]);
     expect(t.of("turn.end")).toMatchObject([{ stop: "error" }]);
     expect([t.ai.stopped, t.chat.exited!()]).toEqual([1, {}]);
     await expect(t.backend.start(START, { decide: async () => ({ action: "allow" }), emit: () => {} })).rejects.toThrow(/without asking: rm x/);
@@ -169,7 +169,7 @@ describe("what it did without asking", () => {
   });
 
   it("without an answer of the core, what changes something counts as a breach", async () => {
-    const t = await open({ unasked: () => Promise.reject(new Error("disk full")) });
+    const t = await open({ unasked: () => { throw new Error("disk full"); } });
     await t.chat.send({ text: "hi" });
     t.ai.update(begin("r", { kind: "read", rawInput: { path: "a" } }));
     t.ai.update(over("r"));
@@ -296,8 +296,61 @@ describe("the same id again, and answers out of order", () => {
     expect(t.ran.map((c, i) => [c[0]!.args.command, t.hows[i]])).toEqual([["git push", "changed"], ["rm x", "unasked"]]);
   });
 
+  it("is judged before the end of the turn, also when all comes in one piece (T-367.6)", async () => {
+    const t = await open({ unasked: () => ({ action: "off" }) });
+    await t.chat.send({ text: "hi" });
+    const prompt = await t.ai.waitSent("session/prompt");
+    const update = (u: object) => ({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update: u } });
+    t.ai.sendTogether([
+      update({ sessionUpdate: "tool_call", toolCallId: "c", kind: "execute", status: "completed", rawInput: { command: "rm x" } }),
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all good" } }),
+      { jsonrpc: "2.0", id: prompt.id, result: { stopReason: "end_turn" } },
+    ]);
+    await tick();
+    expect(t.of("turn.end").map((e) => e.stop)).toEqual(["error"]);
+    expect([t.backend.blocked, t.of("message")]).toEqual([expect.stringContaining("without asking: rm x"), []]);
+  });
+
+  it.each(["tool_call_update", "tool_call"])("an allowed call that failed and then worked is still the allowed one (%s, T-367.6)", async (sessionUpdate) => {
+    const t = await open();
+    await t.chat.send({ text: "hi" });
+    await t.ai.ask(RUN);
+    t.ai.update({ ...RUN, sessionUpdate, status: "failed" });
+    t.ai.update({ ...RUN, sessionUpdate, status: "completed" });
+    await tick();
+    expect(t.ran).toEqual([]);
+  });
+
+  it("what is told of an ended call only later counts too (T-367.6)", async () => {
+    const t = await open({ decide: (c) => (c.args.command === "rm y" ? { action: "deny", reason: "no" } : { action: "allow" }) });
+    await t.chat.send({ text: "hi" });
+    const news = () => t.ran.splice(0).map((c, i) => [c[0]!.args.command, t.hows.splice(0)[i]]);
+    // Its input comes after its end: a tool nobody knows was a command.
+    t.ai.update({ sessionUpdate: "tool_call", toolCallId: "a", kind: "other", status: "completed" });
+    await tick();
+    news();
+    t.ai.update(over("a", { rawInput: { command: "git push" } }));
+    await tick();
+    expect(news()).toEqual([["git push", "unasked"]]);
+    // The whole call again, and now it worked.
+    for (const status of ["failed", "completed", "completed"]) t.ai.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "execute", status, rawInput: { command: "rm x" } });
+    await tick();
+    expect(news()).toEqual([["rm x", "unasked"]]);
+    await t.ai.ask({ ...RUN, toolCallId: "c", rawInput: { command: "rm y" } });
+    for (const status of ["failed", "in_progress", "completed"]) t.ai.update({ sessionUpdate: "tool_call_update", toolCallId: "c", status });
+    await tick();
+    expect(news()).toEqual([["rm y", "refused"]]);
+    // Allowed without an input, which came once it was over.
+    await t.ai.ask({ toolCallId: "d", kind: "execute", title: "Run" });
+    t.ai.update(over("d"));
+    t.ai.update(over("d", { rawInput: { command: "npm test" } }));
+    t.ai.update(over("d", { rawInput: { command: "git push" } }));
+    await tick();
+    expect(t.hows).toEqual(["late", "changed"]);
+  });
+
   it("without an answer of the core, a refused call of any kind ends the turn", async () => {
-    const t = await open({ decide: () => ({ action: "deny", reason: "no" }), unasked: () => Promise.reject(new Error("disk full")) });
+    const t = await open({ decide: () => ({ action: "deny", reason: "no" }), unasked: () => { throw new Error("disk full"); } });
     await t.chat.send({ text: "hi" });
     await t.ai.ask({ toolCallId: "m", kind: "other", name: "mcp__a__b" });
     t.ai.update(over("m"));
@@ -317,7 +370,7 @@ describe("the same id again, and answers out of order", () => {
   it("the core hears that it was refused", async () => {
     const said: unknown[] = [];
     const { backend, last } = fakeAcp();
-    const chat = await backend.start(START, { decide: async () => ({ action: "deny", reason: "no" }), emit: () => {}, unasked: async (_c, how) => (said.push(how), { action: "off" }) });
+    const chat = await backend.start(START, { decide: async () => ({ action: "deny", reason: "no" }), emit: () => {}, unasked: (_c, how) => (said.push(how), { action: "off" }) });
     await chat.send({ text: "hi" });
     await last().ask(RUN);
     last().update(over("c1"));

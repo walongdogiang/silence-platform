@@ -152,6 +152,7 @@ test("edit, other tools, turn off, remove; a check can be stopped", async ({ stu
     // Refused, and the keyboard still works in the dialog.
     await expect(box.getByRole("button", { name: "Save", exact: true })).toBeFocused();
     await value.fill(KEY);
+    await box.getByRole("textbox", { name: "Value of MODE" }).fill("fast");
     await box.getByRole("button", { name: "Save", exact: true }).click();
     await expect(box.getByRole("status").getByText("Not checked yet")).toBeVisible();
 

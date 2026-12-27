@@ -24,7 +24,54 @@ export type BuiltInCli = "claude" | "codex" | "agy";
 export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures };
 export type AiFeatures = { /** Takes pictures with a message. */ images?: true; /** The model of a turn can be picked. */ model?: true };
 /** `default`: the AI a new chat gets when nobody picks one. `ai.changed` brings the same to a local client that asked for the list, whenever it changes. */
-export type AiListResult = { ais: AiInfo[]; default: CliId };
+export type AiListResult = {
+  ais: AiInfo[];
+  default: CliId;
+  /** AIs that cannot be picked: removed, or added and not (or no longer) seen to ask before they act (0.1.59, T-367.6). Their chats still say whose they are. */
+  unavailable?: Array<{ id: CliId; name: string }>;
+  /** All that the user added, usable or not. Local clients only. */
+  added?: AddedAi[];
+};
+/**
+ * An AI added by the command that starts it (0.1.59, T-367.6; docs/adapters/acp.md). Local clients only: `ai.add { name, command, args? }` and
+ * `ai.check { id }` → `AddedAi`, `ai.accept { id, at }` (the user read the warning of `reads`; `at` of the answer they saw) → `AddedAi`,
+ * `ai.remove { id }` → `{ ok }`. A check takes minutes and tells each step with `ai.checking`. `data.code` of a refusal: `AiErrorCode`.
+ */
+export type AddedAi = {
+  id: CliId;
+  name: string;
+  command: string;
+  args: string[];
+  /** It is in `ais`. */
+  usable: boolean;
+  checking?: true;
+  /** Why it has to be checked again: it acted without asking, or its program is another one. */
+  again?: string;
+  /** The mode it was checked in and runs in. */
+  mode?: string;
+  check?: AiCheck;
+};
+export type AiCheck = {
+  /** `ok`: asks for everything. `reads`: for all but reading files; usable once `accepted`, never in a chat nobody watches. `unsafe`: `unsafe` says what it did without asking. `unknown`: `why`. */
+  result: "ok" | "reads" | "unsafe" | "unknown";
+  at: string;
+  version: string;
+  accepted?: true;
+  unsafe?: Array<"edit" | "shell" | "fetch">;
+  /** `not_tried`: its model did not use the tool. `differs`: it tells another command after it ran than the one it asked about, so no yes can be held against it. */
+  why?: "login" | "quota" | "timeout" | "not_tried" | "differs" | "not_found" | "failed";
+  /** In the words of the AI, or how to sign in. */
+  detail?: string;
+  /** 5ilence cannot read its commands: each one asks, and one that did not ask ends the turn. */
+  unreadable?: true;
+};
+/** `step`: what it is asked to do now; `docs` = a page some AIs fetch without asking, `run` = a command that is allowed. */
+export type AiChecking = { id: CliId; mode?: string; step: "edit" | "shell" | "fetch" | "docs" | "read" | "run" };
+/**
+ * `package_tool` (`npx`…), `shell`, `relative`, `script`: such a command may run a file of the repository. `secret`: a key in the arguments.
+ * `not_checked`: the new check could not be done, the last answer still counts.
+ */
+export type AiErrorCode = "invalid" | "name_taken" | "package_tool" | "shell" | "relative" | "script" | "not_found" | "secret" | "not_there" | "busy" | "stale" | "stopped" | "not_checked" | "locked";
 /**
  * `auto_review` (T-103.8): when to review this turn after its checks (large changes / every edit); missing = "off".
  * `reviewers` (T-133): who reviews, the chat's own list of 0–3 AIs, each with a concrete model; empty or

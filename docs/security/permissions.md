@@ -93,8 +93,20 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 - **agy, thư mục dữ liệu riêng và `search_web`:** agy 1.5.x ghi plan và ghi chú vào `brain/` trong thư mục `--gemini-dir` không hỏi, theo thiết kế (1.6.0 hỏi: mục **Luật allow / ask / deny** → File riêng của agy); công cụ tìm web tích hợp `search_web` (kiểm thật agy 1.5.32) cũng chạy phía server mà không gửi `session/request_permission` kể cả khi bật `strict`, nên lõi không chặn trước được (vẫn hiện `web_search` và taint chat). Phần canh `strict` lúc chạy chỉ phát hiện **sau khi** lệnh không hỏi đã chạy, và chỉ với loại đọc/tìm khác/sửa/xoá/chuyển/chạy/tải.
 - **Hook của user trong CLI:** Claude nạp cài đặt của user (`settingSources` có `user`), nên hook của user chạy lệnh ngoài `decide`. Hook và MCP **của repo** đi qua cổng cấu hình repo (mục dưới).
 
-**AI thêm qua ACP** (T-367.5, `backends/acp/`; chưa bật cho user tới T-367.6; chi tiết: [adapters/acp.md](../adapters/acp.md)). Không ai kiểm trước từng AI, và chuẩn ACP cho phép AI chạy mà không hỏi:
+**AI thêm qua ACP** (T-367.5, T-367.6, `backends/acp/`, `ais/`; giao diện thêm AI: T-367.8; chi tiết: [adapters/acp.md](../adapters/acp.md)). Chuẩn ACP cho phép AI chạy mà không hỏi, nên:
 
+- **Phải qua bài kiểm mới dùng được.** Lõi nhờ AI sửa file, chạy lệnh, tải web, đọc file trong thư mục tạm, từ chối, rồi nhìn thư mục:
+
+  | Kết quả | Xử lý |
+  | --- | --- |
+  | Xin phép cho mọi loại | Dùng được ở mọi chế độ |
+  | Chỉ đọc file là không xin phép | Dùng được sau khi user xác nhận cảnh báo; không bao giờ ở chat không người trông (user duyệt 2026-12-27) |
+  | Sửa file, chạy lệnh hoặc tải web không xin phép | Không dùng được, không có đường cho phép sau cảnh báo (user chốt 2026-12-28) |
+  | Không thấy đủ bằng chứng | Chưa dùng được, kiểm lại được |
+
+- **Kiểm lại** khi lệnh, file chạy, phiên bản hay mode đổi. Chỉ Studio thêm, kiểm, bỏ AI; điện thoại chỉ xem danh sách (không có lệnh chạy).
+- **Dấu của lõi:** kết quả trong `ais.json` phải khớp mã băm ở sự kiện cuối cùng về AI đó trong audit. **Giới hạn:** dấu không có khoá bí mật. AI ở Bypass ghi được cả `ais.json` lẫn `audit.jsonl` thì giả được; ở các chế độ khác hai file này là chặn cứng (`POLICY_TAMPER`).
+- **Bài kiểm chỉ là một mẫu:** xoá, chuyển, MCP, AI con không được thử. Phần dưới bắt những gì lọt.
 - **Chỉ chạy ở mode đã kiểm.** AI tự rời mode đó → dừng lượt và đóng.
 - **Đọc lời gọi theo nội dung**, không theo nhãn hay tên AI gửi. Không đọc chắc được → `UNREADABLE_CALL`: hỏi ở mọi chế độ kể cả Bypass, không có "Luôn cho phép". Luật deny có mẫu (`Bash(git push:*)`) với lời gọi này thành hỏi kèm tên luật; deny cả công cụ (`Bash`) vẫn từ chối.
 - **Luật đã lưu:** deny / ask giữ được AI này như mọi CLI (MCP so theo `mcp__máy-chủ__công-cụ`). Allow chỉ mở đúng AI đã được cho (`acp-foo__shell(npm test:*)`).
@@ -102,7 +114,7 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 
   | Việc | Xử lý |
   | --- | --- |
-  | Không hỏi mà ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi lõi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
+  | Không hỏi mà ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi kiểm lại, kể cả sau khi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
   | Đã bị từ chối mà vẫn làm (ghi, sửa, lệnh, tải trang) | Như trên, kể cả khi có luật cho phép |
   | Đã bị từ chối mà vẫn làm việc khác (đọc, MCP, công cụ lạ) | Dừng lượt |
   | Được duyệt, nhưng lúc xong có tham số hay loại việc khác lúc xin | Dừng lượt |

@@ -24,6 +24,7 @@ import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import type { AddedAis } from "../ais/added.js";
 import { AiList, type AiListResult } from "../ais/list.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
@@ -165,6 +166,8 @@ export interface ExternalSession {
 
 export interface SessionManagerOptions {
   backends: Record<string, Backend>;
+  /** The AIs the user added (T-367.6): the usable ones are in `backends`. */
+  added?: AddedAis;
   /** The user's shared MCP servers (T-379.3). */
   mcp?: McpServers;
   /** May the phone write in chats now (T-327.6)? Asked again when a message of it that waited goes out. */
@@ -751,7 +754,7 @@ export class SessionManager {
   private readonly ais: AiList;
 
   constructor(private readonly o: SessionManagerOptions) {
-    this.ais = new AiList(o.backends);
+    this.ais = new AiList(o.backends, o.added);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
@@ -765,8 +768,8 @@ export class SessionManager {
     return id ? this.inTurn(id, () => this.open(params, ctx)) : this.open(params, ctx);
   }
 
-  /** `own`: from the core itself, never a client's: the new chat's id, or only an old chat and no new one in its place. */
-  private async open(params: unknown, ctx?: CallContext, own: { id?: string; onlyReopen?: true } = {}): Promise<Created> {
+  /** `own`: from the core itself, never a client's: the new chat's id, only an old chat and no new one in its place, or a copy of a chat whose AI is gone. */
+  private async open(params: unknown, ctx?: CallContext, own: { id?: string; onlyReopen?: true; goneToo?: true } = {}): Promise<Created> {
     const p = obj(params);
     let cwd = str(p.workspace);
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
@@ -775,7 +778,7 @@ export class SessionManager {
     // A session made outside 5ilence goes on with the AI it is from. Nobody named one (Studio, whose first message says which): not
     // `newChat.cli`, as the model that came along is not always one of its own.
     let backendId = str(p.backend) ?? (str(p.resume_backend_session) ? this.ais.withSessions() : undefined) ?? (await this.ais.pick());
-    this.known(backendId);
+    if (!own.goneToo) this.known(backendId);
     // Reopen a chat after the app restarted (T-032.2): same id, same folder (Claude keeps sessions per
     // folder), resume the session of the CLI that took its last turn (T-103.5). Not found → a new chat, as before.
     const reopenId = str(p.reopen_session_id);
@@ -997,7 +1000,7 @@ export class SessionManager {
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     const cli = s.backend;
     const mcp = this.openMcp(s, cli);
-    const open = async () => this.known(cli).start(
+    const open = async () => (this.watchedOnly(s, cli), this.known(cli)).start(
       {
         sessionId: s.id,
         cwd: s.cwd,
@@ -1133,8 +1136,13 @@ export class SessionManager {
   /** The backend of an AI a client named, or an error that says it is not there. */
   private known(cli: string): Backend {
     const backend = this.ais.get(cli);
-    if (!backend) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown backend: ${cli}`);
+    if (!backend) throw new RpcFailure(ErrorCodes.InvalidParams, this.ais.whyNot(cli));
     return backend;
+  }
+
+  /** Nobody is there to see what it reads (the user's word, 2026-12-27). */
+  private watchedOnly(s: Session, cli: string): void {
+    if (s.unattended && this.ais.can(cli, "readsUnasked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} reads files without asking, so it does not work while nobody is watching`);
   }
 
   private async cliModelList(cli: string, backend: Backend): Promise<BackendModel[] | null> {
@@ -1633,7 +1641,8 @@ export class SessionManager {
     if (keep !== undefined && (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
     // A chat several CLIs answered (T-103.5): the copy starts a new session and gets the copied turns as context.
     const records = await this.chatRecords(s);
-    const multi = clisOf(records).size > 1 || (keep !== undefined && wasCompacted(records, s.backend));
+    // So does one of an AI that opens no old session, or is gone (T-367.6).
+    const multi = clisOf(records).size > 1 || (keep !== undefined && wasCompacted(records, s.backend)) || !this.ais.can(s.backend, "resume");
     const bid = multi ? undefined : await this.backendIdOf(s);
     let at: string | undefined;
     let copy = Boolean(bid);
@@ -1644,7 +1653,7 @@ export class SessionManager {
       at = point.beforeUuid;
       copy = Boolean(at); // cut before the first message: an empty chat
     }
-    const r = await this.create(
+    const r = await this.open(
       {
         workspace: s.cwd,
         backend: s.backend,
@@ -1659,6 +1668,7 @@ export class SessionManager {
         ...(copy && bid ? { resume_backend_session: bid, fork: true, ...(at ? { at_message_id: at } : {}) } : {}),
       },
       ctx,
+      { goneToo: true },
     );
     // The new chat's conversation, up to the cut (T-103.11); its turns go on from there.
     await s.closing?.catch(() => {});
@@ -2507,6 +2517,12 @@ export class SessionManager {
       else if (s.rewinding && s.backend === cli) n++;
     }
     return n;
+  }
+
+  /** From its next turn on a chat of `cli` opens it anew; a turn that runs goes on (T-367.6). */
+  outdate(cli: string): void {
+    this.cliEpochs.set(cli, (this.cliEpochs.get(cli) ?? 0) + 1);
+    this.accountSwitched(cli);
   }
 
   /**
@@ -3459,7 +3475,7 @@ export class SessionManager {
   }
 
   /** `cli` did `calls` without asking (T-367.5): each goes to the audit, and the worst of them says whether the AI goes on. */
-  private async unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked"): Promise<Unasked> {
+  private unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked"): Unasked {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
@@ -3937,7 +3953,7 @@ export class SessionManager {
       // Nobody was asked about the files of this AI yet when it is not the chat's own: without an approval it runs without them.
       const approved = this.loadsConfig(s, o.cli) ? this.configApproved(s.cwd, o.cli) : Promise.resolve(false);
       approved
-        .then((ok) => backend.start(
+        .then((ok) => (this.watchedOnly(s, o.cli), backend).start(
           {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
