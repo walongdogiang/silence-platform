@@ -214,6 +214,7 @@ Mọi chat của Studio chạy trên lõi (T-034); Engine Rust đã xoá (T-035)
 | Cầu nối renderer ↔ main | `apps/studio/src/preload/index.ts` |
 | State gốc, gọi RPC | `apps/studio/src/renderer/App.tsx` |
 | Hội thoại, Markdown | `renderer/components/ChatPane.tsx`, `MarkdownMessage.tsx` |
+| Nút Open workspace nền trời ở màn hình trống | `renderer/components/ChatPane.tsx` (`sky-btn`), `renderer/styles.css` → `.sky-btn`, ảnh và phông `renderer/assets/sky-button/` |
 | Tin của user (thu gọn, menu), giờ của tin, tên AI dưới câu trả lời, nối các đoạn trả lời, mục lục lượt đã ghim, đọc to | `renderer/components/UserMessage.tsx`, `MessageTime.tsx`, `renderer/aiLabel.ts` (`replyAiNames`), `replyText.ts` (`addReplyBlock`), `components/ChapterNav.tsx`, `renderer/readAloud.ts` |
 | Run pulse (elapsed, token lượt, chờ duyệt, Stopping) | `renderer/runStatus.ts`; state `run` trong `App.tsx`; hiển thị `ChatPane.AgentMeta`; spec `docs/frontend/status.md` |
 | Chat nào chờ bạn / đang chạy / xong chưa xem, ở mọi dự án (chip TitleBar, F8, chấm của dòng chat) | `renderer/attention.ts::chatAttention`, chấm màu `dotOf` / `chatDots` vẽ bằng `components/ChatDot.tsx` (T-372.2); `components/AttentionChip.tsx`; dấu "chờ bạn" `components/WaitMark.tsx`; `ChatHistoryPanel` prop `attention`; spec `docs/frontend/status.md` → Bảng chú ý |

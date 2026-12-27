@@ -29,6 +29,8 @@ Nguồn: `theme/tokens.css`, `theme/appearance.ts`. Xám trung tính, không ng�
 
 **Nút và viền thẻ chỉ xám và trắng** (T-372.2), không dùng màu nhấn. Đỏ chỉ ở nút của việc nguy hiểm: Allow của lệnh nguy hiểm, nút xác nhận xoá, nhãn Bypass; nút phụ phá huỷ thì chữ đỏ, viền xám.
 
+**Ngoại lệ duy nhất: nút Open workspace ở màn hình trống** (`.sky-btn`, `ChatPane.tsx`; user chọn 2026-12-28). Cả bức trời ép vào nút 224×56, chữ trắng chân ngả xanh nhạt, viền mờ xanh đậm quanh nét chữ giữ độ đọc được trên mây. Giống nhau ở nền tối và sáng. Ảnh và phông ở `assets/sky-button/`; phông Nunito (OFL) chỉ có A–Z, a–z và dấu cách: đổi chữ sang ký tự khác thì phải làm lại file phông. Các nút Open workspace khác vẫn là nút thường.
+
 ## Nghĩa màu (T-221)
 
 Mỗi màu một nghĩa. Accent do user chọn (cam, xanh da trời, hồng ở Settings → Appearance; lựa chọn cũ khác ba màu này thì về cam; gán inline bởi `applyAppearance`), nên không màu nào khác được dựa vào accent.

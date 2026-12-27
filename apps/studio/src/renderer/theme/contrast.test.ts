@@ -106,6 +106,10 @@ describe("red means risky", () => {
       expect(has(/:disabled\s*$/, "none"), `${cls} disabled`).toBe(true);
     }
   });
+  it("the sky button's letters stand off their edge, the darkest part of them too", () => {
+    const sky = /\.sky-btn \{([^}]*)\}/.exec(styles)![1]!;
+    expect(contrast(token(sky, "sky-foot")!, token(sky, "sky-edge")!)).toBeGreaterThanOrEqual(4.5);
+  });
   it("Allow on a dangerous command is red; Deny keeps the plain button", () => {
     expect(styles).toMatch(/\.perm-level-danger \.perm-btn\.perm-allow \{ background: var\(--error\); color: var\(--on-error\); \}/);
     expect(styles).not.toMatch(/\.perm-deny[^{]*\{[^}]*--error/);
