@@ -88,6 +88,34 @@ describe("syncLines (T-381)", () => {
     }
   });
 
+  it("a message that failed in the core and was sent again: both are there, whatever the clock says", () => {
+    const failed = (s: number): ChatLine[] => [user("go on", s), { kind: "error", message: "out of quota" }];
+    for (const stop of ["error", "quota", "lost", "interrupted"]) {
+      // A fork: the core wrote all of it down when it was copied, the page keeps when it was sent.
+      const xs = [...failed(0), ...shown("go on", 60)];
+      const copied = [...turn("go on", 500, stop), ...turn("go on", 500)];
+      expect(syncLines(xs, copied, LATER)).toBe(xs);
+      expect(users(syncLines(xs, [...copied, ...turn("next", 600)], LATER))).toEqual(["go on", "go on", "next"]);
+      // Written down as it failed, and sent again a second later.
+      const quick = [...failed(0), ...shown("go on", 101)];
+      expect(syncLines(quick, [...turn("go on", 100, stop), ...turn("go on", 101)], LATER)).toBe(quick);
+      // The second one was cut.
+      expect(users(syncLines(quick, [...turn("go on", 100, stop), cut(200)], LATER))).toEqual(["go on"]);
+    }
+  });
+
+  it("the same message three times, one of which never reached the core", () => {
+    const failed = (s: number): ChatLine[] => [user("go on", s), { kind: "error", message: "failed" }];
+    const xs = [...failed(0), ...failed(10), ...shown("go on", 20)];
+    const recs = [...turn("go on", 10, "quota"), ...turn("go on", 20)];
+    expect(syncLines(xs, recs, LATER)).toBe(xs);
+    expect(users(syncLines(xs, [...recs, ...turn("next", 30)], LATER))).toEqual(["go on", "go on", "go on", "next"]);
+    // Killed before the one that got there was saved.
+    expect(texts(syncLines(failed(0), turn("go on", 20), LATER))).toEqual(["go on", "go on", "Re: go on"]);
+    // Only the first one was saved.
+    expect(users(syncLines(failed(10), recs, LATER))).toEqual(["go on", "go on"]);
+  });
+
   it("knows a message by what is not masked in it, and one with pictures by its text", () => {
     const xs = [user("use sk-123 (not a real one)", 0)];
     expect(texts(syncLines(xs, [{ type: "user", ts: ts(0), text: "use [REDACTED] (not a real one)" }, { type: "assistant", ts: ts(1), text: "Key [REDACTED] taken." }], LATER))).toEqual(["use sk-123 (not a real one)", "Key [REDACTED] taken."]);

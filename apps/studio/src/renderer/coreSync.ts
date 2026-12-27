@@ -104,29 +104,38 @@ interface Turn {
   records: ChatRecordLite[];
 }
 
-/**
- * `failed` ended in an error, and `next` is the same message sent again: is `turn`, which has that text, the second one? By when the core
- * wrote it down, as many a turn that reached the core ends in an error too. A little later on the page when it is from the phone.
- */
-function sentAgain(failed: Block, next: Block | undefined, turn: Turn): boolean {
-  const again = next?.lines[0];
-  if (again?.kind !== "user" || !again.at || !failed.lines.some((l) => l.kind === "error")) return false;
-  return Date.parse(turn.user.ts ?? "") + 2_000 >= again.at && sameMessage(turn.user, again.text);
+/** How many from `at` on, one after the other, are the same. */
+function run<T>(xs: T[], at: number, end: number, same: (x: T) => boolean): number {
+  let n = 0;
+  while (at + n < end && same(xs[at + n]!)) n++;
+  return n;
 }
 
 /**
  * How many of `blocks` stand for the first `n` of `turns`; null when they are not the same messages. One that ended in an error and
- * the core does not have never reached it.
+ * the core does not have never reached it. When it was sent again, the page has that text more often than the core; the clock does not
+ * help, as a fork writes its turns down anew. `cut`: a rewind may be what the core has fewer of them for, so the turn has to have
+ * ended well, which the one with the error did not.
  */
-function match(blocks: Block[], turns: Turn[], n: number): { blocks: number; turns: number } | null {
+function match(blocks: Block[], turns: Turn[], n: number, cut = false): { blocks: number; turns: number } | null {
   let b = 0;
   let t = 0;
   while (b < blocks.length && t < n) {
     const { lines, turns: many } = blocks[b]!;
     const first = lines[0]!;
+    const failed = lines.some((l) => l.kind === "error");
     if (first.kind !== "user") t += many;
-    else if (sameMessage(turns[t]!.user, first.text)) t += sentAgain(blocks[b]!, blocks[b + 1], turns[t]!) ? 0 : 1;
-    else if (!lines.some((l) => l.kind === "error")) return null;
+    else if (!sameMessage(turns[t]!.user, first.text)) {
+      if (!failed) return null;
+    } else {
+      const { user, records } = turns[t]!;
+      const well = records.some((r) => r.type === "turn_end" && r.stop === "completed");
+      // Nothing but an error on the page, and an answer in the core: that is of the message sent again, which was not saved.
+      const other = well && lines.every((l) => l.kind === "user" || l.kind === "error");
+      const more = () =>
+        run(blocks, b, blocks.length, ({ lines: [l] }) => l?.kind === "user" && sameMessage(user, l.text)) > run(turns, t, n, (x) => sameMessage(x.user, first.text));
+      if (!(failed && (other || ((!cut || well) && more())))) t++;
+    }
     b++;
   }
   return t <= n ? { blocks: b, turns: t } : null;
@@ -157,7 +166,7 @@ export function syncLines(shown: ChatLine[], records: ChatRecordLite[], asked: n
   let changed = false;
 
   for (const { keep, at } of cuts) {
-    const kept = match(blocks, turns, keep);
+    const kept = match(blocks, turns, keep, true);
     if (!kept) return shown;
     if (kept.turns < keep) continue;
     // Sent before the rewind, and past what it kept: it cut them.
