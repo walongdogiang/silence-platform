@@ -12,7 +12,7 @@ depends: [T-103.8]
 branch:
 pr:
 created: 2026-12-06
-updated: 2026-12-10
+updated: 2026-12-28
 ---
 
 ## Ý bạn
@@ -37,10 +37,16 @@ updated: 2026-12-10
 - Lõi dựng bảng (mỗi AI một cột, chép nguyên các trường); AI chính chỉ thêm một dòng khuyến nghị. Kiểm được → làm thử/test; không kiểm được → user chọn.
 - Ghi số liệu: AI nào được chọn, AI chính bị bác bao nhiêu lần; nút "quyết định này hoá ra sai" để đánh dấu về sau.
 
-**Không làm:** lặp tới khi thống nhất; phòng họp tự do; AI thứ ba làm trọng tài. Nối vào cổng thiết kế của skill `todo` là việc `[kit]` riêng sau khi hết khoá kit.
+**Không làm:** lặp tới khi thống nhất; phòng họp tự do; AI thứ ba làm trọng tài. Nối vào cổng thiết kế của skill `todo`: phần cuối, xem T-128 ở dưới.
 
 **Giới hạn đã biết:** ẩn danh chỉ giảm một phần (văn phong lộ hãng); điểm mù các hãng trùng nhau một phần.
 
 **Thử rẻ trước khi xây:** chạy tay vòng 1–2 cho 2–3 quyết định; ≥ 2 lần có ý làm đổi quyết định thì đáng xây.
 
 **Đo trước khi làm (2026-12-10):** đếm trong nhật ký audit của lõi (`%LOCALAPPDATA%\silence\core\audit.jsonl`, dòng `"kind":"review.decision"`) bao nhiêu lỗi reviewer báo được writer nhận với test đỏ, so với số bị bác. Ít lỗi thật thì thêm AI vào quyết định chỉ tốn thêm (bài «Unhobbling Agent Harnesses» của Anthropic: lỗi Redundant review steps / Mis-calibrated sub-agents). Ngày 2026-12-10 nhật ký chưa có dòng review nào (review tự động chưa chạy lần nào), nên phải dùng review tự động một thời gian rồi mới đo được.
+
+## Phần gộp từ T-128: gọi hội đồng từ skill todo
+
+User chọn gộp 2026-12-28. Làm sau cùng, khi hội đồng đã chạy.
+
+Skill `todo` gọi "Hội đồng AI" (T-127) ở cổng thiết kế khi có ≥ 2 phương án (làm sau khi hết khoá kit; phát sinh T-103.8)

@@ -1,19 +1,25 @@
 ---
 id: T-024
-title: Lời báo của hook chủ worktree ghi chat chủ đang làm việc gì, kèm tên chat dễ nhận ra
-type: feature
+title: Sổ chủ worktree ghi đúng chat, tự bỏ mục cũ, lời báo dễ hiểu
+type: fix
 status: todo
 phase:
 area: [agent-kit]
-size: S
+size: M
 model: opus
 model-build: sonnet
 depends: [T-020]
 branch:
 pr:
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-28
 ---
+
+## Ý bạn
+
+- 👤 **Hỏi:** "xem các task trong todo có thể gộp lại với nhau được không, để làm tiện hơn, đỡ mất công chia việc"
+- 🤖 **Đề xuất:** gộp T-024, T-025, T-026, T-076 vì cùng sửa một chỗ; phần nào bị kẹt thì tách ra, không để cả nhóm chờ.
+- 👤 **Chọn:** "Gộp cả 9 nhóm" · 2026-12-28
 
 ## Mục tiêu
 
@@ -47,3 +53,38 @@ Hiện tại khi hook chủ worktree (T-020) chặn (`deny`) hoặc hỏi (`ask`
 - Không làm trong việc này: đổi luật chặn/hỏi, hay ngưỡng 2 giờ.
 
 Bối cảnh: phát hiện khi user tự chạy thử T-020 ngày 2026-11-25 (PR #79, #80).
+
+"Không đổi luật chặn/hỏi" ở trên chỉ nói về phần lời báo; T-076 dưới đây thêm một đường nhả thư mục khi user xác nhận.
+
+## Phần gộp từ T-025: phiên con dùng đúng mã phiên
+
+### Mục tiêu
+
+Một phiên con (session start từ chat khác, kế thừa ngữ cảnh) đã thấy dòng `[todo] Phiên này: <id>` của chat gốc. Nó dùng nhầm mã đó cho lệnh `todo-claims.mjs worktree … --session`, nên sổ ghi chủ worktree là chat gốc. Khi phiên con commit, hook chủ worktree chặn chính nó. Xong việc này, phiên con luôn ghi và dùng đúng mã phiên của mình.
+
+### Phạm vi sơ bộ
+
+- Tái hiện: phiên con (mã chat = mã phiên của nó) chạy `worktree --session <mã chat gốc>` rồi commit → bị `deny`. Sự cố 2026-11-25, PR #82.
+- Hướng cần xét ở pha design (chưa chọn):
+  - Lệnh `worktree` / `claim` tự lấy mã phiên thật, không nhận `--session` do agent gõ.
+  - Hook in lại `Phiên này:` mỗi lượt.
+  - Skill dặn đọc mã phiên từ nguồn tin cậy.
+- Chưa kiểm: phiên con có nhận SessionStart riêng không, và biến môi trường nào chứa mã phiên.
+
+## Phần gộp từ T-026: bỏ mục của worktree đã bị xoá
+
+### Mục tiêu
+
+Sổ `todo-claims.json` vẫn ghi chủ cho `5ilence-worktrees/hook-owner-branch`, dù worktree đó đã bị gỡ khỏi git. Lệnh `git worktree remove` báo lỗi giữa chừng (Windows không xoá được thư mục đang mở), nên hook `post` không xoá mục chủ. Mục thừa làm `list` và thẻ Dọn worktree hiện sai. Xong việc này, worktree không còn trong `git worktree list` thì sổ tự bỏ mục chủ của nó.
+
+### Phạm vi sơ bộ
+
+- Tái hiện: ghi chủ cho một worktree, gỡ worktree bằng cách khác `git worktree remove` (hoặc lệnh remove lỗi) → mục chủ vẫn còn.
+- Hướng sơ bộ: khi đọc sổ (SessionStart, `list`, `guardGit`), bỏ mục mà đường dẫn không còn là worktree (đọc `.git` trên đĩa, giữ hook nhanh).
+- Không làm: xoá thư mục trên đĩa (vẫn hỏi user qua thẻ Dọn worktree).
+
+Từ bảng việc: Sổ chủ worktree tự bỏ mục của worktree đã bị xoá; gặp thật 2026-12-23: app cấp lại thư mục `hopeful-blackburn-e6ba9b` của chat đã lưu trữ cho chat T-290, sổ còn ghi chủ cũ nên hook chặn tạo nhánh
+
+## Phần gộp từ T-076: nhả thư mục của chat đã đóng
+
+Hook chặn git trong worktree của chat khác cần đường hợp lệ khi user xác nhận chat kia đã đóng (như `claim --force`), vd `todo-claims.mjs worktree-release <thư mục> --force`; giờ chỉ có đợi 2 giờ hoặc user tự chạy lệnh (2026-11-28, dọn `kit-freeze`)

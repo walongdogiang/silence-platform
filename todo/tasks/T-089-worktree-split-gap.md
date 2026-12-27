@@ -12,7 +12,7 @@ depends: []
 branch:
 pr:
 created: 2026-11-30
-updated: 2026-12-09
+updated: 2026-12-28
 ---
 
 ## Ý bạn
@@ -44,3 +44,9 @@ Code của mỗi chat đi tới `main` theo một luồng rõ, không đè lên 
 Cách thử rẻ trước khi xây: một tuần chọn tay "Worktree: always" cho mỗi chat và nhờ agent push + mở PR trong chat; luồng thấy đúng thì mới làm nút.
 
 Đã xong ở T-166: chat mở lại / fork giữ thẻ gộp; gộp từ chối khi agent đổi nhánh hoặc không còn gì để gộp.
+
+## Phần gộp từ T-009: theo dõi PR và tự sửa
+
+User chọn gộp 2026-12-28. Đây là chi tiết của bước 6; khi bắt đầu thì là một việc con riêng.
+
+3.1 Theo dõi PR và tự sửa trên lõi mới ([ADR 0003](../../docs/adr/0003-pr-watch.md), [spec](../../docs/pr-watch.md)); việc sửa giao được cho CLI bất kỳ qua `delegate` ([ADR 0007](../../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có `/ship`, `/steward` nhưng không theo dõi được trên Windows native
